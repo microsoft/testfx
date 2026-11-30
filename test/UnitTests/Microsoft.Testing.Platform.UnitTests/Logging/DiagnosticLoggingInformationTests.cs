@@ -262,13 +262,8 @@ public sealed class DiagnosticLoggingInformationTests
 
         Assert.IsFalse(completedBeforeReplacement, "Logging completed before relocation installed the replacement logger.");
         Assert.IsNotNull(replacementStream);
-        string expected = useAsync
-            ? """
+        string expected = """
               0001-01-01T00:00:00.0000000+00:00 test DEBUG Written during relocation.
-
-              """
-            : """
-              [00:00:00.000 test - DEBUG] Written during relocation.
 
               """;
         Assert.AreEqual(

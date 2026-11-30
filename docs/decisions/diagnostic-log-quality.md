@@ -1,0 +1,222 @@
+# Diagnostic log quality: investigation and decisions
+
+## Problem and contract
+
+Make MSTest and Microsoft.Testing.Platform `.diag` files useful when read away
+from the machine that produced them. Preserve log levels, message bodies,
+exception details, redaction, flushing, file naming, and process exit behavior.
+No new public API or command-line options are needed.
+
+The producer is `Microsoft.Testing.Platform` and its `FileLogger`; consumers
+include MSTest's synchronous trace bridge and asynchronous platform/extensions
+logging. The diagnostic file is plain text, not a terminal-rendering protocol.
+Use the existing round-trip timestamp/category/level/message format for every
+write path. Consumers parsing the old synchronous bracketed format must adapt.
+No handshake, fallback protocol, or package-version negotiation changes.
+
+## Research and experiments
+
+2026-11-30, baseline: generated six logs from the net10.0 MTP unit-test host
+(MSTest runner) using passing, synchronous-flush, unmatched-filter, malformed
+UTF-8, unknown-option, and Warning-only runs. Observed exits were respectively
+0, 0, 8, 0, 5, and 8. The malformed-UTF-8 case is an existing passing test,
+not an intentionally failed test. Local captures are in
+`artifacts/diag-audit/baseline` (not committed; may contain machine-local data).
+
+Confirmed findings:
+
+| Finding | Decision |
+| --- | --- |
+| Synchronous flush mixes ISO timestamps with `[HH:mm:ss.fff category - LEVEL]` in the same file. | Route synchronous `Log` through the same formatter as `LogAsync` and queued writes. Preserve complete dates and offsets. |
+| Relative arguments cannot be resolved from the log alone because the working directory is absent. | Log the process working directory at Information level. Do not confuse the CLI's results-directory base override with the process working directory. |
+| `TotalAvailableMemoryBytes(GB): 137` has contradictory units and discards precision. | Report the actual byte count as `TotalAvailableMemoryBytes`. |
+| `TESTINGPLATFORM_DEFAULT_HANG_TIMEOUT: ''` gives no effective timeout. | Retain the raw override and also log the effective infrastructure timeout. This is not the test timeout or hang-dump timeout. |
+| A missing configuration file throws to stderr but the log stops before recording the cause. | Log host-construction exceptions and dispose/drain the unowned diagnostic provider before rethrowing. Preserve the original exception; if diagnostic writing or disposal also fails, surface both exceptions rather than hiding either. |
+| Warning-only logs can be empty on a successful or zero-test run. | Expected severity filtering; do not bypass the requested level or invent warnings. |
+| Trace messages include verbose test-node records and repeated assembly-resolution details. | Retain detail at the selected level in this change; compact record design and MSTest discovery logging need separate behavioral investigation. |
+
+The initial targeted build with a global `TargetFrameworks=net10.0` override
+hit NU1510 in unrelated reporter references. Overriding `NoWarn` then replaced
+the repository's TPINTERNAL suppression. Neither is a product regression;
+subsequent validation uses the unmodified framework configuration.
+
+Eleven additional runs used packed `Microsoft.Testing.Platform` 3.0.0-dev
+and `MSTest.TestAdapter` / `MSTest.TestFramework` 5.0.0-dev on net10.0:
+MTP mixed logging with each flush mode, MSTest pass/fail/skip/discovery/no-match,
+MSTest synchronous flush, invalid CLI, Information verbosity, and missing config.
+The missing-config process retained the Windows CLR exception exit
+`-532462766`; its log contained no exception. The two synchronous samples had
+respectively 2 and 11 bracketed records mixed with ISO records.
+
+The full SDK-MSBuild pack initially failed on UWP targets requiring desktop
+MSBuild. `.\build.cmd -pack -bl` then succeeded. Independently generated
+consumers required explicitly disabling inherited repository build/central
+package settings and replacing inherited source mappings. These setup failures
+are not diagnostic product failures.
+
+### Review iterations
+
+1. Formatter/caller review found three existing category/relocation assertions
+   still encoding the old synchronous prefix. Updated them to the shared format
+   rather than weakening their exact-output checks.
+2. Cross-target/lifetime review found a new assertion depending on modern .NET's
+   async stack formatting; .NET Framework uses compiler-generated state-machine
+   frame names. Assert the exception identity, file path, and provider frame
+   instead. The startup regression opens the log exclusively before explicit
+   builder cleanup, proving that the failing build releases the handle itself.
+   Added real package-consuming cases to the existing serialized diagnostic
+   acceptance fixture, with child-only environment overrides and distinct output
+   folders per invocation. A full pack also caught MSTEST0049 on the new
+   asynchronous test-file read; use a synchronous read for this small local file,
+   consistent with the existing helper.
+3. Package/provenance and final-diff review caught an incorrect new acceptance
+   expectation: the infrastructure launches children in the executable's
+   directory, not the outer host's current directory
+   (`ProcessFactory.Start`). Corrected the expected child directory and reran
+   the complete diagnostic class. Reviewed disabled/severity-filtered paths,
+   original exception propagation, unchanged registration guards, API baselines,
+   source linking, per-test state, and oldest-target APIs; no further product
+   findings remained. Both test assemblies retain method-level parallelism with
+   CPU-count workers. Existing class-level exclusions protect process-global
+   environment/culture mutations and the shared generated acceptance asset;
+   standalone formatter tests use instance-owned mocks and streams.
+
+## Alternatives and decision
+
+Keep the established asynchronous format rather than inventing a third format,
+adding a parser/schema, or changing all asynchronous callers to the older
+time-only format. Only prefix formatting changes; multiline bodies stay intact.
+Header additions use existing environment/timeout services and do not enumerate
+environment variables or weaken argument redaction.
+
+Keep startup reporting at the builder ownership boundary rather than catching
+only JSON errors: extension/service construction can fail there too, and no
+application is returned to dispose the logger. Registration/multiple-build
+guards stay outside the catch so invalid calls cannot dispose a running
+application's provider. No additional public API, timeout, global handler,
+or console write is introduced.
+
+## Validation and demonstration
+
+The isolated comparison combines the original platform binary from baseline
+`e1bfb271d1553456678842dafc9a7103ede13da2` with the newly compiled tests.
+Seven focused cases executed: six detected missing behavior, one passed
+(queued logging already had the correct format), zero skipped, process exit 2.
+The failed-build cases detected the still-open diagnostic file before checking
+its content; this is the intended missing teardown contract, not test setup.
+The other failures detected the old prefix, missing working directory, missing
+effective timeout, and mislabeled memory. These final assertions were rerun in
+both source states after review.
+
+| Requirement / risk | Automated E2E evidence | Surface |
+| --- | --- | --- |
+| Both write APIs preserve dates, offsets, markup, quotes, and Unicode. | `Diag_MixedLogging_HasConsistentRecordsAndActionableHeader`, both flush modes for every supported consumer TFM; `Log_MixedSyncAndAsyncCalls_PreserveTimestampAndExceptionDetails` adds midnight rollover and a nonzero offset. | Plain-text `.diag` records; no terminal/HTML protocol. |
+| Useful startup context without bypassing verbosity. | Same packed mixed-logging case plus existing diagnostic verbosity/header unit tests; packed MSTest execution/discovery scenarios. | Header working directory, timeout and memory units; empty Warning-level logs remain permitted. |
+| Failed host construction preserves and flushes the original cause. | `Diag_WhenConfigurationIsMissing_FlushesOriginalException`, both modes for every consumer TFM, and `Diagnostic_WhenBuildFails_FlushesExceptionBeforeRethrowing`. | Exception type, missing file path, original stack, and released file handle. |
+
+Final validation also uses packed MTP-only/MSTest consumers exercising
+pass/fail/skip/discovery/no-match, configuration failure, and both flush modes.
+Inspect actual text files, not terminal wrapping, because `.diag` files are the
+affected surface. No HTML, IDE, or hosted-service UI is changed.
+
+### Executed results
+
+Windows x64, Debug, pinned SDK `12.0.100-alpha.1.26570.125`, .NET 10.0.15,
+.NET 11.0.0, and .NET Framework 4.8 (net462 target):
+
+| Run | Result |
+| --- | --- |
+| `.\build.cmd -pack -bl` | Exit 0, 0 warnings/errors. Desktop MSBuild packs the full shipping layout. |
+| Focused unit selection on net10.0 / net11.0 / net462 | Exits 0; respectively 205 / 205 / 201 passed, none failed/skipped. Includes file logging, category forwarding, relocation, headers, verbosity and startup-failure cases. |
+| Same seven final unit regression cases with the original platform binary | Exit 2; 6 failed, 1 passed, 0 skipped. |
+| Complete `DiagnosticTests` package-consuming acceptance class | Exit 0; 65 passed, none failed/skipped. Inner consumers target net10.0, net11.0 and net462. |
+| Same six new acceptance cases with the original packed platform | Exit 2; 6 failed at the intended missing-header/error assertions, none skipped. |
+| Same six new acceptance cases after restoring the fixed package | Exit 0; 6 passed, none skipped. Execution verifier reconciled all six source-planned identities with TRX. |
+| Fresh-cache manual MTP/MSTest consumers | Twelve scenarios passed independent exit/content checks. No bracketed record prefixes remain. Pass/fail/skip/discovery/empty/invalid exits remain 0/2/0/0/8/5. Uncaught missing-config exit remains `-532462766` and now has exception details in the log. |
+| Configured infrastructure timeout (`TESTINGPLATFORM_DEFAULT_HANG_TIMEOUT=17s`) | Fresh process exits 8 for its empty framework; header reports `00:00:17`, not the default. |
+| Diagnostics-disabled MSTest passing run | Exit 0. Existing unit and acceptance cases also cover diagnostic opt-out. |
+| Warning-only successful MSTest run | Exit 0; generated diagnostic file remains empty, preserving severity filtering. |
+
+Commands from the worktree root (invoke the Framework unit-test `.exe` directly
+instead of `dotnet <dll>`; substitute net11.0 for the other modern target):
+
+```powershell
+.\.dotnet\dotnet.exe build test\UnitTests\Microsoft.Testing.Platform.UnitTests\Microsoft.Testing.Platform.UnitTests.csproj -c Debug -bl:artifacts\diag-audit\green-build.binlog
+.\.dotnet\dotnet.exe artifacts\bin\Microsoft.Testing.Platform.UnitTests\Debug\net10.0\Microsoft.Testing.Platform.UnitTests.dll --filter "FullyQualifiedName~FileLogger|FullyQualifiedName~DiagnosticLoggingInformationTests|FullyQualifiedName~TestApplicationDiagnostic" --report-trx --report-trx-filename net10.0.trx --results-directory artifacts\diag-audit\green-final
+.\.dotnet\dotnet.exe build test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests.csproj -c Debug -bl:artifacts\diag-audit\acceptance-build.binlog
+.\.dotnet\dotnet.exe artifacts\bin\Microsoft.Testing.Platform.Acceptance.IntegrationTests\Debug\net12.0\Microsoft.Testing.Platform.Acceptance.IntegrationTests.dll --filter "FullyQualifiedName~DiagnosticTests" --report-trx --report-trx-filename diagnostics.trx --results-directory artifacts\diag-audit\acceptance-green
+```
+
+Each listed build succeeded with exit 0. The outer acceptance host targets
+net12.0; this is distinct from its generated net10.0/net11.0/net462 consumers.
+The red unit selection is the union of
+`Log_MixedSyncAndAsyncCalls_PreserveTimestampAndExceptionDetails`,
+`Diagnostic_LogStartsWithVersionRuntimeAndProcessInformation`,
+`Diagnostic_AtTraceLevel_LogsMachineInformation`,
+`Diagnostic_LogsEffectiveInfrastructureHangTimeout`, and
+`Diagnostic_WhenBuildFails_FlushesExceptionBeforeRethrowing`.
+The red/green acceptance selection is the union of the two new `Diag_*`
+methods in the requirement matrix, expanded across all three consumer TFMs.
+Green runs exercise synchronous and queued flushing. Each red method stops
+at its first failing assertion; the independently parameterized unit regressions
+also demonstrate the synchronous formatting defect directly.
+
+The acceptance comparison changed only the run-owned shipping-feed copy of
+`Microsoft.Testing.Platform.3.0.0-dev.nupkg`, restored in `finally`. Each outer
+run created fresh generated consumers/caches with the same final acceptance
+tests; no restore/build/launch failure was counted as a behavioral failure.
+Manual consumers used separate `baseline-cache` and `fixed-cache` directories.
+Their `project.assets.json` files resolve the respective cache, the cached
+package archives match their feed archives, and both consumer output DLLs match
+the corresponding cached net10.0 payload:
+
+| SHA-256 | Original packed platform | Fixed packed platform |
+| --- | --- | --- |
+| `.nupkg` | `857AF80242189B40851BF1CA312B227EFFC44459C40D2C4C927D3F33E457518A` | `5F6F4DC02DC37A0AEC19F2F6D5115A900994749A8BEC14F4E43C2027378B2051` |
+| Executed net10.0 DLL | `C2CF490E6974B953F7BE6A659D5518A4DF5E5A59BF99B3694B1D38C98968487B` | `18A5C042A091677ABE8EB1C1E24CF44C0CBBED135342F6F9D42101E8D49C3047` |
+
+The isolated unit comparison is a separate baseline build, not the package
+payload: its original product and test-output DLLs both have SHA-256
+`93B38ACD3A4EC4E987B193CC5099F478B0999FC27AE29B7CA868D40DC6D7C9DF`.
+Only the final test assembly was copied into that comparison layout.
+Local TRX/binlogs, scenario summaries and provenance JSON live under
+`artifacts/diag-audit`; raw logs are not committed because they include
+machine-local paths and environment details. The code/test source used in
+these runs is retained in this change; binaries were built before the
+implementation commit, not by CI.
+
+### Actual text demonstration
+
+Excerpts from the real packed MTP synchronous-flush runs, preserving their
+timestamps and message text:
+
+Before:
+
+```text
+[17:59:48.329 Framework - INFORMATION] Synchronous message: <markup> "quotes" λ
+2026-11-30T17:59:48.3292217+00:00 Framework INFORMATION Asynchronous message: <markup> "quotes" λ
+```
+
+After:
+
+```text
+2026-11-30T18:17:07.9401979+00:00 Framework INFORMATION Synchronous message: <markup> "quotes" λ
+2026-11-30T18:17:07.9403708+00:00 Framework INFORMATION Asynchronous message: <markup> "quotes" λ
+```
+
+The new startup-failure record is followed by the normal exception-detail
+separator, `System.IO.FileNotFoundException`, the missing configuration path,
+and its stack. This was absent in the original file. A text transcript is
+clearer than a screenshot for this plain-text file contract. Record structure,
+ordering, markup/quote/Unicode preservation and multiline exception contents
+were inspected; no terminal viewport/layout behavior is being claimed.
+
+## Open questions
+
+No downstream enablement or temporary flag is required. Target `main`; no
+servicing/backport is proposed without evidence that a supported release needs
+these diagnostic improvements. Linux/macOS, browser/WASI, CI for the final
+commit, and simultaneous startup/log-sink failure injection were not executed.
+There is no external protocol change, multi-module aggregation change, or
+downstream package rollout to enable; ordinary package release remains owned
+by the TestFx maintainers.

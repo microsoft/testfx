@@ -171,7 +171,35 @@ internal sealed class TestApplicationBuilder : IArtifactPostProcessingApplicatio
             throw new InvalidOperationException(PlatformResources.TestApplicationBuilderApplicationAlreadyRegistered);
         }
 
-        _host = await _testHostBuilder.BuildAsync(_loggingState, _testApplicationOptions, _unhandledExceptionsHandler, _createBuilderStart).ConfigureAwait(false);
+        try
+        {
+            _host = await _testHostBuilder.BuildAsync(_loggingState, _testApplicationOptions, _unhandledExceptionsHandler, _createBuilderStart).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            if (_loggingState.FileLoggerProvider is { } fileLoggerProvider)
+            {
+                try
+                {
+                    try
+                    {
+                        await fileLoggerProvider.CreateLogger(typeof(TestApplicationBuilder).FullName!)
+                            .LogErrorAsync("Test application build failed.", exception).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        // No application owns the logger when construction fails.
+                        await DisposeHelper.DisposeAsync(fileLoggerProvider).ConfigureAwait(false);
+                    }
+                }
+                catch (Exception diagnosticException)
+                {
+                    throw new AggregateException(exception, diagnosticException);
+                }
+            }
+
+            throw;
+        }
 
         return new TestApplication(_host);
     }
