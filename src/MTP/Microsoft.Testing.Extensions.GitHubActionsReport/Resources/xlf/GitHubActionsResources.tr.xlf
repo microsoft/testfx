@@ -219,7 +219,7 @@
       </trans-unit>
       <trans-unit id="HistoryFailureContextRuns">
         <source>Historical context: failed {0} and flaked {1} of {2} prior run attempts within the latest {3} run attempts and {4}-day history window.</source>
-        <target state="new">Historical context: failed {0} and flaked {1} of {2} prior run attempts within the latest {3} run attempts and {4}-day history window.</target>
+        <target state="translated">Tarihsel bağlam: Son {3} çalıştırma denemesi ve {4} günlük geçmiş penceresi kapsamındaki {2} önceki çalıştırma denemesinin {0} tanesi başarısız ve {1} tanesi kararsızdı.</target>
         <note>{0} is the failure count, {1} is the flaky count, {2} is the total prior run-attempt count, {3} is the maximum recent run-attempt count, and {4} is the history window in days.</note>
       </trans-unit>
       <trans-unit id="HistoryFlakyContext">
@@ -229,7 +229,7 @@
       </trans-unit>
       <trans-unit id="HistoryFlakyContextRuns">
         <source>Historical context: flaked {0} of {1} prior run attempts within the latest {2} run attempts and {3}-day history window.</source>
-        <target state="new">Historical context: flaked {0} of {1} prior run attempts within the latest {2} run attempts and {3}-day history window.</target>
+        <target state="translated">Tarihsel bağlam: Son {2} çalıştırma denemesi ve {3} günlük geçmiş penceresi kapsamındaki {0} / {1} önceki çalıştırma denemesi kararsızdı.</target>
         <note>{0} is the flaky count, {1} is the total prior run-attempt count, {2} is the maximum recent run-attempt count, and {3} is the history window in days.</note>
       </trans-unit>
       <trans-unit id="HistoryLoadFailedWarning">
@@ -249,7 +249,7 @@
       </trans-unit>
       <trans-unit id="HistoryRegressionContextRuns">
         <source>Historical context: passed all {0} prior run attempts within the latest {1} run attempts and {2}-day history window.</source>
-        <target state="new">Historical context: passed all {0} prior run attempts within the latest {1} run attempts and {2}-day history window.</target>
+        <target state="translated">Tarihsel bağlam: Son {1} çalıştırma denemesi ve {2} günlük geçmiş penceresi kapsamındaki {0} önceki çalıştırma denemesinin tümü başarılı oldu.</target>
         <note>{0} is the total prior run-attempt count, {1} is the maximum recent run-attempt count, and {2} is the history window in days.</note>
       </trans-unit>
       <trans-unit id="HistoryWindowOptionDescription">
@@ -264,12 +264,12 @@
       </trans-unit>
       <trans-unit id="HistoryWindowRunsOptionDescription">
         <source>Limit flaky-test context to the most recent 1-1000 run attempts within the day-based history window. By default, use all retained attempts. Requires '--report-gh-history'.</source>
-        <target state="new">Limit flaky-test context to the most recent 1-1000 run attempts within the day-based history window. By default, use all retained attempts. Requires '--report-gh-history'.</target>
+        <target state="translated">Kararsız test bağlamını, gün bazlı geçmiş penceresi içindeki en son 1-1000 çalıştırma denemesiyle sınırlayın. Varsayılan olarak saklanan tüm denemeleri kullanın. '--report-gh-history' gerektirir.</target>
         <note>{Locked="--report-gh-history"}</note>
       </trans-unit>
       <trans-unit id="HistoryWindowRunsRequiresHistory">
         <source>The '--report-gh-history-window-runs' option requires '--report-gh-history' to be specified.</source>
-        <target state="new">The '--report-gh-history-window-runs' option requires '--report-gh-history' to be specified.</target>
+        <target state="translated">'--report-gh-history-window-runs' seçeneği için '--report-gh-history' belirtilmelidir.</target>
         <note>{Locked="--report-gh-history-window-runs"}{Locked="'--report-gh-history'"}</note>
       </trans-unit>
       <trans-unit id="HistoryWriteFailedWarning">
@@ -294,7 +294,7 @@
       </trans-unit>
       <trans-unit id="InvalidHistoryWindowRuns">
         <source>Invalid GitHub Actions test history run window '{0}'. Specify a whole number of run attempts from 1 through 1000.</source>
-        <target state="new">Invalid GitHub Actions test history run window '{0}'. Specify a whole number of run attempts from 1 through 1000.</target>
+        <target state="translated">Geçersiz GitHub Actions test geçmişi çalıştırma aralığı '{0}'. 1 ile 1000 arasında bir tam sayı olarak çalıştırma denemesi sayısı belirtin.</target>
         <note>{0} is the invalid run window.</note>
       </trans-unit>
       <trans-unit id="InvalidOnOffValue">

@@ -342,32 +342,32 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="CombinatorialDataShouldBeValidDescription">
         <source>Combinatorial test parameters need an unambiguous value provider or a supported inferred type, and built-in providers require valid configuration.</source>
-        <target state="new">Combinatorial test parameters need an unambiguous value provider or a supported inferred type, and built-in providers require valid configuration.</target>
+        <target state="translated">Параметрам комбинаторного теста требуется однозначный поставщик значений или поддерживаемый выведенный тип. Встроенные поставщики требуют допустимой конфигурации.</target>
         <note />
       </trans-unit>
       <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_InvalidRandom">
         <source>CombinatorialRandomData requires a positive Count and ordered bounds containing at least Count values</source>
-        <target state="new">CombinatorialRandomData requires a positive Count and ordered bounds containing at least Count values</target>
+        <target state="translated">CombinatorialRandomData требует положительного значения Count и упорядоченных границ, содержащих не менее Count значений</target>
         <note>{Locked="CombinatorialRandomData"}{Locked="Count"}</note>
       </trans-unit>
       <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_InvalidRange">
         <source>CombinatorialRange arguments must define a valid non-empty range</source>
-        <target state="new">CombinatorialRange arguments must define a valid non-empty range</target>
+        <target state="translated">Аргументы CombinatorialRange должны определять допустимый непустой диапазон</target>
         <note>{Locked="CombinatorialRange"}</note>
       </trans-unit>
       <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_MultipleProviders">
         <source>Parameter '{0}' has multiple combinatorial value providers</source>
-        <target state="new">Parameter '{0}' has multiple combinatorial value providers</target>
+        <target state="translated">У параметра "{0}" несколько поставщиков комбинаторных значений</target>
         <note>{0} is the parameter name.</note>
       </trans-unit>
       <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_UnsupportedType">
         <source>Cannot infer combinatorial values for parameter '{0}' of type '{1}'</source>
-        <target state="new">Cannot infer combinatorial values for parameter '{0}' of type '{1}'</target>
+        <target state="translated">Не удается получить комбинаторные значения для параметра '{0}' типа '{1}'</target>
         <note>{0} is the parameter name. {1} is the parameter type.</note>
       </trans-unit>
       <trans-unit id="CombinatorialDataShouldBeValidTitle">
         <source>Combinatorial test data should be valid</source>
-        <target state="new">Combinatorial test data should be valid</target>
+        <target state="translated">Комбинаторные тестовые данные должны быть допустимыми</target>
         <note />
       </trans-unit>
       <trans-unit id="ConflictingDataRowDisplayNamesDescription">
@@ -892,7 +892,7 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="PreferAsyncAssertionDescription_WithAsyncVoid">
         <source>When verifying exceptions from asynchronous code, use the async assertion methods instead of passing an async void delegate or blocking the asynchronous operation with GetAwaiter().GetResult().</source>
-        <target state="new">When verifying exceptions from asynchronous code, use the async assertion methods instead of passing an async void delegate or blocking the asynchronous operation with GetAwaiter().GetResult().</target>
+        <target state="translated">При проверке исключений в асинхронном коде используйте методы асинхронных утверждений вместо передачи делегата async void или блокировки асинхронной операции с помощью GetAwaiter().GetResult().</target>
         <note>{Locked="GetAwaiter().GetResult()"}{Locked="async void"}</note>
       </trans-unit>
       <trans-unit id="PreferAsyncAssertionMessageFormat">
@@ -902,7 +902,7 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="PreferAsyncAssertionMessageFormat_AsyncVoid">
         <source>Use 'Assert.{0}' instead of passing an async void delegate to 'Assert.{1}'</source>
-        <target state="new">Use 'Assert.{0}' instead of passing an async void delegate to 'Assert.{1}'</target>
+        <target state="translated">Используйте "Assert.{0}" вместо передачи делегата async void в "Assert.{1}"</target>
         <note>{0} is the async assert method name. {1} is the synchronous assert method name. {Locked="Assert"}{Locked="async void"}</note>
       </trans-unit>
       <trans-unit id="PreferAsyncAssertionTitle">
@@ -1112,27 +1112,27 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="TestAttributeValuesShouldBeValidDescription">
         <source>Timeout, retry, and expected-duration attributes require valid values when used by a test or fixture.</source>
-        <target state="new">Timeout, retry, and expected-duration attributes require valid values when used by a test or fixture.</target>
+        <target state="translated">Атрибуты времени ожидания, повторных попыток и ожидаемой продолжительности требуют допустимых значений при использовании в тесте или средстве тестирования.</target>
         <note />
       </trans-unit>
       <trans-unit id="TestAttributeValuesShouldBeValidMessageFormat_Backoff">
         <source>The Retry.BackoffType value is not defined</source>
-        <target state="new">The Retry.BackoffType value is not defined</target>
+        <target state="translated">Значение Retry.BackoffType не определено</target>
         <note>{Locked="Retry.BackoffType"}</note>
       </trans-unit>
       <trans-unit id="TestAttributeValuesShouldBeValidMessageFormat_Delay">
         <source>MillisecondsDelayBetweenRetries must be -1 or greater</source>
-        <target state="new">MillisecondsDelayBetweenRetries must be -1 or greater</target>
+        <target state="translated">Значение MillisecondsDelayBetweenRetries должно быть не меньше -1</target>
         <note>{Locked="MillisecondsDelayBetweenRetries"}</note>
       </trans-unit>
       <trans-unit id="TestAttributeValuesShouldBeValidMessageFormat_Positive">
         <source>'{0}' requires a positive '{1}' value</source>
-        <target state="new">'{0}' requires a positive '{1}' value</target>
+        <target state="translated">Для "{0}" требуется положительное значение "{1}"</target>
         <note>{0} is the attribute type name. {1} is the constructor parameter name.</note>
       </trans-unit>
       <trans-unit id="TestAttributeValuesShouldBeValidTitle">
         <source>Test attribute values should be valid</source>
-        <target state="new">Test attribute values should be valid</target>
+        <target state="translated">Значения тестовых атрибутов должны быть допустимыми</target>
         <note />
       </trans-unit>
       <trans-unit id="TestClassAttributeShouldNotBeAppliedToAbstractClassDescription">
@@ -1165,10 +1165,10 @@ The type declaring these methods should also respect the following rules:
 - it should be 'public' (or 'internal' if '[assembly: DiscoverInternals]' attribute is set)
 - it should not be 'static' (except if it contains only 'AssemblyInitialize' and/or 'AssemblyCleanup' methods)
 - it should not be an open generic type unless it is abstract.</source>
-        <target state="new">Test classes, classes marked with the '[TestClass]' attribute, should respect the following layout to be considered valid by MSTest:
-- it should be 'public' (or 'internal' if '[assembly: DiscoverInternals]' attribute is set)
-- it should not be 'static' (except if it contains only 'AssemblyInitialize' and/or 'AssemblyCleanup' methods)
-- it should not be an open generic type unless it is abstract.</target>
+        <target state="translated">В тестовых классах (с атрибутом "[TestClass]") должна быть следующая структура, чтобы эти классы считались допустимыми для MSTest:
+– должно быть присвоено значение "public" (или "internal", если задан атрибут "[assembly: DiscoverInternals]")
+– не должны быть статическими ("static") кроме случаев, когда содержат только методы "AssemblyInitialize" и "AssemblyCleanup"
+– не должны быть открытым универсальным типом, за исключением абстрактных типов.</target>
         <note>{Locked="AssemblyInitialize"}{Locked="AssemblyCleanup"}{Locked="[TestClass]"}{Locked="MSTest"}{Locked="public"}{Locked="internal"}{Locked="static"}</note>
       </trans-unit>
       <trans-unit id="TestClassShouldBeValidMessageFormat">
@@ -1178,7 +1178,7 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="TestClassShouldBeValidMessageFormat_OpenGeneric">
         <source>Test class '{0}' cannot be an open generic type</source>
-        <target state="new">Test class '{0}' cannot be an open generic type</target>
+        <target state="translated">Класс тестов "{0}" не может быть открытым универсальным типом</target>
         <note>{0} is the test class name.</note>
       </trans-unit>
       <trans-unit id="TestContextShouldBeValidMessageFormat">
@@ -1298,7 +1298,7 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="UseAttributeOnTestMethodAnalyzerFixtureMessageFormat">
         <source>[{0}] has no effect on fixture methods; coordinate all affected tests or synchronize the fixture explicitly</source>
-        <target state="new">[{0}] has no effect on fixture methods; coordinate all affected tests or synchronize the fixture explicitly</target>
+        <target state="translated">[{0}] не влияет на методы средства тестирования. Скоординируйте все затронутые тесты или явно синхронизируйте средство тестирования</target>
         <note>{0} is the attribute name without brackets.</note>
       </trans-unit>
       <trans-unit id="UseCIConditionAttributeInsteadOfEnvironmentCheckDescription">

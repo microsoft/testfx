@@ -671,47 +671,47 @@
       </trans-unit>
       <trans-unit id="InvalidShardCountOptionArgument">
         <source>The '--shard-count' option requires a positive decimal Int32 value.</source>
-        <target state="new">The '--shard-count' option requires a positive decimal Int32 value.</target>
+        <target state="translated">L’option « --shard-count » requiert une valeur décimale positive de type Int32.</target>
         <note>{Locked="--shard-count"}{Locked="Int32"}</note>
       </trans-unit>
       <trans-unit id="InvocationLifetimeCleanupFailedErrorMessage">
         <source>Invocation lifetime handler '{0}' failed after the tests ran: {1}</source>
-        <target state="new">Invocation lifetime handler '{0}' failed after the tests ran: {1}</target>
+        <target state="translated">Le gestionnaire de durée de vie de l’invocation « {0} » a échoué après l’exécution des tests : {1}</target>
         <note>{0} is the handler UID. {1} is the exception message.</note>
       </trans-unit>
       <trans-unit id="InvocationLifetimeCleanupNotRequestedErrorMessage">
         <source>dotnet test did not request the invocation lifetime cleanup. The handlers were cleaned up with the result of this test module.</source>
-        <target state="new">dotnet test did not request the invocation lifetime cleanup. The handlers were cleaned up with the result of this test module.</target>
+        <target state="translated">Le dotnet test n’a pas demandé le nettoyage de la durée de vie de l’invocation. Les gestionnaires ont été nettoyés avec le résultat de ce module de test.</target>
         <note>{Locked="dotnet test"}</note>
       </trans-unit>
       <trans-unit id="InvocationLifetimeCoordinationFailedErrorMessage">
         <source>Coordinating the invocation lifetime handlers with dotnet test failed: {0}</source>
-        <target state="new">Coordinating the invocation lifetime handlers with dotnet test failed: {0}</target>
+        <target state="translated">La coordination des gestionnaires de durée de vie de l’invocation avec le dotnet test a échoué : {0}</target>
         <note>{0} is the exception message. {Locked="dotnet test"}</note>
       </trans-unit>
       <trans-unit id="InvocationLifetimeHandlerNotCoordinatedWarningMessage">
         <source>Invocation lifetime handler '{0}' is not coordinated by dotnet test for this invocation and runs for this test module.</source>
-        <target state="new">Invocation lifetime handler '{0}' is not coordinated by dotnet test for this invocation and runs for this test module.</target>
+        <target state="translated">Le gestionnaire de durée de vie de l’invocation « {0} » n’est pas coordonné par le dotnet test pour cette invocation et s’exécute pendant ce module de test.</target>
         <note>{0} is the handler UID. {Locked="dotnet test"}</note>
       </trans-unit>
       <trans-unit id="InvocationLifetimeInvalidEnvironmentVariableName">
         <source>The environment variable name '{0}' is invalid. A name cannot be blank, cannot contain '=' or a null character, and cannot start with the reserved prefix '{1}'.</source>
-        <target state="new">The environment variable name '{0}' is invalid. A name cannot be blank, cannot contain '=' or a null character, and cannot start with the reserved prefix '{1}'.</target>
+        <target state="translated">Le nom de la variable d’environnement '{0}' n’est pas valide. Un nom ne peut pas être vide, ne peut pas contenir « = » ou un caractère Null, et ne peut pas commencer par le préfixe réservé '{1}'.</target>
         <note>{0} is the environment variable name. {1} is the reserved prefix.</note>
       </trans-unit>
       <trans-unit id="InvocationLifetimeServerRequestCleanupFailedErrorMessage">
         <source>Invocation lifetime cleanup failed for the server request; see the server output for details.</source>
-        <target state="new">Invocation lifetime cleanup failed for the server request; see the server output for details.</target>
+        <target state="translated">Le nettoyage de la durée de vie de l’invocation a échoué pour la requête du serveur. Consultez la sortie du serveur pour plus d’informations.</target>
         <note />
       </trans-unit>
       <trans-unit id="InvocationLifetimeServerRequestSetupFailedErrorMessage">
         <source>Invocation lifetime setup failed for the server request; see the server output for details.</source>
-        <target state="new">Invocation lifetime setup failed for the server request; see the server output for details.</target>
+        <target state="translated">La configuration de la durée de vie de l’invocation a échoué pour la requête du serveur. Consultez la sortie du serveur pour plus d’informations.</target>
         <note />
       </trans-unit>
       <trans-unit id="InvocationLifetimeSetupFailedErrorMessage">
         <source>Invocation lifetime handler '{0}' failed before the tests ran, so no test ran: {1}</source>
-        <target state="new">Invocation lifetime handler '{0}' failed before the tests ran, so no test ran: {1}</target>
+        <target state="translated">Le gestionnaire de durée de vie de l’invocation « {0} » a échoué avant l’exécution des tests. Aucun test n’a donc été exécuté : {1}</target>
         <note>{0} is the handler UID. {1} is the exception message.</note>
       </trans-unit>
       <trans-unit id="JsonCommandLineOptionDefaultMustHaveValueErrorMessage">
@@ -1244,17 +1244,17 @@ Les valeurs valides sont « allow-skipped » (la valeur par défaut), qui comp
       </trans-unit>
       <trans-unit id="ShardCountAndPartitionAreExclusive">
         <source>The '--shard-count' and '--partition' options cannot be used together.</source>
-        <target state="new">The '--shard-count' and '--partition' options cannot be used together.</target>
+        <target state="translated">Les options « --shard-count » et « --partition » ne peuvent pas être utilisées ensemble.</target>
         <note>{Locked="--shard-count"}{Locked="--partition"}</note>
       </trans-unit>
       <trans-unit id="ShardCountOptionDescription">
         <source>Split the tests into the specified number of shards and run each shard in a separate local process, keeping test classes and dependencies together.</source>
-        <target state="new">Split the tests into the specified number of shards and run each shard in a separate local process, keeping test classes and dependencies together.</target>
+        <target state="translated">Répartissez les tests entre le nombre spécifié de partitions et exécutez chaque partition dans un processus local distinct, en conservant ensemble les classes de test et leurs dépendances.</target>
         <note />
       </trans-unit>
       <trans-unit id="ShardCountUnsupportedMode">
         <source>The '--shard-count' option requires .NET 10 or later and local process execution without hot reload, a custom test-host launcher, JSON-RPC server mode, WebAssembly, iOS, or tvOS.</source>
-        <target state="new">The '--shard-count' option requires .NET 10 or later and local process execution without hot reload, a custom test-host launcher, JSON-RPC server mode, WebAssembly, iOS, or tvOS.</target>
+        <target state="translated">L’option « --shard-count » requiert .NET 10 ou version ultérieure, ainsi que l’exécution d’un processus local sans rechargement à chaud, un lanceur d’hôte de test personnalisé, le mode serveur JSON-RPC, WebAssembly, iOS ou tvOS.</target>
         <note>{Locked="--shard-count"}{Locked="JSON-RPC"}{Locked="WebAssembly"}</note>
       </trans-unit>
       <trans-unit id="ShutdownProgressStillWaitingPrefix">

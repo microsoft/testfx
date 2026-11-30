@@ -355,12 +355,12 @@ ma ha ricevuto {4} argomento/i, con tipi '{5}'.</target>
       </trans-unit>
       <trans-unit id="PreloadReferencedAssembliesNotSupported">
         <source>'PreloadReferencedAssemblies' is not supported on this runtime (for example Native AOT or UWP) and is ignored.</source>
-        <target state="new">'PreloadReferencedAssemblies' is not supported on this runtime (for example Native AOT or UWP) and is ignored.</target>
+        <target state="translated">'PreloadReferencedAssemblies' non è supportato in questo runtime, ad esempio AOT nativo o UWP, e viene ignorato.</target>
         <note>{Locked="PreloadReferencedAssemblies"}</note>
       </trans-unit>
       <trans-unit id="PreloadReferencedAssembliesSummary">
         <source>Preloaded {0} referenced assemblies before running tests. {1} could not be loaded.</source>
-        <target state="new">Preloaded {0} referenced assemblies before running tests. {1} could not be loaded.</target>
+        <target state="translated">Assembly di riferimento {0} precaricati prima dell'esecuzione dei test. Impossibile caricare {1}.</target>
         <note>{0} is the number of assemblies that were loaded. {1} is the number of referenced assemblies that could not be loaded.</note>
       </trans-unit>
       <trans-unit id="RandomTestOrderAndOrderTestsByNameInClassConflict">
