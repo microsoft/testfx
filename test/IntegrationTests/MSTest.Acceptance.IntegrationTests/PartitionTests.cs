@@ -30,6 +30,14 @@ public sealed class PartitionTests : AcceptanceTestBase<PartitionTests.TestAsset
     private static readonly string[] Baseline = [$"{Checkout}.Keep", $"{Checkout}.Other", $"{Cart}.Keep", $"{Cart}.Other", Coffee];
     private static readonly string[] DependencyTests = [$"{Checkout}.Prepare", $"{Checkout}.Other", $"{Cart}.Buy", $"{Cart}.Other"];
 
+    // Cancellation stops the readers immediately; allow for process startup, JIT, and teardown on loaded agents.
+    private static readonly TimeSpan CanceledParentExitLimit = TimeSpan.FromSeconds(15);
+
+    // Without cancellation the orchestrator waits 30 seconds for the inherited pipes to drain, then the drain
+    // TimeoutException escapes the asset's Main. Unhandled-exception teardown (crash reporting on macOS) can
+    // take well over 15 seconds, so leave a generous allowance on top of the drain timeout.
+    private static readonly TimeSpan DrainTimeoutParentExitLimit = TimeSpan.FromSeconds(30 + 60);
+
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
@@ -482,7 +490,7 @@ public sealed class PartitionTests : AcceptanceTestBase<PartitionTests.TestAsset
         Process? child = null;
         Process? grandchild = null;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
-        deadline.CancelAfter(TimeSpan.FromMinutes(1));
+        deadline.CancelAfter(TimeSpan.FromMinutes(3));
         try
         {
             string marker = Path.Combine(run.Path, "Checkout.Keep");
@@ -502,7 +510,7 @@ public sealed class PartitionTests : AcceptanceTestBase<PartitionTests.TestAsset
             }
 
             Task exited = parent.WaitForExitAsync(deadline.Token);
-            Assert.AreSame(exited, await Task.WhenAny(exited, Task.Delay(TimeSpan.FromSeconds(cancel ? 15 : 45), deadline.Token)),
+            Assert.AreSame(exited, await Task.WhenAny(exited, Task.Delay(cancel ? CanceledParentExitLimit : DrainTimeoutParentExitLimit, deadline.Token)),
                 "Readers must stop even when a descendant retains inherited output handles.");
             await exited;
             if (cancel)
