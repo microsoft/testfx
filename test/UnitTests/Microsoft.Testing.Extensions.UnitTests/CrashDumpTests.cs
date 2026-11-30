@@ -581,18 +581,18 @@ public sealed class CrashDumpTests
     public void BuildDumpFileNameRegex_LiteralGlobMetacharactersInName_DoesNotOverMatch()
     {
         Regex regex = CrashDumpProcessLifetimeHandler.BuildDumpFileNameRegex("my*dump_%p.dmp");
-        Assert.IsTrue(regex.IsMatch("my*dump_123.dmp"), "Literal '*' must be matched literally.");
-        Assert.IsFalse(regex.IsMatch("myXYZdump_123.dmp"), "Literal '*' must not act as a wildcard.");
-        Assert.IsFalse(regex.IsMatch("mydump_123.dmp"), "Literal '*' must require at least the '*' character to be present.");
+        Assert.MatchesRegex(regex, "my*dump_123.dmp", "Literal '*' must be matched literally.");
+        Assert.DoesNotMatchRegex(regex, "myXYZdump_123.dmp", "Literal '*' must not act as a wildcard.");
+        Assert.DoesNotMatchRegex(regex, "mydump_123.dmp", "Literal '*' must require at least the '*' character to be present.");
     }
 
     [TestMethod]
     public void BuildDumpFileNameRegex_LiteralPercentInName_DoesNotOverMatch()
     {
         Regex regex = CrashDumpProcessLifetimeHandler.BuildDumpFileNameRegex("My%%App_%p.dmp");
-        Assert.IsTrue(regex.IsMatch("My%App_123.dmp"), "Literal '%' must be matched literally.");
-        Assert.IsFalse(regex.IsMatch("MyApp_123.dmp"), "Literal '%' must require the '%' character to be present.");
-        Assert.IsFalse(regex.IsMatch("MyXApp_123.dmp"), "Literal '%' must not be treated as a wildcard.");
+        Assert.MatchesRegex(regex, "My%App_123.dmp", "Literal '%' must be matched literally.");
+        Assert.DoesNotMatchRegex(regex, "MyApp_123.dmp", "Literal '%' must require the '%' character to be present.");
+        Assert.DoesNotMatchRegex(regex, "MyXApp_123.dmp", "Literal '%' must not be treated as a wildcard.");
     }
 
     [TestMethod]

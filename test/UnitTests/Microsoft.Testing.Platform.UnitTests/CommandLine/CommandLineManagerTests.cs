@@ -69,7 +69,7 @@ public sealed class CommandLineManagerTests
         Assert.AreEqual(1, provider.InitializeCalls);
         ICommandLineOptionsProvider registered = Assert.ContainsSingle(handler.ExtensionsCommandLineOptionsProviders);
         Assert.AreEqual("enabled", registered.Uid);
-        Assert.IsFalse(registered is IToolCommandLineOptionsProvider);
+        Assert.IsNotInstanceOfType<IToolCommandLineOptionsProvider>(registered);
     }
 
     [TestMethod]
@@ -120,10 +120,10 @@ public sealed class CommandLineManagerTests
 
         ICommandLineOptionsProvider[] providers = [.. handler.ExtensionsCommandLineOptionsProviders];
         Assert.AreSequenceEqual(["first", "tool", "last"], providers.Select(p => p.Uid));
-        Assert.IsFalse(providers[0] is IToolCommandLineOptionsProvider);
-        Assert.IsTrue(providers[1] is IToolCommandLineOptionsProvider);
+        Assert.IsNotInstanceOfType<IToolCommandLineOptionsProvider>(providers[0]);
+        Assert.IsInstanceOfType<IToolCommandLineOptionsProvider>(providers[1]);
         Assert.AreEqual("tool-name", ((IToolCommandLineOptionsProvider)providers[1]).ToolName);
-        Assert.IsFalse(providers[2] is IToolCommandLineOptionsProvider);
+        Assert.IsNotInstanceOfType<IToolCommandLineOptionsProvider>(providers[2]);
     }
 
     [TestMethod]

@@ -498,7 +498,7 @@ public class TrxTests
       </Output>
     </UnitTestResult>
  ";
-        Assert.IsTrue(Regex.IsMatch(trxContent, trxContentsPattern));
+        Assert.MatchesRegex(trxContentsPattern, trxContent);
     }
 
     [TestMethod]
@@ -528,7 +528,7 @@ public class TrxTests
       </Output>
     </UnitTestResult>
  ";
-        Assert.IsTrue(Regex.IsMatch(trxContent, trxContentsPattern));
+        Assert.MatchesRegex(trxContentsPattern, trxContent);
     }
 
     [TestMethod]
@@ -632,7 +632,7 @@ public class TrxTests
       </Output>
     </UnitTestResult>
  ";
-        Assert.IsTrue(Regex.IsMatch(trxContent, trxContentsPattern));
+        Assert.MatchesRegex(trxContentsPattern, trxContent);
     }
 
     [TestMethod]
@@ -665,7 +665,7 @@ public class TrxTests
       </Output>
     </UnitTestResult>
  ";
-        Assert.IsTrue(Regex.IsMatch(trxContent, trxContentsPattern));
+        Assert.MatchesRegex(trxContentsPattern, trxContent);
     }
 
     [TestMethod]
@@ -694,7 +694,7 @@ public class TrxTests
         <TestCategoryItem TestCategory=""category1"" />
       </TestCategory>
  ";
-        Assert.IsTrue(Regex.IsMatch(trxContent, trxContentsPattern));
+        Assert.MatchesRegex(trxContentsPattern, trxContent);
     }
 
     [TestMethod]
@@ -723,7 +723,7 @@ public class TrxTests
         <TestCategoryItem TestCategory=""category1"" />
       </TestCategory>
  ";
-        Assert.IsTrue(Regex.IsMatch(trxContent, trxContentsPattern));
+        Assert.MatchesRegex(trxContentsPattern, trxContent);
     }
 
     [TestMethod]
@@ -833,7 +833,7 @@ public class TrxTests
       </ResultFiles>
     </UnitTestResult>
  ";
-        Assert.IsTrue(Regex.IsMatch(trxContent, trxContentsPattern));
+        Assert.MatchesRegex(trxContentsPattern, trxContent);
         _fileSystem.Verify(
             x => x.CopyFile(
                 It.Is<string>(source => source.EndsWith("fileName", StringComparison.Ordinal)),
@@ -938,7 +938,7 @@ public class TrxTests
       </Collector>
     </CollectorDataEntries>
  ";
-        Assert.IsTrue(Regex.IsMatch(trxContent, trxContentsPattern));
+        Assert.MatchesRegex(trxContentsPattern, trxContent);
     }
 
     [TestMethod]

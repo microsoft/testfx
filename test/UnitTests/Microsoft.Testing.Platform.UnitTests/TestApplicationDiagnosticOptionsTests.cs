@@ -48,11 +48,11 @@ public sealed class TestApplicationDiagnosticOptionsTests
         {
             (string _, string text) = await BuildAndReadLogAsync(root, ["--diagnostic", "--diagnostic-output-directory", Path.Combine(root, "diag")]);
 
-            Assert.IsTrue(Regex.IsMatch(text, @"Version: \S+"), "The informational version of the platform must be logged.");
+            Assert.MatchesRegex(@"Version: \S+", text, "The informational version of the platform must be logged.");
             Assert.DoesNotContain("Version attribute not found", text);
             Assert.Contains("Logging mode: asynchronous", text);
-            Assert.IsTrue(Regex.IsMatch(text, @"CreateBuilderAsync entry time: \d{2}:\d{2}:\d{2}\.\d{3}\r?\n"), "The entry time must use the HH:mm:ss.fff format.");
-            Assert.IsTrue(Regex.IsMatch(text, @"PID: \d+"), "The process id must be logged.");
+            Assert.MatchesRegex(@"CreateBuilderAsync entry time: \d{2}:\d{2}:\d{2}\.\d{3}\r?\n", text, "The entry time must use the HH:mm:ss.fff format.");
+            Assert.MatchesRegex(@"PID: \d+", text, "The process id must be logged.");
 #if NETCOREAPP
             Assert.Contains($"Runtime information: {RuntimeInformation.RuntimeIdentifier} - {RuntimeInformation.FrameworkDescription}", text);
             Assert.Contains($"IsDynamicCodeSupported: {RuntimeFeature.IsDynamicCodeSupported}", text);
