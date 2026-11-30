@@ -1,4 +1,38 @@
 #nullable enable
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxTool
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxTool.AgentTrxTool(Microsoft.Testing.Platform.CommandLine.ICommandLineOptions! options, Microsoft.Testing.Platform.Extensions.IExtension! extension, Microsoft.Testing.Platform.OutputDevice.IOutputDevice! outputDevice) -> void
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxTool.Name.get -> string!
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxTool.Uid.get -> string!
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxTool.Version.get -> string!
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxTool.DisplayName.get -> string!
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxTool.Description.get -> string!
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxTool.IsEnabledAsync() -> System.Threading.Tasks.Task<bool>!
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxTool.RunAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
+const Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxTool.ToolName = "agent-trx" -> string!
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxToolCommandLine
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxToolCommandLine.AgentTrxToolCommandLine(Microsoft.Testing.Platform.Extensions.IExtension! extension) -> void
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxToolCommandLine.Uid.get -> string!
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxToolCommandLine.Version.get -> string!
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxToolCommandLine.DisplayName.get -> string!
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxToolCommandLine.Description.get -> string!
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxToolCommandLine.ToolName.get -> string!
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxToolCommandLine.IsEnabledAsync() -> System.Threading.Tasks.Task<bool>!
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxToolCommandLine.GetCommandLineOptions() -> System.Collections.Generic.IReadOnlyCollection<Microsoft.Testing.Platform.Extensions.CommandLine.CommandLineOption!>!
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxToolCommandLine.ValidateOptionArgumentsAsync(Microsoft.Testing.Platform.Extensions.CommandLine.CommandLineOption! commandOption, string![]! arguments) -> System.Threading.Tasks.Task<Microsoft.Testing.Platform.Extensions.ValidationResult>!
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxToolCommandLine.ValidateCommandLineOptionsAsync(Microsoft.Testing.Platform.CommandLine.ICommandLineOptions! commandLineOptions) -> System.Threading.Tasks.Task<Microsoft.Testing.Platform.Extensions.ValidationResult>!
+const Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxToolCommandLine.InputOptionName = "input-trx" -> string!
+const Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxToolCommandLine.OutputOptionName = "output-jsonl" -> string!
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxToolFactory
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxToolFactory.AgentTrxToolFactory() -> void
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxToolFactory.Uid.get -> string!
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxToolFactory.Version.get -> string!
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxToolFactory.DisplayName.get -> string!
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxToolFactory.Description.get -> string!
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxToolFactory.IsEnabledAsync() -> System.Threading.Tasks.Task<bool>!
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxToolFactory.CreateCommandLine() -> Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxToolCommandLine!
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxToolFactory.CreateTool(Microsoft.Testing.Platform.CommandLine.ICommandLineOptions! options, Microsoft.Testing.Platform.OutputDevice.IOutputDevice! outputDevice) -> Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxTool!
+Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxProjection
+static Microsoft.Testing.Extensions.TrxReport.Abstractions.AgentTrxProjection.Write(string! inputPath, string! outputPath, System.Threading.CancellationToken cancellationToken) -> void
 const Microsoft.Testing.Platform.Helpers.EnvironmentVariableConstants.TESTINGPLATFORM_TESTHOSTORCHESTRATORCHAIN = "TESTINGPLATFORM_TESTHOSTORCHESTRATORCHAIN" -> string!
 static Microsoft.Testing.Extensions.TrxReport.Abstractions.TrxReportEngine.AddArtifactsAsync(System.IO.FileInfo! trxFile, System.Collections.Generic.Dictionary<Microsoft.Testing.Platform.Extensions.IExtension!, System.Collections.Generic.List<Microsoft.Testing.Platform.Extensions.Messages.SessionFileArtifact!>!>! artifacts, Microsoft.Testing.Platform.Helpers.IFileSystem! fileSystem, Microsoft.Testing.Platform.Helpers.IEnvironment! environment, Microsoft.Testing.Platform.Configurations.IConfiguration! configuration, Microsoft.Testing.Platform.Helpers.IClock! clock, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<string!>!>!
 Microsoft.Testing.Extensions.TrxReport.Abstractions.TrxReportGeneratorCommandLine.TrxReportGeneratorCommandLine(bool isTestHostControllerSupported, Microsoft.Testing.Platform.Helpers.IEnvironment! environment) -> void

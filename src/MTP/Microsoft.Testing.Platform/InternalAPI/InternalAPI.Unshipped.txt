@@ -353,3 +353,5 @@ Microsoft.Testing.Platform.TestHostOrchestrator.ShardingExtension.IsEnabledAsync
 Microsoft.Testing.Platform.TestHostOrchestrator.ShardingExtension.Uid.get -> string!
 Microsoft.Testing.Platform.TestHostOrchestrator.ShardingExtension.Version.get -> string!
 static Microsoft.Testing.Platform.TestHostOrchestrator.ShardingExtension.Instance.get -> Microsoft.Testing.Platform.TestHostOrchestrator.ShardingExtension!
+Microsoft.Testing.Platform.OutputDevice.JsonStringWriter.WriteBoolean(string! name, bool value) -> void
+Microsoft.Testing.Platform.OutputDevice.JsonStringWriter.WriteNumber(string! name, long value) -> void
