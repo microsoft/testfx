@@ -182,7 +182,7 @@ internal sealed class TestApplicationBuilder : IArtifactPostProcessingApplicatio
         {
             if (_loggingState.FileLoggerProvider is { } fileLoggerProvider)
             {
-                _unhandledExceptionsHandler.SetLogger(null);
+                _unhandledExceptionsHandler.ClearLogger(fileLoggerProvider);
 
                 try
                 {
@@ -191,7 +191,7 @@ internal sealed class TestApplicationBuilder : IArtifactPostProcessingApplicatio
                 }
                 catch (Exception diagnosticException) when (IsNonFatalException(diagnosticException))
                 {
-                    exception.Data[DiagnosticLogWriteFailureDataKey] = diagnosticException;
+                    TryAttachDiagnosticFailure(exception, DiagnosticLogWriteFailureDataKey, diagnosticException);
                 }
 
                 try
@@ -201,7 +201,7 @@ internal sealed class TestApplicationBuilder : IArtifactPostProcessingApplicatio
                 }
                 catch (Exception disposeException) when (IsNonFatalException(disposeException))
                 {
-                    exception.Data[DiagnosticLogDisposeFailureDataKey] = disposeException;
+                    TryAttachDiagnosticFailure(exception, DiagnosticLogDisposeFailureDataKey, disposeException);
                 }
             }
 
@@ -216,6 +216,18 @@ internal sealed class TestApplicationBuilder : IArtifactPostProcessingApplicatio
         if (_host is null && _loggingState.FileLoggerProvider is { } fileLoggerProvider)
         {
             await DisposeHelper.DisposeAsync(fileLoggerProvider).ConfigureAwait(false);
+        }
+    }
+
+    private static void TryAttachDiagnosticFailure(Exception exception, string key, Exception diagnosticException)
+    {
+        try
+        {
+            exception.Data[key] = diagnosticException;
+        }
+        catch (Exception attachmentException) when (IsNonFatalException(attachmentException))
+        {
+            // A broken or read-only Data implementation must not replace the construction failure.
         }
     }
 

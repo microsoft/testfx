@@ -282,6 +282,80 @@ clearer than a screenshot for this plain-text file contract. Record structure,
 ordering, markup/quote/Unicode preservation and multiline exception contents
 were inspected; no terminal viewport/layout behavior is being claimed.
 
+### Follow-up review: logger ownership and exception data
+
+The process-wide unhandled-exception handler can receive registrations from
+multiple builders. A failed builder must clear its own registration before
+disposing its provider, but must not clear a newer registration owned by
+another builder. The handler's existing lock must cover the ownership check as
+well as the clear. Leaving the unconditional clear can suppress diagnostics;
+unconditionally keeping the logger can use a disposed provider.
+
+An exception subclass can reject access to `Data` or reject writes to its
+dictionary. Such an attachment failure must not replace the construction
+exception or prevent diagnostic-provider disposal. Secondary failures will be
+attached when the dictionary accepts them; otherwise no reliable diagnostic
+sink remains, so the construction exception takes precedence.
+
+On the original production state `f13d6ccba034b645be79b002b09ebeec766c937c`,
+the new tests were built with
+`.\build.cmd -projects test\UnitTests\Microsoft.Testing.Platform.UnitTests\Microsoft.Testing.Platform.UnitTests.csproj -c Release -bl`
+(exit 0). The net10.0 test host was run with the two
+`BuildAsync_WhenExceptionDataIsUnavailable_PreservesConstructionExceptionAndDisposesProvider`
+and `BuildAsync_WhenAnotherProviderIsRegistered_PreservesItsUnhandledExceptionLogging`
+filters; three cases executed at 32 method-level workers, exit 2, all three
+failed at their behavioral assertions. The data cases received a
+`NotSupportedException` or `InvalidOperationException` instead of the original
+exception, and the other-provider case found no expected critical-log marker.
+The red TRX is `artifacts\tmp\DiagnosticOwnershipReview\red\review-ownership-red.trx`.
+
+The fix checks the registered category's provider by reference under the
+handler's existing lock. This avoids changing the shipped `SetLogger`
+signature and leaves another builder's logger intact. Failure to attach
+secondary exceptions is ignored only when non-fatal: the diagnostic sink is
+already failing, and replacing the construction exception would hide the
+actionable failure. Each attachment is attempted independently.
+
+The same Release unit-project build succeeded after the fix (exit 0, no
+warnings/errors). The following focused selection passed on net10.0, net11.0
+and net462 with 9 executed, 9 passed, 0 skipped per target and 32 method-level
+workers:
+
+```powershell
+$env:DOTNET_ROOT = Join-Path (Get-Location) '.dotnet'
+$f = 'FullyQualifiedName~TestApplicationBuilderDiagnosticFailureTests|FullyQualifiedName~UnhandledExceptionHandler_RealChildEventsPreserveWorkflowConsoleAndCriticalLog'
+foreach ($tfm in @('net10.0', 'net11.0', 'net462')) {
+    $p = "artifacts\bin\Microsoft.Testing.Platform.UnitTests\Release\$tfm\Microsoft.Testing.Platform.UnitTests"
+    if ($tfm -eq 'net462') {
+        & "$p.exe" --filter $f --report-trx --report-trx-filename "$tfm.trx" --results-directory artifacts\tmp\DiagnosticOwnershipReview\green
+    } else {
+        & .\.dotnet\dotnet.exe "$p.dll" --filter $f --report-trx --report-trx-filename "$tfm.trx" --results-directory artifacts\tmp\DiagnosticOwnershipReview\green
+    }
+}
+```
+
+`.\build.cmd -pack -c Release -bl` passed (exit 0). The Release/net12.0
+acceptance host was rebuilt and the existing packed lifecycle regression ran
+as follows (exit 0, one selected/executed/passed, zero skipped):
+
+```powershell
+.\.dotnet\dotnet.exe build test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests.csproj -c Release -f net12.0 --no-restore '-bl:artifacts\tmp\DiagnosticOwnershipReview\acceptance-build.binlog'
+$env:DOTNET_ROOT = Join-Path (Get-Location) '.dotnet'
+$env:Microsoft_Testing_TestInfrastructure_TempDirectory_Cleanup = '0'
+.\.dotnet\dotnet.exe artifacts\bin\Microsoft.Testing.Platform.Acceptance.IntegrationTests\Release\net12.0\Microsoft.Testing.Platform.Acceptance.IntegrationTests.dll --filter-uid 104860f7-7d5d-8153-a2e4-a3d8da41f4ab --report-trx --report-trx-filename diagnostic-lifecycle.trx --results-directory artifacts\tmp\DiagnosticOwnershipReview\acceptance
+```
+
+The package SHA-256 was
+`BF232A435D03F78D3ABC9DBF2072CB83BBCED4E80846F83F28E00B7C2C8AD579`.
+Its net11.0 member, the fresh-cache generated consumer output and the executed
+child sidecar all matched
+`9226BE5E85B899487287ED2242D0900FF2A7BC34BEB470519848857814B39ACA`.
+The generated consumer's assets file resolved `Microsoft.Testing.Platform/3.0.0-dev`
+from its run-specific package cache. The unit test covers a superseded
+registration on a real handler and verifies the other provider's log output;
+the packed child regression covers disposal of the failed builder's own
+registration. A separate packed two-builder scenario was not executed.
+
 ## Open questions
 
 No downstream enablement or temporary flag is required. Target `main`; no

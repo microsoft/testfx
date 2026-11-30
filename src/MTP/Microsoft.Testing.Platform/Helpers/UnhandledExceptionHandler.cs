@@ -29,6 +29,17 @@ internal sealed class UnhandledExceptionHandler(IEnvironment environment, IConso
         }
     }
 
+    public void ClearLogger(FileLoggerProvider provider)
+    {
+        lock (_loggerLock)
+        {
+            if (_logger is FileLoggerCategory logger && logger.IsFromProvider(provider))
+            {
+                _logger = null;
+            }
+        }
+    }
+
     private void OnCurrentDomainUnhandledException(object sender, UnhandledExceptionEventArgs e)
     {
         string prefix = $"[UnhandledExceptionHandler.OnCurrentDomainUnhandledException{(_isTestController ? "(testhost controller workflow)" : "(testhost workflow)")}]";

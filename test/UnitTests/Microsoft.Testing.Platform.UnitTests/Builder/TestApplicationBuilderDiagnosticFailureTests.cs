@@ -1,6 +1,9 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections;
+using System.Collections.ObjectModel;
+using System.Reflection;
 using System.Text;
 
 using Microsoft.Testing.Platform.Builder;
@@ -154,6 +157,100 @@ public sealed class TestApplicationBuilderDiagnosticFailureTests
         }
     }
 
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task BuildAsync_WhenExceptionDataIsUnavailable_PreservesConstructionExceptionAndDisposesProvider(bool throwOnGet)
+    {
+        UnwritableDataException constructionException = new(throwOnGet);
+        BuildFailureStream stream = new("Test application build failed.", new IOException("Diagnostic write failure."));
+        Mock<IFileStream> fileStream = new();
+        fileStream.SetupGet(x => x.Name).Returns(Path.Combine("diagnostic", "startup.diag"));
+        fileStream.SetupGet(x => x.Stream).Returns(stream);
+#if NETCOREAPP
+        fileStream.Setup(x => x.DisposeAsync()).Returns(() => new ValueTask(Task.FromException(new IOException("Diagnostic dispose failure."))));
+#else
+        fileStream.Setup(x => x.Dispose()).Throws(new IOException("Diagnostic dispose failure."));
+#endif
+        Mock<IFileStreamFactory> factory = new();
+        factory.Setup(x => x.Create(It.IsAny<string>(), It.IsAny<FileMode>(), It.IsAny<FileAccess>(), It.IsAny<FileShare>()))
+            .Returns(fileStream.Object);
+        FileLoggerProvider provider = new(
+            new FileLoggerOptions("diagnostic", "startup", "startup.diag", syncFlush: true),
+            LogLevel.Trace, true, new SystemClock(), new SystemTask(), Mock.Of<IConsole>(),
+            Mock.Of<IFileSystem>(), factory.Object);
+        TrackingUnhandledExceptionsHandler handler = new();
+        handler.SetLogger(provider.CreateLogger(nameof(TestApplicationBuilder)));
+        TestApplicationBuilder builder = new(
+            new ApplicationLoggingState(LogLevel.Trace, CommandLineParseResult.Empty, provider, isSynchronousWrite: true),
+            DateTimeOffset.UtcNow, new TestApplicationOptions { EnableTelemetry = false }, handler, [], []);
+        builder.RegisterTestFramework(_ => throw constructionException, (_, _) => Mock.Of<ITestFramework>());
+
+        UnwritableDataException actual = await Assert.ThrowsExactlyAsync<UnwritableDataException>(() => builder.BuildAsync());
+
+        Assert.AreSame(constructionException, actual);
+#if NETCOREAPP
+        fileStream.Verify(x => x.DisposeAsync(), Times.Once);
+#else
+        fileStream.Verify(x => x.Dispose(), Times.Once);
+#endif
+    }
+
+    [TestMethod]
+    public async Task BuildAsync_WhenAnotherProviderIsRegistered_PreservesItsUnhandledExceptionLogging()
+    {
+        MemoryStream otherStream = new();
+        Mock<IFileStream> otherFile = new();
+        otherFile.SetupGet(x => x.Name).Returns(Path.Combine("diagnostic", "other.diag"));
+        otherFile.SetupGet(x => x.Stream).Returns(otherStream);
+        Mock<IFileStreamFactory> otherFactory = new();
+        otherFactory.Setup(x => x.Create(It.IsAny<string>(), It.IsAny<FileMode>(), It.IsAny<FileAccess>(), It.IsAny<FileShare>()))
+            .Returns(otherFile.Object);
+        FileLoggerProvider otherProvider = new(
+            new FileLoggerOptions("diagnostic", "other", "other.diag", syncFlush: true),
+            LogLevel.Trace, true, new SystemClock(), new SystemTask(), Mock.Of<IConsole>(),
+            Mock.Of<IFileSystem>(), otherFactory.Object);
+
+        MemoryStream failedStream = new();
+        Mock<IFileStream> failedFile = new();
+        failedFile.SetupGet(x => x.Name).Returns(Path.Combine("diagnostic", "failed.diag"));
+        failedFile.SetupGet(x => x.Stream).Returns(failedStream);
+        Mock<IFileStreamFactory> failedFactory = new();
+        failedFactory.Setup(x => x.Create(It.IsAny<string>(), It.IsAny<FileMode>(), It.IsAny<FileAccess>(), It.IsAny<FileShare>()))
+            .Returns(failedFile.Object);
+        FileLoggerProvider failedProvider = new(
+            new FileLoggerOptions("diagnostic", "failed", "failed.diag", syncFlush: true),
+            LogLevel.Trace, true, new SystemClock(), new SystemTask(), Mock.Of<IConsole>(),
+            Mock.Of<IFileSystem>(), failedFactory.Object);
+        UnhandledExceptionHandler handler = new(Mock.Of<IEnvironment>(), Mock.Of<IConsole>());
+        handler.SetLogger(failedProvider.CreateLogger(nameof(TestApplicationBuilder)));
+        handler.SetLogger(otherProvider.CreateLogger(nameof(TestApplicationBuilder)));
+        TestApplicationBuilder builder = new(
+            new ApplicationLoggingState(LogLevel.Trace, CommandLineParseResult.Empty, failedProvider, isSynchronousWrite: true),
+            DateTimeOffset.UtcNow, new TestApplicationOptions { EnableTelemetry = false }, handler, [], []);
+        builder.RegisterTestFramework(_ => throw new InvalidOperationException("Construction failure."), (_, _) => Mock.Of<ITestFramework>());
+
+        try
+        {
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => builder.BuildAsync());
+            MethodInfo callback = typeof(UnhandledExceptionHandler).GetMethod("OnCurrentDomainUnhandledException", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            callback.Invoke(handler, [handler, new UnhandledExceptionEventArgs(new InvalidOperationException("other-provider-marker"), true)]);
+
+            Assert.Contains("other-provider-marker", Encoding.UTF8.GetString(otherStream.ToArray()));
+        }
+        finally
+        {
+            await DisposeHelper.DisposeAsync(otherProvider);
+        }
+    }
+
+    private sealed class UnwritableDataException(bool throwOnGet) : Exception("Capabilities factory failure.")
+    {
+        private readonly IDictionary _data = new ReadOnlyDictionary<object, object>(new Dictionary<object, object>());
+
+        public override IDictionary Data => throwOnGet ? throw new InvalidOperationException("Data is unavailable.") : _data;
+    }
+
     private sealed class TrackingUnhandledExceptionsHandler : IUnhandledExceptionsHandler
     {
         public ILogger? Logger { get; private set; }
@@ -166,6 +263,14 @@ public sealed class TestApplicationBuilderDiagnosticFailureTests
 
         public void SetLogger(ILogger? logger)
             => Logger = logger;
+
+        public void ClearLogger(FileLoggerProvider provider)
+        {
+            if (Logger is FileLoggerCategory logger && logger.IsFromProvider(provider))
+            {
+                Logger = null;
+            }
+        }
     }
 
     private sealed class BuildFailureStream(string diagnosticMessage, Exception writeException) : Stream
