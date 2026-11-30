@@ -12,6 +12,7 @@ using Microsoft.Testing.Platform.TestHost;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Extensions;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel;
+using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Helpers;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Moq;
@@ -110,6 +111,16 @@ public sealed class MSTestTestNodeConverterTests : TestContainer
         node.Properties.Any<TestMethodIdentifierProperty>().Should().BeFalse();
     }
 
+    public void ToDiscoveredTestNode_RejectsMalformedManagedNameOnEveryConversion()
+    {
+        UnitTestElement element = CreateElement(managedMethodName: "MyMethod(System.Int32");
+
+        Action convert = () => MSTestTestNodeConverter.ToDiscoveredTestNode(element, isTrxEnabled: false);
+
+        convert.Should().Throw<InvalidManagedNameException>();
+        convert.Should().Throw<InvalidManagedNameException>();
+    }
+
     public void ToDiscoveredTestNode_AddsFileLocation_WhenDeclaringFileKnown()
     {
         UnitTestElement element = CreateElement();
@@ -143,6 +154,21 @@ public sealed class MSTestTestNodeConverterTests : TestContainer
         metadata.Should().Contain(p => p.Key == "CategoryA" && p.Value == string.Empty);
         metadata.Should().Contain(p => p.Key == "CategoryB" && p.Value == string.Empty);
         metadata.Should().Contain(p => p.Key == "Owner" && p.Value == "Alice");
+    }
+
+    public void ToDiscoveredTestNode_PreservesDuplicateMetadataAndPropertyOrder()
+    {
+        UnitTestElement element = CreateElement();
+        element.TestCategory = ["A", "B", "A"];
+        element.Traits = [new TestTrait("Owner", "first"), new TestTrait("Owner", "second")];
+
+        TestNode node = MSTestTestNodeConverter.ToDiscoveredTestNode(element, isTrxEnabled: true);
+
+        node.Properties.Single<Testing.Extensions.TrxReport.Abstractions.TrxCategoriesProperty>()
+            .Categories.Should().Equal("A", "B", "A");
+        node.Properties.OfType<TestMetadataProperty>()
+            .Select(property => (property.Key, property.Value))
+            .Should().Equal(("Owner", "second"), ("Owner", "first"), ("A", string.Empty), ("B", string.Empty), ("A", string.Empty));
     }
 
     public void ToDiscoveredTestNode_AddsTrxCategories_OnlyWhenTrxEnabled()
