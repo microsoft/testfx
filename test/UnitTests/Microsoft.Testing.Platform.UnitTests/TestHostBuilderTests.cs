@@ -345,9 +345,13 @@ public sealed class TestHostBuilderTests
     }
 
 #pragma warning disable TPEXP // Invocation lifetime handlers are experimental.
+    // The invocation-lifetime tests below depend on process-wide TESTINGPLATFORM_INVOCATIONLIFETIME_* variables.
+    // Every test that builds a test host clears them, and most of those tests do not take the environment lock,
+    // so these tests must not run concurrently with any other test.
     [TestMethod]
     [DataRow(1)]
     [DataRow(3)]
+    [DoNotParallelize]
     [ResourceLock(WellKnownResources.EnvironmentVariables)]
     public async Task BuilderFilteringFailure_DisposesEveryHandlerOnceAndPreservesOriginalException(int failingIndex)
     {
@@ -410,6 +414,7 @@ public sealed class TestHostBuilderTests
     }
 
     [TestMethod]
+    [DoNotParallelize]
     [ResourceLock(WellKnownResources.EnvironmentVariables)]
     public async Task BuilderHostConstructionFailure_DisposesInvocationLifetimeHandlersWithoutCompletion()
     {
@@ -460,6 +465,7 @@ public sealed class TestHostBuilderTests
     }
 
     [TestMethod]
+    [DoNotParallelize]
     [ResourceLock(WellKnownResources.EnvironmentVariables)]
     public async Task BuilderHostConstructionFailure_PropagatesFatalHandlerDisposalException()
     {
