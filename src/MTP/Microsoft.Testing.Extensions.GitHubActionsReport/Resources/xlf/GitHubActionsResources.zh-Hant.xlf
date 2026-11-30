@@ -219,7 +219,7 @@
       </trans-unit>
       <trans-unit id="HistoryFailureContextRuns">
         <source>Historical context: failed {0} and flaked {1} of {2} prior run attempts within the latest {3} run attempts and {4}-day history window.</source>
-        <target state="new">Historical context: failed {0} and flaked {1} of {2} prior run attempts within the latest {3} run attempts and {4}-day history window.</target>
+        <target state="translated">歷史內容: 先前的執行嘗試中有 {0} 次失敗和 {1} 次不穩定 (共 {2} 次)，涵蓋最近 {3} 次執行嘗試和 {4} 天的歷程期間。</target>
         <note>{0} is the failure count, {1} is the flaky count, {2} is the total prior run-attempt count, {3} is the maximum recent run-attempt count, and {4} is the history window in days.</note>
       </trans-unit>
       <trans-unit id="HistoryFlakyContext">
@@ -229,7 +229,7 @@
       </trans-unit>
       <trans-unit id="HistoryFlakyContextRuns">
         <source>Historical context: flaked {0} of {1} prior run attempts within the latest {2} run attempts and {3}-day history window.</source>
-        <target state="new">Historical context: flaked {0} of {1} prior run attempts within the latest {2} run attempts and {3}-day history window.</target>
+        <target state="translated">歷史內容: 先前的執行嘗試中有 {0}/{1} 次不穩定，涵蓋最近 {2} 次執行嘗試和 {3} 天的歷程期間。</target>
         <note>{0} is the flaky count, {1} is the total prior run-attempt count, {2} is the maximum recent run-attempt count, and {3} is the history window in days.</note>
       </trans-unit>
       <trans-unit id="HistoryLoadFailedWarning">
@@ -249,7 +249,7 @@
       </trans-unit>
       <trans-unit id="HistoryRegressionContextRuns">
         <source>Historical context: passed all {0} prior run attempts within the latest {1} run attempts and {2}-day history window.</source>
-        <target state="new">Historical context: passed all {0} prior run attempts within the latest {1} run attempts and {2}-day history window.</target>
+        <target state="translated">歷史內容: 先前所有 {0} 次執行嘗試都已通過，涵蓋最近 {1} 次執行嘗試和 {2} 天的歷程期間。</target>
         <note>{0} is the total prior run-attempt count, {1} is the maximum recent run-attempt count, and {2} is the history window in days.</note>
       </trans-unit>
       <trans-unit id="HistoryWindowOptionDescription">
@@ -264,12 +264,12 @@
       </trans-unit>
       <trans-unit id="HistoryWindowRunsOptionDescription">
         <source>Limit flaky-test context to the most recent 1-1000 run attempts within the day-based history window. By default, use all retained attempts. Requires '--report-gh-history'.</source>
-        <target state="new">Limit flaky-test context to the most recent 1-1000 run attempts within the day-based history window. By default, use all retained attempts. Requires '--report-gh-history'.</target>
+        <target state="translated">將不穩定測試的內容限制在以天數計算的歷程期間內最近的 1-1000 次執行嘗試。預設會使用所有保留的嘗試。需要使用 '--report-gh-history'。</target>
         <note>{Locked="--report-gh-history"}</note>
       </trans-unit>
       <trans-unit id="HistoryWindowRunsRequiresHistory">
         <source>The '--report-gh-history-window-runs' option requires '--report-gh-history' to be specified.</source>
-        <target state="new">The '--report-gh-history-window-runs' option requires '--report-gh-history' to be specified.</target>
+        <target state="translated">'--report-gh-history-window-runs' 選項需要指定 '--report-gh-history'。</target>
         <note>{Locked="--report-gh-history-window-runs"}{Locked="'--report-gh-history'"}</note>
       </trans-unit>
       <trans-unit id="HistoryWriteFailedWarning">
@@ -294,7 +294,7 @@
       </trans-unit>
       <trans-unit id="InvalidHistoryWindowRuns">
         <source>Invalid GitHub Actions test history run window '{0}'. Specify a whole number of run attempts from 1 through 1000.</source>
-        <target state="new">Invalid GitHub Actions test history run window '{0}'. Specify a whole number of run attempts from 1 through 1000.</target>
+        <target state="translated">無效的 GitHub Actions 測試歷程執行視窗 '{0}'。請指定 1 到 1000 之間的整數執行嘗試次數。</target>
         <note>{0} is the invalid run window.</note>
       </trans-unit>
       <trans-unit id="InvalidOnOffValue">

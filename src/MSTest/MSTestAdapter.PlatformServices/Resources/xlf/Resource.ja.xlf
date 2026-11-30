@@ -355,12 +355,12 @@ but received {4} argument(s), with types '{5}'.</source>
       </trans-unit>
       <trans-unit id="PreloadReferencedAssembliesNotSupported">
         <source>'PreloadReferencedAssemblies' is not supported on this runtime (for example Native AOT or UWP) and is ignored.</source>
-        <target state="new">'PreloadReferencedAssemblies' is not supported on this runtime (for example Native AOT or UWP) and is ignored.</target>
+        <target state="translated">'PreloadReferencedAssemblies' は、このランタイム (ネイティブ AOT や UWP など) ではサポートされていないため、無視されます。</target>
         <note>{Locked="PreloadReferencedAssemblies"}</note>
       </trans-unit>
       <trans-unit id="PreloadReferencedAssembliesSummary">
         <source>Preloaded {0} referenced assemblies before running tests. {1} could not be loaded.</source>
-        <target state="new">Preloaded {0} referenced assemblies before running tests. {1} could not be loaded.</target>
+        <target state="translated">テストを実行する前に、{0} 参照されたアセンブリが事前に読み込まれました。{1} を読み込めませんでした。</target>
         <note>{0} is the number of assemblies that were loaded. {1} is the number of referenced assemblies that could not be loaded.</note>
       </trans-unit>
       <trans-unit id="RandomTestOrderAndOrderTestsByNameInClassConflict">

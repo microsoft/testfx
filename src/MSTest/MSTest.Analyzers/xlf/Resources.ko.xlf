@@ -342,32 +342,32 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="CombinatorialDataShouldBeValidDescription">
         <source>Combinatorial test parameters need an unambiguous value provider or a supported inferred type, and built-in providers require valid configuration.</source>
-        <target state="new">Combinatorial test parameters need an unambiguous value provider or a supported inferred type, and built-in providers require valid configuration.</target>
+        <target state="translated">조합 테스트 매개 변수에는 모호하지 않은 값 공급자 또는 지원되는 유추 형식이 필요합니다. 기본 제공 공급자를 사용하는 경우 유효한 구성을 지정해야 합니다.</target>
         <note />
       </trans-unit>
       <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_InvalidRandom">
         <source>CombinatorialRandomData requires a positive Count and ordered bounds containing at least Count values</source>
-        <target state="new">CombinatorialRandomData requires a positive Count and ordered bounds containing at least Count values</target>
+        <target state="translated">CombinatorialRandomData에는 양의 Count 및 Count 이상의 값을 포함하는 순서가 지정된 경계가 필요합니다.</target>
         <note>{Locked="CombinatorialRandomData"}{Locked="Count"}</note>
       </trans-unit>
       <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_InvalidRange">
         <source>CombinatorialRange arguments must define a valid non-empty range</source>
-        <target state="new">CombinatorialRange arguments must define a valid non-empty range</target>
+        <target state="translated">CombinatorialRange 인수는 비어 있지 않은 유효한 범위를 정의해야 함</target>
         <note>{Locked="CombinatorialRange"}</note>
       </trans-unit>
       <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_MultipleProviders">
         <source>Parameter '{0}' has multiple combinatorial value providers</source>
-        <target state="new">Parameter '{0}' has multiple combinatorial value providers</target>
+        <target state="translated">매개 변수 '{0}'에 조합 값 공급자가 여러 개 있음</target>
         <note>{0} is the parameter name.</note>
       </trans-unit>
       <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_UnsupportedType">
         <source>Cannot infer combinatorial values for parameter '{0}' of type '{1}'</source>
-        <target state="new">Cannot infer combinatorial values for parameter '{0}' of type '{1}'</target>
+        <target state="translated">'{1}' 형식의 매개 변수 '{0}'에 대한 조합 값을 유추할 수 없음</target>
         <note>{0} is the parameter name. {1} is the parameter type.</note>
       </trans-unit>
       <trans-unit id="CombinatorialDataShouldBeValidTitle">
         <source>Combinatorial test data should be valid</source>
-        <target state="new">Combinatorial test data should be valid</target>
+        <target state="translated">조합 테스트 데이터는 유효해야 함</target>
         <note />
       </trans-unit>
       <trans-unit id="ConflictingDataRowDisplayNamesDescription">
@@ -892,7 +892,7 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="PreferAsyncAssertionDescription_WithAsyncVoid">
         <source>When verifying exceptions from asynchronous code, use the async assertion methods instead of passing an async void delegate or blocking the asynchronous operation with GetAwaiter().GetResult().</source>
-        <target state="new">When verifying exceptions from asynchronous code, use the async assertion methods instead of passing an async void delegate or blocking the asynchronous operation with GetAwaiter().GetResult().</target>
+        <target state="translated">비동기 코드에서 예외를 확인할 때는 async void 대리자를 전달하거나 GetAwaiter().GetResult()를 사용해 비동기 작업을 차단하는 대신 비동기 어설션 메서드를 사용하세요.</target>
         <note>{Locked="GetAwaiter().GetResult()"}{Locked="async void"}</note>
       </trans-unit>
       <trans-unit id="PreferAsyncAssertionMessageFormat">
@@ -902,7 +902,7 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="PreferAsyncAssertionMessageFormat_AsyncVoid">
         <source>Use 'Assert.{0}' instead of passing an async void delegate to 'Assert.{1}'</source>
-        <target state="new">Use 'Assert.{0}' instead of passing an async void delegate to 'Assert.{1}'</target>
+        <target state="translated">'Assert.{1}'에 async void 대리자를 전달하는 대신 'Assert.{0}' 사용</target>
         <note>{0} is the async assert method name. {1} is the synchronous assert method name. {Locked="Assert"}{Locked="async void"}</note>
       </trans-unit>
       <trans-unit id="PreferAsyncAssertionTitle">
@@ -1112,27 +1112,27 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="TestAttributeValuesShouldBeValidDescription">
         <source>Timeout, retry, and expected-duration attributes require valid values when used by a test or fixture.</source>
-        <target state="new">Timeout, retry, and expected-duration attributes require valid values when used by a test or fixture.</target>
+        <target state="translated">테스트 또는 픽스처에서 시간 제한, 재시도 및 예상 기간 특성을 사용할 때는 유효한 값을 지정해야 합니다.</target>
         <note />
       </trans-unit>
       <trans-unit id="TestAttributeValuesShouldBeValidMessageFormat_Backoff">
         <source>The Retry.BackoffType value is not defined</source>
-        <target state="new">The Retry.BackoffType value is not defined</target>
+        <target state="translated">Retry.BackoffType 값이 정의되지 않음</target>
         <note>{Locked="Retry.BackoffType"}</note>
       </trans-unit>
       <trans-unit id="TestAttributeValuesShouldBeValidMessageFormat_Delay">
         <source>MillisecondsDelayBetweenRetries must be -1 or greater</source>
-        <target state="new">MillisecondsDelayBetweenRetries must be -1 or greater</target>
+        <target state="translated">MillisecondsDelayBetweenRetries는 -1 이상이어야 함</target>
         <note>{Locked="MillisecondsDelayBetweenRetries"}</note>
       </trans-unit>
       <trans-unit id="TestAttributeValuesShouldBeValidMessageFormat_Positive">
         <source>'{0}' requires a positive '{1}' value</source>
-        <target state="new">'{0}' requires a positive '{1}' value</target>
+        <target state="translated">'{0}'에는 양수 '{1}' 값이 필요함</target>
         <note>{0} is the attribute type name. {1} is the constructor parameter name.</note>
       </trans-unit>
       <trans-unit id="TestAttributeValuesShouldBeValidTitle">
         <source>Test attribute values should be valid</source>
-        <target state="new">Test attribute values should be valid</target>
+        <target state="translated">테스트 특성 값은 유효해야 함</target>
         <note />
       </trans-unit>
       <trans-unit id="TestClassAttributeShouldNotBeAppliedToAbstractClassDescription">
@@ -1165,10 +1165,10 @@ The type declaring these methods should also respect the following rules:
 - it should be 'public' (or 'internal' if '[assembly: DiscoverInternals]' attribute is set)
 - it should not be 'static' (except if it contains only 'AssemblyInitialize' and/or 'AssemblyCleanup' methods)
 - it should not be an open generic type unless it is abstract.</source>
-        <target state="new">Test classes, classes marked with the '[TestClass]' attribute, should respect the following layout to be considered valid by MSTest:
-- it should be 'public' (or 'internal' if '[assembly: DiscoverInternals]' attribute is set)
-- it should not be 'static' (except if it contains only 'AssemblyInitialize' and/or 'AssemblyCleanup' methods)
-- it should not be an open generic type unless it is abstract.</target>
+        <target state="translated">'[TestClass]' 특성으로 표시된 클래스인 테스트 클래스는 MSTest에서 유효하다고 간주하려면 다음 레이아웃을 준수해야 합니다.
+- 'public'(혹은 '[assembly: DiscoverInternals]' 특성이 설정된 경우 'internal')이어야 합니다.
+- 'static'이 아니어야 합니다('AssemblyInitialize' 및/또는 'AssemblyCleanup' 메서드만 포함된 경우 제외).
+- 추상 형식이 아닌 경우 개방형 제네릭 형식이어서는 안 됩니다.</target>
         <note>{Locked="AssemblyInitialize"}{Locked="AssemblyCleanup"}{Locked="[TestClass]"}{Locked="MSTest"}{Locked="public"}{Locked="internal"}{Locked="static"}</note>
       </trans-unit>
       <trans-unit id="TestClassShouldBeValidMessageFormat">
@@ -1178,7 +1178,7 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="TestClassShouldBeValidMessageFormat_OpenGeneric">
         <source>Test class '{0}' cannot be an open generic type</source>
-        <target state="new">Test class '{0}' cannot be an open generic type</target>
+        <target state="translated">테스트 클래스 '{0}'은(는) 개방형 제네릭 형식일 수 없음</target>
         <note>{0} is the test class name.</note>
       </trans-unit>
       <trans-unit id="TestContextShouldBeValidMessageFormat">
@@ -1298,7 +1298,7 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="UseAttributeOnTestMethodAnalyzerFixtureMessageFormat">
         <source>[{0}] has no effect on fixture methods; coordinate all affected tests or synchronize the fixture explicitly</source>
-        <target state="new">[{0}] has no effect on fixture methods; coordinate all affected tests or synchronize the fixture explicitly</target>
+        <target state="translated">[{0}]은(는) 픽스처 메서드에 영향을 주지 않으므로 영향을 받는 모든 테스트를 조정하거나 픽스처를 명시적으로 동기화해야 함</target>
         <note>{0} is the attribute name without brackets.</note>
       </trans-unit>
       <trans-unit id="UseCIConditionAttributeInsteadOfEnvironmentCheckDescription">

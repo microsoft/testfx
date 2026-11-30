@@ -671,47 +671,47 @@
       </trans-unit>
       <trans-unit id="InvalidShardCountOptionArgument">
         <source>The '--shard-count' option requires a positive decimal Int32 value.</source>
-        <target state="new">The '--shard-count' option requires a positive decimal Int32 value.</target>
+        <target state="translated">"--shard-count" 选项需要一个正十进制 Int32 值。</target>
         <note>{Locked="--shard-count"}{Locked="Int32"}</note>
       </trans-unit>
       <trans-unit id="InvocationLifetimeCleanupFailedErrorMessage">
         <source>Invocation lifetime handler '{0}' failed after the tests ran: {1}</source>
-        <target state="new">Invocation lifetime handler '{0}' failed after the tests ran: {1}</target>
+        <target state="translated">调用生命周期处理程序“{0}”在测试运行后失败: {1}</target>
         <note>{0} is the handler UID. {1} is the exception message.</note>
       </trans-unit>
       <trans-unit id="InvocationLifetimeCleanupNotRequestedErrorMessage">
         <source>dotnet test did not request the invocation lifetime cleanup. The handlers were cleaned up with the result of this test module.</source>
-        <target state="new">dotnet test did not request the invocation lifetime cleanup. The handlers were cleaned up with the result of this test module.</target>
+        <target state="translated">dotnet test 未请求进行调用生命周期清理。处理程序已随此测试模块的结果一并清理。</target>
         <note>{Locked="dotnet test"}</note>
       </trans-unit>
       <trans-unit id="InvocationLifetimeCoordinationFailedErrorMessage">
         <source>Coordinating the invocation lifetime handlers with dotnet test failed: {0}</source>
-        <target state="new">Coordinating the invocation lifetime handlers with dotnet test failed: {0}</target>
+        <target state="translated">协调调用生命周期处理程序与 dotnet test 失败: {0}</target>
         <note>{0} is the exception message. {Locked="dotnet test"}</note>
       </trans-unit>
       <trans-unit id="InvocationLifetimeHandlerNotCoordinatedWarningMessage">
         <source>Invocation lifetime handler '{0}' is not coordinated by dotnet test for this invocation and runs for this test module.</source>
-        <target state="new">Invocation lifetime handler '{0}' is not coordinated by dotnet test for this invocation and runs for this test module.</target>
+        <target state="translated">对于此调用，dotnet test 未协调调用生命周期处理程序“{0}”，该处理程序将为此测试模块运行。</target>
         <note>{0} is the handler UID. {Locked="dotnet test"}</note>
       </trans-unit>
       <trans-unit id="InvocationLifetimeInvalidEnvironmentVariableName">
         <source>The environment variable name '{0}' is invalid. A name cannot be blank, cannot contain '=' or a null character, and cannot start with the reserved prefix '{1}'.</source>
-        <target state="new">The environment variable name '{0}' is invalid. A name cannot be blank, cannot contain '=' or a null character, and cannot start with the reserved prefix '{1}'.</target>
+        <target state="translated">环境变量名 '{0}' 无效。名称不能为空，不能包含 “=” 或空字符，并且不能以保留的前缀 '{1}' 开头。</target>
         <note>{0} is the environment variable name. {1} is the reserved prefix.</note>
       </trans-unit>
       <trans-unit id="InvocationLifetimeServerRequestCleanupFailedErrorMessage">
         <source>Invocation lifetime cleanup failed for the server request; see the server output for details.</source>
-        <target state="new">Invocation lifetime cleanup failed for the server request; see the server output for details.</target>
+        <target state="translated">服务器请求的调用生命周期清理失败；有关详细信息，请参阅服务器输出。</target>
         <note />
       </trans-unit>
       <trans-unit id="InvocationLifetimeServerRequestSetupFailedErrorMessage">
         <source>Invocation lifetime setup failed for the server request; see the server output for details.</source>
-        <target state="new">Invocation lifetime setup failed for the server request; see the server output for details.</target>
+        <target state="translated">服务器请求的调用生命周期设置失败；有关详细信息，请参阅服务器输出。</target>
         <note />
       </trans-unit>
       <trans-unit id="InvocationLifetimeSetupFailedErrorMessage">
         <source>Invocation lifetime handler '{0}' failed before the tests ran, so no test ran: {1}</source>
-        <target state="new">Invocation lifetime handler '{0}' failed before the tests ran, so no test ran: {1}</target>
+        <target state="translated">调用生命周期处理程序“{0}”在测试运行前失败，因此未运行任何测试: {1}</target>
         <note>{0} is the handler UID. {1} is the exception message.</note>
       </trans-unit>
       <trans-unit id="JsonCommandLineOptionDefaultMustHaveValueErrorMessage">
@@ -1244,17 +1244,17 @@ Valid values are 'allow-skipped' (the default) which counts skipped tests as run
       </trans-unit>
       <trans-unit id="ShardCountAndPartitionAreExclusive">
         <source>The '--shard-count' and '--partition' options cannot be used together.</source>
-        <target state="new">The '--shard-count' and '--partition' options cannot be used together.</target>
+        <target state="translated">"--shard-count" 和 "--partition" 选项不能同时使用。</target>
         <note>{Locked="--shard-count"}{Locked="--partition"}</note>
       </trans-unit>
       <trans-unit id="ShardCountOptionDescription">
         <source>Split the tests into the specified number of shards and run each shard in a separate local process, keeping test classes and dependencies together.</source>
-        <target state="new">Split the tests into the specified number of shards and run each shard in a separate local process, keeping test classes and dependencies together.</target>
+        <target state="translated">将测试拆分为指定数量的分片，并在单独的本地进程中运行每个分片，同时将测试类及其依赖项放在同一分片中。</target>
         <note />
       </trans-unit>
       <trans-unit id="ShardCountUnsupportedMode">
         <source>The '--shard-count' option requires .NET 10 or later and local process execution without hot reload, a custom test-host launcher, JSON-RPC server mode, WebAssembly, iOS, or tvOS.</source>
-        <target state="new">The '--shard-count' option requires .NET 10 or later and local process execution without hot reload, a custom test-host launcher, JSON-RPC server mode, WebAssembly, iOS, or tvOS.</target>
+        <target state="translated">"--shard-count" 选项需要 .NET 10 或更高版本，并且需要在不使用热重载、自定义测试主机启动器、JSON-RPC 服务器模式、WebAssembly、iOS 或 tvOS 的情况下执行本地进程。</target>
         <note>{Locked="--shard-count"}{Locked="JSON-RPC"}{Locked="WebAssembly"}</note>
       </trans-unit>
       <trans-unit id="ShutdownProgressStillWaitingPrefix">

@@ -342,32 +342,32 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="CombinatorialDataShouldBeValidDescription">
         <source>Combinatorial test parameters need an unambiguous value provider or a supported inferred type, and built-in providers require valid configuration.</source>
-        <target state="new">Combinatorial test parameters need an unambiguous value provider or a supported inferred type, and built-in providers require valid configuration.</target>
+        <target state="translated">組合測試參數需要明確的值提供者或受支援的推斷類型，且內建提供者需要有效的設定。</target>
         <note />
       </trans-unit>
       <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_InvalidRandom">
         <source>CombinatorialRandomData requires a positive Count and ordered bounds containing at least Count values</source>
-        <target state="new">CombinatorialRandomData requires a positive Count and ordered bounds containing at least Count values</target>
+        <target state="translated">CombinatorialRandomData 需要正數的 Count，以及至少包含 Count 個值的有序界限</target>
         <note>{Locked="CombinatorialRandomData"}{Locked="Count"}</note>
       </trans-unit>
       <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_InvalidRange">
         <source>CombinatorialRange arguments must define a valid non-empty range</source>
-        <target state="new">CombinatorialRange arguments must define a valid non-empty range</target>
+        <target state="translated">CombinatorialRange 引數必須定義有效且非空的範圍</target>
         <note>{Locked="CombinatorialRange"}</note>
       </trans-unit>
       <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_MultipleProviders">
         <source>Parameter '{0}' has multiple combinatorial value providers</source>
-        <target state="new">Parameter '{0}' has multiple combinatorial value providers</target>
+        <target state="translated">參數 '{0}' 有多個組合值提供者</target>
         <note>{0} is the parameter name.</note>
       </trans-unit>
       <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_UnsupportedType">
         <source>Cannot infer combinatorial values for parameter '{0}' of type '{1}'</source>
-        <target state="new">Cannot infer combinatorial values for parameter '{0}' of type '{1}'</target>
+        <target state="translated">無法推斷類型 '{1}' 的參數 '{0}' 的組合值</target>
         <note>{0} is the parameter name. {1} is the parameter type.</note>
       </trans-unit>
       <trans-unit id="CombinatorialDataShouldBeValidTitle">
         <source>Combinatorial test data should be valid</source>
-        <target state="new">Combinatorial test data should be valid</target>
+        <target state="translated">組合測試資料應有效</target>
         <note />
       </trans-unit>
       <trans-unit id="ConflictingDataRowDisplayNamesDescription">
@@ -892,7 +892,7 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="PreferAsyncAssertionDescription_WithAsyncVoid">
         <source>When verifying exceptions from asynchronous code, use the async assertion methods instead of passing an async void delegate or blocking the asynchronous operation with GetAwaiter().GetResult().</source>
-        <target state="new">When verifying exceptions from asynchronous code, use the async assertion methods instead of passing an async void delegate or blocking the asynchronous operation with GetAwaiter().GetResult().</target>
+        <target state="translated">驗證非同步程式碼中的例外狀況時，請使用非同步判斷提示方法，而不要傳入 async void 委派，或使用 GetAwaiter().GetResult() 封鎖非同步作業。</target>
         <note>{Locked="GetAwaiter().GetResult()"}{Locked="async void"}</note>
       </trans-unit>
       <trans-unit id="PreferAsyncAssertionMessageFormat">
@@ -902,7 +902,7 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="PreferAsyncAssertionMessageFormat_AsyncVoid">
         <source>Use 'Assert.{0}' instead of passing an async void delegate to 'Assert.{1}'</source>
-        <target state="new">Use 'Assert.{0}' instead of passing an async void delegate to 'Assert.{1}'</target>
+        <target state="translated">請使用 'Assert.{0}'，不要將 async void 委派傳遞給 'Assert.{1}'</target>
         <note>{0} is the async assert method name. {1} is the synchronous assert method name. {Locked="Assert"}{Locked="async void"}</note>
       </trans-unit>
       <trans-unit id="PreferAsyncAssertionTitle">
@@ -1112,27 +1112,27 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="TestAttributeValuesShouldBeValidDescription">
         <source>Timeout, retry, and expected-duration attributes require valid values when used by a test or fixture.</source>
-        <target state="new">Timeout, retry, and expected-duration attributes require valid values when used by a test or fixture.</target>
+        <target state="translated">測試或測試裝置使用逾時、重試和預期持續時間屬性時，這些屬性必須具有有效值。</target>
         <note />
       </trans-unit>
       <trans-unit id="TestAttributeValuesShouldBeValidMessageFormat_Backoff">
         <source>The Retry.BackoffType value is not defined</source>
-        <target state="new">The Retry.BackoffType value is not defined</target>
+        <target state="translated">Retry.BackoffType 值未定義</target>
         <note>{Locked="Retry.BackoffType"}</note>
       </trans-unit>
       <trans-unit id="TestAttributeValuesShouldBeValidMessageFormat_Delay">
         <source>MillisecondsDelayBetweenRetries must be -1 or greater</source>
-        <target state="new">MillisecondsDelayBetweenRetries must be -1 or greater</target>
+        <target state="translated">MillisecondsDelayBetweenRetries 必須大於或等於 -1</target>
         <note>{Locked="MillisecondsDelayBetweenRetries"}</note>
       </trans-unit>
       <trans-unit id="TestAttributeValuesShouldBeValidMessageFormat_Positive">
         <source>'{0}' requires a positive '{1}' value</source>
-        <target state="new">'{0}' requires a positive '{1}' value</target>
+        <target state="translated">'{0}' 需要正的 '{1}' 值</target>
         <note>{0} is the attribute type name. {1} is the constructor parameter name.</note>
       </trans-unit>
       <trans-unit id="TestAttributeValuesShouldBeValidTitle">
         <source>Test attribute values should be valid</source>
-        <target state="new">Test attribute values should be valid</target>
+        <target state="translated">測試屬性值應有效</target>
         <note />
       </trans-unit>
       <trans-unit id="TestClassAttributeShouldNotBeAppliedToAbstractClassDescription">
@@ -1165,10 +1165,10 @@ The type declaring these methods should also respect the following rules:
 - it should be 'public' (or 'internal' if '[assembly: DiscoverInternals]' attribute is set)
 - it should not be 'static' (except if it contains only 'AssemblyInitialize' and/or 'AssemblyCleanup' methods)
 - it should not be an open generic type unless it is abstract.</source>
-        <target state="new">Test classes, classes marked with the '[TestClass]' attribute, should respect the following layout to be considered valid by MSTest:
-- it should be 'public' (or 'internal' if '[assembly: DiscoverInternals]' attribute is set)
-- it should not be 'static' (except if it contains only 'AssemblyInitialize' and/or 'AssemblyCleanup' methods)
-- it should not be an open generic type unless it is abstract.</target>
+        <target state="translated">測試類別 (標示為 '[TestClass]' 屬性的類別) 應該遵循下列配置，讓 MSTest 視為有效:
+- 它應該是 'public' (如果設定 '[assembly: DiscoverInternals]' 屬性，則為 'internal')
+- 它不應該是 'static' (除非其僅包含 'AssemblyInitialize' 和/或 'AssemblyCleanup' 方法)
+- 它不應該是開放式泛型類型，除非它是抽象類別。</target>
         <note>{Locked="AssemblyInitialize"}{Locked="AssemblyCleanup"}{Locked="[TestClass]"}{Locked="MSTest"}{Locked="public"}{Locked="internal"}{Locked="static"}</note>
       </trans-unit>
       <trans-unit id="TestClassShouldBeValidMessageFormat">
@@ -1178,7 +1178,7 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="TestClassShouldBeValidMessageFormat_OpenGeneric">
         <source>Test class '{0}' cannot be an open generic type</source>
-        <target state="new">Test class '{0}' cannot be an open generic type</target>
+        <target state="translated">測試類別 '{0}' 不得是開放式泛型類型</target>
         <note>{0} is the test class name.</note>
       </trans-unit>
       <trans-unit id="TestContextShouldBeValidMessageFormat">
@@ -1298,7 +1298,7 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="UseAttributeOnTestMethodAnalyzerFixtureMessageFormat">
         <source>[{0}] has no effect on fixture methods; coordinate all affected tests or synchronize the fixture explicitly</source>
-        <target state="new">[{0}] has no effect on fixture methods; coordinate all affected tests or synchronize the fixture explicitly</target>
+        <target state="translated">[{0}] 對測試裝置方法沒有作用；請協調所有受影響的測試，或明確同步處理測試裝置</target>
         <note>{0} is the attribute name without brackets.</note>
       </trans-unit>
       <trans-unit id="UseCIConditionAttributeInsteadOfEnvironmentCheckDescription">

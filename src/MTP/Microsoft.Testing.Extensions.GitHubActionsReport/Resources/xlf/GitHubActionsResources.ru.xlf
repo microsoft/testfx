@@ -219,7 +219,7 @@
       </trans-unit>
       <trans-unit id="HistoryFailureContextRuns">
         <source>Historical context: failed {0} and flaked {1} of {2} prior run attempts within the latest {3} run attempts and {4}-day history window.</source>
-        <target state="new">Historical context: failed {0} and flaked {1} of {2} prior run attempts within the latest {3} run attempts and {4}-day history window.</target>
+        <target state="translated">Исторический контекст: неудачные {0} и неудачные {1} {2} предыдущих попыток запуска в течение последних {3} попыток запуска и {4}-дневного окна журнала.</target>
         <note>{0} is the failure count, {1} is the flaky count, {2} is the total prior run-attempt count, {3} is the maximum recent run-attempt count, and {4} is the history window in days.</note>
       </trans-unit>
       <trans-unit id="HistoryFlakyContext">
@@ -229,7 +229,7 @@
       </trans-unit>
       <trans-unit id="HistoryFlakyContextRuns">
         <source>Historical context: flaked {0} of {1} prior run attempts within the latest {2} run attempts and {3}-day history window.</source>
-        <target state="new">Historical context: flaked {0} of {1} prior run attempts within the latest {2} run attempts and {3}-day history window.</target>
+        <target state="translated">Исторический контекст: нестабильными были {0} из {1} предыдущих попыток запуска в пределах последних {2} попыток запуска и {3}-дневного периода журнала.</target>
         <note>{0} is the flaky count, {1} is the total prior run-attempt count, {2} is the maximum recent run-attempt count, and {3} is the history window in days.</note>
       </trans-unit>
       <trans-unit id="HistoryLoadFailedWarning">
@@ -249,7 +249,7 @@
       </trans-unit>
       <trans-unit id="HistoryRegressionContextRuns">
         <source>Historical context: passed all {0} prior run attempts within the latest {1} run attempts and {2}-day history window.</source>
-        <target state="new">Historical context: passed all {0} prior run attempts within the latest {1} run attempts and {2}-day history window.</target>
+        <target state="translated">Исторический контекст: все предыдущие попытки запуска ({0}) завершились успешно в пределах последних {1} попыток запуска и {2}-дневного периода журнала.</target>
         <note>{0} is the total prior run-attempt count, {1} is the maximum recent run-attempt count, and {2} is the history window in days.</note>
       </trans-unit>
       <trans-unit id="HistoryWindowOptionDescription">
@@ -264,12 +264,12 @@
       </trans-unit>
       <trans-unit id="HistoryWindowRunsOptionDescription">
         <source>Limit flaky-test context to the most recent 1-1000 run attempts within the day-based history window. By default, use all retained attempts. Requires '--report-gh-history'.</source>
-        <target state="new">Limit flaky-test context to the most recent 1-1000 run attempts within the day-based history window. By default, use all retained attempts. Requires '--report-gh-history'.</target>
+        <target state="translated">Ограничьте контекст нестабильных тестов последними 1–1000 попытками запуска в пределах периода журнала, указанного в днях. По умолчанию используются все сохраненные попытки. Требуется параметр "--report-gh-history".</target>
         <note>{Locked="--report-gh-history"}</note>
       </trans-unit>
       <trans-unit id="HistoryWindowRunsRequiresHistory">
         <source>The '--report-gh-history-window-runs' option requires '--report-gh-history' to be specified.</source>
-        <target state="new">The '--report-gh-history-window-runs' option requires '--report-gh-history' to be specified.</target>
+        <target state="translated">Параметр '--report-gh-history-window-runs' требует указания параметра '--report-gh-history'.</target>
         <note>{Locked="--report-gh-history-window-runs"}{Locked="'--report-gh-history'"}</note>
       </trans-unit>
       <trans-unit id="HistoryWriteFailedWarning">
@@ -294,7 +294,7 @@
       </trans-unit>
       <trans-unit id="InvalidHistoryWindowRuns">
         <source>Invalid GitHub Actions test history run window '{0}'. Specify a whole number of run attempts from 1 through 1000.</source>
-        <target state="new">Invalid GitHub Actions test history run window '{0}'. Specify a whole number of run attempts from 1 through 1000.</target>
+        <target state="translated">Недопустимое окно запуска журнала тестов GitHub Actions '{0}'. Укажите целое количество попыток запуска от 1 до 1000.</target>
         <note>{0} is the invalid run window.</note>
       </trans-unit>
       <trans-unit id="InvalidOnOffValue">
