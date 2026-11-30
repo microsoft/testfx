@@ -16,6 +16,10 @@ dotnet add package Microsoft.Testing.Platform
 
 Framework authors can create and run a test application directly:
 
+MTP does not set `IsTestingPlatformApplication` automatically. Test frameworks should
+set it to `true` for their test applications, without overriding an explicit user value.
+Applications that reference MTP directly can set the property in their project file.
+
 ```csharp
 using Microsoft.Testing.Platform.Builder;
 

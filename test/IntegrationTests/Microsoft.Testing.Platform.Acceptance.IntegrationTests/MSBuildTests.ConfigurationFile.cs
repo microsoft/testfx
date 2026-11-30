@@ -204,6 +204,7 @@ public class MSBuildTests : AcceptanceTestBase<NopAssetFixture>
         <UseAppHost>true</UseAppHost>
         <LangVersion>preview</LangVersion>
         <GenerateTestingPlatformEntryPoint>false</GenerateTestingPlatformEntryPoint>
+        <IsTestingPlatformApplication>true</IsTestingPlatformApplication>
     </PropertyGroup>
     <ItemGroup>
         <PackageReference Include="Microsoft.Testing.Platform.MSBuild" Version="$MicrosoftTestingPlatformVersion$" />
@@ -263,6 +264,7 @@ public class DummyTestFramework : ITestFramework
             <TargetFramework>net10.0</TargetFramework>
             <OutputType>Exe</OutputType>
             <GenerateTestingPlatformEntryPoint>false</GenerateTestingPlatformEntryPoint>
+            <IsTestingPlatformApplication>true</IsTestingPlatformApplication>
             <TrxFileName Condition="'$(TrxFileName)' == ''">{asm}.trx</TrxFileName>
         </PropertyGroup>
         <ItemGroup>
@@ -289,6 +291,7 @@ public class DummyTestFramework : ITestFramework
             <TargetFramework>net10.0</TargetFramework>
             <OutputType>Exe</OutputType>
             <GenerateTestingPlatformEntryPoint>false</GenerateTestingPlatformEntryPoint>
+            <IsTestingPlatformApplication>true</IsTestingPlatformApplication>
         </PropertyGroup>
         <ItemGroup>
             <PackageReference Include="Microsoft.Testing.Platform.MSBuild" Version="$MicrosoftTestingPlatformVersion$" />
@@ -315,6 +318,7 @@ public class DummyTestFramework : ITestFramework
             <TargetFramework>net10.0</TargetFramework>
             <OutputType>Exe</OutputType>
             <GenerateTestingPlatformEntryPoint>false</GenerateTestingPlatformEntryPoint>
+            <IsTestingPlatformApplication>true</IsTestingPlatformApplication>
         </PropertyGroup>
         <ItemGroup>
             <PackageReference Include="Microsoft.Testing.Platform.MSBuild" Version="$MicrosoftTestingPlatformVersion$" />
