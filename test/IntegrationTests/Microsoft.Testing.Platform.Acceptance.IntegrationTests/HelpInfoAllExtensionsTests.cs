@@ -882,6 +882,7 @@ Registered tools:
         <OutputType>Exe</OutputType>
         <LangVersion>preview</LangVersion>
         <GenerateTestingPlatformEntryPoint>false</GenerateTestingPlatformEntryPoint>
+        <IsTestingPlatformApplication>true</IsTestingPlatformApplication>
     </PropertyGroup>
     <ItemGroup>
         <PackageReference Include="Microsoft.Testing.Platform.MSBuild" Version="$MicrosoftTestingPlatformVersion$" />

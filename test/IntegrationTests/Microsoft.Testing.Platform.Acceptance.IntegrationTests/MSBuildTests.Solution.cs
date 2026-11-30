@@ -143,6 +143,7 @@ public class MSBuildTests_Solution : AcceptanceTestBase<NopAssetFixture>
         <LangVersion>preview</LangVersion>
         <PlatformTarget>x64</PlatformTarget>
         <GenerateTestingPlatformEntryPoint>false</GenerateTestingPlatformEntryPoint>
+        <IsTestingPlatformApplication>true</IsTestingPlatformApplication>
     </PropertyGroup>
     <ItemGroup>
         <PackageReference Include="Microsoft.Testing.Platform.MSBuild" Version="$MicrosoftTestingPlatformVersion$" />
