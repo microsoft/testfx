@@ -52,9 +52,16 @@ public static class AppInsightsTelemetryProviderExtensions
                 services.GetClock(),
                 services.GetConfiguration(),
                 services.GetRequiredService<ITelemetryInformation>(),
-                new AppInsightTelemetryClientFactory(),
+                CreateTelemetryClientFactory(environment),
                 sessionId);
         });
 #pragma warning restore IDE0022 // Use expression body for method
     }
+
+    // Experimental switch: OpenTelemetry is the default client and the Application Insights SDK client
+    // remains available for side-by-side comparison.
+    internal static ITelemetryClientFactory CreateTelemetryClientFactory(IEnvironment environment)
+        => string.Equals(environment.GetEnvironmentVariable(AppInsightsProvider.TelemetryClientEnvVar), "appinsights", StringComparison.OrdinalIgnoreCase)
+            ? new AppInsightTelemetryClientFactory(environment.GetEnvironmentVariable(AppInsightsProvider.ConnectionStringEnvVar))
+            : new OpenTelemetryTelemetryClientFactory(environment.GetEnvironmentVariable(AppInsightsProvider.ConnectionStringEnvVar));
 }

@@ -5,6 +5,15 @@ namespace Microsoft.Testing.Extensions.Telemetry;
 
 internal sealed class AppInsightTelemetryClientFactory : ITelemetryClientFactory
 {
+    private readonly string? _connectionString;
+
+    public AppInsightTelemetryClientFactory()
+    {
+    }
+
+    public AppInsightTelemetryClientFactory(string? connectionString)
+        => _connectionString = connectionString;
+
     public ITelemetryClient Create(string? currentSessionId, string osVersion)
-        => new AppInsightTelemetryClient(currentSessionId, osVersion);
+        => new AppInsightTelemetryClient(_connectionString, currentSessionId, osVersion);
 }
