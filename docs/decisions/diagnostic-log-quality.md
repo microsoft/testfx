@@ -31,7 +31,7 @@ Confirmed findings:
 | Relative arguments cannot be resolved from the log alone because the working directory is absent. | Log the process working directory at Information level. Do not confuse the CLI's results-directory base override with the process working directory. |
 | `TotalAvailableMemoryBytes(GB): 137` has contradictory units and discards precision. | Report the actual byte count as `TotalAvailableMemoryBytes`. |
 | `TESTINGPLATFORM_DEFAULT_HANG_TIMEOUT: ''` gives no effective timeout. | Retain the raw override and also log the effective infrastructure timeout. This is not the test timeout or hang-dump timeout. |
-| A missing configuration file throws to stderr but the log stops before recording the cause. | Log host-construction exceptions and dispose/drain the unowned diagnostic provider before rethrowing. Preserve the original exception; if diagnostic writing or disposal also fails, surface both exceptions rather than hiding either. |
+| A missing configuration file throws to stderr but the log stops before recording the cause. | Log host-construction exceptions and dispose/drain the unowned diagnostic provider before rethrowing. Preserve the original exception type and stack; retain non-fatal diagnostic-write and disposal failures independently in `Exception.Data` under `Microsoft.Testing.Platform.DiagnosticLogWriteFailure` and `Microsoft.Testing.Platform.DiagnosticLogDisposeFailure`. |
 | Warning-only logs can be empty on a successful or zero-test run. | Expected severity filtering; do not bypass the requested level or invent warnings. |
 | Trace messages include verbose test-node records and repeated assembly-resolution details. | Retain detail at the selected level in this change; compact record design and MSTest discovery logging need separate behavioral investigation. |
 
@@ -80,6 +80,21 @@ are not diagnostic product failures.
    CPU-count workers. Existing class-level exclusions protect process-global
    environment/culture mutations and the shared generated acceptance asset;
    standalone formatter tests use instance-owned mocks and streams.
+4. Review of simultaneous startup-write/disposal failure and the global
+   unhandled-exception subscription changed the failure contract: wrapping the
+   construction exception in `AggregateException` breaks caller type filters,
+   while a subscribed process handler can retain a logger that failed-build
+   cleanup has disposed. The builder now clears that logger before cleanup,
+   keeps the exit policy subscribed, and records the two secondary failures on
+   the original exception under the keys above. Non-fatal filters protect both
+   construction diagnostics and cleanup; fatal exceptions propagate. Added
+   focused unit and child-process regressions. The fatal-filter unit case
+   verifies that an `AccessViolationException` is rethrown without clearing or
+   disposing the logger; this case was not separately run against a
+   behavior-removal counterfactual. Both builder tests and all four existing
+   unhandled-handler cases passed; the package-consuming child-process
+   regression also passed with the fixed package. The original-package
+   counterfactual failed at its intended finalizer-timeout assertion.
 
 ## Alternatives and decision
 
@@ -93,8 +108,16 @@ Keep startup reporting at the builder ownership boundary rather than catching
 only JSON errors: extension/service construction can fail there too, and no
 application is returned to dispose the logger. Registration/multiple-build
 guards stay outside the catch so invalid calls cannot dispose a running
-application's provider. No additional public API, timeout, global handler,
-or console write is introduced.
+application's provider. Preserve the construction exception rather than
+aggregating it with diagnostic failures: the caller may depend on its concrete
+type, and `throw;` keeps the original stack. Diagnostic write and disposal
+exceptions remain independently inspectable through the documented
+`Exception.Data` keys, so neither is silently discarded. Clear the global
+handler's logger under the same lock used for logging before disposing the
+provider; this waits for an in-flight log and prevents subsequent callbacks
+from touching the disposed sink, without unsubscribing or changing the
+process-exit policy. Fatal exceptions are excluded from diagnostic and cleanup
+catches. No public API, timeout, or console write is introduced.
 
 ## Validation and demonstration
 
@@ -113,6 +136,9 @@ both source states after review.
 | Both write APIs preserve dates, offsets, markup, quotes, and Unicode. | `Diag_MixedLogging_HasConsistentRecordsAndActionableHeader`, both flush modes for every supported consumer TFM; `Log_MixedSyncAndAsyncCalls_PreserveTimestampAndExceptionDetails` adds midnight rollover and a nonzero offset. | Plain-text `.diag` records; no terminal/HTML protocol. |
 | Useful startup context without bypassing verbosity. | Same packed mixed-logging case plus existing diagnostic verbosity/header unit tests; packed MSTest execution/discovery scenarios. | Header working directory, timeout and memory units; empty Warning-level logs remain permitted. |
 | Failed host construction preserves and flushes the original cause. | `Diag_WhenConfigurationIsMissing_FlushesOriginalException`, both modes for every consumer TFM, and `Diagnostic_WhenBuildFails_FlushesExceptionBeforeRethrowing`. | Exception type, missing file path, original stack, and released file handle. |
+| Secondary diagnostic write and disposal failures do not replace the construction exception. | `BuildAsync_WhenDiagnosticWriteAndDisposeFail_PreservesConstructionExceptionAndBothDiagnosticFailures`. | Release/net10.0: 1 passed. Asserts original exception identity/type/stack, both `Exception.Data` failures, and clearing the handler logger before disposal. The original-production comparison failed at the exception-type assertion. |
+| Fatal construction exceptions bypass diagnostic logging and cleanup. | `BuildAsync_WhenFatalConstructionFailureOccurs_DoesNotWriteOrDisposeDiagnosticProvider`. | Release/net10.0: passed in the focused six-test run; verifies exception identity and that the logger remains registered until normal cleanup. No separate behavior-removal counterfactual was run for this case. |
+| A post-subscription capabilities-factory failure leaves unhandled-exception logging safe and preserves fail-fast behavior. | `Diagnostic_WhenCapabilitiesFactoryFailsAfterUnhandledExceptionSubscription_ExitPolicyRemainsSafe`, using a package-consuming child process. | Fixed package: 1 passed; the child fails under the unobserved-task policy, records the handler marker and original exception, and has no finalizer timeout or `ObjectDisposedException`. The original-package run failed at the expected finalizer-timeout assertion. |
 
 Final validation also uses packed MTP-only/MSTest consumers exercising
 pass/fail/skip/discovery/no-match, configuration failure, and both flush modes.
@@ -128,10 +154,12 @@ Windows x64, Debug, pinned SDK `12.0.100-alpha.1.26570.125`, .NET 10.0.15,
 | --- | --- |
 | `.\build.cmd -pack -bl` | Exit 0, 0 warnings/errors. Desktop MSBuild packs the full shipping layout. |
 | Focused unit selection on net10.0 / net11.0 / net462 | Exits 0; respectively 205 / 205 / 201 passed, none failed/skipped. Includes file logging, category forwarding, relocation, headers, verbosity and startup-failure cases. |
-| Same seven final unit regression cases with the original platform binary | Exit 2; 6 failed, 1 passed, 0 skipped. |
+| Same seven final unit regression cases with the original platform binary | Exit 2; 6 failed, 1 passed, 0 skipped. This predates the review-fix tests below. |
 | Complete `DiagnosticTests` package-consuming acceptance class | Exit 0; 65 passed, none failed/skipped. Inner consumers target net10.0, net11.0 and net462. |
-| Same six new acceptance cases with the original packed platform | Exit 2; 6 failed at the intended missing-header/error assertions, none skipped. |
-| Same six new acceptance cases after restoring the fixed package | Exit 0; 6 passed, none skipped. Execution verifier reconciled all six source-planned identities with TRX. |
+| Same six new acceptance cases with the original packed platform | Exit 2; 6 failed at the intended missing-header/error assertions, none skipped. This predates the review-fix child-process test below. |
+| Same six new acceptance cases after restoring the fixed package | Exit 0; 6 passed, none skipped. Execution verifier reconciled all six source-planned identities with TRX. This predates the review-fix child-process test below. |
+| Review-fix unit regressions and existing handler cases | Both `TestApplicationBuilderDiagnosticFailureTests` methods passed; `UnhandledExceptionHandler_RealChildEventsPreserveWorkflowConsoleAndCriticalLog` passed all 4 data rows. Combined result: 6 passed, none failed/skipped. Ran from the Release/net10.0 unit-test host with method-level parallelism (32 workers). |
+| Review-fix package-consuming acceptance regression | Release/net12.0 outer host: independent discovery found 1 test; execution verifier reported planned/selected/executed/passed = 1/1/1/1, failed/skipped = 0/0, exit 0. The inner host targets net11.0. |
 | Fresh-cache manual MTP/MSTest consumers | Twelve scenarios passed independent exit/content checks. No bracketed record prefixes remain. Pass/fail/skip/discovery/empty/invalid exits remain 0/2/0/0/8/5. Uncaught missing-config exit remains `-532462766` and now has exception details in the log. |
 | Configured infrastructure timeout (`TESTINGPLATFORM_DEFAULT_HANG_TIMEOUT=17s`) | Fresh process exits 8 for its empty framework; header reports `00:00:17`, not the default. |
 | Diagnostics-disabled MSTest passing run | Exit 0. Existing unit and acceptance cases also cover diagnostic opt-out. |
@@ -149,6 +177,37 @@ instead of `dotnet <dll>`; substitute net11.0 for the other modern target):
 
 Each listed build succeeded with exit 0. The outer acceptance host targets
 net12.0; this is distinct from its generated net10.0/net11.0/net462 consumers.
+The review-fix acceptance host build used
+`.\.dotnet\dotnet.exe build test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests.csproj -c Release -f net12.0 --no-restore -bl:<run-owned-path>` and succeeded with zero warnings/errors. The separate Release/net10.0 unit build emitted the test and referenced assemblies, but the build-script command exited 1 because narrowing the global target frameworks elevated existing NU1510 warnings in JUnitReport/CtrfReport; this is not counted as a successful build. The emitted unit host executed the focused tests listed above.
+
+After adding the fatal-exception regression, the full unit-test project was
+built successfully for all configured target frameworks with
+`.\build.cmd -projects test\UnitTests\Microsoft.Testing.Platform.UnitTests\Microsoft.Testing.Platform.UnitTests.csproj -c Release -bl`
+(exit 0, zero warnings/errors). The focused Release/net10.0 run used:
+
+```powershell
+.\.dotnet\dotnet.exe artifacts\bin\Microsoft.Testing.Platform.UnitTests\Release\net10.0\Microsoft.Testing.Platform.UnitTests.dll --filter 'FullyQualifiedName~BuildAsync_WhenDiagnosticWriteAndDisposeFail_PreservesConstructionExceptionAndBothDiagnosticFailures|FullyQualifiedName~BuildAsync_WhenFatalConstructionFailureOccurs_DoesNotWriteOrDisposeDiagnosticProvider|FullyQualifiedName~UnhandledExceptionHandler_RealChildEventsPreserveWorkflowConsoleAndCriticalLog' --report-trx --report-trx-filename review-fix.trx --results-directory artifacts\tmp\ReviewLifecycleFatal\results
+```
+
+Result: exit 0; 6 passed, none failed/skipped, with method-level parallelism
+enabled at 32 workers. The TRX is local at
+`artifacts\tmp\ReviewLifecycleFatal\results\review-fix.trx`.
+
+The fixed shipping package used by the acceptance run was
+`Microsoft.Testing.Platform.3.0.0-dev.nupkg`, SHA-256
+`1F01A21F19450AF986192656EECD00851A28A36EB3A43167E531D614F3A9AF4E`.
+The generated consumer's `project.assets.json` resolved
+`Microsoft.Testing.Platform/3.0.0-dev` from its run-specific package cache and
+selected `lib/net11.0/Microsoft.Testing.Platform.dll`. That package member,
+the generated consumer output, and the cloned child-host sidecar all had SHA-256
+`FA03FE89F5492C4A83389858C088EF3778DA9A5BD71FBF120969CEB0ED8CEB37`.
+The cache was removed by assembly cleanup; the retained restore assets and
+executed clone establish the selected package path and payload provenance.
+
+The targeted build command without restore must use the repository's existing
+`NUGET_PACKAGES` value. An earlier attempt with an empty, overridden cache failed
+before test execution because the VSTestBridge filtering references were absent;
+this was a restore/cache setup failure, not product evidence.
 The red unit selection is the union of
 `Log_MixedSyncAndAsyncCalls_PreserveTimestampAndExceptionDetails`,
 `Diagnostic_LogStartsWithVersionRuntimeAndProcessInformation`,
@@ -215,8 +274,9 @@ were inspected; no terminal viewport/layout behavior is being claimed.
 
 No downstream enablement or temporary flag is required. Target `main`; no
 servicing/backport is proposed without evidence that a supported release needs
-these diagnostic improvements. Linux/macOS, browser/WASI, CI for the final
-commit, and simultaneous startup/log-sink failure injection were not executed.
+these diagnostic improvements. Linux/macOS and browser/WASI were not exercised.
+CI for the final pushed commit remains pending; local red/green evidence for
+both review-fix regressions is recorded above.
 There is no external protocol change, multi-module aggregation change, or
 downstream package rollout to enable; ordinary package release remains owned
 by the TestFx maintainers.

@@ -1,5 +1,7 @@
 #nullable enable
 Microsoft.Testing.Platform.DotnetTestConnection.SendDisplayMessageAsync(Microsoft.Testing.Platform.IPC.Models.DisplayMessage! message, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Microsoft.Testing.Platform.Helpers.IUnhandledExceptionsHandler.SetLogger(Microsoft.Testing.Platform.Logging.ILogger? logger) -> void
+Microsoft.Testing.Platform.Helpers.UnhandledExceptionHandler.SetLogger(Microsoft.Testing.Platform.Logging.ILogger? logger) -> void
 Microsoft.Testing.Platform.TestHostOrchestrator.ShardingCommandLineOptionsProvider
 Microsoft.Testing.Platform.TestHostOrchestrator.ShardingCommandLineOptionsProvider.ShardingCommandLineOptionsProvider() -> void
 const Microsoft.Testing.Platform.TestHostOrchestrator.ShardingCommandLineOptionsProvider.ShardCountOptionName = "shard-count" -> string!

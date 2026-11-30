@@ -10,6 +10,9 @@ internal sealed class UnhandledExceptionHandler(IEnvironment environment, IConso
     private readonly IEnvironment _environment = environment;
     private readonly IConsole _console = console;
     private readonly bool _isTestController = !isTestHost;
+#pragma warning disable IDE0330 // System.Threading.Lock is unavailable on all target frameworks.
+    private readonly object _loggerLock = new();
+#pragma warning restore IDE0330
     private ILogger? _logger;
 
     public void Subscribe()
@@ -18,8 +21,13 @@ internal sealed class UnhandledExceptionHandler(IEnvironment environment, IConso
         TaskScheduler.UnobservedTaskException += OnTaskSchedulerUnobservedTaskException;
     }
 
-    public void SetLogger(ILogger logger)
-        => _logger = logger;
+    public void SetLogger(ILogger? logger)
+    {
+        lock (_loggerLock)
+        {
+            _logger = logger;
+        }
+    }
 
     private void OnCurrentDomainUnhandledException(object sender, UnhandledExceptionEventArgs e)
     {
@@ -49,15 +57,18 @@ internal sealed class UnhandledExceptionHandler(IEnvironment environment, IConso
     {
         _console.WriteLine(consoleMessage);
 
-        if (_logger is not null)
+        lock (_loggerLock)
         {
-            if (exception is not null)
+            if (_logger is { } logger)
             {
-                _logger.Log(LogLevel.Critical, logMessage, exception, LoggingExtensions.Formatter);
-            }
-            else
-            {
-                _logger.LogCritical(logMessage);
+                if (exception is not null)
+                {
+                    logger.Log(LogLevel.Critical, logMessage, exception, LoggingExtensions.Formatter);
+                }
+                else
+                {
+                    logger.LogCritical(logMessage);
+                }
             }
         }
 

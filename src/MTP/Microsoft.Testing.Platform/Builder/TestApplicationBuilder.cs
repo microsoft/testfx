@@ -29,6 +29,9 @@ namespace Microsoft.Testing.Platform.Builder;
 /// </summary>
 internal sealed class TestApplicationBuilder : IArtifactPostProcessingApplicationBuilder, IInvocationLifetimeApplicationBuilder, IAsyncCleanableExtension, IDynamicExtensionRegistrationGuard
 {
+    private const string DiagnosticLogWriteFailureDataKey = "Microsoft.Testing.Platform.DiagnosticLogWriteFailure";
+    private const string DiagnosticLogDisposeFailureDataKey = "Microsoft.Testing.Platform.DiagnosticLogDisposeFailure";
+
     private readonly DateTimeOffset _createBuilderStart;
     private readonly ApplicationLoggingState _loggingState;
     private readonly TestApplicationOptions _testApplicationOptions;
@@ -175,26 +178,30 @@ internal sealed class TestApplicationBuilder : IArtifactPostProcessingApplicatio
         {
             _host = await _testHostBuilder.BuildAsync(_loggingState, _testApplicationOptions, _unhandledExceptionsHandler, _createBuilderStart).ConfigureAwait(false);
         }
-        catch (Exception exception)
+        catch (Exception exception) when (IsNonFatalException(exception))
         {
             if (_loggingState.FileLoggerProvider is { } fileLoggerProvider)
             {
+                _unhandledExceptionsHandler.SetLogger(null);
+
                 try
                 {
-                    try
-                    {
-                        await fileLoggerProvider.CreateLogger(typeof(TestApplicationBuilder).FullName!)
-                            .LogErrorAsync("Test application build failed.", exception).ConfigureAwait(false);
-                    }
-                    finally
-                    {
-                        // No application owns the logger when construction fails.
-                        await DisposeHelper.DisposeAsync(fileLoggerProvider).ConfigureAwait(false);
-                    }
+                    await fileLoggerProvider.CreateLogger(typeof(TestApplicationBuilder).FullName!)
+                        .LogErrorAsync("Test application build failed.", exception).ConfigureAwait(false);
                 }
-                catch (Exception diagnosticException)
+                catch (Exception diagnosticException) when (IsNonFatalException(diagnosticException))
                 {
-                    throw new AggregateException(exception, diagnosticException);
+                    exception.Data[DiagnosticLogWriteFailureDataKey] = diagnosticException;
+                }
+
+                try
+                {
+                    // No application owns the logger when construction fails.
+                    await DisposeHelper.DisposeAsync(fileLoggerProvider).ConfigureAwait(false);
+                }
+                catch (Exception disposeException) when (IsNonFatalException(disposeException))
+                {
+                    exception.Data[DiagnosticLogDisposeFailureDataKey] = disposeException;
                 }
             }
 
@@ -211,6 +218,17 @@ internal sealed class TestApplicationBuilder : IArtifactPostProcessingApplicatio
             await DisposeHelper.DisposeAsync(fileLoggerProvider).ConfigureAwait(false);
         }
     }
+
+    private static bool IsNonFatalException(Exception exception)
+        => exception is AggregateException aggregateException
+            ? aggregateException.Flatten().InnerExceptions.All(IsNonFatalException)
+            : exception is not OutOfMemoryException
+                and not StackOverflowException
+                and not AccessViolationException
+                and not AppDomainUnloadedException
+                and not BadImageFormatException
+                and not CannotUnloadAppDomainException
+                and not ThreadAbortException;
 
     // The scope covers the synchronous execution of the hook, which is the whole window in which a hook is
     // contracted to touch the builder. ITestApplicationBuilder is not thread-safe, so a hook that captures the
