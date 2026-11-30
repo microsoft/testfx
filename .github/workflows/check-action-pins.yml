@@ -27,6 +27,7 @@ on:
       - '.github/scripts/test_build_failure_analysis_checkout.py'
       - '.github/scripts/test_agentic_workflow_warning_contracts.py'
       - '.github/scripts/test_bazel_cache.py'
+      - '.github/scripts/test_copilot_curate_update.py'
       - 'eng/bazel.ps1'
       - 'eng/bazel/validate.ps1'
       - '.github/scripts/check_unused_package_versions.py'
@@ -54,6 +55,7 @@ on:
       - '.github/scripts/test_build_failure_analysis_checkout.py'
       - '.github/scripts/test_agentic_workflow_warning_contracts.py'
       - '.github/scripts/test_bazel_cache.py'
+      - '.github/scripts/test_copilot_curate_update.py'
       - 'eng/bazel.ps1'
       - 'eng/bazel/validate.ps1'
       - '.github/scripts/check_unused_package_versions.py'
@@ -95,6 +97,8 @@ jobs:
         run: python .github/scripts/test_build_failure_analysis_checkout.py
       - name: Test agentic workflow runtime contracts
         run: python .github/scripts/test_agentic_workflow_warning_contracts.py
+      - name: Test curated update PR labeling
+        run: python .github/scripts/test_copilot_curate_update.py
       - name: Test and audit central package versions
         run: |
           python .github/scripts/test_check_unused_package_versions.py
