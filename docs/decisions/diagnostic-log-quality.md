@@ -178,7 +178,19 @@ instead of `dotnet <dll>`; substitute net11.0 for the other modern target):
 Each listed build succeeded with exit 0. The outer acceptance host targets
 net12.0; this is distinct from its generated net10.0/net11.0/net462 consumers.
 The review-fix acceptance host build used
-`.\.dotnet\dotnet.exe build test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests.csproj -c Release -f net12.0 --no-restore -bl:<run-owned-path>` and succeeded with zero warnings/errors. The separate Release/net10.0 unit build emitted the test and referenced assemblies, but the build-script command exited 1 because narrowing the global target frameworks elevated existing NU1510 warnings in JUnitReport/CtrfReport; this is not counted as a successful build. The emitted unit host executed the focused tests listed above.
+`.\.dotnet\dotnet.exe build test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests.csproj -c Release -f net12.0 --no-restore -bl:artifacts\tmp\ReviewLifecycleFatal\acceptance-build.binlog`
+and succeeded with zero warnings/errors. Its exact filtered run was:
+
+```powershell
+$env:DOTNET_ROOT = Join-Path (Get-Location) '.dotnet'
+.\.dotnet\dotnet.exe artifacts\bin\Microsoft.Testing.Platform.Acceptance.IntegrationTests\Release\net12.0\Microsoft.Testing.Platform.Acceptance.IntegrationTests.dll --filter-uid 104860f7-7d5d-8153-a2e4-a3d8da41f4ab --report-trx --report-trx-filename diagnostic-lifecycle-final.trx --results-directory artifacts\tmp\ReviewLifecycleFatal\acceptance
+```
+
+Result: exit 0; 1 planned/selected/executed/passed, 0 failed/skipped. The
+separate Release/net10.0 unit build with a global TFM narrowing emitted the
+test and references but exited 1 because existing NU1510 warnings in
+JUnitReport/CtrfReport were elevated; this is not counted as a successful
+build. The full all-target unit-project build below succeeded.
 
 After adding the fatal-exception regression, the full unit-test project was
 built successfully for all configured target frameworks with
