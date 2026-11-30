@@ -53,7 +53,7 @@ public sealed class TrxSkippedTestTests : AcceptanceTestBase<TrxSkippedTestTests
 \s*<UnitTest.*
 \s*<UnitTest
 """;
-        Assert.IsTrue(Regex.IsMatch(trxContent, trxContentsPattern));
+        Assert.MatchesRegex(trxContentsPattern, trxContent);
     }
 
     public sealed class TestAssetFixture() : TestAssetFixtureBase()

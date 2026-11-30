@@ -102,7 +102,7 @@ public sealed partial class ServerLoggingTests : ServerModeTestsBase<ServerLoggi
         string logsString = string.Join(Environment.NewLine, logs.Select(l => l.ToString()));
 
         // Verify that the banner message pattern does not appear in the logs
-        Assert.IsFalse(Regex.IsMatch(logsString, @"Microsoft\.Testing\.Platform v.+ \[.+\]"), "Banner should be skipped in server mode");
+        Assert.DoesNotMatchRegex(@"Microsoft\.Testing\.Platform v.+ \[.+\]", logsString, "Banner should be skipped in server mode");
 
         await jsonClient.Exit();
     }

@@ -496,7 +496,7 @@ public sealed class ServerTests
                 break;
             }
 
-            Assert.IsFalse(message is ErrorMessage, "Pipelined discovery must not fail.");
+            Assert.IsNotInstanceOfType<ErrorMessage>(message, "Pipelined discovery must not fail.");
             if (message is NotificationMessage notification
                 && notification.Method is JsonRpcMethods.ClientLog or JsonRpcMethods.ClientShowMessage)
             {

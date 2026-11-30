@@ -112,7 +112,7 @@ public sealed class ObjectModelConvertersTests
 
         FailedTestNodeStateProperty[] failedTestNodeStateProperties = [.. testNode.Properties.OfType<FailedTestNodeStateProperty>()];
         Assert.HasCount(1, failedTestNodeStateProperties);
-        Assert.IsTrue(failedTestNodeStateProperties[0].Exception is VSTestException);
+        Assert.IsInstanceOfType<VSTestException>(failedTestNodeStateProperties[0].Exception);
         Assert.AreEqual(testResult.ErrorStackTrace, failedTestNodeStateProperties[0].Exception!.StackTrace);
         Assert.AreEqual(testResult.ErrorMessage, failedTestNodeStateProperties[0].Exception!.Message);
     }
@@ -554,7 +554,7 @@ public sealed class ObjectModelConvertersTests
 
         ErrorTestNodeStateProperty[] errorTestNodeStateProperties = [.. testNode.Properties.OfType<ErrorTestNodeStateProperty>()];
         Assert.HasCount(1, errorTestNodeStateProperties);
-        Assert.IsTrue(errorTestNodeStateProperties[0].Exception is VSTestException);
+        Assert.IsInstanceOfType<VSTestException>(errorTestNodeStateProperties[0].Exception);
         Assert.AreEqual(testResult.ErrorStackTrace, errorTestNodeStateProperties[0].Exception!.StackTrace);
         Assert.Contains("Not found", errorTestNodeStateProperties[0].Exception!.Message);
     }
