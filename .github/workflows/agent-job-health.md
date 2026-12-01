@@ -7,6 +7,7 @@ on:
   workflow_dispatch:
 permissions:
   actions: read
+  checks: read
   contents: read
   issues: read
   copilot-requests: write

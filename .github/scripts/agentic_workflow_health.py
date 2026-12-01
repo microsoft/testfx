@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
+from urllib.parse import urlsplit
 
 FAILED_CONCLUSIONS = frozenset({"failure", "timed_out", "startup_failure"})
 COUNTED_CONCLUSIONS = FAILED_CONCLUSIONS | {"success"}
@@ -38,6 +39,7 @@ MIN_DECIDED_OUTPUTS = 5
 MIN_MATURE_OUTPUTS = 5
 HEARTBEAT_GRACE = timedelta(hours=6)
 BOT_LOGINS = frozenset({"github-actions", "github-actions[bot]"})
+AUTOMATION_LOGINS = BOT_LOGINS | {"nohwnd-bot"}
 EXPIRY_TOLERANCE = timedelta(minutes=5)
 STALE_OPEN_DAYS = 21
 MAX_RUN_PAGES = 5
@@ -123,6 +125,7 @@ def fetch_failed_jobs(gh: GhRunner, repository: str, run_id: int) -> list[dict[s
         failed.append({
             "id": job["id"],
             "name": job["name"],
+            "check_run_url": job.get("check_run_url"),
             "phase": classify_phase(job["name"]),
             "conclusion": job["conclusion"],
             "failed_steps": [
@@ -132,9 +135,15 @@ def fetch_failed_jobs(gh: GhRunner, repository: str, run_id: int) -> list[dict[s
     return failed
 
 
-def fetch_annotations(gh: GhRunner, repository: str, job_id: int) -> list[str]:
-    response = gh(["api", f"repos/{repository}/check-runs/{job_id}/annotations?per_page=50"])
-    require(isinstance(response, list), f"annotations for job {job_id}")
+def fetch_annotations(gh: GhRunner, repository: str, check_run_url: str) -> list[str]:
+    path = urlsplit(check_run_url).path
+    prefix = f"/repos/{repository}/check-runs/"
+    check_run_prefix_index = path.rfind(prefix)
+    require(check_run_prefix_index >= 0, "job check_run_url does not identify this repository")
+    check_run_id = path[check_run_prefix_index + len(prefix):]
+    require(check_run_id.isdigit(), "job check_run_url lacks a check-run ID")
+    response = gh(["api", f"repos/{repository}/check-runs/{check_run_id}/annotations?per_page=50"])
+    require(isinstance(response, list), f"annotations for check run {check_run_id}")
     messages = []
     for annotation in response:
         if annotation.get("annotation_level") == "failure":
@@ -409,8 +418,13 @@ def collect_job_health(gh: GhRunner, repository: str, workflows_dir: Path, now: 
             if annotated >= MAX_ANNOTATED_JOBS:
                 job["annotations"] = None
                 continue
+            check_run_url = job.get("check_run_url")
+            if not check_run_url:
+                job["annotations"] = None
+                notes.append(f"Annotations for job {job['id']} are unknown: job response lacks check_run_url.")
+                continue
             try:
-                job["annotations"] = fetch_annotations(gh, repository, job["id"])
+                job["annotations"] = fetch_annotations(gh, repository, check_run_url)
                 annotated += 1
             except GitHubAuthError:
                 raise
@@ -527,7 +541,9 @@ def classify_outcome(item: dict[str, Any]) -> str:
     if item["state"] == "open":
         return "open"
     if item["kind"] == "pull_request":
-        return "merged" if item.get("merged") else "closed_unmerged"
+        if item.get("merged"):
+            return "merged"
+        return "expired" if _closed_by_expiry(item) else "closed_unmerged"
     if item["kind"] == "discussion":
         reason = (item.get("state_reason") or "").lower()
         return "superseded" if reason in {"duplicate", "outdated"} else (
@@ -535,53 +551,85 @@ def classify_outcome(item: dict[str, Any]) -> str:
         )
     reason = (item.get("state_reason") or "").lower()
     if reason == "completed":
-        closer = (item.get("closed_by") or "").lower()
-        return "completed" if closer and closer not in BOT_LOGINS else "closed_unverified"
+        return "completed" if _is_human_closer(item) else "closed_unverified"
     if reason == "duplicate":
         return "superseded"
     if _closed_by_expiry(item):
         return "expired"
     if reason == "not_planned":
-        closer = (item.get("closed_by") or "").lower()
-        if not closer or closer in BOT_LOGINS:
+        if not _is_human_closer(item):
             return "not_planned_unverified"
         return "rejected"
     return "closed_unverified" if not item.get("closed_by") else "closed"
 
 
+def _is_human_closer(item: dict[str, Any]) -> bool:
+    closer = (item.get("closed_by") or "").lower()
+    return (
+        item.get("closed_by_type") == "User"
+        and bool(closer)
+        and closer not in AUTOMATION_LOGINS
+        and not closer.endswith("[bot]")
+    )
+
+
 def _closed_by_expiry(item: dict[str, Any]) -> bool:
     expires = item.get("expires_at")
     closed_at = item.get("closed_at")
-    if not expires or not closed_at or item.get("closed_by") not in BOT_LOGINS:
+    if not expires or not closed_at or (item.get("closed_by") or "").lower() not in BOT_LOGINS:
         return False
     return parse_time(closed_at) + EXPIRY_TOLERANCE >= parse_time(expires)
 
 
-def enrich_issue_closures(gh: GhRunner, repository: str, numbers: list[int]) -> dict[int, dict[str, Any]]:
-    """Returns closer login, state reason, and merged closing PRs for issues, in GraphQL batches."""
+def enrich_output_closures(
+    gh: GhRunner,
+    repository: str,
+    items: list[dict[str, Any]],
+) -> dict[int, dict[str, Any]]:
+    """Returns closure actors and reasons, plus linked PRs for issues, in GraphQL batches."""
     owner, name = repository.split("/", 1)
     result: dict[int, dict[str, Any]] = {}
-    for offset in range(0, len(numbers), 40):
-        batch = numbers[offset:offset + 40]
-        fields = "\n".join(
-            f"i{number}: issue(number: {number}) {{ stateReason "
-            "timelineItems(itemTypes: CLOSED_EVENT, last: 1) { nodes { ... on ClosedEvent { actor { login } } } } "
-            "closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { number merged url } } }"
-            for number in batch
-        )
-        query = f'query {{ repository(owner: "{owner}", name: "{name}") {{ {fields} }} }}'
+    targets = [
+        item for item in items
+        if item["kind"] == "issue" or (item["kind"] == "pull_request" and item["state"] == "closed")
+    ]
+    for offset in range(0, len(targets), 40):
+        batch = targets[offset:offset + 40]
+        fields = []
+        aliases: dict[str, dict[str, Any]] = {}
+        for item in batch:
+            is_issue = item["kind"] == "issue"
+            alias = f"{'i' if is_issue else 'p'}{item['number']}"
+            aliases[alias] = item
+            closure = (
+                "stateReason " if is_issue else ""
+            ) + (
+                "timelineItems(itemTypes: CLOSED_EVENT, last: 1) { "
+                "nodes { ... on ClosedEvent { actor { __typename login } } } }"
+            )
+            if is_issue:
+                closure += (
+                    " closedByPullRequestsReferences(first: 5, includeClosedPrs: true) "
+                    "{ nodes { number merged url } }"
+                )
+            fields.append(f"{alias}: {'issue' if is_issue else 'pullRequest'}(number: {item['number']}) {{ {closure} }}")
+        query_fields = "\n".join(fields)
+        query = f'query {{ repository(owner: "{owner}", name: "{name}") {{ {query_fields} }} }}'
         response = gh(["api", "graphql", "-f", f"query={query}"])
         repository_data = require_graphql_data(response, "graphql issue batch").get("repository") or {}
-        for number in batch:
-            node = repository_data.get(f"i{number}")
+        for alias, item in aliases.items():
+            node = repository_data.get(alias)
             if not node:
                 continue
-            closers = node["timelineItems"]["nodes"]
-            actor = (closers[-1].get("actor") or {}).get("login") if closers else None
-            result[number] = {
+            closers = (node.get("timelineItems") or {}).get("nodes") or []
+            actor = (closers[-1].get("actor") or {}) if closers else {}
+            result[item["number"]] = {
                 "state_reason": node.get("stateReason"),
-                "closed_by": actor,
-                "closing_prs": node["closedByPullRequestsReferences"]["nodes"],
+                "closed_by": actor.get("login"),
+                "closed_by_type": actor.get("__typename"),
+                "closing_prs": (
+                    (node.get("closedByPullRequestsReferences") or {}).get("nodes") or []
+                ),
             }
     return result
 
@@ -593,7 +641,10 @@ def fetch_discussions(gh: GhRunner, repository: str, since: datetime) -> tuple[l
         "stateReason comments { totalCount } upvoteCount reactions { totalCount } "
         "author { login } } } } }"
     )
-    search = f"repo:{repository} author:app/github-actions created:>={since.date().isoformat()}"
+    search = (
+        f"repo:{repository} (author:app/github-actions OR author:nohwnd-bot) "
+        f"created:>={since.date().isoformat()}"
+    )
     discussions: list[dict[str, Any]] = []
     cursor: str | None = None
     truncated = False
@@ -776,29 +827,35 @@ def collect_adoption(gh: GhRunner, repository: str, workflows_dir: Path, now: da
             notes.append(f"{lock.file_name} has no registered Actions workflow; run counts are unknown.")
         runs[lock.workflow_id] = entry
 
-    query = f"repo:{repository} author:app/github-actions created:>={since.date().isoformat()}"
+    query = (
+        f"repo:{repository} (author:app/github-actions OR author:nohwnd-bot) "
+        f"created:>={since.date().isoformat()}"
+    )
     raw_items, total = search_issues(gh, query)
     if total > len(raw_items):
         notes.append(f"Issue/PR search returned {len(raw_items)} of {total} results (GitHub search cap).")
     items = [normalize_issue(issue, now) for issue in raw_items]
 
-    closed_issue_numbers = [item["number"] for item in items if item["kind"] == "issue" and item["state"] == "closed"]
-    issue_numbers = [item["number"] for item in items if item["kind"] == "issue"]
     try:
-        closures = enrich_issue_closures(gh, repository, issue_numbers)
+        closures = enrich_output_closures(gh, repository, items)
     except GitHubAuthError:
         raise
     except GitHubError as error:
         closures = {}
-        notes.append(f"Issue closers and linked PRs are unknown, so expiry cannot be separated from rejection: {error}")
+        notes.append(f"Output closure actors, reasons, and linked PRs are unknown: {error}")
     for item in items:
         closure = closures.get(item["number"])
         if closure:
+            if closure["state_reason"] is not None:
+                item["state_reason"] = closure["state_reason"]
             item["closed_by"] = closure["closed_by"]
+            item["closed_by_type"] = closure["closed_by_type"]
             item["closing_prs"] = closure["closing_prs"]
-        elif item["number"] in closed_issue_numbers:
+        elif item["state"] == "closed":
             item["closed_by"] = None
-            item["closing_prs"] = []
+            item["closed_by_type"] = None
+            if item["kind"] == "issue":
+                item["closing_prs"] = []
 
     try:
         discussions, truncated = fetch_discussions(gh, repository, since)

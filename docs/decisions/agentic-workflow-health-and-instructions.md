@@ -30,6 +30,14 @@ All three keep the agent job read-only, gather required GitHub evidence determin
 - GitHub's [GraphQL Discussions schema](https://docs.github.com/en/graphql/reference/discussions) exposes `stateReason` values including `DUPLICATE`, `OUTDATED`, and `RESOLVED`. The collector already treated outdated discussions as superseded and resolved discussions as a distinct non-adoption outcome, but routed duplicate discussions to generic `closed`.
 - Decision: classify duplicate discussions as superseded too, and add a regression case using the schema's uppercase enum values. This preserves the rule that a closed discussion is not evidence of adoption or rejection. The regression test failed before the fix and passed afterward.
 
+### 2026-12-01 — Review feedback and output credential
+
+- Corrected job annotation lookup to use the job's `check_run_url`; absent or malformed check-run identity remains unknown rather than querying with an Actions job ID. The health workflow now grants `checks: read`.
+- Closure enrichment now covers closed pull requests, preserves GraphQL closure reasons, and identifies the actor type. Only verified human users count as human decisions; automated and unknown actors remain unverified. Expired pull requests count as expired unless merged.
+- Issue and discussion searches include both `app/github-actions` and the documented `nohwnd-bot` publisher identity. Workflow-marker attribution remains the source of workflow ownership.
+- The janitor excludes gh-copilot-curated agent prompts from audit inputs and scope metadata, limits safe-output PRs to repository-owned guidance, and partitions eligible sources into byte-bounded batches before rotating so every source gets a turn.
+- The compiled janitor output uses the existing `BACKPORT_MACHINE_USER_PAT` secret only in `jobs.safe_outputs` for PR checkout, branch push, and the safe-output handler; the agent job does not receive it. The generated handler is constrained to `microsoft/testfx`, `nohwnd-bot/testfx`, base `main`, `instructions-janitor/*` branches, and the existing narrow file allowlist. The compiler's restricted-secret warning is expected and requires the accompanying PR security note. This reuses the repository-documented ResourceLock publisher credential; it does not add a secret or grant the agent write access.
+
 ## Alternatives and decision
 
 - **One combined health/value/janitor workflow:** rejected because the evidence sources, cadence, audience, and action thresholds differ. Separate workflows keep failures, adoption observations, and instruction edits from being conflated.
@@ -39,25 +47,27 @@ All three keep the agent job read-only, gather required GitHub evidence determin
 
 ## Validation and demonstration
 
-Source state: base commit `510649f7b0b3a16939aa18a103b4b32166637fb6` plus the
-uncommitted implementation patch. The SHA-256 of all changed implementation
-files (excluding this decision record) is
-`693169761785e7ae1696b10830ec9c52628b877fb6575066cc32e8627ab44128`.
+Source state: original implementation base commit
+`510649f7b0b3a16939aa18a103b4b32166637fb6` plus the implementation and review
+fixes in this PR. Review-fix counterfactuals use the PR base commit
+`573fd55076e252999f2c5b6c25ad29198d6740e1` with the current regression tests
+retained.
 
 | Requirement / risk | Automated evidence | Rendered check / gap |
 | --- | --- | --- |
-| Health uses correct run windows, denominators, heartbeat grace, and failure grouping | `python .github/scripts/test_agentic_workflow_health.py` — exit 0, 9 tests passed | No live workflow dispatch or GitHub issue publication |
+| Health uses correct run windows, denominators, heartbeat grace, and failure grouping | `python -B .github/scripts/test_agentic_workflow_health.py -v` — exit 0, 15 tests passed, including `test_job_annotations_use_check_run_id_not_actions_job_id`, `test_missing_check_run_url_keeps_annotations_unknown`, `test_expired_pull_requests_count_as_expired_but_merged_prs_remain_merged`, `test_automated_or_unknown_closers_are_unverified_for_both_issue_decisions`, `test_machine_user_published_outputs_are_discovered_and_attributed_by_marker`, and `test_graphql_closure_reason_supplies_missing_search_reason` | No live workflow dispatch or GitHub issue publication |
 | Adoption classifies only observed lifecycle outcomes and preserves uncertainty | Included in the health collector suite; merged, human-completed, expired, unverified, partial-error, and truncation cases are covered | No live cohort report; lifecycle observations are not causal value evidence |
-| Janitor stays within its source and edit boundaries | `python .github/scripts/test_instructions_janitor.py` — exit 0, 5 tests passed | No live model run or safe-output PR |
+| Janitor stays within its source and edit boundaries | `python -B .github/scripts/test_instructions_janitor.py -v` — exit 0, 8 tests passed, including `test_curated_agents_are_excluded_from_audit_sources`, `test_pr_file_allowlist_only_includes_repository_owned_guidance`, and `test_byte_limited_batches_cover_every_source_before_repeating` | No live model run or safe-output PR |
 | New workflows assign the native GitHub Issue Type | `python .github/scripts/test_agentic_workflow_issue_types.py` — exit 0, 1 test passed | Static configuration validation does not prove hosted output application |
-| Generated workflows retain repository action pins | Pinned gh-aw v1.2.2 strict compilation and ShellCheck — 3 workflows succeeded, 0 warnings; ShellCheck processed 174 run-step resources. `python .github/scripts/check_action_pins.py` passed with 3,096 references across 63 files. | Compilation and local checks do not prove runtime output application |
+| Generated workflows retain repository action pins and least-privilege output credentials | Pinned gh-aw v1.2.2 strict compilation and ShellCheck — 3 workflows succeeded; ShellCheck processed 174 run-step resources. One expected restricted-secret warning identifies the new janitor use of the existing `BACKPORT_MACHINE_USER_PAT`; the compiled lock confines it to the safe-output job. `python .github/scripts/check_action_pins.py` passed with 3,096 references across 63 files. | Compilation and local lock inspection do not prove hosted credential availability or safe-output application |
 | Patch is whitespace-clean | `git diff --check` — exit 0 | Not applicable |
 
 ### Test-value evidence
 
-The same focused test methods passed against the implementation and failed at
-their intended assertions in isolated source mutations. Each counterfactual
-SHA-256 covers the copied test/source set for that experiment:
+For the original implementation, the same focused test methods passed against
+the feature and failed at their intended assertions in isolated source
+mutations. Each counterfactual SHA-256 covers the copied test/source set for
+that experiment:
 
 | Test | Counterfactual mutation and SHA-256 | Observed result |
 | --- | --- | --- |
@@ -66,6 +76,24 @@ SHA-256 covers the copied test/source set for that experiment:
 | `InstructionsJanitorTests.test_curated_and_generated_content_is_excluded` | Curated-source exclusion removed; `6ba56dc6cd718aae73d965b3996a90dc97b20fe64602a48e69189cfb9cc06be8` | One selected test failed because `.github/instructions/copilot-curate.instructions.md` entered the source inventory. An initial harness matcher expected the wrong failure text; the corrected run confirmed the intended assertion. |
 | `AgenticWorkflowIssueTypeTests.test_created_issues_receive_the_native_task_type` | Health workflow's native type changed from `Task` to `Bug`; `1f404cdb04160ea767d8ce7fedca865b3e1c7964b660551970ed3f4316e652cd` | One selected test failed on the `Task` versus `Bug` mismatch. |
 | `AgenticWorkflowHealthTests.test_discussion_close_reasons_are_not_misclassified_as_adoption` | Duplicate-discussion handling removed; `17ce2c9a304a2f62b1423fecdd5e5d8a98e3ce4887a0be0f50044fc6a672c0e5` | One selected test failed because `DUPLICATE` was classified as generic `closed`; the test passes with the fix. |
+
+Review-fix counterfactual: `573fd55076e252999f2c5b6c25ad29198d6740e1`
+production sources and workflow source, with the current tests retained in an
+isolated temporary directory. A `python -B -` harness used `git show` to copy
+the base files and ran each selector individually. All nine selected tests
+executed once and failed at assertions distinguishing the reported defect:
+
+| Test | Pre-fix assertion failure |
+| --- | --- |
+| `test_job_annotations_use_check_run_id_not_actions_job_id` | Requested check-run ID `98765` was replaced by Actions job ID `7`. |
+| `test_missing_check_run_url_keeps_annotations_unknown` | An annotation result was returned despite the missing check-run URL. |
+| `test_expired_pull_requests_count_as_expired_but_merged_prs_remain_merged` | The expired PR was not counted as expired. |
+| `test_automated_or_unknown_closers_are_unverified_for_both_issue_decisions` | Automation and an unknown actor type entered the decision denominator. |
+| `test_machine_user_published_outputs_are_discovered_and_attributed_by_marker` | The publisher search omitted `author:nohwnd-bot`. |
+| `test_graphql_closure_reason_supplies_missing_search_reason` | The GraphQL `COMPLETED` reason did not produce a decided output. |
+| `test_curated_agents_are_excluded_from_audit_sources` | Curated agent prompts appeared in the source inventory. |
+| `test_pr_file_allowlist_only_includes_repository_owned_guidance` | The source allowed every `.github/agents/**` file. |
+| `test_byte_limited_batches_cover_every_source_before_repeating` | The same first two documents were selected repeatedly; five sources were expected across three runs. |
 
 No hosted workflow was dispatched, and no safe-output issue or PR was applied
 or read back. These local checks establish collector behavior, source guards,

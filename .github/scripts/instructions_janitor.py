@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import hashlib
 import json
 import sys
@@ -17,7 +18,20 @@ SOURCE_GLOBS = (
     ".github/skills/**/SKILL.md",
     ".github/workflows/**/*.md",
 )
-EXCLUDED_FILES = frozenset({".github/instructions/copilot-curate.instructions.md"})
+EXCLUDED_FILES = (
+    ".github/agents/build-perf.agent.md",
+    ".github/agents/code-testing-builder.agent.md",
+    ".github/agents/code-testing-fixer.agent.md",
+    ".github/agents/code-testing-implementer.agent.md",
+    ".github/agents/code-testing-linter.agent.md",
+    ".github/agents/code-testing-planner.agent.md",
+    ".github/agents/code-testing-researcher.agent.md",
+    ".github/agents/code-testing-tester.agent.md",
+    ".github/agents/test-quality-auditor.agent.md",
+    ".github/agents/testability-migration.agent.md",
+    ".github/instructions/copilot-curate.instructions.md",
+)
+EXCLUDED_SOURCE_GLOBS = (".github/agents/msbuild*.agent.md",)
 MANAGED_BEGIN = "<!-- BEGIN gh-copilot-curate managed -->"
 MANAGED_END = "<!-- END gh-copilot-curate managed -->"
 DEFAULT_BATCH_SIZE = 5
@@ -34,7 +48,15 @@ def discover_sources(root: Path) -> list[Path]:
     for pattern in SOURCE_GLOBS:
         candidates.update(path for path in root.glob(pattern) if path.is_file())
     return sorted(
-        (path for path in candidates if _relative_path(root, path) not in EXCLUDED_FILES),
+        (
+            path
+            for path in candidates
+            if _relative_path(root, path) not in EXCLUDED_FILES
+            and not any(
+                fnmatch.fnmatchcase(_relative_path(root, path), pattern)
+                for pattern in EXCLUDED_SOURCE_GLOBS
+            )
+        ),
         key=lambda path: _relative_path(root, path),
     )
 
@@ -69,8 +91,6 @@ def collect_audit(
     if not sources:
         raise ValueError(f"no instruction sources found under {root}")
 
-    start = ((run_number - 1) * batch_size) % len(sources)
-    rotated = sources[start:] + sources[:start]
     inventory = []
     documents = {}
     notes = []
@@ -91,19 +111,38 @@ def collect_audit(
             continue
         documents[path] = (raw, content)
 
-    selected = []
-    total_bytes = 0
-    for path in rotated:
-        if len(selected) >= batch_size:
-            break
-        relative = _relative_path(root, path)
+    batches: list[list[Path]] = []
+    current_batch: list[Path] = []
+    current_batch_bytes = 0
+    for path in sources:
         document = documents.get(path)
         if document is None:
             continue
-        raw, content = document
-        if selected and total_bytes + len(raw) > max_batch_bytes:
-            notes.append(f"{relative} deferred: selecting it would exceed the batch byte limit.")
-            continue
+        raw, _ = document
+        if current_batch and (
+            len(current_batch) >= batch_size
+            or current_batch_bytes + len(raw) > max_batch_bytes
+        ):
+            batches.append(current_batch)
+            current_batch = []
+            current_batch_bytes = 0
+        current_batch.append(path)
+        current_batch_bytes += len(raw)
+    if current_batch:
+        batches.append(current_batch)
+
+    selected_batch = batches[(run_number - 1) % len(batches)] if batches else []
+    selected_paths = set(selected_batch)
+    for path in sources:
+        if path in documents and path not in selected_paths:
+            relative = _relative_path(root, path)
+            notes.append(f"{relative} deferred: assigned to another rotation batch.")
+
+    selected = []
+    total_bytes = 0
+    for path in selected_batch:
+        raw, content = documents[path]
+        relative = _relative_path(root, path)
         selected.append({
             "path": relative,
             "bytes": len(raw),
@@ -128,6 +167,15 @@ def collect_audit(
             "excludes": [
                 ".agents/skills/** (curated/repository-owned content has its own curation process)",
                 ".github/instructions/copilot-curate.instructions.md (curation-managed)",
+                *[
+                    f"{path} (curated agent)"
+                    for path in EXCLUDED_FILES
+                    if path.startswith(".github/agents/")
+                ],
+                *[
+                    f"{pattern} (curated agent)"
+                    for pattern in EXCLUDED_SOURCE_GLOBS
+                ],
                 "generated *.lock.yml files",
             ],
         },

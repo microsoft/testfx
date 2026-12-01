@@ -36,11 +36,24 @@ safe-outputs:
   create-pull-request:
     title-prefix: "[instructions-janitor] "
     labels: [area/documentation, type/automation]
+    target-repo: "microsoft/testfx"
+    head-repo: "nohwnd-bot/testfx"
+    allowed-repos: ["microsoft/testfx", "nohwnd-bot/testfx"]
+    github-token: ${{ secrets.BACKPORT_MACHINE_USER_PAT }}
+    head-github-token: ${{ secrets.BACKPORT_MACHINE_USER_PAT }}
+    base-branch: main
+    allowed-branches:
+      - instructions-janitor/*
     allowed-files:
       - CONTRIBUTING.md
-      - .github/agents/**
+      - .github/agents/expert-reviewer.agent.md
       - .github/skills/**
-    protected-files: fallback-to-issue
+    protected-files:
+      policy: fallback-to-issue
+      exclude:
+        - /CONTRIBUTING.md
+        - .github/agents/
+        - .github/skills/
     draft: true
     max: 1
   create-issue:
@@ -83,9 +96,11 @@ paths and line numbers, the authoritative evidence, and a minimal correction.
 Distinguish a verified defect from a question that needs maintainer judgment.
 
 For a verified, low-risk wording correction, edit only `CONTRIBUTING.md`,
-`.github/agents/**`, or `.github/skills/**`. Keep the change narrowly scoped,
-preserve unrelated guidance, and inspect the resulting content for consistency.
-Request one draft PR through the configured safe output; do not merge it.
+`.github/agents/expert-reviewer.agent.md`, or `.github/skills/**`. Keep the
+change narrowly scoped, preserve unrelated guidance, and inspect the resulting
+content for consistency.
+Request one draft PR through the configured safe output on a branch named
+`instructions-janitor/<short-topic-slug>`; do not merge it.
 Do not edit `AGENTS.md`, `.github/copilot-instructions.md`, any
 `.github/instructions/**` file, `.github/workflows/**` source or lock file,
 curated `.agents/skills/**`, or generated/vendor-managed sections. For findings
