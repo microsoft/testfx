@@ -1,0 +1,413 @@
+﻿// Copyright (c) Microsoft Corporation. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using Microsoft.Testing.Extensions.AzureDevOpsReport;
+using Microsoft.Testing.Extensions.AzureDevOpsReport.Resources;
+using Microsoft.Testing.Extensions.Reporting;
+using Microsoft.Testing.Extensions.UnitTests.Helpers;
+using Microsoft.Testing.Platform.CommandLine;
+using Microsoft.Testing.Platform.Configurations;
+using Microsoft.Testing.Platform.Extensions;
+using Microsoft.Testing.Platform.Extensions.CommandLine;
+using Microsoft.Testing.Platform.Extensions.Messages;
+using Microsoft.Testing.Platform.Extensions.OutputDevice;
+using Microsoft.Testing.Platform.Helpers;
+using Microsoft.Testing.Platform.OutputDevice;
+using Microsoft.Testing.Platform.Requests;
+using Microsoft.Testing.Platform.Services;
+
+using Moq;
+
+using AggregatedOutcome = Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome;
+
+namespace Microsoft.Testing.Extensions.UnitTests;
+
+#pragma warning disable TPEXP // Test execution filter providers are experimental.
+
+[TestClass]
+public sealed class AzureDevOpsTestPlanTests
+{
+    private const string Storage = "plansample.dll";
+    private const string AutomatedTestId = "0b0c3c1e-0e0e-4c3a-8a4d-6e1d1c3b8f10";
+
+    [TestMethod]
+    public async Task ValidateCommandLineOptionsAsync_ReturnsInvalid_WhenSuiteIsUsedWithoutPlanAsync()
+    {
+        ValidationResult result = await ValidateAsync(new() { [AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestSuiteOptionName] = ["2"] }).ConfigureAwait(false);
+
+        Assert.AreEqual(AzureDevOpsResources.PublishAzdoTestPlanSubOptionsRequireTestPlan, result.ErrorMessage);
+    }
+
+    [TestMethod]
+    public async Task ValidateCommandLineOptionsAsync_ReturnsInvalid_WhenConfigurationIsUsedWithoutPlanAsync()
+    {
+        ValidationResult result = await ValidateAsync(new() { [AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestConfigurationOptionName] = ["1"] }).ConfigureAwait(false);
+
+        Assert.AreEqual(AzureDevOpsResources.PublishAzdoTestPlanSubOptionsRequireTestPlan, result.ErrorMessage);
+    }
+
+    [TestMethod]
+    public async Task ValidateCommandLineOptionsAsync_ReturnsInvalid_WhenPlanIsUsedWithoutPublishingResultsAsync()
+    {
+        ValidationResult result = await ValidateAsync(new() { [AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestPlanOptionName] = ["1"] }).ConfigureAwait(false);
+
+        Assert.AreEqual(AzureDevOpsResources.PublishAzdoTestPlanRequiresPublishAzdoTestResults, result.ErrorMessage);
+    }
+
+    [TestMethod]
+    public async Task ValidateCommandLineOptionsAsync_ReturnsInvalid_WhenPlanIsCombinedWithRetryAsync()
+    {
+        ValidationResult result = await ValidateAsync(new()
+        {
+            [AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestResultsOptionName] = [],
+            [AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestPlanOptionName] = ["1"],
+            [AzureDevOpsCommandLineOptions.RetryFailedTestsOptionName] = ["2"],
+        }).ConfigureAwait(false);
+
+        Assert.AreEqual(AzureDevOpsResources.PublishAzdoTestPlanConflictsWithRetry, result.ErrorMessage);
+    }
+
+    [TestMethod]
+    public async Task ValidateCommandLineOptionsAsync_ReturnsValid_WhenPlanSuiteAndConfigurationArePublishedAsync()
+    {
+        ValidationResult result = await ValidateAsync(new()
+        {
+            [AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestResultsOptionName] = [],
+            [AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestPlanOptionName] = ["1"],
+            [AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestSuiteOptionName] = ["2", "3"],
+            [AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestConfigurationOptionName] = ["1"],
+        }).ConfigureAwait(false);
+
+        Assert.IsTrue(result.IsValid, result.ErrorMessage);
+    }
+
+    [TestMethod]
+    [DataRow(AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestPlanOptionName, "0")]
+    [DataRow(AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestPlanOptionName, "-1")]
+    [DataRow(AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestConfigurationOptionName, "+1")]
+    [DataRow(AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestSuiteOptionName, "abc")]
+    public async Task ValidateOptionArgumentsAsync_ReturnsInvalid_WhenIdentifierIsNotPositiveAsync(string optionName, string argument)
+    {
+        AzureDevOpsCommandLineProvider provider = new();
+        CommandLineOption option = provider.GetCommandLineOptions().Single(o => o.Name == optionName);
+
+        ValidationResult result = await provider.ValidateOptionArgumentsAsync(option, [argument]).ConfigureAwait(false);
+
+        Assert.AreEqual(string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.InvalidAzureDevOpsIdentifier, argument, optionName), result.ErrorMessage);
+    }
+
+    [TestMethod]
+    public async Task ValidateOptionArgumentsAsync_ReturnsInvalid_WhenSuiteIsRepeatedAsync()
+    {
+        AzureDevOpsCommandLineProvider provider = new();
+        CommandLineOption option = provider.GetCommandLineOptions().Single(o => o.Name == AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestSuiteOptionName);
+
+        ValidationResult result = await provider.ValidateOptionArgumentsAsync(option, ["2", "2"]).ConfigureAwait(false);
+
+        Assert.AreEqual(string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.InvalidAzureDevOpsIdentifier, "2", option.Name), result.ErrorMessage);
+    }
+
+    [TestMethod]
+    public void SelectPoints_ReturnsAssignedPoints_WhenTestCaseIsAutomatedForThisModule()
+    {
+        AzureDevOpsPlanTestCase testCase = CreateTestCase(4, "PlanSample.PlanTests.Selected", new AzureDevOpsPlanPointAssignment(1, 1));
+
+        AzureDevOpsSelectedTestPoint[] points = [.. AzureDevOpsTestPlanSelection.SelectPoints(testCase, 2, null, Storage)];
+
+        Assert.HasCount(1, points);
+        Assert.AreEqual(new AzureDevOpsSelectedTestPoint(2, 4, 1, "PlanSample.PlanTests.Selected", Storage, AutomatedTestId), points[0]);
+    }
+
+    [TestMethod]
+    public void SelectPoints_ReturnsNothing_WhenTestCaseIsNotAutomatedOrBelongsToAnotherModule()
+    {
+        AzureDevOpsPlanTestCase planned = CreateTestCase(4, "PlanSample.PlanTests.Selected", new AzureDevOpsPlanPointAssignment(1, 1)) with { AutomationStatus = "Planned" };
+        AzureDevOpsPlanTestCase otherModule = CreateTestCase(5, "Other.Tests.Test", new AzureDevOpsPlanPointAssignment(2, 1)) with { AutomatedTestStorage = "other.dll" };
+        AzureDevOpsPlanTestCase blankName = CreateTestCase(6, " ", new AzureDevOpsPlanPointAssignment(3, 1));
+
+        Assert.IsEmpty(AzureDevOpsTestPlanSelection.SelectPoints(planned, 2, null, Storage));
+        Assert.IsEmpty(AzureDevOpsTestPlanSelection.SelectPoints(otherModule, 2, null, Storage));
+        Assert.IsEmpty(AzureDevOpsTestPlanSelection.SelectPoints(blankName, 2, null, Storage));
+    }
+
+    [TestMethod]
+    public void SelectPoints_Throws_WhenAutomatedTestIdIsNotAGuid()
+    {
+        AzureDevOpsPlanTestCase testCase = CreateTestCase(4, "PlanSample.PlanTests.Selected", new AzureDevOpsPlanPointAssignment(1, 1)) with { AutomatedTestId = "not-a-guid" };
+
+        InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() => AzureDevOpsTestPlanSelection.SelectPoints(testCase, 2, null, Storage));
+
+        Assert.AreEqual(string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.AzureDevOpsTestPlanInvalidAutomatedTestId, 4), exception.Message);
+    }
+
+    [TestMethod]
+    public void SelectPoints_KeepsOnlyRequestedConfiguration()
+    {
+        AzureDevOpsPlanTestCase testCase = CreateTestCase(4, "PlanSample.PlanTests.Selected", new AzureDevOpsPlanPointAssignment(10, 1), new AzureDevOpsPlanPointAssignment(11, 2));
+
+        AzureDevOpsSelectedTestPoint[] points = [.. AzureDevOpsTestPlanSelection.SelectPoints(testCase, 2, 2, Storage)];
+
+        Assert.HasCount(1, points);
+        Assert.AreEqual(11, points[0].PointId);
+    }
+
+    [TestMethod]
+    public void SelectPoints_Throws_WhenTestCaseHasSeveralConfigurationsAndNoneIsRequested()
+    {
+        AzureDevOpsPlanTestCase testCase = CreateTestCase(4, "PlanSample.PlanTests.Selected", new AzureDevOpsPlanPointAssignment(10, 1), new AzureDevOpsPlanPointAssignment(11, 2));
+
+        InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() => AzureDevOpsTestPlanSelection.SelectPoints(testCase, 2, null, Storage));
+
+        Assert.AreEqual(string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.AzureDevOpsTestPlanMultipleConfigurations, 4), exception.Message);
+    }
+
+    [TestMethod]
+    public async Task ResolveAsync_SelectsPointsOfEverySuiteOnce_WhenNoSuiteIsRequestedAsync()
+    {
+        FakeTestPlanClient client = new();
+        client.Suites[1] = [2, 3];
+        client.TestCases[2] = [CreateTestCase(4, "PlanSample.PlanTests.Selected", new AzureDevOpsPlanPointAssignment(1, 1))];
+        client.TestCases[3] =
+        [
+            CreateTestCase(4, "PlanSample.PlanTests.Selected", new AzureDevOpsPlanPointAssignment(1, 1)),
+            CreateTestCase(5, "PlanSample.PlanTests.Other", new AzureDevOpsPlanPointAssignment(7, 1)),
+        ];
+
+        AzureDevOpsResolvedTestPlan plan = await CreateSelection(client, plan: "1").ResolveAsync(TestExecutionRequestKind.Run, CancellationToken.None).ConfigureAwait(false);
+
+        Assert.AreEqual(1, plan.PlanId);
+        Assert.AreSequenceEqual(new[] { 2, 3 }, plan.SuiteIds.ToArray());
+        Assert.AreSequenceEqual(new[] { (2, 4, 1), (3, 5, 7) }, plan.Points.Select(static p => (p.SuiteId, p.TestCaseId, p.PointId)).ToArray());
+        Assert.AreSequenceEqual(new[] { "PlanSample.PlanTests.Selected", "PlanSample.PlanTests.Other" }, plan.TestNames.ToArray());
+        Assert.AreSequenceEqual(new[] { 2, 3 }, client.RequestedSuites);
+    }
+
+    [TestMethod]
+    public async Task ResolveAsync_ReadsOnlyRequestedSuitesAsync()
+    {
+        FakeTestPlanClient client = new();
+        client.Suites[1] = [2, 3];
+        client.TestCases[3] = [CreateTestCase(5, "PlanSample.PlanTests.Other", new AzureDevOpsPlanPointAssignment(7, 1))];
+
+        AzureDevOpsResolvedTestPlan plan = await CreateSelection(client, plan: "1", suites: ["3"]).ResolveAsync(TestExecutionRequestKind.Run, CancellationToken.None).ConfigureAwait(false);
+
+        Assert.AreEqual(7, plan.Points.Single().PointId);
+        Assert.AreSequenceEqual(new[] { 3 }, client.RequestedSuites);
+    }
+
+    [TestMethod]
+    public async Task ResolveAsync_Throws_WhenRequestedSuiteIsNotInPlanAsync()
+    {
+        FakeTestPlanClient client = new();
+        client.Suites[1] = [2];
+
+        InvalidOperationException exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => CreateSelection(client, plan: "1", suites: ["9"]).ResolveAsync(TestExecutionRequestKind.Run, CancellationToken.None)).ConfigureAwait(false);
+
+        Assert.AreEqual(string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.AzureDevOpsTestPlanUnknownSuite, 9, 1), exception.Message);
+        Assert.IsEmpty(client.RequestedSuites);
+    }
+
+    [TestMethod]
+    public async Task ResolveAsync_Throws_WhenNoPointMatchesThisModuleAsync()
+    {
+        FakeTestPlanClient client = new();
+        client.Suites[1] = [2];
+        client.TestCases[2] = [CreateTestCase(5, "Other.Tests.Test", new AzureDevOpsPlanPointAssignment(7, 1)) with { AutomatedTestStorage = "other.dll" }];
+
+        InvalidOperationException exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => CreateSelection(client, plan: "1").ResolveAsync(TestExecutionRequestKind.Run, CancellationToken.None)).ConfigureAwait(false);
+
+        Assert.AreEqual(string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.AzureDevOpsTestPlanNoMatchingPoints, Storage), exception.Message);
+    }
+
+    [TestMethod]
+    public async Task GetFilterAsync_ReturnsNull_WhenNoPlanIsRequestedAsync()
+    {
+        FakeTestPlanClient client = new();
+        AzureDevOpsTestPlanFilterProvider provider = new(CreateSelection(client, plan: null), Mock.Of<IOutputDevice>());
+
+        ITestExecutionFilter? filter = await provider.GetFilterAsync(new TestExecutionFilterContext(TestExecutionRequestKind.Run, TestExecutionRequestOrigin.Console), CancellationToken.None).ConfigureAwait(false);
+
+        Assert.IsNull(filter);
+        Assert.IsFalse(await provider.IsEnabledAsync().ConfigureAwait(false));
+    }
+
+    [TestMethod]
+    public async Task GetFilterAsync_ReturnsPlanTestNamesAsync()
+    {
+        FakeTestPlanClient client = new();
+        client.Suites[1] = [2];
+        client.TestCases[2] =
+        [
+            CreateTestCase(4, "PlanSample.PlanTests.Selected", new AzureDevOpsPlanPointAssignment(1, 1)),
+            CreateTestCase(5, "PlanSample.PlanTests.Other", new AzureDevOpsPlanPointAssignment(7, 1)),
+        ];
+        AzureDevOpsTestPlanFilterProvider provider = new(CreateSelection(client, plan: "1"), Mock.Of<IOutputDevice>());
+
+        ITestExecutionFilter? filter = await provider.GetFilterAsync(new TestExecutionFilterContext(TestExecutionRequestKind.Run, TestExecutionRequestOrigin.Console), CancellationToken.None).ConfigureAwait(false);
+
+        TestNodeUidListFilter uidFilter = Assert.IsInstanceOfType<TestNodeUidListFilter>(filter);
+        Assert.AreSequenceEqual(new[] { "PlanSample.PlanTests.Selected", "PlanSample.PlanTests.Other" }, uidFilter.TestNodeUids.Select(static uid => uid.Value).ToArray());
+    }
+
+    [TestMethod]
+    public async Task GetFilterAsync_Throws_WhenRequestComesFromServerModeAsync()
+    {
+        FakeTestPlanClient client = new();
+        AzureDevOpsTestPlanFilterProvider provider = new(CreateSelection(client, plan: "1"), Mock.Of<IOutputDevice>());
+
+        InvalidOperationException exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => provider.GetFilterAsync(new TestExecutionFilterContext(TestExecutionRequestKind.Run, TestExecutionRequestOrigin.Server), CancellationToken.None)).ConfigureAwait(false);
+
+        Assert.AreEqual(AzureDevOpsResources.AzureDevOpsTestPlanServerModeNotSupported, exception.Message);
+        Assert.IsEmpty(client.RequestedSuites);
+    }
+
+    [TestMethod]
+    public async Task GetFilterAsync_FailsClosed_WhenPlanCannotBeResolvedAsync()
+    {
+        FakeTestPlanClient client = new();
+        client.Suites[1] = [2];
+        AzureDevOpsTestPlanFilterProvider provider = new(CreateSelection(client, plan: "1", suites: ["9"]), Mock.Of<IOutputDevice>());
+
+        InvalidOperationException exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => provider.GetFilterAsync(new TestExecutionFilterContext(TestExecutionRequestKind.Run, TestExecutionRequestOrigin.Console), CancellationToken.None)).ConfigureAwait(false);
+
+        string reason = string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.AzureDevOpsTestPlanUnknownSuite, 9, 1);
+        Assert.AreEqual(string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.AzureDevOpsTestPlanSelectionFailed, 1, reason), exception.Message);
+    }
+
+    [TestMethod]
+    public void CreateUpdates_MapsOutcomesToPointsAndPublishesMissingTestsAsNotExecuted()
+    {
+        AzureDevOpsResolvedTestPlan plan = CreatePlan(
+            new AzureDevOpsSelectedTestPoint(2, 4, 1, "Tests.Passing", Storage, AutomatedTestId),
+            new AzureDevOpsSelectedTestPoint(2, 5, 2, "Tests.Missing", Storage, AutomatedTestId),
+            new AzureDevOpsSelectedTestPoint(3, 5, 3, "Tests.Missing", Storage, AutomatedTestId));
+        Dictionary<string, AggregatedOutcome> outcomes = new() { ["Tests.Passing"] = new(AzureDevOpsLivePublishingConstants.PassedTestOutcome, 12, null, null) };
+
+        IReadOnlyList<AzureDevOpsPlanResultUpdate> updates = AzureDevOpsTestPlanPublisher.CreateUpdates(plan, outcomes, out IReadOnlyList<string> missingTests);
+
+        Assert.AreSequenceEqual(
+            new[]
+            {
+                (1, 4, AzureDevOpsLivePublishingConstants.PassedTestOutcome, 12L, "Tests.Passing"),
+                (2, 5, AzureDevOpsLivePublishingConstants.NotExecutedTestOutcome, 0L, "Tests.Missing"),
+                (3, 5, AzureDevOpsLivePublishingConstants.NotExecutedTestOutcome, 0L, "Tests.Missing"),
+            },
+            updates.Select(static u => (u.Result.PointId, u.Result.TestCaseId, u.Outcome, u.DurationInMs, u.AutomatedTestName)).ToArray());
+        Assert.AreSequenceEqual(new[] { "Tests.Missing" }, missingTests.ToArray());
+    }
+
+    [TestMethod]
+    public void BindResults_ReplacesPlaceholdersWithRunResultOfSamePoint()
+    {
+        AzureDevOpsPlanResultUpdate first = CreateUpdate(pointId: 1);
+        AzureDevOpsPlanResultUpdate second = CreateUpdate(pointId: 2);
+        AzureDevOpsPlanRunResult runResult1 = new(100, 1, 4, 3, "Selected");
+        AzureDevOpsPlanRunResult runResult2 = new(101, 2, 5, 1, "Other");
+
+        IReadOnlyList<AzureDevOpsPlanResultUpdate> bound = AzureDevOpsTestPlanPublisher.BindResults([first, second], [runResult2, runResult1]);
+
+        Assert.AreEqual(runResult1, bound[0].Result);
+        Assert.AreEqual(runResult2, bound[1].Result);
+        Assert.AreEqual(first.Outcome, bound[0].Outcome);
+    }
+
+    [TestMethod]
+    public void BindResults_Throws_WhenRunHasNoResultForAPoint()
+    {
+        InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(
+            () => AzureDevOpsTestPlanPublisher.BindResults([CreateUpdate(pointId: 1)], [new AzureDevOpsPlanRunResult(100, 9, 4, 1, null)]));
+
+        Assert.AreEqual(AzureDevOpsResources.AzureDevOpsLivePublishingInvalidResponse, exception.Message);
+    }
+
+    [TestMethod]
+    public void AggregatedOutcome_KeepsWorstOutcomeAndSumsDurations()
+    {
+        AggregatedOutcome outcome = AggregatedOutcome.From(CreateResult(AzureDevOpsLivePublishingConstants.PassedTestOutcome, 5, null))
+            .Add(CreateResult(AzureDevOpsLivePublishingConstants.FailedTestOutcome, 7, "row 2 failed"))
+            .Add(CreateResult(AzureDevOpsLivePublishingConstants.NotExecutedTestOutcome, 11, "row 3 skipped"))
+            .Add(CreateResult(AzureDevOpsLivePublishingConstants.PassedTestOutcome, 13, null));
+
+        Assert.AreEqual(new AggregatedOutcome(AzureDevOpsLivePublishingConstants.FailedTestOutcome, 36, "row 2 failed", null), outcome);
+    }
+
+    private static Task<ValidationResult> ValidateAsync(Dictionary<string, string[]> options)
+        => new AzureDevOpsCommandLineProvider().ValidateCommandLineOptionsAsync(new TestCommandLineOptions(options));
+
+    private static AzureDevOpsPlanTestCase CreateTestCase(int testCaseId, string automatedTestName, params AzureDevOpsPlanPointAssignment[] assignments)
+        => new(testCaseId, automatedTestName, "Automated", automatedTestName, Storage, AutomatedTestId, assignments);
+
+    private static AzureDevOpsResolvedTestPlan CreatePlan(params AzureDevOpsSelectedTestPoint[] points)
+        => new(new AzureDevOpsPublishConfiguration("https://dev.azure.com/example/", "My Project", "token", 123, "run", Storage, "results"), 1, [2, 3], points);
+
+    private static AzureDevOpsPlanResultUpdate CreateUpdate(int pointId)
+        => new(new AzureDevOpsPlanRunResult(0, pointId, 4, 0, null), AzureDevOpsLivePublishingConstants.PassedTestOutcome, 1, null, null, "Tests.Passing", Storage, AutomatedTestId);
+
+    private static AzureDevOpsTestCaseResult CreateResult(string outcome, long durationInMs, string? errorMessage)
+        => new("Tests.Data", Storage, "Tests.Data", outcome, durationInMs, errorMessage, null, null, null);
+
+    private static AzureDevOpsTestPlanSelection CreateSelection(FakeTestPlanClient client, string? plan, string[]? suites = null)
+    {
+        Dictionary<string, string[]> options = new() { [AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestResultsOptionName] = [] };
+        if (plan is not null)
+        {
+            options[AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestPlanOptionName] = [plan];
+        }
+
+        if (suites is not null)
+        {
+            options[AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestSuiteOptionName] = suites;
+        }
+
+        Mock<IConfiguration> configuration = new();
+        configuration.Setup(x => x[PlatformConfigurationConstants.PlatformResultDirectory]).Returns("test-results");
+
+        Mock<IEnvironment> environment = new();
+        environment.SetupGet(x => x.MachineName).Returns("machine-name");
+        environment.Setup(x => x.GetEnvironmentVariable("TF_BUILD")).Returns("true");
+        environment.Setup(x => x.GetEnvironmentVariable("SYSTEM_COLLECTIONURI")).Returns("https://dev.azure.com/example/");
+        environment.Setup(x => x.GetEnvironmentVariable("SYSTEM_TEAMPROJECT")).Returns("My Project");
+        environment.Setup(x => x.GetEnvironmentVariable("SYSTEM_ACCESSTOKEN")).Returns("access-token");
+        environment.Setup(x => x.GetEnvironmentVariable("BUILD_BUILDID")).Returns("123");
+
+        Mock<ITestApplicationModuleInfo> moduleInfo = new();
+        moduleInfo.Setup(x => x.TryGetAssemblyName()).Returns("PlanSample");
+        moduleInfo.Setup(x => x.GetCurrentTestApplicationFullPath()).Returns("artifacts/PlanSample.dll");
+
+        return new AzureDevOpsTestPlanSelection(new TestCommandLineOptions(options), configuration.Object, environment.Object, moduleInfo.Object, client);
+    }
+
+    private sealed class FakeTestPlanClient : IAzureDevOpsTestPlanClient
+    {
+        public Dictionary<int, int[]> Suites { get; } = [];
+
+        public Dictionary<int, AzureDevOpsPlanTestCase[]> TestCases { get; } = [];
+
+        public List<int> RequestedSuites { get; } = [];
+
+        public Task<IReadOnlyList<int>> GetTestSuiteIdsAsync(AzureDevOpsPublishConfiguration configuration, int planId, CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyList<int>>(Suites[planId]);
+
+        public Task<IReadOnlyList<AzureDevOpsPlanTestCase>> GetSuiteTestCasesAsync(AzureDevOpsPublishConfiguration configuration, int planId, int suiteId, CancellationToken cancellationToken)
+        {
+            RequestedSuites.Add(suiteId);
+            return Task.FromResult<IReadOnlyList<AzureDevOpsPlanTestCase>>(TestCases.TryGetValue(suiteId, out AzureDevOpsPlanTestCase[]? testCases) ? testCases : []);
+        }
+
+        public Task<int> CreateTestPlanRunAsync(AzureDevOpsPublishConfiguration configuration, int planId, IReadOnlyList<int> pointIds, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<AzureDevOpsPlanRunResult>> GetTestRunResultsAsync(AzureDevOpsPublishConfiguration configuration, int runId, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
+
+        public Task UpdateTestPlanResultsAsync(AzureDevOpsPublishConfiguration configuration, int runId, IReadOnlyList<AzureDevOpsPlanResultUpdate> results, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
+
+        public Task UpdateTestRunStateAsync(AzureDevOpsPublishConfiguration configuration, int runId, string state, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
+    }
+}
