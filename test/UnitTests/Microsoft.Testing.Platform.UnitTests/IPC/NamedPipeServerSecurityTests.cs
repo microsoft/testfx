@@ -6,6 +6,7 @@
 using System.ComponentModel;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 
 using Microsoft.Testing.Platform.Helpers;
 using Microsoft.Testing.Platform.IPC;
@@ -403,6 +404,97 @@ public sealed class NamedPipeServerSecurityTests
         string sddl = NamedPipeServerSecurity.BuildSecurityDescriptor(ownerSid, [PackageSid]);
 
         Assert.IsTrue(WindowsSecurity.IsAccessGranted(sddl, ownerSid, NamedPipeServerSecurity.PipeAccessRightsFullControl));
+    }
+
+    /// <summary>
+    /// Every MTP pipe that does not authorize a sandboxed application must be reachable only by the current
+    /// user, on every target framework. The <c>netstandard2.0</c> build (loaded by .NET Framework) cannot use
+    /// <c>PipeOptions.CurrentUserOnly</c>, so this pins that it still ends up with the owner-only DACL.
+    /// </summary>
+    [TestMethod]
+    [OSCondition(OperatingSystems.Windows)]
+    [SupportedOSPlatform("windows")]
+    public void NamedPipeServer_WithoutAuthorizedIdentities_GrantsOnlyTheCurrentUser()
+    {
+        using var server = new NamedPipeServer(
+            NamedPipeServer.GetPipeName(Guid.NewGuid().ToString("N")),
+            static _ => Task.FromResult<IResponse>(VoidResponse.CachedInstance),
+            new SystemEnvironment(),
+            new Mock<ILogger>().Object,
+            new SystemTask(),
+            maxNumberOfServerInstances: 1,
+            authorizedSecurityIdentities: null,
+            CancellationToken.None);
+
+        string sddl = WindowsSecurity.GetSecurityDescriptorSddl(server.GetServerStream().SafePipeHandle);
+        string ownerSid = NamedPipeServerSecurity.GetCurrentProcessOwnerSid();
+
+        Assert.AreEqual(1, CountAces(sddl), $"Unexpected security descriptor '{sddl}'.");
+        Assert.IsTrue(WindowsSecurity.IsAccessGranted(sddl, ownerSid, NamedPipeServerSecurity.PipeAccessRightsFullControl), $"The owner is not granted access by '{sddl}'.");
+        Assert.IsFalse(WindowsSecurity.IsAccessGranted(sddl, EveryoneSid, NamedPipeServerSecurity.PipeAccessRightsReadWriteSynchronize), $"'Everyone' is granted access by '{sddl}'.");
+        Assert.IsFalse(WindowsSecurity.IsAccessGranted(sddl, LocalSystemSid, NamedPipeServerSecurity.PipeAccessRightsReadWriteSynchronize), $"'SYSTEM' is granted access by '{sddl}'.");
+    }
+
+    /// <summary>
+    /// The client must refuse a pipe that another identity created, on every target framework. .NET does
+    /// this through <c>PipeOptions.CurrentUserOnly</c>; the <c>netstandard2.0</c> build does it explicitly.
+    /// A pipe owned by another identity can only be created when the process holds that identity as an owner
+    /// group (for example an elevated administrator), so the test is inconclusive elsewhere.
+    /// </summary>
+    [TestMethod]
+    [OSCondition(OperatingSystems.Windows)]
+    [SupportedOSPlatform("windows")]
+    public async Task NamedPipeClient_RefusesAPipeOwnedByAnotherIdentity()
+    {
+        // A token may only assign an owner it holds. An elevated token is owned by BUILTIN\Administrators and can
+        // still assign its user; a standard token can only assign its user, which is already the process owner.
+        const string BuiltinAdministratorsSid = "S-1-5-32-544";
+        string processOwnerSid = NamedPipeServerSecurity.GetCurrentProcessOwnerSid();
+        string otherOwnerSid = string.Equals(processOwnerSid, BuiltinAdministratorsSid, StringComparison.OrdinalIgnoreCase)
+            ? WindowsIdentity.GetCurrent().User!.Value
+            : BuiltinAdministratorsSid;
+        if (string.Equals(processOwnerSid, otherOwnerSid, StringComparison.OrdinalIgnoreCase))
+        {
+            Assert.Inconclusive("The process owner is the user itself, so no other pipe owner can be assigned.");
+        }
+
+        string pipeName = $"testingplatform.pipe.test.{Guid.NewGuid():N}";
+        NamedPipeServerStream server;
+        try
+        {
+            server = NamedPipeServerSecurity.CreateServerStreamWithExplicitSecurityDescriptor(pipeName, 1, $"O:{otherOwnerSid}G:{otherOwnerSid}D:P(A;;FA;;;WD)");
+        }
+        catch (Win32Exception exception) when (exception.NativeErrorCode == 1307)
+        {
+            Assert.Inconclusive($"This process cannot assign '{otherOwnerSid}' as the pipe owner (ERROR_INVALID_OWNER).");
+            return;
+        }
+
+        using (server)
+        {
+            _ = server.WaitForConnectionAsync(CancellationToken.None);
+            using var client = new NamedPipeClient(pipeName, new SystemEnvironment(), exitProcessOnConnectionLoss: false);
+
+            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => client.ConnectAsync(CancellationToken.None));
+        }
+    }
+
+    [TestMethod]
+    [OSCondition(OperatingSystems.Windows)]
+    [SupportedOSPlatform("windows")]
+    public async Task EnsurePipeIsOwnedBy_AcceptsTheOwnerAndRejectsAnyOtherIdentity()
+    {
+        string pipeName = $"testingplatform.pipe.test.{Guid.NewGuid():N}";
+        using NamedPipeServerStream server = NamedPipeServerSecurity.CreateCurrentUserOnlyServerStream(pipeName, maxNumberOfServerInstances: 1);
+        Task waitForConnection = server.WaitForConnectionAsync(CancellationToken.None);
+        using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await client.ConnectAsync(30_000, CancellationToken.None);
+        await waitForConnection;
+
+        string ownerSid = NamedPipeServerSecurity.GetCurrentProcessOwnerSid();
+        Assert.AreEqual(ownerSid, NamedPipeServerSecurity.GetPipeOwnerSid(client.SafePipeHandle), ignoreCase: true);
+        NamedPipeServerSecurity.EnsurePipeIsOwnedBy(client.SafePipeHandle, pipeName, ownerSid);
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => NamedPipeServerSecurity.EnsurePipeIsOwnedBy(client.SafePipeHandle, pipeName, LocalSystemSid));
     }
 
     /// <summary>

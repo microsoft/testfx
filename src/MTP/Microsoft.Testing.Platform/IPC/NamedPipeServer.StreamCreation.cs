@@ -40,6 +40,15 @@ internal sealed partial class NamedPipeServer
             return NamedPipeServerSecurity.CreateServerStream(name, maxNumberOfServerInstances, securityIdentities);
         }
 
+#if !NET
+        // PipeOptions.CurrentUserOnly is not part of netstandard2.0. On .NET Framework the default pipe DACL
+        // would let other identities on the machine connect, so apply the same owner-only descriptor manually.
+        if (NamedPipeServerSecurity.RequiresManualCurrentUserOnlyEnforcement)
+        {
+            return NamedPipeServerSecurity.CreateCurrentUserOnlyServerStream(name, maxNumberOfServerInstances);
+        }
+#endif
+
         return new NamedPipeServerStream(name, PipeDirection.InOut, maxNumberOfServerInstances, PipeTransmissionMode.Byte, AsyncCurrentUserPipeOptions);
     }
 }

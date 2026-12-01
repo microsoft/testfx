@@ -18,11 +18,11 @@ namespace Microsoft.Testing.Platform.IPC;
 #endif
 internal sealed partial class NamedPipeServer : NamedPipeConnectionBase, IServer
 {
-    private const PipeOptions AsyncCurrentUserPipeOptions = PipeOptions.Asynchronous
 #if NET
-        | PipeOptions.CurrentUserOnly
+    private const PipeOptions AsyncCurrentUserPipeOptions = PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly;
+#else
+    private static readonly PipeOptions AsyncCurrentUserPipeOptions = PipeOptions.Asynchronous | NamedPipeServerSecurity.CurrentUserOnlyPipeOptionIfSupported;
 #endif
-        ;
 
     private static bool IsUnix => Path.DirectorySeparatorChar == '/';
 
