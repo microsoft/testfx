@@ -44,6 +44,7 @@ For the Microsoft.Testing.Platform changes included with this release, see [3.0.
 ### Changed
 
 * Ship ordinary `MSTest.TestAdapter` assemblies as NuGet `lib` assets and select the UWP and WinUI payloads through the existing application-model properties. UWP and WinUI libraries can consume framework UI APIs without taking an adapter dependency, in [#12515](https://github.com/microsoft/testfx/pull/12515) and [#12578](https://github.com/microsoft/testfx/pull/12578).
+* Extend MSTEST0032 to warn when `Assert.IsTrue` or `Assert.IsFalse` is guaranteed to pass by its enclosing branch; projects treating warnings as errors may see new diagnostics, in [#12684](https://github.com/microsoft/testfx/pull/12684).
 * Hide the MSTest parallelization banner when Microsoft.Testing.Platform uses `--output minimal`, in [#12530](https://github.com/microsoft/testfx/pull/12530).
 * Report class and assembly cleanup failures as hierarchy nodes on the native Microsoft.Testing.Platform path, preserving test outcomes and canonical test counts. Clients without hierarchy support receive a flat failure projection; VSTest is unchanged, in [#12639](https://github.com/microsoft/testfx/pull/12639).
 

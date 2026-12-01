@@ -75,7 +75,7 @@ public sealed class ReviewAlwaysTrueAssertConditionAnalyzer : DiagnosticAnalyzer
         };
 
         if (expectedCondition is not { } expectedValue
-            || AssertConditionAnalyzerHelper.GetConditionArgument(operation) is not { } assertionCondition
+            || operation.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == AssertConditionAnalyzerHelper.ConditionParameterName)?.Value is not { } assertionCondition
             || !IsLocalOrParameterReference(assertionCondition)
             || !HasOnlyConstantNonConditionArguments(operation))
         {
@@ -108,7 +108,7 @@ public sealed class ReviewAlwaysTrueAssertConditionAnalyzer : DiagnosticAnalyzer
                 : !conditionIsTrueWhenGuardIsTrue;
             IOperation? alternativeBranch = isInTrueBranch ? conditional.WhenFalse : conditional.WhenTrue;
 
-            // A trailing Fail or Inconclusive means the alternative cannot complete as a passing test.
+            // A trailing Fail, Inconclusive, or throw means the alternative cannot complete as a passing test.
             if (conditionValueInBranch == expectedValue && !EndsWithExplicitFailure(alternativeBranch, assertSymbol))
             {
                 return true;
@@ -173,9 +173,10 @@ public sealed class ReviewAlwaysTrueAssertConditionAnalyzer : DiagnosticAnalyzer
             branch = block.Operations[block.Operations.Length - 1];
         }
 
-        return branch is IExpressionStatementOperation { Operation: IInvocationOperation invocation }
-            && assertSymbol.Equals(invocation.TargetMethod.ContainingType, SymbolEqualityComparer.Default)
-            && invocation.TargetMethod.Name is "Fail" or "Inconclusive";
+        return branch is IThrowOperation
+            || (branch is IExpressionStatementOperation { Operation: IInvocationOperation invocation }
+                && assertSymbol.Equals(invocation.TargetMethod.ContainingType, SymbolEqualityComparer.Default)
+                && invocation.TargetMethod.Name is "Fail" or "Inconclusive");
     }
 
     private static bool IsAlwaysTrue(IInvocationOperation operation, IAssemblySymbol currentAssembly)
