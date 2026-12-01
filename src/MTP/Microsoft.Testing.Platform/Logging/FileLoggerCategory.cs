@@ -26,6 +26,9 @@ internal sealed class FileLoggerCategory : ILogger
     public bool IsEnabled(LogLevel logLevel)
         => FileLoggerProvider?.IsEnabled(logLevel) ?? FileLogger!.IsEnabled(logLevel);
 
+    internal bool IsFromProvider(FileLoggerProvider provider)
+        => ReferenceEquals(FileLoggerProvider, provider);
+
     public void Log<TState>(LogLevel logLevel, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
     {
         if (FileLoggerProvider is not null)

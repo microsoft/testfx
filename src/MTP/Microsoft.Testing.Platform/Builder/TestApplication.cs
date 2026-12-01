@@ -213,6 +213,7 @@ public sealed class TestApplication : ITestApplication
 
         string moduleName = testApplicationModuleInfo.GetDisplayName();
         await logger.LogInformationAsync($"Test module: {moduleName}").ConfigureAwait(false);
+        await logger.LogInformationAsync($"Working directory: {Directory.GetCurrentDirectory()}").ConfigureAwait(false);
         await logger.LogInformationAsync($"Command line arguments: '{CommandLineArgumentsRedactor.Redact(args)}'").ConfigureAwait(false);
 
         StringBuilder machineInfo = new();
@@ -223,7 +224,7 @@ public sealed class TestApplication : ITestApplication
         machineInfo.AppendLine(CultureInfo.InvariantCulture, $"Is64BitOperatingSystem: {Environment.Is64BitOperatingSystem}");
 #pragma warning restore RS0030 // Do not use banned APIs
 #if NETCOREAPP
-        machineInfo.AppendLine(CultureInfo.InvariantCulture, $"TotalAvailableMemoryBytes(GB): {GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1_000_000_000}");
+        machineInfo.AppendLine(CultureInfo.InvariantCulture, $"TotalAvailableMemoryBytes: {GC.GetGCMemoryInfo().TotalAvailableMemoryBytes}");
 #endif
         await logger.LogDebugAsync($"Machine info:\n{machineInfo}").ConfigureAwait(false);
 
@@ -247,6 +248,7 @@ public sealed class TestApplication : ITestApplication
         }
 
         await logger.LogInformationAsync($"{EnvironmentVariableConstants.TESTINGPLATFORM_DEFAULT_HANG_TIMEOUT}: '{environment.GetEnvironmentVariable(EnvironmentVariableConstants.TESTINGPLATFORM_DEFAULT_HANG_TIMEOUT)}'").ConfigureAwait(false);
+        await logger.LogInformationAsync($"Infrastructure hang timeout: {TimeoutHelper.DefaultHangTimeSpanTimeout}").ConfigureAwait(false);
     }
 
     /// <inheritdoc />
