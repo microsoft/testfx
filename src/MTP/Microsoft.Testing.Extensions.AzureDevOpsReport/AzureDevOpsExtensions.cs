@@ -49,7 +49,7 @@ public static class AzureDevOpsExtensions
 
 #pragma warning disable TPEXP // Test execution filter providers are experimental.
         builder.AddTestExecutionFilterProvider(serviceProvider =>
-            new AzureDevOpsTestPlanFilterProvider(GetTestPlanSelection(serviceProvider), serviceProvider.GetOutputDevice()));
+            new AzureDevOpsTestPlanFilterProvider(GetTestPlanSelection(serviceProvider), serviceProvider.GetOutputDevice(), serviceProvider.GetTestApplicationProcessExitCode()));
 #pragma warning restore TPEXP
         var compositeArtifactUploader =
             new CompositeExtensionFactory<AzureDevOpsArtifactUploader>(serviceProvider =>

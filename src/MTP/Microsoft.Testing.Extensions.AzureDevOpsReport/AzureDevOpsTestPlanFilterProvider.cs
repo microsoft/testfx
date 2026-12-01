@@ -6,6 +6,7 @@ using Microsoft.Testing.Platform.Extensions.Messages;
 using Microsoft.Testing.Platform.Extensions.OutputDevice;
 using Microsoft.Testing.Platform.OutputDevice;
 using Microsoft.Testing.Platform.Requests;
+using Microsoft.Testing.Platform.Services;
 
 namespace Microsoft.Testing.Extensions.AzureDevOpsReport;
 
@@ -23,11 +24,13 @@ internal sealed class AzureDevOpsTestPlanFilterProvider : ITestExecutionFilterPr
 {
     private readonly AzureDevOpsTestPlanSelection _selection;
     private readonly IOutputDevice _outputDevice;
+    private readonly ITestApplicationProcessExitCode _testApplicationProcessExitCode;
 
-    public AzureDevOpsTestPlanFilterProvider(AzureDevOpsTestPlanSelection selection, IOutputDevice outputDevice)
+    public AzureDevOpsTestPlanFilterProvider(AzureDevOpsTestPlanSelection selection, IOutputDevice outputDevice, ITestApplicationProcessExitCode testApplicationProcessExitCode)
     {
         _selection = selection;
         _outputDevice = outputDevice;
+        _testApplicationProcessExitCode = testApplicationProcessExitCode;
     }
 
     public string Uid => nameof(AzureDevOpsTestPlanFilterProvider);
@@ -59,11 +62,13 @@ internal sealed class AzureDevOpsTestPlanFilterProvider : ITestExecutionFilterPr
         {
             plan = await _selection.ResolveAsync(context.RequestKind, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or IOException or FormatException
+            || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
         {
-            throw new InvalidOperationException(
+            await _testApplicationProcessExitCode.SetTestAdapterTestSessionFailureAsync(
                 string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.AzureDevOpsTestPlanSelectionFailed, options.PlanId, ex.Message),
-                ex);
+                cancellationToken).ConfigureAwait(false);
+            return new TestNodeUidListFilter([]);
         }
 
         await _outputDevice.DisplayAsync(

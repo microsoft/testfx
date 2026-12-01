@@ -38,7 +38,50 @@ The initial implementation commits through
 `85966de962099b8ebbb11b46e92dedc99890f05d` follow merged feasibility PR
 [#12678](https://github.com/microsoft/testfx/pull/12678).
 
-### Validation and test-value evidence
+### Live-service failure-path investigation
+
+A pre-merge shipping consumer selected the intended points in a private Azure
+DevOps playground and published both passing and intentionally failing
+outcomes. This was a local run against the service, not a hosted pipeline run.
+With a configuration that matched no points, selection correctly prevented
+unfiltered execution, but its exception escaped request creation and terminated
+the host abnormally. Returning no filter would risk running every test.
+
+The correction reports the selection error through the platform's
+session-failure service and returns an empty UID filter, whose contract selects
+no tests. Cancellation still propagates, and the publisher does not create a
+plan run when resolution failed. The packed-consumer regression below exercises
+the unmatched-configuration case before and after the correction.
+
+### Framework-neutral outcome identity
+
+Plan selection is based on test-node UIDs, but the initial publisher keyed
+outcomes only by method metadata or display name. An MTP framework can emit a
+UID matching the plan while using a different display name and no method
+metadata, causing an executed point to be reported as `NotExecuted`. A selected
+UID should take precedence when associating an outcome; method metadata remains
+the fallback for MSTest data rows whose individual UIDs differ from the
+associated method name. A packed custom-framework regression and a focused
+identity-collision test exercise both the selection and result mapping.
+
+### Cancellation investigation
+
+A packed custom-framework consumer was paused after publishing one selected
+test result, then canceled through the platform's `--timeout 15s` option.
+The native `dotnet test` command exited 3 after approximately 16 seconds and
+reported an aborted session, but created no plan run; the playground points
+therefore retained their earlier Passed outcomes. The consumer used the same
+AzureDevOpsReport DLL as the validated shipping package.
+
+The platform can skip session-finishing handlers when its framework invoker
+throws cancellation. Rather than changing every platform handler's lifecycle,
+the plan publisher now finalizes a started, resolved session during asynchronous
+extension cleanup when normal finishing was skipped. Normal finishing and
+cleanup share one publication attempt, and discovery or unresolved selection
+remains side-effect free. The packed regression retains the same partial-result
+and aborted-run assertions before and after the correction.
+
+### Initial validation and test-value evidence
 
 Validation used the repository-pinned SDK
 `12.0.100-alpha.1.26570.125` on Windows:
@@ -91,8 +134,9 @@ Validation used the repository-pinned SDK
   and the required AzureFoundry non-shipping fixture package were reused from
   the green Release package output; the Azure DevOps report package above was
   the counterfactual build. The retained TRX records both data rows failing at
-  the expected assertion. Live Azure DevOps API behavior, Tests UI rendering,
-  and multi-module plan execution remain unverified.
+  the expected assertion. This loopback test alone does not establish live
+  Azure DevOps API or UI behavior; later live-service evidence is recorded
+  below. Multi-module plan execution remains unverified.
 
   A provenance rerun disabled test-infrastructure temp cleanup for the process,
   then repeated the same two-row selector. Both rows again executed and failed
@@ -122,15 +166,206 @@ Validation used the repository-pinned SDK
   matching runtime DLL hash verifies the consumer output against the exact
   mutant package payload.
 
+### Intermediate package and live-service evidence (2026-12-01)
+
+The intermediate Release pack, after the selection-error fix and package documentation
+update, ran with `.\build.cmd -pack -c Release -bl`: exit 0, 0 warnings, and
+0 errors. The aligned packages were AzureDevOpsReport and MTP `3.0.0-dev` and
+MSTest.TestAdapter and MSTest.TestFramework `5.0.0-dev`. The AzureDevOpsReport
+package SHA-256 was
+`817D843263121108EAC43D282458D50AC9C9AB73799DB1E6A4C269A2A5D53203`.
+The generated `net10.0` consumer's `project.assets.json` resolved
+`Microsoft.Testing.Extensions.AzureDevOpsReport/3.0.0-dev` from a fresh,
+marked test-owned package cache. The cached nupkg matched the shipping nupkg,
+and both the cached `lib/net10.0` DLL and the executed consumer's DLL had
+SHA-256 `181A804028683109CEDEF8BDC9B11BF272C8111D81E6FAA75F02715DC1ED3B1F`.
+The live consumer below used this same DLL; the subsequent package change
+affected its README, not the executed DLL.
+
+The 31 focused `AzureDevOpsTestPlanTests` unit cases passed. The following
+packed-consumer command was run from each source root with separate result
+directories and fresh marked `TESTFX_COLLECTION_NUGET_CACHE` directories.
+`$results` was the respective absolute result directory, and
+`Microsoft_Testing_TestInfrastructure_TempDirectory_Cleanup=0` retained the
+generated consumers for provenance inspection:
+
+```powershell
+.\.dotnet\dotnet.exe run --project test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests.csproj -c Release -f net10.0 -p:NetCurrent=net10.0 --no-build --no-restore -- --filter 'FullyQualifiedName~AzureDevOpsLivePublishingTests.TestPlanSelection_' --report-trx --results-directory $results --report-trx-filename TestPlanDelivery.trx
+```
+
+In the fixed source state the outer host exited 0: all three planned cases
+executed and passed, with no skips. The execution verifier reconciled the two
+`TestPlanSelection_PublishesMSTestOutcomesToMatchingConfigurationPoints`
+data rows and `TestPlanSelection_NoMatchingPointsFailsWithoutRunningTests`.
+The intentionally failing child in one passing outer case exited 2, as expected.
+The acceptance assembly used method-level parallelization with 32 workers;
+the shared mutable generated asset remains protected by the class-level
+`[DoNotParallelize]`. Each case owns its loopback service and temporary
+directory, and the service is asynchronously disposed.
+
+For the failure-path counterfactual, an isolated copy at
+`55dd85f8337dc21cd04a91b19925c4a6ccf05b3c` retained the identical acceptance
+test file (SHA-256
+`BAB2FCAFAD2C187C2DBB0F11F10BAAB81300377AC26F7BA80211BE5EB453539D`)
+but not the subsequent provider correction. Its separately packed nupkg and
+fresh cache both had SHA-256
+`EDA607DD52EB0E7AF81E2D7409C1F61850B89E0296EAF44D637054AAA5D34E4E`;
+the cached and executed `net10.0` DLLs both had SHA-256
+`9F6DE47A31BB08E9219B2D2EBC033323B7CCA7F59C90505D782636DF38413BE3`.
+The same selector and arguments, with its own results directory and report
+filename, executed all three cases: two passed and the unmatched-selection case
+failed at the intended exit-code assertion, expecting 10 but observing
+`-532462766` and an unhandled exception. The outer host exited 2. A prior
+attempt with an unmarked cache failed in fixture initialization and is not
+counted as behavioral evidence.
+
+The packed MSTest consumer was also run locally against a private Azure DevOps
+playground, using the following application arguments with its plan and
+configuration IDs supplied as variables:
+
+```powershell
+.\AzureDevOpsLivePublishing.exe --publish-azdo-test-results --publish-azdo-test-plan $planId --publish-azdo-test-configuration $configurationId
+```
+
+With an unmatched configuration the child exited 10, executed zero tests,
+created no plan run, and left both existing points unchanged. With an
+intentional failure it exited 2, and the completed plan run contained exactly
+two point results: `PlanFailure` failed and `PlanPass` passed. A final passing
+run exited 0 and restored both points to Passed. In each successful selection,
+three MSTest rows were executed and aggregated into those two point results.
+The actual Azure DevOps Test Plans Execute view and the failed run's summary
+were inspected at 1280x720 CSS pixels; the run summary showed the failed and
+passed results associated with the expected test cases. The Execute table
+required horizontal scrolling to expose the outcome and case columns. A
+redacted transcript is used here instead of a screenshot containing private
+playground information.
+
 | Requirement / risk | Automated E2E evidence | Rendered check / gap |
 | --- | --- | --- |
-| Plan selection and outcome publishing | `TestPlanSelection_PublishesMSTestOutcomesToMatchingConfigurationPoints` runs the packed `net10.0` MSTest consumer against a loopback Azure DevOps API stub. The two outer data rows passed; the failure row intentionally observes one failed child test. Assertions cover plan 1, suites 2 and 3, point IDs 201 and 301, case IDs 10 and 11, exact automated test names, and per-point outcomes. | The request/response contract is asserted, but the live Azure DevOps Tests UI grouping and presentation are not verified. |
+| Plan selection and outcome publishing | `TestPlanSelection_PublishesMSTestOutcomesToMatchingConfigurationPoints` runs the packed `net10.0` MSTest consumer against a loopback Azure DevOps API stub. The two outer data rows passed; the failure row intentionally observes one failed child test. Assertions cover plan 1, suites 2 and 3, point IDs 201 and 301, case IDs 10 and 11, exact automated test names, and per-point outcomes. `TestPlanSelection_NoMatchingPointsFailsWithoutRunningTests` covers the fail-closed path. | The live Test Plans Execute view and run summary showed the expected point identities and outcomes in the private playground. A later hosted shipping-package proof is described below. |
 | Opt-in, default behavior, and CLI visibility | The 52 focused unit tests include no-plan behavior and invalid option combinations. All 9 selected help, short-help, and info acceptance cases passed across `net10.0`, `net11.0`, and `net462`. | CLI help is text output; no visual UI applies. |
-| Shipping consumer provenance | Release packages include AzureDevOpsReport and MTP `3.0.0-dev` plus MSTest `5.0.0-dev`; the acceptance project ran under the pinned SDK and the generated consumer targeted `net10.0`. Package hashes are in `package-provenance.json`. | Live Azure DevOps authentication/API behavior is unverified. Multi-module plan execution is also unverified. |
+| Shipping consumer provenance | Release packages include AzureDevOpsReport and MTP `3.0.0-dev` plus MSTest `5.0.0-dev`; the acceptance project ran under the pinned SDK and the generated consumer targeted `net10.0`. The nupkg, restored cache, and consumer DLL hashes are recorded above. | Live authentication and publishing, including hosted execution, cancellation, and multi-module execution, were exercised as described below. |
 
-The current shipping implementation has not been exercised against live Azure
-DevOps APIs or the Azure DevOps Tests UI. Multi-module plan execution also
-remains unverified.
+The earlier hosted proof used a separate prototype, not this implementation.
+The subsequent validation below exercises the shipping implementation. The
+earlier prototype's Test Plans Progress Report discrepancy remains unexplained;
+the Execute view is the validated surface.
+
+### Final package, lifecycle, and multi-module evidence
+
+The final source contains the UID identity and cancellation corrections described
+above. On Windows with the pinned SDK `12.0.100-alpha.1.26570.125`,
+`.\eng\build.ps1 -installWindowsSdk -restore -build -pack -c Release
+-msbuildMultiThreaded:$false -bl` succeeded with 0 warnings and 0 errors. An
+earlier parallel pack encountered transient MSBuild copy conflicts in the
+Platform.MSBuild package staging folder; it was not counted as a successful
+pack. That full-pack AzureDevOpsReport `3.0.0-dev` nupkg SHA-256 was
+`CCADD177083516F39E2EFED75F5FD62CCDDBA1C119B1E837C14B62DB67297D7F`.
+After clarifying the package documentation, the targeted command
+`.\build.cmd -pack -c Release -projects 'src\MTP\Microsoft.Testing.Extensions.AzureDevOpsReport\Microsoft.Testing.Extensions.AzureDevOpsReport.csproj' -bl`
+succeeded with 0 warnings and 0 errors. Its final nupkg SHA-256 is
+`A96D54E97C6F50334A02A6147F4CCE23D0A1FF116B2F6B13F60E081992BB8C8E`.
+The package documentation states that plan-linked runs do not upload
+per-test or run-level attachments; the production DLLs did not change.
+The aligned package set uses MTP `3.0.0-dev` and MSTest `5.0.0-dev`.
+The extension's `net10.0` and `net11.0` DLL SHA-256 values are respectively
+`F48BDF427DCA2ED30DB244D737EC00A486DB097E05BF48F0FC4112424050DD35` and
+`34019FB802ECDBF2BC83D081CBB5F8DCD68EDE1C8882FEB0D0832D363194A86E`.
+
+The focused unit command
+`.\.dotnet\dotnet.exe run --project test\UnitTests\Microsoft.Testing.Extensions.UnitTests\Microsoft.Testing.Extensions.UnitTests.csproj -c Release -f net10.0 -p:NetCurrent=net10.0 --no-build --no-restore -- --filter 'FullyQualifiedName~AzureDevOpsTestPlanTests'`
+exited 0 with 34 tests passed and none skipped. The unit assembly used 32
+method-level workers; the tests use per-test clients and mocked environment
+values rather than process-global mutation.
+The acceptance project was restored and built for `net10.0`; after the final
+documentation-only repack, the existing host was rerun using a fresh, marked,
+task-owned package cache. The cached nupkg and DLL matched the final shipping
+package and DLL hashes. From the repository root, with `$results` set to the
+absolute result directory and `TESTFX_COLLECTION_NUGET_CACHE` set to its marked
+`packages` directory:
+
+```powershell
+.\.dotnet\dotnet.exe restore test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests.csproj -p:NetCurrent=net10.0 --verbosity minimal "-bl:$results\restore.binlog"
+.\.dotnet\dotnet.exe build test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests.csproj -c Release -f net10.0 -p:NetCurrent=net10.0 --no-restore --verbosity minimal "-bl:$results\build.binlog"
+.\.dotnet\dotnet.exe run --project test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests.csproj -c Release -f net10.0 -p:NetCurrent=net10.0 --no-build --no-restore -- --filter 'FullyQualifiedName~AzureDevOpsLivePublishingTests.TestPlanSelection_' --report-trx --results-directory $results --report-trx-filename FinalDelivery.trx
+```
+
+The outer host exited 0: five cases executed and passed, with no skips. They
+were the two MSTest outcome rows, the no-matching-points case, the custom MTP
+UID case, and the cancellation case. The assembly used 32 method-level
+workers; the class retains `[DoNotParallelize]` for its shared mutable
+generated asset. Loopback services and temporary directories are owned per
+case and disposed. These checks use the real packed consumer and a loopback
+Azure DevOps API, not the live service. The final TRX and cache are retained
+under `artifacts\TestResults\Release\testplan-final-968f6f4daa764664aee2bd94ef84e134`;
+this local path is not a public artifact link.
+
+**Test-value evidence:** against the pre-correction identity behavior,
+`OnTestSessionFinishingAsync_UsesSelectedUidWhenDisplayNameDiffers` executed
+and failed its point/outcome sequence assertion: expected Passed and Failed,
+but observed NotExecuted and Passed. It passed with the correction. The packed
+custom-framework test also passed with the correction and verifies selection
+and the association of distinct UIDs and display names.
+
+For cancellation, the identical acceptance test file had SHA-256
+`ED8C765AD6FEF09A4E597C2B7BE214CCD43A71752138CDF6F008E06CB8326EC3`.
+Against the pre-cleanup package (SHA-256
+`A5476D589DFA821DF0202364D16ABBD41FAFC28B52AAFB3A04C0623D591CD619`),
+`TestPlanSelection_CanceledSessionPublishesPartialResultsAsAborted` executed
+once and failed at the intended assertion: two point results were expected,
+but none were published; the outer host exited 2. The same test executed and
+passed with the corrected package; the final five-case run above also passed.
+This is behavioral red/green evidence, not a compilation or setup failure.
+
+An independent live-service cancellation run used native `dotnet test` with
+`--timeout 15s`. The parent exited 3; REST readback verified one aborted,
+plan-linked run with the completed point Passed and the unfinished point
+NotExecuted. The publication URL was absent from the stopped console output,
+because cleanup occurred after output shutdown. Diagnostic logging may be the
+only indication of a teardown publication failure.
+
+A second native invocation ran `net10.0` and `net11.0` concurrently: one
+framework intentionally failed one test and the other passed all three.
+The parent exited 2 (6 executed, 5 passed, 1 failed, 0 skipped). Independent
+REST readback verified two completed plan-linked runs, each with both expected
+test-case/point identities and its own module's outcomes. These runs update
+the same points independently: the latest point outcome is not a worst-outcome
+aggregate across modules. Consumers should inspect each run or use separate
+configurations. A final passing invocation restored both playground points.
+
+### Hosted shipping-package proof
+
+A private Azure Pipelines job ran the shipping MSTest consumer with SDK
+10.0.404 and `DotNetCoreCLI@2`. The task used the original NuGet configuration
+for custom restore, then build and test. In the pipeline workspace, the
+relevant task arguments were:
+
+```text
+restore shipping-proof\AzureDevOpsLivePublishing.csproj --configfile shipping-proof\NuGet.config --verbosity minimal
+build shipping-proof\AzureDevOpsLivePublishing.csproj --configuration Release --no-restore
+test shipping-proof\AzureDevOpsLivePublishing.csproj --configuration Release --framework net10.0 --no-build --no-restore -p:IsTestProject=true -p:IsTestingPlatformApplication=true -- --publish-azdo-test-results --publish-azdo-test-plan <planId> --publish-azdo-test-configuration <configurationId>
+```
+
+An unassociated test deliberately failed if selected. The normal job passed
+three selected MSTest rows, and REST readback verified two plan points and
+their matching case names and Passed outcomes. A second job intentionally
+failed one selected test: the test process exited 2 with two passed and one
+failed, and independent readback verified one Failed and one Passed point in
+the build-associated plan run. A final passing job restored both points and
+used the final documented nupkg; its cached nupkg hash was
+`A96D54E97C6F50334A02A6147F4CCE23D0A1FF116B2F6B13F60E081992BB8C8E`
+and its executed `net10.0` output DLL hash was
+`F48BDF427DCA2ED30DB244D737EC00A486DB097E05BF48F0FC4112424050DD35`.
+The preceding failure job used the full-pack nupkg with the same DLL hash.
+The pipeline verifier checked the build association, exact point/case/name
+and outcome mapping, and restored package/output hashes. The proof artifacts
+are private, so this redacted transcript is the public evidence.
+
+Real third-party test frameworks remain unverified. The Progress Report
+discrepancy noted for the prototype remains unresolved. Plan-linked runs do
+not include the standalone publisher's result or coverage attachments. This
+change targets the main branch; release-branch validation and any backport or
+downstream rollout remain to be decided by the feature owner.
 
 ## Prototype problem and contract (2026-11-30; superseded)
 

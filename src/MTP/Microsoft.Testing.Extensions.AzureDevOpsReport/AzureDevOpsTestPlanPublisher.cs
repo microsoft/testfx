@@ -25,7 +25,7 @@ namespace Microsoft.Testing.Extensions.AzureDevOpsReport;
 /// point, which is the only way a result updates the point's outcome. Results therefore cannot stream while
 /// tests run; they are aggregated per test and published once at session end.
 /// </remarks>
-internal sealed class AzureDevOpsTestPlanPublisher : IDataConsumer, ITestSessionLifetimeHandler, IOutputDeviceDataProducer
+internal sealed class AzureDevOpsTestPlanPublisher : IDataConsumer, ITestSessionLifetimeHandler, IAsyncCleanableExtension, IOutputDeviceDataProducer
 {
     private const int UpdateBatchSize = 100;
 
@@ -40,6 +40,10 @@ internal sealed class AzureDevOpsTestPlanPublisher : IDataConsumer, ITestSession
 #else
     private readonly object _lock = new();
 #endif
+
+    private HashSet<string>? _selectedTestNames;
+    private bool _sessionStarted;
+    private Task? _publicationTask;
 
     public AzureDevOpsTestPlanPublisher(
         AzureDevOpsTestPlanSelection selection,
@@ -81,9 +85,18 @@ internal sealed class AzureDevOpsTestPlanPublisher : IDataConsumer, ITestSession
             return Task.CompletedTask;
         }
 
-        string testName = TestNodeIdentity.GetTestName(testNode);
         lock (_lock)
         {
+            if (_selectedTestNames is null && _selection.TryGetResolved() is { } plan)
+            {
+                _selectedTestNames = new HashSet<string>(plan.TestNames, StringComparer.Ordinal);
+            }
+
+            // A selected UID is authoritative even when a framework uses a different display name.
+            string testName = _selectedTestNames?.Contains(testNode.Uid.Value) == true
+                ? testNode.Uid.Value
+                : TestNodeIdentity.GetTestName(testNode);
+
             // Data-driven rows share the test case: the point takes the worst outcome of all rows.
             _outcomes[testName] = _outcomes.TryGetValue(testName, out AggregatedOutcome? existing)
                 ? existing.Add(result)
@@ -94,9 +107,38 @@ internal sealed class AzureDevOpsTestPlanPublisher : IDataConsumer, ITestSession
     }
 
     public Task OnTestSessionStartingAsync(ITestSessionContext testSessionContext)
-        => Task.CompletedTask;
+    {
+        lock (_lock)
+        {
+            _sessionStarted = true;
+        }
 
-    public async Task OnTestSessionFinishingAsync(ITestSessionContext testSessionContext)
+        return Task.CompletedTask;
+    }
+
+    public Task OnTestSessionFinishingAsync(ITestSessionContext testSessionContext)
+        => PublishOnceAsync(testSessionContext.CancellationToken.IsCancellationRequested
+            || _testApplicationProcessExitCode.HasTestAdapterTestSessionFailure
+            || _testApplicationProcessExitCode.GetProcessExitCode() is not ((int)ExitCode.Success or (int)ExitCode.AtLeastOneTestFailed));
+
+    Task IAsyncCleanableExtension.CleanupAsync()
+    {
+        lock (_lock)
+        {
+            // Cancellation can skip the session-finishing callback; the host drains consumers before cleanup.
+            return _sessionStarted ? _publicationTask ??= PublishAsync(abort: true) : Task.CompletedTask;
+        }
+    }
+
+    private Task PublishOnceAsync(bool abort)
+    {
+        lock (_lock)
+        {
+            return _publicationTask ??= PublishAsync(abort);
+        }
+    }
+
+    private async Task PublishAsync(bool abort)
     {
         // Nothing to publish when selection failed (the run already failed) or the request was a discovery.
         if (_selection.RequestKind != TestExecutionRequestKind.Run
@@ -118,10 +160,6 @@ internal sealed class AzureDevOpsTestPlanPublisher : IDataConsumer, ITestSession
                 string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.AzureDevOpsTestPlanTestNotExecuted, missingTest, string.Join(", ", plan.Points.Where(point => point.AutomatedTestName == missingTest).Select(static point => point.TestCaseId).Distinct())),
                 CancellationToken.None).ConfigureAwait(false);
         }
-
-        bool abort = testSessionContext.CancellationToken.IsCancellationRequested
-            || _testApplicationProcessExitCode.HasTestAdapterTestSessionFailure
-            || _testApplicationProcessExitCode.GetProcessExitCode() is not ((int)ExitCode.Success or (int)ExitCode.AtLeastOneTestFailed);
 
         // Finalization runs on its own token so a canceled session still leaves the run in a final state.
         using var cancellationTokenSource = new CancellationTokenSource(TimeSpan.FromMinutes(5));

@@ -107,7 +107,7 @@ Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint.Suit
 Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint.TestCaseId.get -> int
 Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint.TestCaseId.init -> void
 Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanFilterProvider
-Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanFilterProvider.AzureDevOpsTestPlanFilterProvider(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelection! selection, Microsoft.Testing.Platform.OutputDevice.IOutputDevice! outputDevice) -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanFilterProvider.AzureDevOpsTestPlanFilterProvider(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelection! selection, Microsoft.Testing.Platform.OutputDevice.IOutputDevice! outputDevice, Microsoft.Testing.Platform.Services.ITestApplicationProcessExitCode! testApplicationProcessExitCode) -> void
 Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanFilterProvider.Description.get -> string!
 Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanFilterProvider.DisplayName.get -> string!
 Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanFilterProvider.GetFilterAsync(Microsoft.Testing.Platform.Requests.TestExecutionFilterContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Microsoft.Testing.Platform.Requests.ITestExecutionFilter?>!

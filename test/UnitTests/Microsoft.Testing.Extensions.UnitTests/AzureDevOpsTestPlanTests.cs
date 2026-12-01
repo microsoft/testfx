@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Net.Http;
+
 using Microsoft.Testing.Extensions.AzureDevOpsReport;
 using Microsoft.Testing.Extensions.AzureDevOpsReport.Resources;
 using Microsoft.Testing.Extensions.Reporting;
@@ -16,6 +18,7 @@ using Microsoft.Testing.Platform.Logging;
 using Microsoft.Testing.Platform.OutputDevice;
 using Microsoft.Testing.Platform.Requests;
 using Microsoft.Testing.Platform.Services;
+using Microsoft.Testing.Platform.TestHost;
 
 using Moq;
 
@@ -229,7 +232,7 @@ public sealed class AzureDevOpsTestPlanTests
     public async Task GetFilterAsync_ReturnsNull_WhenNoPlanIsRequestedAsync()
     {
         FakeTestPlanClient client = new();
-        AzureDevOpsTestPlanFilterProvider provider = new(CreateSelection(client, plan: null), Mock.Of<IOutputDevice>());
+        AzureDevOpsTestPlanFilterProvider provider = new(CreateSelection(client, plan: null), Mock.Of<IOutputDevice>(), Mock.Of<ITestApplicationProcessExitCode>());
 
         ITestExecutionFilter? filter = await provider.GetFilterAsync(new TestExecutionFilterContext(TestExecutionRequestKind.Run, TestExecutionRequestOrigin.Console), CancellationToken.None).ConfigureAwait(false);
 
@@ -247,7 +250,7 @@ public sealed class AzureDevOpsTestPlanTests
             CreateTestCase(4, "PlanSample.PlanTests.Selected", new AzureDevOpsPlanPointAssignment(1, 1)),
             CreateTestCase(5, "PlanSample.PlanTests.Other", new AzureDevOpsPlanPointAssignment(7, 1)),
         ];
-        AzureDevOpsTestPlanFilterProvider provider = new(CreateSelection(client, plan: "1", configuration: "1"), Mock.Of<IOutputDevice>());
+        AzureDevOpsTestPlanFilterProvider provider = new(CreateSelection(client, plan: "1", configuration: "1"), Mock.Of<IOutputDevice>(), Mock.Of<ITestApplicationProcessExitCode>());
 
         ITestExecutionFilter? filter = await provider.GetFilterAsync(new TestExecutionFilterContext(TestExecutionRequestKind.Run, TestExecutionRequestOrigin.Console), CancellationToken.None).ConfigureAwait(false);
 
@@ -259,7 +262,7 @@ public sealed class AzureDevOpsTestPlanTests
     public async Task GetFilterAsync_Throws_WhenRequestComesFromServerModeAsync()
     {
         FakeTestPlanClient client = new();
-        AzureDevOpsTestPlanFilterProvider provider = new(CreateSelection(client, plan: "1", configuration: "1"), Mock.Of<IOutputDevice>());
+        AzureDevOpsTestPlanFilterProvider provider = new(CreateSelection(client, plan: "1", configuration: "1"), Mock.Of<IOutputDevice>(), Mock.Of<ITestApplicationProcessExitCode>());
 
         InvalidOperationException exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
             () => provider.GetFilterAsync(new TestExecutionFilterContext(TestExecutionRequestKind.Run, TestExecutionRequestOrigin.Server), CancellationToken.None)).ConfigureAwait(false);
@@ -269,17 +272,56 @@ public sealed class AzureDevOpsTestPlanTests
     }
 
     [TestMethod]
-    public async Task GetFilterAsync_FailsClosed_WhenPlanCannotBeResolvedAsync()
+    public async Task GetFilterAsync_ReportsFailureAndReturnsEmptyFilter_WhenPlanCannotBeResolvedAsync()
     {
         FakeTestPlanClient client = new();
         client.Suites[1] = [2];
-        AzureDevOpsTestPlanFilterProvider provider = new(CreateSelection(client, plan: "1", suites: ["9"], configuration: "1"), Mock.Of<IOutputDevice>());
+        Mock<ITestApplicationProcessExitCode> exitCode = new();
+        exitCode.Setup(x => x.SetTestAdapterTestSessionFailureAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        AzureDevOpsTestPlanFilterProvider provider = new(CreateSelection(client, plan: "1", suites: ["9"], configuration: "1"), Mock.Of<IOutputDevice>(), exitCode.Object);
 
-        InvalidOperationException exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
-            () => provider.GetFilterAsync(new TestExecutionFilterContext(TestExecutionRequestKind.Run, TestExecutionRequestOrigin.Console), CancellationToken.None)).ConfigureAwait(false);
+        ITestExecutionFilter? filter = await provider.GetFilterAsync(
+            new TestExecutionFilterContext(TestExecutionRequestKind.Run, TestExecutionRequestOrigin.Console), CancellationToken.None).ConfigureAwait(false);
 
         string reason = string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.AzureDevOpsTestPlanUnknownSuite, 9, 1);
-        Assert.AreEqual(string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.AzureDevOpsTestPlanSelectionFailed, 1, reason), exception.Message);
+        string error = string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.AzureDevOpsTestPlanSelectionFailed, 1, reason);
+        Assert.IsEmpty(Assert.IsInstanceOfType<TestNodeUidListFilter>(filter).TestNodeUids);
+        exitCode.Verify(x => x.SetTestAdapterTestSessionFailureAsync(error, CancellationToken.None), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task GetFilterAsync_ReportsFailureAndReturnsEmptyFilter_WhenPlanServiceIsUnavailableAsync()
+    {
+        Mock<IAzureDevOpsTestPlanClient> client = new();
+        client.Setup(x => x.GetTestSuiteIdsAsync(It.IsAny<AzureDevOpsPublishConfiguration>(), 1, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("Service unavailable"));
+        Mock<ITestApplicationProcessExitCode> exitCode = new();
+        exitCode.Setup(x => x.SetTestAdapterTestSessionFailureAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        AzureDevOpsTestPlanFilterProvider provider = new(CreateSelection(client.Object, plan: "1", configuration: "1"), Mock.Of<IOutputDevice>(), exitCode.Object);
+
+        ITestExecutionFilter? filter = await provider.GetFilterAsync(
+            new TestExecutionFilterContext(TestExecutionRequestKind.Run, TestExecutionRequestOrigin.Console), CancellationToken.None).ConfigureAwait(false);
+
+        string error = string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.AzureDevOpsTestPlanSelectionFailed, 1, "Service unavailable");
+        Assert.IsEmpty(Assert.IsInstanceOfType<TestNodeUidListFilter>(filter).TestNodeUids);
+        exitCode.Verify(x => x.SetTestAdapterTestSessionFailureAsync(error, CancellationToken.None), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task GetFilterAsync_PropagatesCancellation_WhenPlanResolutionIsCanceledAsync()
+    {
+        using CancellationTokenSource cancellation = new();
+        cancellation.Cancel();
+        Mock<IAzureDevOpsTestPlanClient> client = new();
+        client.Setup(x => x.GetTestSuiteIdsAsync(It.IsAny<AzureDevOpsPublishConfiguration>(), 1, cancellation.Token))
+            .Returns(Task.FromCanceled<IReadOnlyList<int>>(cancellation.Token));
+        Mock<ITestApplicationProcessExitCode> exitCode = new();
+        AzureDevOpsTestPlanFilterProvider provider = new(CreateSelection(client.Object, plan: "1", configuration: "1"), Mock.Of<IOutputDevice>(), exitCode.Object);
+
+        await Assert.ThrowsAsync<OperationCanceledException>(
+            () => provider.GetFilterAsync(new TestExecutionFilterContext(TestExecutionRequestKind.Run, TestExecutionRequestOrigin.Console), cancellation.Token)).ConfigureAwait(false);
+
+        exitCode.Verify(x => x.SetTestAdapterTestSessionFailureAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [TestMethod]
@@ -356,14 +398,17 @@ public sealed class AzureDevOpsTestPlanTests
         processExitCode.SetupGet(value => value.HasTestAdapterTestSessionFailure).Returns(false);
         processExitCode.Setup(value => value.GetProcessExitCode()).Returns(0);
         AzureDevOpsTestPlanPublisher publisher = new(selection, client, outputDevice.Object, processExitCode.Object, Mock.Of<ILoggerFactory>());
+        CiReporterFixture.Session session = new();
 
+        await publisher.OnTestSessionStartingAsync(session).ConfigureAwait(false);
         await publisher.ConsumeAsync(null!, CiReporterFixture.Update("PlanSample.PlanTests.Selected", new PassedTestNodeStateProperty()), CancellationToken.None).ConfigureAwait(false);
 
         Assert.IsEmpty(client.CreatedRuns);
         Assert.IsEmpty(client.UpdatedResults);
         Assert.IsEmpty(client.UpdatedRunStates);
 
-        await publisher.OnTestSessionFinishingAsync(new CiReporterFixture.Session()).ConfigureAwait(false);
+        await publisher.OnTestSessionFinishingAsync(session).ConfigureAwait(false);
+        await ((IAsyncCleanableExtension)publisher).CleanupAsync().ConfigureAwait(false);
 
         (int planId, int[] pointIds) = Assert.ContainsSingle(client.CreatedRuns);
         Assert.AreEqual(1, planId);
@@ -372,6 +417,111 @@ public sealed class AzureDevOpsTestPlanTests
         Assert.AreEqual(new AzureDevOpsPlanRunResult(101, 11, 4, 3, "Selected"), update.Result);
         Assert.AreEqual(AzureDevOpsLivePublishingConstants.PassedTestOutcome, update.Outcome);
         Assert.AreSequenceEqual(new[] { (73, AzureDevOpsLivePublishingConstants.CompletedTestRunState) }, client.UpdatedRunStates.ToArray());
+    }
+
+    [TestMethod]
+    public async Task CleanupAsync_PublishesPartialResultsAsAborted_WhenSessionFinishingIsSkipped()
+    {
+        FakeTestPlanClient client = new();
+        client.Suites[1] = [2];
+        client.TestCases[2] =
+        [
+            CreateTestCase(4, "PlanSample.PlanTests.First", new AzureDevOpsPlanPointAssignment(11, 1)),
+            CreateTestCase(5, "PlanSample.PlanTests.Second", new AzureDevOpsPlanPointAssignment(12, 1)),
+        ];
+        client.RunResults =
+        [
+            new AzureDevOpsPlanRunResult(101, 11, 4, 3, "First"),
+            new AzureDevOpsPlanRunResult(102, 12, 5, 3, "Second"),
+        ];
+        AzureDevOpsTestPlanSelection selection = CreateSelection(client, plan: "1", configuration: "1");
+        await selection.ResolveAsync(TestExecutionRequestKind.Run, CancellationToken.None).ConfigureAwait(false);
+        using CiReporterFixture fixture = new();
+        AzureDevOpsTestPlanPublisher publisher = new(selection, client, fixture.Output.Object, fixture.ExitCode.Object, fixture.LoggerFactory.Object);
+        using CancellationTokenSource cancellation = new();
+        CiReporterFixture.Session session = new(cancellation.Token);
+
+        await publisher.OnTestSessionStartingAsync(session).ConfigureAwait(false);
+        await publisher.ConsumeAsync(null!, CiReporterFixture.Update("PlanSample.PlanTests.First", new PassedTestNodeStateProperty()), CancellationToken.None).ConfigureAwait(false);
+        cancellation.Cancel();
+        await ((IAsyncCleanableExtension)publisher).CleanupAsync().ConfigureAwait(false);
+        await ((IAsyncCleanableExtension)publisher).CleanupAsync().ConfigureAwait(false);
+
+        Assert.HasCount(1, client.CreatedRuns);
+        Assert.AreSequenceEqual(
+            new[]
+            {
+                (11, AzureDevOpsLivePublishingConstants.PassedTestOutcome),
+                (12, AzureDevOpsLivePublishingConstants.NotExecutedTestOutcome),
+            },
+            client.UpdatedResults.OrderBy(static update => update.Result.PointId).Select(static update => (update.Result.PointId, update.Outcome)));
+        Assert.AreSequenceEqual(new[] { (73, AzureDevOpsLivePublishingConstants.AbortedTestRunState) }, client.UpdatedRunStates);
+    }
+
+    [TestMethod]
+    public async Task CleanupAsync_DoesNotPublish_WhenSessionDidNotStart()
+    {
+        FakeTestPlanClient client = new();
+        client.Suites[1] = [2];
+        client.TestCases[2] = [CreateTestCase(4, "PlanSample.PlanTests.Selected", new AzureDevOpsPlanPointAssignment(11, 1))];
+        AzureDevOpsTestPlanSelection selection = CreateSelection(client, plan: "1", configuration: "1");
+        await selection.ResolveAsync(TestExecutionRequestKind.Run, CancellationToken.None).ConfigureAwait(false);
+        using CiReporterFixture fixture = new();
+        AzureDevOpsTestPlanPublisher publisher = new(selection, client, fixture.Output.Object, fixture.ExitCode.Object, fixture.LoggerFactory.Object);
+
+        await ((IAsyncCleanableExtension)publisher).CleanupAsync().ConfigureAwait(false);
+
+        Assert.IsEmpty(client.CreatedRuns);
+    }
+
+    [TestMethod]
+    public async Task OnTestSessionFinishingAsync_UsesSelectedUidWhenDisplayNameDiffers()
+    {
+        FakeTestPlanClient client = new();
+        client.Suites[1] = [2];
+        client.TestCases[2] =
+        [
+            CreateTestCase(4, "PlanSample.PlanTests.First", new AzureDevOpsPlanPointAssignment(11, 1)),
+            CreateTestCase(5, "PlanSample.PlanTests.Second", new AzureDevOpsPlanPointAssignment(12, 1)),
+        ];
+        client.RunResults =
+        [
+            new AzureDevOpsPlanRunResult(101, 11, 4, 3, "First"),
+            new AzureDevOpsPlanRunResult(102, 12, 5, 3, "Second"),
+        ];
+        AzureDevOpsTestPlanSelection selection = CreateSelection(client, plan: "1", configuration: "1");
+        await selection.ResolveAsync(TestExecutionRequestKind.Run, CancellationToken.None).ConfigureAwait(false);
+
+        Mock<IOutputDevice> outputDevice = new();
+        outputDevice.Setup(value => value.DisplayAsync(It.IsAny<IOutputDeviceDataProducer>(), It.IsAny<IOutputDeviceData>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        Mock<ITestApplicationProcessExitCode> processExitCode = new();
+        processExitCode.Setup(value => value.GetProcessExitCode()).Returns(0);
+        AzureDevOpsTestPlanPublisher publisher = new(selection, client, outputDevice.Object, processExitCode.Object, Mock.Of<ILoggerFactory>());
+
+        await publisher.ConsumeAsync(null!, new TestNodeUpdateMessage(new SessionUid("session"), new TestNode
+        {
+            Uid = new TestNodeUid("PlanSample.PlanTests.First"),
+            DisplayName = "PlanSample.PlanTests.Second",
+            Properties = new PropertyBag(PassedTestNodeStateProperty.CachedInstance),
+        }), CancellationToken.None).ConfigureAwait(false);
+        await publisher.ConsumeAsync(null!, new TestNodeUpdateMessage(new SessionUid("session"), new TestNode
+        {
+            Uid = new TestNodeUid("PlanSample.PlanTests.Second"),
+            DisplayName = "Friendly failing test",
+            Properties = new PropertyBag(new FailedTestNodeStateProperty(new InvalidOperationException("Failure"))),
+        }), CancellationToken.None).ConfigureAwait(false);
+
+        await publisher.OnTestSessionFinishingAsync(new CiReporterFixture.Session()).ConfigureAwait(false);
+
+        Assert.AreSequenceEqual(
+            new[]
+            {
+                (11, "PlanSample.PlanTests.First", AzureDevOpsLivePublishingConstants.PassedTestOutcome),
+                (12, "PlanSample.PlanTests.Second", AzureDevOpsLivePublishingConstants.FailedTestOutcome),
+            },
+            client.UpdatedResults.OrderBy(static update => update.Result.PointId)
+                .Select(static update => (update.Result.PointId, update.AutomatedTestName, update.Outcome)));
     }
 
     [TestMethod]
@@ -389,9 +539,12 @@ public sealed class AzureDevOpsTestPlanTests
             Mock.Of<IOutputDevice>(),
             Mock.Of<ITestApplicationProcessExitCode>(),
             Mock.Of<ILoggerFactory>());
+        CiReporterFixture.Session session = new();
+        await publisher.OnTestSessionStartingAsync(session).ConfigureAwait(false);
         await publisher.ConsumeAsync(null!, CiReporterFixture.Update("PlanSample.PlanTests.Selected", new PassedTestNodeStateProperty()), CancellationToken.None).ConfigureAwait(false);
 
-        await publisher.OnTestSessionFinishingAsync(new CiReporterFixture.Session()).ConfigureAwait(false);
+        await publisher.OnTestSessionFinishingAsync(session).ConfigureAwait(false);
+        await ((IAsyncCleanableExtension)publisher).CleanupAsync().ConfigureAwait(false);
 
         Assert.IsEmpty(client.CreatedRuns);
         Assert.IsEmpty(client.UpdatedResults);
@@ -413,7 +566,7 @@ public sealed class AzureDevOpsTestPlanTests
     private static AzureDevOpsTestCaseResult CreateResult(string outcome, long durationInMs, string? errorMessage)
         => new("Tests.Data", Storage, "Tests.Data", outcome, durationInMs, errorMessage, null, null, null);
 
-    private static AzureDevOpsTestPlanSelection CreateSelection(FakeTestPlanClient client, string? plan, string[]? suites = null, string? configuration = null)
+    private static AzureDevOpsTestPlanSelection CreateSelection(IAzureDevOpsTestPlanClient client, string? plan, string[]? suites = null, string? configuration = null)
     {
         Dictionary<string, string[]> options = new() { [AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestResultsOptionName] = [] };
         if (plan is not null)
