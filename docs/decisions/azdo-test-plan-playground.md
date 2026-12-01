@@ -382,6 +382,59 @@ outcome and only the AzureDevOpsReport package was repacked: the first test
 failed (exit 2) because point 321 (`PlanTests.DataDriven`) was published
 Passed instead of Failed. Reverting and repacking restored 2/2 passing.
 
+### Review follow-up: lifecycle, retries, and pipeline context
+
+The review identified four plan-mode discrepancies: superseded MSTest retry
+attempts enter the row aggregate; abort uses the expired publication token;
+the run start is recorded at upload time; and the run lacks pipeline stage and
+job attribution. Plan mode should use the existing superseded-attempt helper,
+capture the session start from the platform clock, and reuse the standalone
+publisher's pipeline-reference mapping. Abort should have its own bounded
+cleanup budget: reusing the publishing budget cannot work after a timeout,
+while an unbounded token could hang process shutdown.
+
+The intended checks are a packed MSTest fail-then-pass retry, a deterministic
+publisher test of the abort token, and protocol and lifecycle tests for the
+start time and pipeline fields. A loopback service can verify outgoing payloads
+but not Azure DevOps' rendered stage attribution.
+
+On parent `c9cc5fc021932e0660778377a1661b7f54f697d6`, a new packed MSTest
+retry test executed once and failed: point 501 was Failed instead of Passed.
+After the fix, the Release `net12.0` acceptance host ran all three
+`AzureDevOpsTestPlanTests`, including the retry and pipeline fields, with exit
+0 and 3 passed. The repacked AzureDevOpsReport `3.0.0-dev` package and its
+fresh-cache copy both had SHA-256
+`7DBA384FF63585066608AE8E4A3D57C1FBCA4FCFF39C2F4D02C28E7FF121A5C5`.
+The original red retry test did not yet include the later pipeline assertions;
+the retry assertion itself was unchanged.
+
+An isolated comparison retained the new tests and API shape while restoring
+three old behaviors: publication-time clock, shared abort token, and omitted
+pipeline reference. The three selected `net10.0` unit tests failed (exit 2):
+`OnTestSessionFinishingAsync_PublishesAccumulatedPointResultsForRun` observed
+13:00 instead of the 12:00 session start;
+`PublicationFailure_AbortsCreatedRunWithIndependentToken` observed the same
+token; and `TestPlanClient_MapsSelectionAndPointResultOperationsToAzureDevOpsProtocol`
+found no pipeline reference. The same three tests passed on the fixed source
+(exit 0). The token test simulates a publication cancellation exception and
+verifies token independence; it does not wait for the real five-minute budget.
+
+Commands (with `DOTNET_ROOT` set to the repo-local `.dotnet`):
+
+```powershell
+.\build.cmd -c Release -projects "$PWD\test\UnitTests\Microsoft.Testing.Extensions.UnitTests\Microsoft.Testing.Extensions.UnitTests.csproj" -bl
+.\.dotnet\dotnet.exe artifacts\bin\Microsoft.Testing.Extensions.UnitTests\Release\net10.0\Microsoft.Testing.Extensions.UnitTests.dll --filter 'FullyQualifiedName~OnTestSessionFinishingAsync_PublishesAccumulatedPointResultsForRun|FullyQualifiedName~PublicationFailure_AbortsCreatedRunWithIndependentToken|FullyQualifiedName~TestPlanClient_MapsSelectionAndPointResultOperationsToAzureDevOpsProtocol'
+.\.dotnet\dotnet.exe artifacts\bin\Microsoft.Testing.Extensions.UnitTests\Release\net10.0\Microsoft.Testing.Extensions.UnitTests.dll --filter 'FullyQualifiedName~AzureDevOpsTestPlanTests|FullyQualifiedName~AzureDevOpsClientBehaviorTests'
+.\build.cmd -c Release -pack -projects "$PWD\src\MTP\Microsoft.Testing.Extensions.AzureDevOpsReport\Microsoft.Testing.Extensions.AzureDevOpsReport.csproj" -bl
+.\.dotnet\dotnet.exe artifacts\bin\MSTest.Acceptance.IntegrationTests\Release\net12.0\MSTest.Acceptance.IntegrationTests.dll --filter 'FullyQualifiedName~AzureDevOpsTestPlanTests'
+.\.dotnet\dotnet.exe artifacts\bin\Microsoft.Testing.Platform.Acceptance.IntegrationTests\Release\net12.0\Microsoft.Testing.Platform.Acceptance.IntegrationTests.dll --filter 'FullyQualifiedName~AzureDevOpsLivePublishingTests'
+```
+
+The broader unit filter passed 60 cases on both `net10.0` and `net11.0`.
+The acceptance runs used separate fresh marked `TESTFX_COLLECTION_NUGET_CACHE`
+directories. Hosted stage attribution and a real publication-budget expiry
+were not exercised.
+
 Real third-party test frameworks remain unverified. The Progress Report
 discrepancy noted for the prototype remains unresolved. Plan-linked runs do
 not include the standalone publisher's result or coverage attachments. This

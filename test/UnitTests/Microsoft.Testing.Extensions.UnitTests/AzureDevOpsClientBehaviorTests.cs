@@ -66,11 +66,16 @@ public sealed class AzureDevOpsClientBehaviorTests
         using var handler = new Handler(_ => ReplyAsync(HttpStatusCode.OK, responses[responseIndex++]));
         using var http = new HttpClient(handler);
         var client = new AzureDevOpsTestResultsClient(http, fixture.TaskService.Object, fixture.Clock.Object);
-        AzureDevOpsPublishConfiguration configuration = fixture.PublishConfiguration() with { Project = "Team A/B" };
+        AzureDevOpsPublishConfiguration configuration = fixture.PublishConfiguration() with
+        {
+            Project = "Team A/B",
+            PipelineReference = new AzureDevOpsPipelineReference("Build", 2, "RunTests", 3, "Test_Linux", 4),
+        };
+        DateTimeOffset sessionStart = CiReporterFixture.Epoch.AddMinutes(-20);
 
         IReadOnlyList<int> suiteIds = await client.GetTestSuiteIdsAsync(configuration, 55, CancellationToken.None);
         IReadOnlyList<AzureDevOpsPlanTestCase> testCases = await client.GetSuiteTestCasesAsync(configuration, 55, 7, CancellationToken.None);
-        int runId = await client.CreateTestPlanRunAsync(configuration, 55, [31], CancellationToken.None);
+        int runId = await client.CreateTestPlanRunAsync(configuration, 55, [31], sessionStart, CancellationToken.None);
         IReadOnlyList<AzureDevOpsPlanRunResult> runResults = await client.GetTestRunResultsAsync(configuration, runId, CancellationToken.None);
         AzureDevOpsPlanRunResult runResult = Assert.ContainsSingle(runResults);
         var update = new AzureDevOpsPlanResultUpdate(
@@ -114,7 +119,15 @@ public sealed class AzureDevOpsClientBehaviorTests
         Assert.AreSequenceEqual(new[] { 31 }, createPayload.RootElement.GetProperty("pointIds").EnumerateArray().Select(static pointId => pointId.GetInt32()).ToArray());
         Assert.AreEqual(123, createPayload.RootElement.GetProperty("build").GetProperty("id").GetInt32());
         Assert.AreEqual(AzureDevOpsLivePublishingConstants.InProgressTestRunState, createPayload.RootElement.GetProperty("state").GetString());
-        Assert.AreEqual(CiReporterFixture.Epoch, createPayload.RootElement.GetProperty("startedDate").GetDateTimeOffset());
+        Assert.AreEqual(sessionStart, createPayload.RootElement.GetProperty("startedDate").GetDateTimeOffset());
+        Assert.IsTrue(createPayload.RootElement.TryGetProperty("pipelineReference", out JsonElement pipeline));
+        Assert.AreEqual(123, pipeline.GetProperty("pipelineId").GetInt32());
+        Assert.AreEqual("Build", pipeline.GetProperty("stageReference").GetProperty("stageName").GetString());
+        Assert.AreEqual(2, pipeline.GetProperty("stageReference").GetProperty("attempt").GetInt32());
+        Assert.AreEqual("RunTests", pipeline.GetProperty("phaseReference").GetProperty("phaseName").GetString());
+        Assert.AreEqual(3, pipeline.GetProperty("phaseReference").GetProperty("attempt").GetInt32());
+        Assert.AreEqual("Test_Linux", pipeline.GetProperty("jobReference").GetProperty("jobName").GetString());
+        Assert.AreEqual(4, pipeline.GetProperty("jobReference").GetProperty("attempt").GetInt32());
 
         using var updatePayload = JsonDocument.Parse(handler.Requests[4].Body);
         JsonElement resultUpdate = updatePayload.RootElement[0];
@@ -131,6 +144,20 @@ public sealed class AzureDevOpsClientBehaviorTests
         Assert.AreEqual("tests.dll", resultUpdate.GetProperty("automatedTestStorage").GetString());
         Assert.AreEqual("0b0c3c1e-0e0e-4c3a-8a4d-6e1d1c3b8f10", resultUpdate.GetProperty("automatedTestId").GetString());
         Assert.AreEqual("{\"state\":\"Completed\"}", handler.Requests[5].Body);
+    }
+
+    [TestMethod]
+    public async Task CreateTestPlanRun_OmitsPipelineReferenceWhenUnavailable()
+    {
+        using var fixture = new CiReporterFixture();
+        using var handler = new Handler(_ => ReplyAsync(HttpStatusCode.OK, """{"id":73,"plan":{"id":"55"}}"""));
+        using var http = new HttpClient(handler);
+        var client = new AzureDevOpsTestResultsClient(http, fixture.TaskService.Object, fixture.Clock.Object);
+
+        await client.CreateTestPlanRunAsync(fixture.PublishConfiguration(), 55, [31], CiReporterFixture.Epoch, CancellationToken.None);
+
+        using var payload = JsonDocument.Parse(Assert.ContainsSingle(handler.Requests).Body);
+        Assert.IsFalse(payload.RootElement.TryGetProperty("pipelineReference", out _));
     }
 
     [TestMethod]

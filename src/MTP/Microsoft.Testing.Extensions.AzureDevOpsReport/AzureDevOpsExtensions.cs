@@ -45,7 +45,8 @@ public static class AzureDevOpsExtensions
                     new AzureDevOpsTestResultsClient(serviceProvider.GetTask(), serviceProvider.GetClock(), serviceProvider.GetLoggerFactory()),
                     serviceProvider.GetOutputDevice(),
                     serviceProvider.GetTestApplicationProcessExitCode(),
-                    serviceProvider.GetLoggerFactory()));
+                    serviceProvider.GetLoggerFactory(),
+                    serviceProvider.GetClock()));
 
 #pragma warning disable TPEXP // Test execution filter providers are experimental.
         builder.AddTestExecutionFilterProvider(serviceProvider =>

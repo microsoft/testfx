@@ -397,10 +397,12 @@ public sealed class AzureDevOpsTestPlanTests
         Mock<ITestApplicationProcessExitCode> processExitCode = new();
         processExitCode.SetupGet(value => value.HasTestAdapterTestSessionFailure).Returns(false);
         processExitCode.Setup(value => value.GetProcessExitCode()).Returns(0);
-        AzureDevOpsTestPlanPublisher publisher = new(selection, client, outputDevice.Object, processExitCode.Object, Mock.Of<ILoggerFactory>());
+        using CiReporterFixture fixture = new();
+        AzureDevOpsTestPlanPublisher publisher = new(selection, client, outputDevice.Object, processExitCode.Object, Mock.Of<ILoggerFactory>(), fixture.Clock.Object);
         CiReporterFixture.Session session = new();
 
         await publisher.OnTestSessionStartingAsync(session).ConfigureAwait(false);
+        fixture.Now = fixture.Now.AddHours(1);
         await publisher.ConsumeAsync(null!, CiReporterFixture.Update("PlanSample.PlanTests.Selected", new PassedTestNodeStateProperty()), CancellationToken.None).ConfigureAwait(false);
 
         Assert.IsEmpty(client.CreatedRuns);
@@ -412,6 +414,7 @@ public sealed class AzureDevOpsTestPlanTests
 
         (int planId, int[] pointIds) = Assert.ContainsSingle(client.CreatedRuns);
         Assert.AreEqual(1, planId);
+        Assert.AreEqual(CiReporterFixture.Epoch, client.StartedDate);
         Assert.AreSequenceEqual(new[] { 11 }, pointIds);
         AzureDevOpsPlanResultUpdate update = Assert.ContainsSingle(client.UpdatedResults);
         Assert.AreEqual(new AzureDevOpsPlanRunResult(101, 11, 4, 3, "Selected"), update.Result);
@@ -437,7 +440,7 @@ public sealed class AzureDevOpsTestPlanTests
         AzureDevOpsTestPlanSelection selection = CreateSelection(client, plan: "1", configuration: "1");
         await selection.ResolveAsync(TestExecutionRequestKind.Run, CancellationToken.None).ConfigureAwait(false);
         using CiReporterFixture fixture = new();
-        AzureDevOpsTestPlanPublisher publisher = new(selection, client, fixture.Output.Object, fixture.ExitCode.Object, fixture.LoggerFactory.Object);
+        AzureDevOpsTestPlanPublisher publisher = new(selection, client, fixture.Output.Object, fixture.ExitCode.Object, fixture.LoggerFactory.Object, fixture.Clock.Object);
         using CancellationTokenSource cancellation = new();
         CiReporterFixture.Session session = new(cancellation.Token);
 
@@ -467,11 +470,64 @@ public sealed class AzureDevOpsTestPlanTests
         AzureDevOpsTestPlanSelection selection = CreateSelection(client, plan: "1", configuration: "1");
         await selection.ResolveAsync(TestExecutionRequestKind.Run, CancellationToken.None).ConfigureAwait(false);
         using CiReporterFixture fixture = new();
-        AzureDevOpsTestPlanPublisher publisher = new(selection, client, fixture.Output.Object, fixture.ExitCode.Object, fixture.LoggerFactory.Object);
+        AzureDevOpsTestPlanPublisher publisher = new(selection, client, fixture.Output.Object, fixture.ExitCode.Object, fixture.LoggerFactory.Object, fixture.Clock.Object);
 
         await ((IAsyncCleanableExtension)publisher).CleanupAsync().ConfigureAwait(false);
 
         Assert.IsEmpty(client.CreatedRuns);
+    }
+
+    [TestMethod]
+    public async Task PublicationFailure_AbortsCreatedRunWithIndependentToken()
+    {
+        CancellationToken publicationToken = default;
+        FakeTestPlanClient client = new()
+        {
+            GetResults = token =>
+            {
+                publicationToken = token;
+                return Task.FromException<IReadOnlyList<AzureDevOpsPlanRunResult>>(new OperationCanceledException(token));
+            },
+        };
+        client.Suites[1] = [2];
+        client.TestCases[2] = [CreateTestCase(4, "PlanSample.PlanTests.Selected", new AzureDevOpsPlanPointAssignment(11, 1))];
+        AzureDevOpsTestPlanSelection selection = CreateSelection(client, plan: "1", configuration: "1");
+        await selection.ResolveAsync(TestExecutionRequestKind.Run, CancellationToken.None).ConfigureAwait(false);
+        using CiReporterFixture fixture = new();
+        AzureDevOpsTestPlanPublisher publisher = new(selection, client, fixture.Output.Object, fixture.ExitCode.Object, fixture.LoggerFactory.Object, fixture.Clock.Object);
+        CiReporterFixture.Session session = new();
+
+        await publisher.OnTestSessionStartingAsync(session).ConfigureAwait(false);
+        await publisher.OnTestSessionFinishingAsync(session).ConfigureAwait(false);
+
+        Assert.AreSequenceEqual(new[] { (73, AzureDevOpsLivePublishingConstants.AbortedTestRunState) }, client.UpdatedRunStates);
+        Assert.IsTrue(client.StateUpdateToken.CanBeCanceled);
+        Assert.IsFalse(client.StateUpdateToken.IsCancellationRequested);
+        Assert.AreNotEqual(publicationToken, client.StateUpdateToken);
+    }
+
+    [TestMethod]
+    public async Task RetriedRows_AggregateOnlyFinalOutcomes()
+    {
+        FakeTestPlanClient client = new();
+        client.Suites[1] = [2];
+        client.TestCases[2] = [CreateTestCase(4, "PlanSample.PlanTests.Selected", new AzureDevOpsPlanPointAssignment(11, 1))];
+        client.RunResults = [new AzureDevOpsPlanRunResult(101, 11, 4, 3, "Selected")];
+        AzureDevOpsTestPlanSelection selection = CreateSelection(client, plan: "1", configuration: "1");
+        await selection.ResolveAsync(TestExecutionRequestKind.Run, CancellationToken.None).ConfigureAwait(false);
+        using CiReporterFixture fixture = new();
+        AzureDevOpsTestPlanPublisher publisher = new(selection, client, fixture.Output.Object, fixture.ExitCode.Object, fixture.LoggerFactory.Object, fixture.Clock.Object);
+        CiReporterFixture.Session session = new();
+        await publisher.OnTestSessionStartingAsync(session).ConfigureAwait(false);
+
+        await publisher.ConsumeAsync(null!, CiReporterFixture.Update("PlanSample.PlanTests.Selected", new FailedTestNodeStateProperty(new InvalidOperationException("superseded")), new RetryAttemptProperty(1, isSuperseded: true)), CancellationToken.None).ConfigureAwait(false);
+        await publisher.ConsumeAsync(null!, CiReporterFixture.Update("PlanSample.PlanTests.Selected", PassedTestNodeStateProperty.CachedInstance, new RetryAttemptProperty(2, isSuperseded: false)), CancellationToken.None).ConfigureAwait(false);
+        await publisher.ConsumeAsync(null!, CiReporterFixture.Update("PlanSample.PlanTests.Selected", new FailedTestNodeStateProperty(new InvalidOperationException("final failure")), new RetryAttemptProperty(2, isSuperseded: false)), CancellationToken.None).ConfigureAwait(false);
+        await publisher.OnTestSessionFinishingAsync(session).ConfigureAwait(false);
+
+        AzureDevOpsPlanResultUpdate result = Assert.ContainsSingle(client.UpdatedResults);
+        Assert.AreEqual(AzureDevOpsLivePublishingConstants.FailedTestOutcome, result.Outcome);
+        Assert.Contains("final failure", result.ErrorMessage);
     }
 
     [TestMethod]
@@ -497,7 +553,8 @@ public sealed class AzureDevOpsTestPlanTests
             .Returns(Task.CompletedTask);
         Mock<ITestApplicationProcessExitCode> processExitCode = new();
         processExitCode.Setup(value => value.GetProcessExitCode()).Returns(0);
-        AzureDevOpsTestPlanPublisher publisher = new(selection, client, outputDevice.Object, processExitCode.Object, Mock.Of<ILoggerFactory>());
+        AzureDevOpsTestPlanPublisher publisher = new(selection, client, outputDevice.Object, processExitCode.Object, Mock.Of<ILoggerFactory>(), Mock.Of<IClock>());
+        await publisher.OnTestSessionStartingAsync(new CiReporterFixture.Session()).ConfigureAwait(false);
 
         await publisher.ConsumeAsync(null!, new TestNodeUpdateMessage(new SessionUid("session"), new TestNode
         {
@@ -538,7 +595,8 @@ public sealed class AzureDevOpsTestPlanTests
             client,
             Mock.Of<IOutputDevice>(),
             Mock.Of<ITestApplicationProcessExitCode>(),
-            Mock.Of<ILoggerFactory>());
+            Mock.Of<ILoggerFactory>(),
+            Mock.Of<IClock>());
         CiReporterFixture.Session session = new();
         await publisher.OnTestSessionStartingAsync(session).ConfigureAwait(false);
         await publisher.ConsumeAsync(null!, CiReporterFixture.Update("PlanSample.PlanTests.Selected", new PassedTestNodeStateProperty()), CancellationToken.None).ConfigureAwait(false);
@@ -618,6 +676,12 @@ public sealed class AzureDevOpsTestPlanTests
 
         public IReadOnlyList<AzureDevOpsPlanRunResult> RunResults { get; set; } = [];
 
+        public DateTimeOffset StartedDate { get; private set; }
+
+        public Func<CancellationToken, Task<IReadOnlyList<AzureDevOpsPlanRunResult>>>? GetResults { get; set; }
+
+        public CancellationToken StateUpdateToken { get; private set; }
+
         public Task<IReadOnlyList<int>> GetTestSuiteIdsAsync(AzureDevOpsPublishConfiguration configuration, int planId, CancellationToken cancellationToken)
             => Task.FromResult<IReadOnlyList<int>>(Suites[planId]);
 
@@ -627,14 +691,15 @@ public sealed class AzureDevOpsTestPlanTests
             return Task.FromResult<IReadOnlyList<AzureDevOpsPlanTestCase>>(TestCases.TryGetValue(suiteId, out AzureDevOpsPlanTestCase[]? testCases) ? testCases : []);
         }
 
-        public Task<int> CreateTestPlanRunAsync(AzureDevOpsPublishConfiguration configuration, int planId, IReadOnlyList<int> pointIds, CancellationToken cancellationToken)
+        public Task<int> CreateTestPlanRunAsync(AzureDevOpsPublishConfiguration configuration, int planId, IReadOnlyList<int> pointIds, DateTimeOffset startedDate, CancellationToken cancellationToken)
         {
             CreatedRuns.Add((planId, [.. pointIds]));
+            StartedDate = startedDate;
             return Task.FromResult(73);
         }
 
         public Task<IReadOnlyList<AzureDevOpsPlanRunResult>> GetTestRunResultsAsync(AzureDevOpsPublishConfiguration configuration, int runId, CancellationToken cancellationToken)
-            => Task.FromResult(RunResults);
+            => GetResults is null ? Task.FromResult(RunResults) : GetResults(cancellationToken);
 
         public Task UpdateTestPlanResultsAsync(AzureDevOpsPublishConfiguration configuration, int runId, IReadOnlyList<AzureDevOpsPlanResultUpdate> results, CancellationToken cancellationToken)
         {
@@ -645,6 +710,7 @@ public sealed class AzureDevOpsTestPlanTests
         public Task UpdateTestRunStateAsync(AzureDevOpsPublishConfiguration configuration, int runId, string state, CancellationToken cancellationToken)
         {
             UpdatedRunStates.Add((runId, state));
+            StateUpdateToken = cancellationToken;
             return Task.CompletedTask;
         }
     }

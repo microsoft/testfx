@@ -57,7 +57,7 @@ internal sealed partial class AzureDevOpsTestResultsClient : IAzureDevOpsTestPla
         return testCases;
     }
 
-    public async Task<int> CreateTestPlanRunAsync(AzureDevOpsPublishConfiguration configuration, int planId, IReadOnlyList<int> pointIds, CancellationToken cancellationToken)
+    public async Task<int> CreateTestPlanRunAsync(AzureDevOpsPublishConfiguration configuration, int planId, IReadOnlyList<int> pointIds, DateTimeOffset startedDate, CancellationToken cancellationToken)
     {
         using HttpRequestMessage request = CreateRequest(
             HttpMethod.Post,
@@ -70,7 +70,8 @@ internal sealed partial class AzureDevOpsTestResultsClient : IAzureDevOpsTestPla
                 [.. pointIds],
                 new BuildReference(configuration.BuildId),
                 AzureDevOpsLivePublishingConstants.InProgressTestRunState,
-                _clock.UtcNow));
+                startedDate,
+                BuildPipelineReference(configuration)));
 
         using JsonDocument document = await SendForDocumentAsync(request, cancellationToken).ConfigureAwait(false);
         JsonElement root = document.RootElement;
@@ -263,7 +264,8 @@ internal sealed partial class AzureDevOpsTestResultsClient : IAzureDevOpsTestPla
         [property: JsonPropertyName("pointIds")] int[] PointIds,
         [property: JsonPropertyName("build")] BuildReference Build,
         [property: JsonPropertyName("state")] string State,
-        [property: JsonPropertyName("startedDate")] DateTimeOffset StartedDate);
+        [property: JsonPropertyName("startedDate")] DateTimeOffset StartedDate,
+        [property: JsonPropertyName("pipelineReference")] PipelineReference? PipelineReference);
 
     private sealed record UpdateTestPlanResultRequest(
         [property: JsonPropertyName("id")] int Id,

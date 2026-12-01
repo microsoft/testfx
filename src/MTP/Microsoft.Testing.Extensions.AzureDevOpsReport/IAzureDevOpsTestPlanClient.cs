@@ -21,7 +21,7 @@ internal interface IAzureDevOpsTestPlanClient
     /// <summary>
     /// Creates an automated, in-progress run for the plan whose results are pre-created for <paramref name="pointIds"/>.
     /// </summary>
-    Task<int> CreateTestPlanRunAsync(AzureDevOpsPublishConfiguration configuration, int planId, IReadOnlyList<int> pointIds, CancellationToken cancellationToken);
+    Task<int> CreateTestPlanRunAsync(AzureDevOpsPublishConfiguration configuration, int planId, IReadOnlyList<int> pointIds, DateTimeOffset startedDate, CancellationToken cancellationToken);
 
     /// <summary>
     /// Returns the results of a run, including the point each result belongs to.

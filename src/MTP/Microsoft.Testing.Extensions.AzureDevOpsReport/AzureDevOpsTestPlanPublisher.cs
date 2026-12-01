@@ -34,6 +34,7 @@ internal sealed class AzureDevOpsTestPlanPublisher : IDataConsumer, ITestSession
     private readonly IOutputDevice _outputDevice;
     private readonly ITestApplicationProcessExitCode _testApplicationProcessExitCode;
     private readonly ILogger _logger;
+    private readonly IClock _clock;
     private readonly Dictionary<string, AggregatedOutcome> _outcomes = [with(StringComparer.Ordinal)];
 #if NET9_0_OR_GREATER
     private readonly Lock _lock = new();
@@ -43,6 +44,7 @@ internal sealed class AzureDevOpsTestPlanPublisher : IDataConsumer, ITestSession
 
     private HashSet<string>? _selectedTestNames;
     private bool _sessionStarted;
+    private DateTimeOffset _sessionStartedAt;
     private Task? _publicationTask;
 
     public AzureDevOpsTestPlanPublisher(
@@ -50,13 +52,15 @@ internal sealed class AzureDevOpsTestPlanPublisher : IDataConsumer, ITestSession
         IAzureDevOpsTestPlanClient client,
         IOutputDevice outputDevice,
         ITestApplicationProcessExitCode testApplicationProcessExitCode,
-        ILoggerFactory loggerFactory)
+        ILoggerFactory loggerFactory,
+        IClock clock)
     {
         _selection = selection;
         _client = client;
         _outputDevice = outputDevice;
         _testApplicationProcessExitCode = testApplicationProcessExitCode;
         _logger = loggerFactory.CreateLogger<AzureDevOpsTestPlanPublisher>();
+        _clock = clock;
     }
 
     public string Uid => nameof(AzureDevOpsTestPlanPublisher);
@@ -74,7 +78,7 @@ internal sealed class AzureDevOpsTestPlanPublisher : IDataConsumer, ITestSession
 
     public Task ConsumeAsync(IDataProducer dataProducer, IData value, CancellationToken cancellationToken)
     {
-        if (value is not TestNodeUpdateMessage { TestNode: { } testNode })
+        if (value is not TestNodeUpdateMessage { TestNode: { } testNode } || testNode.IsSupersededRetryAttempt())
         {
             return Task.CompletedTask;
         }
@@ -111,6 +115,7 @@ internal sealed class AzureDevOpsTestPlanPublisher : IDataConsumer, ITestSession
         lock (_lock)
         {
             _sessionStarted = true;
+            _sessionStartedAt = _clock.UtcNow;
         }
 
         return Task.CompletedTask;
@@ -167,7 +172,7 @@ internal sealed class AzureDevOpsTestPlanPublisher : IDataConsumer, ITestSession
         int? runId = null;
         try
         {
-            runId = await _client.CreateTestPlanRunAsync(plan.Configuration, plan.PlanId, [.. plan.Points.Select(static point => point.PointId)], cancellationToken).ConfigureAwait(false);
+            runId = await _client.CreateTestPlanRunAsync(plan.Configuration, plan.PlanId, [.. plan.Points.Select(static point => point.PointId)], _sessionStartedAt, cancellationToken).ConfigureAwait(false);
             IReadOnlyList<AzureDevOpsPlanRunResult> runResults = await _client.GetTestRunResultsAsync(plan.Configuration, runId.Value, cancellationToken).ConfigureAwait(false);
             IReadOnlyList<AzureDevOpsPlanResultUpdate> resultUpdates = BindResults(updates, runResults);
             for (int index = 0; index < resultUpdates.Count; index += UpdateBatchSize)
@@ -196,7 +201,8 @@ internal sealed class AzureDevOpsTestPlanPublisher : IDataConsumer, ITestSession
             {
                 try
                 {
-                    await _client.UpdateTestRunStateAsync(plan.Configuration, createdRunId, AzureDevOpsLivePublishingConstants.AbortedTestRunState, cancellationToken).ConfigureAwait(false);
+                    using var abortCancellation = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+                    await _client.UpdateTestRunStateAsync(plan.Configuration, createdRunId, AzureDevOpsLivePublishingConstants.AbortedTestRunState, abortCancellation.Token).ConfigureAwait(false);
                 }
                 catch (Exception abortException)
                 {

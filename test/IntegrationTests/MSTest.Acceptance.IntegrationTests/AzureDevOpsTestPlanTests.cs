@@ -87,6 +87,29 @@ public sealed class AzureDevOpsTestPlanTests : AcceptanceTestBase<AzureDevOpsTes
         Assert.AreSequenceEqual(new[] { "Completed" }, service.RunStates);
     }
 
+    [TestMethod]
+    public async Task TestPlan_RetryThatEventuallyPassesPublishesPassed()
+    {
+        await using AzureTestPlansService service = new([new(5, 50, "PlanSample.PlanTests.RetryPass", (501, 1))]);
+        TestHostResult result = await RunAsync(service, "--publish-azdo-test-plan 7 --publish-azdo-test-configuration 1");
+
+        result.AssertExitCodeIs(ExitCode.Success);
+        result.AssertOutputContainsSummary(failed: 0, passed: 1, skipped: 0);
+        Assert.AreSequenceEqual(
+            new[] { (501, 50, "PlanSample.PlanTests.RetryPass", "Passed") },
+            service.ResultUpdates.Select(static update => (update.PointId, update.TestCaseId, update.AutomatedTestName, update.Outcome)));
+        Assert.AreSequenceEqual(new[] { "Completed" }, service.RunStates);
+        JsonElement run = Assert.ContainsSingle(service.RunRequests);
+        JsonElement pipeline = run.GetProperty("pipelineReference");
+        Assert.AreEqual(123, pipeline.GetProperty("pipelineId").GetInt32());
+        Assert.AreEqual("Build", pipeline.GetProperty("stageReference").GetProperty("stageName").GetString());
+        Assert.AreEqual(2, pipeline.GetProperty("stageReference").GetProperty("attempt").GetInt32());
+        Assert.AreEqual("RunTests", pipeline.GetProperty("phaseReference").GetProperty("phaseName").GetString());
+        Assert.AreEqual(3, pipeline.GetProperty("phaseReference").GetProperty("attempt").GetInt32());
+        Assert.AreEqual("Test", pipeline.GetProperty("jobReference").GetProperty("jobName").GetString());
+        Assert.AreEqual(4, pipeline.GetProperty("jobReference").GetProperty("attempt").GetInt32());
+    }
+
     private async Task<TestHostResult> RunAsync(AzureTestPlansService service, string planArguments)
     {
         var host = TestHost.LocateFrom(AssetFixture.GetAssetPath(AssetName), AssetName, TargetFrameworks.NetCurrent);
@@ -99,6 +122,12 @@ public sealed class AzureDevOpsTestPlanTests : AcceptanceTestBase<AzureDevOpsTes
                 ["SYSTEM_TEAMPROJECT"] = "project",
                 ["SYSTEM_ACCESSTOKEN"] = "local-test-token",
                 ["BUILD_BUILDID"] = "123",
+                ["SYSTEM_STAGENAME"] = "Build",
+                ["SYSTEM_STAGEATTEMPT"] = "2",
+                ["SYSTEM_PHASENAME"] = "RunTests",
+                ["SYSTEM_PHASEATTEMPT"] = "3",
+                ["SYSTEM_JOBNAME"] = "Test",
+                ["SYSTEM_JOBATTEMPT"] = "4",
                 ["TESTINGPLATFORM_AZUREDEVOPS_TESTRUNID"] = null,
                 ["TESTINGPLATFORM_AZUREDEVOPS_RESULTMAP"] = null,
             },
@@ -118,6 +147,7 @@ public sealed class AzureDevOpsTestPlanTests : AcceptanceTestBase<AzureDevOpsTes
         private readonly ConcurrentBag<Task> _requests = [];
         private readonly ConcurrentQueue<int> _requestedSuites = new();
         private readonly ConcurrentQueue<int[]> _runPointIds = new();
+        private readonly ConcurrentQueue<JsonElement> _runRequests = new();
         private readonly ConcurrentQueue<string> _runStates = new();
         private readonly ConcurrentDictionary<int, (int PointId, int TestCaseId, string AutomatedTestName)> _runResults = new();
         private readonly ConcurrentQueue<(int PointId, int TestCaseId, string AutomatedTestName, string Outcome)> _resultUpdates = new();
@@ -136,6 +166,8 @@ public sealed class AzureDevOpsTestPlanTests : AcceptanceTestBase<AzureDevOpsTes
         public IEnumerable<int> RequestedSuites => _requestedSuites;
 
         public IEnumerable<int[]> RunPointIds => _runPointIds;
+
+        public IEnumerable<JsonElement> RunRequests => _runRequests;
 
         public IEnumerable<string> RunStates => _runStates;
 
@@ -230,6 +262,7 @@ public sealed class AzureDevOpsTestPlanTests : AcceptanceTestBase<AzureDevOpsTes
             if (method == "POST" && segments is [_, "_apis", "test", "runs"])
             {
                 Assert.AreEqual("7", body.GetProperty("plan").GetProperty("id").GetString());
+                _runRequests.Enqueue(body.Clone());
                 int[] pointIds = [.. body.GetProperty("pointIds").EnumerateArray().Select(static pointId => pointId.GetInt32())];
                 _runPointIds.Enqueue(pointIds);
                 foreach (int pointId in pointIds)
@@ -346,6 +379,12 @@ namespace PlanSample;
 [TestClass]
 public sealed class PlanTests
 {
+    private static int s_attempt;
+
+    [TestMethod]
+    [Retry(1, MillisecondsDelayBetweenRetries = 0)]
+    public void RetryPass() => Assert.IsGreaterThan(1, System.Threading.Interlocked.Increment(ref s_attempt));
+
     [TestMethod("A friendly display name")]
     public void DisplayNamedPass() { }
 
