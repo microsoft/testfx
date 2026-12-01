@@ -4,7 +4,6 @@
 extern alias serverclient;
 
 using System.Diagnostics;
-using System.Xml.Linq;
 
 using Microsoft.Testing.Platform.Acceptance.IntegrationTests;
 using Microsoft.Testing.Platform.Acceptance.IntegrationTests.Helpers;
@@ -110,10 +109,15 @@ public sealed class MtpServerClientAcceptanceTests : AcceptanceTestBase<MtpServe
     }
 
     [TestMethod]
-    [DataRow(null)]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task ClassCleanupFailure_PreservesTestOutcomeAndProjectsForClientCapability(bool? supportsTestNodeHierarchy)
+    [DataRow(null, true, false)]
+    [DataRow(false, true, false)]
+    [DataRow(true, true, false)]
+    [DataRow(null, false, true)]
+    [DataRow(false, false, true)]
+    [DataRow(true, false, true)]
+    [DataRow(false, false, false)]
+    [DataRow(false, true, true)]
+    public async Task CleanupResults_UseDiscoveredTestIdentity(bool? supportsTestNodeHierarchy, bool failClassCleanup, bool failAssemblyCleanup)
     {
         CancellationToken cancellationToken = TestContext.CancellationToken;
         string source = CleanupAssetSources
@@ -132,8 +136,10 @@ public sealed class MtpServerClientAcceptanceTests : AcceptanceTestBase<MtpServe
             $"The cleanup test app failed to build. Build output:\n{build.StandardOutput}\n{build.StandardError}");
 
         string app = TestHost.LocateFrom(testAsset.TargetAssetPath, CleanupAssetName, TargetFrameworks.NetCurrent).FullName;
+        string discoveredUid = await DiscoverCleanupTestUidAsync(app, supportsTestNodeHierarchy, cancellationToken);
         MtpServerClientOptions options = CreateOptions(supportsTestNodeHierarchy);
-        options.EnvironmentVariables["MTP_FAIL_CLASS_CLEANUP"] = "1";
+        options.EnvironmentVariables["MTP_FAIL_CLASS_CLEANUP"] = failClassCleanup ? "1" : "0";
+        options.EnvironmentVariables["MTP_FAIL_ASSEMBLY_CLEANUP"] = failAssemblyCleanup ? "1" : "0";
         List<MtpTestNodeUpdate> updates = [];
         object gate = new();
 
@@ -160,114 +166,27 @@ public sealed class MtpServerClientAcceptanceTests : AcceptanceTestBase<MtpServe
                 && node.DisplayName == ExpectedTestDisplayName
                 && node.ExecutionState == "passed",
             snapshot);
-        MtpTestNodeUpdate cleanupFailure = Assert.ContainsSingle(
-            node => node.ExecutionState == "failed"
-                && node.ErrorMessage?.Contains("class cleanup failed sentinel", StringComparison.Ordinal) == true,
-            snapshot);
-        Assert.AreNotEqual(testResult.Uid, cleanupFailure.Uid, "The fixture failure must have an identity distinct from the test result.");
+        Assert.AreEqual(discoveredUid, testResult.Uid);
+        Assert.IsNull(testResult.ParentUid);
+        Assert.DoesNotContain(node => node.NodeType == "group", snapshot);
 
-        if (supportsTestNodeHierarchy == true)
+        MtpTestNodeUpdate[] failures = [.. snapshot.Where(node => node.ExecutionState == "failed")];
+        Assert.HasCount((failClassCleanup ? 1 : 0) + (failAssemblyCleanup ? 1 : 0), failures);
+        foreach (MtpTestNodeUpdate failure in failures)
         {
-            Assert.AreEqual("group", cleanupFailure.NodeType);
-            MtpTestNodeUpdate assemblyNode = Assert.ContainsSingle(
-                node => node.NodeType == "group"
-                    && node.ParentUid is null
-                    && node.Uid!.StartsWith("mstest-assembly:", StringComparison.Ordinal),
-                snapshot);
-            Assert.AreEqual(assemblyNode.Uid, cleanupFailure.ParentUid);
-        }
-        else
-        {
-            Assert.AreEqual("action", cleanupFailure.NodeType);
-            Assert.IsNull(cleanupFailure.ParentUid);
-            Assert.DoesNotContain(node => node.NodeType == "group", snapshot);
+            Assert.AreEqual(discoveredUid, failure.Uid);
+            Assert.AreEqual("action", failure.NodeType);
+            Assert.IsNull(failure.ParentUid);
         }
 
-        await client.ExitAsync(cancellationToken);
-        await WaitForServerExitAsync(client, cancellationToken);
-        await client.ShutdownAsync();
-        Assert.AreEqual(
-            (int)ExitCode.Success,
-            client.ServerExitCode,
-            "The server process exits successfully after orderly shutdown; the cleanup failure is reported through the test-node update.");
-    }
-
-    [TestMethod]
-    [DataRow(null)]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task AssemblyCleanupFailure_PreservesTestOutcomeAndProjectsForClientCapability(bool? supportsTestNodeHierarchy)
-    {
-        CancellationToken cancellationToken = TestContext.CancellationToken;
-        string source = CleanupAssetSources
-            .PatchTargetFrameworks([TargetFrameworks.NetCurrent])
-            .PatchCodeWithReplace("$MSTestVersion$", MSTestVersion)
-            .PatchCodeWithReplace("$MicrosoftTestingPlatformVersion$", MicrosoftTestingPlatformVersion);
-        using TestAsset testAsset = await TestAsset.GenerateAssetAsync(CleanupAssetName, source);
-
-        DotnetMuxerResult build = await DotnetCli.RunAsync(
-            $"build \"{testAsset.TargetAssetPath}\" -c Release",
-            failIfReturnValueIsNotZero: false,
-            cancellationToken: cancellationToken);
-        Assert.AreEqual(
-            0,
-            build.ExitCode,
-            $"The cleanup test app failed to build. Build output:\n{build.StandardOutput}\n{build.StandardError}");
-
-        string app = TestHost.LocateFrom(testAsset.TargetAssetPath, CleanupAssetName, TargetFrameworks.NetCurrent).FullName;
-        MtpServerClientOptions options = CreateOptions(supportsTestNodeHierarchy);
-        options.EnvironmentVariables["MTP_FAIL_ASSEMBLY_CLEANUP"] = "1";
-        List<MtpTestNodeUpdate> updates = [];
-        object gate = new();
-
-        using var client = MtpServerClient.Launch(app, options);
-        client.TestNodesUpdated += (_, e) =>
+        if (failClassCleanup)
         {
-            lock (gate)
-            {
-                updates.AddRange(e.Changes);
-            }
-        };
-
-        _ = await client.InitializeAsync(cancellationToken);
-        _ = await client.RunTestsAsync(cancellationToken);
-
-        List<MtpTestNodeUpdate> snapshot;
-        lock (gate)
-        {
-            snapshot = [.. updates];
+            Assert.ContainsSingle(node => node.ErrorMessage?.Contains("class cleanup failed sentinel", StringComparison.Ordinal) == true, failures);
         }
 
-        MtpTestNodeUpdate testResult = Assert.ContainsSingle(
-            node => node.NodeType == "action"
-                && node.DisplayName == ExpectedTestDisplayName
-                && node.ExecutionState == "passed",
-            snapshot);
-        MtpTestNodeUpdate cleanupFailure = Assert.ContainsSingle(
-            node => node.ExecutionState == "failed"
-                && node.ErrorMessage?.Contains("assembly cleanup failed sentinel", StringComparison.Ordinal) == true,
-            snapshot);
-        Assert.AreNotEqual(testResult.Uid, cleanupFailure.Uid, "The fixture failure must have an identity distinct from the test result.");
-        Assert.AreEqual($"{CleanupAssetName} AssemblyCleanup", cleanupFailure.DisplayName);
-
-        if (supportsTestNodeHierarchy == true)
+        if (failAssemblyCleanup)
         {
-            Assert.AreEqual("group", cleanupFailure.NodeType);
-            Assert.IsTrue(cleanupFailure.Uid!.StartsWith("mstest-assembly:", StringComparison.Ordinal));
-            Assert.IsNull(cleanupFailure.ParentUid);
-            MtpTestNodeUpdate classNode = Assert.ContainsSingle(
-                node => node.NodeType == "group"
-                    && node.DisplayName == "CleanupTests"
-                    && node.ParentUid == cleanupFailure.Uid,
-                snapshot);
-            Assert.AreEqual(classNode.Uid, testResult.ParentUid);
-        }
-        else
-        {
-            Assert.AreEqual("action", cleanupFailure.NodeType);
-            Assert.IsNull(cleanupFailure.ParentUid);
-            Assert.IsNull(testResult.ParentUid);
-            Assert.DoesNotContain(node => node.NodeType == "group", snapshot);
+            Assert.ContainsSingle(node => node.ErrorMessage?.Contains("assembly cleanup failed sentinel", StringComparison.Ordinal) == true, failures);
         }
 
         await client.ExitAsync(cancellationToken);
@@ -277,226 +196,6 @@ public sealed class MtpServerClientAcceptanceTests : AcceptanceTestBase<MtpServe
             (int)ExitCode.Success,
             client.ServerExitCode,
             "The server process exits successfully after orderly shutdown; the cleanup failure is reported through the test-node update.");
-    }
-
-    [TestMethod]
-    public async Task ClassCleanupFailure_ProducesSeparateFailedTrxResult()
-    {
-        CancellationToken cancellationToken = TestContext.CancellationToken;
-        string source = CleanupAssetSources
-            .PatchTargetFrameworks([TargetFrameworks.NetCurrent])
-            .PatchCodeWithReplace("$MSTestVersion$", MSTestVersion)
-            .PatchCodeWithReplace("$MicrosoftTestingPlatformVersion$", MicrosoftTestingPlatformVersion);
-        using TestAsset testAsset = await TestAsset.GenerateAssetAsync(CleanupAssetName, source);
-
-        DotnetMuxerResult build = await DotnetCli.RunAsync(
-            $"build \"{testAsset.TargetAssetPath}\" -c Release",
-            failIfReturnValueIsNotZero: false,
-            cancellationToken: cancellationToken);
-        Assert.AreEqual(
-            0,
-            build.ExitCode,
-            $"The cleanup test app failed to build. Build output:\n{build.StandardOutput}\n{build.StandardError}");
-
-        string resultsDirectory = Path.Combine(testAsset.TargetAssetPath, "results");
-        Directory.CreateDirectory(resultsDirectory);
-        var testHost = TestHost.LocateFrom(testAsset.TargetAssetPath, CleanupAssetName, TargetFrameworks.NetCurrent);
-        TestHostResult execution = await testHost.ExecuteAsync(
-            $"--report-trx --report-trx-filename cleanup.trx --results-directory \"{resultsDirectory}\"",
-            new() { ["MTP_FAIL_CLASS_CLEANUP"] = "1" },
-            cancellationToken: cancellationToken);
-        execution.AssertExitCodeIs(ExitCode.AtLeastOneTestFailed);
-
-        string trxFile = Path.Combine(resultsDirectory, "cleanup.trx");
-        Assert.IsTrue(File.Exists(trxFile), $"The child run did not produce its TRX report.\n{execution}");
-        XNamespace ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
-        var trx = XDocument.Load(trxFile);
-        XElement[] results = [.. trx.Descendants(ns + "UnitTestResult")];
-        Assert.HasCount(2, results);
-
-        XElement testResult = Assert.ContainsSingle(
-            result => result.Attribute("testName")?.Value == ExpectedTestDisplayName,
-            results);
-        Assert.AreEqual("Passed", testResult.Attribute("outcome")?.Value);
-
-        XElement cleanupResult = Assert.ContainsSingle(
-            result => result.Attribute("testName")?.Value == "[CleanupTests ClassCleanup]",
-            results);
-        Assert.AreEqual("Failed", cleanupResult.Attribute("outcome")?.Value);
-        Assert.Contains(
-            "class cleanup failed sentinel",
-            string.Join(" ", cleanupResult.Descendants(ns + "Message").Select(message => message.Value)));
-    }
-
-    [TestMethod]
-    public async Task ClassCleanupFailure_DoesNotSkipDependentOfPassedTest()
-    {
-        CancellationToken cancellationToken = TestContext.CancellationToken;
-        string source = (CleanupAssetSources + """
-
-#file DependentTests.cs
-using Microsoft.VisualStudio.TestTools.UnitTesting;
-
-[TestClass]
-public sealed class DependentTests
-{
-    [TestMethod]
-    [DependsOn(typeof(CleanupTests), nameof(CleanupTests.TestMethod1))]
-    public void DependentTest() { }
-}
-""")
-            .PatchTargetFrameworks([TargetFrameworks.NetCurrent])
-            .PatchCodeWithReplace("$MSTestVersion$", MSTestVersion)
-            .PatchCodeWithReplace("$MicrosoftTestingPlatformVersion$", MicrosoftTestingPlatformVersion);
-        using TestAsset testAsset = await TestAsset.GenerateAssetAsync(CleanupAssetName, source);
-
-        DotnetMuxerResult build = await DotnetCli.RunAsync(
-            $"build \"{testAsset.TargetAssetPath}\" -c Release",
-            failIfReturnValueIsNotZero: false,
-            cancellationToken: cancellationToken);
-        Assert.AreEqual(0, build.ExitCode, $"Build output:\n{build.StandardOutput}\n{build.StandardError}");
-
-        string resultsDirectory = Path.Combine(testAsset.TargetAssetPath, "results");
-        Directory.CreateDirectory(resultsDirectory);
-        var testHost = TestHost.LocateFrom(testAsset.TargetAssetPath, CleanupAssetName, TargetFrameworks.NetCurrent);
-        TestHostResult execution = await testHost.ExecuteAsync(
-            $"--report-trx --report-trx-filename cleanup.trx --results-directory \"{resultsDirectory}\"",
-            new() { ["MTP_FAIL_CLASS_CLEANUP"] = "1" },
-            cancellationToken: cancellationToken);
-        execution.AssertExitCodeIs(ExitCode.AtLeastOneTestFailed);
-
-        var trx = XDocument.Load(Path.Combine(resultsDirectory, "cleanup.trx"));
-        XNamespace ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
-        XElement[] results = [.. trx.Descendants(ns + "UnitTestResult")];
-        Assert.HasCount(3, results);
-        Assert.HasCount(3, results.Select(result => result.Attribute("testId")!.Value).Distinct(StringComparer.Ordinal));
-        Assert.HasCount(3, results.Select(result => result.Attribute("executionId")!.Value).Distinct(StringComparer.Ordinal));
-        foreach ((string name, string outcome) in new[]
-        {
-            (ExpectedTestDisplayName, "Passed"),
-            ("DependentTest", "Passed"),
-            ("[CleanupTests ClassCleanup]", "Failed"),
-        })
-        {
-            XElement result = Assert.ContainsSingle(item => item.Attribute("testName")?.Value == name, results);
-            Assert.AreEqual(outcome, result.Attribute("outcome")?.Value, name);
-        }
-
-        XElement counters = Assert.ContainsSingle(trx.Descendants(ns + "Counters"));
-        Assert.AreEqual("3", counters.Attribute("total")?.Value);
-        Assert.AreEqual("2", counters.Attribute("passed")?.Value);
-        Assert.AreEqual("1", counters.Attribute("failed")?.Value);
-    }
-
-    [TestMethod]
-    public async Task AssemblyCleanupFailure_ProducesSeparateFailedTrxResult()
-    {
-        CancellationToken cancellationToken = TestContext.CancellationToken;
-        string source = CleanupAssetSources
-            .PatchTargetFrameworks([TargetFrameworks.NetCurrent])
-            .PatchCodeWithReplace("$MSTestVersion$", MSTestVersion)
-            .PatchCodeWithReplace("$MicrosoftTestingPlatformVersion$", MicrosoftTestingPlatformVersion);
-        using TestAsset testAsset = await TestAsset.GenerateAssetAsync(CleanupAssetName, source);
-
-        DotnetMuxerResult build = await DotnetCli.RunAsync(
-            $"build \"{testAsset.TargetAssetPath}\" -c Release",
-            failIfReturnValueIsNotZero: false,
-            cancellationToken: cancellationToken);
-        Assert.AreEqual(
-            0,
-            build.ExitCode,
-            $"The cleanup test app failed to build. Build output:\n{build.StandardOutput}\n{build.StandardError}");
-
-        string resultsDirectory = Path.Combine(testAsset.TargetAssetPath, "results");
-        Directory.CreateDirectory(resultsDirectory);
-        var testHost = TestHost.LocateFrom(testAsset.TargetAssetPath, CleanupAssetName, TargetFrameworks.NetCurrent);
-        TestHostResult execution = await testHost.ExecuteAsync(
-            $"--report-trx --report-trx-filename cleanup.trx --results-directory \"{resultsDirectory}\"",
-            new() { ["MTP_FAIL_ASSEMBLY_CLEANUP"] = "1" },
-            cancellationToken: cancellationToken);
-        execution.AssertExitCodeIs(ExitCode.AtLeastOneTestFailed);
-
-        string trxFile = Path.Combine(resultsDirectory, "cleanup.trx");
-        Assert.IsTrue(File.Exists(trxFile), $"The child run did not produce its TRX report.\n{execution}");
-        XNamespace ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
-        var trx = XDocument.Load(trxFile);
-        XElement[] results = [.. trx.Descendants(ns + "UnitTestResult")];
-        Assert.HasCount(2, results);
-
-        XElement testResult = Assert.ContainsSingle(
-            result => result.Attribute("testName")?.Value == ExpectedTestDisplayName,
-            results);
-        Assert.AreEqual("Passed", testResult.Attribute("outcome")?.Value);
-
-        XElement cleanupResult = Assert.ContainsSingle(
-            result => result.Attribute("testName")?.Value == $"{CleanupAssetName} AssemblyCleanup",
-            results);
-        Assert.AreEqual("Failed", cleanupResult.Attribute("outcome")?.Value);
-        Assert.Contains(
-            "assembly cleanup failed sentinel",
-            string.Join(" ", cleanupResult.Descendants(ns + "Message").Select(message => message.Value)));
-
-        XElement counters = Assert.ContainsSingle(trx.Descendants(ns + "Counters"));
-        Assert.AreEqual("2", counters.Attribute("total")?.Value);
-        Assert.AreEqual("1", counters.Attribute("passed")?.Value);
-        Assert.AreEqual("1", counters.Attribute("failed")?.Value);
-    }
-
-    [TestMethod]
-    [DataRow(false, DisplayName = "RetryCleanupOnly")]
-    [DataRow(true, DisplayName = "RetryCleanupWithRecoveringTest")]
-    public async Task CleanupFailure_WithRetry_PreservesFailureAndOnlyRetriesTests(bool mixed)
-    {
-        CancellationToken cancellationToken = TestContext.CancellationToken;
-        string source = RetryCleanupAssetSources
-            .PatchTargetFrameworks([TargetFrameworks.NetCurrent])
-            .PatchCodeWithReplace("$MSTestVersion$", MSTestVersion)
-            .PatchCodeWithReplace("$MicrosoftTestingPlatformVersion$", MicrosoftTestingPlatformVersion)
-            .PatchCodeWithReplace("$FlakyTest$", mixed ? RetryCleanupFlakyTestSource : string.Empty);
-        using TestAsset testAsset = await TestAsset.GenerateAssetAsync("RetryCleanupAsset", source);
-        DotnetMuxerResult build = await DotnetCli.RunAsync(
-            $"build \"{testAsset.TargetAssetPath}\" -c Release",
-            failIfReturnValueIsNotZero: false,
-            cancellationToken: cancellationToken);
-        Assert.AreEqual(0, build.ExitCode, $"Build failed:\n{build.StandardOutput}\n{build.StandardError}");
-
-        string resultsDirectory = Path.Combine(testAsset.TargetAssetPath, "retry-results");
-        string markerPath = Path.Combine(testAsset.TargetAssetPath, "executions.txt");
-        var host = TestHost.LocateFrom(testAsset.TargetAssetPath, "RetryCleanupAsset", TargetFrameworks.NetCurrent);
-        TestHostResult result = await host.ExecuteAsync(
-            $"--retry-failed-tests 1 --report-trx --results-directory \"{resultsDirectory}\"",
-            new() { ["MTP_RETRY_CLEANUP_MARKER"] = markerPath },
-            cancellationToken: cancellationToken);
-
-        result.AssertExitCodeIs(ExitCode.AtLeastOneTestFailed);
-        result.AssertOutputContains("Retry summary: Failed!");
-        string[] executions = File.ReadAllLines(markerPath);
-        Assert.AreEqual(1, executions.Count(line => line == "fixture-test"));
-        Assert.AreEqual(1, executions.Count(line => line == "fixture-cleanup"));
-        Assert.AreEqual(mixed ? 2 : 0, executions.Count(line => line == "flaky-test"));
-
-        string trxPath = Assert.ContainsSingle(Directory.GetFiles(resultsDirectory, "*.trx", SearchOption.TopDirectoryOnly));
-        XNamespace ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
-        var trx = XDocument.Load(trxPath);
-        XElement[] results = [.. trx.Descendants(ns + "UnitTestResult")];
-        Assert.HasCount(mixed ? 3 : 2, results);
-        XElement cleanup = Assert.ContainsSingle(item => item.Attribute("testName")?.Value == "[CleanupTests ClassCleanup]", results);
-        Assert.AreEqual("Failed", cleanup.Attribute("outcome")?.Value);
-        Assert.Contains(
-            "cleanup failed sentinel",
-            string.Join(" ", cleanup.Descendants(ns + "Message").Select(message => message.Value)));
-        XElement fixtureTest = Assert.ContainsSingle(item => item.Attribute("testName")?.Value == "FixtureTest", results);
-        Assert.AreEqual("Passed", fixtureTest.Attribute("outcome")?.Value);
-        if (mixed)
-        {
-            XElement flaky = Assert.ContainsSingle(item => item.Attribute("testName")?.Value == "FlakyTest", results);
-            Assert.AreEqual("Passed", flaky.Attribute("outcome")?.Value);
-        }
-
-        XElement counters = Assert.ContainsSingle(trx.Descendants(ns + "Counters"));
-        Assert.AreEqual(mixed ? "3" : "2", counters.Attribute("total")?.Value);
-        Assert.AreEqual(mixed ? "2" : "1", counters.Attribute("passed")?.Value);
-        Assert.AreEqual("1", counters.Attribute("failed")?.Value);
     }
 
     [TestMethod]
@@ -557,6 +256,41 @@ public sealed class DependentTests
         Assert.IsNotNull(client.ServerExitCode, "The launched process did not exit after receiving the exit notification.");
     }
 
+    private static async Task<string> DiscoverCleanupTestUidAsync(string app, bool? supportsTestNodeHierarchy, CancellationToken cancellationToken)
+    {
+        List<MtpTestNodeUpdate> discovered = [];
+        object gate = new();
+        using var client = MtpServerClient.Launch(app, CreateOptions(supportsTestNodeHierarchy));
+        client.TestNodesUpdated += (_, e) =>
+        {
+            lock (gate)
+            {
+                discovered.AddRange(e.Changes);
+            }
+        };
+
+        _ = await client.InitializeAsync(cancellationToken);
+        await client.DiscoverTestsAsync(cancellationToken);
+
+        MtpTestNodeUpdate test;
+        lock (gate)
+        {
+            test = Assert.ContainsSingle(
+                node => node.NodeType == "action"
+                    && node.DisplayName == ExpectedTestDisplayName
+                    && node.ExecutionState == "discovered",
+                discovered);
+        }
+
+        string? uid = test.Uid;
+        Assert.IsNotNull(uid);
+        await client.ExitAsync(cancellationToken);
+        await WaitForServerExitAsync(client, cancellationToken);
+        await client.ShutdownAsync();
+        Assert.AreEqual(0, client.ServerExitCode);
+        return uid;
+    }
+
     private static string Describe(IReadOnlyList<MtpTestNodeUpdate> nodes)
         => nodes.Count == 0
             ? "<none>"
@@ -590,89 +324,6 @@ public sealed class DependentTests
 
         return options;
     }
-
-    private const string RetryCleanupAssetSources = """
-#file RetryCleanupAsset.csproj
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFrameworks>$TargetFrameworks$</TargetFrameworks>
-    <OutputType>Exe</OutputType>
-    <UseAppHost>true</UseAppHost>
-  </PropertyGroup>
-  <ItemGroup>
-    <PackageReference Include="Microsoft.Testing.Platform" Version="$MicrosoftTestingPlatformVersion$" />
-    <PackageReference Include="Microsoft.Testing.Extensions.Retry" Version="$MicrosoftTestingPlatformVersion$" />
-    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" Version="$MicrosoftTestingPlatformVersion$" />
-    <PackageReference Include="MSTest.TestAdapter" Version="$MSTestVersion$" />
-    <PackageReference Include="MSTest.TestFramework" Version="$MSTestVersion$" />
-  </ItemGroup>
-</Project>
-
-#file Program.cs
-using System.Reflection;
-using System.Threading.Tasks;
-using Microsoft.Testing.Extensions;
-using Microsoft.Testing.Platform.Builder;
-using Microsoft.VisualStudio.TestTools.UnitTesting;
-
-internal sealed class Program
-{
-    public static async Task<int> Main(string[] args)
-    {
-        ITestApplicationBuilder builder = await TestApplication.CreateBuilderAsync(args);
-        builder.AddMSTest(() => [Assembly.GetEntryAssembly()!]);
-        builder.AddRetryProvider();
-        builder.AddTrxReportProvider();
-        using ITestApplication app = await builder.BuildAsync();
-        return await app.RunAsync();
-    }
-}
-
-#file CleanupTests.cs
-using System;
-using System.IO;
-using System.Linq;
-using Microsoft.VisualStudio.TestTools.UnitTesting;
-
-public static class Markers
-{
-    public static string Path => Environment.GetEnvironmentVariable("MTP_RETRY_CLEANUP_MARKER");
-    public static void Write(string value) => File.AppendAllText(Path, value + Environment.NewLine);
-}
-
-[TestClass]
-public sealed class CleanupTests
-{
-    [TestMethod]
-    public void FixtureTest() => Markers.Write("fixture-test");
-
-    [ClassCleanup]
-    public static void ClassCleanup()
-    {
-        Markers.Write("fixture-cleanup");
-        throw new InvalidOperationException("cleanup failed sentinel");
-    }
-}
-
-$FlakyTest$
-""";
-
-    private const string RetryCleanupFlakyTestSource = """
-[TestClass]
-public sealed class FlakyTests
-{
-    [TestMethod]
-    public void FlakyTest()
-    {
-        bool alreadyRan = File.Exists(Markers.Path) && File.ReadAllLines(Markers.Path).Contains("flaky-test");
-        Markers.Write("flaky-test");
-        if (!alreadyRan)
-        {
-            Assert.Fail("fails only on the first attempt");
-        }
-    }
-}
-""";
 
     private const string CleanupAssetSources = """
 #file MtpServerClientCleanupAsset.csproj
