@@ -106,7 +106,9 @@ internal sealed class AzureDevOpsTestRunOrchestratorLifetime : ITestHostOrchestr
     internal int? RunId => _coordinatedRun?.RunId;
 
     public Task<bool> IsEnabledAsync()
-        => Task.FromResult(_commandLineOptions.IsOptionSet(AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestResultsOptionName));
+        // In Test Plan mode, results are published to the plan's points by AzureDevOpsTestPlanPublisher instead.
+        => Task.FromResult(_commandLineOptions.IsOptionSet(AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestResultsOptionName)
+            && !_commandLineOptions.IsOptionSet(AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestPlanOptionName));
 
     public async Task BeforeRunAsync(CancellationToken cancellationToken)
     {

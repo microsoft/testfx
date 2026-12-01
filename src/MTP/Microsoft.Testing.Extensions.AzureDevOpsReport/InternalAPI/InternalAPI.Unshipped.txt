@@ -7,3 +7,211 @@ static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsReporter.GetErr
 static Microsoft.Testing.Platform.OutputDevice.TargetFrameworkParser.GetTargetFrameworkFromAssembly(System.Reflection.Assembly? entryAssembly) -> string?
 Microsoft.Testing.Extensions.TestFailureDetails.Attachments.get -> Microsoft.Testing.Extensions.CiRunSummaryAttachment![]?
 Microsoft.Testing.Extensions.TestFailureDetails.Attachments.set -> void
+const Microsoft.Testing.Extensions.Reporting.AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestConfigurationOptionName = "publish-azdo-test-configuration" -> string!
+const Microsoft.Testing.Extensions.Reporting.AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestPlanOptionName = "publish-azdo-test-plan" -> string!
+const Microsoft.Testing.Extensions.Reporting.AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestSuiteOptionName = "publish-azdo-test-suite" -> string!
+const Microsoft.Testing.Extensions.Reporting.AzureDevOpsCommandLineOptions.RetryFailedTestsOptionName = "retry-failed-tests" -> string!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanPointAssignment
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanPointAssignment.<Clone>$() -> Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanPointAssignment!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanPointAssignment.AzureDevOpsPlanPointAssignment(int PointId, int ConfigurationId) -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanPointAssignment.ConfigurationId.get -> int
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanPointAssignment.ConfigurationId.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanPointAssignment.Deconstruct(out int PointId, out int ConfigurationId) -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanPointAssignment.Equals(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanPointAssignment? other) -> bool
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanPointAssignment.PointId.get -> int
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanPointAssignment.PointId.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate.<Clone>$() -> Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate.AutomatedTestId.get -> string!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate.AutomatedTestId.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate.AutomatedTestName.get -> string!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate.AutomatedTestName.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate.AutomatedTestStorage.get -> string!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate.AutomatedTestStorage.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate.AzureDevOpsPlanResultUpdate(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult! Result, string! Outcome, long DurationInMs, string? ErrorMessage, string? StackTrace, string! AutomatedTestName, string! AutomatedTestStorage, string! AutomatedTestId) -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate.Deconstruct(out Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult! Result, out string! Outcome, out long DurationInMs, out string? ErrorMessage, out string? StackTrace, out string! AutomatedTestName, out string! AutomatedTestStorage, out string! AutomatedTestId) -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate.DurationInMs.get -> long
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate.DurationInMs.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate.Equals(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate? other) -> bool
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate.ErrorMessage.get -> string?
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate.ErrorMessage.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate.Outcome.get -> string!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate.Outcome.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate.Result.get -> Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate.Result.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate.StackTrace.get -> string?
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate.StackTrace.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult.<Clone>$() -> Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult.AzureDevOpsPlanRunResult(int Id, int PointId, int TestCaseId, int TestCaseRevision, string? TestCaseTitle) -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult.Deconstruct(out int Id, out int PointId, out int TestCaseId, out int TestCaseRevision, out string? TestCaseTitle) -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult.Equals(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult? other) -> bool
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult.Id.get -> int
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult.Id.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult.PointId.get -> int
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult.PointId.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult.TestCaseId.get -> int
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult.TestCaseId.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult.TestCaseRevision.get -> int
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult.TestCaseRevision.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult.TestCaseTitle.get -> string?
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult.TestCaseTitle.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase.<Clone>$() -> Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase.AutomatedTestId.get -> string?
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase.AutomatedTestId.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase.AutomatedTestName.get -> string?
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase.AutomatedTestName.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase.AutomatedTestStorage.get -> string?
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase.AutomatedTestStorage.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase.AutomationStatus.get -> string?
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase.AutomationStatus.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase.AzureDevOpsPlanTestCase(int TestCaseId, string? Title, string? AutomationStatus, string? AutomatedTestName, string? AutomatedTestStorage, string? AutomatedTestId, System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanPointAssignment!>! PointAssignments) -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase.Deconstruct(out int TestCaseId, out string? Title, out string? AutomationStatus, out string? AutomatedTestName, out string? AutomatedTestStorage, out string? AutomatedTestId, out System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanPointAssignment!>! PointAssignments) -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase.Equals(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase? other) -> bool
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase.PointAssignments.get -> System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanPointAssignment!>!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase.PointAssignments.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase.TestCaseId.get -> int
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase.TestCaseId.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase.Title.get -> string?
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase.Title.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan.<Clone>$() -> Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan.AzureDevOpsResolvedTestPlan(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPublishConfiguration! Configuration, int PlanId, System.Collections.Generic.IReadOnlyList<int>! SuiteIds, System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint!>! Points) -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan.Configuration.get -> Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPublishConfiguration!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan.Configuration.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan.Deconstruct(out Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPublishConfiguration! Configuration, out int PlanId, out System.Collections.Generic.IReadOnlyList<int>! SuiteIds, out System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint!>! Points) -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan.Equals(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan? other) -> bool
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan.PlanId.get -> int
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan.PlanId.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan.Points.get -> System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint!>!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan.Points.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan.SuiteIds.get -> System.Collections.Generic.IReadOnlyList<int>!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan.SuiteIds.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan.TestNames.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint.<Clone>$() -> Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint.AutomatedTestId.get -> string!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint.AutomatedTestId.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint.AutomatedTestName.get -> string!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint.AutomatedTestName.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint.AutomatedTestStorage.get -> string!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint.AutomatedTestStorage.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint.AzureDevOpsSelectedTestPoint(int SuiteId, int TestCaseId, int PointId, string! AutomatedTestName, string! AutomatedTestStorage, string! AutomatedTestId) -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint.Deconstruct(out int SuiteId, out int TestCaseId, out int PointId, out string! AutomatedTestName, out string! AutomatedTestStorage, out string! AutomatedTestId) -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint.Equals(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint? other) -> bool
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint.PointId.get -> int
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint.PointId.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint.SuiteId.get -> int
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint.SuiteId.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint.TestCaseId.get -> int
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint.TestCaseId.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanFilterProvider
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanFilterProvider.AzureDevOpsTestPlanFilterProvider(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelection! selection, Microsoft.Testing.Platform.OutputDevice.IOutputDevice! outputDevice) -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanFilterProvider.Description.get -> string!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanFilterProvider.DisplayName.get -> string!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanFilterProvider.GetFilterAsync(Microsoft.Testing.Platform.Requests.TestExecutionFilterContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Microsoft.Testing.Platform.Requests.ITestExecutionFilter?>!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanFilterProvider.IsEnabledAsync() -> System.Threading.Tasks.Task<bool>!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanFilterProvider.Uid.get -> string!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanFilterProvider.Version.get -> string!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome.<Clone>$() -> Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome.Add(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestCaseResult! result) -> Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome.AggregatedOutcome(string! Outcome, long DurationInMs, string? ErrorMessage, string? StackTrace) -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome.Deconstruct(out string! Outcome, out long DurationInMs, out string? ErrorMessage, out string? StackTrace) -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome.DurationInMs.get -> long
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome.DurationInMs.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome.Equals(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome? other) -> bool
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome.ErrorMessage.get -> string?
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome.ErrorMessage.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome.Outcome.get -> string!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome.Outcome.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome.StackTrace.get -> string?
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome.StackTrace.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AzureDevOpsTestPlanPublisher(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelection! selection, Microsoft.Testing.Extensions.AzureDevOpsReport.IAzureDevOpsTestPlanClient! client, Microsoft.Testing.Platform.OutputDevice.IOutputDevice! outputDevice, Microsoft.Testing.Platform.Services.ITestApplicationProcessExitCode! testApplicationProcessExitCode, Microsoft.Testing.Platform.Logging.ILoggerFactory! loggerFactory) -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.ConsumeAsync(Microsoft.Testing.Platform.Extensions.Messages.IDataProducer! dataProducer, Microsoft.Testing.Platform.Extensions.Messages.IData! value, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.DataTypesConsumed.get -> System.Type![]!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.Description.get -> string!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.DisplayName.get -> string!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.IsEnabledAsync() -> System.Threading.Tasks.Task<bool>!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.OnTestSessionFinishingAsync(Microsoft.Testing.Platform.Services.ITestSessionContext! testSessionContext) -> System.Threading.Tasks.Task!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.OnTestSessionStartingAsync(Microsoft.Testing.Platform.Services.ITestSessionContext! testSessionContext) -> System.Threading.Tasks.Task!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.Uid.get -> string!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.Version.get -> string!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelection
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelection.AzureDevOpsTestPlanSelection(Microsoft.Testing.Platform.CommandLine.ICommandLineOptions! commandLineOptions, Microsoft.Testing.Platform.Configurations.IConfiguration! configuration, Microsoft.Testing.Platform.Helpers.IEnvironment! environment, Microsoft.Testing.Platform.Services.ITestApplicationModuleInfo! testApplicationModuleInfo, Microsoft.Testing.Extensions.AzureDevOpsReport.IAzureDevOpsTestPlanClient! client) -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelection.Options.get -> Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions?
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelection.RequestKind.get -> Microsoft.Testing.Platform.Requests.TestExecutionRequestKind?
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelection.ResolveAsync(Microsoft.Testing.Platform.Requests.TestExecutionRequestKind requestKind, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan!>!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelection.TryGetResolved() -> Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan?
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions.<Clone>$() -> Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions.AzureDevOpsTestPlanSelectionOptions(int PlanId, System.Collections.Generic.IReadOnlyList<int>? SuiteIds, int? ConfigurationId) -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions.ConfigurationId.get -> int?
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions.ConfigurationId.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions.Deconstruct(out int PlanId, out System.Collections.Generic.IReadOnlyList<int>? SuiteIds, out int? ConfigurationId) -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions.Equals(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions? other) -> bool
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions.PlanId.get -> int
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions.PlanId.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions.SuiteIds.get -> System.Collections.Generic.IReadOnlyList<int>?
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions.SuiteIds.init -> void
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestResultsClient.CreateTestPlanRunAsync(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPublishConfiguration! configuration, int planId, System.Collections.Generic.IReadOnlyList<int>! pointIds, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestResultsClient.GetSuiteTestCasesAsync(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPublishConfiguration! configuration, int planId, int suiteId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase!>!>!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestResultsClient.GetTestRunResultsAsync(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPublishConfiguration! configuration, int runId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult!>!>!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestResultsClient.GetTestSuiteIdsAsync(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPublishConfiguration! configuration, int planId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<int>!>!
+Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestResultsClient.UpdateTestPlanResultsAsync(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPublishConfiguration! configuration, int runId, System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate!>! results, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Microsoft.Testing.Extensions.AzureDevOpsReport.IAzureDevOpsTestPlanClient
+Microsoft.Testing.Extensions.AzureDevOpsReport.IAzureDevOpsTestPlanClient.CreateTestPlanRunAsync(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPublishConfiguration! configuration, int planId, System.Collections.Generic.IReadOnlyList<int>! pointIds, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
+Microsoft.Testing.Extensions.AzureDevOpsReport.IAzureDevOpsTestPlanClient.GetSuiteTestCasesAsync(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPublishConfiguration! configuration, int planId, int suiteId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase!>!>!
+Microsoft.Testing.Extensions.AzureDevOpsReport.IAzureDevOpsTestPlanClient.GetTestRunResultsAsync(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPublishConfiguration! configuration, int runId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult!>!>!
+Microsoft.Testing.Extensions.AzureDevOpsReport.IAzureDevOpsTestPlanClient.GetTestSuiteIdsAsync(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPublishConfiguration! configuration, int planId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<int>!>!
+Microsoft.Testing.Extensions.AzureDevOpsReport.IAzureDevOpsTestPlanClient.UpdateTestPlanResultsAsync(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPublishConfiguration! configuration, int runId, System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate!>! results, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Microsoft.Testing.Extensions.AzureDevOpsReport.IAzureDevOpsTestPlanClient.UpdateTestRunStateAsync(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPublishConfiguration! configuration, int runId, string! state, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+override Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanPointAssignment.Equals(object? obj) -> bool
+override Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanPointAssignment.GetHashCode() -> int
+override Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanPointAssignment.ToString() -> string!
+override Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate.Equals(object? obj) -> bool
+override Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate.GetHashCode() -> int
+override Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate.ToString() -> string!
+override Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult.Equals(object? obj) -> bool
+override Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult.GetHashCode() -> int
+override Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult.ToString() -> string!
+override Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase.Equals(object? obj) -> bool
+override Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase.GetHashCode() -> int
+override Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase.ToString() -> string!
+override Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan.Equals(object? obj) -> bool
+override Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan.GetHashCode() -> int
+override Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan.ToString() -> string!
+override Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint.Equals(object? obj) -> bool
+override Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint.GetHashCode() -> int
+override Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint.ToString() -> string!
+override Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome.Equals(object? obj) -> bool
+override Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome.GetHashCode() -> int
+override Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome.ToString() -> string!
+override Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions.Equals(object? obj) -> bool
+override Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions.GetHashCode() -> int
+override Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions.ToString() -> string!
+static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanPointAssignment.operator !=(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanPointAssignment? left, Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanPointAssignment? right) -> bool
+static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanPointAssignment.operator ==(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanPointAssignment? left, Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanPointAssignment? right) -> bool
+static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate.operator !=(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate? left, Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate? right) -> bool
+static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate.operator ==(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate? left, Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate? right) -> bool
+static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult.operator !=(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult? left, Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult? right) -> bool
+static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult.operator ==(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult? left, Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult? right) -> bool
+static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase.operator !=(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase? left, Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase? right) -> bool
+static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase.operator ==(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase? left, Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase? right) -> bool
+static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan.operator !=(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan? left, Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan? right) -> bool
+static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan.operator ==(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan? left, Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan? right) -> bool
+static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint.operator !=(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint? left, Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint? right) -> bool
+static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint.operator ==(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint? left, Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint? right) -> bool
+static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome.From(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestCaseResult! result) -> Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome!
+static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome.NotExecuted.get -> Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome!
+static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome.operator !=(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome? left, Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome? right) -> bool
+static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome.operator ==(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome? left, Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome? right) -> bool
+static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.BindResults(System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate!>! updates, System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanRunResult!>! runResults) -> System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate!>!
+static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.CreateUpdates(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsResolvedTestPlan! plan, System.Collections.Generic.IReadOnlyDictionary<string!, Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanPublisher.AggregatedOutcome!>! outcomes, out System.Collections.Generic.IReadOnlyList<string!>! missingTests) -> System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanResultUpdate!>!
+static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelection.SelectPoints(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsPlanTestCase! testCase, int suiteId, int? configurationId, string! automatedTestStorage) -> System.Collections.Generic.IEnumerable<Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsSelectedTestPoint!>!
+static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions.FromCommandLine(Microsoft.Testing.Platform.CommandLine.ICommandLineOptions! commandLineOptions) -> Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions?
+static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions.operator !=(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions? left, Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions? right) -> bool
+static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions.operator ==(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions? left, Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions? right) -> bool
+static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions.TryParseIdentifier(string! value, out int identifier) -> bool
