@@ -432,7 +432,10 @@ public sealed class NamedPipeServerSecurityTests
         Assert.AreEqual(1, CountAces(sddl), $"Unexpected security descriptor '{sddl}'.");
         Assert.IsTrue(WindowsSecurity.IsAccessGranted(sddl, ownerSid, NamedPipeServerSecurity.PipeAccessRightsFullControl), $"The owner is not granted access by '{sddl}'.");
         Assert.IsFalse(WindowsSecurity.IsAccessGranted(sddl, EveryoneSid, NamedPipeServerSecurity.PipeAccessRightsReadWriteSynchronize), $"'Everyone' is granted access by '{sddl}'.");
-        Assert.IsFalse(WindowsSecurity.IsAccessGranted(sddl, LocalSystemSid, NamedPipeServerSecurity.PipeAccessRightsReadWriteSynchronize), $"'SYSTEM' is granted access by '{sddl}'.");
+
+        // SYSTEM is not checked: an elevated process is owned by BUILTIN\Administrators, which SYSTEM belongs to.
+        const string AnonymousLogonSid = "S-1-5-7";
+        Assert.IsFalse(WindowsSecurity.IsAccessGranted(sddl, AnonymousLogonSid, NamedPipeServerSecurity.PipeAccessRightsReadWriteSynchronize), $"'ANONYMOUS LOGON' is granted access by '{sddl}'.");
     }
 
     /// <summary>
