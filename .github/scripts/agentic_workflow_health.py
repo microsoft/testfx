@@ -38,6 +38,7 @@ SMALL_SAMPLE_RUNS = 20
 MIN_DECIDED_OUTPUTS = 5
 MIN_MATURE_OUTPUTS = 5
 HEARTBEAT_GRACE = timedelta(hours=6)
+MAX_HEARTBEAT_LOOKBACK = timedelta(days=8 * 366)
 BOT_LOGINS = frozenset({"github-actions", "github-actions[bot]"})
 AUTOMATION_LOGINS = BOT_LOGINS | {"nohwnd-bot"}
 EXPIRY_TOLERANCE = timedelta(minutes=5)
@@ -94,7 +95,11 @@ def fetch_workflow_states(gh: GhRunner, repository: str) -> dict[str, dict[str, 
     for page in pages:
         require(isinstance(page, dict) and isinstance(page.get("workflows"), list), "workflow page lacks workflows")
         for workflow in page["workflows"]:
-            states[Path(workflow["path"]).name] = {"id": workflow["id"], "state": workflow["state"]}
+            states[Path(workflow["path"]).name] = {
+                "id": workflow["id"],
+                "state": workflow["state"],
+                "created_at": workflow.get("created_at"),
+            }
     return states
 
 
@@ -283,6 +288,32 @@ def parse_time(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
+def expected_fires(crons: list[str], start: datetime, end: datetime) -> tuple[set[datetime], list[str]]:
+    expected: set[datetime] = set()
+    invalid = []
+    for expression in crons:
+        try:
+            expected.update(Cron.parse(expression).fires_between(start, end))
+        except ValueError as error:
+            invalid.append(str(error))
+    return expected, invalid
+
+
+def heartbeat_history_start(crons: list[str], registered_at: datetime | None, now: datetime) -> datetime:
+    if registered_at is None:
+        return now - timedelta(days=7)
+
+    end = now - HEARTBEAT_GRACE
+    max_start = max(now - MAX_HEARTBEAT_LOOKBACK, registered_at)
+    lookback_days = 7
+    while True:
+        start = max(now - timedelta(days=lookback_days), registered_at)
+        expected, _ = expected_fires(crons, start, end)
+        if len(expected) >= 2 or start <= max_start:
+            return start
+        lookback_days = min(lookback_days * 2, MAX_HEARTBEAT_LOOKBACK.days)
+
+
 def classify_phase(job_name: str) -> str:
     normalized = job_name.strip().lower().replace(" ", "_").replace("-", "_")
     return normalized if normalized in KNOWN_PHASES else "other"
@@ -300,34 +331,56 @@ def summarize_window(runs: Iterable[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def evaluate_heartbeat(crons: list[str], runs: list[dict[str, Any]], state: str | None, now: datetime) -> dict[str, Any] | None:
+def evaluate_heartbeat(
+    crons: list[str],
+    runs: list[dict[str, Any]],
+    state: str | None,
+    now: datetime,
+    registered_at: datetime | None = None,
+) -> dict[str, Any] | None:
     if not crons:
         return None
-    window_start = now - timedelta(days=7)
     window_end = now - HEARTBEAT_GRACE
-    expected: set[datetime] = set()
-    invalid = []
-    for expression in crons:
-        try:
-            expected.update(Cron.parse(expression).fires_between(window_start, window_end))
-        except ValueError as error:
-            invalid.append(str(error))
-    scheduled = [run for run in runs if run.get("event") == "schedule" and parse_time(run["created_at"]) >= window_start]
+    seven_day_start = now - timedelta(days=7)
+    history_start = heartbeat_history_start(crons, registered_at, now)
+    expected, invalid = expected_fires(crons, history_start, window_end)
+    expected_7d, invalid_7d = expected_fires(
+        crons,
+        max(seven_day_start, registered_at) if registered_at else seven_day_start,
+        window_end,
+    )
+    invalid = sorted(set(invalid + invalid_7d))
+    scheduled = [
+        run for run in runs
+        if run.get("event") == "schedule"
+        and history_start <= parse_time(run["created_at"]) < window_end
+    ]
+    scheduled_7d = [
+        run for run in scheduled
+        if parse_time(run["created_at"]) >= seven_day_start
+    ]
     expected_count = len(expected)
     missing = max(expected_count - len(scheduled), 0)
-    silent = expected_count > 0 and not scheduled
-    degraded = missing >= 2 and len(scheduled) < expected_count / 2
+    silent = expected_count >= 2 and not scheduled
+    degraded = expected_count >= 2 and missing >= 2 and len(scheduled) < expected_count / 2
     status = "ok"
     if state and state != "active":
         status = "disabled"
+    elif registered_at is None or expected_count < 2:
+        status = "insufficient_history"
     elif silent or degraded:
         status = "missed"
     last_scheduled = max((run["created_at"] for run in scheduled), default=None)
     return {
         "crons": crons,
-        "expected_fires_7d": expected_count,
-        "scheduled_runs_7d": len(scheduled),
+        "history_start": history_start.isoformat(),
+        "history_end": window_end.isoformat(),
+        "expected_fires": expected_count,
+        "scheduled_runs": len(scheduled),
         "missing_fires": missing,
+        "expected_fires_7d": len(expected_7d),
+        "scheduled_runs_7d": len(scheduled_7d),
+        "missing_fires_7d": max(len(expected_7d) - len(scheduled_7d), 0),
         "last_scheduled_run": last_scheduled,
         "status": status,
         "invalid_crons": invalid,
@@ -356,11 +409,24 @@ def collect_job_health(gh: GhRunner, repository: str, workflows_dir: Path, now: 
         if state is None:
             notes.append(f"{lock.file_name} has no registered Actions workflow (not yet on the default branch?).")
             continue
-        runs, truncated = fetch_runs(gh, repository, lock.file_name, previous_start)
+        registered_at = parse_time(state["created_at"]) if state.get("created_at") else None
+        if lock.crons and registered_at is None:
+            notes.append(f"{lock.file_name}: registration time is unavailable; heartbeat history is insufficient.")
+        history_start = heartbeat_history_start(lock.crons, registered_at, now)
+        runs, truncated = fetch_runs(gh, repository, lock.file_name, min(previous_start, history_start))
         if truncated:
-            notes.append(f"{lock.file_name}: run listing capped at {MAX_RUN_PAGES * 100} runs; older runs in the 14-day window are not counted.")
-        current = [run for run in runs if parse_time(run["created_at"]) >= current_start]
-        previous = [run for run in runs if parse_time(run["created_at"]) < current_start]
+            notes.append(
+                f"{lock.file_name}: run listing capped at {MAX_RUN_PAGES * 100} runs; "
+                "older runs in the requested history window are not counted."
+            )
+        current = [
+            run for run in runs
+            if current_start <= parse_time(run["created_at"]) <= now
+        ]
+        previous = [
+            run for run in runs
+            if previous_start <= parse_time(run["created_at"]) < current_start
+        ]
         tracked_by = [
             {
                 "number": issue["number"],
@@ -379,7 +445,7 @@ def collect_job_health(gh: GhRunner, repository: str, workflows_dir: Path, now: 
             "current_7d": summarize_window(current),
             "previous_7d": summarize_window(previous),
             "small_sample": sum(1 for run in current if run.get("conclusion") in COUNTED_CONCLUSIONS) < SMALL_SAMPLE_RUNS,
-            "heartbeat": evaluate_heartbeat(lock.crons, runs, state["state"], now),
+            "heartbeat": evaluate_heartbeat(lock.crons, runs, state["state"], now, registered_at),
             "open_tracking_issues": tracked_by,
             "latest_success": next((run["created_at"] for run in runs if run.get("conclusion") == "success"), None),
         }
@@ -497,12 +563,13 @@ def cluster_failures(failed_runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for run in failed_runs:
         jobs = run.get("failed_jobs")
         if not jobs:
-            keys = [(run["workflow_id"], "unknown", run["conclusion"])]
-            messages: list[str] = []
+            messages_by_key = {(run["workflow_id"], "unknown", run["conclusion"]): []}
         else:
-            keys = [(run["workflow_id"], job["phase"], (job["failed_steps"] or [job["name"]])[0]) for job in jobs]
-            messages = [m for job in jobs for m in (job.get("annotations") or [])]
-        for key in dict.fromkeys(keys):
+            messages_by_key: dict[tuple[str, str, str], list[str]] = defaultdict(list)
+            for job in jobs:
+                key = (run["workflow_id"], job["phase"], (job["failed_steps"] or [job["name"]])[0])
+                messages_by_key[key].extend(job.get("annotations") or [])
+        for key, messages in messages_by_key.items():
             cluster = clusters.setdefault(key, {
                 "workflow_id": key[0], "phase": key[1], "signature": key[2],
                 "count": 0, "first_seen": run["created_at"], "last_seen": run["created_at"],
@@ -710,6 +777,11 @@ def normalize_discussion(discussion: dict[str, Any], now: datetime) -> dict[str,
     }
 
 
+def _is_in_output_window(item: dict[str, Any], since: datetime, now: datetime) -> bool:
+    created_at = parse_time(item["created_at"])
+    return since <= created_at <= now
+
+
 def summarize_outputs(items: list[dict[str, Any]], runs: dict[str, dict[str, Any]], now: datetime) -> list[dict[str, Any]]:
     by_workflow: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for item in items:
@@ -834,7 +906,10 @@ def collect_adoption(gh: GhRunner, repository: str, workflows_dir: Path, now: da
     raw_items, total = search_issues(gh, query)
     if total > len(raw_items):
         notes.append(f"Issue/PR search returned {len(raw_items)} of {total} results (GitHub search cap).")
-    items = [normalize_issue(issue, now) for issue in raw_items]
+    items = [
+        item for issue in raw_items
+        if _is_in_output_window(item := normalize_issue(issue, now), since, now)
+    ]
 
     try:
         closures = enrich_output_closures(gh, repository, items)
@@ -859,7 +934,10 @@ def collect_adoption(gh: GhRunner, repository: str, workflows_dir: Path, now: da
 
     try:
         discussions, truncated = fetch_discussions(gh, repository, since)
-        items.extend(normalize_discussion(d, now) for d in discussions)
+        items.extend(
+            item for discussion in discussions
+            if _is_in_output_window(item := normalize_discussion(discussion, now), since, now)
+        )
         if truncated:
             notes.append(
                 f"Discussion search is a lower bound (capped at {MAX_DISCUSSION_PAGES * 50} results)."
