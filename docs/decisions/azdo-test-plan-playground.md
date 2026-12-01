@@ -361,6 +361,27 @@ The pipeline verifier checked the build association, exact point/case/name
 and outcome mapping, and restored package/output hashes. The proof artifacts
 are private, so this redacted transcript is the public evidence.
 
+### MSTest-shape acceptance coverage
+
+`MSTest.Acceptance.IntegrationTests\AzureDevOpsTestPlanTests.cs` runs a packed
+MSTest consumer against a per-test loopback fake of the Azure Test Plans
+endpoints, so it needs no live organization. It pins the MSTest-specific
+identity contract that users must type into the test case's automated test
+name: nested classes use `Outer+Nested.Method`, inherited methods use the
+derived class, and `[TestMethod("display name")]` and data rows do not change
+the name. It also checks that an `[Ignore]` test publishes NotExecuted, a
+`[ClassInitialize]` failure publishes Failed, a data-driven test with one
+failing row publishes Failed, an unassociated failing test is never run, and
+`--publish-azdo-test-suite` restricts the requested suites, executed tests, and
+run points.
+
+With `Release` packages and a fresh collection cache, both tests passed (exit
+0), and the existing 13 `AzureDevOpsLivePublishingTests` still passed. As a
+counterfactual, `AggregatedOutcome.Add` was changed to keep the least severe
+outcome and only the AzureDevOpsReport package was repacked: the first test
+failed (exit 2) because point 321 (`PlanTests.DataDriven`) was published
+Passed instead of Failed. Reverting and repacking restored 2/2 passing.
+
 Real third-party test frameworks remain unverified. The Progress Report
 discrepancy noted for the prototype remains unresolved. Plan-linked runs do
 not include the standalone publisher's result or coverage attachments. This
