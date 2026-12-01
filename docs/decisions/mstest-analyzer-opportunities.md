@@ -238,16 +238,112 @@ meaning of unrelated rules. No automatic fix is planned for an open generic
 class, invalid data configuration, or async-void assertion; removing type
 parameters or changing delegate/fixture lifetimes can change program behavior.
 
+### 2026-12-01: branch-guarded MSTEST0032 assertions
+
+- The pinned [CSharpLessons test](https://github.com/nadvolod/CSharpLesons/blob/738c508807361a6aaf3871363f3d1ccf9f0e4b90/Section14/QuizTest.cs#L10-L23)
+  checks `response` in an `if` and then calls `Assert.IsTrue(response)` only in
+  the true branch. When the response is false, that branch is skipped and the
+  test can pass without checking it. A matching assertion is redundant for the
+  same reason when an `if`/`else` branch or a negated condition establishes its
+  value.
+- The target is the existing MSTEST0032 diagnostic. Its description already
+  explains that an assertion that can never fail does not verify behavior and
+  obscures the condition the test is intended to check; the existing title and
+  message remain accurate for this branch-guaranteed case. This change adds no
+  diagnostic ID, public API, code fix, or package boundary.
+- The selected implementation recognizes only the same local or parameter
+  reference already supported by `IsEquivalentReferenceTo`, guarded by a
+  simple boolean reference or its built-in negation. The assertion must be the
+  branch's sole statement and its other arguments must be constants, avoiding
+  intervening assignments, property getters, and side effects in named
+  arguments. It does not infer general dataflow, invocation results, or loop
+  behavior. A trailing `Assert.Fail`, `Assert.Inconclusive`, or `throw` in the
+  opposite branch is an explicit no-diagnostic control: that branch cannot
+  complete as a passing test. A trailing `return` remains diagnostic because
+  that branch can silently pass without checking the condition. Assertions in
+  deferred lambdas or local functions are excluded because they may execute
+  after the guard and after the captured value changes. Other conditionals
+  remain outside this narrow contract.
+- Alternatives considered: leave MSTEST0032 unchanged (misses the confirmed
+  skipped-assertion case); add a syntax-only check (can confuse shadowed
+  references); or add broad flow analysis (larger scope with less predictable
+  behavior). The existing semantic reference helper provides the narrowest
+  implementation consistent with the analyzer's current approach.
+- Research anchors: [CapFrameX guarded loop assertion](https://github.com/CXWorld/CapFrameX/blob/acd26132be82a8d2f3011f0a189df1011154097a/source/CapFrameX.Test/Sensor/OverlayConfigMigrationNvAmdTest.cs#L564-L594)
+  and [ClimateExplorer empty grouping assertions](https://github.com/ledpup/ClimateExplorer/blob/912ab1190f028b39ec1b9def19cbb7b4f1ff6843/ClimateExplorer.Core.UnitTests/GroupByTests.cs#L13-L30)
+  are separate loop/collection patterns and are not included in this change.
+
 ## Validation and demonstration
 
 | Requirement | Automated evidence | Surface / limitation |
 | --- | --- | --- |
+| Detect an assertion guaranteed by its enclosing simple boolean branch | `WhenAssertIsTrueIsPassedInMatchingBranch_Diagnostic`, `WhenAssertIsFalseIsPassedInNegatedBranch_Diagnostic`, `WhenAssertIsFalseIsPassedInElseBranch_Diagnostic`, `WhenAssertIsTrueIsPassedInMatchingBranchForParameter_Diagnostic`, and `WhenAssertIsTrueIsPassedInElseIfBranch_Diagnostic`. | Compiler diagnostic; no rendered UI or runtime API changes. |
+| Avoid diagnostics when the branch is unrelated, the assertion fails, or the guarded value is not equivalent at the assertion | `WhenAssertConditionIsUnrelatedToBranch_NoDiagnostic`, `WhenGuardedLocalIsReassignedBeforeAssertion_NoDiagnostic`, `WhenGuardedLocalIsMutatedByNamedRefArgumentBeforeAssertion_NoDiagnostic`, `WhenGuardedPropertyIsReadAgainAfterGuard_NoDiagnostic`, `WhenAssertIsFalseIsPassedInMatchingBranch_NoDiagnostic`, and `WhenAssertIsTrueIsPassedInNegatedBranch_NoDiagnostic`. | Conservative scope; no general dataflow or loop analysis. |
+| Avoid diagnostics for user-defined conversion chains and deferred assertions | `WhenAssertConditionUsesUserDefinedBooleanConversion_NoDiagnostic`, `WhenAssertIsTrueIsPassedInGuardDeclaredLambdaAfterCapturedValueChanges_NoDiagnostic`, and `WhenAssertIsTrueIsPassedInGuardDeclaredLocalFunctionAfterCapturedValueChanges_NoDiagnostic`. | User-defined conversions are not treated as transparent; deferred code is not inferred to execute under its declaration guard. |
+| Handle non-passing alternative branches consistently | `WhenMatchingBranchHasFailOrInconclusiveAlternative_NoDiagnostic`, `WhenMatchingBranchHasThrowAlternative_NoDiagnostic`, and `WhenMatchingBranchHasReturnAlternative_Diagnostic`. | `Assert.Fail`, `Assert.Inconclusive`, and `throw` prevent the branch from passing; `return` may silently pass. |
 | Read versus exclusive locks, inheritance, fixture placement | MSTEST0074/0075 verifier cases, including code fixes, and existing MSTEST0076/0077 cases. | Compiler diagnostics and existing code fixes. |
 | Derived attributes and open generic classes | MSTEST0002/0003 verifier cases, including false-positive and no-fix boundaries. | Abstract and closed types remain accepted. |
 | Invalid combinatorial configuration | Provider, inferred-type, cancellation-token, range, random, and compatibility cases. | Custom providers remain supported. |
 | Async-void exception assertions | Direct lambdas/delegates, casts, valid async assertions, and no-fix cases. | Arbitrary variable/dataflow analysis is excluded. |
 | Invalid attribute constants | Positive and boundary cases for relevant test/fixture contexts and older framework references. | Nonconstant or unresolved values remain unreported. |
 | Shipping consumer | `AnalyzersTests.PackagedAnalyzerOpportunities_ReportInvalidCasesAndAcceptValidCases` restores the packed analyzer and framework, checks 11 associated diagnostics, and rejects diagnostics on valid input. | Compiler output is captured; IDE presentation is not established. |
+
+### Test-value evidence
+
+The regression tests were run on the baseline commit
+`510649f7b0b3a16939aa18a103b4b32166637fb6` with the test file overlaid at
+SHA-256 `51674F513D72C00B8AD82E6C7F106ECDA1BE1F630A9D37A0DB40255898257DC8`.
+This is a targeted counterfactual: the old analyzer implementation was kept,
+and the regression tests were added. From the baseline checkout, the command
+was:
+
+```powershell
+dotnet run --project .\test\UnitTests\MSTest.Analyzers.UnitTests -f net10.0 --no-build -c Debug -- --filter "FullyQualifiedName~ReviewAlwaysTrueAssertConditionAnalyzerTests"
+```
+
+It exited 2 with 135 tests selected: 3 failed, 132 passed, and 0 skipped.
+Each failure was an expected-diagnostic count mismatch (expected 1, actual 0)
+in `WhenAssertIsTrueIsPassedInMatchingBranch_Diagnostic`,
+`WhenAssertIsFalseIsPassedInNegatedBranch_Diagnostic`, and
+`WhenAssertIsFalseIsPassedInElseBranch_Diagnostic`; all three no-diagnostic
+controls passed. The same command on the implementation exited 0 with 135
+passed, 0 failed, and 0 skipped. The three failures therefore demonstrate
+detection of the pre-fix behavior, rather than a build, discovery, or setup
+failure.
+
+### Review follow-up counterfactual
+
+For review fixes, commit
+`3e2dfb8a8ee22718b73b8cd1fcf4db14cba686d4` was checked out in an isolated
+worktree. The final regression-test file was overlaid without the production
+fixes (SHA-256
+`BDF05EBBE90F200E8D43A20111B29AF251C297D99FF41B15C9C247B6A091EB86`).
+Using the repository-pinned SDK, the build command
+`.\build.cmd -projects test\UnitTests\MSTest.Analyzers.UnitTests\MSTest.Analyzers.UnitTests.csproj -binaryLog`
+exited 0. The filtered test command was:
+
+```powershell
+dotnet run --project .\test\UnitTests\MSTest.Analyzers.UnitTests -f net10.0 --no-build -c Debug -- --filter "FullyQualifiedName~WhenAssertConditionUsesUserDefinedBooleanConversion_NoDiagnostic|FullyQualifiedName~WhenMatchingBranchHasThrowAlternative_NoDiagnostic"
+```
+
+On the pre-review implementation it exited 2 with 2 selected, 0 passed, 2
+failed, and 0 skipped. Both failures were the intended assertion mismatch:
+the tests expected no diagnostic, but the analyzer reported MSTEST0032 for
+`WhenAssertConditionUsesUserDefinedBooleanConversion_NoDiagnostic` and
+`WhenMatchingBranchHasThrowAlternative_NoDiagnostic`. On the working
+implementation, the full class was run with:
+
+```powershell
+dotnet run --project .\test\UnitTests\MSTest.Analyzers.UnitTests -f net10.0 --no-build -c Debug -- --filter "FullyQualifiedName~ReviewAlwaysTrueAssertConditionAnalyzerTests"
+```
+
+It exited 0 with 146 selected and passed, 0 failed, and 0 skipped. The two
+counterfactual failures therefore distinguish the conversion-preservation and
+non-passing throw-alternative fixes from the pre-review behavior. Test source
+identity is SHA-256
+`BDF05EBBE90F200E8D43A20111B29AF251C297D99FF41B15C9C247B6A091EB86`;
+the corresponding modified analyzer source identity is SHA-256
+`5E8477EB38E50AF15F351ECD0BF2EDC698C27C98F141B52EAF3061415CB8AFC8`.
 
 ### Focused and complete analyzer tests
 
