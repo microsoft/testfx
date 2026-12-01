@@ -1,18 +1,106 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)]
     [string]$TestModuleDirectory,
     [string]$Repository = (Split-Path $PSScriptRoot -Parent)
 )
 
 $ErrorActionPreference = "Stop"
 $flags = [System.Reflection.BindingFlags]"Public,NonPublic,Static,Instance"
-[void][System.Reflection.Assembly]::LoadFrom((Join-Path $TestModuleDirectory "Microsoft.Extensions.FileSystemGlobbing.dll"))
-$assembly = [System.Reflection.Assembly]::LoadFrom((Join-Path $TestModuleDirectory "Microsoft.Testing.Extensions.AffectedTests.dll"))
-$configurationType = $assembly.GetType("Microsoft.Testing.Extensions.AffectedTests.Mapping.AffectedTestsConfiguration", $true)
-$configuration = $configurationType.GetMethod("Load", $flags).Invoke($null, @([System.IO.Path]::GetFullPath($Repository)))
-$ignoreMethod = $configurationType.GetMethod("TryGetChangesIgnoreRule", $flags)
-$forceAllMethod = $configurationType.GetMethod("TryGetChangesForceAllTestsRule", $flags)
+
+function Get-TestModuleAssemblyPaths {
+    param(
+        [string]$ModuleDirectory,
+        [string]$RepositoryRoot
+    )
+
+    if (-not [string]::IsNullOrWhiteSpace($ModuleDirectory)) {
+        $directory = [System.IO.Path]::GetFullPath($ModuleDirectory)
+        return [pscustomobject]@{
+            Provider = Join-Path $directory "Microsoft.Testing.Extensions.AffectedTests.dll"
+            Globbing = Join-Path $directory "Microsoft.Extensions.FileSystemGlobbing.dll"
+        }
+    }
+
+    $versionsPropsPath = Join-Path $RepositoryRoot "eng/Versions.props"
+    if (-not (Test-Path -LiteralPath $versionsPropsPath -PathType Leaf)) {
+        throw "Cannot resolve the default affected-tests package: '$versionsPropsPath' was not found. Pass -TestModuleDirectory to override."
+    }
+
+    $versionMatch = [regex]::Match(
+        (Get-Content -LiteralPath $versionsPropsPath -Raw),
+        '<MicrosoftTestingExtensionsAffectedTestsVersion>(?<version>[^<]+)</MicrosoftTestingExtensionsAffectedTestsVersion>')
+    if (-not $versionMatch.Success) {
+        throw "Cannot resolve MicrosoftTestingExtensionsAffectedTestsVersion from '$versionsPropsPath'. Pass -TestModuleDirectory to override."
+    }
+
+    $packagesRoot = if (-not [string]::IsNullOrWhiteSpace($env:NUGET_PACKAGES)) {
+        $env:NUGET_PACKAGES
+    } else {
+        $userProfile = if (-not [string]::IsNullOrWhiteSpace($env:USERPROFILE)) {
+            $env:USERPROFILE
+        } else {
+            $HOME
+        }
+        Join-Path $userProfile ".nuget/packages"
+    }
+    $packageDirectory = Join-Path $packagesRoot "microsoft.testing.extensions.affectedtests\$($versionMatch.Groups['version'].Value)"
+    $providerDirectory = Join-Path $packageDirectory "lib/netstandard2.0"
+    $nuspecPath = Join-Path $packageDirectory "microsoft.testing.extensions.affectedtests.nuspec"
+    if (-not (Test-Path -LiteralPath $nuspecPath -PathType Leaf)) {
+        throw "The pinned affected-tests package was not found at '$packageDirectory'. Restore the repository packages or pass -TestModuleDirectory to override."
+    }
+
+    [xml]$nuspec = Get-Content -LiteralPath $nuspecPath -Raw
+    $globbingDependencies = @($nuspec.SelectNodes("//*[local-name()='dependency' and @id='Microsoft.Extensions.FileSystemGlobbing']"))
+    $globbingVersions = @($globbingDependencies | ForEach-Object { $_.GetAttribute("version") } | Select-Object -Unique)
+    if ($globbingVersions.Count -ne 1 -or [string]::IsNullOrWhiteSpace($globbingVersions[0])) {
+        throw "Could not resolve a single Microsoft.Extensions.FileSystemGlobbing dependency from '$nuspecPath'. Pass -TestModuleDirectory to override."
+    }
+
+    $globbingDirectory = Join-Path $packagesRoot "microsoft.extensions.filesystemglobbing\$($globbingVersions[0])\lib/netstandard2.0"
+    return [pscustomobject]@{
+        Provider = Join-Path $providerDirectory "Microsoft.Testing.Extensions.AffectedTests.dll"
+        Globbing = Join-Path $globbingDirectory "Microsoft.Extensions.FileSystemGlobbing.dll"
+    }
+}
+
+$repositoryRoot = [System.IO.Path]::GetFullPath($Repository)
+$assemblyPaths = Get-TestModuleAssemblyPaths -ModuleDirectory $TestModuleDirectory -RepositoryRoot $repositoryRoot
+foreach ($assemblyPath in @($assemblyPaths.Provider, $assemblyPaths.Globbing)) {
+    if (-not (Test-Path -LiteralPath $assemblyPath -PathType Leaf)) {
+        throw "Required affected-test policy assembly was not found at '$assemblyPath'. Restore the pinned NuGet packages or pass -TestModuleDirectory containing both assemblies."
+    }
+}
+
+[void][System.Reflection.Assembly]::LoadFrom($assemblyPaths.Globbing)
+$assembly = [System.Reflection.Assembly]::LoadFrom($assemblyPaths.Provider)
+$configurationTypeName = "Microsoft.Testing.Extensions.AffectedTests.Mapping.AffectedTestsConfiguration"
+$configurationType = $assembly.GetType($configurationTypeName, $false)
+if ($null -eq $configurationType) {
+    throw "Provider '$($assembly.Location)' does not contain expected type '$configurationTypeName'; its internal API may have changed."
+}
+
+function Get-ProviderMethod {
+    param(
+        [Type]$Type,
+        [string]$Name
+    )
+
+    $methods = @($Type.GetMethods($flags) | Where-Object Name -eq $Name)
+    if ($methods.Count -ne 1) {
+        throw "Provider type '$($Type.FullName)' in '$($Type.Assembly.Location)' must expose exactly one '$Name' method; found $($methods.Count). Its internal API may have changed."
+    }
+
+    return $methods[0]
+}
+
+$loadMethod = Get-ProviderMethod -Type $configurationType -Name "Load"
+$ignoreMethod = Get-ProviderMethod -Type $configurationType -Name "TryGetChangesIgnoreRule"
+$forceAllMethod = Get-ProviderMethod -Type $configurationType -Name "TryGetChangesForceAllTestsRule"
+$configuration = $loadMethod.Invoke($null, @($repositoryRoot))
+if ($null -eq $configuration) {
+    throw "Provider method '$($configurationType.FullName).Load' returned no configuration for '$repositoryRoot'."
+}
 
 # Use the provider's matcher rather than approximating its root/recursive glob semantics in PowerShell.
 function Get-ChangePolicy {
@@ -39,11 +127,11 @@ $cases = @(
         "src/MSTest/TestFramework/PublicAPI/net/PublicAPI.Unshipped.txt",
         "src/MSTest/TestFramework/PublicAPI/net10.0/PublicAPI.Shipped.txt",
         "src/MSTest/TestFramework/PublicAPI/net10.0/PublicAPI.Unshipped.txt"
-    ); Expected = @("Ignored", "Ignored", "Ignored", "Ignored", "Ignored", "Ignored") },
+    ); Expected = @("ForceAll", "ForceAll", "ForceAll", "ForceAll", "ForceAll", "ForceAll") },
     @{ Name = "ApiBaselineAndProductSource"; Paths = @(
         "src/MSTest/TestFramework/PublicAPI/PublicAPI.Unshipped.txt",
         "src/MSTest/TestFramework/Assertions/Assert.cs"
-    ); Expected = @("Ignored", "Relevant") },
+    ); Expected = @("ForceAll", "Relevant") },
     @{ Name = "NestedBuildPolicy"; Paths = @(
         "Directory.Build.props",
         "src/Directory.Build.props",

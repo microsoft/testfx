@@ -37,11 +37,15 @@ function Get-CollectionModuleConcurrency {
     }
 }
 
-# Module/TFM maps that exceed the provider's serialized map limit
-# (test.affectedTests.maximumMappingSizeMiB, 512 MiB by default) or that CI cannot upload.
+# Keep module/TFM maps without successful v4 collection and publication evidence out of
+# collection. The 512-MiB serialized-map limit does not address artifact-upload failures.
 # Without a shard, PR selection conservatively runs all tests. See docs/affected-test-selection.md.
-# Empty since compact schema v4 maps and the 512-MiB default replaced the former 128-MiB bound.
-$script:CollectionMapSizeExclusions = @()
+$script:CollectionMapSizeExclusions = @(
+    [pscustomobject]@{
+        Project = "MSTestAdapter.PlatformServices.UnitTests"
+        Frameworks = @("net462", "net48", "net10.0-windows10.0.18362.0", "net11.0")
+    }
+)
 
 function Get-MappableCollectionModule {
     param([object[]]$Modules)
@@ -51,7 +55,7 @@ function Get-MappableCollectionModule {
             $_.Project -eq $module.Project -and $_.Frameworks -contains $module.Framework
         }).Count -gt 0
         if ($excluded) {
-            Write-Host "Skipping map collection for '$($module.RelativePath)': its map exceeds supported size limits; selection runs all of its tests when no shard is available."
+            Write-Host "Skipping map collection for '$($module.RelativePath)' by policy; selection runs all of its tests when no shard is available."
             continue
         }
 

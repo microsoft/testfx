@@ -910,6 +910,54 @@ foreach ($requiredForceAllPattern in @(
     }
 }
 
+$requiredIgnorePatterns = @(
+    ".github/**",
+    "docs/**",
+    "**/*.md",
+    "**/*.xlf",
+    "samples/public/**",
+    "eng/Version.Details.xml",
+    "eng/cgmanifest.json",
+    "eng/collect-cts-comparison.ps1",
+    "eng/pipelines/steps/test-cts-comparison.yml",
+    "eng/common/core-templates/job/onelocbuild.yml",
+    "**/InternalAPI.Shipped.txt",
+    "**/InternalAPI.Unshipped.txt",
+    "**/PublicAPI.Shipped.txt",
+    "**/PublicAPI.Unshipped.txt"
+)
+foreach ($requiredIgnorePattern in $requiredIgnorePatterns) {
+    if ($requiredIgnorePattern -notin $affectedTests.changes.ignore) {
+        throw "global.json test.affectedTests.changes.ignore must include '$requiredIgnorePattern'."
+    }
+}
+
+$requiredAssertBaselinePatterns = @(
+    "src/MSTest/TestFramework/PublicAPI/PublicAPI.Shipped.txt",
+    "src/MSTest/TestFramework/PublicAPI/PublicAPI.Unshipped.txt",
+    "src/MSTest/TestFramework/PublicAPI/net/PublicAPI.Shipped.txt",
+    "src/MSTest/TestFramework/PublicAPI/net/PublicAPI.Unshipped.txt",
+    "src/MSTest/TestFramework/PublicAPI/net10.0/PublicAPI.Shipped.txt",
+    "src/MSTest/TestFramework/PublicAPI/net10.0/PublicAPI.Unshipped.txt"
+)
+foreach ($requiredAssertBaselinePattern in $requiredAssertBaselinePatterns) {
+    if ($requiredAssertBaselinePattern -notin $affectedTests.changes.forceAllTests) {
+        throw "global.json test.affectedTests.changes.forceAllTests must include '$requiredAssertBaselinePattern' so AssertSourceCompatibilityTests runs for every Assert baseline change."
+    }
+}
+
+if ("eng/**" -in $affectedTests.changes.forceAllTests) {
+    throw "global.json test.affectedTests.changes.forceAllTests must not contain the blanket 'eng/**' rule."
+}
+
+$unexpectedTestFrameworkPublicApiOverrides = @(
+    $affectedTests.changes.forceAllTests |
+        Where-Object { $_ -like "*TestFramework/PublicAPI*" -and $_ -notin $requiredAssertBaselinePatterns }
+)
+if ($unexpectedTestFrameworkPublicApiOverrides.Count -gt 0) {
+    throw "global.json must not contain unexpected TestFramework PublicAPI force-all patterns: $($unexpectedTestFrameworkPublicApiOverrides -join ', '). Keep only the six exact Assert baseline overrides."
+}
+
 $globalJsonText = Get-Content -LiteralPath $globalJsonPath -Raw
 if ($globalJsonText -match '(?i)"[^"]*(token|secret|password|connectionString|sas)[^"]*"\s*:') {
     throw "global.json must not contain affected-test credentials or secret-bearing settings."

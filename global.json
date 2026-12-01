@@ -74,7 +74,13 @@
           "eng/collect-affected-test-maps.ps1",
           "eng/collection-*",
           "eng/seed-affected-tests-cache.ps1",
-          "eng/pipelines/steps/test-affected-tests.yml"
+          "eng/pipelines/steps/test-affected-tests.yml",
+          "src/MSTest/TestFramework/PublicAPI/PublicAPI.Shipped.txt",
+          "src/MSTest/TestFramework/PublicAPI/PublicAPI.Unshipped.txt",
+          "src/MSTest/TestFramework/PublicAPI/net/PublicAPI.Shipped.txt",
+          "src/MSTest/TestFramework/PublicAPI/net/PublicAPI.Unshipped.txt",
+          "src/MSTest/TestFramework/PublicAPI/net10.0/PublicAPI.Shipped.txt",
+          "src/MSTest/TestFramework/PublicAPI/net10.0/PublicAPI.Unshipped.txt"
         ]
       },
       "storage": {
