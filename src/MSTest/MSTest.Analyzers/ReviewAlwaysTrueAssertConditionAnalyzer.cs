@@ -10,6 +10,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 
 using MSTest.Analyzers.Helpers;
+using MSTest.Analyzers.RoslynAnalyzerHelpers;
 
 namespace MSTest.Analyzers;
 
@@ -57,10 +58,124 @@ public sealed class ReviewAlwaysTrueAssertConditionAnalyzer : DiagnosticAnalyzer
     {
         var operation = (IInvocationOperation)context.Operation;
         if (assertSymbol.Equals(operation.TargetMethod.ContainingType, SymbolEqualityComparer.Default) &&
-            IsAlwaysTrue(operation, context.Compilation.Assembly))
+            (IsAlwaysTrue(operation, context.Compilation.Assembly)
+                || IsGuaranteedTrueByBranchCondition(operation, assertSymbol)))
         {
             context.ReportDiagnostic(operation.CreateDiagnostic(Rule));
         }
+    }
+
+    private static bool IsGuaranteedTrueByBranchCondition(IInvocationOperation operation, INamedTypeSymbol assertSymbol)
+    {
+        bool? expectedCondition = operation.TargetMethod.Name switch
+        {
+            "IsTrue" => true,
+            "IsFalse" => false,
+            _ => null,
+        };
+
+        if (expectedCondition is not { } expectedValue
+            || AssertConditionAnalyzerHelper.GetConditionArgument(operation) is not { } assertionCondition
+            || !IsLocalOrParameterReference(assertionCondition)
+            || !HasOnlyConstantNonConditionArguments(operation))
+        {
+            return false;
+        }
+
+        for (IOperation current = operation; current.Parent is { } parent; current = parent)
+        {
+            if (parent is not IConditionalOperation conditional)
+            {
+                continue;
+            }
+
+            bool isInTrueBranch = conditional.WhenTrue == current;
+            bool isInFalseBranch = conditional.WhenFalse == current;
+            if (!isInTrueBranch && !isInFalseBranch)
+            {
+                continue;
+            }
+
+            if (!TryGetBooleanConditionReference(conditional.Condition, out IOperation? branchCondition, out bool conditionIsTrueWhenGuardIsTrue)
+                || !IsSingleInvocationBranch(current, operation)
+                || !assertionCondition.IsEquivalentReferenceTo(branchCondition))
+            {
+                continue;
+            }
+
+            bool conditionValueInBranch = isInTrueBranch
+                ? conditionIsTrueWhenGuardIsTrue
+                : !conditionIsTrueWhenGuardIsTrue;
+            IOperation? alternativeBranch = isInTrueBranch ? conditional.WhenFalse : conditional.WhenTrue;
+
+            // A trailing Fail or Inconclusive means the alternative cannot complete as a passing test.
+            if (conditionValueInBranch == expectedValue && !EndsWithExplicitFailure(alternativeBranch, assertSymbol))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsSingleInvocationBranch(IOperation branch, IInvocationOperation invocation)
+    {
+        if (branch is IBlockOperation block)
+        {
+            if (block.Operations.Length != 1)
+            {
+                return false;
+            }
+
+            branch = block.Operations[0];
+        }
+
+        return branch is IExpressionStatementOperation { Operation: IInvocationOperation branchInvocation }
+            && ReferenceEquals(branchInvocation, invocation);
+    }
+
+    private static bool HasOnlyConstantNonConditionArguments(IInvocationOperation operation)
+    {
+        foreach (IArgumentOperation argument in operation.Arguments)
+        {
+            if (argument.Parameter?.Name != AssertConditionAnalyzerHelper.ConditionParameterName
+                && !argument.Value.ConstantValue.HasValue)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsLocalOrParameterReference(IOperation operation)
+        => WalkDownImplicitBuiltInConversionsAndParentheses(operation) is (ILocalReferenceOperation or IParameterReferenceOperation);
+
+    private static bool TryGetBooleanConditionReference(IOperation condition, out IOperation? reference, out bool conditionIsTrueWhenGuardIsTrue)
+    {
+        condition = WalkDownImplicitBuiltInConversionsAndParentheses(condition);
+        conditionIsTrueWhenGuardIsTrue = true;
+        if (condition is IUnaryOperation { OperatorKind: UnaryOperatorKind.Not, OperatorMethod: null } unaryOperation)
+        {
+            condition = WalkDownImplicitBuiltInConversionsAndParentheses(unaryOperation.Operand);
+            conditionIsTrueWhenGuardIsTrue = false;
+        }
+
+        reference = condition;
+        return condition.Type?.SpecialType == SpecialType.System_Boolean
+            && condition is (ILocalReferenceOperation or IParameterReferenceOperation);
+    }
+
+    private static bool EndsWithExplicitFailure(IOperation? branch, INamedTypeSymbol assertSymbol)
+    {
+        if (branch is IBlockOperation { Operations.Length: > 0 } block)
+        {
+            branch = block.Operations[block.Operations.Length - 1];
+        }
+
+        return branch is IExpressionStatementOperation { Operation: IInvocationOperation invocation }
+            && assertSymbol.Equals(invocation.TargetMethod.ContainingType, SymbolEqualityComparer.Default)
+            && invocation.TargetMethod.Name is "Fail" or "Inconclusive";
     }
 
     private static bool IsAlwaysTrue(IInvocationOperation operation, IAssemblySymbol currentAssembly)

@@ -670,6 +670,198 @@ public sealed class ReviewAlwaysTrueAssertConditionAnalyzerTests
     }
 
     [TestMethod]
+    public async Task WhenAssertIsTrueIsPassedInMatchingBranch_Diagnostic()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void TestMethod()
+                {
+                    bool response = GetBoolean();
+                    if (response)
+                    {
+                        [|Assert.IsTrue(response)|];
+                    }
+                }
+
+                private static bool GetBoolean() => true;
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
+
+    [TestMethod]
+    public async Task WhenAssertIsFalseIsPassedInNegatedBranch_Diagnostic()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void TestMethod()
+                {
+                    bool response = GetBoolean();
+                    if (!response)
+                    {
+                        [|Assert.IsFalse(response)|];
+                    }
+                }
+
+                private static bool GetBoolean() => true;
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
+
+    [TestMethod]
+    public async Task WhenAssertIsFalseIsPassedInElseBranch_Diagnostic()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void TestMethod()
+                {
+                    bool response = GetBoolean();
+                    if (response)
+                    {
+                    }
+                    else
+                    {
+                        [|Assert.IsFalse(response)|];
+                    }
+                }
+
+                private static bool GetBoolean() => true;
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
+
+    [TestMethod]
+    public async Task WhenAssertConditionIsUnrelatedToBranch_NoDiagnostic()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void TestMethod()
+                {
+                    bool response = GetBoolean();
+                    bool shouldAssert = GetBoolean();
+                    if (shouldAssert)
+                    {
+                        Assert.IsTrue(response);
+                    }
+                }
+
+                private static bool GetBoolean() => true;
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
+
+    [TestMethod]
+    public async Task WhenGuardedValueCanChangeBeforeAssertion_NoDiagnostic()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void TestMethod()
+                {
+                    bool response = GetBoolean();
+                    if (response)
+                    {
+                        response = false;
+                        Assert.IsTrue(response);
+                    }
+
+                    if (response)
+                    {
+                        Assert.IsTrue(message: SetFalse(ref response), condition: response);
+                    }
+
+                    if (Response)
+                    {
+                        Assert.IsTrue(Response);
+                    }
+                }
+
+                private bool Response => GetBoolean();
+
+                private static bool GetBoolean() => true;
+
+                private static string SetFalse(ref bool value)
+                {
+                    value = false;
+                    return "message";
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
+
+    [TestMethod]
+    public async Task WhenMatchingBranchHasFailOrInconclusiveAlternative_NoDiagnostic()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void TestMethod()
+                {
+                    bool response = GetBoolean();
+                    if (response)
+                    {
+                        Assert.IsTrue(response);
+                    }
+                    else
+                    {
+                        Assert.Fail();
+                    }
+
+                    if (response)
+                    {
+                        Assert.IsTrue(response);
+                    }
+                    else
+                    {
+                        Assert.Inconclusive();
+                    }
+                }
+
+                private static bool GetBoolean() => true;
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
+
+    [TestMethod]
     public async Task WhenAssertIsNullIsPassedNull_Diagnostic()
     {
         string code = """
