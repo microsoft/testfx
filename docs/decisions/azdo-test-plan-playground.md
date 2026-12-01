@@ -1,6 +1,138 @@
-# Azure DevOps Test Plan playground: research and decisions
+# Azure DevOps Test Plan selection and publishing: research and decisions
 
-## Problem and contract
+## Shipped implementation decision (2026-12-01)
+
+The user requested implementation after the private prototype demonstrated
+plan-point selection and write-back. The implementation is in the shipped
+`Microsoft.Testing.Extensions.AzureDevOpsReport` source. It is an MTP extension
+feature; MSTest running on MTP uses its full-name-to-test-UID mapping. Other
+frameworks are supported only when their test-node UIDs equal the Azure DevOps
+`AutomatedTestName` value.
+
+The CLI contract is
+`--publish-azdo-test-results --publish-azdo-test-plan <planId>
+--publish-azdo-test-configuration <configurationId>`, with optional,
+repeatable `--publish-azdo-test-suite <suiteId>`. Configuration is required
+because a point is specific to a test case, suite, and configuration. Omitted
+suites select all suites in the plan. The run name is generated from existing
+pipeline/build context.
+
+The filter and publisher share one resolved plan snapshot. Selection uses the
+test case's automated status, storage matching the current test module, and
+automated test name. The extension creates one plan-linked run per test module
+with matching points, binds Azure DevOps' pre-created result rows to those
+points, and publishes observed outcomes. Tests without a final result are
+published as `NotExecuted`; data-driven rows sharing an automated test name
+aggregate to the worst outcome and sum of durations. The standalone
+`--publish-azdo-test-results` publisher and retry orchestrator are disabled in
+plan mode to avoid a second unrelated run.
+
+The feature fails closed for invalid IDs, missing configuration or credentials,
+unknown suites, unsupported server-mode requests, zero matching points,
+selection/API failures, and retry combined with plan mode. It adds internal
+implementation types tracked in `InternalAPI.Unshipped.txt`, but no new public
+.NET API. The earlier private playground proof exercised a separate prototype
+and does not validate this shipping implementation.
+
+The initial implementation commits through
+`85966de962099b8ebbb11b46e92dedc99890f05d` follow merged feasibility PR
+[#12678](https://github.com/microsoft/testfx/pull/12678).
+
+### Validation and test-value evidence
+
+Validation used the repository-pinned SDK
+`12.0.100-alpha.1.26570.125` on Windows:
+
+- `.\build.cmd -pack -c Release -bl` succeeded. The packed
+  `Microsoft.Testing.Extensions.AzureDevOpsReport.3.0.0-dev.nupkg` SHA-256 is
+  `A77EE29D1CF74C238B1181E78F960800B5B5834475BF0F1809368699CEC8FFBD`.
+- `dotnet run --project test\UnitTests\Microsoft.Testing.Extensions.UnitTests
+  -f net10.0 -- --filter "FullyQualifiedName~AzureDevOpsTestPlan"` passed all
+  52 selected tests.
+- The Release acceptance project built with 0 warnings and 0 errors. All 9
+  selected help, short-help, and info cases passed across `net10.0`, `net11.0`,
+  and `net462`. Both rows of
+  `TestPlanSelection_PublishesMSTestOutcomesToMatchingConfigurationPoints`
+  passed (2 passed, 0 failed, 0 skipped). The tests consume the packed
+  shipping package; package hashes and test logs are retained under
+  `artifacts\TestResults\Release\testplan-acceptance-0b7627bf`.
+- **Test-value evidence:** the packed-consumer tests assert selected point
+  identities, configuration association, and outcomes against the HTTP stub.
+  The original source passed both
+  `TestPlanSelection_PublishesMSTestOutcomesToMatchingConfigurationPoints`
+  rows (2 passed, 0 failed, 0 skipped). In a task-owned isolated worktree, the
+  counterfactual removed the configuration-ID predicate from
+  `AzureDevOpsTestPlanSelection.SelectPoints`. The full
+  `.\build.cmd -pack -c Release -bl` failed before test execution: the
+  `TestingPlatformSelfRegisteredExtensions` task failed in its task host
+  (`MetadataLoadContext` was disposed and a task constructor was not found),
+  while `FSharpPlayground` reported 18 missing reference DLLs. This setup
+  failure is not counted as red-phase evidence.
+
+  A targeted pack of the mutated Azure DevOps extension succeeded with 0
+  warnings and 0 errors. Its shipping package SHA-256 was
+  `B1DFE247BFBFEE1A52E9B05202C3BBA7FE93F675707B7A30BEC4A89E5C1473C6`.
+  The same two packed-consumer rows then ran against that package on `net10.0`
+  and both failed at the intended sequence assertion: expected two automated
+  test names, but received three, with `PlanPass` duplicated for the additional
+  configuration point. This demonstrates that the test detects removal of
+  configuration filtering.
+
+  The counterfactual commands were:
+
+  ```powershell
+  .\build.cmd -pack -c Release -projects 'src\MTP\Microsoft.Testing.Extensions.AzureDevOpsReport\Microsoft.Testing.Extensions.AzureDevOpsReport.csproj' -bl
+  .\.dotnet\dotnet.exe restore test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests.csproj -p:NetCurrent=net10.0 --force --verbosity minimal
+  .\.dotnet\dotnet.exe test test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests.csproj -f net10.0 -p:NetCurrent=net10.0 -c Release --no-restore --filter "FullyQualifiedName~TestPlanSelection_PublishesMSTestOutcomesToMatchingConfigurationPoints" --report-trx --report-trx-filename TestPlanCounterfactual.trx --results-directory artifacts\TestResults\Release\counterfactual
+  ```
+
+  The restore/test commands used the isolated counterfactual package cache and
+  the package feed in that worktree. The matching shipping dependency packages
+  and the required AzureFoundry non-shipping fixture package were reused from
+  the green Release package output; the Azure DevOps report package above was
+  the counterfactual build. The retained TRX records both data rows failing at
+  the expected assertion. Live Azure DevOps API behavior, Tests UI rendering,
+  and multi-module plan execution remain unverified.
+
+  A provenance rerun disabled test-infrastructure temp cleanup for the process,
+  then repeated the same two-row selector. Both rows again executed and failed
+  at the intended sequence assertion (exit 2; 2 failed, 0 passed, 0 skipped).
+  From the isolated worktree root, the rerun used:
+
+  ```powershell
+  $env:NUGET_PACKAGES = Join-Path (Get-Location) 'artifacts\tmp\Release\counterfactual-nuget'
+  $env:Microsoft_Testing_TestInfrastructure_TempDirectory_Cleanup = '0'
+  .\.dotnet\dotnet.exe test test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests.csproj -f net10.0 -p:NetCurrent=net10.0 -c Release --no-restore --filter "FullyQualifiedName~TestPlanSelection_PublishesMSTestOutcomesToMatchingConfigurationPoints" --report-trx --report-trx-filename TestPlanCounterfactualProvenance.trx --results-directory artifacts\TestResults\Release\counterfactual
+  ```
+
+  The TRX is `artifacts\TestResults\Release\counterfactual\TestPlanCounterfactualProvenance.trx`.
+  The test host launched the generated consumer from
+  `artifacts\tmp\Release\testsuite\gMzIs\AzureDevOpsLivePublishing\bin\Release\net10.0`.
+  Its `obj\project.assets.json` resolves
+  `Microsoft.Testing.Extensions.AzureDevOpsReport/3.0.0-dev` with
+  `lib/net10.0/Microsoft.Testing.Extensions.AzureDevOpsReport.dll` as the
+  runtime asset, and its `.deps.json` contains the same package identity.
+  The counterfactual `.nupkg` SHA-256 is
+  `B1DFE247BFBFEE1A52E9B05202C3BBA7FE93F675707B7A30BEC4A89E5C1473C6`;
+  both its `lib/net10.0/Microsoft.Testing.Extensions.AzureDevOpsReport.dll`
+  member and the consumer output DLL hash to
+  `8494CABDAB040B48B8E177A14D15B3BC522CB251C11E7D41B10A3E7CEC7EFE7C`.
+  The assets file records the local Release Shipping feed and a per-test
+  temporary `.packages` folder, which was not present after the run; the
+  matching runtime DLL hash verifies the consumer output against the exact
+  mutant package payload.
+
+| Requirement / risk | Automated E2E evidence | Rendered check / gap |
+| --- | --- | --- |
+| Plan selection and outcome publishing | `TestPlanSelection_PublishesMSTestOutcomesToMatchingConfigurationPoints` runs the packed `net10.0` MSTest consumer against a loopback Azure DevOps API stub. The two outer data rows passed; the failure row intentionally observes one failed child test. Assertions cover plan 1, suites 2 and 3, point IDs 201 and 301, case IDs 10 and 11, exact automated test names, and per-point outcomes. | The request/response contract is asserted, but the live Azure DevOps Tests UI grouping and presentation are not verified. |
+| Opt-in, default behavior, and CLI visibility | The 52 focused unit tests include no-plan behavior and invalid option combinations. All 9 selected help, short-help, and info acceptance cases passed across `net10.0`, `net11.0`, and `net462`. | CLI help is text output; no visual UI applies. |
+| Shipping consumer provenance | Release packages include AzureDevOpsReport and MTP `3.0.0-dev` plus MSTest `5.0.0-dev`; the acceptance project ran under the pinned SDK and the generated consumer targeted `net10.0`. Package hashes are in `package-provenance.json`. | Live Azure DevOps authentication/API behavior is unverified. Multi-module plan execution is also unverified. |
+
+The current shipping implementation has not been exercised against live Azure
+DevOps APIs or the Azure DevOps Tests UI. Multi-module plan execution also
+remains unverified.
+
+## Prototype problem and contract (2026-11-30; superseded)
 
 The playground proof currently selects a Test Plan point through environment
 variables, then a separate script creates and completes a plan-linked run. The
@@ -71,7 +203,7 @@ execution behavior and only write outcomes from the actual test results.
   zero tests, no manifest). This confirms option forwarding and child handoff,
   but not successful API selection or write-back.
 
-## Alternatives and decision
+## Prototype alternatives and decision (historical)
 
 - Keep environment-variable selection: simple for a fixed pipeline, but it does
   not provide the requested CLI interface or optional all-suites behavior.
@@ -90,7 +222,7 @@ semantics, multiple configurations/modules, retries, cancellation, and the
 Progress Report discrepancy have been resolved and validated against the
 composed shipping packages.
 
-## Validation and demonstration
+## Prototype validation and demonstration (historical)
 
 Local validation used the playground's pinned SDK 10.0.404 from the prototype
 directory. The commands below use relative paths in place of the original
@@ -167,7 +299,7 @@ Tests-tab grouping and Progress Report display remain unverified. This
 prototype also does not cover all configurations, multiple modules, retries,
 or cancellation.
 
-## Open questions
+## Prototype open questions (historical)
 
 - The Progress Report still did not reflect the point outcome during the prior
   observation window; its cause is unknown.

@@ -126,7 +126,7 @@ internal sealed class AzureDevOpsTestPlanSelection
             : new AzureDevOpsResolvedTestPlan(publishConfiguration, options.PlanId, suiteIds, points);
     }
 
-    internal static IEnumerable<AzureDevOpsSelectedTestPoint> SelectPoints(AzureDevOpsPlanTestCase testCase, int suiteId, int? configurationId, string automatedTestStorage)
+    internal static IEnumerable<AzureDevOpsSelectedTestPoint> SelectPoints(AzureDevOpsPlanTestCase testCase, int suiteId, int configurationId, string automatedTestStorage)
     {
         if (!string.Equals(testCase.AutomationStatus, AutomatedStatus, StringComparison.OrdinalIgnoreCase)
             || !string.Equals(testCase.AutomatedTestStorage, automatedTestStorage, StringComparison.OrdinalIgnoreCase)
@@ -141,16 +141,7 @@ internal sealed class AzureDevOpsTestPlanSelection
             throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.AzureDevOpsTestPlanInvalidAutomatedTestId, testCase.TestCaseId));
         }
 
-        IEnumerable<AzureDevOpsPlanPointAssignment> assignments = testCase.PointAssignments;
-        if (configurationId is { } requestedConfigurationId)
-        {
-            assignments = assignments.Where(assignment => assignment.ConfigurationId == requestedConfigurationId);
-        }
-        else if (testCase.PointAssignments.Select(static assignment => assignment.ConfigurationId).Distinct().Count() > 1)
-        {
-            // Without a configuration, one execution would be reported for several environments.
-            throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.AzureDevOpsTestPlanMultipleConfigurations, testCase.TestCaseId));
-        }
+        IEnumerable<AzureDevOpsPlanPointAssignment> assignments = testCase.PointAssignments.Where(assignment => assignment.ConfigurationId == configurationId);
 
         return [.. assignments.Select(assignment => new AzureDevOpsSelectedTestPoint(suiteId, testCase.TestCaseId, assignment.PointId, automatedTestName, testCase.AutomatedTestStorage!, automatedTestId))];
     }

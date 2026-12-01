@@ -49,6 +49,14 @@ Attachments up to 75 MiB per file are supported. This limit applies to the raw f
 
 Under native `dotnet test`, live-publishing warnings require an SDK that negotiates Microsoft.Testing.Platform protocol 1.3.0 or later. Older SDKs, including 10.0.102, do not display these host warnings. Use `--diagnostic` and preserve the diagnostic logs to investigate publishing failures with those SDKs.
 
+### Running an Azure Test Plan
+
+`--publish-azdo-test-plan <planId>` runs only the automated Test Cases of an Azure Test Plans plan that are associated with the current test module, then publishes their outcomes to the plan's test points. `--publish-azdo-test-configuration <configurationId>` selects the configuration and is required with a plan. Optional `--publish-azdo-test-suite <suiteId>` (repeatable) restricts selection to specific suites; otherwise all suites of the plan are used. The plan option requires `--publish-azdo-test-results` and cannot be combined with `--retry-failed-tests`.
+
+A Test Case is selected when its automation status is `Automated`, its associated test storage matches the module file name (for example `MyTests.dll`), and its automated test name is the test's fully qualified name. Selected tests that do not run are published as `NotExecuted`. Selection fails closed: unknown suites, missing or invalid automated test identifiers, no matching points, server-mode requests, or Azure DevOps errors stop the run before tests execute.
+
+Selection uses test node UIDs. MSTest maps a fully qualified name to its tests; other test frameworks need UIDs equal to the associated automated test name.
+
 ## Related packages
 
 - [Microsoft.Testing.Extensions.TrxReport](https://www.nuget.org/packages/Microsoft.Testing.Extensions.TrxReport): TRX report generation for standardized test result files

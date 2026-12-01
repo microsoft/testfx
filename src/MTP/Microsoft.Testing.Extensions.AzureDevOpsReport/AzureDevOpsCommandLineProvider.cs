@@ -209,6 +209,11 @@ internal sealed class AzureDevOpsCommandLineProvider : CommandLineOptionsProvide
             return AzureDevOpsResources.PublishAzdoTestPlanRequiresPublishAzdoTestResults;
         }
 
+        if (!commandLineOptions.IsOptionSet(AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestConfigurationOptionName))
+        {
+            return AzureDevOpsResources.PublishAzdoTestPlanRequiresConfiguration;
+        }
+
         // The Retry extension is not referenced by this assembly, so its option is matched by name.
         return commandLineOptions.IsOptionSet(AzureDevOpsCommandLineOptions.RetryFailedTestsOptionName)
             ? AzureDevOpsResources.PublishAzdoTestPlanConflictsWithRetry

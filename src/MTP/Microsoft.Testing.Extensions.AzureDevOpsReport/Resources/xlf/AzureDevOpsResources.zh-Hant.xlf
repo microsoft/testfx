@@ -237,11 +237,6 @@
         <target state="new">Test case {0} has a missing or invalid automated test identifier.</target>
         <note>{0} is the test case identifier.</note>
       </trans-unit>
-      <trans-unit id="AzureDevOpsTestPlanMultipleConfigurations">
-        <source>Test case {0} has test points in several configurations. Specify the configuration with '--publish-azdo-test-configuration'.</source>
-        <target state="new">Test case {0} has test points in several configurations. Specify the configuration with '--publish-azdo-test-configuration'.</target>
-        <note>{0} is the test case identifier. {Locked="--publish-azdo-test-configuration"}</note>
-      </trans-unit>
       <trans-unit id="AzureDevOpsTestPlanNoMatchingPoints">
         <source>No automated test point in the selected suites is associated with test storage '{0}'. Refusing to run tests unfiltered.</source>
         <target state="new">No automated test point in the selected suites is associated with test storage '{0}'. Refusing to run tests unfiltered.</target>
@@ -503,8 +498,8 @@
         <note>{Locked="--publish-azdo-run-name"}{Locked="--publish-azdo-test-results"}</note>
       </trans-unit>
       <trans-unit id="PublishAzdoTestConfigurationOptionDescription">
-        <source>The Azure Test Plans configuration identifier whose test points are run and published. Required when an automated test case has points in more than one configuration.</source>
-        <target state="new">The Azure Test Plans configuration identifier whose test points are run and published. Required when an automated test case has points in more than one configuration.</target>
+        <source>The required Azure Test Plans configuration identifier whose test points are run and published.</source>
+        <target state="new">The required Azure Test Plans configuration identifier whose test points are run and published.</target>
         <note />
       </trans-unit>
       <trans-unit id="PublishAzdoTestPlanConflictsWithRetry">
@@ -513,9 +508,14 @@
         <note>{Locked="--publish-azdo-test-plan"}{Locked="--retry-failed-tests"}</note>
       </trans-unit>
       <trans-unit id="PublishAzdoTestPlanOptionDescription">
-        <source>Run only the automated test cases of the given Azure Test Plans plan identifier and publish their outcomes to the plan's test points. Requires '--publish-azdo-test-results'.</source>
-        <target state="new">Run only the automated test cases of the given Azure Test Plans plan identifier and publish their outcomes to the plan's test points. Requires '--publish-azdo-test-results'.</target>
-        <note>{Locked="--publish-azdo-test-results"}</note>
+        <source>Run only the automated test cases of the given Azure Test Plans plan identifier and publish their outcomes to the plan's test points. Requires '--publish-azdo-test-results' and '--publish-azdo-test-configuration'.</source>
+        <target state="new">Run only the automated test cases of the given Azure Test Plans plan identifier and publish their outcomes to the plan's test points. Requires '--publish-azdo-test-results' and '--publish-azdo-test-configuration'.</target>
+        <note>{Locked="--publish-azdo-test-results"}{Locked="--publish-azdo-test-configuration"}</note>
+      </trans-unit>
+      <trans-unit id="PublishAzdoTestPlanRequiresConfiguration">
+        <source>'--publish-azdo-test-plan' requires '--publish-azdo-test-configuration'</source>
+        <target state="new">'--publish-azdo-test-plan' requires '--publish-azdo-test-configuration'</target>
+        <note>{Locked="--publish-azdo-test-plan"}{Locked="--publish-azdo-test-configuration"}</note>
       </trans-unit>
       <trans-unit id="PublishAzdoTestPlanRequiresPublishAzdoTestResults">
         <source>'--publish-azdo-test-plan' requires '--publish-azdo-test-results' to be enabled</source>

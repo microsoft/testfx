@@ -165,9 +165,9 @@ Extension options:
     --publish-azdo-run-name
         Custom Azure DevOps test run name for live test-result publishing.
     --publish-azdo-test-configuration
-        The Azure Test Plans configuration identifier whose test points are run and published. Required when an automated test case has points in more than one configuration.
+        The required Azure Test Plans configuration identifier whose test points are run and published.
     --publish-azdo-test-plan
-        Run only the automated test cases of the given Azure Test Plans plan identifier and publish their outcomes to the plan's test points. Requires '--publish-azdo-test-results'.
+        Run only the automated test cases of the given Azure Test Plans plan identifier and publish their outcomes to the plan's test points. Requires '--publish-azdo-test-results' and '--publish-azdo-test-configuration'.
     --publish-azdo-test-results
         Publish test results to an Azure DevOps test run as tests complete. The run is listed in the build's Tests tab once the test session finishes.
     --publish-azdo-test-suite
@@ -510,11 +510,11 @@ Registered command line providers:
       --publish-azdo-test-configuration
         Arity: 1
         Hidden: False
-        Description: The Azure Test Plans configuration identifier whose test points are run and published. Required when an automated test case has points in more than one configuration.
+        Description: The required Azure Test Plans configuration identifier whose test points are run and published.
       --publish-azdo-test-plan
         Arity: 1
         Hidden: False
-        Description: Run only the automated test cases of the given Azure Test Plans plan identifier and publish their outcomes to the plan's test points. Requires '--publish-azdo-test-results'.
+        Description: Run only the automated test cases of the given Azure Test Plans plan identifier and publish their outcomes to the plan's test points. Requires '--publish-azdo-test-results' and '--publish-azdo-test-configuration'.
       --publish-azdo-test-results
         Arity: 0
         Hidden: False

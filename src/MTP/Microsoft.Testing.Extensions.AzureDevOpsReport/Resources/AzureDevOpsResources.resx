@@ -364,11 +364,11 @@
     <value>Publish test results to an Azure DevOps test run as tests complete. The run is listed in the build's Tests tab once the test session finishes.</value>
   </data>
   <data name="PublishAzdoTestConfigurationOptionDescription" xml:space="preserve">
-    <value>The Azure Test Plans configuration identifier whose test points are run and published. Required when an automated test case has points in more than one configuration.</value>
+    <value>The required Azure Test Plans configuration identifier whose test points are run and published.</value>
   </data>
   <data name="PublishAzdoTestPlanOptionDescription" xml:space="preserve">
-    <value>Run only the automated test cases of the given Azure Test Plans plan identifier and publish their outcomes to the plan's test points. Requires '--publish-azdo-test-results'.</value>
-    <comment>{Locked="--publish-azdo-test-results"}</comment>
+    <value>Run only the automated test cases of the given Azure Test Plans plan identifier and publish their outcomes to the plan's test points. Requires '--publish-azdo-test-results' and '--publish-azdo-test-configuration'.</value>
+    <comment>{Locked="--publish-azdo-test-results"}{Locked="--publish-azdo-test-configuration"}</comment>
   </data>
   <data name="PublishAzdoTestSuiteOptionDescription" xml:space="preserve">
     <value>One or more Azure Test Plans suite identifiers that restrict which suites of the plan are used. By default, all suites of the plan are used.</value>
@@ -380,6 +380,10 @@
   <data name="PublishAzdoTestPlanRequiresPublishAzdoTestResults" xml:space="preserve">
     <value>'--publish-azdo-test-plan' requires '--publish-azdo-test-results' to be enabled</value>
     <comment>{Locked="--publish-azdo-test-plan"}{Locked="--publish-azdo-test-results"}</comment>
+  </data>
+  <data name="PublishAzdoTestPlanRequiresConfiguration" xml:space="preserve">
+    <value>'--publish-azdo-test-plan' requires '--publish-azdo-test-configuration'</value>
+    <comment>{Locked="--publish-azdo-test-plan"}{Locked="--publish-azdo-test-configuration"}</comment>
   </data>
   <data name="PublishAzdoTestPlanConflictsWithRetry" xml:space="preserve">
     <value>'--publish-azdo-test-plan' cannot be combined with '--retry-failed-tests'</value>
@@ -415,10 +419,6 @@
   <data name="AzureDevOpsTestPlanUnknownSuite" xml:space="preserve">
     <value>Test suite {0} does not belong to test plan {1}.</value>
     <comment>{0} is the suite identifier. {1} is the plan identifier.</comment>
-  </data>
-  <data name="AzureDevOpsTestPlanMultipleConfigurations" xml:space="preserve">
-    <value>Test case {0} has test points in several configurations. Specify the configuration with '--publish-azdo-test-configuration'.</value>
-    <comment>{0} is the test case identifier. {Locked="--publish-azdo-test-configuration"}</comment>
   </data>
   <data name="AzureDevOpsTestPlanNoMatchingPoints" xml:space="preserve">
     <value>No automated test point in the selected suites is associated with test storage '{0}'. Refusing to run tests unfiltered.</value>
