@@ -514,3 +514,90 @@ The retained evidence is under
 `sourcefree-results-1796060294528\summary.json`,
 `measured-trials.json`, `regrade-audit.json` and the raw per-trial events and
 trajectories. These are local session artifacts, not published links.
+
+## Shipped `agent-trx` projection comparison
+
+This follow-up tests the shipping JSONL format, not the earlier prototype
+sidecar. It runs the packed `agent-trx` tool over captured TRX files, then
+compares its index/detail retrieval with direct MTP output. Each pair receives
+the **same default terminal file**, process exit, prompt, fallback helper and
+exact grader; only the candidate also receives the projection. The report is
+kept outside the agent workspace. Four scenarios use four model trials each,
+reusing two independent producer captures per scenario twice.
+
+> **Evidence limitation:** The historical results below used the pre-correction
+> helper, not the runner committed in this revision. They cannot be reproduced
+> from this revision without rerunning the benchmark. That run did not record the
+> TRX-report DLL hash, so its claimed match to the `3.0.0-dev` package is
+> unverified. The figures are retained as reported; no new paid trials were run.
+
+Run against the existing source-free fixtures and a copied Release host whose
+TRX-report DLL matches the packed `3.0.0-dev` package:
+
+The runner selects the repository-local `dotnet` executable by platform. The
+end-to-end instructions below document Windows only (PowerShell and
+`copilot.exe`); non-Windows execution has not been validated.
+
+```powershell
+$root = 'C:\path\to\task-owned\agent-output-benchmark'
+$evidence = "$root\sourcefree-20261130"
+$task = "$root\agent-trx-shipped-benchmark"
+$toolHost = "$task\tool-host"
+$vally = 'C:\path\to\node_modules\@microsoft\vally'
+$cli = 'C:\path\to\copilot.exe'
+$env:TEMP = "$task\runtime"; $env:TMP = $env:TEMP; $env:COPILOT_CLI_PATH = $cli
+node eng\agent-output-benchmark\benchmark-shipped-projection.mjs $evidence $task $toolHost $vally $cli
+```
+
+The script records the capture revision, checkout revision, TRX-report DLL
+hash, report hashes, projections, raw events, trajectories, exact grader
+results and provider-accounting reconciliation under a timestamped output
+directory. A checkout revision does not prove which source produced the
+copied DLL; verify the DLL against the intended packed build separately. It
+uses the configured default model, not a model override. The recorded run used capture revision
+`9892cae32dedef87f95cf16a8472274bcb67b231`, tool revision
+`217a89d1bec1cf05166fd32b397c2f19ca28f1e1`, Vally `0.9.0`, Node
+`v27.0.0-alpha.0.0.0`, and observed model `claude-sonnet-5.5`. The historical
+run did not record the loaded `net10.0` TRX-report DLL SHA-256, so a match to
+`Microsoft.Testing.Extensions.TrxReport.3.0.0-dev.nupkg` cannot be verified.
+
+### Results
+
+Both arms passed all 16 exact diagnoses; all 32 token records reconciled with
+provider shutdown accounting. The runner reached eight concurrent evaluators
+and completed with no shutdown error.
+
+| Arm | Correct | Input + output tokens | Change vs default | Agent read calls | Turns |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Default MTP | 16/16 | 2,563,559 | Baseline | 46 | 77 |
+| Shipped `agent-trx` | 16/16 | 2,468,424 | -3.71% | 60 | 90 |
+
+| Case | Default MTP | Shipped `agent-trx` | Change |
+| --- | ---: | ---: | ---: |
+| rows | 750,434 | 702,805 | -6.35% |
+| wrapper | 697,046 | 699,740 | +0.39% |
+| mixed | 707,515 | 654,547 | -7.49% |
+| short | 408,564 | 411,332 | +0.68% |
+
+The candidate used more helper reads (71 versus 27) and returned more helper
+output bytes (389,164 versus 279,716); it was lower in only 7 of 16 matched
+pairs. The short case was consistently slightly worse; the mixed case varied
+substantially between repeats. The first exploratory run used different
+terminal captures for the two arms and is excluded from these results. The
+paired run controls terminal bytes, but the report was captured separately for
+the same fixture scenario. These four synthetic cases and four repeats are too
+small and variable to establish a dependable saving or a size-based policy.
+The 12,000-byte helper cap is a harness limit, not a native tool limit. The
+executor emitted a `MaxListenersExceededWarning`, but all trials completed,
+accounting reconciled and shutdown succeeded.
+
+After this run, the runner was corrected to mark clipped terminal reads, record
+the tool DLL hash instead of treating the checkout revision as binary
+provenance, and handle fixture manifests with a different number of trials.
+The results above reflect the original captured helper, not a rerun with those
+corrections, and cannot be reproduced from the committed revision without
+rerunning.
+
+Decision: keep `agent-trx` opt-in and do not add default repository-agent
+instructions or CI behavior. Existing documentation remains the on-demand
+usage path when an MTP TRX report is already available.
