@@ -185,6 +185,34 @@
     <value>The output TRX file path.</value>
     <comment>Do not localize format name {Locked="TRX"}.</comment>
   </data>
+  <data name="AgentTrxToolDisplayName" xml:space="preserve">
+    <value>TRX agent index tool</value>
+    <comment>Do not localize format name {Locked="TRX"}.</comment>
+  </data>
+  <data name="AgentTrxToolDescription" xml:space="preserve">
+    <value>Creates an indexed diagnostic view of one TRX report.</value>
+    <comment>Do not localize format name {Locked="TRX"}.</comment>
+  </data>
+  <data name="AgentTrxToolInputDescription" xml:space="preserve">
+    <value>The input TRX report path.</value>
+    <comment>Do not localize format name {Locked="TRX"}.</comment>
+  </data>
+  <data name="AgentTrxToolOutputDescription" xml:space="preserve">
+    <value>The new JSONL output file path.</value>
+    <comment>Do not localize format name {Locked="JSONL"}.</comment>
+  </data>
+  <data name="AgentTrxToolInvalidInput" xml:space="preserve">
+    <value>'--input-trx' expects an existing TRX file path.</value>
+    <comment>Do not localize option name {Locked="--input-trx"} or format name {Locked="TRX"}.</comment>
+  </data>
+  <data name="AgentTrxToolInvalidOutput" xml:space="preserve">
+    <value>'--output-jsonl' expects a new JSONL file path.</value>
+    <comment>Do not localize option name {Locked="--output-jsonl"} or format name {Locked="JSONL"}.</comment>
+  </data>
+  <data name="AgentTrxToolProjectionFailed" xml:space="preserve">
+    <value>Could not create the TRX agent index: {0}</value>
+    <comment>Do not localize format name {Locked="TRX"}. {0} is the underlying error message.</comment>
+  </data>
   <data name="TrxMergedArtifactDescription" xml:space="preserve">
     <value>{0} TRX files merged</value>
     <comment>{0} is the number of merged files. Do not localize format name {Locked="TRX"}.</comment>

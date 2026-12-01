@@ -838,6 +838,25 @@ Registered command line providers:
         Hidden: False
         Description: What to capture: 'screen' (default, the full screen) or 'window' (only the current process window; Windows only, falls back to full screen elsewhere). Requires --capture-video.
 Registered tools:
+  Microsoft.Testing.Extensions.TrxReport.AgentTool
+    Command: agent-trx
+    Name: TRX agent index tool
+    Version: *
+    Description: Creates an indexed diagnostic view of one TRX report.
+    Tool command line providers:
+      Microsoft.Testing.Extensions.TrxReport.AgentTool
+        Name: TRX agent index tool
+        Version: *
+        Description: Creates an indexed diagnostic view of one TRX report.
+        Options:
+          --input-trx
+            Arity: 1
+            Hidden: False
+            Description: The input TRX report path.
+          --output-jsonl
+            Arity: 1
+            Hidden: False
+            Description: The new JSONL output file path.
   Microsoft.Testing.Extensions.TrxReport.MergeTool
     Command: merge-trx
     Name: TRX report merge tool
@@ -900,6 +919,7 @@ Registered tools:
         <OutputType>Exe</OutputType>
         <LangVersion>preview</LangVersion>
         <GenerateTestingPlatformEntryPoint>false</GenerateTestingPlatformEntryPoint>
+        <IsTestingPlatformApplication>true</IsTestingPlatformApplication>
     </PropertyGroup>
     <ItemGroup>
         <PackageReference Include="Microsoft.Testing.Platform.MSBuild" Version="$MicrosoftTestingPlatformVersion$" />

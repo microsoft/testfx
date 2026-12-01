@@ -63,7 +63,78 @@ public sealed class TestApplicationDiagnosticOptionsTests
             Assert.Contains($"Runtime location: {typeof(object).Assembly.Location}", text);
             Assert.DoesNotContain("Runtime location not found.", text);
             Assert.Contains("Test module: ", text);
+            Assert.Contains($" INFORMATION Working directory: {Environment.CurrentDirectory}{Environment.NewLine}", text);
             Assert.Contains("Command line arguments: '", text);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [TestMethod]
+    public async Task Diagnostic_LogsEffectiveInfrastructureHangTimeout()
+    {
+        string root = CreateRoot();
+        try
+        {
+            (string _, string text) = await BuildAndReadLogAsync(root, ["--diagnostic", "--diagnostic-output-directory", Path.Combine(root, "diag")]);
+
+            Assert.Contains($" INFORMATION Infrastructure hang timeout: {TimeoutHelper.DefaultHangTimeSpanTimeout}{Environment.NewLine}", text);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task Diagnostic_WhenBuildFails_FlushesExceptionBeforeRethrowing(bool synchronousWrite)
+    {
+        string root = CreateRoot();
+        try
+        {
+            await RunControlledAsync(
+                root,
+                null,
+                async () =>
+                {
+                    string diag = Path.Combine(root, "diag");
+                    string missingConfiguration = Path.Combine(root, "missing.testconfig.json");
+                    string[] args = ["--diagnostic", "--diagnostic-output-directory", diag, "--config-file", missingConfiguration];
+                    if (synchronousWrite)
+                    {
+                        args = [.. args, "--diagnostic-synchronous-write"];
+                    }
+
+                    TestApplicationOptions options = new() { EnableTelemetry = false };
+                    options.Configuration.ConfigurationSources.RegisterEnvironmentVariablesConfigurationSource = false;
+                    ITestApplicationBuilder builder = await TestApplication.CreateBuilderAsync(args, options);
+                    builder.RegisterTestFramework(_ => new TestFrameworkCapabilities(), (_, _) => Mock.Of<ITestFramework>());
+
+                    try
+                    {
+                        FileNotFoundException exception = await Assert.ThrowsExactlyAsync<FileNotFoundException>(() => builder.BuildAsync());
+                        Assert.AreEqual(missingConfiguration, exception.FileName);
+                        string file = Assert.ContainsSingle(Directory.GetFiles(diag, "*.diag"));
+                        // Exclusive access proves the failed builder drained and released its logger.
+                        using FileStream stream = new(file, FileMode.Open, FileAccess.Read, FileShare.None);
+                        using StreamReader reader = new(stream);
+                        string text = reader.ReadToEnd();
+                        Assert.Contains(" ERROR Test application build failed.", text);
+                        Assert.Contains($"System.IO.FileNotFoundException: {exception.Message}", text);
+                        Assert.Contains(missingConfiguration, text);
+                        Assert.Contains("JsonConfigurationProvider", text);
+                    }
+                    finally
+                    {
+                        await ((Microsoft.Testing.Platform.Extensions.IAsyncCleanableExtension)builder).CleanupAsync();
+                    }
+
+                    return 0;
+                });
         }
         finally
         {
@@ -84,7 +155,7 @@ public sealed class TestApplicationDiagnosticOptionsTests
             Assert.Contains($"ProcessorCount: {Environment.ProcessorCount}", text);
             Assert.Contains($"Is64BitOperatingSystem: {Environment.Is64BitOperatingSystem}", text);
 #if NETCOREAPP
-            Assert.Contains($"TotalAvailableMemoryBytes(GB): {GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1_000_000_000}", text);
+            Assert.Contains($"TotalAvailableMemoryBytes: {GC.GetGCMemoryInfo().TotalAvailableMemoryBytes}{Environment.NewLine}", text);
 #endif
         }
         finally

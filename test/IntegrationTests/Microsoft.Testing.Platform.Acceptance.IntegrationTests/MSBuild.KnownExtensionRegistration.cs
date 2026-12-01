@@ -109,6 +109,7 @@ public class MSBuildTests_KnownExtensionRegistration : AcceptanceTestBase<NopAss
         <Nullable>enable</Nullable>
         <LangVersion>preview</LangVersion>
         <OutputType>Exe</OutputType>
+        <IsTestingPlatformApplication>true</IsTestingPlatformApplication>
         <!-- Do not warn about package downgrade. NuGet uses alphabetical sort as ordering so -dev or -ci are considered downgrades of -preview. -->
         <NoWarn>$(NoWarn);NETSDK1201</NoWarn>
 
@@ -214,6 +215,7 @@ public static class DummyClass { }
         <Nullable>enable</Nullable>
         <LangVersion>preview</LangVersion>
         <OutputType>Exe</OutputType>
+        <IsTestingPlatformApplication>true</IsTestingPlatformApplication>
         <!-- Do not warn about package downgrade. NuGet uses alphabetical sort as ordering so -dev or -ci are considered downgrades of -preview. -->
         <NoWarn>$(NoWarn);NETSDK1201</NoWarn>
     </PropertyGroup>

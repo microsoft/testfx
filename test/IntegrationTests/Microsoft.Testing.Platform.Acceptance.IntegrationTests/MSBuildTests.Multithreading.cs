@@ -126,6 +126,7 @@ public sealed class MSBuildMultithreadingTests : AcceptanceTestBase<NopAssetFixt
             <ImplicitUsings>enable</ImplicitUsings>
             <RootNamespace>Generated</RootNamespace>
             <GenerateTestingPlatformEntryPoint>false</GenerateTestingPlatformEntryPoint>
+            <IsTestingPlatformApplication>true</IsTestingPlatformApplication>
           </PropertyGroup>
           <ItemGroup>
             <PackageReference Include="Microsoft.Testing.Platform.MSBuild" Version="$MicrosoftTestingPlatformVersion$" />

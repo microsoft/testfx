@@ -53,6 +53,7 @@ public sealed class PackagedAppMSBuildRegistrationTests : AcceptanceTestBase<Nop
     <Nullable>enable</Nullable>
     <LangVersion>preview</LangVersion>
     <OutputType>Exe</OutputType>
+    <IsTestingPlatformApplication>true</IsTestingPlatformApplication>
   </PropertyGroup>
 
   <ItemGroup>

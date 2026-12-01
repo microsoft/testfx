@@ -67,7 +67,7 @@ public sealed class FileLoggerProviderRelocationTests : IDisposable
 
         provider.Log(LogLevel.Information, "hello", null, Formatter, Category);
 
-        Assert.AreEqual("[00:00:00.000 Test - INFORMATION] hello" + Environment.NewLine, ReadStream());
+        Assert.AreEqual("0001-01-01T00:00:00.0000000+00:00 Test INFORMATION hello" + Environment.NewLine, ReadStream());
     }
 
     [TestMethod]
