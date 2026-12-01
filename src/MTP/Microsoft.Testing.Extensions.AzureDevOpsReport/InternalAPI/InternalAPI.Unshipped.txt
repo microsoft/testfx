@@ -5,5 +5,7 @@ Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsReporter.AzureDevOpsRe
 static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsReporter.FormatErrorMessage(string! testDisplayName, string! targetFrameworkMoniker, string! message, string? assemblyIdentity) -> string!
 static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsReporter.GetErrorText(string! testDisplayName, string? explanation, System.Exception? exception, string! severity, Microsoft.Testing.Platform.Helpers.IFileSystem! fileSystem, Microsoft.Testing.Platform.Logging.ILogger! logger, string! targetFrameworkMoniker, string? additionalMessageSuffix, System.Text.RegularExpressions.Regex![]? userStackFrameFilters, bool skipAssertionFrames, string? assemblyIdentity) -> string?
 static Microsoft.Testing.Platform.OutputDevice.TargetFrameworkParser.GetTargetFrameworkFromAssembly(System.Reflection.Assembly? entryAssembly) -> string?
+static Microsoft.Testing.Extensions.AzureDevOpsReport.SinglePropertyHelper.GetSingleOrDefaultValue<TProperty>(TProperty? existingProperty, TProperty! property) -> TProperty!
+Microsoft.Testing.Extensions.AzureDevOpsReport.SinglePropertyHelper
 Microsoft.Testing.Extensions.TestFailureDetails.Attachments.get -> Microsoft.Testing.Extensions.CiRunSummaryAttachment![]?
 Microsoft.Testing.Extensions.TestFailureDetails.Attachments.set -> void
