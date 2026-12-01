@@ -497,7 +497,8 @@ public sealed class NamedPipeServerSecurityTests
         string ownerSid = NamedPipeServerSecurity.GetCurrentProcessOwnerSid();
         Assert.AreEqual(ownerSid, NamedPipeServerSecurity.GetPipeOwnerSid(client.SafePipeHandle), ignoreCase: true);
         NamedPipeServerSecurity.EnsurePipeIsOwnedBy(client.SafePipeHandle, pipeName, ownerSid);
-        Assert.ThrowsExactly<UnauthorizedAccessException>(() => NamedPipeServerSecurity.EnsurePipeIsOwnedBy(client.SafePipeHandle, pipeName, LocalSystemSid));
+        string otherOwnerSid = string.Equals(ownerSid, LocalSystemSid, StringComparison.OrdinalIgnoreCase) ? EveryoneSid : LocalSystemSid;
+        Assert.ThrowsExactly<UnauthorizedAccessException>(() => NamedPipeServerSecurity.EnsurePipeIsOwnedBy(client.SafePipeHandle, pipeName, otherOwnerSid));
     }
 
     /// <summary>
