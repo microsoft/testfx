@@ -113,6 +113,8 @@ Input tokens already include cached input: do not add cache columns to input.
 Unexposed currency costs are null, not zero. Read calls count observed read-tool
 calls and shell commands containing explicit read operations; arbitrary shell
 file I/O is not inferred.
+Per-arm telemetry totals and token deltas are unavailable if any trial in the
+arm lacks the corresponding metrics; partial totals are not comparable.
 The reliability checks use a local fake executor, never an agent/model request.
 They require a fresh scratch directory and verify failure handling, provenance,
 and exact arm/scenario/repeat membership rather than row count alone.

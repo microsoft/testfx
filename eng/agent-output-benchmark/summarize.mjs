@@ -22,7 +22,7 @@ for (let arm = 1; arm <= 10; arm++) {
   const billing = metrics.map(m => m.billing).filter(Boolean);
   const reads = rows.flatMap(r => readLines(path.join(r.workspacePath, 'retrievals.jsonl')));
   const sum = (items, select) => items.reduce((total, item) => total + select(item), 0);
-  const availableSum = select => metrics.length && metrics.every(m => select(m) != null)
+  const availableSum = select => rows.length && metrics.length === rows.length && metrics.every(m => select(m) != null)
     ? sum(metrics, select) : null;
   for (const r of rows) if (r.trajectory?.metadata?.model) models.add(r.trajectory.metadata.model);
   const producers = producer.filter(p => p.arm === arm);
@@ -53,9 +53,9 @@ for (let arm = 1; arm <= 10; arm++) {
     clippedHelperReads: metrics.length ? reads.filter(r => r.clipped).length : null,
     providerCostCurrency: null, providerCostCurrencyAvailability: 'Not exposed by executor',
     billingTrials: billing.length,
-    providerNanoAiu: billing.length && billing.every(b => b.totalNanoAiu != null)
+    providerNanoAiu: rows.length && billing.length === rows.length && billing.every(b => b.totalNanoAiu != null)
       ? sum(billing, b => b.totalNanoAiu) : null,
-    providerPremiumRequestCost: billing.length && billing.every(b => b.totalPremiumRequestCost != null)
+    providerPremiumRequestCost: rows.length && billing.length === rows.length && billing.every(b => b.totalPremiumRequestCost != null)
       ? sum(billing, b => b.totalPremiumRequestCost) : null,
     producerBytesThreeTasks: sum(producers, p => p.emittedBytes),
     projectionMsThreeTasks: sum(producers, p => p.projectionElapsedMs),

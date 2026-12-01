@@ -62,6 +62,60 @@ test('shutdown-error-invalidates-comparison', () => {
     assert.equal(JSON.parse(fs.readFileSync(path.join(scratch, 'summary.json'), 'utf8')).comparisonValid, false);
   }
 });
+test('summary-requires-complete-arm-telemetry', () => {
+  write(path.join(scratch, 'run.json'), {});
+  const telemetryTrials = trials.map((trial, index) => {
+    const workspacePath = path.join(scratch, `telemetry-${index}`);
+    fs.mkdirSync(workspacePath);
+    return { ...trial, workspacePath };
+  });
+  const eventsFile = index => path.join(telemetryTrials[index].workspacePath, 'raw-sdk-events.jsonl');
+  const usage = { type: 'assistant.usage', data: {
+    inputTokens: 90, outputTokens: 10, cacheReadTokens: 5, cacheWriteTokens: 1,
+  } };
+  const shutdown = { type: 'session.shutdown', data: { accountingSnapshot: {
+    totalNanoAiu: 10, totalPremiumRequestCost: 2,
+  } } };
+  const saveEvents = (index, events) => fs.writeFileSync(eventsFile(index), events.map(event => JSON.stringify(event)).join('\n'));
+  telemetryTrials.forEach((_, index) => saveEvents(index, [usage, shutdown]));
+  saveTrials(telemetryTrials);
+  const summarize = () => {
+    const result = invoke('summarize.mjs', [scratch, 'real', scratch]);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    return JSON.parse(fs.readFileSync(path.join(scratch, 'summary.json'), 'utf8')).summaries;
+  };
+  const complete = summarize();
+  assert.equal(complete[0].totalReportedTokens, 200);
+  assert.equal(complete[1].totalReportedTokens, 200);
+  assert.equal(complete[1].totalTokenDeltaPct, 0);
+  assert.equal(complete[1].providerNanoAiu, 20);
+  assert.equal(complete[1].providerPremiumRequestCost, 4);
+
+  fs.unlinkSync(eventsFile(3));
+  const missingArm = summarize();
+  assert.equal(missingArm[1].tokenMetricTrials, 1);
+  for (const field of ['inputTokens', 'outputTokens', 'totalReportedTokens', 'cacheReadTokens',
+    'cacheWriteTokens', 'modelCalls', 'modelTurns', 'toolCalls', 'toolReadCalls',
+    'duplicateNativeDeliveries', 'providerNanoAiu', 'providerPremiumRequestCost', 'totalTokenDeltaPct']) {
+    assert.equal(missingArm[1][field], null, field);
+  }
+  assert.equal(missingArm[0].totalReportedTokens, 200);
+
+  saveEvents(3, [usage, shutdown]);
+  fs.unlinkSync(eventsFile(0));
+  const missingBaseline = summarize();
+  assert.equal(missingBaseline[0].totalReportedTokens, null);
+  assert.equal(missingBaseline[1].totalReportedTokens, 200);
+  assert.equal(missingBaseline[1].totalTokenDeltaPct, null);
+
+  saveEvents(0, [usage, shutdown]);
+  saveEvents(3, [usage]);
+  const missingBilling = summarize();
+  assert.equal(missingBilling[1].totalReportedTokens, 200);
+  assert.equal(missingBilling[1].billingTrials, 1);
+  assert.equal(missingBilling[1].providerNanoAiu, null);
+  assert.equal(missingBilling[1].providerPremiumRequestCost, null);
+});
 
 const fake = path.join(scratch, 'fake-vally');
 fs.mkdirSync(path.join(fake, 'dist', 'executor'), { recursive: true });

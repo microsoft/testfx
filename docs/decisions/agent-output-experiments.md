@@ -630,3 +630,22 @@ filesystem operation is executing is not bounded by these checks. In-flight
 cancellation and multi-module selection have not been independently exercised.
 The feature remains opt-in and does not change SDK-rendered output or claim
 automatic retries, module aggregation, or savings for the shipped projection.
+
+### 2026-12-01: incomplete benchmark telemetry
+
+Review found that the ten-arm summary could sum only the available trial
+telemetry and report a misleading token saving. Token and billing totals now
+require the corresponding metrics for every trial in the arm; a missing
+baseline also makes token deltas unavailable. The separate source-free
+summarizer already requires every trial's measurement.
+
+With the regression test retained on parent
+`f279af78d97ccf63aa8d00f6e4e21377a21bedb4`, the command
+`node .\eng\agent-output-benchmark\reliability-self-test.mjs $scratch` used
+a fresh task-owned scratch directory and exited 1: the
+`summary-requires-complete-arm-telemetry` assertion expected null but got 90
+input tokens after one of two trial logs was removed. With the fix and a fresh
+scratch directory, the same command exited 0 with 9/9 cases passing, including
+missing arm, missing baseline, and missing billing telemetry. No paid agent
+trials ran. The earlier 60-trial run had all usage events reconciled; this fix
+does not establish token savings for the shipped projection.
