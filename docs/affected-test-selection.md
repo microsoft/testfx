@@ -1,5 +1,119 @@
 # Affected-test selection rollout
 
+## Oversized-map exclusions removed (2026-12-01)
+
+The five `MSTestAdapter.PlatformServices.UnitTests` modules excluded from collection
+(see [build 1700413](#ci-fixes-for-build-1700413-2026-11-25) and earlier) are
+collected again. Those exclusions existed only because schema v3 maps exceeded the
+provider's former 128 MiB bound. Every module without a published map falls back to
+its full suite, so the exclusions also guaranteed a cache miss for that project.
+
+- The provider moves to `18.14.0-preview.26601.2` (codecoverage commit
+  `09749a123c49f49541cc8f22da3a8c324549f544`). It contains vs-code-coverage PRs
+  812027 (compact schema v4 maps) and 810762 (conservative map reuse and identity
+  checks): its assembly defines `CompactAffectedTestsMappingShard`,
+  `SourceToTestIndexes`, `LegacyMappingSchemaVersion`/`LegacyStorageKey`, and
+  `IdentityMatches`, which `26580.2` lacks. The version also drives
+  `Storage.AzureDevOps` and the test-only CodeCoverage override.
+- `global.json` sets `test.affectedTests.maximumMappingSizeMiB` to `512`, the new
+  provider default, explicitly so the bound is reviewable and survives a default
+  change. The provider's own `AffectedTestsConfiguration.Load` returns
+  `MaximumMappingSize = 536870912`; a temporary `256` returned `268435456`.
+- `$script:CollectionMapSizeExclusions` in `eng/collection-module-pool.ps1` is now
+  empty. The mechanism is kept for a future oversized module.
+- `eng/Version.Details.xml` still records an older darc version; as in earlier
+  provider bumps, only `eng/Versions.props` is edited.
+
+### Evidence
+
+| Claim | Evidence |
+| --- | --- |
+| The formerly excluded modules are collected. | New `ModulePoolCollectsFormerlyOversizedMaps` check. `pwsh -NoLogo -NoProfile -File .\eng\validate-collection-module-pool.ps1` passed all 59 checks (exit 0). Against the original pool script that check failed (exit 1). `ModulePoolSkipsOnlyOversizedMaps` now uses a synthetic exclusion and still proves that only listed modules are skipped. |
+| v4 maps fit with a large margin. | A local native collection of the `net10.0` PlatformServices module with provider `26601.2` (2255 tests, 807 source paths) produced a `14.02 MiB` (`14698092` bytes) `.v4.json` map, versus roughly `127 MiB` for the v3 Framework map. |
+| The packages resolve together. | `dotnet restore` of `MSTestAdapter.PlatformServices.UnitTests` resolved AffectedTests, Storage.AzureDevOps and CodeCoverage at `26601.2`; the Release `net48` build loads that provider. |
+| The change policy still loads. | `eng/validate-affected-test-policy.ps1` passed its nine cases against the `26601.2` assembly. `eng/validate-affected-tests.ps1 -SelfTest` passed. |
+
+Remaining gaps:
+
+- Only the `net10.0` map size was measured. Local `net48` collection crashed
+  with an access violation inside an injected Office DLL (`mso20win32client.dll`),
+  so no map was written. The hosted Windows main build is the first measurement of
+  the Framework and other TFMs. If one exceeds 512 MiB, re-add only that module.
+- Maps published as schema v3 are treated as legacy. Expect cache misses until main
+  publishes v4 maps.
+- The two-test packaged consumer above, rerun with `26601.2`, still falls back with
+  "the current test inventory differs from the collected mapping". This happens even
+  without a rebuild between collection and selection, and the map's test UIDs match
+  the discovered UIDs. This is a provider-side identity issue to report upstream, not
+  an effect of this change. Hosted cache-hit improvement remains unmeasured.
+
+## Narrow change exclusions (2026-12-01)
+
+The change policy should ignore metadata only when another changed input or an
+independent validation surface owns its behavior. API baseline TXT files therefore
+stay ignored without the TestFramework-specific force-all overrides: the associated
+C# edit remains eligible for normal selection, and API analyzers still validate the
+baseline during the build.
+
+The exclusions are translation XLF files, public samples, dependency
+provenance/security manifests (`eng/Version.Details.xml` and `eng/cgmanifest.json`),
+the standalone CTS comparison script/step, and Arcade's localization-only
+`eng/common/core-templates/job/onelocbuild.yml`. Samples keep their independent
+build/test job; XLF-only PR triggers already exclude translations. Mixed PRs must
+still select tests for their product edits. This does not exclude playgrounds,
+shipping MSBuild assets, RESX resources, or the real version pins in `eng/Versions.props`.
+
+The blanket `eng/**` force-all rule is replaced with explicit build-policy and
+affected-test infrastructure rules. Other engineering paths remain unignored:
+an unknown, unmapped engineering input still triggers the provider's conservative
+full-suite fallback rather than silently skipping validation. Do not ignore all
+pipeline YAML or all `eng/common` content.
+
+The three `Directory.Build.*` rules are not duplicates: the provider's root-only
+glob does not match nested files. They are consolidated as `**/Directory.Build.*`,
+which also protects future nested build policy outside `src` and `test`.
+
+`eng/validate-affected-test-policy.ps1` exercises the pinned provider's actual
+configuration loader/glob matcher, not an approximation of its glob syntax.
+It checks API-only and mixed product changes, nested build policy, safe engineering
+paths and their unsafe neighbors. `Relevant` means a path is neither ignored nor
+forced; it does not prove that the path has a test-map association. Force-all rules
+take precedence in these checks, including a public sample's `Directory.Build.props`.
+
+### Test-value evidence
+
+On the uncommitted policy based on
+`688d00f23139ba78881616975e9fae80ea059a16`, all nine named `ChangePolicy*` cases
+(48 path expectations) passed using provider `18.14.0-preview.26580.2` and
+FileSystemGlobbing `10.0.15` netstandard2.0 assemblies under PowerShell 7.7.0.
+The identical cases against that commit's `global.json` executed with seven
+failures and two passes (exit 1); the new configuration passed all nine (exit 0).
+The failures distinguish the removed API overrides, added ignores, recursive
+build-policy protection, and narrower engineering rules.
+
+Run with the two assemblies in a compatible PowerShell process. To reproduce the
+counterfactual, put the base revision's `global.json` in an isolated directory and
+pass that directory as `-Repository`; leave the validator and its expectations unchanged.
+
+```powershell
+pwsh -NoLogo -NoProfile -File .\eng\validate-affected-test-policy.ps1 -TestModuleDirectory <provider-assembly-directory>
+pwsh -NoLogo -NoProfile -File .\eng\validate-affected-test-policy.ps1 -TestModuleDirectory <provider-assembly-directory> -Repository <base-config-directory>
+pwsh -NoLogo -NoProfile -File .\eng\validate-affected-tests.ps1 -SelfTest -EnableAffectedTests true -EnableNonWindowsAffectedTests false
+```
+
+The existing rollout self-tests also passed (exit 0). The provider-backed policy
+checks are standalone, not a new CI step. No product binaries or package versions
+change in this policy update.
+
+A separate two-test packaged consumer was built with the pinned SDK
+`12.0.100-alpha.1.26570.125`, provider `18.14.0-preview.26580.2`, and MSTest/MTP
+previews `26577.5`, then `26580.3`. Both attempts collected a map, but an unchanged
+selection immediately fell back because "the current test inventory differs from
+the collected mapping"; both tests actually executed. Consequently this experiment
+does not validate ignored-only, mixed-source, or unknown-input selection end to end.
+It is a validation gap, not evidence that these exclusions caused the fallback.
+Hosted cache-hit improvement remains unmeasured; policy checks alone cannot prove it.
+
 This repository is wired for the experimental affected-test workflow from
 [dotnet/sdk#55574](https://github.com/dotnet/sdk/pull/55574). The workflow is Microsoft.Testing.Platform-only and
 builds on the composable filter-provider support from

@@ -37,12 +37,11 @@ function Get-CollectionModuleConcurrency {
     }
 }
 
-# Oversized maps fail collection or exceed Azure DevOps artifact upload limits.
-# These module/TFM maps exceeded the collector limit or had their upload rejected in CI.
+# Module/TFM maps that exceed the provider's serialized map limit
+# (test.affectedTests.maximumMappingSizeMiB, 512 MiB by default) or that CI cannot upload.
 # Without a shard, PR selection conservatively runs all tests. See docs/affected-test-selection.md.
-$script:CollectionMapSizeExclusions = @(
-    [pscustomobject]@{ Project = "MSTestAdapter.PlatformServices.UnitTests"; Frameworks = @("net462", "net48", "net10.0", "net10.0-windows10.0.18362.0", "net11.0") }
-)
+# Empty since compact schema v4 maps and the 512-MiB default replaced the former 128-MiB bound.
+$script:CollectionMapSizeExclusions = @()
 
 function Get-MappableCollectionModule {
     param([object[]]$Modules)

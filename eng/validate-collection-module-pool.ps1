@@ -81,8 +81,22 @@ try {
         [pscustomobject]@{ Project = "TestFramework.UnitTests"; Framework = "net11.0"; RelativePath = "g" },
         [pscustomobject]@{ Project = "MSTestAdapter.PlatformServices.UnitTests"; Framework = "net12.0"; RelativePath = "h" }
     ) 6>$null)
-    if (($mappable.RelativePath -join ",") -ne "e,g,h") {
-        throw "ModulePoolSkipsOnlyOversizedMaps: only the module/TFM maps that exceed supported size limits may be skipped."
+    if (($mappable.RelativePath -join ",") -ne "a,b,c,d,e,f,g,h") {
+        throw "ModulePoolCollectsFormerlyOversizedMaps: PlatformServices maps fit the 512-MiB default and must be collected."
+    }
+    Write-PassedCheck "ModulePoolCollectsFormerlyOversizedMaps"
+
+    $script:CollectionMapSizeExclusions = @([pscustomobject]@{ Project = "Oversized.UnitTests"; Frameworks = @("net48") })
+    try {
+        $filtered = @(Get-MappableCollectionModule -Modules @(
+            [pscustomobject]@{ Project = "Oversized.UnitTests"; Framework = "net48"; RelativePath = "a" },
+            [pscustomobject]@{ Project = "Oversized.UnitTests"; Framework = "net12.0"; RelativePath = "b" }
+        ) 6>$null)
+    } finally {
+        $script:CollectionMapSizeExclusions = @()
+    }
+    if (($filtered.RelativePath -join ",") -ne "b") {
+        throw "ModulePoolSkipsOnlyOversizedMaps: a listed module/TFM must be skipped without skipping its other TFMs."
     }
     Write-PassedCheck "ModulePoolSkipsOnlyOversizedMaps"
 

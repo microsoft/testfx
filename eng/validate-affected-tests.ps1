@@ -901,9 +901,9 @@ foreach ($path in @(
 }
 
 foreach ($requiredForceAllPattern in @(
-    "Directory.Build.*",
-    "src/**/Directory.Build.*",
-    "test/**/Directory.Build.*"
+    "**/Directory.Build.*",
+    "eng/**/*.props",
+    "eng/**/*.targets"
 )) {
     if ($requiredForceAllPattern -notin $affectedTests.changes.forceAllTests) {
         throw "global.json test.affectedTests.changes.forceAllTests must include '$requiredForceAllPattern'."
