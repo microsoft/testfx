@@ -475,10 +475,10 @@ public sealed class NamedPipeServerSecurityTests
 
         using (server)
         {
-            _ = server.WaitForConnectionAsync(CancellationToken.None);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             using var client = new NamedPipeClient(pipeName, new SystemEnvironment(), exitProcessOnConnectionLoss: false);
 
-            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => client.ConnectAsync(CancellationToken.None));
+            await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => client.ConnectAsync(timeout.Token));
         }
     }
 

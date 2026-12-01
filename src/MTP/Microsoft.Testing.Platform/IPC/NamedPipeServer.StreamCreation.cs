@@ -12,9 +12,8 @@ internal sealed partial class NamedPipeServer
         => authorizedSecurityIdentities is { Count: > 0 } && NamedPipeServerSecurity.IsSupported;
 
     /// <summary>
-    /// Creates the underlying server stream, using the hardened Windows path only when a caller actually
-    /// asked for extra authorization. Every other run — including every run on a non-Windows
-    /// operating system — keeps the untouched <c>PipeOptions.CurrentUserOnly</c> pipe.
+    /// Creates a server stream, using explicit Windows security for sandboxed identities or when the runtime
+    /// cannot enforce current-user access itself.
     /// </summary>
     private static NamedPipeServerStream CreateServerStream(string name, int maxNumberOfServerInstances, IReadOnlyList<string>? authorizedSecurityIdentities)
     {
