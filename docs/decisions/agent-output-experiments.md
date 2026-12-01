@@ -374,7 +374,7 @@ events, logs, provenance and regrade results are indexed in
 ## Follow-up: excerpts versus excerpts with offsets
 
 The previous comparison used 510,230 tokens for #10 alone and 517,409 for
-#7 + #10, so #10 was 7,179 tokens (1.39%) lower in that sample. Both passed
+\#7 + #10, so #10 was 7,179 tokens (1.39%) lower in that sample. Both passed
 4/4 diagnoses, but source was accessible and the difference is too small
 and the sample too narrow to establish that offsets are unnecessary. The
 combined arm also had lower reported provider nanoAIU; that is not a dollar
