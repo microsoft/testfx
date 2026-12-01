@@ -26,6 +26,11 @@ on:
       - '.github/scripts/test_gh_aw_runtime_contracts.py'
       - '.github/scripts/test_build_failure_analysis_checkout.py'
       - '.github/scripts/test_agentic_workflow_warning_contracts.py'
+      - '.github/scripts/agentic_workflow_health.py'
+      - '.github/scripts/test_agentic_workflow_health.py'
+      - '.github/scripts/instructions_janitor.py'
+      - '.github/scripts/test_instructions_janitor.py'
+      - '.github/scripts/test_agentic_workflow_issue_types.py'
       - '.github/scripts/test_bazel_cache.py'
       - '.github/scripts/test_copilot_curate_update.py'
       - 'eng/bazel.ps1'
@@ -54,6 +59,11 @@ on:
       - '.github/scripts/test_gh_aw_runtime_contracts.py'
       - '.github/scripts/test_build_failure_analysis_checkout.py'
       - '.github/scripts/test_agentic_workflow_warning_contracts.py'
+      - '.github/scripts/agentic_workflow_health.py'
+      - '.github/scripts/test_agentic_workflow_health.py'
+      - '.github/scripts/instructions_janitor.py'
+      - '.github/scripts/test_instructions_janitor.py'
+      - '.github/scripts/test_agentic_workflow_issue_types.py'
       - '.github/scripts/test_bazel_cache.py'
       - '.github/scripts/test_copilot_curate_update.py'
       - 'eng/bazel.ps1'
@@ -97,6 +107,12 @@ jobs:
         run: python .github/scripts/test_build_failure_analysis_checkout.py
       - name: Test agentic workflow runtime contracts
         run: python .github/scripts/test_agentic_workflow_warning_contracts.py
+      - name: Test agentic workflow health and adoption collectors
+        run: python .github/scripts/test_agentic_workflow_health.py
+      - name: Test instruction janitor collector
+        run: python .github/scripts/test_instructions_janitor.py
+      - name: Test agentic workflow native issue types
+        run: python .github/scripts/test_agentic_workflow_issue_types.py
       - name: Test curated update PR labeling
         run: python .github/scripts/test_copilot_curate_update.py
       - name: Test and audit central package versions

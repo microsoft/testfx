@@ -1052,12 +1052,15 @@ fixtures, not live model output or safe-output publication.
 | Workflow | Trigger | Description |
 | --- | --- | --- |
 | [`adhoc-qa.md`](./adhoc-qa.md) | Daily + manual | Performs ad hoc, subjective quality assurance — verifies code builds, tests pass, docs are clear, structure is healthy. Opens discussions and may submit draft PRs. |
+| [`agent-job-health.md`](./agent-job-health.md) | Weekdays + manual | Monitors compiled agentic workflow failures and scheduled-run heartbeats; opens issues only for repeated, novel, actionable signals. |
+| [`agentic-workflow-adoption.md`](./agentic-workflow-adoption.md) | Weekly + manual | Reports lifecycle/adoption proxies for attributed issues, PRs, and discussions; does not claim causal value or maintainer-time savings. |
 | [`code-simplifier.md`](./code-simplifier.md) | Daily + manual + `/code-simplify` | Analyzes recently modified code and opens PRs that simplify it while preserving behavior. |
 | [`efficiency-improver.md`](./efficiency-improver.md) | Daily + manual + `/efficiency-assist` | Green-software-focused assistant that identifies and implements energy/compute efficiency improvements. |
 | [`perf-improver.md`](./perf-improver.md) | Daily + manual + `/perf-assist` | Performance-focused assistant that identifies bottlenecks and lands measured improvements. |
 | [`test-improver.md`](./test-improver.md) | Daily + manual + `/test-assist` | Testing-focused assistant that improves test quality and coverage. |
 | [`resource-lock-refactoring.md`](./resource-lock-refactoring.md) | Daily + manual | Prepares one bounded test project for safe parallel execution by eliminating shared state or applying the narrowest appropriate `[ResourceLock]`, then opens a draft PR. |
 | [`repository-quality-improver.md`](./repository-quality-improver.md) | Weekday schedule + manual | Daily analysis of repository quality, rotating focus areas. Opens tracking issues like this one. |
+| [`instructions-janitor.md`](./instructions-janitor.md) | Weekly + manual | Audits a bounded, rotating set of active instruction sources for evidence-backed drift; proposes only narrow, human-reviewed changes. |
 | [`daily-file-diet.md`](./daily-file-diet.md) | Daily + manual | Identifies oversized source files and opens actionable refactoring issues. |
 | [`unskip-closed-tests.md`](./unskip-closed-tests.md) | Weekly + manual | Builds a source-bound Ignore inventory at the exact commit, accepts only completed issues or merged PRs, and opens one draft PR only for tests proven executed and passed in structured TRX results. |
 | [`duplicate-code-detector.md`](./duplicate-code-detector.md) | Schedule + manual | Identifies duplicate code patterns and suggests refactoring opportunities. |
