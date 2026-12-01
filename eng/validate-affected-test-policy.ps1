@@ -10,7 +10,7 @@ $flags = [System.Reflection.BindingFlags]"Public,NonPublic,Static,Instance"
 function Get-TestModuleAssemblyPaths {
     param(
         [string]$ModuleDirectory,
-        [string]$RepositoryRoot
+        [string]$PackageRepositoryRoot
     )
 
     if (-not [string]::IsNullOrWhiteSpace($ModuleDirectory)) {
@@ -21,7 +21,7 @@ function Get-TestModuleAssemblyPaths {
         }
     }
 
-    $versionsPropsPath = Join-Path $RepositoryRoot "eng/Versions.props"
+    $versionsPropsPath = Join-Path $PackageRepositoryRoot "eng/Versions.props"
     if (-not (Test-Path -LiteralPath $versionsPropsPath -PathType Leaf)) {
         throw "Cannot resolve the default affected-tests package: '$versionsPropsPath' was not found. Pass -TestModuleDirectory to override."
     }
@@ -65,7 +65,8 @@ function Get-TestModuleAssemblyPaths {
 }
 
 $repositoryRoot = [System.IO.Path]::GetFullPath($Repository)
-$assemblyPaths = Get-TestModuleAssemblyPaths -ModuleDirectory $TestModuleDirectory -RepositoryRoot $repositoryRoot
+$packageRepositoryRoot = [System.IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
+$assemblyPaths = Get-TestModuleAssemblyPaths -ModuleDirectory $TestModuleDirectory -PackageRepositoryRoot $packageRepositoryRoot
 foreach ($assemblyPath in @($assemblyPaths.Provider, $assemblyPaths.Globbing)) {
     if (-not (Test-Path -LiteralPath $assemblyPath -PathType Leaf)) {
         throw "Required affected-test policy assembly was not found at '$assemblyPath'. Restore the pinned NuGet packages or pass -TestModuleDirectory containing both assemblies."
