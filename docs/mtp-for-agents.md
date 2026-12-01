@@ -96,6 +96,80 @@ period; its graduation and platform-aligned version are staged for 3.0. Consult
 the [CTRF package documentation](../src/MTP/Microsoft.Testing.Extensions.CtrfReport/PACKAGE.md)
 for the schema and version-specific identity/retry guarantees.
 
+### Index a TRX report for selective retrieval
+
+The development version of the TRX extension provides an opt-in `agent-trx`
+tool. After the test run, invoke the **test application** that registered the
+extension, not `dotnet test`:
+
+```powershell
+dotnet .\Tests\bin\Release\net10.0\Tests.dll agent-trx --input-trx $reportPath --output-jsonl $indexPath
+```
+
+Choose the final report for one module and a new `.jsonl` path in an existing
+directory. The tool does not overwrite the output. It does not change the test
+run or its exit code; save that exit code and the complete terminal log separately.
+Process each module independently, and select the final consolidated retry report.
+
+The UTF-8 JSONL file starts with a header, followed by `failureCount` failure
+records, followed by detail records. A failure's `excerpt` contains at most 512
+UTF-8 bytes of its message and stack trace; `omittedBytes` records the rest.
+`offset` is a decimal **byte** offset from the beginning of the file, and `length`
+is the total byte length of its detail chunks including their newlines. The
+byte range contains one or more JSONL detail chunks. Each has the same
+`executionId`, a zero-based `part`, a `last` flag and a `trxOutputXml` fragment.
+Concatenating the fragments reconstructs that result's TRX `<Output>`, including
+captured output. When no `<Output>` exists, the single fragment is `null`.
+The header's `detailChunkByteLimit` bounds the UTF-8 bytes of each unescaped
+fragment; JSON escaping and record metadata add bytes. Read the index and seek
+to one detail without reading the whole file into the model context:
+
+```powershell
+$reader = [System.IO.StreamReader]::new($indexPath, [System.Text.Encoding]::UTF8)
+try {
+    $header = $reader.ReadLine() | ConvertFrom-Json
+    $failures = @(for ($i = 0; $i -lt $header.failureCount; $i++) {
+        $reader.ReadLine() | ConvertFrom-Json
+    })
+} finally {
+    $reader.Dispose()
+}
+
+if ($failures.Count -gt 0) {
+    $row = $failures[0]
+    $stream = [System.IO.File]::OpenRead($indexPath)
+    try {
+        $stream.Position = [long]::Parse($row.offset)
+        $details = [System.IO.StreamReader]::new($stream, [System.Text.Encoding]::UTF8, $false)
+        $remaining = [long]$row.length
+        $part = 0
+        while ($remaining -gt 0) {
+            $line = $details.ReadLine()
+            if ($null -eq $line) { throw 'Incomplete detail record.' }
+            $remaining -= [System.Text.Encoding]::UTF8.GetByteCount($line) + 1
+            $chunk = $line | ConvertFrom-Json
+            if ($remaining -lt 0 -or $chunk.executionId -ne $row.executionId -or
+                $chunk.part -ne $part -or $chunk.last -ne ($remaining -eq 0)) {
+                throw 'Invalid detail record.'
+            }
+            # Inspect this fragment or append it to reconstruct the complete XML.
+            $part++
+        }
+    } finally {
+        $stream.Dispose()
+    }
+}
+```
+
+`testId` and `executionId` identify TRX records, not framework rerun UIDs. The
+header marks execution completeness and diagnostic retention as unknown: a
+missing failure, empty index, or successfully created file does not establish a
+successful or complete run. TRX may itself truncate diagnostics. If the report
+or tool is unavailable, incomplete, or incompatible, use the saved exit code,
+terminal log and other original artifacts; do not treat the projection as a
+replacement for them. Nested TRX results and unknown result types are rejected,
+not silently omitted. The file may contain sensitive diagnostics.
+
 When consuming a CTRF document, select failures before sending data to a model.
 For example, with `$reportPath` pointing to the chosen final report:
 

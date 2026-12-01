@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableMSTestRunner>true</EnableMSTestRunner>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>AgentOutputBenchmarkFixture</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="MSTest.TestFramework" Version="@MSTestVersion@" />
+    <PackageReference Include="MSTest.TestAdapter" Version="@MSTestVersion@" />
+    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" Version="@MTPVersion@" />
+    <PackageReference Include="Microsoft.Testing.Extensions.CtrfReport" Version="@MTPVersion@" />
+    <PackageReference Include="Microsoft.Testing.Extensions.Retry" Version="@MTPVersion@" />
+  </ItemGroup>
+</Project>
