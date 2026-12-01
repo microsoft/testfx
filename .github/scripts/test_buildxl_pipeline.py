@@ -27,6 +27,8 @@ BUILD_STEP = "Build repository with BuildXL"
 TEST_STEP = "Run unit tests"
 COLLECT_STEP = "Collect BuildXL engine and project logs"
 PUBLISH_STEP = "Publish BuildXL build logs"
+SUMMARY_STEP = "Summarize BuildXL cache reuse"
+DISCARD_STEP = "Discard pull-request BuildXL cache snapshot"
 MAC_CACHE_HELPER = "Initialize-VisualStudioTelemetryMacCache"
 GETMAC_OUTPUT = "\n".join(
     [
@@ -206,20 +208,177 @@ class BuildXLPipelineTests(unittest.TestCase):
 
     def test_action_cache_uses_qualified_immutable_key_and_compatible_restore_prefix(self) -> None:
         inputs = self.step(CACHE_STEP)["inputs"]
-        prefix = [
-            '"buildxl-actions-v1"',
+        suffix = [
             '"$(Agent.OS)"',
             '"$(BuildXLConfiguration)"',
             "global.json",
             r"eng\buildxl.ps1,eng\buildxl\config.dsc,eng\buildxl\msbuild.targets",
         ]
         self.assertEqual(
-            prefix + ['"$(Build.BuildId)"', '"$(System.JobAttempt)"'],
+            ['"$(BuildXLCacheKeyPrefix)"'] + suffix
+            + ['"$(Build.BuildId)"', '"$(System.JobAttempt)"'],
             inputs["key"].split(" | "),
         )
         self.assertEqual(
-            [" | ".join(prefix)], inputs["restoreKeys"].strip().splitlines()
+            [" | ".join(['"buildxl-actions-v1"'] + suffix)],
+            inputs["restoreKeys"].strip().splitlines(),
         )
+
+    def test_pull_requests_save_under_a_prefix_no_restore_key_matches(self) -> None:
+        # Non-PR runs save the snapshots every later run restores; PR saves must never be selected by restoreKeys.
+        variables = self.job["variables"]
+        self.assertEqual(
+            {"BuildXLCacheKeyPrefix": "buildxl-pr-discard-v1"},
+            variables["${{ if eq(variables['Build.Reason'], 'PullRequest') }}"],
+        )
+        self.assertEqual(
+            {"BuildXLCacheKeyPrefix": "buildxl-actions-v1"}, variables["${{ else }}"]
+        )
+        restore_prefix = self.step(CACHE_STEP)["inputs"]["restoreKeys"].split(" | ")[0]
+        self.assertEqual('"buildxl-actions-v1"', restore_prefix)
+
+    def test_pull_request_cache_snapshot_is_discarded_last(self) -> None:
+        gate = "${{ if eq(variables['Build.Reason'], 'PullRequest') }}"
+        discard = self.step(DISCARD_STEP)
+        self.assertEqual([[discard]], [entry[gate] for entry in self.raw_steps if gate in entry])
+        self.assertEqual("always()", discard["condition"])
+        self.assertIs(discard, self.steps[-1])
+        with tempfile.TemporaryDirectory(prefix="buildxl-pipeline-tests-") as directory:
+            sources = Path(directory) / "source checkout"
+            cache = sources / "artifacts" / "buildxl" / "cache"
+            (cache / "EngineCache").mkdir(parents=True)
+            (cache / "EngineCache" / "FingerprintStore").write_bytes(b"large snapshot")
+            for run in (1, 2):
+                with self.subTest(run=run):
+                    process = self.run_step(DISCARD_STEP, sources, {})
+                    self.assertEqual(0, process.returncode, process.stdout + process.stderr)
+                    self.assertEqual(["discarded.txt"], [p.name for p in cache.iterdir()])
+            discarded = [p for p in cache.parent.iterdir() if p.name.startswith("cache-discarded-")]
+            self.assertEqual(2, len(discarded))
+            self.assertEqual(
+                [b"large snapshot"],
+                [p.read_bytes() for d in discarded for p in d.rglob("FingerprintStore")],
+            )
+
+    def run_step(
+        self, display_name: str, sources: Path, env: dict[str, str]
+    ) -> subprocess.CompletedProcess:
+        script = self.step(display_name)["pwsh"].replace(
+            "$(Build.SourcesDirectory)", str(sources).replace("'", "''")
+        )
+        self.assertNotRegex(script, r"\$\([A-Za-z][A-Za-z0-9.]*\)")
+        command = base64.b64encode(
+            ("$ErrorActionPreference = 'Stop'\n" + script).encode("utf-16-le")
+        ).decode("ascii")
+        return subprocess.run(
+            ["pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", command],
+            cwd=sources.parent,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            env={**os.environ, **env},
+            check=False,
+        )
+
+    def test_cache_summary_runs_always_between_tests_and_collection(self) -> None:
+        summary = self.step(SUMMARY_STEP)
+        self.assertEqual("always()", summary["condition"])
+        self.assertLess(self.steps.index(self.step(TEST_STEP)), self.steps.index(summary))
+        self.assertLess(self.steps.index(summary), self.steps.index(self.step(COLLECT_STEP)))
+
+    def test_cache_summary_reports_engine_reuse_and_pipeline_restore(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="buildxl-pipeline-tests-") as directory:
+            sources = Path(directory) / "source checkout"
+            logs = sources / "artifacts" / "buildxl" / "logs"
+            logs.mkdir(parents=True)
+            (logs / "BuildXL.stats").write_text(
+                "\n".join(
+                    [
+                        "TimeToFirstPipMs=14446",
+                        "PipExecution.CacheMissesForDescriptorsDueToStrongFingerprints=3",
+                        "PipExecution.CacheMissesForDescriptorsDueToWeakFingerprints=187",
+                        "PipExecution.CacheMissesForDescriptorsDueToStrongFingerprints_Frontier=1",
+                        "PipExecution.CacheMissesForDescriptorsDueToWeakFingerprints_Frontier=3",
+                        "TotalProcessPips=226",
+                        "ProcessPipCacheHits=36",
+                        "ProcessPipCacheMisses=190",
+                        "TimeToEngineRunCompleteMs=766057",
+                        "Malformed=not-a-number",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            process = self.run_step(
+                SUMMARY_STEP,
+                sources,
+                {
+                    "BUILDXLCONFIGURATION": "Release",
+                    "BUILD_REASON": "PullRequest",
+                    "BUILDXLCACHERESTORED": "inexact",
+                    "SYSTEM_JOBATTEMPT": "2",
+                },
+            )
+            self.assertEqual(0, process.returncode, process.stdout + process.stderr)
+            self.assertEqual(
+                {
+                    "SchemaVersion": 1,
+                    "Configuration": "Release",
+                    "BuildReason": "PullRequest",
+                    "PipelineCacheRestored": "inexact",
+                    "ProcessPips": 226,
+                    "CacheHits": 36,
+                    "CacheMisses": 190,
+                    "HitRatePercent": 15.9,
+                    "WeakFingerprintMisses": 187,
+                    "StrongFingerprintMisses": 3,
+                    "FrontierWeakFingerprintMisses": 3,
+                    "FrontierStrongFingerprintMisses": 1,
+                    "TimeToFirstPipMs": 14446,
+                    "EngineRunMs": 766057,
+                },
+                json.loads((logs / "cache-summary.json").read_text(encoding="utf-8-sig")),
+            )
+            markdown = logs / "cache-summary.md"
+            self.assertEqual(
+                """## BuildXL cache (Release)
+
+| Metric | Value |
+| --- | ---: |
+| Configuration | Release |
+| BuildReason | PullRequest |
+| PipelineCacheRestored | inexact |
+| ProcessPips | 226 |
+| CacheHits | 36 |
+| CacheMisses | 190 |
+| HitRatePercent | 15.9 |
+| WeakFingerprintMisses | 187 |
+| StrongFingerprintMisses | 3 |
+| FrontierWeakFingerprintMisses | 3 |
+| FrontierStrongFingerprintMisses | 1 |
+| TimeToFirstPipMs | 14446 |
+| EngineRunMs | 766057 |
+
+Per-pip miss reasons: `logs/BuildXL.CacheMiss.log` in artifact `buildxl-Release-Attempt2`.
+""",
+                markdown.read_text(encoding="utf-8-sig").replace("\r\n", "\n"),
+            )
+            self.assertIn(f"##vso[task.uploadsummary]{markdown}", process.stdout.splitlines())
+
+    def test_cache_summary_without_engine_statistics_succeeds_without_output(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="buildxl-pipeline-tests-") as directory:
+            sources = Path(directory) / "source checkout"
+            sources.mkdir()
+            process = self.run_step(SUMMARY_STEP, sources, {})
+            self.assertEqual(0, process.returncode, process.stdout + process.stderr)
+            self.assertNotIn("##vso[", process.stdout)
+            self.assertFalse((sources / "artifacts").exists())
+
+    def test_native_build_explains_cache_misses_against_the_restored_fingerprint_store(self) -> None:
+        driver = (ROOT / "eng" / "buildxl.ps1").read_text(encoding="utf-8")
+        invocation = re.search(r"& \$bxl (?:.*`\r?\n)*.*", driver)
+        self.assertIsNotNone(invocation)
+        self.assertIn("/cacheMiss+", invocation.group(0).split())
+        self.assertIn('"/cacheDirectory:$output\\cache"', invocation.group(0))
 
     def test_action_cache_restores_only_actions_between_checkout_and_native_build(self) -> None:
         cache = self.step(CACHE_STEP)

@@ -29,6 +29,12 @@ jobs:
     BuildXLArtifacts: $(Build.ArtifactStagingDirectory)\buildxl-$(BuildXLConfiguration)-Attempt$(System.JobAttempt)
     # Keep tracked package paths stable across runs; checkout cleaning isolates jobs.
     NUGET_PACKAGES: $(Build.SourcesDirectory)\.packages
+    # Pull-request snapshots are never restored by later runs, so they save under a prefix the restore keys never match
+    # and the final step discards their content. Pull requests still restore the target branch's latest snapshot.
+    ${{ if eq(variables['Build.Reason'], 'PullRequest') }}:
+      BuildXLCacheKeyPrefix: buildxl-pr-discard-v1
+    ${{ else }}:
+      BuildXLCacheKeyPrefix: buildxl-actions-v1
   steps:
   - checkout: self
     fetchDepth: 1
@@ -65,7 +71,7 @@ jobs:
   - task: Cache@2
     displayName: Cache BuildXL actions
     inputs:
-      key: '"buildxl-actions-v1" | "$(Agent.OS)" | "$(BuildXLConfiguration)" | global.json | eng\buildxl.ps1,eng\buildxl\config.dsc,eng\buildxl\msbuild.targets | "$(Build.BuildId)" | "$(System.JobAttempt)"'
+      key: '"$(BuildXLCacheKeyPrefix)" | "$(Agent.OS)" | "$(BuildXLConfiguration)" | global.json | eng\buildxl.ps1,eng\buildxl\config.dsc,eng\buildxl\msbuild.targets | "$(Build.BuildId)" | "$(System.JobAttempt)"'
       restoreKeys: |
         "buildxl-actions-v1" | "$(Agent.OS)" | "$(BuildXLConfiguration)" | global.json | eng\buildxl.ps1,eng\buildxl\config.dsc,eng\buildxl\msbuild.targets
       path: $(Build.SourcesDirectory)\artifacts\buildxl\cache
@@ -91,6 +97,64 @@ jobs:
       displayName: Run unit tests
       timeoutInMinutes: 30
 
+  # Reports engine reuse next to the pipeline-cache restore outcome. Frontier misses have only cached dependencies,
+  # so they are the root causes; logs\BuildXL.CacheMiss.log explains each miss against the restored fingerprints.
+  - pwsh: |
+      $logs = '$(Build.SourcesDirectory)\artifacts\buildxl\logs'
+      $statsPath = Join-Path $logs 'BuildXL.stats'
+      if (-not (Test-Path -LiteralPath $statsPath -PathType Leaf)) {
+        Write-Host 'BuildXL.stats is absent; the engine did not complete, so no cache statistics are available.'
+        exit 0
+      }
+
+      $stats = @{}
+      foreach ($line in Get-Content -LiteralPath $statsPath) {
+        $name, $value = $line -split '=', 2
+        $number = 0L
+        if ($null -ne $value -and [long]::TryParse($value, [ref] $number)) {
+          $stats[$name] = $number
+        }
+      }
+
+      $total = $stats['TotalProcessPips']
+      $hits = $stats['ProcessPipCacheHits']
+      $summary = [ordered]@{
+        SchemaVersion = 1
+        Configuration = $env:BUILDXLCONFIGURATION
+        BuildReason = $env:BUILD_REASON
+        # Cache@2 reports true for an exact key, inexact for a restore-key match and false for no snapshot.
+        PipelineCacheRestored = $env:BUILDXLCACHERESTORED
+        ProcessPips = $total
+        CacheHits = $hits
+        CacheMisses = $stats['ProcessPipCacheMisses']
+        HitRatePercent = if ($total) { [math]::Round(100.0 * $hits / $total, 1) } else { $null }
+        WeakFingerprintMisses = $stats['PipExecution.CacheMissesForDescriptorsDueToWeakFingerprints']
+        StrongFingerprintMisses = $stats['PipExecution.CacheMissesForDescriptorsDueToStrongFingerprints']
+        FrontierWeakFingerprintMisses = $stats['PipExecution.CacheMissesForDescriptorsDueToWeakFingerprints_Frontier']
+        FrontierStrongFingerprintMisses = $stats['PipExecution.CacheMissesForDescriptorsDueToStrongFingerprints_Frontier']
+        TimeToFirstPipMs = $stats['TimeToFirstPipMs']
+        EngineRunMs = $stats['TimeToEngineRunCompleteMs']
+      }
+      $summary | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $logs 'cache-summary.json') -Encoding utf8
+
+      $rows = foreach ($entry in $summary.GetEnumerator()) {
+        if ($entry.Key -ne 'SchemaVersion') { "| $($entry.Key) | $(if ($null -eq $entry.Value) { 'n/a' } else { $entry.Value }) |" }
+      }
+      $markdownPath = Join-Path $logs 'cache-summary.md'
+      @(
+        "## BuildXL cache ($env:BUILDXLCONFIGURATION)"
+        ''
+        '| Metric | Value |'
+        '| --- | ---: |'
+        $rows
+        ''
+        "Per-pip miss reasons: ``logs/BuildXL.CacheMiss.log`` in artifact ``buildxl-$env:BUILDXLCONFIGURATION-Attempt$env:SYSTEM_JOBATTEMPT``."
+      ) | Set-Content -LiteralPath $markdownPath -Encoding utf8
+      Get-Content -LiteralPath $markdownPath | Write-Host
+      Write-Host "##vso[task.uploadsummary]$markdownPath"
+    displayName: Summarize BuildXL cache reuse
+    condition: always()
+
   - pwsh: |
       $root = '$(Build.SourcesDirectory)\artifacts\buildxl'
       $evidence = '$(BuildXLArtifacts)'
@@ -114,3 +178,16 @@ jobs:
     inputs:
       targetPath: $(BuildXLArtifacts)
       artifact: buildxl-$(BuildXLConfiguration)-Attempt$(System.JobAttempt)
+
+  # Runs last so the post-job Cache@2 save uploads only a marker instead of a multi-gigabyte snapshot that no later
+  # run restores. Moving the directory is a same-volume rename; clean checkouts remove it from later jobs.
+  - ${{ if eq(variables['Build.Reason'], 'PullRequest') }}:
+    - pwsh: |
+        $cache = '$(Build.SourcesDirectory)\artifacts\buildxl\cache'
+        if (Test-Path -LiteralPath $cache) {
+          Move-Item -LiteralPath $cache -Destination "$cache-discarded-$([Guid]::NewGuid().ToString('N'))"
+        }
+        New-Item -ItemType Directory -Path $cache -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $cache 'discarded.txt') -Value 'Pull-request BuildXL cache snapshots are not reused; see eng/pipelines/jobs/buildxl.yml.' -Encoding utf8
+      displayName: Discard pull-request BuildXL cache snapshot
+      condition: always()
