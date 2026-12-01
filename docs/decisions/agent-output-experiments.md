@@ -649,3 +649,58 @@ scratch directory, the same command exited 0 with 9/9 cases passing, including
 missing arm, missing baseline, and missing billing telemetry. No paid agent
 trials ran. The earlier 60-trial run had all usage events reconciled; this fix
 does not establish token savings for the shipped projection.
+
+### 2026-12-01: shipped projection benchmark
+
+The prototype comparison did not measure the shipping format, so a separate
+paired source-free benchmark ran the current packed `agent-trx` tool over
+captured TRX reports. Each model pair received the exact same default MTP
+terminal file, parent exit, prompt, fallback helper and grader. Only the
+candidate workspace received the generated JSONL projection; the report stayed
+outside the agent workspace. The report came from a separate capture of the
+same fixture scenario. This controls the visible fallback but does not prove a
+fully composed same-process workflow.
+
+The first exploratory run instead paired each arm's own terminal capture.
+Those captures differed in stream handling, so that run is excluded. The
+corrected run had four scenarios, four repeats per scenario and arm, with two
+independent producer captures per scenario reused twice: 32 model trials, with
+peak eight-way concurrency. Both arms passed all 16 exact diagnoses; all 32
+provider token records reconciled to shutdown accounting. Vally `0.9.0`,
+Node `v27.0.0-alpha.0.0.0`, no model override, observed model
+`claude-sonnet-5.5`. Capture source was
+`9892cae32dedef87f95cf16a8472274bcb67b231`; the tool source was
+`217a89d1bec1cf05166fd32b397c2f19ca28f1e1`. The loaded `net10.0`
+TRX-report DLL hash matched the `3.0.0-dev` shipping package.
+
+| Arm | Exact diagnoses | Input + output tokens | Change | Agent read calls | Turns |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Default MTP | 16/16 | 2,563,559 | Baseline | 46 | 77 |
+| Shipped `agent-trx` | 16/16 | 2,468,424 | -3.71% | 60 | 90 |
+
+| Scenario | Default MTP | Shipped `agent-trx` | Change |
+| --- | ---: | ---: | ---: |
+| rows | 750,434 | 702,805 | -6.35% |
+| wrapper | 697,046 | 699,740 | +0.39% |
+| mixed | 707,515 | 654,547 | -7.49% |
+| short | 408,564 | 411,332 | +0.68% |
+
+The 3.71% aggregate reduction is not a robust general saving: `agent-trx` used
+more model read calls and turns, made 71 helper reads versus 27, returned
+389,164 helper bytes versus 279,716, and was lower in only 7/16 matched pairs.
+The short case was slightly worse in all four repeats; the mixed case had
+large repeat-to-repeat swings. Four synthetic scenarios with four repeats are
+insufficient to establish a reliable size-based policy. The 12,000-byte
+observation cap was imposed by the harness, not measured from a native tool.
+The runner emitted a Node listener warning but completed all trials and shut
+down successfully.
+
+Decision: retain the tool as opt-in. Do not make it the default in repository
+agent instructions and do not add CI behavior; the small, mixed reduction does
+not justify the extra retrieval turns. The existing
+[`docs/mtp-for-agents.md`](../mtp-for-agents.md) procedure remains the
+on-demand path for a report that is already available. Runner, exact command
+shape and benchmark limitations are recorded in
+[`eng/agent-output-benchmark/README.md`](../../eng/agent-output-benchmark/README.md);
+raw events, answers and trajectories remain in task-owned session storage at
+`files\agent-trx-shipped-benchmark\shipped-projection-1796122617689\results-1796122636821`.
