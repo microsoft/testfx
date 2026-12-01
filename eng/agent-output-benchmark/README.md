@@ -525,8 +525,18 @@ exact grader; only the candidate also receives the projection. The report is
 kept outside the agent workspace. Four scenarios use four model trials each,
 reusing two independent producer captures per scenario twice.
 
+> **Evidence limitation:** The historical results below used the pre-correction
+> helper, not the runner committed in this revision. They cannot be reproduced
+> from this revision without rerunning the benchmark. That run did not record the
+> TRX-report DLL hash, so its claimed match to the `3.0.0-dev` package is
+> unverified. The figures are retained as reported; no new paid trials were run.
+
 Run against the existing source-free fixtures and a copied Release host whose
 TRX-report DLL matches the packed `3.0.0-dev` package:
+
+The runner selects the repository-local `dotnet` executable by platform. The
+end-to-end instructions below document Windows only (PowerShell and
+`copilot.exe`); non-Windows execution has not been validated.
 
 ```powershell
 $root = 'C:\path\to\task-owned\agent-output-benchmark'
@@ -547,9 +557,9 @@ copied DLL; verify the DLL against the intended packed build separately. It
 uses the configured default model, not a model override. The recorded run used capture revision
 `9892cae32dedef87f95cf16a8472274bcb67b231`, tool revision
 `217a89d1bec1cf05166fd32b397c2f19ca28f1e1`, Vally `0.9.0`, Node
-`v27.0.0-alpha.0.0.0`, and observed model `claude-sonnet-5.5`. The loaded
-`net10.0` TRX-report DLL SHA-256 matched the DLL in
-`Microsoft.Testing.Extensions.TrxReport.3.0.0-dev.nupkg`.
+`v27.0.0-alpha.0.0.0`, and observed model `claude-sonnet-5.5`. The historical
+run did not record the loaded `net10.0` TRX-report DLL SHA-256, so a match to
+`Microsoft.Testing.Extensions.TrxReport.3.0.0-dev.nupkg` cannot be verified.
 
 ### Results
 
@@ -584,8 +594,9 @@ accounting reconciled and shutdown succeeded.
 After this run, the runner was corrected to mark clipped terminal reads, record
 the tool DLL hash instead of treating the checkout revision as binary
 provenance, and handle fixture manifests with a different number of trials.
-The results above reflect the original captured helper, not a rerun with
-those corrections.
+The results above reflect the original captured helper, not a rerun with those
+corrections, and cannot be reproduced from the committed revision without
+rerunning.
 
 Decision: keep `agent-trx` opt-in and do not add default repository-agent
 instructions or CI behavior. Existing documentation remains the on-demand

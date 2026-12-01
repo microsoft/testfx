@@ -6,6 +6,11 @@ import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import { measureNative } from './telemetry.mjs';
+import {
+  assertWorkspaceInputsUnmodified,
+  benchmarkExitCode,
+  dotnetExecutablePath,
+} from './benchmark-shipped-projection-contracts.mjs';
 
 const [evidenceRootArg, taskRootArg, toolHostArg, vallyRootArg, cliPath] = process.argv.slice(2);
 if (!evidenceRootArg || !taskRootArg || !toolHostArg || !vallyRootArg || !cliPath) {
@@ -30,7 +35,7 @@ const expectedTrials = manifest.repeats * manifest.scenarios.length;
 const outputRoot = path.join(taskRoot, `shipped-projection-${Date.now()}`);
 const corpusRoot = path.join(outputRoot, 'corpus');
 const app = path.join(toolHost, 'AgentOutputBenchmarkFixture.dll');
-const dotnet = path.join(repositoryRoot, '.dotnet', 'dotnet.exe');
+const dotnet = dotnetExecutablePath(repositoryRoot);
 const executorPath = path.join(vallyRoot, 'dist', 'executor', 'copilot-sdk-executor.js');
 const gradeScript = path.join(repositoryRoot, 'eng', 'agent-output-benchmark', 'comparison-grade.mjs');
 const vallyPackage = JSON.parse(fs.readFileSync(path.join(vallyRoot, 'package.json'), 'utf8'));
@@ -246,6 +251,7 @@ async function worker() {
         workDir: workspace,
         onRawEvent: event => fs.appendFileSync(path.join(workspace, 'raw-sdk-events.jsonl'), JSON.stringify(event) + '\n'),
       });
+      assertWorkspaceInputsUnmodified(job.corpus, workspace);
       fs.writeFileSync(path.join(workspace, 'trajectory.json'), JSON.stringify(trial.trajectory, null, 2));
       const grade = spawnSync(process.execPath, [gradeScript, job.oracle], { cwd: workspace, encoding: 'utf8' });
       if (grade.error) throw grade.error;
@@ -354,5 +360,4 @@ fs.writeFileSync(path.join(resultRoot, 'summary.json'), JSON.stringify({
 }, null, 2));
 console.log(JSON.stringify({ run, summaries }, null, 2));
 
-const incompleteTelemetry = summaries.some(summary => summary.trials !== expectedTrials || summary.totalTokens == null);
-process.exit(shutdownError || incompleteTelemetry || trials.length !== jobs.length || trials.some(trial => !trial.correct) ? 1 : 0);
+process.exit(benchmarkExitCode({ shutdownError, summaries, expectedTrials, trials, jobs }));

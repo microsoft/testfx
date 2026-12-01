@@ -652,6 +652,13 @@ does not establish token savings for the shipped projection.
 
 ### 2026-12-01: shipped projection benchmark
 
+> **Evidence limitation:** The historical results below used the pre-correction
+> helper, not the runner committed in this revision, and cannot be reproduced
+> from this revision without rerunning the benchmark. The historical run did not
+> record the loaded TRX-report DLL hash, so its claimed match to the
+> `3.0.0-dev` package is unverified. The figures are retained as reported; no
+> new paid trials were run.
+
 The prototype comparison did not measure the shipping format, so a separate
 paired source-free benchmark ran the current packed `agent-trx` tool over
 captured TRX reports. Each model pair received the exact same default MTP
@@ -671,7 +678,8 @@ Node `v27.0.0-alpha.0.0.0`, no model override, observed model
 `claude-sonnet-5.5`. Capture source was
 `9892cae32dedef87f95cf16a8472274bcb67b231`; the tool source was
 `217a89d1bec1cf05166fd32b397c2f19ca28f1e1`. The loaded `net10.0`
-TRX-report DLL hash matched the `3.0.0-dev` shipping package.
+TRX-report DLL hash was not recorded in the historical run, so a match to the
+`3.0.0-dev` shipping package is unverified.
 
 | Arm | Exact diagnoses | Input + output tokens | Change | Agent read calls | Turns |
 | --- | ---: | ---: | ---: | ---: | ---: |
