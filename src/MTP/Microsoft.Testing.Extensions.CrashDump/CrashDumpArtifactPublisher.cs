@@ -191,7 +191,6 @@ internal sealed partial class CrashDumpProcessLifetimeHandler
                 return;
             }
 
-            // Stryker disable once String: An empty search pattern enumerates every file, and the '.dmp' extension filter below still applies.
             foreach (string dumpFile in Directory.EnumerateFiles(dumpDirectory, "*.dmp")
                 .Where(static f => Path.GetExtension(f).Equals(".dmp", StringComparison.OrdinalIgnoreCase)))
             {

@@ -841,10 +841,10 @@ public sealed class CrashDumpArtifactPublisherMutationTests
     public async Task OnTestHostProcessStartedAsync_MissingDumpDirectory_SkipsSnapshotWithoutThrowing()
     {
         using var directory = new TemporaryDirectory();
-        string missingDirectory = Path.Combine(directory.Path, "missing");
+        string missingDirectory = CrashDumpTestPath.Join(directory.Path, "missing");
         CrashDumpProcessLifetimeHandler handler = CreateHandler(
             CrashDumpCommandLineOptions.CrashDumpOptionName,
-            new CrashDumpConfiguration { DumpFileNamePattern = Path.Combine(missingDirectory, "dump_%p.dmp") },
+            new CrashDumpConfiguration { DumpFileNamePattern = CrashDumpTestPath.Join(missingDirectory, "dump_%p.dmp") },
             new RecordingMessageBus(),
             new RecordingOutputDevice());
 
@@ -857,9 +857,9 @@ public sealed class CrashDumpArtifactPublisherMutationTests
     public async Task CrashReportOnly_NoMatchingReport_WarnsAndPublishesEveryOtherReport()
     {
         using var directory = new TemporaryDirectory();
-        string pattern = Path.Combine(directory.Path, "dump_%p.dmp");
-        string expectedReport = Path.Combine(directory.Path, "dump_123.dmp.crashreport.json");
-        string unrelatedReport = Path.Combine(directory.Path, "other.dmp.crashreport.json");
+        string pattern = CrashDumpTestPath.Join(directory.Path, "dump_%p.dmp");
+        string expectedReport = CrashDumpTestPath.Join(directory.Path, "dump_123.dmp.crashreport.json");
+        string unrelatedReport = CrashDumpTestPath.Join(directory.Path, "other.dmp.crashreport.json");
         File.WriteAllText(unrelatedReport, "{}");
         var messageBus = new RecordingMessageBus();
         var outputDevice = new RecordingOutputDevice();
@@ -1187,8 +1187,8 @@ public sealed class CrashDumpSharedHelperMutationTests
     [TestMethod]
     public void ResolveAndSanitize_PreservesDirectoryAndSanitizesOnlyTheLeaf()
         => Assert.AreEqual(
-            Path.Combine("dir", "123.DMP"),
-            ResolveAndSanitize(Path.Combine("dir", "{pid}.dmp"), static leaf => leaf.ToUpperInvariant()));
+            CrashDumpTestPath.Join("dir", "123.DMP"),
+            ResolveAndSanitize(CrashDumpTestPath.Join("dir", "{pid}.dmp"), static leaf => leaf.ToUpperInvariant()));
 
     [TestMethod]
     public void ResolveAndSanitize_LeafOnlyTemplate_ReturnsSanitizedLeaf()
@@ -1356,4 +1356,14 @@ public sealed class CrashDumpSharedHelperMutationTests
 
     private static Type GetEmbeddedType(string fullName)
         => CrashDumpAssembly.GetType(fullName, throwOnError: true)!;
+}
+
+internal static class CrashDumpTestPath
+{
+    internal static string Join(string firstPath, string secondPath) =>
+#if NETFRAMEWORK
+        string.Concat(firstPath, Path.DirectorySeparatorChar.ToString(), secondPath);
+#else
+        Path.Join(firstPath, secondPath);
+#endif
 }
