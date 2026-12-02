@@ -98,7 +98,9 @@ jobs:
           output="$GITHUB_WORKSPACE/artifacts/mutation-testing/${{ matrix.id }}"
           mkdir -p "$output"
           if [ "$RUNNER_OS" = "Windows" ]; then
-            cmd.exe //d //c "build.cmd -binaryLog -projects $GITHUB_WORKSPACE\\MutationTesting.generated.slnx" \
+            # dotnet-install needs native tar; Git's tar rejects drive-letter archive paths.
+            PATH="$(cygpath -u "$SYSTEMROOT")/System32:$PATH" \
+              cmd.exe //d //c "build.cmd -binaryLog -projects $GITHUB_WORKSPACE\\MutationTesting.generated.slnx" \
               2>&1 | tee "$output/build-console.log"
           else
             ./build.sh --binaryLog --projects "$GITHUB_WORKSPACE/MutationTesting.generated.slnx" \

@@ -10,6 +10,7 @@ import datetime
 import hashlib
 import html
 import json
+import posixpath
 import shutil
 import subprocess
 import sys
@@ -329,14 +330,19 @@ def write_config(
         filters = config["stryker-config"]["mutate"]
         if any(not pattern.startswith("!") for pattern in filters):
             raise ValueError("Sharding requires an exclusion-only base mutate configuration")
-        buckets = shard_files(
-            json.loads(compile_items_path.read_text(encoding="utf-8-sig")),
-            repository_root, module["shardCount"],
-        )
+        compile_items = json.loads(compile_items_path.read_text(encoding="utf-8-sig"))
+        buckets = shard_files(compile_items, repository_root, module["shardCount"])
         selected = buckets[module["shardIndex"]]
         if not selected:
             raise ValueError(f"Mutation shard {module['id']} selects no source files")
-        config["stryker-config"]["mutate"] = selected + filters
+        patterns = set(selected)
+        project_dir = (repository_root / module["project"]).resolve().parent
+        for item in compile_items["Items"]["Compile"]:
+            if Path(item["FullPath"]).resolve().as_posix() in patterns:
+                # Stryker retains ../ in linked Compile identities when matching filters.
+                identity = Path(item.get("Identity", item["FullPath"]))
+                patterns.add((identity if identity.is_absolute() else project_dir / identity).as_posix())
+        config["stryker-config"]["mutate"] = sorted(patterns) + filters
         output_dir.mkdir(parents=True, exist_ok=True)
         (output_dir / "shard-selection.json").write_text(
             json.dumps({
@@ -438,8 +444,9 @@ def record_module(
                 report = json.loads(report_path.read_text(encoding="utf-8-sig"))
                 selected = set(selection["files"])
                 report["files"] = {
-                    path: data for path, data in report["files"].items()
-                    if path.replace("\\", "/") in selected
+                    posixpath.normpath(path.replace("\\", "/")): data
+                    for path, data in report["files"].items()
+                    if posixpath.normpath(path.replace("\\", "/")) in selected
                 }
                 if not report["files"] or not any(
                     file["mutants"] for file in report["files"].values()

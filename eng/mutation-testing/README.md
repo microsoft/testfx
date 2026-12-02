@@ -42,7 +42,9 @@ the project as a module or justify the new files.
 
 Modules may set `runsOn: windows-latest` (default `ubuntu-latest`). The Windows
 job builds with `build.cmd` and otherwise runs the same bash steps through Git
-Bash. Pick a Windows execution TFM, for example `net10.0-windows10.0.18362.0`
+Bash. Its build subprocess prefers native Windows tools so SDK extraction does
+not use Git's tar, which rejects drive-letter archive paths.
+Pick a Windows execution TFM, for example `net10.0-windows10.0.18362.0`
 for the WinUI/UWP test host.
 
 Stryker launches test hosts with `dotnet <dll>`, which bypasses the apphost.
@@ -61,6 +63,8 @@ Set `injectTestReference: true` (with exactly one test project) when tests
 exercise a project only indirectly, for example by type name, reflection or a
 child process. Mutation builds then add an aliased (`MutationTestingTarget`)
 `ProjectReference` to that test project only; normal builds are unchanged.
+The host must support a TFM compatible with the referenced project; forcing an
+unsupported Windows TFM can break otherwise unrelated host tests.
 Mutants reachable only indirectly will mostly be reported as not covered or
 survived, which is the honest signal for that code.
 
@@ -76,7 +80,10 @@ After building the generated solution, the workflow evaluates MSBuild's
 physical source path (including linked sources) to exactly one shard using
 SHA-256 of its repository-relative path modulo the shard count. This is stable
 across checkout roots and platforms. Existing generated-source exclusions remain
-in force. Build-generated sources added by execution targets are not inputs.
+in force. Filters retain both normalized paths and original `Compile.Identity`
+spellings because Stryker does not normalize linked `../` paths. Reports use
+normalized keys so linked mutants are included exactly once.
+Build-generated sources added by execution targets are not inputs.
 Changing a path or shard count can move files; compare durations at one revision.
 New files participate automatically; there is no hand-maintained directory list.
 
