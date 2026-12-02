@@ -73,6 +73,18 @@ Cancellation must not be reported as successful coverage.
   50% failing). Chosen: a `MUTATION_TESTING` define in mutation builds and
   `#if !MUTATION_TESTING` around only the activation-dependent tests. Rerun:
   1,896 tests, 9 mutants (4 ignored, 5 survived), exit 0.
+- Live calibration exposed a linked-source filter defect: MSBuild's `FullPath`
+  removes `../`, but Stryker matches the original `Compile.Identity` spelling.
+  Client shard 1 created 3,506 mutants but selected only six executable mutants;
+  its normalized filters silently excluded linked code. Preserve both normalized
+  paths and evaluated identities in filters, hash only normalized physical paths,
+  and normalize report keys before selecting/merging them. The initial sharded
+  scores and timings are therefore not evidence of full linked-source coverage.
+- The first Windows Actions run downloaded the pinned SDK but failed extraction.
+  Git Bash put GNU tar ahead of Windows tar; reproduced locally with a small
+  archive: Git tar rejects `Q:\...` as a remote host (exit 2), while native tar
+  reads it (exit 0). Prepend `%SystemRoot%\System32` only to the Windows build
+  subprocess's PATH; do not change Arcade or the pinned SDK.
 
 ## Alternatives and decision
 
@@ -148,6 +160,39 @@ JUnit and OpenTelemetry jobs also passed configuration and entered mutation.
 These observations establish startup, not completed mutation reports or balanced
 runtime. The remaining timings and aggregate artifact are pending this run.
 This evidence-only follow-up does not change the running workflow's source.
+
+### Calibration corrections
+
+The expanded manifest at `f1a81c983166f0f37562de1d67286401e9fb25ae`
+has 37 modules, 50 shards and six inventoried exclusions.
+`python .github/scripts/test_mutation_testing.py` passed all 49 tests.
+A normal `build.cmd -projects
+test\UnitTests\TestFramework.UnitTests\TestFramework.UnitTests.csproj`
+succeeded; the WinUI apphost with
+`--treenode-filter "/*/*/WinUIExtensionTests/*"` executed six tests, all passing.
+This confirms the mutation-only exclusions do not remove normal WinUI coverage.
+
+The first calibration uploaded 28 module reports before it was superseded.
+One source-generation job lost its runner (exit 143); core shards were still
+running after roughly 90 minutes. Those sharded measurements are invalidated by
+the linked-path defect described above. The queued full run
+[46871044942](https://github.com/microsoft/testfx/actions/runs/46871044942)
+and the first calibration were canceled rather than spending more runner time
+on known-defective filters. The separate Sunday validation run
+[46883231508](https://github.com/microsoft/testfx/actions/runs/46883231508)
+exposed the Windows SDK extraction failure and was also superseded.
+
+**Test-value evidence:** retained two new tests against production state
+`f1a81c983166f0f37562de1d67286401e9fb25ae`:
+`test_create_config_retains_linked_source_spellings` failed because the raw
+linked-path filter was missing; `test_record_module_preserves_linked_source_mutants`
+failed for both Linux and Windows path spellings because the selected report was
+empty. The same complete 51-test command then passed after the filter/accounting
+fix (red exit 1, three assertion failures; green exit 0, no skips).
+Tests own temporary directories, remain sequential, and do not change shared
+process state or test-assembly scheduling. Native-tool PATH selection was
+checked through the same Git Bash/`cmd.exe` boundary: native tar is first.
+Actionlint and the action-pin audit also passed after the workflow correction.
 
 ## Open questions
 

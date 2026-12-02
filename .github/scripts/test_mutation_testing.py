@@ -217,6 +217,65 @@ class MutationTestingTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "selects no source files"):
                 MUTATION_TESTING.write_config(shard, base_config, root / "empty", root, items)
 
+    def test_create_config_retains_linked_source_spellings(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory).resolve()
+            base_config = root / "base.json"
+            base_config.write_text('{"stryker-config": {"mutate": ["!**/*.g.cs"]}}')
+            linked = root / "src" / "Shared" / "Source.cs"
+            project = root / "src" / "Core" / "Core.csproj"
+            spellings = [
+                (project.parent / ".." / "Shared" / "Source.cs").as_posix(),
+                "../Shared/Source.cs",
+            ]
+            items = root / "compile.json"
+            items.write_text(json.dumps({"Items": {"Compile": [
+                {"FullPath": str(linked), "Identity": identity} for identity in spellings
+            ]}}))
+            target = module("one", legacy=True) | {
+                "project": project.relative_to(root).as_posix(), "shardCount": 2,
+            }
+            shard = next(
+                shard for shard, files in zip(
+                    MUTATION_TESTING.enabled_modules(manifest(target)),
+                    MUTATION_TESTING.shard_files(json.loads(items.read_text()), root, 2),
+                ) if files
+            )
+            output = root / "output"
+            MUTATION_TESTING.write_config(shard, base_config, output, root, items)
+            config = json.loads((output / "stryker-config.json").read_text())
+            self.assertCountEqual(
+                [linked.as_posix(), spellings[0], "!**/*.g.cs"],
+                config["stryker-config"]["mutate"],
+            )
+            selection = json.loads((output / "shard-selection.json").read_text())
+            self.assertEqual([linked.as_posix()], selection["files"])
+
+    def test_record_module_preserves_linked_source_mutants(self) -> None:
+        for spelling in [
+            "/repo/src/Core/../Shared/Source.cs",
+            r"C:\repo\src\Core\..\Shared\Source.cs",
+        ]:
+            with self.subTest(spelling=spelling), tempfile.TemporaryDirectory() as directory:
+                root = pathlib.Path(directory)
+                canonical = spelling.replace("\\", "/").replace("Core/../", "")
+                target_manifest = manifest(module("client", legacy=True) | {"shardCount": 2})
+                (root / "shard-selection.json").write_text(json.dumps({
+                    "id": "client-1", "files": [canonical],
+                }))
+                report_path = root / "mutation-report.json"
+                report_path.write_text(json.dumps({"files": {
+                    spelling: {"mutants": [{"id": "1", "status": "Killed"}]},
+                    "/repo/src/Other.cs": {"mutants": [{"id": "2", "status": "Ignored"}]},
+                }}))
+                result = MUTATION_TESTING.record_module(
+                    target_manifest, "client-1", root, "sha", 0, 10,
+                )
+                self.assertEqual("success", result["status"])
+                self.assertEqual(1, result["counts"]["Killed"])
+                self.assertEqual(0, result["counts"]["Ignored"])
+                self.assertEqual([canonical], list(json.loads(report_path.read_text())["files"]))
+
     def test_daily_aggregate_does_not_require_other_days(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
