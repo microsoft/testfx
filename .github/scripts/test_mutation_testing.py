@@ -146,6 +146,37 @@ class MutationTestingTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "invalid (day|shardCount)"):
                     MUTATION_TESTING.load_manifest(path)
 
+    def test_manifest_rejects_invalid_coverage_analysis(self) -> None:
+        for value in ["perTestIsolated", "PerTest", None, True]:
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as directory:
+                path = pathlib.Path(directory) / "manifest.json"
+                path.write_text(
+                    json.dumps(manifest(module("one", legacy=True) | {"coverageAnalysis": value})),
+                    encoding="utf-8",
+                )
+                with self.assertRaisesRegex(ValueError, "invalid coverageAnalysis"):
+                    MUTATION_TESTING.load_manifest(path)
+
+    def test_create_config_applies_module_coverage_analysis_only_when_set(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory).resolve()
+            base_config = root / "base.json"
+            original = {"stryker-config": {"mutate": ["!**/*.g.cs"], "test-runner": "mtp"}}
+            base_config.write_text(json.dumps(original), encoding="utf-8")
+            for value in ["perTestInIsolation", "all"]:
+                output = root / value
+                target = module("one", legacy=True) | {"coverageAnalysis": value}
+                MUTATION_TESTING.write_config(target, base_config, output, root, None)
+                config = json.loads((output / "stryker-config.json").read_text())
+                self.assertEqual(
+                    original["stryker-config"] | {"coverage-analysis": value},
+                    config["stryker-config"],
+                )
+            output = root / "default"
+            MUTATION_TESTING.write_config(module("one", legacy=True), base_config, output, root, None)
+            self.assertEqual(original, json.loads((output / "stryker-config.json").read_text()))
+            self.assertEqual(original, json.loads(base_config.read_text()))
+
     def test_shard_files_are_stable_disjoint_and_include_linked_sources(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory).resolve()

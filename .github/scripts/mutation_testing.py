@@ -23,6 +23,7 @@ SCHEMA_VERSION = 1
 DEFAULT_TARGET_FRAMEWORK = "net10.0"
 DEFAULT_RUNNER = "ubuntu-latest"
 RUNNERS = ("ubuntu-latest", "windows-latest")
+COVERAGE_ANALYSIS_MODES = ("off", "all", "perTest", "perTestInIsolation")
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 MUTANT_STATUSES = (
     "Killed",
@@ -136,6 +137,14 @@ def load_manifest(path: Path) -> dict[str, Any]:
             raise ValueError(
                 f"Mutation module {module_id} must have exactly one test project "
                 "when injectTestReference is set"
+            )
+
+        if (
+            "coverageAnalysis" in module
+            and module["coverageAnalysis"] not in COVERAGE_ANALYSIS_MODES
+        ):
+            raise ValueError(
+                f"Mutation module {module_id} has an invalid coverageAnalysis"
             )
 
         timeout = module.get("timeoutMinutes")
@@ -324,6 +333,8 @@ def write_config(
     repository_root: Path, compile_items_path: Path | None,
 ) -> None:
     config = json.loads(base_config.read_text(encoding="utf-8"))
+    if "coverageAnalysis" in module:
+        config["stryker-config"]["coverage-analysis"] = module["coverageAnalysis"]
     if "shardIndex" in module:
         if compile_items_path is None:
             raise ValueError("Sharded modules require evaluated Compile items")

@@ -110,6 +110,16 @@ Cancellation must not be reported as successful coverage.
   4.2 GB and the cgroup at 8.2 GB.
   The variable is inherited by the test hosts, ignored on Windows, and changes
   no mutants, filters or test selection.
+- Platform-core calibration shards 1-7 hit the 340-minute Stryker limit (exit
+  124) without reports. Every shard first captured per-test coverage for 5,038
+  tests in the core and self-examples hosts, which took about 5h20m: 3,801 tests
+  waited the full 10-second "coverage relay ack" timeout and were marked
+  Dubious. Server-mode-client showed the same stall (303 of 606 tests) but
+  finished. Adding shards cannot help because each shard repeats the capture.
+  Stryker 5.0.0's MTP runner offers `perTestInIsolation`, which restarts the
+  host per test and reads coverage without the relay. Both modules now set the
+  manifest's `coverageAnalysis` to that mode; its cost and the resulting
+  partitioning still need a fresh calibration run.
 
 ## Alternatives and decision
 
