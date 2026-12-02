@@ -243,6 +243,112 @@ public class ExecutableConditionAttributeTests : TestContainer
         attribute.IsConditionMet.Should().BeFalse();
     }
 
+    public void IgnoreMessage_WithSeveralArguments_SeparatesArgumentsWithSpaces()
+        => new ExecutableConditionAttribute(ConditionMode.Exclude, "docker", "version", "--format").IgnoreMessage
+            .Should().Be("Test is not supported when command 'docker version --format' succeeds");
+
+    public void GroupName_SeparatesEachArgument()
+    {
+        var attribute = new ExecutableConditionAttribute("tool", "ab", "c");
+
+        attribute.GroupName.Should().Be("ExecutableCondition:run\0tool\0ab\0c\0Include");
+        attribute.GroupName.Should().NotBe(new ExecutableConditionAttribute("tool", "a", "bc").GroupName);
+    }
+
+    public void IsConditionMet_PresenceAndRunResultsAreCachedSeparately()
+    {
+        (string executable, string[] arguments) = ExitCommand(1);
+
+        new ExecutableConditionAttribute(executable).IsConditionMet.Should().BeTrue();
+        new ExecutableConditionAttribute(executable, arguments).IsConditionMet.Should().BeFalse();
+    }
+
+    // Both argument lists concatenate to the same text, so the cached results only stay distinct when every
+    // argument boundary is part of the cache key.
+    public void IsConditionMet_RunResultsAreCachedPerArgumentBoundary()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        (string executable, string[] succeeding, string[] failing) = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+            ? ("cmd", new[] { "/c", "exit", "0", tag }, new[] { "/c", "exi", "t0", tag })
+            : ("sh", new[] { "-c", "exit 0", tag }, new[] { "-c", "exit 0" + tag });
+
+        new ExecutableConditionAttribute(executable, succeeding).IsConditionMet.Should().BeTrue();
+        new ExecutableConditionAttribute(executable, failing).IsConditionMet.Should().BeFalse();
+    }
+
+    public void IsConditionMet_WithNonPositiveTimeout_WaitsForCommandToExit()
+    {
+        (string executable, string[] arguments) = ExitCommand(0);
+
+        new ExecutableConditionAttribute(executable, arguments) { TimeoutSeconds = 0 }.IsConditionMet.Should().BeTrue();
+        new ExecutableConditionAttribute(executable, arguments) { TimeoutSeconds = -1 }.IsConditionMet.Should().BeTrue();
+    }
+
+    public void IsConditionMet_WithPositiveTimeout_WaitsInSecondsForCommandToExit()
+    {
+        (string executable, string[] arguments) = ExitCommand(0);
+
+        new ExecutableConditionAttribute(executable, arguments) { TimeoutSeconds = 5 }.IsConditionMet.Should().BeTrue();
+        new ExecutableConditionAttribute(executable, arguments) { TimeoutSeconds = int.MaxValue }.IsConditionMet.Should().BeTrue();
+    }
+
+    // Windows resolves a bare name through every PATHEXT entry; other platforms only accept an exact file name.
+    public void IsConditionMet_ResolvesBareNameThroughCustomPathExtOnlyOnWindows()
+        => WithToolDirectory(".FOO", (directory, commandName) =>
+        {
+            File.WriteAllText(Path.Combine(directory, commandName + ".foo"), string.Empty);
+
+            new ExecutableConditionAttribute(commandName).IsConditionMet
+                .Should().Be(RuntimeInformation.IsOSPlatform(OSPlatform.Windows));
+        });
+
+    public void IsConditionMet_CustomPathExtReplacesDefaultExtensions()
+        => WithToolDirectory(".FOO", (directory, commandName) =>
+        {
+            File.WriteAllText(Path.Combine(directory, commandName + ".cmd"), string.Empty);
+
+            new ExecutableConditionAttribute(commandName).IsConditionMet.Should().BeFalse();
+        });
+
+    public void IsConditionMet_EmptyPathExtFallsBackToDefaultExtensionsOnWindows()
+        => WithToolDirectory(string.Empty, (directory, commandName) =>
+        {
+            File.WriteAllText(Path.Combine(directory, commandName + ".bat"), string.Empty);
+
+            new ExecutableConditionAttribute(commandName).IsConditionMet
+                .Should().Be(RuntimeInformation.IsOSPlatform(OSPlatform.Windows));
+        });
+
+    public void IsConditionMet_NameWithExtensionRequiresExactFile()
+        => WithToolDirectory(".FOO", (directory, commandName) =>
+        {
+            File.WriteAllText(Path.Combine(directory, commandName + ".cmd"), string.Empty);
+
+            new ExecutableConditionAttribute(commandName + ".cmd").IsConditionMet.Should().BeTrue();
+            new ExecutableConditionAttribute(commandName + ".bat").IsConditionMet.Should().BeFalse();
+        });
+
+    private static void WithToolDirectory(string pathExt, Action<string, string> assert)
+    {
+        string directory = CreateTemporaryDirectory();
+        string commandName = $"pathext-tool-{Guid.NewGuid():N}";
+        string? originalPath = Environment.GetEnvironmentVariable("PATH");
+        string? originalPathExt = Environment.GetEnvironmentVariable("PATHEXT");
+        try
+        {
+            Environment.SetEnvironmentVariable("PATH", directory + Path.PathSeparator + originalPath);
+            Environment.SetEnvironmentVariable("PATHEXT", pathExt);
+
+            assert(directory, commandName);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            Environment.SetEnvironmentVariable("PATHEXT", originalPathExt);
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     // Produces a per-OS command guaranteed to be on PATH that exits with the given code.
     private static (string Executable, string[] Arguments) ExitCommand(int exitCode)
         => RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
