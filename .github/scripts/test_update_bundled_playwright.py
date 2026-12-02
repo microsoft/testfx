@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
-from unittest import mock
+import unittest.mock
 from urllib.error import URLError
 
 
@@ -50,9 +50,9 @@ class UpdateBundledPlaywrightTests(unittest.TestCase):
         self.ci_versions = {url: ["1.65.1"] for url in (CI_URL, *CI_DEPENDENCY_URLS)}
         self.ci_error_url = None
         self.requested_urls = []
-        self.enterContext(mock.patch.object(UPDATER, "PROPS_PATH", self.props))
-        self.enterContext(mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(self.output)}))
-        self.enterContext(mock.patch.object(UPDATER.urllib.request, "urlopen", self.urlopen))
+        self.enterContext(unittest.mock.patch.object(UPDATER, "PROPS_PATH", self.props))
+        self.enterContext(unittest.mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(self.output)}))
+        self.enterContext(unittest.mock.patch.object(UPDATER.urllib.request, "urlopen", self.urlopen))
 
     def urlopen(self, url: str, timeout: int) -> io.BytesIO:
         self.requested_urls.append(url)
