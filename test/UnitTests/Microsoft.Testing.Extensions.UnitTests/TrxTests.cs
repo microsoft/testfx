@@ -1124,6 +1124,122 @@ public class TrxTests
         Assert.Contains(@"<UnitTest name=""MethodName""", trxContent, trxContent);
     }
 
+    [TestMethod]
+    public async Task TrxReportEngine_GenerateReportAsync_WithTiming_ResultUsesUniversalTimingAndFixedTestTypeAndList()
+    {
+        using MemoryFileStream memoryStream = new();
+        var start = new DateTimeOffset(2025, 1, 2, 10, 0, 0, TimeSpan.FromHours(2));
+        DateTimeOffset end = start.AddSeconds(3);
+        _ = _clockMock.SetupGet(clock => clock.UtcNow).Returns(new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        var propertyBag = new PropertyBag(
+            new PassedTestNodeStateProperty(),
+            new TimingProperty(new TimingInfo(start, end, end - start)));
+        TrxReportEngine trxReportEngine = GenerateTrxReportEngine(memoryStream);
+
+        _ = await trxReportEngine.GenerateReportAsync([CreateTestNodeUpdate("test()", "TestMethod", propertyBag)]);
+
+        XNamespace ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
+        XElement result = memoryStream.TrxContent!.Descendants(ns + "UnitTestResult").Single();
+        Assert.AreEqual("2025-01-02T08:00:00.0000000+00:00", result.Attribute("startTime")!.Value);
+        Assert.AreEqual("2025-01-02T08:00:03.0000000+00:00", result.Attribute("endTime")!.Value);
+        Assert.AreEqual("00:00:03.0000000", result.Attribute("duration")!.Value);
+        Assert.AreEqual("13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B", result.Attribute("testType")!.Value, ignoreCase: true);
+        Assert.AreEqual("8C84FA94-04C1-424b-9868-57A2D4851A1D", result.Attribute("testListId")!.Value, ignoreCase: true);
+        XElement entry = memoryStream.TrxContent!.Descendants(ns + "TestEntry").Single();
+        Assert.AreEqual(result.Attribute("testListId")!.Value, entry.Attribute("testListId")!.Value);
+        Assert.AreEqual(result.Attribute("executionId")!.Value, entry.Attribute("executionId")!.Value);
+    }
+
+    [TestMethod]
+    public async Task TrxReportEngine_GenerateReportAsync_WithoutTiming_ResultTimesComeFromClock()
+    {
+        using MemoryFileStream memoryStream = new();
+        _ = _clockMock.SetupGet(clock => clock.UtcNow).Returns(new DateTimeOffset(2030, 4, 5, 6, 7, 8, TimeSpan.Zero));
+        TrxReportEngine trxReportEngine = GenerateTrxReportEngine(memoryStream);
+
+        _ = await trxReportEngine.GenerateReportAsync([CreateTestNodeUpdate("test()", "TestMethod", new PropertyBag(new PassedTestNodeStateProperty()))]);
+
+        XNamespace ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
+        XElement result = memoryStream.TrxContent!.Descendants(ns + "UnitTestResult").Single();
+        Assert.AreEqual("2030-04-05T06:07:08.0000000+00:00", result.Attribute("startTime")!.Value);
+        Assert.AreEqual("2030-04-05T06:07:08.0000000+00:00", result.Attribute("endTime")!.Value);
+    }
+
+    [TestMethod]
+    public async Task TrxReportEngine_GenerateReportAsync_WithMultipleMessagesPerStream_JoinsEachStreamWithNewLine()
+    {
+        using MemoryFileStream memoryStream = new();
+        var propertyBag = new PropertyBag(
+            new FailedTestNodeStateProperty("test failed"),
+            new TrxMessagesProperty(
+            [
+                new StandardOutputTrxMessage("out 1"),
+                new StandardErrorTrxMessage("err 1"),
+                new DebugOrTraceTrxMessage("trace 1"),
+                new StandardOutputTrxMessage("out 2"),
+                new StandardErrorTrxMessage("err 2"),
+                new DebugOrTraceTrxMessage("trace 2"),
+            ]));
+        TrxReportEngine trxReportEngine = GenerateTrxReportEngine(memoryStream);
+
+        _ = await trxReportEngine.GenerateReportAsync([CreateTestNodeUpdate("test()", "TestMethod", propertyBag)]);
+
+        XNamespace ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
+        XElement output = memoryStream.TrxContent!.Descendants(ns + "UnitTestResult").Single().Element(ns + "Output")!;
+        Assert.AreEqual("out 1\nout 2", output.Element(ns + "StdOut")!.Value.ReplaceLineEndings("\n"));
+        Assert.AreEqual("err 1\nerr 2", output.Element(ns + "StdErr")!.Value.ReplaceLineEndings("\n"));
+        Assert.AreEqual("trace 1\ntrace 2", output.Element(ns + "DebugTrace")!.Value.ReplaceLineEndings("\n"));
+    }
+
+    [TestMethod]
+    public async Task TrxReportEngine_GenerateReportAsync_WithMessageOnlyException_ErrorInfoContainsOnlyMessage()
+    {
+        using MemoryFileStream memoryStream = new();
+        var propertyBag = new PropertyBag(
+            new FailedTestNodeStateProperty("test failed"),
+            new TrxExceptionProperty("only message", null));
+        TrxReportEngine trxReportEngine = GenerateTrxReportEngine(memoryStream);
+
+        _ = await trxReportEngine.GenerateReportAsync([CreateTestNodeUpdate("test()", "TestMethod", propertyBag)]);
+
+        XNamespace ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
+        XElement errorInfo = memoryStream.TrxContent!.Descendants(ns + "UnitTestResult").Single().Element(ns + "Output")!.Element(ns + "ErrorInfo")!;
+        Assert.AreEqual("only message", errorInfo.Element(ns + "Message")!.Value);
+        Assert.IsNull(errorInfo.Element(ns + "StackTrace"));
+    }
+
+    [TestMethod]
+    [DataRow(null, null)]
+    [DataRow("2147483647", null)]
+    [DataRow("not-a-number", null)]
+    [DataRow("0", "0")]
+    public async Task TrxReportEngine_GenerateReportAsync_WithRepeatedMetadata_FirstEnumeratedOwnerAndDescriptionWinAndDefaultPriorityIsOmitted(string? priority, string? expectedPriority)
+    {
+        using MemoryFileStream memoryStream = new();
+        var propertyBag = new PropertyBag(
+            new PassedTestNodeStateProperty(),
+            new TestMetadataProperty("Owner", "first owner"),
+            new TestMetadataProperty("Owner", "second owner"),
+            new TestMetadataProperty("Description", "first description"),
+            new TestMetadataProperty("Description", "second description"));
+        if (priority is not null)
+        {
+            propertyBag.Add(new TestMetadataProperty("Priority", priority));
+        }
+
+        TrxReportEngine trxReportEngine = GenerateTrxReportEngine(memoryStream);
+
+        _ = await trxReportEngine.GenerateReportAsync([CreateTestNodeUpdate("test()", "TestMethod", propertyBag)]);
+
+        XNamespace ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
+        XElement unitTest = memoryStream.TrxContent!.Descendants(ns + "UnitTest").Single();
+
+        // PropertyBag enumerates the most recently added property first, so the engine sees the "second" values first.
+        Assert.AreSequenceEqual(["second owner"], unitTest.Element(ns + "Owners")!.Elements(ns + "Owner").Select(owner => owner.Attribute("name")!.Value).ToArray());
+        Assert.AreSequenceEqual(["second description"], unitTest.Elements(ns + "Description").Select(description => description.Value).ToArray());
+        Assert.AreEqual(expectedPriority, unitTest.Attribute("priority")?.Value);
+    }
+
     private static void AssertTrxOutcome(XDocument xml, string expectedOutcome)
     {
         Assert.IsNotNull(xml);
