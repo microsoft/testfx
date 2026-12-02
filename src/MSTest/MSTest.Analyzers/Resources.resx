@@ -1153,6 +1153,17 @@ The type declaring these methods should also respect the following rules:
     <value>The Retry.BackoffType value is not defined</value>
     <comment>{Locked="Retry.BackoffType"}</comment>
   </data>
+  <data name="CooperativeCancellationTestShouldObserveCancellationTokenTitle" xml:space="preserve">
+    <value>Tests using cooperative cancellation should observe the cancellation token</value>
+  </data>
+  <data name="CooperativeCancellationTestShouldObserveCancellationTokenDescription" xml:space="preserve">
+    <value>When a test times out with cooperative cancellation, MSTest only signals 'TestContext.CancellationToken' and waits for the test to stop. A test that never observes that token, for example by passing it to cancellable calls or checking it in loops, cannot stop when its timeout expires.</value>
+    <comment>{Locked="TestContext.CancellationToken"}</comment>
+  </data>
+  <data name="CooperativeCancellationTestShouldObserveCancellationTokenMessageFormat" xml:space="preserve">
+    <value>Test method '{0}' uses cooperative cancellation but never observes the test cancellation token</value>
+    <comment>{0} is the test method name.</comment>
+  </data>
   <data name="IgnoreShouldHaveJustificationTitle" xml:space="preserve">
     <value>'[Ignore]' should specify a justification</value>
     <comment>{Locked="[Ignore]"}</comment>

@@ -46,6 +46,32 @@ backoff values and delays below -1, which cause `Task.Delay` to throw when a
 retry occurs. A delay of -1 is accepted by `Task.Delay` but waits indefinitely.
 Neither rule offers an automatic fix for the invalid configuration.
 
+## Observing cooperative cancellation
+
+MSTEST0094 reports test methods that run with cooperative cancellation but never
+read the test cancellation token (`TestContext.CancellationToken`,
+`TestContext.CancellationTokenSource`, a trailing `CancellationToken` parameter,
+or a `TestContext` passed to a helper). Such a test cannot stop when its timeout
+elapses. MSTEST0049 complements this rule by flagging individual calls that
+could receive the token; MSTEST0045 asks for cooperative cancellation on
+`[Timeout]`. Passing `CancellationToken.None` does not count as observing.
+
+The rule applies to `[Timeout(..., CooperativeCancellation = true)]`. Because
+runsettings and `testconfig.json` are not visible to analyzers, mirror the
+global `CooperativeCancellationTimeout`/`timeout:useCooperativeCancellation`
+and `TestTimeout`/`timeout:test` settings in `.globalconfig` or `.editorconfig`:
+
+```ini
+mstest_cooperative_cancellation_timeout = true
+mstest_test_timeout = 5000
+```
+
+A `[Timeout]` without an explicit `CooperativeCancellation` value uses
+`mstest_cooperative_cancellation_timeout`; tests without `[Timeout]` also need a
+positive `mstest_test_timeout`. Both keys can also be supplied as MSBuild
+properties made visible through `CompilerVisibleProperty`. No automatic fix is
+offered because how a test should observe cancellation depends on its code.
+
 ## Asynchronous exception assertions
 
 MSTEST0064 reports inline async-void delegates and statically resolved async-void
