@@ -102,6 +102,21 @@ no repository source, test assertions, SDK or shared cache was changed.
 Python unittest remains sequential and each fixture owns its temporary directory.
 Actions jobs own separate checkouts; no test-assembly scheduling was changed.
 
+### Live calibration launch
+
+Dispatched `gh workflow run mutation-testing.yml --ref
+dev/amauryleve/weekly-mutation-coverage -f day=all` on 2026-12-02:
+[run 46865178551](https://github.com/microsoft/testfx/actions/runs/46865178551)
+uses source `ff1e970658f83b4f84eff28787d519f39d749a90`.
+The plan passed and created all 45 mutation jobs. At 10:55 UTC, twenty jobs
+were running and twenty-five queued. ServerMode client shards 1/4 and 4/4
+successfully built, evaluated real MSBuild Compile items and generated their
+Stryker configuration; their mutation steps were running. Unsharded CTRF,
+JUnit and OpenTelemetry jobs also passed configuration and entered mutation.
+These observations establish startup, not completed mutation reports or balanced
+runtime. The remaining timings and aggregate artifact are pending this run.
+This evidence-only follow-up does not change the running workflow's source.
+
 ## Open questions
 
 The initial shard counts are experimental. Repeated coverage-capture overhead
