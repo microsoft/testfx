@@ -50,6 +50,8 @@
   "modules": [
     {
       "id": "server-mode-client",
+      "day": "sunday",
+      "shardCount": 4,
       "displayName": "Microsoft.Testing.Platform ServerMode client",
       "project": "src/MTP/Microsoft.Testing.Platform.ServerMode.Client.Sources/Microsoft.Testing.Platform.ServerMode.Client.Sources.csproj",
       "testProjects": [
@@ -61,6 +63,7 @@
     },
     {
       "id": "azure-devops-report",
+      "day": "thursday",
       "displayName": "Microsoft.Testing.Extensions.AzureDevOpsReport",
       "project": "src/MTP/Microsoft.Testing.Extensions.AzureDevOpsReport/Microsoft.Testing.Extensions.AzureDevOpsReport.csproj",
       "testProjects": [
@@ -72,6 +75,7 @@
     },
     {
       "id": "azure-foundry",
+      "day": "tuesday",
       "displayName": "Microsoft.Testing.Extensions.AzureFoundry",
       "project": "src/MTP/Microsoft.Testing.Extensions.AzureFoundry/Microsoft.Testing.Extensions.AzureFoundry.csproj",
       "testProjects": [
@@ -83,6 +87,7 @@
     },
     {
       "id": "configuration",
+      "day": "wednesday",
       "displayName": "Microsoft.Testing.Extensions.Configuration",
       "project": "src/MTP/Microsoft.Testing.Extensions.Configuration/Microsoft.Testing.Extensions.Configuration.csproj",
       "testProjects": [
@@ -94,6 +99,7 @@
     },
     {
       "id": "crash-dump",
+      "day": "wednesday",
       "displayName": "Microsoft.Testing.Extensions.CrashDump",
       "project": "src/MTP/Microsoft.Testing.Extensions.CrashDump/Microsoft.Testing.Extensions.CrashDump.csproj",
       "testProjects": [
@@ -105,6 +111,7 @@
     },
     {
       "id": "ctrf-report",
+      "day": "thursday",
       "displayName": "Microsoft.Testing.Extensions.CtrfReport",
       "project": "src/MTP/Microsoft.Testing.Extensions.CtrfReport/Microsoft.Testing.Extensions.CtrfReport.csproj",
       "testProjects": [
@@ -116,6 +123,7 @@
     },
     {
       "id": "github-actions-report",
+      "day": "thursday",
       "displayName": "Microsoft.Testing.Extensions.GitHubActionsReport",
       "project": "src/MTP/Microsoft.Testing.Extensions.GitHubActionsReport/Microsoft.Testing.Extensions.GitHubActionsReport.csproj",
       "testProjects": [
@@ -127,6 +135,7 @@
     },
     {
       "id": "hang-dump",
+      "day": "wednesday",
       "displayName": "Microsoft.Testing.Extensions.HangDump",
       "project": "src/MTP/Microsoft.Testing.Extensions.HangDump/Microsoft.Testing.Extensions.HangDump.csproj",
       "testProjects": [
@@ -138,6 +147,7 @@
     },
     {
       "id": "hosting",
+      "day": "wednesday",
       "displayName": "Microsoft.Testing.Extensions.Hosting",
       "project": "src/MTP/Microsoft.Testing.Extensions.Hosting/Microsoft.Testing.Extensions.Hosting.csproj",
       "testProjects": [
@@ -149,6 +159,7 @@
     },
     {
       "id": "hot-reload",
+      "day": "wednesday",
       "displayName": "Microsoft.Testing.Extensions.HotReload",
       "project": "src/MTP/Microsoft.Testing.Extensions.HotReload/Microsoft.Testing.Extensions.HotReload.csproj",
       "testProjects": [
@@ -160,6 +171,7 @@
     },
     {
       "id": "html-report",
+      "day": "thursday",
       "displayName": "Microsoft.Testing.Extensions.HtmlReport",
       "project": "src/MTP/Microsoft.Testing.Extensions.HtmlReport/Microsoft.Testing.Extensions.HtmlReport.csproj",
       "testProjects": [
@@ -171,6 +183,7 @@
     },
     {
       "id": "junit-report",
+      "day": "thursday",
       "displayName": "Microsoft.Testing.Extensions.JUnitReport",
       "project": "src/MTP/Microsoft.Testing.Extensions.JUnitReport/Microsoft.Testing.Extensions.JUnitReport.csproj",
       "testProjects": [
@@ -182,6 +195,7 @@
     },
     {
       "id": "logging",
+      "day": "tuesday",
       "displayName": "Microsoft.Testing.Extensions.Logging",
       "project": "src/MTP/Microsoft.Testing.Extensions.Logging/Microsoft.Testing.Extensions.Logging.csproj",
       "testProjects": [
@@ -193,6 +207,7 @@
     },
     {
       "id": "extension-msbuild",
+      "day": "friday",
       "displayName": "Microsoft.Testing.Extensions.MSBuild",
       "project": "src/MTP/Microsoft.Testing.Extensions.MSBuild/Microsoft.Testing.Extensions.MSBuild.csproj",
       "testProjects": [
@@ -204,6 +219,7 @@
     },
     {
       "id": "open-telemetry",
+      "day": "tuesday",
       "displayName": "Microsoft.Testing.Extensions.OpenTelemetry",
       "project": "src/MTP/Microsoft.Testing.Extensions.OpenTelemetry/Microsoft.Testing.Extensions.OpenTelemetry.csproj",
       "testProjects": [
@@ -215,6 +231,7 @@
     },
     {
       "id": "packaged-app",
+      "day": "wednesday",
       "displayName": "Microsoft.Testing.Extensions.PackagedApp",
       "project": "src/MTP/Microsoft.Testing.Extensions.PackagedApp/Microsoft.Testing.Extensions.PackagedApp.csproj",
       "testProjects": [
@@ -226,6 +243,7 @@
     },
     {
       "id": "retry",
+      "day": "wednesday",
       "displayName": "Microsoft.Testing.Extensions.Retry",
       "project": "src/MTP/Microsoft.Testing.Extensions.Retry/Microsoft.Testing.Extensions.Retry.csproj",
       "testProjects": [
@@ -237,6 +255,7 @@
     },
     {
       "id": "telemetry",
+      "day": "tuesday",
       "displayName": "Microsoft.Testing.Extensions.Telemetry",
       "project": "src/MTP/Microsoft.Testing.Extensions.Telemetry/Microsoft.Testing.Extensions.Telemetry.csproj",
       "testProjects": [
@@ -248,6 +267,7 @@
     },
     {
       "id": "trx-report",
+      "day": "thursday",
       "displayName": "Microsoft.Testing.Extensions.TrxReport",
       "project": "src/MTP/Microsoft.Testing.Extensions.TrxReport/Microsoft.Testing.Extensions.TrxReport.csproj",
       "testProjects": [
@@ -259,6 +279,7 @@
     },
     {
       "id": "trx-report-abstractions",
+      "day": "thursday",
       "displayName": "Microsoft.Testing.Extensions.TrxReport.Abstractions",
       "project": "src/MTP/Microsoft.Testing.Extensions.TrxReport.Abstractions/Microsoft.Testing.Extensions.TrxReport.Abstractions.csproj",
       "testProjects": [
@@ -270,6 +291,7 @@
     },
     {
       "id": "video-recorder",
+      "day": "wednesday",
       "displayName": "Microsoft.Testing.Extensions.VideoRecorder",
       "project": "src/MTP/Microsoft.Testing.Extensions.VideoRecorder/Microsoft.Testing.Extensions.VideoRecorder.csproj",
       "testProjects": [
@@ -281,6 +303,7 @@
     },
     {
       "id": "vstest-bridge",
+      "day": "friday",
       "displayName": "Microsoft.Testing.Extensions.VSTestBridge",
       "project": "src/MTP/Microsoft.Testing.Extensions.VSTestBridge/Microsoft.Testing.Extensions.VSTestBridge.csproj",
       "testProjects": [
@@ -292,6 +315,7 @@
     },
     {
       "id": "platform-msbuild",
+      "day": "friday",
       "displayName": "Microsoft.Testing.Platform.MSBuild",
       "project": "src/MTP/Microsoft.Testing.Platform.MSBuild/Microsoft.Testing.Platform.MSBuild.csproj",
       "testProjects": [
@@ -303,6 +327,7 @@
     },
     {
       "id": "platform-ai",
+      "day": "tuesday",
       "displayName": "Microsoft.Testing.Platform.AI",
       "project": "src/MTP/Microsoft.Testing.Platform.AI/Microsoft.Testing.Platform.AI.csproj",
       "testProjects": [
@@ -314,6 +339,8 @@
     },
     {
       "id": "platform-core",
+      "day": "monday",
+      "shardCount": 8,
       "displayName": "Microsoft.Testing.Platform",
       "project": "src/MTP/Microsoft.Testing.Platform/Microsoft.Testing.Platform.csproj",
       "testProjects": [
@@ -327,6 +354,7 @@
     },
     {
       "id": "adapter-hosting",
+      "day": "friday",
       "displayName": "MSTest.Extensions.Hosting",
       "project": "src/MSTest/MSTest.Extensions.Hosting/MSTest.Extensions.Hosting.csproj",
       "testProjects": [
@@ -338,6 +366,7 @@
     },
     {
       "id": "mstest-adapter",
+      "day": "friday",
       "displayName": "MSTest.TestAdapter",
       "project": "src/MSTest/MSTest.TestAdapter/MSTest.TestAdapter.csproj",
       "testProjects": [
@@ -349,6 +378,7 @@
     },
     {
       "id": "analyzer-code-fixes",
+      "day": "saturday",
       "displayName": "MSTest.Analyzers.CodeFixes",
       "project": "src/MSTest/MSTest.Analyzers.CodeFixes/MSTest.Analyzers.CodeFixes.csproj",
       "testProjects": [
@@ -360,6 +390,7 @@
     },
     {
       "id": "mstest-source-generation",
+      "day": "saturday",
       "displayName": "MSTest.SourceGeneration",
       "project": "src/MSTest/MSTest.SourceGeneration/MSTest.SourceGeneration.csproj",
       "testProjects": [
@@ -371,6 +402,7 @@
     },
     {
       "id": "mstest-analyzers",
+      "day": "saturday",
       "displayName": "MSTest.Analyzers",
       "project": "src/MSTest/MSTest.Analyzers/MSTest.Analyzers.csproj",
       "testProjects": [
@@ -382,6 +414,7 @@
     },
     {
       "id": "test-framework",
+      "day": "saturday",
       "displayName": "MSTest.TestFramework",
       "project": "src/MSTest/TestFramework/TestFramework.csproj",
       "testProjects": [
@@ -393,6 +426,8 @@
     },
     {
       "id": "adapter-platform-services",
+      "day": "friday",
+      "shardCount": 4,
       "displayName": "MSTestAdapter.PlatformServices",
       "project": "src/MSTest/MSTestAdapter.PlatformServices/MSTestAdapter.PlatformServices.csproj",
       "testProjects": [
