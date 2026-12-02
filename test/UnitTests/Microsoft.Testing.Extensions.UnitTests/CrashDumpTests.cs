@@ -440,6 +440,67 @@ public sealed class CrashDumpTests
     }
 
     [TestMethod]
+    [OSCondition(ConditionMode.Include, OperatingSystems.Windows, IgnoreMessage = "Best-effort crash reports are unsupported on Windows.")]
+    public async Task OnTestHostProcessStartedAsync_UnsupportedCrashReportIfSupported_DoesNotRequireDumpPattern()
+    {
+        var messageBus = new RecordingMessageBus();
+        var outputDevice = new CapturingOutputDevice();
+        var handler = new CrashDumpProcessLifetimeHandler(
+            new TestCommandLineOptions(new Dictionary<string, string[]>
+            {
+                [CrashDumpCommandLineOptions.CrashReportIfSupportedOptionName] = [],
+            }),
+            messageBus,
+            outputDevice,
+            new CrashDumpConfiguration());
+
+        Assert.IsTrue(await handler.IsEnabledAsync().ConfigureAwait(false));
+        await handler.OnTestHostProcessStartedAsync(
+            new TestHostProcessInformation(pid: 123, exitCode: 0, completionMessageReceived: false),
+            CancellationToken.None).ConfigureAwait(false);
+
+        Assert.IsEmpty(messageBus.Published);
+        Assert.IsEmpty(outputDevice.Displayed);
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    [OSCondition(ConditionMode.Include, OperatingSystems.Windows, IgnoreMessage = "Best-effort crash reports are unsupported on Windows.")]
+    public async Task OnTestHostProcessExitedAsync_UnsupportedCrashReportIfSupported_PreservesSequenceFile(bool gracefulExit)
+    {
+        string sequenceFile = Path.GetTempFileName();
+        const string sequenceContents = "test-host sequence";
+        try
+        {
+            File.WriteAllText(sequenceFile, sequenceContents);
+            var messageBus = new RecordingMessageBus();
+            var outputDevice = new CapturingOutputDevice();
+            var handler = new CrashDumpProcessLifetimeHandler(
+                new TestCommandLineOptions(new Dictionary<string, string[]>
+                {
+                    [CrashDumpCommandLineOptions.CrashReportIfSupportedOptionName] = [],
+                }),
+                messageBus,
+                outputDevice,
+                new CrashDumpConfiguration { SequenceFileName = sequenceFile });
+
+            await handler.OnTestHostProcessExitedAsync(
+                new TestHostProcessInformation(pid: 123, exitCode: gracefulExit ? 0 : 1, completionMessageReceived: gracefulExit),
+                CancellationToken.None).ConfigureAwait(false);
+
+            Assert.IsTrue(File.Exists(sequenceFile));
+            Assert.AreEqual(sequenceContents, File.ReadAllText(sequenceFile));
+            Assert.IsEmpty(messageBus.Published);
+            Assert.IsEmpty(outputDevice.Displayed);
+        }
+        finally
+        {
+            File.Delete(sequenceFile);
+        }
+    }
+
+    [TestMethod]
     public async Task OnTestHostProcessExitedAsync_CrashHandlingDisabled_DoesNotDeleteSequenceFileOrPublishArtifacts()
     {
         string sequenceFile = Path.GetTempFileName();
