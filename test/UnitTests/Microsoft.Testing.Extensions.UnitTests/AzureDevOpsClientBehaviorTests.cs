@@ -50,6 +50,117 @@ public sealed class AzureDevOpsClientBehaviorTests
     }
 
     [TestMethod]
+    public async Task TestPlanClient_MapsSelectionAndPointResultOperationsToAzureDevOpsProtocol()
+    {
+        using var fixture = new CiReporterFixture();
+        string[] responses =
+        [
+            """{"value":[{"id":7}]}""",
+            """{"value":[{"workItem":{"id":12,"name":"Plan case","workItemFields":[{"Microsoft.VSTS.TCM.AutomationStatus":"Automated"},{"Microsoft.VSTS.TCM.AutomatedTestName":"Tests.Selected"},{"Microsoft.VSTS.TCM.AutomatedTestStorage":"tests.dll"},{"Microsoft.VSTS.TCM.AutomatedTestId":"0b0c3c1e-0e0e-4c3a-8a4d-6e1d1c3b8f10"}]},"pointAssignments":[{"id":31,"configurationId":4}]}]}""",
+            """{"id":73,"plan":{"id":"55"}}""",
+            """{"value":[{"id":101,"testPoint":{"id":31},"testCase":{"id":12},"testCaseRevision":2,"testCaseTitle":"Plan case"}]}""",
+            "{}",
+            "{}",
+        ];
+        int responseIndex = 0;
+        using var handler = new Handler(_ => ReplyAsync(HttpStatusCode.OK, responses[responseIndex++]));
+        using var http = new HttpClient(handler);
+        var client = new AzureDevOpsTestResultsClient(http, fixture.TaskService.Object, fixture.Clock.Object);
+        AzureDevOpsPublishConfiguration configuration = fixture.PublishConfiguration() with
+        {
+            Project = "Team A/B",
+            PipelineReference = new AzureDevOpsPipelineReference("Build", 2, "RunTests", 3, "Test_Linux", 4),
+        };
+        DateTimeOffset sessionStart = CiReporterFixture.Epoch.AddMinutes(-20);
+
+        IReadOnlyList<int> suiteIds = await client.GetTestSuiteIdsAsync(configuration, 55, CancellationToken.None);
+        IReadOnlyList<AzureDevOpsPlanTestCase> testCases = await client.GetSuiteTestCasesAsync(configuration, 55, 7, CancellationToken.None);
+        int runId = await client.CreateTestPlanRunAsync(configuration, 55, [31], sessionStart, CancellationToken.None);
+        IReadOnlyList<AzureDevOpsPlanRunResult> runResults = await client.GetTestRunResultsAsync(configuration, runId, CancellationToken.None);
+        AzureDevOpsPlanRunResult runResult = Assert.ContainsSingle(runResults);
+        var update = new AzureDevOpsPlanResultUpdate(
+            runResult,
+            AzureDevOpsLivePublishingConstants.FailedTestOutcome,
+            123,
+            "assertion failed",
+            "call stack",
+            "Tests.Selected",
+            "tests.dll",
+            "0b0c3c1e-0e0e-4c3a-8a4d-6e1d1c3b8f10");
+        await client.UpdateTestPlanResultsAsync(configuration, runId, [update], CancellationToken.None);
+        await client.UpdateTestRunStateAsync(configuration, runId, AzureDevOpsLivePublishingConstants.CompletedTestRunState, CancellationToken.None);
+
+        Assert.AreSequenceEqual(new[] { 7 }, suiteIds);
+        AzureDevOpsPlanTestCase testCase = Assert.ContainsSingle(testCases);
+        Assert.AreEqual(12, testCase.TestCaseId);
+        Assert.AreEqual("Plan case", testCase.Title);
+        Assert.AreEqual("Automated", testCase.AutomationStatus);
+        Assert.AreEqual("Tests.Selected", testCase.AutomatedTestName);
+        Assert.AreEqual("tests.dll", testCase.AutomatedTestStorage);
+        Assert.AreEqual("0b0c3c1e-0e0e-4c3a-8a4d-6e1d1c3b8f10", testCase.AutomatedTestId);
+        Assert.AreSequenceEqual(new[] { new AzureDevOpsPlanPointAssignment(31, 4) }, testCase.PointAssignments);
+        Assert.AreEqual(73, runId);
+        Assert.AreEqual(new AzureDevOpsPlanRunResult(101, 31, 12, 2, "Plan case"), runResult);
+        Assert.HasCount(6, handler.Requests);
+        Assert.AreSequenceEqual(["GET", "GET", "POST", "GET", "PATCH", "PATCH"], handler.Requests.Select(static request => request.Method).ToArray());
+        Assert.AreSequenceEqual(
+            [
+                "https://ci.invalid/org/Team%20A%2FB/_apis/testplan/Plans/55/Suites?api-version=7.1",
+                "https://ci.invalid/org/Team%20A%2FB/_apis/testplan/Plans/55/Suites/7/TestCase?api-version=7.1",
+                "https://ci.invalid/org/Team%20A%2FB/_apis/test/runs?api-version=7.1",
+                "https://ci.invalid/org/Team%20A%2FB/_apis/test/runs/73/results?$skip=0&$top=1000&api-version=7.1",
+                "https://ci.invalid/org/Team%20A%2FB/_apis/test/runs/73/results?api-version=7.1",
+                "https://ci.invalid/org/Team%20A%2FB/_apis/test/runs/73?api-version=7.1",
+            ],
+            handler.Requests.Select(static request => request.Uri).ToArray());
+
+        using var createPayload = JsonDocument.Parse(handler.Requests[2].Body);
+        Assert.AreEqual("55", createPayload.RootElement.GetProperty("plan").GetProperty("id").GetString());
+        Assert.AreSequenceEqual(new[] { 31 }, createPayload.RootElement.GetProperty("pointIds").EnumerateArray().Select(static pointId => pointId.GetInt32()).ToArray());
+        Assert.AreEqual(123, createPayload.RootElement.GetProperty("build").GetProperty("id").GetInt32());
+        Assert.AreEqual(AzureDevOpsLivePublishingConstants.InProgressTestRunState, createPayload.RootElement.GetProperty("state").GetString());
+        Assert.AreEqual(sessionStart, createPayload.RootElement.GetProperty("startedDate").GetDateTimeOffset());
+        Assert.IsTrue(createPayload.RootElement.TryGetProperty("pipelineReference", out JsonElement pipeline));
+        Assert.AreEqual(123, pipeline.GetProperty("pipelineId").GetInt32());
+        Assert.AreEqual("Build", pipeline.GetProperty("stageReference").GetProperty("stageName").GetString());
+        Assert.AreEqual(2, pipeline.GetProperty("stageReference").GetProperty("attempt").GetInt32());
+        Assert.AreEqual("RunTests", pipeline.GetProperty("phaseReference").GetProperty("phaseName").GetString());
+        Assert.AreEqual(3, pipeline.GetProperty("phaseReference").GetProperty("attempt").GetInt32());
+        Assert.AreEqual("Test_Linux", pipeline.GetProperty("jobReference").GetProperty("jobName").GetString());
+        Assert.AreEqual(4, pipeline.GetProperty("jobReference").GetProperty("attempt").GetInt32());
+
+        using var updatePayload = JsonDocument.Parse(handler.Requests[4].Body);
+        JsonElement resultUpdate = updatePayload.RootElement[0];
+        Assert.AreEqual(101, resultUpdate.GetProperty("id").GetInt32());
+        Assert.AreEqual("31", resultUpdate.GetProperty("testPoint").GetProperty("id").GetString());
+        Assert.AreEqual("12", resultUpdate.GetProperty("testCase").GetProperty("id").GetString());
+        Assert.AreEqual(2, resultUpdate.GetProperty("testCaseRevision").GetInt32());
+        Assert.AreEqual("Completed", resultUpdate.GetProperty("state").GetString());
+        Assert.AreEqual(AzureDevOpsLivePublishingConstants.FailedTestOutcome, resultUpdate.GetProperty("outcome").GetString());
+        Assert.AreEqual(123, resultUpdate.GetProperty("durationInMs").GetInt64());
+        Assert.AreEqual("assertion failed", resultUpdate.GetProperty("errorMessage").GetString());
+        Assert.AreEqual("call stack", resultUpdate.GetProperty("stackTrace").GetString());
+        Assert.AreEqual("Tests.Selected", resultUpdate.GetProperty("automatedTestName").GetString());
+        Assert.AreEqual("tests.dll", resultUpdate.GetProperty("automatedTestStorage").GetString());
+        Assert.AreEqual("0b0c3c1e-0e0e-4c3a-8a4d-6e1d1c3b8f10", resultUpdate.GetProperty("automatedTestId").GetString());
+        Assert.AreEqual("{\"state\":\"Completed\"}", handler.Requests[5].Body);
+    }
+
+    [TestMethod]
+    public async Task CreateTestPlanRun_OmitsPipelineReferenceWhenUnavailable()
+    {
+        using var fixture = new CiReporterFixture();
+        using var handler = new Handler(_ => ReplyAsync(HttpStatusCode.OK, """{"id":73,"plan":{"id":"55"}}"""));
+        using var http = new HttpClient(handler);
+        var client = new AzureDevOpsTestResultsClient(http, fixture.TaskService.Object, fixture.Clock.Object);
+
+        await client.CreateTestPlanRunAsync(fixture.PublishConfiguration(), 55, [31], CiReporterFixture.Epoch, CancellationToken.None);
+
+        using var payload = JsonDocument.Parse(Assert.ContainsSingle(handler.Requests).Body);
+        Assert.IsFalse(payload.RootElement.TryGetProperty("pipelineReference", out _));
+    }
+
+    [TestMethod]
     public async Task UpdateRun_RetriesCompletionPatchAfterTransientFailure()
     {
         using var fixture = new CiReporterFixture();

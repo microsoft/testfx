@@ -37,6 +37,7 @@ public class MSBuildTests_KnownExtensionRegistration : AcceptanceTestBase<NopAss
         testHostResult.AssertOutputContains("--hangdump");
         testHostResult.AssertOutputContains("--publish-azdo-run-name");
         testHostResult.AssertOutputContains("--publish-azdo-test-results");
+        testHostResult.AssertOutputContains("--publish-azdo-test-plan");
         testHostResult.AssertOutputContains("--report-ctrf");
         testHostResult.AssertOutputContains("--report-gh");
         testHostResult.AssertOutputContains("--report-html");

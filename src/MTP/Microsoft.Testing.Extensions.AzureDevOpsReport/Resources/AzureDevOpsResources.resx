@@ -363,6 +363,75 @@
   <data name="PublishAzdoTestResultsOptionDescription" xml:space="preserve">
     <value>Publish test results to an Azure DevOps test run as tests complete. The run is listed in the build's Tests tab once the test session finishes.</value>
   </data>
+  <data name="PublishAzdoTestConfigurationOptionDescription" xml:space="preserve">
+    <value>The required Azure Test Plans configuration identifier whose test points are run and published.</value>
+  </data>
+  <data name="PublishAzdoTestPlanOptionDescription" xml:space="preserve">
+    <value>Run only the automated test cases of the given Azure Test Plans plan identifier and publish their outcomes to the plan's test points. Requires '--publish-azdo-test-results' and '--publish-azdo-test-configuration'.</value>
+    <comment>{Locked="--publish-azdo-test-results"}{Locked="--publish-azdo-test-configuration"}</comment>
+  </data>
+  <data name="PublishAzdoTestSuiteOptionDescription" xml:space="preserve">
+    <value>One or more Azure Test Plans suite identifiers that restrict which suites of the plan are used. By default, all suites of the plan are used.</value>
+  </data>
+  <data name="PublishAzdoTestPlanSubOptionsRequireTestPlan" xml:space="preserve">
+    <value>'--publish-azdo-test-suite' and '--publish-azdo-test-configuration' require '--publish-azdo-test-plan'</value>
+    <comment>{Locked="--publish-azdo-test-suite"}{Locked="--publish-azdo-test-configuration"}{Locked="--publish-azdo-test-plan"}</comment>
+  </data>
+  <data name="PublishAzdoTestPlanRequiresPublishAzdoTestResults" xml:space="preserve">
+    <value>'--publish-azdo-test-plan' requires '--publish-azdo-test-results' to be enabled</value>
+    <comment>{Locked="--publish-azdo-test-plan"}{Locked="--publish-azdo-test-results"}</comment>
+  </data>
+  <data name="PublishAzdoTestPlanRequiresConfiguration" xml:space="preserve">
+    <value>'--publish-azdo-test-plan' requires '--publish-azdo-test-configuration'</value>
+    <comment>{Locked="--publish-azdo-test-plan"}{Locked="--publish-azdo-test-configuration"}</comment>
+  </data>
+  <data name="PublishAzdoTestPlanConflictsWithRetry" xml:space="preserve">
+    <value>'--publish-azdo-test-plan' cannot be combined with '--retry-failed-tests'</value>
+    <comment>{Locked="--publish-azdo-test-plan"}{Locked="--retry-failed-tests"}</comment>
+  </data>
+  <data name="InvalidAzureDevOpsIdentifier" xml:space="preserve">
+    <value>'{0}' is not a valid identifier for option '--{1}'. Specify distinct positive integers.</value>
+    <comment>{0} is the invalid value. {1} is the option name.</comment>
+  </data>
+  <data name="AzureDevOpsTestPlanSelectionFailed" xml:space="preserve">
+    <value>Unable to select tests from Azure Test Plans plan {0}: {1}</value>
+    <comment>{0} is the plan identifier. {1} is the reason.</comment>
+  </data>
+  <data name="AzureDevOpsTestPlanServerModeNotSupported" xml:space="preserve">
+    <value>'--publish-azdo-test-plan' is not supported when the test application runs in server mode.</value>
+    <comment>{Locked="--publish-azdo-test-plan"}</comment>
+  </data>
+  <data name="AzureDevOpsTestPlanPublishFailed" xml:space="preserve">
+    <value>Failed to publish test results to Azure Test Plans plan {0}: {1}</value>
+    <comment>{0} is the plan identifier. {1} is the reason.</comment>
+  </data>
+  <data name="AzureDevOpsTestPlanPublished" xml:space="preserve">
+    <value>Published {0} test point result(s) to Azure Test Plans plan {1} in test run {2}.</value>
+    <comment>{0} is the number of test points. {1} is the plan identifier. {2} is the test run identifier.</comment>
+  </data>
+  <data name="AzureDevOpsTestPlanTestNotExecuted" xml:space="preserve">
+    <value>Automated test '{0}' associated with test case {1} did not run; its test point is published as not executed.</value>
+    <comment>{0} is the automated test name. {1} is the test case identifier.</comment>
+  </data>
+  <data name="AzureDevOpsTestPlanRepeatedContinuationToken" xml:space="preserve">
+    <value>Azure DevOps returned a repeated continuation token while reading Azure Test Plans data.</value>
+  </data>
+  <data name="AzureDevOpsTestPlanUnknownSuite" xml:space="preserve">
+    <value>Test suite {0} does not belong to test plan {1}.</value>
+    <comment>{0} is the suite identifier. {1} is the plan identifier.</comment>
+  </data>
+  <data name="AzureDevOpsTestPlanNoMatchingPoints" xml:space="preserve">
+    <value>No automated test point in the selected suites is associated with test storage '{0}'. Refusing to run tests unfiltered.</value>
+    <comment>{0} is the test storage (module file name).</comment>
+  </data>
+  <data name="AzureDevOpsTestPlanInvalidAutomatedTestId" xml:space="preserve">
+    <value>Test case {0} has a missing or invalid automated test identifier.</value>
+    <comment>{0} is the test case identifier.</comment>
+  </data>
+  <data name="AzureDevOpsTestPlanSelected" xml:space="preserve">
+    <value>Azure Test Plans plan {0}: selected {1} automated test(s) for {2} test point(s).</value>
+    <comment>{0} is the plan identifier. {1} is the number of tests. {2} is the number of test points.</comment>
+  </data>
   <data name="QuarantinedAnnotation" xml:space="preserve">
     <value>[quarantined]</value>
     <comment>{Locked="[quarantined]"}</comment>

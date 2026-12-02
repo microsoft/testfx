@@ -78,7 +78,10 @@ internal sealed class AzureDevOpsCommandLineProvider : CommandLineOptionsProvide
                 new CommandLineOption(AzureDevOpsCommandLineOptions.AzureDevOpsUploadArtifactName, AzureDevOpsResources.UploadArtifactNameOptionDescription, ArgumentArity.ExactlyOne, false),
                 new CommandLineOption(AzureDevOpsCommandLineOptions.AzureDevOpsUploadArtifacts, AzureDevOpsResources.UploadArtifactsOptionDescription, ArgumentArity.ExactlyOne, false),
                 new CommandLineOption(AzureDevOpsCommandLineOptions.PublishAzureDevOpsRunNameOptionName, AzureDevOpsResources.PublishAzdoRunNameOptionDescription, ArgumentArity.ExactlyOne, false),
+                new CommandLineOption(AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestConfigurationOptionName, AzureDevOpsResources.PublishAzdoTestConfigurationOptionDescription, ArgumentArity.ExactlyOne, false),
+                new CommandLineOption(AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestPlanOptionName, AzureDevOpsResources.PublishAzdoTestPlanOptionDescription, ArgumentArity.ExactlyOne, false),
                 new CommandLineOption(AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestResultsOptionName, AzureDevOpsResources.PublishAzdoTestResultsOptionDescription, ArgumentArity.Zero, false),
+                new CommandLineOption(AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestSuiteOptionName, AzureDevOpsResources.PublishAzdoTestSuiteOptionDescription, ArgumentArity.OneOrMore, false),
             ])
     {
     }
@@ -100,6 +103,10 @@ internal sealed class AzureDevOpsCommandLineProvider : CommandLineOptionsProvide
                 => ValidationResult.InvalidTask(string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.InvalidArtifactUploadMode, arguments[0])),
             AzureDevOpsCommandLineOptions.AzureDevOpsUploadArtifactInclude or AzureDevOpsCommandLineOptions.AzureDevOpsUploadArtifactExclude
                 => ValidateGlobPatternsAsync(arguments),
+            AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestPlanOptionName
+                or AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestSuiteOptionName
+                or AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestConfigurationOptionName
+                => ValidatePositiveIdentifiersAsync(commandOption.Name, arguments),
             _ => ValidationResult.ValidTask,
         };
 
@@ -179,9 +186,52 @@ internal sealed class AzureDevOpsCommandLineProvider : CommandLineOptionsProvide
             errorMessage = AzureDevOpsResources.PublishAzdoRunNameRequiresPublishAzdoTestResults;
         }
 
+        errorMessage ??= ValidateTestPlanOptions(commandLineOptions);
+
         return errorMessage is null
             ? ValidationResult.ValidTask
             : ValidationResult.InvalidTask(errorMessage);
+    }
+
+    private static string? ValidateTestPlanOptions(ICommandLineOptions commandLineOptions)
+    {
+        bool isPlanSet = commandLineOptions.IsOptionSet(AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestPlanOptionName);
+        if (!isPlanSet)
+        {
+            return commandLineOptions.IsOptionSet(AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestSuiteOptionName)
+                || commandLineOptions.IsOptionSet(AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestConfigurationOptionName)
+                ? AzureDevOpsResources.PublishAzdoTestPlanSubOptionsRequireTestPlan
+                : null;
+        }
+
+        if (!commandLineOptions.IsOptionSet(AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestResultsOptionName))
+        {
+            return AzureDevOpsResources.PublishAzdoTestPlanRequiresPublishAzdoTestResults;
+        }
+
+        if (!commandLineOptions.IsOptionSet(AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestConfigurationOptionName))
+        {
+            return AzureDevOpsResources.PublishAzdoTestPlanRequiresConfiguration;
+        }
+
+        // The Retry extension is not referenced by this assembly, so its option is matched by name.
+        return commandLineOptions.IsOptionSet(AzureDevOpsCommandLineOptions.RetryFailedTestsOptionName)
+            ? AzureDevOpsResources.PublishAzdoTestPlanConflictsWithRetry
+            : null;
+    }
+
+    private static Task<ValidationResult> ValidatePositiveIdentifiersAsync(string optionName, string[] arguments)
+    {
+        HashSet<int> identifiers = [];
+        foreach (string argument in arguments)
+        {
+            if (!AzureDevOpsTestPlanSelectionOptions.TryParseIdentifier(argument, out int identifier) || !identifiers.Add(identifier))
+            {
+                return ValidationResult.InvalidTask(string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.InvalidAzureDevOpsIdentifier, argument, optionName));
+            }
+        }
+
+        return ValidationResult.ValidTask;
     }
 
     private static bool HasArtifactUploadConfiguration(ICommandLineOptions commandLineOptions)

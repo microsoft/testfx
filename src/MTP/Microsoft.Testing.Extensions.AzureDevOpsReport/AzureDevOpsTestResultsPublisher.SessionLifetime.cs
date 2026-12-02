@@ -247,7 +247,9 @@ internal sealed partial class AzureDevOpsTestResultsPublisher
     // configuration can be reported to the user in OnTestSessionStartingAsync. Silently disabling the
     // extension here would leave users with no test run and no explanation for why.
     public Task<bool> IsEnabledAsync()
-        => Task.FromResult(_commandLineOptions.IsOptionSet(AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestResultsOptionName));
+        // In Test Plan mode, results are published to the plan's points by AzureDevOpsTestPlanPublisher instead.
+        => Task.FromResult(_commandLineOptions.IsOptionSet(AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestResultsOptionName)
+            && !_commandLineOptions.IsOptionSet(AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestPlanOptionName));
 
     public void Dispose()
     {
