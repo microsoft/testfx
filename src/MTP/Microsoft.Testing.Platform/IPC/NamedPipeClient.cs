@@ -17,11 +17,11 @@ namespace Microsoft.Testing.Platform.IPC;
 #endif
 internal sealed class NamedPipeClient : NamedPipeConnectionBase, IClient
 {
-    private const PipeOptions AsyncCurrentUserPipeOptions = PipeOptions.Asynchronous
 #if NET
-        | PipeOptions.CurrentUserOnly
+    private const PipeOptions AsyncCurrentUserPipeOptions = PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly;
+#else
+    private static readonly PipeOptions AsyncCurrentUserPipeOptions = PipeOptions.Asynchronous | NamedPipeServerSecurity.CurrentUserOnlyPipeOptionIfSupported;
 #endif
-        ;
 
     private readonly NamedPipeClientStream _namedPipeClientStream;
     private readonly SemaphoreSlim _lock = new(1, 1);
@@ -83,8 +83,29 @@ internal sealed class NamedPipeClient : NamedPipeConnectionBase, IClient
         => Volatile.Write(ref _exitProcessOnConnectionLoss, false);
 
     public async Task ConnectAsync(CancellationToken cancellationToken)
+    {
         // Stryker disable once Boolean: continuation scheduling does not change connection completion.
-        => await _namedPipeClientStream.ConnectAsync(cancellationToken).ConfigureAwait(false);
+        await _namedPipeClientStream.ConnectAsync(cancellationToken).ConfigureAwait(false);
+
+#if !NET
+        // .NET validates the pipe owner itself when PipeOptions.CurrentUserOnly is passed. .NET Framework has
+        // no such option, so refuse to talk to a pipe that another identity created. AppContainer-local pipes
+        // are owned by the controller outside the container and are protected by their DACL instead.
+        if (NamedPipeServerSecurity.RequiresManualCurrentUserOnlyEnforcement
+            && !PipeName.StartsWith(NamedPipeServerSecurity.SandboxedApplicationPipeNamePrefix, StringComparison.Ordinal))
+        {
+            try
+            {
+                NamedPipeServerSecurity.EnsurePipeIsOwnedByCurrentUser(_namedPipeClientStream.SafePipeHandle, PipeName);
+            }
+            catch
+            {
+                _namedPipeClientStream.Dispose();
+                throw;
+            }
+        }
+#endif
+    }
 
     public async Task<TResponse> RequestReplyAsync<TRequest, TResponse>(TRequest request, CancellationToken cancellationToken)
        where TRequest : IRequest
