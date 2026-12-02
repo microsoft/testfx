@@ -59,6 +59,12 @@ Stryker's `test-case-filter` is not honored by its MTP runner, and tolerating
 initial failures is not an option (Stryker 5.0.0 reports the run as more than
 50% failing).
 
+Stryker keeps each test host alive across mutants. On Linux, glibc's dynamic
+mmap threshold can retain the large native buffers that Roslyn metadata references
+allocate. Source-generation hosts then grew past 10 GB and exhausted the runner.
+The workflow sets `MALLOC_MMAP_THRESHOLD_=131072` on the Stryker step. Set the
+same variable when reproducing a Linux mutation run locally.
+
 ## Projects without a referencing test project
 
 Stryker mutates a project only when a selected test project references it.

@@ -91,6 +91,25 @@ Cancellation must not be reported as successful coverage.
   Reproduced locally by launching the exact test DLL; only Desktop runtime 12
   was present. Install the matching Desktop runtime pinned by `global.json`'s
   core-runtime version for this module only, without modifying global runtimes.
+- Source generation's exit 143 recurred in runs 46865178551 and 46884629627
+  about 3.5 minutes into testing, followed by the runner shutdown signal: the
+  hosted VM ran out of memory, not a test failure. A Linux container (Ubuntu
+  24.04, 16 GB, 4 CPUs, same source, pinned Stryker, default concurrency)
+  reproduced it. Long-lived MTP test hosts grew from 2.3 GB to 7-10.7 GB RSS.
+  The cgroup OOM-killed hosts seven times, and Stryker logged six crashed
+  servers and six timeouts. A gcdump showed only about 18 MB of live managed
+  heap, while RSS was about 99% anonymous memory and stayed after a forced GC.
+  The tests repeatedly create Roslyn metadata references over framework
+  assemblies, whose images are read into native memory. glibc's dynamic mmap
+  threshold then keeps those freed multi-MB blocks in heap arenas. Windows
+  (concurrency 2) showed no growth.
+  Setting `MALLOC_MMAP_THRESHOLD_=131072` on the Stryker step alone, the same
+  container completed the whole module with exit 0. All 1,309 mutants were
+  tested in 74.6 minutes: 1,308 were killed and one survived (score 99.92%).
+  There were zero OOM kills, crashed servers or timeouts. Host RSS peaked at
+  4.2 GB and the cgroup at 8.2 GB.
+  The variable is inherited by the test hosts, ignored on Windows, and changes
+  no mutants, filters or test selection.
 
 ## Alternatives and decision
 
