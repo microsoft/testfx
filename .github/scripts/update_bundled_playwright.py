@@ -7,18 +7,19 @@ but drops the change at PR-assembly time for this specific package (see
 https://github.com/microsoft/testfx/issues/9362). This script replaces that
 one Dependabot flow.
 
-It looks up the latest STABLE Microsoft.Playwright.MSTest.v4 on nuget.org and,
-when newer than what the repo bundles, rewrites BOTH coupled values in
-Directory.Packages.props so they stay in sync (the _ValidateBundledSdkFeatureVersions
-target fails the build otherwise):
+It looks up the latest STABLE Microsoft.Playwright.MSTest.v4 on nuget.org whose
+version and direct Playwright dependencies are also available on the dotnet-public
+feed used by acceptance tests. When newer than what the repo bundles, it rewrites
+BOTH coupled values in Directory.Packages.props so they stay in sync (the
+_ValidateBundledSdkFeatureVersions target fails the build otherwise):
 
   * the <MicrosoftPlaywrightVersion> property (consumed by the build / baked into
     the shipped SDK template), and
   * the literal <PackageVersion Include="Microsoft.Playwright.MSTest.v4" ...>.
 
 Modes:
-  update   Query nuget.org and rewrite Directory.Packages.props if a newer
-           stable version exists. Emits changed/old/new to $GITHUB_OUTPUT.
+  update   Query both feeds and rewrite Directory.Packages.props if a newer
+           shared stable version exists. Emits changed/old/new to $GITHUB_OUTPUT.
   check    Validate the two coupled values are present and in sync (used by the
            workflow's pull_request self-test; no network, no writes).
 """
@@ -36,6 +37,16 @@ PACKAGE_ID = "Microsoft.Playwright.MSTest.v4"
 FLAT_CONTAINER = (
     "https://api.nuget.org/v3-flatcontainer/"
     "microsoft.playwright.mstest.v4/index.json"
+)
+DOTNET_PUBLIC_FLAT_CONTAINER = (
+    "https://pkgs.dev.azure.com/dnceng/public/_packaging/dotnet-public/"
+    "nuget/v3/flat2/"
+)
+# The Playwright wrapper and its direct Playwright dependencies ship together.
+DOTNET_PUBLIC_PACKAGES = (
+    "microsoft.playwright.mstest.v4",
+    "microsoft.playwright.testadapter",
+    "microsoft.playwright",
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -63,13 +74,21 @@ def _stable_tuple(version: str) -> tuple[int, ...] | None:
 def latest_stable_version() -> str:
     with urllib.request.urlopen(FLAT_CONTAINER, timeout=60) as response:
         payload = json.load(response)
+    ci_versions = set(payload.get("versions", []))
+    for package in DOTNET_PUBLIC_PACKAGES:
+        url = f"{DOTNET_PUBLIC_FLAT_CONTAINER}{package}/index.json"
+        with urllib.request.urlopen(url, timeout=60) as response:
+            ci_versions.intersection_update(json.load(response).get("versions", []))
     candidates = []
-    for version in payload.get("versions", []):
+    for version in ci_versions:
         key = _stable_tuple(version)
         if key is not None:
             candidates.append((key, version))
     if not candidates:
-        raise RuntimeError(f"No stable versions found for {PACKAGE_ID}.")
+        raise RuntimeError(
+            f"No shared stable version found for {PACKAGE_ID} and its Playwright dependencies "
+            "on nuget.org and dotnet-public."
+        )
     candidates.sort(key=lambda item: item[0])
     return candidates[-1][1]
 
@@ -123,7 +142,7 @@ def cmd_update() -> int:
     current = current_property
     latest = latest_stable_version()
     print(f"Current bundled Playwright: {current}")
-    print(f"Latest stable on nuget.org: {latest}")
+    print(f"Latest stable with Playwright dependencies available on dotnet-public: {latest}")
 
     if _stable_tuple(latest) <= _stable_tuple(current):
         print("Already up to date; nothing to do.")
