@@ -64,7 +64,15 @@ internal sealed class FileSystem : IFileSystem
                 : new IOException(message, unchecked((int)0x80070000) | error);
         }
 
-        return new FileStream(handle, FileAccess.Write);
+        try
+        {
+            return new FileStream(handle, FileAccess.Write);
+        }
+        catch
+        {
+            handle.Dispose();
+            throw;
+        }
     }
 
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
