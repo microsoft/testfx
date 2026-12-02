@@ -65,6 +65,15 @@ allocate. Source-generation hosts then grew past 10 GB and exhausted the runner.
 The workflow sets `MALLOC_MMAP_THRESHOLD_=131072` on the Stryker step. Set the
 same variable when reproducing a Linux mutation run locally.
 
+## Coverage analysis
+
+Modules may set `coverageAnalysis` (`off`, `all`, `perTest` or
+`perTestInIsolation`) to override Stryker's `coverage-analysis` setting for
+that module only. Stryker's reused-process `perTest` capture can stall on
+10-second coverage relay timeouts for large MTP suites; `perTestInIsolation`
+restarts the test host per test and avoids the relay. Platform core and the
+ServerMode client use it.
+
 ## Projects without a referencing test project
 
 Stryker mutates a project only when a selected test project references it.

@@ -48,6 +48,7 @@
       "testProjects": [
         "test/UnitTests/Microsoft.Testing.Platform.ServerMode.Client.Sources.UnitTests/Microsoft.Testing.Platform.ServerMode.Client.Sources.UnitTests.csproj"
       ],
+              "coverageAnalysis": "perTestInIsolation",
       "shardCount": 4,
       "timeoutMinutes": 360,
       "enabled": true,
@@ -339,6 +340,7 @@
         "test/UnitTests/MSTest.SelfRealExamples.UnitTests/MSTest.SelfRealExamples.UnitTests.csproj"
       ],
       "targetFramework": "net10.0",
+      "coverageAnalysis": "perTestInIsolation",
       "shardCount": 8,
       "timeoutMinutes": 360,
       "enabled": true,
