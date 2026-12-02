@@ -160,6 +160,147 @@ public sealed class JUnitReportMergerTests
     }
 
     [TestMethod]
+    public void MergeRetryAttempts_RecomputesFinalOutcomeCountersAcrossSuites()
+    {
+        XDocument firstAttempt = BuildReport(suites:
+        [
+            Suite(
+                "First",
+                tests: 99,
+                failures: 91,
+                errors: 92,
+                skipped: 93,
+                time: 99,
+                testCases:
+                [
+                    TestCase("Failure"),
+                    TestCase("Error"),
+                    TestCase("Skipped", time: 0.3, outcomeElement: new XElement("skipped")),
+                    TestCase("Recovered", outcomeElement: new XElement("failure")),
+                ]),
+            Suite(
+                "Second",
+                tests: 88,
+                failures: 81,
+                errors: 82,
+                skipped: 83,
+                time: 88,
+                testCases:
+                [
+                    TestCase("Failure", time: 0.5, outcomeElement: new XElement("failure")),
+                    TestCase("Error", time: 0.6, outcomeElement: new XElement("error")),
+                    TestCase("Skipped", time: 0.7, outcomeElement: new XElement("skipped")),
+                    TestCase("Passed", time: 0.8),
+                ]),
+        ]);
+        XElement finalFailure = TestCase("Failure", time: 0.1, outcomeElement: new XElement("failure"));
+        finalFailure.Add(new XElement("failure"), new XElement("system-out", "failure details"));
+        XElement finalError = TestCase("Error", time: 0.2, outcomeElement: new XElement("error"));
+        finalError.Add(new XElement("error"), new XElement("system-err", "error details"));
+        XDocument secondAttempt = BuildReport(suites:
+        [
+            Suite("First", testCases: [finalFailure, finalError, TestCase("Recovered", time: 0.4)]),
+        ]);
+
+        XElement root = JUnitReportMerger.Merge(
+            [firstAttempt, secondAttempt],
+            "retry-run",
+            JUnitMergeMode.CollapseRetryAttempts).Root!;
+
+        Assert.AreEqual("retry-run", (string?)root.Attribute("name"));
+        Assert.AreEqual("8", (string?)root.Attribute("tests"));
+        Assert.AreEqual("2", (string?)root.Attribute("failures"));
+        Assert.AreEqual("2", (string?)root.Attribute("errors"));
+        Assert.AreEqual("2", (string?)root.Attribute("skipped"));
+        Assert.AreEqual("3.600", (string?)root.Attribute("time"));
+        Assert.AreSequenceEqual(
+            [("First", "0", "4", "1", "1", "1", "1.000"), ("Second", "1", "4", "1", "1", "1", "2.600")],
+            root.Elements("testsuite").Select(suite => (
+                (string?)suite.Attribute("name"),
+                (string?)suite.Attribute("id"),
+                (string?)suite.Attribute("tests"),
+                (string?)suite.Attribute("failures"),
+                (string?)suite.Attribute("errors"),
+                (string?)suite.Attribute("skipped"),
+                (string?)suite.Attribute("time"))));
+        Assert.AreSequenceEqual(
+            [
+                ("First", "Failure", "0.100", "failure,failure,system-out"),
+                ("First", "Error", "0.200", "error,error,system-err"),
+                ("First", "Skipped", "0.300", "skipped"),
+                ("First", "Recovered", "0.400", string.Empty),
+                ("Second", "Failure", "0.500", "failure"),
+                ("Second", "Error", "0.600", "error"),
+                ("Second", "Skipped", "0.700", "skipped"),
+                ("Second", "Passed", "0.800", string.Empty),
+            ],
+            root.Elements("testsuite").SelectMany(suite => suite.Elements("testcase").Select(testCase => (
+                (string?)suite.Attribute("name"),
+                (string?)testCase.Attribute("name"),
+                (string?)testCase.Attribute("time"),
+                string.Join(",", testCase.Elements().Select(element => element.Name.LocalName))))));
+    }
+
+    [TestMethod]
+    public void MergeRetryAttempts_UsesEarliestValidTimestampInUtc()
+    {
+        var firstAttempt = XDocument.Parse(
+            """
+            <testsuites timestamp="1990-01-01T00:00:00Z">
+              <testsuite name="Suite" timestamp="2025-02-03T10:00:00+02:00">
+                <testcase name="Test" />
+              </testsuite>
+            </testsuites>
+            """);
+        var secondAttempt = XDocument.Parse(
+            """
+            <testsuites>
+              <testsuite name="Suite" timestamp="2025-02-03T08:30:00+01:00">
+                <testcase name="Test" />
+              </testsuite>
+              <testsuite name="Later" timestamp="2025-02-03T07:45:00Z" />
+              <testsuite name="Invalid" timestamp="not-a-timestamp" />
+              <testsuite name="Missing" />
+            </testsuites>
+            """);
+
+        XElement root = JUnitReportMerger.Merge(
+            [firstAttempt, secondAttempt],
+            "run",
+            JUnitMergeMode.CollapseRetryAttempts).Root!;
+
+        Assert.AreEqual("2025-02-03T07:30:00.000", (string?)root.Attribute("timestamp"));
+        Assert.AreSequenceEqual(
+            ["Suite", "Later", "Invalid", "Missing"],
+            root.Elements("testsuite").Select(suite => (string?)suite.Attribute("name")));
+        Assert.AreEqual("1", (string?)root.Attribute("tests"));
+    }
+
+    [TestMethod]
+    public void MergeRetryAttempts_WithoutValidTimestamps_OmitsRootTimestamp()
+    {
+        var report = XDocument.Parse(
+            """
+            <testsuites timestamp="2025-02-03T00:00:00Z">
+              <testsuite name="Missing">
+                <testcase name="Test" />
+              </testsuite>
+              <testsuite name="Empty" timestamp="" />
+              <testsuite name="Invalid" timestamp="not-a-timestamp" />
+            </testsuites>
+            """);
+
+        XElement root = JUnitReportMerger.Merge([report], "run", JUnitMergeMode.CollapseRetryAttempts).Root!;
+
+        Assert.IsNull(root.Attribute("timestamp"));
+        Assert.AreSequenceEqual(
+            ["Missing", "Empty", "Invalid"],
+            root.Elements("testsuite").Select(suite => (string?)suite.Attribute("name")));
+        Assert.AreEqual("1", (string?)root.Attribute("tests"));
+        Assert.AreEqual("Test", (string?)root.Element("testsuite")!.Element("testcase")!.Attribute("name"));
+    }
+
+    [TestMethod]
     public void MergeRetryAttempts_UsesStableIdentityWhenDuplicateSuffixDisappears()
     {
         XDocument firstAttempt = BuildReport(suites:
