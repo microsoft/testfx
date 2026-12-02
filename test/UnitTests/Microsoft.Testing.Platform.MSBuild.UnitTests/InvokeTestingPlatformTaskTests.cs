@@ -94,7 +94,6 @@ public sealed class InvokeTestingPlatformTaskTests
     }
 
     [TestMethod]
-    [OSCondition(OperatingSystems.Linux | OperatingSystems.OSX)]
     [DataRow(false)]
     [DataRow(true)]
     public void FileSystem_CreateNew_SymbolicLinkIsNotFollowed(bool targetExists)
@@ -108,7 +107,7 @@ public sealed class InvokeTestingPlatformTaskTests
             File.WriteAllText(target, original);
         }
 
-        File.CreateSymbolicLink(path, target);
+        CreateSymbolicLinkOrSkip(path, target);
         FileSystem fileSystem = new();
 
         Assert.ThrowsExactly<IOException>(() =>
@@ -338,7 +337,6 @@ public sealed class InvokeTestingPlatformTaskTests
     }
 
     [TestMethod]
-    [OSCondition(OperatingSystems.Linux | OperatingSystems.OSX)]
     [DataRow(false)]
     [DataRow(true)]
     public void Execute_ExistingLogSymbolicLinkDoesNotCorruptTarget(bool targetExists)
@@ -354,7 +352,7 @@ public sealed class InvokeTestingPlatformTaskTests
             File.WriteAllText(target, original);
         }
 
-        File.CreateSymbolicLink(logPath, target);
+        CreateSymbolicLinkOrSkip(logPath, target);
         using TestableInvokeTestingPlatformTask task = fixture.CreateTask(new FileSystem());
         task.TestArchitecture = new TaskItem("x64");
         task.SimulatedExitCode = 0;
@@ -497,6 +495,18 @@ public sealed class InvokeTestingPlatformTaskTests
         Assert.AreEqual("5", summary.ExtendedMetadata["skipped"]);
         Assert.AreEqual("3", summary.ExtendedMetadata["failed"]);
         Assert.AreEqual("1s 234ms", summary.ExtendedMetadata["duration"]);
+    }
+
+    private static void CreateSymbolicLinkOrSkip(string path, string target)
+    {
+        try
+        {
+            File.CreateSymbolicLink(path, target);
+        }
+        catch (Exception ex) when (OperatingSystem.IsWindows() && ex is IOException or UnauthorizedAccessException)
+        {
+            Assert.Inconclusive($"Creating a symbolic link on Windows requires Developer Mode or the symbolic link privilege: {ex.Message}");
+        }
     }
 
     private static TestableInvokeTestingPlatformTask CreateSimulatedTask(AppHostTaskFixture fixture, StubFileSystem fileSystem)
