@@ -179,11 +179,13 @@ try {
         'NetStandardAssembly_EnforcesCurrentUserOnlyOnServerAndClient'
     )
     $pipeFilter = ($pipeTests | ForEach-Object { "FullyQualifiedName=Microsoft.Testing.Platform.UnitTests.NamedPipeServerSecurityTests.$_" }) -join '|'
+    $pipeArguments = Join-Path $directory 'pipe-current-user-tests.rsp'
+    @('--filter', $pipeFilter) | Set-Content -LiteralPath $pipeArguments -Encoding utf8
     $pipeStart = [DateTime]::UtcNow
     try {
         Invoke-BazelStep 'pipe-current-user-tests' @(
             'test', '//:platform_tests', '--jobs=2', '--nocache_test_results', '--noshow_progress', '--show_result=0',
-            '--test_arg=--filter', "--test_arg=`"$pipeFilter`"", "--test_env=TESTFX_MTP_NETSTANDARD_PATH=$netstandardPlatform"
+            "--test_arg=@$pipeArguments", "--test_env=TESTFX_MTP_NETSTANDARD_PATH=$netstandardPlatform"
         )
     }
     finally {
