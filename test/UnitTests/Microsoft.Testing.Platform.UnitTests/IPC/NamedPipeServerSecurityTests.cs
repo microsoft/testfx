@@ -5,8 +5,14 @@
 
 using System.ComponentModel;
 using System.IO.Pipes;
+using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Security.Principal;
+
+#if NET
+using System.Runtime.Loader;
+#endif
 
 using Microsoft.Testing.Platform.Helpers;
 using Microsoft.Testing.Platform.IPC;
@@ -499,6 +505,86 @@ public sealed class NamedPipeServerSecurityTests
         NamedPipeServerSecurity.EnsurePipeIsOwnedBy(client.SafePipeHandle, pipeName, ownerSid);
         string otherOwnerSid = string.Equals(ownerSid, LocalSystemSid, StringComparison.OrdinalIgnoreCase) ? EveryoneSid : LocalSystemSid;
         Assert.ThrowsExactly<UnauthorizedAccessException>(() => NamedPipeServerSecurity.EnsurePipeIsOwnedBy(client.SafePipeHandle, pipeName, otherOwnerSid));
+    }
+
+    [TestMethod]
+    [OSCondition(OperatingSystems.Windows)]
+    [SupportedOSPlatform("windows")]
+    public async Task NetStandardAssembly_EnforcesCurrentUserOnlyOnServerAndClient()
+    {
+        string? assemblyPath = Environment.GetEnvironmentVariable("TESTFX_MTP_NETSTANDARD_PATH");
+        if (assemblyPath is null)
+        {
+            Assert.Inconclusive("Set TESTFX_MTP_NETSTANDARD_PATH to the built netstandard2.0 platform assembly. Windows CI requires this case to pass.");
+        }
+
+        assemblyPath = Path.GetFullPath(assemblyPath);
+#if NET
+        // The test host already loaded the modern platform. Do not let assembly unification substitute it.
+        var context = new AssemblyLoadContext(nameof(NetStandardAssembly_EnforcesCurrentUserOnlyOnServerAndClient), isCollectible: true);
+        try
+        {
+            Assembly assembly = context.LoadFromAssemblyPath(assemblyPath);
+            Assert.AreEqual(assemblyPath, assembly.Location, ignoreCase: true);
+            await VerifyNetStandardPipesAsync(assembly);
+        }
+        finally
+        {
+            context.Unload();
+        }
+#else
+        var assembly = Assembly.LoadFile(assemblyPath);
+        Assert.AreEqual(assemblyPath, assembly.Location, ignoreCase: true);
+        await VerifyNetStandardPipesAsync(assembly);
+#endif
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static async Task VerifyNetStandardPipesAsync(Assembly assembly)
+    {
+        Assert.AreEqual(".NETStandard,Version=v2.0", assembly.GetCustomAttribute<TargetFrameworkAttribute>()!.FrameworkName);
+
+        Type serverType = assembly.GetType(typeof(NamedPipeServer).FullName!, throwOnError: true)!;
+        Type clientType = assembly.GetType(typeof(NamedPipeClient).FullName!, throwOnError: true)!;
+        MethodInfo createServer = serverType.GetMethod("CreateServerStream", BindingFlags.Static | BindingFlags.NonPublic)!;
+        MethodInfo connectClient = clientType.GetMethod(nameof(NamedPipeClient.ConnectAsync))!;
+        PropertyInfo isConnected = clientType.GetProperty(nameof(NamedPipeClient.IsConnected))!;
+        using var identity = WindowsIdentity.GetCurrent();
+        string ownerSid = identity.Owner!.Value;
+
+        string pipeName = $"testingplatform.pipe.test.{Guid.NewGuid():N}";
+        using (var server = (NamedPipeServerStream)createServer.Invoke(null, [pipeName, 1, null])!)
+        {
+            string sddl = WindowsSecurity.GetSecurityDescriptorSddl(server.SafePipeHandle);
+            Assert.AreEqual(1, CountAces(sddl), $"Unexpected security descriptor '{sddl}'.");
+            Assert.IsTrue(WindowsSecurity.IsAccessGranted(sddl, ownerSid, NamedPipeServerSecurity.PipeAccessRightsFullControl));
+            Assert.IsFalse(WindowsSecurity.IsAccessGranted(sddl, EveryoneSid, NamedPipeServerSecurity.PipeAccessRightsReadWriteSynchronize));
+
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            using var client = (IDisposable)Activator.CreateInstance(clientType, [pipeName])!;
+            await (Task)connectClient.Invoke(client, [timeout.Token])!;
+            await server.WaitForConnectionAsync(timeout.Token);
+            Assert.IsTrue((bool)isConnected.GetValue(client)!);
+            Assert.IsTrue(server.IsConnected);
+        }
+
+        // An elevated CI token can assign its user SID even when Administrators is the default owner.
+        // This exercises a real different-owner pipe without provisioning accounts or changing tokens.
+        const string BuiltinAdministratorsSid = "S-1-5-32-544";
+        string otherOwnerSid = string.Equals(ownerSid, BuiltinAdministratorsSid, StringComparison.OrdinalIgnoreCase)
+            ? identity.User!.Value
+            : BuiltinAdministratorsSid;
+        Assert.AreNotEqual(ownerSid, otherOwnerSid, ignoreCase: true);
+
+        pipeName = $"testingplatform.pipe.test.{Guid.NewGuid():N}";
+        using NamedPipeServerStream otherServer = NamedPipeServerSecurity.CreateServerStreamWithExplicitSecurityDescriptor(
+            pipeName, 1, $"O:{otherOwnerSid}G:{otherOwnerSid}D:P(A;;FA;;;WD)");
+        Assert.AreEqual(otherOwnerSid, NamedPipeServerSecurity.GetPipeOwnerSid(otherServer.SafePipeHandle), ignoreCase: true);
+        using var rejectionTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var otherClient = (IDisposable)Activator.CreateInstance(clientType, [pipeName])!;
+        await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(
+            () => (Task)connectClient.Invoke(otherClient, [rejectionTimeout.Token])!);
+        Assert.IsFalse((bool)isConnected.GetValue(otherClient)!);
     }
 
     /// <summary>

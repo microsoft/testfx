@@ -18,6 +18,27 @@ parameters:
   - run
 
 steps:
+# Keep the required pipe cases independent of affected-test selection and reject prerequisite skips.
+- pwsh: |
+    $env:TESTFX_MTP_NETSTANDARD_PATH = "$(Build.SourcesDirectory)\artifacts\bin\Microsoft.Testing.Platform\$(_BuildConfig)\netstandard2.0\Microsoft.Testing.Platform.dll"
+    Get-FileHash -LiteralPath $env:TESTFX_MTP_NETSTANDARD_PATH -Algorithm SHA256 | Format-List
+    $names = @(
+      'NamedPipeServer_WithoutAuthorizedIdentities_GrantsOnlyTheCurrentUser',
+      'NamedPipeClient_RefusesAPipeOwnedByAnotherIdentity',
+      'EnsurePipeIsOwnedBy_AcceptsTheOwnerAndRejectsAnyOtherIdentity',
+      'NetStandardAssembly_EnforcesCurrentUserOnlyOnServerAndClient'
+    )
+    $filter = ($names | ForEach-Object { "FullyQualifiedName=Microsoft.Testing.Platform.UnitTests.NamedPipeServerSecurityTests.$_" }) -join '|'
+    $results = Join-Path "$(Build.SourcesDirectory)\artifacts\TestResults\$(_BuildConfig)\PipeCurrentUser" ([Guid]::NewGuid().ToString('N'))
+    foreach ($framework in @('net462', 'net10.0')) {
+      $hostPath = "$(Build.SourcesDirectory)\artifacts\bin\Microsoft.Testing.Platform.UnitTests\$(_BuildConfig)\$framework\Microsoft.Testing.Platform.UnitTests.exe"
+      & $hostPath --filter $filter --report-trx --results-directory $results --report-trx-filename "$framework.trx"
+      if ($LASTEXITCODE -ne 0) { throw "Current-user pipe tests failed on $framework (exit $LASTEXITCODE)." }
+      & .\eng\verify-pipe-current-user-tests.ps1 -TrxPath (Join-Path $results "$framework.trx")
+    }
+  displayName: Verify MTP current-user pipes on .NET Framework and .NET
+  condition: and(succeeded(), eq(variables._BuildConfig, 'Release'), ne(variables._XmlDocsOnly, 'true'), ne(variables._CollectAffectedTests, 'true'))
+
 - pwsh: ./eng/validate-code-coverage-settings.ps1 -Configuration $(_BuildConfig)
   displayName: Validate generated coverage settings
   condition: and(succeeded(), eq(variables._BuildConfig, 'Release'), ne(variables._XmlDocsOnly, 'true'))
