@@ -183,7 +183,7 @@ try {
     try {
         Invoke-BazelStep 'pipe-current-user-tests' @(
             'test', '//:platform_tests', '--jobs=2', '--nocache_test_results', '--noshow_progress', '--show_result=0',
-            '--test_arg=--filter', "--test_arg=$pipeFilter", "--test_env=TESTFX_MTP_NETSTANDARD_PATH=$netstandardPlatform"
+            '--test_arg=--filter', "--test_arg=`"$pipeFilter`"", "--test_env=TESTFX_MTP_NETSTANDARD_PATH=$netstandardPlatform"
         )
     }
     finally {
