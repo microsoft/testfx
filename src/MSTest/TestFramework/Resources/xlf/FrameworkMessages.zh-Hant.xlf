@@ -748,10 +748,10 @@ Actual: {2}</source>
       or the member may be private and defined on a base class. If the latter is true, you need to pass the type
       that defines the member into PrivateObject's constructor.
     </source>
-        <target state="new">
-      The member specified ({0}) could not be found. You might need to regenerate your private accessor,
-      or the member may be private and defined on a base class. If the latter is true, you need to pass the type
-      that defines the member into PrivateObject's constructor.
+        <target state="translated">
+      找不到所指定的成員 ({0})。您可能必須重新產生私用存取子，
+      或者該成員可能為私用，並且定義在基底類別上。如果是後者為 true，
+      您必須將定義該成員的類型傳遞至 PrivateObject 的建構函式。
     </target>
         <note>{0} is the member name. Do not localize the C# keyword {Locked="true"} or the type name {Locked="PrivateObject"}.</note>
       </trans-unit>
@@ -761,10 +761,10 @@ Actual: {2}</source>
       or the member may be private and defined on a base class. If the latter is true, you need to pass the type
       that defines the member into PrivateObject's constructor.
     </source>
-        <target state="new">
-      The constructor with the specified signature could not be found. You might need to regenerate your private accessor,
-      or the member may be private and defined on a base class. If the latter is true, you need to pass the type
-      that defines the member into PrivateObject's constructor.
+        <target state="translated">
+      找不到具有所指定簽章的建構函式。您可能必須重新產生私用存取子，
+      或者該成員可能為私用，並且定義在基底類別上。如果是後者為 true，
+      您必須將定義該成員的類型傳遞至 PrivateObject 的建構函式。
     </target>
         <note>Do not localize the C# keyword {Locked="true"} or the type name {Locked="PrivateObject"}.</note>
       </trans-unit>
