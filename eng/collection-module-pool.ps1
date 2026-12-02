@@ -37,11 +37,14 @@ function Get-CollectionModuleConcurrency {
     }
 }
 
-# Oversized maps fail collection or exceed Azure DevOps artifact upload limits.
-# These module/TFM maps exceeded the collector limit or had their upload rejected in CI.
+# Keep module/TFM maps without successful v4 collection and publication evidence out of
+# collection. The 512-MiB serialized-map limit does not address artifact-upload failures.
 # Without a shard, PR selection conservatively runs all tests. See docs/affected-test-selection.md.
 $script:CollectionMapSizeExclusions = @(
-    [pscustomobject]@{ Project = "MSTestAdapter.PlatformServices.UnitTests"; Frameworks = @("net462", "net48", "net10.0", "net10.0-windows10.0.18362.0", "net11.0") }
+    [pscustomobject]@{
+        Project = "MSTestAdapter.PlatformServices.UnitTests"
+        Frameworks = @("net462", "net48", "net10.0-windows10.0.18362.0", "net11.0")
+    }
 )
 
 function Get-MappableCollectionModule {
@@ -52,7 +55,7 @@ function Get-MappableCollectionModule {
             $_.Project -eq $module.Project -and $_.Frameworks -contains $module.Framework
         }).Count -gt 0
         if ($excluded) {
-            Write-Host "Skipping map collection for '$($module.RelativePath)': its map exceeds supported size limits; selection runs all of its tests when no shard is available."
+            Write-Host "Skipping map collection for '$($module.RelativePath)' by policy; selection runs all of its tests when no shard is available."
             continue
         }
 
