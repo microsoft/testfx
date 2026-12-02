@@ -426,6 +426,69 @@ public sealed class InvokeTestingPlatformTaskTests
     }
 
     [TestMethod]
+    public void Execute_UniqueLogCreationFailureFailsTask()
+    {
+        using AppHostTaskFixture fixture = new();
+        const string message = "Cannot create the unique output log.";
+        string stableLog = Path.Combine("results", "apphost_net9.0_x64.log");
+        StubFileSystem fileSystem = new()
+        {
+            CreateFailureForPath = path => path == stableLog ? null : new IOException(message),
+        };
+        fileSystem.ExistingPaths.Add(stableLog);
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedLogTask(fixture, fileSystem, out List<BuildErrorEventArgs> errors);
+        task.OnSimulatedLaunch = current =>
+        {
+            current.DeliverRequest(new ModuleInfoRequest("framework", "x64", "results"));
+            current.DeliverRequest(new RunSummaryInfoRequest(1, 0, 1, 0, "1s", AllowSkipped: true));
+        };
+
+        Assert.IsFalse(task.Execute());
+
+        // The fallback name already failed; the task reports that failure instead of letting it escape.
+        Assert.Contains(message, Assert.ContainsSingle(errors).Message!);
+        Assert.IsEmpty(fileSystem.CreatedFiles);
+    }
+
+    [TestMethod]
+    public void Execute_ModuleInfoRetryCreatesLogAfterFailedFirstAttempt()
+    {
+        using AppHostTaskFixture fixture = new();
+        const string message = "Cannot create the first output log.";
+        StubFileSystem fileSystem = new() { CreateFailure = new IOException(message) };
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedLogTask(fixture, fileSystem, out List<BuildErrorEventArgs> errors);
+        task.OnSimulatedLaunch = current =>
+        {
+            current.DeliverRequest(new ModuleInfoRequest("framework", "x64", "first"));
+            fileSystem.CreateFailure = null;
+            current.DeliverRequest(new ModuleInfoRequest("framework", "x64", "retry"));
+            current.DeliverRequest(new RunSummaryInfoRequest(1, 0, 1, 0, "1s", AllowSkipped: true));
+        };
+
+        Assert.IsFalse(task.Execute());
+
+        // A failed first attempt must not claim the module, so a later request (e.g. from Retry) creates the log.
+        Assert.Contains(message, Assert.ContainsSingle(errors).Message!);
+        Assert.AreEqual(Path.Combine("retry", "apphost_net9.0_x64.log"), Assert.ContainsSingle(fileSystem.CreatedFiles.Keys));
+    }
+
+    private static TestableInvokeTestingPlatformTask CreateSimulatedLogTask(AppHostTaskFixture fixture, StubFileSystem fileSystem, out List<BuildErrorEventArgs> errors)
+    {
+        TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, fileSystem);
+        task.TargetFramework = new TaskItem("net9.0");
+        task.TestArchitecture = new TaskItem("x64");
+        task.TestingPlatformUseDirectExecutable = true;
+        task.SimulatedExitCode = 0;
+        task.MirrorLoggedErrorExitCode = true;
+        List<BuildErrorEventArgs> loggedErrors = [];
+        var engine = new Mock<IBuildEngine>();
+        engine.Setup(value => value.LogErrorEvent(It.IsAny<BuildErrorEventArgs>())).Callback<BuildErrorEventArgs>(loggedErrors.Add);
+        task.BuildEngine = engine.Object;
+        errors = loggedErrors;
+        return task;
+    }
+
+    [TestMethod]
     public void Execute_OutputWriterInitializationFailureDisposesStreamAndFailsTask()
     {
         using AppHostTaskFixture fixture = new();
@@ -1101,6 +1164,8 @@ public sealed class InvokeTestingPlatformTaskTests
 
         public Exception? CreateFailure { get; set; }
 
+        public Func<string, Exception?>? CreateFailureForPath { get; set; }
+
         public MemoryStream? OutputStream { get; set; }
 
         public bool Exist(string path) => ExistingPaths.Contains(path) || CreatedFiles.ContainsKey(path);
@@ -1112,6 +1177,11 @@ public sealed class InvokeTestingPlatformTaskTests
             if (CreateFailure is not null)
             {
                 throw CreateFailure;
+            }
+
+            if (CreateFailureForPath?.Invoke(path) is Exception pathFailure)
+            {
+                throw pathFailure;
             }
 
             if (Exist(path))
