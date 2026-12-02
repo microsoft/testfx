@@ -185,7 +185,7 @@ public sealed class FailedTestHelperTests
             """
             Test: Failure
 
-            """, message);
+            """.ReplaceLineEndings(), message.ReplaceLineEndings());
         Assert.IsNull(lowPriorityMessage);
     }
 
