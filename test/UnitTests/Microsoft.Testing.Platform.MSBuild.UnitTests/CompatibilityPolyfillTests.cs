@@ -32,7 +32,7 @@ public sealed class CompatibilityPolyfillTests
         Type server = assembly.GetRequiredType("Microsoft.Testing.Platform.IPC.NamedPipeServer");
         MethodInfo create = server.GetMethod("CreateServerStream", BindingFlags.Static | BindingFlags.NonPublic)!;
 
-        using var stream = (NamedPipeServerStream)Invoke(create, null, $"mtp-current-user-{Guid.NewGuid():N}", 1, null)!;
+        using var stream = (NamedPipeServerStream)Invoke(create, null, Guid.NewGuid().ToString("N"), 1, null)!;
 
         PropertyInfo currentUserOnly = typeof(PipeStream).GetProperty("IsCurrentUserOnly", BindingFlags.Instance | BindingFlags.NonPublic)!;
         Assert.IsTrue((bool)currentUserOnly.GetValue(stream)!, "The netstandard task must enable the hosting runtime's same-user check.");

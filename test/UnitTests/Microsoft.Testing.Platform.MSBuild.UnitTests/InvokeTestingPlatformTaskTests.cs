@@ -306,6 +306,38 @@ public sealed class InvokeTestingPlatformTaskTests
     }
 
     [TestMethod]
+    [DataRow("a")]
+    [DataRow("\u00E9")]
+    [DataRow("\U0001F600")]
+    public void Execute_RepeatedRunWithLongAssemblyNameKeepsUniqueLogNameWithinLimit(string unit)
+    {
+        using AppHostTaskFixture fixture = new();
+        StubFileSystem fileSystem = new();
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, fileSystem);
+        string extension = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? ".exe" : string.Empty;
+
+        // Near the 255-byte limit, so the stable name still fits but a plain '_<guid>' suffix would not. The ASCII
+        // prefix makes the surrogate-pair row end its shortened name exactly in the middle of a pair.
+        string assemblyName = "abc" + string.Concat(Enumerable.Repeat(unit, 237 / Encoding.UTF8.GetByteCount(unit)));
+        string target = Path.Combine(fixture.DotnetRoot, assemblyName + extension);
+        fileSystem.ExistingPaths.Add(target);
+        task.TargetPath = new TaskItem(target);
+        task.AssemblyName = new TaskItem(assemblyName);
+        task.TargetFramework = new TaskItem("net9.0");
+        task.TestArchitecture = new TaskItem("x64");
+        task.SimulatedExitCode = 5;
+        string stableLog = Path.Combine(fixture.DotnetRoot, "TestResults", $"{assemblyName}_net9.0_x64.log");
+        Assert.IsLessThanOrEqualTo(255, Encoding.UTF8.GetByteCount(Path.GetFileName(stableLog)));
+        fileSystem.ExistingPaths.Add(stableLog);
+
+        Assert.IsFalse(task.Execute());
+
+        string newLog = Path.GetFileName(Assert.ContainsSingle(fileSystem.CreatedFiles.Keys));
+        Assert.IsLessThanOrEqualTo(255, Encoding.UTF8.GetByteCount(newLog), newLog);
+        Assert.MatchesRegex($"^abc(?:{unit})+_[0-9a-f]{{32}}\\.log$", newLog);
+    }
+
+    [TestMethod]
     [OSCondition(OperatingSystems.Linux | OperatingSystems.OSX)]
     [DataRow(false)]
     [DataRow(true)]

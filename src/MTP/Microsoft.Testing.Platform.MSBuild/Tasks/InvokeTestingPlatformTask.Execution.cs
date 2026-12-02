@@ -292,7 +292,7 @@ public partial class InvokeTestingPlatformTask
             // The usual reason the stable name exists is a previous run of the same project. Now that we no longer
             // overwrite it, use a unique name so repeated runs keep working; this also preserves earlier logs.
             // This second attempt is again create-new, so it cannot truncate or follow anything either.
-            outputFileName = Path.Combine(resultsDirectory, $"{baseName}_{Guid.NewGuid():N}.log");
+            outputFileName = Path.Combine(resultsDirectory, GetUniqueLogFileName(baseName));
             output = _fileSystem.CreateNew(outputFileName);
         }
 
@@ -302,6 +302,30 @@ public partial class InvokeTestingPlatformTask
         };
         _outputFileName = outputFileName;
         Log.LogMessage(MessageImportance.Low, $"Initializing output file '{_outputFileName}'");
+    }
+
+    /// <summary>
+    /// Gets a unique log file name for <paramref name="baseName"/>. The base name is shortened when needed, so that
+    /// the suffix does not push a name that fits the file-name limit over it.
+    /// </summary>
+    private static string GetUniqueLogFileName(string baseName)
+    {
+        string suffix = $"_{Guid.NewGuid():N}.log";
+        int length = baseName.Length;
+
+        // UTF-8 bytes (the Linux and macOS limit) are never fewer than UTF-16 code units (the Windows limit).
+        while (length > 0 && Encoding.UTF8.GetByteCount(baseName.Substring(0, length)) + suffix.Length > MaxFileNameLength)
+        {
+            length--;
+        }
+
+        // Do not leave the first half of a surrogate pair at the end.
+        if (length > 0 && char.IsHighSurrogate(baseName[length - 1]))
+        {
+            length--;
+        }
+
+        return baseName.Substring(0, length) + suffix;
     }
 
     private sealed class MSBuildLogger : Logging.ILogger
