@@ -40,7 +40,7 @@ On MSBuild versions supporting `-mt`, configuration-file generation and self-reg
 
 ### MSBuild test output logs
 
-The MSBuild test task writes its output log in the test application's results directory, including a custom `--results-directory`. The first run uses `<assembly>_<framework>_<architecture>.log`. If that file already exists, a new log with a unique suffix is created in the same directory; existing files and file links are not overwritten.
+The MSBuild test task writes its output log in the test application's results directory, including a custom `--results-directory`. The first run uses `<assembly>_<framework>_<architecture>.log`. If that file already exists, a new log with a unique suffix is created in the same directory; existing files and file links are not overwritten. If a log cannot be created safely, the task reports an MSBuild error.
 
 The task's IPC listener allows only the current user. This protection also applies to the packaged `netstandard2.0` task when loaded by a modern .NET host; .NET Framework on Windows uses an owner-only pipe ACL.
 

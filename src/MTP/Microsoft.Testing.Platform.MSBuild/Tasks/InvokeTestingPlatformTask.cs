@@ -43,6 +43,7 @@ public partial class InvokeTestingPlatformTask : Build.Utilities.ToolTask, IDisp
     private string? _toolCommand;
     private bool _captureOutput;
     private bool _showTestsFailure;
+    private bool _hasInfrastructureError;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="InvokeTestingPlatformTask"/> class.
@@ -164,7 +165,6 @@ public partial class InvokeTestingPlatformTask : Build.Utilities.ToolTask, IDisp
     /// <inheritdoc />
     public void Dispose()
     {
-        _outputFileStream?.Dispose();
         _waitForConnections.Cancel();
         _connectionLoopTask?.Wait();
 
@@ -173,6 +173,9 @@ public partial class InvokeTestingPlatformTask : Build.Utilities.ToolTask, IDisp
             serverInstance.Dispose();
         }
 
+        // Dispose the log only after the connection loop and every server have stopped: a ModuleInfoRequest
+        // handled on a connection can still create the log until then, and that writer would otherwise leak.
+        _outputFileStream?.Dispose();
         GC.SuppressFinalize(this);
     }
 }

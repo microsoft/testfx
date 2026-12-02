@@ -382,6 +382,70 @@ public sealed class InvokeTestingPlatformTaskTests
     }
 
     [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public void Execute_OutputFileCreationFailureFailsTask(bool hasModule, bool accessDenied)
+    {
+        using AppHostTaskFixture fixture = new();
+        const string message = "Cannot create the task-owned output log.";
+        StubFileSystem fileSystem = new()
+        {
+            CreateFailure = accessDenied ? new UnauthorizedAccessException(message) : new IOException(message),
+        };
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, fileSystem);
+        task.TestingPlatformUseDirectExecutable = true;
+        task.SimulatedExitCode = hasModule ? 0 : 5;
+        task.MirrorLoggedErrorExitCode = true;
+        List<BuildErrorEventArgs> errors = [];
+        var engine = new Mock<IBuildEngine>();
+        engine.Setup(value => value.LogErrorEvent(It.IsAny<BuildErrorEventArgs>())).Callback<BuildErrorEventArgs>(errors.Add);
+        task.BuildEngine = engine.Object;
+        if (hasModule)
+        {
+            task.OnSimulatedLaunch = current => current.DeliverRequest(new ModuleInfoRequest("framework", "x64", "results"));
+        }
+
+        Assert.IsFalse(task.Execute());
+
+        Assert.Contains(error => error.Message!.Contains(message, StringComparison.Ordinal), errors);
+        // ToolTask reports exceptions that escape the task as MSB6003; the failure must be handled by the task itself.
+        Assert.DoesNotContain(error => error.Code == "MSB6003", errors);
+        if (hasModule)
+        {
+            // The tests passed, so the log-creation error is the only one; no misleading "run failed" is added.
+            Assert.HasCount(1, errors);
+        }
+        else
+        {
+            // Without a log to point at, the captured output is reported directly.
+            Assert.HasCount(2, errors);
+            Assert.ContainsSingle(error => error.Code == "run failed", errors);
+        }
+    }
+
+    [TestMethod]
+    public void Execute_OutputWriterInitializationFailureDisposesStreamAndFailsTask()
+    {
+        using AppHostTaskFixture fixture = new();
+        using FailingFlushStream stream = new();
+        StubFileSystem fileSystem = new() { OutputStream = stream };
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, fileSystem);
+        task.TestingPlatformUseDirectExecutable = true;
+        task.OnSimulatedLaunch = current => current.DeliverRequest(new ModuleInfoRequest("framework", "x64", "results"));
+        List<BuildErrorEventArgs> errors = [];
+        var engine = new Mock<IBuildEngine>();
+        engine.Setup(value => value.LogErrorEvent(It.IsAny<BuildErrorEventArgs>())).Callback<BuildErrorEventArgs>(errors.Add);
+        task.BuildEngine = engine.Object;
+
+        Assert.IsFalse(task.Execute());
+
+        Assert.IsFalse(stream.CanWrite);
+        Assert.Contains(error => error.Message!.Contains("Cannot flush the output log.", StringComparison.Ordinal), errors);
+    }
+
+    [TestMethod]
     public void Execute_ModuleWithoutRunSummaryRejectsSuccessfulToolExit()
     {
         using AppHostTaskFixture fixture = new();
@@ -942,6 +1006,8 @@ public sealed class InvokeTestingPlatformTaskTests
 
         public int? SimulatedExitCode { get; set; }
 
+        public bool MirrorLoggedErrorExitCode { get; set; }
+
         public int SimulatedLaunches { get; private set; }
 
         public Action<TestableInvokeTestingPlatformTask>? OnSimulatedLaunch { get; set; }
@@ -963,7 +1029,9 @@ public sealed class InvokeTestingPlatformTaskTests
             LogToolCommand("simulated command");
             LogEventsFromTextOutput("simulated output", MessageImportance.High);
             OnSimulatedLaunch?.Invoke(this);
-            return exitCode;
+
+            // ToolTask.ExecuteTool reports a clean exit with logged errors as -1.
+            return MirrorLoggedErrorExitCode && exitCode == 0 && HasLoggedErrors ? -1 : exitCode;
         }
 
         public void DeliverRequest(object request)
@@ -1031,18 +1099,27 @@ public sealed class InvokeTestingPlatformTaskTests
 
         public List<string> CreatedDirectories { get; } = [];
 
+        public Exception? CreateFailure { get; set; }
+
+        public MemoryStream? OutputStream { get; set; }
+
         public bool Exist(string path) => ExistingPaths.Contains(path) || CreatedFiles.ContainsKey(path);
 
         public void CreateDirectory(string directory) => CreatedDirectories.Add(directory);
 
         public Stream CreateNew(string path)
         {
+            if (CreateFailure is not null)
+            {
+                throw CreateFailure;
+            }
+
             if (Exist(path))
             {
                 throw new IOException($"The file '{path}' already exists.");
             }
 
-            MemoryStream stream = new();
+            MemoryStream stream = OutputStream ?? new();
             CreatedFiles.Add(path, stream);
             return stream;
         }
@@ -1378,5 +1455,10 @@ public sealed class InvokeTestingPlatformTaskTests
         protected override string ToolName => "mono";
 
         public string? GetFullToolPath() => GenerateFullPathToTool();
+    }
+
+    private sealed class FailingFlushStream : MemoryStream
+    {
+        public override void Flush() => throw new IOException("Cannot flush the output log.");
     }
 }
