@@ -78,6 +78,11 @@ jobs:
       cacheHitVar: BuildXLCacheRestored
 
   - pwsh: |
+      # Azure retries this task from the top; discard counters from an earlier attempt before restore can fail.
+      $statsPath = '$(Build.SourcesDirectory)\artifacts\buildxl\logs\BuildXL.stats'
+      if (Test-Path -LiteralPath $statsPath -PathType Leaf) {
+        Remove-Item -LiteralPath $statsPath -Force
+      }
       .\eng\buildxl.ps1 -Project TestFx.slnx -Configuration '$(BuildXLConfiguration)'
       exit $LASTEXITCODE
     displayName: Build repository with BuildXL

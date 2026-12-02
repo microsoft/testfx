@@ -55,6 +55,9 @@ Misses then cascade from root changes:
   Cache@2 restore outcome. If the engine did not produce statistics, the step writes
   nothing and succeeds. On the Release leg of build 1703448, it reported 0 of 226 hits,
   with 11 frontier misses behind the 226 weak-fingerprint misses.
+- The BuildXL task removes `BuildXL.stats` before invoking the driver. Azure retries the
+  whole task, so a retry that fails during NuGet restore must not publish counters left
+  by an earlier engine attempt.
 - Pull requests save under the `buildxl-pr-discard-v1` prefix, which no `restoreKeys`
   entry matches. A final PR-only step replaces the cache directory with a marker file.
   Cache@2 has no option to skip the save, so this avoids uploading roughly 5.4 GB per leg
@@ -75,6 +78,25 @@ the rewritten cache-key test failed or errored, because the step, prefix and
 
 Six subtests of `test_pack_overrides_track_the_product_targets_they_replace` fail
 identically on the base and with the change. They predate this change and are unrelated.
+
+### 2026-12-02: prevent stale statistics after a task retry
+
+The BuildXL task permits one retry. If the first driver invocation writes `BuildXL.stats`
+and fails, then the retry fails during restore before starting the engine, the always-run
+summary step would otherwise publish the first attempt's counters. The task now deletes
+the stats file before each driver invocation.
+
+`test_native_build_retry_does_not_publish_statistics_from_previous_attempt` simulates an
+engine failure that writes counters, followed by a pre-engine restore failure. On the
+fixed worktree, `python .github\scripts\test_buildxl_pipeline.py BuildXLPipelineTests.test_native_build_retry_does_not_publish_statistics_from_previous_attempt -v`
+exited 0 (1 selected, 1 passed): the summary step wrote no JSON/Markdown and uploaded no
+summary. Python 3.12.10 and PowerShell 7.7.0 were used.
+
+For the red check, an isolated minimal checkout retained the same test and removed only
+the task's stats-cleanup block. Its pipeline YAML SHA-256 was
+`d809880079ebe7db5352f5408d96e7a80a5b17499ce03aad8ffdcc7ec9b1a191`. The same test exited
+1 (1 selected, 1 failed) at the assertion that no prior-attempt summary JSON is published;
+the output showed the stale 36/226 hit count and the `task.uploadsummary` command.
 
 ## 2026-11-19: run the BuildXL unit suites on all agent cores
 

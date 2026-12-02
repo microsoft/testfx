@@ -261,18 +261,22 @@ class BuildXLPipelineTests(unittest.TestCase):
             )
 
     def run_step(
-        self, display_name: str, sources: Path, env: dict[str, str]
+        self,
+        display_name: str,
+        sources: Path,
+        env: dict[str, str],
+        working_directory: Path | None = None,
     ) -> subprocess.CompletedProcess:
         script = self.step(display_name)["pwsh"].replace(
             "$(Build.SourcesDirectory)", str(sources).replace("'", "''")
-        )
+        ).replace("$(BuildXLConfiguration)", "Debug")
         self.assertNotRegex(script, r"\$\([A-Za-z][A-Za-z0-9.]*\)")
         command = base64.b64encode(
             ("$ErrorActionPreference = 'Stop'\n" + script).encode("utf-16-le")
         ).decode("ascii")
         return subprocess.run(
             ["pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", command],
-            cwd=sources.parent,
+            cwd=working_directory or sources.parent,
             capture_output=True,
             text=True,
             timeout=60,
@@ -424,13 +428,89 @@ Per-pip miss reasons: `logs/BuildXL.CacheMiss.log` in artifact `buildxl-Release-
 
     def test_native_build_targets_full_solution_and_preserves_exit_code(self) -> None:
         # Pin the complete command: no redirection, wrapper, or fallback can replace it.
+        lines = self.step(BUILD_STEP)["pwsh"].strip().splitlines()
         self.assertEqual(
-            [
-                r".\eng\buildxl.ps1 -Project TestFx.slnx -Configuration '$(BuildXLConfiguration)'",
-                "exit $LASTEXITCODE",
-            ],
-            self.step(BUILD_STEP)["pwsh"].strip().splitlines(),
+            "$statsPath = '$(Build.SourcesDirectory)\\artifacts\\buildxl\\logs\\BuildXL.stats'",
+            lines[1],
         )
+        self.assertEqual(
+            "if (Test-Path -LiteralPath $statsPath -PathType Leaf) {",
+            lines[2],
+        )
+        self.assertEqual(
+            "  Remove-Item -LiteralPath $statsPath -Force",
+            lines[3],
+        )
+        self.assertEqual("}", lines[4])
+        self.assertEqual(
+            r".\eng\buildxl.ps1 -Project TestFx.slnx -Configuration '$(BuildXLConfiguration)'",
+            lines[5],
+        )
+        self.assertEqual("exit $LASTEXITCODE", lines[6])
+
+    def test_native_build_retry_does_not_publish_statistics_from_previous_attempt(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="buildxl-pipeline-tests-") as directory:
+            sources = Path(directory) / "source checkout"
+            logs = sources / "artifacts" / "buildxl" / "logs"
+            logs.mkdir(parents=True)
+            driver = sources / "eng" / "buildxl.ps1"
+            driver.parent.mkdir(parents=True)
+            driver.write_text(
+                """
+$logs = Join-Path $PSScriptRoot '..\\artifacts\\buildxl\\logs'
+if ($env:BUILDXL_ATTEMPT -eq 'engine-failure') {
+    @(
+        'TotalProcessPips=226'
+        'ProcessPipCacheHits=36'
+        'ProcessPipCacheMisses=190'
+    ) | Set-Content -LiteralPath (Join-Path $logs 'BuildXL.stats')
+    Write-Host 'BuildXL engine failed after writing statistics.'
+    exit 1
+}
+Write-Host 'NuGet restore failed before BuildXL.'
+exit 1
+""".lstrip(),
+                encoding="utf-8",
+            )
+            stats = logs / "BuildXL.stats"
+
+            first_attempt = self.run_step(
+                BUILD_STEP,
+                sources,
+                {"BUILDXL_ATTEMPT": "engine-failure"},
+                working_directory=sources,
+            )
+            self.assertNotEqual(0, first_attempt.returncode)
+            self.assertTrue(stats.is_file())
+
+            retry = self.run_step(
+                BUILD_STEP,
+                sources,
+                {"BUILDXL_ATTEMPT": "restore-failure"},
+                working_directory=sources,
+            )
+            self.assertNotEqual(0, retry.returncode)
+            self.assertIn("NuGet restore failed before BuildXL.", retry.stdout + retry.stderr)
+
+            summary = self.run_step(
+                SUMMARY_STEP,
+                sources,
+                {
+                    "BUILDXLCONFIGURATION": "Debug",
+                    "BUILD_REASON": "PullRequest",
+                    "BUILDXLCACHERESTORED": "inexact",
+                    "SYSTEM_JOBATTEMPT": "2",
+                },
+            )
+            self.assertEqual(0, summary.returncode, summary.stdout + summary.stderr)
+            self.assertFalse(
+                (logs / "cache-summary.json").exists(),
+                "A pre-engine retry failure must not publish previous-attempt statistics.",
+            )
+            self.assertFalse((logs / "cache-summary.md").exists())
+            self.assertIn("BuildXL.stats is absent", summary.stdout)
+            self.assertNotIn("##vso[task.uploadsummary]", summary.stdout)
+            self.assertFalse(stats.exists())
 
     def test_buildxl_failures_are_blocking_without_benchmark_or_msbuild_fallback(self) -> None:
         for node in mappings(self.job):
