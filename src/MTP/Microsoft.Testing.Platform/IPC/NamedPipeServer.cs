@@ -167,6 +167,7 @@ internal sealed partial class NamedPipeServer : NamedPipeConnectionBase, IServer
         // server lifetime token for its whole lifetime.
         // Stryker disable once Boolean: continuation scheduling does not change the connection handshake.
         await _logger.LogDebugAsync($"Waiting for connection for the pipe name {PipeName.Name}").ConfigureAwait(false);
+        int rejectedConnections = 0;
         while (true)
         {
             try
@@ -182,7 +183,11 @@ internal sealed partial class NamedPipeServer : NamedPipeConnectionBase, IServer
                 // usable. Keep waiting, so that a rejected connection does not prevent the expected client from
                 // connecting. Windows enforces the restriction in the pipe's security descriptor, so such
                 // connections never reach this point there.
-                await _logger.LogWarningAsync($"Rejected a connection to pipe '{PipeName.Name}': {ex.Message}").ConfigureAwait(false);
+                // Each iteration waits for a new connection attempt. Only the first rejection is a warning, so
+                // repeated attempts cannot flood the log.
+                string message = $"Rejected a connection to pipe '{PipeName.Name}': {ex.Message}";
+                // Stryker disable once Boolean: continuation scheduling does not change the rejection diagnostic.
+                await (++rejectedConnections == 1 ? _logger.LogWarningAsync(message) : _logger.LogDebugAsync(message)).ConfigureAwait(false);
             }
         }
 
