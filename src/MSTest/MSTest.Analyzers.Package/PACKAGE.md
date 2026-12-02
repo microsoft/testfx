@@ -53,8 +53,10 @@ cancellation token (`TestContext.CancellationToken`,
 `TestContext.CancellationTokenSource`, a trailing `CancellationToken` parameter,
 or a `TestContext` passed to a helper). MSTest cancels that token when the
 timeout elapses: with cooperative cancellation, it waits for the test to stop;
-otherwise, the abandoned test keeps running in the background. Passing
-`CancellationToken.None` does not count as observing.
+otherwise, the abandoned test keeps running in the background. Tokens unrelated
+to the test, such as `CancellationToken.None` or one from a new
+`CancellationTokenSource` that is not linked to the test token, do not count as
+observing.
 
 The rule applies to a positive `[Timeout]`, with or without
 `CooperativeCancellation`. Because runsettings and `testconfig.json` are not

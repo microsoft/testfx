@@ -87,27 +87,27 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzer : Diag
             return;
         }
 
-        foreach (IOperation block in context.OperationBlocks)
+        // Attribute arguments and parameter default values are not part of the test body.
+        var operations = context.OperationBlocks
+            .Where(block => block.Kind is not (OperationKind.None or OperationKind.Attribute or OperationKind.ParameterInitializer))
+            .SelectMany(block => block.DescendantsAndSelf())
+            .ToImmutableArray();
+
+        var analysis = new ObservationAnalysis(method, testContextSymbol, cancellationTokenSymbol, cancellationTokenSourceSymbol);
+        analysis.ComputeLocalsCarryingTestToken(operations);
+
+        foreach (IOperation operation in operations)
         {
-            if (block.Kind is OperationKind.None or OperationKind.Attribute or OperationKind.ParameterInitializer)
+            if (analysis.ObservesCancellation(operation))
             {
-                // Attribute arguments and parameter default values are not part of the test body.
-                continue;
+                return;
             }
 
-            foreach (IOperation operation in block.DescendantsAndSelf())
+            // MSTEST0049 already reports a call that can receive the token at a more precise location, with a code fix.
+            if (operation is IInvocationOperation invocation
+                && FlowTestContextCancellationTokenAnalyzer.GetUnflowedCancellationTokenParameter(invocation, cancellationTokenSymbol, linqExpressionType) is not null)
             {
-                if (ObservesCancellation(operation, testContextSymbol, cancellationTokenSymbol, cancellationTokenSourceSymbol))
-                {
-                    return;
-                }
-
-                // MSTEST0049 already reports a call that can receive the token at a more precise location, with a code fix.
-                if (operation is IInvocationOperation invocation
-                    && FlowTestContextCancellationTokenAnalyzer.GetUnflowedCancellationTokenParameter(invocation, cancellationTokenSymbol, linqExpressionType) is not null)
-                {
-                    return;
-                }
+                return;
             }
         }
 
@@ -150,31 +150,122 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzer : Diag
             || provider.GlobalOptions.TryGetValue("build_property." + key, out value);
     }
 
-    private static bool ObservesCancellation(
-        IOperation operation,
-        INamedTypeSymbol testContextSymbol,
-        INamedTypeSymbol cancellationTokenSymbol,
-        INamedTypeSymbol? cancellationTokenSourceSymbol)
+    /// <summary>
+    /// Decides whether operations observe the test cancellation token, tracking where token values come from so that
+    /// unrelated tokens (for example <c>CancellationToken.None</c> or a new <c>CancellationTokenSource</c>) do not count.
+    /// </summary>
+    private sealed class ObservationAnalysis
     {
-        switch (operation)
+        private readonly IMethodSymbol _method;
+        private readonly INamedTypeSymbol _testContextSymbol;
+        private readonly INamedTypeSymbol _cancellationTokenSymbol;
+        private readonly INamedTypeSymbol? _cancellationTokenSourceSymbol;
+        private readonly HashSet<ILocalSymbol> _localsCarryingTestToken = [with(SymbolEqualityComparer.Default)];
+
+        public ObservationAnalysis(
+            IMethodSymbol method,
+            INamedTypeSymbol testContextSymbol,
+            INamedTypeSymbol cancellationTokenSymbol,
+            INamedTypeSymbol? cancellationTokenSourceSymbol)
         {
-            // Handing the TestContext to a helper lets the helper observe its token.
-            case IArgumentOperation { Value.Type: { } argumentType } when argumentType.Inherits(testContextSymbol):
-                return true;
-
-            // CancellationToken.None and default(CancellationToken) are never canceled.
-            case IPropertyReferenceOperation { Property: { IsStatic: true, Name: "None" } property }
-                when SymbolEqualityComparer.Default.Equals(property.ContainingType, cancellationTokenSymbol):
-                return false;
-
-            case IPropertyReferenceOperation or IFieldReferenceOperation or IParameterReferenceOperation or ILocalReferenceOperation or IInvocationOperation:
-                ITypeSymbol? type = operation.Type;
-                return type is not null
-                    && (SymbolEqualityComparer.Default.Equals(type, cancellationTokenSymbol)
-                        || (cancellationTokenSourceSymbol is not null && type.Inherits(cancellationTokenSourceSymbol)));
-
-            default:
-                return false;
+            _method = method;
+            _testContextSymbol = testContextSymbol;
+            _cancellationTokenSymbol = cancellationTokenSymbol;
+            _cancellationTokenSourceSymbol = cancellationTokenSourceSymbol;
         }
+
+        public void ComputeLocalsCarryingTestToken(ImmutableArray<IOperation> operations)
+        {
+            var localAssignments = new List<(ILocalSymbol Local, IOperation Value)>();
+            foreach (IOperation operation in operations)
+            {
+                switch (operation)
+                {
+                    case IVariableDeclaratorOperation { Initializer.Value: { } value } declarator:
+                        localAssignments.Add((declarator.Symbol, value));
+                        break;
+                    case IAssignmentOperation { Target: ILocalReferenceOperation target, Value: { } value }:
+                        localAssignments.Add((target.Local, value));
+                        break;
+                }
+            }
+
+            // Iterate to a fixed point so that chains such as 'var source = TestContext.CancellationTokenSource; var token = source.Token;' are tracked.
+            bool changed = true;
+            while (changed)
+            {
+                changed = false;
+                foreach ((ILocalSymbol local, IOperation value) in localAssignments)
+                {
+                    if (!_localsCarryingTestToken.Contains(local)
+                        && value.DescendantsAndSelf().Any(ObservesCancellation))
+                    {
+                        _localsCarryingTestToken.Add(local);
+                        changed = true;
+                    }
+                }
+            }
+        }
+
+        public bool ObservesCancellation(IOperation operation)
+            => operation switch
+            {
+                // Handing the TestContext to a helper lets the helper observe its token.
+                IArgumentOperation { Value.Type: { } argumentType } when argumentType.Inherits(_testContextSymbol) => true,
+                ILocalReferenceOperation or IParameterReferenceOperation or IMemberReferenceOperation or IInvocationOperation
+                    when IsTokenType(operation.Type) => CarriesTestToken(operation),
+                _ => false,
+            };
+
+        private bool IsTokenType(ITypeSymbol? type)
+            => type is not null
+                && (SymbolEqualityComparer.Default.Equals(type, _cancellationTokenSymbol)
+                    || (_cancellationTokenSourceSymbol is not null && type.Inherits(_cancellationTokenSourceSymbol)));
+
+        private bool CarriesTestToken(IOperation? operation)
+            => operation switch
+            {
+                null => false,
+                IConversionOperation conversion => CarriesTestToken(conversion.Operand),
+
+                // default(CancellationToken) is never canceled.
+                IDefaultValueOperation => false,
+
+                // Only token values are tracked precisely; other locals (for example helper objects) may expose the test token.
+                ILocalReferenceOperation localReference
+                    => !IsTokenType(localReference.Type) || _localsCarryingTestToken.Contains(localReference.Local),
+
+                // MSTest supplies the test token to a trailing CancellationToken parameter of the test method.
+                IParameterReferenceOperation parameterReference
+                    => !IsTokenType(parameterReference.Type)
+                        || SymbolEqualityComparer.Default.Equals(parameterReference.Parameter.ContainingSymbol, _method),
+
+                // CancellationToken.None is never canceled.
+                IPropertyReferenceOperation { Property: { IsStatic: true, Name: "None" } property }
+                    when SymbolEqualityComparer.Default.Equals(property.ContainingType, _cancellationTokenSymbol) => false,
+
+                IMemberReferenceOperation memberReference => memberReference.Instance switch
+                {
+                    // Static members and members of the test class (for example a token linked in TestInitialize) may carry the test token.
+                    null or IInstanceReferenceOperation => true,
+                    { Type: { } instanceType } when instanceType.Inherits(_testContextSymbol) => true,
+                    { } memberInstance => CarriesTestToken(memberInstance),
+                },
+
+                // Members of CancellationToken/CancellationTokenSource (for example CreateLinkedTokenSource) only carry the
+                // test token when it flows in. Other helpers are assumed to provide it.
+                IInvocationOperation invocation
+                    => !IsTokenType(invocation.TargetMethod.ContainingType)
+                        || CarriesTestToken(invocation.Instance)
+                        || invocation.Arguments.Any(argument => argument.Value.DescendantsAndSelf().Any(ObservesCancellation)),
+
+                // A new CancellationTokenSource is unrelated to the test token unless the test token flows into it.
+                IObjectCreationOperation objectCreation
+                    => !IsTokenType(objectCreation.Type)
+                        || objectCreation.Arguments.Any(argument => argument.Value.DescendantsAndSelf().Any(ObservesCancellation)),
+
+                // Unknown provenance (for example a conditional or awaited value): assume the token may be the test token.
+                _ => true,
+            };
     }
 }

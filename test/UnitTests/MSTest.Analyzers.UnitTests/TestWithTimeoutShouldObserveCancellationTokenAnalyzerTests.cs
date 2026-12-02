@@ -45,9 +45,43 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests
     }
 
     [TestMethod]
+    [DataRow("var token = CancellationToken.None; await Task.Delay(5000, token);", DisplayName = "LocalFromNone")]
+    [DataRow("CancellationToken token = default; token = CancellationToken.None; await Task.Delay(5000, token);", DisplayName = "LocalAssignedNone")]
+    [DataRow("using var cts = new CancellationTokenSource(); await Task.Delay(5000, cts.Token);", DisplayName = "UnrelatedTokenSource")]
+    [DataRow("await Task.Delay(5000, new CancellationTokenSource(100).Token);", DisplayName = "InlineUnrelatedTokenSource")]
+    [DataRow("using var cts = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken.None); await Task.Delay(5000, cts.Token);", DisplayName = "LinkedToNone")]
+    public async Task Timeout_OnlyUnrelatedTokensObserved_Reports(string body)
+    {
+        string code = $$"""
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestMethod]
+                [Timeout(1000)]
+                public async Task {|#0:UsesUnrelatedToken|}()
+                {
+                    {{body}}
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code, Diagnostic("UsesUnrelatedToken"));
+    }
+
+    [TestMethod]
     [DataRow("await Task.Delay(5000, TestContext.CancellationToken);", DisplayName = "TestContextToken")]
     [DataRow("await Task.Yield(); while (true) { TestContext.CancellationTokenSource.Token.ThrowIfCancellationRequested(); }", DisplayName = "TestContextTokenSource")]
     [DataRow("var token = TestContext.CancellationToken; await Task.Delay(5000, token);", DisplayName = "LocalCopy")]
+    [DataRow("var token = CancellationToken.None; token = TestContext.CancellationToken; await Task.Delay(5000, token);", DisplayName = "LocalReassignedToTestToken")]
+    [DataRow("var source = TestContext.CancellationTokenSource; var token = source.Token; await Task.Delay(5000, token);", DisplayName = "LocalChain")]
+    [DataRow("using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken); await Task.Delay(5000, cts.Token);", DisplayName = "LinkedTokenSource")]
+    [DataRow("await Task.Delay(5000, _linked.Token);", DisplayName = "TestClassField")]
     [DataRow("await Task.Run(() => TestContext.CancellationToken.ThrowIfCancellationRequested());", DisplayName = "Lambda")]
     [DataRow("await Helper(TestContext);", DisplayName = "TestContextPassedToHelper")]
     public async Task Timeout_TokenObserved_DoesNotReport(string body)
@@ -70,6 +104,8 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests
                 }
 
                 private static Task Helper(TestContext context) => Task.Delay(5000, context.CancellationToken);
+
+                private CancellationTokenSource _linked;
             }
             """;
 
