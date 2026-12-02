@@ -98,6 +98,15 @@ the task's stats-cleanup block. Its pipeline YAML SHA-256 was
 1 (1 selected, 1 failed) at the assertion that no prior-attempt summary JSON is published;
 the output showed the stale 36/226 hit count and the `task.uploadsummary` command.
 
+The PR cache-discard step runs only when preceding steps succeeded. Cache@2 skips saving
+failed or cancelled jobs, so cleanup is unnecessary on those paths; on a successful job,
+cleanup remains blocking so a failed discard cannot be followed by a large snapshot save.
+`test_pull_request_cache_snapshot_is_discarded_last` and
+`test_buildxl_failures_are_blocking_without_benchmark_or_msbuild_fallback` both passed
+with this condition. In an isolated checkout, changing only the condition back to
+`always()` made the first test fail at its condition assertion. This verifies the pipeline
+contract, not the hosted Azure Cache@2 behavior for failed or cancelled jobs.
+
 ## 2026-11-19: run the BuildXL unit suites on all agent cores
 
 The CI step (renamed from "Run Bazel-matched unit tests with BuildXL outputs"

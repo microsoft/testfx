@@ -184,8 +184,8 @@ jobs:
       targetPath: $(BuildXLArtifacts)
       artifact: buildxl-$(BuildXLConfiguration)-Attempt$(System.JobAttempt)
 
-  # Runs last so the post-job Cache@2 save uploads only a marker instead of a multi-gigabyte snapshot that no later
-  # run restores. Moving the directory is a same-volume rename; clean checkouts remove it from later jobs.
+  # Cache@2 saves only successful jobs, so cleanup is needed only then. A cleanup failure must block the save rather
+  # than upload a multi-gigabyte snapshot that no later run restores.
   - ${{ if eq(variables['Build.Reason'], 'PullRequest') }}:
     - pwsh: |
         $cache = '$(Build.SourcesDirectory)\artifacts\buildxl\cache'
@@ -195,4 +195,4 @@ jobs:
         New-Item -ItemType Directory -Path $cache -Force | Out-Null
         Set-Content -LiteralPath (Join-Path $cache 'discarded.txt') -Value 'Pull-request BuildXL cache snapshots are not reused; see eng/pipelines/jobs/buildxl.yml.' -Encoding utf8
       displayName: Discard pull-request BuildXL cache snapshot
-      condition: always()
+      condition: succeeded()

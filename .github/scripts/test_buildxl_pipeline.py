@@ -241,7 +241,7 @@ class BuildXLPipelineTests(unittest.TestCase):
         gate = "${{ if eq(variables['Build.Reason'], 'PullRequest') }}"
         discard = self.step(DISCARD_STEP)
         self.assertEqual([[discard]], [entry[gate] for entry in self.raw_steps if gate in entry])
-        self.assertEqual("always()", discard["condition"])
+        self.assertEqual("succeeded()", discard["condition"])
         self.assertIs(discard, self.steps[-1])
         with tempfile.TemporaryDirectory(prefix="buildxl-pipeline-tests-") as directory:
             sources = Path(directory) / "source checkout"
