@@ -261,6 +261,114 @@ public sealed class MSBuildSerializersTests
         Assert.IsInstanceOfType<EndOfStreamException>(exception.InnerException);
     }
 
+    [TestMethod]
+    [DataRow(false, -1)]
+    [DataRow(false, 4)]
+    [DataRow(false, int.MaxValue)]
+    [DataRow(true, -1)]
+    [DataRow(true, 4)]
+    [DataRow(true, int.MaxValue)]
+    public void Serializer_Deserialize_RejectsInvalidStringLength(bool extensionAssembly, int declaredSize)
+    {
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
+        writer.Write(42); // The message need not start at stream offset zero.
+        WriteWireString(writer, "framework");
+        WriteWireString(writer, "x64");
+        writer.Write(declaredSize);
+        writer.Write(new byte[] { 1, 2, 3 });
+        stream.Position = sizeof(int);
+        object serializer = CreateSerializer(extensionAssembly, nameof(ModuleInfoRequestSerializer));
+
+        TargetInvocationException exception = Assert.ThrowsExactly<TargetInvocationException>(
+            () => Deserialize<object>(serializer, stream));
+
+        Assert.IsInstanceOfType<InvalidDataException>(exception.InnerException);
+        Assert.AreEqual(stream.Length - 3, stream.Position, "Reject the size before reading any payload bytes.");
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Serializer_Deserialize_AcceptsExactRemainingUtf8Payload(bool extensionAssembly)
+    {
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
+        writer.Write(42);
+        WriteWireString(writer, "framework");
+        WriteWireString(writer, "x64");
+        WriteWireString(writer, "Ω");
+        stream.Position = sizeof(int);
+        object serializer = CreateSerializer(extensionAssembly, nameof(ModuleInfoRequestSerializer));
+
+        object result = Deserialize<object>(serializer, stream);
+
+        Assert.AreEqual("framework", GetMessageProperty(result, nameof(ModuleInfoRequest.FrameworkDescription)));
+        Assert.AreEqual("x64", GetMessageProperty(result, nameof(ModuleInfoRequest.ProcessArchitecture)));
+        Assert.AreEqual("Ω", GetMessageProperty(result, nameof(ModuleInfoRequest.TestResultFolder)));
+        Assert.AreEqual(stream.Length, stream.Position);
+    }
+
+    [TestMethod]
+    [DataRow(false, 0, 1, 0)]
+    [DataRow(false, 1, 1, 1)]
+    [DataRow(false, 2, 2, 4)]
+    [DataRow(false, 2, 2, 5)]
+    [DataRow(false, 1_000_000, 1, 1_000_000)]
+    [DataRow(true, 0, 1, 0)]
+    [DataRow(true, 1, 1, 1)]
+    [DataRow(true, 2, 2, 4)]
+    [DataRow(true, 2, 2, 5)]
+    [DataRow(true, 1_000_000, 1, 1_000_000)]
+    public void Serializer_ReadCollectionLength_AcceptsValidBounds(bool extensionAssembly, int count, int itemSize, int remainingBytes)
+    {
+        using var stream = new MemoryStream(new byte[(2 * sizeof(int)) + remainingBytes]);
+        using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
+        writer.Write(42);
+        writer.Write(count);
+        stream.Position = sizeof(int);
+
+        Assert.AreEqual(count, ReadCollectionLength(extensionAssembly, stream, itemSize));
+        Assert.AreEqual(2L * sizeof(int), stream.Position, "Reading the count must not consume collection items.");
+    }
+
+    [TestMethod]
+    [DataRow(false, -1, 1, 0)]
+    [DataRow(false, 1_000_001, 1, 1_000_001)]
+    [DataRow(false, 0, 0, 0)]
+    [DataRow(false, 0, -1, 0)]
+    [DataRow(false, 1, 1, 0)]
+    [DataRow(false, 2, 2, 3)]
+    [DataRow(true, -1, 1, 0)]
+    [DataRow(true, 1_000_001, 1, 1_000_001)]
+    [DataRow(true, 0, 0, 0)]
+    [DataRow(true, 0, -1, 0)]
+    [DataRow(true, 1, 1, 0)]
+    [DataRow(true, 2, 2, 3)]
+    public void Serializer_ReadCollectionLength_RejectsInvalidBounds(bool extensionAssembly, int count, int itemSize, int remainingBytes)
+    {
+        using var stream = new MemoryStream(new byte[(2 * sizeof(int)) + remainingBytes]);
+        using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
+        writer.Write(42);
+        writer.Write(count);
+        stream.Position = sizeof(int);
+
+        TargetInvocationException exception = Assert.ThrowsExactly<TargetInvocationException>(
+            () => ReadCollectionLength(extensionAssembly, stream, itemSize));
+
+        Assert.IsInstanceOfType<InvalidDataException>(exception.InnerException);
+        Assert.AreEqual(2L * sizeof(int), stream.Position);
+    }
+
+    private static int ReadCollectionLength(bool extensionAssembly, Stream stream, int itemSize)
+    {
+        // Embedded IPC types cannot be referenced directly across assembly boundaries.
+        Type type = GetProtocolType(extensionAssembly, nameof(ModuleInfoRequestSerializer)).Assembly
+            .GetType("Microsoft.Testing.Platform.IPC.Serializers.BaseSerializer", throwOnError: true)!;
+        MethodInfo method = type.GetMethod("ReadCollectionLength", BindingFlags.Static | BindingFlags.NonPublic)!;
+        return (int)method.Invoke(null, [stream, itemSize])!;
+    }
+
     private static object CreateSerializer(bool extensionAssembly, string name)
         => Activator.CreateInstance(GetProtocolType(extensionAssembly, name))!;
 
