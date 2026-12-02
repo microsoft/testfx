@@ -43,7 +43,8 @@ public partial class InvokeTestingPlatformTask : Build.Utilities.ToolTask, IDisp
     private string? _toolCommand;
     private bool _captureOutput;
     private bool _showTestsFailure;
-    private bool _hasInfrastructureError;
+    // Written from pipe-connection threads and read on the task thread.
+    private volatile bool _hasInfrastructureError;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="InvokeTestingPlatformTask"/> class.
