@@ -164,14 +164,7 @@ public partial class InvokeTestingPlatformTask
             // If the output file name is null and the exit code is invalid command line we create a default one.
             if (_outputFileName is null && ExitCode == (int)Helpers.ExitCode.InvalidCommandLine)
             {
-                _outputFileName = Path.Combine(Path.GetDirectoryName(TargetPath.ItemSpec.Trim())!, "TestResults");
-                _fileSystem.CreateDirectory(_outputFileName);
-                _outputFileName = Path.Combine(_outputFileName, $"{Path.GetFileNameWithoutExtension(TargetPath.ItemSpec.Trim())}_{TargetFramework.ItemSpec}_{TestArchitecture.ItemSpec}.log");
-                Log.LogMessage(MessageImportance.Low, $"Invalid command line exit code and empty output file name, creating default one '{_outputFileName}'");
-                _outputFileStream = new StreamWriter(_fileSystem.CreateNew(_outputFileName), Encoding.Unicode)
-                {
-                    AutoFlush = true,
-                };
+                InitializeOutputFile(Path.Combine(Path.GetDirectoryName(TargetPath.ItemSpec.Trim())!, "TestResults"));
             }
 
             Log.LogError(null, "run failed", null, TargetPath.ItemSpec.Trim(), 0, 0, 0, 0, Resources.MSBuildResources.TestFailed, _outputFileName, TargetFramework.ItemSpec, TestArchitecture.ItemSpec);
@@ -195,14 +188,7 @@ public partial class InvokeTestingPlatformTask
                     if (_moduleInfo is null)
                     {
                         _moduleInfo = moduleInfo;
-                        _fileSystem.CreateDirectory(_moduleInfo.TestResultFolder);
-                        _outputFileName = $"{Path.GetFileNameWithoutExtension(TargetPath.ItemSpec.Trim())}_{TargetFramework.ItemSpec}_{TestArchitecture.ItemSpec}.log";
-                        _outputFileName = Path.Combine(_moduleInfo.TestResultFolder, _outputFileName);
-                        Log.LogMessage(MessageImportance.Low, $"Initializing module info and output file '{_outputFileName}'");
-                        _outputFileStream = new StreamWriter(_fileSystem.CreateNew(_outputFileName), Encoding.Unicode)
-                        {
-                            AutoFlush = true,
-                        };
+                        InitializeOutputFile(_moduleInfo.TestResultFolder);
                     }
                 }
             }
@@ -284,6 +270,38 @@ public partial class InvokeTestingPlatformTask
         }
 
         throw new NotImplementedException($"Request '{request.GetType()}' not supported.");
+    }
+
+    /// <summary>
+    /// Creates the task's output log in <paramref name="resultsDirectory"/> without ever opening a path that
+    /// already exists. The directory can be chosen by the test application (e.g. <c>--results-directory</c>),
+    /// so the task must not overwrite, or write through, a file or link that it did not create.
+    /// </summary>
+    private void InitializeOutputFile(string resultsDirectory)
+    {
+        _fileSystem.CreateDirectory(resultsDirectory);
+        string baseName = $"{Path.GetFileNameWithoutExtension(TargetPath.ItemSpec.Trim())}_{TargetFramework.ItemSpec}_{TestArchitecture.ItemSpec}";
+        string outputFileName = Path.Combine(resultsDirectory, $"{baseName}.log");
+        Stream output;
+        try
+        {
+            output = _fileSystem.CreateNew(outputFileName);
+        }
+        catch (IOException) when (_fileSystem.Exist(outputFileName))
+        {
+            // The usual reason the stable name exists is a previous run of the same project. Now that we no longer
+            // overwrite it, use a unique name so repeated runs keep working; this also preserves earlier logs.
+            // This second attempt is again create-new, so it cannot truncate or follow anything either.
+            outputFileName = Path.Combine(resultsDirectory, $"{baseName}_{Guid.NewGuid():N}.log");
+            output = _fileSystem.CreateNew(outputFileName);
+        }
+
+        _outputFileStream = new StreamWriter(output, Encoding.Unicode)
+        {
+            AutoFlush = true,
+        };
+        _outputFileName = outputFileName;
+        Log.LogMessage(MessageImportance.Low, $"Initializing output file '{_outputFileName}'");
     }
 
     private sealed class MSBuildLogger : Logging.ILogger

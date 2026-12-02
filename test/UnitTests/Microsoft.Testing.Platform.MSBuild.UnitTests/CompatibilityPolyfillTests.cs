@@ -1,6 +1,7 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.IO.Pipes;
 using System.Runtime.ExceptionServices;
 using System.Runtime.Loader;
 using System.Xml.Linq;
@@ -22,6 +23,19 @@ public sealed class CompatibilityPolyfillTests
     {
         s_compatibilityAssembly?.Dispose();
         s_compatibilityAssembly = null;
+    }
+
+    [TestMethod]
+    public void NetstandardTask_CreatesCurrentUserOnlyPipe()
+    {
+        using CompatibilityAssembly assembly = new();
+        Type server = assembly.GetRequiredType("Microsoft.Testing.Platform.IPC.NamedPipeServer");
+        MethodInfo create = server.GetMethod("CreateServerStream", BindingFlags.Static | BindingFlags.NonPublic)!;
+
+        using var stream = (NamedPipeServerStream)Invoke(create, null, $"mtp-current-user-{Guid.NewGuid():N}", 1, null)!;
+
+        PropertyInfo currentUserOnly = typeof(PipeStream).GetProperty("IsCurrentUserOnly", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        Assert.IsTrue((bool)currentUserOnly.GetValue(stream)!, "The netstandard task must enable the hosting runtime's same-user check.");
     }
 
     [TestMethod]

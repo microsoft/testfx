@@ -167,8 +167,25 @@ internal sealed partial class NamedPipeServer : NamedPipeConnectionBase, IServer
         // server lifetime token for its whole lifetime.
         // Stryker disable once Boolean: continuation scheduling does not change the connection handshake.
         await _logger.LogDebugAsync($"Waiting for connection for the pipe name {PipeName.Name}").ConfigureAwait(false);
-        // Stryker disable once Boolean: continuation scheduling does not change connection acceptance.
-        await _namedPipeServerStream.WaitForConnectionAsync(cancellationToken).ConfigureAwait(false);
+        while (true)
+        {
+            try
+            {
+                // Stryker disable once Boolean: continuation scheduling does not change connection acceptance.
+                await _namedPipeServerStream.WaitForConnectionAsync(cancellationToken).ConfigureAwait(false);
+                break;
+            }
+            catch (UnauthorizedAccessException ex) when (IsUnix)
+            {
+                // On Unix, CurrentUserOnly is enforced after the socket is accepted: the runtime compares the
+                // peer's UID, closes the socket on mismatch and throws here, while the listening socket stays
+                // usable. Keep waiting, so that a rejected connection does not prevent the expected client from
+                // connecting. Windows enforces the restriction in the pipe's security descriptor, so such
+                // connections never reach this point there.
+                await _logger.LogWarningAsync($"Rejected a connection to pipe '{PipeName.Name}': {ex.Message}").ConfigureAwait(false);
+            }
+        }
+
         lock (_lifecycleSync)
         {
             if (_disposed)

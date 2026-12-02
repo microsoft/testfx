@@ -16,7 +16,10 @@ internal sealed class FileSystem : IFileSystem
 
     public void CreateDirectory(string directory) => Directory.CreateDirectory(directory);
 
-    public Stream CreateNew(string path) => new FileStream(path, FileMode.Create);
+    // FileMode.CreateNew (rather than Create) fails if anything already exists at 'path', including a file or a
+    // symbolic link. The existence check and the creation are a single atomic operation, so an existing file is
+    // never truncated and an existing link is never followed.
+    public Stream CreateNew(string path) => new FileStream(path, FileMode.CreateNew);
 
     public bool Exist(string path) => File.Exists(path);
 

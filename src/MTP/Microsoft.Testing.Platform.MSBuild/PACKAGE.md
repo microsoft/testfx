@@ -38,6 +38,12 @@ These defaults are passive: they do not enable `--report-trx` or any other featu
 
 On MSBuild versions supporting `-mt`, configuration-file generation and self-registered extension source generation run in-process without depending on the process working directory. Older MSBuild versions continue to run the same tasks normally. Other tasks in this package may still require an isolated TaskHost.
 
+### MSBuild test output logs
+
+The MSBuild test task writes its output log in the test application's results directory, including a custom `--results-directory`. The first run uses `<assembly>_<framework>_<architecture>.log`. If that file already exists, a new log with a unique suffix is created in the same directory; existing files and file links are not overwritten.
+
+The task's IPC listener allows only the current user. This protection also applies to the packaged `netstandard2.0` task when loaded by a modern .NET host; .NET Framework on Windows uses an owner-only pipe ACL.
+
 ### Generate an application-owned host entry point
 
 Set `TestingPlatformHostFactory` to a fully qualified parameterless static method returning `Task<IHost>`:

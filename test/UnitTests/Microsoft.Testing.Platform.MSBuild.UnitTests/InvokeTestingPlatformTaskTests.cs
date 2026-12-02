@@ -77,6 +77,57 @@ public sealed class InvokeTestingPlatformTaskTests
     }
 
     [TestMethod]
+    public void FileSystem_CreateNew_ExistingFileIsNotTruncated()
+    {
+        using AppHostTaskFixture fixture = new();
+        string path = Path.Combine(fixture.DotnetRoot, "existing.log");
+        const string original = "previous output must remain intact";
+        File.WriteAllText(path, original);
+        FileSystem fileSystem = new();
+
+        Assert.ThrowsExactly<IOException>(() =>
+        {
+            using Stream stream = fileSystem.CreateNew(path);
+        });
+
+        Assert.AreEqual(original, File.ReadAllText(path));
+    }
+
+    [TestMethod]
+    [OSCondition(OperatingSystems.Linux | OperatingSystems.OSX)]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void FileSystem_CreateNew_SymbolicLinkIsNotFollowed(bool targetExists)
+    {
+        using AppHostTaskFixture fixture = new();
+        string path = Path.Combine(fixture.DotnetRoot, "linked.log");
+        string target = Path.Combine(fixture.DotnetRoot, "target.txt");
+        const string original = "unrelated target";
+        if (targetExists)
+        {
+            File.WriteAllText(target, original);
+        }
+
+        File.CreateSymbolicLink(path, target);
+        FileSystem fileSystem = new();
+
+        Assert.ThrowsExactly<IOException>(() =>
+        {
+            using Stream stream = fileSystem.CreateNew(path);
+        });
+
+        Assert.AreEqual(target, new FileInfo(path).LinkTarget);
+        if (targetExists)
+        {
+            Assert.AreEqual(original, File.ReadAllText(target));
+        }
+        else
+        {
+            Assert.IsFalse(File.Exists(target));
+        }
+    }
+
+    [TestMethod]
     [DataRow(true, 0, true)]
     [DataRow(false, 0, false)]
     [DataRow(true, 2, false)]
@@ -211,6 +262,93 @@ public sealed class InvokeTestingPlatformTaskTests
 
             """.ReplaceLineEndings(),
             File.ReadAllText(logPath, Encoding.Unicode).ReplaceLineEndings());
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Execute_RepeatedRunPreservesPreviousLog(bool hasModule)
+    {
+        using AppHostTaskFixture fixture = new();
+        string resultsDirectory = hasModule
+            ? Path.Combine(fixture.DotnetRoot, "custom results")
+            : Path.Combine(fixture.DotnetRoot, "TestResults");
+        Directory.CreateDirectory(resultsDirectory);
+        string previousLog = Path.Combine(resultsDirectory, "apphost_net9.0_x64.log");
+        const string previousOutput = "previous run output";
+        File.WriteAllText(previousLog, previousOutput);
+        using TestableInvokeTestingPlatformTask task = fixture.CreateTask(new FileSystem());
+        task.TestArchitecture = new TaskItem("x64");
+        task.SimulatedExitCode = hasModule ? 0 : 5;
+        if (hasModule)
+        {
+            task.OnSimulatedLaunch = current =>
+            {
+                current.DeliverRequest(new ModuleInfoRequest("framework", "x64", resultsDirectory));
+                current.DeliverRequest(new RunSummaryInfoRequest(1, 0, 1, 0, "1s", AllowSkipped: true));
+            };
+        }
+
+        Assert.AreEqual(hasModule, task.Execute());
+
+        Assert.AreEqual(previousOutput, File.ReadAllText(previousLog));
+        string newLog = Assert.ContainsSingle(Directory.GetFiles(resultsDirectory, "apphost_net9.0_x64_*.log"));
+        Assert.AreEqual(
+            """
+            simulated output
+
+            === COMMAND LINE ===
+            simulated command
+
+
+            """.ReplaceLineEndings(),
+            File.ReadAllText(newLog, Encoding.Unicode).ReplaceLineEndings());
+    }
+
+    [TestMethod]
+    [OSCondition(OperatingSystems.Linux | OperatingSystems.OSX)]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Execute_ExistingLogSymbolicLinkDoesNotCorruptTarget(bool targetExists)
+    {
+        using AppHostTaskFixture fixture = new();
+        string resultsDirectory = Path.Combine(fixture.DotnetRoot, "custom results");
+        Directory.CreateDirectory(resultsDirectory);
+        string logPath = Path.Combine(resultsDirectory, "apphost_net9.0_x64.log");
+        string target = Path.Combine(fixture.DotnetRoot, "target.txt");
+        const string original = "unrelated target";
+        if (targetExists)
+        {
+            File.WriteAllText(target, original);
+        }
+
+        File.CreateSymbolicLink(logPath, target);
+        using TestableInvokeTestingPlatformTask task = fixture.CreateTask(new FileSystem());
+        task.TestArchitecture = new TaskItem("x64");
+        task.SimulatedExitCode = 0;
+        List<BuildErrorEventArgs> errors = [];
+        var engine = new Mock<IBuildEngine>();
+        engine.Setup(value => value.LogErrorEvent(It.IsAny<BuildErrorEventArgs>())).Callback<BuildErrorEventArgs>(errors.Add);
+        task.BuildEngine = engine.Object;
+        task.OnSimulatedLaunch = current =>
+        {
+            current.DeliverRequest(new ModuleInfoRequest("framework", "x64", resultsDirectory));
+            current.DeliverRequest(new RunSummaryInfoRequest(1, 0, 1, 0, "1s", AllowSkipped: true));
+        };
+
+        Assert.IsTrue(task.Execute());
+
+        Assert.AreEqual(target, new FileInfo(logPath).LinkTarget);
+        Assert.IsEmpty(errors);
+        Assert.ContainsSingle(Directory.GetFiles(resultsDirectory, "apphost_net9.0_x64_*.log"));
+        if (targetExists)
+        {
+            Assert.AreEqual(original, File.ReadAllText(target));
+        }
+        else
+        {
+            Assert.IsFalse(File.Exists(target));
+        }
     }
 
     [TestMethod]
@@ -851,12 +989,17 @@ public sealed class InvokeTestingPlatformTaskTests
 
         public List<string> CreatedDirectories { get; } = [];
 
-        public bool Exist(string path) => ExistingPaths.Contains(path);
+        public bool Exist(string path) => ExistingPaths.Contains(path) || CreatedFiles.ContainsKey(path);
 
         public void CreateDirectory(string directory) => CreatedDirectories.Add(directory);
 
         public Stream CreateNew(string path)
         {
+            if (Exist(path))
+            {
+                throw new IOException($"The file '{path}' already exists.");
+            }
+
             MemoryStream stream = new();
             CreatedFiles.Add(path, stream);
             return stream;
