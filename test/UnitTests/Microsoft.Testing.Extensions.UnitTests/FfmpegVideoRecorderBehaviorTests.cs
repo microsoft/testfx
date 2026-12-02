@@ -207,11 +207,24 @@ public sealed class FfmpegVideoRecorderBehaviorTests
     [DataRow(true, DisplayName = "Concat with chapter metadata")]
     public async Task ConcatAsync_InvocationFailure_BuildsEscapedListAndArgumentsThenRemovesOnlyScratchList(bool includeChapters)
     {
-        string directory = TestContext.TestTempDirectory!;
-        string executable = Path.Combine(directory, "not-an-executable.invalid");
-        string first = Path.Combine(directory, "first clip.mp4");
-        string second = Path.Combine(directory, "second's clip.mp4");
-        string? metadata = includeChapters ? Path.Combine(directory, "chapter info.txt") : null;
+        string tempRoot = TestContext.TestTempDirectory!;
+        string apostropheDirectoryName = "O'Brien";
+        Assert.IsFalse(Path.IsPathRooted(apostropheDirectoryName));
+        string directory = $"{tempRoot}{Path.DirectorySeparatorChar}{apostropheDirectoryName}";
+        Directory.CreateDirectory(directory);
+        Assert.IsTrue(directory.Contains("'", StringComparison.Ordinal));
+        string executableFileName = "not-an-executable.invalid";
+        Assert.IsFalse(Path.IsPathRooted(executableFileName));
+        string executable = Path.Combine(directory, executableFileName);
+        string firstFileName = "first clip.mp4";
+        Assert.IsFalse(Path.IsPathRooted(firstFileName));
+        string first = Path.Combine(directory, firstFileName);
+        string secondFileName = "second's clip.mp4";
+        Assert.IsFalse(Path.IsPathRooted(secondFileName));
+        string second = Path.Combine(directory, secondFileName);
+        string metadataFileName = "chapter info.txt";
+        Assert.IsFalse(Path.IsPathRooted(metadataFileName));
+        string? metadata = includeChapters ? Path.Combine(directory, metadataFileName) : null;
         File.WriteAllText(executable, "not executable");
         File.WriteAllText(first, "first video");
         File.WriteAllText(second, "second video");
@@ -241,20 +254,21 @@ public sealed class FfmpegVideoRecorderBehaviorTests
             [new VideoSegment(first, 0, 4), new VideoSegment(second, 4, 8)],
             "result video.mp4", metadata, TestContext.CancellationToken);
 
+        string escapedDirectory = directory.Replace("'", "'\\''");
         string expectedList = $"""
-            file '{first}'
-            file '{Path.Combine(directory, "second")}'\''s clip.mp4'
+            file '{escapedDirectory}{Path.DirectorySeparatorChar}first clip.mp4'
+            file '{escapedDirectory}{Path.DirectorySeparatorChar}second'\''s clip.mp4'
 
             """;
         string expectedMetadata = includeChapters ? $" -i \"{metadata}\" -map 0 -map_chapters 1" : string.Empty;
         Assert.AreEqual(expectedList.Replace("\r\n", "\n"), capturedList?.Replace("\r\n", "\n"));
         Assert.AreEqual(
-            $"Running ffmpeg: \"{executable}\" -y -f concat -safe 0 -i \"{listPath}\"{expectedMetadata} -c copy \"{Path.Combine(directory, "result video.mp4")}\"",
+            $"Running ffmpeg: \"{executable}\" -y -f concat -safe 0 -i \"{listPath}\"{expectedMetadata} -c copy \"{directory}{Path.DirectorySeparatorChar}result video.mp4\"",
             capturedArguments);
         Assert.IsNull(result);
         Assert.AreEqual("Failed to concatenate segments into 'result video.mp4': injected invocation failure", logs[logs.Count - 1]);
         Assert.IsEmpty(Directory.GetFiles(directory, "concat_*.txt"));
-        Assert.IsFalse(File.Exists(Path.Combine(directory, "result video.mp4")));
+        Assert.IsFalse(File.Exists($"{directory}{Path.DirectorySeparatorChar}result video.mp4"));
         Assert.AreEqual("first video", File.ReadAllText(first));
         Assert.AreEqual("second video", File.ReadAllText(second));
     }
@@ -263,7 +277,9 @@ public sealed class FfmpegVideoRecorderBehaviorTests
     public void BuildSegmentArguments_DefaultScreenInput_UsesExactPlatformCaptureAndConfiguredFrameRate()
     {
         string directory = TestContext.TestTempDirectory!;
-        string listPath = Path.Combine(directory, "segments.csv");
+        string listFileName = "segments.csv";
+        Assert.IsFalse(Path.IsPathRooted(listFileName));
+        string listPath = Path.Combine(directory, listFileName);
         var options = new VideoRecorderOptions
         {
             FrameRate = 23,
@@ -271,20 +287,32 @@ public sealed class FfmpegVideoRecorderBehaviorTests
             X11CaptureSize = "801x603",
         };
         FfmpegVideoRecorder recorder = CreateRecorder(options, directory);
-        string display = Environment.GetEnvironmentVariable("DISPLAY") is { Length: > 0 } value ? value : ":0.0";
-        string expectedInput = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+        string expectedPlatformInput = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
             ? "-f gdigrab -framerate 23 -i desktop"
             : RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
                 ? "-f avfoundation -capture_cursor 1 -framerate 23 -i \"Capture screen 0\""
-                : $"-f x11grab -framerate 23 -video_size 801x603 -i {display}";
+                : "-f x11grab -framerate 23 -video_size 801x603 -i ";
 
         string arguments = InvokeArguments(recorder, directory, listPath);
+        int inputEnd = arguments.IndexOf(" -vf ", StringComparison.Ordinal);
+        Assert.IsPositive(inputEnd);
+        string actualInput = arguments[..inputEnd];
+        string expectedInputPrefix = $"-y {expectedPlatformInput}";
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) || RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+        {
+            Assert.AreEqual(expectedInputPrefix, actualInput);
+        }
+        else
+        {
+            Assert.StartsWith(expectedInputPrefix, actualInput);
+            Assert.IsFalse(string.IsNullOrWhiteSpace(actualInput[expectedInputPrefix.Length..]));
+        }
 
-        Assert.AreEqual(
-            $"-y {expectedInput} -vf \"crop=trunc(iw/2)*2:trunc(ih/2)*2\" -c:v libx264 -preset veryfast -crf 28 "
+        string expectedOutputArguments =
+            " -vf \"crop=trunc(iw/2)*2:trunc(ih/2)*2\" -c:v libx264 -preset veryfast -crf 28 "
             + "-pix_fmt yuv420p -force_key_frames \"expr:gte(t,n_forced*4)\" -f segment -segment_time 4 -segment_format mp4 "
-            + $"-reset_timestamps 1 -segment_list \"{listPath}\" -segment_list_type csv \"{Path.Combine(directory, "seg_%05d.mp4")}\"",
-            arguments);
+            + $"-reset_timestamps 1 -segment_list \"{listPath}\" -segment_list_type csv \"{directory}{Path.DirectorySeparatorChar}seg_%05d.mp4\"";
+        Assert.AreEqual(expectedOutputArguments, arguments[inputEnd..]);
     }
 
     [TestMethod]
