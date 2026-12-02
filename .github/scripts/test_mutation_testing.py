@@ -435,7 +435,7 @@ class MutationTestingTests(unittest.TestCase):
 
         self.assertEqual(source_projects, manifest_projects)
         self.assertEqual(len(source_projects), target_manifest["knownTargetCount"])
-        # Only projects without in-process mutable production code may stay out of the rotation.
+        # Keep the explicitly justified exclusions inventoried.
         self.assertEqual(
             {
                 "src/MTP/Microsoft.Testing.Extensions.PackagedApp.MSBuild/Microsoft.Testing.Extensions.PackagedApp.MSBuild.csproj",
