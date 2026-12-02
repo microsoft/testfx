@@ -1035,6 +1035,196 @@ public sealed class CtrfReportMergerTests
         Assert.AreEqual(1, (long)merged["results"]!["summary"]!["tests"]!);
     }
 
+    [TestMethod]
+    public void Merge_CollapseRetryAttempts_ProjectsEveryAttemptFieldAndNormalizesStatuses()
+    {
+        var fullFailure = new JsonObject
+        {
+            ["testId"] = "case",
+            ["name"] = "Case",
+            ["status"] = "failed",
+            ["duration"] = 5,
+            ["message"] = "first failure",
+            ["trace"] = "at Case()",
+            ["assertionFailures"] = new JsonArray(new JsonObject { ["message"] = "expected 1" }),
+            ["line"] = 7,
+            ["snippet"] = "Assert.AreEqual(1, x);",
+            ["stdout"] = new JsonArray("out"),
+            ["stderr"] = new JsonArray("err"),
+            ["start"] = 10,
+            ["stop"] = 15,
+            ["attachments"] = new JsonArray(new JsonObject { ["name"] = "log", ["contentType"] = "text/plain", ["path"] = "a.log" }),
+            ["attemptId"] = "attempt-1",
+            ["threadId"] = "worker-1",
+            ["rawStatus"] = "timedOut",
+            ["tags"] = new JsonArray("slow"),
+            ["extra"] = new JsonObject { ["uid"] = "u1" },
+        };
+        var unknownStatus = new JsonObject { ["testId"] = "case", ["name"] = "Case", ["status"] = 42, ["duration"] = 2 };
+        var pending = new JsonObject
+        {
+            ["testId"] = "case",
+            ["name"] = "Case",
+            ["status"] = "pending",
+            ["duration"] = 3,
+            ["rawStatus"] = "inconclusive",
+            ["extra"] = new JsonObject { ["mtpAttemptId"] = "attempt-3" },
+        };
+        var skipped = new JsonObject { ["testId"] = "case", ["name"] = "Case", ["status"] = "skipped", ["duration"] = 4, ["extra"] = new JsonObject() };
+        var final = new JsonObject { ["testId"] = "case", ["name"] = "Case", ["status"] = "passed", ["duration"] = 6 };
+
+        var tests = (JsonArray)JsonNode.Parse(CtrfReportMerger.Merge(
+            [
+                BuildReport(testEntries: [fullFailure]),
+                BuildReport(testEntries: [unknownStatus]),
+                BuildReport(testEntries: [pending]),
+                BuildReport(testEntries: [skipped]),
+                BuildReport(testEntries: [final]),
+            ],
+            CtrfMergeMode.CollapseRetryAttempts))!["results"]!["tests"]!;
+
+        Assert.HasCount(1, tests);
+        JsonNode expectedAttempts = JsonNode.Parse(
+            """
+            [
+              {
+                "attempt": 1,
+                "status": "failed",
+                "attemptId": "attempt-1",
+                "duration": 5,
+                "message": "first failure",
+                "trace": "at Case()",
+                "assertionFailures": [ { "message": "expected 1" } ],
+                "line": 7,
+                "snippet": "Assert.AreEqual(1, x);",
+                "stdout": [ "out" ],
+                "stderr": [ "err" ],
+                "start": 10,
+                "stop": 15,
+                "attachments": [ { "name": "log", "contentType": "text/plain", "path": "a.log" } ],
+                "extra": { "uid": "u1", "rawStatus": "timedOut" }
+              },
+              { "attempt": 2, "status": "other", "duration": 2 },
+              { "attempt": 3, "status": "pending", "attemptId": "attempt-3", "duration": 3, "extra": { "mtpAttemptId": "attempt-3", "rawStatus": "inconclusive" } },
+              { "attempt": 4, "status": "skipped", "duration": 4 }
+            ]
+            """)!;
+        JsonNode test = tests[0]!;
+        Assert.IsTrue(
+            JsonNode.DeepEquals(expectedAttempts, test["retryAttempts"]),
+            $"Unexpected retry attempts: {test["retryAttempts"]?.ToJsonString()}");
+        Assert.AreEqual("passed", (string?)test["status"]);
+        Assert.AreEqual(6, (long)test["duration"]!);
+        Assert.AreEqual(4, (long)test["retries"]!);
+        Assert.IsTrue((bool)test["flaky"]!);
+    }
+
+    [TestMethod]
+    public void Merge_CollapseRetryAttempts_TestIdTakesPrecedenceOverConflictingLegacyIdentities()
+    {
+        var failing = new JsonObject
+        {
+            ["testId"] = "stable",
+            ["id"] = "legacy-a",
+            ["name"] = "Old name",
+            ["status"] = "failed",
+            ["duration"] = 1,
+            ["extra"] = new JsonObject { ["uid"] = "uid-a" },
+        };
+        var passing = new JsonObject
+        {
+            ["testId"] = "stable",
+            ["id"] = "legacy-b",
+            ["name"] = "New name",
+            ["status"] = "passed",
+            ["duration"] = 1,
+            ["extra"] = new JsonObject { ["uid"] = "uid-b" },
+        };
+
+        JsonNode results = JsonNode.Parse(CtrfReportMerger.Merge(
+            [BuildReport(testEntries: [failing]), BuildReport(testEntries: [passing])],
+            CtrfMergeMode.CollapseRetryAttempts))!["results"]!;
+
+        var tests = (JsonArray)results["tests"]!;
+        Assert.HasCount(1, tests);
+        Assert.AreEqual("New name", (string?)tests[0]!["name"]);
+        Assert.AreEqual("legacy-b", (string?)tests[0]!["id"]);
+        Assert.AreEqual(1, (long)tests[0]!["retries"]!);
+        Assert.IsTrue(JsonNode.DeepEquals(
+            JsonNode.Parse("""[ { "attempt": 1, "status": "failed", "duration": 1, "extra": { "uid": "uid-a" } } ]"""),
+            tests[0]!["retryAttempts"]));
+        Assert.AreEqual(1, (long)results["summary"]!["flaky"]!);
+    }
+
+    [TestMethod]
+    public void Merge_SummaryTiming_TruncatesFractionalAndIgnoresNonNumericBounds()
+    {
+        static string WithSummaryBounds(JsonNode start, JsonNode stop)
+        {
+            JsonNode report = JsonNode.Parse(BuildReport())!;
+            report["results"]!["summary"]!["start"] = start;
+            report["results"]!["summary"]!["stop"] = stop;
+            return report.ToJsonString();
+        }
+
+        JsonNode summary = JsonNode.Parse(CtrfReportMerger.Merge(
+            [
+                WithSummaryBounds(1800, 1900),
+                WithSummaryBounds(1500.7, "late"),
+                WithSummaryBounds(1600, 2500.9),
+            ]))!["results"]!["summary"]!;
+
+        Assert.AreEqual(1500, (long)summary["start"]!);
+        Assert.AreEqual(2500, (long)summary["stop"]!);
+        Assert.AreEqual(1000, (long)summary["duration"]!);
+    }
+
+    [TestMethod]
+    public void Merge_Environment_KeepsOnlyFieldsSharedByEveryInput()
+    {
+        string first = WithEnvironment(BuildReport(), """{ "osPlatform": "linux", "osRelease": "x64", "extra": { "user": "a", "machine": "m", "testApplication": "1.dll", "exitCode": 0 } }""");
+        string second = WithEnvironment(BuildReport(), """{ "osPlatform": "linux", "osRelease": "x64", "extra": { "user": "a", "machine": "m", "testApplication": "2.dll", "exitCode": 1 } }""");
+        string third = WithEnvironment(BuildReport(), """{ "osPlatform": "linux", "osRelease": "arm64", "extra": { "user": "b", "machine": "m" } }""");
+
+        JsonNode? environment = JsonNode.Parse(CtrfReportMerger.Merge([first, second, third]))!["results"]!["environment"];
+
+        Assert.IsTrue(
+            JsonNode.DeepEquals(JsonNode.Parse("""{ "osPlatform": "linux", "extra": { "machine": "m" } }"""), environment),
+            $"Unexpected environment: {environment?.ToJsonString()}");
+    }
+
+    [TestMethod]
+    public void Merge_Environment_OmitsExtraWhenNoExtraFieldIsShared()
+    {
+        string first = WithEnvironment(BuildReport(), """{ "osPlatform": "linux", "extra": { "user": "a", "testApplication": "1.dll" } }""");
+        string second = WithEnvironment(BuildReport(), """{ "osPlatform": "linux", "extra": { "user": "b", "testApplication": "1.dll" } }""");
+
+        JsonNode? environment = JsonNode.Parse(CtrfReportMerger.Merge([first, second]))!["results"]!["environment"];
+
+        Assert.IsTrue(
+            JsonNode.DeepEquals(JsonNode.Parse("""{ "osPlatform": "linux" }"""), environment),
+            $"Unexpected environment: {environment?.ToJsonString()}");
+    }
+
+    [TestMethod]
+    public void Merge_Environment_IsOmittedWhenNoFieldIsShared()
+    {
+        string first = WithEnvironment(BuildReport(), """{ "osPlatform": "linux", "extra": { "user": "a" } }""");
+        string second = WithEnvironment(BuildReport(), """{ "osPlatform": "win32", "extra": { "user": "b" } }""");
+
+        var results = (JsonObject)JsonNode.Parse(CtrfReportMerger.Merge([first, second]))!["results"]!;
+
+        Assert.IsFalse(results.ContainsKey("environment"));
+        Assert.AreEqual(2, (long)results["summary"]!["tests"]!);
+    }
+
+    private static string WithEnvironment(string report, string environmentJson)
+    {
+        JsonNode node = JsonNode.Parse(report)!;
+        node["results"]!["environment"] = JsonNode.Parse(environmentJson);
+        return node.ToJsonString();
+    }
+
     private static JsonObject Test(string name, string status)
         => new()
         {
