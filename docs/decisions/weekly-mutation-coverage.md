@@ -236,6 +236,16 @@ and `DOTNET_ROOT`/`PATH` pointing to the checkout's `.dotnet`:
 Build and final Stryker exits were both 0; before the runtime installation the
 same test DLL failed to launch because Desktop framework 10 was missing.
 
+Latest Windows confirmation:
+[46888036772](https://github.com/microsoft/testfx/actions/runs/46888036772),
+source `f904a58326cd6d121eb960bfbcdb659e281c1501`. The uploaded UI Automation
+module result confirms exit 0 in 156 seconds, with exactly the same 80-mutant
+status counts as the local run. UWP also passed on this revision.
+The full calibration remains on `ebb17edfce05affb4f12f713750b5cc4392d03c1`;
+its unaffected Linux measurements remain useful, but its UI Automation job
+does not contain the Desktop-runtime fix. Do not combine these revisions into
+a complete aggregate or claim a full green calibration.
+
 ## Open questions
 
 The initial shard counts are experimental. Repeated coverage-capture overhead

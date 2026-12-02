@@ -11,7 +11,7 @@
     },
     {
       "project": "src/MTP/Microsoft.Testing.Extensions.PackagedApp.Controller/Microsoft.Testing.Extensions.PackagedApp.Controller.csproj",
-      "reason": "Windows-only controller executable whose only code is Program.Main, launched out-of-process inside a packaged app; no unit test can execute it in-process. Its argument contract lives in the mutated packaged-app module, and the executable is covered by packaged-app acceptance tests. Injecting it into Microsoft.Testing.Extensions.UnitTests forces a Windows TFM that breaks 80 unrelated tests under Stryker.",
+      "reason": "Windows-only controller executable whose only code is Program.Main, launched out-of-process inside a packaged app; no existing unit test executes it in-process. Its argument contract lives in the mutated packaged-app module, and the executable is covered by packaged-app acceptance tests. Injecting it into Microsoft.Testing.Extensions.UnitTests forces a Windows TFM that breaks 80 unrelated tests under Stryker.",
       "sourceFiles": [
         "Program.cs"
       ]
