@@ -167,9 +167,9 @@ Para obter mais informações, visite https://learn.microsoft.com/dotnet/core/di
         <source>Control whether a sequence file listing the tests started and ended during the test session is generated alongside the crash dump or crash report.
 The file makes it possible to identify the tests that were running at the time of the crash without having to inspect the dump.
 Valid values are 'on' (default; also accepts 'true', 'enable', '1') or 'off' (also accepts 'false', 'disable', '0').</source>
-        <target state="new">Control whether a sequence file listing the tests started and ended during the test session is generated alongside the crash dump or crash report.
-The file makes it possible to identify the tests that were running at the time of the crash without having to inspect the dump.
-Valid values are 'on' (default; also accepts 'true', 'enable', '1') or 'off' (also accepts 'false', 'disable', '0').</target>
+        <target state="translated">Controle se um arquivo de sequência que lista os testes iniciados e concluídos durante a sessão de teste deve ser gerado junto com o despejo de memória ou com o relatório de falha.
+O arquivo permite identificar os testes que estavam sendo executados no momento da falha, sem precisar examinar o despejo.
+Os valores válidos são 'on' (padrão; também aceita ‘true’, ‘enable’, ‘1’) ou ‘off’ (também aceita ‘false’, ‘disable’, ‘0’).</target>
         <note>Do not localize option values {Locked="'on'"}{Locked="true"}{Locked="enable"}{Locked="1"}{Locked="off"}{Locked="false"}{Locked="disable"}{Locked="0"}.</note>
       </trans-unit>
       <trans-unit id="CrashSequenceOptionInvalidArgument">
