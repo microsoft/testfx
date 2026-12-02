@@ -385,21 +385,6 @@ Le type déclarant ces méthodes doit également respecter les règles suivantes
         <target state="translated">Ne combinez pas « DisplayName » et « ArgumentsDisplayName »</target>
         <note>{Locked="DisplayName"}{Locked="ArgumentsDisplayName"}</note>
       </trans-unit>
-      <trans-unit id="CooperativeCancellationTestShouldObserveCancellationTokenDescription">
-        <source>When a test times out with cooperative cancellation, MSTest only signals 'TestContext.CancellationToken' and waits for the test to stop. A test that never observes that token, for example by passing it to cancellable calls or checking it in loops, cannot stop when its timeout expires.</source>
-        <target state="new">When a test times out with cooperative cancellation, MSTest only signals 'TestContext.CancellationToken' and waits for the test to stop. A test that never observes that token, for example by passing it to cancellable calls or checking it in loops, cannot stop when its timeout expires.</target>
-        <note>{Locked="TestContext.CancellationToken"}</note>
-      </trans-unit>
-      <trans-unit id="CooperativeCancellationTestShouldObserveCancellationTokenMessageFormat">
-        <source>Test method '{0}' uses cooperative cancellation but never observes the test cancellation token</source>
-        <target state="new">Test method '{0}' uses cooperative cancellation but never observes the test cancellation token</target>
-        <note>{0} is the test method name.</note>
-      </trans-unit>
-      <trans-unit id="CooperativeCancellationTestShouldObserveCancellationTokenTitle">
-        <source>Tests using cooperative cancellation should observe the cancellation token</source>
-        <target state="new">Tests using cooperative cancellation should observe the cancellation token</target>
-        <note />
-      </trans-unit>
       <trans-unit id="CultureMutationUnderParallelizationDescription">
         <source>'CultureInfo.DefaultThreadCurrentCulture' and 'DefaultThreadCurrentUICulture' set the default culture for the whole process, so every concurrently running test observes the change and formatting or parsing can be corrupted under in-assembly parallelization. The per-thread and ambient forms are intentionally not flagged: on modern .NET the 'Thread.CurrentThread.CurrentCulture' / 'CurrentUICulture' and 'CultureInfo.CurrentCulture' / 'CurrentUICulture' setters all assign an 'AsyncLocal'-backed value that flows with the execution context, so they do not corrupt sibling tests or leak onto later-pooled threads. Because the flagged setters are process-wide, restoring the previous value in a 'finally' does not help - concurrently running tests still observe the changed culture for the duration of the mutation; declare '[DoNotParallelize]' on the test, or avoid mutating process-wide culture, instead.</source>
         <target state="translated">« CultureInfo.DefaultThreadCurrentCulture » et « DefaultThreadCurrentUICulture » définissent la culture par défaut pour l’ensemble du processus, de sorte que chaque test exécuté simultanément observe la modification et que le formatage ou l’analyse puisse être altéré lors de la parallélisation dans l’assembly. Les formes par thread et ambiantes ne sont volontairement pas signalées : dans les versions récentes de .NET, les affectations de « Thread.CurrentThread.CurrentCulture » / « CurrentUICulture » et de « CultureInfo.CurrentCulture » / « CurrentUICulture » définissent toutes une valeur prise en charge par « AsyncLocal » qui suit le contexte d’exécution, donc elles ne corrompent pas les tests voisins et ne se propagent pas aux threads réutilisés ultérieurement. Comme les affectations signalées agissent à l’échelle du processus, restaurer la valeur précédente dans un « finally » ne suffit pas : les tests exécutés simultanément voient toujours la culture modifiée pendant toute la durée de la mutation; déclarez '[DoNotParallelize]' sur le test, ou évitez plutôt de modifier la culture à l’échelle du processus.</target>
@@ -1275,6 +1260,21 @@ Le type déclarant ces méthodes doit également respecter les règles suivantes
         <source>Test method '{0}' signature is invalid</source>
         <target state="translated">La signature « {0} » de la méthode de test n’est pas valide</target>
         <note>{0} is the method name.</note>
+      </trans-unit>
+      <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenDescription">
+        <source>When a test times out, MSTest signals 'TestContext.CancellationToken'. With cooperative cancellation, MSTest waits for the test to stop; otherwise, the abandoned test keeps running in the background. A test that never observes that token, for example by passing it to cancellable calls or checking it in loops, cannot stop when its timeout expires.</source>
+        <target state="new">When a test times out, MSTest signals 'TestContext.CancellationToken'. With cooperative cancellation, MSTest waits for the test to stop; otherwise, the abandoned test keeps running in the background. A test that never observes that token, for example by passing it to cancellable calls or checking it in loops, cannot stop when its timeout expires.</target>
+        <note>{Locked="TestContext.CancellationToken"}</note>
+      </trans-unit>
+      <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenMessageFormat">
+        <source>Test method '{0}' has a timeout but never observes the test cancellation token</source>
+        <target state="new">Test method '{0}' has a timeout but never observes the test cancellation token</target>
+        <note>{0} is the test method name.</note>
+      </trans-unit>
+      <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenTitle">
+        <source>Tests with a timeout should observe the cancellation token</source>
+        <target state="new">Tests with a timeout should observe the cancellation token</target>
+        <note />
       </trans-unit>
       <trans-unit id="UndeclaredProcessGlobalStateMutationDescription">
         <source>Mutating process-global state (such as environment variables or the console redirection) from a test is unsafe once in-assembly parallelization is enabled, because a sibling test running concurrently observes the mutation. Unlike '[ResourceLock]', which fails open when a key is forgotten, this rule flags the mutation at compile time. Declare '[ResourceLock]' with the matching 'WellKnownResources' key to serialize contending tests, or '[DoNotParallelize]' to opt the test out of parallelization.</source>

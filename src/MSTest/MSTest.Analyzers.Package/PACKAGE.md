@@ -46,32 +46,30 @@ backoff values and delays below -1, which cause `Task.Delay` to throw when a
 retry occurs. A delay of -1 is accepted by `Task.Delay` but waits indefinitely.
 Neither rule offers an automatic fix for the invalid configuration.
 
-## Observing cooperative cancellation
+## Observing the test cancellation token
 
-MSTEST0094 reports test methods that run with cooperative cancellation but never
-read the test cancellation token (`TestContext.CancellationToken`,
+MSTEST0094 reports test methods that have a timeout but never read the test
+cancellation token (`TestContext.CancellationToken`,
 `TestContext.CancellationTokenSource`, a trailing `CancellationToken` parameter,
-or a `TestContext` passed to a helper). Such a test cannot stop when its timeout
-elapses. MSTEST0049 complements this rule by flagging individual calls that
-could receive the token; MSTEST0045 asks for cooperative cancellation on
-`[Timeout]`. Passing `CancellationToken.None` does not count as observing.
+or a `TestContext` passed to a helper). MSTest cancels that token when the
+timeout elapses: with cooperative cancellation, it waits for the test to stop;
+otherwise, the abandoned test keeps running in the background. Passing
+`CancellationToken.None` does not count as observing.
 
-The rule applies to `[Timeout(..., CooperativeCancellation = true)]`. Because
-runsettings and `testconfig.json` are not visible to analyzers, mirror the
-global `CooperativeCancellationTimeout`/`timeout:useCooperativeCancellation`
-and `TestTimeout`/`timeout:test` settings in `.globalconfig` or `.editorconfig`:
+The rule applies to a positive `[Timeout]`, with or without
+`CooperativeCancellation`. Because runsettings and `testconfig.json` are not
+visible to analyzers, mirror the global `TestTimeout`/`timeout:test` setting in
+`.globalconfig` or `.editorconfig` to cover tests without `[Timeout]`:
 
 ```ini
-mstest_cooperative_cancellation_timeout = true
 mstest_test_timeout = 5000
 ```
 
-A `[Timeout]` without an explicit `CooperativeCancellation` value uses
-`mstest_cooperative_cancellation_timeout`; tests without `[Timeout]` also need a
-positive `mstest_test_timeout`. Both keys can also be supplied as MSBuild
-properties made visible through `CompilerVisibleProperty`. No automatic fix is
-offered because how a test should observe cancellation depends on its code.
-
+The key can also be supplied as an MSBuild property made visible through
+`CompilerVisibleProperty`. Tests containing a call that MSTEST0049 reports,
+because it could receive the token, are left to MSTEST0049 and its code fix.
+No automatic fix is offered because how a test should observe cancellation
+depends on its code.
 ## Asynchronous exception assertions
 
 MSTEST0064 reports inline async-void delegates and statically resolved async-void

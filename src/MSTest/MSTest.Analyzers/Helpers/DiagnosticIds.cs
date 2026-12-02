@@ -98,5 +98,5 @@ internal static class DiagnosticIds
     public const string PublicTestClassSuppressorRuleId = "MSTEST0091";
     public const string CombinatorialDataShouldBeValidRuleId = "MSTEST0092";
     public const string TestAttributeValuesShouldBeValidRuleId = "MSTEST0093";
-    public const string CooperativeCancellationTestShouldObserveCancellationTokenRuleId = "MSTEST0094";
+    public const string TestWithTimeoutShouldObserveCancellationTokenRuleId = "MSTEST0094";
 }

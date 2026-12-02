@@ -14,31 +14,23 @@ using MSTest.Analyzers.Helpers;
 namespace MSTest.Analyzers;
 
 /// <summary>
-/// MSTEST0094: <inheritdoc cref="Resources.CooperativeCancellationTestShouldObserveCancellationTokenTitle"/>.
+/// MSTEST0094: <inheritdoc cref="Resources.TestWithTimeoutShouldObserveCancellationTokenTitle"/>.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp, LanguageNames.VisualBasic)]
-public sealed class CooperativeCancellationTestShouldObserveCancellationTokenAnalyzer : DiagnosticAnalyzer
+public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzer : DiagnosticAnalyzer
 {
     /// <summary>
-    /// Analyzer config key mirroring the runsettings <c>CooperativeCancellationTimeout</c> and testconfig.json
-    /// <c>timeout:useCooperativeCancellation</c> settings, which analyzers cannot read.
-    /// </summary>
-    internal const string CooperativeCancellationConfigKey = "mstest_cooperative_cancellation_timeout";
-
-    /// <summary>
     /// Analyzer config key mirroring the runsettings <c>TestTimeout</c> and testconfig.json <c>timeout:test</c>
-    /// settings, which apply a timeout to test methods without a <c>[Timeout]</c> attribute.
+    /// settings, which apply a timeout to test methods without a <c>[Timeout]</c> attribute and which analyzers cannot read.
     /// </summary>
     internal const string TestTimeoutConfigKey = "mstest_test_timeout";
 
-    private const string CooperativeCancellationPropertyName = "CooperativeCancellation";
-
-    private static readonly LocalizableResourceString Title = new(nameof(Resources.CooperativeCancellationTestShouldObserveCancellationTokenTitle), Resources.ResourceManager, typeof(Resources));
-    private static readonly LocalizableResourceString Description = new(nameof(Resources.CooperativeCancellationTestShouldObserveCancellationTokenDescription), Resources.ResourceManager, typeof(Resources));
-    private static readonly LocalizableResourceString MessageFormat = new(nameof(Resources.CooperativeCancellationTestShouldObserveCancellationTokenMessageFormat), Resources.ResourceManager, typeof(Resources));
+    private static readonly LocalizableResourceString Title = new(nameof(Resources.TestWithTimeoutShouldObserveCancellationTokenTitle), Resources.ResourceManager, typeof(Resources));
+    private static readonly LocalizableResourceString Description = new(nameof(Resources.TestWithTimeoutShouldObserveCancellationTokenDescription), Resources.ResourceManager, typeof(Resources));
+    private static readonly LocalizableResourceString MessageFormat = new(nameof(Resources.TestWithTimeoutShouldObserveCancellationTokenMessageFormat), Resources.ResourceManager, typeof(Resources));
 
     internal static readonly DiagnosticDescriptor Rule = DiagnosticDescriptorHelper.Create(
-        DiagnosticIds.CooperativeCancellationTestShouldObserveCancellationTokenRuleId,
+        DiagnosticIds.TestWithTimeoutShouldObserveCancellationTokenRuleId,
         Title,
         MessageFormat,
         Description,
@@ -66,9 +58,10 @@ public sealed class CooperativeCancellationTestShouldObserveCancellationTokenAna
             }
 
             context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.SystemThreadingCancellationTokenSource, out INamedTypeSymbol? cancellationTokenSourceSymbol);
+            context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.SystemLinqExpressionsExpression1, out INamedTypeSymbol? linqExpressionType);
 
             context.RegisterOperationBlockAction(context => AnalyzeOperationBlock(
-                context, testMethodAttributeSymbol, timeoutAttributeSymbol, testContextSymbol, cancellationTokenSymbol, cancellationTokenSourceSymbol));
+                context, testMethodAttributeSymbol, timeoutAttributeSymbol, testContextSymbol, cancellationTokenSymbol, cancellationTokenSourceSymbol, linqExpressionType));
         });
     }
 
@@ -78,7 +71,8 @@ public sealed class CooperativeCancellationTestShouldObserveCancellationTokenAna
         INamedTypeSymbol timeoutAttributeSymbol,
         INamedTypeSymbol testContextSymbol,
         INamedTypeSymbol cancellationTokenSymbol,
-        INamedTypeSymbol? cancellationTokenSourceSymbol)
+        INamedTypeSymbol? cancellationTokenSourceSymbol,
+        INamedTypeSymbol? linqExpressionType)
     {
         if (context.OwningSymbol is not IMethodSymbol { MethodKind: MethodKind.Ordinary } method
             || context.OperationBlocks.IsEmpty)
@@ -88,7 +82,7 @@ public sealed class CooperativeCancellationTestShouldObserveCancellationTokenAna
 
         ImmutableArray<AttributeData> attributes = method.GetAttributes();
         if (!attributes.Any(attribute => attribute.AttributeClass.Inherits(testMethodAttributeSymbol))
-            || !RunsWithCooperativeCancellation(context, method, attributes, timeoutAttributeSymbol))
+            || !HasTimeout(context, method, attributes, timeoutAttributeSymbol))
         {
             return;
         }
@@ -107,6 +101,13 @@ public sealed class CooperativeCancellationTestShouldObserveCancellationTokenAna
                 {
                     return;
                 }
+
+                // MSTEST0049 already reports a call that can receive the token at a more precise location, with a code fix.
+                if (operation is IInvocationOperation invocation
+                    && FlowTestContextCancellationTokenAnalyzer.GetUnflowedCancellationTokenParameter(invocation, cancellationTokenSymbol, linqExpressionType) is not null)
+                {
+                    return;
+                }
             }
         }
 
@@ -116,7 +117,7 @@ public sealed class CooperativeCancellationTestShouldObserveCancellationTokenAna
         }
     }
 
-    private static bool RunsWithCooperativeCancellation(
+    private static bool HasTimeout(
         OperationBlockAnalysisContext context,
         IMethodSymbol method,
         ImmutableArray<AttributeData> attributes,
@@ -125,29 +126,14 @@ public sealed class CooperativeCancellationTestShouldObserveCancellationTokenAna
         AttributeData? timeoutAttribute = attributes.FirstOrDefault(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, timeoutAttributeSymbol));
         if (timeoutAttribute is not null)
         {
-            // An explicit attribute value wins over the run configuration, as it does at run time.
-            foreach (KeyValuePair<string, TypedConstant> namedArgument in timeoutAttribute.NamedArguments)
-            {
-                if (namedArgument.Key == CooperativeCancellationPropertyName && namedArgument.Value.Value is bool cooperativeCancellation)
-                {
-                    return cooperativeCancellation;
-                }
-            }
-
-            return IsCooperativeCancellationConfigured(context, method);
+            // Non-positive timeouts are invalid and reported by MSTEST0093.
+            return timeoutAttribute.ConstructorArguments is [{ Value: int timeout }] && timeout > 0;
         }
 
-        // Without [Timeout], cooperative cancellation only applies when a global test timeout is configured.
-        return IsCooperativeCancellationConfigured(context, method)
-            && TryGetConfigValue(context, method, TestTimeoutConfigKey, out string? timeout)
-            && int.TryParse(timeout, out int timeoutValue)
-            && timeoutValue > 0;
+        return TryGetConfigValue(context, method, TestTimeoutConfigKey, out string? globalTimeout)
+            && int.TryParse(globalTimeout, out int globalTimeoutValue)
+            && globalTimeoutValue > 0;
     }
-
-    private static bool IsCooperativeCancellationConfigured(OperationBlockAnalysisContext context, IMethodSymbol method)
-        => TryGetConfigValue(context, method, CooperativeCancellationConfigKey, out string? value)
-            && bool.TryParse(value, out bool enabled)
-            && enabled;
 
     private static bool TryGetConfigValue(OperationBlockAnalysisContext context, IMethodSymbol method, string key, out string? value)
     {
