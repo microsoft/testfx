@@ -473,6 +473,56 @@ public sealed class MSTestTestNodeConverterTests : TestContainer
         node.Properties.Any<SkippedTestNodeStateProperty>().Should().BeTrue();
     }
 
+    public void ToResultTestNode_SkippedResultCarriesIgnoreReasonOnlyWhenOneIsKnown()
+    {
+        var ignoredWithReason = new FrameworkTestResult { Outcome = UnitTestOutcome.Ignored, IgnoreReason = "Disabled on this platform" };
+
+        TestNode withReason = MSTestTestNodeConverter.ToResultTestNode(CreateElement(), ignoredWithReason, DateTimeOffset.Now, DateTimeOffset.Now, isTrxEnabled: false, new MSTestSettings());
+        TestNode withoutReason = ResultNode(UnitTestOutcome.Ignored);
+
+        withReason.Properties.Single<SkippedTestNodeStateProperty>().Explanation.Should().Be("Disabled on this platform");
+        SkippedTestNodeStateProperty withoutReasonState = withoutReason.Properties.Single<SkippedTestNodeStateProperty>();
+        withoutReasonState.Should().BeSameAs(SkippedTestNodeStateProperty.CachedInstance);
+        withoutReasonState.Explanation.Should().BeNull();
+    }
+
+    public void ToResultTestNode_NotFoundErrorUsesExceptionMessageOrNotFoundFallback()
+    {
+        var notFoundWithMessage = new FrameworkTestResult { Outcome = UnitTestOutcome.NotFound, ExceptionMessage = "Method was removed", ExceptionStackTrace = "at Discovery()" };
+
+        TestNode withMessage = MSTestTestNodeConverter.ToResultTestNode(CreateElement(), notFoundWithMessage, DateTimeOffset.Now, DateTimeOffset.Now, isTrxEnabled: false, new MSTestSettings());
+        TestNode withoutMessage = ResultNode(UnitTestOutcome.NotFound);
+
+        Exception withMessageException = withMessage.Properties.Single<ErrorTestNodeStateProperty>().Exception!;
+        withMessageException.Message.Should().Be("Method was removed");
+        withMessageException.StackTrace.Should().Be("at Discovery()");
+        withoutMessage.Properties.Single<ErrorTestNodeStateProperty>().Exception!.Message.Should().Be("Not found");
+    }
+
+    public void ToResultTestNode_ReportsRetryAttemptOnlyForRetriedOrSupersededResults()
+    {
+        static RetryAttemptProperty? GetRetryAttempt(int attemptNumber, bool isSuperseded)
+            => MSTestTestNodeConverter.ToResultTestNode(
+                CreateElement(),
+                new FrameworkTestResult { Outcome = UnitTestOutcome.Passed, RetryAttemptNumber = attemptNumber, IsSupersededRetryAttempt = isSuperseded },
+                DateTimeOffset.Now,
+                DateTimeOffset.Now,
+                isTrxEnabled: false,
+                new MSTestSettings()).Properties.SingleOrDefault<RetryAttemptProperty>();
+
+        GetRetryAttempt(1, isSuperseded: false).Should().BeNull();
+
+        RetryAttemptProperty supersededFirstAttempt = GetRetryAttempt(1, isSuperseded: true)!;
+        supersededFirstAttempt.Should().NotBeNull();
+        supersededFirstAttempt.AttemptNumber.Should().Be(1);
+        supersededFirstAttempt.IsSuperseded.Should().BeTrue();
+
+        RetryAttemptProperty finalSecondAttempt = GetRetryAttempt(2, isSuperseded: false)!;
+        finalSecondAttempt.Should().NotBeNull();
+        finalSecondAttempt.AttemptNumber.Should().Be(2);
+        finalSecondAttempt.IsSuperseded.Should().BeFalse();
+    }
+
     // --- Result node: timing, output, attachments -------------------------------------------------------------
     public void ToResultTestNode_AddsTimingProperty()
     {
@@ -567,6 +617,80 @@ public sealed class MSTestTestNodeConverterTests : TestContainer
         node.Properties.Any<Testing.Extensions.TrxReport.Abstractions.TrxExceptionProperty>().Should().BeFalse();
         node.Properties.Any<Testing.Extensions.TrxReport.Abstractions.TrxMessagesProperty>().Should().BeFalse();
     }
+
+    public void ToResultTestNode_TrxExceptionRequiresMessageOrStackTrace()
+    {
+        var stackTraceOnly = new FrameworkTestResult { Outcome = UnitTestOutcome.Failed, ExceptionStackTrace = "at Only.StackTrace()" };
+        var neither = new FrameworkTestResult { Outcome = UnitTestOutcome.Failed };
+
+        TestNode stackTraceOnlyNode = MSTestTestNodeConverter.ToResultTestNode(CreateElement(), stackTraceOnly, DateTimeOffset.Now, DateTimeOffset.Now, isTrxEnabled: true, new MSTestSettings());
+        TestNode neitherNode = MSTestTestNodeConverter.ToResultTestNode(CreateElement(), neither, DateTimeOffset.Now, DateTimeOffset.Now, isTrxEnabled: true, new MSTestSettings());
+
+        Testing.Extensions.TrxReport.Abstractions.TrxExceptionProperty trxException =
+            stackTraceOnlyNode.Properties.Single<Testing.Extensions.TrxReport.Abstractions.TrxExceptionProperty>();
+        trxException.Message.Should().BeNull();
+        trxException.StackTrace.Should().Be("at Only.StackTrace()");
+        neitherNode.Properties.Any<Testing.Extensions.TrxReport.Abstractions.TrxExceptionProperty>().Should().BeFalse();
+        neitherNode.Properties.Single<Testing.Extensions.TrxReport.Abstractions.TrxMessagesProperty>().Messages.Should().BeEmpty();
+        neitherNode.Properties.Any<StandardOutputProperty>().Should().BeFalse();
+        neitherNode.Properties.Any<StandardErrorProperty>().Should().BeFalse();
+    }
+
+    public void ToResultTestNode_PreservesStandardStreamAndTrxMessageOrder()
+    {
+        var result = new FrameworkTestResult
+        {
+            Outcome = UnitTestOutcome.Passed,
+            LogOutput = "log out",
+            LogError = "log err",
+            DebugTrace = "trace line",
+            TestContextMessages = "context line",
+        };
+
+        TestNode node = MSTestTestNodeConverter.ToResultTestNode(CreateElement(), result, DateTimeOffset.Now, DateTimeOffset.Now, isTrxEnabled: true, new MSTestSettings());
+
+        string debugTraceBlock = """
+
+
+            Debug Trace:
+            trace line
+            """;
+        string testContextBlock = """
+
+
+            TestContext Messages:
+            context line
+            """;
+        string expectedStandardOutput = """
+            log out
+
+
+            Debug Trace:
+            trace line
+
+
+            TestContext Messages:
+            context line
+            """;
+        NormalizeNewLines(node.Properties.Single<StandardOutputProperty>().StandardOutput).Should().Be(NormalizeNewLines(expectedStandardOutput));
+        node.Properties.Single<StandardErrorProperty>().StandardError.Should().Be("log err");
+
+        Testing.Extensions.TrxReport.Abstractions.TrxMessage[] trxMessages =
+            node.Properties.Single<Testing.Extensions.TrxReport.Abstractions.TrxMessagesProperty>().Messages;
+        trxMessages.Select(message => message.GetType()).Should().Equal(
+            typeof(Testing.Extensions.TrxReport.Abstractions.StandardOutputTrxMessage),
+            typeof(Testing.Extensions.TrxReport.Abstractions.StandardErrorTrxMessage),
+            typeof(Testing.Extensions.TrxReport.Abstractions.StandardOutputTrxMessage),
+            typeof(Testing.Extensions.TrxReport.Abstractions.StandardOutputTrxMessage));
+        trxMessages.Select(message => NormalizeNewLines(message.Message!)).Should().Equal(
+            "log out",
+            "log err",
+            NormalizeNewLines(debugTraceBlock),
+            NormalizeNewLines(testContextBlock));
+    }
+
+    private static string NormalizeNewLines(string value)
+        => value.Replace("\r\n", "\n");
 
     // --- Base-property caching ---------------------------------------------------------------------------------
     public void ToResultTestNode_ReusesCachedManagedNameParse_FromInProgressNode()
