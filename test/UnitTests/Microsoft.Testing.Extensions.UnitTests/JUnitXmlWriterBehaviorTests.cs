@@ -10,14 +10,12 @@ namespace Microsoft.Testing.Extensions.UnitTests;
 public sealed class JUnitXmlWriterBehaviorTests
 {
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task WriteXmlAsync_EmptyRun_EmitsMetadataOnlyForIncompleteRun(bool isIncomplete)
+    public async Task WriteXmlAsync_EmptyCompletedRun_EmitsModuleMetadataWithoutSuites()
     {
         var fixture = new ReportBehaviorFixture();
         SuiteSet suites = CreateSuiteSet([]);
 
-        await new JUnitXmlWriter(fixture.FileSystem.Object, fixture.Environment.Object, fixture.Framework.Object, 23, CancellationToken.None, isIncomplete)
+        await new JUnitXmlWriter(fixture.FileSystem.Object, fixture.Environment.Object, fixture.Framework.Object, 23, CancellationToken.None)
             .WriteXmlAsync("report.xml", suites);
 
         XElement root = XDocument.Parse(fixture.WrittenFiles["report.xml"].Text).Root!;
@@ -29,11 +27,27 @@ public sealed class JUnitXmlWriterBehaviorTests
         Assert.AreEqual("0", root.Attribute("skipped")!.Value);
         Assert.AreEqual("0.000", root.Attribute("time")!.Value);
         Assert.AreEqual("2026-08-31T12:00:00.000", root.Attribute("timestamp")!.Value);
-        if (!isIncomplete)
-        {
-            Assert.IsEmpty(root.Elements());
-            return;
-        }
+        Assert.IsEmpty(root.Elements());
+    }
+
+    [TestMethod]
+    public async Task WriteXmlAsync_EmptyIncompleteRun_EmitsMetadataOnlySuite()
+    {
+        var fixture = new ReportBehaviorFixture();
+        SuiteSet suites = CreateSuiteSet([]);
+
+        await new JUnitXmlWriter(fixture.FileSystem.Object, fixture.Environment.Object, fixture.Framework.Object, 23, CancellationToken.None, isIncomplete: true)
+            .WriteXmlAsync("report.xml", suites);
+
+        XElement root = XDocument.Parse(fixture.WrittenFiles["report.xml"].Text).Root!;
+        Assert.AreEqual("testsuites", root.Name.LocalName);
+        Assert.AreEqual("Module", root.Attribute("name")!.Value);
+        Assert.AreEqual("0", root.Attribute("tests")!.Value);
+        Assert.AreEqual("0", root.Attribute("failures")!.Value);
+        Assert.AreEqual("0", root.Attribute("errors")!.Value);
+        Assert.AreEqual("0", root.Attribute("skipped")!.Value);
+        Assert.AreEqual("0.000", root.Attribute("time")!.Value);
+        Assert.AreEqual("2026-08-31T12:00:00.000", root.Attribute("timestamp")!.Value);
 
         XElement suite = Assert.ContainsSingle(root.Elements());
         const string expected = """
@@ -52,9 +66,13 @@ public sealed class JUnitXmlWriterBehaviorTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task WriteXmlAsync_MultipleSuites_UsesConsecutiveIdsWithoutMetadataOnlySuite(bool isIncomplete)
+    [DataRow(false, 4, null, null, DisplayName = "Completed run")]
+    [DataRow(true, 6, "aborted", "true", DisplayName = "Incomplete run")]
+    public async Task WriteXmlAsync_MultipleSuites_UsesConsecutiveIdsWithoutMetadataOnlySuite(
+        bool isIncomplete,
+        int expectedPropertyCount,
+        string? expectedRunStatus,
+        string? expectedIncompleteValue)
     {
         var fixture = new ReportBehaviorFixture();
         Suite[] suites = [CreateSuite("First", []), CreateSuite("Second", []), CreateSuite("Third", [])];
@@ -73,9 +91,9 @@ public sealed class JUnitXmlWriterBehaviorTests
             Assert.AreEqual(i.ToString(CultureInfo.InvariantCulture), elements[i].Attribute("id")!.Value);
             XElement properties = Assert.ContainsSingle(elements[i].Elements());
             Assert.AreEqual("properties", properties.Name.LocalName);
-            Assert.HasCount(isIncomplete ? 6 : 4, properties.Elements());
-            Assert.AreEqual(isIncomplete ? "aborted" : null, properties.Elements().SingleOrDefault(p => p.Attribute("name")!.Value == "run-status")?.Attribute("value")?.Value);
-            Assert.AreEqual(isIncomplete ? "true" : null, properties.Elements().SingleOrDefault(p => p.Attribute("name")!.Value == "incomplete")?.Attribute("value")?.Value);
+            Assert.HasCount(expectedPropertyCount, properties.Elements());
+            Assert.AreEqual(expectedRunStatus, properties.Elements().SingleOrDefault(p => p.Attribute("name")!.Value == "run-status")?.Attribute("value")?.Value);
+            Assert.AreEqual(expectedIncompleteValue, properties.Elements().SingleOrDefault(p => p.Attribute("name")!.Value == "incomplete")?.Attribute("value")?.Value);
         }
     }
 
