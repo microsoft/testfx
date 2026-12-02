@@ -29,6 +29,7 @@ def module(module_id: str, *, legacy: bool = False) -> dict:
         "timeoutMinutes": 360,
         "enabled": True,
         "legacyReport": legacy,
+        "day": "monday",
     }
 
 
@@ -81,6 +82,250 @@ def write_mutation_report(path: pathlib.Path, statuses: list[str]) -> None:
 
 
 class MutationTestingTests(unittest.TestCase):
+    def test_weekly_rotation_covers_each_shard_once(self) -> None:
+        target_manifest = MUTATION_TESTING.load_manifest(
+            REPOSITORY_ROOT / "eng" / "mutation-testing" / "modules.json"
+        )
+        expected_groups = {
+            "monday": {"platform-core"},
+            "tuesday": {"azure-foundry", "logging", "open-telemetry", "telemetry", "platform-ai"},
+            "wednesday": {
+                "configuration", "crash-dump", "hang-dump", "hosting",
+                "hot-reload", "packaged-app", "retry", "video-recorder",
+            },
+            "thursday": {
+                "azure-devops-report", "ctrf-report", "github-actions-report",
+                "html-report", "junit-report", "trx-report", "trx-report-abstractions",
+            },
+            "friday": {
+                "extension-msbuild", "vstest-bridge", "platform-msbuild",
+                "adapter-hosting", "mstest-adapter", "adapter-platform-services",
+            },
+            "saturday": {
+                "analyzer-code-fixes", "mstest-source-generation",
+                "mstest-analyzers", "test-framework",
+            },
+            "sunday": {"server-mode-client"},
+        }
+        selected_ids = []
+        for day, expected in expected_groups.items():
+            with self.subTest(day=day):
+                matrix = MUTATION_TESTING.build_matrix(target_manifest, REPOSITORY_ROOT, day)
+                self.assertEqual(
+                    expected,
+                    {shard.get("moduleId", shard["id"]) for shard in matrix["include"]},
+                )
+                selected_ids.extend(shard["id"] for shard in matrix["include"])
+        all_shards = MUTATION_TESTING.build_matrix(target_manifest, REPOSITORY_ROOT)["include"]
+        self.assertEqual(45, len(all_shards))
+        self.assertCountEqual([shard["id"] for shard in all_shards], selected_ids)
+        self.assertEqual(len(selected_ids), len(set(selected_ids)))
+        for shard in all_shards:
+            original = next(
+                item for item in target_manifest["modules"]
+                if item["id"] == shard.get("moduleId", shard["id"])
+            )
+            self.assertEqual(original["testProjects"], shard["testProjects"])
+
+    def test_manifest_rejects_invalid_rotation_and_shard_counts(self) -> None:
+        for changes in [
+            {"day": None}, {"day": "Monday"}, {"day": "all"},
+            {"shardCount": 0}, {"shardCount": 33}, {"shardCount": True},
+            {"shardCount": 1.5},
+        ]:
+            with self.subTest(changes=changes), tempfile.TemporaryDirectory() as directory:
+                path = pathlib.Path(directory) / "manifest.json"
+                path.write_text(
+                    json.dumps(manifest(module("one", legacy=True) | changes)),
+                    encoding="utf-8",
+                )
+                with self.assertRaisesRegex(ValueError, "invalid (day|shardCount)"):
+                    MUTATION_TESTING.load_manifest(path)
+
+    def test_shard_files_are_stable_disjoint_and_include_linked_sources(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory).resolve()
+            source_paths = [
+                root / "src" / area / f"Source{index}.cs"
+                for area in ("Core", "Polyfills", "Shared")
+                for index in range(20)
+            ]
+            ignored = [
+                root / "artifacts" / "obj" / "AssemblyInfo.cs",
+                root / "src" / "Core" / "Source.g.cs",
+                root / "src" / "Core" / "Source.generated.cs",
+                root / "src" / "Core" / "Source.Generated.cs",
+            ]
+            items = [{"FullPath": str(path)} for path in source_paths + ignored]
+            compile_items = {"Items": {"Compile": items + items[:1]}}
+            buckets = MUTATION_TESTING.shard_files(compile_items, root, 4)
+            self.assertTrue(all(buckets))
+            self.assertCountEqual(
+                [path.as_posix() for path in source_paths],
+                [path for bucket in buckets for path in bucket],
+            )
+            compile_items["Items"]["Compile"].reverse()
+            self.assertEqual(buckets, MUTATION_TESTING.shard_files(compile_items, root, 4))
+            relocated = {
+                "Items": {"Compile": [
+                    {"FullPath": str(root / "relocated" / path.relative_to(root))}
+                    for path in source_paths
+                ]}
+            }
+            relocated_buckets = MUTATION_TESTING.shard_files(relocated, root / "relocated", 4)
+            self.assertEqual(
+                [[pathlib.Path(path).relative_to(root) for path in bucket] for bucket in buckets],
+                [
+                    [pathlib.Path(path).relative_to(root / "relocated") for path in bucket]
+                    for bucket in relocated_buckets
+                ],
+            )
+
+    def test_create_config_retains_exclusions_and_selects_exact_shard_files(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory).resolve()
+            base_config = root / "base.json"
+            original = {"stryker-config": {"mutate": ["!**/*.g.cs"], "test-runner": "mtp"}}
+            base_config.write_text(json.dumps(original), encoding="utf-8")
+            items = root / "compile.json"
+            paths = [root / "src" / f"Source{index}.cs" for index in range(20)]
+            items.write_text(json.dumps({
+                "Items": {"Compile": [{"FullPath": str(path)} for path in paths]}
+            }), encoding="utf-8")
+            target = module("one", legacy=True) | {"shardCount": 2}
+            selected = []
+            for shard in MUTATION_TESTING.enabled_modules(manifest(target)):
+                output = root / shard["id"]
+                MUTATION_TESTING.write_config(shard, base_config, output, root, items)
+                config = json.loads((output / "stryker-config.json").read_text())
+                selection = json.loads((output / "shard-selection.json").read_text())
+                self.assertEqual(shard["id"], selection["id"])
+                self.assertEqual(
+                    selection["files"] + ["!**/*.g.cs"], config["stryker-config"]["mutate"]
+                )
+                self.assertEqual("mtp", config["stryker-config"]["test-runner"])
+                selected.extend(selection["files"])
+            self.assertCountEqual([path.as_posix() for path in paths], selected)
+            self.assertEqual(original, json.loads(base_config.read_text()))
+            with self.assertRaisesRegex(ValueError, "require evaluated Compile items"):
+                MUTATION_TESTING.write_config(shard, base_config, root / "missing", root, None)
+            items.write_text('{"Items": {"Compile": []}}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "selects no source files"):
+                MUTATION_TESTING.write_config(shard, base_config, root / "empty", root, items)
+
+    def test_daily_aggregate_does_not_require_other_days(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            target_manifest = manifest(
+                module("monday", legacy=True),
+                module("tuesday") | {"day": "tuesday"},
+            )
+            artifact = root / "artifacts" / "tuesday"
+            write_mutation_report(artifact / "reports" / "mutation-report.json", ["Killed"])
+            MUTATION_TESTING.record_module(target_manifest, "tuesday", artifact, "sha", 0, 5)
+            report = MUTATION_TESTING.aggregate_results(
+                target_manifest, root / "artifacts", root / "full", "sha", "tuesday"
+            )
+            self.assertTrue(report["complete"])
+            self.assertEqual((1, 1, 2), (
+                report["expectedModules"], report["expectedProjects"], report["enabledProjects"]
+            ))
+            self.assertEqual(["tuesday"], [item["id"] for item in report["modules"]])
+            self.assertEqual(1, report["totals"]["Killed"])
+            weekly = MUTATION_TESTING.aggregate_results(
+                target_manifest, root / "artifacts", root / "weekly", "sha"
+            )
+            self.assertFalse(weekly["complete"])
+            self.assertEqual(["`monday` did not upload a module result."], weekly["problems"])
+
+    def test_shard_reports_and_legacy_merge_preserve_identity_without_double_counting(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            target_manifest = manifest(module("client", legacy=True) | {"shardCount": 2})
+            all_files = [f"/repo/src/Source{index}.cs" for index in range(2)]
+            for index in range(2):
+                shard_id = f"client-{index + 1}"
+                artifact = root / "artifacts" / shard_id
+                artifact.mkdir(parents=True)
+                (artifact / "shard-selection.json").write_text(json.dumps({
+                    "id": shard_id, "files": [all_files[index]],
+                }), encoding="utf-8")
+                report_path = artifact / "mutation-report.json"
+                report_path.write_text(json.dumps({
+                    "schemaVersion": "2",
+                    "files": {
+                        path: {"mutants": [{
+                            "id": "0", "status": "Killed" if offset == index else "Ignored",
+                            "coveredBy": ["test"], "killedBy": ["test"],
+                        }]}
+                        for offset, path in enumerate(all_files)
+                    },
+                    "testFiles": {"/repo/test/Test.cs": {"tests": [{"id": "test", "name": "Test"}]}},
+                }), encoding="utf-8")
+                result = MUTATION_TESTING.record_module(
+                    target_manifest, shard_id, artifact, "sha", 0, 10
+                )
+                self.assertEqual("success", result["status"])
+                self.assertEqual(1, result["counts"]["Killed"])
+                self.assertEqual(0, result["counts"]["Ignored"])
+                self.assertEqual([all_files[index]], list(
+                    json.loads(report_path.read_text())["files"]
+                ))
+            report = MUTATION_TESTING.aggregate_results(
+                target_manifest, root / "artifacts", root / "full", "sha"
+            )
+            self.assertTrue(report["complete"])
+            self.assertEqual((2, 1, 2), (
+                report["expectedModules"], report["expectedProjects"], report["totals"]["Killed"]
+            ))
+            legacy = root / "full" / "modules" / "client"
+            combined = json.loads((legacy / "reports" / "mutation-report.json").read_text())
+            self.assertEqual(all_files, list(combined["files"]))
+            self.assertEqual(
+                ["client-1:test", "client-2:test"],
+                [test["id"] for test in combined["testFiles"]["/repo/test/Test.cs"]["tests"]],
+            )
+            for index, file in enumerate(combined["files"].values(), 1):
+                self.assertEqual([{
+                    "id": f"client-{index}:0", "status": "Killed",
+                    "coveredBy": [f"client-{index}:test"], "killedBy": [f"client-{index}:test"],
+                }], file["mutants"])
+            metadata = json.loads((legacy / "module-result.json").read_text())
+            self.assertEqual(("client", "sha", "success"), (
+                metadata["module"]["id"], metadata["sourceCommit"], metadata["status"]
+            ))
+            for wrong_sha in ("sha", "other"):
+                with self.subTest(source=wrong_sha):
+                    if wrong_sha == "sha":
+                        (root / "artifacts" / "client-2" / "module-result.json").unlink()
+                    else:
+                        MUTATION_TESTING.record_module(
+                            target_manifest, "client-2", root / "artifacts" / "client-2",
+                            wrong_sha, 0, 10,
+                        )
+                    partial_dir = root / f"partial-{wrong_sha}"
+                    partial = MUTATION_TESTING.aggregate_results(
+                        target_manifest, root / "artifacts", partial_dir, "sha"
+                    )
+                    self.assertFalse(partial["complete"])
+                    self.assertFalse((partial_dir / "modules" / "client").exists())
+
+    def test_shard_report_rejects_empty_or_wrong_selection(self) -> None:
+        for selection in [
+            {"id": "client-1", "files": ["/missing.cs"]},
+            {"id": "wrong", "files": ["src/Example.cs"]},
+        ]:
+            with self.subTest(selection=selection), tempfile.TemporaryDirectory() as directory:
+                root = pathlib.Path(directory)
+                (root / "shard-selection.json").write_text(json.dumps(selection), encoding="utf-8")
+                write_mutation_report(root / "mutation-report.json", ["Killed"])
+                result = MUTATION_TESTING.record_module(
+                    manifest(module("client", legacy=True) | {"shardCount": 2}),
+                    "client-1", root, "sha", 0, 1,
+                )
+                self.assertEqual("invalid-report", result["status"])
+                self.assertEqual(0, result["counts"]["Killed"])
+
     def test_repository_manifest_onboards_every_mtp_extension(self) -> None:
         target_manifest = MUTATION_TESTING.load_manifest(
             REPOSITORY_ROOT / "eng" / "mutation-testing" / "modules.json"
@@ -250,7 +495,10 @@ class MutationTestingTests(unittest.TestCase):
             REPOSITORY_ROOT / "eng" / "mutation-testing" / "modules.json"
         )
         matrix = MUTATION_TESTING.build_matrix(target_manifest, REPOSITORY_ROOT)
-        core = next(target for target in matrix["include"] if target["id"] == "platform-core")
+        core = next(
+            target for target in matrix["include"]
+            if target.get("moduleId") == "platform-core"
+        )
         direct_test_project = (
             "test/UnitTests/MSTest.SelfRealExamples.UnitTests/"
             "MSTest.SelfRealExamples.UnitTests.csproj"
@@ -752,6 +1000,7 @@ class MutationTestingTests(unittest.TestCase):
         missing: bool = False, metadata: dict | list | None = None,
         corrupt: bool = False, download_error: Exception | None = None,
         run_changes: dict | None = None,
+        manual_runs: list[dict] | None = None,
     ) -> tuple[dict, object, object]:
         run = {
             "id": 42,
@@ -770,7 +1019,9 @@ class MutationTestingTests(unittest.TestCase):
                 {"id": 99, "name": "mutation-testing-report", "expired": expired}
             ],
         }
-        responses = ([{"databaseId": 42}], run, inventory) if manual else (run, inventory)
+        responses = (
+            (manual_runs if manual_runs is not None else [{"databaseId": 42}]), run, inventory
+        ) if manual else (run, inventory)
         def download(arguments: list[str], **kwargs) -> None:
             if download_error:
                 raise download_error
@@ -817,8 +1068,49 @@ class MutationTestingTests(unittest.TestCase):
             self.assertEqual("available", prepared["artifactStatus"])
             self.assertEqual(call(
                 "run", "list", "--repo", "microsoft/testfx", "--workflow", "mutation-testing.yml",
-                "--branch", "main", "--status", "completed", "--limit", "1", "--json", "databaseId",
+                "--branch", "main", "--status", "completed", "--limit", "30",
+                "--json", "databaseId,displayTitle,createdAt",
             ), lookup.call_args_list[0])
+
+    def test_prepare_improver_skips_intentionally_unselected_groups(self) -> None:
+        for title, created, expected in [
+            ("Mutation testing (tuesday)", "2026-12-01T05:00:00Z", "not-scheduled"),
+            ("Mutation testing (scheduled)", "2026-12-02T05:00:00Z", "not-scheduled"),
+            ("Mutation testing (scheduled)", "2026-11-29T05:00:00Z", "unavailable"),
+            ("Mutation testing (sunday)", "2026-12-02T05:00:00Z", "unavailable"),
+            ("Mutation testing (all)", "2026-12-02T05:00:00Z", "unavailable"),
+        ]:
+            with self.subTest(title=title, created=created), tempfile.TemporaryDirectory() as directory:
+                prepared, _, transfer = self.prepare_input(
+                    pathlib.Path(directory), missing=True, run_changes={
+                        "display_title": title, "created_at": created,
+                    },
+                )
+                self.assertEqual(expected, prepared["artifactStatus"])
+                self.assertIsNone(prepared["reportPath"])
+                if expected == "not-scheduled":
+                    self.assertIsNone(prepared["error"])
+                else:
+                    self.assertEqual("Mutation report artifact is missing or expired", prepared["error"])
+                transfer.assert_not_called()
+
+    def test_prepare_improver_manual_selection_finds_latest_servermode_group(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            prepared, lookup, _ = self.prepare_input(
+                pathlib.Path(directory), manual=True, manual_runs=[
+                    {"databaseId": 44, "displayTitle": "Mutation testing (tuesday)"},
+                    {"databaseId": 43, "displayTitle": "Mutation testing (scheduled)",
+                     "createdAt": "2026-11-30T05:00:00Z"},
+                    {"databaseId": 42, "displayTitle": "Mutation testing (sunday)"},
+                    {"databaseId": 41, "displayTitle": "Mutation testing (all)"},
+                ],
+            )
+            self.assertEqual(42, prepared["runId"])
+            self.assertEqual("available", prepared["artifactStatus"])
+            self.assertEqual(
+                call("api", "repos/microsoft/testfx/actions/runs/42"),
+                lookup.call_args_list[1],
+            )
 
     def test_prepare_improver_accepts_successful_module_from_failed_aggregate(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

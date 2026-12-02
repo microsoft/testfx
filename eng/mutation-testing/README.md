@@ -6,6 +6,66 @@ number of source projects. The mutation workflow checks this inventory when it
 builds the module matrix, and its configuration tests check it against the
 repository.
 
+## Daily rotation and immediate calibration
+
+The workflow runs at 05:00 UTC every day. Every enabled module must declare a
+`day`; a manual dispatch defaults to `all` to run the complete week immediately,
+with up to twenty independent jobs in parallel. Select a weekday to rerun only
+that group. Actual concurrency also depends on the organization's runner quota.
+
+| UTC day | Project group |
+| --- | --- |
+| Monday | Core MTP (8 shards) |
+| Tuesday | Telemetry, OpenTelemetry, logging, Azure Foundry and platform AI |
+| Wednesday | Configuration, hosting, crash/hang dumps, hot reload, packaged app, retry and video |
+| Thursday | Reporters and TRX abstractions |
+| Friday | MSBuild, VSTest bridge, MSTest adapter/hosting and platform services (4 shards) |
+| Saturday | MSTest framework, analyzers/code fixes and source generation |
+| Sunday | ServerMode client (4 shards) |
+
+```powershell
+gh workflow run mutation-testing.yml --ref <branch> -f day=all
+python .github\scripts\mutation_testing.py matrix --manifest eng\mutation-testing\modules.json --day monday
+```
+
+The starting layout has 45 jobs for 32 enabled projects. Eleven source projects
+remain explicitly excluded; listing them in the inventory does **not** mean
+their production code has been mutation-tested. Review their reasons when
+onboarding a compatible host or tests.
+
+## Source sharding
+
+Set `shardCount` on a large module to split it without filtering its tests.
+After building the generated solution, the workflow evaluates MSBuild's
+`Compile` items for that project's mutation TFM. `create-config` assigns each
+physical source path (including linked sources) to exactly one shard using
+SHA-256 of its repository-relative path modulo the shard count. This is stable
+across checkout roots and platforms. Existing generated-source exclusions remain
+in force. Build-generated sources added by execution targets are not inputs.
+Changing a path or shard count can move files; compare durations at one revision.
+New files participate automatically; there is no hand-maintained directory list.
+
+Each artifact contains the evaluated items, selected files, generated Stryker
+config, console logs and results. JSON counts include only the selected source
+files; `mutation-report.unfiltered.json` retains Stryker's original report.
+The original HTML report can show files ignored by the shard's mutate filter.
+The mutation subprocess has twenty minutes less than the job's hard timeout so
+failure metadata and diagnostics can upload even when mutation execution hangs.
+
+Daily aggregates require only that day's shards. `all` requires every enabled
+shard. Neither combines different days or commits into a misleading full score.
+Missing/failed shards fail the aggregate. The legacy `mutation-testing-report`
+artifact is emitted only after all ServerMode client shards succeed at the same
+revision; it combines their disjoint JSON reports and namespaces mutant/test IDs.
+Other days intentionally do not emit that artifact.
+
+Tune shard counts using actual durations and diagnostics, not just file counts.
+Each shard repeats the complete initial test/coverage run; coverage-relay delays
+can dominate and must not be hidden by dropping tests. See the
+[decision and evidence record](../../docs/decisions/weekly-mutation-coverage.md).
+
+## Target frameworks and test ownership
+
 Modules may set `targetFramework` to override the default `net10.0` framework
 used to execute the mutation tests. The workflow passes it to Stryker and sets
 the test-project targets through

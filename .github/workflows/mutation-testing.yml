@@ -1,16 +1,31 @@
 name: Mutation testing
+run-name: Mutation testing (${{ inputs.day || 'scheduled' }})
 
 on:
   schedule:
-    # Run the complete enabled module set once a week from one source revision.
-    - cron: '0 5 * * 0'
+    # Rotate all enabled projects over the week (UTC).
+    - cron: '0 5 * * *'
   workflow_dispatch:
+    inputs:
+      day:
+        description: 'Project group to run (all launches the complete calibration matrix)'
+        type: choice
+        default: all
+        options:
+          - all
+          - monday
+          - tuesday
+          - wednesday
+          - thursday
+          - friday
+          - saturday
+          - sunday
 
 permissions:
   contents: read
 
 concurrency:
-  group: mutation-testing
+  group: mutation-testing-${{ github.ref }}-${{ inputs.day || 'scheduled' }}
   cancel-in-progress: false
 
 jobs:
@@ -20,6 +35,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
+      day: ${{ steps.matrix.outputs.day }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -29,11 +45,20 @@ jobs:
 
       - name: Create module matrix
         id: matrix
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REQUESTED_DAY: ${{ inputs.day }}
         run: |
+          day="${REQUESTED_DAY:-all}"
+          if [ "$EVENT_NAME" = schedule ]; then
+            day=$(LC_ALL=C date -u +%A | tr '[:upper:]' '[:lower:]')
+          fi
           matrix=$(python .github/scripts/mutation_testing.py matrix \
             --manifest eng/mutation-testing/modules.json \
+            --day "$day" \
             --repository-root "$GITHUB_WORKSPACE")
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "day=$day" >> "$GITHUB_OUTPUT"
 
   stryker:
     name: Mutate ${{ matrix.displayName }}
@@ -46,7 +71,7 @@ jobs:
       MutationTestingTargetFramework: ${{ matrix.targetFramework }}
     strategy:
       fail-fast: false
-      max-parallel: 6
+      max-parallel: 20
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
 
     steps:
@@ -77,6 +102,28 @@ jobs:
           test -n "$stryker_version"
           ./.dotnet/dotnet tool install dotnet-stryker --tool-path artifacts/tools/stryker --version "$stryker_version" --configfile .config/stryker/NuGet.config
 
+      - name: Configure mutation shard
+        if: ${{ success() && steps.build.outcome == 'success' }}
+        env:
+          SHARD_COUNT: ${{ matrix.shardCount || 1 }}
+        run: |
+          set -euo pipefail
+          export DOTNET_ROOT="$GITHUB_WORKSPACE/.dotnet"
+          output="$GITHUB_WORKSPACE/artifacts/mutation-testing/${{ matrix.id }}"
+          arguments=()
+          if [ "$SHARD_COUNT" -gt 1 ]; then
+            "$DOTNET_ROOT/dotnet" msbuild "${{ matrix.project }}" \
+              -p:TargetFramework="$MutationTestingTargetFramework" \
+              -getItem:Compile > "$output/compile-items.json"
+            arguments=(--compile-items "$output/compile-items.json")
+          fi
+          python .github/scripts/mutation_testing.py create-config \
+            --manifest eng/mutation-testing/modules.json \
+            --module "${{ matrix.id }}" \
+            --base-config stryker-config.json \
+            --output-dir "$output" \
+            "${arguments[@]}"
+
       - name: Run mutation tests
         id: mutate
         if: ${{ success() && steps.build.outcome == 'success' }}
@@ -90,8 +137,10 @@ jobs:
 
           set +e
           set -o pipefail
-          "$GITHUB_WORKSPACE/artifacts/tools/stryker/dotnet-stryker" \
-            --config-file "$GITHUB_WORKSPACE/stryker-config.json" \
+          timeout --signal=TERM --kill-after=30s \
+            "$(( (${{ matrix.timeoutMinutes }} - 20) * 60 ))s" \
+            "$GITHUB_WORKSPACE/artifacts/tools/stryker/dotnet-stryker" \
+            --config-file "$output/stryker-config.json" \
             --solution "$GITHUB_WORKSPACE/MutationTesting.generated.slnx" \
             --project "$(basename "${{ matrix.project }}")" \
             --target-framework "$MutationTestingTargetFramework" \
@@ -168,12 +217,15 @@ jobs:
 
       - name: Aggregate module reports
         if: ${{ always() }}
+        env:
+          SELECTED_DAY: ${{ needs.plan.outputs.day }}
         run: |
           set +e
           python .github/scripts/mutation_testing.py aggregate \
             --manifest eng/mutation-testing/modules.json \
             --artifacts-dir artifacts/mutation-testing-modules \
             --output-dir artifacts/mutation-testing-full \
+            --day "$SELECTED_DAY" \
             --source-commit "$GITHUB_SHA"
           aggregate_exit_code=$?
           echo "AGGREGATE_EXIT_CODE=$aggregate_exit_code" >> "$GITHUB_ENV"
