@@ -85,6 +85,12 @@ Cancellation must not be reported as successful coverage.
   archive: Git tar rejects `Q:\...` as a remote host (exit 2), while native tar
   reads it (exit 0). Prepend `%SystemRoot%\System32` only to the Windows build
   subprocess's PATH; do not change Arcade or the pinned SDK.
+- With SDK bootstrap fixed, UWP completed successfully on Actions. UI Automation
+  built but its test host could not start: the injected WPF reference requires
+  `Microsoft.WindowsDesktop.App` 10, absent from the repo-local runtime layout.
+  Reproduced locally by launching the exact test DLL; only Desktop runtime 12
+  was present. Install the matching Desktop runtime pinned by `global.json`'s
+  core-runtime version for this module only, without modifying global runtimes.
 
 ## Alternatives and decision
 
@@ -193,6 +199,42 @@ Tests own temporary directories, remain sequential, and do not change shared
 process state or test-assembly scheduling. Native-tool PATH selection was
 checked through the same Git Bash/`cmd.exe` boundary: native tar is first.
 Actionlint and the action-pin audit also passed after the workflow correction.
+
+Corrected full calibration:
+[46884629627](https://github.com/microsoft/testfx/actions/runs/46884629627),
+source `ebb17edfce05affb4f12f713750b5cc4392d03c1`. The planner created all
+50 shards and twenty ran concurrently. A replay of its predecessor's actual
+client Compile items through the corrected planner assigned all 114 sources
+exactly once, including 91 linked identities; every original Stryker path now
+matches an exact generated filter. This establishes filter coverage, not kills.
+
+Separate Windows check:
+[46884661834](https://github.com/microsoft/testfx/actions/runs/46884661834),
+same source. Uploaded reports confirm UWP passed in 151 seconds (five survived,
+four ignored), and WinUI passed in 202 seconds (three killed, six timed out,
+three survived, 38 uncovered, nine compile errors and 25 ignored).
+UI Automation exposed the missing Desktop runtime described above.
+After installing the pinned Desktop runtime locally, the same Stryker command
+completed with exit 0: 1,896 tests, 80 mutants (61 survived, 18 ignored, one
+compile error). This is an execution baseline, not evidence that these projects
+have adequate mutation scores. The full calibration remains in progress;
+partition balance and the combined legacy artifact are not yet verified.
+
+UI Automation reproduction used the generated solution/config for
+`windows-ui-automation`, `MutationTesting=true`,
+`MutationTestingTargetFramework=net10.0-windows10.0.18362.0`,
+`MutationTestingReferenceHost=TestFramework.UnitTests`,
+`MutationTestingReferenceProject=src/MSTest/TestFramework.Windows.UIAutomation/TestFramework.Windows.UIAutomation.csproj`,
+and `DOTNET_ROOT`/`PATH` pointing to the checkout's `.dotnet`:
+
+```powershell
+.\build.cmd -binaryLog -projects MutationTesting.generated.slnx
+.\.dotnet\dotnet-install.ps1 -Runtime windowsdesktop -Version 10.0.15 -InstallDir .\.dotnet -NoPath
+.\artifacts\tools\stryker\dotnet-stryker.exe --config-file artifacts\mutation-testing\windows-ui-automation\stryker-config.json --solution MutationTesting.generated.slnx --project TestFramework.Windows.UIAutomation.csproj --target-framework net10.0-windows10.0.18362.0 --output artifacts\mutation-testing\windows-ui-automation --skip-version-check --log-to-file
+```
+
+Build and final Stryker exits were both 0; before the runtime installation the
+same test DLL failed to launch because Desktop framework 10 was missing.
 
 ## Open questions
 

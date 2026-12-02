@@ -46,6 +46,9 @@ Bash. Its build subprocess prefers native Windows tools so SDK extraction does
 not use Git's tar, which rejects drive-letter archive paths.
 Pick a Windows execution TFM, for example `net10.0-windows10.0.18362.0`
 for the WinUI/UWP test host.
+UI Automation also installs the matching Windows Desktop runtime into `.dotnet`
+using the runtime version pinned in `global.json`, because its WPF reference
+requires that framework to start the test host.
 
 Stryker launches test hosts with `dotnet <dll>`, which bypasses the apphost.
 The self-contained Windows App SDK registers its WinRT classes through the
