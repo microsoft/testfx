@@ -107,6 +107,16 @@ jobs:
               2>&1 | tee "$output/build-console.log"
           fi
 
+      - name: Install Windows Desktop runtime
+        if: ${{ steps.build.outcome == 'success' && matrix.id == 'windows-ui-automation' }}
+        shell: pwsh
+        run: |
+          $major = [regex]::Match($env:MutationTestingTargetFramework, '^net(\d+)\.').Groups[1].Value
+          $globalJson = Get-Content global.json -Raw | ConvertFrom-Json
+          $versions = @($globalJson.tools.runtimes.dotnet | Where-Object { $_.StartsWith("$major.") })
+          if ($versions.Count -ne 1) { throw "Expected one pinned .NET $major runtime." }
+          & .\.dotnet\dotnet-install.ps1 -Runtime windowsdesktop -Version $versions[0] -InstallDir .\.dotnet -NoPath
+
       - name: Install Stryker.NET
         id: install
         if: ${{ steps.build.outcome == 'success' }}
