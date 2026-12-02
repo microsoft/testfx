@@ -85,6 +85,38 @@ public sealed class AbortAtDeadlineTests : AcceptanceTestBase<AbortAtDeadlineTes
     }
 
     [TestMethod]
+    public async Task WhenDeadlineStopsAnActiveHotReloadRun_StatusRemainsWorkingUntilFinalError()
+    {
+        var testHost = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, AssetName, TargetFrameworks.NetCurrent);
+        TestHostResult result = await testHost.ExecuteAsync(
+            "--ansi on",
+            environmentVariables: new()
+            {
+                ["TESTINGPLATFORM_DEADLINE"] = DateTimeOffset.UtcNow.AddMinutes(-5).ToString("o"),
+                ["TESTINGPLATFORM_DEADLINE_STOP_MARGIN"] = "0",
+                ["TESTINGPLATFORM_HOTRELOAD_ENABLED"] = "1",
+                ["WAIT_FOR_STOP"] = "1",
+            },
+            cancellationToken: TestContext.CancellationToken,
+            useDefaultAnsiOption: false,
+            useDefaultProgressOption: false);
+
+        result.AssertExitCodeIs(ExitCode.TestExecutionStoppedAtDeadline);
+        result.AssertOutputContains(StopMessage);
+        string[] records = System.Text.RegularExpressions.Regex.Matches(result.StandardOutput, """\x1b\]7501;[^\x1b]*\x1b\\""")
+            .Cast<System.Text.RegularExpressions.Match>()
+            .Select(match => match.Value)
+            .ToArray();
+        Assert.HasCount(3, System.Text.RegularExpressions.Regex.Matches(result.StandardOutput, """\x1b\]7501;"""));
+        Assert.HasCount(3, records);
+        Assert.AreEqual(
+            "\u001b]7501;state=idle:app=mtp\u001b\\"
+                + "\u001b]7501;state=working:app=mtp\u001b\\"
+                + "\u001b]7501;state=error:app=mtp\u001b\\",
+            string.Concat(records));
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task WhenDeadlineStopsIdleHotReload_ReportersFinalize(bool deadlineAlreadyExpired)

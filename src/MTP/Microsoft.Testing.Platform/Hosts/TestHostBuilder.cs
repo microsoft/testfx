@@ -102,6 +102,8 @@ internal sealed partial class TestHostBuilder(IFileSystem fileSystem, IRuntimeFe
         ApplicationStateGuard.Ensure(TestFramework is not null);
         BuildContext context = await SetupCommonServicesAsync(loggingState, testApplicationOptions, unhandledExceptionsHandler, createBuilderStart).ConfigureAwait(false);
         context.GlobalTestTimeout = context.EarlyHost is null ? GetGlobalTestTimeout(context.CommandLineHandler) : null;
+        bool isNestedOrchestrator = !RoslynString.IsNullOrEmpty(
+            _environment.GetEnvironmentVariable(EnvironmentVariableConstants.TESTINGPLATFORM_TESTHOSTORCHESTRATORCHAIN));
         IHost host = await BuildHostAsync(context).ConfigureAwait(false);
 
         // The test-execution timeout belongs exclusively to the test host. Controller and orchestrator owners
@@ -114,12 +116,37 @@ internal sealed partial class TestHostBuilder(IFileSystem fileSystem, IRuntimeFe
             context.TestApplicationCancellationTokenSource.CancelAfter(timeout);
         }
 
-        return testApplicationOptions.CancellationToken.CanBeCanceled
-            ? new ExternallyCancellableHost(
+        if (testApplicationOptions.CancellationToken.CanBeCanceled)
+        {
+            host = new ExternallyCancellableHost(
                 host,
                 context.TestApplicationCancellationTokenSource,
-                testApplicationOptions.CancellationToken)
-            : host;
+                testApplicationOptions.CancellationToken);
+        }
+
+        if (!OperatingSystem.IsBrowser()
+            && context.EarlyHost is null
+            && !context.IsHelpCommand
+            && !context.IsInfoCommand
+            && !context.LoggingState.CommandLineParseResult.HasTool
+            && !context.CommandLineHandler.IsOptionSet(PlatformCommandLineProvider.ServerOptionKey)
+            && !context.CommandLineHandler.IsOptionSet(RetryPipeNameOptionKey)
+            && !context.TestHostControllerInfo.HasTestHostController
+            && !isNestedOrchestrator
+            && context.ProxyOutputDevice.OriginalOutputDevice is TerminalOutputDevice { CanReportProgramStatus: true } terminal)
+        {
+            terminal.OwnsProgramStatus = true;
+            host = new ProgramStatusHost(
+                host,
+                terminal.WriteProgramStatus,
+                context.TestApplicationCancellationTokenSource,
+                () => context.TestApplicationCancellationTokenSource.WasCancellationRequestedByConsole
+                    || testApplicationOptions.CancellationToken.IsCancellationRequested,
+                _runtimeFeature.IsHotReloadEnabled,
+                context.ServiceProvider);
+        }
+
+        return host;
     }
 
     private static TimeSpan? GetGlobalTestTimeout(CommandLineHandler commandLineHandler)

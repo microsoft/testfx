@@ -12,11 +12,14 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
     private const int StateCancelling = 1;
     private const int StateForcing = 2;
 
+    private static readonly TimeSpan ForceExitStatusTimeout = TimeSpan.FromMilliseconds(250);
+
     private readonly CancellationTokenSource _cancellationTokenSource = new();
     private readonly IEnvironment _environment;
     private readonly ILogger? _logger;
     private readonly IConsole? _subscribedConsole;
     private Action? _forceExitAction;
+    private Action? _forceExitStatusAction;
     private int _state = StateIdle;
     private int _disposed;
 
@@ -58,6 +61,12 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
         return new ForceExitRegistration(this, forceExitAction);
     }
 
+    public IDisposable RegisterForceExitStatusAction(Action forceExitStatusAction)
+    {
+        Volatile.Write(ref _forceExitStatusAction, forceExitStatusAction);
+        return new ForceExitStatusRegistration(this, forceExitStatusAction);
+    }
+
     private void OnConsoleCancelKeyPressed(object? sender, ConsoleCancelEventArgs e)
     {
         // Suppress the runtime's default Ctrl+C handling so we control the exit code on
@@ -93,6 +102,19 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
             catch (Exception ex)
             {
                 _logger?.LogWarning($"Exception while force-terminating the active test host:\n{ex}");
+            }
+
+            try
+            {
+                Action? statusAction = Volatile.Read(ref _forceExitStatusAction);
+                if (statusAction is not null && !Task.Run(statusAction).Wait(ForceExitStatusTimeout))
+                {
+                    _logger?.LogWarning("Timed out reporting force-exit status.");
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning($"Exception while reporting force-exit status:\n{ex}");
             }
 
             _environment.Exit((int)ExitCode.TestSessionAborted);
@@ -133,5 +155,11 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
     {
         public void Dispose()
             => Interlocked.CompareExchange(ref owner._forceExitAction, null, forceExitAction);
+    }
+
+    private sealed class ForceExitStatusRegistration(CTRLPlusCCancellationTokenSource owner, Action forceExitStatusAction) : IDisposable
+    {
+        public void Dispose()
+            => Interlocked.CompareExchange(ref owner._forceExitStatusAction, null, forceExitStatusAction);
     }
 }
