@@ -117,6 +117,30 @@ public sealed class AbortAtDeadlineTests : AcceptanceTestBase<AbortAtDeadlineTes
     }
 
     [TestMethod]
+    public async Task WhenHotReloadUsesTestHostController_DoesNotEmitUnforwardedStatus()
+    {
+        string resultsDirectory = Path.Combine(AssetFixture.TargetAssetPath, Guid.NewGuid().ToString("N"));
+        var testHost = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, AssetName, TargetFrameworks.NetCurrent);
+        TestHostResult result = await testHost.ExecuteAsync(
+            $"--ansi on --progress on --hangdump --hangdump-timeout 30m --results-directory \"{resultsDirectory}\"",
+            environmentVariables: new()
+            {
+                ["TESTINGPLATFORM_DEADLINE"] = null,
+                ["TESTINGPLATFORM_DEADLINE_STOP_MARGIN"] = "7",
+                ["TESTINGPLATFORM_DEADLINE_DUMP_MARGIN"] = "0",
+                ["TESTINGPLATFORM_HOTRELOAD_ENABLED"] = "1",
+                ["TESTINGPLATFORM_TEST_SET_DEADLINE_ON_START"] = "1",
+            },
+            cancellationToken: TestContext.CancellationToken,
+            useDefaultAnsiOption: false,
+            useDefaultProgressOption: false);
+
+        result.AssertExitCodeIs(ExitCode.TestExecutionStoppedAtDeadline);
+        result.AssertOutputContains(StopMessage);
+        Assert.DoesNotContain("\u001b]7501;", result.StandardOutput);
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task WhenDeadlineStopsIdleHotReload_ReportersFinalize(bool deadlineAlreadyExpired)
@@ -251,6 +275,7 @@ public sealed class AbortAtDeadlineTests : AcceptanceTestBase<AbortAtDeadlineTes
   <ItemGroup>
     <PackageReference Include="Microsoft.Testing.Platform" Version="$MicrosoftTestingPlatformVersion$" />
     <PackageReference Include="Microsoft.Testing.Extensions.HotReload" Version="$MicrosoftTestingPlatformVersion$" />
+    <PackageReference Include="Microsoft.Testing.Extensions.HangDump" Version="$MicrosoftTestingPlatformVersion$" />
     <PackageReference Include="Microsoft.Testing.Extensions.HtmlReport" Version="$MicrosoftTestingPlatformVersion$" />
   </ItemGroup>
 </Project>
@@ -281,6 +306,7 @@ internal sealed class Program
         ITestApplicationBuilder builder = await TestApplication.CreateBuilderAsync(args);
         builder.RegisterTestFramework(_ => new Capabilities(), (_, __) => new DummyTestFramework());
         builder.AddHotReloadProvider();
+        builder.AddHangDumpProvider();
         builder.AddHtmlReportProvider();
         using ITestApplication app = await builder.BuildAsync();
         return await app.RunAsync();

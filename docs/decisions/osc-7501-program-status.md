@@ -363,11 +363,12 @@ and generated consumers on net11.0/win-x64. A fresh
 `.\build.cmd -pack -c Release -bl` passed with 0 warnings/errors. The MTP selection
 used `dotnet test --project` with
 `FullyQualifiedName~AnsiOptionTests.ProgramStatus_`. MSTest acceptance was built
-successfully, then its DLL entry point was invoked with
-`FullyQualifiedName~ProgramStatusTests`; locally the source-linked outer project
-was rejected as VSTest by native `dotnet test` because its
-`IsTestingPlatformApplication` metadata was empty. This outer-harness limitation
-does not describe the generated consumer, which uses the packaged runner.
+successfully and run through its MTP application entry point with `dotnet run`.
+An initial native `dotnet test` discovery invocation failed during the
+`global.json` runner check before discovering tests; that failure is not counted
+as test evidence. The direct host's default `TestingPlatformCommandLineArguments`
+also enables JUnit and CTRF reporting, which conflicts with `--list-tests`, so
+the successful direct invocation clears that property.
 
 Exact expanded commands, source snapshots, expected identities, discovery logs,
 TRX and verification results are retained in the session's
@@ -389,6 +390,54 @@ behavior-removal comparison was executed for these six cases. Earlier plain-MTP
 counterfactuals below do not prove execution of the new MSTest tests. CI,
 non-Windows runs, source-generated execution and OSC-aware terminal rendering
 remain unverified in this follow-up.
+
+### Review-fix follow-up (2026-12-02)
+
+The review fixes were tested against PR head
+`4ae4cbdbabcaa47865f6012ebf47b20a55945ef5`. The test-only patch retained in the
+comparison and primary worktree has SHA-256
+`8BA2540E789F29A11C7260A8A73E145E1A2F6FC592BB78A6794069FC55E506D2`; the
+production-plus-test review-fix patch has SHA-256
+`8E629B1DACBEBD04C053906E3D59C54EB130E759A9E5D2A166D0FBDCCFA792B0`.
+
+The five focused regressions for fatal status-write failures, initial/final
+status ordering, and force-exit with a throwing logger executed and failed for
+the intended defects before the fixes, then all five passed with the fixes.
+The broader affected unit classes passed 37/37 on each of `net10.0`, `net11.0`
+and `net462`. The packed MTP acceptance case
+`WhenHotReloadUsesTestHostController_DoesNotEmitUnforwardedStatus` was
+discovered in both states; the pre-fix run failed its no-OSC assertion and the
+fixed-package run passed.
+
+The review-fix Release pack used the repository-pinned SDK
+`12.0.100-alpha.1.26570.125`:
+`.\build.cmd -pack -c Release -bl` exited 0 with 0 warnings and 0 errors.
+The pre-fix MTP package and generated net11.0 consumer DLL hashes were
+`8889CBD3660F508335B33D219D84A6E51A2D46EED8E1A85B386C1F94FE2095A9` and
+`101B44317BE6E0F3677717C4F7A103B40E4F1C2CDDA5910957CF5E8AFAA999EC`.
+The fixed package and generated consumer DLL hashes were
+`0B6E5E024864BF6B2C00BABD30742ED383CD89DFF849DA451128C8C9F7D6C331` and
+`9361FF9E2F5E1936249BEF1CE184B472D629749BDAC05096559B58AECB0D8904`;
+the acceptance fixture resolved the fixed package from its isolated cache.
+
+The MSTest acceptance project was independently discovered through its direct
+MTP host, then the six `ProgramStatusTests` rows were run with:
+
+```powershell
+.\.dotnet\dotnet.exe run --project test\IntegrationTests\MSTest.Acceptance.IntegrationTests\MSTest.Acceptance.IntegrationTests.csproj -f net12.0 --no-build -c Release -p:TestingPlatformCommandLineArguments= -- --list-tests json
+.\.dotnet\dotnet.exe run --project test\IntegrationTests\MSTest.Acceptance.IntegrationTests\MSTest.Acceptance.IntegrationTests.csproj -f net12.0 --no-build -c Release -p:TestingPlatformCommandLineArguments= -- --filter 'FullyQualifiedName~ProgramStatusTests' --show-test-results all --report-trx --report-trx-filename osc7501-mstest-acceptance.trx --results-directory artifacts\TestResults\Release\osc7501-review-mstest-direct
+```
+
+Discovery exited 0 and included all six `ProgramStatusTests` data rows; the
+filtered execution exited 0: 6 executed, 6 passed, 0 failed, 0 skipped. The generated
+asset's `net11.0` `project.assets.json` resolved
+`Microsoft.Testing.Platform/3.0.0-dev` from
+`artifacts\obj\osc-review-mstest-cache-5906bfe6f16d43089d0df6be712d634c`;
+its package and platform DLL hashes match the fixed pack above. The outer
+acceptance TRX is at
+`artifacts\TestResults\Release\osc7501-review-mstest-direct\osc7501-mstest-acceptance.trx`.
+No separate pre-fix counterfactual was run for these six MSTest acceptance
+cases; the red/green sensitivity evidence above is for the review regressions.
 
 Two earlier buildable counterfactuals retained the same tests and assertions
 in a separate owned comparison checkout, before the hot-reload stop correction:

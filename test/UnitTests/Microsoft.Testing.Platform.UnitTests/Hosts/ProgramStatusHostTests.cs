@@ -94,6 +94,44 @@ public sealed class ProgramStatusHostTests
     }
 
     [TestMethod]
+    public async Task RunAsync_DoesNotAggregateFatalReportingFailure()
+    {
+        OutOfMemoryException reportingFailure = new("fatal status write failure");
+        using CallbackHost innerHost = new(() => Task.FromException<int>(new InvalidOperationException("host failed")));
+        using CTRLPlusCCancellationTokenSource cancellation = new();
+        using ProgramStatusHost host = new(innerHost, state =>
+        {
+            if (state == "error")
+            {
+                throw reportingFailure;
+            }
+        }, cancellation, () => false, isHotReloadEnabled: false, serviceProvider: new ServiceProvider());
+
+        OutOfMemoryException actual = await Assert.ThrowsExactlyAsync<OutOfMemoryException>(() => host.RunAsync());
+
+        Assert.AreSame(reportingFailure, actual);
+    }
+
+    [TestMethod]
+    public async Task RunAsync_DoesNotAggregateInvalidProgramReportingFailure()
+    {
+        InvalidProgramException reportingFailure = new("invalid status writer");
+        using CallbackHost innerHost = new(() => Task.FromException<int>(new InvalidOperationException("host failed")));
+        using CTRLPlusCCancellationTokenSource cancellation = new();
+        using ProgramStatusHost host = new(innerHost, state =>
+        {
+            if (state == "error")
+            {
+                throw reportingFailure;
+            }
+        }, cancellation, () => false, isHotReloadEnabled: false, serviceProvider: new ServiceProvider());
+
+        InvalidProgramException actual = await Assert.ThrowsExactlyAsync<InvalidProgramException>(() => host.RunAsync());
+
+        Assert.AreSame(reportingFailure, actual);
+    }
+
+    [TestMethod]
     public async Task RunAsync_HotReloadStartsIdleAndReportsTheProcessResult()
     {
         List<string> states = [];

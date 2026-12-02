@@ -97,29 +97,66 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
         {
             try
             {
-                Volatile.Read(ref _forceExitAction)?.Invoke();
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogWarning($"Exception while force-terminating the active test host:\n{ex}");
-            }
-
-            try
-            {
-                Action? statusAction = Volatile.Read(ref _forceExitStatusAction);
-                if (statusAction is not null && !Task.Run(statusAction).Wait(ForceExitStatusTimeout))
+                try
                 {
-                    _logger?.LogWarning("Timed out reporting force-exit status.");
+                    Volatile.Read(ref _forceExitAction)?.Invoke();
+                }
+                catch (Exception ex) when (IsNonFatalException(ex))
+                {
+                    LogWarningBestEffort($"Exception while force-terminating the active test host:\n{ex}");
+                }
+
+                try
+                {
+                    Action? statusAction = Volatile.Read(ref _forceExitStatusAction);
+                    if (statusAction is not null && !Task.Run(statusAction).Wait(ForceExitStatusTimeout))
+                    {
+                        LogWarningBestEffort("Timed out reporting force-exit status.");
+                    }
+                }
+                catch (Exception ex) when (IsExpectedStatusReportingException(ex))
+                {
+                    LogWarningBestEffort($"Exception while reporting force-exit status:\n{ex}");
                 }
             }
-            catch (Exception ex)
+            finally
             {
-                _logger?.LogWarning($"Exception while reporting force-exit status:\n{ex}");
+                _environment.Exit((int)ExitCode.TestSessionAborted);
             }
-
-            _environment.Exit((int)ExitCode.TestSessionAborted);
         }
     }
+
+    private void LogWarningBestEffort(string message)
+    {
+        try
+        {
+            _logger?.LogWarning(message);
+        }
+        catch (Exception exception) when (IsNonFatalException(exception))
+        {
+            // A secondary logging failure must not prevent force-exit.
+        }
+    }
+
+    private static bool IsExpectedStatusReportingException(Exception exception)
+        => exception is AggregateException aggregateException
+            ? aggregateException.Flatten().InnerExceptions.All(IsNonFatalException)
+            : exception is OperationCanceledException
+                or ObjectDisposedException
+                or InvalidOperationException
+                or TaskSchedulerException;
+
+    private static bool IsNonFatalException(Exception exception)
+        => exception is AggregateException aggregateException
+            ? aggregateException.Flatten().InnerExceptions.All(IsNonFatalException)
+            : exception is not OutOfMemoryException
+                and not StackOverflowException
+                and not AccessViolationException
+                and not AppDomainUnloadedException
+                and not BadImageFormatException
+                and not CannotUnloadAppDomainException
+                and not InvalidProgramException
+                and not ThreadAbortException;
 
     public void Dispose()
     {

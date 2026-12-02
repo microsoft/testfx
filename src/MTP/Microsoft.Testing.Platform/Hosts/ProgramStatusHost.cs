@@ -20,7 +20,7 @@ internal sealed class ProgramStatusHost(
         bool finalStatusReported = false;
         object finalStatusLock = new();
         using IDisposable forceExitRegistration = cancellationSource.RegisterForceExitStatusAction(() => ReportFinalStatus("idle"));
-        reportStatus(isHotReloadEnabled ? "idle" : "working");
+        ReportInitialStatus(isHotReloadEnabled ? "idle" : "working");
 
         int exitCode;
         try
@@ -33,7 +33,7 @@ internal sealed class ProgramStatusHost(
             {
                 ReportFinalStatus(wasUserCancellationRequested() ? "idle" : "error");
             }
-            catch (Exception reportingException)
+            catch (Exception reportingException) when (IsNonFatalException(reportingException))
             {
                 throw new AggregateException(hostException, reportingException);
             }
@@ -43,6 +43,17 @@ internal sealed class ProgramStatusHost(
 
         ReportFinalStatus(wasUserCancellationRequested() ? "idle" : exitCode == 0 ? "done" : "error");
         return exitCode;
+
+        void ReportInitialStatus(string state)
+        {
+            lock (finalStatusLock)
+            {
+                if (!finalStatusReported)
+                {
+                    reportStatus(state);
+                }
+            }
+        }
 
         void ReportFinalStatus(string state)
         {
@@ -58,6 +69,18 @@ internal sealed class ProgramStatusHost(
             }
         }
     }
+
+    private static bool IsNonFatalException(Exception exception)
+        => exception is AggregateException aggregateException
+            ? aggregateException.Flatten().InnerExceptions.All(IsNonFatalException)
+            : exception is not OutOfMemoryException
+                and not StackOverflowException
+                and not AccessViolationException
+                and not AppDomainUnloadedException
+                and not BadImageFormatException
+                and not CannotUnloadAppDomainException
+                and not InvalidProgramException
+                and not ThreadAbortException;
 
     public void Dispose()
         => (innerHost as IDisposable)?.Dispose();

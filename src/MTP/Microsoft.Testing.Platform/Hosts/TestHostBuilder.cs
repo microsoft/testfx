@@ -132,6 +132,8 @@ internal sealed partial class TestHostBuilder(IFileSystem fileSystem, IRuntimeFe
             && !context.CommandLineHandler.IsOptionSet(PlatformCommandLineProvider.ServerOptionKey)
             && !context.CommandLineHandler.IsOptionSet(RetryPipeNameOptionKey)
             && !context.TestHostControllerInfo.HasTestHostController
+            && !(context.TestHostControllerInfo.IsCurrentProcessTestHostController is true
+                && (_runtimeFeature.IsHotReloadEnabled || IsHotReloadRequested(context.SystemEnvironment)))
             && !isNestedOrchestrator
             && context.ProxyOutputDevice.OriginalOutputDevice is TerminalOutputDevice { CanReportProgramStatus: true } terminal)
         {
@@ -148,6 +150,10 @@ internal sealed partial class TestHostBuilder(IFileSystem fileSystem, IRuntimeFe
 
         return host;
     }
+
+    private static bool IsHotReloadRequested(SystemEnvironment environment)
+        => environment.GetEnvironmentVariable(EnvironmentVariableConstants.DOTNET_WATCH) == "1"
+            || environment.GetEnvironmentVariable(EnvironmentVariableConstants.TESTINGPLATFORM_HOTRELOAD_ENABLED) == "1";
 
     private static TimeSpan? GetGlobalTestTimeout(CommandLineHandler commandLineHandler)
         => commandLineHandler.IsOptionSet(PlatformCommandLineProvider.TimeoutOptionKey)
