@@ -1,5 +1,15 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <Project>
+  <!-- Microsoft.Testing.Platform ships .NET assets only for net10.0 and later. Older .NETCoreApp targets silently
+       fall back to the netstandard2.0 assets, which are meant for .NET Framework and .NET Standard libraries.
+       Extensions depend on Microsoft.Testing.Platform, so this single check covers them too.
+       .NET Framework and .NET Standard consumers are intentionally supported and are not warned. -->
+  <Target Name="_MTPWarnOnUnsupportedTargetFramework" BeforeTargets="ResolveReferences"
+          Condition=" '$(SuppressTfmSupportBuildWarnings)' != 'true' AND '$(TargetFramework)' != '' AND '$(TargetFrameworkIdentifier)' == '.NETCoreApp' ">
+    <Warning Condition=" !$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0')) "
+             Text="Microsoft.Testing.Platform does not support the target framework '$(TargetFramework)' and has not been tested with it. The netstandard2.0 assets were restored instead. Target net10.0 or later, or a supported .NET Framework version. To suppress this warning and proceed at your own risk, add &lt;SuppressTfmSupportBuildWarnings&gt;true&lt;/SuppressTfmSupportBuildWarnings&gt; to your project file." />
+  </Target>
+
   <!-- Declare our capability to Visual Studio/Visual Studio Code -->
   <!-- Note: DisableTestingPlatformServerCapability or IsTestingPlatformApplication may be set by TestAdapter targets -->
   <!-- While TestAdapter targets file is imported *after* this file, MSBuild evaluates properties -->
