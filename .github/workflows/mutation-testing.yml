@@ -63,12 +63,18 @@ jobs:
   stryker:
     name: Mutate ${{ matrix.displayName }}
     needs: plan
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runsOn }}
     timeout-minutes: ${{ matrix.timeoutMinutes }}
+    defaults:
+      run:
+        shell: bash
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: 1
       MutationTesting: true
       MutationTestingTargetFramework: ${{ matrix.targetFramework }}
+      # Lets test/Directory.Build.targets reference projects that no test project references directly.
+      MutationTestingReferenceHost: ${{ matrix.testReferenceHost }}
+      MutationTestingReferenceProject: ${{ matrix.testReferenceProject }}
     strategy:
       fail-fast: false
       max-parallel: 20
@@ -91,8 +97,13 @@ jobs:
           set -o pipefail
           output="$GITHUB_WORKSPACE/artifacts/mutation-testing/${{ matrix.id }}"
           mkdir -p "$output"
-          ./build.sh --binaryLog --projects "$GITHUB_WORKSPACE/MutationTesting.generated.slnx" \
-            2>&1 | tee "$output/build-console.log"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cmd.exe //d //c "build.cmd -binaryLog -projects $GITHUB_WORKSPACE\\MutationTesting.generated.slnx" \
+              2>&1 | tee "$output/build-console.log"
+          else
+            ./build.sh --binaryLog --projects "$GITHUB_WORKSPACE/MutationTesting.generated.slnx" \
+              2>&1 | tee "$output/build-console.log"
+          fi
 
       - name: Install Stryker.NET
         id: install

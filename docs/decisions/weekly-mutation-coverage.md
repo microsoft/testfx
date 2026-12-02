@@ -4,9 +4,11 @@
 
 Run a daily subset of source projects, covering every enabled mutation module
 over seven days. Manual dispatch defaults to all days concurrently so partition
-sizes can be measured immediately. Packaging-only, forwarding-only, unsupported
-Windows projects and projects without a suitable test host remain explicitly
-excluded in `eng/mutation-testing/modules.json`; inventory is not mutation coverage.
+sizes can be measured immediately. Every source project with compiled
+production code is a module. Only six projects are excluded: five without their
+own compiled code (packaging, meta-package, SDK, type-forwarding facade) and the
+out-of-process packaged-app controller executable. Each exclusion pins its C#
+file inventory so new code cannot silently escape.
 
 The manifest owns project-to-test mappings, weekday assignments and shard counts.
 Each shard retains the module's complete test set and existing mutation exclusions.
@@ -41,6 +43,36 @@ Cancellation must not be reported as successful coverage.
   This supports exact file selection without guessing MSBuild `Link` aliases.
   Sources: [filter](https://github.com/stryker-mutator/stryker-net/blob/master/src/Stryker.Core/Stryker.Core/MutantFilters/FilePatternMutantFilter.cs),
   [mutate input](https://github.com/stryker-mutator/stryker-net/blob/master/src/Stryker.Configuration/Options/Inputs/MutateInput.cs).
+
+- Review feedback: excluding 11 of 43 projects did not meet "cover all src
+  projects". Six had mutable code: TestFramework.SourceGeneration,
+  GlobalConfigsGenerator, MSTest.WinUI, MSTest.Uwp, Windows UI Automation and
+  the packaged-app controller. The first five are now modules; the Windows ones
+  run on `windows-latest`.
+- UWP and UI Automation have no test project that references them. Tried: rely
+  on the existing references (Stryker refuses to mutate an unreferenced
+  project). Chosen: mutation-only aliased `ProjectReference` injected by
+  `test/Directory.Build.targets` into one test host, gated on
+  `MutationTestingReferenceHost`/`Project`.
+- Tried the same injection for the packaged-app controller into
+  `Microsoft.Testing.Extensions.UnitTests` on `net10.0-windows10.0.19041.0`
+  (required by the controller). It built, but Stryker's initial run had 80
+  unrelated failures (TRX file names embedding the Windows TFM, and many
+  `ArgumentNullException`s under `dotnet <dll>`). No unit test calls the
+  controller's only code, `Program.Main`, so every mutant would be uncovered
+  anyway. Decision: exclude it with its `Program.cs` inventory pinned; its
+  argument contract is in the mutated packaged-app module and the executable is
+  exercised by packaged-app acceptance tests.
+- Local Stryker 5.0.0 on `mstest-uwp` failed the initial run: three WinUI tests
+  error with `ClassFactory cannot supply requested class`. Reproduced with
+  `dotnet TestFramework.UnitTests.dll --filter-uid ...` (exit 2) while the
+  apphost exe passes: Stryker's MTP runner launches `dotnet <dll>`, bypassing
+  the apphost manifest that registers the self-contained WinAppSDK classes.
+  Tried `test-case-filter` (ignored by the MTP runner) and
+  `break-on-initial-test-failure: false` (Stryker then aborts claiming more than
+  50% failing). Chosen: a `MUTATION_TESTING` define in mutation builds and
+  `#if !MUTATION_TESTING` around only the activation-dependent tests. Rerun:
+  1,896 tests, 9 mutants (4 ignored, 5 survived), exit 0.
 
 ## Alternatives and decision
 
@@ -120,6 +152,7 @@ This evidence-only follow-up does not change the running workflow's source.
 ## Open questions
 
 The initial shard counts are experimental. Repeated coverage-capture overhead
-may dominate individual shards. Excluded projects are not claimed as mutated;
-onboarding Windows-only code or a new generator test host is separate work.
+may dominate individual shards. Injected-reference modules and the
+out-of-process GlobalConfigsGenerator will mostly report survived/no-coverage
+mutants until they gain direct in-process tests; that is the honest signal.
 This is main-branch CI infrastructure, with no servicing/backport requirement.
