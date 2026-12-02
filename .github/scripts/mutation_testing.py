@@ -20,6 +20,8 @@ from xml.sax.saxutils import escape
 
 SCHEMA_VERSION = 1
 DEFAULT_TARGET_FRAMEWORK = "net10.0"
+DEFAULT_RUNNER = "ubuntu-latest"
+RUNNERS = ("ubuntu-latest", "windows-latest")
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 MUTANT_STATUSES = (
     "Killed",
@@ -54,6 +56,13 @@ def load_manifest(path: Path) -> dict[str, Any]:
             for field in ("project", "reason")
         ):
             raise ValueError("Excluded mutation projects require a project and reason")
+        source_files = excluded.get("sourceFiles")
+        if not isinstance(source_files, list) or not all(
+            isinstance(source_file, str) and source_file for source_file in source_files
+        ):
+            raise ValueError(
+                f"Excluded mutation project {excluded['project']} must list its C# sourceFiles"
+            )
         if excluded["project"] in excluded_paths:
             raise ValueError(f"Duplicate excluded mutation project: {excluded['project']}")
         excluded_paths.add(excluded["project"])
@@ -113,6 +122,19 @@ def load_manifest(path: Path) -> dict[str, Any]:
         ):
             raise ValueError(
                 f"Mutation module {module_id} has an invalid targetFramework"
+            )
+
+        if module.get("runsOn", DEFAULT_RUNNER) not in RUNNERS:
+            raise ValueError(f"Mutation module {module_id} has an invalid runsOn")
+        inject_test_reference = module.get("injectTestReference", False)
+        if not isinstance(inject_test_reference, bool):
+            raise ValueError(
+                f"Mutation module {module_id} has an invalid injectTestReference flag"
+            )
+        if inject_test_reference and len(test_projects) != 1:
+            raise ValueError(
+                f"Mutation module {module_id} must have exactly one test project "
+                "when injectTestReference is set"
             )
 
         timeout = module.get("timeoutMinutes")
@@ -220,6 +242,20 @@ def validate_project_coverage(
             details.append("duplicate manifest projects: " + ", ".join(duplicate_projects))
         raise ValueError("Mutation manifest project inventory mismatch (" + "; ".join(details) + ")")
 
+    for excluded in manifest.get("excludedProjects", []):
+        project_directory = (repository_root / excluded["project"]).parent
+        actual_files = sorted(
+            path.relative_to(project_directory).as_posix()
+            for path in project_directory.rglob("*.cs")
+            if not {"bin", "obj"} & set(path.relative_to(project_directory).parts)
+        )
+        if actual_files != sorted(excluded["sourceFiles"]):
+            raise ValueError(
+                f"Excluded mutation project {excluded['project']} C# files changed "
+                f"(expected {sorted(excluded['sourceFiles'])}, found {actual_files}); "
+                "onboard the project as a mutation module or justify the new files"
+            )
+
     if manifest["knownTargetCount"] != len(source_projects):
         raise ValueError(
             "Mutation manifest knownTargetCount must match the "
@@ -244,7 +280,19 @@ def build_matrix(
             module | {
                 "targetFramework": module.get(
                     "targetFramework", DEFAULT_TARGET_FRAMEWORK
-                )
+                ),
+                "runsOn": module.get("runsOn", DEFAULT_RUNNER),
+                # Attach otherwise unreferenced projects only to the selected test host.
+                "testReferenceHost": (
+                    Path(module["testProjects"][0]).stem
+                    if module.get("injectTestReference", False)
+                    else ""
+                ),
+                "testReferenceProject": (
+                    module["project"]
+                    if module.get("injectTestReference", False)
+                    else ""
+                ),
             }
             for module in modules
         ]

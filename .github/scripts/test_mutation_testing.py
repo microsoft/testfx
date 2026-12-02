@@ -91,7 +91,8 @@ class MutationTestingTests(unittest.TestCase):
             "tuesday": {"azure-foundry", "logging", "open-telemetry", "telemetry", "platform-ai"},
             "wednesday": {
                 "configuration", "crash-dump", "hang-dump", "hosting",
-                "hot-reload", "packaged-app", "retry", "video-recorder",
+                "hot-reload", "packaged-app", "retry",
+                "video-recorder",
             },
             "thursday": {
                 "azure-devops-report", "ctrf-report", "github-actions-report",
@@ -104,8 +105,11 @@ class MutationTestingTests(unittest.TestCase):
             "saturday": {
                 "analyzer-code-fixes", "mstest-source-generation",
                 "mstest-analyzers", "test-framework",
+                "test-framework-source-generation", "global-configs-generator",
             },
-            "sunday": {"server-mode-client"},
+            "sunday": {
+                "server-mode-client", "mstest-winui", "mstest-uwp", "windows-ui-automation",
+            },
         }
         selected_ids = []
         for day, expected in expected_groups.items():
@@ -117,7 +121,7 @@ class MutationTestingTests(unittest.TestCase):
                 )
                 selected_ids.extend(shard["id"] for shard in matrix["include"])
         all_shards = MUTATION_TESTING.build_matrix(target_manifest, REPOSITORY_ROOT)["include"]
-        self.assertEqual(45, len(all_shards))
+        self.assertEqual(50, len(all_shards))
         self.assertCountEqual([shard["id"] for shard in all_shards], selected_ids)
         self.assertEqual(len(selected_ids), len(set(selected_ids)))
         for shard in all_shards:
@@ -372,6 +376,93 @@ class MutationTestingTests(unittest.TestCase):
 
         self.assertEqual(source_projects, manifest_projects)
         self.assertEqual(len(source_projects), target_manifest["knownTargetCount"])
+        # Only projects without in-process mutable production code may stay out of the rotation.
+        self.assertEqual(
+            {
+                "src/MTP/Microsoft.Testing.Extensions.PackagedApp.MSBuild/Microsoft.Testing.Extensions.PackagedApp.MSBuild.csproj",
+                "src/MTP/Microsoft.Testing.Extensions.PackagedApp.Controller/Microsoft.Testing.Extensions.PackagedApp.Controller.csproj",
+                "src/MSTest/MSTest.Sdk/MSTest.Sdk.csproj",
+                "src/MSTest/MSTest/MSTest.csproj",
+                "src/MSTest/MSTest.Analyzers.Package/MSTest.Analyzers.Package.csproj",
+                "src/MSTest/MSTest.TestFramework.Extensions/MSTest.TestFramework.Extensions.csproj",
+            },
+            {excluded["project"] for excluded in target_manifest["excludedProjects"]},
+        )
+
+    def test_build_matrix_rejects_excluded_project_with_new_sources(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            target = module("example", legacy=True)
+            excluded = {
+                "project": "src/Package/Package.csproj",
+                "reason": "Packaging only",
+                "sourceFiles": ["Forwarders.cs"],
+            }
+            for path in [target["project"], *target["testProjects"], excluded["project"]]:
+                project = root / path
+                project.parent.mkdir(parents=True, exist_ok=True)
+                project.touch()
+            package = root / "src" / "Package"
+            (package / "Forwarders.cs").touch()
+            (package / "obj").mkdir()
+            (package / "obj" / "Generated.cs").touch()
+            target_manifest = manifest(target) | {
+                "knownTargetCount": 2,
+                "excludedProjects": [excluded],
+            }
+
+            MUTATION_TESTING.build_matrix(target_manifest, root)
+
+            (package / "Feature.cs").touch()
+            with self.assertRaisesRegex(ValueError, "onboard the project"):
+                MUTATION_TESTING.build_matrix(target_manifest, root)
+
+    def test_load_manifest_validates_runner_and_injected_reference(self) -> None:
+        for case, overrides, message in [
+            ("runner", {"runsOn": "macos-latest"}, "invalid runsOn"),
+            ("flag", {"injectTestReference": "true"}, "invalid injectTestReference"),
+            (
+                "multiple-hosts",
+                {"injectTestReference": True, "testProjects": ["a/A.csproj", "b/B.csproj"]},
+                "exactly one test project",
+            ),
+        ]:
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                path = pathlib.Path(directory) / "manifest.json"
+                path.write_text(
+                    json.dumps(manifest(module("one", legacy=True) | overrides)),
+                    encoding="utf-8",
+                )
+                with self.assertRaisesRegex(ValueError, message):
+                    MUTATION_TESTING.load_manifest(path)
+
+    def test_build_matrix_emits_runner_and_injected_reference(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            injected = module("injected", legacy=True) | {
+                "runsOn": "windows-latest",
+                "injectTestReference": True,
+            }
+            plain = module("plain")
+            for target in [injected, plain]:
+                for path in [target["project"], *target["testProjects"]]:
+                    project = root / path
+                    project.parent.mkdir(parents=True, exist_ok=True)
+                    project.touch()
+
+            shards = {
+                shard["id"]: shard
+                for shard in MUTATION_TESTING.build_matrix(manifest(injected, plain), root)["include"]
+            }
+
+            self.assertEqual(
+                ("windows-latest", pathlib.Path(injected["testProjects"][0]).stem, injected["project"]),
+                tuple(shards["injected"][key] for key in ("runsOn", "testReferenceHost", "testReferenceProject")),
+            )
+            self.assertEqual(
+                ("ubuntu-latest", "", ""),
+                tuple(shards["plain"][key] for key in ("runsOn", "testReferenceHost", "testReferenceProject")),
+            )
 
     def test_declared_target_frameworks_handles_project_layouts(self) -> None:
         for case, xml, expected in [
@@ -709,9 +800,10 @@ class MutationTestingTests(unittest.TestCase):
         target = module("one", legacy=True)
         for exclusions, count, message in [
             ([{"project": "excluded.csproj", "reason": ""}], 2, "project and reason"),
-            ([{"project": target["project"], "reason": "Unsupported"}], 2, "both configured"),
-            ([{"project": "excluded.csproj", "reason": "Unsupported"}], 1, "every module and exclusion"),
-            ([{"project": "excluded.csproj", "reason": "Unsupported"}] * 2, 3, "Duplicate excluded"),
+            ([{"project": "excluded.csproj", "reason": "Unsupported"}], 2, "sourceFiles"),
+            ([{"project": target["project"], "reason": "Unsupported", "sourceFiles": []}], 2, "both configured"),
+            ([{"project": "excluded.csproj", "reason": "Unsupported", "sourceFiles": []}], 1, "every module and exclusion"),
+            ([{"project": "excluded.csproj", "reason": "Unsupported", "sourceFiles": []}] * 2, 3, "Duplicate excluded"),
         ]:
             with self.subTest(message=message), tempfile.TemporaryDirectory() as directory:
                 data = manifest(target) | {
@@ -775,7 +867,14 @@ class MutationTestingTests(unittest.TestCase):
             )
 
             self.assertEqual(
-                [enabled | {"targetFramework": "net10.0"}],
+                [
+                    enabled | {
+                        "targetFramework": "net10.0",
+                        "runsOn": "ubuntu-latest",
+                        "testReferenceHost": "",
+                        "testReferenceProject": "",
+                    }
+                ],
                 matrix["include"],
             )
             self.assertNotIn("targetFramework", enabled)
@@ -796,7 +895,7 @@ class MutationTestingTests(unittest.TestCase):
                 root,
             )
 
-            self.assertEqual([target], matrix["include"])
+            self.assertEqual(["net9.0"], [shard["targetFramework"] for shard in matrix["include"]])
 
     def test_write_solution_contains_source_and_test_projects(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

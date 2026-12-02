@@ -20,18 +20,53 @@ that group. Actual concurrency also depends on the organization's runner quota.
 | Wednesday | Configuration, hosting, crash/hang dumps, hot reload, packaged app, retry and video |
 | Thursday | Reporters and TRX abstractions |
 | Friday | MSBuild, VSTest bridge, MSTest adapter/hosting and platform services (4 shards) |
-| Saturday | MSTest framework, analyzers/code fixes and source generation |
-| Sunday | ServerMode client (4 shards) |
+| Saturday | MSTest framework, analyzers/code fixes, source generation and global-config generator |
+| Sunday | ServerMode client (4 shards), MSTest WinUI, UWP and Windows UI Automation (Windows) |
 
 ```powershell
 gh workflow run mutation-testing.yml --ref <branch> -f day=all
 python .github\scripts\mutation_testing.py matrix --manifest eng\mutation-testing\modules.json --day monday
 ```
 
-The starting layout has 45 jobs for 32 enabled projects. Eleven source projects
-remain explicitly excluded; listing them in the inventory does **not** mean
-their production code has been mutation-tested. Review their reasons when
-onboarding a compatible host or tests.
+The starting layout has 50 jobs for 37 enabled projects. Only six source
+projects are excluded: five compile no production code of their own (packaging
+projects, the meta-package, the MSBuild SDK and the type-forwarding facade), and
+the packaged-app controller is a Windows executable whose only code,
+`Program.Main`, runs out-of-process inside a packaged app and is covered by
+acceptance tests. Each exclusion lists its C# files in `sourceFiles`
+(often none). The planner fails when C# files are added to or removed from an
+excluded project, so new code cannot silently escape mutation testing: onboard
+the project as a module or justify the new files.
+
+## Windows-only projects
+
+Modules may set `runsOn: windows-latest` (default `ubuntu-latest`). The Windows
+job builds with `build.cmd` and otherwise runs the same bash steps through Git
+Bash. Pick a Windows execution TFM, for example `net10.0-windows10.0.18362.0`
+for the WinUI/UWP test host.
+
+Stryker launches test hosts with `dotnet <dll>`, which bypasses the apphost.
+The self-contained Windows App SDK registers its WinRT classes through the
+apphost manifest, so tests that activate those classes fail under Stryker even
+though they pass in normal runs. Mutation builds define `MUTATION_TESTING` in
+test projects; wrap only such host-dependent tests in `#if !MUTATION_TESTING`.
+Stryker's `test-case-filter` is not honored by its MTP runner, and tolerating
+initial failures is not an option (Stryker 5.0.0 reports the run as more than
+50% failing).
+
+## Projects without a referencing test project
+
+Stryker mutates a project only when a selected test project references it.
+Set `injectTestReference: true` (with exactly one test project) when tests
+exercise a project only indirectly, for example by type name, reflection or a
+child process. Mutation builds then add an aliased (`MutationTestingTarget`)
+`ProjectReference` to that test project only; normal builds are unchanged.
+Mutants reachable only indirectly will mostly be reported as not covered or
+survived, which is the honest signal for that code.
+
+`global-configs-generator` is exercised by analyzer tests that run the generator
+as a separate process, so Stryker's per-test coverage cannot attribute kills to
+it. Expect a low score until it gains in-process tests.
 
 ## Source sharding
 
