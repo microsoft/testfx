@@ -694,6 +694,20 @@ class MutationTestingTests(unittest.TestCase):
             workflow,
         )
 
+    def test_workflow_bounds_native_memory_retention_while_mutating(self) -> None:
+        workflow = (
+            REPOSITORY_ROOT / ".github" / "workflows" / "mutation-testing.yml"
+        ).read_text(encoding="utf-8")
+        mutate_step = workflow.split("      - name: Run mutation tests\n", 1)[1].split(
+            "\n      - name: ", 1
+        )[0]
+
+        self.assertIn("\n          MALLOC_MMAP_THRESHOLD_: 131072\n", mutate_step)
+        self.assertLess(
+            mutate_step.index("MALLOC_MMAP_THRESHOLD_"),
+            mutate_step.index("dotnet-stryker"),
+        )
+
     def test_mutation_build_uses_module_target_framework(self) -> None:
         project = ET.parse(REPOSITORY_ROOT / "test" / "Directory.Build.targets").getroot()
         framework = next(

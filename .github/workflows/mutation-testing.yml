@@ -150,6 +150,11 @@ jobs:
       - name: Run mutation tests
         id: mutate
         if: ${{ success() && steps.build.outcome == 'success' }}
+        env:
+          # Roslyn-based tests prefetch reference assemblies into native memory. glibc's dynamic mmap
+          # threshold otherwise keeps those freed multi-MB blocks in long-lived test hosts, exhausting
+          # Linux runners. A fixed threshold returns them to the OS; Windows ignores this variable.
+          MALLOC_MMAP_THRESHOLD_: 131072
         run: |
           set -u
           export DOTNET_ROOT="$GITHUB_WORKSPACE/.dotnet"
