@@ -519,7 +519,9 @@ public sealed class HtmlArtifactPostProcessorTests
     [TestMethod]
     public void CreateMergeId_IncludesExecutionProvenance()
     {
-        string path = Path.Combine(Path.GetTempPath(), "report.html");
+        string tempPath = Path.GetTempFileName();
+        string path = Path.ChangeExtension(tempPath, ".html");
+        File.Delete(tempPath);
         InputArtifact first = CreateInput(path, module: "module.dll", targetFramework: "net8.0", architecture: "x64", executionId: "execution-1");
         InputArtifact second = CreateInput(path, module: "module.dll", targetFramework: "net8.0", architecture: "x64", executionId: "execution-2");
 
@@ -535,10 +537,20 @@ public sealed class HtmlArtifactPostProcessorTests
     [DataRow("architecture")]
     public void CreateMergeId_IncludesEveryInputIdentityComponent(string changedComponent)
     {
-        string path = Path.Combine(Path.GetTempPath(), "report.html");
+        string tempPath = Path.GetTempFileName();
+        string path = Path.ChangeExtension(tempPath, ".html");
+        File.Delete(tempPath);
+        string changedPath = path;
+        if (changedComponent == "path")
+        {
+            string changedTempPath = Path.GetTempFileName();
+            changedPath = Path.ChangeExtension(changedTempPath, ".html");
+            File.Delete(changedTempPath);
+        }
+
         InputArtifact baseline = CreateInput(path, module: "module.dll", targetFramework: "net8.0", architecture: "x64", executionId: "execution");
         InputArtifact changed = CreateInput(
-            changedComponent == "path" ? Path.Combine(Path.GetTempPath(), "other.html") : path,
+            changedPath,
             module: changedComponent == "module" ? "other.dll" : "module.dll",
             targetFramework: changedComponent == "targetFramework" ? "net9.0" : "net8.0",
             architecture: changedComponent == "architecture" ? "arm64" : "x64",
@@ -552,7 +564,9 @@ public sealed class HtmlArtifactPostProcessorTests
     [TestMethod]
     public void CreateMergeId_OrdersInputsSharingAPathByModuleMetadata()
     {
-        string path = Path.Combine(Path.GetTempPath(), "report.html");
+        string tempPath = Path.GetTempFileName();
+        string path = Path.ChangeExtension(tempPath, ".html");
+        File.Delete(tempPath);
         InputArtifact net8 = CreateInput(path, module: "module.dll", targetFramework: "net8.0", architecture: "x64");
         InputArtifact net9 = CreateInput(path, module: "module.dll", targetFramework: "net9.0", architecture: "x64");
 

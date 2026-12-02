@@ -563,7 +563,8 @@ public sealed class HtmlReportMergerTests
 
     private static string CreateTempDirectory()
     {
-        string directory = Path.Combine(Path.GetTempPath(), "HtmlReportMergerTests", Path.GetRandomFileName());
+        string randomDirectoryName = Path.GetFileName(Path.GetRandomFileName());
+        string directory = Path.Combine(Path.GetTempPath(), "HtmlReportMergerTests", randomDirectoryName);
         Directory.CreateDirectory(directory);
         return directory;
     }
