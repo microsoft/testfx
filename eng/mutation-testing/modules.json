@@ -362,7 +362,8 @@
       "displayName": "MSTest.TestAdapter",
       "project": "src/MSTest/MSTest.TestAdapter/MSTest.TestAdapter.csproj",
       "testProjects": [
-        "test/UnitTests/MSTestAdapter.UnitTests/MSTestAdapter.UnitTests.csproj"
+        "test/UnitTests/MSTestAdapter.UnitTests/MSTestAdapter.UnitTests.csproj",
+        "test/UnitTests/MSTestAdapter.PlatformServices.UnitTests/MSTestAdapter.PlatformServices.UnitTests.csproj"
       ],
       "timeoutMinutes": 360,
       "enabled": true,
