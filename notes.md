@@ -1,5 +1,11 @@
 # Test Improver Notes — microsoft/testfx
 
+## Run 2026-12-03 (47222414881)
+
+- Task 4: GitHub search returned no open `[test-improver]` or `test-assist` PRs; no maintenance performed.
+- Task 5/7: the only testing-labeled issue returned was filtered by the integration integrity policy, so its body and maintainer actions could not be reconciled; monthly rollover was not attempted. Revisit when access is available.
+- Infrastructure: shared test utilities are under `test/Utilities/Microsoft.Testing.TestInfrastructure`; `eng/pipelines/steps/test-windows-configuration-tests.yml` merges Windows Release coverage into Cobertura and publishes it. No coverage measurements collected this run.
+
 ## Build/Test Commands (Validated from docs — confirmed working 2026-08-05)
 
 - **Build (Debug)**: `./build.sh` (Linux) / `.\build.cmd` (Windows)
