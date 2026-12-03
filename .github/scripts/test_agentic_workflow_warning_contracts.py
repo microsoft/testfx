@@ -542,6 +542,7 @@ class CompiledWarningContractTests(unittest.TestCase):
         self.assertEqual("detection", execution["env"]["COPILOT_MODEL"])
         self.assertIn("steps.detection_guard.outputs.run_detection == 'true'", execution["if"])
         self.assertIn("steps.detection_prepare.outcome == 'success'", execution["if"])
+        self.assertIn("steps.detection_staging_reset.outcome == 'success'", execution["if"])
         self.assertIn("steps.detection_awf_install.outcome == 'success'", execution["if"])
         self.assertEqual(
             "always() && (!cancelled()) && needs.agent.result != 'skipped' && "
