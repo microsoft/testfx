@@ -1,9 +1,11 @@
 # Efficiency Improver — Persistent Memory for microsoft/testfx
 
 ## Last Updated
-2026-10-25 UTC
+2026-12-03 UTC
 
 ## Round-Robin Schedule
+
+2026-12-03 21:51 UTC (run 47209444851): Tasks 1, 4, 6; Task 7 blocked. Source revision `7d6618f42377bd6fb5215076e76d089fac21ef9d`, clean `main`. Refreshed command/infrastructure evidence rather than repeating recent code scans. Exact-title open efficiency PR search returned 0. Scoped Release benchmark build succeeded (0 warnings/errors), allocation-comparison Python checks passed 7/7, formatter verification passed, and one BenchmarkDotNet Dry benchmark executed successfully. Existing CI already compares both process timings/CPU and microbenchmark time/allocations against rolling baselines; no duplicate infrastructure proposal or unmeasured optimization PR created. Monthly tracker search with label `efficiency` returned 0; broader title search reported 71 matches but all 20 returned items were integrity-filtered. Cannot establish the canonical open issue, read its comments/checkboxes, or preserve its history; do not infer absence or create a duplicate. Mandatory tracker update was not submitted; report incomplete. No maintainer checkbox state changed in memory. Next round-robin focus: Tasks 2/3, fresh-code drift checks; avoid promoting old LOW items without measurements.
 
 2026-10-25 (run 40236649873): Light run; no scan performed, no PRs/issues. noop.
 
@@ -98,18 +100,33 @@
 
 ## Build / Test / Benchmark Commands
 
-| Command | Purpose | Validated |
+| Command | Purpose | Evidence |
 |---------|---------|-----------|
-| `./build.sh` | Full restore + build (installs SDK to `.dotnet/` first) | ✅ |
-| `./build.sh -test` | Run unit tests | ✅ |
-| `./build.sh -pack` | Build + produce NuGet packages | ✅ |
-| `./build.sh -pack -test -integrationTest` | Full pipeline incl. acceptance tests | ✅ |
+| `./build.sh` | Full restore + build (installs SDK to `.dotnet/` first) | Prior runs; not rerun 2026-12-03 |
+| `./build.sh -test` | Run unit tests | Prior runs; not rerun 2026-12-03 |
+| `./build.sh -pack` | Build + produce NuGet packages | Prior runs; not rerun 2026-12-03 |
+| `./build.sh -pack -test -integrationTest` | Full pipeline incl. acceptance tests | Prior runs; not rerun 2026-12-03 |
+| `./build.sh --help` | Build entry-point help | Exit 0, 2026-12-03 |
+| `TMPDIR=/tmp/gh-aw/agent XDG_RUNTIME_DIR=/tmp/gh-aw/agent ./build.sh --projects "$PWD/test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj" -c Release --verbosity quiet` | Scoped benchmark build | Exit 0, 0 warnings/errors, 2026-12-03 |
+| `TMPDIR=/tmp/gh-aw/agent PYTHONDONTWRITEBYTECODE=1 python .github/scripts/test_compare_benchmark_allocations.py` | CI allocation-comparison checks | Exit 0, 7/7, 2026-12-03 |
+| `TMPDIR=/tmp/gh-aw/agent XDG_RUNTIME_DIR=/tmp/gh-aw/agent ./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Benchmarks -c Release --no-build -- --filter '*CollectionAssertEquivalenceBenchmarks.AreEquivalent_SmallCollection' --job Dry --artifacts /tmp/gh-aw/agent/efficiency-20261203-benchmarks` | Benchmark execution smoke check | Exit 0, exactly 1 benchmark, 2026-12-03; NOT optimization evidence |
+| `TMPDIR=/tmp/gh-aw/agent XDG_RUNTIME_DIR=/tmp/gh-aw/agent ./.dotnet/dotnet format whitespace test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --no-restore --verify-no-changes --verbosity quiet` | Scoped whitespace verification | Exit 0, 2026-12-03 |
 
 Notes:
 - Repo-local SDK at `.dotnet/dotnet` (Arcade-provisioned). Must run `./build.sh` first to install.
-- Required SDK version: `11.0.100-preview.7.26359.110` (not available in agent env)
+- Required SDK from current `global.json`: `12.0.100-alpha.1.26570.125`; repository bootstrap installed it successfully on 2026-12-03. Benchmark project targets `net10.0`; executed runtime was `10.0.15`.
 - Performance runner: `test/Performance/MSTest.Performance.Runner/`
-- **`dotnet test <project dir>` may fail in this sandbox** (`Win32Exception`, cannot launch built test host) — workaround: `dotnet build <project> -c Debug -f <tfm>` then run `artifacts/bin/<Project>/Debug/<tfm>/<AssemblyName>` directly. Confirmed 2026-09-15.
+- Bootstrap initially failed because the default .NET runtime directory was absent. Setting the nonsecret runtime/temp paths to the pre-created task scratch directory resolved initialization without host-state changes. Arcade `--projects` needs an absolute path here: the relative project path was resolved against its toolset Build.proj and failed MSB3202; absolute-path retry succeeded. These are command/environment failures, not product defects.
+- Full benchmark methodology/commands are in `test/Performance/README.md` and `.github/workflows/perf-timing-nightly.yml`. Pack Release before process/acceptance benchmarks. Normal BDN jobs are for measurement; Dry/ShortRun only validate execution. Build analyzers enforce style; no standalone formatter CI invocation found in the bounded workflow/pipeline search.
+- Historical direct-test-host launch limitations from September are not current validation. Do not substitute toolchains or treat restore/launch failures as executed tests.
+
+### Measurement infrastructure refresh (2026-12-03)
+
+- Six BenchmarkDotNet classes all use `MemoryDiagnoser`: collection equivalence, Assert.That, test data display names, telemetry, VSTest object-model conversions, and MSTest test-node conversion. Scheduled Linux collection exports JSON and retains artifacts for 90 days. Time/allocation comparator uses a seven-run window, at least three matching-environment samples, and nonblocking >15% warnings; Python comparison checks have dedicated CI.
+- Process runner records one warmup plus five measured runs, validates successful exit and exact passing-test counts, and reports medians/quartiles, standalone child CPU time, and peak working set. `dotnet test` CPU/memory are intentionally null because parent-only resource accounting omits child test hosts. Timing/CPU comparator uses a seven-run window, at least three compatible runs, and nonblocking >10% warnings. These observations are from source/CI configuration, not a live nightly-run audit.
+- Profiling integrations exist for dotnet-trace, PerfView, VS diagnostics, and Concurrency Visualizer; not executed or installed this run. Agent-output experiment harness already records actual token/byte/turn telemetry and warns that smaller producer text is not proof of agent savings; do not duplicate that proposal.
+- Dry smoke at the exact source revision above: `AreEquivalent_SmallCollection`, N=1, 3.315431 ms/op and 784 B/op; build + execution 120.98 s. Cold-start/one-sample run, short-iteration warning, and unavailable elevated scheduling make this execution evidence only, not a stable baseline, before/after result, or energy reduction. No direct joule/carbon measurements. CPU, allocation, and time are proxies; hardware, utilization, and carbon intensity remain unmeasured.
+- No code, infrastructure, dependency, or deployment changes made. Keep task-owned benchmark output out of source commits; clean scratch artifacts after recording the result. Shared build/tool caches are retained.
 
 ## Efficiency Notes
 
