@@ -1,32 +1,98 @@
 # Perf Improver State
 
 ## Validated Commands
+Current revalidation: 2026-12-03, checkout `7d6618f42377bd6fb5215076e76d089fac21ef9d`.
+The build commands below are configured entry points, not successful builds in
+this run. Earlier execution claims are historical.
 ```sh
 ./build.sh                              # restore + build (Debug)
 ./build.sh -test                        # build + unit tests
 ./build.sh -pack                        # produce NuGet packages
 ./build.sh -pack -test -integrationTest # full suite (slow)
-# SDK: 11.0.100-preview.7.26376.106 (bootstrapped via ./build.sh into .dotnet/)
+# SDK: 12.0.100-alpha.1.26570.125 (current global.json; installed via ./build.sh)
 # Note: MSTestAdapter.UnitTests and other net48-targeting tests can't run in Linux env (no .NET Framework SDK)
 ```
+Executed successfully this run:
+- `./build.sh --help` (exit 0; confirms --projects, -pack, -test, -c).
+- `python -B .github/scripts/compare_benchmark_allocations.py --help` (exit 0).
+- `python -B .github/scripts/compare_perf_timings.py --help` (exit 0).
+- `TMPDIR=/tmp/gh-aw/agent python -B .github/scripts/test_compare_benchmark_allocations.py -v`
+  (exit 0; 7 tests, 0 failures/errors/skips). Same suite as
+  `.github/workflows/test-benchmark-allocation-comparison.yml`; TMPDIR confines
+  temporary test fixtures to the task-owned directory; -B avoids bytecode files.
+
+Attempted build:
+`./build.sh -c Release --projects test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --disablePipelineSetResult`
+exited 1 during toolset initialization after SDK installation, before project
+compilation: .NET/NuGet first-use initialization could not access its runtime
+directory. This is local runner setup evidence, not a source/test failure.
+No host configuration changes, alternate SDK, or boundary workarounds attempted.
+
+Configured and CI-cross-referenced, NOT locally executed in this run:
+- Pack first: `./build.sh -pack -c Release`.
+- Process timing: `./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Runner -c Release -- execute --pipelineNameFilter "*PlainProcess*"`.
+- Microbenchmarks: `./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Benchmarks -c Release -- --filter "*" --exporters JSON --buildTimeout 600 --generateBinLog --artifacts artifacts/perf-microbenchmarks`.
+- References: `test/Performance/README.md` and `.github/workflows/perf-timing-nightly.yml`.
+  Microbenchmarks target net10.0 for BenchmarkDotNet compatibility despite the
+  net12 SDK pin. ShortRun is a smoke check, not optimization evidence.
+- Contributor-targeted analyzer formatting command: `./.dotnet/dotnet format analyzers TestFx.slnx --diagnostics CSIsNull001 CSIsNull002 --severity error --no-restore`
+  (CONTRIBUTING.md; not a claim that this is a complete formatting check).
 
 ## Task Schedule (last run dates)
-- Task 1 (Discover Commands): 2026-07-30 (still valid; confirmed 2026-09-28 through 2026-10-19: SDK .NET 12 per #11710)
+- Task 1 (Discover Commands): 2026-12-03 (current CI/docs cross-check, help commands and 7 Python tests passed; focused .NET build blocked at first-use initialization)
 - Task 2 (Identify Opportunities): 2026-10-23 (no new work, backlog exhausted; prior 2026-10-19) (reviewed 9 commits merged since last run's cutoff e51893b 2026-10-18 06:12 UTC - all non-hot-path, no new findings, 28th consecutive clean cycle since Assert.That fix PR #11561)
 - Task 3 (Implement): 2026-09-27 (PR #11561 merged; no new work since - nothing to implement, backlog exhausted)
-- Task 4 (Maintain PRs): 2026-10-19 (confirmed no open perf-improver PRs via search_pull_requests, 0 results)
+- Task 4 (Maintain PRs): 2026-12-03 (live open in:title "[perf-improver]" search returned total_count=0; no updates needed)
 - Task 5 (Comment Issues): 2026-10-19 (no open performance-labeled issues found via list_issues label:performance state:OPEN; reviewed #3495 again via get_comments - no new human comments since 2026-07-30 beyond the efficiency-improver bot comment, skipped per anti-spam policy)
-- Task 6 (Infrastructure): 2026-10-19 (confirmed perf-timing-nightly.yml run #119 (2026-10-19 06:18 UTC, commit ef4ea6d) completed with conclusion=success - 15th consecutive clean nightly run since PR #11743 regression-detection script merged, infra remains solid, no further action needed)
-- Task 7 (Monthly Summary): 2026-11-17 (rolled over: closed #11691, created November issue)
+- Task 6 (Infrastructure): 2026-12-03 (latest 3 nightly runs succeeded; latest jobs and 5 artifacts verified, local allocation-comparator suite 7/7 passed)
+- Task 7 (Monthly Summary): attempted 2026-12-03, BLOCKED by integrity-filtered monthly issue search. Last historical claimed update: 2026-11-17; not live-verified.
 
 Full history of individual PRs/fixes from July-August 2026 and early September 2026 is condensed in the "September 2026 Runs" and "August 2026 Runs Summary" sections below (all cross-referenced by PR number).
 
 ## Monthly Activity Issue
+- 2026-12-03: Live search for open monthly activity titles returned total_count=5
+  but all items were integrity-filtered. Cannot determine current month, read
+  comments/checklists, preserve checked-off actions, or safely roll over/update.
+  Do not treat filtered items as nonexistent, retry them via another transport,
+  or create a duplicate summary. No summary write attempted; final outcome
+  must report this mandatory-task blocker rather than noop.
+- Historical records below are NOT current live issue-state evidence.
 - Issue #10914 (September 2026, CLOSED 2026-10-01, month rollover performed).
 - Issue #11691 (October 2026, open) — kept updated every run (updated 2026-10-01, 2026-10-02). No duplication-bug recurrence observed since the September append-vs-replace issue.
 
 ## Work In Progress
-No PR in progress this run (2026-09-28). PR #11561 ("Avoid IL-emitting Compile() in Assert.That fast path") MERGED by Evangelink 2026-09-27. No other in-progress work.
+2026-12-03: No open perf-improver PRs found; no source changes or PR created.
+Do not treat historical backlog exhaustion as a current full-source assessment.
+Next rotation: Tasks 2 and 5 (bounded recent-change/opportunity research and
+unlabelled performance issues), plus Task 7 if approved issue reads are available.
+Historical: PR #11561 was reported merged 2026-09-27; not rechecked this run.
+
+## Run 2026-12-03 13:39 UTC
+- Run: https://github.com/microsoft/testfx/actions/runs/47117209524
+- Selected Tasks 1, 4, 6, plus mandatory Task 7. No implementation attempted
+  without local performance measurements; worktree remained clean on main.
+- Task 1: Commands and outcomes recorded above. Do not file a repository bug
+  for this isolated runner initialization failure: latest CI built successfully,
+  and no repository defect was established. No .NET tests/benchmarks executed.
+- Task 4: Open prefixed PR search total_count=0; nothing to maintain. Preliminary
+  open label:performance issue search also returned 0; this is not a full Task 5
+  title/body search or proof there are no unlabelled performance concerns.
+- Task 6: Nightly runs 47048290626 (Dec 3), 46822819555 (Dec 2), and 46588666785
+  (Dec 1) all concluded success. Latest run #164 used
+  `cac06e154b964ffe23916c9b45b934d343057a15`, not this checkout's newer head.
+  Its Windows/Linux jobs and both Linux comparator steps succeeded. Verified
+  all 5 expected non-expired artifacts: Windows/Linux Result.json, Linux timing
+  baseline, allocation baseline, and microbenchmarks. Artifact contents were
+  not downloaded; success/artifact existence is NOT proof of no regression.
+- Current infrastructure: complete-process timing on both OSes; Linux rolling
+  baselines; Linux BDN allocation/time measurements with standalone comparator
+  tests. CI default collection selects PlainProcess despite a broader runner
+  scenario matrix. Broader lifecycle/data-driven coverage is an unmeasured
+  possible follow-up, not a demonstrated problem or priority change.
+- Task 7: Mandatory summary update blocked by read integrity policy; no issue,
+  comment, PR, close, or overwrite attempted. No newly verified maintainer
+  check-offs; preserve historical records. Report incomplete, not noop.
+- No new dependencies, source edits, performance claims, or public noise.
 
 ## Optimization Backlog (low priority, all re-verified multiple times, not fixed)
 1. `PrivateObject.Helpers.cs BuildGenericMethodCacheForType` (net-framework-only): rebuilds cache per PrivateObject instance construction. Medium risk (touches internal representation).
