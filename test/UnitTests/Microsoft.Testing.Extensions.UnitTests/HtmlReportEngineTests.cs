@@ -397,6 +397,62 @@ public class HtmlReportEngineTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(null)]
+    public async Task GenerateReportAsync_EmitsFalseSupersededFlagForNonSupersededRetryAttempt(bool? isSuperseded)
+    {
+        using var memoryStream = new MemoryFileStream();
+        HtmlReportEngine engine = CreateEngine(memoryStream);
+        CapturedTestResult[] tests =
+        [
+            new()
+            {
+                Uid = "retried",
+                DisplayName = "Retried",
+                Outcome = "passed",
+                RetryAttemptNumber = 3,
+                IsSupersededRetryAttempt = isSuperseded,
+            },
+            new()
+            {
+                Uid = "plain",
+                DisplayName = "Plain",
+                Outcome = "passed",
+                Traits = [],
+            },
+        ];
+
+        await engine.GenerateReportAsync(tests);
+
+        JsonArray emitted = JsonNode.Parse(HtmlReportEngine.ExtractReportJson(memoryStream.GetUtf8Content()))!["tests"]!.AsArray();
+        Assert.HasCount(2, emitted);
+        JsonObject retried = emitted[0]!.AsObject();
+        Assert.AreEqual(3, (int)retried["retryAttemptNumber"]!);
+        Assert.IsFalse((bool)retried["isSupersededRetryAttempt"]!);
+        JsonObject plain = emitted[1]!.AsObject();
+        Assert.AreSequenceEqual(
+            ["rowKey", "uid", "displayName", "outcome", "durationMs"],
+            plain.Select(property => property.Key));
+    }
+
+    [TestMethod]
+    [DataRow("windows-user", "unix-user", "windows-user")]
+    [DataRow(null, "unix-user", "unix-user")]
+    [DataRow(null, null, "")]
+    public async Task GenerateReportAsync_ResolvesUserNameFromEnvironment(string? windowsUser, string? unixUser, string expected)
+    {
+        using var memoryStream = new MemoryFileStream();
+        HtmlReportEngine engine = CreateEngine(memoryStream);
+        _ = _environmentMock.Setup(_ => _.GetEnvironmentVariable("UserName")).Returns(windowsUser);
+        _ = _environmentMock.Setup(_ => _.GetEnvironmentVariable("USER")).Returns(unixUser);
+
+        await engine.GenerateReportAsync([Captured("a", "A", "passed")]);
+
+        JsonNode report = JsonNode.Parse(HtmlReportEngine.ExtractReportJson(memoryStream.GetUtf8Content()))!;
+        Assert.AreEqual(expected, (string?)report["userName"]);
+    }
+
+    [TestMethod]
     public void TestResultCapture_DoesNotSplitSurrogatePair_AtTruncationBoundary()
     {
         // Build a string whose (maxLength-1)-th char is the high surrogate of a pair.
