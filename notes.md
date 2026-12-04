@@ -1,5 +1,11 @@
 # Test Improver Notes — microsoft/testfx
 
+## Run 2026-12-04 (47442358380)
+
+- Task 4: search found no open PRs with the `[test-improver]` prefix.
+- Task 6: reviewed shared acceptance fixture and temporary-directory helpers, plus CI: Windows Release merges and publishes Cobertura; non-Windows runs the filtered solution and publishes test reports. No sufficiently justified infrastructure change identified.
+- Tasks 5/7: GitHub search filtered the testing issue and all six monthly-summary results, preventing issue/comment reconciliation and safe monthly rollover. Revisit when access is available. No coverage measurements or test changes this run.
+
 ## Run 2026-12-03 (47222414881)
 
 - Task 4: GitHub search returned no open `[test-improver]` or `test-assist` PRs; no maintenance performed.
