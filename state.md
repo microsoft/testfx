@@ -1,9 +1,9 @@
 # Perf Improver State
 
 ## Validated Commands
-Current revalidation: 2026-12-03, checkout `7d6618f42377bd6fb5215076e76d089fac21ef9d`.
+Last command revalidation: 2026-12-03, checkout `7d6618f42377bd6fb5215076e76d089fac21ef9d`.
 The build commands below are configured entry points, not successful builds in
-this run. Earlier execution claims are historical.
+the 2026-12-04 run. Earlier execution claims are historical.
 ```sh
 ./build.sh                              # restore + build (Debug)
 ./build.sh -test                        # build + unit tests
@@ -12,7 +12,7 @@ this run. Earlier execution claims are historical.
 # SDK: 12.0.100-alpha.1.26570.125 (current global.json; installed via ./build.sh)
 # Note: MSTestAdapter.UnitTests and other net48-targeting tests can't run in Linux env (no .NET Framework SDK)
 ```
-Executed successfully this run:
+Executed successfully on 2026-12-03:
 - `./build.sh --help` (exit 0; confirms --projects, -pack, -test, -c).
 - `python -B .github/scripts/compare_benchmark_allocations.py --help` (exit 0).
 - `python -B .github/scripts/compare_perf_timings.py --help` (exit 0).
@@ -40,16 +40,23 @@ Configured and CI-cross-referenced, NOT locally executed in this run:
 
 ## Task Schedule (last run dates)
 - Task 1 (Discover Commands): 2026-12-03 (current CI/docs cross-check, help commands and 7 Python tests passed; focused .NET build blocked at first-use initialization)
-- Task 2 (Identify Opportunities): 2026-10-23 (no new work, backlog exhausted; prior 2026-10-19) (reviewed 9 commits merged since last run's cutoff e51893b 2026-10-18 06:12 UTC - all non-hot-path, no new findings, 28th consecutive clean cycle since Assert.That fix PR #11561)
+- Task 2 (Identify Opportunities): 2026-12-04 (bounded Dec 3 13:39 through Dec 4 13:35 UTC main changes: one commit, #12727, three files; no production runtime or benchmark changes and no new measurable target)
 - Task 3 (Implement): 2026-09-27 (PR #11561 merged; no new work since - nothing to implement, backlog exhausted)
-- Task 4 (Maintain PRs): 2026-12-03 (live open in:title "[perf-improver]" search returned total_count=0; no updates needed)
-- Task 5 (Comment Issues): 2026-10-19 (no open performance-labeled issues found via list_issues label:performance state:OPEN; reviewed #3495 again via get_comments - no new human comments since 2026-07-30 beyond the efficiency-improver bot comment, skipped per anti-spam policy)
+- Task 4 (Maintain PRs): 2026-12-04 (live open in:title "[perf-improver]" search returned total_count=0; no updates needed)
+- Task 5 (Comment Issues): 2026-12-04 (open label:performance, performance in:title,body excluding monthly activity, and slow in:title searches each returned total_count=0; no comment justified; not proof that no differently worded concerns exist)
 - Task 6 (Infrastructure): 2026-12-03 (latest 3 nightly runs succeeded; latest jobs and 5 artifacts verified, local allocation-comparator suite 7/7 passed)
-- Task 7 (Monthly Summary): attempted 2026-12-03, BLOCKED by integrity-filtered monthly issue search. Last historical claimed update: 2026-11-17; not live-verified.
+- Task 7 (Monthly Summary): attempted 2026-12-04, BLOCKED by integrity-filtered monthly issue search. Last historical claimed update: 2026-11-17; not live-verified.
 
 Full history of individual PRs/fixes from July-August 2026 and early September 2026 is condensed in the "September 2026 Runs" and "August 2026 Runs Summary" sections below (all cross-referenced by PR number).
 
 ## Monthly Activity Issue
+- 2026-12-04: Exact open title plus label:performance search returned 0, but
+  broader in:title "Monthly Activity" search returned total_count=57 with 13
+  items removed by integrity policy from the requested page. The two visible
+  items were closed test-improver summaries, not the target. Cannot establish
+  whether a current Perf Improver summary exists or preserve maintainer edits;
+  do not infer absence, retrieve filtered entries through alternate paths, or
+  create a duplicate. Mandatory summary update remains blocked. No write made.
 - 2026-12-03: Live search for open monthly activity titles returned total_count=5
   but all items were integrity-filtered. Cannot determine current month, read
   comments/checklists, preserve checked-off actions, or safely roll over/update.
@@ -61,11 +68,39 @@ Full history of individual PRs/fixes from July-August 2026 and early September 2
 - Issue #11691 (October 2026, open) — kept updated every run (updated 2026-10-01, 2026-10-02). No duplication-bug recurrence observed since the September append-vs-replace issue.
 
 ## Work In Progress
-2026-12-03: No open perf-improver PRs found; no source changes or PR created.
+2026-12-04: No open perf-improver PRs found; no source changes or PR created.
 Do not treat historical backlog exhaustion as a current full-source assessment.
-Next rotation: Tasks 2 and 5 (bounded recent-change/opportunity research and
-unlabelled performance issues), plus Task 7 if approved issue reads are available.
+Next rotation: Task 6 (measurement infrastructure), and Task 3 only if a concrete
+target can be measured; Task 7 remains mandatory if approved reads are available.
+Current opportunity-scan cursor: `baec44c320bc35e5d8c57f9cba39153ef26be8db`,
+2026-12-04 13:35 UTC. This run covers only changes since Dec 3 13:39 UTC, not
+all changes since the older October opportunity scan.
 Historical: PR #11561 was reported merged 2026-09-27; not rechecked this run.
+
+## Run 2026-12-04 13:35 UTC
+- Run: https://github.com/microsoft/testfx/actions/runs/47344255924
+- Selected Tasks 2 and 5, plus mandatory Task 7; preliminary open-PR search
+  also completed Task 4 with no matching PRs. Worktree clean on main at
+  `baec44c320bc35e5d8c57f9cba39153ef26be8db`.
+- Task 2: Local diff against the prior run's SHA failed (revision unavailable
+  in this checkout). Used approved GitHub list_commits bounded to Dec 3
+  13:39:00Z through Dec 4 13:35:45Z and get_commit full_patch for the sole
+  result, #12727. Changes: bundled Playwright feed-availability selection,
+  coupled package-version rollback, and repository test-host MTP opt-in.
+  No product runtime/benchmark source changes; no new optimization justified.
+  No network git fetch or SDK/build retry attempted.
+- Task 5: All three bounded open-issue queries returned 0 (see task schedule).
+  No actionable new issue found, no repetitive comments or new issues created.
+- Cross-checked current test/Performance/README.md and nightly workflow:
+  pack-before-process measurement, one warmup/five measured process runs,
+  environment-matched rolling baseline, normal BDN jobs rather than ShortRun,
+  and default PlainProcess-only CI selection remain configured. This was a
+  static cross-check, not new timing/allocation measurements or CI validation.
+- Task 7: Integrity-filtered monthly results prevent safe read-before-write,
+  preserving maintainer check-offs, and duplicate-free month rollover. No
+  summary mutation attempted; terminal outcome must be report_incomplete.
+- No build/test/benchmark execution this run, no performance improvement
+  claims, no source changes, no PR. Persistent memory updated only.
 
 ## Run 2026-12-03 13:39 UTC
 - Run: https://github.com/microsoft/testfx/actions/runs/47117209524
