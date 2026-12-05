@@ -1,5 +1,11 @@
 # Test Improver Notes — microsoft/testfx
 
+## Run 2026-12-05 (47579538768)
+
+- Task 1: `./build.sh -test` installed the pinned SDK but exited 1 before build/test: .NET first-use NuGet migration could not open the missing runtime directory `/run/user/1001`. No tests ran. The previously built test host was absent. `global.json` now pins SDK 12.0.100-alpha.1.26570.125, superseding older SDK 11 notes. Windows Release CI still merges `.coverage` files to Cobertura.
+- Task 2: inspected `DotnetTestConnection.ServerControl.cs` and its unit tests. Candidate for further bounded gap analysis: a real control peer sending an unknown kind followed by cleanup should keep polling and deliver cleanup; missing aggregate exit code should fail rather than report success. Existing tests cover normal cancellation/cleanup and connection failures. Verify other consumer coverage and current PRs before implementing.
+- Task 4: open `[test-improver]` PR search returned zero. Task 5/7: issue search results were integrity-filtered; could not reconcile monthly issue, maintainer actions, or safely create a replacement. No issue or PR published.
+
 ## Run 2026-12-04 (47442358380)
 
 - Task 4: search found no open PRs with the `[test-improver]` prefix.
