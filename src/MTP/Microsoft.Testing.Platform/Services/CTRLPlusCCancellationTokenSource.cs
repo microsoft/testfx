@@ -12,11 +12,14 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
     private const int StateCancelling = 1;
     private const int StateForcing = 2;
 
+    private static readonly TimeSpan ForceExitStatusTimeout = TimeSpan.FromMilliseconds(250);
+
     private readonly CancellationTokenSource _cancellationTokenSource = new();
     private readonly IEnvironment _environment;
     private readonly ILogger? _logger;
     private readonly IConsole? _subscribedConsole;
     private Action? _forceExitAction;
+    private Action? _forceExitStatusAction;
     private int _state = StateIdle;
     private int _disposed;
 
@@ -58,6 +61,12 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
         return new ForceExitRegistration(this, forceExitAction);
     }
 
+    public IDisposable RegisterForceExitStatusAction(Action forceExitStatusAction)
+    {
+        Volatile.Write(ref _forceExitStatusAction, forceExitStatusAction);
+        return new ForceExitStatusRegistration(this, forceExitStatusAction);
+    }
+
     private void OnConsoleCancelKeyPressed(object? sender, ConsoleCancelEventArgs e)
     {
         // Suppress the runtime's default Ctrl+C handling so we control the exit code on
@@ -88,16 +97,66 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
         {
             try
             {
-                Volatile.Read(ref _forceExitAction)?.Invoke();
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogWarning($"Exception while force-terminating the active test host:\n{ex}");
-            }
+                try
+                {
+                    Volatile.Read(ref _forceExitAction)?.Invoke();
+                }
+                catch (Exception ex) when (IsNonFatalException(ex))
+                {
+                    LogWarningBestEffort($"Exception while force-terminating the active test host:\n{ex}");
+                }
 
-            _environment.Exit((int)ExitCode.TestSessionAborted);
+                try
+                {
+                    Action? statusAction = Volatile.Read(ref _forceExitStatusAction);
+                    if (statusAction is not null && !Task.Run(statusAction).Wait(ForceExitStatusTimeout))
+                    {
+                        LogWarningBestEffort("Timed out reporting force-exit status.");
+                    }
+                }
+                catch (Exception ex) when (IsExpectedStatusReportingException(ex))
+                {
+                    LogWarningBestEffort($"Exception while reporting force-exit status:\n{ex}");
+                }
+            }
+            finally
+            {
+                _environment.Exit((int)ExitCode.TestSessionAborted);
+            }
         }
     }
+
+    private void LogWarningBestEffort(string message)
+    {
+        try
+        {
+            _logger?.LogWarning(message);
+        }
+        catch (Exception exception) when (IsNonFatalException(exception))
+        {
+            // A secondary logging failure must not prevent force-exit.
+        }
+    }
+
+    private static bool IsExpectedStatusReportingException(Exception exception)
+        => exception is AggregateException aggregateException
+            ? aggregateException.Flatten().InnerExceptions.All(IsNonFatalException)
+            : exception is OperationCanceledException
+                or ObjectDisposedException
+                or InvalidOperationException
+                or TaskSchedulerException;
+
+    private static bool IsNonFatalException(Exception exception)
+        => exception is AggregateException aggregateException
+            ? aggregateException.Flatten().InnerExceptions.All(IsNonFatalException)
+            : exception is not OutOfMemoryException
+                and not StackOverflowException
+                and not AccessViolationException
+                and not AppDomainUnloadedException
+                and not BadImageFormatException
+                and not CannotUnloadAppDomainException
+                and not InvalidProgramException
+                and not ThreadAbortException;
 
     public void Dispose()
     {
@@ -133,5 +192,11 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
     {
         public void Dispose()
             => Interlocked.CompareExchange(ref owner._forceExitAction, null, forceExitAction);
+    }
+
+    private sealed class ForceExitStatusRegistration(CTRLPlusCCancellationTokenSource owner, Action forceExitStatusAction) : IDisposable
+    {
+        public void Dispose()
+            => Interlocked.CompareExchange(ref owner._forceExitStatusAction, null, forceExitStatusAction);
     }
 }
