@@ -452,6 +452,105 @@ public sealed class IPCTests
 #pragma warning restore VSTHRD103 // Call async methods when in an async method
     }
 
+#if NETCOREAPP
+    [TestMethod]
+    [OSCondition(OperatingSystems.Linux)]
+    [SupportedOSPlatform("linux")]
+    public async Task NamedPipeServer_OnUnix_KeepsWaitingAfterRejectingAnotherUser()
+    {
+        PipeNameDescription pipeNameDescription = NamedPipeServer.GetPipeName(Guid.NewGuid().ToString("N"));
+        RecordingLogger logger = new();
+        await using NamedPipeServer server = new(
+            pipeNameDescription,
+            _ => Task.FromResult<IResponse>(VoidResponse.CachedInstance),
+            new SystemEnvironment(),
+            logger,
+            new SystemTask(),
+            _testContext.CancellationToken);
+        server.RegisterSerializer(new VoidResponseSerializer(), typeof(VoidResponse));
+        server.RegisterSerializer(new IntMessageSerializer(), typeof(IntMessage));
+        Task waitConnection = server.WaitConnectionAsync(_testContext.CancellationToken);
+
+        // The peer must run as another user. As root, connect as 'nobody', which also needs access to the socket
+        // file (recent runtimes create it as owner-only); otherwise, connect as root through passwordless sudo.
+        string[] runAsOtherUser;
+        if (Environment.IsPrivilegedProcess)
+        {
+            File.SetUnixFileMode(
+                pipeNameDescription.Name,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.OtherRead | UnixFileMode.OtherWrite);
+            runAsOtherUser = ["runuser", "-u", "nobody", "--"];
+        }
+        else
+        {
+            runAsOtherUser = ["sudo", "-n"];
+        }
+
+        // Two rejected peers: the first is logged as a warning, the second at debug level.
+        for (int attempt = 1; attempt <= 2; attempt++)
+        {
+            (int exitCode, string error) = await ConnectAsOtherUserAsync(runAsOtherUser, pipeNameDescription.Name, _testContext.CancellationToken);
+            if (exitCode != 0)
+            {
+                Assert.Inconclusive($"Cannot connect as another user with '{string.Join(' ', runAsOtherUser)}' (exit code {exitCode}): {error}");
+            }
+
+            await WaitUntilAsync(() => logger.Entries.Count(entry => entry.Message.StartsWith("Rejected a connection", StringComparison.Ordinal)) == attempt || waitConnection.IsCompleted);
+            Assert.IsFalse(waitConnection.IsCompleted, "The server stopped waiting after rejecting a peer.");
+        }
+
+        using NamedPipeClient client = new(pipeNameDescription.Name);
+        client.RegisterSerializer(new VoidResponseSerializer(), typeof(VoidResponse));
+        client.RegisterSerializer(new IntMessageSerializer(), typeof(IntMessage));
+        await client.ConnectAsync(_testContext.CancellationToken);
+        await waitConnection;
+        await client.RequestReplyAsync<IntMessage, VoidResponse>(new IntMessage(42), _testContext.CancellationToken);
+
+        LogLevel[] rejectionLevels = [.. logger.Entries.Where(entry => entry.Message.StartsWith("Rejected a connection", StringComparison.Ordinal)).Select(entry => entry.Level)];
+        Assert.AreSequenceEqual(new[] { LogLevel.Warning, LogLevel.Debug }, rejectionLevels);
+    }
+
+    private static async Task<(int ExitCode, string Error)> ConnectAsOtherUserAsync(string[] runAsOtherUser, string socketPath, CancellationToken cancellationToken)
+    {
+        ProcessStartInfo startInfo = new(runAsOtherUser[0])
+        {
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        foreach (string argument in runAsOtherUser.Skip(1))
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        // Connect and wait until the server closes the socket, which it does right after rejecting the peer.
+        startInfo.ArgumentList.Add("python3");
+        startInfo.ArgumentList.Add("-c");
+        startInfo.ArgumentList.Add("import socket, sys; s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.recv(1)");
+        startInfo.ArgumentList.Add(socketPath);
+        try
+        {
+            using Process process = Process.Start(startInfo)!;
+            string error = await process.StandardError.ReadToEndAsync(cancellationToken);
+            await process.WaitForExitAsync(cancellationToken);
+            return (process.ExitCode, error);
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            return (-1, ex.Message);
+        }
+    }
+
+    private async Task WaitUntilAsync(Func<bool> condition)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_testContext.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        while (!condition())
+        {
+            await Task.Delay(50, timeout.Token);
+        }
+    }
+#endif
+
     private static string RandomString(int length, Random random)
     {
         const string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -894,6 +993,22 @@ public sealed class IPCTests
                 errors.Add(formatter(state, exception));
             }
         }
+
+        public Task LogAsync<TState>(LogLevel logLevel, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            Log(logLevel, state, exception, formatter);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class RecordingLogger : ILogger
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<(LogLevel Level, string Message)> Entries { get; } = new();
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Entries.Enqueue((logLevel, formatter(state, exception)));
 
         public Task LogAsync<TState>(LogLevel logLevel, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {

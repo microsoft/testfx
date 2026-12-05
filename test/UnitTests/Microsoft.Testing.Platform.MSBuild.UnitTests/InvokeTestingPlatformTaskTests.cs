@@ -77,6 +77,56 @@ public sealed class InvokeTestingPlatformTaskTests
     }
 
     [TestMethod]
+    public void FileSystem_CreateNew_ExistingFileIsNotTruncated()
+    {
+        using AppHostTaskFixture fixture = new();
+        string path = Path.Combine(fixture.DotnetRoot, "existing.log");
+        const string original = "previous output must remain intact";
+        File.WriteAllText(path, original);
+        FileSystem fileSystem = new();
+
+        Assert.ThrowsExactly<IOException>(() =>
+        {
+            using Stream stream = fileSystem.CreateNew(path);
+        });
+
+        Assert.AreEqual(original, File.ReadAllText(path));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void FileSystem_CreateNew_SymbolicLinkIsNotFollowed(bool targetExists)
+    {
+        using AppHostTaskFixture fixture = new();
+        string path = Path.Combine(fixture.DotnetRoot, "linked.log");
+        string target = Path.Combine(fixture.DotnetRoot, "target.txt");
+        const string original = "unrelated target";
+        if (targetExists)
+        {
+            File.WriteAllText(target, original);
+        }
+
+        CreateSymbolicLinkOrSkip(path, target);
+        FileSystem fileSystem = new();
+
+        Assert.ThrowsExactly<IOException>(() =>
+        {
+            using Stream stream = fileSystem.CreateNew(path);
+        });
+
+        Assert.AreEqual(target, new FileInfo(path).LinkTarget);
+        if (targetExists)
+        {
+            Assert.AreEqual(original, File.ReadAllText(target));
+        }
+        else
+        {
+            Assert.IsFalse(File.Exists(target));
+        }
+    }
+
+    [TestMethod]
     [DataRow(true, 0, true)]
     [DataRow(false, 0, false)]
     [DataRow(true, 2, false)]
@@ -214,6 +264,124 @@ public sealed class InvokeTestingPlatformTaskTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Execute_RepeatedRunPreservesPreviousLog(bool hasModule)
+    {
+        using AppHostTaskFixture fixture = new();
+        string resultsDirectory = hasModule
+            ? Path.Combine(fixture.DotnetRoot, "custom results")
+            : Path.Combine(fixture.DotnetRoot, "TestResults");
+        Directory.CreateDirectory(resultsDirectory);
+        string previousLog = Path.Combine(resultsDirectory, "apphost_net9.0_x64.log");
+        const string previousOutput = "previous run output";
+        File.WriteAllText(previousLog, previousOutput);
+        using TestableInvokeTestingPlatformTask task = fixture.CreateTask(new FileSystem());
+        task.TestArchitecture = new TaskItem("x64");
+        task.SimulatedExitCode = hasModule ? 0 : 5;
+        if (hasModule)
+        {
+            task.OnSimulatedLaunch = current =>
+            {
+                current.DeliverRequest(new ModuleInfoRequest("framework", "x64", resultsDirectory));
+                current.DeliverRequest(new RunSummaryInfoRequest(1, 0, 1, 0, "1s", AllowSkipped: true));
+            };
+        }
+
+        Assert.AreEqual(hasModule, task.Execute());
+
+        Assert.AreEqual(previousOutput, File.ReadAllText(previousLog));
+        string newLog = Assert.ContainsSingle(Directory.GetFiles(resultsDirectory, "apphost_net9.0_x64_*.log"));
+        Assert.AreEqual(
+            """
+            simulated output
+
+            === COMMAND LINE ===
+            simulated command
+
+
+            """.ReplaceLineEndings(),
+            File.ReadAllText(newLog, Encoding.Unicode).ReplaceLineEndings());
+    }
+
+    [TestMethod]
+    [DataRow("a")]
+    [DataRow("\u00E9")]
+    [DataRow("\U0001F600")]
+    public void Execute_RepeatedRunWithLongAssemblyNameKeepsUniqueLogNameWithinLimit(string unit)
+    {
+        using AppHostTaskFixture fixture = new();
+        StubFileSystem fileSystem = new();
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, fileSystem);
+        string extension = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? ".exe" : string.Empty;
+
+        // Near the 255-byte limit, so the stable name still fits but a plain '_<guid>' suffix would not. The ASCII
+        // prefix makes the surrogate-pair row end its shortened name exactly in the middle of a pair.
+        string assemblyName = "abc" + string.Concat(Enumerable.Repeat(unit, 237 / Encoding.UTF8.GetByteCount(unit)));
+        string target = Path.Combine(fixture.DotnetRoot, assemblyName + extension);
+        fileSystem.ExistingPaths.Add(target);
+        task.TargetPath = new TaskItem(target);
+        task.AssemblyName = new TaskItem(assemblyName);
+        task.TargetFramework = new TaskItem("net9.0");
+        task.TestArchitecture = new TaskItem("x64");
+        task.SimulatedExitCode = 5;
+        string stableLog = Path.Combine(fixture.DotnetRoot, "TestResults", $"{assemblyName}_net9.0_x64.log");
+        Assert.IsLessThanOrEqualTo(255, Encoding.UTF8.GetByteCount(Path.GetFileName(stableLog)));
+        fileSystem.ExistingPaths.Add(stableLog);
+
+        Assert.IsFalse(task.Execute());
+
+        string newLog = Path.GetFileName(Assert.ContainsSingle(fileSystem.CreatedFiles.Keys));
+        Assert.IsLessThanOrEqualTo(255, Encoding.UTF8.GetByteCount(newLog), newLog);
+        Assert.MatchesRegex($"^abc(?:{unit})+_[0-9a-f]{{32}}\\.log$", newLog);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Execute_ExistingLogSymbolicLinkDoesNotCorruptTarget(bool targetExists)
+    {
+        using AppHostTaskFixture fixture = new();
+        string resultsDirectory = Path.Combine(fixture.DotnetRoot, "custom results");
+        Directory.CreateDirectory(resultsDirectory);
+        string logPath = Path.Combine(resultsDirectory, "apphost_net9.0_x64.log");
+        string target = Path.Combine(fixture.DotnetRoot, "target.txt");
+        const string original = "unrelated target";
+        if (targetExists)
+        {
+            File.WriteAllText(target, original);
+        }
+
+        CreateSymbolicLinkOrSkip(logPath, target);
+        using TestableInvokeTestingPlatformTask task = fixture.CreateTask(new FileSystem());
+        task.TestArchitecture = new TaskItem("x64");
+        task.SimulatedExitCode = 0;
+        List<BuildErrorEventArgs> errors = [];
+        var engine = new Mock<IBuildEngine>();
+        engine.Setup(value => value.LogErrorEvent(It.IsAny<BuildErrorEventArgs>())).Callback<BuildErrorEventArgs>(errors.Add);
+        task.BuildEngine = engine.Object;
+        task.OnSimulatedLaunch = current =>
+        {
+            current.DeliverRequest(new ModuleInfoRequest("framework", "x64", resultsDirectory));
+            current.DeliverRequest(new RunSummaryInfoRequest(1, 0, 1, 0, "1s", AllowSkipped: true));
+        };
+
+        Assert.IsTrue(task.Execute());
+
+        Assert.AreEqual(target, new FileInfo(logPath).LinkTarget);
+        Assert.IsEmpty(errors);
+        Assert.ContainsSingle(Directory.GetFiles(resultsDirectory, "apphost_net9.0_x64_*.log"));
+        if (targetExists)
+        {
+            Assert.AreEqual(original, File.ReadAllText(target));
+        }
+        else
+        {
+            Assert.IsFalse(File.Exists(target));
+        }
+    }
+
+    [TestMethod]
     public void Execute_ModuleWithoutRunSummaryRejectsSuccessfulToolExit()
     {
         using AppHostTaskFixture fixture = new();
@@ -327,6 +495,18 @@ public sealed class InvokeTestingPlatformTaskTests
         Assert.AreEqual("5", summary.ExtendedMetadata["skipped"]);
         Assert.AreEqual("3", summary.ExtendedMetadata["failed"]);
         Assert.AreEqual("1s 234ms", summary.ExtendedMetadata["duration"]);
+    }
+
+    private static void CreateSymbolicLinkOrSkip(string path, string target)
+    {
+        try
+        {
+            File.CreateSymbolicLink(path, target);
+        }
+        catch (Exception ex) when (OperatingSystem.IsWindows() && ex is IOException or UnauthorizedAccessException)
+        {
+            Assert.Inconclusive($"Creating a symbolic link on Windows requires Developer Mode or the symbolic link privilege: {ex.Message}");
+        }
     }
 
     private static TestableInvokeTestingPlatformTask CreateSimulatedTask(AppHostTaskFixture fixture, StubFileSystem fileSystem)
@@ -851,12 +1031,17 @@ public sealed class InvokeTestingPlatformTaskTests
 
         public List<string> CreatedDirectories { get; } = [];
 
-        public bool Exist(string path) => ExistingPaths.Contains(path);
+        public bool Exist(string path) => ExistingPaths.Contains(path) || CreatedFiles.ContainsKey(path);
 
         public void CreateDirectory(string directory) => CreatedDirectories.Add(directory);
 
         public Stream CreateNew(string path)
         {
+            if (Exist(path))
+            {
+                throw new IOException($"The file '{path}' already exists.");
+            }
+
             MemoryStream stream = new();
             CreatedFiles.Add(path, stream);
             return stream;
