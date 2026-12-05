@@ -71,14 +71,17 @@ def _stable_tuple(version: str) -> tuple[int, ...] | None:
     return tuple(int(p) for p in parts)
 
 
-def latest_stable_version() -> str:
-    with urllib.request.urlopen(FLAT_CONTAINER, timeout=60) as response:
+def _feed_versions(url: str) -> set[str]:
+    with urllib.request.urlopen(url, timeout=60) as response:
         payload = json.load(response)
-    ci_versions = set(payload.get("versions", []))
+    return {version.lower() for version in payload.get("versions", [])}
+
+
+def latest_stable_version() -> str:
+    ci_versions = _feed_versions(FLAT_CONTAINER)
     for package in DOTNET_PUBLIC_PACKAGES:
         url = f"{DOTNET_PUBLIC_FLAT_CONTAINER}{package}/index.json"
-        with urllib.request.urlopen(url, timeout=60) as response:
-            ci_versions.intersection_update(json.load(response).get("versions", []))
+        ci_versions.intersection_update(_feed_versions(url))
     candidates = []
     for version in ci_versions:
         key = _stable_tuple(version)
