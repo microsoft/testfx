@@ -1,7 +1,7 @@
 # Efficiency Improver — Persistent Memory for microsoft/testfx
 
 ## Last Updated
-2026-12-04 UTC
+2026-12-05 UTC. Latest run details and round-robin state: `current-run.json`.
 
 ## Round-Robin Schedule
 
