@@ -36,6 +36,112 @@ public sealed class TerminalOutputDeviceTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    [DataRow("on", "on", false, false, true)]
+    [DataRow("on", "off", false, false, false)]
+    [DataRow("off", "on", false, false, false)]
+    [DataRow("auto", "on", false, false, false)]
+    [DataRow("on", "on", true, false, false)]
+    [DataRow("on", "on", false, true, false)]
+    public async Task ProgramStatus_RespectsAnsiProgressAndMachineReadableModes(
+        string ansi, string progress, bool server, bool json, bool expectedEnabled)
+    {
+        Dictionary<string, string[]> options = new()
+        {
+            [TerminalTestReporterCommandLineOptionsProvider.AnsiOption] = [ansi],
+            [TerminalTestReporterCommandLineOptionsProvider.ProgressOption] = [progress],
+        };
+        if (server)
+        {
+            options[PlatformCommandLineProvider.ServerOptionKey] = [PlatformCommandLineProvider.DotnetTestCliProtocolName];
+        }
+
+        if (json)
+        {
+            options[PlatformCommandLineProvider.DiscoverTestsOptionKey] = [PlatformCommandLineProvider.DiscoverTestsJsonArgument];
+        }
+
+        using RecordingDeviceFixture fixture = new(extraOptions: options);
+        await fixture.Device.InitializeAsync();
+        fixture.Device.OwnsProgramStatus = true;
+
+        fixture.Device.WriteProgramStatus("working");
+
+        Assert.AreEqual(expectedEnabled, fixture.Device.CanReportProgramStatus);
+        Assert.AreEqual(
+            expectedEnabled ? "\u001b]7501;state=working:app=mtp\u001b\\" : string.Empty,
+            fixture.Output.ToString());
+    }
+
+    [TestMethod]
+    public async Task ProgramStatus_HotReloadCyclesAlternateWorkingAndIdleWithoutLosingTheRootRecord()
+    {
+        Dictionary<string, string[]> options = new()
+        {
+            [TerminalTestReporterCommandLineOptionsProvider.AnsiOption] = ["on"],
+            [TerminalTestReporterCommandLineOptionsProvider.ProgressOption] = ["on"],
+        };
+        using RecordingDeviceFixture fixture = new(extraOptions: options);
+        await fixture.Device.InitializeAsync();
+        await fixture.Device.HandleProcessRoleAsync(TestProcessRole.TestHost, TestContext.CancellationToken);
+        fixture.Device.OwnsProgramStatus = true;
+
+        fixture.Device.WriteProgramStatus("idle");
+        await fixture.Device.DisplayBeforeHotReloadSessionStartAsync(TestContext.CancellationToken);
+        await fixture.Device.DisplayAfterHotReloadSessionEndAsync(TestContext.CancellationToken);
+        await fixture.Device.DisplayBeforeHotReloadSessionStartAsync(TestContext.CancellationToken);
+        await fixture.Device.DisplayAfterHotReloadSessionEndAsync(TestContext.CancellationToken);
+        fixture.Device.WriteProgramStatus("done");
+
+        string output = fixture.Output.ToString();
+        string[] records = System.Text.RegularExpressions.Regex.Matches(output, """\x1b\]7501;[^\x1b]*\x1b\\""")
+            .Cast<System.Text.RegularExpressions.Match>()
+            .Select(match => match.Value)
+            .ToArray();
+        Assert.AreEqual(records.Length, CountOccurrences(output, "\u001b]7501;"));
+        Assert.AreEqual(
+            string.Concat(
+            [
+                "\u001b]7501;state=idle:app=mtp\u001b\\",
+                "\u001b]7501;state=working:app=mtp\u001b\\",
+                "\u001b]7501;state=idle:app=mtp\u001b\\",
+                "\u001b]7501;state=working:app=mtp\u001b\\",
+                "\u001b]7501;state=idle:app=mtp\u001b\\",
+                "\u001b]7501;state=done:app=mtp\u001b\\",
+            ]),
+            string.Concat(records));
+    }
+
+    [TestMethod]
+    [DataRow(false, true, DisplayName = "Cancellation")]
+    [DataRow(true, false, DisplayName = "Deadline")]
+    public async Task ProgramStatus_HotReloadDoesNotReportIdleWhenTheHostIsStopping(bool deadlineTriggered, bool wasCancelled)
+    {
+        Dictionary<string, string[]> options = new()
+        {
+            [TerminalTestReporterCommandLineOptionsProvider.AnsiOption] = ["on"],
+            [TerminalTestReporterCommandLineOptionsProvider.ProgressOption] = ["on"],
+        };
+        using RecordingDeviceFixture fixture = new(extraOptions: options, wasCancelled: wasCancelled, deadlineTriggered: deadlineTriggered);
+        await fixture.Device.InitializeAsync();
+        await fixture.Device.HandleProcessRoleAsync(TestProcessRole.TestHost, CancellationToken.None);
+        fixture.Device.OwnsProgramStatus = true;
+
+        fixture.Device.WriteProgramStatus("idle");
+        await fixture.Device.DisplayBeforeHotReloadSessionStartAsync(CancellationToken.None);
+        await fixture.Device.DisplayAfterHotReloadSessionEndAsync(CancellationToken.None);
+
+        string output = fixture.Output.ToString();
+        string[] records = System.Text.RegularExpressions.Regex.Matches(output, """\x1b\]7501;[^\x1b]*\x1b\\""")
+            .Cast<System.Text.RegularExpressions.Match>()
+            .Select(match => match.Value)
+            .ToArray();
+        Assert.AreEqual(records.Length, CountOccurrences(output, "\u001b]7501;"));
+        Assert.AreEqual(
+            "\u001b]7501;state=idle:app=mtp\u001b\\\u001b]7501;state=working:app=mtp\u001b\\",
+            string.Concat(records));
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task ActualDisplay_AllMessageKindsPreservePayloadAndOptionalAzureAnnotations(bool azure)
@@ -513,7 +619,8 @@ public sealed class TerminalOutputDeviceTests
             bool azure = false,
             Dictionary<string, string[]>? extraOptions = null,
             Dictionary<string, string?>? environmentVariables = null,
-            bool wasCancelled = false)
+            bool wasCancelled = false,
+            bool deadlineTriggered = false)
         {
             var console = new Mock<IConsole>();
             console.SetupGet(value => value.IsOutputRedirected).Returns(true);
@@ -533,6 +640,7 @@ public sealed class TerminalOutputDeviceTests
             loggerFactory.Setup(value => value.CreateLogger(It.IsAny<string>())).Returns(new NopLogger());
             var policies = new Mock<IStopPoliciesService>();
             policies.Setup(value => value.RegisterOnAbortCallbackAsync(It.IsAny<Func<Task>>())).Returns(Task.CompletedTask);
+            policies.SetupGet(value => value.IsDeadlineTriggered).Returns(deadlineTriggered);
             var cancellation = new Mock<ITestApplicationCancellationTokenSource>();
             cancellation.SetupGet(value => value.CancellationToken).Returns(new CancellationToken(wasCancelled));
             var clock = new Mock<IClock>();
