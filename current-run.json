@@ -1,81 +1,54 @@
 {
-  "lastUpdatedUtc": "2026-12-05T21:43:00Z",
-  "workflowRunId": "47572439693",
-  "workflowRunUrl": "https://github.com/microsoft/testfx/actions/runs/47572439693",
+  "lastUpdatedUtc": "2026-12-06T21:43:20Z",
+  "workflowRunId": "47705261559",
+  "workflowRunUrl": "https://github.com/microsoft/testfx/actions/runs/47705261559",
   "source": {
     "branch": "main",
-    "sha": "46786fa850f30af07d5b24b077b3cfbee8ea1643",
+    "sha": "f3a6a9e8cc34284ef21b795ebd186d1be864cf7f",
     "worktreeClean": true
   },
-  "tasksSelected": [4, 6, 7],
+  "tasksSelected": [2, 5, 7],
   "roundRobinLastRunUtc": {
     "1": "2026-12-03",
-    "2": "2026-12-04",
+    "2": "2026-12-06",
     "3": "2026-12-04",
     "4": "2026-12-05",
-    "5": "2026-12-04",
+    "5": "2026-12-06",
     "6": "2026-12-05",
-    "7": "2026-12-05"
+    "7": "2026-12-06"
   },
-  "task4": {
-    "status": "completed-bounded-check",
-    "openExactPrefixPrs": 0,
-    "previousSubmission": {
-      "branch": "efficiency/skip-satisfied-sequence-difference-scan",
-      "title": "Skip redundant missing-element scans in MSTest sequence assertions",
-      "liveBranchSearchMatches": 0,
-      "liveTitleSearchMatches": 0,
-      "deliveryState": "unconfirmed; no PR number established",
-      "currentSourceObservation": "HasAnyOrderDifferences still performs the final expected-element scan without the previous run's proposed early return. This is not proof of a failed or closed PR. No duplicate implementation or publication attempted."
-    },
-    "mutations": 0
-  },
-  "task6": {
-    "status": "completed-current-infrastructure-assessment",
+  "task2": {
+    "status": "completed-bounded-static-scan",
     "sources": [
-      "test/Performance/README.md",
-      "test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj",
-      ".github/workflows/perf-timing-nightly.yml",
-      ".github/workflows/test-benchmark-allocation-comparison.yml",
-      ".github/scripts/compare_benchmark_allocations.py",
-      ".github/scripts/test_compare_benchmark_allocations.py"
+      "AzureDevOpsReport/AzureDevOpsTestResultsPublisher.Flush.cs",
+      "AzureDevOpsReport/AzureDevOpsTestResultsPublisher.ResultPublishing.cs",
+      "CtrfReport/CtrfReportEngine.JsonSerializer.cs",
+      "CtrfReport/CtrfReportEngine.FileWriter.cs",
+      "TrxReport/Streaming/TrxResultStreamingStore*.cs",
+      "HtmlReport/Templates/report-template.html"
     ],
-    "liveEvidence": {
-      "latestThreeNightlyRuns": [
-        {"id": "47487364081", "date": "2026-12-05", "conclusion": "success"},
-        {"id": "47279083255", "date": "2026-12-04", "conclusion": "success"},
-        {"id": "47048290626", "date": "2026-12-03", "conclusion": "success"}
-      ],
-      "newestRunSha": "baec44c320bc35e5d8c57f9cba39153ef26be8db",
-      "newestRunJobs": "Both Windows and Linux jobs succeeded. Linux process collection, microbenchmarks, both comparison steps and artifact uploads executed successfully, not skipped.",
-      "newestRunArtifacts": [
-        "perf-timing-result-json-windows",
-        "perf-timing-result-json-linux",
-        "perf-timing-baseline-linux",
-        "perf-microbenchmarks-linux",
-        "perf-benchmark-baseline-linux"
-      ],
-      "limitations": "Job and artifact metadata only; payloads and sample completeness were not inspected. Success is not evidence of reduced energy or absence of performance regressions."
-    },
-    "executedCheck": {
-      "command": "TMPDIR=/tmp/gh-aw/agent PYTHONDONTWRITEBYTECODE=1 python .github/scripts/test_compare_benchmark_allocations.py",
-      "exitCode": 0,
-      "passed": 7,
-      "failed": 0,
-      "interpretation": "Comparator correctness checks, not a workload performance measurement."
-    },
-    "measurementNote": "Missing JSON reports intentionally produce a no-reports summary and exit 0; an existing test explicitly protects this behavior. A successful collector command alone is insufficient execution evidence. Metric validation rejects incomplete benchmark records. No infrastructure defect or change in intended policy is established.",
-    "prioritiesSearch": "One combined open-issue search for performance/benchmarks/energy/efficiency returned zero. Not an exhaustive issue inventory or evidence that no priorities exist.",
-    "outcome": "Existing scheduled process and allocation baselines already cover the proposed general measurement infrastructure. No duplicate proposal, new dependency, configuration change or speculative optimization published."
+    "sourcePrefix": "src/MTP/Microsoft.Testing.Extensions.",
+    "findings": "Azure DevOps already batches network writes and resets retry timing; CTRF emits UTF-8 directly with deliberate safe escaping and readable indentation. HTML flat paging and per-group row limits remain; no new UI performance claim.",
+    "newLead": "LOW/unmeasured: TRX empty-queue timed wait defaults to 500 ms although each available batch flushes immediately. Measure idle CPU and wakeups before considering completion-aware blocking; preserve enqueue, shutdown, drop accounting, crash recovery and inline WASM behavior.",
+    "measurementStatus": "Static lead only; no benchmark or direct energy/carbon measurement. No newly substantiated HIGH/MEDIUM opportunity in this sample.",
+    "limitations": "Local checkout is shallow. GitHub commit-list results were integrity-filtered; no attempt to recover filtered content or infer a historical delta. LSP failed at startup, so used narrow source reads."
+  },
+  "task5": {
+    "status": "completed-bounded-follow-up",
+    "liveIssues": [
+      {"number": 8824, "state": "closed", "reason": "completed", "closedAt": "2026-11-09T11:42:01Z"},
+      {"number": 3495, "state": "closed", "reason": "completed", "closedAt": "2026-11-06T13:01:12Z"}
+    ],
+    "outcome": "Retired both stale issue-follow-up entries. Open performance issue search returned zero, not an exhaustive inventory. No useful new comment established; zero comments posted."
   },
   "task7": {
     "status": "blocked",
-    "reason": "Monthly Activity title search reported five matches but integrity policy withheld every returned issue. Cannot establish the canonical December tracker or reread its live body, comments and maintainer checkbox edits.",
+    "reason": "Label-scoped search returned zero. Monthly Activity title search reported five matches but integrity policy withheld every returned issue. Cannot establish the canonical December tracker or reread its live body, comments and maintainer checkbox edits.",
     "action": "No blind update, duplicate tracker, alternate access path or inferred checkbox changes. Terminal report_incomplete will record this mandatory-task blocker.",
     "maintainerCheckedOffState": "unavailable; unchanged in memory"
   },
-  "efficiencyClaims": "None this run. No before/after optimization experiment or direct energy/carbon measurement performed.",
+  "efficiencyClaims": "None. No optimization implemented or measured this run.",
   "delivery": "No source changes, commits, PRs or issue comments. Persistent memory refreshed. No task-owned scratch artifacts remain; ordinary tool caches were untouched.",
-  "nextRoundRobinFocus": [2, 5, 7],
-  "nextCandidateContext": "Use fresh-code drift and visible maintainer priorities before selecting another measurable implementation. Previous proposed sequence-assertion optimization remains delivery-unconfirmed, not completed remote work. Historical detailed measurements and backlog remain in memory.md."
+  "nextRoundRobinFocus": [1, 3, 7],
+  "nextCandidateContext": "Revalidate commands only if needed for a measurable implementation. Previous sequence-assertion proposal remains delivery-unconfirmed; verify live PR state before duplicate work. Consider TRX idle-wakeup lead only with measurements. Do not re-poll closed issues 8824/3495. Historical measurements remain in memory.md."
 }
