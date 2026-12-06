@@ -1,5 +1,10 @@
 # Test Improver Notes — microsoft/testfx
 
+## Run 2026-12-06 (47712996389)
+
+- Task 4: no open `[test-improver]` PRs found; no maintenance required.
+- Tasks 5/7: integrity filtering hid the only testing-labeled issue and all six monthly-summary search results. Could not reconcile maintainer actions or safely update/create the monthly issue. No issue, comment, PR, or test change published.
+
 ## Run 2026-12-05 (47579538768)
 
 - Task 1: `./build.sh -test` installed the pinned SDK but exited 1 before build/test: .NET first-use NuGet migration could not open the missing runtime directory `/run/user/1001`. No tests ran. The previously built test host was absent. `global.json` now pins SDK 12.0.100-alpha.1.26570.125, superseding older SDK 11 notes. Windows Release CI still merges `.coverage` files to Cobertura.
