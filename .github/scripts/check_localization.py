@@ -4,6 +4,7 @@
 
 import argparse
 import collections
+import json
 import pathlib
 import re
 import subprocess
@@ -60,10 +61,36 @@ def catalog_paths(repository: pathlib.Path) -> list[pathlib.Path]:
     })
 
 
-def validate(repository: pathlib.Path, catalogs: list[pathlib.Path]) -> list[Finding]:
+def localization_project(path: pathlib.Path, repository: pathlib.Path) -> str:
+    parts = path.relative_to(repository).as_posix().split("/")
+    if len(parts) >= 3 and parts[0] == "src":
+        return "/".join(parts[:3])
+    return "/".join(parts[:-1])
+
+
+def load_untranslated_target_baseline(path: pathlib.Path) -> dict[str, int]:
+    try:
+        baseline = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise ValueError(str(error)) from error
+    if not isinstance(baseline, dict) or any(
+        not isinstance(project, str) or not project or type(count) is not int or count < 0
+        for project, count in baseline.items()
+    ):
+        raise ValueError("expected an object mapping project paths to non-negative integer counts")
+    return baseline
+
+
+def validate(
+    repository: pathlib.Path,
+    catalogs: list[pathlib.Path],
+    untranslated_target_baseline: dict[str, int] | None = None,
+) -> list[Finding]:
     repository = repository.resolve()
     findings = []
     resources = {}
+    untranslated_target_counts = collections.Counter()
+    untranslated_target_catalogs = collections.defaultdict(set)
 
     def relative(path: pathlib.Path) -> str:
         return path.relative_to(repository).as_posix()
@@ -119,6 +146,7 @@ def validate(repository: pathlib.Path, catalogs: list[pathlib.Path]) -> list[Fin
     for path in sorted(set(catalogs)):
         path = path.resolve()
         catalog = relative(path)
+        project = localization_project(path, repository)
         root = load_xml(path)
         if root is None:
             continue
@@ -128,6 +156,14 @@ def validate(repository: pathlib.Path, catalogs: list[pathlib.Path]) -> list[Fin
         files = root.findall(XLIFF + "file")
         if not files:
             findings.append(Finding("xliff-file", catalog, "", "expected at least one file element"))
+        if not catalog.endswith(".cs.xlf"):
+            new_targets = sum(
+                target.get("state") == "new"
+                for target in root.iter(XLIFF + "target")
+            )
+            if new_targets:
+                untranslated_target_counts[project] += new_targets
+                untranslated_target_catalogs[project].add(catalog)
         for file in files:
             original = file.get("original", "")
             windows_path = pathlib.PureWindowsPath(original)
@@ -210,6 +246,15 @@ def validate(repository: pathlib.Path, catalogs: list[pathlib.Path]) -> list[Fin
             if entries is not None:
                 for name in sorted(entries.keys() - seen):
                     report("missing-unit", name, "neutral string resource has no unit; regenerate with UpdateXlf")
+    if untranslated_target_baseline is not None:
+        projects = untranslated_target_counts.keys() | untranslated_target_baseline.keys()
+        for project in sorted(projects):
+            current = untranslated_target_counts[project]
+            baseline = untranslated_target_baseline.get(project, 0)
+            if current > baseline:
+                detail = f"{current} unfinished target(s) exceed the baseline of {baseline}."
+                for catalog in sorted(untranslated_target_catalogs[project]):
+                    findings.append(Finding("untranslated-target-growth", project, "", detail, catalog))
     return sorted(set(findings))
 
 
@@ -235,6 +280,12 @@ def main(argv: list[str] | None = None) -> int:
         help="repository to check (defaults to the script's repository)",
     )
     args = parser.parse_args(argv)
+    baseline_path = pathlib.Path(__file__).with_name("localization-untranslated-target-baseline.json")
+    try:
+        untranslated_target_baseline = load_untranslated_target_baseline(baseline_path)
+    except ValueError as error:
+        print(f"Cannot load untranslated-target baseline: {error}", file=sys.stderr)
+        return 2
     try:
         paths = catalog_paths(args.repository)
     except (OSError, subprocess.CalledProcessError) as error:
@@ -243,12 +294,12 @@ def main(argv: list[str] | None = None) -> int:
     if not paths:
         print("No localization catalogs found; refusing to report a clean check.", file=sys.stderr)
         return 2
-    findings = validate(args.repository, paths)
+    findings = validate(args.repository, paths, untranslated_target_baseline)
     print(f"Checked {len(paths)} localization catalog(s).")
     if findings:
         print_findings(findings)
         return 1
-    print("Localization structure, neutral correspondence, placeholders and locked tokens are valid.")
+    print("Localization structure, neutral correspondence, placeholders and locked tokens are valid; unfinished targets are within project baselines.")
     return 0
 
 

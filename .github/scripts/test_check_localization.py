@@ -56,6 +56,10 @@ class LocalizationTests(unittest.TestCase):
     def findings(self) -> list:
         return CHECK.validate(self.root, [self.catalog])
 
+    @property
+    def project_path(self) -> str:
+        return "xlf"
+
     def codes(self) -> set[str]:
         return {finding.code for finding in self.findings()}
 
@@ -179,6 +183,78 @@ class LocalizationTests(unittest.TestCase):
     def test_new_empty_target_is_legal(self) -> None:
         self.write_catalog(self.unit(target="", state="new"))
         self.assertEqual([], self.findings())
+
+    def test_untranslated_target_growth_exceeds_project_baseline(self) -> None:
+        self.write_catalog(self.unit(target="", state="new"))
+        findings = CHECK.validate(self.root, [self.catalog], {})
+        self.assertEqual(["untranslated-target-growth"], [finding.code for finding in findings])
+        self.assertEqual(self.project_path, findings[0].resource)
+        self.assertEqual(self.catalog.relative_to(self.root).as_posix(), findings[0].catalog)
+
+    def test_source_project_growth_uses_project_root_for_baseline(self) -> None:
+        self.write_catalog(self.unit(target="", state="new"))
+        source_catalog = self.root / "src" / "MTP" / "TestProject" / "xlf" / self.catalog.name
+        source_catalog.parent.mkdir(parents=True)
+        source_catalog.write_text(
+            self.catalog.read_text(encoding="utf-8-sig").replace(
+                'original="../Resources.resx"',
+                'original="../../../../Resources.resx"',
+            ),
+            encoding="utf-8-sig",
+        )
+        findings = CHECK.validate(self.root, [source_catalog], {})
+        self.assertEqual(["untranslated-target-growth"], [finding.code for finding in findings])
+        self.assertEqual("src/MTP/TestProject", findings[0].resource)
+
+    def test_untranslated_target_at_or_below_project_baseline_is_allowed(self) -> None:
+        self.write_catalog(self.unit(target="", state="new"))
+        self.assertEqual(
+            [],
+            CHECK.validate(self.root, [self.catalog], {self.project_path: 1}),
+        )
+        self.write_catalog(self.unit())
+        self.assertEqual(
+            [],
+            CHECK.validate(self.root, [self.catalog], {self.project_path: 1}),
+        )
+
+    def test_untranslated_targets_are_aggregated_across_project_catalogs(self) -> None:
+        self.write_catalog(self.unit(target="", state="new"))
+        other_catalog = self.catalog.with_name("Resources.de.xlf")
+        other_catalog.write_bytes(self.catalog.read_bytes())
+        findings = CHECK.validate(
+            self.root,
+            [self.catalog, other_catalog],
+            {self.project_path: 1},
+        )
+        self.assertEqual(
+            {"untranslated-target-growth"},
+            {finding.code for finding in findings},
+        )
+        self.assertEqual(
+            {
+                self.catalog.relative_to(self.root).as_posix(),
+                other_catalog.relative_to(self.root).as_posix(),
+            },
+            {finding.catalog for finding in findings},
+        )
+
+    def test_csharp_source_catalog_is_excluded_from_untranslated_baseline(self) -> None:
+        source_catalog = self.catalog.with_name("Resources.cs.xlf")
+        self.write_catalog(self.unit(target="", state="new"))
+        source_catalog.write_bytes(self.catalog.read_bytes())
+        self.assertEqual(
+            [],
+            CHECK.validate(self.root, [source_catalog], {self.project_path: 0}),
+        )
+
+    def test_untranslated_target_baseline_rejects_invalid_counts(self) -> None:
+        baseline = self.root / "baseline.json"
+        for contents in ('[]', '{"project": -1}', '{"project": true}', '{"project": "1"}'):
+            with self.subTest(contents=contents):
+                baseline.write_text(contents, encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    CHECK.load_untranslated_target_baseline(baseline)
 
     def test_completed_empty_target_cannot_drop_placeholders_and_locks(self) -> None:
         self.write_catalog(self.unit(target=""))
