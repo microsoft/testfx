@@ -86,6 +86,16 @@ try {
     }
     Write-PassedCheck "ModulePoolCollectsOnlyMeasuredMaps"
 
+    $mappable = @(Get-MappableCollectionModule -Modules @(
+        [pscustomobject]@{ Project = "NUnitPlayground"; Framework = "net10.0"; RelativePath = "nunit" },
+        [pscustomobject]@{ Project = "Playground"; Framework = "net10.0"; RelativePath = "mstest" },
+        [pscustomobject]@{ Project = "NUnitPlayground"; Framework = "net11.0"; RelativePath = "other-tfm" }
+    ) 6>$null)
+    if (($mappable.RelativePath -join ",") -ne "mstest,other-tfm") {
+        throw "ModulePoolSkipsDuplicateNUnitInventory: only the NUnit playground's duplicate-UID net10.0 module must be excluded."
+    }
+    Write-PassedCheck "ModulePoolSkipsDuplicateNUnitInventory"
+
     $previousExclusions = $script:CollectionMapSizeExclusions
     $script:CollectionMapSizeExclusions = @([pscustomobject]@{ Project = "Oversized.UnitTests"; Frameworks = @("net48") })
     try {

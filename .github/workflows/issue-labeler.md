@@ -14,7 +14,8 @@ permissions:
   copilot-requests: write
 
 strict: true
-model: gpt-5-mini
+# Resolve a small available model instead of pinning an unavailable catalog entry.
+model: small
 max-turns: 5
 network: defaults
 

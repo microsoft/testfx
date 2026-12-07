@@ -92,7 +92,7 @@ internal static partial class InventoryEngine
 
             SyntaxTree tree = CSharpSyntaxTree.ParseText(
                 SourceText.From(source, Encoding.UTF8),
-                new CSharpParseOptions(LanguageVersion.Latest, DocumentationMode.Parse),
+                new CSharpParseOptions(LanguageVersion.Preview, DocumentationMode.Parse),
                 relative);
             List<Diagnostic> errors = tree.GetDiagnostics()
                 .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)

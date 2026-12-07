@@ -19,6 +19,7 @@ using TaskSystemEnvironment = PlatformMSBuild::Microsoft.Testing.Platform.Helper
 namespace Microsoft.Testing.Platform.MSBuild.UnitTests;
 
 [TestClass]
+[ResourceLock(MSBuildCompatibilityHelperTests.MSBuildCompatibilityHelperCacheResource, Mode = ResourceAccessMode.Read)]
 public sealed class InvokeTestingPlatformTaskTests
 {
     public TestContext TestContext { get; set; } = null!;
@@ -266,6 +267,7 @@ public sealed class InvokeTestingPlatformTaskTests
     [TestMethod]
     [DataRow(false, 5)]
     [DataRow(true, 2)]
+    [DataRow(true, 5)]
     public void Execute_FailedToolPersistsOutputInDefaultOrModuleOwnedLog(bool hasModule, int exitCode)
     {
         using AppHostTaskFixture fixture = new();
@@ -293,6 +295,38 @@ public sealed class InvokeTestingPlatformTaskTests
         Assert.AreEqual(exitCode, task.ExitCode);
         Assert.IsFalse(fileSystem.CreatedFiles[path].CanWrite);
         Assert.AreEqual(directory, Assert.ContainsSingle(fileSystem.CreatedDirectories));
+    }
+
+    [TestMethod]
+    public void Execute_RunSummaryPublishesExactTerminalLoggerMetadata()
+    {
+        using AppHostTaskFixture fixture = new();
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, new StubFileSystem());
+        List<BuildMessageEventArgs> messages = [];
+        var engine = new Mock<IBuildEngine>();
+        engine.Setup(value => value.LogMessageEvent(It.IsAny<BuildMessageEventArgs>())).Callback<BuildMessageEventArgs>(messages.Add);
+        task.BuildEngine = engine.Object;
+        task.OnSimulatedLaunch = current =>
+        {
+            current.DeliverRequest(new ModuleInfoRequest("framework", "x64", "results"));
+            current.DeliverRequest(new RunSummaryInfoRequest(19, 3, 11, 5, "1s 234ms", AllowSkipped: true));
+        };
+
+        Assert.IsTrue(task.Execute());
+
+        ExtendedBuildMessageEventArgs summary = Assert.ContainsSingle(messages.OfType<ExtendedBuildMessageEventArgs>());
+        Assert.AreEqual("TLTESTFINISH", summary.ExtendedType);
+        Assert.AreEqual(MessageImportance.High, summary.Importance);
+        Assert.AreEqual(
+            $"Failed! - Failed: 3, Passed: 11, Skipped: 5, Total: 19, Duration: 1s 234ms - {Path.GetFileName(task.TargetPath.ItemSpec)} (net9.0|x64)",
+            summary.Message);
+        Assert.IsNotNull(summary.ExtendedMetadata);
+        Assert.HasCount(5, summary.ExtendedMetadata);
+        Assert.AreEqual("19", summary.ExtendedMetadata["total"]);
+        Assert.AreEqual("11", summary.ExtendedMetadata["passed"]);
+        Assert.AreEqual("5", summary.ExtendedMetadata["skipped"]);
+        Assert.AreEqual("3", summary.ExtendedMetadata["failed"]);
+        Assert.AreEqual("1s 234ms", summary.ExtendedMetadata["duration"]);
     }
 
     private static TestableInvokeTestingPlatformTask CreateSimulatedTask(AppHostTaskFixture fixture, StubFileSystem fileSystem)

@@ -169,6 +169,7 @@ internal sealed class CrashDumpSequenceLogger : IDataConsumer, ITestSessionLifet
         bool executionCompleted = update.TestNode.Properties.Any<TestNodeExecutionCompletedProperty>();
         if (state is null && !executionCompleted)
         {
+            // Stryker disable once Statement: Without a state the switch below yields null and the method returns without writing.
             return;
         }
 
@@ -244,6 +245,7 @@ internal sealed class CrashDumpSequenceLogger : IDataConsumer, ITestSessionLifet
             {
                 try
                 {
+                    // Stryker disable once Statement,Boolean: The writer uses AutoFlush, so every record is already flushed; this flush is defensive.
                     await _writer.FlushAsync().ConfigureAwait(false);
                 }
                 catch (ObjectDisposedException)

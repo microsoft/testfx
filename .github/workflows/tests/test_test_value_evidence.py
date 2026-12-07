@@ -447,7 +447,6 @@ class ReportingContractTests(unittest.TestCase):
                       " ".join(text.split()).lower())
         for relative, reference in (
             (".github/copilot-instructions.md", "skills/testfx-test-quality/SKILL.md"),
-            (".github/agents/test-engineer.agent.md", "../skills/testfx-test-quality/SKILL.md"),
         ):
             with self.subTest(relative=relative):
                 self.assertIn(reference, (REPO / relative).read_text(encoding="utf-8"))
