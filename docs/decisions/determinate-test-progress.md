@@ -1,7 +1,9 @@
 # Determinate test progress: research and design alternatives
 
-Status: **proposed, not implemented.** This record compares designs; no option
-is accepted yet. It follows [OSC 7501 program status](osc-7501-program-status.md),
+Status: **preferred direction to explore (B′ + C); not decided, not
+implemented.** The user prefers an optional, experimental framework-emitted
+progress message that `dotnet test` captures and reroutes; see
+[Preferred direction and sketch](#preferred-direction-and-sketch). It follows [OSC 7501 program status](osc-7501-program-status.md),
 which ships root `working`/`idle`/`error` status and explicitly excludes
 percentages.
 
@@ -208,10 +210,10 @@ the same source inventory but did not check the sources itself.
    result message is emitted. **Adopted:** the framework settles them in its
    snapshot rather than fabricating results.
 4. **Retry.** The original draft accepted a per-attempt reset. The critique
-   argues that a reset of the command-wide percentage is misleading. **Adopted
-   as the default:** retry attempts after the first are a separate phase with
-   indeterminate progress, unless the retry orchestrator owns logical-unit
-   settlement across processes (deferred).
+   argues that resetting the command-wide percentage is misleading and
+   suggests indeterminate later attempts, unless the retry orchestrator owns
+   logical-unit settlement across processes. **Left open** (see the
+   unresolved decisions).
 5. **Byte 25.** This is only a proposal; it must be reserved through
    coordinated protocol work with dotnet/sdk.
 6. **SDK gating.** The original gate required every *started* module to report.
@@ -237,7 +239,7 @@ does not reconstruct completion from result messages.
 
 ## Recommendation
 
-Implement **B′ standalone first** (experimental MSTest + MTP), then **C** as the
+The user prefers to explore this direction; see the next section. Implement **B′ standalone first** (experimental MSTest + MTP), then **C** as the
 coordinated dotnet/sdk follow-up, transporting the same snapshots under a
 presence-aware handshake property. Reject A as the shipping design, because it
 encodes "planned set" implicitly in the message stream. Its only reusable piece
@@ -251,20 +253,135 @@ Assumptions:
 - Folded units are rare enough that per-unit (not per-result) granularity is
   acceptable.
 
+## Preferred direction and sketch
+
+**User's preferred direction to explore (not a final decision):** "I like the
+idea of a progress message emited or not byt the framework. For dotnet test, we
+can capture and reroute it so we can aggregate or something else."
+
+The candidate shape is an **optional, experimental data message** on the
+existing message bus. There is no capability and no new service: emitting the
+message *is* the opt-in, and its absence means indeterminate progress. Under
+`dotnet test`, MTP captures the message and reroutes it over the IPC pipe. What
+the SDK then does with it is open (see the options below).
+
+Retry behavior is an open question; this sketch does not choose a default.
+
+This is a sketch for review, not final API. Names are placeholders.
+
+### Message type (MTP, experimental public API)
+
+```csharp
+[Experimental("TPEXP")]
+public sealed class TestProgressMessage(SessionUid sessionUid, long completedUnits, long totalUnits, bool isPlanSealed)
+    : DataWithSessionUid(...)
+{
+    public long CompletedUnits { get; } = completedUnits; // cumulative, never decreases
+    public long TotalUnits { get; } = totalUnits;         // fixed once IsPlanSealed
+    public bool IsPlanSealed { get; } = isPlanSealed;
+}
+```
+
+- It derives from `DataWithSessionUid` (`Messages/DataWithSessionUid.cs:11`),
+  like `TestNodeUpdateMessage`, so it flows through the existing bus.
+  The XML docs carry the mandatory experimental remark. Properties are
+  get-only; there are no `init` accessors.
+- **Contract:**
+  - A producer publishes cumulative snapshots. `0 <= CompletedUnits <= TotalUnits`.
+  - Once `IsPlanSealed` is true, `TotalUnits` never changes for that session.
+  - A unit is one selected scheduled test. A folded or dynamically expanded
+    parent counts as one unit, settled after its last child. Skipped, not-run
+    and `NotFound` units settle explicitly.
+  - A snapshot with `IsPlanSealed=false` never produces a percentage.
+- Integers, not percentages, so that aggregation stays exact.
+- A framework declares the type in `DataTypesProduced`. Consumers that don't
+  list it in `DataTypesConsumed` never see it, so old extensions are
+  unaffected.
+
+### MSTest emission points
+
+| Point | Action | Source |
+| --- | --- | --- |
+| `MSTestTestFramework.DataTypesProduced` | Add `TestProgressMessage` | `MSTestTestFramework.cs:90-94` |
+| After discovery + partition, before the first source executes | Compute the run-wide filtered plan by hoisting `tests.Where(MatchTestFilter)` out of the per-source loop, then publish `(0, total, sealed: true)`. If the total is 0, publish nothing | `TestExecutionManager.cs:134-170`, `SourceExecution.cs:26-135` |
+| Unit settlement | Increment and publish when an `Occurrence` completes (after its last child), and for results without an occurrence | `MtpTestResultRecorder.cs` (~149-217) |
+| Not-run / `NotFound` (hot reload) / abort | Settle explicitly so that the final snapshot reaches the total, or the run ends early with no fabricated results | `MtpTestResultRecorder.cs` |
+| Throttle | Optional: coalesce in MSTest. MTP throttles in any case | — |
+
+MSTest publishes progress only when MTP's version exposes the type. The adapter
+already ships against a matching MTP package, so a compile-time reference is
+enough; older MTP hosts are not a supported pairing for new MSTest.
+
+### MTP consumption (standalone OSC)
+
+- `TerminalOutputDevice` adds `TestProgressMessage` to its `DataTypesConsumed`
+  and stores the latest snapshot. Its existing program-status writer
+  (`TerminalOutputDevice.ProgramStatus.cs` →
+  `TerminalTestReporter.WriteProgramStatusSequence`) adds `:progress=<n>` to
+  the `working` record when the following hold:
+  - The latest snapshot is sealed and `TotalUnits > 0`.
+  - The OSC status is not already suppressed (`--no-progress`, server mode,
+    list-tests JSON).
+  - Any retry-attempt rule that is eventually chosen (open question).
+- `n = min(99, floor(100 * completed / total))`, clamped to be
+  non-decreasing. A write happens only when `n` changes, with a minimum
+  interval between writes. The final `idle` or `error` record replaces it
+  without `progress`; cancellation reports `idle`.
+- Optionally, the terminal progress line can show `completed/total` units.
+  This is a separate UX decision and not required.
+
+### `dotnet test` IPC forwarding (option C)
+
+- `DotnetTestDataConsumer.DataTypesConsumed` adds `TestProgressMessage`. This
+  follows the `TestCoverageMessage` precedent (`DotnetTestDataConsumer.cs:31-37`),
+  which is forwarded behind the `CoverageSummaryVersion` handshake property.
+- **Handshake:** a new presence-aware property (number to be reserved with
+  dotnet/sdk; 25 is the next free byte). MTP sends it only to an SDK that
+  advertised support; an older SDK never receives the message.
+- **New IPC request:**
+  `TestProgressSnapshot(string? ExecutionId, string? InstanceId, long CompletedUnits, long TotalUnits, bool IsPlanSealed)`.
+  It is keyed like `TestInProgressMessages`
+  (`IPC/Models/TestInProgressMessages.cs:8`) and serialized in the vendored
+  serializer set (`DotnetTestProtocolContract.props`), so it needs a matching
+  dotnet/sdk change.
+- **SDK handling is open.** The user said "aggregate or something else". Once
+  the SDK receives per-module snapshots, it could:
+  1. **Aggregate:** report
+     `progress = floor(100 * Σcompleted / Σtotal)` on `app=dotnet-test`, only
+     when the module roster is sealed and every module has a sealed snapshot.
+     Any legacy module, missing snapshot or crash keeps it indeterminate.
+  2. **Module-weighted:** report the fraction of finished modules, refined by
+     the in-flight modules' snapshots. This works with a partial roster, but
+     treats modules of different sizes as equal.
+  3. **Per-module child records:** report `dotnet-test/<module>` records with
+     each module's own percentage, and keep the root indeterminate. This needs
+     no roster sealing; it depends on terminal support for child ids.
+  4. **Terminal output only:** show `completed/total` per module in the SDK's
+     live progress lines, without OSC `progress`.
+  5. **Ignore:** keep today's behavior while still negotiating the handshake,
+     which reserves the transport for later.
+
+  These options can be combined (for example 1 and 3). The choice belongs to
+  the SDK change and does not affect the MTP or MSTest contract.
+
 ## Unresolved decisions
 
-1. **Public shape of the snapshot:** its name, a capability plus message
-   versus a session-message property, and its experimental scope.
-2. **Initial-attempt retry progress:** whether the first attempt shows its
-   percentage while later attempts are indeterminate (proposed), or whether
-   the orchestrator owns cross-process settlement.
-3. **Fail-fast and `--maximum-failed-tests`:** whether the remaining units
+1. **Final names and placement:** the type name, the property names, the
+   namespace, and the experimental diagnostic id.
+2. **Retry progress (open):** possible approaches are:
+   - Each attempt shows its own percentage, which resets.
+   - The first attempt is determinate and later attempts are indeterminate.
+   - The retry orchestrator owns cross-process settlement, giving one
+     combined percentage.
+3. **SDK handling of forwarded snapshots:** choose among the options listed
+   in the IPC section.
+4. **Fail-fast and `--maximum-failed-tests`:** whether the remaining units
    settle as not-run at abort, or the run simply ends.
 4. SDK: whether to show a percentage before modules that have not yet launched
    report (requires knowing the module count up front).
 5. Whether to also publish per-module child records (`dotnet-test/<module>`).
 
-## Validation matrix (for the chosen option)
+## Validation matrix (for the preferred direction)
 
 Use real packed MTP/MSTest packages (`build.cmd -pack`) and acceptance tests
 that capture raw OSC output with forced ANSI:
@@ -278,7 +395,7 @@ that capture raw OSC output with forced ANSI:
 | Sharding/partition | Total reflects partition |
 | Multiple sources, filter excludes a whole source | Total sealed before first source; no drop |
 | Cancellation (Ctrl+C) | `idle`, no `progress` |
-| Retry extension | First attempt determinate; later attempts indeterminate; never decreasing |
+| Retry extension | Matches the chosen retry rule (open); never decreasing within an attempt |
 | Hot reload session, `NotFound` tests | Settled explicitly; reaches final state |
 | Framework without capability | Indeterminate (today's behavior) |
 | `--no-progress`, server mode, list-tests JSON | No OSC at all |
