@@ -489,6 +489,14 @@ public sealed class PartitionTests : AcceptanceTestBase<PartitionTests.TestAsset
         Task<string> stderr = parent.StandardError.ReadToEndAsync();
         Process? child = null;
         Process? grandchild = null;
+        var elapsed = Stopwatch.StartNew();
+        List<string> milestones = [];
+        bool parentExitedWithinLimit = false;
+        string cleanupProcessStates = string.Empty;
+        string standardOutput = string.Empty;
+        string standardError = string.Empty;
+        void RecordMilestone(string milestone) => milestones.Add($"{elapsed.Elapsed}: {milestone}");
+
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
         deadline.CancelAfter(TimeSpan.FromMinutes(3));
         try
@@ -499,34 +507,45 @@ public sealed class PartitionTests : AcceptanceTestBase<PartitionTests.TestAsset
                 await Task.Delay(25, deadline.Token);
             }
 
+            RecordMilestone("test marker published");
             child = Process.GetProcessById(int.Parse(await File.ReadAllTextAsync(marker, deadline.Token), System.Globalization.CultureInfo.InvariantCulture));
             grandchild = Process.GetProcessById(int.Parse(await File.ReadAllTextAsync(marker + ".grandchild", deadline.Token), System.Globalization.CultureInfo.InvariantCulture));
+            RecordMilestone($"processes discovered: parent={parent.Id}, child={child.Id}, grandchild={grandchild.Id}");
             await File.WriteAllTextAsync(Path.Combine(run.Path, "release-child"), "release", deadline.Token);
+            RecordMilestone("released direct child");
             await child.WaitForExitAsync(deadline.Token);
+            RecordMilestone("direct child exited");
             Assert.IsFalse(grandchild.HasExited);
             if (cancel)
             {
                 await File.WriteAllTextAsync(Path.Combine(run.Path, "cancel"), "cancel application", deadline.Token);
+                RecordMilestone("requested application cancellation");
             }
 
             Task exited = parent.WaitForExitAsync(deadline.Token);
-            Assert.AreSame(exited, await Task.WhenAny(exited, Task.Delay(cancel ? CanceledParentExitLimit : DrainTimeoutParentExitLimit, deadline.Token)),
-                "Readers must stop even when a descendant retains inherited output handles.");
-            await exited;
-            if (cancel)
+            parentExitedWithinLimit = ReferenceEquals(
+                exited,
+                await Task.WhenAny(exited, Task.Delay(cancel ? CanceledParentExitLimit : DrainTimeoutParentExitLimit, deadline.Token)));
+            RecordMilestone(parentExitedWithinLimit ? "parent exited within limit" : "parent did not exit within limit");
+            if (parentExitedWithinLimit)
             {
-                Assert.AreEqual((int)ExitCode.TestSessionAborted, parent.ExitCode);
-            }
-            else
-            {
-                Assert.AreNotEqual((int)ExitCode.Success, parent.ExitCode);
-                grandchild.Kill(entireProcessTree: true);
-                await grandchild.WaitForExitAsync(deadline.Token);
-                Assert.Contains("Timed out while draining shard output.", await stdout + await stderr);
+                await exited;
+                if (cancel)
+                {
+                    Assert.AreEqual((int)ExitCode.TestSessionAborted, parent.ExitCode);
+                }
+                else
+                {
+                    Assert.AreNotEqual((int)ExitCode.Success, parent.ExitCode);
+                    grandchild.Kill(entireProcessTree: true);
+                    await grandchild.WaitForExitAsync(deadline.Token);
+                    Assert.Contains("Timed out while draining shard output.", await stdout + await stderr);
+                }
             }
         }
         finally
         {
+            RecordMilestone("beginning process cleanup");
             using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             foreach (Process? process in new[] { parent, child, grandchild })
             {
@@ -541,10 +560,49 @@ public sealed class PartitionTests : AcceptanceTestBase<PartitionTests.TestAsset
                 }
             }
 
+            cleanupProcessStates = $"parent={GetProcessState(parent)}, child={GetProcessState(child)}, grandchild={GetProcessState(grandchild)}";
             await Task.WhenAll(stdout, stderr);
+            standardOutput = await stdout;
+            standardError = await stderr;
+            RecordMilestone("process cleanup and output capture completed");
             child?.Dispose();
             grandchild?.Dispose();
         }
+
+        Assert.IsTrue(
+            parentExitedWithinLimit,
+            $"""
+            Readers must stop even when a descendant retains inherited output handles.
+            Cancellation requested: {cancel}
+            Parent exit limit: {(cancel ? CanceledParentExitLimit : DrainTimeoutParentExitLimit)}
+            Elapsed: {elapsed.Elapsed}
+            Process states after cleanup: {cleanupProcessStates}
+            Milestones:
+            {string.Join(Environment.NewLine, milestones)}
+            Standard output:
+            {LimitForDiagnostics(standardOutput)}
+            Standard error:
+            {LimitForDiagnostics(standardError)}
+            """);
+
+        string GetProcessState(Process? process)
+        {
+            if (process is null)
+            {
+                return "not started";
+            }
+
+            bool hasExited = process.HasExited;
+            string exitCode = ReferenceEquals(process, parent) && hasExited
+                ? $", exitCode={process.ExitCode.ToString(System.Globalization.CultureInfo.InvariantCulture)}"
+                : string.Empty;
+            return $"PID={process.Id}, exited={hasExited}{exitCode}";
+        }
+
+        static string LimitForDiagnostics(string output)
+            => output.Length <= 16_000
+                ? output
+                : $"{output[..8_000]}{Environment.NewLine}[... output truncated ...]{Environment.NewLine}{output[^8_000..]}";
     }
 
     [TestMethod]
