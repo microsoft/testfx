@@ -52,6 +52,12 @@ MSTEST0094 defers to an applicable, unsuppressed MSTEST0049 diagnostic.
   performed 27 lookups at four nested levels and 2,187 at eight; the respective
   bounds are 16 and 32. Diagnostic cases for unrelated and test tokens passed
   both before and after the change.
+- The localization guard added on `main` allows 18 unfinished non-Czech
+  analyzer targets. MSTEST0094 adds its title, message, and description in
+  12 such catalogs, increasing the count to 54. This PR proposes raising only
+  that project's baseline to 54 for reviewer approval; it does not fabricate
+  translations or change the guard. OneLoc remains responsible for translating
+  the new strings.
 - A final review checked timeout detection, rule registration, suppression and
   overlap handling, and packaged-consumer assertions. It found no additional
   confirmed defect.
@@ -347,6 +353,54 @@ The lookup test bounds this specific nested-argument provenance traversal, not
 the total runtime of all analyzer operations. Each case creates its own Roslyn
 workspace, analysis instance, and counting comparer; the tests ran with 32
 method-level workers without changing shared process state.
+
+### Merged-source review validation
+
+The following ran on Windows x64 with SDK `12.0.100-alpha.1.26570.125`, after
+merging `main` at source commit `65c42657fb7423c08c0ee51aa148795cc7964574`.
+Only the documentation and proposed localization-baseline edits were
+uncommitted; neither changes the packaged analyzer or its tests. The Release
+pack exited 0 with no warnings or errors. `$binlog` is a new file, and `$temp`
+and each `$results` designate distinct, initially empty directories.
+
+```powershell
+.\eng\build.ps1 -configuration Release -build -pack "/bl:$binlog"
+$env:DOTNET_ROOT = (Resolve-Path '.\.dotnet').Path
+$env:PATH = "$env:DOTNET_ROOT;$env:PATH"
+$env:TEMP = $temp
+$env:TMP = $temp
+$env:Microsoft_Testing_TestInfrastructure_TempDirectory_Cleanup = '0'
+$unitFilter = 'FullyQualifiedName~TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests|FullyQualifiedName~FlowTestContextCancellationTokenAnalyzerTests'
+$boundedFilter = 'FullyQualifiedName~NestedUnrelatedLinkedTokenSources_ProvenanceWorkIsBounded|FullyQualifiedName~Timeout_NestedLinkedTokenSources_RespectTokenOrigin'
+$acceptanceFilter = 'FullyQualifiedName~AnalyzersTests.PackagedTimeoutAnalyzer_'
+.\.dotnet\dotnet.exe artifacts\bin\MSTest.Analyzers.UnitTests\Release\net10.0\MSTest.Analyzers.UnitTests.dll --filter $unitFilter --report-trx --results-directory $results --show-test-results all --minimum-expected-tests 106 --progress off
+.\artifacts\bin\MSTest.Analyzers.UnitTests\Release\net472\MSTest.Analyzers.UnitTests.exe --filter $boundedFilter --report-trx --results-directory $results --show-test-results all --minimum-expected-tests 4 --progress off
+.\.dotnet\dotnet.exe artifacts\bin\MSTest.Acceptance.IntegrationTests\Release\net12.0\MSTest.Acceptance.IntegrationTests.dll --list-tests text --filter $acceptanceFilter
+.\.dotnet\dotnet.exe artifacts\bin\MSTest.Acceptance.IntegrationTests\Release\net12.0\MSTest.Acceptance.IntegrationTests.dll --filter $acceptanceFilter --report-trx --results-directory $results --show-test-results all --minimum-expected-tests 10 --progress off
+python .github\scripts\test_check_localization.py
+python .github\scripts\check_localization.py
+```
+
+The .NET 10 selection executed 106 cases: 84 MSTEST0094 and 22 MSTEST0049;
+all passed, none skipped, exit 0. The four bounded-traversal and token-origin
+cases passed on .NET Framework 4.7.2, none skipped, exit 0. Acceptance discovery
+and execution matched the ten planned timeout and severity cases listed above:
+all ten passed, none skipped, exit 0. The `net12.0` acceptance host compiled
+`net11.0` consumers, each with its own package cache. All ten restored analyzer
+DLLs matched the freshly packed DLL SHA-256
+`C6736EDD65DCB8B64E253EA08783B6698DA036CE5A5F936B78C0FA166D66744C`;
+representative normal, suppressed-flow, and bulk-suppression build logs show
+that DLL as a `Csc` analyzer input. The shipping package SHA-256 values were:
+
+| Package | SHA-256 |
+| --- | --- |
+| `MSTest.Analyzers.5.0.0-dev.nupkg` | `9EAC6E7DEE75C208EAFFA4B6804CB4F83932B2EBE48E6F24AB2730C4AF7709FC` |
+| `MSTest.TestFramework.5.0.0-dev.nupkg` | `9A2F322CFC0FCC64663903C3EC338CC5053C797144CA5F544D03964BA6D7F989` |
+
+With the proposed analyzer baseline increase from 18 to 54, the localization
+guard checked 364 catalogs and exited 0; its 49 self-tests also passed, exit 0.
+The increase is a request for review, not evidence that translations have been
+completed or that maintainers have approved the additional backlog.
 
 ## Open questions
 
