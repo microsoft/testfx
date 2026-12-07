@@ -319,11 +319,16 @@ public sealed class InvokeTestingPlatformTaskTests
         // prefix makes the surrogate-pair row end its shortened name exactly in the middle of a pair.
         string assemblyName = "abc" + string.Concat(Enumerable.Repeat(unit, 237 / Encoding.UTF8.GetByteCount(unit)));
         string target = Path.Combine(fixture.DotnetRoot, assemblyName + extension);
+
+        // Direct execution, like the other simulated tests, so the result does not depend on finding a dotnet muxer
+        // for the requested architecture. MSBuild's ToolTask requires that executable to exist on disk.
+        File.WriteAllText(target, string.Empty);
         fileSystem.ExistingPaths.Add(target);
         task.TargetPath = new TaskItem(target);
         task.AssemblyName = new TaskItem(assemblyName);
         task.TargetFramework = new TaskItem("net9.0");
         task.TestArchitecture = new TaskItem("x64");
+        task.TestingPlatformUseDirectExecutable = true;
         task.SimulatedExitCode = 5;
         string stableLog = Path.Combine(fixture.DotnetRoot, "TestResults", $"{assemblyName}_net9.0_x64.log");
         Assert.IsLessThanOrEqualTo(255, Encoding.UTF8.GetByteCount(Path.GetFileName(stableLog)));
@@ -334,6 +339,38 @@ public sealed class InvokeTestingPlatformTaskTests
         string newLog = Path.GetFileName(Assert.ContainsSingle(fileSystem.CreatedFiles.Keys));
         Assert.IsLessThanOrEqualTo(255, Encoding.UTF8.GetByteCount(newLog), newLog);
         Assert.MatchesRegex($"^abc(?:{unit})+_[0-9a-f]{{32}}\\.log$", newLog);
+    }
+
+    [TestMethod]
+    [OSCondition(OperatingSystems.Windows)]
+    public void Execute_RepeatedRunInDeepResultsDirectoryKeepsLogPathWithinWindowsMaxPath()
+    {
+        using AppHostTaskFixture fixture = new();
+        StubFileSystem fileSystem = new();
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, fileSystem);
+        task.TargetFramework = new TaskItem("net9.0");
+        task.TestArchitecture = new TaskItem("x64");
+        task.TestingPlatformUseDirectExecutable = true;
+
+        // The stable log path is 240 characters, so it fits MAX_PATH, but a plain '_<guid>' suffix would not.
+        const string stableName = "apphost_net9.0_x64.log";
+        string resultsDirectory = Path.Combine(fixture.DotnetRoot, new string('d', 240 - stableName.Length - fixture.DotnetRoot.Length - 2));
+        string stableLog = Path.Combine(resultsDirectory, stableName);
+        Assert.AreEqual(240, stableLog.Length);
+        fileSystem.ExistingPaths.Add(stableLog);
+        task.OnSimulatedLaunch = current =>
+        {
+            current.DeliverRequest(new ModuleInfoRequest("framework", "x64", resultsDirectory));
+            current.DeliverRequest(new RunSummaryInfoRequest(1, 0, 1, 0, "1s", AllowSkipped: true));
+        };
+
+        Assert.IsTrue(task.Execute());
+
+        string newLog = Assert.ContainsSingle(fileSystem.CreatedFiles.Keys);
+        Assert.AreEqual(resultsDirectory, Path.GetDirectoryName(newLog));
+        Assert.IsLessThanOrEqualTo(259, newLog.Length, newLog);
+        // 259 - 217 (directory) - 1 (separator) leaves 41 characters: 'apph' plus '_<guid>.log'.
+        Assert.MatchesRegex("^apph_[0-9a-f]{32}\\.log$", Path.GetFileName(newLog));
     }
 
     [TestMethod]
