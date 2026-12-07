@@ -62,6 +62,7 @@ class AgenticWorkflowHealthTests(unittest.TestCase):
         workflow_created_at: str = "2026-11-01T00:00:00Z",
         days: int = 56,
         job_runs: list[dict] | None = None,
+        job_rows: list[dict] | None = None,
     ) -> tuple[dict, list[list[str]]]:
         calls: list[list[str]] = []
         workflows_dir = SCRIPT_PATH.parent.parent / "workflows"
@@ -125,7 +126,7 @@ class AgenticWorkflowHealthTests(unittest.TestCase):
                 }
             if any("/actions/runs/123/jobs" in argument for argument in args):
                 return {
-                    "jobs": [{
+                    "jobs": job_rows if job_rows is not None else [{
                         "id": 7,
                         "name": "agent",
                         "conclusion": "failure",
@@ -322,6 +323,43 @@ class AgenticWorkflowHealthTests(unittest.TestCase):
         self.assertIsNone(failed_job["annotations"])
         self.assertTrue(any("lacks check_run_url" in note for note in result["data_notes"]))
         self.assertFalse(any("/check-runs/" in argument for call in calls for argument in call))
+
+    def test_job_health_retains_unclassified_failures_and_explains_the_unknown_cause(self) -> None:
+        job_runs = [
+            {
+                "id": run_id,
+                "created_at": f"2026-12-01T11:{minute:02d}:00Z",
+                "conclusion": "failure",
+                "html_url": f"https://github.test/owner/repo/actions/runs/{run_id}",
+            }
+            for run_id, minute in ((123, 0), (124, 1), (125, 2))
+        ]
+        classified_job = {
+            "id": 8,
+            "phase": "agent",
+            "name": "agent",
+            "failed_steps": ["Run agent"],
+            "check_run_url": None,
+        }
+        with patch.object(
+            HEALTH,
+            "fetch_failed_jobs",
+            side_effect=[[], HEALTH.GitHubError("job listing unavailable"), [classified_job]],
+        ):
+            result, _ = self._collect([], {}, job_health=True, job_runs=job_runs)
+
+        self.assertEqual("degraded", result["overall"]["health_status"])
+        failed_runs = {run["run_id"]: run for run in result["failed_runs"]}
+        self.assertEqual({123, 124, 125}, set(failed_runs))
+        self.assertEqual([], failed_runs[123]["failed_jobs"])
+        self.assertIsNone(failed_runs[124]["failed_jobs"])
+        self.assertEqual("agent", failed_runs[125]["failed_jobs"][0]["phase"])
+        self.assertEqual("unknown", result["failure_clusters"][0]["phase"])
+        self.assertIn(
+            "2 failed run(s) have no failed-job details. Their causes are unknown; an unknown-phase "
+            "cluster does not establish a common cause. Inspect Actions run pages for workflow-level annotations.",
+            result["data_notes"],
+        )
 
     def test_failure_annotations_are_scoped_to_job_cluster_and_runs_count_once_per_key(self) -> None:
         run = {
