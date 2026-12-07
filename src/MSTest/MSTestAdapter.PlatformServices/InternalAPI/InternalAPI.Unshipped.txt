@@ -61,3 +61,16 @@ Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.UnsupportedTe
 Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.UnsupportedTestDeployment.GetDeploymentItems(System.Reflection.MethodInfo! method, System.Type! type, System.Collections.Generic.ICollection<string!>! warnings) -> System.Collections.Generic.KeyValuePair<string!, string!>[]?
 Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.UnsupportedTestDeployment.GetUnsupportedDeploymentMessage(System.Reflection.MethodInfo! method, System.Type! type) -> string?
 Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.UnsupportedTestDeployment.UnsupportedTestDeployment() -> void
+const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.AssemblyCleanupFixture = "assembly_cleanup" -> string!
+const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.AssemblyInitializeFixture = "assembly_initialize" -> string!
+const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.ClassCleanupFixture = "class_cleanup" -> string!
+const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.ClassInitializeFixture = "class_initialize" -> string!
+const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.TestCleanupFixture = "test_cleanup" -> string!
+const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.TestInitializeFixture = "test_initialize" -> string!
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.BuildExecutionMetrics(System.Collections.Generic.Dictionary<string!, long>! assertionCounts, System.Collections.Generic.Dictionary<string!, long>! assertionFailureCounts, bool includeDiscoveryPayload) -> System.Collections.Generic.Dictionary<string!, object!>!
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.TrackAssemblyParallelization(bool parallelizePresent, int workers, Microsoft.VisualStudio.TestTools.UnitTesting.ExecutionScope scope, bool hasDoNotParallelize) -> void
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.TrackDataDrivenTest(int rowCount, System.Attribute![]! attributes) -> void
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.TrackFixtureFailure(string! fixtureKind, Microsoft.VisualStudio.TestTools.UnitTesting.UnitTestOutcome outcome) -> void
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.TrackTestResults(Microsoft.VisualStudio.TestTools.UnitTesting.TestResult![]! results) -> void
+static Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.GetDataSourceKind(System.Attribute! attribute) -> string!
+static Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.GetRowBucket(int rowCount) -> string!

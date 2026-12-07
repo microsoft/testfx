@@ -17,9 +17,11 @@ internal sealed partial class TestMethodRunner
     private async Task<bool> TryExecuteFoldedDataDrivenTestsAsync(List<TestResult> results)
     {
         bool hasTestDataSource = false;
+        int rowCount = 0;
         var outerContext = (TestContextImplementation)_testContext.Context;
+        Attribute[] attributes = PlatformServiceProvider.Instance.ReflectionOperations.GetCustomAttributesCached(_testMethodInfo.MethodInfo);
 
-        foreach (Attribute attribute in PlatformServiceProvider.Instance.ReflectionOperations.GetCustomAttributesCached(_testMethodInfo.MethodInfo))
+        foreach (Attribute attribute in attributes)
         {
             if (attribute is not UTF.ITestDataSource testDataSource)
             {
@@ -39,6 +41,7 @@ internal sealed partial class TestMethodRunner
             foreach (object?[] data in testDataSource.GetData(_testMethodInfo.MethodInfo))
             {
                 dataSourceHasData = true;
+                rowCount++;
 
                 // Create a fresh TestContextImplementation per iteration so the folded path is
                 // structurally equivalent to the unfolded path (where each row gets its own
@@ -84,6 +87,13 @@ internal sealed partial class TestMethodRunner
                 results.Add(inconclusiveResult);
             }
         }
+
+#if !WINDOWS_UWP
+        if (hasTestDataSource)
+        {
+            MSTestTelemetryDataCollector.Current?.TrackDataDrivenTest(rowCount, attributes);
+        }
+#endif
 
         return hasTestDataSource;
     }

@@ -282,6 +282,13 @@ internal class AssemblyEnumerator
                 tests.AddRange(tempListOfTests);
             }
 
+#if !WINDOWS_UWP
+            if (isDataDriven)
+            {
+                Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.Current?.TrackDataDrivenTest(tempListOfTests.Count, allAttributes);
+            }
+#endif
+
             return isDataDriven;
         }
         catch (Exception ex)

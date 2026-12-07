@@ -75,6 +75,12 @@ internal sealed partial class TestClassInfo
             return;
         }
 
+#if !WINDOWS_UWP
+        MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(
+            MSTestTelemetryDataCollector.ClassInitializeFixture,
+            ClassInitializationException is TestFailedException { Outcome: var classInitOutcome } ? classInitOutcome : UnitTestOutcome.Failed);
+#endif
+
         // If the exception is already a `TestFailedException` we throw it as-is
         if (ClassInitializationException is TestFailedException)
         {

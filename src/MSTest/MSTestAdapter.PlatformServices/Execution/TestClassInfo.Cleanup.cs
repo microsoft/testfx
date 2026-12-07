@@ -92,6 +92,12 @@ internal sealed partial class TestClassInfo
             return null;
         }
 
+#if !WINDOWS_UWP
+        MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(
+            MSTestTelemetryDataCollector.ClassCleanupFixture,
+            ClassCleanupException is TestFailedException { Outcome: var classCleanupOutcome } ? classCleanupOutcome : UnitTestOutcome.Failed);
+#endif
+
         // If the exception is already a `TestFailedException` we throw it as-is
         if (ClassCleanupException is TestFailedException classCleanupEx)
         {

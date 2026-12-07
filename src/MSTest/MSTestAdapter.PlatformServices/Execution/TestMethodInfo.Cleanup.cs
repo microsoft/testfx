@@ -207,6 +207,9 @@ internal partial class TestMethodInfo
         }
 
         TestFailedException cleanupFailure = CreateCleanupFailureException(testCleanupException, testCleanupMethod);
+#if !WINDOWS_UWP
+        MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(MSTestTelemetryDataCollector.TestCleanupFixture, cleanupFailure.Outcome);
+#endif
         result.Outcome = result.Outcome.GetMoreImportantOutcome(cleanupFailure.Outcome);
         result.TestFailureException = cleanupFailure;
         if (globalTestCleanupException is not null && testCleanupException != globalTestCleanupException)

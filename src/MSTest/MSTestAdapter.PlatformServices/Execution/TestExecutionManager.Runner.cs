@@ -144,6 +144,9 @@ internal partial class TestExecutionManager
             }
 
             dependencyCoordinator?.RecordOutcome(currentTest, AllPassed(unitTestResult));
+#if !WINDOWS_UWP
+            MSTestTelemetryDataCollector.Current?.TrackTestResults(unitTestResult);
+#endif
 
             await SendTestResultsAsync(currentTest, unitTestResult, startTime, endTime, _testResultRecorder).ConfigureAwait(false);
         }

@@ -16,6 +16,10 @@ Microsoft.VisualStudio.TestTools.UnitTesting.ITestClassInstanceLease.DisposeAsyn
 Microsoft.VisualStudio.TestTools.UnitTesting.ITestClassInstanceLease.Instance.get -> object!
 Microsoft.VisualStudio.TestTools.UnitTesting.ITestClassInstanceLease.RequiresCleanup.get -> bool
 Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.TestRunCount.set -> void
+Microsoft.VisualStudio.TestTools.UnitTesting.DynamicDataAttribute.SourceType.get -> Microsoft.VisualStudio.TestTools.UnitTesting.DynamicDataSourceType
 [MSTESTEXP]static Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.Current.set -> void
 static readonly Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.FullyQualifiedTestClassNameLabel -> string!
 static readonly Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.TestNameLabel -> string!
+static Microsoft.VisualStudio.TestTools.UnitTesting.TelemetryCollector.DrainAssertionFailureCounts() -> System.Collections.Generic.Dictionary<string!, long>!
+static Microsoft.VisualStudio.TestTools.UnitTesting.TelemetryCollector.SetCurrentAssertion(string! assertionName) -> void
+static Microsoft.VisualStudio.TestTools.UnitTesting.TelemetryCollector.TrackAssertionFailure() -> void
