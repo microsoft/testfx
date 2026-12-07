@@ -1,5 +1,11 @@
 # Test Improver Notes — microsoft/testfx
 
+## Run 2026-12-07 (47939064259)
+
+- Task 4: no open `[test-improver]`-prefixed PRs found.
+- Task 5: the only testing-labeled issue was integrity-filtered; no comment could be assessed.
+- Task 7: all five monthly-summary search results were integrity-filtered. The current issue, maintainer checkboxes, and rollover cannot be reconciled; no update or replacement was published.
+
 ## Run 2026-12-06 (47712996389)
 
 - Task 4: no open `[test-improver]` PRs found; no maintenance required.
@@ -34,7 +40,7 @@
 - **Build single project**: `export PATH="$PWD/.dotnet:$PATH" && dotnet build test/UnitTests/<Project>/<Project>.csproj -c Debug`
 - **Run all tests in project directly (fast, avoids MTP CLI filter quirks)**: run the built dll directly, e.g. `./artifacts/bin/MSTest.Analyzers.UnitTests/Debug/net8.0/MSTest.Analyzers.UnitTests` (no args) — runs full suite in ~50s for MSTest.Analyzers.UnitTests (1718 tests).
 - **`--treenode-filter` gotcha**: `dotnet run --project ... -- --treenode-filter "..."` frequently fails to match (prints help instead) for MSTest.Analyzers.UnitTests — don't fight the filter syntax, just run the whole (fast) suite directly via the built binary instead.
-- **NOTE**: Repo requires dotnet SDK 11 preview. `./build.sh -restore` DOES work in this sandbox (verified 2026-08-05) — earlier notes claiming "not available" were wrong. Always try restore before assuming no-build.
+- **NOTE**: The SDK pin and environment can change; see the latest validation result above rather than assuming an older restore or test run still works.
 
 ## Testing Frameworks & Patterns
 
