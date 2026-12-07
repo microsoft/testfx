@@ -43,6 +43,15 @@ MSTEST0094 defers to an applicable, unsuppressed MSTEST0049 diagnostic.
 - A second review found that `nameof(TestContext.CancellationToken)` was counted
   as token observation despite not evaluating the property. Its regression
   test executed and failed before excluding references inside `nameof`.
+- Review of `f08fae4cf4b85b69239329a751e7e0e745c88e10` identified repeated
+  traversal of nested linked-token-source arguments. Both callers already walk
+  each expression's descendants, so the provenance check can leave argument
+  traversal to those callers rather than recursively walking the same subtree.
+  This avoids a mutable provenance cache and its invalidation when the set of
+  token-carrying locals changes. With the new tests retained, the old analysis
+  performed 27 lookups at four nested levels and 2,187 at eight; the respective
+  bounds are 16 and 32. Diagnostic cases for unrelated and test tokens passed
+  both before and after the change.
 - A final review checked timeout detection, rule registration, suppression and
   overlap handling, and packaged-consumer assertions. It found no additional
   confirmed defect.
@@ -298,6 +307,46 @@ serialization or process-global environment mutation is needed. The default
 Linux Release CI configuration includes both projects in `NonWindowsTests.slnf`
 and runs that solution when product changes are selected and tests are not
 skipped. A CI run for the final revision has not been inspected.
+
+### Bounded nested-token traversal
+
+The comparison used Windows x64, SDK `12.0.100-alpha.1.26570.125`, and the
+published analyzer at `f08fae4cf4b85b69239329a751e7e0e745c88e10`. The retained
+test-only patch had SHA-256
+`82BBB57A785A42FBCAE0B26BF1AD6F51965B69AFDF630B03CEF693837B4ED96C`;
+the fixed source-and-test patch had SHA-256
+`00A58E3CBC88AC31B4B668882EE54EE95D8B163E3C0280DF3C9B266D71D92908`.
+The test source had the same SHA-256
+`5070B5454E86D26F498535C119C6E04DFA4608E9A330D23F8DE7B7041B294FAA`
+in both states. Each build output was copied to a separate test layout before
+execution; the runs used distinct results directories.
+
+```powershell
+.\.dotnet\dotnet.exe build test\UnitTests\MSTest.Analyzers.UnitTests\MSTest.Analyzers.UnitTests.csproj -c Debug -f net10.0 --no-restore -v:q -nologo -m:1 "-bl:$binlog"
+$filter = 'FullyQualifiedName~NestedUnrelatedLinkedTokenSources_ProvenanceWorkIsBounded|FullyQualifiedName~Timeout_NestedLinkedTokenSources_RespectTokenOrigin'
+.\.dotnet\dotnet.exe "$layout\MSTest.Analyzers.UnitTests.dll" --filter $filter --report-trx --results-directory $results --show-test-results all --minimum-expected-tests 4 --progress off
+.\.dotnet\dotnet.exe "$layout\MSTest.Analyzers.UnitTests.dll" --filter 'FullyQualifiedName~TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests|FullyQualifiedName~FlowTestContextCancellationTokenAnalyzerTests' --report-trx --results-directory $results --minimum-expected-tests 106 --progress off
+.\.dotnet\dotnet.exe build test\UnitTests\MSTest.Analyzers.UnitTests\MSTest.Analyzers.UnitTests.csproj -c Debug -f net472 --no-restore -v:q -nologo -m:1 "-bl:$binlog"
+.\artifacts\bin\MSTest.Analyzers.UnitTests\Debug\net472\MSTest.Analyzers.UnitTests.exe --filter $filter --report-trx --results-directory $results --show-test-results all --minimum-expected-tests 4 --progress off
+```
+
+In the old state, both `NestedUnrelatedLinkedTokenSources_ProvenanceWorkIsBounded`
+rows failed their lookup bounds; the two
+`Timeout_NestedLinkedTokenSources_RespectTokenOrigin` rows passed. Four cases
+executed, two passed, two failed, none skipped; exit 2. In the fixed state, all
+four passed on .NET 10 and .NET Framework 4.7.2; each run exited 0 with no
+skips. The related MSTEST0094/MSTEST0049 selection passed 106/106 on .NET 10
+(exit 0). All three builds exited 0 with no warnings. The isolated test layouts
+contained analyzer DLLs with SHA-256
+`DABD69F186BB474E754BC4DE90FE8C5D73171426B55042BCA27B52A1EC8037FC`
+before and
+`7085A44D5F99EF8159B777F5EC503C0EAAADF09B8232991F064F96B8EE05B0ED`
+after the fix.
+
+The lookup test bounds this specific nested-argument provenance traversal, not
+the total runtime of all analyzer operations. Each case creates its own Roslyn
+workspace, analysis instance, and counting comparer; the tests ran with 32
+method-level workers without changing shared process state.
 
 ## Open questions
 

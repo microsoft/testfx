@@ -490,17 +490,14 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzer : Diag
                     { } memberInstance => CarriesTestToken(memberInstance),
                 },
 
-                // Members of CancellationToken/CancellationTokenSource (for example CreateLinkedTokenSource) only carry the
-                // test token when it flows in. Other helpers are assumed to provide it.
+                // Callers visit argument descendants separately; only the receiver needs recursive provenance.
                 IInvocationOperation invocation
                     => !IsTokenType(invocation.TargetMethod.ContainingType)
-                        || CarriesTestToken(invocation.Instance)
-                        || invocation.Arguments.Any(argument => argument.Value.DescendantsAndSelf().Any(ObservesCancellation)),
+                        || CarriesTestToken(invocation.Instance),
 
-                // A new CancellationTokenSource is unrelated to the test token unless the test token flows into it.
+                // A new CancellationTokenSource is unrelated unless its separately visited arguments carry the test token.
                 IObjectCreationOperation objectCreation
-                    => !IsTokenType(objectCreation.Type)
-                        || objectCreation.Arguments.Any(argument => argument.Value.DescendantsAndSelf().Any(ObservesCancellation)),
+                    => !IsTokenType(objectCreation.Type),
 
                 // Unknown provenance (for example a conditional or awaited value): assume the token may be the test token.
                 _ => true,

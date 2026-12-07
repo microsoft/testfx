@@ -2,7 +2,9 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.Testing;
 
 using FlowVerifyCS = MSTest.Analyzers.Test.CSharpCodeFixVerifier<
@@ -76,6 +78,102 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests
             """;
 
         await VerifyCS.VerifyAnalyzerAsync(code, Diagnostic("UsesUnrelatedToken"));
+    }
+
+    [TestMethod]
+    [DataRow(false, DisplayName = "NestedLinkedSourcesUnrelatedToken")]
+    [DataRow(true, DisplayName = "NestedLinkedSourcesTestToken")]
+    public async Task Timeout_NestedLinkedTokenSources_RespectTokenOrigin(bool usesTestToken)
+    {
+        string methodName = usesTestToken ? "ObservesNestedToken" : "{|#0:UsesUnrelatedNestedToken|}";
+        string parameter = usesTestToken ? "CancellationToken root" : string.Empty;
+        string rootDeclaration = usesTestToken ? string.Empty : "CancellationToken root = CancellationToken.None;";
+        string nestedToken = CreateNestedLinkedTokenExpression("root", 8);
+        string code = $$"""
+            using System.Threading;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestMethod]
+                [Timeout(1000)]
+                public void {{methodName}}({{parameter}})
+                {
+                    {{rootDeclaration}}
+                    CancellationToken token = {{nestedToken}};
+                    _ = token.IsCancellationRequested;
+                }
+            }
+            """;
+
+        if (usesTestToken)
+        {
+            await VerifyCS.VerifyAnalyzerAsync(code);
+        }
+        else
+        {
+            await VerifyCS.VerifyAnalyzerAsync(code, Diagnostic("UsesUnrelatedNestedToken"));
+        }
+    }
+
+    [TestMethod]
+    [DataRow(4, DisplayName = "NestedLinkedSourcesFourLevels")]
+    [DataRow(8, DisplayName = "NestedLinkedSourcesEightLevels")]
+    public async Task NestedUnrelatedLinkedTokenSources_ProvenanceWorkIsBounded(int depth)
+    {
+        string nestedToken = CreateNestedLinkedTokenExpression("unrelated", depth);
+        string code = $$"""
+            using System.Threading;
+
+            public class MyTestClass
+            {
+                public void Test()
+                {
+                    CancellationToken unrelated = CancellationToken.None;
+                    CancellationToken seed = CancellationToken.None;
+                    CancellationToken result = {{nestedToken}};
+                }
+            }
+            """;
+
+        using var workspace = new AdhocWorkspace();
+        Document document = await AnalyzerContinuationTestHelpers.CreateDocumentAsync(workspace, code);
+        Compilation compilation = (await document.Project.GetCompilationAsync())!;
+        AnalyzerContinuationTestHelpers.AssertCompilerErrors(compilation);
+        SyntaxNode root = (await document.GetSyntaxRootAsync())!;
+        SemanticModel model = (await document.GetSemanticModelAsync())!;
+        VariableDeclaratorSyntax[] declarations = root.DescendantNodes().OfType<VariableDeclaratorSyntax>().ToArray();
+        ExpressionSyntax expression = declarations.Single(declaration => declaration.Identifier.ValueText == "result").Initializer!.Value;
+        IOperation nestedOperation = model.GetOperation(expression)!;
+        IOperation unrelatedOperation = model.GetOperation(
+            expression.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Single(identifier => identifier.Identifier.ValueText == "unrelated"))!;
+        var seed = (ILocalSymbol)model.GetDeclaredSymbol(declarations.Single(declaration => declaration.Identifier.ValueText == "seed"))!;
+        IMethodSymbol method = compilation.GetTypeByMetadataName("MyTestClass")!.GetMembers("Test").OfType<IMethodSymbol>().Single();
+        INamedTypeSymbol testContext = compilation.GetTypeByMetadataName("Microsoft.VisualStudio.TestTools.UnitTesting.TestContext")!;
+        INamedTypeSymbol cancellationToken = compilation.GetTypeByMetadataName("System.Threading.CancellationToken")!;
+        INamedTypeSymbol cancellationTokenSource = compilation.GetTypeByMetadataName("System.Threading.CancellationTokenSource")!;
+        Type analysisType = typeof(TestWithTimeoutShouldObserveCancellationTokenAnalyzer).GetNestedType("ObservationAnalysis", ProductReflection.AllMembers)!;
+        object analysis = ProductReflection.Create(
+            analysisType,
+            [typeof(IMethodSymbol), typeof(INamedTypeSymbol), typeof(INamedTypeSymbol), typeof(INamedTypeSymbol)],
+            method, testContext, cancellationToken, cancellationTokenSource);
+        var comparer = new CountingLocalSymbolComparer();
+        var locals = new HashSet<ILocalSymbol>(comparer) { seed };
+        analysisType.GetField("_localsCarryingTestToken", ProductReflection.AllMembers)!.SetValue(analysis, locals);
+
+        bool Observes(IOperation operation)
+            => (bool)ProductReflection.Call(analysisType, analysis, "ObservesCancellation", [typeof(IOperation)], operation)!;
+
+        comparer.Reset();
+        Assert.IsFalse(Observes(unrelatedOperation));
+        Assert.AreEqual(1, comparer.LookupCount);
+
+        comparer.Reset();
+        Assert.IsFalse(Observes(nestedOperation));
+        Assert.IsLessThanOrEqualTo(depth * 4, comparer.LookupCount, "Nested provenance lookup work should grow at most linearly.");
     }
 
     [TestMethod]
@@ -889,6 +987,16 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests
         await VerifyWithConfigAsync(code, config);
     }
 
+    private static string CreateNestedLinkedTokenExpression(string root, int depth)
+    {
+        for (int i = 0; i < depth; i++)
+        {
+            root = $"CancellationTokenSource.CreateLinkedTokenSource({root}).Token";
+        }
+
+        return root;
+    }
+
     private static async Task VerifyWithConfigAsync(string code, string config, params DiagnosticResult[] expected)
     {
         var test = new VerifyCS.Test { TestCode = code };
@@ -910,6 +1018,21 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests
     private static DiagnosticResult FlowDiagnostic(int location, DiagnosticSeverity severity = DiagnosticSeverity.Info)
         => new DiagnosticResult("MSTEST0049", severity)
             .WithLocation(location);
+
+    private sealed class CountingLocalSymbolComparer : IEqualityComparer<ILocalSymbol>
+    {
+        public int LookupCount { get; private set; }
+
+        public bool Equals(ILocalSymbol? x, ILocalSymbol? y) => SymbolEqualityComparer.Default.Equals(x, y);
+
+        public int GetHashCode(ILocalSymbol symbol)
+        {
+            LookupCount++;
+            return SymbolEqualityComparer.Default.GetHashCode(symbol);
+        }
+
+        public void Reset() => LookupCount = 0;
+    }
 
     private sealed class TestWithBothAnalyzers : FlowVerifyCS.Test
     {
