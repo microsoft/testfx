@@ -325,17 +325,41 @@ class AgenticWorkflowHealthTests(unittest.TestCase):
         self.assertFalse(any("/check-runs/" in argument for call in calls for argument in call))
 
     def test_job_health_retains_unclassified_failures_and_explains_the_unknown_cause(self) -> None:
-        result, _ = self._collect([], {}, job_health=True, job_rows=[])
+        job_runs = [
+            {
+                "id": run_id,
+                "created_at": f"2026-12-01T11:{minute:02d}:00Z",
+                "conclusion": "failure",
+                "html_url": f"https://github.test/owner/repo/actions/runs/{run_id}",
+            }
+            for run_id, minute in ((123, 0), (124, 1), (125, 2))
+        ]
+        classified_job = {
+            "id": 8,
+            "phase": "agent",
+            "name": "agent",
+            "failed_steps": ["Run agent"],
+            "check_run_url": None,
+        }
+        with patch.object(
+            HEALTH,
+            "fetch_failed_jobs",
+            side_effect=[[], HEALTH.GitHubError("job listing unavailable"), [classified_job]],
+        ):
+            result, _ = self._collect([], {}, job_health=True, job_runs=job_runs)
 
         self.assertEqual("degraded", result["overall"]["health_status"])
-        self.assertEqual(123, result["failed_runs"][0]["run_id"])
-        self.assertEqual([], result["failed_runs"][0]["failed_jobs"])
+        failed_runs = {run["run_id"]: run for run in result["failed_runs"]}
+        self.assertEqual({123, 124, 125}, set(failed_runs))
+        self.assertEqual([], failed_runs[123]["failed_jobs"])
+        self.assertIsNone(failed_runs[124]["failed_jobs"])
+        self.assertEqual("agent", failed_runs[125]["failed_jobs"][0]["phase"])
         self.assertEqual("unknown", result["failure_clusters"][0]["phase"])
-        self.assertTrue(any(
-            "1 failed run" in note and "does not establish a common cause" in note
-            and "workflow-level annotations" in note
-            for note in result["data_notes"]
-        ))
+        self.assertIn(
+            "2 failed run(s) have no failed-job details. Their causes are unknown; an unknown-phase "
+            "cluster does not establish a common cause. Inspect Actions run pages for workflow-level annotations.",
+            result["data_notes"],
+        )
 
     def test_failure_annotations_are_scoped_to_job_cluster_and_runs_count_once_per_key(self) -> None:
         run = {
