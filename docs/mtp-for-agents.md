@@ -71,6 +71,40 @@ result blocks and `--show-stdout all --show-stderr all`.
 See [terminal output](https://learn.microsoft.com/dotnet/core/testing/microsoft-testing-platform-terminal-output)
 and [environment configuration](https://learn.microsoft.com/dotnet/core/testing/microsoft-testing-platform-config).
 
+### Terminal program status (OSC 7501, MTP 3.0 development)
+
+The development version emits OSC 7501 program-status records automatically for
+a standalone MTP application in an interactive ANSI-capable terminal. This also
+applies to MSTest applications running on MTP; no MSTest-specific setting,
+extension registration, capability declaration or separate status switch is
+required.
+
+To explicitly enable the output, run the **test application** with
+`--ansi on --progress on`, for example after building it:
+
+```powershell
+dotnet .\Tests\bin\Debug\net10.0\Tests.dll --ansi on --progress on
+```
+
+The same options work with a plain MTP application using another test framework.
+`--ansi on` forces ANSI output even when redirected or in CI/agent environments;
+use it for deliberate terminal integration or raw-output capture, not ordinary
+machine-readable logs. Normal automatic mode suppresses status in redirected,
+CI/agent and nonempty `NO_COLOR` environments. `--ansi off` or `--progress off`
+disables status; `--ansi on --progress off` remains colors-only.
+
+The terminal must support OSC 7501 to display the status. A run reports `working`,
+then `done` for an effective successful exit or `error` for an unsuccessful exit;
+explicit user cancellation reports `idle`. There is no percentage progress.
+Help, info, JSON discovery, server mode and nested workers do not emit competing
+root records.
+
+This is not an enablement command for native MTP `dotnet test`: that command owns
+its aggregate terminal status and needs separate SDK support. Forwarding
+`--ansi on` to its server-mode test children does not enable their status output.
+See the [implementation scope and validation record](decisions/osc-7501-program-status.md)
+for the development-only status and remaining terminal/SDK validation gaps.
+
 ## Capture once, retrieve what matters
 
 Keep the command's exit code and full diagnostic log before extracting a summary.
