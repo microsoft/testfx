@@ -63,6 +63,22 @@ This helper is repository-owned, not checked by `gh copilot-curate verify`.
 Compare it explicitly when refreshing upstream and preserve its C# encoding.
 The manifest's include list keeps updates from overwriting it.
 
+The helper remains a single 508-line file to preserve its file-based invocation
+on SDKs that support file-based apps. Splitting it with
+[`#:include`](https://learn.microsoft.com/dotnet/core/sdk/file-based-apps#include)
+would require .NET SDK 10.0.300 or later, excluding earlier .NET 10 SDKs that
+can run the current file. A project-based split would instead change the
+documented invocation. Revisit the split if that compatibility requirement changes.
+
+In this checkout, the documented command currently fails with `NU1008` because
+the file app inherits central package management while specifying a package
+version. To run it with the repo-local SDK without those inherited build settings,
+use the following from the repository root:
+
+```sh
+./.dotnet/dotnet run .agents/skills/find-untested-sources/scripts/Find-UntestedSources.cs -p:ImportDirectoryBuildProps=false -p:ImportDirectoryBuildTargets=false -p:ManagePackageVersionsCentrally=false -p:PublishAot=false -- <repo-root> [--top N]
+```
+
 [Test generation guidance](../../.github/skills/code-testing/unit-test-generation.prompt.md)
 adapts upstream agents' relative links to the `.agents/skills` installation
 layout. The legacy [code-testing-generator](../../.github/agents/code-testing-generator.agent.md)
