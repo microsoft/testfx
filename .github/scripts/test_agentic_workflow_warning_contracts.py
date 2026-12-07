@@ -540,8 +540,10 @@ class CompiledWarningContractTests(unittest.TestCase):
                          jobs["detection"]["permissions"])
         execution = step_with_id(jobs["detection"]["steps"], "detection_agentic_execution")
         self.assertEqual("detection", execution["env"]["COPILOT_MODEL"])
-        self.assertIn("steps.detection_setup.outputs.ready == 'true'", execution["if"])
-        self.assertIn("steps.threat_detect_install.outcome == 'success'", execution["if"])
+        self.assertIn("steps.detection_guard.outputs.run_detection == 'true'", execution["if"])
+        self.assertIn("steps.detection_prepare.outcome == 'success'", execution["if"])
+        self.assertIn("steps.detection_staging_reset.outcome == 'success'", execution["if"])
+        self.assertIn("steps.detection_awf_install.outcome == 'success'", execution["if"])
         self.assertEqual(
             "always() && (!cancelled()) && needs.agent.result != 'skipped' && "
             "(needs.detection.result == 'success' || needs.detection.result == 'skipped')",
@@ -646,7 +648,7 @@ class CompiledWarningContractTests(unittest.TestCase):
         script = gateway["run"]
         marker = '"github": '
         server, _ = json.JSONDecoder().raw_decode(script[script.index(marker) + len(marker):])
-        self.assertEqual("ghcr.io/github/github-mcp-server:v2.1.0", server["container"])
+        self.assertEqual("ghcr.io/github/github-mcp-server:v2.3.0", server["container"])
         self.assertEqual("1", server["env"]["GITHUB_READ_ONLY"])
         self.assertEqual("all,dependabot", server["env"]["GITHUB_TOOLSETS"])
         self.assertEqual("${GITHUB_MCP_SERVER_TOKEN}", server["env"]["GITHUB_PERSONAL_ACCESS_TOKEN"])

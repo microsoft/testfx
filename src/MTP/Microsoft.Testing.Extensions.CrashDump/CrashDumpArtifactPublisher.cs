@@ -100,6 +100,7 @@ internal sealed partial class CrashDumpProcessLifetimeHandler
                     string crashReportFileName = Path.GetFileName(crashReportFile);
                     if (!crashReportFileName.EndsWith(CrashReportFileExtension, StringComparison.OrdinalIgnoreCase))
                     {
+                        // Stryker disable once Statement: The '*.crashreport.json' search pattern already restricts enumeration to files with this suffix.
                         continue;
                     }
 
@@ -158,6 +159,7 @@ internal sealed partial class CrashDumpProcessLifetimeHandler
                 if (dumpExtension.Length != 0
                     && !Path.GetExtension(dumpFile).Equals(dumpExtension, StringComparison.OrdinalIgnoreCase))
                 {
+                    // Stryker disable once Statement: The '*<ext>' search pattern and the end-anchored dump file name regex already reject other extensions.
                     continue;
                 }
 
@@ -194,6 +196,7 @@ internal sealed partial class CrashDumpProcessLifetimeHandler
             {
                 if (!_preExistingDumpFiles.Contains(dumpFile))
                 {
+                    // Stryker disable once Boolean: Capturing the current context does not change artifact publication.
                     await PublishArtifactAsync(dumpFile, CrashDumpResources.CrashDumpArtifactDisplayName, CrashDumpResources.CrashDumpArtifactDescription).ConfigureAwait(false);
                 }
             }
@@ -224,6 +227,7 @@ internal sealed partial class CrashDumpProcessLifetimeHandler
                 return;
             }
 
+            // Stryker disable once Boolean: Capturing the current context does not change the displayed diagnostic.
             await _outputDisplay.DisplayAsync(
                 _owner,
                 new ErrorMessageOutputDeviceData(string.Format(CultureInfo.InvariantCulture, CrashDumpResources.CannotFindExpectedCrashReportFile, expectedCrashReportFile, CrashReportFileSearchPattern)),
@@ -232,6 +236,7 @@ internal sealed partial class CrashDumpProcessLifetimeHandler
             foreach (string crashReportFile in Directory.GetFiles(Path.GetDirectoryName(expectedCrashReportFile)!, CrashReportFileSearchPattern)
                 .Where(static f => f.EndsWith(CrashReportFileExtension, StringComparison.OrdinalIgnoreCase)))
             {
+                // Stryker disable once Boolean: Capturing the current context does not change artifact publication.
                 await PublishArtifactAsync(crashReportFile, CrashDumpResources.CrashReportArtifactDisplayName, CrashDumpResources.CrashReportArtifactDescription).ConfigureAwait(false);
             }
         }
