@@ -282,6 +282,52 @@ these managed API additions; there is no changed user-facing layout.
 
 ### Deadline, quiescent-point and fixture-hook evidence
 
+The subsequent review of `f6464084514d70592824eb420d87b30df084c4b1` found
+that the grace-observation test can pass without starting its action: the
+one-millisecond timer may trigger the early timeout guard. A baseline run of
+that test passed once, but its assertions cannot determine which path executed.
+The test needs a rendezvous that starts the action, triggers the deadline, and
+holds the action in grace until released; merely increasing the timeout would
+not prove that path.
+
+For the blocking-callback review, the net10.0 test
+`CancellationTimeoutHelperTests.RunWithCooperativeCancellationAsyncWhenCancellationCallbackBlocksReturnsUnresponsiveWithinGrace`
+executed on the unchanged production helper and failed its assertion: after a
+5-second observation the helper was still waiting for a cancellation callback,
+despite a 50 ms grace period. Keeping synchronous registration disposal on the
+return path would retain that defect. When a deadline fires after the action
+has started, the chosen change transfers both the registration and timeout
+source to asynchronous cleanup after that action completes. This also covers
+an action that finishes during grace while a cancellation callback remains
+blocked. Other paths retain synchronous cleanup. The framework's
+`TestContext.CancellationTokenSource` is intentionally not disposed, but this
+change does not establish a host restart or dump contract.
+
+On `f6464084514d70592824eb420d87b30df084c4b1` with the new tests retained and
+the production helper unchanged, the following net10.0 build succeeded and
+the indicated test executed once, failed its intended assertion, and exited 2:
+
+```powershell
+.\.dotnet\dotnet.exe build test\UnitTests\MSTestAdapter.PlatformServices.UnitTests\MSTestAdapter.PlatformServices.UnitTests.csproj -f net10.0 --no-restore -c Debug '-bl:artifacts\review-12774-cancellation-red.binlog' -v:q
+.\.dotnet\dotnet.exe artifacts\bin\MSTestAdapter.PlatformServices.UnitTests\Debug\net10.0\MSTestAdapter.PlatformServices.UnitTests.dll --filter-uid Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.Helpers.CancellationTimeoutHelperTests.RunWithCooperativeCancellationAsyncWhenCancellationCallbackBlocksReturnsUnresponsiveWithinGrace --report-trx --results-directory artifacts\TestResults\pr-12774-cancellation-red
+```
+
+With the helper change, these commands succeeded (exit 0): the focused suite
+executed 11 tests, and the complete PlatformServices suite executed 2,370,
+with no failures or skips. The net462 test project also built successfully.
+
+```powershell
+.\.dotnet\dotnet.exe build test\UnitTests\MSTestAdapter.PlatformServices.UnitTests\MSTestAdapter.PlatformServices.UnitTests.csproj -f net10.0 --no-restore -c Debug '-bl:artifacts\review-12774-cancellation-green2.binlog' -v:q
+.\.dotnet\dotnet.exe artifacts\bin\MSTestAdapter.PlatformServices.UnitTests\Debug\net10.0\MSTestAdapter.PlatformServices.UnitTests.dll --treenode-filter '/*/*/CancellationTimeoutHelperTests/*' --report-trx --results-directory artifacts\TestResults\pr-12774-cancellation-green2
+.\.dotnet\dotnet.exe artifacts\bin\MSTestAdapter.PlatformServices.UnitTests\Debug\net10.0\MSTestAdapter.PlatformServices.UnitTests.dll --report-trx --results-directory artifacts\TestResults\pr-12774-cancellation-full
+.\.dotnet\dotnet.exe build test\UnitTests\MSTestAdapter.PlatformServices.UnitTests\MSTestAdapter.PlatformServices.UnitTests.csproj -f net462 --no-restore -c Debug '-bl:artifacts\review-12774-cancellation-net462.binlog' -v:q
+```
+
+These are local artifacts, not downloadable PR evidence. The revised
+grace-observation test now asserts that the action started and that execution
+remains incomplete until it is released; a separate mutation proving its
+sensitivity to the early-guard path has not been run.
+
 Unit tests, net10.0, `MSTestAdapter.PlatformServices.UnitTests` (all exit 0,
 zero skipped): `QuiescentPointGateTests` 4/4 (interval, coalesced due callback
 waits for drain, no test overlaps a running callback, callback failure becomes

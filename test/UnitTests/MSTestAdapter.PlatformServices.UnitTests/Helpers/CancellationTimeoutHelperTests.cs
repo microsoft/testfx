@@ -223,15 +223,47 @@ public class CancellationTimeoutHelperTests : TestContainer
     {
         using CancellationTokenSource outerCancellationTokenSource = new();
         bool? isTimeoutResult = null;
+        var started = new TaskCompletionSource<CancellationTokenSource>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<string>? actionTask = null;
+        Task<string> execution = RunAsync();
+        try
+        {
+            await WaitForTaskAsync(started.Task, 30_000);
+            started.Task.Result.Cancel();
+            execution.IsCompleted.Should().BeFalse();
+            release.TrySetResult(true);
+            await WaitForTaskAsync(execution, 30_000);
 
-        string result = await CancellationTimeoutHelper.RunWithCooperativeCancellationAsync(
-            async _ =>
+            execution.Result.Should().Be("failure");
+            isTimeoutResult.Should().BeTrue();
+        }
+        finally
+        {
+            release.TrySetResult(true);
+            await WaitForTaskAsync(execution, 30_000);
+            if (actionTask is not null)
             {
-                await Task.Delay(Timeout.Infinite, outerCancellationTokenSource.Token);
-                return "unexpected";
+                try
+                {
+                    await WaitForTaskAsync(actionTask, 30_000);
+                }
+                catch (OperationCanceledException) when (outerCancellationTokenSource.IsCancellationRequested)
+                {
+                }
+            }
+        }
+
+        async Task<string> RunAsync() => await CancellationTimeoutHelper.RunWithCooperativeCancellationAsync(
+            source =>
+            {
+                source.CancelAfter(Timeout.Infinite);
+                started.TrySetResult(source);
+                actionTask = ActionAsync();
+                return new SynchronizationContextPreservingTask<string>(actionTask);
             },
             outerCancellationTokenSource,
-            timeout: 1,
+            timeout: 30_000,
             isTimeout =>
             {
                 isTimeoutResult = isTimeout;
@@ -240,8 +272,94 @@ public class CancellationTimeoutHelperTests : TestContainer
             gracePeriod: 30_000,
             unresponsiveFactory: () => "unresponsive");
 
-        result.Should().Be("failure");
-        isTimeoutResult.Should().BeTrue();
+        async Task<string> ActionAsync()
+        {
+            await release.Task;
+            await Task.Delay(Timeout.Infinite, outerCancellationTokenSource.Token);
+            return "unexpected";
+        }
+    }
+
+    public Task RunWithCooperativeCancellationAsyncWhenCancellationCallbackBlocksReturnsUnresponsiveWithinGrace()
+        => VerifyBlockingCancellationCallbackAsync(actionCompletes: false);
+
+    public Task RunWithCooperativeCancellationAsyncWhenCancellationCallbackBlocksAndActionCompletesReturnsTimeoutWithinGrace()
+        => VerifyBlockingCancellationCallbackAsync(actionCompletes: true);
+
+    private static async Task VerifyBlockingCancellationCallbackAsync(bool actionCompletes)
+    {
+        using CancellationTokenSource outerCancellationTokenSource = new();
+        using ManualResetEventSlim releaseCallback = new();
+        var callbackStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var actionStarted = new TaskCompletionSource<CancellationTokenSource>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseAction = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using CancellationTokenRegistration callback = outerCancellationTokenSource.Token.Register(() =>
+        {
+            callbackStarted.TrySetResult(true);
+            releaseCallback.Wait();
+        });
+        Task<string>? actionTask = null;
+        Task? cancellation = null;
+        Task<string> execution = RunAsync();
+        try
+        {
+            await WaitForTaskAsync(actionStarted.Task, 30_000);
+            cancellation = Task.Run(actionStarted.Task.Result.Cancel);
+            await WaitForTaskAsync(callbackStarted.Task, 30_000);
+            if (actionCompletes)
+            {
+                releaseAction.TrySetResult(true);
+            }
+
+            Task completed = await Task.WhenAny(execution, Task.Delay(5_000));
+            completed.Should().BeSameAs(execution, "a blocked cancellation callback must not delay the deadline result");
+            (await execution).Should().Be(actionCompletes ? "failure" : "unresponsive");
+        }
+        finally
+        {
+            releaseCallback.Set();
+            releaseAction.TrySetResult(true);
+            if (cancellation is not null)
+            {
+                await WaitForTaskAsync(cancellation, 30_000);
+            }
+
+            await WaitForTaskAsync(execution, 30_000);
+            if (actionTask is not null)
+            {
+                await WaitForTaskAsync(actionTask, 30_000);
+            }
+        }
+
+        async Task<string> RunAsync() => await CancellationTimeoutHelper.RunWithCooperativeCancellationAsync(
+            source =>
+            {
+                source.CancelAfter(Timeout.Infinite);
+                actionStarted.TrySetResult(source);
+                actionTask = ActionAsync();
+                return new SynchronizationContextPreservingTask<string>(actionTask);
+            },
+            outerCancellationTokenSource,
+            timeout: 30_000,
+            _ => "failure",
+            gracePeriod: actionCompletes ? 30_000 : 50,
+            unresponsiveFactory: () => "unresponsive");
+
+        async Task<string> ActionAsync()
+        {
+            await releaseAction.Task;
+            return "completed";
+        }
+    }
+
+    private static async Task WaitForTaskAsync(Task task, int timeoutMilliseconds)
+    {
+        if (await Task.WhenAny(task, Task.Delay(timeoutMilliseconds)) != task)
+        {
+            throw new TimeoutException("The test worker did not finish in time.");
+        }
+
+        await task;
     }
 
     public async Task RunWithCooperativeCancellationAsyncWithGracePeriodWhenActionCompletesBeforeDeadlineReturnsActionResult()

@@ -17,8 +17,8 @@ internal static class CancellationTimeoutHelper
         Func<TResult>? unresponsiveFactory = null)
     {
         CancellationTokenSource timeoutTokenSource = new(timeout);
-        bool leaveTimeoutSourceToAbandonedAction = false;
-        using CancellationTokenRegistration registration = timeoutTokenSource.Token.Register(outerCancellationTokenSource.Cancel);
+        Task<TResult>? actionTask = null;
+        CancellationTokenRegistration registration = timeoutTokenSource.Token.Register(outerCancellationTokenSource.Cancel);
 
         // A timeout of 0 means "no time to run", so fail immediately without invoking the action. We can't rely on
         // timeoutTokenSource.Token.IsCancellationRequested here: new CancellationTokenSource(0) schedules the
@@ -26,8 +26,15 @@ internal static class CancellationTimeoutHelper
         // this point (a race that intermittently let the action run).
         if (timeout == 0 || timeoutTokenSource.Token.IsCancellationRequested)
         {
-            timeoutTokenSource.Dispose();
-            return failureFactory(true);
+            try
+            {
+                timeoutTokenSource.Dispose();
+                return failureFactory(true);
+            }
+            finally
+            {
+                DisposeRegistration(registration);
+            }
         }
 
         try
@@ -37,7 +44,7 @@ internal static class CancellationTimeoutHelper
                 return await action(timeoutTokenSource).ConfigureAwait(false);
             }
 
-            Task<TResult> actionTask = AsTaskAsync(action(timeoutTokenSource));
+            actionTask = AsTaskAsync(action(timeoutTokenSource));
             using var deadlineWaitCancellation = new CancellationTokenSource();
             using (var deadlineOrCompletion = CancellationTokenSource.CreateLinkedTokenSource(timeoutTokenSource.Token, deadlineWaitCancellation.Token))
             {
@@ -66,9 +73,6 @@ internal static class CancellationTimeoutHelper
             }
 
             // Observe any later fault so it is not reported as an unobserved task exception.
-            // The abandoned action may still observe its token, so it owns the source from now on.
-            leaveTimeoutSourceToAbandonedAction = true;
-            _ = actionTask.ContinueWith(_ => timeoutTokenSource.Dispose(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             _ = actionTask.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             return unresponsiveFactory();
         }
@@ -83,13 +87,30 @@ internal static class CancellationTimeoutHelper
         }
         finally
         {
-            if (!leaveTimeoutSourceToAbandonedAction)
+            if (actionTask is not null && timeoutTokenSource.IsCancellationRequested)
+            {
+                // Registration disposal can wait for a user cancellation callback. Do not let it delay the deadline result.
+                _ = actionTask.ContinueWith(
+                    _ =>
+                    {
+                        DisposeRegistration(registration);
+                        timeoutTokenSource.Dispose();
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.None,
+                    TaskScheduler.Default);
+            }
+            else
             {
                 timeoutTokenSource.Dispose();
+                DisposeRegistration(registration);
             }
         }
 
         static async Task<TResult> AsTaskAsync(SynchronizationContextPreservingTask<TResult> task)
             => await task;
+
+        static void DisposeRegistration(CancellationTokenRegistration cancellationRegistration)
+            => cancellationRegistration.Dispose();
     }
 }
