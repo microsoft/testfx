@@ -542,6 +542,52 @@ SDK after each source-state change. The same build output paths were reused
 sequentially, and each test run used `--no-build` only after its matching
 source state had been rebuilt.
 
+### Hot-reload cycle synchronization follow-up (2026-12-07)
+
+Hot-reload cycle status writes previously bypassed the status reporter's lock
+and final-status guard. A cycle that resumed after force-exit could therefore
+append `working` and `idle` after the final cancellation `idle`. The terminal
+device now routes cycle transitions through `ProgramStatusHost`'s intermediate
+status reporter, which serializes them with final reporting and ignores them
+after a final status has been selected.
+
+`SecondCtrlC_AfterHotReloadCycleIsReady_DoesNotAppendWorkingAfterFinalIdle`
+holds the cycle at a rendezvous, sends two Ctrl+C events, then resumes the
+cycle; the observed records remain `idle\nidle`. The
+`SecondCtrlC_WaitsForInProgressFinalStatusBeforeBoundedExit` test separately
+observes lock contention without relying on logging and confirms the
+controller does not exit before the in-progress final write is released.
+
+The project build and focused tests were run with the pinned SDK:
+
+```powershell
+.\build.cmd -projects test\UnitTests\Microsoft.Testing.Platform.UnitTests\Microsoft.Testing.Platform.UnitTests.csproj -bl
+$project = 'test\UnitTests\Microsoft.Testing.Platform.UnitTests'
+$filters = @('SecondCtrlC', 'ProgramStatus_HotReload', 'ProgramStatusHostTests')
+$frameworks = @('net10.0', 'net11.0', 'net462')
+foreach ($tfm in $frameworks) {
+    foreach ($filter in $filters) {
+        .\.dotnet\dotnet.exe run --project $project -f $tfm --no-build -c Debug -- --filter "FullyQualifiedName~$filter" --show-test-results all
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+}
+```
+
+Each of the three filters passed on `net10.0`, `net11.0`, and `net462`:
+`SecondCtrlC` 13/13, `ProgramStatus_HotReload` 4/4, and
+`ProgramStatusHostTests` 14/14; no failures or skips. The build completed
+with zero warnings and errors.
+
+Counterfactuals retained the regression tests. Bypassing the intermediate
+status guard made `SecondCtrlC_AfterHotReloadCycleIsReady_DoesNotAppendWorkingAfterFinalIdle`
+observe `idle\nidle\nworking\nidle` instead of `idle\nidle` and fail. Moving
+the final-status early return before lock acquisition made
+`SecondCtrlC_WaitsForInProgressFinalStatusBeforeBoundedExit` fail at its
+controlled contention observation (exit 2). The comparison worktree was
+removed after validation; counterfactual patch hashes were not recorded, and
+the process exit code for the intermediate-guard counterfactual was not
+captured.
+
 ### Composed SDK checks
 
 The earlier force-exit feed was exercised on Windows ConPTY at 220 by 40 with the

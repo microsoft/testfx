@@ -112,6 +112,27 @@ public sealed class TerminalOutputDeviceTests
     }
 
     [TestMethod]
+    public async Task ProgramStatus_HotReloadTransitionsUseTheHostReporterWhenConfigured()
+    {
+        Dictionary<string, string[]> options = new()
+        {
+            [TerminalTestReporterCommandLineOptionsProvider.AnsiOption] = ["on"],
+            [TerminalTestReporterCommandLineOptionsProvider.ProgressOption] = ["on"],
+        };
+        using RecordingDeviceFixture fixture = new(extraOptions: options);
+        await fixture.Device.InitializeAsync();
+        fixture.Device.OwnsProgramStatus = true;
+        List<string> reportedStatuses = [];
+        fixture.Device.HotReloadProgramStatusReporter = reportedStatuses.Add;
+
+        await fixture.Device.DisplayBeforeHotReloadSessionStartAsync(TestContext.CancellationToken);
+        await fixture.Device.DisplayAfterHotReloadSessionEndAsync(TestContext.CancellationToken);
+
+        Assert.AreEqual("working\nidle", string.Join("\n", reportedStatuses));
+        Assert.AreEqual(0, CountOccurrences(fixture.Output.ToString(), "\u001b]7501;"));
+    }
+
+    [TestMethod]
     [DataRow(false, true, DisplayName = "Cancellation")]
     [DataRow(true, false, DisplayName = "Deadline")]
     public async Task ProgramStatus_HotReloadDoesNotReportIdleWhenTheHostIsStopping(bool deadlineTriggered, bool wasCancelled)

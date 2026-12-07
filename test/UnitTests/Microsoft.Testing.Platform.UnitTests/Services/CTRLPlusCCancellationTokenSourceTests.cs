@@ -207,6 +207,7 @@ public sealed class CTRLPlusCCancellationTokenSourceTests
         using CTRLPlusCCancellationTokenSource source = new(console, logger, environment);
         using ManualResetEventSlim releaseStatus = new();
         TaskCompletionSource<bool> statusStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> statusLockContentionObserved = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<int> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         List<string> states = [];
         using ProgramStatusHost host = new(
@@ -223,7 +224,8 @@ public sealed class CTRLPlusCCancellationTokenSourceTests
             source,
             () => source.WasCancellationRequestedByConsole,
             isHotReloadEnabled: false,
-            serviceProvider: new ServiceProvider());
+            serviceProvider: new ServiceProvider(),
+            statusLockContentionObserver: () => statusLockContentionObserved.TrySetResult(true));
 
         Task<int> run = host.RunAsync();
         Task? forceExit = null;
@@ -233,10 +235,16 @@ public sealed class CTRLPlusCCancellationTokenSourceTests
             completion.TrySetResult((int)ExitCode.TestSessionAborted);
             await statusStarted.Task.TimeoutAfterAsync(cleanupLimit);
 
-            forceExit = Task.Run(console.FireCancelKeyPress, TestContext.CancellationToken);
-            await forceExit.TimeoutAfterAsync(cleanupLimit);
-
-            Assert.AreEqual((int)ExitCode.TestSessionAborted, environment.ExitCode);
+            forceExit = Task.Run(console.FireCancelKeyPress, CancellationToken.None);
+            Task<Task> firstCompletion = Task.WhenAny(statusLockContentionObserved.Task, forceExit);
+            await firstCompletion.TimeoutAfterAsync(cleanupLimit);
+            Task observedFirst = await firstCompletion;
+            Assert.AreSame(
+                statusLockContentionObserved.Task,
+                observedFirst,
+                "Force exit must wait to acquire the final-status lock before exiting.");
+            Assert.IsNull(environment.ExitCode, "The controller must not exit while the final status write is in progress.");
+            Assert.IsFalse(forceExit.IsCompleted, "Force exit must remain blocked until the final status write completes.");
             Assert.AreEqual(0, logger.WarningCount);
             Assert.IsNull(logger.LastWarning);
         }
@@ -380,6 +388,62 @@ public sealed class CTRLPlusCCancellationTokenSourceTests
             Assert.AreEqual("working", states[0]);
             Assert.AreEqual("idle", states[1]);
         }
+    }
+
+    [TestMethod]
+    public async Task SecondCtrlC_AfterHotReloadCycleIsReady_DoesNotAppendWorkingAfterFinalIdle()
+    {
+        var cleanupLimit = TimeSpan.FromSeconds(30);
+        CancelableConsole console = new();
+        RecordingEnvironment environment = new();
+        using CTRLPlusCCancellationTokenSource source = new(console, logger: null, environment);
+        TaskCompletionSource<bool> cycleReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> resumeCycle = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<int> hostCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<string> states = [];
+        ProgramStatusHost? statusHost = null;
+        var cycle = Task.Run(
+            async () =>
+            {
+                await cycleReady.Task.ConfigureAwait(false);
+                await resumeCycle.Task.ConfigureAwait(false);
+                statusHost!.ReportIntermediateStatus("working");
+                statusHost.ReportIntermediateStatus("idle");
+            },
+            CancellationToken.None);
+        using ProgramStatusHost host = new(
+            new DeferredHost(hostCompletion.Task, () => cycleReady.TrySetResult(true)),
+            states.Add,
+            source,
+            () => source.WasCancellationRequestedByConsole,
+            isHotReloadEnabled: true,
+            serviceProvider: new ServiceProvider());
+        statusHost = host;
+
+        Task<int> run = host.RunAsync();
+        try
+        {
+            await cycleReady.Task.TimeoutAfterAsync(cleanupLimit);
+            console.FireCancelKeyPress();
+            console.FireCancelKeyPress();
+
+            Assert.AreEqual((int)ExitCode.TestSessionAborted, environment.ExitCode);
+            Assert.AreEqual("idle\nidle", string.Join("\n", states));
+
+            resumeCycle.TrySetResult(true);
+            hostCompletion.TrySetResult((int)ExitCode.TestSessionAborted);
+            await cycle.TimeoutAfterAsync(cleanupLimit);
+            await run.TimeoutAfterAsync(cleanupLimit);
+        }
+        finally
+        {
+            resumeCycle.TrySetResult(true);
+            hostCompletion.TrySetResult((int)ExitCode.TestSessionAborted);
+            await cycle.TimeoutAfterAsync(cleanupLimit);
+            await run.TimeoutAfterAsync(cleanupLimit);
+        }
+
+        Assert.AreEqual("idle\nidle", string.Join("\n", states));
     }
 
     [TestMethod]

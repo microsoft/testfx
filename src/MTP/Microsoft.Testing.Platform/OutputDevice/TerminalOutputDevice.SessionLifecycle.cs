@@ -75,7 +75,7 @@ internal sealed partial class TerminalOutputDevice
 
     public async Task DisplayBeforeHotReloadSessionStartAsync(CancellationToken cancellationToken)
     {
-        WriteProgramStatus("working");
+        WriteHotReloadProgramStatus("working");
         await DisplayBeforeSessionStartAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -127,7 +127,7 @@ internal sealed partial class TerminalOutputDevice
         await DisplayAfterSessionEndRunInternalAsync().ConfigureAwait(false);
         if (!_policiesService.IsDeadlineTriggered && !_testApplicationCancellationTokenSource.CancellationToken.IsCancellationRequested)
         {
-            WriteProgramStatus("idle");
+            WriteHotReloadProgramStatus("idle");
         }
     }
 

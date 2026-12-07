@@ -11,6 +11,8 @@ internal sealed partial class TerminalOutputDevice
 
     internal bool OwnsProgramStatus { get; set; }
 
+    internal Action<string>? HotReloadProgramStatusReporter { get; set; }
+
     private void ConfigureProgramStatus(AnsiMode ansiMode, bool noProgress)
     {
         CanReportProgramStatus = false;
@@ -51,6 +53,18 @@ internal sealed partial class TerminalOutputDevice
         finally
         {
             NativeMethods.RestoreConsoleMode(originalConsoleMode);
+        }
+    }
+
+    private void WriteHotReloadProgramStatus(string state)
+    {
+        if (HotReloadProgramStatusReporter is Action<string> reportStatus)
+        {
+            reportStatus(state);
+        }
+        else
+        {
+            WriteProgramStatus(state);
         }
     }
 }

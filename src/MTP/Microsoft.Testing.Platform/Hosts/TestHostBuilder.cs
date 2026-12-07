@@ -138,7 +138,7 @@ internal sealed partial class TestHostBuilder(IFileSystem fileSystem, IRuntimeFe
             && context.ProxyOutputDevice.OriginalOutputDevice is TerminalOutputDevice { CanReportProgramStatus: true } terminal)
         {
             terminal.OwnsProgramStatus = true;
-            host = new ProgramStatusHost(
+            var programStatusHost = new ProgramStatusHost(
                 host,
                 terminal.WriteProgramStatus,
                 context.TestApplicationCancellationTokenSource,
@@ -146,6 +146,8 @@ internal sealed partial class TestHostBuilder(IFileSystem fileSystem, IRuntimeFe
                     || testApplicationOptions.CancellationToken.IsCancellationRequested,
                 _runtimeFeature.IsHotReloadEnabled,
                 context.ServiceProvider);
+            terminal.HotReloadProgramStatusReporter = programStatusHost.ReportIntermediateStatus;
+            host = programStatusHost;
         }
 
         return host;

@@ -11,16 +11,31 @@ internal sealed class ProgramStatusHost(
     CTRLPlusCCancellationTokenSource cancellationSource,
     Func<bool> wasUserCancellationRequested,
     bool isHotReloadEnabled,
-    IServiceProvider serviceProvider) : IHost, IDisposable
+    IServiceProvider serviceProvider,
+    Action? statusLockContentionObserver) : IHost, IDisposable
 {
+    private readonly StatusReporter _statusReporter = new(reportStatus, statusLockContentionObserver);
+
+    internal ProgramStatusHost(
+        IHost innerHost,
+        Action<string> reportStatus,
+        CTRLPlusCCancellationTokenSource cancellationSource,
+        Func<bool> wasUserCancellationRequested,
+        bool isHotReloadEnabled,
+        IServiceProvider serviceProvider)
+        : this(innerHost, reportStatus, cancellationSource, wasUserCancellationRequested, isHotReloadEnabled, serviceProvider, statusLockContentionObserver: null)
+    {
+    }
+
     internal IServiceProvider ServiceProvider => serviceProvider;
+
+    internal void ReportIntermediateStatus(string state)
+        => _statusReporter.ReportIntermediateStatus(state);
 
     public async Task<int> RunAsync()
     {
-        bool finalStatusReported = false;
-        object finalStatusLock = new();
-        using IDisposable forceExitRegistration = cancellationSource.RegisterForceExitStatusAction(() => ReportFinalStatus("idle"));
-        ReportInitialStatus(isHotReloadEnabled ? "idle" : "working");
+        using IDisposable forceExitRegistration = cancellationSource.RegisterForceExitStatusAction(() => _statusReporter.ReportFinalStatus("idle"));
+        _statusReporter.ReportInitialStatus(isHotReloadEnabled ? "idle" : "working");
 
         int exitCode;
         try
@@ -31,7 +46,7 @@ internal sealed class ProgramStatusHost(
         {
             try
             {
-                ReportFinalStatus(wasUserCancellationRequested() ? "idle" : "error");
+                _statusReporter.ReportFinalStatus(wasUserCancellationRequested() ? "idle" : "error");
             }
             catch (Exception reportingException) when (IsNonFatalException(reportingException))
             {
@@ -41,31 +56,73 @@ internal sealed class ProgramStatusHost(
             throw;
         }
 
-        ReportFinalStatus(wasUserCancellationRequested() ? "idle" : exitCode == 0 ? "done" : "error");
+        _statusReporter.ReportFinalStatus(wasUserCancellationRequested() ? "idle" : exitCode == 0 ? "done" : "error");
         return exitCode;
+    }
 
-        void ReportInitialStatus(string state)
-        {
-            lock (finalStatusLock)
+    private sealed class StatusReporter(Action<string> reportStatus, Action? statusLockContentionObserver)
+    {
+#pragma warning disable IDE0330 // System.Threading.Lock is unavailable on all target frameworks.
+        private readonly object _statusLock = new();
+#pragma warning restore IDE0330
+        private int _activeReports;
+        private bool _finalStatusReported;
+
+        public void ReportInitialStatus(string state)
+            => WithStatusLock(() =>
             {
-                if (!finalStatusReported)
+                if (!_finalStatusReported)
                 {
                     reportStatus(state);
                 }
-            }
-        }
+            });
 
-        void ReportFinalStatus(string state)
-        {
-            lock (finalStatusLock)
+        public void ReportIntermediateStatus(string state)
+            => WithStatusLock(() =>
             {
-                if (finalStatusReported)
+                if (!_finalStatusReported)
+                {
+                    reportStatus(state);
+                }
+            });
+
+        public void ReportFinalStatus(string state)
+            => WithStatusLock(() =>
+            {
+                if (_finalStatusReported)
                 {
                     return;
                 }
 
-                finalStatusReported = true;
+                _finalStatusReported = true;
                 reportStatus(state);
+            });
+
+        private void WithStatusLock(Action report)
+        {
+            if (statusLockContentionObserver is not null)
+            {
+                Interlocked.Increment(ref _activeReports);
+            }
+
+            try
+            {
+                if (Volatile.Read(ref _activeReports) > 1)
+                {
+                    statusLockContentionObserver?.Invoke();
+                }
+
+                lock (_statusLock)
+                {
+                    report();
+                }
+            }
+            finally
+            {
+                if (statusLockContentionObserver is not null)
+                {
+                    Interlocked.Decrement(ref _activeReports);
+                }
             }
         }
     }
