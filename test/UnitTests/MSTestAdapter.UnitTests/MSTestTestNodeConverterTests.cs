@@ -620,12 +620,18 @@ public sealed class MSTestTestNodeConverterTests : TestContainer
 
     public void ToResultTestNode_TrxExceptionRequiresMessageOrStackTrace()
     {
+        var messageOnly = new FrameworkTestResult { Outcome = UnitTestOutcome.Failed, ExceptionMessage = "Only message" };
         var stackTraceOnly = new FrameworkTestResult { Outcome = UnitTestOutcome.Failed, ExceptionStackTrace = "at Only.StackTrace()" };
         var neither = new FrameworkTestResult { Outcome = UnitTestOutcome.Failed };
 
+        TestNode messageOnlyNode = MSTestTestNodeConverter.ToResultTestNode(CreateElement(), messageOnly, DateTimeOffset.Now, DateTimeOffset.Now, isTrxEnabled: true, new MSTestSettings());
         TestNode stackTraceOnlyNode = MSTestTestNodeConverter.ToResultTestNode(CreateElement(), stackTraceOnly, DateTimeOffset.Now, DateTimeOffset.Now, isTrxEnabled: true, new MSTestSettings());
         TestNode neitherNode = MSTestTestNodeConverter.ToResultTestNode(CreateElement(), neither, DateTimeOffset.Now, DateTimeOffset.Now, isTrxEnabled: true, new MSTestSettings());
 
+        Testing.Extensions.TrxReport.Abstractions.TrxExceptionProperty messageOnlyTrxException =
+            messageOnlyNode.Properties.Single<Testing.Extensions.TrxReport.Abstractions.TrxExceptionProperty>();
+        messageOnlyTrxException.Message.Should().Be("Only message");
+        messageOnlyTrxException.StackTrace.Should().BeNull();
         Testing.Extensions.TrxReport.Abstractions.TrxExceptionProperty trxException =
             stackTraceOnlyNode.Properties.Single<Testing.Extensions.TrxReport.Abstractions.TrxExceptionProperty>();
         trxException.Message.Should().BeNull();
