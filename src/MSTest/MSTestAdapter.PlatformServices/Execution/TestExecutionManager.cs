@@ -102,6 +102,7 @@ internal partial class TestExecutionManager
     /// contaminated, so no further test is started in it.
     /// </summary>
     private volatile bool _isRecycleRequested;
+    private string? _unresponsiveTestName;
 
     /// <summary>
     /// Runs the tests.
@@ -122,6 +123,7 @@ internal partial class TestExecutionManager
         _testRunCancellationToken = runCancellationToken;
         _unpartitionedTests = null;
         _isRecycleRequested = false;
+        _unresponsiveTestName = null;
         PlatformServiceProvider.Instance.TestRunCancellationToken = _testRunCancellationToken;
 
         bool isDeploymentDone = Deploy(tests, deploymentContext, messageLogger);
@@ -142,6 +144,7 @@ internal partial class TestExecutionManager
     {
         _testRunCancellationToken = cancellationToken;
         _isRecycleRequested = false;
+        _unresponsiveTestName = null;
         PlatformServiceProvider.Instance.TestRunCancellationToken = _testRunCancellationToken;
         _unpartitionedTests = Partition is null ? null : [];
 

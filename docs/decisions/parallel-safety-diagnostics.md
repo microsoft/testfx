@@ -87,8 +87,11 @@ by folded row clones. A GUID assigned only in the context constructor collapses
 retries sharing that context. Cloning all retry contexts would change existing
 property, output, and cancellation behavior unnecessarily.
 
-The new API is experimental while the larger diagnostics contract is developed.
-It does not claim to attribute arbitrary proce### Implemented contracts
+The new APIs are experimental while the larger diagnostics contract is
+developed. They do not claim to attribute arbitrary process-global writes to a
+thread.
+
+### Implemented contracts
 
 1. **Soft deadline, grace and recycle** (`TestTimeoutGracePeriod` runsettings /
    `mstest:timeout:gracePeriod` testconfig, milliseconds, default `0` = off;
@@ -98,24 +101,30 @@ It does not claim to attribute arbitrary proce### Implemented contracts
    then completes within the grace period the existing timeout failure is
    reported. If it does not, the attempt is reported immediately as a timeout
    failure marked unresponsive, naming the test and its attempt ID, and the
-   runner stops waiting for it; cleanup is not started concurrently with the
-   still-running body. With recycle enabled, every test that has not started is
-   reported as not run (naming the unresponsive test) so the host can be
-   restarted with the remaining tests. Process termination, restart and dump
-   collection remain host responsibilities: an in-process dump of a hung
-   process is unreliable, so evidence collection is delegated to the HangDump
-   extension, which the message points to.
+   runner stops waiting for the invocation. The still-running body may overlap
+   class or assembly teardown; safe publication and teardown behavior for an
+   abandoned worker remain an open lifecycle contract. With recycle enabled,
+   tests that have not started are reported as not run, naming the unresponsive
+   test. Process termination, restart and dump collection remain host
+   responsibilities: an in-process dump of a hung process is unreliable, so
+   evidence collection is delegated to the HangDump extension, which the
+   message points to. The action must return control to the helper before its
+   deadline monitor can run; a body that synchronously blocks before its first
+   incomplete await is not bounded by this grace path.
 2. **Quiescent points** (`[QuiescentPoint(testInterval)]` on a public static
-   method taking `TestContext`, returning `void` or `Task`, in an assembly
-   containing `[TestClass]`). One gate per assembly execution counts completed
-   test executions (each `RunSingleTest`, so a folded data-driven method counts
-   once). When a point becomes due, no new test is admitted; the last running
-   test to finish invokes the due callbacks, so the pause cannot deadlock even
-   when every worker waits. A callback runs at most once per pause: points that
-   become due again while the gate drains are coalesced. A callback failure is
-   reported as a warning and scheduling resumes. Fixtures are not counted and
-   may run while tests are paused only if they belong to a test already
-   admitted.
+   method taking `TestContext`, returning `void`, `Task`, or `ValueTask`, in an
+   assembly containing `[TestClass]`). One gate per assembly execution counts
+   completed test executions (each `RunSingleTest`, so a folded data-driven
+   method counts once). Admission starts before assembly/class initialization
+   and remains held through class and assembly cleanup, so a callback cannot
+   overlap fixture execution. When a point becomes due, no new test is
+   admitted; the last admitted test to finish its fixture work invokes the due
+   callbacks, so the pause cannot deadlock even when every worker waits.
+   Selected-but-not-run and filtered tests participate in admission when the
+   gate already exists but do not increment the completed-test count. A
+   callback runs at most once per pause: points that become due again while the
+   gate drains are coalesced. A callback failure is reported as a warning and
+   scheduling resumes.
 3. **Attempt identity** — described above.
 4. **Fixture-scope observation** (`[GlobalFixtureScopeStarting]` and
    `[GlobalFixtureScopeCompleted]` on public static methods taking
@@ -128,8 +137,9 @@ It does not claim to attribute arbitrary proce### Implemented contracts
 
 These are not substitutes for each other. A quiescent point cannot drain a
 worker that has already escaped a timeout; the gate only counts invocations
-that returned to the runner.
-n TestFx and the SDK harness.
+that returned to the runner. Host restart, dump collection and teardown after
+an abandoned worker still need an agreed contract between TestFx and the SDK
+harness or MTP host.
 
 ## Validation and demonstration
 
@@ -142,9 +152,10 @@ n TestFx and the SDK harness.
 
 ### Source identity and toolchain
 
-These are local, uncommitted changes on baseline
-`4c0d48ab67be3b28297fd209e3804400ddf446b6`, not a published PR or CI result.
-The saved final `src`/`test` implementation patch has SHA-256
+The initial implementation was validated locally against baseline
+`4c0d48ab67be3b28297fd209e3804400ddf446b6`, before publication; the results
+below are local evidence, not CI. The initial `src`/`test` implementation patch
+has SHA-256
 `1C7E86F76E7A84305CBBC6D87095744900D5C778FB1067BD369A7D1A6B4A03F5`.
 The comparison retained the earlier support patch with SHA-256
 `563F21D8BDF993475387E418F596A718E0F78659EA38823F9F5018EA51265865`
@@ -170,7 +181,9 @@ Run from the worktree root:
 ```
 
 All three completed with exit 0. The pack completed package-content/metadata
-validation. No production source changed after that successful pack.
+validation. At that validation point, no production source changed after the
+pack. The later PR-review changes described below were rebuilt and unit-tested
+but were not repacked for acceptance testing.
 
 The paired test command, in the isolated comparison worktree, was:
 
@@ -258,6 +271,9 @@ failure, and no shared package cache was cleared.
 | --- | --- | --- | --- | --- |
 | Invocation identity / `InvokeAsyncKeepsAttemptIdentityThroughHooksAndDoesNotRelabelEarlierContinuations` | Remove only ID assignment, retaining API/test | Executed: detected; null ID assertion, 1 failed, exit 2 | Executed: 1 passed after restoration, exit 0; five primary target runs passed | Same unit-test bytes and selector; successful rebuilt states, no skipped tests. |
 | Packaged row/retry/hook association / `TestContext_AttemptIdentity_DistinguishesRowsAndRetries` | Not separately repacked as a counterfactual | Unverified at package boundary | Executed: five cases passed in the full 15-case context run | Exact current package/cache/binary hashes verified; behavioral sensitivity established at the common invocation boundary above, not separately for each metadata mode. |
+| Cooperative timeout classification / `RunWithCooperativeCancellationAsyncWhenActionReturnsNormallyAfterDeadlineReturnsTimeoutFailure` | Add only the regression test to PR base `d54a885b9e6a83909b4fe5a4dcd767f4f9d11e2f` | Executed: actual result was `passed`, expected `failure`; 1 failed, 0 skipped, exit 2 | Same selector on the review changes: 1 passed, 0 skipped, exit 0 | Buildable behavior-removal counterfactual proves a normal completion after deadline cancellation stays a timeout failure; this is unit-level, not packaged acceptance. |
+| Fixture-wide quiescence / `QuiescentCallbackWaitsForClassAndAssemblyFixturesOnTheRealRunner` | Move gate admission after class initialization, retaining the test and support patch | Executed in isolated worktree: callback began during class initialization, 1 failed, exit 2 | Same selector passed, 1 passed, exit 0 | Counterfactual and fixed states both based on `d54a885b9e6a83909b4fe5a4dcd767f4f9d11e2f` plus the review patch; no skips. |
+| Source-generated callback warnings / `SourceGeneratedQuiescentCallbackSynchronousFailureIsReportedAsWarning` | Narrow the synchronous catch to `TargetInvocationException`, retaining the test | Executed in isolated worktree: direct `InvalidOperationException` escaped `ExitAsync`, 1 failed, exit 2 | Same selector passed, 1 passed, exit 0; warning was logged and gate resumed | The focused counterfactual isolated this behavior change; no skips. |
 
 No actual SDK harness checkout/adoption, release-branch servicing, legacy-adapter
 composition, NativeAOT/reflection-free execution, or Linux/macOS runtime
@@ -269,15 +285,75 @@ these managed API additions; there is no changed user-facing layout.
 Unit tests, net10.0, `MSTestAdapter.PlatformServices.UnitTests` (all exit 0,
 zero skipped): `QuiescentPointGateTests` 4/4 (interval, coalesced due callback
 waits for drain, no test overlaps a running callback, callback failure becomes
-a warning); `CancellationTimeoutHelperTests` 8/8 (grace completion versus
+a warning); `CancellationTimeoutHelperTests` 9/9 (grace completion versus
 unresponsive result); `MSTestSettingsTests` 92/92 (runsettings and testconfig
 grace/recycle keys); `TestClassInfoTests` 47/47 (paired class fixture hooks,
 failure propagation to the completed hook, failing hook is a warning only);
 `TestAssemblyInfoTests` 27/27, `TypeCacheTests` 50/50, `UnitTestRunnerTests`
 41/41, `TestExecutionManagerTests` 35/35, `TestMethodInfoTests` 164/164 and
-`TestContextImplementationTests` 73/73 remain green. Packaged acceptance and
-counterfactual runs were not repeated for these three features; that remains a
-validation gap.
+`TestContextImplementationTests` 73/73 remain green. The full unit-test
+assembly run at the combined review state passed 2,368 tests, with 0 failures
+and 0 skipped tests; its local TRX is
+`artifacts/TestResults/pr-12774-review/MSTestAdapter.PlatformServices.UnitTests_net10.0_x64.trx`.
+Packaged acceptance for deadline, quiescent-point and fixture-hook behavior
+remains unverified.
+
+The real-runner fixture-boundary regression
+`QuiescentCallbackWaitsForClassAndAssemblyFixturesOnTheRealRunner` was also
+executed in net10.0 Debug. In the fixed worktree it passed (1 executed, 0
+skipped). In a separate worktree based on `d54a885b9e6a83909b4fe5a4dcd767f4f9d11e2f`,
+the same patch and test were retained, but gate admission was moved from before
+class initialization to immediately before the test body. The identical
+selector executed and failed at the intended assertion:
+`callbackStartedBeforeClassInitializeFinished` was `True`; exit 2, 1 failed,
+0 skipped. The fixed worktree's same selector passed; exit 0, 1 passed,
+0 skipped. This is a task-owned behavior-removal counterfactual, not a pristine
+baseline. The comparison build used the repository-pinned SDK
+`12.0.100-alpha.1.26570.125` and a separate `artifacts` output root. A
+`build.cmd` attempt with a global target-framework override first failed in
+restore on NU1510; the comparison was restored without that override and then
+built successfully with the pinned local `dotnet.exe`. The fixture test is
+nonvisual; it exercises class and assembly initialization/cleanup through the
+real runner. Its concurrent runner calls use per-test rendezvous state and
+thread-safe context capture; the owning `TestContainer` suite itself has no
+parallel scheduler. Callback exception handling retains reflection's
+`TargetInvocationException` path while also warning on a synchronous exception
+from a source-generated direct invoker; the focused test verifies scheduling
+resumes after the warning. With that test retained, an isolated worktree based
+on the same patch but narrowed to `catch (TargetInvocationException)` failed
+for the intended reason: `InvalidOperationException: direct callback failure`
+escaped `ExitAsync` (exit 2, 1 failed, 0 skipped). The fixed implementation
+passed the identical selector (exit 0, 1 passed, 0 skipped).
+
+Focused validation used the pinned local SDK from the worktree root:
+
+```powershell
+.\.dotnet\dotnet.exe build test\UnitTests\MSTestAdapter.PlatformServices.UnitTests\MSTestAdapter.PlatformServices.UnitTests.csproj -f net10.0 --no-restore -c Debug -bl:artifacts\quiescent-review-12774-final-build.binlog
+.\.dotnet\dotnet.exe run --project test\UnitTests\MSTestAdapter.PlatformServices.UnitTests\MSTestAdapter.PlatformServices.UnitTests.csproj -f net10.0 --no-build -c Debug -- --filter-uid Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.Execution.UnitTestRunnerRunSingleTestMutationTests.QuiescentCallbackWaitsForClassAndAssemblyFixturesOnTheRealRunner
+.\.dotnet\dotnet.exe run --project test\UnitTests\MSTestAdapter.PlatformServices.UnitTests\MSTestAdapter.PlatformServices.UnitTests.csproj -f net10.0 --no-build -c Debug -- --filter-uid Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.Execution.UnitTestRunnerRunSingleTestMutationTests.SourceGeneratedQuiescentCallbackSynchronousFailureIsReportedAsWarning
+.\.dotnet\dotnet.exe run --project test\UnitTests\MSTestAdapter.PlatformServices.UnitTests\MSTestAdapter.PlatformServices.UnitTests.csproj -f net10.0 --no-build -c Debug -- --treenode-filter '/*/*/QuiescentPointGateTests/*'
+.\.dotnet\dotnet.exe run --project test\UnitTests\MSTestAdapter.PlatformServices.UnitTests\MSTestAdapter.PlatformServices.UnitTests.csproj -f net10.0 --no-build -c Debug -- --treenode-filter '/*/*/UnitTestRunnerRunSingleTestMutationTests/*'
+.\.dotnet\dotnet.exe run --project test\UnitTests\MSTestAdapter.PlatformServices.UnitTests\MSTestAdapter.PlatformServices.UnitTests.csproj -f net10.0 --no-build -c Debug -- --treenode-filter '/*/*/CancellationTimeoutHelperTests/*'
+.\.dotnet\dotnet.exe build test\UnitTests\MSTestAdapter.PlatformServices.UnitTests\MSTestAdapter.PlatformServices.UnitTests.csproj -f net462 --no-restore -c Debug -bl:artifacts\quiescent-review-12774-net462.binlog
+.\eng\build.ps1 -build -restore:$false -projects 'src\MSTest\MSTestAdapter.PlatformServices\MSTestAdapter.PlatformServices.csproj' -warnAsError:$false -binaryLog /p:TargetFramework=uap10.0.16299
+```
+
+The net10.0, net462 and classic UWP (`uap10.0.16299`) builds passed with zero
+warnings/errors. The three
+individually selected runs passed with 1, 1 and 6 tests respectively; the
+broader runner, gate and cancellation-helper runs passed with 12, 6 and 9
+tests respectively. All had zero failures or skips. The isolated callback
+behavior-removal build passed with a duplicate
+global analyzer-config warning caused by nesting the comparison worktree below
+the primary checkout; the one selected test then failed at the direct callback
+exception as expected. The fixture-boundary counterfactual retained its test
+and failed at `callbackStartedBeforeClassInitializeFinished`; the fixed-state
+selector passed. These checks cover the runner gate and its callback behavior,
+not packaged acceptance or host-level execution. An earlier full unit-test run
+had one assertion mismatch in `FatalFixtureScopeHookExceptionIsNotSuppressed`:
+reflection propagated a wrapping `TargetInvocationException`. The assertion
+was updated to verify that the fatal `OutOfMemoryException` remains unsuppressed
+through that reflection wrapper; the final full run passed.
 
 ## Open questions
 
@@ -286,6 +362,10 @@ validation gap.
   only reports the unresponsive attempt and the not-run tests.
 - Grace applies to cooperative timeouts; non-cooperative timeouts already
   abandon the worker at the deadline.
+- A cooperative body that synchronously blocks before yielding can prevent the
+  helper from starting its deadline/grace wait. Addressing this requires an
+  execution model that preserves the test's synchronization-context and STA
+  requirements.
 - `TestRunCount` describes in-process retry only. A durable identity/ordinal
   across MTP orchestrator retries needs an explicit cross-component contract.
 - Actual SDK harness adoption, compatible package flow, release-branch proof,

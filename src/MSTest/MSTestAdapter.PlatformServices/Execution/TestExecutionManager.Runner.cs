@@ -94,7 +94,8 @@ internal partial class TestExecutionManager
             string? skipReason = null;
             if (_isRecycleRequested)
             {
-                skipReason = string.Format(CultureInfo.CurrentCulture, Resource.Execution_Test_NotRunAfterUnresponsive, unitTestElement.TestMethod.Name);
+                string unresponsiveTestName = Volatile.Read(ref _unresponsiveTestName) ?? unitTestElement.TestMethod.Name;
+                skipReason = string.Format(CultureInfo.CurrentCulture, Resource.Execution_Test_NotRunAfterUnresponsive, unresponsiveTestName);
             }
 
             if (skipReason is not null
@@ -155,6 +156,7 @@ internal partial class TestExecutionManager
             if (MSTestSettings.CurrentSettings.RecycleOnUnresponsiveTest && unitTestResult.Any(static r => r.IsUnresponsive))
             {
                 // The unresponsive body may still be running and mutating shared state, so stop starting tests in this process.
+                Interlocked.CompareExchange(ref _unresponsiveTestName, currentTest.TestMethod.Name, null);
                 _isRecycleRequested = true;
             }
 

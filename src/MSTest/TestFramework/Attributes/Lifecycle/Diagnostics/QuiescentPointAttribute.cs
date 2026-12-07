@@ -5,8 +5,8 @@ namespace Microsoft.VisualStudio.TestTools.UnitTesting;
 
 /// <summary>
 /// Marks a method that MSTest invokes at a quiescent point: after every <see cref="TestInterval"/> completed tests,
-/// the scheduler stops starting new tests, waits until every in-flight test of the assembly has completed, invokes the
-/// method, and then resumes scheduling.
+/// the scheduler stops admitting tests, waits until every admitted test and its class or assembly fixture work has
+/// completed, invokes the method, and then resumes scheduling.
 /// The method to which this attribute is applied must be public, static, non-generic, have a single parameter of type
 /// <see cref="TestContext"/>, and return void, a Task, or a ValueTask.
 /// </summary>

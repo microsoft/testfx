@@ -20,7 +20,11 @@ internal sealed class QuiescentPointGate
 {
     private readonly (MethodInfo Method, int TestInterval)[] _points;
     private readonly Func<TestContext> _contextFactory;
+#if NET9_0_OR_GREATER
     private readonly Lock _lock = new();
+#else
+    private readonly object _lock = new();
+#endif
     private readonly List<MethodInfo> _dueCallbacks = [];
     private TaskCompletionSource<object?>? _resumeSignal;
     private int _inFlight;
@@ -71,20 +75,26 @@ internal sealed class QuiescentPointGate
         }
     }
 
-    internal async Task ExitAsync(IAdapterMessageLogger messageLogger)
+    internal Task ExitAsync(IAdapterMessageLogger messageLogger)
+        => ExitAsync(messageLogger, testCompleted: true);
+
+    internal async Task ExitAsync(IAdapterMessageLogger messageLogger, bool testCompleted)
     {
         MethodInfo[] callbacks;
         TaskCompletionSource<object?> resumeSignal;
         lock (_lock)
         {
             _inFlight--;
-            _completed++;
-            foreach ((MethodInfo method, int interval) in _points)
+            if (testCompleted)
             {
-                // A callback that becomes due again while the gate drains still runs once per quiescent point.
-                if (_completed % interval == 0 && !_dueCallbacks.Contains(method))
+                _completed++;
+                foreach ((MethodInfo method, int interval) in _points)
                 {
-                    _dueCallbacks.Add(method);
+                    // A callback that becomes due again while the gate drains still runs once per quiescent point.
+                    if (_completed % interval == 0 && !_dueCallbacks.Contains(method))
+                    {
+                        _dueCallbacks.Add(method);
+                    }
                 }
             }
 
@@ -125,26 +135,53 @@ internal sealed class QuiescentPointGate
 
     private async Task InvokeCallbackAsync(MethodInfo callback, IAdapterMessageLogger messageLogger)
     {
-        TestContext? context = null;
+        TestContext context;
         try
         {
             context = _contextFactory();
-            Task? task = callback.GetInvokeResultAsync(null, context);
-            if (task is not null)
-            {
-                await task.ConfigureAwait(false);
-            }
         }
         catch (Exception ex)
         {
-            Exception realException = ex is TargetInvocationException { InnerException: { } inner } ? inner : ex;
-            messageLogger.SendMessage(
-                MessageLevel.Warning,
-                string.Format(CultureInfo.CurrentCulture, Resource.Execution_QuiescentPointFailed, $"{callback.DeclaringType?.FullName}.{callback.Name}", realException));
+            LogCallbackWarning(callback, ex, messageLogger);
+            return;
         }
-        finally
+
+        var disposableContext = context as IDisposable;
+        using (disposableContext)
         {
-            (context as IDisposable)?.Dispose();
+            // Reflection wraps synchronous callback failures, but source-generated invokers call directly.
+            bool usesSourceGeneratedInvoker =
+                PlatformServiceProvider.Instance.ReflectionOperations.GetTestMethodInvoker(callback) is not null;
+            Task? task;
+            try
+            {
+                task = callback.GetInvokeResultAsync(null, context);
+            }
+            catch (Exception ex) when (ex is TargetInvocationException || usesSourceGeneratedInvoker)
+            {
+                LogCallbackWarning(callback, ex, messageLogger);
+                return;
+            }
+
+            if (task is not null)
+            {
+                try
+                {
+                    await task.ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    LogCallbackWarning(callback, ex, messageLogger);
+                }
+            }
         }
+    }
+
+    private static void LogCallbackWarning(MethodInfo callback, Exception exception, IAdapterMessageLogger messageLogger)
+    {
+        Exception realException = exception is TargetInvocationException { InnerException: { } inner } ? inner : exception;
+        messageLogger.SendMessage(
+            MessageLevel.Warning,
+            string.Format(CultureInfo.CurrentCulture, Resource.Execution_QuiescentPointFailed, $"{callback.DeclaringType?.FullName}.{callback.Name}", realException));
     }
 }

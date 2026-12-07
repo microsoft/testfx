@@ -568,15 +568,34 @@ public class TestClassInfoTests : TestContainer
         _testClassInfo.ClassInitializeMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.ClassInitializeMethod))!;
         _testAssemblyInfo.FixtureScopeStartingHooks.Add(typeof(FixtureScopeHooks).GetMethod(nameof(FixtureScopeHooks.Throwing))!);
         var testContext = new Mock<TestContext>();
-        testContext.SetupGet(x => x.CancellationTokenSource).Returns(new CancellationTokenSource());
+        var cancellationTokenSource = new CancellationTokenSource();
+        testContext.SetupGet(x => x.CancellationTokenSource).Returns(cancellationTokenSource);
 
-        TestResult result = GetResultOrRunClassInitialize(testContext.Object);
+        try
+        {
+            TestResult result = GetResultOrRunClassInitialize(testContext.Object);
 
-        result.Outcome.Should().Be(UnitTestOutcome.Passed);
-        classInitCallCount.Should().Be(1);
-        testContext.Verify(
-            tc => tc.DisplayMessage(MessageLevel.Warning, It.Is<string>(m => m.Contains(nameof(FixtureScopeHooks.Throwing)) && m.Contains("hook failed"))),
-            Times.Once);
+            result.Outcome.Should().Be(UnitTestOutcome.Passed);
+            classInitCallCount.Should().Be(1);
+            testContext.Verify(
+                tc => tc.DisplayMessage(MessageLevel.Warning, It.Is<string>(m => m.Contains(nameof(FixtureScopeHooks.Throwing)) && m.Contains("hook failed"))),
+                Times.Once);
+        }
+        finally
+        {
+            cancellationTokenSource.Dispose();
+        }
+    }
+
+    public void FatalFixtureScopeHookExceptionIsNotSuppressed()
+    {
+        _testAssemblyInfo.FixtureScopeStartingHooks.Add(typeof(FixtureScopeHooks).GetMethod(nameof(FixtureScopeHooks.ThrowContextException))!);
+        var exception = new OutOfMemoryException("fatal hook failure");
+        var context = new FixtureScopeContext(FixtureScopeKind.ClassInitialize, "assembly", "class", Guid.NewGuid(), exception);
+
+        TargetInvocationException invocationException = new Action(() => TestAssemblyInfo.InvokeFixtureScopeHooksAsync(_testAssemblyInfo, true, FixtureScopeKind.ClassInitialize, "class", context.ScopeId, exception, _testContext).GetAwaiter().GetResult())
+            .Should().Throw<TargetInvocationException>().Which;
+        invocationException.InnerException.Should().BeOfType<OutOfMemoryException>().Which.Message.Should().Be("fatal hook failure");
     }
 
     public async Task ExecuteClassCleanupShouldInvokeFixtureScopeHooksAroundClassCleanup()
@@ -605,6 +624,8 @@ public class TestClassInfoTests : TestContainer
         public static void Completed(FixtureScopeContext context) => Recorded.Add(("completed", context));
 
         public static void Throwing(FixtureScopeContext context) => throw new InvalidOperationException("hook failed");
+
+        public static void ThrowContextException(FixtureScopeContext context) => throw context.Exception!;
     }
 
     #endregion

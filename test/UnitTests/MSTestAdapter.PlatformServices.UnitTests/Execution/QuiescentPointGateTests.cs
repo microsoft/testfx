@@ -51,7 +51,7 @@ public class QuiescentPointGateTests : TestContainer
         // The last in-flight test runs the callback and releases the scheduler.
         await gate.ExitAsync(_logger.Object);
         recorder.InvocationCount.Should().Be(1);
-        await blockedEnter.WaitAsync(TimeSpan.FromSeconds(30));
+        await WaitWithTimeoutAsync(blockedEnter, TimeSpan.FromSeconds(30));
         await gate.ExitAsync(_logger.Object);
 
         recorder.InvocationCount.Should().Be(2);
@@ -64,11 +64,42 @@ public class QuiescentPointGateTests : TestContainer
 
         await gate.EnterAsync();
         await gate.ExitAsync(_logger.Object);
-        await gate.EnterAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        await WaitWithTimeoutAsync(gate.EnterAsync(), TimeSpan.FromSeconds(30));
         await gate.ExitAsync(_logger.Object);
 
         recorder.InvocationCount.Should().Be(2);
         _logger.Verify(l => l.SendMessage(MessageLevel.Warning, It.Is<string>(m => m.Contains(nameof(CallbackRecorder.Callback)) && m.Contains("boom"))), Times.Exactly(2));
+    }
+
+    public async Task AsyncCallbackFailuresAreReportedAsWarningsAndSchedulingResumes()
+    {
+        var recorder = new CallbackRecorder { Exception = new InvalidOperationException("async boom") };
+        QuiescentPointGate gate = CreateGate(recorder, interval: 1, nameof(CallbackRecorder.AsyncCallback));
+
+        await gate.EnterAsync();
+        await gate.ExitAsync(_logger.Object);
+        await gate.EnterAsync();
+        await gate.ExitAsync(_logger.Object);
+
+        recorder.InvocationCount.Should().Be(2);
+        _logger.Verify(l => l.SendMessage(MessageLevel.Warning, It.Is<string>(m => m.Contains(nameof(CallbackRecorder.AsyncCallback)) && m.Contains("async boom"))), Times.Exactly(2));
+    }
+
+    public async Task CallbackContextIsDisposedAfterItsAsyncCallbackCompletes()
+    {
+        var recorder = new CallbackRecorder();
+        var context = new Mock<TestContext>();
+        bool isDisposed = false;
+        context.As<IDisposable>().Setup(value => value.Dispose()).Callback(() => isDisposed = true);
+        recorder.IsContextDisposed = () => isDisposed;
+        QuiescentPointGate gate = CreateGate(recorder, interval: 1, nameof(CallbackRecorder.AsyncCallback), () => context.Object);
+
+        await gate.EnterAsync();
+        await gate.ExitAsync(_logger.Object);
+
+        recorder.WasContextDisposedDuringCallback.Should().BeFalse();
+        isDisposed.Should().BeTrue();
+        context.As<IDisposable>().Verify(value => value.Dispose(), Times.Once);
     }
 
     public async Task ConcurrentTestsNeverRunWhileCallbackExecutes()
@@ -85,17 +116,19 @@ public class QuiescentPointGateTests : TestContainer
             }
         };
 
-        await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(async () =>
-        {
-            for (int i = 0; i < 25; i++)
+        await WaitWithTimeoutAsync(
+            Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(async () =>
             {
-                await gate.EnterAsync();
-                Interlocked.Increment(ref running);
-                await Task.Yield();
-                Interlocked.Decrement(ref running);
-                await gate.ExitAsync(_logger.Object);
-            }
-        }))).WaitAsync(TimeSpan.FromSeconds(60));
+                for (int i = 0; i < 25; i++)
+                {
+                    await gate.EnterAsync();
+                    Interlocked.Increment(ref running);
+                    await Task.Yield();
+                    Interlocked.Decrement(ref running);
+                    await gate.ExitAsync(_logger.Object);
+                }
+            }))),
+            TimeSpan.FromSeconds(60));
 
         gate.CompletedTests.Should().Be(200);
         overlaps.Should().Be(0);
@@ -105,12 +138,27 @@ public class QuiescentPointGateTests : TestContainer
         _logger.Verify(l => l.SendMessage(It.IsAny<MessageLevel>(), It.IsAny<string>()), Times.Never);
     }
 
-    private static QuiescentPointGate CreateGate(CallbackRecorder recorder, int interval)
+    private static QuiescentPointGate CreateGate(
+        CallbackRecorder recorder,
+        int interval,
+        string callbackName = nameof(CallbackRecorder.Callback),
+        Func<TestContext>? contextFactory = null)
     {
         CallbackRecorder.Current.Value = recorder;
         return new QuiescentPointGate(
-            [(typeof(CallbackRecorder).GetMethod(nameof(CallbackRecorder.Callback))!, interval)],
-            () => new Mock<TestContext>().Object);
+            [(typeof(CallbackRecorder).GetMethod(callbackName)!, interval)],
+            contextFactory ?? (() => new Mock<TestContext>().Object));
+    }
+
+    private static async Task WaitWithTimeoutAsync(Task task, TimeSpan timeout)
+    {
+        var timeoutTask = Task.Delay(timeout);
+        if (await Task.WhenAny(task, timeoutTask).ConfigureAwait(false) != task)
+        {
+            throw new TimeoutException($"The task did not complete within {timeout}.");
+        }
+
+        await task.ConfigureAwait(false);
     }
 
     public sealed class CallbackRecorder
@@ -125,11 +173,27 @@ public class QuiescentPointGateTests : TestContainer
 
         public Action? OnInvoke { get; set; }
 
+        public Func<bool>? IsContextDisposed { get; set; }
+
+        public bool WasContextDisposedDuringCallback { get; private set; }
+
         public static void Callback(TestContext context)
         {
             CallbackRecorder recorder = Current.Value!;
             Interlocked.Increment(ref recorder._invocationCount);
             recorder.OnInvoke?.Invoke();
+            if (recorder.Exception is not null)
+            {
+                throw recorder.Exception;
+            }
+        }
+
+        public static async Task AsyncCallback(TestContext context)
+        {
+            CallbackRecorder recorder = Current.Value!;
+            Interlocked.Increment(ref recorder._invocationCount);
+            await Task.Yield();
+            recorder.WasContextDisposedDuringCallback = recorder.IsContextDisposed?.Invoke() ?? false;
             if (recorder.Exception is not null)
             {
                 throw recorder.Exception;

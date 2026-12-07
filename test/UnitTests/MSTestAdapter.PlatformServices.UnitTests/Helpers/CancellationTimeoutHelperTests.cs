@@ -145,19 +145,34 @@ public class CancellationTimeoutHelperTests : TestContainer
 
     public async Task RunWithCooperativeCancellationAsyncWhenActionIgnoresCancellationPastGracePeriodReturnsUnresponsiveResult()
     {
+        const int WorkerCleanupTimeoutMilliseconds = 30_000;
         using CancellationTokenSource outerCancellationTokenSource = new();
         using CancellationTokenSource releaseAction = new();
+        var actionCompleted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         int failureFactoryInvocationCount = 0;
 
         string result = await CancellationTimeoutHelper.RunWithCooperativeCancellationAsync(
-            async _ =>
+            async timeoutTokenSource =>
             {
+                timeoutTokenSource.CancelAfter(Timeout.Infinite);
+                timeoutTokenSource.Cancel();
                 // Ignores the cooperative cancellation token on purpose.
-                await Task.Delay(Timeout.Infinite, releaseAction.Token).ContinueWith(_ => { }, TaskScheduler.Default);
+                try
+                {
+                    await Task.Delay(Timeout.Infinite, releaseAction.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (releaseAction.IsCancellationRequested)
+                {
+                }
+                finally
+                {
+                    actionCompleted.TrySetResult(true);
+                }
+
                 return "unexpected";
             },
             outerCancellationTokenSource,
-            timeout: 1,
+            timeout: 30_000,
             _ =>
             {
                 failureFactoryInvocationCount++;
@@ -167,9 +182,41 @@ public class CancellationTimeoutHelperTests : TestContainer
             unresponsiveFactory: () => "unresponsive");
 
         releaseAction.Cancel();
+        Task completed = actionCompleted.Task;
+        if (await Task.WhenAny(completed, Task.Delay(WorkerCleanupTimeoutMilliseconds)) != completed)
+        {
+            throw new TimeoutException("The released action did not finish.");
+        }
+
         result.Should().Be("unresponsive");
         failureFactoryInvocationCount.Should().Be(0);
         outerCancellationTokenSource.IsCancellationRequested.Should().BeTrue();
+    }
+
+    public async Task RunWithCooperativeCancellationAsyncWhenActionReturnsNormallyAfterDeadlineReturnsTimeoutFailure()
+    {
+        using CancellationTokenSource outerCancellationTokenSource = new();
+        bool? isTimeoutResult = null;
+
+        string result = await CancellationTimeoutHelper.RunWithCooperativeCancellationAsync(
+            timeoutTokenSource =>
+            {
+                timeoutTokenSource.CancelAfter(Timeout.Infinite);
+                timeoutTokenSource.Cancel();
+                return new SynchronizationContextPreservingTask<string>(Task.FromResult("passed"));
+            },
+            outerCancellationTokenSource,
+            timeout: 30_000,
+            isTimeout =>
+            {
+                isTimeoutResult = isTimeout;
+                return "failure";
+            },
+            gracePeriod: 30_000,
+            unresponsiveFactory: () => "unresponsive");
+
+        result.Should().Be("failure");
+        isTimeoutResult.Should().BeTrue();
     }
 
     public async Task RunWithCooperativeCancellationAsyncWhenActionObservesCancellationWithinGracePeriodReturnsTimeoutFailure()

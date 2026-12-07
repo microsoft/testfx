@@ -42,7 +42,8 @@ internal static class CancellationTimeoutHelper
             using (var deadlineOrCompletion = CancellationTokenSource.CreateLinkedTokenSource(timeoutTokenSource.Token, deadlineWaitCancellation.Token))
             {
                 var deadline = Task.Delay(Timeout.Infinite, deadlineOrCompletion.Token);
-                if (await Task.WhenAny(actionTask, deadline).ConfigureAwait(false) == actionTask)
+                await Task.WhenAny(actionTask, deadline).ConfigureAwait(false);
+                if (!timeoutTokenSource.IsCancellationRequested)
                 {
 #pragma warning disable VSTHRD103 // CancelAsync is not available on all supported target frameworks.
                     deadlineWaitCancellation.Cancel();
@@ -54,12 +55,14 @@ internal static class CancellationTimeoutHelper
             // The soft deadline fired: give the test a bounded grace period to observe cancellation instead of waiting forever.
             using var graceCancellation = new CancellationTokenSource();
             var grace = Task.Delay(gracePeriod, graceCancellation.Token);
-            if (await Task.WhenAny(actionTask, grace).ConfigureAwait(false) == actionTask)
+            await Task.WhenAny(actionTask, grace).ConfigureAwait(false);
+            if (actionTask.IsCompleted)
             {
 #pragma warning disable VSTHRD103 // CancelAsync is not available on all supported target frameworks.
                 graceCancellation.Cancel();
 #pragma warning restore VSTHRD103
-                return await actionTask.ConfigureAwait(false);
+                await actionTask.ConfigureAwait(false);
+                return failureFactory(true);
             }
 
             // Observe any later fault so it is not reported as an unobserved task exception.

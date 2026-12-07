@@ -20,12 +20,12 @@ internal sealed partial class UnitTestRunner
             return null;
         }
 
-        if (_quiescentPointGate is null)
+        if (Volatile.Read(ref _quiescentPointGate) is null)
         {
             Interlocked.CompareExchange(ref _quiescentPointGate, QuiescentPointGate.Create(assemblyInfo, lifecycleContextProperties, messageLogger), null);
         }
 
-        return _quiescentPointGate;
+        return Volatile.Read(ref _quiescentPointGate);
     }
 
     // Task cannot cross app domains.
@@ -91,9 +91,17 @@ internal sealed partial class UnitTestRunner
             throw new ArgumentNullException(nameof(unitTestElement));
         }
 
+        QuiescentPointGate? quiescentGate = Volatile.Read(ref _quiescentPointGate);
+        bool quiescentGateEntered = false;
         ITestContext? testContextForTestExecution = null;
         try
         {
+            if (quiescentGate is not null)
+            {
+                await quiescentGate.EnterAsync().ConfigureAwait(false);
+                quiescentGateEntered = true;
+            }
+
             testContextForTestExecution = PlatformServiceProvider.Instance.GetTestContext(unitTestElement.TestMethod, null, testContextProperties, messageLogger, UnitTestOutcome.InProgress);
             return await FinishTestThatDidNotRunAsync(
                 unitTestElement.TestMethod,
@@ -104,7 +112,17 @@ internal sealed partial class UnitTestRunner
         }
         finally
         {
-            (testContextForTestExecution as IDisposable)?.Dispose();
+            try
+            {
+                (testContextForTestExecution as IDisposable)?.Dispose();
+            }
+            finally
+            {
+                if (quiescentGateEntered)
+                {
+                    await quiescentGate!.ExitAsync(messageLogger, testCompleted: false).ConfigureAwait(false);
+                }
+            }
         }
     }
 
@@ -143,9 +161,18 @@ internal sealed partial class UnitTestRunner
         ITestContext? testContextForClassInit = null;
         ITestContext? testContextForClassCleanup = null;
         ITestContext? testContextForAssemblyCleanup = null;
+        QuiescentPointGate? quiescentGate = Volatile.Read(ref _quiescentPointGate);
+        bool quiescentGateEntered = false;
+        bool testExecutionCompleted = false;
 
         try
         {
+            if (quiescentGate is not null)
+            {
+                await quiescentGate.EnterAsync().ConfigureAwait(false);
+                quiescentGateEntered = true;
+            }
+
             testContextForTestExecution = PlatformServiceProvider.Instance.GetTestContext(testMethod, null, testContextProperties, messageLogger, UnitTestOutcome.InProgress);
 
             // Apply user-supplied [TestFilterProvider] filter BEFORE loading the test type, BEFORE
@@ -155,16 +182,32 @@ internal sealed partial class UnitTestRunner
             TestResult[]? filterResult = ApplyTestFilter(unitTestElement);
             if (filterResult is not null)
             {
-                return await FinishTestThatDidNotRunAsync(
+                TestResult[] filteredResults = await FinishTestThatDidNotRunAsync(
                     testMethod,
                     lifecycleContextProperties,
                     messageLogger,
                     filterResult,
                     testContextForTestExecution).ConfigureAwait(false);
+                if (quiescentGateEntered)
+                {
+                    quiescentGateEntered = false;
+                    await quiescentGate!.ExitAsync(messageLogger, testCompleted: false).ConfigureAwait(false);
+                }
+
+                return filteredResults;
             }
 
             // Get the testMethod
             TestMethodInfo? testMethodInfo = _typeCache.GetTestMethodInfo(testMethod);
+            if (testMethodInfo is not null)
+            {
+                quiescentGate ??= GetQuiescentPointGate(testMethodInfo.Parent.Parent, lifecycleContextProperties, messageLogger);
+                if (quiescentGate is not null && !quiescentGateEntered)
+                {
+                    await quiescentGate.EnterAsync().ConfigureAwait(false);
+                    quiescentGateEntered = true;
+                }
+            }
 
             TestResult[] result;
             if (!IsTestMethodRunnable(testMethod, testMethodInfo, out TestResult[]? notRunnableResult))
@@ -256,31 +299,18 @@ internal sealed partial class UnitTestRunner
                             testMethod,
                             testContextForTestExecution,
                             unitTestElement.ExecutionActivityLease);
-                        QuiescentPointGate? quiescentGate = GetQuiescentPointGate(assemblyInfo, lifecycleContextProperties, messageLogger);
-                        if (quiescentGate is not null)
+                        testExecutionCompleted = true;
+                        result = await testMethodRunner.ExecuteAsync(classInitializeResult.LogOutput, classInitializeResult.LogError, classInitializeResult.DebugTrace, classInitializeResult.TestContextMessages).ConfigureAwait(false);
+                        if (retryAttribute is not null
+                            && !(MSTestSettings.CurrentSettings.RecycleOnUnresponsiveTest && result.Any(static r => r.IsUnresponsive))
+                            && !RetryBaseAttribute.IsAcceptableResultForRetry(result))
                         {
-                            await quiescentGate.EnterAsync().ConfigureAwait(false);
-                        }
+                            RetryResult retryResult = await retryAttribute.ExecuteAsync(
+                                new RetryContext(
+                                    async () => await testMethodRunner.ExecuteAsync(classInitializeResult.LogOutput, classInitializeResult.LogError, classInitializeResult.DebugTrace, classInitializeResult.TestContextMessages).ConfigureAwait(false),
+                                    result)).ConfigureAwait(false);
 
-                        try
-                        {
-                            result = await testMethodRunner.ExecuteAsync(classInitializeResult.LogOutput, classInitializeResult.LogError, classInitializeResult.DebugTrace, classInitializeResult.TestContextMessages).ConfigureAwait(false);
-                            if (retryAttribute is not null && !RetryBaseAttribute.IsAcceptableResultForRetry(result))
-                            {
-                                RetryResult retryResult = await retryAttribute.ExecuteAsync(
-                                    new RetryContext(
-                                        async () => await testMethodRunner.ExecuteAsync(classInitializeResult.LogOutput, classInitializeResult.LogError, classInitializeResult.DebugTrace, classInitializeResult.TestContextMessages).ConfigureAwait(false),
-                                        result)).ConfigureAwait(false);
-
-                                result = CombineRetryAttempts(result, retryResult);
-                            }
-                        }
-                        finally
-                        {
-                            if (quiescentGate is not null)
-                            {
-                                await quiescentGate.ExitAsync(messageLogger).ConfigureAwait(false);
-                            }
+                            result = CombineRetryAttempts(result, retryResult);
                         }
 
                         // Only the combined results identify which attempts cannot be superseded.
@@ -347,10 +377,22 @@ internal sealed partial class UnitTestRunner
                 }
             }
 
+            if (quiescentGateEntered)
+            {
+                quiescentGateEntered = false;
+                await quiescentGate!.ExitAsync(messageLogger, testExecutionCompleted).ConfigureAwait(false);
+            }
+
             return result;
         }
         catch (Exception ex)
         {
+            if (quiescentGateEntered)
+            {
+                quiescentGateEntered = false;
+                await quiescentGate!.ExitAsync(messageLogger, testExecutionCompleted).ConfigureAwait(false);
+            }
+
             // Catch any exception thrown while inspecting the test method and return failure.
             return
             [

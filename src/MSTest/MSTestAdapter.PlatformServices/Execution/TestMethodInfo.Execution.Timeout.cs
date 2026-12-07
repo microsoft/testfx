@@ -138,22 +138,6 @@ internal partial class TestMethodInfo
             }
 #pragma warning restore VSTHRD103 // Call async methods when in an async method
 
-            int gracePeriod = MSTestSettings.CurrentSettings.TestTimeoutGracePeriod;
-            if (isTimeout && gracePeriod > 0 && !executionCompletion.Task.IsCompleted)
-            {
-                // Bound how long a timed-out test may ignore cancellation before it is classified as unresponsive.
-                using var graceCancellation = new CancellationTokenSource();
-                await Task.WhenAny(executionCompletion.Task, Task.Delay(gracePeriod, graceCancellation.Token)).ConfigureAwait(false);
-#pragma warning disable VSTHRD103 // CancelAsync is not available on all supported target frameworks.
-                graceCancellation.Cancel();
-#pragma warning restore VSTHRD103 // CancelAsync is not available on all supported target frameworks.
-                if (!executionCompletion.Task.IsCompleted)
-                {
-                    // Cleanup cannot safely run while the unresponsive body still owns the instance; the worker runs it if it ever unwinds.
-                    return CreateUnresponsiveResult();
-                }
-            }
-
             TestResult timeoutResult = new() { Outcome = UnitTestOutcome.Timeout, TestFailureException = new TestFailedException(UnitTestOutcome.Timeout, errorMessage) };
             CancellationTokenSource? cleanupTimeoutSource = isTimeout ? null : timeoutTokenSource;
             bool cleanupCompleted = false;

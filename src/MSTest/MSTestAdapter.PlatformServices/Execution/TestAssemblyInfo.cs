@@ -290,7 +290,7 @@ internal sealed class TestAssemblyInfo
                     await task.ConfigureAwait(false);
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!IsFatalException(ex))
             {
                 string message = string.Format(CultureInfo.CurrentCulture, Resource.Execution_FixtureScopeHookFailed, $"{hook.DeclaringType?.FullName}.{hook.Name}", ex.GetRealException());
                 if (PlatformServiceProvider.Instance.AdapterTraceLogger.IsWarningEnabled)
@@ -301,6 +301,20 @@ internal sealed class TestAssemblyInfo
                 testContext.DisplayMessage(MessageLevel.Warning, message);
             }
         }
+    }
+
+    private static bool IsFatalException(Exception exception)
+    {
+        Exception realException = exception.GetRealException();
+        return realException is AggregateException aggregateException
+            ? aggregateException.Flatten().InnerExceptions.Any(IsFatalException)
+            : realException is OutOfMemoryException
+                or StackOverflowException
+                or AccessViolationException
+                or AppDomainUnloadedException
+                or BadImageFormatException
+                or CannotUnloadAppDomainException
+                or ThreadAbortException;
     }
 
     private static TestFailedException GetTestFailedExceptionFromAssemblyInitializeException(Exception ex, MethodInfo assemblyInitializeMethod)
