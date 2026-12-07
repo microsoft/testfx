@@ -54,21 +54,30 @@ on refresh and remove its exception once upstream carries the correction.
 These excluded files are not checked by `gh copilot-curate verify`; that check
 still verifies the remaining imported files. They do not fork the grading rubric.
 
-The installation also excludes
-[Find-UntestedSources.cs](find-untested-sources/scripts/Find-UntestedSources.cs).
-It matches upstream commit `0608d8924cd3173411e36650a7a01b4063e1f55a` except
-for the UTF-8 BOM required by `.editorconfig`.
+The installation also excludes the `find-untested-sources` helper scripts:
 
-This helper is repository-owned, not checked by `gh copilot-curate verify`.
-Compare it explicitly when refreshing upstream and preserve its C# encoding.
-The manifest's include list keeps updates from overwriting it.
+- [Find-UntestedSources.cs](find-untested-sources/scripts/Find-UntestedSources.cs)
+  (entry point and pipeline)
+- [Find-UntestedSources.Discovery.cs](find-untested-sources/scripts/Find-UntestedSources.Discovery.cs)
+  (file enumeration and test-project classification)
+- [Find-UntestedSources.Analysis.cs](find-untested-sources/scripts/Find-UntestedSources.Analysis.cs)
+  (source indexing and test-file scanning)
 
-The helper remains a single 508-line file to preserve its file-based invocation
-on SDKs that support file-based apps. Splitting it with
+Upstream commit `0608d8924cd3173411e36650a7a01b4063e1f55a` ships one 508-line
+file. This repository splits it with
 [`#:include`](https://learn.microsoft.com/dotnet/core/sdk/file-based-apps#include)
-would require .NET SDK 10.0.300 or later, excluding earlier .NET 10 SDKs that
-can run the current file. A project-based split would instead change the
-documented invocation. Revisit the split if that compatibility requirement changes.
+to keep each file under 300 lines. The logic is moved verbatim into
+`partial class Program` members, and the JSON output is unchanged, including
+with `--top N`. The entry point also starts with `#!/usr/bin/env dotnet` because
+multi-file apps report CA2266 without it, and every file keeps the UTF-8 BOM
+required by `.editorconfig`. The documented `dotnet run Find-UntestedSources.cs`
+invocation is unchanged. `#:include` requires .NET SDK 10.0.300 or later, which
+the skill's SDK 11 prerequisite already covers.
+
+These helpers are repository-owned, not checked by `gh copilot-curate verify`.
+On refresh, compare upstream's single file with all three files and port any
+upstream changes into the split layout. Preserve the C# encoding. The manifest's
+include list keeps updates from overwriting them.
 
 In this checkout, the documented command currently fails with `NU1008` because
 the file app inherits central package management while specifying a package
