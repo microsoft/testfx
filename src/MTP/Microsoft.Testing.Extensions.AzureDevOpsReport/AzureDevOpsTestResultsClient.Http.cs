@@ -62,28 +62,25 @@ internal sealed partial class AzureDevOpsTestResultsClient
     [UnconditionalSuppressMessage("ReflectionAnalysis", "IL2026", Justification = "Response types are internal, fixed, and controlled by this extension.")]
     [UnconditionalSuppressMessage("Aot", "IL3050", Justification = "Response types are internal, fixed, and controlled by this extension.")]
     private async Task<TResponse> SendAsync<TResponse>(HttpRequestMessage request, CancellationToken cancellationToken)
-    {
-        using var requestTimeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        requestTimeoutSource.CancelAfter(RequestTimeout);
-
-        using HttpResponseMessage response = await SendCoreAsync(request, requestTimeoutSource.Token, cancellationToken, AttemptTimeout).ConfigureAwait(false);
-        string payload = await ReadAsStringAsync(response.Content, requestTimeoutSource.Token).ConfigureAwait(false);
-        TResponse? deserialized = JsonSerializer.Deserialize<TResponse>(payload, JsonSerializerOptions);
-        return deserialized ?? throw new InvalidOperationException(AzureDevOpsResources.AzureDevOpsLivePublishingInvalidResponse);
-    }
+        => await SendWithRequestTimeoutAsync(request, cancellationToken, RequestTimeout, AttemptTimeout, async (response, token) =>
+        {
+            string payload = await ReadAsStringAsync(response.Content, token).ConfigureAwait(false);
+            TResponse? deserialized = JsonSerializer.Deserialize<TResponse>(payload, JsonSerializerOptions);
+            return deserialized ?? throw new InvalidOperationException(AzureDevOpsResources.AzureDevOpsLivePublishingInvalidResponse);
+        }).ConfigureAwait(false);
 
     private async Task SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-    {
-        using var requestTimeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        requestTimeoutSource.CancelAfter(RequestTimeout);
-        using HttpResponseMessage ignoredResponse = await SendCoreAsync(request, requestTimeoutSource.Token, cancellationToken, AttemptTimeout).ConfigureAwait(false);
-    }
+        => await SendWithRequestTimeoutAsync(request, cancellationToken, RequestTimeout, AttemptTimeout, static (_, _) => Task.FromResult(true)).ConfigureAwait(false);
 
     private async Task SendAsync(HttpRequestMessage request, CancellationToken cancellationToken, TimeSpan requestTimeout)
+        => await SendWithRequestTimeoutAsync(request, cancellationToken, requestTimeout, requestTimeout, static (_, _) => Task.FromResult(true)).ConfigureAwait(false);
+
+    private async Task<T> SendWithRequestTimeoutAsync<T>(HttpRequestMessage request, CancellationToken cancellationToken, TimeSpan requestTimeout, TimeSpan attemptTimeout, Func<HttpResponseMessage, CancellationToken, Task<T>> readResponseAsync, bool throwOnUnexpectedContentType = true)
     {
         using var requestTimeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         requestTimeoutSource.CancelAfter(requestTimeout);
-        using HttpResponseMessage ignoredResponse = await SendCoreAsync(request, requestTimeoutSource.Token, cancellationToken, requestTimeout).ConfigureAwait(false);
+        using HttpResponseMessage response = await SendCoreAsync(request, requestTimeoutSource.Token, cancellationToken, attemptTimeout, throwOnUnexpectedContentType).ConfigureAwait(false);
+        return await readResponseAsync(response, requestTimeoutSource.Token).ConfigureAwait(false);
     }
 
     private async Task<HttpResponseMessage> SendCoreAsync(HttpRequestMessage request, CancellationToken requestCancellationToken, CancellationToken userCancellationToken, TimeSpan attemptTimeout, bool throwOnUnexpectedContentType = true)
