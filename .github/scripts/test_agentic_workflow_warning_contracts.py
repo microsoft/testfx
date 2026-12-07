@@ -503,6 +503,20 @@ fi
 
 
 class CompiledWarningContractTests(unittest.TestCase):
+    def test_malicious_scan_has_full_credential_free_trigger_history(self) -> None:
+        frontmatter, body = authored("malicious-code-scan.md")
+        self.assertEqual(0, frontmatter.get("checkout", {}).get("fetch-depth"))
+        self.assertIn('test "$(git rev-parse --is-shallow-repository)" = false', body)
+        self.assertNotIn("git fetch --unshallow ||", body)
+
+        workflow = compiled("malicious-code-scan.lock.yml")
+        checkout = next(
+            step for step in checkout_steps(workflow["jobs"]["agent"])
+            if step["name"] == "Checkout repository (gh-aw default)"
+        )
+        self.assertEqual(0, checkout["with"]["fetch-depth"])
+        self.assertFalse(checkout["with"]["persist-credentials"])
+
     def assert_noop_detection_gate(self, name: str, source_name: str | None = None) -> None:
         source, _ = authored(source_name or name + ".md")
         jobs = compiled(name + ".lock.yml")["jobs"]
