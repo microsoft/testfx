@@ -1,7 +1,7 @@
 # Efficiency Improver — Persistent Memory for microsoft/testfx
 
 ## Last Updated
-2026-12-06 UTC. Latest run details and round-robin state: `current-run.json`.
+2026-12-07 UTC. Latest run details and round-robin state: `current-run.json`. Tasks 1/3 completed; Task 7 blocked by filtered tracker reads. #12751 confirmed merged. Actual TRX idle-wait configuration probe: median default/infinite CPU 12.592/1.208 ms per 15 s, allocations 7200/960 B; small absolute cost, LOW priority, no production change or energy claim. Builds/format passed; 30 lifecycle and 7 comparator tests passed; one Dry benchmark executed.
 
 ## Round-Robin Schedule
 
