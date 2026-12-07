@@ -103,9 +103,12 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzer : Diag
                 return;
             }
 
-            // MSTEST0049 already reports a call that can receive the token at a more precise location, with a code fix.
+            // Defer to MSTEST0049 only when its diagnostic is not suppressed at this call.
             if (operation is IInvocationOperation invocation
-                && FlowTestContextCancellationTokenAnalyzer.GetUnflowedCancellationTokenParameter(invocation, cancellationTokenSymbol, linqExpressionType) is not null)
+                && FlowTestContextCancellationTokenAnalyzer.GetUnflowedCancellationTokenParameter(invocation, cancellationTokenSymbol, linqExpressionType) is not null
+                && CompilationWithAnalyzers.GetEffectiveDiagnostics(
+                    [invocation.Syntax.CreateDiagnostic(FlowTestContextCancellationTokenAnalyzer.FlowTestContextCancellationTokenRule)],
+                    context.Compilation).Any(diagnostic => !diagnostic.IsSuppressed))
             {
                 return;
             }
@@ -211,11 +214,27 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzer : Diag
             => operation switch
             {
                 // Handing the TestContext to a helper lets the helper observe its token.
-                IArgumentOperation { Value.Type: { } argumentType } when argumentType.Inherits(_testContextSymbol) => true,
+                IArgumentOperation { Value: { Type: { } argumentType } argumentValue }
+                    when argumentType.Inherits(_testContextSymbol)
+                        && (!argumentValue.ConstantValue.HasValue || argumentValue.ConstantValue.Value is not null)
+                        && !IsInsideNameOf(operation) => true,
                 ILocalReferenceOperation or IParameterReferenceOperation or IMemberReferenceOperation or IInvocationOperation
-                    when IsTokenType(operation.Type) => CarriesTestToken(operation),
+                    when IsTokenType(operation.Type) && !IsInsideNameOf(operation) => CarriesTestToken(operation),
                 _ => false,
             };
+
+        private static bool IsInsideNameOf(IOperation operation)
+        {
+            for (IOperation? parent = operation.Parent; parent is not null; parent = parent.Parent)
+            {
+                if (parent is INameOfOperation)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
 
         private bool IsTokenType(ITypeSymbol? type)
             => type is not null
@@ -235,10 +254,13 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzer : Diag
                 ILocalReferenceOperation localReference
                     => !IsTokenType(localReference.Type) || _localsCarryingTestToken.Contains(localReference.Local),
 
-                // MSTest supplies the test token to a trailing CancellationToken parameter of the test method.
+                // MSTest can inject the test token into an omitted trailing by-value CancellationToken parameter.
                 IParameterReferenceOperation parameterReference
                     => !IsTokenType(parameterReference.Type)
-                        || SymbolEqualityComparer.Default.Equals(parameterReference.Parameter.ContainingSymbol, _method),
+                        || (SymbolEqualityComparer.Default.Equals(parameterReference.Type, _cancellationTokenSymbol)
+                            && SymbolEqualityComparer.Default.Equals(parameterReference.Parameter.ContainingSymbol, _method)
+                            && parameterReference.Parameter.Ordinal == _method.Parameters.Length - 1
+                            && parameterReference.Parameter.RefKind == RefKind.None),
 
                 // CancellationToken.None is never canceled.
                 IPropertyReferenceOperation { Property: { IsStatic: true, Name: "None" } property }

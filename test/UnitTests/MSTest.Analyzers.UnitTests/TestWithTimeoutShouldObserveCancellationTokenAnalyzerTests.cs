@@ -2,8 +2,12 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Testing;
 
+using FlowVerifyCS = MSTest.Analyzers.Test.CSharpCodeFixVerifier<
+    MSTest.Analyzers.FlowTestContextCancellationTokenAnalyzer,
+    MSTest.Analyzers.FlowTestContextCancellationTokenFixer>;
 using VerifyCS = MSTest.Analyzers.Test.CSharpCodeFixVerifier<
     MSTest.Analyzers.TestWithTimeoutShouldObserveCancellationTokenAnalyzer,
     Microsoft.CodeAnalysis.Testing.EmptyCodeFixProvider>;
@@ -134,6 +138,111 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests
     }
 
     [TestMethod]
+    public async Task Timeout_NonTrailingDataToken_Reports()
+    {
+        string code = """
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [DynamicData(nameof(Rows))]
+                [Timeout(1000)]
+                public async Task {|#0:UsesDataToken|}(CancellationToken dataToken, int value)
+                    => await Task.Delay(5000, dataToken);
+
+                public static IEnumerable<object[]> Rows => new[] { new object[] { CancellationToken.None, 1 } };
+            }
+            """;
+
+        var test = new TestWithBothAnalyzers { TestCode = code };
+        test.ExpectedDiagnostics.Add(Diagnostic("UsesDataToken"));
+        await test.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task Timeout_TokenSourceParameter_Reports()
+    {
+        string code = """
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [DynamicData(nameof(Rows))]
+                [Timeout(1000)]
+                public async Task {|#0:UsesDataSource|}(CancellationTokenSource source)
+                    => await Task.Delay(5000, source.Token);
+
+                public static IEnumerable<object[]> Rows => new[] { new object[] { new CancellationTokenSource() } };
+            }
+            """;
+
+        var test = new TestWithBothAnalyzers { TestCode = code };
+        test.ExpectedDiagnostics.Add(Diagnostic("UsesDataSource"));
+        await test.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task Timeout_NullTestContextPassedToHelper_Reports()
+    {
+        string code = """
+            using System.Threading;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [Timeout(1000)]
+                public void {|#0:PassesNullContext|}() => Helper(null!);
+
+                private static void Helper(TestContext context) => Thread.Sleep(5000);
+            }
+            """;
+
+        var test = new TestWithBothAnalyzers { TestCode = code };
+        test.ExpectedDiagnostics.Add(Diagnostic("PassesNullContext"));
+        await test.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task Timeout_TokenOnlyMentionedInNameof_Reports()
+    {
+        string code = """
+            using System;
+            using System.Threading;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestMethod]
+                [Timeout(1000)]
+                public void {|#0:LogsTokenName|}()
+                {
+                    Console.WriteLine(nameof(TestContext.CancellationToken));
+                    Thread.Sleep(5000);
+                }
+            }
+            """;
+
+        var test = new TestWithBothAnalyzers { TestCode = code };
+        test.ExpectedDiagnostics.Add(Diagnostic("LogsTokenName"));
+        await test.RunAsync();
+    }
+
+    [TestMethod]
     [DataRow("await Task.Delay(5000);", DisplayName = "OverloadWithToken")]
     [DataRow("Thread.Sleep(10); await Task.Delay(5000);", DisplayName = "UnobservableCallAlongsideOverloadWithToken")]
     [DataRow("await WaitAsync();", DisplayName = "OptionalTokenParameter")]
@@ -160,6 +269,310 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests
             """;
 
         await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
+    [TestMethod]
+    [DataRow("[Timeout(1000)]", DisplayName = "NonCooperativeTimeout")]
+    [DataRow("[Timeout(1000, CooperativeCancellation = true)]", DisplayName = "CooperativeTimeout")]
+    [DataRow("[Timeout(1000, CooperativeCancellation = false)]", DisplayName = "ExplicitlyNonCooperativeTimeout")]
+    public async Task Interaction_UnflowedOverload_OnlyFlowRuleReportsAndFixClearsBoth(string timeout)
+    {
+        string code = $$"""
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestMethod]
+                {{timeout}}
+                public async Task Waits() => await {|#0:Task.Delay(5000)|};
+            }
+            """;
+
+        string fixedCode = $$"""
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestMethod]
+                {{timeout}}
+                public async Task Waits() => await Task.Delay(5000, TestContext.CancellationToken);
+            }
+            """;
+
+        var test = new TestWithBothAnalyzers { TestCode = code, FixedCode = fixedCode };
+        test.ExpectedDiagnostics.Add(FlowDiagnostic(0));
+        await test.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task Interaction_GlobalTimeout_ReportsApplicableRulePerMethod()
+    {
+        string code = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestMethod]
+                public async Task HasOptionalToken() => await {|#0:WaitAsync()|};
+
+                [TestMethod]
+                public void {|#1:Blocks|}() => Thread.Sleep(5000);
+
+                [TestMethod]
+                public async Task ObservesToken() => await Task.Delay(5000, TestContext.CancellationToken);
+
+                private static Task WaitAsync(CancellationToken token = default) => Task.Delay(5000, token);
+            }
+            """;
+
+        var test = new TestWithBothAnalyzers { TestCode = code };
+        test.TestState.AnalyzerConfigFiles.Add(("/.globalconfig", """
+            is_global = true
+            mstest_test_timeout = 1000
+            """));
+        test.ExpectedDiagnostics.Add(FlowDiagnostic(0));
+        test.ExpectedDiagnostics.Add(Diagnostic("Blocks", 1));
+        await test.RunAsync();
+    }
+
+    [TestMethod]
+    [DataRow("CancellationToken.None", DisplayName = "None")]
+    [DataRow("default(CancellationToken)", DisplayName = "Default")]
+    [DataRow("new CancellationTokenSource(100).Token", DisplayName = "UnrelatedSource")]
+    public async Task Interaction_ExplicitUnrelatedToken_OnlyTimeoutRuleReports(string token)
+    {
+        string code = $$"""
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestMethod]
+                [Timeout(1000)]
+                public async Task {|#0:IgnoresTestToken|}() => await Task.Delay(5000, {{token}});
+            }
+            """;
+
+        var test = new TestWithBothAnalyzers { TestCode = code };
+        test.ExpectedDiagnostics.Add(Diagnostic("IgnoresTestToken"));
+        await test.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task Interaction_ObservedTokenAndUnflowedCalls_OnlyFlowRuleReportsEachCall()
+    {
+        string code = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestMethod]
+                [Timeout(1000)]
+                public async Task Waits()
+                {
+                    await Task.Delay(5000, TestContext.CancellationToken);
+                    await {|#0:Task.Delay(5000)|};
+                    await {|#1:WaitAsync()|};
+                }
+
+                private static Task WaitAsync(CancellationToken token = default) => Task.Delay(5000, token);
+            }
+            """;
+
+        var test = new TestWithBothAnalyzers { TestCode = code };
+        test.ExpectedDiagnostics.Add(FlowDiagnostic(0));
+        test.ExpectedDiagnostics.Add(FlowDiagnostic(1));
+        await test.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task Interaction_NoTimeout_OnlyFlowRuleReports()
+    {
+        string code = """
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestMethod]
+                public async Task Waits() => await {|#0:Task.Delay(5000)|};
+            }
+            """;
+
+        var test = new TestWithBothAnalyzers { TestCode = code };
+        test.ExpectedDiagnostics.Add(FlowDiagnostic(0));
+        await test.RunAsync();
+    }
+
+    [TestMethod]
+    [DataRow("Func<Task> wait = () => {|#0:Task.Delay(5000)|}; await wait();", DisplayName = "Lambda")]
+    [DataRow("Task Wait() => {|#0:Task.Delay(5000)|}; await Wait();", DisplayName = "LocalFunction")]
+    [DataRow("Func<Task> wait = static () => {|#0:Task.Delay(5000)|}; await wait();", DisplayName = "StaticLambda")]
+    [DataRow("static Task Wait() => {|#0:Task.Delay(5000)|}; await Wait();", DisplayName = "StaticLocalFunction")]
+    public async Task Interaction_NestedUnflowedCall_OnlyFlowRuleReports(string body)
+    {
+        string code = $$"""
+            using System;
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [Timeout(1000)]
+                public async Task Waits()
+                {
+                    {{body}}
+                }
+            }
+            """;
+
+        var test = new TestWithBothAnalyzers { TestCode = code };
+        test.ExpectedDiagnostics.Add(FlowDiagnostic(0));
+        await test.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task Interaction_TimeoutRuleDisabled_FlowRuleStillReports()
+    {
+        string code = """
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestMethod]
+                [Timeout(1000)]
+                public async Task Waits() => await {|#0:Task.Delay(5000)|};
+            }
+            """;
+
+        var test = new TestWithBothAnalyzers { TestCode = code };
+        test.TestState.AnalyzerConfigFiles.Add(("/.globalconfig", """
+            is_global = true
+            dotnet_diagnostic.MSTEST0094.severity = none
+            """));
+        test.ExpectedDiagnostics.Add(FlowDiagnostic(0));
+        await test.RunAsync();
+    }
+
+    [TestMethod]
+    [DataRow("/.globalconfig", "is_global = true", "dotnet_diagnostic.MSTEST0049.severity = none", "", "", DisplayName = "GlobalAnalyzerConfig")]
+    [DataRow("/.editorconfig", "[*.cs]", "dotnet_diagnostic.MSTEST0049.severity = none", "", "", DisplayName = "FileAnalyzerConfig")]
+    [DataRow("/.globalconfig", "is_global = true", "", "#pragma warning disable MSTEST0049", "#pragma warning restore MSTEST0049", DisplayName = "Pragma")]
+    public async Task Interaction_FlowRuleSuppressed_TimeoutRuleReports(string path, string header, string config, string disable, string restore)
+    {
+        string code = $$"""
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestMethod]
+                [Timeout(1000)]
+                public async Task {|#0:Waits|}()
+                {
+            {{disable}}
+                    await Task.Delay(5000);
+            {{restore}}
+                }
+            }
+            """;
+
+        var test = new TestWithBothAnalyzers { TestCode = code };
+        test.TestState.AnalyzerConfigFiles.Add((path, $"""
+            {header}
+            {config}
+            """));
+        test.ExpectedDiagnostics.Add(Diagnostic("Waits"));
+        await test.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task Interaction_OneSuppressedAndOneUnflowedCall_OnlyFlowRuleReports()
+    {
+        string code = """
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestMethod]
+                [Timeout(1000)]
+                public async Task Waits()
+                {
+            #pragma warning disable MSTEST0049
+                    await Task.Delay(5000);
+            #pragma warning restore MSTEST0049
+                    await {|#0:Task.Delay(5000)|};
+                }
+            }
+            """;
+
+        var test = new TestWithBothAnalyzers { TestCode = code };
+        test.ExpectedDiagnostics.Add(FlowDiagnostic(0));
+        await test.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task Interaction_FlowRuleSuppressedByAttribute_TimeoutRuleReports()
+    {
+        string code = """
+            #define CODE_ANALYSIS
+            using System.Diagnostics.CodeAnalysis;
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestMethod]
+                [Timeout(1000)]
+                [SuppressMessage("Usage", "MSTEST0049")]
+                public async Task {|#0:Waits|}() => await Task.Delay(5000);
+            }
+            """;
+
+        var test = new TestWithBothAnalyzers { TestCode = code };
+        test.ExpectedDiagnostics.Add(Diagnostic("Waits"));
+        await test.RunAsync();
     }
 
     [TestMethod]
@@ -264,8 +677,31 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests
         await test.RunAsync();
     }
 
-    private static DiagnosticResult Diagnostic(string methodName)
+    private static DiagnosticResult Diagnostic(string methodName, int location = 0)
         => new DiagnosticResult("MSTEST0094", DiagnosticSeverity.Info)
-            .WithLocation(0)
+            .WithLocation(location)
             .WithMessage($"Test method '{methodName}' has a timeout but never observes the test cancellation token");
+
+    private static DiagnosticResult FlowDiagnostic(int location)
+        => new DiagnosticResult("MSTEST0049", DiagnosticSeverity.Info)
+            .WithLocation(location);
+
+    private sealed class TestWithBothAnalyzers : FlowVerifyCS.Test
+    {
+        public TestWithBothAnalyzers()
+        {
+            // Suppressing MSTEST0049 can intentionally cause MSTEST0094 to appear instead.
+            TestBehaviors |= TestBehaviors.SkipSuppressionCheck;
+        }
+
+        protected override IEnumerable<DiagnosticAnalyzer> GetDiagnosticAnalyzers()
+        {
+            foreach (DiagnosticAnalyzer analyzer in base.GetDiagnosticAnalyzers())
+            {
+                yield return analyzer;
+            }
+
+            yield return new TestWithTimeoutShouldObserveCancellationTokenAnalyzer();
+        }
+    }
 }

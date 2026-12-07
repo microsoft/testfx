@@ -486,6 +486,169 @@ public sealed class AnalyzersTests : AcceptanceTestBase<NopAssetFixture>
     }
 
     [TestMethod]
+    [DataRow("Attribute", DisplayName = "AttributeTimeout")]
+    [DataRow("AnalyzerConfig", DisplayName = "GlobalAnalyzerConfig")]
+    [DataRow("MSBuildProperty", DisplayName = "GlobalMSBuildProperty")]
+    [DataRow("SuppressedFlow", DisplayName = "GlobalTimeoutWithSuppressedFlowRule")]
+    public async Task PackagedTimeoutAnalyzer_ReportsApplicableRule(string configuration)
+    {
+        bool hasGlobalTimeout = configuration is not "Attribute";
+        bool suppressFlowRule = configuration is "SuppressedFlow";
+        string code = $$"""
+            #file TimeoutConsumer.csproj
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>$TargetFrameworks$</TargetFramework>
+                <RunAnalyzers>true</RunAnalyzers>
+                {{(configuration is "MSBuildProperty" ? "<mstest_test_timeout>1000</mstest_test_timeout>" : string.Empty)}}
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="MSTest.Analyzers" Version="$MSTestVersion$" />
+                <PackageReference Include="MSTest.TestFramework" Version="$MSTestVersion$" />
+                {{(configuration is "MSBuildProperty" ? "<CompilerVisibleProperty Include=\"mstest_test_timeout\" />" : string.Empty)}}
+              </ItemGroup>
+            </Project>
+
+            #file .editorconfig
+            root = true
+            [*.cs]
+            dotnet_diagnostic.MSTEST0094.severity = warning
+            dotnet_diagnostic.MSTEST0049.severity = {{(suppressFlowRule ? "none" : "warning")}}
+            {{(configuration is "AnalyzerConfig" or "SuppressedFlow" ? "mstest_test_timeout = 1000" : string.Empty)}}
+
+            #file ExplicitTimeout.cs
+            using System.Threading;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            [TestClass]
+            public class ExplicitTimeoutTests
+            {
+                [TestMethod, Timeout(1000)]
+                public void ExplicitTimeout() => Thread.Sleep(5000);
+            }
+
+            #file GlobalTimeout.cs
+            using System.Threading;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            [TestClass]
+            public class GlobalTimeoutTests
+            {
+                [TestMethod]
+                public void GlobalTimeout() => Thread.Sleep(5000);
+            }
+
+            #file Unflowed.cs
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            [TestClass]
+            public class UnflowedTests
+            {
+                public TestContext TestContext { get; set; }
+                [TestMethod, Timeout(1000)]
+                public async Task Unflowed() => await Task.Delay(5000);
+            }
+
+            #file Unrelated.cs
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            [TestClass]
+            public class UnrelatedTests
+            {
+                [TestMethod, Timeout(1000)]
+                public async Task Unrelated() => await Task.Delay(5000, CancellationToken.None);
+            }
+
+            #file Observed.cs
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            [TestClass]
+            public class ObservedTests
+            {
+                public TestContext TestContext { get; set; }
+                [TestMethod, Timeout(1000)]
+                public async Task Observed() => await Task.Delay(5000, TestContext.CancellationToken);
+            }
+            """
+            .PatchTargetFrameworks(TargetFrameworks.NetCurrent)
+            .PatchCodeWithReplace("$MSTestVersion$", MSTestVersion);
+
+        using TestAsset testAsset = await TestAsset.GenerateAssetAsync(nameof(PackagedTimeoutAnalyzer_ReportsApplicableRule), code);
+        string isolatedPackages = Path.Combine(testAsset.TargetAssetPath, ".nuget-packages");
+        var environmentVariables = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["NUGET_PACKAGES"] = isolatedPackages,
+            ["DOTNET_CLI_UI_LANGUAGE"] = "en-US",
+            ["PreferredUILang"] = "en-US",
+            ["VSLang"] = "1033",
+        };
+        string binlogPath = Path.Combine(testAsset.TargetAssetPath, "build.binlog");
+        DotnetMuxerResult result = await DotnetCli.RunAsync(
+            $"build \"{testAsset.TargetAssetPath}\" -bl:\"{binlogPath}\"",
+            environmentVariables: environmentVariables,
+            failIfReturnValueIsNotZero: false,
+            warnAsError: false,
+            cancellationToken: TestContext.CancellationToken);
+
+        string output = result.StandardOutput + result.StandardError;
+        TestContext.WriteLine(output);
+        Assert.AreEqual(0, result.ExitCode, output);
+        Assert.DoesNotContain("AD0001", output);
+
+        var expected = new List<(string Rule, string File, string Message)>
+        {
+            ("MSTEST0094", "ExplicitTimeout.cs", "'ExplicitTimeout'"),
+            ("MSTEST0094", "Unrelated.cs", "'Unrelated'"),
+            suppressFlowRule
+                ? ("MSTEST0094", "Unflowed.cs", "'Unflowed'")
+                : ("MSTEST0049", "Unflowed.cs", "TestContext.CancellationToken"),
+        };
+        if (hasGlobalTimeout)
+        {
+            expected.Add(("MSTEST0094", "GlobalTimeout.cs", "'GlobalTimeout'"));
+        }
+
+        string[] diagnostics = output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
+            .Where(line => line.Contains("warning MSTEST0049:", StringComparison.Ordinal)
+                || line.Contains("warning MSTEST0094:", StringComparison.Ordinal))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        Assert.HasCount(expected.Count, diagnostics, output);
+        foreach ((string rule, string file, string message) in expected)
+        {
+            Assert.HasCount(1, diagnostics.Where(line =>
+                line.Contains($"warning {rule}:", StringComparison.Ordinal)
+                && line.Contains(file, StringComparison.Ordinal)
+                && line.Contains(message, StringComparison.Ordinal)).ToArray(), output);
+        }
+
+        using var assets = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(testAsset.TargetAssetPath, "obj", "project.assets.json")));
+        Assert.IsTrue(assets.RootElement.GetProperty("packageFolders").EnumerateObject().Any(folder =>
+            string.Equals(Path.TrimEndingDirectorySeparator(folder.Name), Path.TrimEndingDirectorySeparator(isolatedPackages), StringComparison.OrdinalIgnoreCase)));
+        foreach (string packageId in new[] { "MSTest.Analyzers", "MSTest.TestFramework" })
+        {
+            Assert.IsTrue(assets.RootElement.GetProperty("libraries").EnumerateObject().Any(library =>
+                string.Equals(library.Name, $"{packageId}/{MSTestVersion}", StringComparison.OrdinalIgnoreCase)));
+            string lowerId = packageId.ToLowerInvariant();
+            string shipping = Path.Combine(Constants.ArtifactsPackagesShipping, $"{packageId}.{MSTestVersion}.nupkg");
+            string restored = Path.Combine(isolatedPackages, lowerId, MSTestVersion.ToLowerInvariant(), $"{lowerId}.{MSTestVersion.ToLowerInvariant()}.nupkg");
+            string shippingHash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(shipping)));
+            string restoredHash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(restored)));
+            Assert.AreEqual(shippingHash, restoredHash, $"The consumer must restore the current shipping {packageId} package.");
+            TestContext.WriteLine($"{packageId}: {restored}; SHA256: {restoredHash}");
+        }
+
+        string analyzerPath = Path.Combine(isolatedPackages, "mstest.analyzers", MSTestVersion.ToLowerInvariant(), "analyzers", "dotnet", "cs", "MSTest.Analyzers.dll");
+        using ZipArchive package = ZipFile.OpenRead(Path.Combine(Constants.ArtifactsPackagesShipping, $"MSTest.Analyzers.{MSTestVersion}.nupkg"));
+        ZipArchiveEntry? analyzerEntry = package.GetEntry("analyzers/dotnet/cs/MSTest.Analyzers.dll");
+        Assert.IsNotNull(analyzerEntry);
+        using Stream analyzerStream = analyzerEntry.Open();
+        Assert.AreEqual(
+            Convert.ToHexString(SHA256.HashData(analyzerStream)),
+            Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(analyzerPath))));
+        TestContext.WriteLine($"Packaged analyzer: {analyzerPath}; build log: {binlogPath}");
+    }
+
+    [TestMethod]
     [DataRow(false, false)]
     [DataRow(false, true)]
     [DataRow(true, false)]

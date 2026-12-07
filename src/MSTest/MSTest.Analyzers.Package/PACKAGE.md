@@ -56,7 +56,8 @@ timeout elapses: with cooperative cancellation, it waits for the test to stop;
 otherwise, the abandoned test keeps running in the background. Tokens unrelated
 to the test, such as `CancellationToken.None` or one from a new
 `CancellationTokenSource` that is not linked to the test token, do not count as
-observing.
+observing. A trailing by-value `CancellationToken` parameter is assumed to be
+the test token, although a data source may explicitly supply a different value.
 
 The rule applies to a positive `[Timeout]`, with or without
 `CooperativeCancellation`. Because runsettings and `testconfig.json` are not
@@ -68,10 +69,13 @@ mstest_test_timeout = 5000
 ```
 
 The key can also be supplied as an MSBuild property made visible through
-`CompilerVisibleProperty`. Tests containing a call that MSTEST0049 reports,
-because it could receive the token, are left to MSTEST0049 and its code fix.
-No automatic fix is offered because how a test should observe cancellation
-depends on its code.
+`CompilerVisibleProperty`. The analyzer defers to MSTEST0049 and its code fix
+when a call can receive the token. If MSTEST0049 is suppressed for every such
+call through analyzer configuration, `#pragma`, or `[SuppressMessage]`,
+MSTEST0094 reports the test instead unless it observes the token elsewhere. No
+automatic fix is offered because how a test should observe cancellation depends
+on its code.
+
 ## Asynchronous exception assertions
 
 MSTEST0064 reports inline async-void delegates and statically resolved async-void
