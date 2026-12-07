@@ -18,6 +18,9 @@ public partial class InvokeTestingPlatformTask : Build.Utilities.ToolTask, IDisp
 
     // Common file-name limit: 255 UTF-16 code units on Windows, 255 UTF-8 bytes on Linux and macOS.
     private const int MaxFileNameLength = 255;
+
+    // Longest full path, without the terminating null character, that legacy Windows path APIs accept.
+    private const int MaxLegacyPathLength = 259;
     // Stryker disable once all: The inactive platform branch and its literal are unobservable on the current operating system.
     private static readonly string DotnetRunnerName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "dotnet.exe" : "dotnet";
 

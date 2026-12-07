@@ -355,7 +355,7 @@ public partial class InvokeTestingPlatformTask
                 // The usual reason the stable name exists is a previous run of the same project. Now that we no longer
                 // overwrite it, use a unique name so repeated runs keep working; this also preserves earlier logs.
                 // This second attempt is again create-new, so it cannot truncate or follow anything either.
-                outputFileName = Path.Combine(resultsDirectory, GetUniqueLogFileName(baseName));
+                outputFileName = Path.Combine(resultsDirectory, GetUniqueLogFileName(resultsDirectory, baseName));
                 output = _fileSystem.CreateNew(outputFileName);
             }
 
@@ -389,15 +389,28 @@ public partial class InvokeTestingPlatformTask
 
     /// <summary>
     /// Gets a unique log file name for <paramref name="baseName"/>. The base name is shortened when needed, so that
-    /// the suffix does not push a name that fits the file-name limit over it.
+    /// the suffix does not push a name that fits the file-name limit over it. On Windows, it is also shortened to keep
+    /// the full path within MAX_PATH when the directory leaves room for it: tools that still use legacy path APIs,
+    /// such as NuGet in .NET Framework MSBuild, fail on longer paths when they enumerate the directory.
     /// </summary>
-    private static string GetUniqueLogFileName(string baseName)
+    private static string GetUniqueLogFileName(string resultsDirectory, string baseName)
     {
         string suffix = $"_{Guid.NewGuid():N}.log";
+        int maxFileNameLength = MaxFileNameLength;
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            // MAX_PATH (260) includes the terminating null character; the 1 is the separator before the file name.
+            int pathBudget = MaxLegacyPathLength - Path.GetFullPath(resultsDirectory).Length - 1;
+            if (pathBudget > suffix.Length)
+            {
+                maxFileNameLength = Math.Min(maxFileNameLength, pathBudget);
+            }
+        }
+
         int length = baseName.Length;
 
         // UTF-8 bytes (the Linux and macOS limit) are never fewer than UTF-16 code units (the Windows limit).
-        while (length > 0 && Encoding.UTF8.GetByteCount(baseName.Substring(0, length)) + suffix.Length > MaxFileNameLength)
+        while (length > 0 && Encoding.UTF8.GetByteCount(baseName.Substring(0, length)) + suffix.Length > maxFileNameLength)
         {
             length--;
         }
