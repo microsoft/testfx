@@ -62,6 +62,7 @@ class AgenticWorkflowHealthTests(unittest.TestCase):
         workflow_created_at: str = "2026-11-01T00:00:00Z",
         days: int = 56,
         job_runs: list[dict] | None = None,
+        job_rows: list[dict] | None = None,
     ) -> tuple[dict, list[list[str]]]:
         calls: list[list[str]] = []
         workflows_dir = SCRIPT_PATH.parent.parent / "workflows"
@@ -125,7 +126,7 @@ class AgenticWorkflowHealthTests(unittest.TestCase):
                 }
             if any("/actions/runs/123/jobs" in argument for argument in args):
                 return {
-                    "jobs": [{
+                    "jobs": job_rows if job_rows is not None else [{
                         "id": 7,
                         "name": "agent",
                         "conclusion": "failure",
@@ -322,6 +323,19 @@ class AgenticWorkflowHealthTests(unittest.TestCase):
         self.assertIsNone(failed_job["annotations"])
         self.assertTrue(any("lacks check_run_url" in note for note in result["data_notes"]))
         self.assertFalse(any("/check-runs/" in argument for call in calls for argument in call))
+
+    def test_job_health_retains_unclassified_failures_and_explains_the_unknown_cause(self) -> None:
+        result, _ = self._collect([], {}, job_health=True, job_rows=[])
+
+        self.assertEqual("degraded", result["overall"]["health_status"])
+        self.assertEqual(123, result["failed_runs"][0]["run_id"])
+        self.assertEqual([], result["failed_runs"][0]["failed_jobs"])
+        self.assertEqual("unknown", result["failure_clusters"][0]["phase"])
+        self.assertTrue(any(
+            "1 failed run" in note and "does not establish a common cause" in note
+            and "workflow-level annotations" in note
+            for note in result["data_notes"]
+        ))
 
     def test_failure_annotations_are_scoped_to_job_cluster_and_runs_count_once_per_key(self) -> None:
         run = {

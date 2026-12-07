@@ -504,6 +504,12 @@ def collect_job_health(gh: GhRunner, repository: str, workflows_dir: Path, now: 
         )
     if annotated >= MAX_ANNOTATED_JOBS:
         notes.append(f"Failure annotations were fetched for the first {MAX_ANNOTATED_JOBS} failed jobs only.")
+    unclassified = sum(not run.get("failed_jobs") for run in failed_runs)
+    if unclassified:
+        notes.append(
+            f"{unclassified} failed run(s) have no failed-job details. Their causes are unknown; an unknown-phase "
+            "cluster does not establish a common cause. Inspect Actions run pages for workflow-level annotations."
+        )
 
     clusters = cluster_failures(failed_runs)
     totals_current = summarize_window(
