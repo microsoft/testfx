@@ -98,6 +98,12 @@ internal partial class TestExecutionManager
     private bool _hasAnyTestFailed;
 
     /// <summary>
+    /// Set when a test became unresponsive and <c>RecycleOnUnresponsiveTest</c> is enabled: the process is considered
+    /// contaminated, so no further test is started in it.
+    /// </summary>
+    private volatile bool _isRecycleRequested;
+
+    /// <summary>
     /// Runs the tests.
     /// </summary>
     /// <param name="tests">Tests to be run.</param>
@@ -115,6 +121,7 @@ internal partial class TestExecutionManager
 
         _testRunCancellationToken = runCancellationToken;
         _unpartitionedTests = null;
+        _isRecycleRequested = false;
         PlatformServiceProvider.Instance.TestRunCancellationToken = _testRunCancellationToken;
 
         bool isDeploymentDone = Deploy(tests, deploymentContext, messageLogger);
@@ -134,6 +141,7 @@ internal partial class TestExecutionManager
     internal async Task RunTestsAsync(IEnumerable<string> sources, DeploymentContext deploymentContext, IAdapterMessageLogger messageLogger, ITestResultRecorder testResultRecorder, ITestElementFilterProvider? filterProvider, ITestSourceHandler testSourceHandler, bool isMTP, TestRunCancellationToken cancellationToken)
     {
         _testRunCancellationToken = cancellationToken;
+        _isRecycleRequested = false;
         PlatformServiceProvider.Instance.TestRunCancellationToken = _testRunCancellationToken;
         _unpartitionedTests = Partition is null ? null : [];
 

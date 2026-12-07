@@ -11,6 +11,23 @@ namespace Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution;
 
 internal sealed partial class UnitTestRunner
 {
+    private QuiescentPointGate? _quiescentPointGate;
+
+    private QuiescentPointGate? GetQuiescentPointGate(TestAssemblyInfo assemblyInfo, IDictionary<string, object?> lifecycleContextProperties, IAdapterMessageLogger messageLogger)
+    {
+        if (assemblyInfo.QuiescentPoints.Count == 0)
+        {
+            return null;
+        }
+
+        if (_quiescentPointGate is null)
+        {
+            Interlocked.CompareExchange(ref _quiescentPointGate, QuiescentPointGate.Create(assemblyInfo, lifecycleContextProperties, messageLogger), null);
+        }
+
+        return _quiescentPointGate;
+    }
+
     // Task cannot cross app domains.
     // For now, TestExecutionManager will call this sync method which is hacky.
     internal TestResult[] RunSingleTest(UnitTestElement unitTestElement, IDictionary<string, object?> testContextProperties, IAdapterMessageLogger messageLogger)
@@ -239,15 +256,31 @@ internal sealed partial class UnitTestRunner
                             testMethod,
                             testContextForTestExecution,
                             unitTestElement.ExecutionActivityLease);
-                        result = await testMethodRunner.ExecuteAsync(classInitializeResult.LogOutput, classInitializeResult.LogError, classInitializeResult.DebugTrace, classInitializeResult.TestContextMessages).ConfigureAwait(false);
-                        if (retryAttribute is not null && !RetryBaseAttribute.IsAcceptableResultForRetry(result))
+                        QuiescentPointGate? quiescentGate = GetQuiescentPointGate(assemblyInfo, lifecycleContextProperties, messageLogger);
+                        if (quiescentGate is not null)
                         {
-                            RetryResult retryResult = await retryAttribute.ExecuteAsync(
-                                new RetryContext(
-                                    async () => await testMethodRunner.ExecuteAsync(classInitializeResult.LogOutput, classInitializeResult.LogError, classInitializeResult.DebugTrace, classInitializeResult.TestContextMessages).ConfigureAwait(false),
-                                    result)).ConfigureAwait(false);
+                            await quiescentGate.EnterAsync().ConfigureAwait(false);
+                        }
 
-                            result = CombineRetryAttempts(result, retryResult);
+                        try
+                        {
+                            result = await testMethodRunner.ExecuteAsync(classInitializeResult.LogOutput, classInitializeResult.LogError, classInitializeResult.DebugTrace, classInitializeResult.TestContextMessages).ConfigureAwait(false);
+                            if (retryAttribute is not null && !RetryBaseAttribute.IsAcceptableResultForRetry(result))
+                            {
+                                RetryResult retryResult = await retryAttribute.ExecuteAsync(
+                                    new RetryContext(
+                                        async () => await testMethodRunner.ExecuteAsync(classInitializeResult.LogOutput, classInitializeResult.LogError, classInitializeResult.DebugTrace, classInitializeResult.TestContextMessages).ConfigureAwait(false),
+                                        result)).ConfigureAwait(false);
+
+                                result = CombineRetryAttempts(result, retryResult);
+                            }
+                        }
+                        finally
+                        {
+                            if (quiescentGate is not null)
+                            {
+                                await quiescentGate.ExitAsync(messageLogger).ConfigureAwait(false);
+                            }
                         }
 
                         // Only the combined results identify which attempts cannot be superseded.

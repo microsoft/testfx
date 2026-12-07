@@ -38,6 +38,8 @@ internal sealed partial class TestClassInfo
         DebugEx.Assert(!IsClassInitializeExecuted, "Caller shouldn't call us if it was executed.");
         if (!IsClassInitializeExecuted)
         {
+            var scopeId = Guid.NewGuid();
+            await TestAssemblyInfo.InvokeFixtureScopeHooksAsync(Parent, starting: true, FixtureScopeKind.ClassInitialize, ClassType.FullName, scopeId, exception: null, testContext).ConfigureAwait(false);
             try
             {
                 // We have discovered the methods from bottom (most derived) to top (less derived) but we want to execute
@@ -67,6 +69,8 @@ internal sealed partial class TestClassInfo
             {
                 IsClassInitializeExecuted = true;
             }
+
+            await TestAssemblyInfo.InvokeFixtureScopeHooksAsync(Parent, starting: false, FixtureScopeKind.ClassInitialize, ClassType.FullName, scopeId, ClassInitializationException, testContext).ConfigureAwait(false);
         }
 
         // If classInitialization was successful, then don't do anything

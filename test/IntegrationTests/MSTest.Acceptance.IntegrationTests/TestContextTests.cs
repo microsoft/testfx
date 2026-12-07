@@ -79,6 +79,22 @@ public sealed class TestContextTests : AcceptanceTestBase<TestContextTests.TestA
         testHostResult.AssertOutputContainsSummary(failed: 0, passed: 1, skipped: 0);
     }
 
+    public static IEnumerable<object[]> AttemptIdentityCases()
+        => AllTfmsAndMetadataModes().Where(data => (MetadataMode)data[1] != MetadataMode.AotSourceGeneration);
+
+    [TestMethod]
+    [DynamicData(nameof(AttemptIdentityCases))]
+    public async Task TestContext_AttemptIdentity_DistinguishesRowsAndRetries(string tfm, MetadataMode metadataMode)
+    {
+        var testHost = TestHost.LocateFrom(AssetFixture.ProjectPath, TestAssetFixture.ProjectName, tfm, metadataMode: metadataMode);
+        TestHostResult result = await testHost.ExecuteAsync(
+            "--filter ClassName~TestContextAttemptIdentity --settings attempts.runsettings",
+            cancellationToken: TestContext.CancellationToken);
+
+        result.AssertExitCodeIs(0);
+        result.AssertOutputContainsSummary(failed: 0, passed: 5, skipped: 0);
+    }
+
     public sealed class TestAssetFixture() : TestAssetFixtureBase()
     {
         public const string ProjectName = "TestTestContext";
@@ -90,7 +106,7 @@ public sealed class TestContextTests : AcceptanceTestBase<TestContextTests.TestA
                 .PatchTargetFrameworks(TargetFrameworks.All)
                 .PatchCodeWithReplace("$MSTestVersion$", MSTestVersion));
 
-        private const string SourceCode = """
+        private const string SourceCode = """"
 #file TestTestContext.csproj
 <Project Sdk="Microsoft.NET.Sdk">
 
@@ -110,13 +126,26 @@ public sealed class TestContextTests : AcceptanceTestBase<TestContextTests.TestA
 
   <ItemGroup>
     <PackageReference Include="MSTest" Version="$MSTestVersion$" />
+    <None Update="attempts.runsettings" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
 
+#file attempts.runsettings
+<RunSettings>
+  <MSTest>
+    <Parallelize>
+      <Workers>2</Workers>
+      <Scope>MethodLevel</Scope>
+    </Parallelize>
+  </MSTest>
+</RunSettings>
+
 #file UnitTest1.cs
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 #if NETFRAMEWORK
 using System.Runtime.Remoting.Messaging;
 #endif
@@ -476,6 +505,7 @@ public class TestContextCurrentAllLifecycle
     {
         await Task.Yield();
         Assert.AreSame(context, TestContext.Current);
+        Assert.IsNull(context.TestAttemptId);
     }
 
     [ClassInitialize]
@@ -536,10 +566,124 @@ public class TestContextCurrentAllLifecycle
     {
         await Task.Yield();
         Assert.AreSame(context, TestContext.Current);
+        Assert.IsNull(context.TestAttemptId);
+    }
+}
+
+[TestClass]
+public sealed class TestContextAttemptIdentity : IDisposable
+{
+    private static readonly ConcurrentDictionary<Guid, string> s_attempts = new();
+    private readonly TestContext _context;
+    private readonly Guid _id;
+
+    [ClassInitialize]
+    public static void InitializeClass(TestContext context)
+        => Assert.IsNull(context.TestAttemptId);
+
+    [GlobalTestInitialize]
+    public static async Task InitializeAttempt(TestContext context)
+    {
+        if (context.FullyQualifiedTestClassName != nameof(TestContextAttemptIdentity))
+            return;
+
+        await Task.Yield();
+        Assert.IsNotNull(context.TestAttemptId);
+        Guid id = context.TestAttemptId.Value;
+        Assert.AreNotEqual(Guid.Empty, id);
+        Assert.IsTrue(s_attempts.TryAdd(id, $"{context.TestName}|{context.TestRunCount}|{context.TestData?.FirstOrDefault()}"),
+            "Each row and retry must have a distinct attempt ID.");
+        context.Properties["attempt-id"] = id;
+    }
+
+    public TestContextAttemptIdentity(TestContext context)
+    {
+        _context = context;
+        _id = (Guid)context.Properties["attempt-id"];
+        CheckIdentity();
+    }
+
+    private void CheckIdentity()
+        => Assert.AreEqual((Guid?)_id, _context.TestAttemptId);
+
+    [TestInitialize]
+    public async Task Initialize()
+    {
+        await Task.Yield();
+        CheckIdentity();
+    }
+
+    [TestMethod]
+    public void Normal()
+    {
+        CheckIdentity();
+        Assert.AreEqual(1, _context.TestRunCount);
+    }
+
+    [TestMethod(UnfoldingStrategy = TestDataSourceUnfoldingStrategy.Fold)]
+    [DataRow(11, DisplayName = "same name")]
+    [DataRow(29, DisplayName = "same name")]
+    [Retry(1)]
+    public async Task Folded(int row)
+    {
+        await Task.Yield();
+        CheckIdentity();
+        Assert.AreEqual(row, _context.TestData[0]);
+        Assert.AreEqual(2, _context.TestRunCount);
+    }
+
+    [TestMethod(UnfoldingStrategy = TestDataSourceUnfoldingStrategy.Unfold)]
+    [DataRow(11, DisplayName = "same name")]
+    [DataRow(29, DisplayName = "same name")]
+    [Retry(1)]
+    public async Task Unfolded(int row)
+    {
+        await Task.Yield();
+        CheckIdentity();
+        Assert.AreEqual(row, _context.TestData[0]);
+        Assert.AreEqual(2, _context.TestRunCount);
+    }
+
+    [TestCleanup]
+    public async Task Cleanup()
+    {
+        await Task.Yield();
+        CheckIdentity();
+    }
+
+    public void Dispose() => CheckIdentity();
+
+    [GlobalTestCleanup]
+    public static async Task CleanupAttempt(TestContext context)
+    {
+        if (context.FullyQualifiedTestClassName != nameof(TestContextAttemptIdentity))
+            return;
+
+        await Task.Yield();
+        Assert.AreEqual((Guid?)context.Properties["attempt-id"], context.TestAttemptId);
+    }
+
+    [ClassCleanup]
+    public static void CleanupClass(TestContext context)
+    {
+        Assert.IsNull(context.TestAttemptId);
+        Assert.AreEqual(
+            """
+            Folded|1|11
+            Folded|1|29
+            Folded|2|11
+            Folded|2|29
+            Normal|1|
+            Unfolded|1|11
+            Unfolded|1|29
+            Unfolded|2|11
+            Unfolded|2|29
+            """.Replace("\r", string.Empty),
+            string.Join(Environment.NewLine, s_attempts.Values.OrderBy(value => value, StringComparer.Ordinal)).Replace("\r", string.Empty));
     }
 }
 #pragma warning restore MSTESTEXP // TestContext.Current is experimental
-""";
+"""";
     }
 
     public TestContext TestContext { get; set; }

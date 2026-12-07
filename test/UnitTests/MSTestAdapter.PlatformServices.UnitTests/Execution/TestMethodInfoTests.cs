@@ -183,6 +183,76 @@ public class TestMethodInfoTests : TestContainer
         ((int?)_testMethodInfo.Arguments[2]).Should().Be(30);
     }
 
+    public async Task InvokeAsyncKeepsAttemptIdentityThroughHooksAndDoesNotRelabelEarlierContinuations()
+    {
+        var observations = new List<(string Phase, Guid? Id)>();
+        ExecutionContext? earlierContext = null;
+        DummyTestClass.GlobalTestInitializeMethodBodyAsync = _ =>
+        {
+            observations.Add(("global initialize", _testContextImplementation.TestAttemptId));
+            return Task.CompletedTask;
+        };
+        DummyTestClass.TestConstructorMethodBody = () => observations.Add(("constructor", _testContextImplementation.TestAttemptId));
+        DummyTestClass.TestInitializeMethodBody = _ => observations.Add(("initialize", _testContextImplementation.TestAttemptId));
+        DummyTestClass.TestMethodBody = _ =>
+        {
+            observations.Add(("body", _testContextImplementation.TestAttemptId));
+            earlierContext ??= ExecutionContext.Capture();
+        };
+        DummyTestClass.TestCleanupMethodBody = _ => observations.Add(("cleanup", _testContextImplementation.TestAttemptId));
+        DummyTestClass.GlobalTestCleanupMethodBodyAsync = _ =>
+        {
+            observations.Add(("global cleanup", _testContextImplementation.TestAttemptId));
+            return Task.CompletedTask;
+        };
+        _testAssemblyInfo.GlobalTestInitializations.Add((typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyNonAsyncGlobalTestInitializeMethod))!, null));
+        _testAssemblyInfo.GlobalTestCleanups.Add((typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyGlobalTestCleanupMethod))!, null));
+        _testClassInfo.TestInitializeMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyTestInitializeMethod))!;
+        _testClassInfo.TestCleanupMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyTestCleanupMethod))!;
+        _testMethodInfo.TestContext = _testContextImplementation;
+
+        foreach (TimeoutInfo timeout in new[]
+        {
+            TimeoutInfo.FromTimeout(0),
+            TimeoutInfo.FromTimeout(30_000),
+            TimeoutInfo.FromTimeoutAttribute(new TimeoutAttribute(30_000) { CooperativeCancellation = true }),
+        })
+        {
+            _testMethodInfo.TimeoutInfo = timeout;
+            observations.Clear();
+            earlierContext?.Dispose();
+            earlierContext = null;
+            try
+            {
+                for (int attempt = 0; attempt < 2; attempt++)
+                {
+                    TestResult result = await _testMethodInfo.InvokeAsync(null);
+                    result.Outcome.Should().Be(UnitTestOutcome.Passed, result.ExceptionMessage);
+                    _testContextImplementation.TestAttemptId.Should().BeNull("an invocation must not leak its identity to its caller");
+                }
+
+                observations.Select(o => o.Phase).Should().Equal(
+                    "global initialize", "constructor", "initialize", "body", "cleanup", "global cleanup",
+                    "global initialize", "constructor", "initialize", "body", "cleanup", "global cleanup");
+                Guid? firstId = observations[0].Id;
+                Guid? secondId = observations[6].Id;
+                firstId.Should().NotBeNull().And.NotBe(Guid.Empty);
+                secondId.Should().NotBeNull().And.NotBe(Guid.Empty).And.NotBe(firstId.GetValueOrDefault());
+                observations.Take(6).Select(o => o.Id).Should().OnlyContain(id => id == firstId);
+                observations.Skip(6).Select(o => o.Id).Should().OnlyContain(id => id == secondId);
+                ExecutionContext.Run(
+                    earlierContext!,
+                    _ => _testContextImplementation.TestAttemptId.Should().Be(firstId, "earlier asynchronous work must retain its own attempt identity"),
+                    null);
+            }
+            finally
+            {
+                earlierContext?.Dispose();
+                earlierContext = null;
+            }
+        }
+    }
+
     public async Task InvokeAsyncInjectsCurrentCancellationTokenForSupportedReturnTypes()
     {
         string[] methodNames =

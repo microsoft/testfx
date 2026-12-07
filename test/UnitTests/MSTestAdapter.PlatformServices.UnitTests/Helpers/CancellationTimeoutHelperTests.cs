@@ -142,4 +142,78 @@ public class CancellationTimeoutHelperTests : TestContainer
         await Task.Yield();
         throw new OperationCanceledException(cancellationToken);
     }
+
+    public async Task RunWithCooperativeCancellationAsyncWhenActionIgnoresCancellationPastGracePeriodReturnsUnresponsiveResult()
+    {
+        using CancellationTokenSource outerCancellationTokenSource = new();
+        using CancellationTokenSource releaseAction = new();
+        int failureFactoryInvocationCount = 0;
+
+        string result = await CancellationTimeoutHelper.RunWithCooperativeCancellationAsync(
+            async _ =>
+            {
+                // Ignores the cooperative cancellation token on purpose.
+                await Task.Delay(Timeout.Infinite, releaseAction.Token).ContinueWith(_ => { }, TaskScheduler.Default);
+                return "unexpected";
+            },
+            outerCancellationTokenSource,
+            timeout: 1,
+            _ =>
+            {
+                failureFactoryInvocationCount++;
+                return "failure";
+            },
+            gracePeriod: 50,
+            unresponsiveFactory: () => "unresponsive");
+
+        releaseAction.Cancel();
+        result.Should().Be("unresponsive");
+        failureFactoryInvocationCount.Should().Be(0);
+        outerCancellationTokenSource.IsCancellationRequested.Should().BeTrue();
+    }
+
+    public async Task RunWithCooperativeCancellationAsyncWhenActionObservesCancellationWithinGracePeriodReturnsTimeoutFailure()
+    {
+        using CancellationTokenSource outerCancellationTokenSource = new();
+        bool? isTimeoutResult = null;
+
+        string result = await CancellationTimeoutHelper.RunWithCooperativeCancellationAsync(
+            async _ =>
+            {
+                await Task.Delay(Timeout.Infinite, outerCancellationTokenSource.Token);
+                return "unexpected";
+            },
+            outerCancellationTokenSource,
+            timeout: 1,
+            isTimeout =>
+            {
+                isTimeoutResult = isTimeout;
+                return "failure";
+            },
+            gracePeriod: 30_000,
+            unresponsiveFactory: () => "unresponsive");
+
+        result.Should().Be("failure");
+        isTimeoutResult.Should().BeTrue();
+    }
+
+    public async Task RunWithCooperativeCancellationAsyncWithGracePeriodWhenActionCompletesBeforeDeadlineReturnsActionResult()
+    {
+        using CancellationTokenSource outerCancellationTokenSource = new();
+
+        string result = await CancellationTimeoutHelper.RunWithCooperativeCancellationAsync(
+            async _ =>
+            {
+                await Task.Yield();
+                return "success";
+            },
+            outerCancellationTokenSource,
+            timeout: 30_000,
+            _ => "failure",
+            gracePeriod: 50,
+            unresponsiveFactory: () => "unresponsive");
+
+        result.Should().Be("success");
+        outerCancellationTokenSource.IsCancellationRequested.Should().BeFalse();
+    }
 }
