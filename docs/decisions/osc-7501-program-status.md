@@ -148,8 +148,10 @@ inferred from a version prefix.
   `SecondCtrlC_ExitsWhenStatusReportingIsBlocked` reproduced it: with the
   callback blocked, the original code failed its exit-before-release assertion.
   The status callback now gets a bounded 250 ms best-effort opportunity after
-  child termination; a timeout is logged and force exit continues. A timeout
-  does not establish that the terminal received a final record.
+  child termination; force exit continues whether or not the status write
+  finishes within that budget. Force-exit diagnostics are omitted because
+  synchronous diagnostic logging can block indefinitely and prevent exit. A
+  timeout does not establish that the terminal received a final record.
 - A follow-up race review found that an already-running final status write was
   marked complete before the write finished. A second Ctrl+C could therefore
   skip the status callback and exit without using the bounded wait. Final status
@@ -496,6 +498,49 @@ platform DLLs had SHA-256
 Its command was the acceptance invocation above with only
 `FullyQualifiedName~WhenDeadlineStopsAnActiveHotReloadRun_StatusRemainsWorkingUntilFinalError`
 as the filter.
+
+### Force-exit logger follow-up (2026-12-07)
+
+The second-Ctrl+C path previously logged failures and status timeouts
+synchronously after its bounded status wait. With
+`--diagnostic --diagnostic-synchronous-write`, that diagnostic write can block
+indefinitely, so the force-exit path could remain stuck after the 250 ms status
+budget. The path now omits those diagnostics and always reaches the existing
+environment-exit call; ordinary cancellation logging is unchanged.
+
+The fix is based on PR head `61ae745c3e710401ddec60d5da1217dbf232abba`.
+The combined production-and-test patch has SHA-256
+`93CCAEC0D4FC52E1073120757E8A0099C54F88D5822983D5AAF11E1BAB7FFA22`; the
+test-only patch retained in the red phase has SHA-256
+`9893232229B59F8AC5A6690FC886A384F317D81FD26F263A14CF65CCE175C15D`.
+The new `SecondCtrlC_ForceActionFailureWithBlockingLogger_StillExits` test
+failed against the pre-fix production source restored from the base revision:
+the blocking logger started before the environment exit callback (1 executed,
+1 failed, 0 passed, 0 skipped, exit 2). The build completed with exit 0.
+With the fix restored and rebuilt, the same test passed on all three supported
+test targets. The full `CTRLPlusCCancellationTokenSourceTests` class passed
+24/24 on each of `net10.0`, `net11.0`, and `net462`.
+
+Build command for both states:
+
+```powershell
+.\build.cmd -projects test\UnitTests\Microsoft.Testing.Platform.UnitTests\Microsoft.Testing.Platform.UnitTests.csproj -bl
+```
+
+The focused red command was:
+
+```powershell
+.\.dotnet\dotnet.exe run --project test\UnitTests\Microsoft.Testing.Platform.UnitTests -f net10.0 --no-build -c Debug -- --filter 'FullyQualifiedName~SecondCtrlC_ForceActionFailureWithBlockingLogger_StillExits' --show-test-results all
+```
+
+For the green class runs, replace the filter with
+`FullyQualifiedName~CTRLPlusCCancellationTokenSourceTests` and use each
+`-f net10.0`, `-f net11.0`, and `-f net462`. Each test command exited 0 with
+24 passed, 0 failed, and 0 skipped; the same new regression passed on each
+target. The standalone MTP unit project was rebuilt with the repository-pinned
+SDK after each source-state change. The same build output paths were reused
+sequentially, and each test run used `--no-build` only after its matching
+source state had been rebuilt.
 
 ### Composed SDK checks
 

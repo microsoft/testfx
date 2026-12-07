@@ -145,9 +145,8 @@ public sealed class CTRLPlusCCancellationTokenSourceTests
 
         Assert.IsTrue(exitedBeforeRelease, "Force exit must not wait indefinitely for terminal status output.");
         Assert.AreEqual((int)ExitCode.TestSessionAborted, exitCodeBeforeRelease);
-        Assert.AreEqual(1, logger.WarningCount);
-        Assert.IsNotNull(logger.LastWarning);
-        Assert.Contains("Timed out reporting force-exit status", logger.LastWarning);
+        Assert.AreEqual(0, logger.WarningCount);
+        Assert.IsNull(logger.LastWarning);
     }
 
     [TestMethod]
@@ -238,8 +237,8 @@ public sealed class CTRLPlusCCancellationTokenSourceTests
             await forceExit.TimeoutAfterAsync(cleanupLimit);
 
             Assert.AreEqual((int)ExitCode.TestSessionAborted, environment.ExitCode);
-            Assert.AreEqual(1, logger.WarningCount);
-            Assert.AreEqual("Timed out reporting force-exit status.", logger.LastWarning);
+            Assert.AreEqual(0, logger.WarningCount);
+            Assert.IsNull(logger.LastWarning);
         }
         finally
         {
@@ -698,8 +697,44 @@ public sealed class CTRLPlusCCancellationTokenSourceTests
         }
     }
 
+    [UnsupportedOSPlatform("browser")]
+    private sealed class BlockingWarningLogger(
+        ManualResetEventSlim releaseWarning,
+        TaskCompletionSource<bool> warningStarted,
+        TaskCompletionSource<bool> warningStopped) : ILogger
+    {
+        private int _warningCount;
+
+        public int WarningCount => Volatile.Read(ref _warningCount);
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Warning)
+            {
+                Interlocked.Increment(ref _warningCount);
+                warningStarted.TrySetResult(true);
+                try
+                {
+                    releaseWarning.Wait(CancellationToken.None);
+                }
+                finally
+                {
+                    warningStopped.TrySetResult(true);
+                }
+            }
+        }
+
+        public Task LogAsync<TState>(LogLevel logLevel, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            Log(logLevel, state, exception, formatter);
+            return Task.CompletedTask;
+        }
+    }
+
     [TestMethod]
-    public void SecondCtrlC_ForceActionFailureWarnsAndStillExitsExactlyOnce()
+    public void SecondCtrlC_ForceActionFailureDoesNotLogAndStillExitsExactlyOnce()
     {
         CancelableConsole console = new();
         RecordingEnvironment environment = new();
@@ -722,14 +757,12 @@ public sealed class CTRLPlusCCancellationTokenSourceTests
         Assert.IsTrue(statusReported);
         Assert.AreEqual(3, environment.ExitCode);
         Assert.AreEqual(1, environment.ExitCallCount);
-        Assert.AreEqual(1, logger.WarningCount);
-        Assert.IsNotNull(logger.LastWarning);
-        Assert.StartsWith("Exception while force-terminating the active test host:\n", logger.LastWarning);
-        Assert.Contains("System.InvalidOperationException: force action failed", logger.LastWarning);
+        Assert.AreEqual(0, logger.WarningCount);
+        Assert.IsNull(logger.LastWarning);
     }
 
     [TestMethod]
-    public void SecondCtrlC_StatusActionFailureWarnsAndStillExits()
+    public void SecondCtrlC_StatusActionFailureDoesNotLogAndStillExits()
     {
         CancelableConsole console = new();
         RecordingEnvironment environment = new();
@@ -742,13 +775,12 @@ public sealed class CTRLPlusCCancellationTokenSourceTests
 
         Assert.AreEqual((int)ExitCode.TestSessionAborted, environment.ExitCode);
         Assert.AreEqual(1, environment.ExitCallCount);
-        Assert.AreEqual(1, logger.WarningCount);
-        Assert.IsNotNull(logger.LastWarning);
-        Assert.Contains("status failed", logger.LastWarning);
+        Assert.AreEqual(0, logger.WarningCount);
+        Assert.IsNull(logger.LastWarning);
     }
 
     [TestMethod]
-    public void SecondCtrlC_StatusFailureLoggerThrows_StillExits()
+    public void SecondCtrlC_StatusFailureWithThrowingLogger_StillExitsWithoutLogging()
     {
         CancelableConsole console = new();
         RecordingEnvironment environment = new();
@@ -759,17 +791,15 @@ public sealed class CTRLPlusCCancellationTokenSourceTests
         console.FireCancelKeyPress();
         console.FireCancelKeyPress();
 
-        Assert.AreEqual(1, logger.WarningCount);
-        Assert.IsNotNull(logger.LastWarning);
-        Assert.StartsWith("Exception while reporting force-exit status:\n", logger.LastWarning);
-        Assert.Contains("System.IO.IOException: status failed", logger.LastWarning);
+        Assert.AreEqual(0, logger.WarningCount);
+        Assert.IsNull(logger.LastWarning);
         Assert.AreEqual((int)ExitCode.TestSessionAborted, environment.ExitCode);
         Assert.AreEqual(1, environment.ExitCallCount);
     }
 
     [TestMethod]
     [UnsupportedOSPlatform("browser")]
-    public async Task SecondCtrlC_ThrowingLoggerDuringStatusTimeout_StillExits()
+    public async Task SecondCtrlC_ThrowingLoggerDuringStatusTimeout_IsNotInvokedAndExitContinues()
     {
         var cleanupLimit = TimeSpan.FromSeconds(30);
         CancelableConsole console = new();
@@ -806,10 +836,52 @@ public sealed class CTRLPlusCCancellationTokenSourceTests
             await statusStopped.Task.TimeoutAfterAsync(cleanupLimit);
         }
 
-        Assert.AreEqual(1, logger.WarningCount);
-        Assert.AreEqual("Timed out reporting force-exit status.", logger.LastWarning);
+        Assert.AreEqual(0, logger.WarningCount);
+        Assert.IsNull(logger.LastWarning);
         Assert.AreEqual((int)ExitCode.TestSessionAborted, environment.ExitCode);
         Assert.AreEqual(1, environment.ExitCallCount);
+    }
+
+    [TestMethod]
+    [UnsupportedOSPlatform("browser")]
+    public async Task SecondCtrlC_ForceActionFailureWithBlockingLogger_StillExits()
+    {
+        var observationLimit = TimeSpan.FromSeconds(15);
+        var cleanupLimit = TimeSpan.FromSeconds(30);
+        CancelableConsole console = new();
+        RecordingEnvironment environment = new();
+        using ManualResetEventSlim releaseWarning = new();
+        TaskCompletionSource<bool> warningStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> warningStopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> exitCalled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        BlockingWarningLogger logger = new(releaseWarning, warningStarted, warningStopped);
+        using CTRLPlusCCancellationTokenSource source = new(console, logger, environment);
+        environment.OnExit = _ => exitCalled.TrySetResult(true);
+        using IDisposable registration = source.RegisterForceExitAction(() => throw new IOException("force action failed"));
+
+        console.FireCancelKeyPress();
+        var forceExit = Task.Run(console.FireCancelKeyPress, CancellationToken.None);
+        try
+        {
+            Task<Task<bool>> firstSignalTask = Task.WhenAny(exitCalled.Task, warningStarted.Task);
+            await firstSignalTask.TimeoutAfterAsync(observationLimit);
+            Task<bool> firstSignal = await firstSignalTask;
+
+            Assert.AreSame(exitCalled.Task, firstSignal, "Force-exit must reach Environment.Exit before attempting warning logging.");
+            await forceExit.TimeoutAfterAsync(cleanupLimit);
+            Assert.AreEqual(0, logger.WarningCount);
+            Assert.AreEqual((int)ExitCode.TestSessionAborted, environment.ExitCode);
+            Assert.AreEqual(1, environment.ExitCallCount);
+        }
+        finally
+        {
+            releaseWarning.Set();
+            await forceExit.TimeoutAfterAsync(cleanupLimit);
+            if (logger.WarningCount > 0)
+            {
+                await warningStopped.Task.TimeoutAfterAsync(cleanupLimit);
+            }
+        }
     }
 
     [TestMethod]

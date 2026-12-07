@@ -103,38 +103,26 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
                 }
                 catch (Exception ex) when (IsNonFatalException(ex))
                 {
-                    LogWarningBestEffort($"Exception while force-terminating the active test host:\n{ex}");
+                    // Do not log during force-exit: synchronous diagnostic writes can block this path.
                 }
 
                 try
                 {
                     Action? statusAction = Volatile.Read(ref _forceExitStatusAction);
-                    if (statusAction is not null && !Task.Run(statusAction).Wait(ForceExitStatusTimeout))
+                    if (statusAction is not null)
                     {
-                        LogWarningBestEffort("Timed out reporting force-exit status.");
+                        Task.Run(statusAction).Wait(ForceExitStatusTimeout);
                     }
                 }
                 catch (Exception ex) when (IsExpectedStatusReportingException(ex))
                 {
-                    LogWarningBestEffort($"Exception while reporting force-exit status:\n{ex}");
+                    // Do not log during force-exit: synchronous diagnostic writes can block this path.
                 }
             }
             finally
             {
                 _environment.Exit((int)ExitCode.TestSessionAborted);
             }
-        }
-    }
-
-    private void LogWarningBestEffort(string message)
-    {
-        try
-        {
-            _logger?.LogWarning(message);
-        }
-        catch (Exception exception) when (IsNonFatalException(exception))
-        {
-            // A secondary logging failure must not prevent force-exit.
         }
     }
 
