@@ -573,7 +573,7 @@ public sealed class AnalyzersTests : AcceptanceTestBase<NopAssetFixture>
             .PatchCodeWithReplace("$MSTestVersion$", MSTestVersion);
 
         using TestAsset testAsset = await TestAsset.GenerateAssetAsync(nameof(PackagedTimeoutAnalyzer_ReportsApplicableRule), code);
-        string isolatedPackages = Path.Combine(testAsset.TargetAssetPath, ".nuget-packages");
+        string isolatedPackages = Path.Join(testAsset.TargetAssetPath, ".nuget-packages");
         var environmentVariables = new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["NUGET_PACKAGES"] = isolatedPackages,
@@ -581,7 +581,7 @@ public sealed class AnalyzersTests : AcceptanceTestBase<NopAssetFixture>
             ["PreferredUILang"] = "en-US",
             ["VSLang"] = "1033",
         };
-        string binlogPath = Path.Combine(testAsset.TargetAssetPath, "build.binlog");
+        string binlogPath = Path.Join(testAsset.TargetAssetPath, "build.binlog");
         DotnetMuxerResult result = await DotnetCli.RunAsync(
             $"build \"{testAsset.TargetAssetPath}\" -bl:\"{binlogPath}\"",
             environmentVariables: environmentVariables,
@@ -621,24 +621,30 @@ public sealed class AnalyzersTests : AcceptanceTestBase<NopAssetFixture>
                 && line.Contains(message, StringComparison.Ordinal)).ToArray(), output);
         }
 
-        using var assets = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(testAsset.TargetAssetPath, "obj", "project.assets.json")));
+        using var assets = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Join(testAsset.TargetAssetPath, "obj", "project.assets.json")));
         Assert.IsTrue(assets.RootElement.GetProperty("packageFolders").EnumerateObject().Any(folder =>
             string.Equals(Path.TrimEndingDirectorySeparator(folder.Name), Path.TrimEndingDirectorySeparator(isolatedPackages), StringComparison.OrdinalIgnoreCase)));
+        string normalizedVersion = Path.GetFileName(MSTestVersion.ToLowerInvariant());
         foreach (string packageId in new[] { "MSTest.Analyzers", "MSTest.TestFramework" })
         {
             Assert.IsTrue(assets.RootElement.GetProperty("libraries").EnumerateObject().Any(library =>
                 string.Equals(library.Name, $"{packageId}/{MSTestVersion}", StringComparison.OrdinalIgnoreCase)));
             string lowerId = packageId.ToLowerInvariant();
-            string shipping = Path.Combine(Constants.ArtifactsPackagesShipping, $"{packageId}.{MSTestVersion}.nupkg");
-            string restored = Path.Combine(isolatedPackages, lowerId, MSTestVersion.ToLowerInvariant(), $"{lowerId}.{MSTestVersion.ToLowerInvariant()}.nupkg");
+            string normalizedLowerId = Path.GetFileName(lowerId);
+            string restoredFileName = $"{normalizedLowerId}.{normalizedVersion}.nupkg";
+            string shippingFileName = Path.GetFileName($"{packageId}.{MSTestVersion}.nupkg");
+            string shipping = Path.Combine(Constants.ArtifactsPackagesShipping, shippingFileName);
+            string restored = Path.Combine(isolatedPackages, normalizedLowerId, normalizedVersion, restoredFileName);
             string shippingHash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(shipping)));
             string restoredHash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(restored)));
             Assert.AreEqual(shippingHash, restoredHash, $"The consumer must restore the current shipping {packageId} package.");
             TestContext.WriteLine($"{packageId}: {restored}; SHA256: {restoredHash}");
         }
 
-        string analyzerPath = Path.Combine(isolatedPackages, "mstest.analyzers", MSTestVersion.ToLowerInvariant(), "analyzers", "dotnet", "cs", "MSTest.Analyzers.dll");
-        using ZipArchive package = ZipFile.OpenRead(Path.Combine(Constants.ArtifactsPackagesShipping, $"MSTest.Analyzers.{MSTestVersion}.nupkg"));
+        string analyzerPath = Path.Join(isolatedPackages, "mstest.analyzers", normalizedVersion, "analyzers", "dotnet", "cs", "MSTest.Analyzers.dll");
+        string packageFileName = $"MSTest.Analyzers.{MSTestVersion}.nupkg";
+        string shippingPackagePath = Path.Combine(Constants.ArtifactsPackagesShipping, Path.GetFileName(packageFileName));
+        using ZipArchive package = ZipFile.OpenRead(shippingPackagePath);
         ZipArchiveEntry? analyzerEntry = package.GetEntry("analyzers/dotnet/cs/MSTest.Analyzers.dll");
         Assert.IsNotNull(analyzerEntry);
         using Stream analyzerStream = analyzerEntry.Open();

@@ -105,12 +105,25 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzer : Diag
 
             // Defer to MSTEST0049 only when its diagnostic is not suppressed at this call.
             if (operation is IInvocationOperation invocation
-                && FlowTestContextCancellationTokenAnalyzer.GetUnflowedCancellationTokenParameter(invocation, cancellationTokenSymbol, linqExpressionType) is not null
-                && CompilationWithAnalyzers.GetEffectiveDiagnostics(
-                    [invocation.Syntax.CreateDiagnostic(FlowTestContextCancellationTokenAnalyzer.FlowTestContextCancellationTokenRule)],
-                    context.Compilation).Any(diagnostic => !diagnostic.IsSuppressed))
+                && FlowTestContextCancellationTokenAnalyzer.GetUnflowedCancellationTokenParameter(invocation, cancellationTokenSymbol, linqExpressionType) is not null)
             {
-                return;
+                DiagnosticDescriptor flowRule = FlowTestContextCancellationTokenAnalyzer.FlowTestContextCancellationTokenRule;
+                Diagnostic? effectiveDiagnostic = CompilationWithAnalyzers.GetEffectiveDiagnostics(
+                    [invocation.Syntax.CreateDiagnostic(flowRule)],
+                    context.Compilation).FirstOrDefault();
+                AnalyzerConfigOptionsProvider analyzerConfigOptionsProvider = context.Options.AnalyzerConfigOptionsProvider;
+                bool flowRuleEnabled = effectiveDiagnostic is not null
+                    && !effectiveDiagnostic.IsSuppressed
+                    && IsRuleEnabledByAnalyzerConfig(
+                        flowRule,
+                        analyzerConfigOptionsProvider,
+                        invocation.Syntax.SyntaxTree,
+                        context.Compilation.Options.SyntaxTreeOptionsProvider,
+                        context.CancellationToken);
+                if (flowRuleEnabled)
+                {
+                    return;
+                }
             }
         }
 
@@ -118,6 +131,33 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzer : Diag
         {
             context.ReportDiagnostic(Diagnostic.Create(Rule, location, method.Name));
         }
+    }
+
+    private static bool IsRuleEnabledByAnalyzerConfig(
+        DiagnosticDescriptor rule,
+        AnalyzerConfigOptionsProvider provider,
+        SyntaxTree syntaxTree,
+        SyntaxTreeOptionsProvider? syntaxTreeOptionsProvider,
+        CancellationToken cancellationToken)
+    {
+        // Per-ID severity is exposed through SyntaxTreeOptionsProvider rather than AnalyzerConfigOptionsProvider.
+        if (syntaxTreeOptionsProvider is not null
+            && (syntaxTreeOptionsProvider.TryGetDiagnosticValue(syntaxTree, rule.Id, cancellationToken, out ReportDiagnostic ruleSeverity)
+                || syntaxTreeOptionsProvider.TryGetGlobalDiagnosticValue(rule.Id, cancellationToken, out ruleSeverity)))
+        {
+            return ruleSeverity is not ReportDiagnostic.Suppress;
+        }
+
+        AnalyzerConfigOptions options = provider.GetOptions(syntaxTree);
+        AnalyzerConfigOptions globalOptions = provider.GlobalOptions;
+        string? severity = GetSeverity(options, $"dotnet_analyzer_diagnostic.category-{rule.Category}.severity")
+            ?? GetSeverity(globalOptions, $"dotnet_analyzer_diagnostic.category-{rule.Category}.severity");
+        severity ??= GetSeverity(options, "dotnet_analyzer_diagnostic.severity")
+            ?? GetSeverity(globalOptions, "dotnet_analyzer_diagnostic.severity");
+        return !string.Equals(severity, "none", StringComparison.OrdinalIgnoreCase);
+
+        static string? GetSeverity(AnalyzerConfigOptions options, string key)
+            => options.TryGetValue(key, out string? value) ? value : null;
     }
 
     private static bool HasTimeout(
@@ -218,10 +258,25 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzer : Diag
                     when argumentType.Inherits(_testContextSymbol)
                         && (!argumentValue.ConstantValue.HasValue || argumentValue.ConstantValue.Value is not null)
                         && !IsInsideNameOf(operation) => true,
-                ILocalReferenceOperation or IParameterReferenceOperation or IMemberReferenceOperation or IInvocationOperation
-                    when IsTokenType(operation.Type) && !IsInsideNameOf(operation) => CarriesTestToken(operation),
+                ILocalReferenceOperation or IParameterReferenceOperation or IMemberReferenceOperation or IInvocationOperation or IAwaitOperation
+                    when IsTokenType(operation.Type) && !IsInsideNameOf(operation) && !IsWriteOnlyReference(operation) => CarriesTestToken(operation),
                 _ => false,
             };
+
+        private static bool IsWriteOnlyReference(IOperation operation)
+        {
+            while (operation.Parent is IConversionOperation or IParenthesizedOperation)
+            {
+                operation = operation.Parent;
+            }
+
+            return operation.Parent switch
+            {
+                ISimpleAssignmentOperation assignment when ReferenceEquals(assignment.Target, operation) => true,
+                IArgumentOperation { Parameter.RefKind: RefKind.Out } argument when ReferenceEquals(argument.Value, operation) => true,
+                _ => false,
+            };
+        }
 
         private static bool IsInsideNameOf(IOperation operation)
         {
