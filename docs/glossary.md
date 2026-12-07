@@ -8,6 +8,10 @@ This glossary defines key terms and concepts used throughout the MSTest and Micr
 
 An experimental, Microsoft.Testing.Platform-only CI workflow (from [dotnet/sdk#55574](https://github.com/dotnet/sdk/pull/55574), building on the composable filter-provider support added in [testfx#10235](https://github.com/microsoft/testfx/pull/10235)) that narrows a test run to only the tests affected by a given change, using the `Microsoft.Testing.Extensions.AffectedTests` package and a provider-specific storage package (this repository uses `Microsoft.Testing.Extensions.AffectedTests.Storage.AzureDevOps`). A trusted main-branch build runs `--collect-test-map` to publish a per-module test-to-source mapping shard to build-artifact storage; a PR build runs `--affected-tests` to select and execute only the tests whose mapped sources changed since the newest compatible baseline shard. A missing, stale, incompatible, or inaccessible map artifact is treated as an expected fallback state — the extension conservatively runs the full test suite rather than under-selecting — and `eng/validate-affected-tests.ps1` validates the package versions, hook registration, and fallback wiring. See [docs/affected-test-selection.md](affected-test-selection.md). Introduced in [PR #11364](https://github.com/microsoft/testfx/pull/11364).
 
+### agent-trx tool
+
+An opt-in subcommand of the TRX extension (`Microsoft.Testing.Extensions.TrxReport`), available in the development version, that writes a UTF-8 JSONL index from one final TRX report so an agent can retrieve failure details selectively instead of loading the whole report. Run it on the **test application** that registered the extension, not on `dotnet test`: `dotnet Tests.dll agent-trx --input-trx <report.trx> --output-jsonl <index.jsonl>`. The index starts with a header, followed by one record per failure with a bounded excerpt, followed by detail records that each failure can seek to by byte `offset` and `length`. The tool does not change the test run or its exit code, and a successfully created index does not prove the run was complete. Added in [PR #12671](https://github.com/microsoft/testfx/pull/12671). See [MTP for agents and CI tools](mtp-for-agents.md#index-a-trx-report-for-selective-retrieval).
+
 ### AOT reflection source generator
 
 The `MSTest.SourceGeneration` generator emits test metadata and invokers for trimming and Native AOT scenarios. Its `AOTSG0001`–`AOTSG0005` warnings describe test class or member shapes that cannot be included in the generated registry. See [AOT source-generator diagnostics](source-generator/diagnostics.md).
@@ -71,6 +75,10 @@ An opt-in MSTest capture feature, enabled by setting `mstest:execution:captureAs
 ### AzureDevOpsReport
 
 An MTP extension (`Microsoft.Testing.Extensions.AzureDevOpsReport`) that formats and reports test results to Azure DevOps pipelines. It generates pipeline-compatible output including TFM and test name details for richer CI reporting. Its optional Extensions-tab Markdown summary is aggregated across modules through artifact post-processing when the SDK advertises the required capability; live publishing to the Azure DevOps Tests tab remains a separate path. When using [MSTest.Sdk](#mstestsdk), opt in with `<EnableMicrosoftTestingExtensionsAzureDevOpsReport>true</EnableMicrosoftTestingExtensionsAzureDevOpsReport>`; the extension is enabled automatically by the `AllMicrosoft` profile. It is not supported in NativeAOT mode (MSTest.Sdk emits a build warning) or VSTest mode.
+
+### Azure DevOps Test Plan publishing
+
+An MTP feature of the `Microsoft.Testing.Extensions.AzureDevOpsReport` extension that selects Azure Test Plan points matching the test module and publishes results to a plan-linked run. Enable it with `--publish-azdo-test-results --publish-azdo-test-plan <planId> --publish-azdo-test-configuration <configurationId>`. The configuration is required because a plan point is specific to a test case, suite, and configuration. The optional, repeatable `--publish-azdo-test-suite <suiteId>` restricts selection; when omitted, all suites in the plan are selected. The extension creates one plan-linked run per test module, binds the pre-created result rows, and publishes observed outcomes. Points without a final result are published as `NotExecuted`. Data-driven rows that share an automated test name aggregate to the worst outcome and the sum of their durations. Added in [PR #12686](https://github.com/microsoft/testfx/pull/12686). See [AzureDevOpsReport](#azuredevopsreport).
 
 ### Aspire testing
 
@@ -221,6 +229,10 @@ An MTP interface (`Microsoft.Testing.Platform.AI.IChatClientProvider`) that defi
 ### IDiagnosticLoggingInformation
 
 An experimental MTP service (`Microsoft.Testing.Platform.Logging.IDiagnosticLoggingInformation`) that exposes the current built-in diagnostic log file, its minimum log level, and whether writes are synchronous. Extensions retrieve it with `IServiceProvider.GetDiagnosticLoggingInformation()`; a `null` result means diagnostic logging is disabled. The service is live because MTP can relocate the log to the effective results directory while the test application is being built, so early extension factories should retain the service and read `LogFile` when the path is needed rather than caching the returned `FileInfo`. Its `Directory` or `DirectoryName` gives the current diagnostic output directory.
+
+### IInvocationLifetimeHandler
+
+An experimental MTP extension interface (`Microsoft.Testing.Platform.Extensions.InvocationLifetime`, `[Experimental("TPEXP")]`) with `OnInvocationStartingAsync` and `OnInvocationCompletedAsync` hooks that run once before and once after all tests of one invocation, rather than once per test host process. The hooks run in the outermost process of the invocation: the [orchestrator](#orchestrator) when one is active, otherwise the test host controller when one is active, otherwise the test host. Processes launched by that owner do not run the hooks again. The hooks never run for `--help`, `--info`, tools, test discovery, or `--list-tests`. In server mode they run around each `testing/runTests` request. Coordination across the modules of a `dotnet test` invocation requires a supporting SDK; older SDKs keep per-module behavior. Added in [PR #12602](https://github.com/microsoft/testfx/pull/12602) and [PR #12633](https://github.com/microsoft/testfx/pull/12633).
 
 ### Informal Spec (FV)
 
@@ -506,6 +518,10 @@ The `CaptureTraceOutput` setting accepts the mode names as well as the legacy bo
 
 ## P
 
+### --partition index/count
+
+A native MSTest option (for example, `--partition 2/4`) that selects one numbered part of a test assembly. `index` and `count` are positive decimal integers; partitions are numbered from `1` through `count`, so `1/1` selects the same work as an ordinary run. The option does not start extra processes or enable in-process parallelism. To spread work across machines, run each index in a separate CI job with the same count, test binaries, and selection inputs. It requires an MSTest build that includes partition selection and is not a VSTest option. See [MSTest partitioning](mstest-partitioning.md).
+
 ### Playwright
 
 The `Microsoft.Playwright.MSTest.v4` integration for browser end-to-end tests. When using [MSTest.Sdk](#mstestsdk), set `<EnablePlaywright>true</EnablePlaywright>` to add the package and its implicit using. This feature is supported in the default MSTest runner and VSTest modes, but not when `PublishAot=true`; MSTest.Sdk emits a build error for that combination.
@@ -583,6 +599,10 @@ A public enum in `Microsoft.VisualStudio.TestTools.UnitTesting` that controls wh
 
 An MTP execution mode in which the test host process runs as a server and communicates with a client (such as an IDE, CLI, or CI tool) over the [JSON-RPC Protocol](#json-rpc-protocol). The client can initialize the server, request test discovery or execution, receive test updates, and stop the server when finished.
 
+### --shard-count N
+
+A Microsoft.Testing.Platform option that distributes one test module across N local child processes. Each shard runs one MSTest [partition](mstest-partitioning.md) (`i/N`) exactly once, with at most N child processes running concurrently, bounded by the logical CPU count. MTP owns scheduling, cancellation, and the aggregate exit code; the framework owns partitioning. The option is exposed only when the test framework declares support through `ITestPartitioningCapability`, and local process distribution requires .NET 10 or later. Each shard writes reports to its own directory, which are not merged across shards, and Retry runs independently inside each shard. Passing `--shard-count` and `--partition` together on the command line is invalid. This is the Distribution stage of the [orchestrator](#orchestrator). Added in [PR #12625](https://github.com/microsoft/testfx/pull/12625). See [MSTest partitioning](mstest-partitioning.md#shard-one-invocation-across-local-processes).
+
 ### showMessage negotiation
 
 An optional [Server Mode](#server-mode) capability (`capabilities.testing.showMessage`) that lets a client request the `client/showMessage` JSON-RPC method instead of the legacy `client/log` for user-facing output. The server only switches methods after the client requests support and the server acknowledges it in the initialization response; missing or `false` support retains `client/log`. Both methods carry the same `{level, message}` payload, so acknowledgment selects the transport method only — it is not exclusive rendering, and a client displaying both console and RPC output may see duplicates. Introduced in [PR #11712](https://github.com/microsoft/testfx/pull/11712).
@@ -658,6 +678,10 @@ An MTP extension (`Microsoft.Testing.Extensions.TrxReport`) that generates a `.t
 ### TRX (Test Results XML)
 
 The XML-based test result file format used by Visual Studio, Azure DevOps, and `vstest.console`. Contains test run metadata, individual test outcomes, error messages, and stack traces. Generated by the **TrxReport** extension.
+
+### --trx-mode
+
+A TRX extension option (`--trx-mode in-process` or `--trx-mode out-of-process`, requires `--report-trx`) that selects how a [TRX](#trx-test-results-xml) report is produced. `out-of-process` uses a TRX controller, which is the default on supported platforms and can recover a report after the test host crashes, hangs, or is terminated. `in-process` generates the report without a controller, so it cannot recover a report in those cases. Added in [PR #12318](https://github.com/microsoft/testfx/pull/12318).
 
 ### TreeNodeFilter
 
