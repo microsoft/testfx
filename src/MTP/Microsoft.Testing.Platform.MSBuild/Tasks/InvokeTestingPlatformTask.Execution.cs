@@ -401,7 +401,7 @@ public partial class InvokeTestingPlatformTask
         {
             // MAX_PATH (260) includes the terminating null character; the 1 is the separator before the file name.
             int pathBudget = MaxLegacyPathLength - Path.GetFullPath(resultsDirectory).Length - 1;
-            if (pathBudget > suffix.Length)
+            if (pathBudget >= suffix.Length)
             {
                 maxFileNameLength = Math.Min(maxFileNameLength, pathBudget);
             }

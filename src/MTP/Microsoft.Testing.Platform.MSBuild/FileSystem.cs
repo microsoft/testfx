@@ -45,8 +45,10 @@ internal sealed class FileSystem : IFileSystem
         const int ErrorAccessDenied = 5;
 
         // The extended-length prefix keeps long paths working, as FileStream does; GetFullPath already normalized it.
+        // DOS device paths ('\\?\' and '\\.\') are passed through: only plain UNC paths ('\\server\share') get the
+        // '\\?\UNC\' form.
         string fullPath = Path.GetFullPath(path);
-        string nativePath = fullPath.StartsWith(@"\\?\", StringComparison.Ordinal)
+        string nativePath = fullPath.StartsWith(@"\\?\", StringComparison.Ordinal) || fullPath.StartsWith(@"\\.\", StringComparison.Ordinal)
             ? fullPath
             : fullPath.StartsWith(@"\\", StringComparison.Ordinal)
                 ? @"\\?\UNC\" + fullPath.Substring(2)
