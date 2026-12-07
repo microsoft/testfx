@@ -392,6 +392,120 @@ public sealed class InvokeTestingPlatformTaskTests
     }
 
     [TestMethod]
+    public void Execute_LogCollisionDisappearsBeforeFallbackStillCreatesUniqueLog()
+    {
+        using AppHostTaskFixture fixture = new();
+        StubFileSystem fileSystem = new();
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, fileSystem);
+        string resultsDirectory = Path.Combine(fixture.DotnetRoot, "results");
+        string stableLog = Path.Combine(resultsDirectory, "apphost_net9.0_x64.log");
+        fileSystem.ExistingPaths.Add(stableLog);
+        List<string> attempts = [];
+        fileSystem.OnCreateNew = path =>
+        {
+            attempts.Add(path);
+            if (path == stableLog)
+            {
+                Assert.IsTrue(fileSystem.ExistingPaths.Remove(path));
+                throw new IOException("The log existed at create-new, but was removed before the exception was handled.");
+            }
+        };
+        task.OnSimulatedLaunch = current =>
+        {
+            current.DeliverRequest(new ModuleInfoRequest("framework", "x64", resultsDirectory));
+            current.DeliverRequest(new RunSummaryInfoRequest(1, 0, 1, 0, "1s", AllowSkipped: true));
+        };
+
+        Assert.IsTrue(task.Execute());
+
+        string newLog = Assert.ContainsSingle(fileSystem.CreatedFiles.Keys);
+        Assert.AreSequenceEqual(new[] { stableLog, newLog }, attempts);
+        Assert.AreEqual(resultsDirectory, Path.GetDirectoryName(newLog));
+        Assert.MatchesRegex("^apphost_net9\\.0_x64_[0-9a-f]{32}\\.log$", Path.GetFileName(newLog));
+        Assert.AreEqual(
+            """
+            simulated output
+
+            === COMMAND LINE ===
+            simulated command
+
+
+            """.ReplaceLineEndings(),
+            Encoding.Unicode.GetString(fileSystem.CreatedFiles[newLog].ToArray()).TrimStart('\uFEFF').ReplaceLineEndings());
+        Assert.IsFalse(fileSystem.CreatedFiles[newLog].CanWrite);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ModuleInfo_LogCreationFailurePropagatesWithoutUnboundedRetries(bool accessDenied)
+    {
+        using AppHostTaskFixture fixture = new();
+        StubFileSystem fileSystem = new();
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, fileSystem);
+        Exception? failure = null;
+        List<string> attempts = [];
+        fileSystem.OnCreateNew = path =>
+        {
+            attempts.Add(path);
+            failure = accessDenied ? new UnauthorizedAccessException($"access denied: {path}") : new IOException($"write failed: {path}");
+            throw failure;
+        };
+        string resultsDirectory = Path.Combine(fixture.DotnetRoot, "results");
+
+        TargetInvocationException exception = Assert.ThrowsExactly<TargetInvocationException>(
+            () => task.DeliverRequest(new ModuleInfoRequest("framework", "x64", resultsDirectory)));
+
+        Assert.AreSame(failure, exception.InnerException);
+        Assert.HasCount(2, attempts);
+        Assert.AreEqual(Path.Combine(resultsDirectory, "apphost_net9.0_x64.log"), attempts[0]);
+        Assert.AreEqual(resultsDirectory, Path.GetDirectoryName(attempts[1]));
+        Assert.MatchesRegex("^apphost_net9\\.0_x64_[0-9a-f]{32}\\.log$", Path.GetFileName(attempts[1]));
+
+        Assert.IsEmpty(fileSystem.CreatedFiles);
+    }
+
+    [TestMethod]
+    public void Execute_ExistingLogDirectorySymbolicLinkUsesUniqueLogWithoutChangingTarget()
+    {
+        using AppHostTaskFixture fixture = new();
+        string resultsDirectory = Path.Combine(fixture.DotnetRoot, "results");
+        Directory.CreateDirectory(resultsDirectory);
+        string logPath = Path.Combine(resultsDirectory, "apphost_net9.0_x64.log");
+        string target = Path.Combine(fixture.DotnetRoot, "target");
+        Directory.CreateDirectory(target);
+        string sentinel = Path.Combine(target, "sentinel.txt");
+        const string original = "unrelated directory contents";
+        File.WriteAllText(sentinel, original);
+        CreateSymbolicLinkOrSkip(logPath, target, isDirectory: true);
+        using TestableInvokeTestingPlatformTask task = fixture.CreateTask(new FileSystem());
+        task.TestArchitecture = new TaskItem("x64");
+        task.SimulatedExitCode = 0;
+        task.OnSimulatedLaunch = current =>
+        {
+            current.DeliverRequest(new ModuleInfoRequest("framework", "x64", resultsDirectory));
+            current.DeliverRequest(new RunSummaryInfoRequest(1, 0, 1, 0, "1s", AllowSkipped: true));
+        };
+
+        Assert.IsTrue(task.Execute());
+
+        Assert.AreEqual(target, new DirectoryInfo(logPath).LinkTarget);
+        Assert.AreEqual(sentinel, Assert.ContainsSingle(Directory.GetFileSystemEntries(target)));
+        Assert.AreEqual(original, File.ReadAllText(sentinel));
+        string newLog = Assert.ContainsSingle(Directory.GetFiles(resultsDirectory, "apphost_net9.0_x64_*.log"));
+        Assert.AreEqual(
+            """
+            simulated output
+
+            === COMMAND LINE ===
+            simulated command
+
+
+            """.ReplaceLineEndings(),
+            File.ReadAllText(newLog, Encoding.Unicode).ReplaceLineEndings());
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void Execute_ExistingLogSymbolicLinkDoesNotCorruptTarget(bool targetExists)
@@ -552,11 +666,18 @@ public sealed class InvokeTestingPlatformTaskTests
         Assert.AreEqual("1s 234ms", summary.ExtendedMetadata["duration"]);
     }
 
-    private static void CreateSymbolicLinkOrSkip(string path, string target)
+    private static void CreateSymbolicLinkOrSkip(string path, string target, bool isDirectory = false)
     {
         try
         {
-            File.CreateSymbolicLink(path, target);
+            if (isDirectory)
+            {
+                Directory.CreateSymbolicLink(path, target);
+            }
+            else
+            {
+                File.CreateSymbolicLink(path, target);
+            }
         }
         catch (Exception ex) when (OperatingSystem.IsWindows() && ex is IOException or UnauthorizedAccessException)
         {
@@ -1086,12 +1207,15 @@ public sealed class InvokeTestingPlatformTaskTests
 
         public List<string> CreatedDirectories { get; } = [];
 
+        public Action<string>? OnCreateNew { get; set; }
+
         public bool Exist(string path) => ExistingPaths.Contains(path) || CreatedFiles.ContainsKey(path);
 
         public void CreateDirectory(string directory) => CreatedDirectories.Add(directory);
 
         public Stream CreateNew(string path)
         {
+            OnCreateNew?.Invoke(path);
             if (Exist(path))
             {
                 throw new IOException($"The file '{path}' already exists.");

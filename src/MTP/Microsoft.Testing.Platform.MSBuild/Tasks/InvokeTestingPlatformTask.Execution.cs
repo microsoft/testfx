@@ -287,11 +287,11 @@ public partial class InvokeTestingPlatformTask
         {
             output = _fileSystem.CreateNew(outputFileName);
         }
-        catch (IOException) when (_fileSystem.Exist(outputFileName))
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // The usual reason the stable name exists is a previous run of the same project. Now that we no longer
-            // overwrite it, use a unique name so repeated runs keep working; this also preserves earlier logs.
-            // This second attempt is again create-new, so it cannot truncate or follow anything either.
+            // A collision can be a directory link or disappear before an existence check. Try a unique name once
+            // without inspecting the path again. Create-new still prevents overwriting or following links, and
+            // failures unrelated to a collision propagate if this attempt also fails.
             outputFileName = Path.Combine(resultsDirectory, GetUniqueLogFileName(resultsDirectory, baseName));
             output = _fileSystem.CreateNew(outputFileName);
         }
