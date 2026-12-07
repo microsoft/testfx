@@ -389,8 +389,14 @@ internal sealed class TestAssemblyInfo
         }
         finally
         {
-            await InvokeFixtureScopeHooksAsync(this, starting: false, FixtureScopeKind.AssemblyCleanup, className: null, cleanupScopeId, AssemblyCleanupException, testContext).ConfigureAwait(false);
-            _assemblyInfoExecuteSyncSemaphore.Release();
+            try
+            {
+                await InvokeFixtureScopeHooksAsync(this, starting: false, FixtureScopeKind.AssemblyCleanup, className: null, cleanupScopeId, AssemblyCleanupException, testContext).ConfigureAwait(false);
+            }
+            finally
+            {
+                _assemblyInfoExecuteSyncSemaphore.Release();
+            }
         }
 
         // If assemblyCleanup was successful, then don't do anything

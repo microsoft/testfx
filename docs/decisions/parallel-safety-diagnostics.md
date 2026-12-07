@@ -378,6 +378,44 @@ The comparison binlog and TRX files were retained in session-local evidence;
 they are not downloadable from the PR. No new packaged consumer run was
 performed for these review fixes.
 
+On `3948447e42ebf9f52127a85dbae106b7d28f1058`, a fatal assembly-cleanup
+completion-hook exception could bypass semaphore release. The regression test
+asserts that the original exception propagates, the semaphore is released,
+and a subsequent cleanup can complete. The test restores its static hook in
+`finally`; the owning `TestContainer` assembly runs serially.
+
+An isolated comparison at that revision retained the identical test-only
+patch (SHA-256 `d3f83e39f8fab5d3e425a1fb55e9d214037f99068fc4d4dac37e460674cdbe56`)
+and used separate outputs and packages. Both test files had SHA-256
+`bf68b936db8bda14d7faa39a4c3c9aaa1dfc42277279ffe9cd973f40cd88a974`.
+With the pinned SDK `12.0.100-alpha.1.26570.125`, the comparison restore and
+build succeeded, and the selected test failed its intended assertion:
+semaphore count 0 instead of 1 (exit 2; 1 failed, 0 skipped). The same
+selector passed with the nested release `finally` (exit 0; 1 passed,
+0 skipped). The full `TestAssemblyInfoMutationTests` selection passed
+16 tests, and the net462 test project built successfully.
+
+Comparison commands, from its worktree with `$dotnet` set to the repo-local
+SDK and `$env:NUGET_PACKAGES` set to its `artifacts\comparison-packages`:
+
+```powershell
+& $dotnet restore test\UnitTests\MSTestAdapter.PlatformServices.UnitTests\MSTestAdapter.PlatformServices.UnitTests.csproj '/p:WarningsNotAsErrors=NU1510' "-p:RestorePackagesPath=$env:NUGET_PACKAGES" '-bl:artifacts\tick4-red-restore.binlog' -nodeReuse:false -v:q
+& $dotnet build test\UnitTests\MSTestAdapter.PlatformServices.UnitTests\MSTestAdapter.PlatformServices.UnitTests.csproj -f net10.0 --no-restore -c Debug "-p:RestorePackagesPath=$env:NUGET_PACKAGES" -p:UseSharedCompilation=false '-bl:artifacts\tick4-red-build.binlog' -nodeReuse:false -v:q
+& $dotnet artifacts\bin\MSTestAdapter.PlatformServices.UnitTests\Debug\net10.0\MSTestAdapter.PlatformServices.UnitTests.dll --filter-uid Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.Execution.TestAssemblyInfoMutationTests.ExecuteAssemblyCleanupAsyncReleasesTheExecutionSemaphoreWhenCompletedHookThrows --report-trx --results-directory artifacts\TestResults\tick4-red
+```
+
+Fixed-worktree commands, all exit 0:
+
+```powershell
+.\.dotnet\dotnet.exe build test\UnitTests\MSTestAdapter.PlatformServices.UnitTests\MSTestAdapter.PlatformServices.UnitTests.csproj -f net10.0 --no-restore -c Debug -p:UseSharedCompilation=false '-bl:artifacts\review-12774-tick4-green.binlog' -nodeReuse:false -v:q
+.\.dotnet\dotnet.exe artifacts\bin\MSTestAdapter.PlatformServices.UnitTests\Debug\net10.0\MSTestAdapter.PlatformServices.UnitTests.dll --filter-uid Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.Execution.TestAssemblyInfoMutationTests.ExecuteAssemblyCleanupAsyncReleasesTheExecutionSemaphoreWhenCompletedHookThrows --report-trx --results-directory artifacts\TestResults\pr-12774-tick4-green
+.\.dotnet\dotnet.exe artifacts\bin\MSTestAdapter.PlatformServices.UnitTests\Debug\net10.0\MSTestAdapter.PlatformServices.UnitTests.dll --treenode-filter '/*/*/TestAssemblyInfoMutationTests/*' --report-trx --results-directory artifacts\TestResults\pr-12774-tick4-assembly
+.\.dotnet\dotnet.exe build test\UnitTests\MSTestAdapter.PlatformServices.UnitTests\MSTestAdapter.PlatformServices.UnitTests.csproj -f net462 --no-restore -c Debug -p:UseSharedCompilation=false '-bl:artifacts\review-12774-tick4-net462.binlog' -nodeReuse:false -v:q
+```
+
+The comparison binlogs and TRX are retained locally and are not downloadable
+from the PR. Packaged-consumer behavior was not revalidated for this fix.
+
 Unit tests, net10.0, `MSTestAdapter.PlatformServices.UnitTests` (all exit 0,
 zero skipped): `QuiescentPointGateTests` 4/4 (interval, coalesced due callback
 waits for drain, no test overlaps a running callback, callback failure becomes

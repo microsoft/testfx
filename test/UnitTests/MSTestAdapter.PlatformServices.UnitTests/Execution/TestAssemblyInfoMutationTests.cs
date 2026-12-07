@@ -237,6 +237,29 @@ public sealed class TestAssemblyInfoMutationTests : TestContainer
         GetExecutionSemaphore(info).CurrentCount.Should().Be(1);
     }
 
+    public async Task ExecuteAssemblyCleanupAsyncReleasesTheExecutionSemaphoreWhenCompletedHookThrows()
+    {
+        Func<Task>? previousHook = Fixtures.CompletedHook;
+        Fixtures.CompletedHook = () => Task.FromException(new BadImageFormatException("fatal cleanup hook"));
+        try
+        {
+            var info = new TestAssemblyInfo(new TestableAssembly()) { AssemblyCleanupMethod = GetFixtureMethod(nameof(Fixtures.AssemblyCleanup)) };
+            info.FixtureScopeCompletedHooks.Add(GetFixtureMethod(nameof(Fixtures.Completed)));
+            using TestContextImplementation testContext = CreateTestContext();
+
+            Func<Task> cleanup = () => info.ExecuteAssemblyCleanupAsync(testContext);
+            (await cleanup.Should().ThrowExactlyAsync<BadImageFormatException>()).WithMessage("fatal cleanup hook");
+            GetExecutionSemaphore(info).CurrentCount.Should().Be(1, "a failed hook must not block later cleanup calls");
+
+            Fixtures.CompletedHook = () => Task.CompletedTask;
+            (await info.ExecuteAssemblyCleanupAsync(testContext)).Should().BeNull();
+        }
+        finally
+        {
+            Fixtures.CompletedHook = previousHook;
+        }
+    }
+
 #if DEBUG && !NETFRAMEWORK
     public void AssemblyInitializeMethodSetterAssertsThatTheMethodAlreadySetHasADeclaringType()
     {
