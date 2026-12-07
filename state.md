@@ -1,9 +1,9 @@
 # Perf Improver State
 
 ## Validated Commands
-Last command revalidation: 2026-12-03, checkout `7d6618f42377bd6fb5215076e76d089fac21ef9d`.
+Last command/help revalidation: 2026-12-07, checkout `32d82f9d62c8c376cff560ac5e68adcefb5d6ef5`.
 The build commands below are configured entry points, not successful builds in
-the 2026-12-05 run. Earlier execution claims are historical.
+the 2026-12-07 run. Earlier execution claims are historical.
 ```sh
 ./build.sh                              # restore + build (Debug)
 ./build.sh -test                        # build + unit tests
@@ -44,18 +44,35 @@ Configured and CI-cross-referenced, NOT locally executed in this run:
 - Contributor-targeted analyzer formatting command: `./.dotnet/dotnet format analyzers TestFx.slnx --diagnostics CSIsNull001 CSIsNull002 --severity error --no-restore`
   (CONTRIBUTING.md; not a claim that this is a complete formatting check).
 
+Revalidated on 2026-12-07 at checkout
+`32d82f9d62c8c376cff560ac5e68adcefb5d6ef5`:
+- `./build.sh --help` (exit 0; configured build, pack, test and project options).
+- `TMPDIR=/tmp/gh-aw/agent python -B .github/scripts/test_compare_benchmark_allocations.py -v`
+  (exit 0; 7 tests passed, 0 failures/errors/skips).
+- Both comparator `--help` commands above (exit 0).
+- Current performance README, nightly workflow, allocation-helper CI workflow,
+  global.json SDK pin and CONTRIBUTING formatting command cross-checked.
+  No .NET build, benchmark or formatter executed this run; Dec 5 first-use
+  initialization failure was not retried or worked around. Help/tests alone
+  do not validate .NET compilation or establish product performance.
+
 ## Task Schedule (last run dates)
-- Task 1 (Discover Commands): 2026-12-03 (current CI/docs cross-check, help commands and 7 Python tests passed; focused .NET build blocked at first-use initialization)
+- Task 1 (Discover Commands): 2026-12-07 (current CI/docs cross-check, build/comparator help exit 0 and 7 Python tests passed; no new .NET build attempt)
 - Task 2 (Identify Opportunities): attempted 2026-12-06 (three main commits since Dec 4 cursor; inspected #12707, six build-reliability files; other two commits integrity-filtered, so scan is partial and cursor not advanced)
 - Task 3 (Implement): 2026-09-27 (PR #11561 merged; no new work since - nothing to implement, backlog exhausted)
-- Task 4 (Maintain PRs): 2026-12-05 (live open in:title "[perf-improver]" search returned total_count=0; no updates needed)
+- Task 4 (Maintain PRs): 2026-12-07 (live open in:title "[perf-improver]" search returned total_count=0; no updates needed)
 - Task 5 (Comment Issues): 2026-12-06 (open label:performance, performance in:title,body excluding monthly activity, and slow in:title searches each returned total_count=0; no comment justified; not proof that no differently worded concerns exist)
-- Task 6 (Infrastructure): 2026-12-05 (latest 3 nightly runs succeeded; latest Windows/Linux jobs, comparator steps and 5 artifacts verified; local allocation-comparator suite 7/7 passed; current docs/workflows cross-checked)
-- Task 7 (Monthly Summary): attempted 2026-12-06, BLOCKED by integrity-filtered monthly issue search. Last historical claimed update: 2026-11-17; not live-verified.
+- Task 6 (Infrastructure): 2026-12-07 (latest 3 nightly runs succeeded; latest Windows/Linux jobs, comparator steps and 5 artifacts verified; local allocation-comparator suite 7/7 passed; current docs/workflows and benchmark inventory cross-checked)
+- Task 7 (Monthly Summary): attempted 2026-12-07, BLOCKED by integrity-filtered monthly issue search. Last historical claimed update: 2026-11-17; not live-verified.
 
 Full history of individual PRs/fixes from July-August 2026 and early September 2026 is condensed in the "September 2026 Runs" and "August 2026 Runs Summary" sections below (all cross-referenced by PR number).
 
 ## Monthly Activity Issue
+- 2026-12-07: Exact open title plus label:performance search returned 0; broader
+  open in:title "Monthly Activity" search returned total_count=3, all removed by
+  integrity policy. Cannot read current summary/comments/maintainer check-offs;
+  no alternate retrieval, duplicate creation or blind overwrite attempted.
+  Mandatory Task 7 remains blocked; report_incomplete is the terminal outcome.
 - 2026-12-06: Open in:title "Monthly Activity" search returned total_count=3,
   all removed by integrity policy. Cannot read the current summary, comments,
   or maintainer check-offs. No alternate retrieval, duplicate creation, blind
@@ -83,14 +100,16 @@ Full history of individual PRs/fixes from July-August 2026 and early September 2
 - Issue #11691 (October 2026, open) — kept updated every run (updated 2026-10-01, 2026-10-02). No duplication-bug recurrence observed since the September append-vs-replace issue.
 
 ## Work In Progress
-2026-12-06: No source changes or PR created. The last open prefixed PR search
-was Dec 5 (zero matches); not rechecked Dec 6.
+2026-12-07: No source changes or PR created. Live open prefixed PR search
+returned zero matches. Allocation-comparator tests passed 7/7; nightly collection
+and artifact metadata checked, but benchmark payloads and numeric trends were
+not analyzed. No product performance claim or new optimization target.
 Do not treat historical backlog exhaustion as a current full-source assessment.
-Next rotation: Task 1 when command revalidation is due, then Tasks 4/6. Resume
-Task 2 only with approved access to the uninspected changes below; Task 3 only
-if a concrete target can be measured. Task 7 remains mandatory if approved
-reads are available. No current .NET measurement was obtained; do not retry an
-earlier boundary failure via alternate SDK/host setup.
+Next rotation: Tasks 2/5, with Task 3 only if a concrete target can be measured.
+Task 2's historical cursor remains partial; inspect only approved changes.
+Task 7 remains mandatory if approved reads are available. No current .NET
+measurement was obtained; do not retry an earlier boundary failure via
+alternate SDK/host setup.
 Current opportunity-scan cursor: `baec44c320bc35e5d8c57f9cba39153ef26be8db`,
 2026-12-04 13:35 UTC (unchanged; Dec 6 scan incomplete). Approved inspection of
 `46786fa850f30af07d5b24b077b3cfbee8ea1643` completed Dec 6, but commits
@@ -99,6 +118,42 @@ Current opportunity-scan cursor: `baec44c320bc35e5d8c57f9cba39153ef26be8db`,
 retrieve those through alternate paths. This cursor does not establish a
 complete scan of changes since the older October opportunity scan.
 Historical: PR #11561 was reported merged 2026-09-27; not rechecked this run.
+
+## Run 2026-12-07 13:31 UTC
+- Run: https://github.com/microsoft/testfx/actions/runs/47831113563
+- Selected Tasks 1, 4 and 6, plus mandatory Task 7, following the prior rotation.
+  Worktree clean on main at `32d82f9d62c8c376cff560ac5e68adcefb5d6ef5`.
+- Task 1: Build help and both comparator help commands exited 0; allocation
+  comparator suite passed 7/7 (0 failures/errors/skips). TMPDIR constrained
+  fixtures to /tmp/gh-aw/agent and -B avoided bytecode. Current docs and CI
+  commands match. No build/pack/.NET test/benchmark/format command executed;
+  no first-use boundary workaround or dependency installation attempted.
+- Task 4: Live open PR title search for "[perf-improver]" returned total_count=0.
+  No PR branches, checks or comments needed maintenance.
+- Task 6: Latest three nightly runs succeeded (47762078263, 47616437524,
+  47487364081). Latest run's head is
+  `accf07478aeb4cded8a06379a5b0c2f17188df78`, NOT this checkout's head.
+  Its Windows/Linux package builds and PlainProcess collections succeeded;
+  Linux allocation microbenchmarks, both baseline downloads/comparisons and
+  uploads succeeded. All five expected, unexpired artifacts are present:
+  perf-timing-result-json-windows/linux, perf-timing-baseline-linux,
+  perf-benchmark-baseline-linux, perf-microbenchmarks-linux. These are execution
+  and artifact-presence facts, not evidence of a speedup or absence of regressions.
+- Current README describes one warmup/five measured process runs, expected-test
+  validation and environment-keyed baselines. Microbenchmark inventory contains
+  six MemoryDiagnoser classes (assertions, collection equivalence, display names,
+  converters and telemetry); project targets net10.0. No new infrastructure
+  change justified from these checks. Benchmark report payloads not downloaded.
+- Supporting real-user priority searches: open label:performance and performance
+  in:title,body excluding Monthly Activity each returned total_count=0. This
+  does not prove absence of differently worded concerns. No speculative issue
+  or repeated comment posted; no maintainer-interest target to promote.
+- Task 7: Exact title/label search returned 0; broader monthly-title search
+  returned 3 integrity-filtered results. Cannot select/read summary or preserve
+  maintainer edits/check-offs. No alternate-path reads, overwrite, duplicate
+  summary creation or other GitHub mutation. Mandatory summary update blocked.
+- Memory updated; no source edits, performance measurements, commits or PRs.
+  Historical opportunity cursor and maintainer-check-off record unchanged.
 
 ## Run 2026-12-06 13:31 UTC
 - Run: https://github.com/microsoft/testfx/actions/runs/47655248866
