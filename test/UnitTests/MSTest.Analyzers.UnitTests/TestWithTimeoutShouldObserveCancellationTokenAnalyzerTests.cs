@@ -176,6 +176,136 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests
     }
 
     [TestMethod]
+    [DataRow("token = CancellationToken.None; await Task.Delay(5000, token);", DisplayName = "None")]
+    [DataRow("token = default; await Task.Delay(5000, token);", DisplayName = "Default")]
+    [DataRow("token = new CancellationTokenSource().Token; await Task.Delay(5000, token);", DisplayName = "UnrelatedSource")]
+    [DataRow("token = default; var copy = token; await Task.Delay(5000, copy);", DisplayName = "CopiedAfterOverwrite")]
+    [DataRow("token = default; (CancellationToken copy, int number) = (token, 1); _ = number; await Task.Delay(5000, copy);", DisplayName = "DeconstructedAfterOverwrite")]
+    [DataRow("if (Environment.TickCount > 0) { token = default; } else { token = CancellationToken.None; } await Task.Delay(5000, token);", DisplayName = "BothBranches")]
+    [DataRow("while (Environment.TickCount > 0) { token = default; await Task.Delay(5000, token); }", DisplayName = "OverwriteInsideLoop")]
+    public async Task Timeout_OverwrittenTokenParameter_Reports(string body)
+    {
+        string code = $$"""
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [Timeout(1000)]
+                public async Task {|#0:UsesOverwrittenToken|}(CancellationToken token)
+                {
+                    {{body}}
+                }
+            }
+            """;
+
+        var test = new TestWithBothAnalyzers { TestCode = code };
+        test.ExpectedDiagnostics.Add(Diagnostic("UsesOverwrittenToken"));
+        await test.RunAsync();
+    }
+
+    [TestMethod]
+    [DataRow("await Task.Delay(10, token); token = CancellationToken.None;", DisplayName = "ReadBeforeOverwrite")]
+    [DataRow("if (Environment.TickCount > 0) { token = default; } await Task.Delay(5000, token);", DisplayName = "OneBranch")]
+    [DataRow("if (Environment.TickCount > 0) goto UseToken; token = default; UseToken: await Task.Delay(5000, token);", DisplayName = "GotoSkipsOverwrite")]
+    [DataRow("token = default; if (Environment.TickCount > 0) { token = GetToken(); } await Task.Delay(5000, token);", DisplayName = "PossibleReplacement")]
+    [DataRow("token = default; void Reset() => token = GetToken(); Reset(); await Task.Delay(5000, token);", DisplayName = "CapturedReplacement")]
+    [DataRow("token = default; GetToken(out var replacement); while (Environment.TickCount > 0) { await Task.Delay(10, token); token = replacement; }", DisplayName = "LoopPossibleReplacement")]
+    [DataRow("token = default; (token, _) = GetTokenPair(); await Task.Delay(5000, token);", DisplayName = "TupleReplacement")]
+    public async Task Timeout_TokenParameterMayStillBeObserved_DoesNotReport(string body)
+    {
+        string code = $$"""
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestMethod]
+                [Timeout(1000)]
+                public async Task MayObserveToken(CancellationToken token)
+                {
+                    {{body}}
+                }
+
+                private static CancellationToken GetToken() => default;
+                private void GetToken(out CancellationToken token) => token = TestContext.CancellationToken;
+                private (CancellationToken, int) GetTokenPair() => (TestContext.CancellationToken, 0);
+            }
+            """;
+
+        var test = new TestWithBothAnalyzers { TestCode = code };
+        await test.RunAsync();
+    }
+
+    [TestMethod]
+    [DataRow("TestContext context; GetContext(out context);", DisplayName = "DeclaredLocal")]
+    [DataRow("GetContext(out TestContext context);", DisplayName = "OutDeclaration")]
+    public async Task Timeout_OutTestContextDoesNotObserveCancellation_Reports(string body)
+    {
+        string code = $$"""
+            using System.Threading;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [Timeout(1000)]
+                public void {|#0:WritesContext|}()
+                {
+                    {{body}}
+                    Thread.Sleep(5000);
+                }
+
+                private static void GetContext(out TestContext context) => context = null!;
+            }
+            """;
+
+        var test = new TestWithBothAnalyzers { TestCode = code };
+        test.ExpectedDiagnostics.Add(Diagnostic("WritesContext"));
+        await test.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task Timeout_RefTestContextPassedToHelper_DoesNotReport()
+    {
+        string code = """
+            using System.Threading;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestMethod]
+                [Timeout(1000)]
+                public void DelegatesToHelper()
+                {
+                    TestContext context = TestContext;
+                    Observe(ref context);
+                    Thread.Sleep(5000);
+                }
+
+                private static void Observe(ref TestContext context)
+                    => context.CancellationToken.ThrowIfCancellationRequested();
+            }
+            """;
+
+        var test = new TestWithBothAnalyzers { TestCode = code };
+        await test.RunAsync();
+    }
+
+    [TestMethod]
     public async Task Timeout_NonTrailingDataToken_Reports()
     {
         string code = """

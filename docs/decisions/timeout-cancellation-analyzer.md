@@ -46,6 +46,19 @@ MSTEST0094 defers to an applicable, unsuppressed MSTEST0049 diagnostic.
 - A final review checked timeout detection, rule registration, suppression and
   overlap handling, and packaged-consumer assertions. It found no additional
   confirmed defect.
+- At `1c3ce2a676c5ebb31a69d54518feeac139bf2343`, a real packaged consumer
+  showed that `info` is not a valid analyzer-config severity; the compiler
+  emitted `InvalidSeverityInAnalyzerConfig`. The valid spelling for an
+  informational diagnostic is `suggestion`.
+- A Windows x64 consumer using SDK `12.0.100-alpha.1.26570.125`, isolated
+  package cache, and the shipping Debug packages tested category-wide and
+  global `none` against `suggestion`, `warning`, `none`, and no explicit
+  MSTEST0049 setting. SARIF showed exactly the applicable rule in all 16
+  combinations. The package's default global configuration explicitly sets
+  MSTEST0049 to `suggestion`, which takes precedence over bulk settings; when
+  the consumer excludes the package's build configuration, bulk `none`
+  suppresses MSTEST0049 unless it is explicitly re-enabled. An explicit
+  `suggestion` overrides bulk suppression in both configurations.
 
 ## Alternatives and decision
 
@@ -76,14 +89,15 @@ component rollout. The intended branch is `main`.
 | Explicit positive timeout and unrelated tokens | `PackagedTimeoutAnalyzer_ReportsApplicableRule` asserts the rule and source file for each diagnostic. | Compiler diagnostics; IDE presentation is not exercised. |
 | Global timeout | The same test independently exercises `.editorconfig` and `CompilerVisibleProperty`; an absent mirror does not trigger the rule. | Compiler diagnostics; runtime configuration remains separately configured. |
 | MSTEST0049 interaction | The same test verifies call-site deferral and fallback when MSTEST0049 is suppressed, plus the absence of a diagnostic for an observed token. | Compiler diagnostics; the unit-level interaction tests additionally exercise the code fix. |
+| Severity precedence | `PackagedTimeoutAnalyzer_RespectsBulkSeverityPrecedence` exercises both bulk settings with the packaged default and with that configuration excluded, including an explicit `suggestion` override. | Compiler SARIF, including informational diagnostics omitted from ordinary build output. |
 
 The acceptance cases use independent generated assets and package caches,
 verify the package identities and hashes, and compare the restored analyzer
 DLL with the shipping package. No live IDE surface is needed to exercise the
 compiler contract; rendering in an IDE remains unverified.
 
-The validated source state was `e44c162903fcdc55d5ecaa33d3254b72ba0f31d5`
-plus the review patch (SHA-256
+The following earlier feature validation used
+`e44c162903fcdc55d5ecaa33d3254b72ba0f31d5` plus the review patch (SHA-256
 `7F34AC502BAA17E53CBDADDF3C3950D65FCB75FEFB6E4338E991C20C913FD7D2`).
 The repository SDK was `12.0.100-alpha.1.26570.125` on Windows x64. The
 shipping packages consumed by the tests were:
@@ -185,6 +199,98 @@ three missing-diagnostic assertions failed before the fix, and all seven
 passed afterward. The `nameof` regression likewise failed before the second
 fix and passed afterward. These are behavioral assertion failures, not build
 failures.
+
+### Follow-up review fixes
+
+The follow-up validation used
+`1c3ce2a676c5ebb31a69d54518feeac139bf2343` plus a source-and-test-only
+patch with SHA-256
+`D1B1408667BCB350E5FF98BBAA44E57639A269F52348F6AAD51A2D0F654F160E`.
+The hash excludes this decision record and is reproducible from the raw
+`git diff` bytes, before or after committing the changes:
+
+```powershell
+python -c "import hashlib,subprocess; print(hashlib.sha256(subprocess.check_output(['git','--no-pager','diff','--binary','--no-ext-diff','--no-color','1c3ce2a676c5ebb31a69d54518feeac139bf2343','--',r'src\MSTest\MSTest.Analyzers\TestWithTimeoutShouldObserveCancellationTokenAnalyzer.cs',r'test\UnitTests\MSTest.Analyzers.UnitTests\TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests.cs',r'test\IntegrationTests\MSTest.Acceptance.IntegrationTests\AnalyzersTests.cs'])).hexdigest().upper())"
+```
+
+`out TestContext` is write-only and does not count as observation; `ref`
+remains a possible observation. The analyzer tracks definite overwrites of an
+injected token through control flow. To avoid false positives, it remains
+conservative for exception regions, ref/out aliases, captured parameters, and
+tuple assignment targets that may replace the token. Tuple reads on the
+right-hand side remain analyzable.
+
+The commands below ran on Windows x64 from the repository root with the local
+SDK on `PATH`. Each `$results` and `$binlog` was a distinct output path. The
+unit and acceptance builds exited 0 with no warnings or errors. The first
+parallel Release pack failed with `MSB3026` because an MSBuild fixture file was
+in use; the shown single-node retry exited 0 with no warnings or errors.
+
+```powershell
+.\build.cmd -pack -c Release '-mt:$false' '/m:1' "/bl:$binlog"
+.\.dotnet\dotnet.exe build test\UnitTests\MSTest.Analyzers.UnitTests\MSTest.Analyzers.UnitTests.csproj -c Debug -f net10.0 --no-restore -v:q -nologo "-bl:$binlog"
+.\.dotnet\dotnet.exe build test\IntegrationTests\MSTest.Acceptance.IntegrationTests\MSTest.Acceptance.IntegrationTests.csproj -c Release -f net12.0 --no-restore -v:q -nologo -m:1 "-bl:$binlog"
+
+$unitFilter = 'FullyQualifiedName~Timeout_OverwrittenTokenParameter_Reports|FullyQualifiedName~Timeout_TokenParameterMayStillBeObserved_DoesNotReport|FullyQualifiedName~Timeout_OutTestContextDoesNotObserveCancellation_Reports|FullyQualifiedName~Timeout_RefTestContextPassedToHelper_DoesNotReport'
+.\.dotnet\dotnet.exe artifacts\bin\MSTest.Analyzers.UnitTests\Debug\net10.0\MSTest.Analyzers.UnitTests.dll --filter $unitFilter --report-trx --results-directory $results --show-test-results all --minimum-expected-tests 17 --progress off
+.\.dotnet\dotnet.exe artifacts\bin\MSTest.Analyzers.UnitTests\Debug\net10.0\MSTest.Analyzers.UnitTests.dll --filter 'FullyQualifiedName~TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests|FullyQualifiedName~FlowTestContextCancellationTokenAnalyzerTests' --report-trx --results-directory $results --minimum-expected-tests 102 --progress off
+
+$acceptanceFilter = 'FullyQualifiedName~AnalyzersTests.PackagedTimeoutAnalyzer_'
+.\.dotnet\dotnet.exe artifacts\bin\MSTest.Acceptance.IntegrationTests\Release\net12.0\MSTest.Acceptance.IntegrationTests.dll --list-tests text --filter $acceptanceFilter
+.\.dotnet\dotnet.exe artifacts\bin\MSTest.Acceptance.IntegrationTests\Release\net12.0\MSTest.Acceptance.IntegrationTests.dll --filter $acceptanceFilter --report-trx --results-directory $results --show-test-results all --minimum-expected-tests 10 --progress off
+```
+
+The focused unit selection executed 17 cases, all passed, none skipped
+(exit 0). Its identities are the seven overwrite rows (`None`, `Default`,
+`UnrelatedSource`, `CopiedAfterOverwrite`, `DeconstructedAfterOverwrite`,
+`BothBranches`, `OverwriteInsideLoop`), seven possible-observation rows
+(`ReadBeforeOverwrite`, `OneBranch`, `GotoSkipsOverwrite`,
+`PossibleReplacement`, `CapturedReplacement`, `LoopPossibleReplacement`,
+`TupleReplacement`), two out-context rows (`DeclaredLocal`, `OutDeclaration`),
+and `Timeout_RefTestContextPassedToHelper_DoesNotReport`. The broader
+MSTEST0094/MSTEST0049 selection passed 102/102, with no skips (exit 0).
+
+The same focused unit runner, with the actual pre-fix analyzer from
+`1c3ce2a676c5ebb31a69d54518feeac139bf2343` in an isolated output layout,
+executed all 17: nine failed with an expected-one/actual-zero diagnostic count,
+eight passed, and none skipped (exit 2). A separate intermediate analyzer that
+tracked simple assignments but not tuple replacements produced an unwanted
+MSTEST0094 for `TupleReplacement`: one failed, 16 passed, none skipped (exit 2).
+The identical unit runner DLL SHA-256 was
+`B3D9726F3ED4BE7FA690641962CC8A8191CE06165D15D936964F336200397C31`;
+the intermediate Debug analyzer DLL SHA-256 was
+`C9ADE55DD9B605612ED3BB1ABFB97A51C790191554CAB4B7B0DA9DDC07289B1B`.
+
+The acceptance discovery and execution selected the four timeout cases above
+and six severity cases: `CategoryPackageDefault`, `GlobalPackageDefault`,
+`CategoryBulkSuppressesFlow`, `GlobalBulkSuppressesFlow`,
+`CategorySuggestionOverridesBulk`, and `GlobalSuggestionOverridesBulk`. All
+ten passed with no skips (exit 0), and the execution verifier confirmed the
+planned identities. The same runner DLL (SHA-256
+`30CA1B374AA06535ACC8452CFB495D16106382B7FC3990528FDE98CE7EAE25C7`)
+and selection were used with each separately packed comparison:
+
+| Consumer package state | Passed | Failed | Intended assertion failure |
+| --- | ---: | ---: | --- |
+| Follow-up fix | 10 | 0 | None; exit 0. |
+| Actual pre-fix analyzer | 6 | 4 | Four timeout cases lacked the `OutContext` and `OverwrittenToken` diagnostics; exit 2. |
+| Intermediate tuple-fault analyzer | 6 | 4 | Four timeout cases saw an additional `TupleReplacement` diagnostic; exit 2. |
+| Feature-disabled mutation described above | 4 | 6 | Four timeout cases and two bulk-suppression cases lacked MSTEST0094; exit 2. This is not a pristine baseline. |
+
+No cases were skipped, and all 40 child consumer builds succeeded. The runs
+deliberately inherited a conflicting NuGet fallback cache; each generated
+consumer cleared the fallback, restored to its own cache, and used the package
+hashes below. Its `project.assets.json`, package files and analyzer DLL were
+checked independently; representative consumer binlogs recorded the matching
+DLL as an executed `Csc` analyzer input. Package IDs and versions were
+`MSTest.Analyzers` and `MSTest.TestFramework` `5.0.0-dev`.
+
+| Package state | Analyzer package SHA-256 | Framework package SHA-256 | Analyzer DLL SHA-256 |
+| --- | --- | --- | --- |
+| Follow-up fix | `B5C4F59A2E1BAAB3DF61E063F2EBA27C5A72CE03235D0123D9437314EBDAE72B` | `66017C58488CF6304ABC377E46916F7F93DED029D3C2AD4FDEFA4F9F04BA7D81` | `FB05AF5333553E561187C8D721B0B1F1273D1C2A1394A6C45D7E9F5CA0A55934` |
+| Actual pre-fix | `D50D6AF88F597046AFBCA83CE53DD6EAB38AFC31AE7B209AC9130DC4BCE367AA` | `33336DA402C47D18DBF26B6A43BB4B755298B1136AF6FCBD0527F3168D2B17F7` | `3EF7E3DB9A0D8DD80EED8EE4A5D7C52061296B11AC69C8A48588169BB50912BB` |
+| Intermediate tuple fault | `65382F62F94702145DE74F836FDB6F63007040C450F6BB487BBB51FECE65E1CE` | `BC9B7E5A754129112791CE74F0FA7FC66C39E9E1AEF474B1C8688FC7395A2180` | `FB1F1CAF06EFC51E0BBB01DCE80B14D6C013E9C7C6D3786E66CA20DADF173073` |
+| Feature-disabled mutation | `BF2F0244D24C4BEAE5983815453F25C83ED7738D418617D078C2F6195413BC43` | `A45798C0538FAD77DBE3FEA33CE64B073A07274F52BAE877D06C6B77EBCCB321` | `ECC96DB97F7D33811D330BAA202EA11A1EFD4B3512B37CD91DB4219E19F454E9` |
 
 Both test assemblies ran with 32 method-level workers. Each new acceptance row
 creates its own `TempDirectory` and package cache; no new assembly-wide

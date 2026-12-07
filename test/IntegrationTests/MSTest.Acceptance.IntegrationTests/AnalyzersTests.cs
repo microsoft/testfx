@@ -558,6 +558,36 @@ public sealed class AnalyzersTests : AcceptanceTestBase<NopAssetFixture>
                 public async Task Unrelated() => await Task.Delay(5000, CancellationToken.None);
             }
 
+            #file OverwrittenToken.cs
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            [TestClass]
+            public class OverwrittenTokenTests
+            {
+                [TestMethod, Timeout(1000)]
+                public async Task OverwrittenToken(CancellationToken token)
+                {
+                    token = CancellationToken.None;
+                    await Task.Delay(5000, token);
+                }
+            }
+
+            #file OutContext.cs
+            using System.Threading;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            [TestClass]
+            public class OutContextTests
+            {
+                [TestMethod, Timeout(1000)]
+                public void OutContext()
+                {
+                    GetContext(out TestContext context);
+                    Thread.Sleep(5000);
+                }
+                private static void GetContext(out TestContext context) => context = null;
+            }
+
             #file Observed.cs
             using System.Threading.Tasks;
             using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -568,6 +598,24 @@ public sealed class AnalyzersTests : AcceptanceTestBase<NopAssetFixture>
                 [TestMethod, Timeout(1000)]
                 public async Task Observed() => await Task.Delay(5000, TestContext.CancellationToken);
             }
+
+            #file TupleReplacement.cs
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            [TestClass]
+            public class TupleReplacementTests
+            {
+                public TestContext TestContext { get; set; }
+                [TestMethod, Timeout(1000)]
+                public async Task TupleReplacement(CancellationToken token)
+                {
+                    token = default;
+                    (token, _) = GetTokenPair();
+                    await Task.Delay(5000, token);
+                }
+                private (CancellationToken, int) GetTokenPair() => (TestContext.CancellationToken, 0);
+            }
             """
             .PatchTargetFrameworks(TargetFrameworks.NetCurrent)
             .PatchCodeWithReplace("$MSTestVersion$", MSTestVersion);
@@ -577,13 +625,14 @@ public sealed class AnalyzersTests : AcceptanceTestBase<NopAssetFixture>
         var environmentVariables = new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["NUGET_PACKAGES"] = isolatedPackages,
+            ["RestoreAdditionalProjectFallbackFolders"] = null,
             ["DOTNET_CLI_UI_LANGUAGE"] = "en-US",
             ["PreferredUILang"] = "en-US",
             ["VSLang"] = "1033",
         };
         string binlogPath = Path.Join(testAsset.TargetAssetPath, "build.binlog");
         DotnetMuxerResult result = await DotnetCli.RunAsync(
-            $"build \"{testAsset.TargetAssetPath}\" -bl:\"{binlogPath}\"",
+            $"build \"{testAsset.TargetAssetPath}\" -p:RestoreAdditionalProjectFallbackFolders= -bl:\"{binlogPath}\"",
             environmentVariables: environmentVariables,
             failIfReturnValueIsNotZero: false,
             warnAsError: false,
@@ -598,6 +647,8 @@ public sealed class AnalyzersTests : AcceptanceTestBase<NopAssetFixture>
         {
             ("MSTEST0094", "ExplicitTimeout.cs", "'ExplicitTimeout'"),
             ("MSTEST0094", "Unrelated.cs", "'Unrelated'"),
+            ("MSTEST0094", "OverwrittenToken.cs", "'OverwrittenToken'"),
+            ("MSTEST0094", "OutContext.cs", "'OutContext'"),
             suppressFlowRule
                 ? ("MSTEST0094", "Unflowed.cs", "'Unflowed'")
                 : ("MSTEST0049", "Unflowed.cs", "TestContext.CancellationToken"),
@@ -621,7 +672,112 @@ public sealed class AnalyzersTests : AcceptanceTestBase<NopAssetFixture>
                 && line.Contains(message, StringComparison.Ordinal)).ToArray(), output);
         }
 
-        using var assets = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Join(testAsset.TargetAssetPath, "obj", "project.assets.json")));
+        await AssertTimeoutAnalyzerPackageProvenanceAsync(testAsset.TargetAssetPath, isolatedPackages, binlogPath);
+    }
+
+    [TestMethod]
+    [DataRow("dotnet_analyzer_diagnostic.category-Usage.severity = none", false, null, "MSTEST0049", "note", DisplayName = "CategoryPackageDefault")]
+    [DataRow("dotnet_analyzer_diagnostic.severity = none", false, null, "MSTEST0049", "note", DisplayName = "GlobalPackageDefault")]
+    [DataRow("dotnet_analyzer_diagnostic.category-Usage.severity = none", true, null, "MSTEST0094", "warning", DisplayName = "CategoryBulkSuppressesFlow")]
+    [DataRow("dotnet_analyzer_diagnostic.severity = none", true, null, "MSTEST0094", "warning", DisplayName = "GlobalBulkSuppressesFlow")]
+    [DataRow("dotnet_analyzer_diagnostic.category-Usage.severity = none", true, "suggestion", "MSTEST0049", "note", DisplayName = "CategorySuggestionOverridesBulk")]
+    [DataRow("dotnet_analyzer_diagnostic.severity = none", true, "suggestion", "MSTEST0049", "note", DisplayName = "GlobalSuggestionOverridesBulk")]
+    public async Task PackagedTimeoutAnalyzer_RespectsBulkSeverityPrecedence(
+        string bulkSeverity,
+        bool excludePackageConfiguration,
+        string? flowSeverity,
+        string expectedRule,
+        string expectedLevel)
+    {
+        string code = $$"""
+            #file SeverityConsumer.csproj
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>$TargetFrameworks$</TargetFramework>
+                <ErrorLog>$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', 'diagnostics.sarif')),version=2.1</ErrorLog>
+                <RunAnalyzers>true</RunAnalyzers>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="MSTest.Analyzers" Version="$MSTestVersion$" {{(excludePackageConfiguration ? "ExcludeAssets=\"build;buildTransitive\"" : string.Empty)}} />
+                <PackageReference Include="MSTest.TestFramework" Version="$MSTestVersion$" />
+              </ItemGroup>
+            </Project>
+
+            #file .editorconfig
+            root = true
+            [*.cs]
+            {{bulkSeverity}}
+            dotnet_diagnostic.MSTEST0094.severity = warning
+            {{(flowSeverity is null ? string.Empty : $"dotnet_diagnostic.MSTEST0049.severity = {flowSeverity}")}}
+
+            #file Consumer.cs
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class TimedTests
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestMethod, Timeout(1000)]
+                public async Task Waits() => await Task.Delay(5000);
+            }
+            """
+            .PatchTargetFrameworks(TargetFrameworks.NetCurrent)
+            .PatchCodeWithReplace("$MSTestVersion$", MSTestVersion);
+
+        using TestAsset testAsset = await TestAsset.GenerateAssetAsync(nameof(PackagedTimeoutAnalyzer_RespectsBulkSeverityPrecedence), code);
+        string isolatedPackages = Path.Join(testAsset.TargetAssetPath, ".nuget-packages");
+        var environmentVariables = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["NUGET_PACKAGES"] = isolatedPackages,
+            ["RestoreAdditionalProjectFallbackFolders"] = null,
+            ["DOTNET_CLI_UI_LANGUAGE"] = "en-US",
+            ["PreferredUILang"] = "en-US",
+            ["VSLang"] = "1033",
+        };
+        string binlogPath = Path.Join(testAsset.TargetAssetPath, "build.binlog");
+        DotnetMuxerResult result = await DotnetCli.RunAsync(
+            $"build \"{testAsset.TargetAssetPath}\" -p:RestoreAdditionalProjectFallbackFolders= -bl:\"{binlogPath}\"",
+            environmentVariables: environmentVariables,
+            failIfReturnValueIsNotZero: false,
+            warnAsError: false,
+            cancellationToken: TestContext.CancellationToken);
+
+        string output = result.StandardOutput + result.StandardError;
+        TestContext.WriteLine(output);
+        Assert.AreEqual(0, result.ExitCode, output);
+        Assert.DoesNotContain("AD0001", output);
+        Assert.DoesNotContain("InvalidSeverityInAnalyzerConfig", output);
+        await AssertTimeoutAnalyzerPackageProvenanceAsync(testAsset.TargetAssetPath, isolatedPackages, binlogPath);
+
+        using var sarif = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Join(testAsset.TargetAssetPath, "diagnostics.sarif")));
+        JsonElement run = sarif.RootElement.GetProperty("runs")[0];
+        JsonElement[] diagnostics = run.TryGetProperty("results", out JsonElement results)
+            ? results.EnumerateArray()
+                .Where(diagnostic => diagnostic.GetProperty("ruleId").GetString() is "MSTEST0049" or "MSTEST0094")
+                .ToArray()
+            : [];
+        Assert.HasCount(1, diagnostics, output);
+        JsonElement diagnostic = diagnostics[0];
+        Assert.AreEqual(expectedRule, diagnostic.GetProperty("ruleId").GetString());
+        Assert.AreEqual(expectedLevel, diagnostic.GetProperty("level").GetString());
+        string expectedMessage = expectedRule is "MSTEST0049"
+            ? "Consider using the overload that accepts a CancellationToken and pass 'TestContext.CancellationToken'"
+            : "Test method 'Waits' has a timeout but never observes the test cancellation token";
+        Assert.AreEqual(expectedMessage, diagnostic.GetProperty("message").GetProperty("text").GetString());
+        JsonElement location = diagnostic.GetProperty("locations")[0].GetProperty("physicalLocation");
+        string? uri = location.GetProperty("artifactLocation").GetProperty("uri").GetString();
+        Assert.IsNotNull(uri);
+        Assert.AreEqual("Consumer.cs", Path.GetFileName(new Uri(uri).LocalPath));
+        JsonElement region = location.GetProperty("region");
+        Assert.AreEqual(10, region.GetProperty("startLine").GetInt32());
+        Assert.AreEqual(expectedRule is "MSTEST0049" ? 40 : 23, region.GetProperty("startColumn").GetInt32());
+    }
+
+    private async Task AssertTimeoutAnalyzerPackageProvenanceAsync(string targetAssetPath, string isolatedPackages, string binlogPath)
+    {
+        using var assets = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Join(targetAssetPath, "obj", "project.assets.json")));
         Assert.IsTrue(assets.RootElement.GetProperty("packageFolders").EnumerateObject().Any(folder =>
             string.Equals(Path.TrimEndingDirectorySeparator(folder.Name), Path.TrimEndingDirectorySeparator(isolatedPackages), StringComparison.OrdinalIgnoreCase)));
         string normalizedVersion = Path.GetFileName(MSTestVersion.ToLowerInvariant());
@@ -633,8 +789,8 @@ public sealed class AnalyzersTests : AcceptanceTestBase<NopAssetFixture>
             string normalizedLowerId = Path.GetFileName(lowerId);
             string restoredFileName = $"{normalizedLowerId}.{normalizedVersion}.nupkg";
             string shippingFileName = Path.GetFileName($"{packageId}.{MSTestVersion}.nupkg");
-            string shipping = Path.Combine(Constants.ArtifactsPackagesShipping, shippingFileName);
-            string restored = Path.Combine(isolatedPackages, normalizedLowerId, normalizedVersion, restoredFileName);
+            string shipping = Path.Join(Constants.ArtifactsPackagesShipping, shippingFileName);
+            string restored = Path.Join(isolatedPackages, normalizedLowerId, normalizedVersion, restoredFileName);
             string shippingHash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(shipping)));
             string restoredHash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(restored)));
             Assert.AreEqual(shippingHash, restoredHash, $"The consumer must restore the current shipping {packageId} package.");
@@ -643,10 +799,11 @@ public sealed class AnalyzersTests : AcceptanceTestBase<NopAssetFixture>
 
         string analyzerPath = Path.Join(isolatedPackages, "mstest.analyzers", normalizedVersion, "analyzers", "dotnet", "cs", "MSTest.Analyzers.dll");
         string packageFileName = $"MSTest.Analyzers.{MSTestVersion}.nupkg";
-        string shippingPackagePath = Path.Combine(Constants.ArtifactsPackagesShipping, Path.GetFileName(packageFileName));
+        string shippingPackagePath = Path.Join(Constants.ArtifactsPackagesShipping, Path.GetFileName(packageFileName));
         using ZipArchive package = ZipFile.OpenRead(shippingPackagePath);
         ZipArchiveEntry? analyzerEntry = package.GetEntry("analyzers/dotnet/cs/MSTest.Analyzers.dll");
         Assert.IsNotNull(analyzerEntry);
+        Assert.IsTrue(File.Exists(analyzerPath), analyzerPath);
         using Stream analyzerStream = analyzerEntry.Open();
         Assert.AreEqual(
             Convert.ToHexString(SHA256.HashData(analyzerStream)),
