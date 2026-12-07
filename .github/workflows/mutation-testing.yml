@@ -33,6 +33,9 @@ jobs:
     name: Plan mutation modules
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
       day: ${{ steps.matrix.outputs.day }}
@@ -48,10 +51,12 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           REQUESTED_DAY: ${{ inputs.day }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           day="${REQUESTED_DAY:-all}"
           if [ "$EVENT_NAME" = schedule ]; then
-            day=$(LC_ALL=C date -u +%A | tr '[:upper:]' '[:lower:]')
+            created_at=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+            day=$(python .github/scripts/mutation_testing.py scheduled-day --created-at "$created_at")
           fi
           matrix=$(python .github/scripts/mutation_testing.py matrix \
             --manifest eng/mutation-testing/modules.json \

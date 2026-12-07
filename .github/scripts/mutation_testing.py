@@ -846,11 +846,20 @@ def gh_json(*arguments: str) -> Any:
     return json.loads(result.stdout)
 
 
+def scheduled_run_day(run: dict[str, Any]) -> str:
+    created = run.get("created_at", run.get("createdAt"))
+    if not isinstance(created, str):
+        raise ValueError("Scheduled mutation run is missing its creation time")
+    timestamp = datetime.datetime.fromisoformat(created.replace("Z", "+00:00"))
+    if timestamp.tzinfo is None:
+        raise ValueError("Scheduled mutation run creation time must include a timezone")
+    return WEEKDAYS[timestamp.astimezone(datetime.timezone.utc).weekday()]
+
+
 def includes_legacy_module(run: dict[str, Any]) -> bool:
     title = run.get("display_title", run.get("displayTitle"))
     if title == "Mutation testing (scheduled)":
-        created = run.get("created_at", run.get("createdAt"))
-        return datetime.datetime.fromisoformat(created.replace("Z", "+00:00")).weekday() == 6
+        return scheduled_run_day(run) == "sunday"
     return title not in {
         f"Mutation testing ({day})" for day in WEEKDAYS if day != "sunday"
     }
@@ -985,6 +994,9 @@ def main() -> int:
     matrix_parser.add_argument("--repository-root", type=Path, default=Path.cwd())
     matrix_parser.add_argument("--day", choices=("all", *WEEKDAYS), default="all")
 
+    scheduled_day_parser = subparsers.add_parser("scheduled-day")
+    scheduled_day_parser.add_argument("--created-at", required=True)
+
     config_parser = subparsers.add_parser("create-config")
     config_parser.add_argument("--manifest", type=Path, required=True)
     config_parser.add_argument("--module", required=True)
@@ -1033,6 +1045,10 @@ def main() -> int:
                     separators=(",", ":"),
                 )
             )
+            return 0
+
+        if args.command == "scheduled-day":
+            print(scheduled_run_day({"created_at": args.created_at}))
             return 0
 
         if args.command == "create-config":

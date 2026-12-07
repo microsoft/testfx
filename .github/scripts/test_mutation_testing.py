@@ -725,6 +725,58 @@ class MutationTestingTests(unittest.TestCase):
             workflow,
         )
 
+    def test_scheduled_reruns_use_original_utc_day_for_planning_and_improver(self) -> None:
+        target_manifest = MUTATION_TESTING.load_manifest(
+            REPOSITORY_ROOT / "eng" / "mutation-testing" / "modules.json"
+        )
+        for created_at, rerun_at, expected_day, expected_legacy in [
+            ("2026-11-28T05:00:00Z", "2026-11-29T05:00:00Z", "saturday", False),
+            ("2026-11-29T05:00:00Z", "2026-11-30T05:00:00Z", "sunday", True),
+        ]:
+            run = {
+                "display_title": "Mutation testing (scheduled)",
+                "created_at": created_at,
+                "run_started_at": rerun_at,
+            }
+            with self.subTest(created_at=created_at, rerun_at=rerun_at):
+                selected_day = MUTATION_TESTING.scheduled_run_day(run)
+                selected_modules = {
+                    shard.get("moduleId", shard["id"])
+                    for shard in MUTATION_TESTING.build_matrix(
+                        target_manifest, REPOSITORY_ROOT, selected_day
+                    )["include"]
+                }
+
+                self.assertEqual(expected_day, selected_day)
+                self.assertEqual(
+                    expected_legacy, MUTATION_TESTING.includes_legacy_module(run)
+                )
+                self.assertEqual(expected_legacy, "server-mode-client" in selected_modules)
+
+    def test_scheduled_workflow_plans_from_original_run_creation_time(self) -> None:
+        workflow = (
+            REPOSITORY_ROOT / ".github" / "workflows" / "mutation-testing.yml"
+        ).read_text(encoding="utf-8")
+        plan_job = workflow.split("  plan:\n", 1)[1].split("\n  stryker:", 1)[0]
+        matrix_step = workflow.split("      - name: Create module matrix\n", 1)[1].split(
+            "\n  stryker:", 1
+        )[0]
+
+        self.assertIn(
+            "permissions:\n      actions: read\n      contents: read",
+            plan_job,
+        )
+        self.assertIn("GH_TOKEN: ${{ github.token }}", matrix_step)
+        self.assertIn(
+            'gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at',
+            matrix_step,
+        )
+        self.assertIn(
+            'scheduled-day --created-at "$created_at"',
+            matrix_step,
+        )
+        self.assertNotIn("date -u +%A", matrix_step)
+
     def test_workflow_bounds_native_memory_retention_while_mutating(self) -> None:
         workflow = (
             REPOSITORY_ROOT / ".github" / "workflows" / "mutation-testing.yml"
