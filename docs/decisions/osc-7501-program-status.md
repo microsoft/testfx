@@ -544,6 +544,29 @@ source state had been rebuilt.
 
 ### Hot-reload cycle synchronization follow-up (2026-12-07)
 
+CI build 1711889 exposed a scheduling assumption in two ordering tests, and
+the Windows Bazel run 47856345293 exposed the same assumption in the
+hot-reload cycle test. The status callback can be delayed beyond the
+production 250 ms best-effort force-exit budget under full-suite load. The
+intended contract permits exit after that budget, so tests of ordering before
+the budget expires use a per-instance 15-second budget. The default
+production budget and the separate bounded-exit test remain unchanged.
+The ordering tests retain their rendezvous and exact assertions.
+
+On Windows, the pinned SDK built the unit-test project with `.\build.cmd
+-projects test\UnitTests\Microsoft.Testing.Platform.UnitTests\Microsoft.Testing.Platform.UnitTests.csproj
+-bl` (exit 0, no warnings or errors). The built test hosts were then run with
+`--filter "FullyQualifiedName~CTRLPlusCCancellationTokenSourceTests|FullyQualifiedName~ProgramStatusHostTests"`:
+39 passed, none failed or skipped on each of `net10.0`, `net11.0`, and
+`net462`, with method-level parallelism and 32 workers. This includes
+`SecondCtrlC_ExitsWhenStatusReportingIsBlocked`, which retains the default
+budget. A `net10.0` filter selecting that test and the three CI-failing tests
+passed all four cases in each of five further runs. This establishes local
+execution, not a reproduction of the loaded CI scheduler; no new
+counterfactual was run for this test-only timing adjustment. The BuildXL
+failure's individual test results were not recovered; the fix has not yet been
+verified by CI.
+
 Hot-reload cycle status writes previously bypassed the status reporter's lock
 and final-status guard. A cycle that resumed after force-exit could therefore
 append `working` and `idle` after the final cancellation `idle`. The terminal

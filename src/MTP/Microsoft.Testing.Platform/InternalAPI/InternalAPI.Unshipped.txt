@@ -12,6 +12,8 @@ Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.HotReloadProgramSta
 Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.OwnsProgramStatus.get -> bool
 Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.OwnsProgramStatus.set -> void
 Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.WriteProgramStatus(string! state) -> void
+Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource.ForceExitStatusTimeout.get -> System.TimeSpan
+Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource.ForceExitStatusTimeout.set -> void
 Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource.RegisterForceExitStatusAction(System.Action! forceExitStatusAction) -> System.IDisposable!
 Microsoft.Testing.Platform.DotnetTestConnection.SendDisplayMessageAsync(Microsoft.Testing.Platform.IPC.Models.DisplayMessage! message, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Microsoft.Testing.Platform.Helpers.IUnhandledExceptionsHandler.ClearLogger(Microsoft.Testing.Platform.Logging.FileLoggerProvider! provider) -> void

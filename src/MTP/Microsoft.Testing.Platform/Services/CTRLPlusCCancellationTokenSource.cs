@@ -12,8 +12,6 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
     private const int StateCancelling = 1;
     private const int StateForcing = 2;
 
-    private static readonly TimeSpan ForceExitStatusTimeout = TimeSpan.FromMilliseconds(250);
-
     private readonly CancellationTokenSource _cancellationTokenSource = new();
     private readonly IEnvironment _environment;
     private readonly ILogger? _logger;
@@ -34,6 +32,8 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
         _environment = environment ?? new SystemEnvironment();
         _logger = logger;
     }
+
+    internal TimeSpan ForceExitStatusTimeout { get; set; } = TimeSpan.FromMilliseconds(250);
 
     [SupportedOSPlatformGuard("android")]
     [SupportedOSPlatformGuard("ios")]
