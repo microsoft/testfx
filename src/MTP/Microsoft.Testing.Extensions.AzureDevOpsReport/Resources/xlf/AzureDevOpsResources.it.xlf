@@ -234,7 +234,7 @@
       </trans-unit>
       <trans-unit id="AzureDevOpsTestPlanInvalidAutomatedTestId">
         <source>Test case {0} has a missing or invalid automated test identifier.</source>
-        <target state="new">Test case {0} has a missing or invalid automated test identifier.</target>
+        <target state="translated">Il test case {0} presenta un identificatore di test automatizzato mancante o non valido.</target>
         <note>{0} is the test case identifier.</note>
       </trans-unit>
       <trans-unit id="AzureDevOpsTestPlanNoMatchingPoints">
@@ -279,7 +279,7 @@
       </trans-unit>
       <trans-unit id="AzureDevOpsTestPlanUnknownSuite">
         <source>Test suite {0} does not belong to test plan {1}.</source>
-        <target state="new">Test suite {0} does not belong to test plan {1}.</target>
+        <target state="translated">Il gruppo di test {0} non appartiene al piano di test {1}.</target>
         <note>{0} is the suite identifier. {1} is the plan identifier.</note>
       </trans-unit>
       <trans-unit id="DemoteKnownFlakyOptionDescription">
@@ -434,7 +434,7 @@
       </trans-unit>
       <trans-unit id="InvalidAzureDevOpsIdentifier">
         <source>'{0}' is not a valid identifier for option '--{1}'. Specify distinct positive integers.</source>
-        <target state="new">'{0}' is not a valid identifier for option '--{1}'. Specify distinct positive integers.</target>
+        <target state="translated">'{0}' non è un identificatore valido per l'opzione '--{1}'. Specificare numeri interi positivi distinti.</target>
         <note>{0} is the invalid value. {1} is the option name.</note>
       </trans-unit>
       <trans-unit id="InvalidFlakyHistoryDays">
@@ -509,7 +509,7 @@
       </trans-unit>
       <trans-unit id="PublishAzdoTestPlanOptionDescription">
         <source>Run only the automated test cases of the given Azure Test Plans plan identifier and publish their outcomes to the plan's test points. Requires '--publish-azdo-test-results' and '--publish-azdo-test-configuration'.</source>
-        <target state="new">Run only the automated test cases of the given Azure Test Plans plan identifier and publish their outcomes to the plan's test points. Requires '--publish-azdo-test-results' and '--publish-azdo-test-configuration'.</target>
+        <target state="translated">Esegue solo i test case automatizzati dell'identificatore del piano di Azure Test Plans specificato e pubblica i relativi risultati nei punti di test del piano. Richiede '--publish-azdo-test-results' e '--publish-azdo-test-configuration'.</target>
         <note>{Locked="--publish-azdo-test-results"}{Locked="--publish-azdo-test-configuration"}</note>
       </trans-unit>
       <trans-unit id="PublishAzdoTestPlanRequiresConfiguration">

@@ -4,37 +4,37 @@
     <body>
       <trans-unit id="AgentTrxToolDescription">
         <source>Creates an indexed diagnostic view of one TRX report.</source>
-        <target state="new">Creates an indexed diagnostic view of one TRX report.</target>
+        <target state="translated">Crée une vue de diagnostic indexée d’un rapport TRX.</target>
         <note>Do not localize format name {Locked="TRX"}.</note>
       </trans-unit>
       <trans-unit id="AgentTrxToolDisplayName">
         <source>TRX agent index tool</source>
-        <target state="new">TRX agent index tool</target>
+        <target state="translated">Outil d’indexation de l’agent TRX</target>
         <note>Do not localize format name {Locked="TRX"}.</note>
       </trans-unit>
       <trans-unit id="AgentTrxToolInputDescription">
         <source>The input TRX report path.</source>
-        <target state="new">The input TRX report path.</target>
+        <target state="translated">Chemin du rapport TRX d’entrée.</target>
         <note>Do not localize format name {Locked="TRX"}.</note>
       </trans-unit>
       <trans-unit id="AgentTrxToolInvalidInput">
         <source>'--input-trx' expects an existing TRX file path.</source>
-        <target state="new">'--input-trx' expects an existing TRX file path.</target>
+        <target state="translated">L’option « --input-trx » doit correspondre à un chemin d’accès vers un fichier TRX existant.</target>
         <note>Do not localize option name {Locked="--input-trx"} or format name {Locked="TRX"}.</note>
       </trans-unit>
       <trans-unit id="AgentTrxToolInvalidOutput">
         <source>'--output-jsonl' expects a new JSONL file path.</source>
-        <target state="new">'--output-jsonl' expects a new JSONL file path.</target>
+        <target state="translated">L’option « --output-jsonl » doit correspondre à un nouveau chemin d’accès vers un fichier JSONL.</target>
         <note>Do not localize option name {Locked="--output-jsonl"} or format name {Locked="JSONL"}.</note>
       </trans-unit>
       <trans-unit id="AgentTrxToolOutputDescription">
         <source>The new JSONL output file path.</source>
-        <target state="new">The new JSONL output file path.</target>
+        <target state="translated">Nouveau chemin du fichier de sortie JSONL.</target>
         <note>Do not localize format name {Locked="JSONL"}.</note>
       </trans-unit>
       <trans-unit id="AgentTrxToolProjectionFailed">
         <source>Could not create the TRX agent index: {0}</source>
-        <target state="new">Could not create the TRX agent index: {0}</target>
+        <target state="translated">Nous n’avons pas pu créer l’index de l’agent TRX : {0}</target>
         <note>Do not localize format name {Locked="TRX"}. {0} is the underlying error message.</note>
       </trans-unit>
       <trans-unit id="InvalidTestApplicationBuilderType">
