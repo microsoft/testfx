@@ -13,7 +13,6 @@ on:
       - '.agents/skills/test-value-evidence/SKILL.md'
       - '.github/skills/testfx-test-value-evidence/SKILL.md'
       - '.github/skills/testfx-test-quality/SKILL.md'
-      - '.github/agents/test-engineer.agent.md'
       - '.github/copilot-instructions.md'
       - 'eng/vendored-files.json'
   push:
@@ -30,7 +29,6 @@ on:
       - '.agents/skills/test-value-evidence/SKILL.md'
       - '.github/skills/testfx-test-value-evidence/SKILL.md'
       - '.github/skills/testfx-test-quality/SKILL.md'
-      - '.github/agents/test-engineer.agent.md'
       - '.github/copilot-instructions.md'
       - 'eng/vendored-files.json'
   workflow_dispatch:
