@@ -274,6 +274,151 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests
     }
 
     [TestMethod]
+    [DataRow("GetToken(out var token); await Task.Delay(5000, token);", DisplayName = "OutDeclaration")]
+    [DataRow("CancellationToken token; GetToken(out token); await Task.Delay(5000, token);", DisplayName = "OutLocal")]
+    [DataRow("CancellationToken token = default; ReplaceToken(ref token); await Task.Delay(5000, token);", DisplayName = "RefLocal")]
+    [DataRow("GetToken(out var token); var copy = token; await Task.Delay(5000, copy);", DisplayName = "CopiedOutToken")]
+    [DataRow("GetToken(out var token); Observe(ref token); await Task.Yield();", DisplayName = "OutTokenPassedByRef")]
+    [DataRow("CancellationToken token = default; if (Environment.TickCount > 0) { GetToken(out token); } await Task.Delay(5000, token);", DisplayName = "ConditionalOut")]
+    [DataRow("CancellationToken token = default; while (Environment.TickCount > 0) { ReplaceToken(ref token); } await Task.Yield();", DisplayName = "RefInLoop")]
+    [DataRow("CancellationToken token; try { GetToken(out token); } finally { } await Task.Delay(5000, token);", DisplayName = "OutInTry")]
+    [DataRow("CancellationToken token = default; while (Environment.TickCount > 0) { _ = token.IsCancellationRequested; GetToken(out token); try { } finally { } } await Task.Yield();", DisplayName = "EarlierReadOnNextIteration")]
+    [DataRow("CancellationToken token = default; start: _ = token.IsCancellationRequested; if (Environment.TickCount > 0) { GetToken(out token); goto start; } try { } finally { } await Task.Yield();", DisplayName = "EarlierReadAfterGoto")]
+    [DataRow("CancellationToken token = default; try { try { throw new Exception(); } finally { _ = token.IsCancellationRequested; } } catch (Exception) when (SupplyToken(out token)) { } await Task.Yield();", DisplayName = "CatchFilterBeforeFinally")]
+    [DataRow("GetSource(out var source); await Task.Delay(5000, source.Token);", DisplayName = "OutTokenSource")]
+    public async Task Timeout_ConsumedRefOrOutToken_DoesNotReport(string body)
+    {
+        string code = $$"""
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestMethod]
+                [Timeout(1000)]
+                public async Task ConsumesToken()
+                {
+                    {{body}}
+                }
+
+                private void GetToken(out CancellationToken token) => token = TestContext.CancellationToken;
+                private void GetSource(out CancellationTokenSource source) => source = TestContext.CancellationTokenSource;
+                private void ReplaceToken(ref CancellationToken token) => token = TestContext.CancellationToken;
+                private bool SupplyToken(out CancellationToken token) { token = TestContext.CancellationToken; return true; }
+                private static void Observe(ref CancellationToken token) => _ = token.IsCancellationRequested;
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
+    [TestMethod]
+    [DataRow("GetToken(out var token);", DisplayName = "OutDeclarationOnly")]
+    [DataRow("CancellationToken token; GetToken(out token);", DisplayName = "OutLocalOnly")]
+    [DataRow("CancellationToken token = default; ReplaceToken(ref token);", DisplayName = "RefUnrelatedTokenOnly")]
+    [DataRow("CancellationToken token = default; _ = token.IsCancellationRequested; GetToken(out token);", DisplayName = "ReadBeforeOut")]
+    [DataRow("GetToken(out var token); token = default; _ = token.IsCancellationRequested;", DisplayName = "OutTokenOverwritten")]
+    [DataRow("CancellationToken token = default; ReplaceToken(ref token); token = CancellationToken.None; _ = token.IsCancellationRequested;", DisplayName = "RefTokenOverwritten")]
+    [DataRow("CancellationToken token = default; AssignAndObserve(out token, token);", DisplayName = "OtherArgumentReadBeforeOut")]
+    [DataRow("CancellationToken token = default; try { Thread.Sleep(0); } finally { } ReplaceToken(ref token);", DisplayName = "RefUnrelatedTokenAfterTry")]
+    [DataRow("CancellationToken token = default; _ = token.IsCancellationRequested; try { Thread.Sleep(0); } finally { } GetToken(out token);", DisplayName = "ReadBeforeOutAfterTry")]
+    [DataRow("CancellationToken token = default; try { Thread.Sleep(0); } finally { } AssignAndObserve(out token, token);", DisplayName = "OtherArgumentReadBeforeOutAfterTry")]
+    public async Task Timeout_RefOrOutTokenNotObserved_Reports(string body)
+    {
+        string code = $$"""
+            using System.Threading;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestMethod]
+                [Timeout(1000)]
+                public void {|#0:DoesNotConsumeToken|}()
+                {
+                    {{body}}
+                    Thread.Sleep(5000);
+                }
+
+                private void GetToken(out CancellationToken token) => token = TestContext.CancellationToken;
+                private void ReplaceToken(ref CancellationToken token) => token = TestContext.CancellationToken;
+                private void AssignAndObserve(out CancellationToken token, CancellationToken previous)
+                {
+                    _ = previous.IsCancellationRequested;
+                    token = TestContext.CancellationToken;
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code, Diagnostic("DoesNotConsumeToken"));
+    }
+
+    [TestMethod]
+    [DataRow("await Task.Delay(5000, _tokens[0]);", DisplayName = "ArrayElement")]
+    [DataRow("var token = _tokens[0]; await Task.Delay(5000, token);", DisplayName = "CopiedArrayElement")]
+    [DataRow("await Task.Delay(5000, _sources[0].Token);", DisplayName = "TokenSourceArrayElement")]
+    public async Task Timeout_TokenReadFromArray_DoesNotReport(string body)
+    {
+        string code = $$"""
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                private CancellationToken[] _tokens;
+                private CancellationTokenSource[] _sources;
+
+                [TestMethod]
+                [Timeout(1000)]
+                public async Task ConsumesToken()
+                {
+                    {{body}}
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
+    [TestMethod]
+    [DataRow("_tokens[0] = default;", DisplayName = "ArrayElementAssignment")]
+    [DataRow("GetToken(out _tokens[0]);", DisplayName = "ArrayElementOutArgument")]
+    public async Task Timeout_ArrayElementOnlyWritten_Reports(string body)
+    {
+        string code = $$"""
+            using System.Threading;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                private CancellationToken[] _tokens;
+
+                [TestMethod]
+                [Timeout(1000)]
+                public void {|#0:WritesToken|}()
+                {
+                    {{body}}
+                    Thread.Sleep(5000);
+                }
+
+                private static void GetToken(out CancellationToken token) => token = default;
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code, Diagnostic("WritesToken"));
+    }
+
+    [TestMethod]
     [DataRow("token = CancellationToken.None; await Task.Delay(5000, token);", DisplayName = "None")]
     [DataRow("token = default; await Task.Delay(5000, token);", DisplayName = "Default")]
     [DataRow("token = new CancellationTokenSource().Token; await Task.Delay(5000, token);", DisplayName = "UnrelatedSource")]

@@ -588,6 +588,60 @@ public sealed class AnalyzersTests : AcceptanceTestBase<NopAssetFixture>
                 private static void GetContext(out TestContext context) => context = null;
             }
 
+            #file RefOutAndArray.cs
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            [TestClass]
+            public class RefOutAndArrayTests
+            {
+                public TestContext TestContext { get; set; }
+                private CancellationToken[] tokens;
+
+                [TestMethod, Timeout(1000)]
+                public async Task OutObserved()
+                {
+                    GetToken(out var token);
+                    await Task.Delay(5000, token);
+                }
+
+                [TestMethod, Timeout(1000)]
+                public async Task RefObserved()
+                {
+                    CancellationToken token = default;
+                    ReplaceToken(ref token);
+                    await Task.Delay(5000, token);
+                }
+
+                [TestMethod, Timeout(1000)]
+                public async Task ArrayObserved() => await Task.Delay(5000, tokens[0]);
+
+                [TestMethod, Timeout(1000)]
+                public void OutOnly()
+                {
+                    GetToken(out var token);
+                    Thread.Sleep(5000);
+                }
+
+                [TestMethod, Timeout(1000)]
+                public void RefOnly()
+                {
+                    CancellationToken token = default;
+                    ReplaceToken(ref token);
+                    Thread.Sleep(5000);
+                }
+
+                [TestMethod, Timeout(1000)]
+                public void ArrayWriteOnly()
+                {
+                    tokens[0] = default;
+                    Thread.Sleep(5000);
+                }
+
+                private void GetToken(out CancellationToken token) => token = TestContext.CancellationToken;
+                private void ReplaceToken(ref CancellationToken token) => token = TestContext.CancellationToken;
+            }
+
             #file Observed.cs
             using System.Threading.Tasks;
             using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -649,6 +703,9 @@ public sealed class AnalyzersTests : AcceptanceTestBase<NopAssetFixture>
             ("MSTEST0094", "Unrelated.cs", "'Unrelated'"),
             ("MSTEST0094", "OverwrittenToken.cs", "'OverwrittenToken'"),
             ("MSTEST0094", "OutContext.cs", "'OutContext'"),
+            ("MSTEST0094", "RefOutAndArray.cs", "'OutOnly'"),
+            ("MSTEST0094", "RefOutAndArray.cs", "'RefOnly'"),
+            ("MSTEST0094", "RefOutAndArray.cs", "'ArrayWriteOnly'"),
             suppressFlowRule
                 ? ("MSTEST0094", "Unflowed.cs", "'Unflowed'")
                 : ("MSTEST0049", "Unflowed.cs", "TestContext.CancellationToken"),

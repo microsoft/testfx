@@ -74,6 +74,20 @@ MSTEST0094 defers to an applicable, unsuppressed MSTEST0049 diagnostic.
   the consumer excludes the package's build configuration, bulk `none`
   suppresses MSTEST0049 unless it is explicitly re-enabled. An explicit
   `suggestion` overrides bulk suppression in both configurations.
+- Follow-up review identified token values written through `out` or `ref` and
+  read from arrays as potential false positives. At
+  `ed8b2f14859c2161e193788f3aa2c0571cdda4f4`, with the new regression test
+  file SHA-256 `560E6752AAC8020229F5CF2490B8E9DC0B709D176A61CD525C2906CA43201EB8`,
+  all 20 cases executed: eight `out`/`ref` observations and two array reads
+  produced unexpected MSTEST0094 diagnostics; ten preservation cases passed.
+  The token-source array case already passed because its `Token` member uses
+  the existing unknown-provenance fallback.
+- The first `out`/`ref` fix treated every read of a written local as possible
+  observation when a method contained a `try`. Three retained cases showed
+  that an unrelated read before the write, including the input to the writing
+  call, could then hide MSTEST0094. The refined fallback preserves that order
+  when it is safe; loops, gotos, exception filters, and uncertain aliases or
+  captures still use conservative handling.
 
 ## Alternatives and decision
 
@@ -88,6 +102,15 @@ A trailing by-value `CancellationToken` parameter is assumed injected, even
 though a data source can explicitly supply it. Passing a non-null
 `TestContext` to a helper is considered observation, while known unrelated or
 null values must not be.
+
+For `out`/`ref` writes, treating every use of a local as unknown would also
+retroactively count earlier unrelated reads, or the input to the writing call.
+The proposed fix reuses Roslyn control flow to track possibly replaced values
+after a call and through branches and loops; uncertain control flow remains
+conservative. In exception regions, a read cannot result from a later `ref` or
+`out` write when the relevant execution order is known. An array-element read
+has unknown provenance, like a field, while an assignment or `out` target alone
+is not an observation.
 
 ## Validation and demonstration
 
@@ -313,6 +336,62 @@ serialization or process-global environment mutation is needed. The default
 Linux Release CI configuration includes both projects in `NonWindowsTests.slnf`
 and runs that solution when product changes are selected and tests are not
 skipped. A CI run for the final revision has not been inspected.
+
+### Ref/out and array review fixes
+
+The comparison used base `ed8b2f14859c2161e193788f3aa2c0571cdda4f4`,
+the final analyzer patch SHA-256
+`E66CC6E10003BC07C498547828E435BF93441B70E91A9716B1DDE8DAC1A9870A`,
+and unit-test source SHA-256
+`35CFDF4F48F9CC2BA2EBC3C23F0B1BC487E53937F0D533EACEAC616AF6C2C815`.
+With those same 27 cases, the first version of the review fix (patch SHA-256
+`BDF3D154545E8EB2E3130086149198152CC236DD5D4FA8849359B2569E6EA9CE`)
+executed 24 passing and three failing cases, with no skips and exit 2. The
+failures were the missing diagnostics for `RefUnrelatedTokenAfterTry`,
+`ReadBeforeOutAfterTry`, and `OtherArgumentReadBeforeOutAfterTry`. The final
+fix passed all 27, including the loop, goto, and exception-filter cases, and
+the broader two-rule selection passed 133/133 with no skips.
+
+For the packaged comparison, the acceptance source SHA-256 was
+`206A90BEB019C557778FE7C18CAA3C25F3622BD33DE79858585B2E24DCB0D855`
+in both states. The four named timeout cases executed against the actual
+pre-fix package and failed their diagnostic-count assertions because
+`OutObserved`, `RefObserved`, and `ArrayObserved` produced extra MSTEST0094
+diagnostics: 0 passed, 4 failed, 0 skipped, exit 2. The same four cases passed
+with the final package, as did the six severity-precedence cases; each
+selection's execution verifier confirmed its exact identities and counts.
+All child consumer builds succeeded. A post-run script initially failed to
+find the passing consumers in console output; their paths were recovered from
+the passing TRX output and their package provenance was then verified.
+
+| State | Analyzer package SHA-256 | Framework package SHA-256 | Analyzer DLL SHA-256 |
+| --- | --- | --- | --- |
+| Pre-fix | `9323D37DC8AB2DF8CB18A3504E1335D9CF9EA231BF481F29A3E5233D1B047727` | `D6AAB06F6C9B3FDD8B80B132FE90274256A122D4F02ACE77A723F287EB8FECEE` | `038C5458148E5731AE7EA1CFEDCA7C3A73B95EC71ED4A46AD2661C59C337D33D` |
+| Final fix | `8C51DF2932F308C623EA4F72A28C3D8CB820A13143FC3EECBFAD401E089DDA70` | `D6AAB06F6C9B3FDD8B80B132FE90274256A122D4F02ACE77A723F287EB8FECEE` | `C4DE55D4D78571901A588836B46B8A9CC04804235867EBE6D5B48D41459C8136` |
+
+Each of the eight timeout consumers used a separate package cache; its package
+and DLL hashes matched its shipping state, and its binlog recorded that DLL as
+an executed `Csc` analyzer input. The consumer targeted `net11.0`; the outer
+acceptance host targeted `net12.0`. Windows x64 used repository SDK
+`12.0.100-alpha.1.26570.125`. The pre-fix state was packed with the full
+Release pack command above. After restoring the final source, the changed
+shipping package was rebuilt with the repository script and the unchanged
+framework package was retained:
+
+```powershell
+.\build.cmd -pack -c Release -projects 'src\MSTest\MSTest.Analyzers.Package\MSTest.Analyzers.Package.csproj' '-mt:$false' '/m:1' "/bl:$binlog"
+.\.dotnet\dotnet.exe build test\UnitTests\MSTest.Analyzers.UnitTests\MSTest.Analyzers.UnitTests.csproj -c Debug -f net10.0 --no-restore -v:q -nologo -m:1 "-bl:$binlog"
+.\.dotnet\dotnet.exe artifacts\bin\MSTest.Analyzers.UnitTests\Debug\net10.0\MSTest.Analyzers.UnitTests.dll --filter 'FullyQualifiedName~TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests|FullyQualifiedName~FlowTestContextCancellationTokenAnalyzerTests' --report-trx --results-directory $results --show-test-results failed --minimum-expected-tests 133 --progress off
+.\.dotnet\dotnet.exe build test\IntegrationTests\MSTest.Acceptance.IntegrationTests\MSTest.Acceptance.IntegrationTests.csproj -c Release -f net12.0 --no-restore -v:q -nologo -m:1 "-bl:$binlog"
+.\.dotnet\dotnet.exe artifacts\bin\MSTest.Acceptance.IntegrationTests\Release\net12.0\MSTest.Acceptance.IntegrationTests.dll --filter 'FullyQualifiedName~AnalyzersTests.PackagedTimeoutAnalyzer_ReportsApplicableRule' --report-trx --results-directory $results --show-test-results all --minimum-expected-tests 4 --progress off
+.\.dotnet\dotnet.exe artifacts\bin\MSTest.Acceptance.IntegrationTests\Release\net12.0\MSTest.Acceptance.IntegrationTests.dll --filter 'FullyQualifiedName~AnalyzersTests.PackagedTimeoutAnalyzer_RespectsBulkSeverityPrecedence' --report-trx --results-directory $results --show-test-results failed --minimum-expected-tests 6 --progress off
+```
+
+Pack, builds, and final test runs exited 0 without build warnings or errors.
+Both test assemblies used 32 method-level workers; generated consumers and
+caches were isolated per case. The four- and eight-level nested-token
+provenance bounds also passed. IDE presentation and CI on the eventual
+published head remain unverified.
 
 ### Bounded nested-token traversal
 
