@@ -108,7 +108,7 @@ internal static class CancellationTimeoutHelper
         }
 
         static async Task<TResult> AsTaskAsync(SynchronizationContextPreservingTask<TResult> task)
-            => await task;
+            => await task.ConfigureAwait(false);
 
         static void DisposeRegistration(CancellationTokenRegistration cancellationRegistration)
             => cancellationRegistration.Dispose();

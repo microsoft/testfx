@@ -86,6 +86,76 @@ public sealed class TestAssemblyInfoMutationTests : TestContainer
         assembly.GetNameCalls.Should().Be(0);
     }
 
+    public async Task RunAssemblyInitializeAsyncWaitsForCompletedHooksBeforePublishingInitialization()
+    {
+        var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Func<Task>? previousHook = Fixtures.CompletedHook;
+        Fixtures.CompletedHook = () =>
+        {
+            started.TrySetResult(true);
+            return release.Task;
+        };
+        var info = new TestAssemblyInfo(new TestableAssembly()) { AssemblyInitializeMethod = GetFixtureMethod(nameof(Fixtures.AssemblyInitialize)) };
+        info.FixtureScopeCompletedHooks.Add(GetFixtureMethod(nameof(Fixtures.Completed)));
+        using TestContextImplementation firstContext = CreateTestContext();
+        using TestContextImplementation secondContext = CreateTestContext();
+        Task<TestResult> first = info.RunAssemblyInitializeAsync(firstContext);
+        Task<TestResult>? second = null;
+        try
+        {
+            Task startedOrTimeout = await Task.WhenAny(started.Task, Task.Delay(30_000));
+            startedOrTimeout.Should().BeSameAs(started.Task, "the completion hook must start");
+            second = info.RunAssemblyInitializeAsync(secondContext);
+
+            info.IsAssemblyInitializeExecuted.Should().BeFalse("the completed hook is still running");
+            second.IsCompleted.Should().BeFalse("another worker must wait for the completed hook");
+
+            release.TrySetResult(true);
+            Task<TestResult[]> all = Task.WhenAll(first, second);
+            Task completed = await Task.WhenAny(all, Task.Delay(30_000));
+            completed.Should().BeSameAs(all, "the initialization workers must finish");
+            TestResult[] results = await all;
+            results.Select(result => result.Outcome).Should().Equal(UnitTestOutcome.Passed, UnitTestOutcome.Passed);
+            info.IsAssemblyInitializeExecuted.Should().BeTrue();
+        }
+        finally
+        {
+            release.TrySetResult(true);
+            try
+            {
+                Task all = second is null ? first : Task.WhenAll(first, second);
+                Task completed = await Task.WhenAny(all, Task.Delay(30_000));
+                completed.Should().BeSameAs(all, "the initialization workers must terminate");
+                await all;
+            }
+            finally
+            {
+                Fixtures.CompletedHook = previousHook;
+            }
+        }
+    }
+
+    public async Task RunAssemblyInitializeAsyncPublishesInitializationWhenCompletedHookThrowsFatalException()
+    {
+        Func<Task>? previousHook = Fixtures.CompletedHook;
+        Fixtures.CompletedHook = () => Task.FromException(new OutOfMemoryException("fatal hook failure"));
+        try
+        {
+            var info = new TestAssemblyInfo(new TestableAssembly()) { AssemblyInitializeMethod = GetFixtureMethod(nameof(Fixtures.AssemblyInitialize)) };
+            info.FixtureScopeCompletedHooks.Add(GetFixtureMethod(nameof(Fixtures.Completed)));
+            using TestContextImplementation testContext = CreateTestContext();
+
+            Func<Task> initialize = () => info.RunAssemblyInitializeAsync(testContext);
+            (await initialize.Should().ThrowExactlyAsync<OutOfMemoryException>()).WithMessage("fatal hook failure");
+            info.IsAssemblyInitializeExecuted.Should().BeTrue();
+        }
+        finally
+        {
+            Fixtures.CompletedHook = previousHook;
+        }
+    }
+
     public async Task RunAssemblyInitializeAsyncRecordsTheInitializationFailureOnTheActivity()
     {
         List<RecordedActivity> activities = InstallActivityFactory();
@@ -256,6 +326,11 @@ public sealed class TestAssemblyInfoMutationTests : TestContainer
 
     private static class Fixtures
     {
+        internal static Func<Task>? CompletedHook { get; set; }
+
+        public static Task Completed(FixtureScopeContext context)
+            => CompletedHook!();
+
         public static void AssemblyInitialize()
         {
         }

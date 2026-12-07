@@ -328,6 +328,56 @@ grace-observation test now asserts that the action started and that execution
 remains incomplete until it is released; a separate mutation proving its
 sensitivity to the early-guard path has not been run.
 
+Review of `9f9138337c73a60b725a794ae298f2eb4499a8c7` identified two
+additional ordering risks. The grace-path task bridge awaits without suppressing
+the caller's synchronization context, so an unavailable context can turn a
+completed action into an apparent unresponsive timeout. Separately, assembly
+initialization publishes its fast-path flag before asynchronous completion
+hooks finish, allowing another worker to proceed before observers see the end
+of the fixture scope. The narrow candidates are a context-free bridge await and
+publication in a finally after the completion hooks; regression tests must
+first reproduce each behavior without the production changes.
+With the new tests retained and production unchanged at that revision, each
+selected test executed once and failed its intended assertion (exit 2): the
+grace bridge posted once to the captured context, and the assembly flag was
+already true while the completed hook was blocked.
+
+The final tests were also run unchanged in a separate task-owned worktree at
+`9f9138337c73a60b725a794ae298f2eb4499a8c7`, with separate outputs and NuGet
+package cache. The test-only patch SHA-256 was
+`2fc765c1dd19dd21778a32367756f73b20bf6135119c86baab537803d0831c48`;
+both test source hashes matched the fixed worktree. The pinned SDK was
+`12.0.100-alpha.1.26570.125`. The comparison restore and build succeeded,
+then each selector executed one test, failed the intended assertion, skipped
+none and exited 2. Commands in the comparison, with `$dotnet` set to the
+repo-local SDK executable:
+
+```powershell
+& $dotnet restore test\UnitTests\MSTestAdapter.PlatformServices.UnitTests\MSTestAdapter.PlatformServices.UnitTests.csproj '/p:WarningsNotAsErrors=NU1510' '-bl:artifacts\review-tick3-restore.binlog' -v:q
+& $dotnet build test\UnitTests\MSTestAdapter.PlatformServices.UnitTests\MSTestAdapter.PlatformServices.UnitTests.csproj -f net10.0 --no-restore -c Debug '-bl:artifacts\review-tick3-counterfactual.binlog' -v:q
+& $dotnet artifacts\bin\MSTestAdapter.PlatformServices.UnitTests\Debug\net10.0\MSTestAdapter.PlatformServices.UnitTests.dll --filter-uid MSTestAdapter.PlatformServices.UnitTests.Helpers.CancellationTimeoutHelperConfigureAwaitMutationTests.RunWithCooperativeCancellationAsync_WithGraceNeverResumesOnTheCapturedSynchronizationContext --report-trx --results-directory artifacts\TestResults\context-red
+& $dotnet artifacts\bin\MSTestAdapter.PlatformServices.UnitTests\Debug\net10.0\MSTestAdapter.PlatformServices.UnitTests.dll --filter-uid Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.Execution.TestAssemblyInfoMutationTests.RunAssemblyInitializeAsyncWaitsForCompletedHooksBeforePublishingInitialization --report-trx --results-directory artifacts\TestResults\assembly-red
+```
+
+In the fixed worktree the same selectors each passed once with no skips. A
+separate test also verified that a fatal completed-hook exception still
+publishes the initialization flag. The final net10.0 suite passed all 2,373
+tests with no skips; the final net462 test project build succeeded. All
+following commands exited 0:
+
+```powershell
+.\.dotnet\dotnet.exe build test\UnitTests\MSTestAdapter.PlatformServices.UnitTests\MSTestAdapter.PlatformServices.UnitTests.csproj -f net10.0 --no-restore -c Debug '-bl:artifacts\review-12774-tick3-final.binlog' -v:q
+.\.dotnet\dotnet.exe artifacts\bin\MSTestAdapter.PlatformServices.UnitTests\Debug\net10.0\MSTestAdapter.PlatformServices.UnitTests.dll --filter-uid MSTestAdapter.PlatformServices.UnitTests.Helpers.CancellationTimeoutHelperConfigureAwaitMutationTests.RunWithCooperativeCancellationAsync_WithGraceNeverResumesOnTheCapturedSynchronizationContext --report-trx --results-directory artifacts\TestResults\pr-12774-tick3-context-green
+.\.dotnet\dotnet.exe artifacts\bin\MSTestAdapter.PlatformServices.UnitTests\Debug\net10.0\MSTestAdapter.PlatformServices.UnitTests.dll --filter-uid Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.Execution.TestAssemblyInfoMutationTests.RunAssemblyInitializeAsyncWaitsForCompletedHooksBeforePublishingInitialization --report-trx --results-directory artifacts\TestResults\pr-12774-tick3-assembly-green
+.\.dotnet\dotnet.exe artifacts\bin\MSTestAdapter.PlatformServices.UnitTests\Debug\net10.0\MSTestAdapter.PlatformServices.UnitTests.dll --filter-uid Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.Execution.TestAssemblyInfoMutationTests.RunAssemblyInitializeAsyncPublishesInitializationWhenCompletedHookThrowsFatalException --report-trx --results-directory artifacts\TestResults\pr-12774-tick3-fatal-green
+.\.dotnet\dotnet.exe artifacts\bin\MSTestAdapter.PlatformServices.UnitTests\Debug\net10.0\MSTestAdapter.PlatformServices.UnitTests.dll --report-trx --results-directory artifacts\TestResults\pr-12774-tick3-final
+.\.dotnet\dotnet.exe build test\UnitTests\MSTestAdapter.PlatformServices.UnitTests\MSTestAdapter.PlatformServices.UnitTests.csproj -f net462 --no-restore -c Debug '-bl:artifacts\review-12774-tick3-final-net462.binlog' -v:q
+```
+
+The comparison binlog and TRX files were retained in session-local evidence;
+they are not downloadable from the PR. No new packaged consumer run was
+performed for these review fixes.
+
 Unit tests, net10.0, `MSTestAdapter.PlatformServices.UnitTests` (all exit 0,
 zero skipped): `QuiescentPointGateTests` 4/4 (interval, coalesced due callback
 waits for drain, no test overlaps a running callback, callback failure becomes

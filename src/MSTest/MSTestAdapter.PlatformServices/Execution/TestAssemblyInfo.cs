@@ -242,17 +242,22 @@ internal sealed class TestAssemblyInfo
                     }
                     finally
                     {
-                        // RunWithTimeoutAndCancellationAsync *returns* (rather than throws) the failure for the
-                        // timeout and cancellation paths, so the catch above is not enough to mark the span failed.
-                        if (AssemblyInitializationException is not null)
+                        try
                         {
-                            activity?.RecordException(AssemblyInitializationException);
+                            // RunWithTimeoutAndCancellationAsync *returns* (rather than throws) the failure for the
+                            // timeout and cancellation paths, so the catch above is not enough to mark the span failed.
+                            if (AssemblyInitializationException is not null)
+                            {
+                                activity?.RecordException(AssemblyInitializationException);
+                            }
+
+                            await InvokeFixtureScopeHooksAsync(this, starting: false, FixtureScopeKind.AssemblyInitialize, className: null, scopeId, AssemblyInitializationException, testContext).ConfigureAwait(false);
                         }
-
-                        IsAssemblyInitializeExecuted = true;
+                        finally
+                        {
+                            IsAssemblyInitializeExecuted = true;
+                        }
                     }
-
-                    await InvokeFixtureScopeHooksAsync(this, starting: false, FixtureScopeKind.AssemblyInitialize, className: null, scopeId, AssemblyInitializationException, testContext).ConfigureAwait(false);
                 }
             }
             finally
