@@ -94,6 +94,22 @@ public sealed class InvokeTestingPlatformTaskTests
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.Windows)]
+    public void FileSystem_CreateNew_AcceptsWindowsDevicePath()
+    {
+        using AppHostTaskFixture fixture = new();
+        string path = Path.Combine(fixture.DotnetRoot, "device.log");
+        FileSystem fileSystem = new();
+
+        using (Stream stream = fileSystem.CreateNew(@"\\.\" + path))
+        {
+            stream.WriteByte(42);
+        }
+
+        Assert.AreSequenceEqual(new byte[] { 42 }, File.ReadAllBytes(path));
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void FileSystem_CreateNew_SymbolicLinkIsNotFollowed(bool targetExists)
@@ -343,7 +359,9 @@ public sealed class InvokeTestingPlatformTaskTests
 
     [TestMethod]
     [OSCondition(OperatingSystems.Windows)]
-    public void Execute_RepeatedRunInDeepResultsDirectoryKeepsLogPathWithinWindowsMaxPath()
+    [DataRow(217, "apph")]
+    [DataRow(221, "")]
+    public void Execute_RepeatedRunInDeepResultsDirectoryKeepsLogPathWithinWindowsMaxPath(int directoryLength, string expectedBaseName)
     {
         using AppHostTaskFixture fixture = new();
         StubFileSystem fileSystem = new();
@@ -352,11 +370,12 @@ public sealed class InvokeTestingPlatformTaskTests
         task.TestArchitecture = new TaskItem("x64");
         task.TestingPlatformUseDirectExecutable = true;
 
-        // The stable log path is 240 characters, so it fits MAX_PATH, but a plain '_<guid>' suffix would not.
+        // The stable log path fits MAX_PATH, but a plain '_<guid>' suffix would not. The second row leaves exactly
+        // enough room for the suffix alone: 259 - 221 (directory) - 1 (separator) = 37 = '_<guid>.log'.
         const string stableName = "apphost_net9.0_x64.log";
-        string resultsDirectory = Path.Combine(fixture.DotnetRoot, new string('d', 240 - stableName.Length - fixture.DotnetRoot.Length - 2));
+        string resultsDirectory = Path.Combine(fixture.DotnetRoot, new string('d', directoryLength - fixture.DotnetRoot.Length - 1));
+        Assert.AreEqual(directoryLength, resultsDirectory.Length);
         string stableLog = Path.Combine(resultsDirectory, stableName);
-        Assert.AreEqual(240, stableLog.Length);
         fileSystem.ExistingPaths.Add(stableLog);
         task.OnSimulatedLaunch = current =>
         {
@@ -369,8 +388,7 @@ public sealed class InvokeTestingPlatformTaskTests
         string newLog = Assert.ContainsSingle(fileSystem.CreatedFiles.Keys);
         Assert.AreEqual(resultsDirectory, Path.GetDirectoryName(newLog));
         Assert.IsLessThanOrEqualTo(259, newLog.Length, newLog);
-        // 259 - 217 (directory) - 1 (separator) leaves 41 characters: 'apph' plus '_<guid>.log'.
-        Assert.MatchesRegex("^apph_[0-9a-f]{32}\\.log$", Path.GetFileName(newLog));
+        Assert.MatchesRegex($"^{expectedBaseName}_[0-9a-f]{{32}}\\.log$", Path.GetFileName(newLog));
     }
 
     [TestMethod]
