@@ -286,9 +286,15 @@ public class ExecutableConditionAttributeTests : TestContainer
 
     public void IsConditionMet_WithPositiveTimeout_WaitsInSecondsForCommandToExit()
     {
-        (string executable, string[] arguments) = ExitCommand(0);
+        // The successful child takes about two seconds: longer than a 500 ms unit-multiplier regression, but within five seconds.
+        string tag = Guid.NewGuid().ToString("N");
+        (string executable, string[] arguments) = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+            ? ("cmd", new[] { "/c", $"set \"TIMEOUT_TEST_{tag}=1\" & ping -n 3 127.0.0.1 >nul" })
+            : ("sh", new[] { "-c", "sleep 1; exit 0", tag });
 
         new ExecutableConditionAttribute(executable, arguments) { TimeoutSeconds = 5 }.IsConditionMet.Should().BeTrue();
+
+        (executable, arguments) = ExitCommand(0);
         new ExecutableConditionAttribute(executable, arguments) { TimeoutSeconds = int.MaxValue }.IsConditionMet.Should().BeTrue();
     }
 
@@ -296,7 +302,7 @@ public class ExecutableConditionAttributeTests : TestContainer
     public void IsConditionMet_ResolvesBareNameThroughCustomPathExtOnlyOnWindows()
         => WithToolDirectory(".FOO", (directory, commandName) =>
         {
-            File.WriteAllText(Path.Combine(directory, commandName + ".foo"), string.Empty);
+            File.WriteAllText(Path.Combine(directory, Path.GetFileName(commandName) + ".foo"), string.Empty);
 
             new ExecutableConditionAttribute(commandName).IsConditionMet
                 .Should().Be(RuntimeInformation.IsOSPlatform(OSPlatform.Windows));
@@ -305,7 +311,7 @@ public class ExecutableConditionAttributeTests : TestContainer
     public void IsConditionMet_CustomPathExtReplacesDefaultExtensions()
         => WithToolDirectory(".FOO", (directory, commandName) =>
         {
-            File.WriteAllText(Path.Combine(directory, commandName + ".cmd"), string.Empty);
+            File.WriteAllText(Path.Combine(directory, Path.GetFileName(commandName) + ".cmd"), string.Empty);
 
             new ExecutableConditionAttribute(commandName).IsConditionMet.Should().BeFalse();
         });
@@ -313,7 +319,7 @@ public class ExecutableConditionAttributeTests : TestContainer
     public void IsConditionMet_EmptyPathExtFallsBackToDefaultExtensionsOnWindows()
         => WithToolDirectory(string.Empty, (directory, commandName) =>
         {
-            File.WriteAllText(Path.Combine(directory, commandName + ".bat"), string.Empty);
+            File.WriteAllText(Path.Combine(directory, Path.GetFileName(commandName) + ".bat"), string.Empty);
 
             new ExecutableConditionAttribute(commandName).IsConditionMet
                 .Should().Be(RuntimeInformation.IsOSPlatform(OSPlatform.Windows));
@@ -322,7 +328,7 @@ public class ExecutableConditionAttributeTests : TestContainer
     public void IsConditionMet_NameWithExtensionRequiresExactFile()
         => WithToolDirectory(".FOO", (directory, commandName) =>
         {
-            File.WriteAllText(Path.Combine(directory, commandName + ".cmd"), string.Empty);
+            File.WriteAllText(Path.Combine(directory, Path.GetFileName(commandName) + ".cmd"), string.Empty);
 
             new ExecutableConditionAttribute(commandName + ".cmd").IsConditionMet.Should().BeTrue();
             new ExecutableConditionAttribute(commandName + ".bat").IsConditionMet.Should().BeFalse();
