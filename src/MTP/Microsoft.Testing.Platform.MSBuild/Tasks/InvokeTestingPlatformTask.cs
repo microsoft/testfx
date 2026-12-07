@@ -21,6 +21,7 @@ public partial class InvokeTestingPlatformTask : Build.Utilities.ToolTask, IDisp
 
     // Longest full path, without the terminating null character, that legacy Windows path APIs accept.
     private const int MaxLegacyPathLength = 259;
+
     // Stryker disable once all: The inactive platform branch and its literal are unobservable on the current operating system.
     private static readonly string DotnetRunnerName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "dotnet.exe" : "dotnet";
 
@@ -37,6 +38,7 @@ public partial class InvokeTestingPlatformTask : Build.Utilities.ToolTask, IDisp
 #endif
 
     private readonly Architecture _currentProcessArchitecture = RuntimeInformation.ProcessArchitecture;
+    private readonly ConcurrentQueue<(Exception Exception, bool IncludeStackTrace)> _pendingInfrastructureErrors = new();
 
     private Task? _connectionLoopTask;
     private ModuleInfoRequest? _moduleInfo;

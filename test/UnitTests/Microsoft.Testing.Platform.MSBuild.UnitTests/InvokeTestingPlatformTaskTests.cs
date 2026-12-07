@@ -437,11 +437,12 @@ public sealed class InvokeTestingPlatformTaskTests
     }
 
     [TestMethod]
-    [DataRow(false, false)]
-    [DataRow(false, true)]
-    [DataRow(true, false)]
-    [DataRow(true, true)]
-    public void Execute_OutputFileCreationFailureFailsTask(bool hasModule, bool accessDenied)
+    [DataRow(false, false, 5, 1)]
+    [DataRow(false, true, 5, 1)]
+    [DataRow(true, false, 0, 0)]
+    [DataRow(true, true, 0, 0)]
+    [DataRow(true, false, -1, 1)]
+    public void Execute_OutputFileCreationFailureFailsTask(bool hasModule, bool accessDenied, int exitCode, int expectedRunFailedErrors)
     {
         using AppHostTaskFixture fixture = new();
         const string message = "Cannot create the task-owned output log.";
@@ -451,33 +452,21 @@ public sealed class InvokeTestingPlatformTaskTests
         };
         using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, fileSystem);
         task.TestingPlatformUseDirectExecutable = true;
-        task.SimulatedExitCode = hasModule ? 0 : 5;
+        task.SimulatedExitCode = exitCode;
         task.MirrorLoggedErrorExitCode = true;
         List<BuildErrorEventArgs> errors = [];
         var engine = new Mock<IBuildEngine>();
         engine.Setup(value => value.LogErrorEvent(It.IsAny<BuildErrorEventArgs>())).Callback<BuildErrorEventArgs>(errors.Add);
         task.BuildEngine = engine.Object;
-        if (hasModule)
-        {
-            task.OnSimulatedLaunch = current => current.DeliverRequest(new ModuleInfoRequest("framework", "x64", "results"));
-        }
+        task.OnSimulatedLaunch = hasModule ? current => current.DeliverRequest(new ModuleInfoRequest("framework", "x64", "results")) : null;
 
         Assert.IsFalse(task.Execute());
 
-        Assert.Contains(error => error.Message!.Contains(message, StringComparison.Ordinal), errors);
-        // ToolTask reports exceptions that escape the task as MSB6003; the failure must be handled by the task itself.
-        Assert.DoesNotContain(error => error.Code == "MSB6003", errors);
-        if (hasModule)
-        {
-            // The tests passed, so the log-creation error is the only one; no misleading "run failed" is added.
-            Assert.HasCount(1, errors);
-        }
-        else
-        {
-            // Without a log to point at, the captured output is reported directly.
-            Assert.HasCount(2, errors);
-            Assert.ContainsSingle(error => error.Code == "run failed", errors);
-        }
+        // The log-creation error is reported once. A run that passed (exit code 0) gets no "run failed" error. A
+        // failed run without a log (invalid command line, or a real -1 exit) reports its captured output instead.
+        Assert.ContainsSingle(error => error.Message!.Contains(message, StringComparison.Ordinal), errors);
+        Assert.HasCount(1 + expectedRunFailedErrors, errors);
+        Assert.AreEqual(expectedRunFailedErrors, errors.Count(error => error.Code == "run failed" && error.Message!.Contains("simulated output", StringComparison.Ordinal)));
     }
 
     [TestMethod]
@@ -547,6 +536,9 @@ public sealed class InvokeTestingPlatformTaskTests
     public void Execute_OutputWriterInitializationFailureDisposesStreamAndFailsTask()
     {
         using AppHostTaskFixture fixture = new();
+
+        // Setting StreamWriter.AutoFlush to true flushes immediately, so the writer's initialization in
+        // TryInitializeOutputFile fails before the writer owns the stream.
         using FailingFlushStream stream = new();
         StubFileSystem fileSystem = new() { OutputStream = stream };
         using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, fileSystem);

@@ -105,8 +105,7 @@ public partial class InvokeTestingPlatformTask
                 {
                     // Losing the connection loop means module info, failure details and the run summary may never
                     // arrive; Execute() turns this into a failed task instead of trusting the child's exit code.
-                    _hasInfrastructureError = true;
-                    Log.LogError(ex.ToString());
+                    ReportInfrastructureError(ex, includeStackTrace: true);
                 }
             },
             CancellationToken.None);
@@ -139,11 +138,27 @@ public partial class InvokeTestingPlatformTask
         {
             // Stop the connection loop and release the pipes and the log file even when base.Execute() throws;
             // otherwise the listener keeps accepting connections after the task has finished.
-            Dispose();
+            try
+            {
+                Dispose();
+            }
+            finally
+            {
+                // Errors from the run that HandleTaskExecutionErrors() did not already report (the test application
+                // exited successfully), and errors raised while the connection loop was stopping. Logged here so
+                // they are not lost when this method throws.
+                LogPendingInfrastructureErrors();
+            }
+        }
+
+        if (returnValue && _hasInfrastructureError && _outputFileStream is null)
+        {
+            // Without a log file, keep the captured output available in detailed build logs.
+            Log.LogMessage(MessageImportance.Low, "{0}", _output);
         }
 
         // The child process may have exited successfully while the task itself failed to receive its IPC messages
-        // or to create its log. Those failures were already reported as errors, so do not report success.
+        // or to create its log. Those failures were reported as errors, so do not report success.
         returnValue &= !_hasInfrastructureError;
 
         if (returnValue)
@@ -188,18 +203,7 @@ public partial class InvokeTestingPlatformTask
     /// <inheritdoc />
     protected override bool HandleTaskExecutionErrors()
     {
-        // ToolTask turns a zero exit code into -1 when errors were logged while the tool ran. When those errors are
-        // this task's own infrastructure failures, they were already reported; "Tests failed" would be misleading.
-        if (_hasInfrastructureError && ExitCode == -1)
-        {
-            if (_outputFileStream is null)
-            {
-                // Without a log file, keep the captured output available in detailed build logs.
-                Log.LogMessage(MessageImportance.Low, "{0}", _output);
-            }
-
-            return false;
-        }
+        LogPendingInfrastructureErrors();
 
         // This is an unexpected situation we simply print to the console the output and return false.
         if (RoslynString.IsNullOrEmpty(_outputFileName) && ExitCode != (int)Helpers.ExitCode.InvalidCommandLine)
@@ -213,8 +217,9 @@ public partial class InvokeTestingPlatformTask
             {
                 if (!TryInitializeOutputFile(Path.Combine(Path.GetDirectoryName(TargetPath.ItemSpec.Trim())!, "TestResults")))
                 {
-                    // The log-creation error was already reported and there is no log to point at, so show the
-                    // captured output directly; it explains why the command line was rejected.
+                    // There is no log to point at, so show the captured output directly; it explains why the command
+                    // line was rejected.
+                    LogPendingInfrastructureErrors();
                     Log.LogError(null, "run failed", null, TargetPath.ItemSpec.Trim(), 0, 0, 0, 0, Resources.MSBuildResources.TestFailedNoDetail, _output);
                     return false;
                 }
@@ -381,9 +386,37 @@ public partial class InvokeTestingPlatformTask
         {
             // Expected file-system failures (read-only or inaccessible results directory, the unique fallback name
             // also existing, ...) become an MSBuild error instead of an unhandled exception on a pipe connection.
-            _hasInfrastructureError = true;
-            Log.LogErrorFromException(ex, showStackTrace: false);
+            ReportInfrastructureError(ex, includeStackTrace: false);
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Records a failure of the task's own infrastructure (IPC or output log) and marks the task as failed.
+    /// </summary>
+    /// <remarks>
+    /// The error is logged later, on the task thread, by <see cref="LogPendingInfrastructureErrors"/>. When errors are
+    /// logged while the test application runs, <c>ToolTask</c> turns its successful exit code into -1, which would
+    /// make a real -1 exit of the test application indistinguishable from that rewrite.
+    /// </remarks>
+    private void ReportInfrastructureError(Exception exception, bool includeStackTrace)
+    {
+        _hasInfrastructureError = true;
+        _pendingInfrastructureErrors.Enqueue((exception, includeStackTrace));
+    }
+
+    private void LogPendingInfrastructureErrors()
+    {
+        while (_pendingInfrastructureErrors.TryDequeue(out (Exception Exception, bool IncludeStackTrace) error))
+        {
+            if (error.IncludeStackTrace)
+            {
+                Log.LogError(error.Exception.ToString());
+            }
+            else
+            {
+                Log.LogErrorFromException(error.Exception, showStackTrace: false);
+            }
         }
     }
 
