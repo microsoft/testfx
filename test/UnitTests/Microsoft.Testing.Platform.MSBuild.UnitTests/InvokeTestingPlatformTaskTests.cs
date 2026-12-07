@@ -544,7 +544,7 @@ public sealed class InvokeTestingPlatformTaskTests
         using AppHostTaskFixture fixture = new();
         using TestableInvokeTestingPlatformTask task = fixture.CreateTask();
         task.TargetFrameworkIdentifier = new TaskItem(".NETFramework");
-        string target = Path.Combine(fixture.DotnetRoot, "framework tests.exe");
+        string target = Path.Join(fixture.DotnetRoot, "framework tests.exe");
         task.TargetPath = new TaskItem(target);
 
         Assert.AreEqual("framework tests.exe", task.GetToolName());
@@ -559,7 +559,7 @@ public sealed class InvokeTestingPlatformTaskTests
         using AppHostTaskFixture fixture = new();
         using TestableInvokeTestingPlatformTask task = fixture.CreateTask();
         task.TargetFrameworkIdentifier = new TaskItem(".NETFramework");
-        string target = Path.Combine(fixture.DotnetRoot, "dotnet.exe");
+        string target = Path.Join(fixture.DotnetRoot, "dotnet.exe");
         task.TargetPath = new TaskItem(target);
 
         Assert.AreEqual("dotnet.exe", task.GetToolName());
