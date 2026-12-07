@@ -3,7 +3,7 @@
   "src/MTP/Microsoft.Testing.Extensions.CrashDump": 3,
   "src/MTP/Microsoft.Testing.Extensions.GitHubActionsReport": 44,
   "src/MTP/Microsoft.Testing.Platform": 23,
-  "src/MSTest/MSTest.Analyzers": 18,
+  "src/MSTest/MSTest.Analyzers": 54,
   "src/MSTest/MSTest.Analyzers.CodeFixes": 2,
   "src/MSTest/MSTestAdapter.PlatformServices": 4,
   "src/MSTest/TestFramework": 1

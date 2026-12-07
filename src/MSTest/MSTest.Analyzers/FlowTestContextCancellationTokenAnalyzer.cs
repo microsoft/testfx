@@ -75,7 +75,6 @@ public sealed class FlowTestContextCancellationTokenAnalyzer : DiagnosticAnalyze
         INamedTypeSymbol? linqExpressionType)
     {
         var invocationOperation = (IInvocationOperation)context.Operation;
-        IMethodSymbol method = invocationOperation.TargetMethod;
 
         // Check if we're in a context where a TestContext is already available or could be made available.
         if (!HasOrCouldHaveTestContextInScope(context.ContainingSymbol, testContextSymbol, classCleanupAttributeSymbol, assemblyCleanupAttributeSymbol, testMethodAttributeSymbol, out string? testContextMemberNameInScope, out TestContextState? testContextState))
@@ -83,59 +82,18 @@ public sealed class FlowTestContextCancellationTokenAnalyzer : DiagnosticAnalyze
             return;
         }
 
-        IParameterSymbol? cancellationTokenParameter = method.Parameters.LastOrDefault(p => SymbolEqualityComparer.Default.Equals(p.Type, cancellationTokenSymbol));
-        bool parameterHasDefaultValue = cancellationTokenParameter is not null && cancellationTokenParameter.HasExplicitDefaultValue;
-        if (cancellationTokenParameter is not null && !parameterHasDefaultValue)
+        if (GetUnflowedCancellationTokenParameter(invocationOperation, cancellationTokenSymbol, linqExpressionType) is not { } cancellationTokenParameter)
         {
-            // The called method has a required CancellationToken parameter.
-            // No need to report diagnostic, even if user is explicitly passing CancellationToken.None or default(CancellationToken).
-            // We consider it "intentional" if the user is passing it explicitly.
             return;
         }
 
-        if (parameterHasDefaultValue &&
-            invocationOperation.Arguments.FirstOrDefault(arg => SymbolEqualityComparer.Default.Equals(arg.Parameter, cancellationTokenParameter))?.ArgumentKind != ArgumentKind.Explicit)
-        {
-            // The called method has an optional CancellationToken parameter, but it was not explicitly provided. So we report a diagnostic.
-            // We also pass non-null cancellationTokenParameterName if the codefix should use named argument.
-            string? cancellationTokenParameterName = null;
-            int indexOfParameterCorrespondingToLastExplicitArgument = invocationOperation.Arguments.LastOrDefault(arg => arg.ArgumentKind == ArgumentKind.Explicit)?.Parameter?.Ordinal ?? -1;
-            if (cancellationTokenParameter!.Ordinal != indexOfParameterCorrespondingToLastExplicitArgument + 1)
-            {
-                cancellationTokenParameterName = cancellationTokenParameter.Name;
-            }
+        // Pass a non-null parameter name when the code fix must use a named argument.
+        int indexOfParameterCorrespondingToLastExplicitArgument = invocationOperation.Arguments.LastOrDefault(arg => arg.ArgumentKind == ArgumentKind.Explicit)?.Parameter?.Ordinal ?? -1;
+        string? cancellationTokenParameterName = cancellationTokenParameter.Ordinal != indexOfParameterCorrespondingToLastExplicitArgument + 1
+            ? cancellationTokenParameter.Name
+            : null;
 
-            // Skip diagnostics inside expression trees where the code fix cannot be applied.
-            if (IsInsideExpressionTree(invocationOperation, linqExpressionType))
-            {
-                return;
-            }
-
-            context.ReportDiagnostic(invocationOperation.Syntax.CreateDiagnostic(FlowTestContextCancellationTokenRule, properties: GetPropertiesBag(testContextMemberNameInScope, testContextState, cancellationTokenParameterName)));
-            return;
-        }
-
-        // At this point, we want to only continue analysis if and only if the called method didn't have a CancellationToken parameter.
-        // In this case, we look for other overloads that might accept a CancellationToken.
-        if (cancellationTokenParameter is null &&
-            GetCancellationTokenParameterOfOverloadWithCancellationToken(method, cancellationTokenSymbol) is { } cancellationTokenParameterFromDifferentOverload)
-        {
-            string? cancellationTokenParameterName = null;
-            int indexOfParameterCorrespondingToLastExplicitArgument = invocationOperation.Arguments.LastOrDefault(arg => arg.ArgumentKind == ArgumentKind.Explicit)?.Parameter?.Ordinal ?? -1;
-
-            if (cancellationTokenParameterFromDifferentOverload.Ordinal != indexOfParameterCorrespondingToLastExplicitArgument + 1)
-            {
-                cancellationTokenParameterName = cancellationTokenParameterFromDifferentOverload.Name;
-            }
-
-            // Skip diagnostics inside expression trees where the code fix cannot be applied.
-            if (IsInsideExpressionTree(invocationOperation, linqExpressionType))
-            {
-                return;
-            }
-
-            context.ReportDiagnostic(invocationOperation.Syntax.CreateDiagnostic(FlowTestContextCancellationTokenRule, properties: GetPropertiesBag(testContextMemberNameInScope, testContextState, cancellationTokenParameterName)));
-        }
+        context.ReportDiagnostic(invocationOperation.Syntax.CreateDiagnostic(FlowTestContextCancellationTokenRule, properties: GetPropertiesBag(testContextMemberNameInScope, testContextState, cancellationTokenParameterName)));
 
         static ImmutableDictionary<string, string?> GetPropertiesBag(string? testContextMemberNameInScope, TestContextState? testContextState, string? cancellationTokenParameterName)
         {
@@ -151,6 +109,39 @@ public sealed class FlowTestContextCancellationTokenAnalyzer : DiagnosticAnalyze
 
             return properties;
         }
+    }
+
+    /// <summary>
+    /// Gets the <see cref="System.Threading.CancellationToken"/> parameter that an invocation could receive but does not:
+    /// either an omitted optional parameter or the parameter of an overload that accepts a token.
+    /// </summary>
+    internal static IParameterSymbol? GetUnflowedCancellationTokenParameter(IInvocationOperation invocationOperation, INamedTypeSymbol cancellationTokenSymbol, INamedTypeSymbol? linqExpressionType)
+    {
+        IMethodSymbol method = invocationOperation.TargetMethod;
+        IParameterSymbol? cancellationTokenParameter = method.Parameters.LastOrDefault(p => SymbolEqualityComparer.Default.Equals(p.Type, cancellationTokenSymbol));
+        IParameterSymbol? unflowedParameter;
+        if (cancellationTokenParameter is null)
+        {
+            // Look for other overloads that accept a CancellationToken.
+            unflowedParameter = GetCancellationTokenParameterOfOverloadWithCancellationToken(method, cancellationTokenSymbol);
+        }
+        else if (!cancellationTokenParameter.HasExplicitDefaultValue)
+        {
+            // A required CancellationToken parameter is always passed explicitly, so even CancellationToken.None
+            // or default(CancellationToken) is considered intentional.
+            return null;
+        }
+        else
+        {
+            unflowedParameter = invocationOperation.Arguments.FirstOrDefault(arg => SymbolEqualityComparer.Default.Equals(arg.Parameter, cancellationTokenParameter))?.ArgumentKind != ArgumentKind.Explicit
+                ? cancellationTokenParameter
+                : null;
+        }
+
+        // Skip invocations inside expression trees, where the code fix cannot be applied.
+        return unflowedParameter is not null && !IsInsideExpressionTree(invocationOperation, linqExpressionType)
+            ? unflowedParameter
+            : null;
     }
 
     private static bool IsInsideExpressionTree(IOperation operation, INamedTypeSymbol? linqExpressionType)
