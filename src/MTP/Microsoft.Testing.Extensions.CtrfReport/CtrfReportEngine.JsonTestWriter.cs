@@ -106,16 +106,20 @@ internal sealed partial class CtrfReportEngine
         WriteAttachments(writer, r.Attachments);
 
         // CTRF spec 9.14 (`tags`): top-level string array on the Test object used
-        // for keyless classification. We promote MSTest `[TestCategory("…")]` trait
-        // values here so CTRF consumers can filter/group by category without having
-        // to walk the structured `labels` object. The full set of traits (including
-        // TestCategory) is also emitted under `labels` below.
+        // for keyless classification. MSTest and VSTest bridge producers encode
+        // categories as empty-valued metadata whose keys are the category names;
+        // other producers may use a `TestCategory` key with the category as its
+        // value. Empty-valued key/value properties are indistinguishable from
+        // categories, so they are also promoted. The full set of traits is
+        // preserved under `labels` below.
         if (r.Traits is { Count: > 0 })
         {
             bool tagsArrayStarted = false;
             foreach (KeyValuePair<string, string> trait in r.Traits)
             {
-                if (string.Equals(trait.Key, "TestCategory", StringComparison.Ordinal))
+                bool isTestCategory = string.Equals(trait.Key, "TestCategory", StringComparison.Ordinal);
+                bool isKeyOnlyCategory = trait.Value.Length == 0 && trait.Key.Length > 0;
+                if (isTestCategory || isKeyOnlyCategory)
                 {
                     if (!tagsArrayStarted)
                     {
@@ -124,7 +128,7 @@ internal sealed partial class CtrfReportEngine
                         tagsArrayStarted = true;
                     }
 
-                    writer.WriteStringValue(trait.Value);
+                    writer.WriteStringValue(isKeyOnlyCategory ? trait.Key : trait.Value);
                 }
             }
 

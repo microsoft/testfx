@@ -1123,6 +1123,44 @@ public class CtrfReportEngineTests
     }
 
     [TestMethod]
+    public async Task GenerateReportAsync_PromotesEmptyValuedMetadataToTagsAndPreservesLabels()
+    {
+        using var memoryStream = new MemoryFileStream();
+        CtrfReportEngine engine = CreateEngine(memoryStream);
+        CapturedTestResult[] tests =
+        [
+            new CapturedTestResult
+            {
+                Uid = "id",
+                DisplayName = "T",
+                Status = "passed",
+                Duration = TimeSpan.Zero,
+                Traits =
+                [
+                    new KeyValuePair<string, string>("Fast", string.Empty),
+                    new KeyValuePair<string, string>("Smoke", string.Empty),
+                    new KeyValuePair<string, string>("TestCategory", string.Empty),
+                    new KeyValuePair<string, string>("Owner", "alice"),
+                ],
+            },
+        ];
+
+        await engine.GenerateReportAsync(tests);
+
+        using var document = JsonDocument.Parse(memoryStream.GetUtf8Content());
+        JsonElement test = document.RootElement.GetProperty("results").GetProperty("tests")[0];
+        Assert.AreSequenceEqual(
+            ["Fast", "Smoke", "TestCategory"],
+            test.GetProperty("tags").EnumerateArray().Select(tag => tag.GetString()!).ToArray());
+
+        JsonElement labels = test.GetProperty("labels");
+        Assert.AreEqual(string.Empty, labels.GetProperty("Fast").GetString());
+        Assert.AreEqual(string.Empty, labels.GetProperty("Smoke").GetString());
+        Assert.AreEqual(string.Empty, labels.GetProperty("TestCategory").GetString());
+        Assert.AreEqual("alice", labels.GetProperty("Owner").GetString());
+    }
+
+    [TestMethod]
     public async Task GenerateReportAsync_DefaultFileName_IncludesModuleNameAndTargetFramework()
     {
         string? pathSeen = null;
@@ -1413,9 +1451,9 @@ public class CtrfReportEngineTests
         // No `labels` is emitted when there are no traits at all (spec 9.15).
         Assert.IsFalse(test.TryGetProperty("labels", out _), "labels is only emitted when traits exist.");
 
-        // No `tags` is emitted when there is no TestCategory trait, and no `traits` is
-        // emitted under `extra` (we no longer write `extra.traits` — see labels above).
-        Assert.IsFalse(test.TryGetProperty("tags", out _), "tags is only emitted when TestCategory traits exist.");
+        // No `tags` is emitted when there are no tag-producing traits, and no `traits`
+        // is emitted under `extra` (we no longer write `extra.traits` — see labels above).
+        Assert.IsFalse(test.TryGetProperty("tags", out _), "tags is only emitted when tag-producing traits exist.");
         Assert.IsFalse(extra.TryGetProperty("traits", out _), "extra.traits is no longer emitted; traits go to top-level labels.");
     }
 
