@@ -4,6 +4,7 @@ import contextlib
 import importlib.util
 import io
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -239,13 +240,44 @@ class LocalizationTests(unittest.TestCase):
             {finding.catalog for finding in findings},
         )
 
-    def test_csharp_source_catalog_is_excluded_from_untranslated_baseline(self) -> None:
-        source_catalog = self.catalog.with_name("Resources.cs.xlf")
+    def test_untranslated_baseline_ignores_alternative_targets(self) -> None:
+        self.write_catalog(
+            '<group id="g">' + self.unit().replace(
+                "</trans-unit>",
+                '<alt-trans><target state="new">Alternative</target></alt-trans></trans-unit>',
+            ) + "</group>"
+        )
+        self.assertEqual([], CHECK.validate(self.root, [self.catalog], {}))
+
+        self.write_catalog('<group id="g">' + self.unit(target="", state="new") + "</group>")
+        findings = CHECK.validate(self.root, [self.catalog], {})
+        self.assertEqual(["untranslated-target-growth"], [finding.code for finding in findings])
+
+    def test_cli_fails_for_untranslated_target_growth(self) -> None:
+        subprocess.run(["git", "init", "--quiet"], cwd=self.root, check=True)
         self.write_catalog(self.unit(target="", state="new"))
-        source_catalog.write_bytes(self.catalog.read_bytes())
+        guard = self.root / "guard"
+        guard.mkdir()
+        script = guard / SCRIPT_PATH.name
+        shutil.copyfile(SCRIPT_PATH, script)
+        (guard / "localization-untranslated-target-baseline.json").write_text("{}", encoding="utf-8")
+        result = subprocess.run(
+            [sys.executable, str(script), "--repository", str(self.root)],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn(
+            "[untranslated-target-growth] xlf: 1 unfinished target(s) exceed the baseline of 0.",
+            result.stdout,
+        )
+
+    def test_czech_catalog_is_excluded_from_untranslated_baseline(self) -> None:
+        czech_catalog = self.catalog.with_name("Resources.cs.xlf")
+        self.write_catalog(self.unit(target="", state="new"))
+        czech_catalog.write_bytes(self.catalog.read_bytes())
         self.assertEqual(
             [],
-            CHECK.validate(self.root, [source_catalog], {self.project_path: 0}),
+            CHECK.validate(self.root, [czech_catalog], {self.project_path: 0}),
         )
 
     def test_untranslated_target_baseline_rejects_invalid_counts(self) -> None:

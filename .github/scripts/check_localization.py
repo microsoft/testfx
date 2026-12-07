@@ -159,7 +159,8 @@ def validate(
         if not catalog.endswith(".cs.xlf"):
             new_targets = sum(
                 target.get("state") == "new"
-                for target in root.iter(XLIFF + "target")
+                for unit in root.iter(XLIFF + "trans-unit")
+                for target in unit.findall(XLIFF + "target")
             )
             if new_targets:
                 untranslated_target_counts[project] += new_targets
