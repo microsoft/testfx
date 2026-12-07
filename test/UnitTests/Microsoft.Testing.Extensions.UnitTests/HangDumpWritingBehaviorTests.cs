@@ -23,7 +23,8 @@ public sealed class HangDumpWritingBehaviorTests
     {
         using var fixture = new DumpBehaviorFixture();
         using HangDumpProcessLifetimeHandler handler = fixture.CreateHangHandler();
-        string logPath = Path.Combine(fixture.RootDirectory, "nested", "testhost_4321.log");
+        string relativeLogPath = Path.Combine("nested", "testhost_4321.log");
+        string logPath = fixture.RootDirectory + Path.DirectorySeparatorChar + relativeLogPath;
         string? publishedContents = null;
         fixture.MessageBus
             .Setup(x => x.PublishAsync(handler, It.IsAny<FileArtifact>()))
@@ -64,11 +65,13 @@ public sealed class HangDumpWritingBehaviorTests
         await TakeDumpAsync(handler, []);
         await handler.OnTestHostProcessExitedAsync(new TestHostProcessInformation(4321, 0, true), CancellationToken.None);
 
-        Assert.IsTrue(Directory.Exists(Path.Combine(fixture.RootDirectory, "nested")));
+        string nestedDirectory = fixture.RootDirectory + Path.DirectorySeparatorChar + "nested";
+        string dumpPath = nestedDirectory + Path.DirectorySeparatorChar + "testhost_4321.dmp";
+        Assert.IsTrue(Directory.Exists(nestedDirectory));
         Assert.IsEmpty(Directory.GetFiles(fixture.RootDirectory, "*", SearchOption.AllDirectories));
         Assert.IsEmpty(fixture.Publications);
         Assert.AreSequenceEqual(
-            [string.Format(CultureInfo.InvariantCulture, ExtensionResources.CreatingDumpFile, Path.Combine(fixture.RootDirectory, "nested", "testhost_4321.dmp"))],
+            [string.Format(CultureInfo.InvariantCulture, ExtensionResources.CreatingDumpFile, dumpPath)],
             fixture.Displays.Select(display => Assert.IsInstanceOfType<ErrorMessageOutputDeviceData>(display.Data).Message));
     }
 
@@ -77,7 +80,10 @@ public sealed class HangDumpWritingBehaviorTests
     {
         using var fixture = new DumpBehaviorFixture();
         using HangDumpProcessLifetimeHandler handler = fixture.CreateHangHandler();
-        string logPath = Path.Combine(fixture.RootDirectory, "nested", "testhost_4321.log");
+        string relativeLogPath = Path.Combine("nested", "testhost_4321.log");
+        string logPath = fixture.RootDirectory + Path.DirectorySeparatorChar + relativeLogPath;
+        string relativeDumpPath = Path.Combine("nested", "testhost_4321.dmp");
+        string dumpPath = fixture.RootDirectory + Path.DirectorySeparatorChar + relativeDumpPath;
         Directory.CreateDirectory(logPath);
 
         await TakeDumpAsync(handler, [("Suite.Running", 9)]);
@@ -86,7 +92,7 @@ public sealed class HangDumpWritingBehaviorTests
         (LogLevel _, string message, Exception? _) = Assert.ContainsSingle(fixture.Logs.Where(log => log.Level == LogLevel.Debug));
         Assert.StartsWith("Could not write the in-progress tests next to the dump of process 4321. Continuing with the dump.", message);
         Assert.AreSequenceEqual(
-            [string.Format(CultureInfo.InvariantCulture, ExtensionResources.CreatingDumpFile, Path.Combine(fixture.RootDirectory, "nested", "testhost_4321.dmp"))],
+            [string.Format(CultureInfo.InvariantCulture, ExtensionResources.CreatingDumpFile, dumpPath)],
             fixture.Displays.Select(display => Assert.IsInstanceOfType<ErrorMessageOutputDeviceData>(display.Data).Message));
         Assert.IsEmpty(fixture.Publications);
         Assert.IsEmpty(fixture.Logs.Where(log => log.Level == LogLevel.Error));
