@@ -802,20 +802,22 @@ public class CtrfReportEngineTests
     }
 
     [TestMethod]
-    [DataRow(null)]
-    [DataRow("")]
-    public async Task GenerateReportAsync_Tool_UsesUnknownNameAndOmitsVersionWhenFrameworkMetadataIsMissing(string? metadata)
+    [DataRow(null, null, """{ "name": "unknown", "extra": { "uid": "fake-uid" } }""")]
+    [DataRow("", "", """{ "name": "unknown", "extra": { "uid": "fake-uid" } }""")]
+    [DataRow("Fake", null, """{ "name": "Fake", "extra": { "uid": "fake-uid" } }""")]
+    [DataRow(null, "1.2.3", """{ "name": "unknown", "version": "1.2.3", "extra": { "uid": "fake-uid" } }""")]
+    public async Task GenerateReportAsync_Tool_AppliesNameAndVersionFallbacksIndependently(string? displayName, string? version, string expectedToolJson)
     {
         using var memoryStream = new MemoryFileStream();
         CtrfReportEngine engine = CreateEngine(memoryStream);
-        _ = _testFrameworkMock.SetupGet(_ => _.DisplayName).Returns(metadata!);
-        _ = _testFrameworkMock.SetupGet(_ => _.Version).Returns(metadata!);
+        _ = _testFrameworkMock.SetupGet(_ => _.DisplayName).Returns(displayName!);
+        _ = _testFrameworkMock.SetupGet(_ => _.Version).Returns(version!);
 
         await engine.GenerateReportAsync([Captured("p1", "Passed", "passed")]);
 
         JsonNode? tool = JsonNode.Parse(memoryStream.GetUtf8Content())!["results"]!["tool"];
         Assert.IsTrue(
-            JsonNode.DeepEquals(JsonNode.Parse("""{ "name": "unknown", "extra": { "uid": "fake-uid" } }"""), tool),
+            JsonNode.DeepEquals(JsonNode.Parse(expectedToolJson), tool),
             $"Unexpected tool: {tool?.ToJsonString()}");
     }
 

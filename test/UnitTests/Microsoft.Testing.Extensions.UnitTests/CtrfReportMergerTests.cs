@@ -1060,7 +1060,7 @@ public sealed class CtrfReportMergerTests
             ["tags"] = new JsonArray("slow"),
             ["extra"] = new JsonObject { ["uid"] = "u1" },
         };
-        var unknownStatus = new JsonObject { ["testId"] = "case", ["name"] = "Case", ["status"] = 42, ["duration"] = 2 };
+        var unknownStatus = new JsonObject { ["testId"] = "case", ["name"] = "Case", ["status"] = "blocked", ["duration"] = 2 };
         var pending = new JsonObject
         {
             ["testId"] = "case",
@@ -1171,6 +1171,7 @@ public sealed class CtrfReportMergerTests
             [
                 WithSummaryBounds(1800, 1900),
                 WithSummaryBounds(1500.7, "late"),
+                WithSummaryBounds("1400", "2600"),
                 WithSummaryBounds(1600, 2500.9),
             ]))!["results"]!["summary"]!;
 
@@ -1182,8 +1183,8 @@ public sealed class CtrfReportMergerTests
     [TestMethod]
     public void Merge_Environment_KeepsOnlyFieldsSharedByEveryInput()
     {
-        string first = WithEnvironment(BuildReport(), """{ "osPlatform": "linux", "osRelease": "x64", "extra": { "user": "a", "machine": "m", "testApplication": "1.dll", "exitCode": 0 } }""");
-        string second = WithEnvironment(BuildReport(), """{ "osPlatform": "linux", "osRelease": "x64", "extra": { "user": "a", "machine": "m", "testApplication": "2.dll", "exitCode": 1 } }""");
+        string first = WithEnvironment(BuildReport(), """{ "osPlatform": "linux", "osRelease": "x64", "osVersion": "6.8", "extra": { "user": "a", "machine": "m", "region": "west", "testApplication": "1.dll", "exitCode": 0 } }""");
+        string second = WithEnvironment(BuildReport(), """{ "osPlatform": "linux", "osRelease": "x64", "osVersion": "6.8", "extra": { "user": "a", "machine": "m", "region": "west", "testApplication": "2.dll", "exitCode": 1 } }""");
         string third = WithEnvironment(BuildReport(), """{ "osPlatform": "linux", "osRelease": "arm64", "extra": { "user": "b", "machine": "m" } }""");
 
         JsonNode? environment = JsonNode.Parse(CtrfReportMerger.Merge([first, second, third]))!["results"]!["environment"];
