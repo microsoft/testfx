@@ -1172,6 +1172,7 @@ public sealed class CtrfReportMergerTests
                 WithSummaryBounds(1800, 1900),
                 WithSummaryBounds(1500.7, "late"),
                 WithSummaryBounds(1600, 2500.9),
+                WithSummaryBounds("early", 1900),
             ]))!["results"]!["summary"]!;
 
         Assert.AreEqual(1500, (long)summary["start"]!);
