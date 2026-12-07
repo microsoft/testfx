@@ -45,6 +45,7 @@ class AgenticWorkflowHealthTests(unittest.TestCase):
             "closed_at": closed_at,
             "comments": 0,
             "reactions": {"total_count": 0},
+            "user": {"login": "github-actions[bot]"},
         }
         if kind == "pull_request":
             item["pull_request"] = {"merged_at": merged_at}
@@ -76,14 +77,22 @@ class AgenticWorkflowHealthTests(unittest.TestCase):
                 }] if job_health else []
                 return [{"workflows": workflows}]
             if "search/issues" in args:
-                return [{"items": issues, "total_count": len(issues)}]
+                query = next(argument for argument in args if argument.startswith("q="))
+                login = "nohwnd-bot" if "author:nohwnd-bot" in query else "github-actions[bot]"
+                matching = [issue for issue in issues if issue["user"]["login"] == login]
+                return [{"items": matching, "total_count": len(matching)}]
             if "graphql" in args:
                 query = next(argument.removeprefix("query=") for argument in args if argument.startswith("query="))
                 if "search(query:" in query:
+                    search = next(argument for argument in args if argument.startswith("q="))
+                    login = "nohwnd-bot" if "author:nohwnd-bot" in search else "github-actions[bot]"
                     return {
                         "data": {
                             "search": {
-                                "nodes": discussions or [],
+                                "nodes": [
+                                    discussion for discussion in discussions or []
+                                    if (discussion.get("author") or {}).get("login", "github-actions[bot]") == login
+                                ],
                                 "pageInfo": {"hasNextPage": False, "endCursor": None},
                             }
                         }
@@ -403,6 +412,8 @@ class AgenticWorkflowHealthTests(unittest.TestCase):
 
     def test_machine_user_published_outputs_are_discovered_and_attributed_by_marker(self) -> None:
         issue = self._output(40, state="open", closed_at=None)
+        machine_issue = self._output(42, state="open", closed_at=None)
+        machine_issue["user"]["login"] = "nohwnd-bot"
         discussion = {
             "number": 41,
             "title": "Machine-published discussion",
@@ -415,29 +426,35 @@ class AgenticWorkflowHealthTests(unittest.TestCase):
             "comments": {"totalCount": 0},
             "upvoteCount": 0,
             "reactions": {"totalCount": 0},
+            "author": {"login": "nohwnd-bot"},
         }
 
-        result, calls = self._collect([issue], {}, [discussion])
-        issue_query = next(
+        result, calls = self._collect([issue, machine_issue], {}, [discussion])
+        issue_queries = [
             call[index + 1][2:]
             for call in calls
             for index, argument in enumerate(call[:-1])
             if argument == "-f" and call[index + 1].startswith("q=repo:")
-        )
-        discussion_query = next(
+            and "search/issues" in call
+        ]
+        discussion_queries = [
             call[index + 1][2:]
             for call in calls
             for index, argument in enumerate(call[:-1])
             if argument == "-f" and call[index + 1].startswith("q=repo:")
             and "graphql" in call
-        )
+        ]
         workflow = result["workflows"][0]
 
-        self.assertIn("author:app/github-actions OR author:nohwnd-bot", issue_query)
-        self.assertIn("author:app/github-actions OR author:nohwnd-bot", discussion_query)
-        self.assertEqual(2, workflow["outputs"])
-        self.assertEqual({"discussion": 1, "issue": 1}, workflow["outputs_by_kind"])
-        self.assertEqual(2, workflow["outcomes"]["open"])
+        expected = {
+            "repo:owner/repo author:app/github-actions created:>=2026-10-06",
+            "repo:owner/repo author:nohwnd-bot created:>=2026-10-06",
+        }
+        self.assertEqual(expected, set(issue_queries))
+        self.assertEqual(expected, set(discussion_queries))
+        self.assertEqual(3, workflow["outputs"])
+        self.assertEqual({"discussion": 1, "issue": 2}, workflow["outputs_by_kind"])
+        self.assertEqual(3, workflow["outcomes"]["open"])
 
     def test_adoption_filters_issues_prs_and_discussions_to_exact_time_window(self) -> None:
         older_issue = self._output(60, state_reason="completed")
@@ -596,6 +613,7 @@ class AgenticWorkflowHealthTests(unittest.TestCase):
             gh,
             "owner/repo",
             datetime.now(timezone.utc) - timedelta(days=1),
+            "app/github-actions",
         )
 
         self.assertEqual([], discussions)
