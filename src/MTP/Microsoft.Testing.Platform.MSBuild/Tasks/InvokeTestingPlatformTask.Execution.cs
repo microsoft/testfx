@@ -316,8 +316,8 @@ public partial class InvokeTestingPlatformTask
         int maxFileNameLength = MaxFileNameLength;
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
-            // MAX_PATH (260) includes the terminating null character; the 1 is the separator before the file name.
-            int pathBudget = MaxLegacyPathLength - Path.GetFullPath(resultsDirectory).Length - 1;
+            // Combining the suffix accounts for both paths with and without a trailing separator.
+            int pathBudget = MaxLegacyPathLength - (Path.Combine(Path.GetFullPath(resultsDirectory), suffix).Length - suffix.Length);
             if (pathBudget >= suffix.Length)
             {
                 maxFileNameLength = Math.Min(maxFileNameLength, pathBudget);
