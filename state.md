@@ -58,16 +58,21 @@ Revalidated on 2026-12-07 at checkout
 
 ## Task Schedule (last run dates)
 - Task 1 (Discover Commands): 2026-12-07 (current CI/docs cross-check, build/comparator help exit 0 and 7 Python tests passed; no new .NET build attempt)
-- Task 2 (Identify Opportunities): attempted 2026-12-06 (three main commits since Dec 4 cursor; inspected #12707, six build-reliability files; other two commits integrity-filtered, so scan is partial and cursor not advanced)
+- Task 2 (Identify Opportunities): 2026-12-08 (36 recent main commit summaries; inspected three performance-relevant patches and current sequence-assertion benchmarks/source; one unmeasured benchmark candidate retained; older partial cursor unchanged)
 - Task 3 (Implement): 2026-09-27 (PR #11561 merged; no new work since - nothing to implement, backlog exhausted)
-- Task 4 (Maintain PRs): 2026-12-07 (live open in:title "[perf-improver]" search returned total_count=0; no updates needed)
-- Task 5 (Comment Issues): 2026-12-06 (open label:performance, performance in:title,body excluding monthly activity, and slow in:title searches each returned total_count=0; no comment justified; not proof that no differently worded concerns exist)
+- Task 4 (Maintain PRs): 2026-12-08 (live open in:title "[perf-improver]" search returned total_count=0; no updates needed)
+- Task 5 (Comment Issues): 2026-12-08 (open label:performance, performance in:title,body excluding monthly activity, and slow in:title searches each returned total_count=0; no comment justified; not proof that no differently worded concerns exist)
 - Task 6 (Infrastructure): 2026-12-07 (latest 3 nightly runs succeeded; latest Windows/Linux jobs, comparator steps and 5 artifacts verified; local allocation-comparator suite 7/7 passed; current docs/workflows and benchmark inventory cross-checked)
-- Task 7 (Monthly Summary): attempted 2026-12-07, BLOCKED by integrity-filtered monthly issue search. Last historical claimed update: 2026-11-17; not live-verified.
+- Task 7 (Monthly Summary): attempted 2026-12-08, BLOCKED by integrity-filtered monthly issue search. Last historical claimed update: 2026-11-17; not live-verified.
 
 Full history of individual PRs/fixes from July-August 2026 and early September 2026 is condensed in the "September 2026 Runs" and "August 2026 Runs Summary" sections below (all cross-referenced by PR number).
 
 ## Monthly Activity Issue
+- 2026-12-08: Exact open title plus label:performance search returned 0; broader
+  open in:title "Monthly Activity" search returned total_count=3, all removed by
+  integrity policy. Cannot establish current summary or preserve maintainer
+  comments/check-offs. No alternate retrieval, duplicate creation or blind
+  overwrite attempted. Mandatory Task 7 remains blocked.
 - 2026-12-07: Exact open title plus label:performance search returned 0; broader
   open in:title "Monthly Activity" search returned total_count=3, all removed by
   integrity policy. Cannot read current summary/comments/maintainer check-offs;
@@ -100,16 +105,17 @@ Full history of individual PRs/fixes from July-August 2026 and early September 2
 - Issue #11691 (October 2026, open) — kept updated every run (updated 2026-10-01, 2026-10-02). No duplication-bug recurrence observed since the September append-vs-replace issue.
 
 ## Work In Progress
-2026-12-07: No source changes or PR created. Live open prefixed PR search
-returned zero matches. Allocation-comparator tests passed 7/7; nightly collection
-and artifact metadata checked, but benchmark payloads and numeric trends were
-not analyzed. No product performance claim or new optimization target.
-Do not treat historical backlog exhaustion as a current full-source assessment.
-Next rotation: Tasks 2/5, with Task 3 only if a concrete target can be measured.
-Task 2's historical cursor remains partial; inspect only approved changes.
-Task 7 remains mandatory if approved reads are available. No current .NET
-measurement was obtained; do not retry an earlier boundary failure via
-alternate SDK/host setup.
+2026-12-08: No source changes, comments, commits or PR created. Tasks 2/5 completed
+as a bounded scan/triage; incidental Task 4 check found no open prefixed PRs.
+Recent merged work already skips the redundant unordered-sequence missing scan
+(#12751) and stops terminal Azure DevOps history retries (#12770). No independent
+performance measurements or product speedup claims. A low-priority ordered
+sequence materialization measurement candidate is recorded below, not a proven
+optimization or issue. Do not treat historical backlog exhaustion as a current
+full-source assessment. Next rotation: Tasks 1/6, with Task 3 only after a target
+can be measured. Task 7 remains mandatory if approved reads are available.
+No .NET build/benchmark attempted this run; historical toolset initialization
+failure is neither revalidated nor resolved. No boundary workaround attempted.
 Current opportunity-scan cursor: `baec44c320bc35e5d8c57f9cba39153ef26be8db`,
 2026-12-04 13:35 UTC (unchanged; Dec 6 scan incomplete). Approved inspection of
 `46786fa850f30af07d5b24b077b3cfbee8ea1643` completed Dec 6, but commits
@@ -118,6 +124,40 @@ Current opportunity-scan cursor: `baec44c320bc35e5d8c57f9cba39153ef26be8db`,
 retrieve those through alternate paths. This cursor does not establish a
 complete scan of changes since the older October opportunity scan.
 Historical: PR #11561 was reported merged 2026-09-27; not rechecked this run.
+
+## Run 2026-12-08 13:31 UTC
+- Run: https://github.com/microsoft/testfx/actions/runs/48070680505
+- Clean main checkout at `de0c0ccb7a0202e28f541890132fb64cf02d6ac9`.
+  Selected Tasks 2/5 plus mandatory Task 7; also checked prefixed open PRs.
+  Task 1 skipped because command/CI validation was performed Dec 7.
+- Task 2: GitHub main commit list since Dec 6 13:31 UTC returned 36 summaries.
+  Inspected complete patches for `af1ee4b5` (#12751), `2c976407` (#12773),
+  and `ed6dcb64` (#12770): five changed files total. The first already skips
+  the unordered assertion's missing-element scan when counts are exhausted;
+  the second consolidates CrashDump publication helpers, not evidence that
+  duplicate runtime publications or a bottleneck existed; the third prevents
+  retries after terminal history responses. No duplicate fix proposed.
+- Current source/benchmark inspection: CollectionAssertEquivalenceBenchmarks
+  already exercises successful unordered int-array assertions (5/1000 elements),
+  including #12751's branch. Ordered assertions copy non-List inputs into Lists;
+  no ordered-sequence microbenchmark was found under test/Performance. Record
+  a measurement candidate only: compare prebuilt arrays/Lists across sizes,
+  preserve enumeration and diagnostics contracts, and measure actual B/op and
+  timings before considering a change. No new dependency or public issue needed.
+  This is a bounded scan, not coverage of all 36 patches or the older filtered
+  commits; historical opportunity cursor remains unchanged.
+- Tasks 5/4: open label:performance, performance in:title,body excluding monthly
+  activity, slow in:title, and prefixed PR searches each returned total_count=0.
+  No issue comments or branch maintenance justified. Differently worded concerns
+  were not exhaustively searched; no global absence claim.
+- Task 7: exact title/label search returned 0; broader monthly-title search
+  returned 3 integrity-filtered results. Cannot read current body/comments or
+  preserve maintainer check-offs. No alternate retrieval, duplicate summary,
+  overwrite or GitHub mutation. Mandatory summary update remains blocked.
+- No build, test, formatter, benchmark or profiler run: repository unchanged,
+  no optimization attempted and no performance measurements claimed. Memory
+  updated; previous maintainer check-off record retained. Terminal outcome must
+  report incomplete for Task 7, not noop.
 
 ## Run 2026-12-07 13:31 UTC
 - Run: https://github.com/microsoft/testfx/actions/runs/47831113563
@@ -267,7 +307,17 @@ Historical: PR #11561 was reported merged 2026-09-27; not rechecked this run.
   check-offs; preserve historical records. Report incomplete, not noop.
 - No new dependencies, source edits, performance claims, or public noise.
 
-## Optimization Backlog (low priority, all re-verified multiple times, not fixed)
+## Optimization Backlog
+### Measurement candidate (2026-12-08; unmeasured, not approved for implementation)
+- Ordered `Assert.AreSequenceEqual` success path materializes non-List inputs.
+  Existing microbenchmarks cover unordered assertions only. Compare prebuilt
+  distinct arrays and Lists at 0/5/1000 elements using the existing BenchmarkDotNet
+  project, normal job and MemoryDiagnoser; record B/op and time distributions.
+  Priority: low pending user demand and measurements. Any optimization must
+  retain complete failure diagnostics, comparer calls and enumeration behavior.
+  Do not assume copies are avoidable or add an issue without stronger evidence.
+
+### Historical candidates (low priority; not revalidated on 2026-12-08)
 1. `PrivateObject.Helpers.cs BuildGenericMethodCacheForType` (net-framework-only): rebuilds cache per PrivateObject instance construction. Medium risk (touches internal representation).
 2. `TestExecutionManager.ParallelExecution.cs`: wraps each single test element into a new array/enumerable per test when building parallel scheduling chunks. Inherent design, medium risk/effort.
 3. `AggregatedConfiguration` indexer scan: no per-key memoization, but all consumers (MSTestSettings/RunConfigurationSettings) already cache on first access - not a real hot path.
