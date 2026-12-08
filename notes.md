@@ -1,5 +1,11 @@
 # Test Improver Notes — microsoft/testfx
 
+## Run 2026-12-08 (48181408968)
+
+- Task 4: no open `[test-improver]`-prefixed PRs found.
+- Task 2: confirmed the existing real-pipe control test covers cancellation followed by cleanup with explicit exit code 3, but not an unknown control kind followed by cleanup or a missing aggregate exit code. Potential focused tests should verify continued polling and `GenericFailure`, respectively; no execution or coverage evidence collected.
+- Tasks 5/7: integrity filtering hid the only testing-labeled issue and all five monthly-summary search results. Cannot reconcile the current issue or maintainer checkboxes; no comment or monthly update published.
+
 ## Run 2026-12-07 (47939064259)
 
 - Task 4: no open `[test-improver]`-prefixed PRs found.
