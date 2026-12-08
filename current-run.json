@@ -1,35 +1,153 @@
 {
-  "lastUpdatedUtc": "2026-12-07T22:00:06Z",
-  "workflowRunId": "47925400260",
-  "source": {"branch":"main","sha":"6a92e567aa9f7afe0234ec340847c1f361b57acd","worktreeClean":true},
-  "tasksSelected": [1,3,7],
-  "roundRobinLastRunUtc": {"1":"2026-12-07","2":"2026-12-06","3":"2026-12-07","4":"2026-12-07","5":"2026-12-06","6":"2026-12-05","7":"2026-12-07"},
-  "task1": {
-    "status":"completed-scoped-validation",
-    "crossReference":"test/Performance/README.md and .github/workflows/perf-timing-nightly.yml",
-    "commandPrefix":"TMPDIR=/tmp/gh-aw/agent XDG_RUNTIME_DIR=/tmp/gh-aw/agent",
-    "build":"./build.sh --projects <absolute-project-path> -c Release --verbosity quiet",
-    "builtProjects":["test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj","test/UnitTests/Microsoft.Testing.Extensions.UnitTests/Microsoft.Testing.Extensions.UnitTests.csproj"],
-    "buildResults":"Both exit 0, zero warnings/errors; pinned SDK 12.0.100-alpha.1.26570.125 bootstrapped normally.",
-    "tests":"./.dotnet/dotnet run --project test/UnitTests/Microsoft.Testing.Extensions.UnitTests -f <net10.0|net11.0> -c Release --no-build --no-launch-profile -- --filter FullyQualifiedName~TrxResultStreamingStoreTests --minimum-expected-tests 15 --results-directory <task-owned-output> --report-trx",
-    "testResult":"Passed: 15, Failed: 0, Skipped: 0 on each runtime. TRX exact identity sets matched. net10 execution used minimum 1; verified actual count 15. Initial --treenode-filter was rejected (exit 5, no tests); corrected to registered MSTest --filter. Launch/profile and build defaults can enable coverage/reporters even without explicit flags.",
-    "comparator":"TMPDIR=/tmp/gh-aw/agent PYTHONDONTWRITEBYTECODE=1 python .github/scripts/test_compare_benchmark_allocations.py: exit 0, 7/7",
-    "format":"./.dotnet/dotnet format whitespace test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --no-restore --verify-no-changes --verbosity quiet: exit 0",
-    "benchmark":"./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Benchmarks -c Release --no-build -- --filter *CollectionAssertEquivalenceBenchmarks.AreEquivalent_SmallCollection --job Dry --buildTimeout 600 --artifacts <task-owned-output> --exporters json",
-    "benchmarkResult":"Exit 0; exactly one benchmark, .NET 10.0.15; 4.030061 ms/op, 784 B/op, N=1. Cold-start smoke only, NOT an optimization baseline. High priority unavailable; no attempt to change privileges. Full/pack/acceptance suites not rerun."
+ "lastUpdatedUtc": "2026-12-08T21:50:00Z",
+ "workflowRunId": "48167695375",
+ "source": {
+  "branch": "main",
+  "sha": "de0c0ccb7a0202e28f541890132fb64cf02d6ac9",
+  "worktreeClean": true
+ },
+ "tasksSelected": [
+  4,
+  7
+ ],
+ "roundRobinLastRunUtc": {
+  "1": "2026-12-07",
+  "2": "2026-12-06",
+  "3": "2026-12-07",
+  "4": "2026-12-08",
+  "5": "2026-12-06",
+  "6": "2026-12-05",
+  "7": "2026-12-08"
+ },
+ "task1": {
+  "status": "completed-scoped-validation",
+  "crossReference": "test/Performance/README.md and .github/workflows/perf-timing-nightly.yml",
+  "commandPrefix": "TMPDIR=/tmp/gh-aw/agent XDG_RUNTIME_DIR=/tmp/gh-aw/agent",
+  "build": "./build.sh --projects <absolute-project-path> -c Release --verbosity quiet",
+  "builtProjects": [
+   "test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj",
+   "test/UnitTests/Microsoft.Testing.Extensions.UnitTests/Microsoft.Testing.Extensions.UnitTests.csproj"
+  ],
+  "buildResults": "Both exit 0, zero warnings/errors; pinned SDK 12.0.100-alpha.1.26570.125 bootstrapped normally.",
+  "tests": "./.dotnet/dotnet run --project test/UnitTests/Microsoft.Testing.Extensions.UnitTests -f <net10.0|net11.0> -c Release --no-build --no-launch-profile -- --filter FullyQualifiedName~TrxResultStreamingStoreTests --minimum-expected-tests 15 --results-directory <task-owned-output> --report-trx",
+  "testResult": "Passed: 15, Failed: 0, Skipped: 0 on each runtime. TRX exact identity sets matched. net10 execution used minimum 1; verified actual count 15. Initial --treenode-filter was rejected (exit 5, no tests); corrected to registered MSTest --filter. Launch/profile and build defaults can enable coverage/reporters even without explicit flags.",
+  "comparator": "TMPDIR=/tmp/gh-aw/agent PYTHONDONTWRITEBYTECODE=1 python .github/scripts/test_compare_benchmark_allocations.py: exit 0, 7/7",
+  "format": "./.dotnet/dotnet format whitespace test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --no-restore --verify-no-changes --verbosity quiet: exit 0",
+  "benchmark": "./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Benchmarks -c Release --no-build -- --filter *CollectionAssertEquivalenceBenchmarks.AreEquivalent_SmallCollection --job Dry --buildTimeout 600 --artifacts <task-owned-output> --exporters json",
+  "benchmarkResult": "Exit 0; exactly one benchmark, .NET 10.0.15; 4.030061 ms/op, 784 B/op, N=1. Cold-start smoke only, NOT an optimization baseline. High priority unavailable; no attempt to change privileges. Full/pack/acceptance suites not rerun."
+ },
+ "task3": {
+  "status": "measured-candidate-not-promoted",
+  "candidate": "TRX default empty-queue wait (500 ms) versus existing internal constructor configured with Timeout.Infinite (-1)",
+  "method": "Scratch net10.0 harness loaded actual Release TRX DLL through test assembly dependency resolution; existing MemoryStreamingFixture filesystem/logger and RealTask dedicated-thread helper. No source substitutes, records, disk I/O or production edits. Warm each store 1100 ms; GC before sampling; Thread.Sleep(15 s); measure own Process.TotalProcessorTime and GC.GetTotalAllocatedBytes(true). Three alternating control/default/infinite rounds. Complete and dispose every store; verify no fault/timeout/buffered/dropped records.",
+  "sampleColumns": [
+   "round",
+   "waitMs-null-means-no-store",
+   "wallMs",
+   "cpuMs",
+   "allocatedBytes"
+  ],
+  "samples": [
+   [
+    1,
+    null,
+    15000.346,
+    0.852,
+    672
+   ],
+   [
+    1,
+    500,
+    15000.114,
+    19.32,
+    6912
+   ],
+   [
+    1,
+    -1,
+    15000.085,
+    0.321,
+    672
+   ],
+   [
+    2,
+    -1,
+    15000.112,
+    1.208,
+    960
+   ],
+   [
+    2,
+    500,
+    15000.11,
+    12.592,
+    7200
+   ],
+   [
+    2,
+    null,
+    15000.083,
+    0.325,
+    960
+   ],
+   [
+    3,
+    null,
+    15000.113,
+    1.761,
+    960
+   ],
+   [
+    3,
+    500,
+    15000.094,
+    4.949,
+    7200
+   ],
+   [
+    3,
+    -1,
+    15000.121,
+    3.082,
+    960
+   ]
+  ],
+  "medians": {
+   "defaultCpuMs": 12.592,
+   "infiniteCpuMs": 1.208,
+   "controlCpuMs": 0.852,
+   "defaultAllocatedBytes": 7200,
+   "infiniteAllocatedBytes": 960,
+   "controlAllocatedBytes": 960
   },
-  "task3": {
-    "status":"measured-candidate-not-promoted",
-    "candidate":"TRX default empty-queue wait (500 ms) versus existing internal constructor configured with Timeout.Infinite (-1)",
-    "method":"Scratch net10.0 harness loaded actual Release TRX DLL through test assembly dependency resolution; existing MemoryStreamingFixture filesystem/logger and RealTask dedicated-thread helper. No source substitutes, records, disk I/O or production edits. Warm each store 1100 ms; GC before sampling; Thread.Sleep(15 s); measure own Process.TotalProcessorTime and GC.GetTotalAllocatedBytes(true). Three alternating control/default/infinite rounds. Complete and dispose every store; verify no fault/timeout/buffered/dropped records.",
-    "sampleColumns":["round","waitMs-null-means-no-store","wallMs","cpuMs","allocatedBytes"],
-    "samples":[[1,null,15000.346,0.852,672],[1,500,15000.114,19.320,6912],[1,-1,15000.085,0.321,672],[2,-1,15000.112,1.208,960],[2,500,15000.110,12.592,7200],[2,null,15000.083,0.325,960],[3,null,15000.113,1.761,960],[3,500,15000.094,4.949,7200],[3,-1,15000.121,3.082,960]],
-    "medians":{"defaultCpuMs":12.592,"infiniteCpuMs":1.208,"controlCpuMs":0.852,"defaultAllocatedBytes":7200,"infiniteAllocatedBytes":960,"controlAllocatedBytes":960},
-    "decision":"Keep LOW priority: about 0.076 percentage points of one core and 416 B/s difference in this idle-only sample. No packaged-run benefit established; avoid lifecycle-contract churn absent realistic workload evidence. No optimization PR or savings claim.",
-    "limitations":"Configuration comparison, not changed production source; synthetic one-store idle workload; process-wide counters include runtime noise, shared-host scheduling/JIT effects and short samples. Separate focused test process overlapped first control only. No wakeup/instruction/energy/carbon measurement. Scratch harness/results removed after recording."
+  "decision": "Keep LOW priority: about 0.076 percentage points of one core and 416 B/s difference in this idle-only sample. No packaged-run benefit established; avoid lifecycle-contract churn absent realistic workload evidence. No optimization PR or savings claim.",
+  "limitations": "Configuration comparison, not changed production source; synthetic one-store idle workload; process-wide counters include runtime noise, shared-host scheduling/JIT effects and short samples. Separate focused test process overlapped first control only. No wakeup/instruction/energy/carbon measurement. Scratch harness/results removed after recording."
+ },
+ "task4": {
+  "status": "completed-state-check",
+  "openPrefixMatches": 0,
+  "previousSubmission": {
+   "number": 12751,
+   "state": "merged",
+   "mergedAt": "2026-12-07T13:36:19Z",
+   "head": "84fe401a388f97ad1b6bf20012d8c0ef62fcd595"
   },
-  "task4":{"status":"completed-state-check","openPrefixMatches":0,"previousSubmission":{"number":12751,"state":"merged","mergedAt":"2026-12-07T13:36:19Z","head":"84fe401a388f97ad1b6bf20012d8c0ef62fcd595"},"action":"No update to merged branch and no duplicate work."},
-  "task7":{"status":"blocked","reason":"Label-scoped monthly search returned zero. Open title search reported five matches but integrity policy withheld all five. Cannot identify/reread canonical December tracker body, comments or checkbox edits; no alternate access, blind update or duplicate issue.","maintainerCheckedOffState":"unavailable; unchanged"},
-  "delivery":"No source changes, commits, PRs or issue comments. Memory refreshed; normal tool caches retained. Terminal report_incomplete records mandatory tracker-read blocker.",
-  "nextRoundRobinFocus":[2,6,7]
+  "action": "No update to merged branch and no duplicate work."
+ },
+ "task7": {
+  "status": "blocked",
+  "reason": "Label-scoped monthly search returned zero. Open title search reported five matches but integrity policy withheld all five. Cannot identify/reread canonical December tracker body, comments or checkbox edits; no alternate access, blind update or duplicate issue.",
+  "maintainerCheckedOffState": "unavailable; unchanged"
+ },
+ "delivery": "No source changes, commits, PRs or issue comments. Memory refreshed; normal tool caches retained. Terminal report_incomplete records mandatory tracker-read blocker.",
+ "nextRoundRobinFocus": [
+  2,
+  5,
+  6
+ ],
+ "light_run_2026_12_08": {
+  "openPrefixMatches": 0,
+  "commitsReviewed": "6 since 2026-12-07T21:00Z: tests/deps plus #12762 cancellation diagnostics; no hot-path/efficiency findings",
+  "task7": "blocked again: monthly title search returns total 73 but items filtered by integrity policy; no blind update"
+ }
 }
