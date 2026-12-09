@@ -809,6 +809,8 @@ public class CtrfReportEngineTests
     [DataRow("", "", """{ "name": "unknown", "extra": { "uid": "fake-uid" } }""")]
     [DataRow("Fake", null, """{ "name": "Fake", "extra": { "uid": "fake-uid" } }""")]
     [DataRow(null, "1.2.3", """{ "name": "unknown", "version": "1.2.3", "extra": { "uid": "fake-uid" } }""")]
+    [DataRow("", "1.2.3", """{ "name": "unknown", "version": "1.2.3", "extra": { "uid": "fake-uid" } }""")]
+    [DataRow("Fake", "", """{ "name": "Fake", "extra": { "uid": "fake-uid" } }""")]
     public async Task GenerateReportAsync_Tool_AppliesNameAndVersionFallbacksIndependently(string? displayName, string? version, string expectedToolJson)
     {
         using var memoryStream = new MemoryFileStream();

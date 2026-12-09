@@ -1199,8 +1199,8 @@ public sealed class CtrfReportMergerTests
     public void Merge_Environment_KeepsOnlyFieldsSharedByEveryInput()
     {
         string first = WithEnvironment(BuildReport(), """{ "osPlatform": "linux", "osRelease": "x64", "osVersion": "6.8", "extra": { "user": "a", "machine": "m", "region": "west", "testApplication": "1.dll", "exitCode": 0 } }""");
-        string second = WithEnvironment(BuildReport(), """{ "osPlatform": "linux", "osRelease": "x64", "osVersion": "6.8", "extra": { "user": "a", "machine": "m", "region": "west", "testApplication": "2.dll", "exitCode": 1 } }""");
-        string third = WithEnvironment(BuildReport(), """{ "osPlatform": "linux", "osRelease": "arm64", "extra": { "user": "b", "machine": "m" } }""");
+        string second = WithEnvironment(BuildReport(), """{ "osPlatform": "linux", "osRelease": "arm64", "osVersion": "6.8", "extra": { "user": "b", "machine": "m", "region": "west", "testApplication": "2.dll", "exitCode": 1 } }""");
+        string third = WithEnvironment(BuildReport(), """{ "osPlatform": "linux", "osRelease": "x64", "extra": { "user": "a", "machine": "m" } }""");
 
         JsonNode? environment = JsonNode.Parse(CtrfReportMerger.Merge([first, second, third]))!["results"]!["environment"];
 
