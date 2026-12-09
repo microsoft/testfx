@@ -353,3 +353,12 @@ Microsoft.Testing.Platform.TestHostOrchestrator.ShardingExtension.IsEnabledAsync
 Microsoft.Testing.Platform.TestHostOrchestrator.ShardingExtension.Uid.get -> string!
 Microsoft.Testing.Platform.TestHostOrchestrator.ShardingExtension.Version.get -> string!
 static Microsoft.Testing.Platform.TestHostOrchestrator.ShardingExtension.Instance.get -> Microsoft.Testing.Platform.TestHostOrchestrator.ShardingExtension!
+const Microsoft.Testing.Platform.Telemetry.TelemetryEvents.ServerTestHostExitEventName = "dotnet/testingplatform/host/servertesthostexit" -> string!
+const Microsoft.Testing.Platform.Telemetry.ServerTelemetry.OtherClientName = "other" -> string!
+const Microsoft.Testing.Platform.Telemetry.TelemetryProperties.HostProperties.ClientNamePropertyName = "client name" -> string!
+const Microsoft.Testing.Platform.Telemetry.TelemetryProperties.HostProperties.ClientVersionPropertyName = "client version" -> string!
+Microsoft.Testing.Platform.Telemetry.ServerTelemetry.ServerTelemetry(Microsoft.Testing.Platform.Hosts.IServerTestHost! serverTestHost, Microsoft.Testing.Platform.Telemetry.ITelemetryCollector? productCollector, System.Func<Microsoft.Testing.Platform.TestHost.ClientInfo?>? getClient) -> void
+Microsoft.Testing.Platform.Telemetry.ServerTelemetry.LogProductEventAsync(string! eventName, System.Collections.Generic.IDictionary<string!, object!>! paramsMap, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+static Microsoft.Testing.Platform.Telemetry.ServerTelemetry.IsKnownClient(string! clientName) -> bool
+Microsoft.Testing.Platform.Telemetry.ServerTelemetry.Dispose() -> void
+Microsoft.Testing.Platform.Hosts.ServerTestHost.Client.get -> Microsoft.Testing.Platform.TestHost.ClientInfo?

@@ -36,11 +36,11 @@ internal sealed partial class ServerTestHost
                         ErrorCodes.ProtocolVersionNotSupported,
                         $"None of the client's protocol versions are supported. Server versions: {string.Join(", ", JsonRpcProtocolVersions.Supported)}.");
 
-                _client = new(args.ClientInfo.Name, args.ClientInfo.Version);
+                Client = new(args.ClientInfo.Name, args.ClientInfo.Version);
                 _clientInfoService = new ClientInfoService(args.ClientInfo.Name, args.ClientInfo.Version, new ClientCapabilitiesService(args.Capabilities.IsStateful));
                 _supportsTestNodeHierarchy = args.Capabilities.SupportsTestNodeHierarchy == true;
                 await _logger.LogDebugAsync(
-                    $"Connection established with '{_client.Id}' version '{_client.Version}', protocol version '{negotiatedProtocolVersion}'").ConfigureAwait(false);
+                    $"Connection established with '{Client.Id}' version '{Client.Version}', protocol version '{negotiatedProtocolVersion}'").ConfigureAwait(false);
 
                 INamedFeatureCapability? namedFeatureCapability = ServiceProvider.GetTestFrameworkCapabilities().GetCapability<INamedFeatureCapability>();
                 return new InitializeResponseArgs(
@@ -284,7 +284,7 @@ internal sealed partial class ServerTestHost
             adapterLoadStop = _clock.UtcNow;
             requestExecuteStart = _clock.UtcNow;
 
-            RoslynDebug.Assert(_client is not null, "Request should only have been called after initialization");
+            RoslynDebug.Assert(Client is not null, "Request should only have been called after initialization");
 
             // Execute the request
             await ExecuteRequestAsync(
@@ -293,7 +293,7 @@ internal sealed partial class ServerTestHost
                 perRequestServiceProvider,
                 perRequestServiceProvider.GetBaseMessageBus(),
                 perRequestTestFramework,
-                _client,
+                Client,
                 method == JsonRpcMethods.TestingDiscoverTests).ConfigureAwait(false);
 
             // Check if there was a test adapter testSession failure

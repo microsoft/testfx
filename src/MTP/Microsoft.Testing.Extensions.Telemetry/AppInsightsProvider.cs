@@ -74,6 +74,8 @@ internal sealed partial class AppInsightsProvider :
         TelemetryProperties.HostProperties.ApplicationModePropertyName,
         TelemetryProperties.HostProperties.ExitCodePropertyName,
         TelemetryProperties.HostProperties.ExtensionsPropertyName,
+        TelemetryProperties.HostProperties.ClientNamePropertyName,
+        TelemetryProperties.HostProperties.ClientVersionPropertyName,
 
         // MSTest session telemetry (see MSTestTelemetryDataCollector). These carry aggregated
         // counts, anonymized SHA256 type hashes inside JSON envelopes, and well-known enum/string
