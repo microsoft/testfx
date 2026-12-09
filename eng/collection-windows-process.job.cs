@@ -33,6 +33,8 @@ public sealed partial class WindowsCollectionProcess
             {
                 member.DangerousAddRef(ref addedRef);
                 using EventWaitHandle processWaitHandle = new(false, EventResetMode.AutoReset);
+                // Replacing SafeWaitHandle does not close the event's original handle.
+                processWaitHandle.SafeWaitHandle.Dispose();
                 processWaitHandle.SafeWaitHandle = new SafeWaitHandle(member.DangerousGetHandle(), ownsHandle: false);
                 if (!processWaitHandle.WaitOne(TimeSpan.FromMilliseconds(remaining)))
                 {
