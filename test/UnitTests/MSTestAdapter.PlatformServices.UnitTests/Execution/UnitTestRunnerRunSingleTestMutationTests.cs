@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Collections.Concurrent;
+using System.Runtime.ExceptionServices;
 
 using AwesomeAssertions;
 
@@ -354,6 +355,171 @@ public sealed class UnitTestRunnerRunSingleTestMutationTests : TestContainer
         }
     }
 
+    public async Task RunSingleTestAsyncDoesNotAdmitAWaitingTestAfterAnUnresponsiveTestBeforeTheQuiescentGateResumes()
+    {
+        const int RendezvousTimeoutSeconds = 30;
+        const int WorkerCleanupTimeoutSeconds = 30;
+        var state = new QuiescentRecycleState();
+        IAdapterMessageLogger logger = new Mock<IAdapterMessageLogger>().Object;
+        ProbeRun run = CreateProbeRun(
+            testCount: 2,
+            timeoutAttribute: new TimeoutAttribute(50) { CooperativeCancellation = true },
+            recycleOnUnresponsiveTest: true,
+            testTimeoutGracePeriod: 50,
+            testInvoker: (name, _) => name == "Test1" ? state.RunUnresponsiveAsync() : state.MarkObserverStarted());
+
+        TestContext gateContext = new TestContextImplementation(
+            testMethod: null,
+            testClassFullName: null,
+            new Dictionary<string, object?> { ["gate-state"] = state },
+            logger,
+            new TestRunCancellationToken()).Context;
+        MethodInfo callback = typeof(UnitTestRunnerRunSingleTestMutationTests).GetMethod(
+            nameof(WaitForGateReleaseAsync),
+            BindingFlags.Static | BindingFlags.NonPublic)!;
+        var gate = new QuiescentPointGate([(callback, 1)], () => gateContext);
+        run.SetQuiescentPointGate(gate);
+
+        bool manualGateEntry = false;
+        Task<TestResult[]>? unresponsiveRun = null;
+        Task<TestResult[]>? waitingRun = null;
+        ExceptionDispatchInfo? runFailure = null;
+        try
+        {
+            await gate.EnterAsync();
+            manualGateEntry = true;
+            unresponsiveRun = run.RunAsync(0);
+            await WaitWithTimeoutAsync(state.UnresponsiveStarted, TimeSpan.FromSeconds(RendezvousTimeoutSeconds));
+
+            await gate.ExitAsync(logger, testCompleted: true);
+            manualGateEntry = false;
+
+            waitingRun = run.RunAsync(1);
+            waitingRun.IsCompleted.Should().BeFalse("because the quiescent callback has closed admission");
+            state.ObserverStarted.IsCompleted.Should().BeFalse("because the second test is waiting at the gate");
+
+            await WaitWithTimeoutAsync(state.CallbackStarted, TimeSpan.FromSeconds(RendezvousTimeoutSeconds));
+            state.AllowCallback.TrySetResult(null);
+
+            TestResult[] unresponsiveResults = await WaitWithTimeoutAsync(unresponsiveRun, TimeSpan.FromSeconds(WorkerCleanupTimeoutSeconds));
+            unresponsiveResults.Should().ContainSingle().Which.IsUnresponsive.Should().BeTrue();
+
+            TestResult skipped = (await WaitWithTimeoutAsync(waitingRun, TimeSpan.FromSeconds(WorkerCleanupTimeoutSeconds)))
+                .Should().ContainSingle().Subject;
+            skipped.Outcome.Should().Be(UnitTestOutcome.Ignored);
+            skipped.IgnoreReason.Should().Contain("Test1");
+            state.ObserverStarted.IsCompleted.Should().BeFalse("because stop state was published before gate admission resumed");
+        }
+        catch (Exception exception)
+        {
+            runFailure = ExceptionDispatchInfo.Capture(exception);
+        }
+        finally
+        {
+            state.AllowCallback.TrySetResult(null);
+            state.ReleaseUnresponsive.TrySetResult(null);
+            if (manualGateEntry)
+            {
+                try
+                {
+                    await gate.ExitAsync(logger, testCompleted: false);
+                }
+                catch (Exception exception)
+                {
+                    runFailure = CombineFailures(runFailure, exception);
+                }
+            }
+
+            foreach (Task<TestResult[]> worker in new[] { unresponsiveRun, waitingRun }.OfType<Task<TestResult[]>>())
+            {
+                try
+                {
+                    await WaitWithTimeoutAsync(worker, TimeSpan.FromSeconds(WorkerCleanupTimeoutSeconds));
+                }
+                catch (Exception exception)
+                {
+                    runFailure = CombineFailures(runFailure, exception);
+                }
+            }
+
+            if (state.UnresponsiveStarted.IsCompleted)
+            {
+                try
+                {
+                    await WaitWithTimeoutAsync(state.UnresponsiveBodyCompleted, TimeSpan.FromSeconds(WorkerCleanupTimeoutSeconds));
+                }
+                catch (Exception exception)
+                {
+                    runFailure = CombineFailures(runFailure, exception);
+                }
+            }
+        }
+
+        runFailure?.Throw();
+    }
+
+    public async Task RunSingleTestAsyncStopsRetryingAfterAnAttemptBecomesUnresponsive()
+    {
+        const int RendezvousTimeoutSeconds = 30;
+        const int WorkerCleanupTimeoutSeconds = 30;
+        var state = new QuiescentRecycleState();
+        ProbeRun run = CreateProbeRun(
+            retryAttempts: 2,
+            timeoutAttribute: new TimeoutAttribute(1_000) { CooperativeCancellation = true },
+            recycleOnUnresponsiveTest: true,
+            testTimeoutGracePeriod: 50,
+            testInvoker: (_, _) => state.RunFailureThenUnresponsiveRetryAsync());
+        Task<TestResult[]>? execution = null;
+        ExceptionDispatchInfo? runFailure = null;
+
+        try
+        {
+            execution = run.RunAsync(0);
+            await WaitWithTimeoutAsync(state.UnresponsiveStarted, TimeSpan.FromSeconds(RendezvousTimeoutSeconds));
+
+            TestResult[] results = await WaitWithTimeoutAsync(execution, TimeSpan.FromSeconds(WorkerCleanupTimeoutSeconds));
+
+            state.AttemptCount.Should().Be(2, "because the timeout result from retry attempt 2 must stop retry attempt 3");
+            results.Select(result => result.Outcome).Should().Equal(UnitTestOutcome.Failed, UnitTestOutcome.Timeout);
+            results[0].IsSupersededRetryAttempt.Should().BeTrue();
+            results[1].IsSupersededRetryAttempt.Should().BeFalse();
+            results[1].IsUnresponsive.Should().BeTrue();
+        }
+        catch (Exception exception)
+        {
+            runFailure = ExceptionDispatchInfo.Capture(exception);
+        }
+        finally
+        {
+            state.ReleaseUnresponsive.TrySetResult(null);
+            if (execution is not null)
+            {
+                try
+                {
+                    await WaitWithTimeoutAsync(execution, TimeSpan.FromSeconds(WorkerCleanupTimeoutSeconds));
+                }
+                catch (Exception exception)
+                {
+                    runFailure = CombineFailures(runFailure, exception);
+                }
+            }
+
+            if (state.UnresponsiveStarted.IsCompleted)
+            {
+                try
+                {
+                    await WaitWithTimeoutAsync(state.UnresponsiveBodyCompleted, TimeSpan.FromSeconds(WorkerCleanupTimeoutSeconds));
+                }
+                catch (Exception exception)
+                {
+                    runFailure = CombineFailures(runFailure, exception);
+                }
+            }
+        }
+
+        runFailure?.Throw();
+    }
+
     public void AlignAttemptNumberCarriesTheAttemptOfTheLastResultThatIsNotSuperseded()
     {
         // The results given to the method end with the final attempt, which is never superseded, so the loop can
@@ -411,14 +577,22 @@ public sealed class UnitTestRunnerRunSingleTestMutationTests : TestContainer
         result.Outcome.Should().Be(UnitTestOutcome.Passed);
     }
 
-    private static MSTestSettings CreateSettings(TestOutputCaptureMode captureMode)
+    private static MSTestSettings CreateSettings(
+        TestOutputCaptureMode captureMode,
+        bool recycleOnUnresponsiveTest = false,
+        int testTimeoutGracePeriod = 0)
     {
         var settings = new MSTestSettings();
-        typeof(MSTestSettings)
-            .GetProperty(nameof(MSTestSettings.OutputCaptureMode), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
-            .SetValue(settings, captureMode);
+        SetSetting(settings, nameof(MSTestSettings.OutputCaptureMode), captureMode);
+        SetSetting(settings, nameof(MSTestSettings.RecycleOnUnresponsiveTest), recycleOnUnresponsiveTest);
+        SetSetting(settings, nameof(MSTestSettings.TestTimeoutGracePeriod), testTimeoutGracePeriod);
         return settings;
     }
+
+    private static void SetSetting<T>(MSTestSettings settings, string name, T value)
+        => typeof(MSTestSettings)
+            .GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+            .SetValue(settings, value);
 
     private static void AddLifecycleMethod(
         Dictionary<MethodInfo, Attribute[]> methodAttributes,
@@ -450,7 +624,11 @@ public sealed class UnitTestRunnerRunSingleTestMutationTests : TestContainer
         Action<TestContext>? classCleanup = null,
         Action<TestContext>? assemblyCleanup = null,
         Action<TestContext>? testBody = null,
-        int retryAttempts = 0)
+        int retryAttempts = 0,
+        TimeoutAttribute? timeoutAttribute = null,
+        bool recycleOnUnresponsiveTest = false,
+        int testTimeoutGracePeriod = 0,
+        Func<string, TestContext, object?>? testInvoker = null)
     {
         Type type = typeof(RunProbe);
         var methodAttributes = new Dictionary<MethodInfo, Attribute[]>();
@@ -460,11 +638,25 @@ public sealed class UnitTestRunnerRunSingleTestMutationTests : TestContainer
         {
             string name = $"Test{i + 1}";
             MethodInfo test = type.GetMethod(name)!;
-            methodAttributes[test] = retryAttempts > 0
-                ? [new TestMethodAttribute(), new RetryAttribute(retryAttempts)]
-                : [new TestMethodAttribute()];
+            List<Attribute> attributes = [new TestMethodAttribute()];
+            if (retryAttempts > 0)
+            {
+                attributes.Add(new RetryAttribute(retryAttempts));
+            }
+
+            if (timeoutAttribute is not null)
+            {
+                attributes.Add(timeoutAttribute);
+            }
+
+            methodAttributes[test] = [.. attributes];
             invokers[test] = (_, _) =>
             {
+                if (testInvoker is not null)
+                {
+                    return testInvoker(name, TestContext.Current!);
+                }
+
                 testBody?.Invoke(TestContext.Current!);
                 return Task.CompletedTask;
             };
@@ -494,8 +686,18 @@ public sealed class UnitTestRunnerRunSingleTestMutationTests : TestContainer
             }));
         _provider.MockFileOperations.Setup(value => value.LoadAssembly(Source)).Returns(type.Assembly);
 
-        return new ProbeRun(new UnitTestRunner(CreateSettings(TestOutputCaptureMode.None), elements), elements);
+        return new ProbeRun(
+            new UnitTestRunner(CreateSettings(TestOutputCaptureMode.None, recycleOnUnresponsiveTest, testTimeoutGracePeriod), elements),
+            elements);
     }
+
+    private static Task WaitForGateReleaseAsync(TestContext context)
+        => ((QuiescentRecycleState)context.Properties["gate-state"]!).WaitInCallbackAsync();
+
+    private static ExceptionDispatchInfo CombineFailures(ExceptionDispatchInfo? priorFailure, Exception newFailure)
+        => priorFailure is null
+            ? ExceptionDispatchInfo.Capture(newFailure)
+            : ExceptionDispatchInfo.Capture(new AggregateException(priorFailure.SourceException, newFailure));
 
     // Cancelling the shared token reaches exactly the contexts that were not disposed.
     private List<string> CancelAndDescribeContexts(int skip)
@@ -540,6 +742,85 @@ public sealed class UnitTestRunnerRunSingleTestMutationTests : TestContainer
 
         public Task<TestResult[]> RunAsync(UnitTestElement? element, IDictionary<string, object?>? testContextProperties, IDictionary<string, object?>? lifecycleContextProperties)
             => _runner.RunSingleTestAsync(element!, testContextProperties!, lifecycleContextProperties!, _logger);
+
+        public void SetQuiescentPointGate(QuiescentPointGate gate)
+            => typeof(UnitTestRunner).GetField("_quiescentPointGate", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(_runner, gate);
+    }
+
+    private sealed class QuiescentRecycleState
+    {
+        private readonly TaskCompletionSource<object?> _unresponsiveStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<object?> _unresponsiveBodyCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        private TaskCompletionSource<object?> AllowUnresponsiveSignal { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        private readonly TaskCompletionSource<object?> _callbackStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        private TaskCompletionSource<object?> AllowCallbackSignal { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        private readonly TaskCompletionSource<object?> _observerStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _attemptCount;
+
+        internal Task UnresponsiveStarted => _unresponsiveStarted.Task;
+
+        internal Task UnresponsiveBodyCompleted => _unresponsiveBodyCompleted.Task;
+
+        internal Task CallbackStarted => _callbackStarted.Task;
+
+        internal TaskCompletionSource<object?> AllowCallback => AllowCallbackSignal;
+
+        internal TaskCompletionSource<object?> ReleaseUnresponsive => AllowUnresponsiveSignal;
+
+        internal Task ObserverStarted => _observerStarted.Task;
+
+        internal int AttemptCount => Volatile.Read(ref _attemptCount);
+
+        internal async Task WaitInCallbackAsync()
+        {
+            _callbackStarted.TrySetResult(null);
+            await AllowCallbackSignal.Task.ConfigureAwait(false);
+        }
+
+        internal Task MarkObserverStarted()
+        {
+            _observerStarted.TrySetResult(null);
+            return Task.CompletedTask;
+        }
+
+        internal Task RunUnresponsiveAsync()
+        {
+            _unresponsiveStarted.TrySetResult(null);
+            return WaitUntilReleasedAsync();
+        }
+
+        internal Task RunFailureThenUnresponsiveRetryAsync()
+        {
+            int attempt = Interlocked.Increment(ref _attemptCount);
+            if (attempt == 1)
+            {
+                return Task.FromException(new InvalidOperationException("initial attempt failure"));
+            }
+
+            if (attempt == 2)
+            {
+                _unresponsiveStarted.TrySetResult(null);
+                return WaitUntilReleasedAsync();
+            }
+
+            return Task.CompletedTask;
+        }
+
+        private async Task WaitUntilReleasedAsync()
+        {
+            try
+            {
+                await AllowUnresponsiveSignal.Task.ConfigureAwait(false);
+            }
+            finally
+            {
+                _unresponsiveBodyCompleted.TrySetResult(null);
+            }
+        }
     }
 
     private sealed class RecordedContext
@@ -595,13 +876,9 @@ public sealed class UnitTestRunnerRunSingleTestMutationTests : TestContainer
         {
         }
 
-        public void Test1()
-        {
-        }
+        public Task Test1() => Task.CompletedTask;
 
-        public void Test2()
-        {
-        }
+        public Task Test2() => Task.CompletedTask;
     }
 
     private sealed class QuiescentPointFixtureState

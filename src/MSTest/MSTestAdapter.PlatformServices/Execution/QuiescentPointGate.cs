@@ -30,6 +30,7 @@ internal sealed class QuiescentPointGate
     private int _inFlight;
     private long _completed;
     private bool _isRunningCallbacks;
+    private string? _unresponsiveTestName;
 
     internal QuiescentPointGate(IEnumerable<(MethodInfo Method, int TestInterval)> points, Func<TestContext> contextFactory)
     {
@@ -72,6 +73,39 @@ internal sealed class QuiescentPointGate
             }
 
             await waitTask.ConfigureAwait(false);
+        }
+    }
+
+    internal async Task<string?> TryEnterTestAsync()
+    {
+        while (true)
+        {
+            Task waitTask;
+            lock (_lock)
+            {
+                if (_unresponsiveTestName is not null)
+                {
+                    return _unresponsiveTestName;
+                }
+
+                if (_resumeSignal is null)
+                {
+                    _inFlight++;
+                    return null;
+                }
+
+                waitTask = _resumeSignal.Task;
+            }
+
+            await waitTask.ConfigureAwait(false);
+        }
+    }
+
+    internal void RequestStop(string unresponsiveTestName)
+    {
+        lock (_lock)
+        {
+            _unresponsiveTestName ??= unresponsiveTestName;
         }
     }
 
