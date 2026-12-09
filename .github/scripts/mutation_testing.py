@@ -985,6 +985,372 @@ def prepare_improver_input(
     return prepared
 
 
+MONTHLY_TITLE_PREFIX = "[mutation-testing] Monthly Report"
+MONTHLY_STATE_PREFIX = "<!-- mutation-testing-monthly-state: "
+MONTHLY_STATE_SUFFIX = " -->"
+MONTHLY_LABELS = ("type/automation", "type/test-gap")
+MONTHLY_ISSUE_TYPE = "Task"
+HOTSPOTS_PER_MODULE = 3
+
+
+def monthly_title(month: str) -> str:
+    return f"{MONTHLY_TITLE_PREFIX} {month}"
+
+
+def run_month(created_at: str) -> str:
+    timestamp = datetime.datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+    if timestamp.tzinfo is None:
+        raise ValueError("Run creation time must include a timezone")
+    return timestamp.astimezone(datetime.timezone.utc).strftime("%Y-%m")
+
+
+def report_hotspots(report_path: Path, limit: int = HOTSPOTS_PER_MODULE) -> list[dict[str, Any]]:
+    report = json.loads(report_path.read_text(encoding="utf-8-sig"))
+    files = report.get("files") if isinstance(report, dict) else None
+    if not isinstance(files, dict):
+        raise ValueError(f"{report_path} has no files object")
+    # Stryker's projectRoot is the mutated project folder, but mutated files can come from
+    # shared sources elsewhere in the repository; relativize against the repository root.
+    project_root = str(report.get("projectRoot") or "").replace("\\", "/").rstrip("/")
+    root = project_root
+    for marker in ("/src/", "/test/"):
+        if marker in root + "/":
+            root = (root + "/").split(marker, 1)[0]
+            break
+    hotspots = []
+    for file_path, file_report in files.items():
+        mutants = file_report.get("mutants", []) if isinstance(file_report, dict) else []
+        survived = sum(1 for mutant in mutants if mutant.get("status") == "Survived")
+        no_coverage = sum(1 for mutant in mutants if mutant.get("status") == "NoCoverage")
+        if survived + no_coverage == 0:
+            continue
+        normalized = file_path.replace("\\", "/")
+        if project_root and not normalized.startswith("/") and normalized[1:3] != ":/":
+            normalized = f"{project_root}/{normalized}"
+        if root and normalized.startswith(root + "/"):
+            normalized = normalized[len(root) + 1 :]
+        hotspots.append(
+            {"file": normalized, "survived": survived, "noCoverage": no_coverage}
+        )
+    hotspots.sort(key=lambda item: (-(item["survived"] + item["noCoverage"]), item["file"]))
+    return hotspots[:limit]
+
+
+def parse_monthly_state(body: str | None, month: str) -> dict[str, Any]:
+    empty = {"schemaVersion": SCHEMA_VERSION, "month": month, "modules": {}, "runs": []}
+    if not body:
+        return empty
+    for line in body.splitlines():
+        if line.startswith(MONTHLY_STATE_PREFIX) and line.endswith(MONTHLY_STATE_SUFFIX):
+            state = json.loads(line[len(MONTHLY_STATE_PREFIX) : -len(MONTHLY_STATE_SUFFIX)])
+            if (
+                not isinstance(state, dict)
+                or state.get("month") != month
+                or not isinstance(state.get("modules"), dict)
+                or not isinstance(state.get("runs"), list)
+            ):
+                raise ValueError("Monthly report state is invalid or belongs to another month")
+            return state
+    raise ValueError("Existing monthly report has no state marker")
+
+
+def merge_monthly_state(
+    state: dict[str, Any],
+    summary: dict[str, Any],
+    run: dict[str, Any],
+    reports_dir: Path,
+) -> dict[str, Any]:
+    run_id = int(run["id"])
+    attempt = int(run.get("attempt", 1))
+    created_at = str(run["createdAt"])
+    for existing in state["runs"]:
+        if existing["id"] == run_id and existing["attempt"] > attempt:
+            return state
+
+    state["runs"] = [existing for existing in state["runs"] if existing["id"] != run_id]
+    state["runs"].append(
+        {
+            "id": run_id,
+            "attempt": attempt,
+            "url": run["url"],
+            "createdAt": created_at,
+            "day": summary.get("day"),
+            "sourceCommit": summary.get("sourceCommit"),
+            "complete": bool(summary.get("complete")),
+            "expectedModules": summary.get("expectedModules", 0),
+            "successfulModules": summary.get("successfulModules", 0),
+            "mutationScore": summary.get("mutationScore"),
+        }
+    )
+    state["runs"].sort(key=lambda item: (item["createdAt"], item["id"]))
+
+    for module_result in summary.get("modules", []):
+        module_id = module_result["id"]
+        previous = state["modules"].get(module_id)
+        if previous is not None and (previous["createdAt"], previous["runId"]) > (created_at, run_id):
+            continue
+        entry = {
+            "displayName": module_result.get("displayName", module_id),
+            "status": module_result.get("status"),
+            "runId": run_id,
+            "runUrl": run["url"],
+            "createdAt": created_at,
+            "sourceCommit": summary.get("sourceCommit"),
+        }
+        if module_result.get("status") == "success":
+            entry["counts"] = module_result["counts"]
+            entry["mutationScore"] = module_result.get("mutationScore")
+            report_link = module_result.get("reportLink")
+            report_json = (
+                reports_dir / Path(report_link).with_suffix(".json")
+                if report_link
+                else None
+            )
+            entry["hotspots"] = (
+                report_hotspots(report_json)
+                if report_json is not None and report_json.is_file()
+                else []
+            )
+        elif previous is not None and "counts" in previous:
+            # Keep the last successful measurement visible alongside the new failure.
+            for key in ("counts", "mutationScore", "hotspots", "sourceCommit"):
+                entry[key] = previous.get(key)
+            entry["lastSuccessRunId"] = previous.get("lastSuccessRunId", previous["runId"])
+        state["modules"][module_id] = entry
+
+    return state
+
+
+def render_monthly_report(state: dict[str, Any], enabled_projects: int) -> str:
+    modules = state["modules"]
+    measured = {
+        module_id: entry for module_id, entry in modules.items() if entry.get("counts")
+    }
+    totals = empty_counts()
+    for entry in measured.values():
+        for status, count in entry["counts"].items():
+            totals[status] = totals.get(status, 0) + count
+    failing = sorted(
+        (module_id for module_id, entry in modules.items() if entry["status"] != "success"),
+    )
+    weakest = sorted(
+        (
+            (entry["mutationScore"], module_id)
+            for module_id, entry in measured.items()
+            if entry.get("mutationScore") is not None
+        )
+    )[:3]
+
+    def module_link(module_id: str) -> str:
+        entry = modules[module_id]
+        return f"[`{module_id}`]({entry['runUrl']})"
+
+    workflow_url = (
+        state["runs"][-1]["url"].split("/actions/runs/", 1)[0]
+        + "/actions/workflows/mutation-testing.yml"
+        if state["runs"]
+        else "mutation-testing.yml"
+    )
+    lines = [
+        f"Deterministic monthly roll-up of the rotating "
+        f"[Mutation testing]({workflow_url}) runs for {state['month']}. "
+        "Each module keeps its most recent result this month; earlier daily runs are listed in "
+        "the run history. Download the `mutation-testing-full-report` artifact of a run for the "
+        "HTML reports.",
+        "",
+        "### Summary",
+        "",
+        f"- Modules measured this month: **{len(measured)} / {enabled_projects}**",
+        f"- Combined mutation score: **{format_score(mutation_score(totals))}** "
+        f"(Killed {totals['Killed']}, Timeout {totals['Timeout']}, "
+        f"Survived {totals['Survived']}, NoCoverage {totals['NoCoverage']})",
+        f"- Runs recorded: **{len(state['runs'])}**",
+        "",
+        "### Suggested Actions",
+        "",
+    ]
+    actions = [
+        f"- [ ] Investigate {module_link(module_id)}: latest run ended with "
+        f"`{modules[module_id]['status']}`."
+        for module_id in failing
+    ]
+    actions.extend(
+        f"- [ ] Strengthen tests for {module_link(module_id)} "
+        f"(score {format_score(score)})."
+        for score, module_id in weakest
+    )
+    lines.extend(actions or ["- No action needed."])
+    lines.extend(
+        [
+            "",
+            "### Module Scores",
+            "",
+            "| Module | Status | Score | Killed | Timeout | Survived | NoCoverage | Run |",
+            "| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |",
+        ]
+    )
+    for module_id in sorted(modules):
+        entry = modules[module_id]
+        counts = entry.get("counts") or {}
+        lines.append(
+            f"| `{module_id}` | {entry['status']} | "
+            f"{format_score(entry.get('mutationScore')) if counts else 'n/a'} | "
+            f"{counts.get('Killed', '-')} | {counts.get('Timeout', '-')} | "
+            f"{counts.get('Survived', '-')} | {counts.get('NoCoverage', '-')} | "
+            f"[{entry['createdAt'][:10]}]({entry['runUrl']}) |"
+        )
+
+    lines.extend(
+        [
+            "",
+            "### Top Survived-Mutant Hotspots",
+            "",
+        ]
+    )
+    hotspots = sorted(
+        (
+            (-(spot["survived"] + spot["noCoverage"]), module_id, spot["file"], spot)
+            for module_id, entry in measured.items()
+            for spot in entry.get("hotspots") or []
+        )
+    )[:10]
+    if hotspots:
+        lines.extend(
+            [
+                "| Module | File | Survived | NoCoverage |",
+                "| --- | --- | ---: | ---: |",
+            ]
+        )
+        lines.extend(
+            f"| `{module_id}` | `{file}` | {spot['survived']} | {spot['noCoverage']} |"
+            for _, module_id, file, spot in hotspots
+        )
+    else:
+        lines.append("No survived or uncovered mutants recorded.")
+
+    lines.extend(
+        [
+            "",
+            "### Run History",
+            "",
+            "| Date (UTC) | Group | Run | Modules | Score | Commit |",
+            "| --- | --- | --- | --- | ---: | --- |",
+        ]
+    )
+    for run in state["runs"]:
+        commit = run.get("sourceCommit") or ""
+        lines.append(
+            f"| {run['createdAt'][:10]} | {run.get('day') or 'n/a'} | "
+            f"[{run['id']}#{run['attempt']}]({run['url']}) | "
+            f"{run['successfulModules']} / {run['expectedModules']}"
+            f"{'' if run['complete'] else ' (partial)'} | "
+            f"{format_score(run.get('mutationScore'))} | `{commit[:7]}` |"
+        )
+
+    lines.extend(
+        [
+            "",
+            MONTHLY_STATE_PREFIX
+            + json.dumps(state, sort_keys=True, separators=(",", ":"))
+            + MONTHLY_STATE_SUFFIX,
+        ]
+    )
+    return "\n".join(lines) + "\n"
+
+
+def gh_run(*arguments: str) -> str:
+    result = subprocess.run(
+        ["gh", *arguments],
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    return result.stdout
+
+
+def set_issue_type(repository: str, issue_number: int, type_name: str) -> None:
+    owner, name = repository.split("/", 1)
+    data = gh_json(
+        "api", "graphql",
+        "-f", "query=query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){id} issueTypes(first:50){nodes{id name}}}}",
+        "-F", f"owner={owner}", "-F", f"name={name}", "-F", f"number={issue_number}",
+    )
+    repository_data = data["data"]["repository"]
+    type_id = next(
+        (node["id"] for node in repository_data["issueTypes"]["nodes"] if node["name"] == type_name),
+        None,
+    )
+    if type_id is None:
+        raise ValueError(f"Issue type {type_name!r} is not configured")
+    gh_run(
+        "api", "graphql",
+        "-f", "query=mutation($issue:ID!,$type:ID!){updateIssueIssueType(input:{issueId:$issue,issueTypeId:$type}){issue{number}}}",
+        "-F", f"issue={repository_data['issue']['id']}", "-F", f"type={type_id}",
+    )
+
+
+def publish_monthly_report(
+    repository: str,
+    summary: dict[str, Any],
+    run: dict[str, Any],
+    reports_dir: Path,
+    body_path: Path,
+) -> int:
+    month = run_month(str(run["createdAt"]))
+    title = monthly_title(month)
+    open_issues = gh_json(
+        "issue", "list", "--repo", repository, "--state", "open",
+        "--search", f'"{MONTHLY_TITLE_PREFIX}" in:title',
+        "--json", "number,title,body", "--limit", "50",
+    )
+    reports = [
+        issue for issue in open_issues
+        if issue["title"].startswith(MONTHLY_TITLE_PREFIX + " ")
+    ]
+    current = next((issue for issue in reports if issue["title"] == title), None)
+    if current is None:
+        closed = gh_json(
+            "issue", "list", "--repo", repository, "--state", "closed",
+            "--search", f'"{title}" in:title', "--json", "number,title,body", "--limit", "10",
+        )
+        current = next((issue for issue in closed if issue["title"] == title), None)
+        if current is not None:
+            gh_run("issue", "reopen", str(current["number"]), "--repo", repository)
+
+    state = parse_monthly_state(current["body"] if current else None, month)
+    state = merge_monthly_state(state, summary, run, reports_dir)
+    body_path.parent.mkdir(parents=True, exist_ok=True)
+    body_path.write_text(
+        render_monthly_report(state, int(summary.get("enabledProjects", 0))),
+        encoding="utf-8",
+    )
+
+    if current is None:
+        label_arguments = [argument for label in MONTHLY_LABELS for argument in ("--label", label)]
+        url = gh_run(
+            "issue", "create", "--repo", repository, "--title", title,
+            "--body-file", str(body_path), *label_arguments,
+        ).strip()
+        number = int(url.rstrip("/").rsplit("/", 1)[1])
+        try:
+            set_issue_type(repository, number, MONTHLY_ISSUE_TYPE)
+        except (subprocess.CalledProcessError, KeyError, ValueError) as error:
+            print(f"warning: could not set issue type on #{number}: {error}", file=sys.stderr)
+    else:
+        number = int(current["number"])
+        gh_run("issue", "edit", str(number), "--repo", repository, "--body-file", str(body_path))
+
+    for issue in reports:
+        if issue["title"] < title:
+            gh_run(
+                "issue", "close", str(issue["number"]), "--repo", repository,
+                "--comment", f"Superseded by #{number}.",
+            )
+    return number
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -1034,6 +1400,15 @@ def main() -> int:
     prepare_parser.add_argument("--event-name", required=True)
     prepare_parser.add_argument("--event-path", type=Path, required=True)
     prepare_parser.add_argument("--output-dir", type=Path, required=True)
+
+    monthly_parser = subparsers.add_parser("monthly-report")
+    monthly_parser.add_argument("--repository", required=True)
+    monthly_parser.add_argument("--reports-dir", type=Path, required=True)
+    monthly_parser.add_argument("--run-id", type=int, required=True)
+    monthly_parser.add_argument("--run-attempt", type=int, default=1)
+    monthly_parser.add_argument("--run-url", required=True)
+    monthly_parser.add_argument("--created-at", required=True)
+    monthly_parser.add_argument("--body-file", type=Path, required=True)
 
     args = parser.parse_args()
     try:
@@ -1095,6 +1470,24 @@ def main() -> int:
             prepare_improver_input(
                 args.repository, args.event_name, event, args.output_dir
             )
+            return 0
+        if args.command == "monthly-report":
+            summary = json.loads(
+                (args.reports_dir / "mutation-testing-summary.json").read_text(encoding="utf-8")
+            )
+            number = publish_monthly_report(
+                args.repository,
+                summary,
+                {
+                    "id": args.run_id,
+                    "attempt": args.run_attempt,
+                    "url": args.run_url,
+                    "createdAt": args.created_at,
+                },
+                args.reports_dir,
+                args.body_file,
+            )
+            print(f"Updated monthly report #{number}")
             return 0
     except subprocess.CalledProcessError as error:
         print(f"error: GitHub lookup failed (exit {error.returncode})", file=sys.stderr)

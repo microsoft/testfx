@@ -147,6 +147,29 @@ and explicitly noop without editing the monthly issue. A manual improver run
 searches the latest 30 completed main-branch runs for a ServerMode-eligible run,
 not merely yesterday's unrelated project group. Old run titles remain supported.
 
+### Monthly results issue (all modules)
+
+Results were only visible as step summaries and 30/90-day artifacts, and the
+improver's monthly issue (for example #12166) covers ServerMode only. A
+deterministic `monthly-report` job in `mutation-testing.yml` now feeds one
+`[mutation-testing] Monthly Report YYYY-MM` issue (Issue Type `Task`, labels
+`type/automation` and `type/test-gap`) from every `main` run, including partial
+ones. Each module keeps its newest result of the month (by run creation time,
+then ID); a failed module keeps its last successful counts and is listed as an
+action. Reruns replace their run-history entry only with a higher attempt. State
+lives in a hidden JSON marker in the issue body, so no extra storage is needed;
+the previous month's issue is closed when the next one opens.
+
+Alternatives: widening the agentic improver to all modules would spend AI
+credits on pure aggregation and mix reporting with PR authoring; a comment per
+run would bury the current picture. A separate title prefix keeps the improver's
+issue untouched. Focused tests cover merge, rerun deduplication, stale-run
+ordering, failure retention, rendering, state round-trip and `gh` calls; three
+in-memory mutants of those guards each fail them. Rendering run 48233785192's
+real artifact produced 8/37 modules at 63.77% with repository-relative hotspot
+paths. Live issue creation and the Issue Type mutation are unverified until the
+first scheduled `main` run.
+
 ### Executed configuration evidence (2026-12-02)
 
 Base: `ed36a5a55b4446f1e003fe5b0d693de7348c8166`. Tested Python source SHA-256:
