@@ -752,6 +752,10 @@ def aggregate_results(
     unexpected = sorted(set(loaded_results) - {module["id"] for module in expected})
     problems.extend(f"Unexpected module result: `{module_id}`." for module_id in unexpected)
 
+    shard_layouts: dict[str, list[str]] = {}
+    for shard in enabled_modules(manifest):
+        shard_layouts.setdefault(shard.get("moduleId", shard["id"]), []).append(shard["id"])
+
     totals = sum_counts(successful_results)
     report = {
         "schemaVersion": SCHEMA_VERSION,
@@ -760,11 +764,8 @@ def aggregate_results(
         "expectedModules": len(expected),
         "expectedProjects": len({module["project"] for module in expected}),
         "enabledProjects": sum(module["enabled"] for module in manifest["modules"]),
-        "enabledShards": sum(
-            module.get("shardCount", 1)
-            for module in manifest["modules"]
-            if module["enabled"]
-        ),
+        "enabledShards": sum(map(len, shard_layouts.values())),
+        "shardLayouts": shard_layouts,
         "day": day,
         "knownTargetCount": manifest["knownTargetCount"],
         "excludedProjects": manifest.get("excludedProjects", []),
@@ -997,6 +998,7 @@ MONTHLY_STATE_PREFIX = "<!-- mutation-testing-monthly-state: "
 MONTHLY_STATE_SUFFIX = " -->"
 MONTHLY_LABELS = ("type/automation", "type/test-gap")
 MONTHLY_ISSUE_TYPE = "Task"
+MONTHLY_ISSUE_AUTHOR = "app/github-actions"
 HOTSPOTS_PER_MODULE = 10
 MAX_MONTHLY_ISSUE_BODY_LENGTH = 65536
 
@@ -1067,6 +1069,32 @@ def parse_monthly_state(body: str | None, month: str) -> dict[str, Any]:
     raise ValueError("Existing monthly report has no state marker")
 
 
+def compatible_monthly_shards(
+    state: dict[str, Any], summary: dict[str, Any], run_order: list[str | int]
+) -> set[str] | None:
+    incoming = summary.get("shardLayouts")
+    current = state.get("shardLayouts")
+    if incoming is None:
+        return None if current is None else set()
+    if current is None or run_order >= state["shardLayoutOrder"]:
+        if current is None:
+            # Legacy entries do not tell us which shard layout produced their counts.
+            state["modules"].clear()
+        else:
+            for module_id, shards in current.items():
+                if incoming.get(module_id) != shards:
+                    for shard_id in shards:
+                        state["modules"].pop(shard_id, None)
+        state["shardLayouts"] = current = incoming
+        state["shardLayoutOrder"] = run_order
+    return {
+        shard_id
+        for module_id, shards in incoming.items()
+        if current.get(module_id) == shards
+        for shard_id in shards
+    }
+
+
 def merge_monthly_state(
     state: dict[str, Any],
     summary: dict[str, Any],
@@ -1080,6 +1108,8 @@ def merge_monthly_state(
         if existing["id"] == run_id and existing["attempt"] > attempt:
             return state
 
+    compatible_shards = compatible_monthly_shards(state, summary, [created_at, run_id])
+    attempt_url = f"{run['url']}/attempts/{attempt}"
     state["runs"] = [existing for existing in state["runs"] if existing["id"] != run_id]
     state["runs"].append(
         {
@@ -1102,6 +1132,8 @@ def merge_monthly_state(
 
     for module_result in summary.get("modules", []):
         module_id = module_result["id"]
+        if compatible_shards is not None and module_id not in compatible_shards:
+            continue
         previous = state["modules"].get(module_id)
         is_latest_status = previous is None or (
             previous["createdAt"], previous["runId"]
@@ -1116,7 +1148,7 @@ def merge_monthly_state(
                     "displayName": module_result.get("displayName", module_id),
                     "status": module_result.get("status"),
                     "runId": run_id,
-                    "runUrl": run["url"],
+                    "runUrl": attempt_url,
                     "createdAt": created_at,
                 }
             )
@@ -1169,6 +1201,7 @@ def merge_monthly_state(
             entry["sourceCommit"] = summary.get("sourceCommit")
             entry["lastSuccessRunId"] = run_id
             entry["lastSuccessCreatedAt"] = created_at
+            entry["lastSuccessRunUrl"] = attempt_url
             report_link = module_result.get("reportLink")
             report_json = (
                 reports_dir / Path(report_link).with_suffix(".json")
@@ -1187,6 +1220,8 @@ def merge_monthly_state(
 
 def render_monthly_report(state: dict[str, Any], enabled_shards: int) -> str:
     modules = state["modules"]
+    if "shardLayouts" in state:
+        enabled_shards = sum(map(len, state["shardLayouts"].values()))
     measured = {
         module_id: entry for module_id, entry in modules.items() if entry.get("counts")
     }
@@ -1209,19 +1244,23 @@ def render_monthly_report(state: dict[str, Any], enabled_shards: int) -> str:
         entry = modules[module_id]
         return f"[`{module_id}`]({entry['runUrl']})"
 
-    def last_success_run(module_id: str) -> dict[str, Any] | None:
+    def measurement_url(module_id: str) -> str | None:
         entry = modules[module_id]
+        if "lastSuccessRunUrl" in entry:
+            return entry["lastSuccessRunUrl"]
         run_id = entry.get("lastSuccessRunId")
+        if entry["status"] == "success":
+            return entry["runUrl"]
+        if run_id == entry["runId"]:
+            return None
         return next(
-            (run for run in state["runs"] if run["id"] == run_id),
+            (run["url"] for run in state["runs"] if run["id"] == run_id),
             None,
         )
 
     def measurement_link(module_id: str) -> str:
-        successful_run = last_success_run(module_id)
-        if successful_run is None:
-            return module_link(module_id)
-        return f"[`{module_id}`]({successful_run['url']})"
+        url = measurement_url(module_id)
+        return f"[`{module_id}`]({url})" if url else f"`{module_id}`"
 
     workflow_url = (
         state["runs"][-1]["url"].split("/actions/runs/", 1)[0]
@@ -1278,12 +1317,12 @@ def render_monthly_report(state: dict[str, Any], enabled_shards: int) -> str:
         measurement = ""
         if counts and entry.get("status") != "success":
             measurement_date = entry.get("lastSuccessCreatedAt")
-            successful_run = last_success_run(module_id)
-            if measurement_date and successful_run is not None:
+            url = measurement_url(module_id)
+            if measurement_date and url is not None:
                 measurement = (
                     f"; retained measurement "
                     f"[run {entry['lastSuccessRunId']}, {measurement_date[:10]}]"
-                    f"({successful_run['url']})"
+                    f"({url})"
                 )
         lines.append(
             f"| `{module_id}` | {entry['status']} | "
@@ -1334,7 +1373,7 @@ def render_monthly_report(state: dict[str, Any], enabled_shards: int) -> str:
         commit = run.get("sourceCommit") or ""
         lines.append(
             f"| {run['createdAt'][:10]} | {run.get('day') or 'n/a'} | "
-            f"[{run['id']}#{run['attempt']}]({run['url']}) | "
+            f"[{run['id']}#{run['attempt']}]({run['url']}/attempts/{run['attempt']}) | "
             f"{run['successfulModules']} / {run['expectedModules']}"
             f"{'' if run['complete'] else ' (partial)'} | "
             f"{format_score(run.get('mutationScore'))} | `{commit[:7]}` |"
@@ -1390,6 +1429,22 @@ def set_issue_type(repository: str, issue_number: int, type_name: str) -> None:
     )
 
 
+def list_monthly_issues(
+    repository: str, state: str, title: str, limit: int
+) -> list[dict[str, Any]]:
+    issues = gh_json(
+        "issue", "list", "--repo", repository, "--state", state,
+        "--author", MONTHLY_ISSUE_AUTHOR, "--search", f'"{title}" in:title',
+        "--json", "number,title,body,author", "--limit", str(limit),
+    )
+    return [
+        issue for issue in issues
+        if (author := issue.get("author"))
+        and author.get("is_bot") is True
+        and author.get("login") == MONTHLY_ISSUE_AUTHOR
+    ]
+
+
 def publish_monthly_report(
     repository: str,
     summary: dict[str, Any],
@@ -1399,22 +1454,14 @@ def publish_monthly_report(
 ) -> int:
     month = run_month(str(run["createdAt"]))
     title = monthly_title(month)
-    open_issues = gh_json(
-        "issue", "list", "--repo", repository, "--state", "open",
-        "--search", f'"{MONTHLY_TITLE_PREFIX}" in:title',
-        "--json", "number,title,body", "--limit", "50",
-    )
     reports = [
-        issue for issue in open_issues
+        issue for issue in list_monthly_issues(repository, "open", MONTHLY_TITLE_PREFIX, 50)
         if issue["title"].startswith(MONTHLY_TITLE_PREFIX + " ")
     ]
     current = next((issue for issue in reports if issue["title"] == title), None)
     reopen_current = False
     if current is None:
-        closed = gh_json(
-            "issue", "list", "--repo", repository, "--state", "closed",
-            "--search", f'"{title}" in:title', "--json", "number,title,body", "--limit", "10",
-        )
+        closed = list_monthly_issues(repository, "closed", title, 10)
         current = next((issue for issue in closed if issue["title"] == title), None)
         has_newer_open_report = any(issue["title"] > title for issue in reports)
         reopen_current = current is not None and not has_newer_open_report
