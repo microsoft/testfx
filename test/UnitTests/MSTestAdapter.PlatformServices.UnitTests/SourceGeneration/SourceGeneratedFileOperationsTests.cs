@@ -21,7 +21,7 @@ public sealed class SourceGeneratedFileOperationsTests : TestContainer
             Assembly = assembly,
             AssemblyName = assemblyName,
         });
-        string source = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), assemblyName.ToUpperInvariant() + ".dll");
+        string source = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), Path.GetFileName(assemblyName.ToUpperInvariant() + ".dll"));
         string fullPath = operations.GetFullFilePath(source);
 
         File.Exists(fullPath).Should().BeFalse();
@@ -47,7 +47,7 @@ public sealed class SourceGeneratedFileOperationsTests : TestContainer
 
         foreach (Assembly assembly in assemblies)
         {
-            string source = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), assembly.GetName().Name + ".dll");
+            string source = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), Path.GetFileName(assembly.GetName().Name + ".dll"));
             string fullPath = operations.GetFullFilePath(source);
 
             File.Exists(fullPath).Should().BeFalse();
