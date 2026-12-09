@@ -29,8 +29,8 @@ internal static class TelemetryCollector
     /// Records that an assertion method was called. This is on the hot path of every assertion,
     /// so it is aggressively inlined and short-circuits when the user has opted out of telemetry
     /// via <c>TESTINGPLATFORM_TELEMETRY_OPTOUT</c> or <c>DOTNET_CLI_TELEMETRY_OPTOUT</c>.
-    /// Any unexpected exception (e.g. <see cref="OutOfMemoryException"/>) is swallowed so
-    /// telemetry never alters user-visible test behavior.
+    /// Non-fatal unexpected exceptions are swallowed so telemetry never alters user-visible
+    /// test behavior.
     /// </summary>
     /// <param name="assertionName">The full name of the assertion (e.g. "Assert.AreEqual", "Assert.Contains").</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -115,7 +115,14 @@ internal static class TelemetryCollector
             StrongBox<long> counter = counts.GetOrAdd(key, static _ => new StrongBox<long>());
             Interlocked.Increment(ref counter.Value);
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is not OutOfMemoryException
+            and not StackOverflowException
+            and not AccessViolationException
+            and not AppDomainUnloadedException
+            and not BadImageFormatException
+            and not CannotUnloadAppDomainException
+            and not InvalidProgramException
+            and not ThreadAbortException)
         {
             // Telemetry must never affect test outcomes.
         }
