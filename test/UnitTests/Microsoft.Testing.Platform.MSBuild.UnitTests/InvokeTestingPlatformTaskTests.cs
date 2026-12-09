@@ -666,6 +666,76 @@ public sealed class InvokeTestingPlatformTaskTests
     }
 
     [TestMethod]
+    public void Execute_ServerDisposalFailureStillReleasesOtherServersAndLog()
+    {
+        using AppHostTaskFixture fixture = new();
+        StubFileSystem fileSystem = new();
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, fileSystem);
+        task.TestingPlatformUseDirectExecutable = true;
+        List<BuildErrorEventArgs> errors = [];
+        var engine = new Mock<IBuildEngine>();
+        engine.Setup(value => value.LogErrorEvent(It.IsAny<BuildErrorEventArgs>())).Callback<BuildErrorEventArgs>(errors.Add);
+        task.BuildEngine = engine.Object;
+        RecordingDisposable failingServer = new(new InvalidOperationException("Cannot stop the pipe server."));
+        RecordingDisposable otherServer = new(failure: null);
+        task.OnSimulatedLaunch = current =>
+        {
+            current.DeliverRequest(new ModuleInfoRequest("framework", "x64", "results"));
+            current.DeliverRequest(new RunSummaryInfoRequest(1, 0, 1, 0, "1s", AllowSkipped: true));
+            current.AddConnection(failingServer);
+            current.AddConnection(otherServer);
+        };
+
+        // The failure is reported as an error instead of escaping from Execute().
+        Assert.IsFalse(task.Execute());
+
+        Assert.IsTrue(failingServer.Disposed);
+        Assert.IsTrue(otherServer.Disposed);
+        Assert.IsFalse(Assert.ContainsSingle(fileSystem.CreatedFiles.Values).CanWrite);
+        Assert.Contains("Cannot stop the pipe server.", Assert.ContainsSingle(errors).Message!);
+    }
+
+    [TestMethod]
+    public void Dispose_ServerDisposalFailureRethrowsOriginalExceptionAfterReleasingEverything()
+    {
+        using AppHostTaskFixture fixture = new();
+        StubFileSystem fileSystem = new();
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, fileSystem);
+        task.DeliverRequest(new ModuleInfoRequest("framework", "x64", "results"));
+        InvalidOperationException failure = new("Cannot stop the pipe server.");
+        RecordingDisposable failingServer = new(failure);
+        RecordingDisposable otherServer = new(failure: null);
+        task.AddConnection(failingServer);
+        task.AddConnection(otherServer);
+
+        Assert.AreSame(failure, Assert.ThrowsExactly<InvalidOperationException>(task.Dispose));
+
+        Assert.IsTrue(otherServer.Disposed);
+        Assert.IsFalse(Assert.ContainsSingle(fileSystem.CreatedFiles.Values).CanWrite);
+    }
+
+    [TestMethod]
+    public void Dispose_SeveralServerDisposalFailuresAreAllReportedAfterReleasingEverything()
+    {
+        using AppHostTaskFixture fixture = new();
+        StubFileSystem fileSystem = new();
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, fileSystem);
+        task.DeliverRequest(new ModuleInfoRequest("framework", "x64", "results"));
+        InvalidOperationException firstFailure = new("Cannot stop the first pipe server.");
+        IOException secondFailure = new("Cannot stop the second pipe server.");
+        RecordingDisposable otherServer = new(failure: null);
+        task.AddConnection(new RecordingDisposable(firstFailure));
+        task.AddConnection(otherServer);
+        task.AddConnection(new RecordingDisposable(secondFailure));
+
+        AggregateException failure = Assert.ThrowsExactly<AggregateException>(task.Dispose);
+
+        Assert.AreSequenceEqual(new Exception[] { firstFailure, secondFailure }, failure.InnerExceptions);
+        Assert.IsTrue(otherServer.Disposed);
+        Assert.IsFalse(Assert.ContainsSingle(fileSystem.CreatedFiles.Values).CanWrite);
+    }
+
+    [TestMethod]
     public void Execute_UniqueLogCreationFailureFailsTask()
     {
         using AppHostTaskFixture fixture = new();
@@ -1382,6 +1452,12 @@ public sealed class InvokeTestingPlatformTaskTests
                 .GetMethod("HandleRequestAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(this, [request])!).GetAwaiter().GetResult();
 
+        // Adds a connection that Dispose() must release, as the connection loop does for each connected client.
+        public void AddConnection(IDisposable connection)
+            => ((List<IDisposable>)typeof(InvokeTestingPlatformTask)
+                .GetField("_connections", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(this)!).Add(connection);
+
         public void InvokeAddAppHostDotnetRootEnvironmentVariable()
             => AddAppHostDotnetRootEnvironmentVariable();
 
@@ -1432,6 +1508,20 @@ public sealed class InvokeTestingPlatformTaskTests
             };
 
         public void Dispose() => Directory.Delete(DotnetRoot, recursive: true);
+    }
+
+    private sealed class RecordingDisposable(Exception? failure) : IDisposable
+    {
+        public bool Disposed { get; private set; }
+
+        public void Dispose()
+        {
+            Disposed = true;
+            if (failure is not null)
+            {
+                throw failure;
+            }
+        }
     }
 
     private sealed class StubFileSystem : IFileSystem

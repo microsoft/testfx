@@ -142,6 +142,12 @@ public partial class InvokeTestingPlatformTask
             {
                 Dispose();
             }
+            catch (Exception ex)
+            {
+                // A teardown failure fails the task with an MSBuild error. It must not escape as an unhandled
+                // exception, nor replace an exception that base.Execute() is already propagating.
+                ReportInfrastructureError(ex, includeStackTrace: true);
+            }
             finally
             {
                 // Errors from the run that HandleTaskExecutionErrors() did not already report (the test application

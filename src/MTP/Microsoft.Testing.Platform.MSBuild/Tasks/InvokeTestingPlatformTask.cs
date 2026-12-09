@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Runtime.ExceptionServices;
+
 using Microsoft.Build.Framework;
 using Microsoft.Testing.Extensions.MSBuild.Serializers;
 using Microsoft.Testing.Platform.IPC;
@@ -28,7 +30,7 @@ public partial class InvokeTestingPlatformTask : Build.Utilities.ToolTask, IDisp
     private readonly IFileSystem _fileSystem;
     private readonly PipeNameDescription _pipeNameDescription;
     private readonly CancellationTokenSource _waitForConnections = new();
-    private readonly List<NamedPipeServer> _connections = [];
+    private readonly List<IDisposable> _connections = [];
     private readonly StringBuilder _output = new();
 
 #if NET9_0_OR_GREATER
@@ -50,6 +52,7 @@ public partial class InvokeTestingPlatformTask : Build.Utilities.ToolTask, IDisp
     private bool _showTestsFailure;
     // Written from pipe-connection threads and read on the task thread.
     private volatile bool _hasInfrastructureError;
+    private bool _disposed;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="InvokeTestingPlatformTask"/> class.
@@ -171,17 +174,64 @@ public partial class InvokeTestingPlatformTask : Build.Utilities.ToolTask, IDisp
     /// <inheritdoc />
     public void Dispose()
     {
-        _waitForConnections.Cancel();
-        _connectionLoopTask?.Wait();
-
-        foreach (NamedPipeServer serverInstance in _connections)
+        if (_disposed)
         {
-            serverInstance.Dispose();
+            return;
         }
 
-        // Dispose the log only after the connection loop and every server have stopped: a ModuleInfoRequest
-        // handled on a connection can still create the log until then, and that writer would otherwise leak.
-        _outputFileStream?.Dispose();
+        _disposed = true;
+
+        // Attempt every step even when one fails, so a failing server neither leaves the other pipes open nor the log
+        // file locked. The log is closed last, after the connection loop has stopped and disposal of every server has
+        // been attempted: until then, a ModuleInfoRequest handled on a connection can still create the log.
+        List<Exception>? failures = null;
+        try
+        {
+            _waitForConnections.Cancel();
+        }
+        catch (Exception ex)
+        {
+            (failures ??= []).Add(ex);
+        }
+
+        try
+        {
+            _connectionLoopTask?.Wait();
+        }
+        catch (Exception ex)
+        {
+            (failures ??= []).Add(ex);
+        }
+
+        foreach (IDisposable serverInstance in _connections)
+        {
+            try
+            {
+                serverInstance.Dispose();
+            }
+            catch (Exception ex)
+            {
+                (failures ??= []).Add(ex);
+            }
+        }
+
+        try
+        {
+            _outputFileStream?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            (failures ??= []).Add(ex);
+        }
+
         GC.SuppressFinalize(this);
+        if (failures is [Exception failure])
+        {
+            ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+        else if (failures is not null)
+        {
+            throw new AggregateException(failures);
+        }
     }
 }
