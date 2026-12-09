@@ -91,7 +91,15 @@ internal partial class TestExecutionManager
             // A test whose prerequisite did not pass is reported as skipped instead of being run. This is
             // decided here, right before the test starts, so that the outcome of a prerequisite that finished
             // moments ago on another worker is always taken into account.
-            if (dependencyCoordinator is not null && dependencyCoordinator.ShouldSkip(currentTest, out string? skipReason))
+            string? skipReason = null;
+            if (_isRecycleRequested)
+            {
+                string unresponsiveTestName = Volatile.Read(ref _unresponsiveTestName) ?? unitTestElement.TestMethod.Name;
+                skipReason = string.Format(CultureInfo.CurrentCulture, Resource.Execution_Test_NotRunAfterUnresponsive, unresponsiveTestName);
+            }
+
+            if (skipReason is not null
+                || (dependencyCoordinator is not null && dependencyCoordinator.ShouldSkip(currentTest, out skipReason)))
             {
                 await ReportSkippedDependentAsync(
                     currentTest,
@@ -145,6 +153,13 @@ internal partial class TestExecutionManager
 
             dependencyCoordinator?.RecordOutcome(currentTest, AllPassed(unitTestResult));
 
+            if (MSTestSettings.CurrentSettings.RecycleOnUnresponsiveTest && unitTestResult.Any(static r => r.IsUnresponsive))
+            {
+                // The unresponsive body may still be running and mutating shared state, so stop starting tests in this process.
+                Interlocked.CompareExchange(ref _unresponsiveTestName, currentTest.TestMethod.Name, null);
+                _isRecycleRequested = true;
+            }
+
             await SendTestResultsAsync(currentTest, unitTestResult, startTime, endTime, _testResultRecorder).ConfigureAwait(false);
         }
     }
@@ -187,14 +202,14 @@ internal partial class TestExecutionManager
         UnitTestElement test,
         UnitTestElement unitTestElement,
         string reason,
-        TestDependencyCoordinator dependencyCoordinator,
+        TestDependencyCoordinator? dependencyCoordinator,
         IDictionary<string, object> sourceLevelParameters,
         Dictionary<string, object?> lifecycleContextProperties,
         UnitTestRunner testRunner,
         bool usesAppDomains,
         IAdapterMessageLogger remotingMessageLogger)
     {
-        dependencyCoordinator.RecordNotRun(test);
+        dependencyCoordinator?.RecordNotRun(test);
 
         DateTimeOffset now = DateTimeOffset.Now;
         test.SupportsExecutionActivityLease = !usesAppDomains;

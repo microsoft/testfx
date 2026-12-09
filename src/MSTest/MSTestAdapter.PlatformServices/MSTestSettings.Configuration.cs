@@ -358,6 +358,8 @@ internal sealed partial class MSTestSettings
         ParseTimeoutSetting(configuration, "timeout:testCleanup", logger, value => settings.TestCleanupTimeout = value);
         ParseTimeoutSetting(configuration, "timeout:globalTestInitialize", logger, value => settings.GlobalTestInitializeTimeout = value);
         ParseTimeoutSetting(configuration, "timeout:globalTestCleanup", logger, value => settings.GlobalTestCleanupTimeout = value);
+        ParseTimeoutSetting(configuration, "timeout:gracePeriod", logger, value => settings.TestTimeoutGracePeriod = value);
+        ParseBooleanSetting(configuration, "timeout:recycleOnUnresponsiveTest", logger, value => settings.RecycleOnUnresponsiveTest = value);
 
         if (configuration["mstest:parallelism:workers"] is string workers)
         {

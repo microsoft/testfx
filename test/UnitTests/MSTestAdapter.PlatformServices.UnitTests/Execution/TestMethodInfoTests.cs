@@ -183,6 +183,71 @@ public class TestMethodInfoTests : TestContainer
         ((int?)_testMethodInfo.Arguments[2]).Should().Be(30);
     }
 
+    public async Task InvokeAsyncKeepsAttemptIdentityThroughHooksAndDoesNotRelabelEarlierContinuations()
+    {
+        var observations = new List<(string Phase, Guid? Id)>();
+        ExecutionContext? capturedExecutionContext = null;
+        DummyTestClass.GlobalTestInitializeMethodBodyAsync = _ =>
+        {
+            observations.Add(("global initialize", _testContextImplementation.TestAttemptId));
+            return Task.CompletedTask;
+        };
+        DummyTestClass.TestConstructorMethodBody = () => observations.Add(("constructor", _testContextImplementation.TestAttemptId));
+        DummyTestClass.TestInitializeMethodBody = _ => observations.Add(("initialize", _testContextImplementation.TestAttemptId));
+        DummyTestClass.TestMethodBody = _ =>
+        {
+            observations.Add(("body", _testContextImplementation.TestAttemptId));
+            capturedExecutionContext ??= ExecutionContext.Capture();
+        };
+        DummyTestClass.TestCleanupMethodBody = _ => observations.Add(("cleanup", _testContextImplementation.TestAttemptId));
+        DummyTestClass.GlobalTestCleanupMethodBodyAsync = _ =>
+        {
+            observations.Add(("global cleanup", _testContextImplementation.TestAttemptId));
+            return Task.CompletedTask;
+        };
+        _testAssemblyInfo.GlobalTestInitializations.Add((typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyNonAsyncGlobalTestInitializeMethod))!, null));
+        _testAssemblyInfo.GlobalTestCleanups.Add((typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyGlobalTestCleanupMethod))!, null));
+        _testClassInfo.TestInitializeMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyTestInitializeMethod))!;
+        _testClassInfo.TestCleanupMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyTestCleanupMethod))!;
+        _testMethodInfo.TestContext = _testContextImplementation;
+
+        foreach (TimeoutInfo timeout in new[]
+        {
+            TimeoutInfo.FromTimeout(0),
+            TimeoutInfo.FromTimeout(30_000),
+            TimeoutInfo.FromTimeoutAttribute(new TimeoutAttribute(30_000) { CooperativeCancellation = true }),
+        })
+        {
+            _testMethodInfo.TimeoutInfo = timeout;
+            observations.Clear();
+            capturedExecutionContext = null;
+
+            TestResult firstResult = await _testMethodInfo.InvokeAsync(null);
+            firstResult.Outcome.Should().Be(UnitTestOutcome.Passed, firstResult.ExceptionMessage);
+            _testContextImplementation.TestAttemptId.Should().BeNull("an invocation must not leak its identity to its caller");
+
+            using ExecutionContext? earlierContext = capturedExecutionContext;
+
+            TestResult secondResult = await _testMethodInfo.InvokeAsync(null);
+            secondResult.Outcome.Should().Be(UnitTestOutcome.Passed, secondResult.ExceptionMessage);
+            _testContextImplementation.TestAttemptId.Should().BeNull("an invocation must not leak its identity to its caller");
+
+            observations.Select(o => o.Phase).Should().Equal(
+                "global initialize", "constructor", "initialize", "body", "cleanup", "global cleanup",
+                "global initialize", "constructor", "initialize", "body", "cleanup", "global cleanup");
+            Guid? firstId = observations[0].Id;
+            Guid? secondId = observations[6].Id;
+            firstId.Should().NotBeNull().And.NotBe(Guid.Empty);
+            secondId.Should().NotBeNull().And.NotBe(Guid.Empty).And.NotBe(firstId.GetValueOrDefault());
+            observations.Take(6).Select(o => o.Id).Should().OnlyContain(id => id == firstId);
+            observations.Skip(6).Select(o => o.Id).Should().OnlyContain(id => id == secondId);
+            ExecutionContext.Run(
+                earlierContext!,
+                _ => _testContextImplementation.TestAttemptId.Should().Be(firstId, "earlier asynchronous work must retain its own attempt identity"),
+                null);
+        }
+    }
+
     public async Task InvokeAsyncInjectsCurrentCancellationTokenForSupportedReturnTypes()
     {
         string[] methodNames =
@@ -952,6 +1017,64 @@ public class TestMethodInfoTests : TestContainer
         _testContextImplementation.CancellationTokenSource.Should().NotBeSameAs(originalCancellationTokenSource);
         _testContextImplementation.CancellationTokenSource.IsCancellationRequested.Should().BeFalse();
         releaseFirstInvocation.Set();
+    }
+
+    public async Task NonCooperativeTimeoutDoesNotUseTheCooperativeGracePeriod()
+    {
+        const int TestTimeoutMilliseconds = 1_000;
+        const int GracePeriodMilliseconds = 100;
+        const int WorkerCleanupTimeoutMilliseconds = 30_000;
+        MSTestSettings originalSettings = MSTestSettings.CurrentSettings;
+        TimeoutInfo originalTimeoutInfo = _testMethodInfo.TimeoutInfo;
+        using var releaseBody = new ManualResetEventSlim();
+        var bodyStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var bodyCompleted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        MSTestSettings.PopulateSettings(
+            $"""
+            <RunSettings>
+              <MSTest>
+                <TestTimeoutGracePeriod>{GracePeriodMilliseconds}</TestTimeoutGracePeriod>
+              </MSTest>
+            </RunSettings>
+            """,
+            logger: null,
+            configuration: null);
+        _testMethodInfo.TimeoutInfo = TimeoutInfo.FromTimeout(TestTimeoutMilliseconds);
+        DummyTestClass.TestMethodBody = _ =>
+        {
+            bodyStarted.TrySetResult(true);
+            releaseBody.Wait();
+            bodyCompleted.TrySetResult(true);
+        };
+
+        try
+        {
+            Task<TestResult> invocation = _testMethodInfo.InvokeAsync(null);
+            Task started = bodyStarted.Task;
+            if (await Task.WhenAny(started, Task.Delay(WorkerCleanupTimeoutMilliseconds)) != started)
+            {
+                throw new TimeoutException("The non-cooperative test body did not start.");
+            }
+
+            TestResult result = await invocation.ConfigureAwait(false);
+            releaseBody.Set();
+
+            Task completed = bodyCompleted.Task;
+            if (await Task.WhenAny(completed, Task.Delay(WorkerCleanupTimeoutMilliseconds)) != completed)
+            {
+                throw new TimeoutException("The non-cooperative test body did not finish after release.");
+            }
+
+            result.Outcome.Should().Be(UnitTestOutcome.Timeout);
+            result.IsUnresponsive.Should().BeFalse();
+        }
+        finally
+        {
+            releaseBody.Set();
+            _testMethodInfo.TimeoutInfo = originalTimeoutInfo;
+            MSTestSettings.PopulateSettings(originalSettings);
+        }
     }
 
     public async Task NonCooperativeTimeoutAndNextInvocationDisposeTheirOwnLeasesExactlyOnce()

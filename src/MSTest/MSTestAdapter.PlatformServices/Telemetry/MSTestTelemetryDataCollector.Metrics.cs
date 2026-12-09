@@ -207,6 +207,8 @@ internal sealed partial class MSTestTelemetryDataCollector
         metrics["mstest.setting.global_test_initialize_timeout"] = (double)settings.GlobalTestInitializeTimeout;
         metrics["mstest.setting.global_test_cleanup_timeout"] = (double)settings.GlobalTestCleanupTimeout;
         metrics["mstest.setting.cooperative_cancellation"] = AsTelemetryBool(settings.CooperativeCancellationTimeout);
+        metrics["mstest.setting.test_timeout_grace_period"] = (double)settings.TestTimeoutGracePeriod;
+        metrics["mstest.setting.recycle_on_unresponsive_test"] = AsTelemetryBool(settings.RecycleOnUnresponsiveTest);
 
         // Behavior
         metrics["mstest.setting.map_inconclusive_to_failed"] = AsTelemetryBool(settings.MapInconclusiveToFailed);
