@@ -556,7 +556,10 @@ it. The line reports cumulative completed/failed counts, active modules, and the
 age of the last test completion (or that no test has completed yet); a heartbeat
 does not imply that work completed. `MTP_PROGRESS_SILENCE_SECONDS` overrides this
 interval and `0` disables it. Slow-test notices retain their independent
-`MTP_PROGRESS_SLOW_TEST_SECONDS` threshold and exponential backoff.
+`MTP_PROGRESS_SLOW_TEST_SECONDS` threshold and exponential backoff. The threshold
+can also be set with `platformOptions:slowTestThresholdSeconds` in
+`testconfig.json`; the environment variable takes precedence and `0` disables
+slow-test notices.
 
 Non-cursor run summaries place the verdict, aggregate counts, and failures before
 artifact paths. Successful module results already printed at completion are not

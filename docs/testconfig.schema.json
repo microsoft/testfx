@@ -318,6 +318,11 @@
           "type": "boolean",
           "description": "When true, the process exits when an unhandled exception is observed. Defaults to false."
         },
+        "slowTestThresholdSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Seconds a test can run before the console output reports it as still running (repeated with exponential backoff). 0 disables slow-test notices. Defaults to 60. The MTP_PROGRESS_SLOW_TEST_SECONDS environment variable takes precedence."
+        },
         "telemetry": {
           "type": "object",
           "additionalProperties": true,

@@ -32,7 +32,7 @@ public sealed class WasiOutputDeviceTests
         policies.Setup(p => p.RegisterOnAbortCallbackAsync(It.IsAny<Func<Task>>())).Returns(Task.CompletedTask);
         // This facade only calls the supplied IConsole; no WASI-only runtime or native API is invoked.
 #pragma warning disable CA1416
-        SimplifiedConsoleOutputDeviceBase device = new WasiOutputDevice(console.Object, module.Object, monitor, runtime.Object, environment.Object, new Mock<IPlatformInformation>().Object, policies.Object);
+        SimplifiedConsoleOutputDeviceBase device = new WasiOutputDevice(console.Object, module.Object, monitor, runtime.Object, environment.Object, new Mock<IPlatformInformation>().Object, policies.Object, configuration: null);
 #pragma warning restore CA1416
         await device.InitializeAsync();
         Assert.IsTrue(await device.IsEnabledAsync());

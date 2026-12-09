@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Microsoft.Testing.Platform.CommandLine;
+using Microsoft.Testing.Platform.Configurations;
 using Microsoft.Testing.Platform.Extensions;
 using Microsoft.Testing.Platform.Extensions.Messages;
 using Microsoft.Testing.Platform.Extensions.OutputDevice;
@@ -75,6 +76,8 @@ internal sealed partial class TerminalOutputDevice : IHotReloadPlatformOutputDev
         => _jsonProgressMessages.Clear();
 
     internal Func<bool> TestSessionFailureProvider { get; init; } = static () => false;
+
+    internal IConfiguration? Configuration { get; init; }
 
     public TerminalOutputDevice(
         IConsole console,
