@@ -20,43 +20,33 @@ public sealed partial class WindowsCollectionProcess
         Stopwatch timer = Stopwatch.StartNew();
         Check(QueryInformationJobObject(_job, 1, out JobAccounting accounting, (uint)Marshal.SizeOf<JobAccounting>(), IntPtr.Zero), nameof(QueryInformationJobObject));
         uint observedProcesses = accounting.Processes;
-        List<SafeFileHandle> members = [];
-        try
+        using SafeFileHandleCollection members = new();
+        CaptureMembers(accounting.ActiveProcesses, members);
+        Check(TerminateJobObject(_job, uint.MaxValue), nameof(TerminateJobObject));
+        foreach (SafeFileHandle member in members)
         {
-            CaptureMembers(accounting.ActiveProcesses, members);
-            Check(TerminateJobObject(_job, uint.MaxValue), nameof(TerminateJobObject));
-            foreach (SafeFileHandle member in members)
+            uint remaining = (uint)Math.Max(0, milliseconds - timer.ElapsedMilliseconds);
+            // Wait on the verified job member's handle rather than reopening it by PID.
+            uint result = WaitForSingleObject(member, remaining);
+            if (result == 258)
             {
-                uint remaining = (uint)Math.Max(0, milliseconds - timer.ElapsedMilliseconds);
-                // Wait on the verified job member's handle rather than reopening it by PID.
-                uint result = WaitForSingleObject(member, remaining);
-                if (result == 258)
-                {
-                    throw new TimeoutException("An owned collection process did not finish terminating.");
-                }
-                if (result != 0)
-                {
-                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Waiting for an owned collection process failed.");
-                }
+                throw new TimeoutException("An owned collection process did not finish terminating.");
             }
-
-            Check(QueryInformationJobObject(_job, 1, out accounting, (uint)Marshal.SizeOf<JobAccounting>(), IntPtr.Zero), nameof(QueryInformationJobObject));
-            if (accounting.Processes != observedProcesses || accounting.ActiveProcesses != 0 ||
-                !WaitForExit((int)Math.Max(0, milliseconds - timer.ElapsedMilliseconds)))
+            if (result != 0)
             {
-                throw new InvalidOperationException("Collection job termination could not confirm every owned process.");
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Waiting for an owned collection process failed.");
             }
         }
-        finally
+
+        Check(QueryInformationJobObject(_job, 1, out accounting, (uint)Marshal.SizeOf<JobAccounting>(), IntPtr.Zero), nameof(QueryInformationJobObject));
+        if (accounting.Processes != observedProcesses || accounting.ActiveProcesses != 0 ||
+            !WaitForExit((int)Math.Max(0, milliseconds - timer.ElapsedMilliseconds)))
         {
-            foreach (SafeFileHandle member in members)
-            {
-                member.Dispose();
-            }
+            throw new InvalidOperationException("Collection job termination could not confirm every owned process.");
         }
     }
 
-    private void CaptureMembers(uint activeProcesses, List<SafeFileHandle> members)
+    private void CaptureMembers(uint activeProcesses, SafeFileHandleCollection members)
     {
         int length = checked(8 + IntPtr.Size * (int)Math.Max(activeProcesses, 1));
         IntPtr buffer = IntPtr.Zero;
@@ -117,6 +107,17 @@ public sealed partial class WindowsCollectionProcess
         finally
         {
             Marshal.FreeHGlobal(buffer);
+        }
+    }
+
+    private sealed class SafeFileHandleCollection : List<SafeFileHandle>, IDisposable
+    {
+        public void Dispose()
+        {
+            foreach (SafeFileHandle member in this)
+            {
+                member.Dispose();
+            }
         }
     }
 
