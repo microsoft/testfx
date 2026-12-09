@@ -291,6 +291,7 @@ internal sealed partial class TypeCache
         public AssemblyName[] References { get; } = references;
     }
 
+    [UnconditionalSuppressMessage("ReflectionAnalysis", "IL2026:Members attributed with RequiresUnreferencedCode may break when trimming", Justification = "AssemblyFixtureProvider discovery is best-effort and only walks references retained in the published assembly. Native AOT execution uses source-generated metadata and skips this reference walk.")]
     private static AssemblyName[] GetProviderDiscoveryReferences(Assembly assembly)
     {
         try

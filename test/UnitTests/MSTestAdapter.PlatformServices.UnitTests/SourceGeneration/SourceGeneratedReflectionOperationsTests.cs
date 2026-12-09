@@ -585,6 +585,27 @@ public sealed class SourceGeneratedReflectionOperationsTests : TestContainer
         actualFile.Should().Be("generated.cs");
     }
 
+    public void SourceGeneratedFileOperations_DoesFileExist_IsTrueForRegisteredAssemblyWithoutFileOnDisk()
+    {
+        // Native AOT compiles the test assembly into the executable, so no .dll exists on disk.
+        Assembly assembly = typeof(Sample).Assembly;
+        string name = assembly.GetName().Name!;
+        string missingDirectory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var fileOperations = new SourceGeneratedFileOperations(new SourceGeneratedReflectionDataProvider
+        {
+            Assembly = assembly,
+            AssemblyName = name,
+        });
+
+        string registeredAssemblyPath = missingDirectory + Path.DirectorySeparatorChar + name + ".dll";
+        fileOperations.DoesFileExist(registeredAssemblyPath).Should().BeTrue();
+
+        // Unregistered assemblies keep the platform file check.
+        string unregisteredPath = Path.Combine(missingDirectory, "unregistered.dll");
+        bool platformResult = new Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.FileOperations().DoesFileExist(unregisteredPath);
+        fileOperations.DoesFileExist(unregisteredPath).Should().Be(platformResult);
+    }
+
     public void CompositeRegistrationRetainsAttributeUnionAndSnapshotIsolation()
     {
         Assembly assembly = typeof(Sample).Assembly;
