@@ -1,6 +1,7 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Microsoft.Testing.Platform.Helpers;
 using Microsoft.Testing.Platform.Services;
 
 namespace Microsoft.Testing.Platform.Hosts;
@@ -48,7 +49,7 @@ internal sealed class ProgramStatusHost(
             {
                 _statusReporter.ReportFinalStatus(wasUserCancellationRequested() ? "idle" : "error");
             }
-            catch (Exception reportingException) when (IsNonFatalException(reportingException))
+            catch (Exception reportingException) when (NonFatalExceptionHelper.IsNonFatalException(reportingException))
             {
                 throw new AggregateException(hostException, reportingException);
             }
@@ -126,18 +127,6 @@ internal sealed class ProgramStatusHost(
             }
         }
     }
-
-    private static bool IsNonFatalException(Exception exception)
-        => exception is AggregateException aggregateException
-            ? aggregateException.Flatten().InnerExceptions.All(IsNonFatalException)
-            : exception is not OutOfMemoryException
-                and not StackOverflowException
-                and not AccessViolationException
-                and not AppDomainUnloadedException
-                and not BadImageFormatException
-                and not CannotUnloadAppDomainException
-                and not InvalidProgramException
-                and not ThreadAbortException;
 
     public void Dispose()
         => (innerHost as IDisposable)?.Dispose();

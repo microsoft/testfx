@@ -1,4 +1,7 @@
 #nullable enable
+Microsoft.Testing.Platform.Helpers.NonFatalExceptionHelper
+static Microsoft.Testing.Platform.Helpers.NonFatalExceptionHelper.IsNonFatalException(System.Exception! exception) -> bool
+static Microsoft.Testing.Platform.Helpers.NonFatalExceptionHelper.IsNonFatalForBuilder(System.Exception! exception) -> bool
 Microsoft.Testing.Platform.Hosts.ProgramStatusHost
 Microsoft.Testing.Platform.Hosts.ProgramStatusHost.ProgramStatusHost(Microsoft.Testing.Platform.Hosts.IHost! innerHost, System.Action<string!>! reportStatus, Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource! cancellationSource, System.Func<bool>! wasUserCancellationRequested, bool isHotReloadEnabled, System.IServiceProvider! serviceProvider) -> void
 Microsoft.Testing.Platform.Hosts.ProgramStatusHost.ProgramStatusHost(Microsoft.Testing.Platform.Hosts.IHost! innerHost, System.Action<string!>! reportStatus, Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource! cancellationSource, System.Func<bool>! wasUserCancellationRequested, bool isHotReloadEnabled, System.IServiceProvider! serviceProvider, System.Action? statusLockContentionObserver) -> void
