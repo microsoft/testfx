@@ -1071,6 +1071,7 @@ public sealed class CtrfReportMergerTests
             ["extra"] = new JsonObject { ["mtpAttemptId"] = "attempt-3" },
         };
         var skipped = new JsonObject { ["testId"] = "case", ["name"] = "Case", ["status"] = "skipped", ["duration"] = 4, ["extra"] = new JsonObject() };
+        var earlierPass = new JsonObject { ["testId"] = "case", ["name"] = "Case", ["status"] = "passed", ["duration"] = 8 };
         var final = new JsonObject { ["testId"] = "case", ["name"] = "Case", ["status"] = "passed", ["duration"] = 6 };
 
         var tests = (JsonArray)JsonNode.Parse(CtrfReportMerger.Merge(
@@ -1079,6 +1080,7 @@ public sealed class CtrfReportMergerTests
                 BuildReport(testEntries: [unknownStatus]),
                 BuildReport(testEntries: [pending]),
                 BuildReport(testEntries: [skipped]),
+                BuildReport(testEntries: [earlierPass]),
                 BuildReport(testEntries: [final]),
             ],
             CtrfMergeMode.CollapseRetryAttempts))!["results"]!["tests"]!;
@@ -1106,7 +1108,8 @@ public sealed class CtrfReportMergerTests
               },
               { "attempt": 2, "status": "other", "duration": 2 },
               { "attempt": 3, "status": "pending", "attemptId": "attempt-3", "duration": 3, "extra": { "mtpAttemptId": "attempt-3", "rawStatus": "inconclusive" } },
-              { "attempt": 4, "status": "skipped", "duration": 4 }
+              { "attempt": 4, "status": "skipped", "duration": 4 },
+              { "attempt": 5, "status": "passed", "duration": 8 }
             ]
             """)!;
         JsonNode test = tests[0]!;
@@ -1115,7 +1118,7 @@ public sealed class CtrfReportMergerTests
             $"Unexpected retry attempts: {test["retryAttempts"]?.ToJsonString()}");
         Assert.AreEqual("passed", (string?)test["status"]);
         Assert.AreEqual(6, (long)test["duration"]!);
-        Assert.AreEqual(4, (long)test["retries"]!);
+        Assert.AreEqual(5, (long)test["retries"]!);
         Assert.IsTrue((bool)test["flaky"]!);
     }
 
@@ -1140,19 +1143,28 @@ public sealed class CtrfReportMergerTests
             ["duration"] = 1,
             ["extra"] = new JsonObject { ["uid"] = "uid-b" },
         };
+        var unrelatedFailure = (JsonObject)passing.DeepClone();
+        unrelatedFailure["testId"] = "different";
+        unrelatedFailure["status"] = "failed";
 
         JsonNode results = JsonNode.Parse(CtrfReportMerger.Merge(
-            [BuildReport(testEntries: [failing]), BuildReport(testEntries: [passing])],
+            [BuildReport(testEntries: [failing]), BuildReport(testEntries: [passing]), BuildReport(testEntries: [unrelatedFailure])],
             CtrfMergeMode.CollapseRetryAttempts))!["results"]!;
 
         var tests = (JsonArray)results["tests"]!;
-        Assert.HasCount(1, tests);
-        Assert.AreEqual("New name", (string?)tests[0]!["name"]);
-        Assert.AreEqual("legacy-b", (string?)tests[0]!["id"]);
-        Assert.AreEqual(1, (long)tests[0]!["retries"]!);
+        Assert.HasCount(2, tests);
+        JsonNode collapsed = Assert.ContainsSingle(test => (string?)test!["testId"] == "stable", tests)!;
+        Assert.AreEqual("New name", (string?)collapsed["name"]);
+        Assert.AreEqual("legacy-b", (string?)collapsed["id"]);
+        Assert.AreEqual("passed", (string?)collapsed["status"]);
+        Assert.AreEqual(1, (long)collapsed["retries"]!);
         Assert.IsTrue(JsonNode.DeepEquals(
             JsonNode.Parse("""[ { "attempt": 1, "status": "failed", "duration": 1, "extra": { "uid": "uid-a" } } ]"""),
-            tests[0]!["retryAttempts"]));
+            collapsed["retryAttempts"]));
+        var separate = (JsonObject)Assert.ContainsSingle(test => (string?)test!["testId"] == "different", tests)!;
+        Assert.AreEqual("legacy-b", (string?)separate["id"]);
+        Assert.AreEqual("failed", (string?)separate["status"]);
+        Assert.IsFalse(separate.ContainsKey("retryAttempts"));
         Assert.AreEqual(1, (long)results["summary"]!["flaky"]!);
     }
 
@@ -1169,14 +1181,14 @@ public sealed class CtrfReportMergerTests
 
         JsonNode summary = JsonNode.Parse(CtrfReportMerger.Merge(
             [
-                WithSummaryBounds(1800, 1900),
-                WithSummaryBounds(1500.7, "late"),
-                WithSummaryBounds("1400", "2600"),
-                WithSummaryBounds(1600, 2500.9),
+                WithSummaryBounds(1_767_225_601_800L, 1_767_225_601_900L),
+                WithSummaryBounds(1_767_225_601_500.7, "late"),
+                WithSummaryBounds("1767225601400", "1767225602600"),
+                WithSummaryBounds(1_767_225_601_600L, 1_767_225_602_500.9),
             ]))!["results"]!["summary"]!;
 
-        Assert.AreEqual(1500, (long)summary["start"]!);
-        Assert.AreEqual(2500, (long)summary["stop"]!);
+        Assert.AreEqual(1_767_225_601_500L, (long)summary["start"]!);
+        Assert.AreEqual(1_767_225_602_500L, (long)summary["stop"]!);
         Assert.AreEqual(1000, (long)summary["duration"]!);
     }
 

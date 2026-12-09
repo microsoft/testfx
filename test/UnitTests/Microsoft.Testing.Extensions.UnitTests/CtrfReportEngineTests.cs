@@ -751,18 +751,21 @@ public class CtrfReportEngineTests
             Captured("n1", "Pending", "pending"),
             Captured("n2", "Pending too", "pending"),
             Captured("o1", "Other", "other"),
+            Captured("o2", "Other 2", "other"),
+            Captured("o3", "Other 3", "other"),
+            Captured("o4", "Other 4", "other"),
         ];
 
         await engine.GenerateReportAsync(tests);
 
         using var document = JsonDocument.Parse(memoryStream.GetUtf8Content());
         JsonElement summary = document.RootElement.GetProperty("results").GetProperty("summary");
-        Assert.AreEqual(8, summary.GetProperty("tests").GetInt32());
+        Assert.AreEqual(11, summary.GetProperty("tests").GetInt32());
         Assert.AreEqual(1, summary.GetProperty("passed").GetInt32());
         Assert.AreEqual(3, summary.GetProperty("failed").GetInt32(), "errored + timedOut + failed all map to CTRF 'failed'.");
         Assert.AreEqual(1, summary.GetProperty("skipped").GetInt32());
         Assert.AreEqual(2, summary.GetProperty("pending").GetInt32());
-        Assert.AreEqual(1, summary.GetProperty("other").GetInt32());
+        Assert.AreEqual(4, summary.GetProperty("other").GetInt32());
         Assert.AreEqual(0, summary.GetProperty("flaky").GetInt32());
     }
 
