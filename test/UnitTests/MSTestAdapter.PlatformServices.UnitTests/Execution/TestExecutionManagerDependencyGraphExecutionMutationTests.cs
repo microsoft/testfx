@@ -68,17 +68,58 @@ public sealed class TestExecutionManagerDependencyGraphExecutionMutationTests : 
         second.Dependencies = [new TestDependencyInfo(typeof(FixtureA).FullName, "A", proceedOnFailure: false)];
 
         var manager = new TestExecutionManager(workerBody => workerBody());
+        MSTestTelemetryDataCollector? previousCollector = MSTestTelemetryDataCollector.Current;
+        var collector = new MSTestTelemetryDataCollector();
+        MSTestTelemetryDataCollector.Current = collector;
 
-        await RunAsync(manager, [first, second], CreateSequentialRunSettings(), new TestRunCancellationToken());
+        try
+        {
+            await RunAsync(manager, [first, second], CreateSequentialRunSettings(), new TestRunCancellationToken());
 
-        string firstName = first.TestMethod.FullyQualifiedName;
-        string secondName = second.TestMethod.FullyQualifiedName;
-        string[] errors = [.. _messageLogger.Messages.Where(message => message.Level == MessageLevel.Error).Select(message => message.Message)];
-        errors.Should().ContainSingle().Which.Should().BeOneOf(DescribeCycle(firstName, secondName), DescribeCycle(secondName, firstName));
+            string firstName = first.TestMethod.FullyQualifiedName;
+            string secondName = second.TestMethod.FullyQualifiedName;
+            string[] errors = [.. _messageLogger.Messages.Where(message => message.Level == MessageLevel.Error).Select(message => message.Message)];
+            errors.Should().ContainSingle().Which.Should().BeOneOf(DescribeCycle(firstName, secondName), DescribeCycle(secondName, firstName));
 
-        _recorder.Events.Should().Equal("start:A", "result:A:Failed", "start:B", "result:B:Failed");
-        _recorder.Starts.Should().OnlyContain(start => start.SupportsExecutionActivityLease, "tests that are reported without running still participate in the execution activity lease");
-        _recorder.Results.Should().OnlyContain(result => result.Failure is InvalidOperationException && result.Failure.Message == errors[0]);
+            _recorder.Events.Should().Equal("start:A", "result:A:Failed", "start:B", "result:B:Failed");
+            _recorder.Starts.Should().OnlyContain(start => start.SupportsExecutionActivityLease, "tests that are reported without running still participate in the execution activity lease");
+            _recorder.Results.Should().OnlyContain(result => result.Failure is InvalidOperationException && result.Failure.Message == errors[0]);
+
+            Dictionary<string, object> metrics = collector.BuildExecutionMetrics([], [], includeDiscoveryPayload: false);
+            metrics["mstest.execution.tests_executed"].Should().Be(0d);
+            metrics["mstest.execution.results"].Should().Be(2d);
+            metrics["mstest.execution.outcomes"].Should().Be("""{"failed":2}""");
+        }
+        finally
+        {
+            MSTestTelemetryDataCollector.Current = previousCollector;
+        }
+    }
+
+    public async Task RunTests_FailedPrerequisiteAndSkippedDependent_AreBothReportedButOnlyOneExecuted()
+    {
+        UnitTestElement prerequisite = CreateElement(typeof(FixtureA), "Fail");
+        UnitTestElement dependent = CreateElement(typeof(FixtureB), "B");
+        dependent.Dependencies = [new TestDependencyInfo(typeof(FixtureA).FullName, "Fail", proceedOnFailure: false)];
+
+        var manager = new TestExecutionManager(workerBody => workerBody());
+        MSTestTelemetryDataCollector? previousCollector = MSTestTelemetryDataCollector.Current;
+        var collector = new MSTestTelemetryDataCollector();
+        MSTestTelemetryDataCollector.Current = collector;
+
+        try
+        {
+            await RunAsync(manager, [prerequisite, dependent], CreateSequentialRunSettings(), new TestRunCancellationToken());
+
+            Dictionary<string, object> metrics = collector.BuildExecutionMetrics([], [], includeDiscoveryPayload: false);
+            metrics["mstest.execution.tests_executed"].Should().Be(1d);
+            metrics["mstest.execution.results"].Should().Be(2d);
+            metrics["mstest.execution.outcomes"].Should().Be("""{"failed":1,"ignored":1}""");
+        }
+        finally
+        {
+            MSTestTelemetryDataCollector.Current = previousCollector;
+        }
     }
 
     public async Task RunTests_CancelledRightAfterTheCycleIsReported_DoesNotReportTheBrokenTests()
@@ -556,6 +597,10 @@ public sealed class TestExecutionManagerDependencyGraphExecutionMutationTests : 
         public void A()
         {
         }
+
+        [TestMethod]
+        public void Fail()
+            => throw new InvalidOperationException("prerequisite failed");
     }
 
     [FixtureTestClass]

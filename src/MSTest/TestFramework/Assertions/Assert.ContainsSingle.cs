@@ -214,6 +214,7 @@ public sealed partial class Assert
         structured.WithEvidence(evidence);
         structured.WithExpectedAndActual("1", actualCount.ToString(CultureInfo.CurrentCulture));
         structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.ContainsSingle", predicateExpression, collectionExpression, "<predicate>", "<collection>"));
+        TelemetryCollector.SetCurrentAssertion("Assert.ContainsSingle");
         ReportAssertFailed(structured);
     }
 }

@@ -285,7 +285,7 @@ internal class AssemblyEnumerator
 #if !WINDOWS_UWP
             if (isDataDriven)
             {
-                Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.Current?.TrackDataDrivenTest(tempListOfTests.Count, allAttributes);
+                Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.Current?.TrackDataDrivenTest(globalTestCaseIndex, allAttributes);
             }
 #endif
 

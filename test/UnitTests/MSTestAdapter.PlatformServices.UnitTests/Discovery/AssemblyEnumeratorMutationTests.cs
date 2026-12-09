@@ -129,6 +129,34 @@ public sealed class AssemblyEnumeratorMutationTests : TestContainer
         test.TestCategory.Should().Equal("row", "method");
     }
 
+    public void EnumerateAssemblyCountsOnlyActualRowsForAnEmptyInconclusiveDataSource()
+    {
+        MSTestSettings.Reset();
+        MSTestSettings.PopulateSettings(
+            "<RunSettings><MSTest><ConsiderEmptyDataSourceAsInconclusive>true</ConsiderEmptyDataSourceAsInconclusive></MSTest></RunSettings>",
+            logger: null,
+            configuration: null);
+        MSTestTelemetryDataCollector? previousCollector = MSTestTelemetryDataCollector.Current;
+        var collector = new MSTestTelemetryDataCollector();
+        MSTestTelemetryDataCollector.Current = collector;
+
+        try
+        {
+            AssemblyEnumerationResult result = Discover(nameof(Sample.EmptyDataSource));
+
+            result.TestElements.Should().ContainSingle();
+            Dictionary<string, object> metrics = collector.BuildDiscoveryMetrics();
+            metrics["mstest.data_driven.tests"].Should().Be(1d);
+            metrics["mstest.data_driven.rows_total"].Should().Be(0d);
+            metrics["mstest.data_driven.rows_buckets"].Should().Be("""{"0":1}""");
+        }
+        finally
+        {
+            MSTestTelemetryDataCollector.Current = previousCollector;
+            MSTestSettings.Reset();
+        }
+    }
+
     private static AssemblyEnumerationResult Discover(string method, bool clearCategories = false)
         => new SampleAssemblyEnumerator(method, clearCategories).EnumerateAssembly(Source, false, false, [typeof(Sample)], null);
 
@@ -212,6 +240,12 @@ public sealed class AssemblyEnumeratorMutationTests : TestContainer
         [TestCategory("method")]
         [Rows("rowCategories")]
         public void RowCategories(int number)
+        {
+        }
+
+        [TestMethod]
+        [Rows("empty")]
+        public void EmptyDataSource()
         {
         }
     }

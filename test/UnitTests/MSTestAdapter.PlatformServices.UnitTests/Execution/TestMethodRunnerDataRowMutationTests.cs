@@ -48,6 +48,43 @@ public sealed class TestMethodRunnerDataRowMutationTests : TestContainer
         results.Select(r => r.DisplayName).Should().Equal("NoArgs (Data Row 0)", "NoArgs (Data Row 1)");
     }
 
+    public async Task ExecuteAsync_CountsDataDrivenShapeOnlyOnTheFirstAttempt()
+    {
+        MSTestTelemetryDataCollector? previousCollector = MSTestTelemetryDataCollector.Current;
+        var collector = new MSTestTelemetryDataCollector();
+        MSTestTelemetryDataCollector.Current = collector;
+
+        try
+        {
+            MethodInfo methodInfo = typeof(DataRowSubject).GetMethod(nameof(DataRowSubject.WithRows))!;
+            _testablePlatformServiceProvider.MockReflectionOperations
+                .Setup(reflection => reflection.GetCustomAttributes(methodInfo))
+                .Returns([new DataRowAttribute(1), new DataRowAttribute(2), new DataRowAttribute(3)]);
+
+            var testMethodInfo = new TestMethodInfo(methodInfo, _testClassInfo)
+            {
+                Executor = new DelegateExecutor(_ => Passed()),
+            };
+            var testMethod = new TestMethod(nameof(DataRowSubject.WithRows), typeof(DataRowSubject).FullName!, "dummyAssemblyName", displayName: null);
+            var testContext = new TestContextImplementation(testMethod, null, new Dictionary<string, object?>(), null, null);
+            var runner = new TestMethodRunner(testMethodInfo, testMethod, testContext);
+
+            await runner.ExecuteAsync(null, null, null, null);
+            await runner.ExecuteAsync(null, null, null, null);
+
+            testContext.Context.TestRunCount.Should().Be(2);
+            Dictionary<string, object> metrics = collector.BuildDiscoveryMetrics();
+            metrics["mstest.data_driven.tests"].Should().Be(1d);
+            metrics["mstest.data_driven.rows_total"].Should().Be(3d);
+            metrics["mstest.data_driven.rows_buckets"].Should().Be("""{"2-5":1}""");
+            metrics["mstest.data_driven.source_kinds"].Should().Be("""{"DataRow":3}""");
+        }
+        finally
+        {
+            MSTestTelemetryDataCollector.Current = previousCollector;
+        }
+    }
+
     public async Task LegacyDataSource_ReportsTheSameDurationForEveryResultOfARow()
     {
         SetupLegacyRows(rowCount: 1);
@@ -252,6 +289,10 @@ public sealed class TestMethodRunnerDataRowMutationTests : TestContainer
     public sealed class DataRowSubject
     {
         public void NoArgs()
+        {
+        }
+
+        public void WithRows(int value)
         {
         }
     }

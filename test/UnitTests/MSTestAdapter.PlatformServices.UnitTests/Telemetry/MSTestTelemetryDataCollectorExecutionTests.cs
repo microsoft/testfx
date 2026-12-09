@@ -43,11 +43,15 @@ public sealed class MSTestTelemetryDataCollectorExecutionTests : TestContainer
     {
         var collector = new MSTestTelemetryDataCollector();
 
+        collector.TrackTestExecution();
         collector.TrackTestResults([new TestResult { Outcome = UnitTestOutcome.Passed }]);
+        collector.TrackTestExecution();
         collector.TrackTestResults([new TestResult { Outcome = UnitTestOutcome.Inconclusive }]);
+        collector.TrackTestExecution();
         collector.TrackTestResults([new TestResult { Outcome = UnitTestOutcome.Timeout }]);
 
         // Retried twice then passed: superseded attempts must not count as outcomes.
+        collector.TrackTestExecution();
         collector.TrackTestResults([
             new TestResult { Outcome = UnitTestOutcome.Failed, RetryAttemptNumber = 1, IsSupersededRetryAttempt = true },
             new TestResult { Outcome = UnitTestOutcome.Failed, RetryAttemptNumber = 2, IsSupersededRetryAttempt = true },
@@ -55,6 +59,7 @@ public sealed class MSTestTelemetryDataCollectorExecutionTests : TestContainer
         ]);
 
         // Retried once and still failed.
+        collector.TrackTestExecution();
         collector.TrackTestResults([
             new TestResult { Outcome = UnitTestOutcome.Failed, RetryAttemptNumber = 1, IsSupersededRetryAttempt = true },
             new TestResult { Outcome = UnitTestOutcome.Failed, RetryAttemptNumber = 2 },
@@ -68,6 +73,19 @@ public sealed class MSTestTelemetryDataCollectorExecutionTests : TestContainer
         metrics["mstest.retry.tests_retried"].Should().Be(2d);
         metrics["mstest.retry.tests_passed_after_retry"].Should().Be(1d);
         metrics["mstest.retry.extra_attempts"].Should().Be(3d);
+    }
+
+    public void TrackTestResults_CountsReportedResultsWithoutCountingExecution()
+    {
+        var collector = new MSTestTelemetryDataCollector();
+
+        collector.TrackTestResults([new TestResult { Outcome = UnitTestOutcome.Ignored }]);
+
+        Dictionary<string, object> metrics = collector.BuildExecutionMetrics([], [], includeDiscoveryPayload: false);
+
+        metrics["mstest.execution.tests_executed"].Should().Be(0d);
+        metrics["mstest.execution.results"].Should().Be(1d);
+        metrics["mstest.execution.outcomes"].Should().Be("""{"ignored":1}""");
     }
 
     public void TrackFixtureFailure_SeparatesTimeoutsFromFailures()

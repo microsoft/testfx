@@ -232,6 +232,58 @@ public sealed class TestMethodInfoLifecycleMutationTests : TestContainer
             because: "the failure of the first initialize method must not be replaced by the outcome of the next one");
     }
 
+#if !WINDOWS_UWP && !WIN_UI
+    public async Task InvokeAsyncRecordsGlobalInitializeFailuresInTestInitializeTelemetry()
+    {
+        using var harness = new LifecycleHarness();
+        var collector = new MSTestTelemetryDataCollector();
+        MSTestTelemetryDataCollector? previousCollector = MSTestTelemetryDataCollector.Current;
+
+        try
+        {
+            MSTestTelemetryDataCollector.Current = collector;
+            harness.AssemblyInfo.GlobalTestInitializations.Add((harness.FixtureMethod(nameof(LifecycleFixture.GlobalInitFailure)), null));
+
+            TestResult result = await harness.Subject.InvokeAsync(null);
+
+            result.Outcome.Should().Be(UnitTestOutcome.Failed);
+            harness.Calls.Should().Equal(nameof(LifecycleFixture.GlobalInitFailure));
+            collector.BuildExecutionMetrics([], [], includeDiscoveryPayload: false)["mstest.execution.fixture_failures"]
+                .Should().Be("""{"test_initialize_failed":1}""");
+        }
+        finally
+        {
+            MSTestTelemetryDataCollector.Current = previousCollector;
+        }
+    }
+
+    public async Task InvokeAsyncRecordsGlobalInitializeTimeoutsInTestInitializeTelemetry()
+    {
+        using var harness = new LifecycleHarness();
+        var collector = new MSTestTelemetryDataCollector();
+        MSTestTelemetryDataCollector? previousCollector = MSTestTelemetryDataCollector.Current;
+
+        try
+        {
+            MSTestTelemetryDataCollector.Current = collector;
+            harness.AssemblyInfo.GlobalTestInitializations.Add((
+                harness.FixtureMethod(nameof(LifecycleFixture.GlobalInitFailure)),
+                CreateImmediateCooperativeTimeout()));
+
+            TestResult result = await harness.Subject.InvokeAsync(null);
+
+            result.Outcome.Should().Be(UnitTestOutcome.Timeout);
+            harness.Calls.Should().BeEmpty(because: "a zero timeout expires before the global initialize method can start");
+            collector.BuildExecutionMetrics([], [], includeDiscoveryPayload: false)["mstest.execution.fixture_failures"]
+                .Should().Be("""{"test_initialize_timeout":1}""");
+        }
+        finally
+        {
+            MSTestTelemetryDataCollector.Current = previousCollector;
+        }
+    }
+#endif
+
     public async Task InvokeInitializeMethodAsyncAppliesTheConfiguredInitializeTimeout()
     {
         using var harness = new LifecycleHarness();
@@ -502,6 +554,14 @@ public sealed class TestMethodInfoLifecycleMutationTests : TestContainer
 
         public static void GlobalCleanup(TestContext context)
             => ((List<string>)context.Properties["calls"]!).Add(nameof(GlobalCleanup));
+
+#if !WINDOWS_UWP && !WIN_UI
+        public static void GlobalInitFailure(TestContext context)
+        {
+            ((List<string>)context.Properties["calls"]!).Add(nameof(GlobalInitFailure));
+            throw new InvalidOperationException("global initialize failed");
+        }
+#endif
 
         public void Init() => Run(nameof(Init));
 

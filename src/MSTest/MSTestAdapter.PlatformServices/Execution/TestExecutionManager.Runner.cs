@@ -22,6 +22,9 @@ internal partial class TestExecutionManager
         }
 
         _testRunCancellationToken?.ThrowIfCancellationRequested();
+#if !WINDOWS_UWP
+        MSTestTelemetryDataCollector.Current?.TrackTestResults(unitTestResults);
+#endif
         testResultRecorder.PrepareResults(test, unitTestResults);
         foreach (TestTools.UnitTesting.TestResult unitTestResult in unitTestResults)
         {
@@ -153,7 +156,7 @@ internal partial class TestExecutionManager
 
             dependencyCoordinator?.RecordOutcome(currentTest, AllPassed(unitTestResult));
 #if !WINDOWS_UWP
-            MSTestTelemetryDataCollector.Current?.TrackTestResults(unitTestResult);
+            MSTestTelemetryDataCollector.Current?.TrackTestExecution();
 #endif
 
             if (MSTestSettings.CurrentSettings.RecycleOnUnresponsiveTest && unitTestResult.Any(static r => r.IsUnresponsive))

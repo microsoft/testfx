@@ -100,7 +100,7 @@ internal sealed partial class TestMethodRunner
         }
 
 #if !WINDOWS_UWP
-        if (hasTestDataSource)
+        if (hasTestDataSource && _testContext.Context.TestRunCount == 1)
         {
             MSTestTelemetryDataCollector.Current?.TrackDataDrivenTest(rowCount, attributes);
         }

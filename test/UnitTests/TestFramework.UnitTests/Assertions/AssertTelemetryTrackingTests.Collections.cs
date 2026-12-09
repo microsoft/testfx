@@ -3,6 +3,7 @@
 
 using System.Collections;
 
+using AwesomeAssertions;
 using AwesomeAssertions.Execution;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -174,6 +175,24 @@ public sealed partial class AssertTelemetryTrackingTests
         Func<object?, bool> nonGenericPredicate = static x => x is int;
         AssertTracked("Assert.ContainsOnly", () => Assert.ContainsOnly(predicate, items));
         AssertTracked("Assert.ContainsOnly", () => Assert.ContainsOnly(nonGenericPredicate, nonGenericItems));
+    }
+
+    public void ContainsOnly_FailedPredicateWithPassingNestedAssertion_TracksFailureToContainsOnly()
+    {
+        _ = TelemetryCollector.DrainAssertionFailureCounts();
+
+        Action assertion = () => Assert.ContainsOnly<int>(
+            _ =>
+            {
+                Assert.IsTrue(true);
+                return false;
+            },
+            [1]);
+
+        assertion.Should().Throw<AssertFailedException>();
+
+        Dictionary<string, long> failures = TelemetryCollector.DrainAssertionFailureCounts();
+        failures.Should().BeEquivalentTo(new Dictionary<string, long> { ["Assert.ContainsOnly"] = 1 }, "actual failure keys: {0}", string.Join(", ", failures.Keys));
     }
 
     public void ContainsSingle_IsTracked()

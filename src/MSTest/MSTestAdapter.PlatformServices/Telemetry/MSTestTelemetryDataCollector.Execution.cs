@@ -37,14 +37,11 @@ internal sealed partial class MSTestTelemetryDataCollector
     private AssemblyParallelizationInfo? _assemblyParallelization;
 
     /// <summary>
-    /// Records the results produced by one executed test (one test element, possibly a folded data-driven
-    /// test producing several results). Superseded retry attempts are excluded from outcome counts.
+    /// Records the results reported for one test element. Superseded retry attempts are excluded from outcome counts.
     /// </summary>
     /// <param name="results">The results returned by the test runner.</param>
     internal void TrackTestResults(TestResult[] results)
     {
-        Interlocked.Increment(ref _testsExecuted);
-
         bool retried = false;
         bool allFinalPassed = results.Length > 0;
         int maxAttempt = 1;
@@ -88,6 +85,12 @@ internal sealed partial class MSTestTelemetryDataCollector
     }
 
     /// <summary>
+    /// Records a test element that was actually executed, separately from results reported for skipped tests.
+    /// </summary>
+    internal void TrackTestExecution()
+        => Interlocked.Increment(ref _testsExecuted);
+
+    /// <summary>
     /// Records that a fixture (assembly/class/test initialize or cleanup) failed or timed out.
     /// </summary>
     /// <param name="fixtureKind">One of the <c>*Fixture</c> constants.</param>
@@ -119,12 +122,9 @@ internal sealed partial class MSTestTelemetryDataCollector
 
         Increment(_dataDrivenRowBuckets, GetRowBucket(rowCount));
 
-        foreach (Attribute attribute in attributes)
+        foreach (Attribute attribute in attributes.Where(static a => a is ITestDataSource))
         {
-            if (attribute is ITestDataSource)
-            {
-                Increment(_dataSourceKinds, GetDataSourceKind(attribute));
-            }
+            Increment(_dataSourceKinds, GetDataSourceKind(attribute));
         }
     }
 
@@ -161,7 +161,7 @@ internal sealed partial class MSTestTelemetryDataCollector
     {
         if (attribute is DynamicDataAttribute dynamicData)
         {
-            return "DynamicData." + dynamicData.SourceType.ToString();
+            return "DynamicData." + dynamicData.SourceType;
         }
 
         Type attributeType = attribute.GetType();
@@ -182,10 +182,11 @@ internal sealed partial class MSTestTelemetryDataCollector
     private void AddExecutionCounterMetrics(Dictionary<string, object> metrics)
     {
         long testsExecuted = Interlocked.Read(ref _testsExecuted);
-        if (testsExecuted > 0)
+        long testResults = Interlocked.Read(ref _testResults);
+        if (testsExecuted > 0 || testResults > 0)
         {
             metrics["mstest.execution.tests_executed"] = (double)testsExecuted;
-            metrics["mstest.execution.results"] = (double)Interlocked.Read(ref _testResults);
+            metrics["mstest.execution.results"] = (double)testResults;
             if (!_outcomeCounts.IsEmpty)
             {
                 metrics["mstest.execution.outcomes"] = SerializeDictionary(_outcomeCounts);

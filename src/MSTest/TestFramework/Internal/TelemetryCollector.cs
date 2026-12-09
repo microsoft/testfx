@@ -115,7 +115,7 @@ internal static class TelemetryCollector
             StrongBox<long> counter = counts.GetOrAdd(key, static _ => new StrongBox<long>());
             Interlocked.Increment(ref counter.Value);
         }
-        catch
+        catch (Exception)
         {
             // Telemetry must never affect test outcomes.
         }
