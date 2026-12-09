@@ -358,7 +358,7 @@ public sealed class AzureDevOpsHistoryClientTests
     public async Task GetResultsAsync_NonTransientStatusFailsWithoutRetry(int status, string reason)
     {
         ScriptedHandler handler = new(
-            () => Response((HttpStatusCode)status, string.Empty),
+            () => new HttpResponseMessage((HttpStatusCode)status) { ReasonPhrase = reason, Content = new StringContent(string.Empty) },
             () => Response(HttpStatusCode.OK, """{"value":[]}"""));
         using HttpClient http = new(handler);
         TestTask task = new();
