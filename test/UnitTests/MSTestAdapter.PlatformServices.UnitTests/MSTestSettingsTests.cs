@@ -1557,6 +1557,48 @@ public class MSTestSettingsTests : TestContainer
         adapterSettings.GlobalTestCleanupTimeout.Should().Be(250);
     }
 
+    public void TimeoutGracePeriodAndRecycle_DefaultToDisabled()
+    {
+        var settings = new MSTestSettings();
+
+        settings.TestTimeoutGracePeriod.Should().Be(0);
+        settings.RecycleOnUnresponsiveTest.Should().BeFalse();
+    }
+
+    public void RunSettings_WithTimeoutGracePeriodAndRecycle_ValuesAreSetCorrectly()
+    {
+        string runSettingsXml =
+            """
+            <RunSettings>
+                <MSTestV2>
+                    <TestTimeoutGracePeriod>750</TestTimeoutGracePeriod>
+                    <RecycleOnUnresponsiveTest>true</RecycleOnUnresponsiveTest>
+                </MSTestV2>
+            </RunSettings>
+            """;
+
+        MSTestSettings adapterSettings = MSTestSettings.GetSettings(runSettingsXml, MSTestSettings.SettingsNameAlias, _mockMessageLogger.Object.ToAdapterMessageLogger())!;
+
+        adapterSettings.TestTimeoutGracePeriod.Should().Be(750);
+        adapterSettings.RecycleOnUnresponsiveTest.Should().BeTrue();
+    }
+
+    public void ConfigJson_WithTimeoutGracePeriodAndRecycle_ValuesAreSetCorrectly()
+    {
+        var settings = new MSTestSettings();
+        MSTestSettings.SetSettingsFromConfig(
+            BuildConfig(new()
+            {
+                { "mstest:timeout:gracePeriod", "500" },
+                { "mstest:timeout:recycleOnUnresponsiveTest", "true" },
+            }),
+            _mockMessageLogger.Object.ToAdapterMessageLogger(),
+            settings);
+
+        settings.TestTimeoutGracePeriod.Should().Be(500);
+        settings.RecycleOnUnresponsiveTest.Should().BeTrue();
+    }
+
     public void GlobalFixtureTimeout_WhenDedicatedKeySet_IsUsedInsteadOfSharedTestKey()
     {
         var settings = new MSTestSettings();

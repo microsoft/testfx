@@ -964,6 +964,12 @@ THREAT_DETECTION_STATUS: reason=invalid_report_exhausted exit=2
 A custom prompt that still asks the model to print or format the legacy marker can make the model
 finish successfully without invoking the command, which produces `invalid_report_exhausted`.
 
+Even with the correct reporting instructions, a detector can exit without recording a verdict.
+The automatic and `/review-tests` workflows allow one retry in that case
+([#12842](https://github.com/microsoft/testfx/issues/12842)). gh-aw gives the second attempt
+explicit missing-report instructions. If neither attempt records a valid verdict, detection still
+reports `parse_error` under the existing safe-output policy.
+
 **Status.** The original mitigation pinned every detector to `gpt-5-mini` in
 [#10729](https://github.com/microsoft/testfx/pull/10729). Detection runs tracked by
 [#10821](https://github.com/microsoft/testfx/issues/10821) showed that the pin was unreliable: it
