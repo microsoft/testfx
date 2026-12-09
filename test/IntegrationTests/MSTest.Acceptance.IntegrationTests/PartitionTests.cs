@@ -565,6 +565,18 @@ public sealed class PartitionTests : AcceptanceTestBase<PartitionTests.TestAsset
             standardOutput = await stdout;
             standardError = await stderr;
             RecordMilestone("process cleanup and output capture completed");
+            TestContext.WriteLine($"""
+                Cancellation requested: {cancel}
+                Parent exit limit: {(cancel ? CanceledParentExitLimit : DrainTimeoutParentExitLimit)}
+                Elapsed: {elapsed.Elapsed}
+                Process states after cleanup: {cleanupProcessStates}
+                Milestones:
+                {string.Join(Environment.NewLine, milestones)}
+                Standard output:
+                {LimitForDiagnostics(standardOutput)}
+                Standard error:
+                {LimitForDiagnostics(standardError)}
+                """);
             child?.Dispose();
             grandchild?.Dispose();
         }
