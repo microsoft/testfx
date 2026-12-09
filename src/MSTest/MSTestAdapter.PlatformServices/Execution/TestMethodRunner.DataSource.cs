@@ -67,6 +67,7 @@ internal sealed partial class TestMethodRunner
             {
                 int rowIndex = 0;
                 var outerContext = (TestContextImplementation)_testContext.Context;
+                TestMethodInfo testMethodInfo = _testMethodInfo;
 
                 foreach (object dataRow in dataRows)
                 {
@@ -74,9 +75,11 @@ internal sealed partial class TestMethodRunner
                     // reason as in TryExecuteFoldedDataDrivenTestsAsync — each row should
                     // start with no accumulated per-test state.
                     TestContextImplementation iterationContext = outerContext.CloneForDataDrivenIteration();
+                    TestMethodInfo iterationTestMethodInfo = testMethodInfo;
+                    bool isUnresponsive = false;
                     try
                     {
-                        TestResult[] testResults = await ExecuteTestWithDataRowAsync(iterationContext, dataRow, rowIndex++).ConfigureAwait(false);
+                        TestResult[] testResults = await ExecuteTestWithDataRowAsync(iterationContext, dataRow, rowIndex++, iterationTestMethodInfo).ConfigureAwait(false);
                         FinalizeIterationAssertionFailureDiagnostics(iterationContext, outerContext, testResults);
 
                         // Sync the clone's outcome with the final (post-cleanup) result before it is
@@ -86,10 +89,15 @@ internal sealed partial class TestMethodRunner
                         iterationContext.SetOutcome(GetAggregateOutcome(testResults));
 
                         results.AddRange(testResults);
-                        if (MSTestSettings.CurrentSettings.RecycleOnUnresponsiveTest
-                            && testResults.Any(static result => result.IsUnresponsive))
+                        isUnresponsive = testResults.Any(static result => result.IsUnresponsive);
+                        if (isUnresponsive)
                         {
-                            break;
+                            if (MSTestSettings.CurrentSettings.RecycleOnUnresponsiveTest)
+                            {
+                                break;
+                            }
+
+                            testMethodInfo = iterationTestMethodInfo.CloneForDataRowAfterUnresponsiveTest();
                         }
                     }
                     finally
@@ -116,8 +124,15 @@ internal sealed partial class TestMethodRunner
         }
     }
 
-    private async Task<TestResult[]> ExecuteTestWithDataSourceAsync(ITestContext executionContext, UTF.ITestDataSource? testDataSource, object?[]? data, bool actualDataAlreadyHandledDuringDiscovery)
+    private async Task<TestResult[]> ExecuteTestWithDataSourceAsync(
+        ITestContext executionContext,
+        UTF.ITestDataSource? testDataSource,
+        object?[]? data,
+        bool actualDataAlreadyHandledDuringDiscovery,
+        TestMethodInfo? testMethodInfo = null)
     {
+        testMethodInfo ??= _testMethodInfo;
+
         string? displayName = StringEx.IsNullOrWhiteSpace(_test.DisplayName)
             ? _test.Name
             : _test.DisplayName;
@@ -169,13 +184,13 @@ internal sealed partial class TestMethodRunner
         }
 
         var stopwatch = Stopwatch.StartNew();
-        _testMethodInfo.SetArguments(data);
+        testMethodInfo.SetArguments(data);
         executionContext.SetTestData(data);
         executionContext.SetDisplayName(displayName);
 
         TestResult[] testResults = ignoreFromTestDataRow is not null
             ? [TestResult.CreateIgnoredResult(ignoreFromTestDataRow)]
-            : await ExecuteTestAsync(executionContext, _testMethodInfo).ConfigureAwait(false);
+            : await ExecuteTestAsync(executionContext, testMethodInfo).ConfigureAwait(false);
 
         stopwatch.Stop();
 
