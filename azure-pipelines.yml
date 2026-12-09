@@ -534,6 +534,10 @@ stages:
 
         - job: WindowsCoverage
           displayName: Windows coverage
+          artifacts:
+            publish:
+              logs: false
+              manifests: true
           dependsOn:
           - DetectChanges
           - Windows
