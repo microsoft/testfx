@@ -758,6 +758,11 @@ def aggregate_results(
         "expectedModules": len(expected),
         "expectedProjects": len({module["project"] for module in expected}),
         "enabledProjects": sum(module["enabled"] for module in manifest["modules"]),
+        "enabledShards": sum(
+            module.get("shardCount", 1)
+            for module in manifest["modules"]
+            if module["enabled"]
+        ),
         "day": day,
         "knownTargetCount": manifest["knownTargetCount"],
         "excludedProjects": manifest.get("excludedProjects", []),
@@ -990,7 +995,7 @@ MONTHLY_STATE_PREFIX = "<!-- mutation-testing-monthly-state: "
 MONTHLY_STATE_SUFFIX = " -->"
 MONTHLY_LABELS = ("type/automation", "type/test-gap")
 MONTHLY_ISSUE_TYPE = "Task"
-HOTSPOTS_PER_MODULE = 3
+HOTSPOTS_PER_MODULE = 10
 
 
 def monthly_title(month: str) -> str:
@@ -1079,6 +1084,9 @@ def merge_monthly_state(
             "complete": bool(summary.get("complete")),
             "expectedModules": summary.get("expectedModules", 0),
             "successfulModules": summary.get("successfulModules", 0),
+            "enabledShards": summary.get(
+                "enabledShards", summary.get("enabledProjects", 0)
+            ),
             "mutationScore": summary.get("mutationScore"),
         }
     )
@@ -1087,19 +1095,72 @@ def merge_monthly_state(
     for module_result in summary.get("modules", []):
         module_id = module_result["id"]
         previous = state["modules"].get(module_id)
-        if previous is not None and (previous["createdAt"], previous["runId"]) > (created_at, run_id):
+        is_latest_status = previous is None or (
+            previous["createdAt"], previous["runId"]
+        ) <= (created_at, run_id)
+        if previous is not None and not is_latest_status and module_result.get("status") != "success":
             continue
-        entry = {
-            "displayName": module_result.get("displayName", module_id),
-            "status": module_result.get("status"),
-            "runId": run_id,
-            "runUrl": run["url"],
-            "createdAt": created_at,
-            "sourceCommit": summary.get("sourceCommit"),
-        }
+
+        entry = dict(previous or {})
+        if is_latest_status:
+            entry.update(
+                {
+                    "displayName": module_result.get("displayName", module_id),
+                    "status": module_result.get("status"),
+                    "runId": run_id,
+                    "runUrl": run["url"],
+                    "createdAt": created_at,
+                }
+            )
+
         if module_result.get("status") == "success":
+            previous_success_run_id = (
+                previous.get("lastSuccessRunId")
+                if previous is not None
+                else None
+            )
+            if previous_success_run_id is None and previous is not None:
+                previous_success_run_id = (
+                    previous["runId"] if previous.get("status") == "success" else None
+                )
+            previous_success_run = next(
+                (
+                    item
+                    for item in state["runs"]
+                    if item["id"] == previous_success_run_id
+                ),
+                None,
+            )
+            previous_success_created_at = (
+                previous.get("lastSuccessCreatedAt")
+                if previous is not None
+                else None
+            )
+            if previous_success_created_at is None and previous_success_run is not None:
+                previous_success_created_at = previous_success_run["createdAt"]
+            if (
+                previous_success_created_at is None
+                and previous is not None
+                and previous.get("status") == "success"
+            ):
+                previous_success_created_at = previous["createdAt"]
+            is_latest_success = (
+                previous is None
+                or not previous.get("counts")
+                or previous_success_created_at is None
+                or (previous_success_created_at, previous_success_run_id or -1)
+                <= (created_at, run_id)
+            )
+            if not is_latest_success:
+                if is_latest_status:
+                    state["modules"][module_id] = entry
+                continue
+
             entry["counts"] = module_result["counts"]
             entry["mutationScore"] = module_result.get("mutationScore")
+            entry["sourceCommit"] = summary.get("sourceCommit")
+            entry["lastSuccessRunId"] = run_id
+            entry["lastSuccessCreatedAt"] = created_at
             report_link = module_result.get("reportLink")
             report_json = (
                 reports_dir / Path(report_link).with_suffix(".json")
@@ -1111,17 +1172,12 @@ def merge_monthly_state(
                 if report_json is not None and report_json.is_file()
                 else []
             )
-        elif previous is not None and "counts" in previous:
-            # Keep the last successful measurement visible alongside the new failure.
-            for key in ("counts", "mutationScore", "hotspots", "sourceCommit"):
-                entry[key] = previous.get(key)
-            entry["lastSuccessRunId"] = previous.get("lastSuccessRunId", previous["runId"])
         state["modules"][module_id] = entry
 
     return state
 
 
-def render_monthly_report(state: dict[str, Any], enabled_projects: int) -> str:
+def render_monthly_report(state: dict[str, Any], enabled_shards: int) -> str:
     modules = state["modules"]
     measured = {
         module_id: entry for module_id, entry in modules.items() if entry.get("counts")
@@ -1160,7 +1216,7 @@ def render_monthly_report(state: dict[str, Any], enabled_projects: int) -> str:
         "",
         "### Summary",
         "",
-        f"- Modules measured this month: **{len(measured)} / {enabled_projects}**",
+        f"- Shards measured this month: **{len(measured)} / {enabled_shards}**",
         f"- Combined mutation score: **{format_score(mutation_score(totals))}** "
         f"(Killed {totals['Killed']}, Timeout {totals['Timeout']}, "
         f"Survived {totals['Survived']}, NoCoverage {totals['NoCoverage']})",
@@ -1316,14 +1372,18 @@ def publish_monthly_report(
             "--search", f'"{title}" in:title', "--json", "number,title,body", "--limit", "10",
         )
         current = next((issue for issue in closed if issue["title"] == title), None)
-        if current is not None:
+        has_newer_open_report = any(issue["title"] > title for issue in reports)
+        if current is not None and not has_newer_open_report:
             gh_run("issue", "reopen", str(current["number"]), "--repo", repository)
 
     state = parse_monthly_state(current["body"] if current else None, month)
     state = merge_monthly_state(state, summary, run, reports_dir)
     body_path.parent.mkdir(parents=True, exist_ok=True)
     body_path.write_text(
-        render_monthly_report(state, int(summary.get("enabledProjects", 0))),
+        render_monthly_report(
+            state,
+            int(summary.get("enabledShards", summary.get("enabledProjects", 0))),
+        ),
         encoding="utf-8",
     )
 
@@ -1334,13 +1394,11 @@ def publish_monthly_report(
             "--body-file", str(body_path), *label_arguments,
         ).strip()
         number = int(url.rstrip("/").rsplit("/", 1)[1])
-        try:
-            set_issue_type(repository, number, MONTHLY_ISSUE_TYPE)
-        except (subprocess.CalledProcessError, KeyError, ValueError) as error:
-            print(f"warning: could not set issue type on #{number}: {error}", file=sys.stderr)
     else:
         number = int(current["number"])
         gh_run("issue", "edit", str(number), "--repo", repository, "--body-file", str(body_path))
+
+    set_issue_type(repository, number, MONTHLY_ISSUE_TYPE)
 
     for issue in reports:
         if issue["title"] < title:

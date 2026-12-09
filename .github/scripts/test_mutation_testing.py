@@ -372,6 +372,7 @@ class MutationTestingTests(unittest.TestCase):
             self.assertEqual((2, 1, 2), (
                 report["expectedModules"], report["expectedProjects"], report["totals"]["Killed"]
             ))
+            self.assertEqual(2, report.get("enabledShards"))
             legacy = root / "full" / "modules" / "client"
             combined = json.loads((legacy / "reports" / "mutation-report.json").read_text())
             self.assertEqual(all_files, list(combined["files"]))
@@ -1444,6 +1445,7 @@ def monthly_summary(day: str, commit: str, modules: list[dict]) -> dict:
         "complete": all(item["status"] == "success" for item in modules),
         "day": day,
         "enabledProjects": 3,
+        "enabledShards": 3,
         "expectedModules": len(modules),
         "successfulModules": sum(item["status"] == "success" for item in modules),
         "sourceCommit": commit,
@@ -1575,7 +1577,7 @@ class MonthlyReportTests(unittest.TestCase):
 
 ### Summary
 
-- Modules measured this month: **1 / 3**
+- Shards measured this month: **1 / 3**
 - Combined mutation score: **75.00%** (Killed 3, Timeout 0, Survived 1, NoCoverage 0)
 - Runs recorded: **1**
 
@@ -1609,6 +1611,114 @@ class MonthlyReportTests(unittest.TestCase):
         self.assertEqual(state, MUTATION_TESTING.parse_monthly_state(body, "2026-12"))
         with self.assertRaisesRegex(ValueError, "another month"):
             MUTATION_TESTING.parse_monthly_state(body, "2027-01")
+
+    def test_hotspots_keep_enough_per_module_for_the_global_top_ten(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            reports = pathlib.Path(directory)
+            modules = [monthly_module("alpha"), monthly_module("beta")]
+            for module_id, scores in (("alpha", range(20, 10, -1)), ("beta", range(10, 0, -1))):
+                report = reports / "modules" / module_id / "reports" / "mutation-report.json"
+                report.parent.mkdir(parents=True)
+                report.write_text(
+                    json.dumps(
+                        {
+                            "projectRoot": "/repo/src/Example",
+                            "files": {
+                                f"File{index:02}.cs": {
+                                    "mutants": [{"status": "Survived"}] * score
+                                }
+                                for index, score in enumerate(scores)
+                            },
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+            state = MUTATION_TESTING.merge_monthly_state(
+                MUTATION_TESTING.parse_monthly_state(None, "2026-12"),
+                monthly_summary("monday", "a" * 40, modules),
+                monthly_run(10, "2026-12-07T05:00:00Z"),
+                reports,
+            )
+
+        body = MUTATION_TESTING.render_monthly_report(state, 3)
+        section = body.split("### Top Survived-Mutant Hotspots\n\n", 1)[1].split(
+            "\n### Run History", 1
+        )[0]
+        rows = [line for line in section.splitlines() if line.startswith("|")]
+        hotspot_rows = rows[2:]
+        self.assertEqual(10, len(hotspot_rows))
+        self.assertTrue(all("| `alpha` |" in row for row in hotspot_rows))
+        self.assertEqual(20, int(hotspot_rows[0].split("|")[3].strip()))
+        self.assertEqual(11, int(hotspot_rows[-1].split("|")[3].strip()))
+
+    def test_sharded_monthly_summary_uses_enabled_shards_as_denominator(self) -> None:
+        summary = monthly_summary(
+            "monday",
+            "a" * 40,
+            [monthly_module("client-1"), monthly_module("client-2")],
+        ) | {"enabledShards": 5}
+        type_result = {
+            "data": {
+                "repository": {
+                    "issue": {"id": "I_7"},
+                    "issueTypes": {"nodes": [{"id": "T_TASK", "name": "Task"}]},
+                }
+            }
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            body_file = pathlib.Path(directory) / "body.md"
+            with patch.object(MUTATION_TESTING, "gh_json", side_effect=[[], [], type_result]), \
+                    patch.object(MUTATION_TESTING, "gh_run", side_effect=[
+                        "https://github.com/microsoft/testfx/issues/7\n", ""
+                    ]):
+                MUTATION_TESTING.publish_monthly_report(
+                    "microsoft/testfx",
+                    summary,
+                    monthly_run(10, "2026-12-07T05:00:00Z"),
+                    pathlib.Path(directory),
+                    body_file,
+                )
+            body = body_file.read_text(encoding="utf-8")
+
+        self.assertIn("- Shards measured this month: **2 / 5**", body)
+        self.assertNotIn("Modules measured this month", body)
+
+    def test_delayed_success_refreshes_measurement_without_replacing_latest_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            reports = pathlib.Path(directory)
+            scenarios = [
+                [
+                    (monthly_run(1, "2026-12-01T05:00:00Z"), "success", 1),
+                    (monthly_run(3, "2026-12-03T05:00:00Z"), "failure", 0),
+                    (monthly_run(2, "2026-12-02T05:00:00Z"), "success", 7),
+                ],
+                [
+                    (monthly_run(3, "2026-12-03T05:00:00Z"), "failure", 0),
+                    (monthly_run(2, "2026-12-02T05:00:00Z"), "success", 7),
+                ],
+            ]
+            for scenario in scenarios:
+                with self.subTest(scenario=[item[0]["id"] for item in scenario]):
+                    state = MUTATION_TESTING.parse_monthly_state(None, "2026-12")
+                    for run, status, killed in scenario:
+                        result = monthly_module(
+                            "alpha",
+                            status=status,
+                            killed=killed,
+                        )
+                        state = MUTATION_TESTING.merge_monthly_state(
+                            state,
+                            monthly_summary(
+                                "monday", "a" * 40, [result]
+                            ),
+                            run,
+                            reports,
+                        )
+
+                    alpha = state["modules"]["alpha"]
+                    self.assertEqual(("failure", 3), (alpha["status"], alpha["runId"]))
+                    self.assertEqual(7, alpha.get("counts", {}).get("Killed"))
+                    self.assertEqual(2, alpha.get("lastSuccessRunId"))
 
     def test_publish_creates_issue_with_type_and_closes_previous_month(self) -> None:
         previous_body = MUTATION_TESTING.render_monthly_report(
@@ -1661,8 +1771,11 @@ class MonthlyReportTests(unittest.TestCase):
             3,
         )
         with tempfile.TemporaryDirectory() as directory, \
-                patch.object(MUTATION_TESTING, "gh_json", return_value=[
-                    {"number": 8, "title": "[mutation-testing] Monthly Report 2026-12", "body": existing}]), \
+                patch.object(MUTATION_TESTING, "gh_json", side_effect=[
+                    [{"number": 8, "title": "[mutation-testing] Monthly Report 2026-12", "body": existing}],
+                    {"data": {"repository": {"issue": {"id": "I_8"}, "issueTypes": {"nodes": [
+                        {"id": "T_TASK", "name": "Task"}]}}}},
+                ]), \
                 patch.object(MUTATION_TESTING, "gh_run", return_value="") as gh_run:
             body_file = pathlib.Path(directory) / "body.md"
             MUTATION_TESTING.publish_monthly_report(
@@ -1676,16 +1789,133 @@ class MonthlyReportTests(unittest.TestCase):
 
         self.assertEqual(["alpha", "beta"], sorted(state["modules"]))
         self.assertEqual([10, 11], [run["id"] for run in state["runs"]])
-        gh_run.assert_called_once_with(
-            "issue", "edit", "8", "--repo", "microsoft/testfx", "--body-file", str(body_file)
+        self.assertEqual(
+            [
+                call("issue", "edit", "8", "--repo", "microsoft/testfx", "--body-file", str(body_file)),
+                call("api", "graphql", "-f", unittest.mock.ANY, "-F", "issue=I_8", "-F", "type=T_TASK"),
+            ],
+            gh_run.call_args_list,
+        )
+
+    def test_publish_updates_closed_historical_issue_without_reopening_it(self) -> None:
+        closed_body = MUTATION_TESTING.render_monthly_report(
+            MUTATION_TESTING.parse_monthly_state(None, "2026-12"), 3
+        )
+        type_result = {
+            "data": {
+                "repository": {
+                    "issue": {"id": "I_8"},
+                    "issueTypes": {"nodes": [{"id": "T_TASK", "name": "Task"}]},
+                }
+            }
+        }
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(MUTATION_TESTING, "gh_json", side_effect=[
+                    [{"number": 9, "title": "[mutation-testing] Monthly Report 2027-01", "body": ""}],
+                    [{"number": 8, "title": "[mutation-testing] Monthly Report 2026-12", "body": closed_body}],
+                    type_result,
+                ]), \
+                patch.object(MUTATION_TESTING, "gh_run", return_value="") as gh_run:
+            body_file = pathlib.Path(directory) / "body.md"
+            number = MUTATION_TESTING.publish_monthly_report(
+                "microsoft/testfx",
+                monthly_summary("monday", "a" * 40, [monthly_module("alpha", killed=1)]),
+                monthly_run(10, "2026-12-01T05:00:00Z"),
+                pathlib.Path(directory),
+                body_file,
+            )
+            updated_body = body_file.read_text(encoding="utf-8")
+
+        self.assertEqual(8, number)
+        self.assertTrue(updated_body.endswith("-->\n"))
+        self.assertEqual(
+            [
+                call("issue", "edit", "8", "--repo", "microsoft/testfx", "--body-file", str(body_file)),
+                call("api", "graphql", "-f", unittest.mock.ANY, "-F", "issue=I_8", "-F", "type=T_TASK"),
+            ],
+            gh_run.call_args_list,
+        )
+
+    def test_publish_retries_issue_type_assignment_after_failure(self) -> None:
+        type_result = {
+            "data": {
+                "repository": {
+                    "issue": {"id": "I_7"},
+                    "issueTypes": {"nodes": [{"id": "T_TASK", "name": "Task"}]},
+                }
+            }
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            body_file = pathlib.Path(directory) / "body.md"
+            with patch.object(MUTATION_TESTING, "gh_json", side_effect=[
+                [],
+                [],
+                type_result,
+            ]), patch.object(MUTATION_TESTING, "gh_run", side_effect=[
+                "https://github.com/microsoft/testfx/issues/7\n",
+                subprocess.CalledProcessError(1, ["gh", "api", "graphql"]),
+            ]) as first_run:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    MUTATION_TESTING.publish_monthly_report(
+                        "microsoft/testfx",
+                        monthly_summary("monday", "a" * 40, [monthly_module("alpha", killed=1)]),
+                        monthly_run(10, "2026-12-01T05:00:00Z"),
+                        pathlib.Path(directory),
+                        body_file,
+                    )
+
+            created_body = body_file.read_text(encoding="utf-8")
+            with patch.object(MUTATION_TESTING, "gh_json", side_effect=[
+                [{
+                    "number": 7,
+                    "title": "[mutation-testing] Monthly Report 2026-12",
+                    "body": created_body,
+                }],
+                type_result,
+            ]), patch.object(MUTATION_TESTING, "gh_run", return_value="") as retry_run:
+                number = MUTATION_TESTING.publish_monthly_report(
+                    "microsoft/testfx",
+                    monthly_summary("monday", "a" * 40, [monthly_module("alpha", killed=1)]),
+                    monthly_run(10, "2026-12-01T05:00:00Z"),
+                    pathlib.Path(directory),
+                    body_file,
+                )
+
+        self.assertEqual(7, number)
+        self.assertEqual(2, len(first_run.call_args_list))
+        self.assertEqual(
+            [
+                call("issue", "edit", "7", "--repo", "microsoft/testfx", "--body-file", str(body_file)),
+                call("api", "graphql", "-f", unittest.mock.ANY, "-F", "issue=I_7", "-F", "type=T_TASK"),
+            ],
+            retry_run.call_args_list,
         )
 
     def test_workflow_feeds_monthly_report_from_main_runs(self) -> None:
         workflow = (
             REPOSITORY_ROOT / ".github" / "workflows" / "mutation-testing.yml"
         ).read_text(encoding="utf-8")
+        workflow_concurrency = workflow.split("concurrency:\n", 1)[1].split(
+            "\njobs:\n", 1
+        )[0]
         job = workflow.split("  monthly-report:\n", 1)[1]
+        job_concurrency = (
+            job.split("    concurrency:\n", 1)[1].split("\n    steps:\n", 1)[0]
+            if "    concurrency:\n" in job
+            else ""
+        )
 
+        self.assertIn(
+            "group: mutation-testing-${{ github.ref }}-${{ inputs.day || 'scheduled' }}",
+            workflow_concurrency,
+        )
+        self.assertIn(
+            "group: mutation-testing-monthly-report-${{ github.ref }}",
+            job_concurrency,
+        )
+        self.assertNotIn("inputs.day", job_concurrency)
+        self.assertIn("cancel-in-progress: false", job_concurrency)
+        self.assertIn("queue: max", job_concurrency)
         self.assertIn("github.ref == 'refs/heads/main'", job)
         self.assertIn("always()", job)
         self.assertIn("issues: write", job)

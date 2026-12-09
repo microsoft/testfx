@@ -304,6 +304,10 @@ jobs:
       actions: read
       contents: read
       issues: write
+    concurrency:
+      group: mutation-testing-monthly-report-${{ github.ref }}
+      cancel-in-progress: false
+      queue: max
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
