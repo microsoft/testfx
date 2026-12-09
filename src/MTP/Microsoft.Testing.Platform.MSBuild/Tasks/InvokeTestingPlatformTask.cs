@@ -35,8 +35,10 @@ public partial class InvokeTestingPlatformTask : Build.Utilities.ToolTask, IDisp
 
 #if NET9_0_OR_GREATER
     private readonly Lock _initLock = new();
+    private readonly Lock _outputLogLock = new();
 #else
     private readonly object _initLock = new();
+    private readonly object _outputLogLock = new();
 #endif
 
     private readonly Architecture _currentProcessArchitecture = RuntimeInformation.ProcessArchitecture;
@@ -47,6 +49,7 @@ public partial class InvokeTestingPlatformTask : Build.Utilities.ToolTask, IDisp
     private bool _receivedRunSummaryInfoRequest;
     private string? _outputFileName;
     private StreamWriter? _outputFileStream;
+    private volatile bool _outputLogClosed;
     private string? _toolCommand;
     private bool _captureOutput;
     private bool _showTestsFailure;
@@ -217,6 +220,12 @@ public partial class InvokeTestingPlatformTask : Build.Utilities.ToolTask, IDisp
 
         try
         {
+            // A request can outlive a timed-out connection. Close publication without waiting for its file I/O.
+            lock (_outputLogLock)
+            {
+                _outputLogClosed = true;
+            }
+
             _outputFileStream?.Dispose();
         }
         catch (Exception ex)

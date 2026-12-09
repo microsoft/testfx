@@ -14,6 +14,7 @@ using ModuleInfoRequest = PlatformMSBuild::Microsoft.Testing.Extensions.MSBuild.
 using ModuleInfoRequestSerializer = PlatformMSBuild::Microsoft.Testing.Extensions.MSBuild.Serializers.ModuleInfoRequestSerializer;
 using RunSummaryInfoRequest = PlatformMSBuild::Microsoft.Testing.Extensions.MSBuild.Serializers.RunSummaryInfoRequest;
 using RunSummaryInfoRequestSerializer = PlatformMSBuild::Microsoft.Testing.Extensions.MSBuild.Serializers.RunSummaryInfoRequestSerializer;
+using Task = System.Threading.Tasks.Task;
 using TaskSystemEnvironment = PlatformMSBuild::Microsoft.Testing.Platform.Helpers.SystemEnvironment;
 
 namespace Microsoft.Testing.Platform.MSBuild.UnitTests;
@@ -693,6 +694,53 @@ public sealed class InvokeTestingPlatformTaskTests
         Assert.IsTrue(otherServer.Disposed);
         Assert.IsFalse(Assert.ContainsSingle(fileSystem.CreatedFiles.Values).CanWrite);
         Assert.Contains("Cannot stop the pipe server.", Assert.ContainsSingle(errors).Message!);
+    }
+
+    [TestMethod]
+    public async Task Execute_LogCreationFinishingAfterConnectionTimeoutReleasesStreamAsync()
+    {
+        using AppHostTaskFixture fixture = new();
+        using ManualResetEventSlim creatingLog = new();
+        using ManualResetEventSlim releaseCreation = new();
+        var rendezvousTimeout = TimeSpan.FromSeconds(30);
+        StubFileSystem fileSystem = new()
+        {
+            OnCreateNew = _ =>
+            {
+                creatingLog.Set();
+#pragma warning disable MSTEST0049 // The worker is released by the test's finally block, even on cancellation.
+                Assert.IsTrue(releaseCreation.Wait(rendezvousTimeout + rendezvousTimeout), "The test did not release log creation.");
+#pragma warning restore MSTEST0049
+            },
+        };
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedLogTask(fixture, fileSystem, out List<BuildErrorEventArgs> errors);
+        const string TimeoutMessage = "The pipe server request loop did not stop before its deadline.";
+        Task? request = null;
+        task.OnSimulatedLaunch = current =>
+        {
+            current.AddConnection(new RecordingDisposable(new InvalidOperationException(TimeoutMessage)));
+            request = Task.Run(() => current.DeliverRequest(new ModuleInfoRequest("framework", "x64", "results")), TestContext.CancellationToken);
+            Assert.IsTrue(creatingLog.Wait(rendezvousTimeout, TestContext.CancellationToken), "The request did not reach log creation.");
+        };
+
+        try
+        {
+            Assert.IsFalse(task.Execute());
+            Assert.Contains(TimeoutMessage, Assert.ContainsSingle(errors).Message!);
+        }
+        finally
+        {
+            releaseCreation.Set();
+            if (request is not null)
+            {
+#pragma warning disable MSTEST0049 // Join the worker even if the test was canceled.
+                await request.WaitAsync(rendezvousTimeout);
+#pragma warning restore MSTEST0049
+            }
+        }
+
+        using MemoryStream output = Assert.ContainsSingle(fileSystem.CreatedFiles.Values);
+        Assert.IsFalse(output.CanWrite, "A log stream created after task teardown must be closed.");
     }
 
     [TestMethod]

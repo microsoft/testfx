@@ -346,11 +346,15 @@ public partial class InvokeTestingPlatformTask
     /// so the task must not overwrite, or write through, a file or link that it did not create.
     /// </summary>
     /// <returns>
-    /// <see langword="false"/> when the log cannot be created. The error has then already been reported and the
-    /// task is marked as failed, because a run whose output cannot be persisted must not report success.
+    /// <see langword="false"/> when teardown has closed the log or creation failed and the task has been marked as failed.
     /// </returns>
     private bool TryInitializeOutputFile(string resultsDirectory)
     {
+        if (_outputLogClosed)
+        {
+            return false;
+        }
+
         try
         {
             _fileSystem.CreateDirectory(resultsDirectory);
@@ -370,9 +374,10 @@ public partial class InvokeTestingPlatformTask
                 output = _fileSystem.CreateNew(outputFileName);
             }
 
+            StreamWriter writer;
             try
             {
-                _outputFileStream = new StreamWriter(output, Encoding.Unicode)
+                writer = new StreamWriter(output, Encoding.Unicode)
                 {
                     AutoFlush = true,
                 };
@@ -384,8 +389,24 @@ public partial class InvokeTestingPlatformTask
                 throw;
             }
 
-            _outputFileName = outputFileName;
-            Log.LogMessage(MessageImportance.Low, $"Initializing output file '{_outputFileName}'");
+            bool published;
+            lock (_outputLogLock)
+            {
+                published = !_outputLogClosed;
+                if (published)
+                {
+                    _outputFileName = outputFileName;
+                    _outputFileStream = writer;
+                }
+            }
+
+            if (!published)
+            {
+                writer.Dispose();
+                return false;
+            }
+
+            Log.LogMessage(MessageImportance.Low, $"Initializing output file '{outputFileName}'");
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
