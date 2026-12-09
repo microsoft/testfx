@@ -1,15 +1,15 @@
 # Perf Improver State
 
 ## Validated Commands
-Last command/help revalidation: 2026-12-07, checkout `32d82f9d62c8c376cff560ac5e68adcefb5d6ef5`.
+Last command/help revalidation: 2026-12-09, checkout `a9cc3581f0a8c7afc077ffae858cd2f6cf014f64`.
 The build commands below are configured entry points, not successful builds in
-the 2026-12-07 run. Earlier execution claims are historical.
+the 2026-12-09 run. Earlier execution claims are historical.
 ```sh
 ./build.sh                              # restore + build (Debug)
 ./build.sh -test                        # build + unit tests
 ./build.sh -pack                        # produce NuGet packages
 ./build.sh -pack -test -integrationTest # full suite (slow)
-# SDK: 12.0.100-alpha.1.26570.125 (current global.json; installed via ./build.sh)
+# SDK: 12.0.100-alpha.1.26571.102 (current global.json; installed via ./build.sh)
 # Note: MSTestAdapter.UnitTests and other net48-targeting tests can't run in Linux env (no .NET Framework SDK)
 ```
 Executed successfully on 2026-12-03:
@@ -56,18 +56,37 @@ Revalidated on 2026-12-07 at checkout
   initialization failure was not retried or worked around. Help/tests alone
   do not validate .NET compilation or establish product performance.
 
+Revalidated on 2026-12-09 at checkout
+`a9cc3581f0a8c7afc077ffae858cd2f6cf014f64`:
+- `./build.sh --help` and both comparator `--help` commands exited 0.
+- `TMPDIR=/tmp/gh-aw/agent python -B .github/scripts/test_compare_benchmark_allocations.py -v`
+  exited 0; 7 tests passed, 0 failures/errors/skips.
+- `TMPDIR=/tmp/gh-aw/agent ./build.sh -c Release --projects test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --disablePipelineSetResult`
+  installed the pinned SDK, then exited 1 in .NET/NuGet first-use initialization
+  before compilation: required runtime directory unavailable. This is a local
+  initialization limitation, not a source regression or performance result.
+  No host-state inspection, configuration changes, alternate SDK or workaround.
+- Current README, nightly/test workflows, benchmark project and contributor
+  formatting command cross-checked. No pack, .NET tests, formatter, benchmark or
+  profiler executed. Python tests/help do not prove .NET build correctness.
+
 ## Task Schedule (last run dates)
-- Task 1 (Discover Commands): 2026-12-07 (current CI/docs cross-check, build/comparator help exit 0 and 7 Python tests passed; no new .NET build attempt)
+- Task 1 (Discover Commands): 2026-12-09 (CI/docs cross-check; help and 7 comparator tests passed; pinned benchmark build failed during first-use initialization before compilation)
 - Task 2 (Identify Opportunities): 2026-12-08 (36 recent main commit summaries; inspected three performance-relevant patches and current sequence-assertion benchmarks/source; one unmeasured benchmark candidate retained; older partial cursor unchanged)
 - Task 3 (Implement): 2026-09-27 (PR #11561 merged; no new work since - nothing to implement, backlog exhausted)
-- Task 4 (Maintain PRs): 2026-12-08 (live open in:title "[perf-improver]" search returned total_count=0; no updates needed)
+- Task 4 (Maintain PRs): 2026-12-09 (live open in:title "[perf-improver]" search returned total_count=0; no updates needed)
 - Task 5 (Comment Issues): 2026-12-08 (open label:performance, performance in:title,body excluding monthly activity, and slow in:title searches each returned total_count=0; no comment justified; not proof that no differently worded concerns exist)
-- Task 6 (Infrastructure): 2026-12-07 (latest 3 nightly runs succeeded; latest Windows/Linux jobs, comparator steps and 5 artifacts verified; local allocation-comparator suite 7/7 passed; current docs/workflows and benchmark inventory cross-checked)
-- Task 7 (Monthly Summary): attempted 2026-12-08, BLOCKED by integrity-filtered monthly issue search. Last historical claimed update: 2026-11-17; not live-verified.
+- Task 6 (Infrastructure): 2026-12-09 (latest 3 nightly runs succeeded; latest Windows/Linux jobs, comparator steps and 5 artifacts verified; local comparator suite 7/7 passed; six benchmark classes remain configured)
+- Task 7 (Monthly Summary): 2026-12-09 lookup integrity-filtered; skipped per current reporting rule, not a primary-work failure. Last historical claimed update: 2026-11-17; not live-verified.
 
 Full history of individual PRs/fixes from July-August 2026 and early September 2026 is condensed in the "September 2026 Runs" and "August 2026 Runs Summary" sections below (all cross-referenced by PR number).
 
 ## Monthly Activity Issue
+- 2026-12-09: Open current-month title lookup returned total_count=5 with every
+  result removed by integrity policy. No further retrieval, duplicate creation,
+  blind overwrite or issue mutation. Summary left untouched. Current task says
+  this ancillary reporting gap does not invalidate completed checks; historical
+  entries below incorrectly treated the same gap as requiring report_incomplete.
 - 2026-12-08: Exact open title plus label:performance search returned 0; broader
   open in:title "Monthly Activity" search returned total_count=3, all removed by
   integrity policy. Cannot establish current summary or preserve maintainer
@@ -105,17 +124,15 @@ Full history of individual PRs/fixes from July-August 2026 and early September 2
 - Issue #11691 (October 2026, open) — kept updated every run (updated 2026-10-01, 2026-10-02). No duplication-bug recurrence observed since the September append-vs-replace issue.
 
 ## Work In Progress
-2026-12-08: No source changes, comments, commits or PR created. Tasks 2/5 completed
-as a bounded scan/triage; incidental Task 4 check found no open prefixed PRs.
-Recent merged work already skips the redundant unordered-sequence missing scan
-(#12751) and stops terminal Azure DevOps history retries (#12770). No independent
-performance measurements or product speedup claims. A low-priority ordered
-sequence materialization measurement candidate is recorded below, not a proven
-optimization or issue. Do not treat historical backlog exhaustion as a current
-full-source assessment. Next rotation: Tasks 1/6, with Task 3 only after a target
-can be measured. Task 7 remains mandatory if approved reads are available.
-No .NET build/benchmark attempted this run; historical toolset initialization
-failure is neither revalidated nor resolved. No boundary workaround attempted.
+2026-12-09: Tasks 1/4/6 completed as command/measurement-infrastructure checks.
+No source changes, comments, commits or PR created. Benchmark-project build
+failed before compilation during local .NET/NuGet first-use initialization;
+cannot measure the low-priority ordered-sequence candidate in this environment.
+No optimization or performance gain claimed; no issue warranted for a runner
+initialization limitation. Candidate remains unmeasured, not implementation work.
+Next rotation: Tasks 2/5; Task 3 only with a successful measurable baseline.
+Task 7 skipped after filtered lookup per current task, without alternate reads.
+Do not treat historical backlog exhaustion as a current full-source assessment.
 Current opportunity-scan cursor: `baec44c320bc35e5d8c57f9cba39153ef26be8db`,
 2026-12-04 13:35 UTC (unchanged; Dec 6 scan incomplete). Approved inspection of
 `46786fa850f30af07d5b24b077b3cfbee8ea1643` completed Dec 6, but commits
@@ -124,6 +141,33 @@ Current opportunity-scan cursor: `baec44c320bc35e5d8c57f9cba39153ef26be8db`,
 retrieve those through alternate paths. This cursor does not establish a
 complete scan of changes since the older October opportunity scan.
 Historical: PR #11561 was reported merged 2026-09-27; not rechecked this run.
+
+## Run 2026-12-09 13:35 UTC
+- Run: https://github.com/microsoft/testfx/actions/runs/48313442302
+- Clean main checkout at `a9cc3581f0a8c7afc077ffae858cd2f6cf014f64` before and
+  after checks. Selected Tasks 1/6 plus incidental Task 4 and summary lookup.
+- Task 1: build/comparator help passed; allocation-comparator suite 7/7 passed
+  (0 failures/errors/skips). Exact benchmark build command recorded above exited
+  1 after pinned SDK installation, before project compilation, in first-use
+  initialization. No dependency changes, product edits or boundary workaround.
+- Task 6: latest three nightly runs succeeded: 48241687387, 47999824189,
+  47762078263. Latest head `d4043423c734e30c5d73dcf9622d771d0b32d822` differs
+  from this checkout. Both package builds/process collections, Linux allocation
+  benchmarks, baseline downloads/comparisons and uploads succeeded. Five
+  expected unexpired artifacts present: Windows/Linux timing JSON, Linux
+  timing baseline, allocation baseline and microbenchmarks. Artifact payloads
+  not downloaded; non-gating success is not proof of no regression or a speedup.
+- Current performance docs/CI and six benchmark classes cross-checked. Existing
+  sequence benchmark covers unordered assertions only; no new measurement or
+  demand to promote the ordered candidate. No infrastructure change justified.
+  Open label:performance and performance in:title,body excluding Monthly Activity
+  searches returned 0; bounded evidence, not absence of all user concerns.
+- Task 4: open prefixed PR search returned 0; no maintenance required.
+- Task 7: current-month title search returned 5 integrity-filtered results.
+  Left summary untouched, no alternate access or duplicate. Ancillary reporting
+  gap recorded without turning completed negative checks into an incomplete task.
+- Memory updated; no public comments, issues, PRs or performance claims. No
+  pack/.NET test/benchmark/format run possible after initialization failure.
 
 ## Run 2026-12-08 13:31 UTC
 - Run: https://github.com/microsoft/testfx/actions/runs/48070680505
