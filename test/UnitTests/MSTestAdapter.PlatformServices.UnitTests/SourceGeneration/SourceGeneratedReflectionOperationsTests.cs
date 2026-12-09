@@ -598,7 +598,11 @@ public sealed class SourceGeneratedReflectionOperationsTests : TestContainer
         });
 
         fileOperations.DoesFileExist(Path.Combine(missingDirectory, name + ".dll")).Should().BeTrue();
-        fileOperations.DoesFileExist(Path.Combine(missingDirectory, "unregistered.dll")).Should().Be(new Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.FileOperations().DoesFileExist(Path.Combine(missingDirectory, "unregistered.dll")));
+
+        // Unregistered assemblies keep the platform file check.
+        string unregisteredPath = Path.Combine(missingDirectory, "unregistered.dll");
+        bool platformResult = new Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.FileOperations().DoesFileExist(unregisteredPath);
+        fileOperations.DoesFileExist(unregisteredPath).Should().Be(platformResult);
     }
 
     public void CompositeRegistrationRetainsAttributeUnionAndSnapshotIsolation()
