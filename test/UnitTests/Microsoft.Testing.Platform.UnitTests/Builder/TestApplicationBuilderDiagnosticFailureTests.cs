@@ -22,9 +22,13 @@ namespace Microsoft.Testing.Platform.UnitTests;
 public sealed class TestApplicationBuilderDiagnosticFailureTests
 {
     [TestMethod]
-    public async Task BuildAsync_WhenDiagnosticWriteAndDisposeFail_PreservesConstructionExceptionAndBothDiagnosticFailures()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task BuildAsync_WhenDiagnosticWriteAndDisposeFail_PreservesConstructionExceptionAndBothDiagnosticFailures(bool invalidProgram)
     {
-        InvalidOperationException constructionException = new("Capabilities factory failure.");
+        Exception constructionException = invalidProgram
+            ? new InvalidProgramException("Capabilities factory failure.")
+            : new InvalidOperationException("Capabilities factory failure.");
         IOException writeException = new("Diagnostic write failure.");
         IOException disposeException = new("Diagnostic dispose failure.");
         TrackingUnhandledExceptionsHandler unhandledExceptionsHandler = new();
@@ -74,7 +78,7 @@ public sealed class TestApplicationBuilderDiagnosticFailureTests
             _ => throw constructionException,
             (_, _) => Mock.Of<ITestFramework>());
 
-        InvalidOperationException actualException = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => builder.BuildAsync());
+        Exception actualException = await Assert.ThrowsAsync<Exception>(() => builder.BuildAsync());
 
         Assert.AreSame(constructionException, actualException);
         Assert.Contains(nameof(TestApplicationBuilder), actualException.StackTrace ?? string.Empty);

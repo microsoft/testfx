@@ -145,7 +145,7 @@ internal sealed class InvocationLifetimeRunner : IOutputDeviceDataProducer
             await coordinationChannel.SendInvocationSetupCompletedAsync(result is null, result is null ? null : _firstFailureMessage, _outputs).ConfigureAwait(false);
             _isCoordinatedSetupSucceeded = result is null;
         }
-        catch (Exception ex) when (IsNonFatal(ex))
+        catch (Exception ex) when (NonFatalExceptionFilter.IsNonFatal(ex))
         {
             // dotnet test never learns that setup completed, so it cannot release the other modules: fail this module.
             await ReportFailureAsync(PlatformResources.InvocationLifetimeCoordinationFailedErrorMessage, ex).ConfigureAwait(false);
@@ -218,7 +218,7 @@ internal sealed class InvocationLifetimeRunner : IOutputDeviceDataProducer
                 await TryLogAsync(() => _logger.LogDebugAsync($"Invocation lifetime handler '{handler.Uid}' setup was canceled.")).ConfigureAwait(false);
                 return (int)ExitCode.TestSessionAborted;
             }
-            catch (Exception ex) when (IsNonFatal(ex))
+            catch (Exception ex) when (NonFatalExceptionFilter.IsNonFatal(ex))
             {
                 await ReportFailureAsync(PlatformResources.InvocationLifetimeSetupFailedErrorMessage, handler.Uid, ex).ConfigureAwait(false);
                 return (int)ExitCode.GenericFailure;
@@ -253,7 +253,7 @@ internal sealed class InvocationLifetimeRunner : IOutputDeviceDataProducer
             await coordinationChannel.SendModuleTestsCompletedAsync(moduleExitCode).ConfigureAwait(false);
             cleanupRequest = await coordinationChannel.WaitForInvocationCleanupRequestAsync(CancellationToken.None).ConfigureAwait(false);
         }
-        catch (Exception ex) when (IsNonFatal(ex))
+        catch (Exception ex) when (NonFatalExceptionFilter.IsNonFatal(ex))
         {
             coordinationFailed = true;
             await ReportFailureAsync(PlatformResources.InvocationLifetimeCoordinationFailedErrorMessage, ex).ConfigureAwait(false);
@@ -280,7 +280,7 @@ internal sealed class InvocationLifetimeRunner : IOutputDeviceDataProducer
         {
             await coordinationChannel.SendInvocationCleanupCompletedAsync(!cleanupFailed, cleanupFailed ? _firstFailureMessage : null).ConfigureAwait(false);
         }
-        catch (Exception ex) when (IsNonFatal(ex))
+        catch (Exception ex) when (NonFatalExceptionFilter.IsNonFatal(ex))
         {
             cleanupFailed = true;
             await ReportFailureAsync(PlatformResources.InvocationLifetimeCoordinationFailedErrorMessage, ex).ConfigureAwait(false);
@@ -312,7 +312,7 @@ internal sealed class InvocationLifetimeRunner : IOutputDeviceDataProducer
                 // Not canceled with the invocation: cleanup is exactly what must complete on cancellation.
                 await handler.OnInvocationCompletedAsync(context, CancellationToken.None).ConfigureAwait(false);
             }
-            catch (Exception ex) when (IsNonFatal(ex))
+            catch (Exception ex) when (NonFatalExceptionFilter.IsNonFatal(ex))
             {
                 failed = true;
                 await ReportFailureAsync(PlatformResources.InvocationLifetimeCleanupFailedErrorMessage, handler.Uid, ex).ConfigureAwait(false);
@@ -325,7 +325,7 @@ internal sealed class InvocationLifetimeRunner : IOutputDeviceDataProducer
             {
                 await DisposeHelper.DisposeAsync(handler).ConfigureAwait(false);
             }
-            catch (Exception ex) when (IsNonFatal(ex))
+            catch (Exception ex) when (NonFatalExceptionFilter.IsNonFatal(ex))
             {
                 failed = true;
                 await ReportFailureAsync(PlatformResources.InvocationLifetimeCleanupFailedErrorMessage, handler.Uid, ex).ConfigureAwait(false);
@@ -402,7 +402,7 @@ internal sealed class InvocationLifetimeRunner : IOutputDeviceDataProducer
         {
             await _outputDevice.DisplayAsync(this, data, CancellationToken.None).ConfigureAwait(false);
         }
-        catch (Exception ex) when (IsNonFatal(ex))
+        catch (Exception ex) when (NonFatalExceptionFilter.IsNonFatal(ex))
         {
             // Reporting is best-effort: it must not skip the cleanup of the remaining handlers.
         }
@@ -414,18 +414,9 @@ internal sealed class InvocationLifetimeRunner : IOutputDeviceDataProducer
         {
             await logAsync().ConfigureAwait(false);
         }
-        catch (Exception ex) when (IsNonFatal(ex))
+        catch (Exception ex) when (NonFatalExceptionFilter.IsNonFatal(ex))
         {
             // Logging is best-effort: it must not skip the cleanup of the remaining handlers.
         }
     }
-
-    private static bool IsNonFatal(Exception exception)
-        => exception is AggregateException aggregateException
-            ? aggregateException.Flatten().InnerExceptions.All(IsNonFatal)
-            : exception is not OutOfMemoryException
-                and not StackOverflowException
-                and not AccessViolationException
-                and not AppDomainUnloadedException
-                and not BadImageFormatException;
 }

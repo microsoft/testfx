@@ -101,7 +101,7 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
                 {
                     Volatile.Read(ref _forceExitAction)?.Invoke();
                 }
-                catch (Exception ex) when (IsNonFatalException(ex))
+                catch (Exception ex) when (NonFatalExceptionFilter.IsNonFatalForStatusReporting(ex))
                 {
                     // Do not log during force-exit: synchronous diagnostic writes can block this path.
                 }
@@ -128,23 +128,11 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
 
     private static bool IsExpectedStatusReportingException(Exception exception)
         => exception is AggregateException aggregateException
-            ? aggregateException.Flatten().InnerExceptions.All(IsNonFatalException)
+            ? aggregateException.Flatten().InnerExceptions.All(NonFatalExceptionFilter.IsNonFatalForStatusReporting)
             : exception is OperationCanceledException
                 or ObjectDisposedException
                 or InvalidOperationException
                 or TaskSchedulerException;
-
-    private static bool IsNonFatalException(Exception exception)
-        => exception is AggregateException aggregateException
-            ? aggregateException.Flatten().InnerExceptions.All(IsNonFatalException)
-            : exception is not OutOfMemoryException
-                and not StackOverflowException
-                and not AccessViolationException
-                and not AppDomainUnloadedException
-                and not BadImageFormatException
-                and not CannotUnloadAppDomainException
-                and not InvalidProgramException
-                and not ThreadAbortException;
 
     public void Dispose()
     {
