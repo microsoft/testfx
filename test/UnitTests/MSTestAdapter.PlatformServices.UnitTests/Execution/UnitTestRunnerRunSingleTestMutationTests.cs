@@ -91,6 +91,42 @@ public sealed class UnitTestRunnerRunSingleTestMutationTests : TestContainer
             "because a disposed context is no longer linked to the run cancellation token");
     }
 
+    public async Task RunSingleTestAsyncDisposesContextWhenStopIsSeenAtLateGateAdmission()
+    {
+        Type type = typeof(QuiescentPointFixtureProbeClassA);
+        MethodInfo test = type.GetMethod(nameof(QuiescentPointFixtureProbeClassA.Test))!;
+        MethodInfo callback = type.GetMethod(nameof(QuiescentPointFixtureProbeClassA.Callback))!;
+        _provider.SetReflectionOperations(new SourceGeneratedReflectionOperations(
+            new SourceGeneratedReflectionDataProvider
+            {
+                Assembly = type.Assembly,
+                AssemblyName = type.Assembly.GetName().Name!,
+                Types = [type],
+                TypesByName = new Dictionary<string, Type> { [type.FullName!] = type },
+                TypeAttributes = new Dictionary<Type, Attribute[]> { [type] = [new TestClassAttribute()] },
+                TypeMethodAttributes = new Dictionary<MethodInfo, Attribute[]>
+                {
+                    [test] = [new TestMethodAttribute()],
+                    [callback] = [new QuiescentPointAttribute(1)],
+                },
+            }));
+        _provider.MockFileOperations.Setup(value => value.LoadAssembly(Source)).Returns(type.Assembly);
+
+        var element = new UnitTestElement(new TestMethod(test.Name, null, test.Name, type.FullName!, Source, null, null));
+        var run = new ProbeRun(new UnitTestRunner(CreateSettings(TestOutputCaptureMode.None), [element]), [element]);
+        var gate = new QuiescentPointGate([], () => throw new InvalidOperationException("No callback is registered."));
+        gate.RequestStop("EarlierTest");
+
+        // Publish the stopped gate after this run has passed the first admission and created its context.
+        _provider.OnTestContextCreated = () => run.SetQuiescentPointGate(gate);
+
+        TestResult skipped = (await run.RunAsync(0)).Should().ContainSingle().Subject;
+
+        skipped.Outcome.Should().Be(UnitTestOutcome.Ignored);
+        skipped.IgnoreReason.Should().Contain("EarlierTest");
+        CancelAndDescribeContexts(0).Should().Equal("test:disposed");
+    }
+
     public async Task RunSingleTestAsyncFlowsTheAssemblyAndClassInitializePropertiesToTheClassInitializeTheTestAndTheClassCleanup()
     {
         List<string> observed = [];
@@ -381,6 +417,7 @@ public sealed class UnitTestRunnerRunSingleTestMutationTests : TestContainer
         run.SetQuiescentPointGate(gate);
 
         bool manualGateEntry = false;
+        Task? manualGateExit = null;
         Task<TestResult[]>? unresponsiveRun = null;
         Task<TestResult[]>? waitingRun = null;
         ExceptionDispatchInfo? runFailure = null;
@@ -391,7 +428,7 @@ public sealed class UnitTestRunnerRunSingleTestMutationTests : TestContainer
             unresponsiveRun = run.RunAsync(0);
             await WaitWithTimeoutAsync(state.UnresponsiveStarted, TimeSpan.FromSeconds(RendezvousTimeoutSeconds));
 
-            await gate.ExitAsync(logger, testCompleted: true);
+            manualGateExit = gate.ExitAsync(logger, testCompleted: true);
             manualGateEntry = false;
 
             waitingRun = run.RunAsync(1);
@@ -401,6 +438,7 @@ public sealed class UnitTestRunnerRunSingleTestMutationTests : TestContainer
             await WaitWithTimeoutAsync(state.CallbackStarted, TimeSpan.FromSeconds(RendezvousTimeoutSeconds));
             state.AllowCallback.TrySetResult(null);
 
+            await WaitWithTimeoutAsync(manualGateExit, TimeSpan.FromSeconds(WorkerCleanupTimeoutSeconds));
             TestResult[] unresponsiveResults = await WaitWithTimeoutAsync(unresponsiveRun, TimeSpan.FromSeconds(WorkerCleanupTimeoutSeconds));
             unresponsiveResults.Should().ContainSingle().Which.IsUnresponsive.Should().BeTrue();
 
@@ -430,7 +468,7 @@ public sealed class UnitTestRunnerRunSingleTestMutationTests : TestContainer
                 }
             }
 
-            foreach (Task<TestResult[]> worker in new[] { unresponsiveRun, waitingRun }.OfType<Task<TestResult[]>>())
+            foreach (Task worker in new[] { manualGateExit, unresponsiveRun, waitingRun }.OfType<Task>())
             {
                 try
                 {
@@ -842,6 +880,8 @@ public sealed class UnitTestRunnerRunSingleTestMutationTests : TestContainer
 
         public TestRunCancellationToken SharedToken { get; } = new();
 
+        public Action? OnTestContextCreated { get; set; }
+
         public new ITestContext GetTestContext(ITestMethod? testMethod, string? testClassFullName, IDictionary<string, object?> properties, IAdapterMessageLogger messageLogger, UnitTestOutcome outcome)
         {
             var context = new TestContextImplementation(testMethod, testClassFullName, properties, messageLogger, SharedToken);
@@ -849,6 +889,10 @@ public sealed class UnitTestRunnerRunSingleTestMutationTests : TestContainer
 
             string kind = testMethod is not null ? "test" : testClassFullName is null ? "assembly" : "class";
             Contexts.Enqueue(new RecordedContext(kind, context));
+            if (testMethod is not null)
+            {
+                OnTestContextCreated?.Invoke();
+            }
 
             return context;
         }

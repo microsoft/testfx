@@ -177,7 +177,7 @@ internal sealed partial class UnitTestRunner
             // A stopped test still participates in fixture bookkeeping, which must stay behind the gate.
             await gate.EnterAsync().ConfigureAwait(false);
             quiescentGateEntered = true;
-            testContextForTestExecution = PlatformServiceProvider.Instance.GetTestContext(
+            testContextForTestExecution ??= PlatformServiceProvider.Instance.GetTestContext(
                 testMethod,
                 null,
                 testContextProperties,
