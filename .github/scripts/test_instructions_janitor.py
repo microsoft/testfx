@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
 
 import importlib.util
+import io
+import json
 import pathlib
+import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stderr
+from unittest.mock import patch
 
 
 SCRIPT_PATH = pathlib.Path(__file__).with_name("instructions_janitor.py")
@@ -15,6 +20,78 @@ SPEC.loader.exec_module(JANITOR)
 
 
 class InstructionsJanitorTests(unittest.TestCase):
+    def test_preparation_attaches_duplicate_candidates_to_each_selected_source(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            (root / "AGENTS.md").write_text("root rules", encoding="utf-8")
+            skill = root / ".github" / "skills" / "sample"
+            skill.mkdir(parents=True)
+            (skill / "SKILL.md").write_text("skill rules", encoding="utf-8")
+            output = root / "output"
+            responses = [
+                {
+                    "total_count": 2,
+                    "incomplete_results": False,
+                    "items": [
+                        {"number": 123, "title": "Update sample skill", "body": "Current rule", "pull_request": {}},
+                        {"number": 124, "title": "Track sample skill", "body": None},
+                    ],
+                },
+                {"total_count": 0, "incomplete_results": False, "items": []},
+            ]
+            with patch.object(JANITOR.subprocess, "run", side_effect=[
+                subprocess.CompletedProcess([], 0, stdout=json.dumps(response)) for response in responses
+            ]) as run:
+                exit_code = JANITOR.main([
+                    "--repository-root", str(root), "--repository", "microsoft/testfx",
+                    "--run-number", "1", "--output-dir", str(output),
+                ])
+
+            self.assertEqual(0, exit_code)
+            audit = json.loads((output / "instructions-janitor.json").read_text(encoding="utf-8"))
+            self.assertEqual({
+                ".github/skills/sample/SKILL.md": [
+                    {"number": 123, "kind": "pull request", "title": "Update sample skill",
+                     "body_excerpt": "Current rule", "body_truncated": False},
+                    {"number": 124, "kind": "issue", "title": "Track sample skill",
+                     "body_excerpt": "", "body_truncated": False},
+                ],
+                "AGENTS.md": [],
+            }, {document["path"]: document.get("duplicate_candidates") for document in audit["selected"]})
+            self.assertEqual(
+                ['q=repo:microsoft/testfx is:open in:title,body "sample"',
+                 'q=repo:microsoft/testfx is:open in:title,body "AGENTS.md"'],
+                [call.args[0][6] for call in run.call_args_list],
+            )
+
+    def test_preparation_rejects_unusable_duplicate_search_results(self) -> None:
+        empty = {"total_count": 0, "incomplete_results": False, "items": []}
+        for name, response, message in [
+            ("incomplete", {**empty, "incomplete_results": True}, "incomplete or invalid duplicate search results"),
+            ("truncated", {**empty, "total_count": 21}, "incomplete or invalid duplicate search results"),
+            ("nested_proxy_response", {**empty, "total_count": 1, "items": [empty]}, "invalid issue or PR"),
+            ("authentication_failure", None, "duplicate lookup failed"),
+        ]:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                root = pathlib.Path(directory)
+                (root / "AGENTS.md").write_text("root rules", encoding="utf-8")
+                output = root / "output"
+                errors = io.StringIO()
+                failure = subprocess.CalledProcessError(4, "gh api") if response is None else None
+                with redirect_stderr(errors), patch.object(
+                    JANITOR.subprocess, "run",
+                    return_value=subprocess.CompletedProcess([], 0, stdout=json.dumps(response)),
+                    side_effect=failure,
+                ):
+                    exit_code = JANITOR.main([
+                        "--repository-root", str(root), "--repository", "microsoft/testfx",
+                        "--run-number", "1", "--output-dir", str(output),
+                    ])
+
+                self.assertEqual(1, exit_code)
+                self.assertFalse((output / "instructions-janitor.json").exists())
+                self.assertIn(message, errors.getvalue())
+
     def test_curated_agents_are_excluded_from_audit_sources(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)

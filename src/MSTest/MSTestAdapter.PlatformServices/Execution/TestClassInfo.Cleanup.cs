@@ -46,6 +46,8 @@ internal sealed partial class TestClassInfo
                 return null;
             }
 
+            var scopeId = Guid.NewGuid();
+            await TestAssemblyInfo.InvokeFixtureScopeHooksAsync(Parent, starting: true, FixtureScopeKind.ClassCleanup, ClassType.FullName, scopeId, exception: null, testContext).ConfigureAwait(false);
             try
             {
                 if (classCleanupMethod is not null)
@@ -80,6 +82,8 @@ internal sealed partial class TestClassInfo
             {
                 IsClassCleanupExecuted = true;
             }
+
+            await TestAssemblyInfo.InvokeFixtureScopeHooksAsync(Parent, starting: false, FixtureScopeKind.ClassCleanup, ClassType.FullName, scopeId, ClassCleanupException, testContext).ConfigureAwait(false);
         }
         finally
         {

@@ -1261,6 +1261,21 @@ The type declaring these methods should also respect the following rules:
         <target state="translated">テスト メソッド '{0}' シグネチャが無効です</target>
         <note>{0} is the method name.</note>
       </trans-unit>
+      <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenDescription">
+        <source>When a test times out, MSTest signals 'TestContext.CancellationToken'. With cooperative cancellation, MSTest waits for the test to stop; otherwise, the abandoned test keeps running in the background. A test that never observes that token, for example by passing it to cancellable calls or checking it in loops, cannot stop when its timeout expires.</source>
+        <target state="translated">テストがタイムアウトすると、MSTest は 'TestContext.CancellationToken' に通知します。協調的取り消しでは、MSTest はテストが停止するまで待機します。それ以外の場合、放棄されたテストはバックグラウンドで実行され続けます。取り消し可能な呼び出しにそのトークンを渡したり、ループ内で確認したりして、そのトークンを一度も監視しないテストは、タイムアウトしても停止できません。</target>
+        <note>{Locked="TestContext.CancellationToken"}</note>
+      </trans-unit>
+      <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenMessageFormat">
+        <source>Test method '{0}' has a timeout but never observes the test cancellation token</source>
+        <target state="translated">テスト メソッド '{0}' にはタイムアウトが設定されていますが、テストの取り消しトークンを一度も監視していません</target>
+        <note>{0} is the test method name.</note>
+      </trans-unit>
+      <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenTitle">
+        <source>Tests with a timeout should observe the cancellation token</source>
+        <target state="translated">タイムアウトが設定されたテストでは、取り消しトークンを監視する必要があります</target>
+        <note />
+      </trans-unit>
       <trans-unit id="UndeclaredProcessGlobalStateMutationDescription">
         <source>Mutating process-global state (such as environment variables or the console redirection) from a test is unsafe once in-assembly parallelization is enabled, because a sibling test running concurrently observes the mutation. Unlike '[ResourceLock]', which fails open when a key is forgotten, this rule flags the mutation at compile time. Declare '[ResourceLock]' with the matching 'WellKnownResources' key to serialize contending tests, or '[DoNotParallelize]' to opt the test out of parallelization.</source>
         <target state="translated">テストからプロセスグローバルな状態 (環境変数やコンソール リダイレクトなど) をミューテートすることは、アセンブリ内で並列化が有効な場合には安全ではありません。これは、同時に実行されている兄弟テストがミューテーションを検知するためです。キーを忘れた場合に開くことができない '[ResourceLock]' とは異なり、このルールはコンパイル時にミューテーションをフラグ付けします。適合する 'WellKnownResources' キーを使用して '[ResourceLock]' を宣言し競合するテストをシリアル化するか、'[DoNotParallelize]' を宣言してテストを並列化からオプトアウトます。</target>

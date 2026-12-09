@@ -35,6 +35,12 @@ internal sealed class TestAssemblyInfo
 
     internal List<(MethodInfo Method, TimeoutInfo? TimeoutInfo)> GlobalTestCleanups { get; } = [];
 
+    internal List<(MethodInfo Method, int TestInterval)> QuiescentPoints { get; } = [];
+
+    internal List<MethodInfo> FixtureScopeStartingHooks { get; } = [];
+
+    internal List<MethodInfo> FixtureScopeCompletedHooks { get; } = [];
+
     /// <summary>
     /// Gets or sets <c>AssemblyInitialize</c> method for the assembly.
     /// </summary>
@@ -186,6 +192,9 @@ internal sealed class TestAssemblyInfo
                 // Perform a check again.
                 if (!IsAssemblyInitializeExecuted)
                 {
+                    var scopeId = Guid.NewGuid();
+                    await InvokeFixtureScopeHooksAsync(this, starting: true, FixtureScopeKind.AssemblyInitialize, className: null, scopeId, exception: null, testContext).ConfigureAwait(false);
+
                     // Assembly initialize can dominate the wall-clock time of a run (spinning up a database,
                     // a browser, ...). Giving it its own span is what lets you tell "the test is slow" apart
                     // from "the assembly fixture is slow".
@@ -233,17 +242,24 @@ internal sealed class TestAssemblyInfo
                     }
                     finally
                     {
-                        // RunWithTimeoutAndCancellationAsync *returns* (rather than throws) the failure for the
-                        // timeout and cancellation paths, so the catch above is not enough to mark the span failed.
-                        if (AssemblyInitializationException is not null)
+                        try
                         {
-                            activity?.RecordException(AssemblyInitializationException);
+                            // RunWithTimeoutAndCancellationAsync *returns* (rather than throws) the failure for the
+                            // timeout and cancellation paths, so the catch above is not enough to mark the span failed.
+                            if (AssemblyInitializationException is not null)
+                            {
+                                activity?.RecordException(AssemblyInitializationException);
 #if !WINDOWS_UWP
-                            MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(MSTestTelemetryDataCollector.AssemblyInitializeFixture, AssemblyInitializationException.Outcome);
+                                MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(MSTestTelemetryDataCollector.AssemblyInitializeFixture, AssemblyInitializationException.Outcome);
 #endif
-                        }
+                            }
 
-                        IsAssemblyInitializeExecuted = true;
+                            await InvokeFixtureScopeHooksAsync(this, starting: false, FixtureScopeKind.AssemblyInitialize, className: null, scopeId, AssemblyInitializationException, testContext).ConfigureAwait(false);
+                        }
+                        finally
+                        {
+                            IsAssemblyInitializeExecuted = true;
+                        }
                     }
                 }
             }
@@ -257,6 +273,56 @@ internal sealed class TestAssemblyInfo
         return AssemblyInitializationException is null
             ? new TestResult { Outcome = UnitTestOutcome.Passed }
             : new TestResult { TestFailureException = AssemblyInitializationException, Outcome = AssemblyInitializationException.Outcome };
+    }
+
+    /// <summary>
+    /// Invokes the <see cref="GlobalFixtureScopeStartingAttribute"/> or <see cref="GlobalFixtureScopeCompletedAttribute"/>
+    /// methods of <paramref name="assemblyInfo"/>. Hook failures are reported as warnings and never change the fixture outcome.
+    /// </summary>
+    internal static async Task InvokeFixtureScopeHooksAsync(TestAssemblyInfo assemblyInfo, bool starting, FixtureScopeKind kind, string? className, Guid scopeId, Exception? exception, TestContext testContext)
+    {
+        List<MethodInfo> hooks = starting ? assemblyInfo.FixtureScopeStartingHooks : assemblyInfo.FixtureScopeCompletedHooks;
+        if (hooks.Count == 0)
+        {
+            return;
+        }
+
+        var context = new FixtureScopeContext(kind, assemblyInfo.Assembly.GetName().Name ?? assemblyInfo.Assembly.FullName ?? string.Empty, className, scopeId, exception);
+        foreach (MethodInfo hook in hooks)
+        {
+            try
+            {
+                Task? task = hook.GetInvokeResultAsync(null, context);
+                if (task is not null)
+                {
+                    await task.ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex) when (!IsFatalException(ex))
+            {
+                string message = string.Format(CultureInfo.CurrentCulture, Resource.Execution_FixtureScopeHookFailed, $"{hook.DeclaringType?.FullName}.{hook.Name}", ex.GetRealException());
+                if (PlatformServiceProvider.Instance.AdapterTraceLogger.IsWarningEnabled)
+                {
+                    PlatformServiceProvider.Instance.AdapterTraceLogger.Warning(message);
+                }
+
+                testContext.DisplayMessage(MessageLevel.Warning, message);
+            }
+        }
+    }
+
+    private static bool IsFatalException(Exception exception)
+    {
+        Exception realException = exception.GetRealException();
+        return realException is AggregateException aggregateException
+            ? aggregateException.Flatten().InnerExceptions.Any(IsFatalException)
+            : realException is OutOfMemoryException
+                or StackOverflowException
+                or AccessViolationException
+                or AppDomainUnloadedException
+                or BadImageFormatException
+                or CannotUnloadAppDomainException
+                or ThreadAbortException;
     }
 
     private static TestFailedException GetTestFailedExceptionFromAssemblyInitializeException(Exception ex, MethodInfo assemblyInitializeMethod)
@@ -290,9 +356,11 @@ internal sealed class TestAssemblyInfo
             return null;
         }
 
+        var cleanupScopeId = Guid.NewGuid();
         try
         {
             await _assemblyInfoExecuteSyncSemaphore.WaitAsync().ConfigureAwait(false);
+            await InvokeFixtureScopeHooksAsync(this, starting: true, FixtureScopeKind.AssemblyCleanup, className: null, cleanupScopeId, exception: null, testContext).ConfigureAwait(false);
             using IMSTestActivity? activity = MSTestInstrumentation.IsEnabled
                 ? MSTestInstrumentation.StartFixtureActivity(
                     MSTestInstrumentation.ActivityNames.AssemblyCleanup,
@@ -324,7 +392,14 @@ internal sealed class TestAssemblyInfo
         }
         finally
         {
-            _assemblyInfoExecuteSyncSemaphore.Release();
+            try
+            {
+                await InvokeFixtureScopeHooksAsync(this, starting: false, FixtureScopeKind.AssemblyCleanup, className: null, cleanupScopeId, AssemblyCleanupException, testContext).ConfigureAwait(false);
+            }
+            finally
+            {
+                _assemblyInfoExecuteSyncSemaphore.Release();
+            }
         }
 
         // If assemblyCleanup was successful, then don't do anything

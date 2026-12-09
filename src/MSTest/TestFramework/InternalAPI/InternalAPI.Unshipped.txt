@@ -23,3 +23,7 @@ static readonly Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.TestNam
 static Microsoft.VisualStudio.TestTools.UnitTesting.TelemetryCollector.DrainAssertionFailureCounts() -> System.Collections.Generic.Dictionary<string!, long>!
 static Microsoft.VisualStudio.TestTools.UnitTesting.TelemetryCollector.SetCurrentAssertion(string! assertionName) -> void
 static Microsoft.VisualStudio.TestTools.UnitTesting.TelemetryCollector.TrackAssertionFailure() -> void
+[MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.TestAttemptId.set -> void
+Microsoft.VisualStudio.TestTools.UnitTesting.TestResult.IsUnresponsive.get -> bool
+Microsoft.VisualStudio.TestTools.UnitTesting.TestResult.IsUnresponsive.set -> void
+[MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.FixtureScopeContext.FixtureScopeContext(Microsoft.VisualStudio.TestTools.UnitTesting.FixtureScopeKind kind, string! assemblyName, string? className, System.Guid scopeId, System.Exception? exception) -> void

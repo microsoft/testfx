@@ -178,7 +178,7 @@ internal sealed class TestApplicationBuilder : IArtifactPostProcessingApplicatio
         {
             _host = await _testHostBuilder.BuildAsync(_loggingState, _testApplicationOptions, _unhandledExceptionsHandler, _createBuilderStart).ConfigureAwait(false);
         }
-        catch (Exception exception) when (IsNonFatalException(exception))
+        catch (Exception exception) when (NonFatalExceptionFilter.IsNonFatalForBuilder(exception))
         {
             if (_loggingState.FileLoggerProvider is { } fileLoggerProvider)
             {
@@ -189,7 +189,7 @@ internal sealed class TestApplicationBuilder : IArtifactPostProcessingApplicatio
                     await fileLoggerProvider.CreateLogger(typeof(TestApplicationBuilder).FullName!)
                         .LogErrorAsync("Test application build failed.", exception).ConfigureAwait(false);
                 }
-                catch (Exception diagnosticException) when (IsNonFatalException(diagnosticException))
+                catch (Exception diagnosticException) when (NonFatalExceptionFilter.IsNonFatalForBuilder(diagnosticException))
                 {
                     TryAttachDiagnosticFailure(exception, DiagnosticLogWriteFailureDataKey, diagnosticException);
                 }
@@ -199,7 +199,7 @@ internal sealed class TestApplicationBuilder : IArtifactPostProcessingApplicatio
                     // No application owns the logger when construction fails.
                     await DisposeHelper.DisposeAsync(fileLoggerProvider).ConfigureAwait(false);
                 }
-                catch (Exception disposeException) when (IsNonFatalException(disposeException))
+                catch (Exception disposeException) when (NonFatalExceptionFilter.IsNonFatalForBuilder(disposeException))
                 {
                     TryAttachDiagnosticFailure(exception, DiagnosticLogDisposeFailureDataKey, disposeException);
                 }
@@ -225,22 +225,11 @@ internal sealed class TestApplicationBuilder : IArtifactPostProcessingApplicatio
         {
             exception.Data[key] = diagnosticException;
         }
-        catch (Exception attachmentException) when (IsNonFatalException(attachmentException))
+        catch (Exception attachmentException) when (NonFatalExceptionFilter.IsNonFatalForBuilder(attachmentException))
         {
             // A broken or read-only Data implementation must not replace the construction failure.
         }
     }
-
-    private static bool IsNonFatalException(Exception exception)
-        => exception is AggregateException aggregateException
-            ? aggregateException.Flatten().InnerExceptions.All(IsNonFatalException)
-            : exception is not OutOfMemoryException
-                and not StackOverflowException
-                and not AccessViolationException
-                and not AppDomainUnloadedException
-                and not BadImageFormatException
-                and not CannotUnloadAppDomainException
-                and not ThreadAbortException;
 
     // The scope covers the synchronous execution of the hook, which is the whole window in which a hook is
     // contracted to touch the builder. ITestApplicationBuilder is not thread-safe, so a hook that captures the

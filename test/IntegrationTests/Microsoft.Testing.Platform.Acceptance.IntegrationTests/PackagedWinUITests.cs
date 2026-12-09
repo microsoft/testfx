@@ -1375,6 +1375,7 @@ public sealed class PackagedWinUITests : AcceptanceTestBase<NopAssetFixture>
 #file UnitTestApp.xaml.cs
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.VisualStudio.TestTools.UnitTesting.AppContainer;
 
@@ -1395,8 +1396,8 @@ public partial class UnitTestApp : Application
         try
         {
             string[] testArguments = Environment.GetCommandLineArgs().Skip(1).ToArray();
-            Environment.ExitCode = await MicrosoftTestingPlatformApplication.RunAsync(
-                testArguments);
+            Environment.ExitCode = await Task.Run(() => MicrosoftTestingPlatformApplication.RunAsync(
+                testArguments));
         }
         finally
         {

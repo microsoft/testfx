@@ -2307,6 +2307,31 @@ engineering SDK, the two bootstrap actions retain SDK 10.0.401, and the actual
 with the new SDK (0 warnings, 0 errors). Other host archives were checked only
 against published checksums, and CI was not run.
 
+### SDK pin refresh (2026-12-09)
+
+The Arcade update in [#12793](https://github.com/microsoft/testfx/pull/12793)
+moves both `global.json` SDK pins to `12.0.100-alpha.1.26571.102`. Keep the
+opt-in Bazel toolchain aligned rather than weakening the pin check or changing
+the default SDK 11, bootstrap SDK, or target-pack policy.
+
+Microsoft's [version-specific SHA-512 manifests](https://ci.dot.net/public-checksums/Sdk/12.0.100-alpha.1.26571.102/)
+provide the six archive hashes. All six platform manifests identify SDK commit
+`8ec277fa3b0baf902dae79a70a3ff6493dcce2e0` and runtime `12.0.0-alpha.1.26571.102`.
+The checksum-verified Windows x64 archive confirms that commit in `.version`,
+reports C# compiler `5.14.0-1.26571.102` with default C# 15.0 and F# 11.2, and
+retains `net12.0` as its maximum target. The C# compiler's runtime configuration
+requests the matching runtime.
+
+Before the refresh, the native Bazel action query and MSBuild dogfood preparation
+both reject the SDK pin mismatch. After the refresh, dogfood preparation records
+the new SDK/runtime pair, and all 12 verifier fixtures pass against real Windows
+SDKs. The prior verifier rejects the same positive fixture after executing the
+new compiler, with `Unexpected compiler identity`. A direct Bazel query
+successfully fetches and verifies the Windows x64 engineering SDK repository.
+The native `//:platform` build gets past the pin guard but is blocked by a
+NuGet.org TLS handshake failure while restoring the unchanged bootstrap
+reference pack.
+
 ### Narrow, reversible registration decision
 
 Use the pinned rules' existing `dotnet_sdk_repositories` and

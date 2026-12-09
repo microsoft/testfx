@@ -6,6 +6,8 @@ if ($IsWindows -and $null -eq ("TestFx.Collection.WindowsCollectionProcess" -as 
     $repositoryRoot = Split-Path $PSScriptRoot -Parent
     Add-Type -Path @(
         (Join-Path $PSScriptRoot "collection-windows-process.cs"),
+        (Join-Path $PSScriptRoot "collection-windows-process.job.cs"),
+        (Join-Path $PSScriptRoot "collection-windows-process.interop.cs"),
         (Join-Path $repositoryRoot "src\MTP\Microsoft.Testing.Platform\Helpers\PasteArguments.cs"),
         (Join-Path $repositoryRoot "src\Polyfills\EmbeddedAttribute.cs")
     ) -CompilerOptions "/langversion:12.0"
@@ -47,11 +49,19 @@ $script:CollectionMapSizeExclusions = @(
     }
 )
 
+# The playground intentionally contains duplicate NUnit cases, which the collector rejects.
+$script:CollectionDuplicateInventoryExclusions = @(
+    [pscustomobject]@{
+        Project = "NUnitPlayground"
+        Frameworks = @("net10.0")
+    }
+)
+
 function Get-MappableCollectionModule {
     param([object[]]$Modules)
 
     foreach ($module in $Modules) {
-        $excluded = @($script:CollectionMapSizeExclusions | Where-Object {
+        $excluded = @(($script:CollectionMapSizeExclusions + $script:CollectionDuplicateInventoryExclusions) | Where-Object {
             $_.Project -eq $module.Project -and $_.Frameworks -contains $module.Framework
         }).Count -gt 0
         if ($excluded) {

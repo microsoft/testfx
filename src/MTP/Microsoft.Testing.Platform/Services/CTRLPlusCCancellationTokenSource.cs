@@ -17,6 +17,7 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
     private readonly ILogger? _logger;
     private readonly IConsole? _subscribedConsole;
     private Action? _forceExitAction;
+    private Action? _forceExitStatusAction;
     private int _state = StateIdle;
     private int _disposed;
 
@@ -31,6 +32,8 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
         _environment = environment ?? new SystemEnvironment();
         _logger = logger;
     }
+
+    internal TimeSpan ForceExitStatusTimeout { get; set; } = TimeSpan.FromMilliseconds(250);
 
     [SupportedOSPlatformGuard("android")]
     [SupportedOSPlatformGuard("ios")]
@@ -56,6 +59,12 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
     {
         Volatile.Write(ref _forceExitAction, forceExitAction);
         return new ForceExitRegistration(this, forceExitAction);
+    }
+
+    public IDisposable RegisterForceExitStatusAction(Action forceExitStatusAction)
+    {
+        Volatile.Write(ref _forceExitStatusAction, forceExitStatusAction);
+        return new ForceExitStatusRegistration(this, forceExitStatusAction);
     }
 
     private void OnConsoleCancelKeyPressed(object? sender, ConsoleCancelEventArgs e)
@@ -88,16 +97,42 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
         {
             try
             {
-                Volatile.Read(ref _forceExitAction)?.Invoke();
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogWarning($"Exception while force-terminating the active test host:\n{ex}");
-            }
+                try
+                {
+                    Volatile.Read(ref _forceExitAction)?.Invoke();
+                }
+                catch (Exception ex) when (NonFatalExceptionFilter.IsNonFatalForStatusReporting(ex))
+                {
+                    // Do not log during force-exit: synchronous diagnostic writes can block this path.
+                }
 
-            _environment.Exit((int)ExitCode.TestSessionAborted);
+                try
+                {
+                    Action? statusAction = Volatile.Read(ref _forceExitStatusAction);
+                    if (statusAction is not null)
+                    {
+                        Task.Run(statusAction).Wait(ForceExitStatusTimeout);
+                    }
+                }
+                catch (Exception ex) when (IsExpectedStatusReportingException(ex))
+                {
+                    // Do not log during force-exit: synchronous diagnostic writes can block this path.
+                }
+            }
+            finally
+            {
+                _environment.Exit((int)ExitCode.TestSessionAborted);
+            }
         }
     }
+
+    private static bool IsExpectedStatusReportingException(Exception exception)
+        => exception is AggregateException aggregateException
+            ? aggregateException.Flatten().InnerExceptions.All(NonFatalExceptionFilter.IsNonFatalForStatusReporting)
+            : exception is OperationCanceledException
+                or ObjectDisposedException
+                or InvalidOperationException
+                or TaskSchedulerException;
 
     public void Dispose()
     {
@@ -133,5 +168,11 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
     {
         public void Dispose()
             => Interlocked.CompareExchange(ref owner._forceExitAction, null, forceExitAction);
+    }
+
+    private sealed class ForceExitStatusRegistration(CTRLPlusCCancellationTokenSource owner, Action forceExitStatusAction) : IDisposable
+    {
+        public void Dispose()
+            => Interlocked.CompareExchange(ref owner._forceExitStatusAction, null, forceExitStatusAction);
     }
 }

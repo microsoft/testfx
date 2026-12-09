@@ -177,9 +177,9 @@ Read memory at the **start** of every run; update it at the **end**.
 
 ## Workflow
 
-Use a **round-robin strategy**: each run, work on a different subset of tasks, rotating through them across runs so that all tasks get attention over time. Use memory to track which tasks were run most recently, and prioritise the ones that haven't run for the longest. Aim to do 2-3 tasks per run (plus the mandatory Task 7).
+Use a **round-robin strategy**: each run, work on a different subset of tasks, rotating through them across runs so that all tasks get attention over time. Use memory to track which tasks were run most recently, and prioritise the ones that haven't run for the longest. Aim to do 2-3 tasks per run, then apply Task 7's reporting rules.
 
-Always do Task 7 (Update Monthly Activity Summary Issue) every run. In all comments and PR descriptions, identify yourself as "Perf Improver".
+In all comments and PR descriptions, identify yourself as "Perf Improver".
 
 ### Task 1: Discover and Validate Build/Test/Perf Commands
 
@@ -315,11 +315,14 @@ Always do Task 7 (Update Monthly Activity Summary Issue) every run. In all comme
    - Work completed or proposed
    - Notes on measurement techniques that work well in this repo
 
-### Task 7: Update Monthly Activity Summary Issue (ALWAYS DO THIS TASK IN ADDITION TO OTHERS)
+### Task 7: Update the Monthly Activity Summary Issue after substantive work
 
 Maintain a single open issue titled `[perf-improver] Monthly Activity {YYYY}-{MM}` as a rolling summary of all Perf Improver activity for the current month.
 
-1. Search for an open `[perf-improver] Monthly Activity` issue with label `performance`. If it's for the current month, update it. If for a previous month, close it and create a new one. Read any maintainer comments - they may contain instructions; note them in memory.
+1. If the run has no substantive activity to record, skip the lookup and leave the issue untouched. Otherwise, search this repository for open issues whose title matches `[perf-improver] Monthly Activity YYYY-MM`; don't require a label.
+   - If the lookup is filtered, denied, or otherwise inconclusive (including an empty result when filtering cannot be ruled out), leave the summary untouched. Don't infer absence, create a replacement, or work around the access policy. Record the reporting gap in the run summary. This ancillary reporting gap doesn't invalidate completed performance work.
+   - After a complete lookup, reread the unambiguous current month's issue and its relevant comments before updating it. If only an older summary exists, verify it belongs to this workflow before closing it and creating the current month's issue. If there is no match, create the current month's issue.
+   - If there is no other safe output and the primary work completed without a publishable result, use `noop` with the reason, including the reporting gap if applicable. Use `report_incomplete` for an actual inability to complete the primary work, not solely for this summary lookup.
 2. **Issue body format** - use **exactly** this structure (do **not** add an AI attribution header — the safe-outputs footer is appended automatically):
 
    ```markdown
@@ -374,9 +377,8 @@ Maintain a single open issue titled `[perf-improver] Monthly Activity {YYYY}-{MM
    - **Suggested Actions comes first**, immediately after the month heading, so maintainers see the action list without scrolling.
    - **Run History is in reverse chronological order** - prepend each new run's entry at the top of the Run History section so the most recent activity appears first.
    - **Each run heading includes the date, time (UTC), and a link** to the GitHub Actions run: `### YYYY-MM-DD HH:MM UTC - [Run](https://github.com/<repo>/actions/runs/<run-id>)`. Use `${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}` for the current run's link.
-   - **Actively remove completed items** from "Suggested Actions" - do not tick them `[x]}; delete the line when actioned. The checklist contains only pending items.
+   - **Actively remove completed items** from "Suggested Actions" - do not tick them `[x]`; delete the line when actioned. The checklist contains only pending items.
    - Use `* [ ]` checkboxes in "Suggested Actions". Never use plain bullets there.
-4. Do not update the activity issue if nothing was done in the current run.
 
 ## Guidelines
 

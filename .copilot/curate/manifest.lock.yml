@@ -3,8 +3,8 @@
 version: 1
 managedBy: gh-copilot-curate
 toolVersion: 0.6.0 (commit 87f35bd, built 2026-06-04T11:24:56Z)
-generatedAt: 2026-12-07T06:28:27.007130988Z
-manifestHash: sha256:a462424b4f11ba4c4b3765369c3ebc1414b782f3713f5e16e4d8eee9766011f8
+generatedAt: 2026-12-07T12:07:59.9332979Z
+manifestHash: sha256:23c2106a64bb5d28c7bb28ed98e20b0fb3f44f649ded58bd941a9f9e6da5e8b0
 plugins:
     - id: dotnet
       source:
@@ -261,269 +261,264 @@ plugins:
           upstreamPath: plugins/dotnet-test/skills/assertion-quality/SKILL.md
           upstreamHash: sha256:e2be84298f30bf6888d51991539c51f01ea08b4bc57cf8fa66629ee7b80ec502
           localHash: sha256:e2be84298f30bf6888d51991539c51f01ea08b4bc57cf8fa66629ee7b80ec502
-          mode: "0644"
-        - path: .agents/skills/code-testing-agent/SKILL.md
-          upstreamPath: plugins/dotnet-test/skills/code-testing-agent/SKILL.md
-          upstreamHash: sha256:76f48e19182a147c02d8e8ab87f8cb1492ade20bd118b48ebf2d65f799682dbd
-          localHash: sha256:76f48e19182a147c02d8e8ab87f8cb1492ade20bd118b48ebf2d65f799682dbd
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/code-testing-extensions/extensions/cpp.md
           upstreamPath: plugins/dotnet-test/skills/code-testing-extensions/extensions/cpp.md
           upstreamHash: sha256:9a2d89347ab8c5a02a32ae2feb60d7e9cf0094f7417d129f676c8e0933090f2a
           localHash: sha256:9a2d89347ab8c5a02a32ae2feb60d7e9cf0094f7417d129f676c8e0933090f2a
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/code-testing-extensions/extensions/dotnet-examples.md
           upstreamPath: plugins/dotnet-test/skills/code-testing-extensions/extensions/dotnet-examples.md
           upstreamHash: sha256:8316cc012852868b6dd99c6fd3384893919cd9359e4cff04941f0bec381be820
           localHash: sha256:8316cc012852868b6dd99c6fd3384893919cd9359e4cff04941f0bec381be820
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/code-testing-extensions/extensions/go-examples.md
           upstreamPath: plugins/dotnet-test/skills/code-testing-extensions/extensions/go-examples.md
           upstreamHash: sha256:e3f2ba1c40c0f1bde5cb62aec46aaad6674de0fc9813038f7845d1512658bf71
           localHash: sha256:e3f2ba1c40c0f1bde5cb62aec46aaad6674de0fc9813038f7845d1512658bf71
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/code-testing-extensions/extensions/go.md
           upstreamPath: plugins/dotnet-test/skills/code-testing-extensions/extensions/go.md
           upstreamHash: sha256:4024cdf22cc092cb120406a74c49e58ab5af4802fa446e12416f399df7a94807
           localHash: sha256:4024cdf22cc092cb120406a74c49e58ab5af4802fa446e12416f399df7a94807
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/code-testing-extensions/extensions/java-examples.md
           upstreamPath: plugins/dotnet-test/skills/code-testing-extensions/extensions/java-examples.md
           upstreamHash: sha256:c6b0f5662b6a1c1526fd1315d77ab07539e688abeb64e6ccce747ff8b70ae492
           localHash: sha256:c6b0f5662b6a1c1526fd1315d77ab07539e688abeb64e6ccce747ff8b70ae492
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/code-testing-extensions/extensions/java.md
           upstreamPath: plugins/dotnet-test/skills/code-testing-extensions/extensions/java.md
           upstreamHash: sha256:25b32c779b49e17dff4cbb44fa3003cd33edba27592a9f1d0ab28c135eb04125
           localHash: sha256:25b32c779b49e17dff4cbb44fa3003cd33edba27592a9f1d0ab28c135eb04125
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/code-testing-extensions/extensions/kotlin.md
           upstreamPath: plugins/dotnet-test/skills/code-testing-extensions/extensions/kotlin.md
           upstreamHash: sha256:7553070dbf0254c1bb91c293ae8ce4313a68450cf1a451975d9f92d5367eb906
           localHash: sha256:7553070dbf0254c1bb91c293ae8ce4313a68450cf1a451975d9f92d5367eb906
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/code-testing-extensions/extensions/powershell.md
           upstreamPath: plugins/dotnet-test/skills/code-testing-extensions/extensions/powershell.md
           upstreamHash: sha256:f34c954bf4b5816347767370011abd8c9b1dacf1c614f1d159437f02456d9dc9
           localHash: sha256:f34c954bf4b5816347767370011abd8c9b1dacf1c614f1d159437f02456d9dc9
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/code-testing-extensions/extensions/python-examples.md
           upstreamPath: plugins/dotnet-test/skills/code-testing-extensions/extensions/python-examples.md
           upstreamHash: sha256:d142728fb8fcd5e0977e317cf52b14bbaa2efb403d8a3dd341470b1fa2f5f238
           localHash: sha256:d142728fb8fcd5e0977e317cf52b14bbaa2efb403d8a3dd341470b1fa2f5f238
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/code-testing-extensions/extensions/rust.md
           upstreamPath: plugins/dotnet-test/skills/code-testing-extensions/extensions/rust.md
           upstreamHash: sha256:6228a43826eb47112bee333ba34ebbb692770907da235af20296d8938e96ceea
           localHash: sha256:6228a43826eb47112bee333ba34ebbb692770907da235af20296d8938e96ceea
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/code-testing-extensions/extensions/swift.md
           upstreamPath: plugins/dotnet-test/skills/code-testing-extensions/extensions/swift.md
           upstreamHash: sha256:6765fb1f54ffbe34ecd25099ea5c735bae1c2f8f93bb7ac21d3b1fa0821d2adb
           localHash: sha256:6765fb1f54ffbe34ecd25099ea5c735bae1c2f8f93bb7ac21d3b1fa0821d2adb
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/code-testing-extensions/extensions/typescript-examples.md
           upstreamPath: plugins/dotnet-test/skills/code-testing-extensions/extensions/typescript-examples.md
           upstreamHash: sha256:0f95defcae997f2e15d71f379e08e043987f5fb9892a82669505bfdfd3767b16
           localHash: sha256:0f95defcae997f2e15d71f379e08e043987f5fb9892a82669505bfdfd3767b16
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/code-testing-extensions/extensions/typescript.md
           upstreamPath: plugins/dotnet-test/skills/code-testing-extensions/extensions/typescript.md
           upstreamHash: sha256:c6662430a1e0f04658d210f0031bd7fcc4de362bb64660a924d4fa5842012dbb
           localHash: sha256:c6662430a1e0f04658d210f0031bd7fcc4de362bb64660a924d4fa5842012dbb
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/code-testing/unit-test-generation.prompt.md
           upstreamPath: plugins/dotnet-test/skills/code-testing/unit-test-generation.prompt.md
           upstreamHash: sha256:039fe5ef980518aa7909d39a9beb38dae79520b5c6abf13d8ca585c1540f3a8c
           localHash: sha256:039fe5ef980518aa7909d39a9beb38dae79520b5c6abf13d8ca585c1540f3a8c
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/coverage-analysis/SKILL.md
           upstreamPath: plugins/dotnet-test/skills/coverage-analysis/SKILL.md
           upstreamHash: sha256:ce960ce57da398846d219bd4e952fd9ad6b9772f3b17d544d9fb59bfd41603f4
           localHash: sha256:ce960ce57da398846d219bd4e952fd9ad6b9772f3b17d544d9fb59bfd41603f4
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/coverage-analysis/references/guidelines.md
           upstreamPath: plugins/dotnet-test/skills/coverage-analysis/references/guidelines.md
           upstreamHash: sha256:1482e2cd12389047c7f1aa6e1c4420967aafc430b25156d9246b1147fedfe071
           localHash: sha256:1482e2cd12389047c7f1aa6e1c4420967aafc430b25156d9246b1147fedfe071
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/coverage-analysis/references/output-format.md
           upstreamPath: plugins/dotnet-test/skills/coverage-analysis/references/output-format.md
           upstreamHash: sha256:6731a634c278988f9b9c0c83defb3dfe8574176b9ad34a74ce9207069db8ce75
           localHash: sha256:6731a634c278988f9b9c0c83defb3dfe8574176b9ad34a74ce9207069db8ce75
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/coverage-analysis/references/report-generation.md
           upstreamPath: plugins/dotnet-test/skills/coverage-analysis/references/report-generation.md
           upstreamHash: sha256:f2583a688de77f950bc18446913531f603ca528839b35c3c394a77981eafd7bb
           localHash: sha256:f2583a688de77f950bc18446913531f603ca528839b35c3c394a77981eafd7bb
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/coverage-analysis/scripts/Compute-CrapScores.ps1
           upstreamPath: plugins/dotnet-test/skills/coverage-analysis/scripts/Compute-CrapScores.ps1
           upstreamHash: sha256:5c43c1dedbd464500eab3380cf142176bd288d8652ae0aeba45d7fedf830f526
           localHash: sha256:5c43c1dedbd464500eab3380cf142176bd288d8652ae0aeba45d7fedf830f526
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/coverage-analysis/scripts/Extract-MethodCoverage.ps1
           upstreamPath: plugins/dotnet-test/skills/coverage-analysis/scripts/Extract-MethodCoverage.ps1
           upstreamHash: sha256:37b3c6377dd5f654f2a0b88ceaeb4c77d8798134cbb0c9584532e7b2835f6f5b
           localHash: sha256:37b3c6377dd5f654f2a0b88ceaeb4c77d8798134cbb0c9584532e7b2835f6f5b
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/crap-score/SKILL.md
           upstreamPath: plugins/dotnet-test/skills/crap-score/SKILL.md
           upstreamHash: sha256:dd5a49f1a9a3a10e3d41a4e9552573c5d0a076120bcd00dd8225d1013b2f6fba
           localHash: sha256:dd5a49f1a9a3a10e3d41a4e9552573c5d0a076120bcd00dd8225d1013b2f6fba
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/detect-static-dependencies/SKILL.md
           upstreamPath: plugins/dotnet-test/skills/detect-static-dependencies/SKILL.md
           upstreamHash: sha256:f7f6edd9b24b4fb9286a5e8a2228aa2c38cb05e2216a3bd57dd62c365086d796
           localHash: sha256:f7f6edd9b24b4fb9286a5e8a2228aa2c38cb05e2216a3bd57dd62c365086d796
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/find-untested-sources/SKILL.md
           upstreamPath: plugins/dotnet-test/skills/find-untested-sources/SKILL.md
           upstreamHash: sha256:c1777c1c9a19e9855e87b4db5e1b9b9df349983e16dba2ba9e761fcac52cb83e
           localHash: sha256:c1777c1c9a19e9855e87b4db5e1b9b9df349983e16dba2ba9e761fcac52cb83e
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/find-untested-sources/scripts/find_untested_sources.py
           upstreamPath: plugins/dotnet-test/skills/find-untested-sources/scripts/find_untested_sources.py
           upstreamHash: sha256:16fbc14403cbc29f97bcf70bbfed6ad711bea3ee42e0a5bc3e91a723525408ed
           localHash: sha256:16fbc14403cbc29f97bcf70bbfed6ad711bea3ee42e0a5bc3e91a723525408ed
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/generate-testability-wrappers/SKILL.md
           upstreamPath: plugins/dotnet-test/skills/generate-testability-wrappers/SKILL.md
           upstreamHash: sha256:58aac0affca5c0a56dab9e8e751f52ac4014533150355b734d6b5597ac8acec1
           localHash: sha256:58aac0affca5c0a56dab9e8e751f52ac4014533150355b734d6b5597ac8acec1
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/grade-tests/SKILL.md
           upstreamPath: plugins/dotnet-test/skills/grade-tests/SKILL.md
           upstreamHash: sha256:5cddf0692f4ed5f33137b1a0b8ff9de71bb0cc1f08c5a860d2dc1218c9f85b7a
           localHash: sha256:5cddf0692f4ed5f33137b1a0b8ff9de71bb0cc1f08c5a860d2dc1218c9f85b7a
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/test-analysis-extensions/extensions/cpp.md
           upstreamPath: plugins/dotnet-test/skills/test-analysis-extensions/extensions/cpp.md
           upstreamHash: sha256:da2de0bb820edaf523731bf36381d2a7e71009561072204773be548e43911d50
           localHash: sha256:da2de0bb820edaf523731bf36381d2a7e71009561072204773be548e43911d50
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/test-analysis-extensions/extensions/dotnet.md
           upstreamPath: plugins/dotnet-test/skills/test-analysis-extensions/extensions/dotnet.md
           upstreamHash: sha256:ef257a931a25501697fde8a36e027ba9195ff624ff701dd5fd276d746c0d25be
           localHash: sha256:ef257a931a25501697fde8a36e027ba9195ff624ff701dd5fd276d746c0d25be
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/test-analysis-extensions/extensions/go.md
           upstreamPath: plugins/dotnet-test/skills/test-analysis-extensions/extensions/go.md
           upstreamHash: sha256:a885da2e49efbedfe30307c196ec71876433571ce3e5c781e6741ee9a77ab8c3
           localHash: sha256:a885da2e49efbedfe30307c196ec71876433571ce3e5c781e6741ee9a77ab8c3
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/test-analysis-extensions/extensions/java.md
           upstreamPath: plugins/dotnet-test/skills/test-analysis-extensions/extensions/java.md
           upstreamHash: sha256:05f3bd254cad71e2b4ac36a3483e2a8fef41dba0ac6a983925754b60bc50758b
           localHash: sha256:05f3bd254cad71e2b4ac36a3483e2a8fef41dba0ac6a983925754b60bc50758b
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/test-analysis-extensions/extensions/kotlin.md
           upstreamPath: plugins/dotnet-test/skills/test-analysis-extensions/extensions/kotlin.md
           upstreamHash: sha256:ef1176cc48c807bfb6e57329df6ee093f6e2475cd629980ffc477d85d879605c
           localHash: sha256:ef1176cc48c807bfb6e57329df6ee093f6e2475cd629980ffc477d85d879605c
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/test-analysis-extensions/extensions/powershell.md
           upstreamPath: plugins/dotnet-test/skills/test-analysis-extensions/extensions/powershell.md
           upstreamHash: sha256:2dbbac3f475b7f7f4f817597379789af228e034d4c179460403757af26240f9b
           localHash: sha256:2dbbac3f475b7f7f4f817597379789af228e034d4c179460403757af26240f9b
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/test-analysis-extensions/extensions/python.md
           upstreamPath: plugins/dotnet-test/skills/test-analysis-extensions/extensions/python.md
           upstreamHash: sha256:e532c6eb1d362e8c0a14b90cb906a84449f0a03330ff432a72d484c79ece0e5d
           localHash: sha256:e532c6eb1d362e8c0a14b90cb906a84449f0a03330ff432a72d484c79ece0e5d
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/test-analysis-extensions/extensions/ruby.md
           upstreamPath: plugins/dotnet-test/skills/test-analysis-extensions/extensions/ruby.md
           upstreamHash: sha256:422044981b8672c26f6c47ac9f828aa25f03eac5cc0c9a2354843a6980a297bc
           localHash: sha256:422044981b8672c26f6c47ac9f828aa25f03eac5cc0c9a2354843a6980a297bc
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/test-analysis-extensions/extensions/rust.md
           upstreamPath: plugins/dotnet-test/skills/test-analysis-extensions/extensions/rust.md
           upstreamHash: sha256:d92041fc8142311070e9c02a5590ac9d10eef0baa4aa9136e163e2c526871725
           localHash: sha256:d92041fc8142311070e9c02a5590ac9d10eef0baa4aa9136e163e2c526871725
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/test-analysis-extensions/extensions/swift.md
           upstreamPath: plugins/dotnet-test/skills/test-analysis-extensions/extensions/swift.md
           upstreamHash: sha256:41f4b7c9b8827de0737778ca24de5de26ccd1a3f5ff58d6f58a135fc576c4c52
           localHash: sha256:41f4b7c9b8827de0737778ca24de5de26ccd1a3f5ff58d6f58a135fc576c4c52
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/test-analysis-extensions/extensions/typescript.md
           upstreamPath: plugins/dotnet-test/skills/test-analysis-extensions/extensions/typescript.md
           upstreamHash: sha256:7dd98060c3941ec791f1128ef67d77cad2733ee8381e39f14ccdc19ad48f90ef
           localHash: sha256:7dd98060c3941ec791f1128ef67d77cad2733ee8381e39f14ccdc19ad48f90ef
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/test-gap-analysis/SKILL.md
           upstreamPath: plugins/dotnet-test/skills/test-gap-analysis/SKILL.md
           upstreamHash: sha256:d86ce42c940d005a97dc2b513d759727fea1157f0a611cfd4594c7d888720d95
           localHash: sha256:d86ce42c940d005a97dc2b513d759727fea1157f0a611cfd4594c7d888720d95
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/test-gap-analysis/references/mutation-catalog.md
           upstreamPath: plugins/dotnet-test/skills/test-gap-analysis/references/mutation-catalog.md
           upstreamHash: sha256:9c487fe728863965013bbfc6f629b0f777ed7702e5ee1e1284e782d209b81b26
           localHash: sha256:9c487fe728863965013bbfc6f629b0f777ed7702e5ee1e1284e782d209b81b26
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/test-gap-analysis/references/per-test-read-only.md
           upstreamPath: plugins/dotnet-test/skills/test-gap-analysis/references/per-test-read-only.md
           upstreamHash: sha256:ce9582d6dccc52847c51f717818f049a831e6eed4e9cda6b1931f3bc21421bea
           localHash: sha256:ce9582d6dccc52847c51f717818f049a831e6eed4e9cda6b1931f3bc21421bea
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/test-smell-detection/SKILL.md
           upstreamPath: plugins/dotnet-test/skills/test-smell-detection/SKILL.md
           upstreamHash: sha256:4aa11579a99181fc15c0421a43d435e42e2bcd1363463780a4e85e22ade64402
           localHash: sha256:4aa11579a99181fc15c0421a43d435e42e2bcd1363463780a4e85e22ade64402
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/test-smell-detection/references/test-smell-catalog.md
           upstreamPath: plugins/dotnet-test/skills/test-smell-detection/references/test-smell-catalog.md
           upstreamHash: sha256:974791cc1338c2c9d72556df47e3a7efec878aa90b28e72282018a3309a37a80
           localHash: sha256:974791cc1338c2c9d72556df47e3a7efec878aa90b28e72282018a3309a37a80
-          mode: "0644"
+          mode: "0666"
         - path: .agents/skills/testability-obstacle/SKILL.md
           upstreamPath: plugins/dotnet-test/skills/testability-obstacle/SKILL.md
           upstreamHash: sha256:e5edc5a1cf9ed9e56a44133e857349a3a41fed51f2e4162473ae59977e391956
           localHash: sha256:e5edc5a1cf9ed9e56a44133e857349a3a41fed51f2e4162473ae59977e391956
-          mode: "0644"
+          mode: "0666"
         - path: .github/agents/code-testing-builder.agent.md
           upstreamPath: plugins/dotnet-test/agents/code-testing-builder.agent.md
           upstreamHash: sha256:df4f5484650d68da3b1b99ffb3c3807b6d3d11b8ecf73e44814caedbce737b20
           localHash: sha256:df4f5484650d68da3b1b99ffb3c3807b6d3d11b8ecf73e44814caedbce737b20
-          mode: "0644"
+          mode: "0666"
         - path: .github/agents/code-testing-fixer.agent.md
           upstreamPath: plugins/dotnet-test/agents/code-testing-fixer.agent.md
           upstreamHash: sha256:d98efb62ee6ebf08ab2327d166979e7c31541e74153a548e490359c6ddda6c73
           localHash: sha256:d98efb62ee6ebf08ab2327d166979e7c31541e74153a548e490359c6ddda6c73
-          mode: "0644"
+          mode: "0666"
         - path: .github/agents/code-testing-implementer.agent.md
           upstreamPath: plugins/dotnet-test/agents/code-testing-implementer.agent.md
           upstreamHash: sha256:5056da4b7876a6663664ebcaecce6b5c331336b02a2839b1bd24eae4c4e8b308
           localHash: sha256:5056da4b7876a6663664ebcaecce6b5c331336b02a2839b1bd24eae4c4e8b308
-          mode: "0644"
+          mode: "0666"
         - path: .github/agents/code-testing-linter.agent.md
           upstreamPath: plugins/dotnet-test/agents/code-testing-linter.agent.md
           upstreamHash: sha256:d80d6a50369b1003e3edb8d5119ac43a04b7dde8cc7aa50222cb8fe983ebc1c9
           localHash: sha256:d80d6a50369b1003e3edb8d5119ac43a04b7dde8cc7aa50222cb8fe983ebc1c9
-          mode: "0644"
+          mode: "0666"
         - path: .github/agents/code-testing-planner.agent.md
           upstreamPath: plugins/dotnet-test/agents/code-testing-planner.agent.md
           upstreamHash: sha256:e79b58a1e97368fdcec5498004252e5040854ace184c3471209c0b99bce5f1b3
           localHash: sha256:e79b58a1e97368fdcec5498004252e5040854ace184c3471209c0b99bce5f1b3
-          mode: "0644"
+          mode: "0666"
         - path: .github/agents/code-testing-researcher.agent.md
           upstreamPath: plugins/dotnet-test/agents/code-testing-researcher.agent.md
           upstreamHash: sha256:1e530d4d2ad07a1d727b5eb12e6f55e036a086e9dd1fd1f11cdc4b1480de67aa
           localHash: sha256:1e530d4d2ad07a1d727b5eb12e6f55e036a086e9dd1fd1f11cdc4b1480de67aa
-          mode: "0644"
+          mode: "0666"
         - path: .github/agents/code-testing-tester.agent.md
           upstreamPath: plugins/dotnet-test/agents/code-testing-tester.agent.md
           upstreamHash: sha256:7967ec5f3e115d2cad89061ea31fa8dc7145f916cba802b23f12155ea47a780f
           localHash: sha256:7967ec5f3e115d2cad89061ea31fa8dc7145f916cba802b23f12155ea47a780f
-          mode: "0644"
+          mode: "0666"
         - path: .github/agents/test-quality-auditor.agent.md
           upstreamPath: plugins/dotnet-test/agents/test-quality-auditor.agent.md
           upstreamHash: sha256:3956058a22b4a038acb801af513a07df51fccedbe193f5930158cfb1742a1992
           localHash: sha256:3956058a22b4a038acb801af513a07df51fccedbe193f5930158cfb1742a1992
-          mode: "0644"
+          mode: "0666"
         - path: .github/agents/testability-migration.agent.md
           upstreamPath: plugins/dotnet-test/agents/testability-migration.agent.md
           upstreamHash: sha256:13c9f6db08d25ff6c1303793aadd3ba1dfc5daa672c3cb1b933763d7f3444759
           localHash: sha256:13c9f6db08d25ff6c1303793aadd3ba1dfc5daa672c3cb1b933763d7f3444759
-          mode: "0644"
+          mode: "0666"

@@ -63,7 +63,7 @@ You are an intelligent agent that automatically closes parent issues when all th
 
 ## Task
 
-Recursively process GitHub issues in repository **${{ github.repository }}** and close parent issues that have all their sub-issues completed.
+Recursively process open parent issues visible to the GitHub MCP server in repository **${{ github.repository }}**. Close a parent only when its complete sub-issue state can be independently verified.
 
 ## Process
 
@@ -76,13 +76,15 @@ Use the GitHub MCP server to search for open issues that have sub-issues. Look f
 
 You can use the `search_issues` tool to find issues with sub-issues, or use `list_issues` to get all open issues and filter those with sub-issues.
 
+Request all pages needed to sweep the visible candidates. A successful response that filters some issues under the GitHub MCP access policy is expected: continue with visible candidates and disclose the visibility limit in the summary. Don't treat missing issues as nonexistent or try to access them through another tool. An actual discovery error that prevents checking the visible scope is different: report it as incomplete.
+
 ### Step 2: Check Sub-Issue Completion
 
 For each parent issue found, check the completion status of its sub-issues:
 
-1. Get the sub-issues for the parent issue using the GitHub API
-2. Check if ALL sub-issues are in state "CLOSED"
-3. Calculate the completion percentage
+1. Read the parent's authoritative total sub-issue count from the `issue_read` `get` result (`sub_issues_summary`), and fetch all pages with `get_sub_issues`.
+2. Verify the number of distinct sub-issues matches the parent's total and that every sub-issue is explicitly `CLOSED`.
+3. If the total or states can't be verified, or the results are filtered or incomplete, skip that parent, explain why, and continue with the next candidate. Never calculate 100% from only the visible subset.
 
 **Completion Criteria:**
 - A parent issue is considered "100% complete" when ALL of its sub-issues are closed
@@ -91,12 +93,13 @@ For each parent issue found, check the completion status of its sub-issues:
 
 ### Step 3: Recursive Processing
 
-After closing a parent issue:
+After verifying that a parent issue is closed:
 1. Check if that issue itself is a sub-issue of another parent
 2. If it has a parent issue, check that parent's completion status
 3. Recursively close parent issues up the tree as they reach 100% completion
 
 **Important:** Process the tree bottom-up to ensure sub-issues are evaluated before their parents.
+A queued safe output isn't a confirmed state change. If an ancestor depends on an issue being closed by this run, leave the ancestor for the next sweep.
 
 ### Step 4: Close Completed Parent Issues
 
@@ -119,6 +122,8 @@ At the end of processing, provide a summary of:
 - Issues closed in this run
 - Issues that remain open (with reason: incomplete sub-issues)
 - Any errors or issues that couldn't be processed
+
+If the sweep of visible candidates completed but no parent qualified, use `noop` with the reason; mention any parents skipped for incomplete evidence and any filtering observed. Do not claim a repository-wide sweep or report failure solely because the access policy limited visibility.
 
 ## Constraints
 
