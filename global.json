@@ -1,6 +1,6 @@
 {
   "tools": {
-    "dotnet": "12.0.100-alpha.1.26570.125",
+    "dotnet": "12.0.100-alpha.1.26571.102",
     "runtimes": {
       "dotnet": [
         "10.0.15",
@@ -23,7 +23,7 @@
     }
   },
   "sdk": {
-    "version": "12.0.100-alpha.1.26570.125",
+    "version": "12.0.100-alpha.1.26571.102",
     "paths": [
       ".dotnet",
       "$host$"
@@ -92,7 +92,7 @@
     }
   },
   "msbuild-sdks": {
-    "Microsoft.DotNet.Arcade.Sdk": "12.0.0-beta.26577.1",
+    "Microsoft.DotNet.Arcade.Sdk": "12.0.0-beta.26608.1",
     "MSBuild.Sdk.Extras": "3.0.44"
   }
 }
