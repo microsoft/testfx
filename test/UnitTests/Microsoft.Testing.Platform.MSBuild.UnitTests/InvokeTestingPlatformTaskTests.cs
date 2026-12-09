@@ -359,9 +359,11 @@ public sealed class InvokeTestingPlatformTaskTests
 
     [TestMethod]
     [OSCondition(OperatingSystems.Windows)]
-    [DataRow(217, "apph")]
-    [DataRow(221, "")]
-    public void Execute_RepeatedRunInDeepResultsDirectoryKeepsLogPathWithinWindowsMaxPath(int directoryLength, string expectedBaseName)
+    [DataRow(217, false, "apph")]
+    [DataRow(221, false, "")]
+    [DataRow(217, true, "apph")]
+    [DataRow(221, true, "")]
+    public void Execute_RepeatedRunInDeepResultsDirectoryKeepsLogPathWithinWindowsMaxPath(int directoryLength, bool trailingSeparator, string expectedBaseName)
     {
         using AppHostTaskFixture fixture = new();
         StubFileSystem fileSystem = new();
@@ -373,8 +375,9 @@ public sealed class InvokeTestingPlatformTaskTests
         // The stable log path fits MAX_PATH, but a plain '_<guid>' suffix would not. The second row leaves exactly
         // enough room for the suffix alone: 259 - 221 (directory) - 1 (separator) = 37 = '_<guid>.log'.
         const string stableName = "apphost_net9.0_x64.log";
-        string resultsDirectory = Path.Combine(fixture.DotnetRoot, new string('d', directoryLength - fixture.DotnetRoot.Length - 1));
-        Assert.AreEqual(directoryLength, resultsDirectory.Length);
+        string directory = Path.Combine(fixture.DotnetRoot, new string('d', directoryLength - fixture.DotnetRoot.Length - 1));
+        Assert.AreEqual(directoryLength, directory.Length);
+        string resultsDirectory = trailingSeparator ? directory + Path.DirectorySeparatorChar : directory;
         string stableLog = Path.Combine(resultsDirectory, stableName);
         fileSystem.ExistingPaths.Add(stableLog);
         task.OnSimulatedLaunch = current =>
@@ -386,7 +389,7 @@ public sealed class InvokeTestingPlatformTaskTests
         Assert.IsTrue(task.Execute());
 
         string newLog = Assert.ContainsSingle(fileSystem.CreatedFiles.Keys);
-        Assert.AreEqual(resultsDirectory, Path.GetDirectoryName(newLog));
+        Assert.AreEqual(directory, Path.GetDirectoryName(newLog));
         Assert.IsLessThanOrEqualTo(259, newLog.Length, newLog);
         Assert.MatchesRegex($"^{expectedBaseName}_[0-9a-f]{{32}}\\.log$", Path.GetFileName(newLog));
     }
