@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import collections
 import datetime
 import hashlib
@@ -14,6 +15,7 @@ import posixpath
 import shutil
 import subprocess
 import sys
+import zlib
 from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape
@@ -996,6 +998,7 @@ MONTHLY_STATE_SUFFIX = " -->"
 MONTHLY_LABELS = ("type/automation", "type/test-gap")
 MONTHLY_ISSUE_TYPE = "Task"
 HOTSPOTS_PER_MODULE = 10
+MAX_MONTHLY_ISSUE_BODY_LENGTH = 65536
 
 
 def monthly_title(month: str) -> str:
@@ -1047,7 +1050,12 @@ def parse_monthly_state(body: str | None, month: str) -> dict[str, Any]:
         return empty
     for line in body.splitlines():
         if line.startswith(MONTHLY_STATE_PREFIX) and line.endswith(MONTHLY_STATE_SUFFIX):
-            state = json.loads(line[len(MONTHLY_STATE_PREFIX) : -len(MONTHLY_STATE_SUFFIX)])
+            payload = line[len(MONTHLY_STATE_PREFIX) : -len(MONTHLY_STATE_SUFFIX)]
+            if payload.startswith("z:"):
+                compressed = base64.b64decode(payload[2:], validate=True)
+                state = json.loads(zlib.decompress(compressed).decode("utf-8"))
+            else:
+                state = json.loads(payload)
             if (
                 not isinstance(state, dict)
                 or state.get("month") != month
@@ -1201,6 +1209,20 @@ def render_monthly_report(state: dict[str, Any], enabled_shards: int) -> str:
         entry = modules[module_id]
         return f"[`{module_id}`]({entry['runUrl']})"
 
+    def last_success_run(module_id: str) -> dict[str, Any] | None:
+        entry = modules[module_id]
+        run_id = entry.get("lastSuccessRunId")
+        return next(
+            (run for run in state["runs"] if run["id"] == run_id),
+            None,
+        )
+
+    def measurement_link(module_id: str) -> str:
+        successful_run = last_success_run(module_id)
+        if successful_run is None:
+            return module_link(module_id)
+        return f"[`{module_id}`]({successful_run['url']})"
+
     workflow_url = (
         state["runs"][-1]["url"].split("/actions/runs/", 1)[0]
         + "/actions/workflows/mutation-testing.yml"
@@ -1231,7 +1253,7 @@ def render_monthly_report(state: dict[str, Any], enabled_shards: int) -> str:
         for module_id in failing
     ]
     actions.extend(
-        f"- [ ] Strengthen tests for {module_link(module_id)} "
+        f"- [ ] Strengthen tests for {measurement_link(module_id)} "
         f"(score {format_score(score)})."
         for score, module_id in weakest
     )
@@ -1241,19 +1263,34 @@ def render_monthly_report(state: dict[str, Any], enabled_shards: int) -> str:
             "",
             "### Module Scores",
             "",
-            "| Module | Status | Score | Killed | Timeout | Survived | NoCoverage | Run |",
+            "| Module | Status | Score | Killed | Timeout | Survived | NoCoverage | Latest Run / Measurement |",
             "| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |",
         ]
     )
     for module_id in sorted(modules):
         entry = modules[module_id]
         counts = entry.get("counts") or {}
+        latest_run = (
+            f"[run {entry['runId']}, {entry['createdAt'][:10]}]({entry['runUrl']})"
+        )
+        if entry.get("status") != "success":
+            latest_run = f"latest {entry['status']} {latest_run}"
+        measurement = ""
+        if counts and entry.get("status") != "success":
+            measurement_date = entry.get("lastSuccessCreatedAt")
+            successful_run = last_success_run(module_id)
+            if measurement_date and successful_run is not None:
+                measurement = (
+                    f"; retained measurement "
+                    f"[run {entry['lastSuccessRunId']}, {measurement_date[:10]}]"
+                    f"({successful_run['url']})"
+                )
         lines.append(
             f"| `{module_id}` | {entry['status']} | "
             f"{format_score(entry.get('mutationScore')) if counts else 'n/a'} | "
             f"{counts.get('Killed', '-')} | {counts.get('Timeout', '-')} | "
             f"{counts.get('Survived', '-')} | {counts.get('NoCoverage', '-')} | "
-            f"[{entry['createdAt'][:10]}]({entry['runUrl']}) |"
+            f"{latest_run}{measurement} |"
         )
 
     lines.extend(
@@ -1303,15 +1340,21 @@ def render_monthly_report(state: dict[str, Any], enabled_shards: int) -> str:
             f"{format_score(run.get('mutationScore'))} | `{commit[:7]}` |"
         )
 
+    state_json = json.dumps(state, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    state_payload = "z:" + base64.b64encode(zlib.compress(state_json, level=9)).decode("ascii")
     lines.extend(
         [
             "",
-            MONTHLY_STATE_PREFIX
-            + json.dumps(state, sort_keys=True, separators=(",", ":"))
-            + MONTHLY_STATE_SUFFIX,
+            MONTHLY_STATE_PREFIX + state_payload + MONTHLY_STATE_SUFFIX,
         ]
     )
-    return "\n".join(lines) + "\n"
+    body = "\n".join(lines) + "\n"
+    if len(body) > MAX_MONTHLY_ISSUE_BODY_LENGTH:
+        raise ValueError(
+            f"Monthly report body is {len(body)} characters; GitHub issue bodies are limited "
+            f"to {MAX_MONTHLY_ISSUE_BODY_LENGTH}"
+        )
+    return body
 
 
 def gh_run(*arguments: str) -> str:
@@ -1366,6 +1409,7 @@ def publish_monthly_report(
         if issue["title"].startswith(MONTHLY_TITLE_PREFIX + " ")
     ]
     current = next((issue for issue in reports if issue["title"] == title), None)
+    reopen_current = False
     if current is None:
         closed = gh_json(
             "issue", "list", "--repo", repository, "--state", "closed",
@@ -1373,19 +1417,19 @@ def publish_monthly_report(
         )
         current = next((issue for issue in closed if issue["title"] == title), None)
         has_newer_open_report = any(issue["title"] > title for issue in reports)
-        if current is not None and not has_newer_open_report:
-            gh_run("issue", "reopen", str(current["number"]), "--repo", repository)
+        reopen_current = current is not None and not has_newer_open_report
 
     state = parse_monthly_state(current["body"] if current else None, month)
     state = merge_monthly_state(state, summary, run, reports_dir)
-    body_path.parent.mkdir(parents=True, exist_ok=True)
-    body_path.write_text(
-        render_monthly_report(
-            state,
-            int(summary.get("enabledShards", summary.get("enabledProjects", 0))),
-        ),
-        encoding="utf-8",
+    body = render_monthly_report(
+        state,
+        int(summary.get("enabledShards", summary.get("enabledProjects", 0))),
     )
+    body_path.parent.mkdir(parents=True, exist_ok=True)
+    body_path.write_text(body, encoding="utf-8")
+
+    if reopen_current:
+        gh_run("issue", "reopen", str(current["number"]), "--repo", repository)
 
     if current is None:
         label_arguments = [argument for label in MONTHLY_LABELS for argument in ("--label", label)]
