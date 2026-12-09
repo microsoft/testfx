@@ -156,23 +156,50 @@ public sealed class CompatibilityPolyfillTests
 
             await WriteFrameAsync(summary);
             await entered.Task.WaitAsync(operationLimit);
+            byte[] lateFrame;
             using (MemoryStream payload = new())
             {
                 using BinaryWriter bytes = new(payload, Encoding.UTF8, leaveOpen: true);
+                bytes.Write(0); // Frame length, patched below.
                 bytes.Write(1); // ModuleInfoRequest serializer ID.
                 WriteString(bytes, "framework");
                 WriteString(bytes, "x64");
                 WriteString(bytes, Path.Combine(directory, "late"));
-                // A zero-buffer Windows pipe can keep this write pending until the server reads it.
-                // Retain the original write and join it after closing the transport.
-                queuedWrite = WriteFrameAsync(payload.ToArray());
+                lateFrame = payload.ToArray();
+                BitConverter.GetBytes(lateFrame.Length - sizeof(int)).CopyTo(lateFrame, 0);
             }
+
+            // Issue the whole frame as one write and prove the server can read it before teardown starts. A
+            // zero-buffer Windows pipe keeps the write pending in the server's inbound queue until it is read, while
+            // a Unix socket completes it into the server's receive buffer. Retain the write and join it in finally.
+            queuedWrite = client.WriteAsync(lateFrame, cancellation.Token).AsTask();
+            var serverStream = (PipeStream)server.GetType().GetField("_namedPipeServerStream", PrivateInstance)!.GetValue(server)!;
+            await WaitUntilQueuedAsync(serverStream, lateFrame.Length);
+            Assert.IsFalse(serverLoop.IsCompleted);
+            Assert.IsNull(taskType.GetField("_moduleInfo", PrivateInstance)!.GetValue(task), "The late request must still be queued.");
 
             InvalidOperationException failure = Assert.ThrowsExactly<InvalidOperationException>(task.Dispose);
             Assert.AreEqual("Method 'InternalLoopAsync' did not exit successfully", failure.Message);
             Assert.IsFalse(serverLoop.IsCompleted, "Disposal must time out while the real request handler is blocked.");
             Assert.IsFalse(writer.BaseStream.CanWrite, "The log must close even when the real server times out.");
             release.SetResult();
+
+            // Read before joining: a server that kept serving would block writing its reply into the zero-buffer pipe.
+            // End of stream proves the connection was closed without a reply; -1 means it was left open.
+            int responseBytes = -1;
+            try
+            {
+                responseBytes = await client.ReadAsync(new byte[1]).AsTask().WaitAsync(operationLimit);
+            }
+            catch (IOException)
+            {
+                responseBytes = 0;
+            }
+            catch (TimeoutException)
+            {
+            }
+
+            Assert.AreEqual(0, responseBytes, "The timed-out server must close the connection without answering the blocked or the queued request.");
             await serverLoop.WaitAsync(operationLimit);
             Assert.IsNull(taskType.GetField("_moduleInfo", PrivateInstance)!.GetValue(task), "The queued request must not run after shutdown.");
             Assert.AreSame(writer, taskType.GetField("_outputFileStream", PrivateInstance)!.GetValue(task));
@@ -201,7 +228,7 @@ public sealed class CompatibilityPolyfillTests
                 {
                     await queuedWrite.WaitAsync(operationLimit);
                 }
-                catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
                 {
                     // Closing the server/client interrupts the pending late request.
                 }
@@ -218,6 +245,28 @@ public sealed class CompatibilityPolyfillTests
             await client.FlushAsync(cancellation.Token);
         }
 
+        async Task WaitUntilQueuedAsync(PipeStream serverStream, int length)
+        {
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                await queuedWrite!.WaitAsync(operationLimit);
+                return;
+            }
+
+            while (true)
+            {
+                Assert.IsTrue(
+                    PeekNamedPipe(serverStream.SafePipeHandle, 0, 0, 0, out uint available, 0),
+                    $"PeekNamedPipe failed with {Marshal.GetLastWin32Error()}.");
+                if (available >= length)
+                {
+                    return;
+                }
+
+                await Task.Delay(10, cancellation.Token);
+            }
+        }
+
         static void WriteString(BinaryWriter writer, string value)
         {
             byte[] bytes = Encoding.UTF8.GetBytes(value);
@@ -225,6 +274,10 @@ public sealed class CompatibilityPolyfillTests
             writer.Write(bytes);
         }
     }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern bool PeekNamedPipe(SafeHandle pipe, nint buffer, uint bufferSize, nint bytesRead, out uint totalBytesAvailable, nint bytesLeftThisMessage);
 
     [TestMethod]
     [DataRow(0, false, 0, 0, "0")]
