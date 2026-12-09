@@ -106,6 +106,50 @@ public sealed class UnpackagedWinUITests : AcceptanceTestBase<NopAssetFixture>
     }
 
     [TestMethod]
+    [DataRow("Rooting")]
+    [DataRow("ReflectionFree")]
+    public async Task SelfHostedUnpackagedWinUI_NativeAot_RunsWithoutTestAssemblyFile(string sourceGenMode)
+    {
+        const string AssetName = "NativeAotWinUITests";
+        using TestAsset testAsset = await GenerateAssetAsync(AssetName, SelfHostedSourceCode, sourceGenMode);
+        DotnetMuxerResult publish = await DotnetCli.RunAsync(
+            "publish -c Release -bl:{}",
+            workingDirectory: testAsset.TargetAssetPath,
+            // WinUI currently emits trim warnings; this regression checks runtime discovery, not warning-free publishing.
+            warnAsError: false,
+            cancellationToken: TestContext.CancellationToken);
+        publish.AssertExitCodeIs(0);
+        publish.AssertOutputContains("Generating native code");
+
+        string buildDirectory = Path.Combine(testAsset.TargetAssetPath, "bin", "Release", TargetFramework, RuntimeIdentifier);
+        string publishDirectory = Path.Combine(buildDirectory, "publish");
+        Assert.IsFalse(File.Exists(Path.Combine(publishDirectory, AssetName + ".dll")));
+
+        // Windows App SDK does not copy the app's PRI into the Native AOT publish layout.
+        // Supply the XAML resources, but deliberately leave the IL test assembly absent.
+        File.Copy(Path.Combine(buildDirectory, AssetName + ".pri"), Path.Combine(publishDirectory, AssetName + ".pri"), overwrite: true);
+
+        TestHostResult result = await ExecuteBoundedAsync(
+            TestHost.LocateFrom(publishDirectory, AssetName),
+            "--filter FullyQualifiedName~TestClass1 --report-trx --report-trx-filename native-aot.trx");
+        result.AssertExitCodeIs(ExitCode.Success);
+        result.AssertOutputContainsSummary(failed: 0, passed: 3, skipped: 0);
+
+        string reportPath = Assert.ContainsSingle(Directory.GetFiles(testAsset.TargetAssetPath, "native-aot.trx", SearchOption.AllDirectories));
+        XNamespace ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
+        var report = XDocument.Load(reportPath);
+        Assert.AreSequenceEqual(
+            [
+                "PlainTestMethod_CanCallWindowsAppSdkWinRT:Passed",
+                "PlainTestMethod_Runs:Passed",
+                "UITestMethod_RunsOnUIThread:Passed",
+            ],
+            report.Descendants(ns + "UnitTestResult")
+                .Select(test => $"{test.Attribute("testName")!.Value}:{test.Attribute("outcome")!.Value}")
+                .Order(StringComparer.Ordinal));
+    }
+
+    [TestMethod]
     [TestCategory("WindowsApplicationModel")]
     [MemberCondition(
         typeof(AcceptanceTestBase),
@@ -195,7 +239,7 @@ public sealed class UnpackagedWinUITests : AcceptanceTestBase<NopAssetFixture>
         }
     }
 
-    private static Task<TestAsset> GenerateAssetAsync(string assetName, string sourceCode)
+    private static Task<TestAsset> GenerateAssetAsync(string assetName, string sourceCode, string sourceGenMode = "")
         => TestAsset.GenerateAssetAsync(
             assetName,
             sourceCode
@@ -205,6 +249,14 @@ public sealed class UnpackagedWinUITests : AcceptanceTestBase<NopAssetFixture>
                 .PatchCodeWithReplace("$MSTestVersion$", MSTestVersion)
                 .PatchCodeWithReplace("$WindowsAppSdkVersion$", WindowsAppSdkVersion)
                 .PatchCodeWithReplace("$WindowsSdkBuildToolsVersion$", WindowsSdkBuildToolsVersion)
+                .PatchCodeWithReplace("$NativeAotProperties$", sourceGenMode.Length == 0 ? string.Empty : $"""
+                    <PublishAot>true</PublishAot>
+                    <MSTestSourceGenMode>{sourceGenMode}</MSTestSourceGenMode>
+                    """)
+                .PatchCodeWithReplace("$NativeAotReferences$", sourceGenMode.Length == 0 ? string.Empty : $"""
+                    <PackageReference Include="MSTest.SourceGeneration" Version="{MSTestSourceGenerationVersion}" />
+                    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" Version="{MicrosoftTestingPlatformVersion}" />
+                    """)
                 .PatchCodeWithReplace("$ThrowingConstructorMessage$", ThrowingConstructorMessage));
 
     /// <summary>
@@ -266,6 +318,7 @@ public sealed class UnpackagedWinUITests : AcceptanceTestBase<NopAssetFixture>
     <GenerateTestingPlatformEntryPoint>false</GenerateTestingPlatformEntryPoint>
     <!-- This asset references the individual packages rather than MSTest.Sdk, so opt into its reusable helper explicitly. -->
     <GenerateTestingPlatformApplicationHelper>true</GenerateTestingPlatformApplicationHelper>
+    $NativeAotProperties$
   </PropertyGroup>
 
   <ItemGroup>
@@ -278,6 +331,7 @@ public sealed class UnpackagedWinUITests : AcceptanceTestBase<NopAssetFixture>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="$WindowsAppSdkVersion$" />
     <PackageReference Include="MSTest.TestFramework" Version="$MSTestVersion$" />
     <PackageReference Include="MSTest.TestAdapter" Version="$MSTestVersion$" />
+    $NativeAotReferences$
   </ItemGroup>
 
 </Project>
