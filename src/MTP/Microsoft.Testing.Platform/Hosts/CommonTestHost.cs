@@ -340,7 +340,7 @@ internal abstract partial class CommonHost(ServiceProvider serviceProvider) : IH
             _gracefulSessionStopRequestedSource.Cancel();
 #endif
         }
-        catch (Exception ex) when (IsNonFatalStopException(ex))
+        catch (Exception ex) when (NonFatalExceptionFilter.IsNonFatal(ex))
         {
             // User callbacks can throw while setup is canceled; they must not prevent stopping test execution.
             cancellationCallbackException = ex;
@@ -372,15 +372,6 @@ internal abstract partial class CommonHost(ServiceProvider serviceProvider) : IH
                 $"A graceful session stop callback failed while canceling invocation setup: {cancellationCallbackException}").ConfigureAwait(false);
         }
     }
-
-    private static bool IsNonFatalStopException(Exception exception)
-        => exception is AggregateException aggregateException
-            ? aggregateException.Flatten().InnerExceptions.All(IsNonFatalStopException)
-            : exception is not OutOfMemoryException
-                and not StackOverflowException
-                and not AccessViolationException
-                and not AppDomainUnloadedException
-                and not BadImageFormatException;
 
     private async Task<int> RunTestAppAsync(IPlatformOpenTelemetryService? platformOTelService, CancellationToken testApplicationCancellationToken, List<object> alreadyDisposed)
     {

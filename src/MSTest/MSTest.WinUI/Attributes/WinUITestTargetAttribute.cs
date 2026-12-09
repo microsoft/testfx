@@ -17,7 +17,7 @@ public sealed class WinUITestTargetAttribute : Attribute
     /// <param name="applicationType">
     /// Specifies <see cref="UI.Xaml.Application" /> derived class to run UI tests on.
     /// </param>
-    public WinUITestTargetAttribute(Type applicationType)
+    public WinUITestTargetAttribute([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type applicationType)
     {
         _ = applicationType ?? throw new ArgumentNullException(nameof(applicationType));
 
@@ -32,6 +32,7 @@ public sealed class WinUITestTargetAttribute : Attribute
     /// <summary>
     /// Gets the <see cref="UI.Xaml.Application" /> class.
     /// </summary>
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)]
     public Type ApplicationType { get; }
 }
 #endif

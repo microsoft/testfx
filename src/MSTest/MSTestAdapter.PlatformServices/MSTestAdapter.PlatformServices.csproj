@@ -21,6 +21,7 @@
     <IsPackable>false</IsPackable>
     <DefineConstants>$(DefineConstants);EXCLUDE_OS_POLYFILL</DefineConstants>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net7.0'))">true</IsAotCompatible>
   </PropertyGroup>
 
   <!-- Properties specific to UWP -->

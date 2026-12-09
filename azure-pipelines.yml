@@ -74,6 +74,22 @@ parameters:
   displayName: "Build the repository with BuildXL in separate Windows legs"
   type: boolean
   default: true
+# The Windows Release leg builds and packs once, then this many WindowsAcceptance agents each run one partition
+# of the acceptance integration tests. 0 or 1 keeps them in the Windows Release leg. The template supports up to 8.
+- name: WindowsAcceptanceShardCount
+  displayName: "Windows acceptance test shards (0 or 1 disables sharding, max 8)"
+  type: number
+  default: 4
+  values:
+  - 0
+  - 1
+  - 2
+  - 3
+  - 4
+  - 5
+  - 6
+  - 7
+  - 8
 
 variables:
   # Cannot use key:value syntax in root defined variables
@@ -283,6 +299,7 @@ stages:
           parameters:
             SkipTests: ${{ parameters.SkipTests }}
             EnableAffectedTests: ${{ parameters.EnableAffectedTests }}
+            AcceptanceShardCount: ${{ parameters.WindowsAcceptanceShardCount }}
 
       - ${{ if and(eq(variables['Build.SourceBranch'], 'refs/heads/main'), eq(parameters.SkipTests, False), eq(parameters.EnableCTSCollection, true)) }}:
         - job: WindowsCTSComparison
@@ -481,6 +498,86 @@ stages:
           manifests: true
       enableTelemetry: true
       jobs:
+      # The Windows Release leg builds and packs once, then publishes the acceptance test payload. These jobs run the
+      # slow acceptance integration tests as MSTest partitions on separate agents and merge coverage afterwards.
+      - ${{ if and(eq(parameters.SkipTests, False), gt(parameters.WindowsAcceptanceShardCount, 1)) }}:
+        - job: WindowsAcceptance
+          displayName: Windows acceptance tests
+          dependsOn:
+          - DetectChanges
+          - Windows
+          # Run even when the Debug leg failed, as long as the Release leg published the payload.
+          condition: and(succeededOrFailed(), ne(dependencies.DetectChanges.outputs['detect.infrastructureOnly'], 'true'), ne(dependencies.DetectChanges.outputs['detect.xmlDocsOnly'], 'true'), ne(dependencies.Windows.outputs['Release.acceptancePayload.artifactName'], ''))
+          timeoutInMinutes: 120
+          pool:
+            name: NetCore-Public
+            demands: ImageOverride -equals windows.vs2026preview.scout.amd64.open
+          variables:
+            - template: /eng/pipelines/variables/test-env-vars.yml
+            - name: _XmlDocsOnly
+              value: $[ dependencies.DetectChanges.outputs['detect.xmlDocsOnly'] ]
+            - name: _AcceptancePayloadArtifact
+              value: $[ dependencies.Windows.outputs['Release.acceptancePayload.artifactName'] ]
+          strategy:
+            matrix:
+              ${{ each shard in split('1,2,3,4,5,6,7,8', ',') }}:
+                ${{ if ge(parameters.WindowsAcceptanceShardCount, shard) }}:
+                  Shard${{ shard }}:
+                    _BuildConfig: Release
+                    _CollectAffectedTests: false
+                    _ShardIndex: ${{ shard }}
+                    _TestArtifactsName: AcceptanceShard${{ shard }}
+          steps:
+          - template: /eng/pipelines/steps/test-windows-acceptance-shard.yml
+            parameters:
+              shardCount: ${{ parameters.WindowsAcceptanceShardCount }}
+
+        - job: WindowsCoverage
+          displayName: Windows coverage
+          artifacts:
+            publish:
+              logs: false
+              manifests: true
+          dependsOn:
+          - DetectChanges
+          - Windows
+          - WindowsAcceptance
+          condition: and(succeededOrFailed(), ne(dependencies.DetectChanges.outputs['detect.infrastructureOnly'], 'true'), ne(dependencies.DetectChanges.outputs['detect.xmlDocsOnly'], 'true'))
+          timeoutInMinutes: 60
+          pool:
+            name: NetCore-Public
+            demands: ImageOverride -equals windows.vs2026preview.scout.amd64.open
+          variables:
+            - template: /eng/pipelines/variables/test-env-vars.yml
+          strategy:
+            matrix:
+              Release:
+                _BuildConfig: Release
+          steps:
+          - pwsh: |
+              $ci = $true
+              . ./eng/common/tools.ps1
+              $null = InitializeDotNetCli -install:$true
+            displayName: Install .NET SDK
+
+          - task: DownloadBuildArtifacts@1
+            displayName: Download coverage files
+            inputs:
+              buildType: current
+              downloadType: specific
+              itemPattern: |
+                TestResults_Windows_Release_Attempt*/**/*.coverage
+                TestResults_Windows_AcceptanceShard*_Attempt*/**/*.coverage
+              downloadPath: '$(Build.ArtifactStagingDirectory)\coverage-inputs'
+
+          - pwsh: Write-Host "##vso[task.setvariable variable=PublishCoverageReport]true"
+            displayName: Enable coverage publishing
+
+          - template: /eng/pipelines/steps/publish-windows-coverage.yml
+            parameters:
+              coverageDirectory: '$(Build.ArtifactStagingDirectory)\coverage-inputs'
+              recurse: true
+
       - job: WindowsSamples
         dependsOn: DetectChanges
         condition: and(succeededOrFailed(), ne(dependencies.DetectChanges.outputs['detect.hasSamplesChanges'], 'false'))

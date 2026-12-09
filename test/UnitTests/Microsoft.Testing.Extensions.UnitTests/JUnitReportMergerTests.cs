@@ -194,6 +194,7 @@ public sealed class JUnitReportMergerTests
                 ]),
         ]);
         XElement finalFailure = TestCase("Failure", time: 0.1, outcomeElement: new XElement("failure"));
+        // The duplicate failure element checks that a testcase with several failure entries still counts once.
         finalFailure.Add(new XElement("failure"), new XElement("system-out", "failure details"));
         XElement finalError = TestCase("Error", time: 0.2, outcomeElement: new XElement("error"));
         finalError.Add(new XElement("error"), new XElement("system-err", "error details"));

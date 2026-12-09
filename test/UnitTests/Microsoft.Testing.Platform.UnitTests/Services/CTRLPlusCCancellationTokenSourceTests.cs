@@ -11,9 +11,6 @@ namespace Microsoft.Testing.Platform.UnitTests;
 [TestClass]
 public sealed class CTRLPlusCCancellationTokenSourceTests
 {
-    // Ordering tests need time for the status task to be scheduled under CI load.
-    private static readonly TimeSpan StatusWaitLimit = TimeSpan.FromSeconds(15);
-
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
@@ -81,11 +78,11 @@ public sealed class CTRLPlusCCancellationTokenSourceTests
     }
 
     [TestMethod]
-    public void SecondCtrlC_ReportsStatusAfterStoppingTheChildAndBeforeExiting()
+    public async Task SecondCtrlC_ReportsStatusAfterStoppingTheChildAndBeforeExiting()
     {
         CancelableConsole console = new();
         RecordingEnvironment environment = new();
-        using CTRLPlusCCancellationTokenSource source = new(console, logger: null, environment) { ForceExitStatusTimeout = StatusWaitLimit };
+        using CTRLPlusCCancellationTokenSource source = new(console, logger: null, environment) { ForceExitStatusTimeout = Timeout.InfiniteTimeSpan };
         List<string> events = [];
         using IDisposable childRegistration = source.RegisterForceExitAction(() => events.Add("stop child"));
         using IDisposable statusRegistration = source.RegisterForceExitStatusAction(() =>
@@ -96,7 +93,7 @@ public sealed class CTRLPlusCCancellationTokenSourceTests
 
         console.FireCancelKeyPress();
         Assert.IsEmpty(events);
-        console.FireCancelKeyPress();
+        await StartForceExit(console).TimeoutAfterAsync(TimeSpan.FromSeconds(30));
 
         Assert.AreEqual("stop child\nidle", string.Join("\n", events));
         Assert.AreEqual((int)ExitCode.TestSessionAborted, environment.ExitCode);
@@ -174,7 +171,7 @@ public sealed class CTRLPlusCCancellationTokenSourceTests
     {
         CancelableConsole console = new();
         RecordingEnvironment environment = new();
-        using CTRLPlusCCancellationTokenSource source = new(console, logger: null, environment) { ForceExitStatusTimeout = StatusWaitLimit };
+        using CTRLPlusCCancellationTokenSource source = new(console, logger: null, environment) { ForceExitStatusTimeout = Timeout.InfiniteTimeSpan };
         TaskCompletionSource<int> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         List<string> states = [];
         using ProgramStatusHost host = new(
@@ -186,7 +183,7 @@ public sealed class CTRLPlusCCancellationTokenSourceTests
         {
             console.FireCancelKeyPress();
             Assert.AreEqual("working", string.Join("\n", states));
-            console.FireCancelKeyPress();
+            await StartForceExit(console).TimeoutAfterAsync(TimeSpan.FromSeconds(30));
             Assert.AreEqual("working\nidle", string.Join("\n", states));
         }
         finally
@@ -242,7 +239,7 @@ public sealed class CTRLPlusCCancellationTokenSourceTests
             completion.TrySetResult((int)ExitCode.TestSessionAborted);
             await statusStarted.Task.TimeoutAfterAsync(observationLimit);
 
-            forceExit = Task.Factory.StartNew(console.FireCancelKeyPress, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            forceExit = StartForceExit(console);
             Task<Task> firstCompletion = Task.WhenAny(statusLockContentionObserved.Task, forceExit);
             await firstCompletion.TimeoutAfterAsync(observationLimit);
             Task observedFirst = await firstCompletion;
@@ -271,18 +268,18 @@ public sealed class CTRLPlusCCancellationTokenSourceTests
         var cleanupLimit = TimeSpan.FromSeconds(30);
         CancelableConsole console = new();
         RecordingEnvironment environment = new();
-        using CTRLPlusCCancellationTokenSource source = new(console, logger: null, environment) { ForceExitStatusTimeout = StatusWaitLimit };
+        using CTRLPlusCCancellationTokenSource source = new(console, logger: null, environment) { ForceExitStatusTimeout = Timeout.InfiniteTimeSpan };
         TaskCompletionSource<int> hostCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<bool> hostStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        List<string> events = [];
+        ConcurrentQueue<string> events = new();
         environment.OnExit = _ =>
         {
-            events.Add("exit");
+            events.Enqueue("exit");
             hostCompletion.TrySetResult((int)ExitCode.TestSessionAborted);
         };
         using ProgramStatusHost host = new(
             new DeferredHost(hostCompletion.Task, () => hostStarted.TrySetResult(true)),
-            state => events.Add(state),
+            events.Enqueue,
             source,
             () => source.WasCancellationRequestedByConsole,
             isHotReloadEnabled: false,
@@ -294,7 +291,7 @@ public sealed class CTRLPlusCCancellationTokenSourceTests
         {
             await hostStarted.Task.TimeoutAfterAsync(cleanupLimit);
             console.FireCancelKeyPress();
-            secondCtrlC = Task.Run(console.FireCancelKeyPress, CancellationToken.None);
+            secondCtrlC = StartForceExit(console);
             await secondCtrlC.TimeoutAfterAsync(cleanupLimit);
             await run.TimeoutAfterAsync(cleanupLimit);
         }
@@ -312,7 +309,7 @@ public sealed class CTRLPlusCCancellationTokenSourceTests
         Assert.AreEqual((int)ExitCode.TestSessionAborted, await run);
         Assert.AreEqual((int)ExitCode.TestSessionAborted, environment.ExitCode);
         Assert.AreEqual(1, environment.ExitCallCount);
-        Assert.AreEqual("working\nidle\nexit", string.Join("\n", events));
+        Assert.AreSequenceEqual(["working", "idle", "exit"], events);
     }
 
     [TestMethod]
@@ -399,7 +396,7 @@ public sealed class CTRLPlusCCancellationTokenSourceTests
         var cleanupLimit = TimeSpan.FromSeconds(30);
         CancelableConsole console = new();
         RecordingEnvironment environment = new();
-        using CTRLPlusCCancellationTokenSource source = new(console, logger: null, environment) { ForceExitStatusTimeout = StatusWaitLimit };
+        using CTRLPlusCCancellationTokenSource source = new(console, logger: null, environment) { ForceExitStatusTimeout = Timeout.InfiniteTimeSpan };
         TaskCompletionSource<bool> cycleReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<bool> resumeCycle = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<int> hostCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -428,7 +425,7 @@ public sealed class CTRLPlusCCancellationTokenSourceTests
         {
             await cycleReady.Task.TimeoutAfterAsync(cleanupLimit);
             console.FireCancelKeyPress();
-            console.FireCancelKeyPress();
+            await StartForceExit(console).TimeoutAfterAsync(cleanupLimit);
 
             Assert.AreEqual((int)ExitCode.TestSessionAborted, environment.ExitCode);
             Assert.AreEqual("idle\nidle", string.Join("\n", states));
@@ -572,6 +569,10 @@ public sealed class CTRLPlusCCancellationTokenSourceTests
         console.FireCancelKeyPress();
         Assert.IsNull(environment.ExitCode);
     }
+
+    // Keep the blocking Ctrl+C handler off the pool so the status callback can run.
+    private static Task StartForceExit(CancelableConsole console)
+        => Task.Factory.StartNew(console.FireCancelKeyPress, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
     private sealed class CancelableConsole : IConsole
     {
@@ -801,12 +802,12 @@ public sealed class CTRLPlusCCancellationTokenSourceTests
     }
 
     [TestMethod]
-    public void SecondCtrlC_ForceActionFailureDoesNotLogAndStillExitsExactlyOnce()
+    public async Task SecondCtrlC_ForceActionFailureDoesNotLogAndStillExitsExactlyOnce()
     {
         CancelableConsole console = new();
         RecordingEnvironment environment = new();
         RecordingLogger logger = new();
-        using CTRLPlusCCancellationTokenSource source = new(console, logger, environment) { ForceExitStatusTimeout = StatusWaitLimit };
+        using CTRLPlusCCancellationTokenSource source = new(console, logger, environment) { ForceExitStatusTimeout = Timeout.InfiniteTimeSpan };
         int invoked = 0;
         bool statusReported = false;
         using IDisposable statusRegistration = source.RegisterForceExitStatusAction(() => statusReported = true);
@@ -817,7 +818,7 @@ public sealed class CTRLPlusCCancellationTokenSourceTests
         });
 
         console.FireCancelKeyPress();
-        console.FireCancelKeyPress();
+        await StartForceExit(console).TimeoutAfterAsync(TimeSpan.FromSeconds(30));
         console.FireCancelKeyPress();
 
         Assert.AreEqual(1, invoked);

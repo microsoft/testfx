@@ -126,7 +126,7 @@ internal sealed partial class TypeCache
             return;
         }
 
-        if (methodInfo is not { IsSpecialName: false, IsPublic: true, IsStatic: true, IsGenericMethod: false, DeclaringType.IsGenericType: false, DeclaringType.IsPublic: true }
+        if (methodInfo is not { IsSpecialName: false, IsPublic: true, IsStatic: true, IsGenericMethod: false, DeclaringType.IsGenericType: false, DeclaringType.IsVisible: true }
             || !methodInfo.IsValidReturnType())
         {
             return;

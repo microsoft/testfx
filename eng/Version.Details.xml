@@ -1,25 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Dependencies>
   <ToolsetDependencies>
-    <Dependency Name="Microsoft.DotNet.Arcade.Sdk" Version="12.0.0-beta.26577.1">
+    <Dependency Name="Microsoft.DotNet.Arcade.Sdk" Version="12.0.0-beta.26608.1">
       <Uri>https://github.com/dotnet/arcade</Uri>
-      <Sha>a41280025cf493207b2c676e03ff5e4f1ce17683</Sha>
+      <Sha>1d2f2cdccb5cd8857073d0e0ea27a4d57d6bd080</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.Build.Tasks.Templating" Version="12.0.0-beta.26577.1">
+    <Dependency Name="Microsoft.DotNet.Build.Tasks.Templating" Version="12.0.0-beta.26608.1">
       <Uri>https://github.com/dotnet/arcade</Uri>
-      <Sha>a41280025cf493207b2c676e03ff5e4f1ce17683</Sha>
+      <Sha>1d2f2cdccb5cd8857073d0e0ea27a4d57d6bd080</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.XliffTasks" Version="12.0.0-beta.26577.1">
+    <Dependency Name="Microsoft.DotNet.XliffTasks" Version="12.0.0-beta.26608.1">
       <Uri>https://github.com/dotnet/arcade</Uri>
-      <Sha>a41280025cf493207b2c676e03ff5e4f1ce17683</Sha>
+      <Sha>1d2f2cdccb5cd8857073d0e0ea27a4d57d6bd080</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.Testing.Extensions.CodeCoverage" Version="18.14.0-preview.26601.2">
+    <Dependency Name="Microsoft.Testing.Extensions.CodeCoverage" Version="18.14.0-preview.26608.4">
       <Uri>https://dev.azure.com/devdiv/DevDiv/_git/vs-code-coverage</Uri>
-      <Sha>09749a123c49f49541cc8f22da3a8c324549f544</Sha>
+      <Sha>2cb648197d37509004bff9ddf2e514282184c289</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.Testing.Extensions.AffectedTests" Version="18.14.0-preview.26601.2">
+    <Dependency Name="Microsoft.Testing.Extensions.AffectedTests" Version="18.14.0-preview.26608.4">
       <Uri>https://dev.azure.com/devdiv/DevDiv/_git/vs-code-coverage</Uri>
-      <Sha>09749a123c49f49541cc8f22da3a8c324549f544</Sha>
+      <Sha>2cb648197d37509004bff9ddf2e514282184c289</Sha>
     </Dependency>
     <Dependency Name="MSTest" Version="5.0.0-preview.26607.20">
       <Uri>https://github.com/microsoft/testfx</Uri>
