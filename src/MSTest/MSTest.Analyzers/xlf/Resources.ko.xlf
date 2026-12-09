@@ -1263,17 +1263,17 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenDescription">
         <source>When a test times out, MSTest signals 'TestContext.CancellationToken'. With cooperative cancellation, MSTest waits for the test to stop; otherwise, the abandoned test keeps running in the background. A test that never observes that token, for example by passing it to cancellable calls or checking it in loops, cannot stop when its timeout expires.</source>
-        <target state="new">When a test times out, MSTest signals 'TestContext.CancellationToken'. With cooperative cancellation, MSTest waits for the test to stop; otherwise, the abandoned test keeps running in the background. A test that never observes that token, for example by passing it to cancellable calls or checking it in loops, cannot stop when its timeout expires.</target>
+        <target state="translated">테스트 시간이 초과되면 MSTest는 'TestContext.CancellationToken'에 취소 신호를 보냅니다. 협동적인 취소를 사용하면 MSTest는 테스트가 중지될 때까지 기다립니다. 그렇지 않으면 중단된 테스트가 백그라운드에서 계속 실행됩니다. 취소 가능한 호출에 토큰을 전달하거나 루프에서 토큰을 확인하는 등 토큰을 확인하지 않는 테스트는 시간 제한이 만료되어도 중지할 수 없습니다.</target>
         <note>{Locked="TestContext.CancellationToken"}</note>
       </trans-unit>
       <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenMessageFormat">
         <source>Test method '{0}' has a timeout but never observes the test cancellation token</source>
-        <target state="new">Test method '{0}' has a timeout but never observes the test cancellation token</target>
+        <target state="translated">테스트 메서드 '{0}'에 시간 제한이 설정되어 있지만 테스트 취소 토큰을 확인하지 않습니다.</target>
         <note>{0} is the test method name.</note>
       </trans-unit>
       <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenTitle">
         <source>Tests with a timeout should observe the cancellation token</source>
-        <target state="new">Tests with a timeout should observe the cancellation token</target>
+        <target state="translated">시간 제한이 설정된 테스트는 취소 토큰을 확인해야 합니다.</target>
         <note />
       </trans-unit>
       <trans-unit id="UndeclaredProcessGlobalStateMutationDescription">
