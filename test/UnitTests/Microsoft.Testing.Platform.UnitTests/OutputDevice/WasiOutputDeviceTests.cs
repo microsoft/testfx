@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Microsoft.Testing.Platform.Configurations;
+using Microsoft.Testing.Platform.Extensions.Messages;
 using Microsoft.Testing.Platform.Extensions.OutputDevice;
 using Microsoft.Testing.Platform.Helpers;
 using Microsoft.Testing.Platform.OutputDevice;
@@ -13,6 +15,8 @@ namespace Microsoft.Testing.Platform.UnitTests;
 [TestClass]
 public sealed class WasiOutputDeviceTests
 {
+    public TestContext TestContext { get; set; }
+
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
@@ -77,6 +81,47 @@ public sealed class WasiOutputDeviceTests
         Assert.AreSequenceEqual<string?>(["banner", "information", "warning", "error", identity], written);
         environment.Verify(e => e.SetEnvironmentVariable("TESTINGPLATFORM_CONSOLEOUTPUTDEVICE_SKIP_BANNER", "1"), Times.Once);
         policies.Verify(p => p.RegisterOnAbortCallbackAsync(It.IsAny<Func<Task>>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task WasiFacade_UsesConfiguredSlowTestThresholdWhenEnvironmentVariableIsUnset()
+    {
+        const string SlowTestName = "ConfiguredSlowTest";
+        const string SlowTestThresholdConfigurationKey = "platformOptions:slowTestThresholdSeconds";
+        const int SlowTestThresholdSeconds = 1;
+        List<string?> written = [];
+        Mock<IConsole> console = new();
+        console.Setup(c => c.WriteLine(It.IsAny<string?>())).Callback<string?>(written.Add);
+        Mock<ITestApplicationModuleInfo> module = new();
+        module.Setup(m => m.GetDisplayName()).Returns("wasi-test.dll");
+        Mock<IEnvironment> environment = new();
+        environment.Setup(e => e.GetEnvironmentVariable("MTP_PROGRESS_SLOW_TEST_SECONDS")).Returns((string?)null);
+        Mock<IConfiguration> configuration = new();
+        configuration.Setup(c => c[SlowTestThresholdConfigurationKey]).Returns(SlowTestThresholdSeconds.ToString(CultureInfo.InvariantCulture));
+        using SystemAsyncMonitor monitor = new();
+        Mock<IStopPoliciesService> policies = new();
+        Mock<IRuntimeFeature> runtime = new();
+        runtime.SetupGet(r => r.IsDynamicCodeSupported).Returns(false);
+#pragma warning disable CA1416
+        WasiOutputDevice device = new(console.Object, module.Object, monitor, runtime.Object, environment.Object, new Mock<IPlatformInformation>().Object, policies.Object, configuration.Object);
+#pragma warning restore CA1416
+
+        await device.ConsumeAsync(
+            null!,
+            new TestNodeUpdateMessage(default, new TestNode
+            {
+                Uid = new TestNodeUid("configured-slow-test"),
+                DisplayName = SlowTestName,
+                Properties = new PropertyBag(new InProgressTestNodeStateProperty()),
+            }),
+            TestContext.CancellationToken);
+        await Task.Delay(TimeSpan.FromSeconds(SlowTestThresholdSeconds) + TimeSpan.FromMilliseconds(100), TestContext.CancellationToken);
+        await device.ReportSlowTestsOnceAsync(TestContext.CancellationToken);
+
+        string? message = Assert.ContainsSingle(written);
+        Assert.IsNotNull(message);
+        Assert.Contains("[slow]", message);
+        Assert.Contains(SlowTestName, message);
     }
 
     [TestMethod]
