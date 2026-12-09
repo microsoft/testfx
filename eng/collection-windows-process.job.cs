@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 using Microsoft.Win32.SafeHandles;
 
@@ -27,14 +28,27 @@ public sealed partial class WindowsCollectionProcess
         {
             uint remaining = (uint)Math.Max(0, milliseconds - timer.ElapsedMilliseconds);
             // Wait on the verified job member's handle rather than reopening it by PID.
-            uint result = WaitForSingleObject(member, remaining);
-            if (result == 258)
+            bool addedRef = false;
+            try
             {
-                throw new TimeoutException("An owned collection process did not finish terminating.");
+                member.DangerousAddRef(ref addedRef);
+                using EventWaitHandle processWaitHandle = new(false, EventResetMode.AutoReset);
+                processWaitHandle.SafeWaitHandle = new SafeWaitHandle(member.DangerousGetHandle(), ownsHandle: false);
+                if (!processWaitHandle.WaitOne(TimeSpan.FromMilliseconds(remaining)))
+                {
+                    throw new TimeoutException("An owned collection process did not finish terminating.");
+                }
             }
-            if (result != 0)
+            catch (ObjectDisposedException)
             {
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "Waiting for an owned collection process failed.");
+            }
+            finally
+            {
+                if (addedRef)
+                {
+                    member.DangerousRelease();
+                }
             }
         }
 
