@@ -39,7 +39,6 @@ internal partial class TestExecutionManager
     /// once per run in <see cref="ExecuteTestsAsync"/> before any source is processed.
     /// </summary>
     private ITestResultRecorder _testResultRecorder = null!;
-    private bool _isMtp;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TestExecutionManager"/> class.
@@ -99,6 +98,13 @@ internal partial class TestExecutionManager
     private bool _hasAnyTestFailed;
 
     /// <summary>
+    /// Set when a test became unresponsive and <c>RecycleOnUnresponsiveTest</c> is enabled: the process is considered
+    /// contaminated, so no further test is started in it.
+    /// </summary>
+    private volatile bool _isRecycleRequested;
+    private string? _unresponsiveTestName;
+
+    /// <summary>
     /// Runs the tests.
     /// </summary>
     /// <param name="tests">Tests to be run.</param>
@@ -114,9 +120,10 @@ internal partial class TestExecutionManager
         DebugEx.Assert(messageLogger is not null, "messageLogger");
         DebugEx.Assert(runCancellationToken is not null, "runCancellationToken");
 
-        _isMtp = false;
         _testRunCancellationToken = runCancellationToken;
         _unpartitionedTests = null;
+        _isRecycleRequested = false;
+        _unresponsiveTestName = null;
         PlatformServiceProvider.Instance.TestRunCancellationToken = _testRunCancellationToken;
 
         bool isDeploymentDone = Deploy(tests, deploymentContext, messageLogger);
@@ -135,8 +142,9 @@ internal partial class TestExecutionManager
 
     internal async Task RunTestsAsync(IEnumerable<string> sources, DeploymentContext deploymentContext, IAdapterMessageLogger messageLogger, ITestResultRecorder testResultRecorder, ITestElementFilterProvider? filterProvider, ITestSourceHandler testSourceHandler, bool isMTP, TestRunCancellationToken cancellationToken)
     {
-        _isMtp = isMTP;
         _testRunCancellationToken = cancellationToken;
+        _isRecycleRequested = false;
+        _unresponsiveTestName = null;
         PlatformServiceProvider.Instance.TestRunCancellationToken = _testRunCancellationToken;
         _unpartitionedTests = Partition is null ? null : [];
 

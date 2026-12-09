@@ -81,8 +81,33 @@ try {
         [pscustomobject]@{ Project = "TestFramework.UnitTests"; Framework = "net11.0"; RelativePath = "g" },
         [pscustomobject]@{ Project = "MSTestAdapter.PlatformServices.UnitTests"; Framework = "net12.0"; RelativePath = "h" }
     ) 6>$null)
-    if (($mappable.RelativePath -join ",") -ne "e,g,h") {
-        throw "ModulePoolSkipsOnlyOversizedMaps: only the module/TFM maps that exceed supported size limits may be skipped."
+    if (($mappable.RelativePath -join ",") -ne "d,e,g,h") {
+        throw "ModulePoolCollectsOnlyMeasuredMaps: collect the measured PlatformServices net10.0 map and unaffected modules, but keep unmeasured or historically rejected maps excluded."
+    }
+    Write-PassedCheck "ModulePoolCollectsOnlyMeasuredMaps"
+
+    $mappable = @(Get-MappableCollectionModule -Modules @(
+        [pscustomobject]@{ Project = "NUnitPlayground"; Framework = "net10.0"; RelativePath = "nunit" },
+        [pscustomobject]@{ Project = "Playground"; Framework = "net10.0"; RelativePath = "mstest" },
+        [pscustomobject]@{ Project = "NUnitPlayground"; Framework = "net11.0"; RelativePath = "other-tfm" }
+    ) 6>$null)
+    if (($mappable.RelativePath -join ",") -ne "mstest,other-tfm") {
+        throw "ModulePoolSkipsDuplicateNUnitInventory: only the NUnit playground's duplicate-UID net10.0 module must be excluded."
+    }
+    Write-PassedCheck "ModulePoolSkipsDuplicateNUnitInventory"
+
+    $previousExclusions = $script:CollectionMapSizeExclusions
+    $script:CollectionMapSizeExclusions = @([pscustomobject]@{ Project = "Oversized.UnitTests"; Frameworks = @("net48") })
+    try {
+        $filtered = @(Get-MappableCollectionModule -Modules @(
+            [pscustomobject]@{ Project = "Oversized.UnitTests"; Framework = "net48"; RelativePath = "a" },
+            [pscustomobject]@{ Project = "Oversized.UnitTests"; Framework = "net12.0"; RelativePath = "b" }
+        ) 6>$null)
+    } finally {
+        $script:CollectionMapSizeExclusions = $previousExclusions
+    }
+    if (($filtered.RelativePath -join ",") -ne "b") {
+        throw "ModulePoolSkipsOnlyOversizedMaps: a listed module/TFM must be skipped without skipping its other TFMs."
     }
     Write-PassedCheck "ModulePoolSkipsOnlyOversizedMaps"
 

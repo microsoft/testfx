@@ -16,12 +16,10 @@ Microsoft.VisualStudio.TestTools.UnitTesting.ITestClassInstanceLease.DisposeAsyn
 Microsoft.VisualStudio.TestTools.UnitTesting.ITestClassInstanceLease.Instance.get -> object!
 Microsoft.VisualStudio.TestTools.UnitTesting.ITestClassInstanceLease.RequiresCleanup.get -> bool
 Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.TestRunCount.set -> void
+[MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.TestAttemptId.set -> void
 [MSTESTEXP]static Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.Current.set -> void
 static readonly Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.FullyQualifiedTestClassNameLabel -> string!
 static readonly Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.TestNameLabel -> string!
-Microsoft.VisualStudio.TestTools.UnitTesting.TestResult.CleanupKind.get -> Microsoft.VisualStudio.TestTools.UnitTesting.TestResultCleanupKind
-Microsoft.VisualStudio.TestTools.UnitTesting.TestResult.CleanupKind.set -> void
-Microsoft.VisualStudio.TestTools.UnitTesting.TestResultCleanupKind
-Microsoft.VisualStudio.TestTools.UnitTesting.TestResultCleanupKind.AssemblyCleanup = 2 -> Microsoft.VisualStudio.TestTools.UnitTesting.TestResultCleanupKind
-Microsoft.VisualStudio.TestTools.UnitTesting.TestResultCleanupKind.ClassCleanup = 1 -> Microsoft.VisualStudio.TestTools.UnitTesting.TestResultCleanupKind
-Microsoft.VisualStudio.TestTools.UnitTesting.TestResultCleanupKind.None = 0 -> Microsoft.VisualStudio.TestTools.UnitTesting.TestResultCleanupKind
+Microsoft.VisualStudio.TestTools.UnitTesting.TestResult.IsUnresponsive.get -> bool
+Microsoft.VisualStudio.TestTools.UnitTesting.TestResult.IsUnresponsive.set -> void
+[MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.FixtureScopeContext.FixtureScopeContext(Microsoft.VisualStudio.TestTools.UnitTesting.FixtureScopeKind kind, string! assemblyName, string? className, System.Guid scopeId, System.Exception? exception) -> void

@@ -232,6 +232,56 @@
         <target state="translated">'--report-azdo-summary' では、'--report-azdo' を有効にする必要があります</target>
         <note>{Locked="--report-azdo-summary"}{Locked="--report-azdo"}</note>
       </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanInvalidAutomatedTestId">
+        <source>Test case {0} has a missing or invalid automated test identifier.</source>
+        <target state="translated">テスト ケース {0} に自動テスト識別子がないか、無効です。</target>
+        <note>{0} is the test case identifier.</note>
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanNoMatchingPoints">
+        <source>No automated test point in the selected suites is associated with test storage '{0}'. Refusing to run tests unfiltered.</source>
+        <target state="translated">選択したスイートには、テスト ストレージ '{0}' に関連付けられた自動テスト ポイントがありません。フィルターを適用せずにテストを実行することを拒否しています。</target>
+        <note>{0} is the test storage (module file name).</note>
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanPublishFailed">
+        <source>Failed to publish test results to Azure Test Plans plan {0}: {1}</source>
+        <target state="translated">Azure Test Plans のプラン {0} へのテスト結果の公開に失敗しました: {1}</target>
+        <note>{0} is the plan identifier. {1} is the reason.</note>
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanPublished">
+        <source>Published {0} test point result(s) to Azure Test Plans plan {1} in test run {2}.</source>
+        <target state="translated">Azure Test Plans のプラン {1} のテスト実行 {2} に、{0} 個のテスト ポイントの結果を公開しました。</target>
+        <note>{0} is the number of test points. {1} is the plan identifier. {2} is the test run identifier.</note>
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanRepeatedContinuationToken">
+        <source>Azure DevOps returned a repeated continuation token while reading Azure Test Plans data.</source>
+        <target state="translated">Azure Test Plans のデータを読み取り中に、Azure DevOps が同じ継続トークンを繰り返し返しました。</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanSelected">
+        <source>Azure Test Plans plan {0}: selected {1} automated test(s) for {2} test point(s).</source>
+        <target state="translated">Azure Test Plans プラン {0}: {1} 件の自動テストが {2} 個のテスト ポイントに対して選択されました。</target>
+        <note>{0} is the plan identifier. {1} is the number of tests. {2} is the number of test points.</note>
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanSelectionFailed">
+        <source>Unable to select tests from Azure Test Plans plan {0}: {1}</source>
+        <target state="translated">Azure Test Plansプラン {0} からテストを選択できません: {1}</target>
+        <note>{0} is the plan identifier. {1} is the reason.</note>
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanServerModeNotSupported">
+        <source>'--publish-azdo-test-plan' is not supported when the test application runs in server mode.</source>
+        <target state="translated">'--publish-azdo-test-plan' は、テスト アプリケーションがサーバー モードで実行されている場合はサポートされません。</target>
+        <note>{Locked="--publish-azdo-test-plan"}</note>
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanTestNotExecuted">
+        <source>Automated test '{0}' associated with test case {1} did not run; its test point is published as not executed.</source>
+        <target state="translated">テスト ケース {1} に関連付けられた自動テスト '{0}' が実行されませんでした。そのテスト ポイントは、実行されていないものとして公開されます。</target>
+        <note>{0} is the automated test name. {1} is the test case identifier.</note>
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanUnknownSuite">
+        <source>Test suite {0} does not belong to test plan {1}.</source>
+        <target state="translated">テスト スイート {0} はテスト プラン {1} に属していません。</target>
+        <note>{0} is the suite identifier. {1} is the plan identifier.</note>
+      </trans-unit>
       <trans-unit id="DemoteKnownFlakyOptionDescription">
         <source>Demote failures with an Azure DevOps flaky history of at least {0}% in the selected window to warnings.</source>
         <target state="translated">選択したウィンドウで Azure DevOps の flaky 履歴が少なくとも {0}% ある失敗を警告に降格します。</target>
@@ -382,6 +432,11 @@
         <target state="translated">無効な成果物アップロード モード {0}。</target>
         <note>{0} is the invalid artifact upload mode.</note>
       </trans-unit>
+      <trans-unit id="InvalidAzureDevOpsIdentifier">
+        <source>'{0}' is not a valid identifier for option '--{1}'. Specify distinct positive integers.</source>
+        <target state="translated">'{0}' はオプション '--{1}' の有効な識別子ではありません。重複しない正の整数を指定してください。</target>
+        <note>{0} is the invalid value. {1} is the option name.</note>
+      </trans-unit>
       <trans-unit id="InvalidFlakyHistoryDays">
         <source>Invalid value '{0}' for '--report-azdo-flaky-history'. Provide an integer between 1 and 90.</source>
         <target state="translated">'--report-azdo-flaky-history' の値 '{0}' が無効です。1 から 90 までの整数を入力してください。</target>
@@ -442,9 +497,44 @@
         <target state="translated">'--publish-azdo-run-name' には、'--publish-azdo-test-results' を有効にする必要があります</target>
         <note>{Locked="--publish-azdo-run-name"}{Locked="--publish-azdo-test-results"}</note>
       </trans-unit>
+      <trans-unit id="PublishAzdoTestConfigurationOptionDescription">
+        <source>The required Azure Test Plans configuration identifier whose test points are run and published.</source>
+        <target state="translated">テスト ポイントの実行および公開に使用する必須の Azure Test Plans 構成識別子。</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="PublishAzdoTestPlanConflictsWithRetry">
+        <source>'--publish-azdo-test-plan' cannot be combined with '--retry-failed-tests'</source>
+        <target state="translated">'--publish-azdo-test-plan' と '--retry-failed-tests' を組み合わせることはできません</target>
+        <note>{Locked="--publish-azdo-test-plan"}{Locked="--retry-failed-tests"}</note>
+      </trans-unit>
+      <trans-unit id="PublishAzdoTestPlanOptionDescription">
+        <source>Run only the automated test cases of the given Azure Test Plans plan identifier and publish their outcomes to the plan's test points. Requires '--publish-azdo-test-results' and '--publish-azdo-test-configuration'.</source>
+        <target state="translated">指定された Azure Test Plans のプラン識別子に含まれる自動テスト ケースのみを実行し、その結果をプランのテスト ポイントに公開します。'--publish-azdo-test-results' と '--publish-azdo-test-configuration' が必要です。</target>
+        <note>{Locked="--publish-azdo-test-results"}{Locked="--publish-azdo-test-configuration"}</note>
+      </trans-unit>
+      <trans-unit id="PublishAzdoTestPlanRequiresConfiguration">
+        <source>'--publish-azdo-test-plan' requires '--publish-azdo-test-configuration'</source>
+        <target state="translated">'--publish-azdo-test-plan' には '--publish-azdo-test-configuration' が必要です</target>
+        <note>{Locked="--publish-azdo-test-plan"}{Locked="--publish-azdo-test-configuration"}</note>
+      </trans-unit>
+      <trans-unit id="PublishAzdoTestPlanRequiresPublishAzdoTestResults">
+        <source>'--publish-azdo-test-plan' requires '--publish-azdo-test-results' to be enabled</source>
+        <target state="translated">'--publish-azdo-test-plan' には、'--publish-azdo-test-results' を有効にする必要があります</target>
+        <note>{Locked="--publish-azdo-test-plan"}{Locked="--publish-azdo-test-results"}</note>
+      </trans-unit>
+      <trans-unit id="PublishAzdoTestPlanSubOptionsRequireTestPlan">
+        <source>'--publish-azdo-test-suite' and '--publish-azdo-test-configuration' require '--publish-azdo-test-plan'</source>
+        <target state="translated">'--publish-azdo-test-suite' と '--publish-azdo-test-configuration' には '--publish-azdo-test-plan' が必要です</target>
+        <note>{Locked="--publish-azdo-test-suite"}{Locked="--publish-azdo-test-configuration"}{Locked="--publish-azdo-test-plan"}</note>
+      </trans-unit>
       <trans-unit id="PublishAzdoTestResultsOptionDescription">
         <source>Publish test results to an Azure DevOps test run as tests complete. The run is listed in the build's Tests tab once the test session finishes.</source>
         <target state="translated">テストが完了するたびに、Azure DevOps のテスト実行にテスト結果を公開します。テスト セッションが終了すると、その実行がビルドの [テスト] タブに表示されます。</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="PublishAzdoTestSuiteOptionDescription">
+        <source>One or more Azure Test Plans suite identifiers that restrict which suites of the plan are used. By default, all suites of the plan are used.</source>
+        <target state="translated">使用するプランのスイートを制限する 1 つ以上の Azure Test Plans スイート識別子。既定では、プランのすべてのスイートが使用されます。</target>
         <note />
       </trans-unit>
       <trans-unit id="QuarantineFileLoadFailedWarning">

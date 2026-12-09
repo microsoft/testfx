@@ -18,6 +18,7 @@ internal sealed partial class TestMethodRunner
     {
         bool hasTestDataSource = false;
         var outerContext = (TestContextImplementation)_testContext.Context;
+        TestMethodInfo testMethodInfo = _testMethodInfo;
 
         foreach (Attribute attribute in PlatformServiceProvider.Instance.ReflectionOperations.GetCustomAttributesCached(_testMethodInfo.MethodInfo))
         {
@@ -47,9 +48,16 @@ internal sealed partial class TestMethodRunner
                 // any current or future TestContextImplementation field cannot accumulate across
                 // rows. See https://github.com/microsoft/testfx/issues/7933.
                 TestContextImplementation iterationContext = outerContext.CloneForDataDrivenIteration();
+                TestMethodInfo iterationTestMethodInfo = testMethodInfo;
+                bool isUnresponsive = false;
                 try
                 {
-                    TestResult[] testResults = await ExecuteTestWithDataSourceAsync(iterationContext, testDataSource, data, actualDataAlreadyHandledDuringDiscovery: false).ConfigureAwait(false);
+                    TestResult[] testResults = await ExecuteTestWithDataSourceAsync(
+                        iterationContext,
+                        testDataSource,
+                        data,
+                        actualDataAlreadyHandledDuringDiscovery: false,
+                        testMethodInfo: iterationTestMethodInfo).ConfigureAwait(false);
                     FinalizeIterationAssertionFailureDiagnostics(iterationContext, outerContext, testResults);
 
                     // Sync the iteration context's outcome with the final (post-cleanup) result
@@ -62,12 +70,32 @@ internal sealed partial class TestMethodRunner
                     iterationContext.SetOutcome(GetAggregateOutcome(testResults));
 
                     results.AddRange(testResults);
+                    isUnresponsive = testResults.Any(static result => result.IsUnresponsive);
+                    if (isUnresponsive)
+                    {
+                        if (MSTestSettings.CurrentSettings.RecycleOnUnresponsiveTest)
+                        {
+                            break;
+                        }
+
+                        testMethodInfo = iterationTestMethodInfo.CloneForDataRowAfterUnresponsiveTest();
+                    }
                 }
                 finally
                 {
-                    _testMethodInfo.SetArguments(null);
+                    if (!isUnresponsive)
+                    {
+                        iterationTestMethodInfo.SetArguments(null);
+                    }
+
                     iterationContext.Dispose();
                 }
+            }
+
+            if (MSTestSettings.CurrentSettings.RecycleOnUnresponsiveTest
+                && results.Any(static result => result.IsUnresponsive))
+            {
+                break;
             }
 
             if (!dataSourceHasData)
@@ -88,7 +116,7 @@ internal sealed partial class TestMethodRunner
         return hasTestDataSource;
     }
 
-    private async Task<TestResult[]> ExecuteTestWithDataRowAsync(ITestContext executionContext, object dataRow, int rowIndex)
+    private async Task<TestResult[]> ExecuteTestWithDataRowAsync(ITestContext executionContext, object dataRow, int rowIndex, TestMethodInfo testMethodInfo)
     {
         string displayName = string.Format(CultureInfo.CurrentCulture, Resource.DataDrivenResultDisplayName, _test.DisplayName, rowIndex);
         Stopwatch? stopwatch = null;
@@ -99,7 +127,7 @@ internal sealed partial class TestMethodRunner
             stopwatch = Stopwatch.StartNew();
             executionContext.SetDataRow(dataRow);
             executionContext.SetDisplayName(displayName);
-            testResults = await ExecuteTestAsync(executionContext, _testMethodInfo).ConfigureAwait(false);
+            testResults = await ExecuteTestAsync(executionContext, testMethodInfo).ConfigureAwait(false);
         }
         finally
         {

@@ -1,5 +1,87 @@
 # Hook tree notifications: research and decisions
 
+> **2026-11-30: MSTest producer rollback.** The fixture-node experiment is
+> being rolled back in MSTest because Visual Studio Test Explorer could not
+> associate the new runtime fixture identities with discovered tests. The
+> original sections below describe the experiment, not the current MSTest
+> behavior. MTP's general hierarchy and reporter support remains in place.
+
+## Visual Studio compatibility and rollback
+
+With Visual Studio 18.14.0 Canary [12414.76.main], MSTest
+5.0.0-preview.26580.3 and MTP 3.0.0-preview.26580.3 (commit
+`9892cae32dedef87f95cf16a8472274bcb67b231`), a passing test with failing
+class and assembly cleanup produced a summary of one passed and two failed,
+but Test Explorer showed only the passing test. VS logged two
+`TestStoreIndexingException` errors. The runner diagnostic showed named failed
+class and assembly group nodes with distinct fixture UIDs and no test-method
+identifier; the passing test had a test-method identifier.
+
+Component experiments with installed VS 18.13 Insiders showed that adding
+location information did not make an unregistered result match: the result had
+to match an existing test identity and grouping. Its UID-to-ID mapping matched
+both IDs from the 18.14 errors. The 18.13 hierarchy component also filtered
+failed groups; this does not establish 18.14 behavior. These are component
+experiments, not a successful VS 18.14 integration test.
+
+The rollback restores MSTest's pre-#12639 flat result publication and dependency
+verdict semantics: cleanup failures use the triggering test's identity instead
+of a separately reported fixture. This sacrifices independent fixture identity
+and may affect attribution, counts, retry and TRX output. It does not prove that
+the old v5 behavior renders correctly in VS: validate the actual packed rollback
+with VS 18.14 for no failure, class-only, assembly-only and both failures, as
+well as `dotnet test`, TRX and retry/dependency paths before rollout. A durable
+solution needs coordination with the VS client on registration and result
+identity, followed by composed-product validation and a servicing decision.
+
+### Rollback validation and remaining risks
+
+On the rollback based on `e1bfb271d1553456678842dafc9a7103ede13da2`,
+`.\build.cmd -pack -c Release -bl` produced the packages used below.
+The packed server-client acceptance test
+`CleanupResults_UseDiscoveredTestIdentity` passed eight cases, covering
+class-only and assembly-only failures with an absent, false, or true hierarchy
+capability, plus no failures and both failures with the capability false. It
+verifies that the cleanup updates have the discovered test UID, but does not
+verify Visual Studio's interpretation of repeated updates.
+
+For a sensitivity comparison, an isolated worktree at the same commit retained
+the new acceptance test but not the rollback. After packing that state, the
+same eight cases executed: one passed and seven failed (exit 2). The failures
+were the expected identity or parent assertions: cleanup UIDs were fixture
+UIDs rather than the discovered test UID, or the test had a class parent.
+With the rollback the same selection passed eight of eight (exit 0). Both used
+the Release net12.0 acceptance host with method-level parallelization and the
+repository-pinned SDK. The baseline and rollback adapter package SHA-256 values
+were `31665BF229FEA79D03F0C38F297445266790205E188193D6E04DEC8EF98771C6`
+and `93751683983F5E18A91CE9B7524EE54BE5A918B672A363FE438BF0BD7E3874A8`,
+respectively. The executable command in each worktree was:
+
+```powershell
+.\artifacts\bin\MSTest.Acceptance.IntegrationTests\Release\net12.0\MSTest.Acceptance.IntegrationTests.exe --filter 'FullyQualifiedName~MtpServerClientAcceptanceTests.CleanupResults_UseDiscoveredTestIdentity' --show-test-results all --progress off --ansi off
+```
+
+An isolated net10.0 standalone app restored the Release shipping packages into
+an empty package cache and ran with `--report-trx`. The restored adapter,
+framework, platform, and TRX package hashes matched their shipping packages.
+With no cleanup failure it exited 0 with one passed TRX result. With class-only
+or assembly-only failure it exited 2 with one passed and one failed TRX result;
+with both failures it exited 2 with one passed and two failed results. In each
+failure case all TRX rows shared the same test ID. Assembly cleanup also used
+the test's name for its failed row. Thus this rollback reintroduces duplicate
+test identities in TRX; consumers must not assume these rows represent distinct
+tests. Running that same packaged module with the pinned SDK's
+`dotnet test --test-modules` also returned 0 for no failure and 2 for each
+failure case, with matching passed/failed counts.
+
+The server's statistics aggregate by UID and treat subsequent terminal states
+as retries, so a failed cleanup and passed test with the same UID may also
+produce misleading counts or a final state dependent on update order. This is a
+static risk, not a verified VS outcome. Retry behavior, multi-module
+`dotnet test` aggregation, and actual VS 18.14 rendering remain unverified.
+These gaps and the duplicate TRX identities must be considered before shipping
+the rollback.
+
 ## Problem and contract
 
 Experiment with reporting MSTest class/assembly cleanup failures as non-test

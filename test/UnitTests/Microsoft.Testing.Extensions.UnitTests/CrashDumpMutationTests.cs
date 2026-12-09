@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Collections;
+using System.Runtime.ExceptionServices;
 #if NET
 using System.Reflection.Emit;
 using System.Runtime.Versioning;
@@ -836,16 +837,105 @@ public sealed class CrashDumpArtifactPublisherMutationTests
             messageBus.Published.OfType<FileArtifact>());
     }
 
+    [TestMethod]
+    public async Task OnTestHostProcessStartedAsync_MissingDumpDirectory_SkipsSnapshotWithoutThrowing()
+    {
+        using var directory = new TemporaryDirectory();
+        string missingDirectory = CrashDumpTestPath.Join(directory.Path, "missing");
+        CrashDumpProcessLifetimeHandler handler = CreateHandler(
+            CrashDumpCommandLineOptions.CrashDumpOptionName,
+            new CrashDumpConfiguration { DumpFileNamePattern = CrashDumpTestPath.Join(missingDirectory, "dump_%p.dmp") },
+            new RecordingMessageBus(),
+            new RecordingOutputDevice());
+
+        await handler.OnTestHostProcessStartedAsync(new ProcessInformation(123), CancellationToken.None);
+
+        Assert.IsFalse(Directory.Exists(missingDirectory));
+    }
+
+    [TestMethod]
+    public async Task CrashReportOnly_NoMatchingReport_WarnsAndPublishesEveryOtherReport()
+    {
+        using var directory = new TemporaryDirectory();
+        string pattern = CrashDumpTestPath.Join(directory.Path, "dump_%p.dmp");
+        string expectedReport = CrashDumpTestPath.Join(directory.Path, "dump_123.dmp.crashreport.json");
+        string unrelatedReport = CrashDumpTestPath.Join(directory.Path, "other.dmp.crashreport.json");
+        File.WriteAllText(unrelatedReport, "{}");
+        var messageBus = new RecordingMessageBus();
+        var outputDevice = new RecordingOutputDevice();
+        CrashDumpProcessLifetimeHandler handler = CreateHandler(
+            CrashDumpCommandLineOptions.CrashReportOptionName,
+            new CrashDumpConfiguration { DumpFileNamePattern = pattern },
+            messageBus,
+            outputDevice);
+
+        await handler.OnTestHostProcessExitedAsync(new ProcessInformation(123), CancellationToken.None);
+
+        Assert.AreSequenceEqual([unrelatedReport], GetPublishedPaths(messageBus));
+        Assert.AreSequenceEqual(
+            [
+                string.Format(CultureInfo.InvariantCulture, CrashDumpResources.CrashDumpProcessCrashed, 123),
+                string.Format(CultureInfo.InvariantCulture, CrashDumpResources.CannotFindExpectedCrashReportFile, expectedReport, "*.crashreport.json"),
+            ],
+            outputDevice.Messages);
+    }
+
+    [TestMethod]
+    public async Task BeforeTestHostProcessStartAsync_UnsupportedRequestDisplaysMessageOnlyOnce()
+    {
+        var outputDevice = new RecordingOutputDevice();
+        CrashDumpProcessLifetimeHandler handler = CreateHandler(
+            CrashDumpCommandLineOptions.CrashReportIfSupportedOptionName,
+            new CrashDumpConfiguration(),
+            new RecordingMessageBus(),
+            outputDevice);
+
+        await handler.BeforeTestHostProcessStartAsync(CancellationToken.None);
+        await handler.BeforeTestHostProcessStartAsync(CancellationToken.None);
+
+#if NETCOREAPP
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            Assert.AreSequenceEqual([CrashDumpResources.CrashReportIfSupportedIgnoredOnWindowsInfoMessage], outputDevice.Messages);
+        }
+        else
+        {
+            Assert.IsEmpty(outputDevice.Messages);
+        }
+#else
+        Assert.AreSequenceEqual([CrashDumpResources.CrashReportIfSupportedIgnoredOnNetFrameworkInfoMessage], outputDevice.Messages);
+#endif
+    }
+
+    [TestMethod]
+    public async Task BeforeTestHostProcessStartAsync_ExplicitCrashReportSuppressesIfSupportedMessage()
+    {
+        var outputDevice = new RecordingOutputDevice();
+        CrashDumpProcessLifetimeHandler handler = CreateHandler(
+            [CrashDumpCommandLineOptions.CrashReportIfSupportedOptionName, CrashDumpCommandLineOptions.CrashReportOptionName],
+            new CrashDumpConfiguration(),
+            new RecordingMessageBus(),
+            outputDevice);
+
+        await handler.BeforeTestHostProcessStartAsync(CancellationToken.None);
+
+        Assert.IsEmpty(outputDevice.Messages);
+    }
+
     private static CrashDumpProcessLifetimeHandler CreateHandler(
         string option,
         CrashDumpConfiguration configuration,
         RecordingMessageBus messageBus,
         RecordingOutputDevice outputDevice)
+        => CreateHandler([option], configuration, messageBus, outputDevice);
+
+    private static CrashDumpProcessLifetimeHandler CreateHandler(
+        string[] options,
+        CrashDumpConfiguration configuration,
+        RecordingMessageBus messageBus,
+        RecordingOutputDevice outputDevice)
         => new(
-            new TestCommandLineOptions(new()
-            {
-                [option] = [],
-            }),
+            new TestCommandLineOptions(options.ToDictionary(static option => option, static _ => Array.Empty<string>())),
             messageBus,
             outputDevice,
             configuration);
@@ -1064,6 +1154,86 @@ public sealed class CrashDumpSharedHelperMutationTests
         => Assert.AreEqual(expected, GetShortTargetFramework(frameworkDescription));
 
     [TestMethod]
+    [DataRow(".NET Framework 4", ".NET Framework 4")]
+    [DataRow(".NET Framework 4.8", "net48")]
+    [DataRow(".NET Framework 4.8.", "net48")]
+    [DataRow(".NET Framework 4.8.2", "net48")]
+    [DataRow(".NET Framework 4.6.1", "net46")]
+    public void GetShortTargetFramework_HandlesNetFrameworkLengthBoundaries(string frameworkDescription, string expected)
+        => Assert.AreEqual(expected, GetShortTargetFramework(frameworkDescription));
+
+    [TestMethod]
+    [DataRow(" ")]
+    [DataRow("")]
+    public void ResolveTemplate_WhitespaceTemplate_Throws(string template)
+    {
+        ArgumentException exception = Assert.ThrowsExactly<ArgumentException>(
+            () => InvokeUnwrapped(ArtifactNamingHelperType, "ResolveTemplate", template, null));
+
+        Assert.AreEqual("template", exception.ParamName);
+        Assert.StartsWith("Template cannot be null, empty, or whitespace.", exception.Message);
+    }
+
+    [TestMethod]
+    public void ResolveAndSanitize_DirectoryOnlyTemplate_Throws()
+    {
+        ArgumentException exception = Assert.ThrowsExactly<ArgumentException>(
+            () => ResolveAndSanitize("dir" + Path.DirectorySeparatorChar, static leaf => leaf));
+
+        Assert.AreEqual("template", exception.ParamName);
+        Assert.StartsWith("The resolved template must produce a file name, not just a directory path.", exception.Message);
+    }
+
+    [TestMethod]
+    public void ResolveAndSanitize_PreservesDirectoryAndSanitizesOnlyTheLeaf()
+        => Assert.AreEqual(
+            CrashDumpTestPath.Join("dir", "123.DMP"),
+            ResolveAndSanitize(CrashDumpTestPath.Join("dir", "{pid}.dmp"), static leaf => leaf.ToUpperInvariant()));
+
+    [TestMethod]
+    public void ResolveAndSanitize_LeafOnlyTemplate_ReturnsSanitizedLeaf()
+        => Assert.AreEqual("123.DMP", ResolveAndSanitize("{pid}.dmp", static leaf => leaf.ToUpperInvariant()));
+
+    [TestMethod]
+    public void GetTargetFrameworkFromAssembly_NullAssemblyReturnsNull()
+        => Assert.IsNull(GetTargetFrameworkFromAssembly(null));
+
+#if NET
+    [TestMethod]
+    public void GetTargetFrameworkFromAssembly_NoAttributeReturnsNull()
+        => Assert.IsNull(GetTargetFrameworkFromAssembly(CreateAssemblyBuilder()));
+
+    [TestMethod]
+    [DataRow(".NETFramework,Version=v4.7.2", "net472")]
+    [DataRow(".NETFramework,Version=v4.8", "net48")]
+    [DataRow(".NETCoreApp,Version=v3.1", "netcoreapp3.1")]
+    [DataRow(".NETCoreApp,Version=v5.0", "net5.0")]
+    [DataRow(".NETCoreApp,Version=v8.0", "net8.0")]
+    [DataRow(" .NETCoreApp , version=v8.0 ", "net8.0")]
+    [DataRow(".NETStandard,Version=v2.0", "netstandard2.0")]
+    public void GetTargetFrameworkFromAssembly_MapsDeclaredTargetFramework(string frameworkName, string expected)
+        => Assert.AreEqual(expected, GetTargetFrameworkFromAssembly(CreateAssemblyWithFrameworkName(frameworkName)));
+
+    [TestMethod]
+    [DataRow(" ")]
+    [DataRow("Foo,Version=v1.0")]
+    [DataRow(".NETCoreApp")]
+    [DataRow(".NETCoreApp,Version=v8.0,Profile=Client")]
+    [DataRow(".NETCoreApp,Profile=v8.0")]
+    [DataRow(".NETCoreApp,Version=vabc")]
+    public void GetTargetFrameworkFromAssembly_UnrecognizedFrameworkNameReturnsNull(string frameworkName)
+        => Assert.IsNull(GetTargetFrameworkFromAssembly(CreateAssemblyWithFrameworkName(frameworkName)));
+
+    private static Assembly CreateAssemblyWithFrameworkName(string frameworkName)
+    {
+        AssemblyBuilder builder = CreateAssemblyBuilder();
+        ConstructorInfo constructor = typeof(TargetFrameworkAttribute).GetConstructor([typeof(string)])!;
+        builder.SetCustomAttribute(new CustomAttributeBuilder(constructor, [frameworkName]));
+        return builder;
+    }
+#endif
+
+    [TestMethod]
     public void BuildTargetFrameworkMoniker_RequiresBothFrameworkAndPlatform()
     {
         Assert.IsNull(BuildTargetFrameworkMoniker(null, "Windows10.0"));
@@ -1155,9 +1325,45 @@ public sealed class CrashDumpSharedHelperMutationTests
     private static string? GetTargetPlatformName(Assembly? assembly)
         => Invoke<string?>(TargetFrameworkParserType, "GetTargetPlatformName", assembly);
 
+    private static string? GetTargetFrameworkFromAssembly(Assembly? assembly)
+        => Invoke<string?>(TargetFrameworkParserType, "GetTargetFrameworkFromAssembly", assembly);
+
+    private static string ResolveAndSanitize(string template, Func<string, string> sanitizer)
+        => (string)InvokeUnwrapped(
+            ArtifactNamingHelperType,
+            "ResolveAndSanitize",
+            template,
+            "process",
+            "123",
+            new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
+            sanitizer)!;
+
+    private static object? InvokeUnwrapped(Type type, string methodName, params object?[] arguments)
+    {
+        try
+        {
+            return type.GetMethod(methodName, StaticMethodBindingFlags)!.Invoke(null, arguments);
+        }
+        catch (TargetInvocationException ex) when (ex.InnerException is not null)
+        {
+            ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+            throw;
+        }
+    }
+
     private static T Invoke<T>(Type type, string methodName, params object?[] arguments)
         => (T)type.GetMethod(methodName, StaticMethodBindingFlags)!.Invoke(null, arguments)!;
 
     private static Type GetEmbeddedType(string fullName)
         => CrashDumpAssembly.GetType(fullName, throwOnError: true)!;
+}
+
+internal static class CrashDumpTestPath
+{
+    internal static string Join(string firstPath, string secondPath) =>
+#if NETFRAMEWORK
+        string.Concat(firstPath, Path.DirectorySeparatorChar.ToString(), secondPath);
+#else
+        Path.Join(firstPath, secondPath);
+#endif
 }

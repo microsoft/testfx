@@ -2,6 +2,41 @@
 <xliff xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="1.2" xsi:schemaLocation="urn:oasis:names:tc:xliff:document:1.2 xliff-core-1.2-transitional.xsd">
   <file datatype="xml" source-language="en" target-language="ko" original="../ExtensionResources.resx">
     <body>
+      <trans-unit id="AgentTrxToolDescription">
+        <source>Creates an indexed diagnostic view of one TRX report.</source>
+        <target state="translated">TRX 보고서 하나의 인덱싱된 진단 보기를 만듭니다.</target>
+        <note>Do not localize format name {Locked="TRX"}.</note>
+      </trans-unit>
+      <trans-unit id="AgentTrxToolDisplayName">
+        <source>TRX agent index tool</source>
+        <target state="translated">TRX 에이전트 인덱스 도구</target>
+        <note>Do not localize format name {Locked="TRX"}.</note>
+      </trans-unit>
+      <trans-unit id="AgentTrxToolInputDescription">
+        <source>The input TRX report path.</source>
+        <target state="translated">입력 TRX 보고서의 경로입니다.</target>
+        <note>Do not localize format name {Locked="TRX"}.</note>
+      </trans-unit>
+      <trans-unit id="AgentTrxToolInvalidInput">
+        <source>'--input-trx' expects an existing TRX file path.</source>
+        <target state="translated">'--input-trx'에는 기존 TRX 파일 경로를 지정해야 합니다.</target>
+        <note>Do not localize option name {Locked="--input-trx"} or format name {Locked="TRX"}.</note>
+      </trans-unit>
+      <trans-unit id="AgentTrxToolInvalidOutput">
+        <source>'--output-jsonl' expects a new JSONL file path.</source>
+        <target state="translated">'--output-jsonl'에는 새 JSONL 파일 경로를 지정해야 합니다.</target>
+        <note>Do not localize option name {Locked="--output-jsonl"} or format name {Locked="JSONL"}.</note>
+      </trans-unit>
+      <trans-unit id="AgentTrxToolOutputDescription">
+        <source>The new JSONL output file path.</source>
+        <target state="translated">새 JSONL 출력 파일의 경로입니다.</target>
+        <note>Do not localize format name {Locked="JSONL"}.</note>
+      </trans-unit>
+      <trans-unit id="AgentTrxToolProjectionFailed">
+        <source>Could not create the TRX agent index: {0}</source>
+        <target state="translated">TRX 에이전트 인덱스를 만들 수 없음: {0}</target>
+        <note>Do not localize format name {Locked="TRX"}. {0} is the underlying error message.</note>
+      </trans-unit>
       <trans-unit id="InvalidTestApplicationBuilderType">
         <source>TRX report generation and merge tools require a test application builder that supports artifact post-processing</source>
         <target state="translated">TRX 보고서 생성 및 병합 도구를 사용하려면 아티팩트 후처리를 지원하는 테스트 애플리케이션 작성기가 필요합니다.</target>

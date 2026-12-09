@@ -7,13 +7,6 @@ using System.Runtime.Serialization;
 
 namespace Microsoft.VisualStudio.TestTools.UnitTesting;
 
-internal enum TestResultCleanupKind : byte
-{
-    None,
-    ClassCleanup,
-    AssemblyCleanup,
-}
-
 /// <summary>
 /// TestResult object to be returned to adapter.
 /// </summary>
@@ -22,14 +15,6 @@ internal enum TestResultCleanupKind : byte
 #endif
 public class TestResult
 {
-    /// <summary>
-    /// Gets or sets the fixture scope for a cleanup failure.
-    /// </summary>
-#if NETFRAMEWORK
-    [field: OptionalField]
-#endif
-    internal TestResultCleanupKind CleanupKind { get; set; }
-
     /// <summary>
     /// Number of assertion failures carrying comparison values (an expected and/or actual text) observed across
     /// all <see cref="TestFailureException"/> assignments, capped at 2. A single comparison can always be
@@ -245,6 +230,15 @@ public class TestResult
     [field: OptionalField]
 #endif
     internal bool IsSupersededRetryAttempt { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the test exceeded its timeout and then did not observe cancellation
+    /// within the configured grace period, so its worker may still be running.
+    /// </summary>
+#if NETFRAMEWORK
+    [field: OptionalField]
+#endif
+    internal bool IsUnresponsive { get; set; }
 
     internal static TestResult CreateIgnoredResult(string? ignoreReason)
         => new()

@@ -29,6 +29,9 @@ namespace Microsoft.Testing.Platform.Builder;
 /// </summary>
 internal sealed class TestApplicationBuilder : IArtifactPostProcessingApplicationBuilder, IInvocationLifetimeApplicationBuilder, IAsyncCleanableExtension, IDynamicExtensionRegistrationGuard
 {
+    private const string DiagnosticLogWriteFailureDataKey = "Microsoft.Testing.Platform.DiagnosticLogWriteFailure";
+    private const string DiagnosticLogDisposeFailureDataKey = "Microsoft.Testing.Platform.DiagnosticLogDisposeFailure";
+
     private readonly DateTimeOffset _createBuilderStart;
     private readonly ApplicationLoggingState _loggingState;
     private readonly TestApplicationOptions _testApplicationOptions;
@@ -171,7 +174,39 @@ internal sealed class TestApplicationBuilder : IArtifactPostProcessingApplicatio
             throw new InvalidOperationException(PlatformResources.TestApplicationBuilderApplicationAlreadyRegistered);
         }
 
-        _host = await _testHostBuilder.BuildAsync(_loggingState, _testApplicationOptions, _unhandledExceptionsHandler, _createBuilderStart).ConfigureAwait(false);
+        try
+        {
+            _host = await _testHostBuilder.BuildAsync(_loggingState, _testApplicationOptions, _unhandledExceptionsHandler, _createBuilderStart).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (NonFatalExceptionFilter.IsNonFatalForBuilder(exception))
+        {
+            if (_loggingState.FileLoggerProvider is { } fileLoggerProvider)
+            {
+                _unhandledExceptionsHandler.ClearLogger(fileLoggerProvider);
+
+                try
+                {
+                    await fileLoggerProvider.CreateLogger(typeof(TestApplicationBuilder).FullName!)
+                        .LogErrorAsync("Test application build failed.", exception).ConfigureAwait(false);
+                }
+                catch (Exception diagnosticException) when (NonFatalExceptionFilter.IsNonFatalForBuilder(diagnosticException))
+                {
+                    TryAttachDiagnosticFailure(exception, DiagnosticLogWriteFailureDataKey, diagnosticException);
+                }
+
+                try
+                {
+                    // No application owns the logger when construction fails.
+                    await DisposeHelper.DisposeAsync(fileLoggerProvider).ConfigureAwait(false);
+                }
+                catch (Exception disposeException) when (NonFatalExceptionFilter.IsNonFatalForBuilder(disposeException))
+                {
+                    TryAttachDiagnosticFailure(exception, DiagnosticLogDisposeFailureDataKey, disposeException);
+                }
+            }
+
+            throw;
+        }
 
         return new TestApplication(_host);
     }
@@ -181,6 +216,18 @@ internal sealed class TestApplicationBuilder : IArtifactPostProcessingApplicatio
         if (_host is null && _loggingState.FileLoggerProvider is { } fileLoggerProvider)
         {
             await DisposeHelper.DisposeAsync(fileLoggerProvider).ConfigureAwait(false);
+        }
+    }
+
+    private static void TryAttachDiagnosticFailure(Exception exception, string key, Exception diagnosticException)
+    {
+        try
+        {
+            exception.Data[key] = diagnosticException;
+        }
+        catch (Exception attachmentException) when (NonFatalExceptionFilter.IsNonFatalForBuilder(attachmentException))
+        {
+            // A broken or read-only Data implementation must not replace the construction failure.
         }
     }
 

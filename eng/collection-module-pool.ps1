@@ -6,6 +6,8 @@ if ($IsWindows -and $null -eq ("TestFx.Collection.WindowsCollectionProcess" -as 
     $repositoryRoot = Split-Path $PSScriptRoot -Parent
     Add-Type -Path @(
         (Join-Path $PSScriptRoot "collection-windows-process.cs"),
+        (Join-Path $PSScriptRoot "collection-windows-process.job.cs"),
+        (Join-Path $PSScriptRoot "collection-windows-process.interop.cs"),
         (Join-Path $repositoryRoot "src\MTP\Microsoft.Testing.Platform\Helpers\PasteArguments.cs"),
         (Join-Path $repositoryRoot "src\Polyfills\EmbeddedAttribute.cs")
     ) -CompilerOptions "/langversion:12.0"
@@ -37,22 +39,33 @@ function Get-CollectionModuleConcurrency {
     }
 }
 
-# Oversized maps fail collection or exceed Azure DevOps artifact upload limits.
-# These module/TFM maps exceeded the collector limit or had their upload rejected in CI.
+# Keep module/TFM maps without successful v4 collection and publication evidence out of
+# collection. The 512-MiB serialized-map limit does not address artifact-upload failures.
 # Without a shard, PR selection conservatively runs all tests. See docs/affected-test-selection.md.
 $script:CollectionMapSizeExclusions = @(
-    [pscustomobject]@{ Project = "MSTestAdapter.PlatformServices.UnitTests"; Frameworks = @("net462", "net48", "net10.0", "net10.0-windows10.0.18362.0", "net11.0") }
+    [pscustomobject]@{
+        Project = "MSTestAdapter.PlatformServices.UnitTests"
+        Frameworks = @("net462", "net48", "net10.0-windows10.0.18362.0", "net11.0")
+    }
+)
+
+# The playground intentionally contains duplicate NUnit cases, which the collector rejects.
+$script:CollectionDuplicateInventoryExclusions = @(
+    [pscustomobject]@{
+        Project = "NUnitPlayground"
+        Frameworks = @("net10.0")
+    }
 )
 
 function Get-MappableCollectionModule {
     param([object[]]$Modules)
 
     foreach ($module in $Modules) {
-        $excluded = @($script:CollectionMapSizeExclusions | Where-Object {
+        $excluded = @(($script:CollectionMapSizeExclusions + $script:CollectionDuplicateInventoryExclusions) | Where-Object {
             $_.Project -eq $module.Project -and $_.Frameworks -contains $module.Framework
         }).Count -gt 0
         if ($excluded) {
-            Write-Host "Skipping map collection for '$($module.RelativePath)': its map exceeds supported size limits; selection runs all of its tests when no shard is available."
+            Write-Host "Skipping map collection for '$($module.RelativePath)' by policy; selection runs all of its tests when no shard is available."
             continue
         }
 

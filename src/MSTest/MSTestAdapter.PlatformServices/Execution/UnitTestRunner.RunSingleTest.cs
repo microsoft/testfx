@@ -11,6 +11,23 @@ namespace Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution;
 
 internal sealed partial class UnitTestRunner
 {
+    private QuiescentPointGate? _quiescentPointGate;
+
+    private QuiescentPointGate? GetQuiescentPointGate(TestAssemblyInfo assemblyInfo, IDictionary<string, object?> lifecycleContextProperties, IAdapterMessageLogger messageLogger)
+    {
+        if (assemblyInfo.QuiescentPoints.Count == 0)
+        {
+            return null;
+        }
+
+        if (Volatile.Read(ref _quiescentPointGate) is null)
+        {
+            Interlocked.CompareExchange(ref _quiescentPointGate, QuiescentPointGate.Create(assemblyInfo, lifecycleContextProperties, messageLogger), null);
+        }
+
+        return Volatile.Read(ref _quiescentPointGate);
+    }
+
     // Task cannot cross app domains.
     // For now, TestExecutionManager will call this sync method which is hacky.
     internal TestResult[] RunSingleTest(UnitTestElement unitTestElement, IDictionary<string, object?> testContextProperties, IAdapterMessageLogger messageLogger)
@@ -74,9 +91,17 @@ internal sealed partial class UnitTestRunner
             throw new ArgumentNullException(nameof(unitTestElement));
         }
 
+        QuiescentPointGate? quiescentGate = Volatile.Read(ref _quiescentPointGate);
+        bool quiescentGateEntered = false;
         ITestContext? testContextForTestExecution = null;
         try
         {
+            if (quiescentGate is not null)
+            {
+                await quiescentGate.EnterAsync().ConfigureAwait(false);
+                quiescentGateEntered = true;
+            }
+
             testContextForTestExecution = PlatformServiceProvider.Instance.GetTestContext(unitTestElement.TestMethod, null, testContextProperties, messageLogger, UnitTestOutcome.InProgress);
             return await FinishTestThatDidNotRunAsync(
                 unitTestElement.TestMethod,
@@ -87,7 +112,17 @@ internal sealed partial class UnitTestRunner
         }
         finally
         {
-            (testContextForTestExecution as IDisposable)?.Dispose();
+            try
+            {
+                (testContextForTestExecution as IDisposable)?.Dispose();
+            }
+            finally
+            {
+                if (quiescentGateEntered)
+                {
+                    await quiescentGate!.ExitAsync(messageLogger, testCompleted: false).ConfigureAwait(false);
+                }
+            }
         }
     }
 
@@ -126,9 +161,59 @@ internal sealed partial class UnitTestRunner
         ITestContext? testContextForClassInit = null;
         ITestContext? testContextForClassCleanup = null;
         ITestContext? testContextForAssemblyCleanup = null;
+        QuiescentPointGate? quiescentGate = Volatile.Read(ref _quiescentPointGate);
+        bool quiescentGateEntered = false;
+        bool testExecutionCompleted = false;
+
+        async Task<TestResult[]?> EnterQuiescentGateOrSkipAsync(QuiescentPointGate gate)
+        {
+            string? unresponsiveTestName = await gate.TryEnterTestAsync().ConfigureAwait(false);
+            if (unresponsiveTestName is null)
+            {
+                quiescentGateEntered = true;
+                return null;
+            }
+
+            // A stopped test still participates in fixture bookkeeping, which must stay behind the gate.
+            await gate.EnterAsync().ConfigureAwait(false);
+            quiescentGateEntered = true;
+            testContextForTestExecution ??= PlatformServiceProvider.Instance.GetTestContext(
+                testMethod,
+                null,
+                testContextProperties,
+                messageLogger,
+                UnitTestOutcome.InProgress);
+            TestResult[] skippedResults = await FinishTestThatDidNotRunAsync(
+                testMethod,
+                lifecycleContextProperties,
+                messageLogger,
+                [
+                    new TestResult
+                    {
+                        Outcome = UnitTestOutcome.Ignored,
+                        IgnoreReason = string.Format(
+                            CultureInfo.CurrentCulture,
+                            Resource.Execution_Test_NotRunAfterUnresponsive,
+                            unresponsiveTestName),
+                    },
+                ],
+                testContextForTestExecution).ConfigureAwait(false);
+            quiescentGateEntered = false;
+            await gate.ExitAsync(messageLogger, testCompleted: false).ConfigureAwait(false);
+            return skippedResults;
+        }
 
         try
         {
+            if (quiescentGate is not null)
+            {
+                TestResult[]? stoppedResults = await EnterQuiescentGateOrSkipAsync(quiescentGate).ConfigureAwait(false);
+                if (stoppedResults is not null)
+                {
+                    return stoppedResults;
+                }
+            }
+
             testContextForTestExecution = PlatformServiceProvider.Instance.GetTestContext(testMethod, null, testContextProperties, messageLogger, UnitTestOutcome.InProgress);
 
             // Apply user-supplied [TestFilterProvider] filter BEFORE loading the test type, BEFORE
@@ -138,16 +223,35 @@ internal sealed partial class UnitTestRunner
             TestResult[]? filterResult = ApplyTestFilter(unitTestElement);
             if (filterResult is not null)
             {
-                return await FinishTestThatDidNotRunAsync(
+                TestResult[] filteredResults = await FinishTestThatDidNotRunAsync(
                     testMethod,
                     lifecycleContextProperties,
                     messageLogger,
                     filterResult,
                     testContextForTestExecution).ConfigureAwait(false);
+                if (quiescentGateEntered)
+                {
+                    quiescentGateEntered = false;
+                    await quiescentGate!.ExitAsync(messageLogger, testCompleted: false).ConfigureAwait(false);
+                }
+
+                return filteredResults;
             }
 
             // Get the testMethod
             TestMethodInfo? testMethodInfo = _typeCache.GetTestMethodInfo(testMethod);
+            if (testMethodInfo is not null)
+            {
+                quiescentGate ??= GetQuiescentPointGate(testMethodInfo.Parent.Parent, lifecycleContextProperties, messageLogger);
+                if (quiescentGate is not null && !quiescentGateEntered)
+                {
+                    TestResult[]? stoppedResults = await EnterQuiescentGateOrSkipAsync(quiescentGate).ConfigureAwait(false);
+                    if (stoppedResults is not null)
+                    {
+                        return stoppedResults;
+                    }
+                }
+            }
 
             TestResult[] result;
             if (!IsTestMethodRunnable(testMethod, testMethodInfo, out TestResult[]? notRunnableResult))
@@ -239,13 +343,60 @@ internal sealed partial class UnitTestRunner
                             testMethod,
                             testContextForTestExecution,
                             unitTestElement.ExecutionActivityLease);
+                        testExecutionCompleted = true;
                         result = await testMethodRunner.ExecuteAsync(classInitializeResult.LogOutput, classInitializeResult.LogError, classInitializeResult.DebugTrace, classInitializeResult.TestContextMessages).ConfigureAwait(false);
-                        if (retryAttribute is not null && !RetryBaseAttribute.IsAcceptableResultForRetry(result))
+                        if (MSTestSettings.CurrentSettings.RecycleOnUnresponsiveTest && result.Any(static r => r.IsUnresponsive))
                         {
-                            RetryResult retryResult = await retryAttribute.ExecuteAsync(
-                                new RetryContext(
-                                    async () => await testMethodRunner.ExecuteAsync(classInitializeResult.LogOutput, classInitializeResult.LogError, classInitializeResult.DebugTrace, classInitializeResult.TestContextMessages).ConfigureAwait(false),
-                                    result)).ConfigureAwait(false);
+                            quiescentGate?.RequestStop(testMethod.Name);
+                        }
+
+                        if (retryAttribute is not null
+                            && !(MSTestSettings.CurrentSettings.RecycleOnUnresponsiveTest && result.Any(static r => r.IsUnresponsive))
+                            && !RetryBaseAttribute.IsAcceptableResultForRetry(result))
+                        {
+                            List<TestResult[]> retryAttempts = [];
+                            bool retryStoppedAfterUnresponsive = false;
+                            RetryResult retryResult;
+                            try
+                            {
+                                retryResult = await retryAttribute.ExecuteAsync(
+                                    new RetryContext(
+                                        async () =>
+                                        {
+                                            if (retryStoppedAfterUnresponsive)
+                                            {
+                                                throw new RetryStoppedAfterUnresponsiveTestException();
+                                            }
+
+                                            TestResult[] retryAttempt = await testMethodRunner.ExecuteAsync(
+                                                classInitializeResult.LogOutput,
+                                                classInitializeResult.LogError,
+                                                classInitializeResult.DebugTrace,
+                                                classInitializeResult.TestContextMessages).ConfigureAwait(false);
+                                            retryAttempts.Add(retryAttempt);
+                                            if (MSTestSettings.CurrentSettings.RecycleOnUnresponsiveTest && retryAttempt.Any(static r => r.IsUnresponsive))
+                                            {
+                                                retryStoppedAfterUnresponsive = true;
+                                                quiescentGate?.RequestStop(testMethod.Name);
+                                            }
+
+                                            return retryAttempt;
+                                        },
+                                        result)).ConfigureAwait(false);
+                            }
+                            catch (RetryStoppedAfterUnresponsiveTestException)
+                            {
+                                retryResult = new RetryResult();
+                            }
+
+                            if (retryStoppedAfterUnresponsive)
+                            {
+                                retryResult = new RetryResult();
+                                foreach (TestResult[] retryAttempt in retryAttempts)
+                                {
+                                    retryResult.AddResult(retryAttempt);
+                                }
+                            }
 
                             result = CombineRetryAttempts(result, retryResult);
                         }
@@ -314,10 +465,22 @@ internal sealed partial class UnitTestRunner
                 }
             }
 
+            if (quiescentGateEntered)
+            {
+                quiescentGateEntered = false;
+                await quiescentGate!.ExitAsync(messageLogger, testExecutionCompleted).ConfigureAwait(false);
+            }
+
             return result;
         }
         catch (Exception ex)
         {
+            if (quiescentGateEntered)
+            {
+                quiescentGateEntered = false;
+                await quiescentGate!.ExitAsync(messageLogger, testExecutionCompleted).ConfigureAwait(false);
+            }
+
             // Catch any exception thrown while inspecting the test method and return failure.
             return
             [
@@ -336,6 +499,10 @@ internal sealed partial class UnitTestRunner
             (testContextForClassCleanup as IDisposable)?.Dispose();
             (testContextForAssemblyCleanup as IDisposable)?.Dispose();
         }
+    }
+
+    private sealed class RetryStoppedAfterUnresponsiveTestException : Exception
+    {
     }
 
     /// <summary>

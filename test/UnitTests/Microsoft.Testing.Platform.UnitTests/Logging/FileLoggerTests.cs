@@ -26,9 +26,6 @@ public sealed class FileLoggerTests : IDisposable
     // offset, so this is stable across machines, time zones and cultures.
     private const string DefaultClockTimestamp = "0001-01-01T00:00:00.0000000+00:00";
 
-    // The sync-flush path renders only the time part, with the "HH:mm:ss.fff" format.
-    private const string SyncFlushDefaultClockTimestamp = "00:00:00.000";
-
     // Mirrors the private FileLogger.MaxLogFileCreationAttempts. If the production constant changes, the assertions
     // below fail loudly, which is the intended way to notice that the retry budget was deliberately retuned.
     private const int MaxLogFileCreationAttempts = 10;
@@ -89,9 +86,8 @@ public sealed class FileLoggerTests : IDisposable
         memoryStream.Seek(0, SeekOrigin.Begin);
         string logWritten = new StreamReader(memoryStream).ReadToEnd();
 
-        // logWritten looks like this: "[15:01:57.130 Category - TRACE] �\r\n"
-        Assert.StartsWith("[", logWritten);
-        Assert.EndsWith($" Category - TRACE] \uFFFD{Environment.NewLine}", logWritten);
+        Assert.EndsWith($" Category TRACE \uFFFD{Environment.NewLine}", logWritten);
+        Assert.IsTrue(DateTimeOffset.TryParseExact(logWritten.Split(' ')[0], "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out _));
     }
 
     [TestMethod]
@@ -284,7 +280,7 @@ public sealed class FileLoggerTests : IDisposable
             await _memoryStream.FlushAsync(TestContext.CancellationToken);
 
             _mockConsole.Verify(x => x.WriteLine(It.IsAny<string>()), Times.Never);
-            Assert.AreEqual($"[00:00:00.000 Test - {currentLogLevel.ToString().ToUpperInvariant()}] Message{Environment.NewLine}", Encoding.Default.GetString(_memoryStream.ToArray()));
+            Assert.AreEqual($"{DefaultClockTimestamp} Test {currentLogLevel.ToString().ToUpperInvariant()} Message{Environment.NewLine}", Encoding.Default.GetString(_memoryStream.ToArray()));
         }
         else
         {
@@ -374,8 +370,6 @@ public sealed class FileLoggerTests : IDisposable
     public static IEnumerable<object[]> GetExpectedUpperCaseNames()
         => ExpectedUpperCaseNames.Select(pair => new object[] { pair.Key, pair.Value });
 
-    // The sync-flush path formats its own log entry instead of going through BuildLogEntry, so it needs its own
-    // coverage: it must render the same upper-case level names as the async path.
     [TestMethod]
     [DynamicData(nameof(GetExpectedUpperCaseNames))]
     public void Log_WhenSyncFlush_LogLevelIsWrittenInUpperCase(LogLevel currentLogLevel, string expectedLevelName)
@@ -384,7 +378,7 @@ public sealed class FileLoggerTests : IDisposable
 
         _mockConsole.Verify(x => x.WriteLine(It.IsAny<string>()), Times.Never);
         Assert.AreEqual(
-            $"[{SyncFlushDefaultClockTimestamp} {Category} - {expectedLevelName}] {Message}{Environment.NewLine}",
+            $"{DefaultClockTimestamp} {Category} {expectedLevelName} {Message}{Environment.NewLine}",
             Encoding.Default.GetString(_memoryStream.ToArray()));
     }
 
@@ -395,8 +389,45 @@ public sealed class FileLoggerTests : IDisposable
 
         _mockConsole.Verify(x => x.WriteLine(It.IsAny<string>()), Times.Never);
         Assert.AreEqual(
-            $"[{SyncFlushDefaultClockTimestamp} {Category} - 999] {Message}{Environment.NewLine}",
+            $"{DefaultClockTimestamp} {Category} 999 {Message}{Environment.NewLine}",
             Encoding.Default.GetString(_memoryStream.ToArray()));
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task Log_MixedSyncAndAsyncCalls_PreserveTimestampAndExceptionDetails(bool syncFlush)
+    {
+        _mockClock.Setup(x => x.UtcNow).Returns(new DateTimeOffset(2026, 11, 30, 23, 59, 59, TimeSpan.FromHours(5.5)));
+        _mockFileStreamFactory
+            .Setup(x => x.Create(It.IsAny<string>(), FileMode.CreateNew, FileAccess.Write, FileShare.Read))
+            .Returns(_mockStream.Object);
+        var exception = new InvalidOperationException("Diagnostic failure");
+
+        using (FileLogger fileLogger = new(
+            new(LogFolder, LogPrefix, fileName: FileName, syncFlush: syncFlush),
+            LogLevel.Trace,
+            _mockClock.Object,
+            new SystemTask(),
+            _mockConsole.Object,
+            _mockFileSystem.Object,
+            _mockFileStreamFactory.Object))
+        {
+            fileLogger.Log(LogLevel.Error, "First", exception, LoggingExtensions.Formatter, Category);
+            _mockClock.Setup(x => x.UtcNow).Returns(new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.FromHours(5.5)));
+            await fileLogger.LogAsync(LogLevel.Information, "Second", null, LoggingExtensions.Formatter, Category);
+        }
+
+        string expected = """
+            2026-11-30T23:59:59.0000000+05:30 Test ERROR First
+            ------Exception detail------
+            System.InvalidOperationException: Diagnostic failure
+            2026-12-01T00:00:00.0000000+05:30 Test INFORMATION Second
+
+            """;
+        Assert.AreEqual(
+            expected.Replace("\r\n", "\n"),
+            Encoding.UTF8.GetString(_memoryStream.ToArray()).Replace("\r\n", "\n"));
     }
 
     private void LogSingleEntryWithSyncFlush(LogLevel logLevel)
@@ -847,9 +878,7 @@ public sealed class FileLoggerTests : IDisposable
 
         Assert.AreEqual(1, formatted);
         Assert.AreEqual(
-            (asynchronous
-                ? "0001-01-01T00:00:00.0000000+00:00 audit-category ERROR formatted payload"
-                : "[00:00:00.000 audit-category - ERROR] formatted payload") + Environment.NewLine,
+            "0001-01-01T00:00:00.0000000+00:00 audit-category ERROR formatted payload" + Environment.NewLine,
             Encoding.UTF8.GetString(_memoryStream.ToArray()));
     }
 }

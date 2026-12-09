@@ -105,6 +105,9 @@ safe-outputs:
     # so exclude that sole non-publishable output while keeping detection enabled
     # for every real output or patch.
     enabled: ${{ (needs.agent.outputs.output_types != '' && needs.agent.outputs.output_types != 'noop') || needs.agent.outputs.has_patch == 'true' }}
+    # A detector can exit successfully without recording a verdict (#12842).
+    # Give gh-aw one chance to retry with its missing-report instructions.
+    retries: 1
     prompt: >
       The literal "[gh-aw framework system prompt block removed before analysis]"
       is trusted redaction metadata added by gh-aw. A safe-output JSON envelope,
@@ -885,8 +888,16 @@ Validate the returned envelope before using it:
 
 ### Step 5 — Submit one combined test-quality review
 
-First reconcile all three analyses under the publication contract. Group
-candidates across their scopes and retain one representative inline edit per
+First reconcile all three analyses under the publication contract. Before
+deduplication or any publication call, compare the kept method inventory from
+Step 1 with the completed scorecard rows. If any kept method has no assessment,
+return to Step 2 before spending more time on inline wording or prior reviews.
+If a verified blocker prevents completing the analysis, prepare a `PARTIAL`
+review with the assessed and unassessed methods (or exact unresolved scope),
+the observed blocker, and what remains. Do not attribute missing work to a
+time limit unless there is evidence the limit was reached.
+
+Group candidates across their scopes and retain one representative inline edit per
 root cause. Before queuing any inline comment or review,
 read the PR's live state and head. If it is no longer open or its head differs
 from the resolved SHA, call `noop`
@@ -1077,8 +1088,10 @@ clean parallel-safety when the specialist returned `PARTIAL`.
 
 ### Step 6 — Stop
 
-After queuing the Step 5 inline comments and the single review submission, call `noop`
-with a brief status such as:
+After queuing the Step 5 inline comments and the single review submission, call
+`report_incomplete` if a verified blocker left required analysis unfinished,
+using the same reason and scope as the review. Otherwise call `noop` with a
+brief status such as:
 
 `"Queued test quality review for PR #N at <head SHA> (M tests graded, parallel-safety=<status>, S inline suggestions)."`
 

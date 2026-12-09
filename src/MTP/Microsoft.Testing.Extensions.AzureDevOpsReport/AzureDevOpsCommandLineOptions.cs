@@ -26,7 +26,11 @@ internal static class AzureDevOpsCommandLineOptions
     public const string AzureDevOpsUploadArtifactsModeOff = "off";
     public const string AzureDevOpsUploadArtifactsModeTagsOnly = "tags-only";
     public const string PublishAzureDevOpsRunNameOptionName = "publish-azdo-run-name";
+    public const string PublishAzureDevOpsTestConfigurationOptionName = "publish-azdo-test-configuration";
+    public const string PublishAzureDevOpsTestPlanOptionName = "publish-azdo-test-plan";
     public const string PublishAzureDevOpsTestResultsOptionName = "publish-azdo-test-results";
+    public const string PublishAzureDevOpsTestSuiteOptionName = "publish-azdo-test-suite";
+    public const string RetryFailedTestsOptionName = "retry-failed-tests";
 
     public const string OptionOn = "on";
     public const string OptionOff = "off";

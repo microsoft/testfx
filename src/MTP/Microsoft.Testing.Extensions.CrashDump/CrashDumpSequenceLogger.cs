@@ -105,7 +105,13 @@ internal sealed class CrashDumpSequenceLogger : IDataConsumer, ITestSessionLifet
             // the OS still owns the cache after the testhost dies. We do not call fsync (Flush(true))
             // because a sequence file is not required to survive an OS-level crash or power loss.
             var fileStream = new FileStream(_sequenceFilePath, FileMode.Create, FileAccess.Write, FileShare.Read);
-            _writer = new StreamWriter(fileStream, Encoding.UTF8) { AutoFlush = true };
+            // Assign the writer before enabling AutoFlush: the setter flushes the encoding preamble, and
+            // if that flush fails the cleanup below must still own (and close) the file handle. An object
+            // initializer would assign _writer only after the setter succeeded, leaking the stream.
+#pragma warning disable IDE0017 // Object initialization can be simplified
+            _writer = new StreamWriter(fileStream, Encoding.UTF8);
+            _writer.AutoFlush = true;
+#pragma warning restore IDE0017
             // Stryker disable once Boolean: Capturing the current context does not change the header write.
             await _writer.WriteLineAsync(FileHeader).ConfigureAwait(false);
         }
@@ -169,6 +175,7 @@ internal sealed class CrashDumpSequenceLogger : IDataConsumer, ITestSessionLifet
         bool executionCompleted = update.TestNode.Properties.Any<TestNodeExecutionCompletedProperty>();
         if (state is null && !executionCompleted)
         {
+            // Stryker disable once Statement: Without a state the switch below yields null and the method returns without writing.
             return;
         }
 
@@ -244,6 +251,7 @@ internal sealed class CrashDumpSequenceLogger : IDataConsumer, ITestSessionLifet
             {
                 try
                 {
+                    // Stryker disable once Statement,Boolean: The writer uses AutoFlush, so every record is already flushed; this flush is defensive.
                     await _writer.FlushAsync().ConfigureAwait(false);
                 }
                 catch (ObjectDisposedException)

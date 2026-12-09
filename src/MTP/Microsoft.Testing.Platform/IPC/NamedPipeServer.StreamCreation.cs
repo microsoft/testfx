@@ -12,9 +12,8 @@ internal sealed partial class NamedPipeServer
         => authorizedSecurityIdentities is { Count: > 0 } && NamedPipeServerSecurity.IsSupported;
 
     /// <summary>
-    /// Creates the underlying server stream, using the hardened Windows path only when a caller actually
-    /// asked for extra authorization. Every other run — including every run on a non-Windows
-    /// operating system — keeps the untouched <c>PipeOptions.CurrentUserOnly</c> pipe.
+    /// Creates a server stream, using explicit Windows security for sandboxed identities or when the runtime
+    /// cannot enforce current-user access itself.
     /// </summary>
     private static NamedPipeServerStream CreateServerStream(string name, int maxNumberOfServerInstances, IReadOnlyList<string>? authorizedSecurityIdentities)
     {
@@ -39,6 +38,15 @@ internal sealed partial class NamedPipeServer
 
             return NamedPipeServerSecurity.CreateServerStream(name, maxNumberOfServerInstances, securityIdentities);
         }
+
+#if !NET
+        // PipeOptions.CurrentUserOnly is not part of netstandard2.0. On .NET Framework the default pipe DACL
+        // would let other identities on the machine connect, so apply the same owner-only descriptor manually.
+        if (NamedPipeServerSecurity.RequiresManualCurrentUserOnlyEnforcement)
+        {
+            return NamedPipeServerSecurity.CreateCurrentUserOnlyServerStream(name, maxNumberOfServerInstances);
+        }
+#endif
 
         return new NamedPipeServerStream(name, PipeDirection.InOut, maxNumberOfServerInstances, PipeTransmissionMode.Byte, AsyncCurrentUserPipeOptions);
     }

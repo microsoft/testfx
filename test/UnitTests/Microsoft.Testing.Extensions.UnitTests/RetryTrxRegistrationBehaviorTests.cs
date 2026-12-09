@@ -185,10 +185,10 @@ public sealed class RetryTrxRegistrationBehaviorTests
         Assert.IsTrue(mode.IsLocked);
 
         ICommandLineOptionsProvider[] providers = [.. commands.Select(factory => factory())];
-        Assert.HasCount(3, providers);
+        Assert.HasCount(4, providers);
         Assert.AreSequenceEqual(["report-trx", "report-trx-filename", "trx-mode"], providers[0].GetCommandLineOptions().Select(value => value.Name));
         ITool[] registeredTools = [.. toolFactories.Select(factory => factory(fixture.Services))];
-        Assert.AreSequenceEqual([TrxCompareTool.ToolName, TrxMergeTool.ToolName], registeredTools.Select(value => value.Name));
+        Assert.AreSequenceEqual([TrxCompareTool.ToolName, TrxMergeTool.ToolName, AgentTrxTool.ToolName], registeredTools.Select(value => value.Name));
         Assert.AreSequenceEqual(registeredTools.Select(value => value.Uid), providers.Skip(1).Select(value => value.Uid));
         Assert.AreSequenceEqual(registeredTools.Select(value => value.Name), providers.Skip(1).Cast<IToolCommandLineOptionsProvider>().Select(value => value.ToolName));
         // Use the platform's real informational consumer. A wrong ToolName would otherwise leave
@@ -206,6 +206,14 @@ public sealed class RetryTrxRegistrationBehaviorTests
         Assert.AreSequenceEqual(
             [
                 "Registered tools:",
+                .. ExpectedToolInfo(
+                    "Microsoft.Testing.Extensions.TrxReport.AgentTool", "agent-trx",
+                    TrxReport.Resources.ExtensionResources.AgentTrxToolDisplayName, registeredTools[2].Version,
+                    TrxReport.Resources.ExtensionResources.AgentTrxToolDescription,
+                    [
+                        .. ExpectedOptionInfo("input-trx", "1", TrxReport.Resources.ExtensionResources.AgentTrxToolInputDescription),
+                        .. ExpectedOptionInfo("output-jsonl", "1", TrxReport.Resources.ExtensionResources.AgentTrxToolOutputDescription),
+                    ]),
                 .. ExpectedToolInfo(
                     "Microsoft.Testing.Extensions.TrxReport.MergeTool", "merge-trx",
                     TrxReport.Resources.ExtensionResources.TrxMergeToolDisplayName, registeredTools[1].Version,
@@ -229,9 +237,9 @@ public sealed class RetryTrxRegistrationBehaviorTests
         Assert.IsInstanceOfType<TrxArtifactPostProcessor>(processor);
         Assert.IsNull(await processor.ProcessAsync([], fixture.Root,
             new ArtifactPostProcessingContext(ArtifactPostProcessingTruncationReason.None), CancellationToken.None));
-        tools.Verify(value => value.AddTool(It.IsAny<Func<IServiceProvider, ITool>>()), Times.Exactly(2));
+        tools.Verify(value => value.AddTool(It.IsAny<Func<IServiceProvider, ITool>>()), Times.Exactly(3));
         postProcessing.Verify(value => value.AddArtifactPostProcessor(It.IsAny<Func<IServiceProvider, IArtifactPostProcessor>>()), Times.Once);
-        commandLine.Verify(value => value.AddProvider(It.IsAny<Func<ICommandLineOptionsProvider>>()), Times.Exactly(3));
+        commandLine.Verify(value => value.AddProvider(It.IsAny<Func<ICommandLineOptionsProvider>>()), Times.Exactly(4));
         host.Verify(value => value.AddTestHostApplicationLifetime(It.IsAny<Func<IServiceProvider, ITestHostApplicationLifetime>>()), Times.Once);
         host.Verify(value => value.AddDataConsumer(It.IsAny<CompositeExtensionFactory<TrxReportGenerator>>()), Times.Once);
         host.Verify(value => value.AddTestSessionLifetimeHandler(It.IsAny<CompositeExtensionFactory<TrxReportGenerator>>()), Times.Once);

@@ -222,7 +222,7 @@ internal sealed partial class ServerTestHost : CommonHost, IServerTestHost, IDis
         {
             await serverTelemetry.LogProductEventAsync(TelemetryEvents.ServerTestHostExitEventName, metrics, CancellationToken.None).ConfigureAwait(false);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (NonFatalExceptionFilter.IsNonFatalForStatusReporting(ex))
         {
             await _logger.LogWarningAsync($"Failed to log server test host exit telemetry: {ex}").ConfigureAwait(false);
         }

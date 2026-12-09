@@ -24,4 +24,13 @@ internal sealed partial class AzureDevOpsTestResultsClient
 
     private static Uri BuildRunAttachmentsUri(string collectionUri, string project, int runId)
         => new(new Uri(collectionUri, UriKind.Absolute), $"{Uri.EscapeDataString(project)}/_apis/test/runs/{runId}/attachments?api-version={ApiVersion}");
+
+    private static Uri BuildTestSuitesUri(string collectionUri, string project, int planId)
+        => new(new Uri(collectionUri, UriKind.Absolute), $"{Uri.EscapeDataString(project)}/_apis/testplan/Plans/{planId}/Suites?api-version={ApiVersion}");
+
+    private static Uri BuildSuiteTestCasesUri(string collectionUri, string project, int planId, int suiteId)
+        => new(new Uri(collectionUri, UriKind.Absolute), $"{Uri.EscapeDataString(project)}/_apis/testplan/Plans/{planId}/Suites/{suiteId}/TestCase?api-version={ApiVersion}");
+
+    private static Uri BuildResultsPageUri(string collectionUri, string project, int runId, int skip, int top)
+        => new(new Uri(collectionUri, UriKind.Absolute), $"{Uri.EscapeDataString(project)}/_apis/test/runs/{runId}/results?$skip={skip}&$top={top}&api-version={ApiVersion}");
 }

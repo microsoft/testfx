@@ -1,0 +1,284 @@
+# Weekly mutation coverage
+
+## Problem and contract
+
+Run a daily subset of source projects, covering every enabled mutation module
+over seven days. Manual dispatch defaults to all days concurrently so partition
+sizes can be measured immediately. Every source project with compiled
+production code is a module. Only six projects are excluded: five without their
+own compiled code (packaging, meta-package, SDK, type-forwarding facade) and the
+out-of-process packaged-app controller executable. Each exclusion pins its C#
+file inventory so new code cannot silently escape.
+
+The manifest owns project-to-test mappings, weekday assignments and shard counts.
+Each shard retains the module's complete test set and existing mutation exclusions.
+Shards partition evaluated MSBuild `Compile` items, including linked sources, by
+a stable hash of repository-relative physical paths. Each source file belongs to
+exactly one shard; changing the shard count requires a fresh measurement.
+Generated sources added during compilation are not partition inputs.
+
+GitHub Actions runs isolated checkouts with fail-fast disabled and at most twenty
+concurrent mutation jobs. Daily reports aggregate only the selected day's shards,
+all at one source SHA. Missing, canceled, unsuccessful or mismatched results fail
+the aggregate; no cross-day score combines different source revisions. The
+ServerMode improver retains its original artifact and logical module identity:
+publish its combined JSON only when every client shard succeeded at the same SHA.
+Cancellation must not be reported as successful coverage.
+
+## Research and experiments
+
+- 2026-12-02: Existing configuration inventories all 43 source projects: 32 enabled
+  modules and 11 explicit exclusions. The workflow runs everything on Sunday,
+  limited to six concurrent jobs.
+- Inspected [run 46227337275](https://github.com/microsoft/testfx/actions/runs/46227337275),
+  source `0ddfcf6687abb04efa343d47ac922113c4a05658`: 28 modules succeeded;
+  core MTP, ServerMode client and MSTest platform services reached six hours.
+  Source generation lost its runner (exit 143), rather than failing a test.
+  Core had 14,263 mutants to test, services 6,247 and client 2,120.
+  Their logs also contain coverage-relay acknowledgement timeouts, so source
+  partitioning alone is not proof of acceptable duration.
+- Baseline: `python .github/scripts/test_mutation_testing.py`: 37 passed.
+- Stryker's `FilePatternMutantFilter` matches physical full paths as well as
+  relative paths; a downloaded real JSON report uses absolute physical paths.
+  This supports exact file selection without guessing MSBuild `Link` aliases.
+  Sources: [filter](https://github.com/stryker-mutator/stryker-net/blob/master/src/Stryker.Core/Stryker.Core/MutantFilters/FilePatternMutantFilter.cs),
+  [mutate input](https://github.com/stryker-mutator/stryker-net/blob/master/src/Stryker.Configuration/Options/Inputs/MutateInput.cs).
+
+- Review feedback: excluding 11 of 43 projects did not meet "cover all src
+  projects". Six had mutable code: TestFramework.SourceGeneration,
+  GlobalConfigsGenerator, MSTest.WinUI, MSTest.Uwp, Windows UI Automation and
+  the packaged-app controller. The first five are now modules; the Windows ones
+  run on `windows-latest`.
+- UWP and UI Automation have no test project that references them. Tried: rely
+  on the existing references (Stryker refuses to mutate an unreferenced
+  project). Chosen: mutation-only aliased `ProjectReference` injected by
+  `test/Directory.Build.targets` into one test host, gated on
+  `MutationTestingReferenceHost`/`Project`.
+- Tried the same injection for the packaged-app controller into
+  `Microsoft.Testing.Extensions.UnitTests` on `net10.0-windows10.0.19041.0`
+  (required by the controller). It built, but Stryker's initial run had 80
+  unrelated failures (TRX file names embedding the Windows TFM, and many
+  `ArgumentNullException`s under `dotnet <dll>`). No unit test calls the
+  controller's only code, `Program.Main`, so every mutant would be uncovered
+  anyway. Decision: exclude it with its `Program.cs` inventory pinned; its
+  argument contract is in the mutated packaged-app module and the executable is
+  exercised by packaged-app acceptance tests.
+- Local Stryker 5.0.0 on `mstest-uwp` failed the initial run: three WinUI tests
+  error with `ClassFactory cannot supply requested class`. Reproduced with
+  `dotnet TestFramework.UnitTests.dll --filter-uid ...` (exit 2) while the
+  apphost exe passes: Stryker's MTP runner launches `dotnet <dll>`, bypassing
+  the apphost manifest that registers the self-contained WinAppSDK classes.
+  Tried `test-case-filter` (ignored by the MTP runner) and
+  `break-on-initial-test-failure: false` (Stryker then aborts claiming more than
+  50% failing). Chosen: a `MUTATION_TESTING` define in mutation builds and
+  `#if !MUTATION_TESTING` around only the activation-dependent tests. Rerun:
+  1,896 tests, 9 mutants (4 ignored, 5 survived), exit 0.
+- Live calibration exposed a linked-source filter defect: MSBuild's `FullPath`
+  removes `../`, but Stryker matches the original `Compile.Identity` spelling.
+  Client shard 1 created 3,506 mutants but selected only six executable mutants;
+  its normalized filters silently excluded linked code. Preserve both normalized
+  paths and evaluated identities in filters, hash only normalized physical paths,
+  and normalize report keys before selecting/merging them. The initial sharded
+  scores and timings are therefore not evidence of full linked-source coverage.
+- The first Windows Actions run downloaded the pinned SDK but failed extraction.
+  Git Bash put GNU tar ahead of Windows tar; reproduced locally with a small
+  archive: Git tar rejects `Q:\...` as a remote host (exit 2), while native tar
+  reads it (exit 0). Prepend `%SystemRoot%\System32` only to the Windows build
+  subprocess's PATH; do not change Arcade or the pinned SDK.
+- With SDK bootstrap fixed, UWP completed successfully on Actions. UI Automation
+  built but its test host could not start: the injected WPF reference requires
+  `Microsoft.WindowsDesktop.App` 10, absent from the repo-local runtime layout.
+  Reproduced locally by launching the exact test DLL; only Desktop runtime 12
+  was present. Install the matching Desktop runtime pinned by `global.json`'s
+  core-runtime version for this module only, without modifying global runtimes.
+- Source generation's exit 143 recurred in runs 46865178551 and 46884629627
+  about 3.5 minutes into testing, followed by the runner shutdown signal: the
+  hosted VM ran out of memory, not a test failure. A Linux container (Ubuntu
+  24.04, 16 GB, 4 CPUs, same source, pinned Stryker, default concurrency)
+  reproduced it. Long-lived MTP test hosts grew from 2.3 GB to 7-10.7 GB RSS.
+  The cgroup OOM-killed hosts seven times, and Stryker logged six crashed
+  servers and six timeouts. A gcdump showed only about 18 MB of live managed
+  heap, while RSS was about 99% anonymous memory and stayed after a forced GC.
+  The tests repeatedly create Roslyn metadata references over framework
+  assemblies, whose images are read into native memory. glibc's dynamic mmap
+  threshold then keeps those freed multi-MB blocks in heap arenas. Windows
+  (concurrency 2) showed no growth.
+  Setting `MALLOC_MMAP_THRESHOLD_=131072` on the Stryker step alone, the same
+  container completed the whole module with exit 0. All 1,309 mutants were
+  tested in 74.6 minutes: 1,308 were killed and one survived (score 99.92%).
+  There were zero OOM kills, crashed servers or timeouts. Host RSS peaked at
+  4.2 GB and the cgroup at 8.2 GB.
+  The variable is inherited by the test hosts, ignored on Windows, and changes
+  no mutants, filters or test selection.
+- Platform-core calibration shards 1-7 hit the 340-minute Stryker limit (exit
+  124) without reports. Every shard first captured per-test coverage for 5,038
+  tests in the core and self-examples hosts, which took about 5h20m: 3,801 tests
+  waited the full 10-second "coverage relay ack" timeout and were marked
+  Dubious. Server-mode-client showed the same stall (303 of 606 tests) but
+  finished. Adding shards cannot help because each shard repeats the capture.
+  Stryker 5.0.0's MTP runner offers `perTestInIsolation`, which restarts the
+  host per test and reads coverage without the relay. Both modules now set the
+  manifest's `coverageAnalysis` to that mode; its cost and the resulting
+  partitioning still need a fresh calibration run.
+
+## Alternatives and decision
+
+Keep the existing project inventory rather than creating seven drifting workflows.
+Use one daily schedule and a day selector shared by planning and aggregation.
+Start with eight core shards and four each for services and client; retain other
+modules intact. Hashing files is simpler and automatically includes new/linked
+files; unlike directory lists, it cannot silently miss a new directory. It does
+not balance runtime or split a single large file. Tune counts from actual runs.
+Directory or text-span partitions remain untried alternatives if hashing leaves
+hotspots. Do not filter tests merely to make measurements faster.
+
+## Validation and demonstration
+
+The consuming surface is Actions' matrix and uploaded JSON/HTML artifacts, not
+a shipping product/package. Focused Python tests cover weekday selection,
+all-week completeness, shard disjointness including linked files, scoped result
+counts, partial aggregation and the legacy artifact. Actionlint checks workflow
+wiring. Real Actions measurements remain necessary to establish runtime balance
+and Stryker/MSBuild integration; configuration tests cannot establish that.
+
+The ServerMode-only improver is a downstream consumer of the existing legacy
+artifact. Daily runs that do not select it produce `artifactStatus: not-scheduled`
+and explicitly noop without editing the monthly issue. A manual improver run
+searches the latest 30 completed main-branch runs for a ServerMode-eligible run,
+not merely yesterday's unrelated project group. Old run titles remain supported.
+
+### Executed configuration evidence (2026-12-02)
+
+Base: `ed36a5a55b4446f1e003fe5b0d693de7348c8166`. Tested Python source SHA-256:
+`5F50BED0ACB951FFA2818F4A662CD5A882591B56040AF07C26EE1EEE138AB58D`;
+test source SHA-256:
+`1CA6A5571CACF55E016E8D34E36864E955C209119DEDD1583BBF16926C912E5E`.
+
+- `python .github/scripts/test_mutation_testing.py`: exit 0, 46 tests passed.
+- `actionlint .github/workflows/mutation-testing.yml`: exit 0.
+- Task-local, checksum-verified gh-aw **v1.2.2**:
+  `gh-aw-v1.2.2.exe compile mutation-test-improver --strict --no-check-update`:
+  exit 0; generated diff contains metadata/description changes only, no action
+  pin changes. The user-installed compiler is older and was not upgraded.
+- `python .github/scripts/check_action_pins.py`: exit 0, 3,096 references
+  across 63 files checked. `git diff --check`: exit 0.
+
+**Test-value evidence:** an isolated in-memory counterfactual harness loaded
+the unchanged tests and replaced only one production function at a time.
+The same two tests executed in all four runs (no skips). Correct/ignore-day/
+drop-linked/correct exits were 0/1/1/0.
+
+| Contract / exact test | Executed counterfactual | Observation |
+| --- | --- | --- |
+| `test_weekly_rotation_covers_each_shard_once` | Wrap `enabled_modules(manifest, day)` to always call the original with `day="all"`. | Detected: each day's exact project-set assertion fails, then the weekly cardinality assertion fails. Correct implementation passes. |
+| `test_shard_files_are_stable_disjoint_and_include_linked_sources` | Wrap `shard_files` to discard Compile items whose physical path contains the `Shared` directory. | Detected: the independently enumerated expected file set is missing 20 linked files. Correct implementation passes. |
+| `test_daily_aggregate_does_not_require_other_days`, `test_shard_reports_and_legacy_merge_preserve_identity_without_double_counting`, `test_prepare_improver_skips_intentionally_unselected_groups` | No paired fault executed for these contracts. | Green configuration evidence only; real Actions/Stryker validation remains required. |
+
+Harness SHA-256:
+`4F04C8C460C24DC992AFE7D4949AE1C73F76F287289F3A9592176D664116B453`.
+It invoked those two named unittest methods with production-function wrappers;
+no repository source, test assertions, SDK or shared cache was changed.
+Python unittest remains sequential and each fixture owns its temporary directory.
+Actions jobs own separate checkouts; no test-assembly scheduling was changed.
+
+### Live calibration launch
+
+Dispatched `gh workflow run mutation-testing.yml --ref
+dev/amauryleve/weekly-mutation-coverage -f day=all` on 2026-12-02:
+[run 46865178551](https://github.com/microsoft/testfx/actions/runs/46865178551)
+uses source `ff1e970658f83b4f84eff28787d519f39d749a90`.
+The plan passed and created all 45 mutation jobs. At 10:55 UTC, twenty jobs
+were running and twenty-five queued. ServerMode client shards 1/4 and 4/4
+successfully built, evaluated real MSBuild Compile items and generated their
+Stryker configuration; their mutation steps were running. Unsharded CTRF,
+JUnit and OpenTelemetry jobs also passed configuration and entered mutation.
+These observations establish startup, not completed mutation reports or balanced
+runtime. The remaining timings and aggregate artifact are pending this run.
+This evidence-only follow-up does not change the running workflow's source.
+
+### Calibration corrections
+
+The expanded manifest at `f1a81c983166f0f37562de1d67286401e9fb25ae`
+has 37 modules, 50 shards and six inventoried exclusions.
+`python .github/scripts/test_mutation_testing.py` passed all 49 tests.
+A normal `build.cmd -projects
+test\UnitTests\TestFramework.UnitTests\TestFramework.UnitTests.csproj`
+succeeded; the WinUI apphost with
+`--treenode-filter "/*/*/WinUIExtensionTests/*"` executed six tests, all passing.
+This confirms the mutation-only exclusions do not remove normal WinUI coverage.
+
+The first calibration uploaded 28 module reports before it was superseded.
+One source-generation job lost its runner (exit 143); core shards were still
+running after roughly 90 minutes. Those sharded measurements are invalidated by
+the linked-path defect described above. The queued full run
+[46871044942](https://github.com/microsoft/testfx/actions/runs/46871044942)
+and the first calibration were canceled rather than spending more runner time
+on known-defective filters. The separate Sunday validation run
+[46883231508](https://github.com/microsoft/testfx/actions/runs/46883231508)
+exposed the Windows SDK extraction failure and was also superseded.
+
+**Test-value evidence:** retained two new tests against production state
+`f1a81c983166f0f37562de1d67286401e9fb25ae`:
+`test_create_config_retains_linked_source_spellings` failed because the raw
+linked-path filter was missing; `test_record_module_preserves_linked_source_mutants`
+failed for both Linux and Windows path spellings because the selected report was
+empty. The same complete 51-test command then passed after the filter/accounting
+fix (red exit 1, three assertion failures; green exit 0, no skips).
+Tests own temporary directories, remain sequential, and do not change shared
+process state or test-assembly scheduling. Native-tool PATH selection was
+checked through the same Git Bash/`cmd.exe` boundary: native tar is first.
+Actionlint and the action-pin audit also passed after the workflow correction.
+
+Corrected full calibration:
+[46884629627](https://github.com/microsoft/testfx/actions/runs/46884629627),
+source `ebb17edfce05affb4f12f713750b5cc4392d03c1`. The planner created all
+50 shards and twenty ran concurrently. A replay of its predecessor's actual
+client Compile items through the corrected planner assigned all 114 sources
+exactly once, including 91 linked identities; every original Stryker path now
+matches an exact generated filter. This establishes filter coverage, not kills.
+
+Separate Windows check:
+[46884661834](https://github.com/microsoft/testfx/actions/runs/46884661834),
+same source. Uploaded reports confirm UWP passed in 151 seconds (five survived,
+four ignored), and WinUI passed in 202 seconds (three killed, six timed out,
+three survived, 38 uncovered, nine compile errors and 25 ignored).
+UI Automation exposed the missing Desktop runtime described above.
+After installing the pinned Desktop runtime locally, the same Stryker command
+completed with exit 0: 1,896 tests, 80 mutants (61 survived, 18 ignored, one
+compile error). This is an execution baseline, not evidence that these projects
+have adequate mutation scores. The full calibration remains in progress;
+partition balance and the combined legacy artifact are not yet verified.
+
+UI Automation reproduction used the generated solution/config for
+`windows-ui-automation`, `MutationTesting=true`,
+`MutationTestingTargetFramework=net10.0-windows10.0.18362.0`,
+`MutationTestingReferenceHost=TestFramework.UnitTests`,
+`MutationTestingReferenceProject=src/MSTest/TestFramework.Windows.UIAutomation/TestFramework.Windows.UIAutomation.csproj`,
+and `DOTNET_ROOT`/`PATH` pointing to the checkout's `.dotnet`:
+
+```powershell
+.\build.cmd -binaryLog -projects MutationTesting.generated.slnx
+.\.dotnet\dotnet-install.ps1 -Runtime windowsdesktop -Version 10.0.15 -InstallDir .\.dotnet -NoPath
+.\artifacts\tools\stryker\dotnet-stryker.exe --config-file artifacts\mutation-testing\windows-ui-automation\stryker-config.json --solution MutationTesting.generated.slnx --project TestFramework.Windows.UIAutomation.csproj --target-framework net10.0-windows10.0.18362.0 --output artifacts\mutation-testing\windows-ui-automation --skip-version-check --log-to-file
+```
+
+Build and final Stryker exits were both 0; before the runtime installation the
+same test DLL failed to launch because Desktop framework 10 was missing.
+
+Latest Windows confirmation:
+[46888036772](https://github.com/microsoft/testfx/actions/runs/46888036772),
+source `f904a58326cd6d121eb960bfbcdb659e281c1501`. The uploaded UI Automation
+module result confirms exit 0 in 156 seconds, with exactly the same 80-mutant
+status counts as the local run. UWP also passed on this revision.
+The full calibration remains on `ebb17edfce05affb4f12f713750b5cc4392d03c1`;
+its unaffected Linux measurements remain useful, but its UI Automation job
+does not contain the Desktop-runtime fix. Do not combine these revisions into
+a complete aggregate or claim a full green calibration.
+
+## Open questions
+
+The initial shard counts are experimental. Repeated coverage-capture overhead
+may dominate individual shards. Injected-reference modules and the
+out-of-process GlobalConfigsGenerator will mostly report survived/no-coverage
+mutants until they gain direct in-process tests; that is the honest signal.
+This is main-branch CI infrastructure, with no servicing/backport requirement.

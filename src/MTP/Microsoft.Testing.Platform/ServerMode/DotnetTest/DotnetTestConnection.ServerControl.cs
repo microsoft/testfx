@@ -181,26 +181,17 @@ internal sealed partial class DotnetTestConnection
         {
             await RequestCancelOnceAsync(onCancelSessionRequestedAsync).ConfigureAwait(false);
         }
-        catch (Exception ex) when (IsInvocationLifetimeCoordinationAccepted && IsNonFatalControlException(ex))
+        catch (Exception ex) when (IsInvocationLifetimeCoordinationAccepted && NonFatalExceptionFilter.IsNonFatal(ex))
         {
             await TryLogAsync(LogLevel.Error, $"Server control cancellation callback failed: {ex}").ConfigureAwait(false);
             try
             {
                 _cancellationTokenSource.Cancel();
             }
-            catch (Exception cancelException) when (IsNonFatalControlException(cancelException))
+            catch (Exception cancelException) when (NonFatalExceptionFilter.IsNonFatal(cancelException))
             {
                 await TryLogAsync(LogLevel.Error, $"Fallback application cancellation failed: {cancelException}").ConfigureAwait(false);
             }
         }
     }
-
-    private static bool IsNonFatalControlException(Exception exception)
-        => exception is AggregateException aggregateException
-            ? aggregateException.Flatten().InnerExceptions.All(IsNonFatalControlException)
-            : exception is not OutOfMemoryException
-                and not StackOverflowException
-                and not AccessViolationException
-                and not AppDomainUnloadedException
-                and not BadImageFormatException;
 }

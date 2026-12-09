@@ -1,6 +1,6 @@
 {
   "tools": {
-    "dotnet": "12.0.100-alpha.1.26570.125",
+    "dotnet": "12.0.100-alpha.1.26571.102",
     "runtimes": {
       "dotnet": [
         "10.0.15",
@@ -23,7 +23,7 @@
     }
   },
   "sdk": {
-    "version": "12.0.100-alpha.1.26570.125",
+    "version": "12.0.100-alpha.1.26571.102",
     "paths": [
       ".dotnet",
       "$host$"
@@ -35,11 +35,19 @@
   "test": {
     "runner": "Microsoft.Testing.Platform",
     "affectedTests": {
+      "maximumMappingSizeMiB": 512,
       "changes": {
         "ignore": [
           ".github/**",
           "docs/**",
           "**/*.md",
+          "**/*.xlf",
+          "samples/public/**",
+          "eng/Version.Details.xml",
+          "eng/cgmanifest.json",
+          "eng/collect-cts-comparison.ps1",
+          "eng/pipelines/steps/test-cts-comparison.yml",
+          "eng/common/core-templates/job/onelocbuild.yml",
           "**/InternalAPI.Shipped.txt",
           "**/InternalAPI.Unshipped.txt",
           "**/PublicAPI.Shipped.txt",
@@ -47,7 +55,7 @@
         ],
         "forceAllTests": [
           "global.json",
-          "Directory.Build.*",
+          "**/Directory.Build.*",
           "Directory.Packages.props",
           "NuGet.config",
           "TestFx.slnx",
@@ -56,15 +64,23 @@
           "Test.cmd",
           "build.sh",
           "test.sh",
-          "eng/**",
-          "src/**/Directory.Build.*",
+          "eng/**/*.props",
+          "eng/**/*.targets",
+          "eng/build.ps1",
+          "eng/configure-toolset.*",
+          "eng/restore-toolset.*",
+          "eng/CodeCoverage.config.template",
+          "eng/stylecop.json",
+          "eng/collect-affected-test-maps.ps1",
+          "eng/collection-*",
+          "eng/seed-affected-tests-cache.ps1",
+          "eng/pipelines/steps/test-affected-tests.yml",
           "src/MSTest/TestFramework/PublicAPI/PublicAPI.Shipped.txt",
           "src/MSTest/TestFramework/PublicAPI/PublicAPI.Unshipped.txt",
           "src/MSTest/TestFramework/PublicAPI/net/PublicAPI.Shipped.txt",
           "src/MSTest/TestFramework/PublicAPI/net/PublicAPI.Unshipped.txt",
           "src/MSTest/TestFramework/PublicAPI/net10.0/PublicAPI.Shipped.txt",
-          "src/MSTest/TestFramework/PublicAPI/net10.0/PublicAPI.Unshipped.txt",
-          "test/**/Directory.Build.*"
+          "src/MSTest/TestFramework/PublicAPI/net10.0/PublicAPI.Unshipped.txt"
         ]
       },
       "storage": {
@@ -76,7 +92,7 @@
     }
   },
   "msbuild-sdks": {
-    "Microsoft.DotNet.Arcade.Sdk": "12.0.0-beta.26577.1",
+    "Microsoft.DotNet.Arcade.Sdk": "12.0.0-beta.26608.1",
     "MSBuild.Sdk.Extras": "3.0.44"
   }
 }

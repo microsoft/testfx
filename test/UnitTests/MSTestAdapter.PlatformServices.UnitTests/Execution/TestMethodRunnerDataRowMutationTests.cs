@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using AwesomeAssertions;
+using AwesomeAssertions.Execution;
 
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution;
@@ -18,6 +19,9 @@ namespace Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.Execution;
 
 public sealed class TestMethodRunnerDataRowMutationTests : TestContainer
 {
+    private const int RendezvousTimeoutSeconds = 30;
+    private const int CleanupTimeoutSeconds = 30;
+
     private readonly TestablePlatformServiceProvider _testablePlatformServiceProvider;
     private readonly TestContextImplementation _testContextImplementation;
     private readonly TestClassInfo _testClassInfo;
@@ -46,6 +50,109 @@ public sealed class TestMethodRunnerDataRowMutationTests : TestContainer
 
         displayNames.Should().Equal("NoArgs (Data Row 0)", "NoArgs (Data Row 1)");
         results.Select(r => r.DisplayName).Should().Equal("NoArgs (Data Row 0)", "NoArgs (Data Row 1)");
+    }
+
+    public async Task FoldedDataSource_OverlappingUnresponsiveRowsKeepTheirOwnContextThroughCleanup()
+    {
+        const int TestTimeoutMilliseconds = 1_000;
+        const int GracePeriodMilliseconds = 100;
+        MSTestSettings.PopulateSettings(
+            $"<RunSettings><MSTest><TestTimeoutGracePeriod>{GracePeriodMilliseconds}</TestTimeoutGracePeriod><RecycleOnUnresponsiveTest>false</RecycleOnUnresponsiveTest></MSTest></RunSettings>",
+            logger: null,
+            configuration: null);
+        var probe = new OverlappingRowsProbe();
+        OverlappingRowsSubject.Probe = probe;
+
+        MethodInfo method = typeof(OverlappingRowsSubject).GetMethod(nameof(OverlappingRowsSubject.TestMethod))!;
+        _testablePlatformServiceProvider.MockReflectionOperations
+            .Setup(rf => rf.GetCustomAttributes(method))
+            .Returns([new DataRowAttribute(1), new DataRowAttribute(2)]);
+
+        var classInfo = new TestClassInfo(
+            typeof(OverlappingRowsSubject),
+            typeof(OverlappingRowsSubject).GetConstructor([]),
+            isParameterlessConstructor: true,
+            new TestClassAttribute(),
+            new TestAssemblyInfo(typeof(OverlappingRowsSubject).Assembly))
+        {
+            TestCleanupMethod = typeof(OverlappingRowsSubject).GetMethod(nameof(OverlappingRowsSubject.TestCleanup)),
+        };
+        var testMethodInfo = new TestMethodInfo(method, classInfo)
+        {
+            Executor = new AsyncDelegateExecutor(async info =>
+            {
+                probe.RegisterTestMethodInfo((TestContextImplementation)info.TestContext, info);
+                TestResult result = await info.InvokeAsync(null).ConfigureAwait(false);
+                probe.Results.Add(result);
+                return [result];
+            }),
+            TimeoutInfo = TimeoutInfo.FromTimeoutAttribute(
+                new TimeoutAttribute(TestTimeoutMilliseconds) { CooperativeCancellation = true }),
+        };
+        var testMethod = new TestMethod(nameof(OverlappingRowsSubject.TestMethod), typeof(OverlappingRowsSubject).FullName!, "dummyAssemblyName", displayName: null);
+        var runner = new TestMethodRunner(testMethodInfo, testMethod, _testContextImplementation);
+        Task<TestResult[]>? execution = null;
+
+        try
+        {
+            execution = runner.ExecuteAsync(null, null, null, null);
+            await WaitAsync(probe.SecondRowStarted.Task, RendezvousTimeoutSeconds);
+
+            probe.Results.Should().ContainSingle().Which.IsUnresponsive.Should().BeTrue();
+            TestContextImplementation secondContext = probe.SecondRowContext!;
+            UnitTestOutcome secondRowInitialOutcome = secondContext.CurrentTestOutcome;
+            CancellationTokenSource secondRowCancellationTokenSource = secondContext.CancellationTokenSource;
+            // A late cleanup must not replace a cancelled token source belonging to the next row.
+            secondRowCancellationTokenSource.Cancel();
+            probe.ReleaseFirstRow.TrySetResult(true);
+
+            Task firstWorker = probe.FirstWorker ?? throw new InvalidOperationException("The first row worker was not captured.");
+            await WaitAsync(firstWorker, CleanupTimeoutSeconds);
+            await WaitAsync(probe.FirstRowCleanupCompleted.Task, CleanupTimeoutSeconds);
+
+            TestContextImplementation? firstRowCleanupContext = probe.FirstRowCleanupContext;
+            UnitTestOutcome secondRowOutcomeAfterFirstCleanup = secondContext.CurrentTestOutcome;
+            CancellationTokenSource secondRowCancellationTokenSourceAfterFirstCleanup = secondContext.CancellationTokenSource;
+            probe.ReleaseSecondRow.TrySetResult(true);
+            TestResult[] results = await WaitAsync(execution, CleanupTimeoutSeconds);
+            using (new AssertionScope())
+            {
+                firstRowCleanupContext.Should().BeSameAs(probe.FirstRowContext);
+                secondRowOutcomeAfterFirstCleanup.Should().Be(secondRowInitialOutcome);
+                secondRowCancellationTokenSourceAfterFirstCleanup.Should().BeSameAs(secondRowCancellationTokenSource);
+                secondRowCancellationTokenSource.IsCancellationRequested.Should().BeTrue();
+                results.Select(result => result.Outcome).Should().Equal(UnitTestOutcome.Timeout, UnitTestOutcome.Passed);
+                results[0].IsUnresponsive.Should().BeTrue();
+            }
+        }
+        finally
+        {
+            probe.ReleaseFirstRow.TrySetResult(true);
+            probe.ReleaseSecondRow.TrySetResult(true);
+            try
+            {
+                if (execution is not null)
+                {
+                    await WaitAsync(execution, CleanupTimeoutSeconds);
+                }
+
+                if (probe.FirstWorker is { } firstWorker)
+                {
+                    await WaitAsync(firstWorker, CleanupTimeoutSeconds);
+                    await WaitAsync(probe.FirstRowCleanupCompleted.Task, CleanupTimeoutSeconds);
+                }
+
+                if (probe.SecondRowContext is not null)
+                {
+                    await WaitAsync(probe.SecondRowCleanupCompleted.Task, CleanupTimeoutSeconds);
+                }
+            }
+            finally
+            {
+                OverlappingRowsSubject.Probe = null;
+                MSTestSettings.Reset();
+            }
+        }
     }
 
     public async Task LegacyDataSource_ReportsTheSameDurationForEveryResultOfARow()
@@ -80,8 +187,9 @@ public sealed class TestMethodRunnerDataRowMutationTests : TestContainer
             return Passed();
         });
         MethodInfo executeTestWithDataRow = typeof(TestMethodRunner).GetMethod("ExecuteTestWithDataRowAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var testMethodInfo = (TestMethodInfo)typeof(TestMethodRunner).GetField("_testMethodInfo", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(runner)!;
 
-        TestResult[] results = await (Task<TestResult[]>)executeTestWithDataRow.Invoke(runner, [context.Object, row, 3])!;
+        TestResult[] results = await (Task<TestResult[]>)executeTestWithDataRow.Invoke(runner, [context.Object, row, 3, testMethodInfo])!;
 
         events.Should().Equal("set row", "run method", "clear row");
         context.Verify(c => c.SetDataRow(row), Times.Once());
@@ -249,10 +357,111 @@ public sealed class TestMethodRunnerDataRowMutationTests : TestContainer
             .Setup(tds => tds.GetData(It.IsAny<ITestMethod>(), It.IsAny<ITestContext>()))
             .Returns(Enumerable.Range(0, rowCount).Cast<object>());
 
+    private static async Task<TResult> WaitAsync<TResult>(Task<TResult> task, int guardSeconds)
+    {
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(guardSeconds));
+        Task completed = await Task.WhenAny(task, Task.Delay(Timeout.Infinite, guard.Token));
+        completed.Should().BeSameAs(task, "the operation is expected to complete within its guard time");
+
+        return await task;
+    }
+
+    private static async Task WaitAsync(Task task, int guardSeconds)
+    {
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(guardSeconds));
+        Task completed = await Task.WhenAny(task, Task.Delay(Timeout.Infinite, guard.Token));
+        completed.Should().BeSameAs(task, "the worker is expected to complete within its guard time");
+        await task;
+    }
+
     public sealed class DataRowSubject
     {
         public void NoArgs()
         {
+        }
+    }
+
+    private sealed class AsyncDelegateExecutor(Func<TestMethodInfo, Task<TestResult[]>> execute) : TestMethodAttribute
+    {
+        public override Task<TestResult[]> ExecuteAsync(ITestMethod testMethod) => execute((TestMethodInfo)testMethod);
+    }
+
+    internal sealed class OverlappingRowsProbe
+    {
+        private int _cleanupCount;
+
+        public TaskCompletionSource<bool> SecondRowStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource<bool> ReleaseFirstRow { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource<bool> ReleaseSecondRow { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource<bool> FirstRowCleanupCompleted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource<bool> SecondRowCleanupCompleted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public List<TestResult> Results { get; } = [];
+
+        public Task? FirstWorker { get; set; }
+
+        public TestContextImplementation? FirstRowContext { get; set; }
+
+        public TestContextImplementation? SecondRowContext { get; set; }
+
+        public TestContextImplementation? FirstRowCleanupContext { get; set; }
+
+        private Dictionary<TestContextImplementation, TestMethodInfo> TestMethodInfos { get; } = [];
+
+        public Task StartRow(int row, TestContextImplementation context)
+        {
+            if (row == 1)
+            {
+                FirstRowContext = context;
+                FirstWorker = RunFirstRowAsync();
+                return FirstWorker;
+            }
+
+            SecondRowContext = context;
+            SecondRowStarted.TrySetResult(true);
+            return ReleaseSecondRow.Task;
+        }
+
+        public void CompleteCleanup(TestContextImplementation context)
+        {
+            if (Interlocked.Increment(ref _cleanupCount) == 1)
+            {
+                FirstRowCleanupContext = context;
+                FirstRowCleanupCompleted.TrySetResult(true);
+            }
+            else
+            {
+                SecondRowCleanupCompleted.TrySetResult(true);
+            }
+        }
+
+        public void RegisterTestMethodInfo(TestContextImplementation context, TestMethodInfo testMethodInfo)
+            => TestMethodInfos[context] = testMethodInfo;
+
+        public TestMethodInfo GetTestMethodInfo(TestContextImplementation context)
+            => TestMethodInfos[context];
+
+        private async Task RunFirstRowAsync()
+            => await ReleaseFirstRow.Task.ConfigureAwait(false);
+    }
+
+    public sealed class OverlappingRowsSubject
+    {
+        internal static OverlappingRowsProbe? Probe { get; set; }
+
+        public TestContext? TestContext { get; set; }
+
+        public Task TestMethod(int row)
+            => Probe!.StartRow(row, (TestContextImplementation)Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.Current!);
+
+        public void TestCleanup()
+        {
+            var context = (TestContextImplementation)Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.Current!;
+            Probe!.CompleteCleanup((TestContextImplementation)Probe.GetTestMethodInfo(context).TestContext);
         }
     }
 

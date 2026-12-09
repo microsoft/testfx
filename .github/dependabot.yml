@@ -18,6 +18,27 @@ updates:
           - "OpenTelemetry"
           - "OpenTelemetry.*"
     ignore:
+      # Stay on Microsoft.Extensions 10.x while allowing minor and patch updates.
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types:
+          - "version-update:semver-major"
+      # These share $(DotNetRuntimePackagesVersion) with Microsoft.Extensions;
+      # a major update to any one would also upgrade the Extensions packages.
+      - dependency-name: "System.Diagnostics.DiagnosticSource"
+        update-types:
+          - "version-update:semver-major"
+      - dependency-name: "System.Reflection.Metadata"
+        update-types:
+          - "version-update:semver-major"
+      - dependency-name: "System.Text.Json"
+        update-types:
+          - "version-update:semver-major"
+      - dependency-name: "System.Security.Cryptography.Pkcs"
+        update-types:
+          - "version-update:semver-major"
+      - dependency-name: "System.Management"
+        update-types:
+          - "version-update:semver-major"
       # Roslyn APIs are supplied by the compiler/IDE host, not bundled.
       # Keep the 4.14 host baseline; intentional upgrades also need minimum-host
       # compatibility coverage and regenerated native producer/test lockfiles.
@@ -51,6 +72,10 @@ updates:
     labels:
       - dependencies
     ignore:
+      # Keep public samples on Microsoft.Extensions 10.x as well.
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types:
+          - "version-update:semver-major"
       # handled by Darc/Maestro flows
       - dependency-name: "Microsoft.DotNet.Arcade.Sdk"
       - dependency-name: Moq

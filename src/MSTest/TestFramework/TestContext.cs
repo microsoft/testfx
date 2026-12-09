@@ -17,6 +17,7 @@ namespace Microsoft.VisualStudio.TestTools.UnitTesting;
 public abstract class TestContext
 {
     private static readonly AsyncLocal<TestContext?> CurrentContext = new();
+    private readonly AsyncLocal<Guid?> _testAttemptId = new();
 
     /// <summary>
     /// Gets the current <see cref="TestContext"/> instance.
@@ -238,6 +239,32 @@ public abstract class TestContext
     /// On subsequent retries, the value is incremented.
     /// </summary>
     public int TestRunCount { get; internal set; }
+
+    /// <summary>
+    /// Gets the unique identity of the current test invocation, including its initialization and cleanup.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Each data row and retry receives a new identity, even when display names are identical.
+    /// Use <see cref="TestRunCount"/> for the one-based in-process retry attempt number.
+    /// Returns <see langword="null"/> outside a test invocation, in assembly or class lifecycle methods,
+    /// or when the adapter does not provide attempt identity.
+    /// </para>
+    /// <para>
+    /// The identity flows with the execution context and remains associated with continuations from that
+    /// invocation; its presence does not indicate that the invocation is still running. Capture and pass
+    /// the value explicitly when suppressing execution-context flow or using unsafe work queues.
+    /// </para>
+    /// <para>
+    /// This API is experimental. It may change, break, or be removed at any time without notice.
+    /// </para>
+    /// </remarks>
+    [Experimental("MSTESTEXP", UrlFormat = "https://aka.ms/mstest/diagnostics#{0}")]
+    public Guid? TestAttemptId
+    {
+        get => _testAttemptId.Value;
+        internal set => _testAttemptId.Value = value;
+    }
 
     /// <summary>
     /// Adds a file name to the list in TestResult.ResultFileNames.

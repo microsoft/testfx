@@ -91,6 +91,193 @@ public sealed class AzureDevOpsLivePublishingTests : AcceptanceTestBase<AzureDev
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task TestPlanSelection_PublishesMSTestOutcomesToMatchingConfigurationPoints(bool failPlannedTest)
+    {
+        using TempDirectory directory = new();
+        await using AzureDevOpsService service = new();
+        service.AllowFirstCompletion.SetResult(true);
+        var host = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, AssetName, DataDrivenTargetFramework);
+        TestContext.WriteLine($"Packed MSTest Test Plan consumer: {host.DirectoryName}");
+        Dictionary<string, string?> environment = new()
+        {
+            ["TF_BUILD"] = "true",
+            ["SYSTEM_COLLECTIONURI"] = service.CollectionUri,
+            ["SYSTEM_TEAMPROJECT"] = "project",
+            ["SYSTEM_ACCESSTOKEN"] = "local-test-token",
+            ["BUILD_BUILDID"] = "123",
+            ["TESTINGPLATFORM_AZUREDEVOPS_TESTRUNID"] = null,
+            ["TESTINGPLATFORM_AZUREDEVOPS_RESULTMAP"] = null,
+            ["AZDO_DATA_ROWS"] = "true",
+            ["AZDO_PLAN_FAIL"] = failPlannedTest ? "true" : "false",
+            ["AZDO_NATIVE_RENDEZVOUS"] = "false",
+            ["AZDO_RENDEZVOUS"] = directory.Path,
+        };
+        TestHostResult result = await host.ExecuteAsync(
+            "--publish-azdo-test-results --publish-azdo-test-plan 1 --publish-azdo-test-configuration 1",
+            environment,
+            cancellationToken: TestContext.CancellationToken);
+
+        result.AssertExitCodeIs(failPlannedTest ? ExitCode.AtLeastOneTestFailed : ExitCode.Success);
+        result.AssertOutputContainsSummary(failed: failPlannedTest ? 1 : 0, passed: failPlannedTest ? 2 : 3, skipped: 0);
+        Assert.AreSequenceEqual(
+            new[] { "AzureDevOpsPlanDataRows.PlanTests.PlanFailure", "AzureDevOpsPlanDataRows.PlanTests.PlanPass" },
+            service.PlanResultUpdates.Select(static update => update.AutomatedTestName).OrderBy(static name => name, StringComparer.Ordinal));
+        Assert.AreSequenceEqual(
+            new[]
+            {
+                (201, 10, "AzureDevOpsPlanDataRows.PlanTests.PlanPass", "Passed"),
+                (301, 11, "AzureDevOpsPlanDataRows.PlanTests.PlanFailure", failPlannedTest ? "Failed" : "Passed"),
+            },
+            service.PlanResultUpdates
+                .OrderBy(static update => update.PointId)
+                .Select(static update => (update.PointId, update.TestCaseId, update.AutomatedTestName, update.Outcome)));
+        Assert.AreSequenceEqual(new[] { 2, 3 }, service.RequestedSuites.OrderBy(static suiteId => suiteId));
+        Assert.AreSequenceEqual(new[] { 201, 301 }, service.PlanRunPointIds.Single().OrderBy(static pointId => pointId));
+        Assert.AreSequenceEqual(new[] { 1 }, service.PlanRunPlanIds);
+        Assert.AreEqual(1, service.PlanRunCount);
+        Assert.AreEqual(1, service.CreatedRunCount);
+        Assert.AreEqual(1, service.CompletedRunCount);
+        Assert.AreEqual(0, service.RejectedResultCount);
+    }
+
+    [TestMethod]
+    public async Task TestPlanSelection_NoMatchingPointsFailsWithoutRunningTests()
+    {
+        using TempDirectory directory = new();
+        await using AzureDevOpsService service = new();
+        service.AllowFirstCompletion.SetResult(true);
+        var host = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, AssetName, DataDrivenTargetFramework);
+        Dictionary<string, string?> environment = new()
+        {
+            ["TF_BUILD"] = "true",
+            ["SYSTEM_COLLECTIONURI"] = service.CollectionUri,
+            ["SYSTEM_TEAMPROJECT"] = "project",
+            ["SYSTEM_ACCESSTOKEN"] = "local-test-token",
+            ["BUILD_BUILDID"] = "123",
+            ["TESTINGPLATFORM_AZUREDEVOPS_TESTRUNID"] = null,
+            ["TESTINGPLATFORM_AZUREDEVOPS_RESULTMAP"] = null,
+            ["AZDO_DATA_ROWS"] = "true",
+            ["AZDO_PLAN_FAIL"] = "true",
+            ["AZDO_NATIVE_RENDEZVOUS"] = "false",
+            ["AZDO_RENDEZVOUS"] = directory.Path,
+        };
+        TestHostResult result = await host.ExecuteAsync(
+            "--publish-azdo-test-results --publish-azdo-test-plan 1 --publish-azdo-test-configuration 999",
+            environment,
+            cancellationToken: TestContext.CancellationToken);
+
+        result.AssertExitCodeIs(ExitCode.TestAdapterTestSessionFailure);
+        result.AssertOutputContains("Unable to select tests from Azure Test Plans plan 1: No automated test point in the selected suites is associated with test storage 'azuredevopslivepublishing.dll'. Refusing to run tests unfiltered.");
+        result.AssertOutputDoesNotContain("Unhandled exception");
+        Assert.DoesNotContain("Unhandled exception", result.StandardError, StringComparison.Ordinal);
+        result.AssertOutputContains("Test run summary: Failed!");
+        result.AssertOutputContains(
+            """
+              total: 0
+              failed: 0
+              succeeded: 0
+              skipped: 0
+            """);
+        Assert.AreSequenceEqual(new[] { 2, 3 }, service.RequestedSuites.OrderBy(static suiteId => suiteId));
+        Assert.IsEmpty(service.PlanResultUpdates);
+        Assert.AreEqual(0, service.CreatedRunCount);
+    }
+
+    [TestMethod]
+    public async Task TestPlanSelection_PublishesMtpUidOutcomesWithoutMethodMetadata()
+    {
+        using TempDirectory directory = new();
+        await using AzureDevOpsService service = new();
+        service.AllowFirstCompletion.SetResult(true);
+        var host = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, AssetName, DataDrivenTargetFramework);
+        Dictionary<string, string?> environment = new()
+        {
+            ["TF_BUILD"] = "true",
+            ["SYSTEM_COLLECTIONURI"] = service.CollectionUri,
+            ["SYSTEM_TEAMPROJECT"] = "project",
+            ["SYSTEM_ACCESSTOKEN"] = "local-test-token",
+            ["BUILD_BUILDID"] = "123",
+            ["TESTINGPLATFORM_AZUREDEVOPS_TESTRUNID"] = null,
+            ["TESTINGPLATFORM_AZUREDEVOPS_RESULTMAP"] = null,
+            ["AZDO_DATA_ROWS"] = "plan-uid",
+            ["AZDO_PLAN_CANCEL"] = null,
+            ["AZDO_NATIVE_RENDEZVOUS"] = "false",
+            ["AZDO_RENDEZVOUS"] = directory.Path,
+        };
+        TestHostResult result = await host.ExecuteAsync(
+            "--publish-azdo-test-results --publish-azdo-test-plan 1 --publish-azdo-test-configuration 1",
+            environment,
+            cancellationToken: TestContext.CancellationToken);
+
+        result.AssertExitCodeIs(ExitCode.AtLeastOneTestFailed);
+        result.AssertOutputContainsSummary(failed: 1, passed: 1, skipped: 0);
+        result.AssertOutputContains("Executed: AzureDevOpsPlanDataRows.PlanTests.PlanPass");
+        result.AssertOutputContains("Executed: AzureDevOpsPlanDataRows.PlanTests.PlanFailure");
+        result.AssertOutputDoesNotContain("Executed: AzureDevOpsPlanDataRows.PlanTests.Unassociated");
+        Assert.AreSequenceEqual(
+            new[]
+            {
+                (201, 10, "AzureDevOpsPlanDataRows.PlanTests.PlanPass", "Passed"),
+                (301, 11, "AzureDevOpsPlanDataRows.PlanTests.PlanFailure", "Failed"),
+            },
+            service.PlanResultUpdates
+                .OrderBy(static update => update.PointId)
+                .Select(static update => (update.PointId, update.TestCaseId, update.AutomatedTestName, update.Outcome)));
+        Assert.AreSequenceEqual(new[] { 201, 301 }, service.PlanRunPointIds.Single().OrderBy(static pointId => pointId));
+        Assert.AreEqual(1, service.CompletedRunCount);
+        Assert.AreEqual(0, service.RejectedResultCount);
+    }
+
+    [TestMethod]
+    public async Task TestPlanSelection_CanceledSessionPublishesPartialResultsAsAborted()
+    {
+        using TempDirectory directory = new();
+        await using AzureDevOpsService service = new();
+        service.AllowFirstCompletion.SetResult(true);
+        var host = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, AssetName, DataDrivenTargetFramework);
+        Dictionary<string, string?> environment = new()
+        {
+            ["TF_BUILD"] = "true",
+            ["SYSTEM_COLLECTIONURI"] = service.CollectionUri,
+            ["SYSTEM_TEAMPROJECT"] = "project",
+            ["SYSTEM_ACCESSTOKEN"] = "local-test-token",
+            ["BUILD_BUILDID"] = "123",
+            ["TESTINGPLATFORM_AZUREDEVOPS_TESTRUNID"] = null,
+            ["TESTINGPLATFORM_AZUREDEVOPS_RESULTMAP"] = null,
+            ["AZDO_DATA_ROWS"] = "plan-uid",
+            ["AZDO_PLAN_CANCEL"] = "true",
+            ["AZDO_NATIVE_RENDEZVOUS"] = "false",
+            ["AZDO_RENDEZVOUS"] = directory.Path,
+        };
+        TestHostResult result = await host.ExecuteAsync(
+            "--timeout 15s --publish-azdo-test-results --publish-azdo-test-plan 1 --publish-azdo-test-configuration 1",
+            environment,
+            cancellationToken: TestContext.CancellationToken);
+
+        result.AssertExitCodeIs(ExitCode.TestSessionAborted);
+        result.AssertOutputContainsSummary(failed: 0, passed: 1, skipped: 0, aborted: true);
+        result.AssertOutputContains("Cancellation probe ready.");
+        result.AssertOutputContains("Cancellation probe observed cancellation.");
+        result.AssertOutputDoesNotContain("Executed: AzureDevOpsPlanDataRows.PlanTests.PlanFailure");
+        Assert.AreSequenceEqual(
+            new[]
+            {
+                (201, 10, "AzureDevOpsPlanDataRows.PlanTests.PlanPass", "Passed"),
+                (301, 11, "AzureDevOpsPlanDataRows.PlanTests.PlanFailure", "NotExecuted"),
+            },
+            service.PlanResultUpdates
+                .OrderBy(static update => update.PointId)
+                .Select(static update => (update.PointId, update.TestCaseId, update.AutomatedTestName, update.Outcome)));
+        Assert.AreSequenceEqual(new[] { 201, 301 }, service.PlanRunPointIds.Single().OrderBy(static pointId => pointId));
+        Assert.AreEqual(1, service.PlanRunCount);
+        Assert.AreEqual(1, service.AbortedRunCount);
+        Assert.AreEqual(0, service.CompletedRunCount);
+        Assert.AreEqual(0, service.RejectedResultCount);
+    }
+
+    [TestMethod]
     public async Task ShardsWithRetry_UpdateTheOriginalAzureDevOpsResult()
     {
         using TempDirectory directory = new();
@@ -392,6 +579,11 @@ public sealed class AzureDevOpsLivePublishingTests : AcceptanceTestBase<AzureDev
         private readonly ConcurrentBag<(string Name, string Outcome)> _publishedOutcomes = [];
         private readonly ConcurrentBag<(string Name, string Outcome, string[] Attempts)> _retriedResults = [];
         private readonly ConcurrentBag<(string FileName, long Size)> _attachments = [];
+        private readonly ConcurrentDictionary<int, int[]> _planRunPointIds = new();
+        private readonly ConcurrentBag<int> _planRunPlanIds = [];
+        private readonly ConcurrentDictionary<(int RunId, int ResultId), (int PointId, int TestCaseId, string AutomatedTestName)> _planRunResults = new();
+        private readonly ConcurrentBag<(int PointId, int TestCaseId, string AutomatedTestName, string Outcome)> _planResultUpdates = [];
+        private readonly ConcurrentBag<int> _requestedSuites = [];
         private readonly Task _acceptLoop;
         private int _nextRunId;
         private int _nextResultId;
@@ -424,9 +616,21 @@ public sealed class AzureDevOpsLivePublishingTests : AcceptanceTestBase<AzureDev
 
         public int CompletedRunCount => _states.Count(state => state.Value == "Completed");
 
+        public int AbortedRunCount => _states.Count(state => state.Value == "Aborted");
+
         public int CreatedRunCount => _states.Count;
 
         public IEnumerable<(string FileName, long Size)> Attachments => _attachments;
+
+        public IEnumerable<int> RequestedSuites => _requestedSuites;
+
+        public IEnumerable<int[]> PlanRunPointIds => _planRunPointIds.Values;
+
+        public IEnumerable<int> PlanRunPlanIds => _planRunPlanIds;
+
+        public IEnumerable<(int PointId, int TestCaseId, string AutomatedTestName, string Outcome)> PlanResultUpdates => _planResultUpdates;
+
+        public int PlanRunCount => _planRunPointIds.Count;
 
         public int RejectedResultCount => _rejectedResultCount;
 
@@ -490,16 +694,22 @@ public sealed class AzureDevOpsLivePublishingTests : AcceptanceTestBase<AzureDev
 
                 string[] headers = Encoding.ASCII.GetString([.. headerBytes]).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
                 string[] request = headers[0].Split(' ');
-                string lengthHeader = headers.Single(header => header.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase));
-                int length = int.Parse(lengthHeader["Content-Length:".Length..], CultureInfo.InvariantCulture);
+                string? lengthHeader = headers.FirstOrDefault(header => header.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase));
+                int length = lengthHeader is null
+                    ? 0
+                    : int.Parse(lengthHeader["Content-Length:".Length..], CultureInfo.InvariantCulture);
                 if (length is < 0 or > 64 * 1024 * 1024)
                 {
                     throw new InvalidOperationException("Unexpected HTTP body length.");
                 }
 
                 byte[] body = new byte[length];
-                await stream.ReadExactlyAsync(body, _cancellation.Token);
-                using var json = JsonDocument.Parse(body);
+                if (length > 0)
+                {
+                    await stream.ReadExactlyAsync(body, _cancellation.Token);
+                }
+
+                using JsonDocument json = length > 0 ? JsonDocument.Parse(body) : JsonDocument.Parse("{}");
                 (int status, string payload) = await RespondAsync(request[0], request[1].Split('?')[0], json.RootElement);
                 byte[] responseBody = Encoding.UTF8.GetBytes(payload);
                 byte[] responseHeaders = Encoding.ASCII.GetBytes($"HTTP/1.1 {status} Response\r\nContent-Type: application/json\r\nContent-Length: {responseBody.Length}\r\nConnection: close\r\n\r\n");
@@ -511,10 +721,54 @@ public sealed class AzureDevOpsLivePublishingTests : AcceptanceTestBase<AzureDev
         private async Task<(int Status, string Payload)> RespondAsync(string method, string path, JsonElement body)
         {
             string[] segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (segments.Length == 6 && segments[1] == "_apis" && segments[2] == "testplan" && segments[3] == "Plans" && segments[5] == "Suites" && method == "GET")
+            {
+                return (200, """{"value":[{"id":2},{"id":3}]}""");
+            }
+
+            if (segments.Length == 8 && segments[1] == "_apis" && segments[2] == "testplan" && segments[3] == "Plans" && segments[5] == "Suites" && segments[7] == "TestCase" && method == "GET")
+            {
+                int suiteId = int.Parse(segments[6], CultureInfo.InvariantCulture);
+                _requestedSuites.Add(suiteId);
+                object[] testCases = suiteId switch
+                {
+                    2 =>
+                    [
+                        CreatePlanTestCase(10, "PlanPass", (201, 1), (202, 2)),
+                    ],
+                    3 =>
+                    [
+                        CreatePlanTestCase(11, "PlanFailure", (301, 1)),
+                    ],
+                    _ => [],
+                };
+                return (200, JsonSerializer.Serialize(new { value = testCases }));
+            }
+
             if (segments.Length == 4 && method == "POST")
             {
                 int id = Interlocked.Increment(ref _nextRunId);
                 _states[id] = "InProgress";
+                if (body.TryGetProperty("plan", out JsonElement plan) && TryParseIdentifier(plan, out int planId))
+                {
+                    int[] pointIds = [.. body.GetProperty("pointIds").EnumerateArray().Select(static pointId => pointId.GetInt32())];
+                    _planRunPointIds[id] = pointIds;
+                    _planRunPlanIds.Add(planId);
+                    foreach (int pointId in pointIds)
+                    {
+                        (int testCaseId, string automatedTestName) = pointId switch
+                        {
+                            201 => (10, "AzureDevOpsPlanDataRows.PlanTests.PlanPass"),
+                            301 => (11, "AzureDevOpsPlanDataRows.PlanTests.PlanFailure"),
+                            _ => throw new InvalidOperationException($"Unexpected Test Plan point: {pointId}"),
+                        };
+                        int resultId = Interlocked.Increment(ref _nextResultId);
+                        _planRunResults[(id, resultId)] = (pointId, testCaseId, automatedTestName);
+                    }
+
+                    return (200, JsonSerializer.Serialize(new { id, plan = new { id = planId } }));
+                }
+
                 return (200, JsonSerializer.Serialize(new { id }));
             }
 
@@ -529,6 +783,24 @@ public sealed class AzureDevOpsLivePublishingTests : AcceptanceTestBase<AzureDev
 
                 _states[runId] = body.GetProperty("state").GetString()!;
                 return (200, "{}");
+            }
+
+            if (segments.Length == 6 && segments[5] == "results" && method == "GET")
+            {
+                object[] results =
+                [
+                    .. _planRunResults
+                    .Where(result => result.Key.RunId == runId)
+                    .Select(result => new
+                    {
+                        id = result.Key.ResultId,
+                        testPoint = new { id = result.Value.PointId },
+                        testCase = new { id = result.Value.TestCaseId },
+                        testCaseRevision = 1,
+                        testCaseTitle = result.Value.AutomatedTestName,
+                    }),
+                ];
+                return (200, JsonSerializer.Serialize(new { count = results.Length, value = results }));
             }
 
             if (segments.Length == 6 && segments[5] == "results" && method == "POST")
@@ -556,6 +828,24 @@ public sealed class AzureDevOpsLivePublishingTests : AcceptanceTestBase<AzureDev
 
             if (segments.Length == 6 && segments[5] == "results" && method == "PATCH")
             {
+                if (_planRunPointIds.ContainsKey(runId))
+                {
+                    foreach (JsonElement result in body.EnumerateArray())
+                    {
+                        int resultId = result.GetProperty("id").GetInt32();
+                        (int pointId, int testCaseId, string automatedTestName) = _planRunResults[(runId, resultId)];
+                        int publishedPointId = int.Parse(result.GetProperty("testPoint").GetProperty("id").GetString()!, CultureInfo.InvariantCulture);
+                        int publishedTestCaseId = int.Parse(result.GetProperty("testCase").GetProperty("id").GetString()!, CultureInfo.InvariantCulture);
+                        string publishedName = result.GetProperty("automatedTestName").GetString()!;
+                        Assert.AreEqual(pointId, publishedPointId);
+                        Assert.AreEqual(testCaseId, publishedTestCaseId);
+                        Assert.AreEqual(automatedTestName, publishedName);
+                        _planResultUpdates.Add((pointId, testCaseId, publishedName, result.GetProperty("outcome").GetString()!));
+                    }
+
+                    return (200, "{}");
+                }
+
                 List<object> results = [];
                 foreach (JsonElement result in body.EnumerateArray())
                 {
@@ -600,6 +890,38 @@ public sealed class AzureDevOpsLivePublishingTests : AcceptanceTestBase<AzureDev
 
             throw new InvalidOperationException($"Unexpected Azure DevOps request: {method} {path}");
         }
+
+        private static object CreatePlanTestCase(int testCaseId, string methodName, params (int PointId, int ConfigurationId)[] assignments)
+        {
+            string automatedTestName = $"AzureDevOpsPlanDataRows.PlanTests.{methodName}";
+            return new
+            {
+                workItem = new
+                {
+                    id = testCaseId,
+                    name = methodName,
+                    workItemFields = new object[]
+                    {
+                        new Dictionary<string, string> { ["Microsoft.VSTS.TCM.AutomationStatus"] = "Automated" },
+                        new Dictionary<string, string> { ["Microsoft.VSTS.TCM.AutomatedTestName"] = automatedTestName },
+                        new Dictionary<string, string> { ["Microsoft.VSTS.TCM.AutomatedTestStorage"] = $"{AssetName.ToLowerInvariant()}.dll" },
+                        new Dictionary<string, string> { ["Microsoft.VSTS.TCM.AutomatedTestId"] = "0b0c3c1e-0e0e-4c3a-8a4d-6e1d1c3b8f10" },
+                    },
+                },
+                pointAssignments = assignments.Select(static assignment => new { id = assignment.PointId, configurationId = assignment.ConfigurationId }),
+            };
+        }
+
+        private static bool TryParseIdentifier(JsonElement element, out int identifier)
+        {
+            identifier = 0;
+            return element.ValueKind == JsonValueKind.Object
+                && element.TryGetProperty("id", out JsonElement value)
+                && (value.ValueKind == JsonValueKind.Number
+                    ? value.TryGetInt32(out identifier)
+                    : value.ValueKind == JsonValueKind.String
+                        && int.TryParse(value.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out identifier));
+        }
     }
 
     public sealed class TestAssetFixture() : TestAssetFixtureBase()
@@ -629,22 +951,29 @@ using Microsoft.Testing.Platform.Capabilities.TestFramework;
 using Microsoft.Testing.Platform.Extensions.Messages;
 using Microsoft.Testing.Platform.Extensions.TestFramework;
 using Microsoft.Testing.Platform.Messages;
+using Microsoft.Testing.Platform.Requests;
 using Microsoft.Testing.Platform.Services;
 using Microsoft.Testing.Platform.TestHost;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 bool nativeRendezvous = Environment.GetEnvironmentVariable("AZDO_NATIVE_RENDEZVOUS") == "true";
-bool dataRows = Environment.GetEnvironmentVariable("AZDO_DATA_ROWS") == "true";
+string? dataRowsMode = Environment.GetEnvironmentVariable("AZDO_DATA_ROWS");
+bool dataRows = dataRowsMode == "true";
+bool planUidFramework = dataRowsMode == "plan-uid";
 string module = nativeRendezvous
     ? new DirectoryInfo(AppContext.BaseDirectory).Name
     : Environment.GetEnvironmentVariable("AZDO_MODULE")!;
 string rendezvous = Environment.GetEnvironmentVariable("AZDO_RENDEZVOUS")!;
-if (!dataRows)
+if (!dataRows && !planUidFramework)
 {
     File.WriteAllText(Path.Combine(rendezvous, $"{module}.started"), string.Empty);
 }
 ITestApplicationBuilder builder = await TestApplication.CreateBuilderAsync(args);
-if (dataRows)
+if (planUidFramework)
+{
+    builder.RegisterTestFramework(_ => new TestFrameworkCapabilities(), (_, _) => new PlanUidFramework());
+}
+else if (dataRows)
 {
     builder.AddMSTest(() => [typeof(AzureDevOpsDataRows.AuthenticationTests).Assembly]);
 }
@@ -713,6 +1042,62 @@ sealed class Framework(string module, string rendezvous, bool nativeRendezvous) 
     }
 }
 
+sealed class PlanUidFramework : ITestFramework, IDataProducer
+{
+    public string Uid => nameof(PlanUidFramework);
+    public string Version => "1.0.0";
+    public string DisplayName => nameof(PlanUidFramework);
+    public string Description => nameof(PlanUidFramework);
+    public Type[] DataTypesProduced => [typeof(TestNodeUpdateMessage)];
+    public Task<bool> IsEnabledAsync() => Task.FromResult(true);
+    public Task<CreateTestSessionResult> CreateTestSessionAsync(CreateTestSessionContext context)
+        => Task.FromResult(new CreateTestSessionResult { IsSuccess = true });
+    public Task<CloseTestSessionResult> CloseTestSessionAsync(CloseTestSessionContext context)
+        => Task.FromResult(new CloseTestSessionResult { IsSuccess = true });
+    public async Task ExecuteRequestAsync(ExecuteRequestContext context)
+    {
+        TestExecutionRequest request = (TestExecutionRequest)context.Request;
+        TestNodeUidListFilter filter = (TestNodeUidListFilter)request.Filter;
+        (string Uid, string DisplayName, IProperty State)[] tests =
+        [
+            ("AzureDevOpsPlanDataRows.PlanTests.PlanPass", "Friendly passing test", PassedTestNodeStateProperty.CachedInstance),
+            ("AzureDevOpsPlanDataRows.PlanTests.PlanFailure", "Friendly failing test", new FailedTestNodeStateProperty(new InvalidOperationException("Intentional planned test failure"))),
+            ("AzureDevOpsPlanDataRows.PlanTests.Unassociated", "Unassociated test", PassedTestNodeStateProperty.CachedInstance),
+        ];
+        foreach ((string uid, string displayName, IProperty state) in tests)
+        {
+            if (!filter.TestNodeUids.Any(testUid => testUid.Value == uid))
+            {
+                continue;
+            }
+
+            Console.WriteLine($"Executed: {uid}");
+            await context.MessageBus.PublishAsync(this, new TestNodeUpdateMessage(request.Session.SessionUid, new TestNode
+            {
+                Uid = new TestNodeUid(uid),
+                DisplayName = displayName,
+                Properties = new PropertyBag(state),
+            }));
+            if (Environment.GetEnvironmentVariable("AZDO_PLAN_CANCEL") == "true")
+            {
+                Console.WriteLine("Cancellation probe ready.");
+                try
+                {
+                    await Task.Delay(Timeout.Infinite, context.CancellationToken);
+                }
+                catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
+                {
+                    Console.WriteLine("Cancellation probe observed cancellation.");
+                    context.Complete();
+                    return;
+                }
+            }
+        }
+
+        context.Complete();
+    }
+}
+
 #file AuthenticationTests.cs
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -742,6 +1127,30 @@ public sealed class AuthenticationTests
     [TestMethod]
     public void Ordinary()
     {
+    }
+}
+
+#file PlanTests.cs
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace AzureDevOpsPlanDataRows;
+
+[TestClass]
+public sealed class PlanTests
+{
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(2)]
+    public void PlanPass(int value)
+        => Assert.IsGreaterThan(0, value);
+
+    [TestMethod]
+    public void PlanFailure()
+    {
+        if (Environment.GetEnvironmentVariable("AZDO_PLAN_FAIL") == "true")
+        {
+            Assert.Fail("Intentional planned test failure.");
+        }
     }
 }
 

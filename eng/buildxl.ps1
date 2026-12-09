@@ -280,6 +280,7 @@ try {
         FileSystemMode = $fileSystemMode
         NoJournal = $fileSystemMode -eq 'FullHashing'
         NoJournalRequested = $NoJournal.IsPresent
+        CacheMissAnalysis = 'LocalFingerprintStore'
     } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $output 'toolchain.json') -Encoding utf8
 
     # Wall-clock phase timings so restore and build can be compared with other build systems; unit tests are timed by
@@ -341,8 +342,11 @@ try {
         $frameworkDescription = if ($TargetFramework) { $TargetFramework } else { 'project target frameworks; classic UAP excluded' }
         Write-Host "BuildXL: $relativeProject ($Configuration, $frameworkDescription). Outputs: $output"
         $phaseWatch = [Diagnostics.Stopwatch]::StartNew()
+        # /cacheMiss+ explains each process miss in logs\BuildXL.CacheMiss.log by diffing against the FingerprintStore
+        # under cache\EngineCache, which CI restores from the latest compatible snapshot together with the action cache.
         & $bxl "/config:$config" "/objectDirectory:$output\engine" `
-            "/cacheDirectory:$output\cache" "/logsDirectory:$logs" "/maxProc:$Jobs" /server- /remoteTelemetry- /trackBuildsInUserFolder- @journalArguments
+            "/cacheDirectory:$output\cache" "/logsDirectory:$logs" "/maxProc:$Jobs" /server- /remoteTelemetry- /trackBuildsInUserFolder- `
+            /cacheMiss+ @journalArguments
         $phases.BuildExitCode = $LASTEXITCODE
         $phases.BuildSeconds = [math]::Round($phaseWatch.Elapsed.TotalSeconds, 3)
         exit $LASTEXITCODE

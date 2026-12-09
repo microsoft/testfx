@@ -4,6 +4,7 @@
 using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 using Microsoft.Testing.Extensions.Telemetry;
@@ -85,15 +86,12 @@ public sealed class OpenTelemetryTelemetryClientTests
 
     private sealed class IngestionCapture : IDisposable
     {
-        private readonly HttpListener _listener = new();
+        private readonly HttpListener _listener;
         private readonly Task _loop;
 
         public IngestionCapture()
         {
-            int port = GetFreePort();
-            string endpoint = $"http://localhost:{port}/";
-            _listener.Prefixes.Add(endpoint);
-            _listener.Start();
+            (_listener, string endpoint) = StartListener();
             ConnectionString = $"InstrumentationKey={InstrumentationKey};IngestionEndpoint={endpoint}";
             _loop = Task.Run(ListenAsync);
         }
@@ -105,16 +103,52 @@ public sealed class OpenTelemetryTelemetryClientTests
         public void Dispose()
         {
             _listener.Close();
-            _ = _loop.Wait(TimeSpan.FromSeconds(5));
+            if (!_loop.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new TimeoutException("The telemetry capture listener did not stop.");
+            }
+        }
+
+        private static (HttpListener Listener, string Endpoint) StartListener()
+        {
+            const int MaxAttempts = 5;
+            const int ErrorSharingViolation = 32;
+            for (int attempt = 1; ; attempt++)
+            {
+                string endpoint = $"http://localhost:{GetFreePort()}/";
+                var listener = new HttpListener();
+                try
+                {
+                    listener.Prefixes.Add(endpoint);
+                    listener.Start();
+                    return (listener, endpoint);
+                }
+                catch (HttpListenerException ex) when (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && ex.NativeErrorCode == ErrorSharingViolation && attempt < MaxAttempts)
+                {
+                    // HTTP.sys can acquire a port between the TCP probe and prefix registration.
+                }
+                finally
+                {
+                    if (!listener.IsListening)
+                    {
+                        listener.Close();
+                    }
+                }
+            }
         }
 
         private static int GetFreePort()
         {
             var tcpListener = new TcpListener(IPAddress.Loopback, 0);
-            tcpListener.Start();
-            int port = ((IPEndPoint)tcpListener.LocalEndpoint).Port;
-            tcpListener.Stop();
-            return port;
+            try
+            {
+                tcpListener.Start();
+                return ((IPEndPoint)tcpListener.LocalEndpoint).Port;
+            }
+            finally
+            {
+                tcpListener.Stop();
+            }
         }
 
         private async Task ListenAsync()

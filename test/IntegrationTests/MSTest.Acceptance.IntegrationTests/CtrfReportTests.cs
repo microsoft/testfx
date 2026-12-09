@@ -71,6 +71,14 @@ public sealed class CtrfReportTests : AcceptanceTestBase<CtrfReportTests.TestAss
         JsonElement passing = tests.Single(test => test.GetProperty("name").GetString() == "PassingTest");
         Assert.AreEqual("passed", passing.GetProperty("status").GetString());
         Assert.IsFalse(passing.TryGetProperty("assertionFailures", out _));
+        Assert.AreSequenceEqual(
+            ["Fast", "Smoke", "TestCategory"],
+            passing.GetProperty("tags").EnumerateArray().Select(tag => tag.GetString()!).OrderBy(tag => tag, StringComparer.Ordinal).ToArray());
+        JsonElement passingLabels = passing.GetProperty("labels");
+        Assert.AreEqual(string.Empty, passingLabels.GetProperty("Fast").GetString());
+        Assert.AreEqual(string.Empty, passingLabels.GetProperty("Smoke").GetString());
+        Assert.AreEqual(string.Empty, passingLabels.GetProperty("TestCategory").GetString());
+        Assert.AreEqual("alice", passingLabels.GetProperty("Owner").GetString());
         JsonElement failing = tests.Single(test => test.GetProperty("name").GetString() == "FailingTest");
         Assert.AreEqual("failed", failing.GetProperty("status").GetString());
         Assert.IsTrue(failing.TryGetProperty("assertionFailures", out JsonElement failures), "A real Assert.AreEqual failure must retain assertionFailures.");
@@ -127,6 +135,10 @@ namespace MSTestCtrfReport;
 public class UnitTest1
 {
     [TestMethod]
+    [TestCategory("Fast")]
+    [TestCategory("Smoke")]
+    [TestCategory("TestCategory")]
+    [TestProperty("Owner", "alice")]
     public void PassingTest()
     {
     }
