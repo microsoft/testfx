@@ -6,6 +6,12 @@ using System.Runtime.ExceptionServices;
 using System.Runtime.Loader;
 using System.Xml.Linq;
 
+using Microsoft.Build.Framework;
+
+using Moq;
+
+using TaskItem = Microsoft.Build.Utilities.TaskItem;
+
 namespace Microsoft.Testing.Platform.MSBuild.UnitTests;
 
 [TestClass]
@@ -13,6 +19,8 @@ public sealed class CompatibilityPolyfillTests
 {
     // The polyfills are stateless; keep one assembly alive until all parallel cases have finished.
     private static CompatibilityAssembly? s_compatibilityAssembly;
+
+    public TestContext TestContext { get; set; } = null!;
 
     [ClassInitialize]
     public static void InitializeCompatibilityAssembly(TestContext _)
@@ -36,6 +44,186 @@ public sealed class CompatibilityPolyfillTests
 
         PropertyInfo currentUserOnly = typeof(PipeStream).GetProperty("IsCurrentUserOnly", BindingFlags.Instance | BindingFlags.NonPublic)!;
         Assert.IsTrue((bool)currentUserOnly.GetValue(stream)!, "The netstandard task must enable the hosting runtime's same-user check.");
+    }
+
+    [TestMethod]
+    public async Task NetstandardTask_BlockedHandlerTimeoutClosesLogAndRejectsLateModuleInfo()
+    {
+        // TimeoutHelper caches its environment setting. Confine the zero timeout (and any stuck worker)
+        // to an owned child rather than changing the parallel test host's environment or static state.
+        string host = Path.GetFullPath(Path.Combine(
+            RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", "..",
+            RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "dotnet.exe" : "dotnet"));
+        ProcessStartInfo start = new(host)
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        start.ArgumentList.Add(typeof(CompatibilityPolyfillTests).Assembly.Location);
+        start.ArgumentList.Add("--pipe-timeout-probe");
+        start.Environment["TESTINGPLATFORM_DEFAULT_HANG_TIMEOUT"] = "0s";
+        start.Environment["DOTNET_DbgEnableMiniDump"] = "0";
+        start.Environment["COMPlus_DbgEnableMiniDump"] = "0";
+        using Process child = new() { StartInfo = start };
+        Assert.IsTrue(child.Start());
+        Task<string> output = child.StandardOutput.ReadToEndAsync(CancellationToken.None);
+        Task<string> error = child.StandardError.ReadToEndAsync(CancellationToken.None);
+        var completed = Task.WhenAll(child.WaitForExitAsync(CancellationToken.None), output, error);
+        try
+        {
+            await completed.WaitAsync(TimeSpan.FromSeconds(60), TestContext.CancellationToken);
+            Assert.AreEqual(0, child.ExitCode, await error);
+            Assert.AreEqual("timeout reported; log closed; worker joined; no late module log", (await output).Trim());
+        }
+        finally
+        {
+            if (!child.HasExited)
+            {
+                child.Kill();
+            }
+
+            await completed.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
+        }
+    }
+
+    internal static async Task RunPipeTimeoutProbeAsync()
+    {
+        var operationLimit = TimeSpan.FromSeconds(30);
+        using CompatibilityAssembly assembly = new();
+        Type taskType = assembly.GetRequiredType("Microsoft.Testing.Platform.MSBuild.InvokeTestingPlatformTask");
+        using var task = (IDisposable)Activator.CreateInstance(taskType)!;
+        const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        TaskCompletionSource connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var engine = new Mock<IBuildEngine>();
+        engine.Setup(value => value.LogMessageEvent(It.IsAny<BuildMessageEventArgs>())).Callback<BuildMessageEventArgs>(message =>
+        {
+            if (message.Message!.StartsWith("Client connected to", StringComparison.Ordinal))
+            {
+                connected.TrySetResult();
+            }
+            else if (message.Message.StartsWith("Passed!", StringComparison.Ordinal))
+            {
+                entered.SetResult();
+                Assert.IsTrue(release.Task.Wait(operationLimit), "The blocked handler was not released.");
+            }
+        });
+        taskType.GetProperty("BuildEngine")!.SetValue(task, engine.Object);
+        taskType.GetProperty("TargetPath")!.SetValue(task, new TaskItem("apphost.exe"));
+        taskType.GetProperty("TargetFramework")!.SetValue(task, new TaskItem("net10.0"));
+        taskType.GetProperty("TestArchitecture")!.SetValue(task, new TaskItem("x64"));
+        string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Task? serverLoop = null;
+        Task? connectionLoop = null;
+        Task? queuedWrite = null;
+        StreamWriter? writer = null;
+        using CancellationTokenSource cancellation = new(operationLimit);
+        object pipeDescription = taskType.GetField("_pipeNameDescription", PrivateInstance)!.GetValue(task)!;
+        string pipeName = (string)pipeDescription.GetType().GetProperty("Name")!.GetValue(pipeDescription)!;
+        using NamedPipeClientStream client = new(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        try
+        {
+            // Arrange the real fallback log without recording module info, so a queued ModuleInfoRequest
+            // would create a new writer if the server dispatched it after task disposal.
+            Assert.IsTrue((bool)Invoke(taskType.GetMethod("TryInitializeOutputFile", PrivateInstance)!, task, directory)!);
+            writer = (StreamWriter)taskType.GetField("_outputFileStream", PrivateInstance)!.GetValue(task)!;
+            writer.WriteLine("before shutdown");
+            string logPath = Assert.ContainsSingle(Directory.GetFiles(directory));
+            Invoke(taskType.GetMethod("ProcessStarted", PrivateInstance)!, task);
+            connectionLoop = (Task)taskType.GetField("_connectionLoopTask", PrivateInstance)!.GetValue(task)!;
+            await client.ConnectAsync(cancellation.Token);
+            await connected.Task.WaitAsync(operationLimit);
+            var connections = (List<IDisposable>)taskType.GetField("_connections", PrivateInstance)!.GetValue(task)!;
+            IDisposable server = Assert.ContainsSingle(connections);
+            serverLoop = (Task)server.GetType().GetField("_loopTask", PrivateInstance)!.GetValue(server)!;
+
+            byte[] summary;
+            using (MemoryStream payload = new())
+            {
+                using BinaryWriter bytes = new(payload, Encoding.UTF8, leaveOpen: true);
+                bytes.Write(3); // RunSummaryInfoRequest serializer ID.
+                foreach (int count in new[] { 1, 0, 1, 0 })
+                {
+                    bytes.Write(count);
+                }
+
+                WriteString(bytes, "1s");
+                bytes.Write(1); // AllowSkipped.
+                summary = payload.ToArray();
+            }
+
+            await WriteFrameAsync(summary);
+            await entered.Task.WaitAsync(operationLimit);
+            using (MemoryStream payload = new())
+            {
+                using BinaryWriter bytes = new(payload, Encoding.UTF8, leaveOpen: true);
+                bytes.Write(1); // ModuleInfoRequest serializer ID.
+                WriteString(bytes, "framework");
+                WriteString(bytes, "x64");
+                WriteString(bytes, Path.Combine(directory, "late"));
+                // A zero-buffer Windows pipe can keep this write pending until the server reads it.
+                // Retain the original write and join it after closing the transport.
+                queuedWrite = WriteFrameAsync(payload.ToArray());
+            }
+
+            InvalidOperationException failure = Assert.ThrowsExactly<InvalidOperationException>(task.Dispose);
+            Assert.AreEqual("Method 'InternalLoopAsync' did not exit successfully", failure.Message);
+            Assert.IsFalse(serverLoop.IsCompleted, "Disposal must time out while the real request handler is blocked.");
+            Assert.IsFalse(writer.BaseStream.CanWrite, "The log must close even when the real server times out.");
+            release.SetResult();
+            await serverLoop.WaitAsync(operationLimit);
+            Assert.IsNull(taskType.GetField("_moduleInfo", PrivateInstance)!.GetValue(task), "The queued request must not run after shutdown.");
+            Assert.AreSame(writer, taskType.GetField("_outputFileStream", PrivateInstance)!.GetValue(task));
+            Assert.IsFalse(Directory.Exists(Path.Combine(directory, "late")));
+            Assert.AreEqual("before shutdown" + Environment.NewLine, File.ReadAllText(logPath, Encoding.Unicode));
+            Console.WriteLine("timeout reported; log closed; worker joined; no late module log");
+        }
+        finally
+        {
+            release.TrySetResult();
+            client.Dispose();
+            task.Dispose();
+            if (serverLoop is not null)
+            {
+                await serverLoop.WaitAsync(operationLimit);
+            }
+
+            if (connectionLoop is not null)
+            {
+                await connectionLoop.WaitAsync(operationLimit);
+            }
+
+            if (queuedWrite is not null)
+            {
+                try
+                {
+                    await queuedWrite.WaitAsync(operationLimit);
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+                {
+                    // Closing the server/client interrupts the pending late request.
+                }
+            }
+
+            writer?.Dispose();
+            Directory.Delete(directory, recursive: true);
+        }
+
+        async Task WriteFrameAsync(byte[] payload)
+        {
+            await client.WriteAsync(BitConverter.GetBytes(payload.Length), cancellation.Token);
+            await client.WriteAsync(payload, cancellation.Token);
+            await client.FlushAsync(cancellation.Token);
+        }
+
+        static void WriteString(BinaryWriter writer, string value)
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(value);
+            writer.Write(bytes.Length);
+            writer.Write(bytes);
+        }
     }
 
     [TestMethod]
