@@ -37,6 +37,7 @@ safe-outputs:
     title-prefix: "[agent-job-health] "
     labels: [type/automation]
     deduplicate-by-title: true
+    require-temporary-id: true
     max: 3
   set-issue-type:
     allowed: [Task]
@@ -78,10 +79,19 @@ signature with the provided open `[aw]` tracking-issue excerpts and open
 and a different failure signature is not covered by an existing issue. If a
 matching issue already exists, do not create another one. Use stable titles of
 the form `[agent-job-health] <workflow-id>: <phase>: <short-signature>`, include
-the relevant run links and window, and state what remains unknown. Set the
-native issue type to `Task`: give each `create_issue` request a unique
-`temporary_id`, then call `set_issue_type` with `issue_number` set to the same
-ID prefixed with `#` (for example, `#aw_health123`) and `issue_type: "Task"`.
+the relevant run links and window, and state what remains unknown.
+
+Queue each issue and its native `Task` type together before moving to the next
+finding:
+
+1. Call `create_issue` with a unique `temporary_id` (for example, `aw_health1`).
+2. After the create request is accepted, immediately call `set_issue_type` with
+   `issue_number: "#aw_health1"` (the same ID prefixed with `#`) and
+   `issue_type: "Task"`. Do not wait for or guess the final issue number.
+
+If either request is rejected, correct it before proceeding. If you cannot
+queue the pair, call `report_incomplete`. An accepted request is queued, not
+confirmation that the issue was published or typed.
 Do not use the custom `fields` array for the native issue type or add a
 `type/task` label.
 
