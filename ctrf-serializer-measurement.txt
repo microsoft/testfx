@@ -1,0 +1,108 @@
+using System.Diagnostics;
+using System.Reflection;
+using System.Runtime.Loader;
+using System.Text.Json;
+
+string testsPath = args[0];
+var resolver = new AssemblyDependencyResolver(testsPath);
+AssemblyLoadContext.Default.Resolving += (_, name) =>
+{
+    if (args.Length > 1 && name.Name == "Microsoft.Testing.Extensions.CtrfReport")
+    {
+        return AssemblyLoadContext.Default.LoadFromAssemblyPath(args[1]);
+    }
+
+    string? path = resolver.ResolveAssemblyToPath(name);
+    return path is null ? null : AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
+};
+Assembly tests = AssemblyLoadContext.Default.LoadFromAssemblyPath(testsPath);
+Type fixtureType = tests.GetType("Microsoft.Testing.Extensions.UnitTests.CtrfReportEngineTests", true)!;
+object fixture = Activator.CreateInstance(fixtureType)!;
+MethodInfo createEngine = fixtureType.GetMethods(BindingFlags.Instance | BindingFlags.NonPublic)
+    .Single(method => method.Name == "CreateEngine" && method.GetParameters().Length == 2);
+object engine = createEngine.Invoke(fixture, [false, DateTimeOffset.UnixEpoch])!;
+Assembly product = engine.GetType().Assembly;
+Type capturedType = product.GetType("Microsoft.Testing.Extensions.CtrfReport.CapturedTestResult", true)!;
+MethodInfo build = engine.GetType().GetMethod("BuildCtrfJson", BindingFlags.Instance | BindingFlags.NonPublic)!;
+Console.WriteLine(JsonSerializer.Serialize(new
+{
+    product = product.Location,
+    mvid = product.ManifestModule.ModuleVersionId,
+    runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
+    framework = "net10.0",
+    retries = false,
+}));
+
+foreach (int count in new[] { 0, 1, 1000, 10000 })
+{
+    Array results = Array.CreateInstance(capturedType, count);
+    for (int index = 0; index < count; index++)
+    {
+        object item = Activator.CreateInstance(capturedType)!;
+        capturedType.GetProperty("Uid")!.SetValue(item, $"test-{index}");
+        capturedType.GetProperty("TestId")!.SetValue(item, $"test-{index}");
+        capturedType.GetProperty("DisplayName")!.SetValue(item, $"Test {index}");
+        capturedType.GetProperty("Status")!.SetValue(item, "passed");
+        results.SetValue(item, index);
+    }
+
+    object?[] invocation = [results, DateTimeOffset.UnixEpoch.AddSeconds(1)];
+    byte[] Render() => (byte[])build.Invoke(engine, invocation)!;
+    for (int warmup = 0; warmup < 10; warmup++)
+    {
+        _ = Render();
+    }
+
+    byte[] validation = Render();
+    using (JsonDocument report = JsonDocument.Parse(validation))
+    {
+        JsonElement output = report.RootElement.GetProperty("results");
+        if (output.GetProperty("summary").GetProperty("tests").GetInt32() != count
+            || output.GetProperty("summary").GetProperty("passed").GetInt32() != count
+            || output.GetProperty("tests").GetArrayLength() != count)
+        {
+            throw new InvalidOperationException("Wrong result cardinality or summary.");
+        }
+
+        int index = 0;
+        foreach (JsonElement result in output.GetProperty("tests").EnumerateArray())
+        {
+            if (result.GetProperty("testId").GetString() != $"test-{index}"
+                || result.GetProperty("name").GetString() != $"Test {index}"
+                || result.GetProperty("status").GetString() != "passed"
+                || !Guid.TryParse(result.GetProperty("executionId").GetString(), out _))
+            {
+                throw new InvalidOperationException("Wrong result identity or projection.");
+            }
+
+            index++;
+        }
+    }
+
+    int iterations = count switch { 0 or 1 => 200, 1000 => 25, _ => 5 };
+    for (int sample = 0; sample < 7; sample++)
+    {
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        long allocated = GC.GetAllocatedBytesForCurrentThread();
+        long start = Stopwatch.GetTimestamp();
+        int totalBytes = 0;
+        for (int iteration = 0; iteration < iterations; iteration++)
+        {
+            totalBytes += Render().Length;
+        }
+
+        double elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
+        Console.WriteLine(JsonSerializer.Serialize(new
+        {
+            count,
+            sample,
+            iterations,
+            msPerReport = elapsed / iterations,
+            allocatedPerReport = bytes / iterations,
+            outputBytes = totalBytes / iterations,
+        }));
+    }
+}

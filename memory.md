@@ -1,7 +1,7 @@
 # Efficiency Improver — Persistent Memory for microsoft/testfx
 
 ## Last Updated
-2026-12-08 UTC (run 48167695375): light run, Tasks 4/7; 0 open efficiency PRs, 6 new commits (tests/deps/#12762) no findings; Task 7 tracker still unreadable (integrity-filtered). See current-run.json.
+2026-12-09 UTC (run 48411654603): Tasks 2/3/5/6; committed CTRF guard `3766c64e305a28239e7dd34279988e907741ad5d` on `efficiency/ctrf-skip-unused-identity-counts`, draft submission is final action (verify next run). ~942 KB/report less allocation at 10K results (5.13%); unchanged 312 passing/3 platform-skipped tests per runtime/state. Nightly metadata healthy; tracker/log reads filtered, no bypass. See current-run.json and retained ctrf-serializer-measurement.txt. No maintainer checked-off state changed.
 
 ## Round-Robin Schedule
 

@@ -1,4 +1,23 @@
 {
+ "lastUpdatedUtc": "2026-12-09T21:55:40Z",
+ "workflowRunId": "48411654603",
+ "source": {"branch":"efficiency/ctrf-skip-unused-identity-counts","sha":"3766c64e305a28239e7dd34279988e907741ad5d","worktreeClean":true},
+ "tasksSelected": [2,3,5,6,7],
+ "roundRobinLastRunUtc": {"1":"2026-12-07","2":"2026-12-09","3":"2026-12-09","4":"2026-12-08","5":"2026-12-09","6":"2026-12-09","7":"2026-12-09"},
+ "optimization": {
+  "base":"3a14b95a45beff557227987b5407c36960236c77",
+  "change":"Populate CTRF identity counts only when their existing consumer has a nonempty retry scope. No API/output/lifecycle/test/infrastructure changes.",
+  "measurement":"Retained reproducer calls actual BuildCtrfJson with mocked fixture. Release net10.0/runtime10.0.15/SDK12.0.100-alpha.1.26571.102. A/B/A/B processes, 7 batches each, 10 warmups; 25 reports/batch at1K, 5 at10K. GC.GetAllocatedBytesForCurrentThread; creation and validation excluded.",
+  "medianAllocatedBytesPerReport":{"0":[18077,18077],"1":[18521,18385],"1000":[2037489.5,1935370],"10000":[18359707.5,17417660]},
+  "limits":"Synthetic passing unique-ID reports; no disk/network or energy/carbon/instruction measures. No reliable speed claim. Output sizes unchanged; parsed counts/identities/names/outcomes checked.",
+  "tests":"Same315 identities/outcomes before/after on net10/net11:312 pass,3 platform skips,0 failures; identity/outcome SHA256 3b93e7bace65c78c32010c47b5081a3a37efde277ca42731807c855a38a8ebb5. Initial minimum315 counted skips incorrectly(exit9); corrected312 passes.",
+  "checks":"Library all TFMs and tests build0 warnings/errors. Broad format hits generated Debug BuildInfo.cs charset; changed-file format/diff/BOM pass. No pack/acceptance/Windows execution."
+ },
+ "analysis":"Azure history already bounds paging/samples/retries; HTML per-group cap remains unmeasured backlog.0 open prefix PRs; open CTRF PRs unrelated.0 visible performance issues,no comments. Latest3 nightlies succeeded; Dec9 run48241687387 both collection jobs/comparison steps and5 artifacts. Logs/#12844 files filtered,no alternate reads. Comparator7/7 pass.",
+ "task7":"December title search5 matches,all filtered; no alternate lookup,blind update or duplicate. Ancillary reporting gap only; checked-off state unchanged.",
+ "delivery":"Committed one source file; draft submission is final action, verify branch/title next run. Scratch reproducer retained in memory; task-owned scratch cleaned, normal caches kept.",
+ "nextRoundRobinFocus":[4,1],
+ "previousRun": {
  "lastUpdatedUtc": "2026-12-08T21:50:00Z",
  "workflowRunId": "48167695375",
  "source": {
@@ -149,5 +168,6 @@
   "openPrefixMatches": 0,
   "commitsReviewed": "6 since 2026-12-07T21:00Z: tests/deps plus #12762 cancellation diagnostics; no hot-path/efficiency findings",
   "task7": "blocked again: monthly title search returns total 73 but items filtered by integrity policy; no blind update"
+ }
  }
 }
