@@ -28,6 +28,7 @@ public sealed class HtmlArtifactPostProcessorTests
     {
         HtmlArtifactPostProcessor processor = new();
 
+        Assert.AreEqual("Microsoft.Testing.Extensions.HtmlReport.PostProcessor", processor.Uid);
         Assert.AreSequenceEqual([HtmlReportGenerator.HtmlArtifactKind], processor.SupportedKinds);
         Assert.AreSequenceEqual(
             [ArtifactPostProcessingMode.TestModules, ArtifactPostProcessingMode.RetryAttempts],
@@ -518,13 +519,86 @@ public sealed class HtmlArtifactPostProcessorTests
     [TestMethod]
     public void CreateMergeId_IncludesExecutionProvenance()
     {
-        string path = Path.Combine(Path.GetTempPath(), "report.html");
+        string tempPath = Path.GetTempFileName();
+        string path = Path.ChangeExtension(tempPath, ".html");
+        File.Delete(tempPath);
         InputArtifact first = CreateInput(path, module: "module.dll", targetFramework: "net8.0", architecture: "x64", executionId: "execution-1");
         InputArtifact second = CreateInput(path, module: "module.dll", targetFramework: "net8.0", architecture: "x64", executionId: "execution-2");
 
         Assert.AreNotEqual(
             HtmlArtifactPostProcessor.CreateMergeId([first]),
             HtmlArtifactPostProcessor.CreateMergeId([second]));
+    }
+
+    [TestMethod]
+    [DataRow("path")]
+    [DataRow("module")]
+    [DataRow("targetFramework")]
+    [DataRow("architecture")]
+    public void CreateMergeId_IncludesEveryInputIdentityComponent(string changedComponent)
+    {
+        string tempPath = Path.GetTempFileName();
+        string path = Path.ChangeExtension(tempPath, ".html");
+        File.Delete(tempPath);
+        string changedPath = path;
+        if (changedComponent == "path")
+        {
+            string changedTempPath = Path.GetTempFileName();
+            changedPath = Path.ChangeExtension(changedTempPath, ".html");
+            File.Delete(changedTempPath);
+        }
+
+        InputArtifact baseline = CreateInput(path, module: "module.dll", targetFramework: "net8.0", architecture: "x64", executionId: "execution");
+        InputArtifact changed = CreateInput(
+            changedPath,
+            module: changedComponent == "module" ? "other.dll" : "module.dll",
+            targetFramework: changedComponent == "targetFramework" ? "net9.0" : "net8.0",
+            architecture: changedComponent == "architecture" ? "arm64" : "x64",
+            executionId: "execution");
+
+        Assert.AreNotEqual(
+            HtmlArtifactPostProcessor.CreateMergeId([baseline]),
+            HtmlArtifactPostProcessor.CreateMergeId([changed]));
+    }
+
+    [TestMethod]
+    public void CreateMergeId_OrdersInputsSharingAPathByModuleMetadata()
+    {
+        string tempPath = Path.GetTempFileName();
+        string path = Path.ChangeExtension(tempPath, ".html");
+        File.Delete(tempPath);
+        InputArtifact net8 = CreateInput(path, module: "module.dll", targetFramework: "net8.0", architecture: "x64");
+        InputArtifact net9 = CreateInput(path, module: "module.dll", targetFramework: "net9.0", architecture: "x64");
+
+        Assert.AreEqual(
+            HtmlArtifactPostProcessor.CreateMergeId([net8, net9]),
+            HtmlArtifactPostProcessor.CreateMergeId([net9, net8]));
+    }
+
+    [TestMethod]
+    public async Task ProcessAsync_ForTestModules_OrdersInputsSharingAPathByModuleMetadata()
+    {
+        string directory = CreateTemporaryDirectory();
+        try
+        {
+            string path = Path.Combine(directory, "report.html");
+            File.WriteAllText(path, CreateReport("tests.dll", "MSTest", Epoch, Epoch.AddMinutes(1), Test("a", "A", "passed", 1)));
+            InputArtifact net8 = CreateInput(path, module: "tests.dll", targetFramework: "net8.0");
+            InputArtifact net9 = CreateInput(path, module: "tests.dll", targetFramework: "net9.0");
+            var processor = new HtmlArtifactPostProcessor();
+            var context = new ArtifactPostProcessingContext(ArtifactPostProcessingTruncationReason.None, ArtifactPostProcessingMode.TestModules);
+
+            ProcessedArtifact? output = await processor.ProcessAsync([net9, net8], directory, context, CancellationToken.None);
+
+            Assert.IsNotNull(output);
+            Assert.AreEqual($"merged-{HtmlArtifactPostProcessor.CreateMergeId([net8, net9])}.html", Path.GetFileName(output.Path));
+            JsonArray tests = ParseReport(File.ReadAllText(output.Path))["tests"]!.AsArray();
+            Assert.AreSequenceEqual(["net8.0", "net9.0"], tests.Select(test => (string?)test!["targetFramework"]));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     [TestMethod]

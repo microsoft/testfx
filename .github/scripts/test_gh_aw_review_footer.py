@@ -51,7 +51,7 @@ class GhAwReviewFooterTests(unittest.TestCase):
     def check_footer(self, history_url: str | None) -> None:
         expected = EXPECTED_FOOTER
         if history_url:
-            expected += f" \u00b7 [\u25f7]({history_url})"
+            expected += f" \u00b7 [history]({history_url})"
         for workflow in WORKFLOWS:
             with self.subTest(workflow=workflow.name, history=bool(history_url)):
                 frontmatter = yaml.safe_load(workflow.read_text(encoding="utf-8").split("---", 2)[1])

@@ -47,11 +47,19 @@ $script:CollectionMapSizeExclusions = @(
     }
 )
 
+# The playground intentionally contains duplicate NUnit cases, which the collector rejects.
+$script:CollectionDuplicateInventoryExclusions = @(
+    [pscustomobject]@{
+        Project = "NUnitPlayground"
+        Frameworks = @("net10.0")
+    }
+)
+
 function Get-MappableCollectionModule {
     param([object[]]$Modules)
 
     foreach ($module in $Modules) {
-        $excluded = @($script:CollectionMapSizeExclusions | Where-Object {
+        $excluded = @(($script:CollectionMapSizeExclusions + $script:CollectionDuplicateInventoryExclusions) | Where-Object {
             $_.Project -eq $module.Project -and $_.Frameworks -contains $module.Framework
         }).Count -gt 0
         if ($excluded) {

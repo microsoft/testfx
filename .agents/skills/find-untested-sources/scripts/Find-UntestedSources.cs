@@ -1,4 +1,7 @@
-﻿#:package Microsoft.CodeAnalysis.CSharp@4.14.0
+﻿#!/usr/bin/env dotnet
+#:package Microsoft.CodeAnalysis.CSharp@4.14.0
+#:include Find-UntestedSources.Discovery.cs
+#:include Find-UntestedSources.Analysis.cs
 
 // Find-UntestedSources.cs
 //
@@ -25,6 +28,11 @@
 //
 // Output: JSON to stdout. Diagnostics to stderr.
 //
+// Layout: this entry point holds the pipeline. #:include pulls in
+// Find-UntestedSources.Discovery.cs (steps 1-2 and test-project mapping) and
+// Find-UntestedSources.Analysis.cs (steps 3-4), which requires .NET SDK
+// 10.0.300 or later.
+//
 // Usage:
 //   dotnet run Find-UntestedSources.cs -- <repo-root> [--top N]
 //
@@ -38,9 +46,6 @@
 
 using System.Collections.Concurrent;
 using System.Text.Json;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 if (args.Length < 1)
 {
@@ -132,37 +137,7 @@ var declsByShort = new ConcurrentDictionary<string, List<Decl>>(StringComparer.O
 var declsByFile = new ConcurrentDictionary<string, int>(StringComparer.Ordinal);
 
 var swIndex = System.Diagnostics.Stopwatch.StartNew();
-Parallel.ForEach(sourceFiles, file =>
-{
-    string text;
-    try { text = File.ReadAllText(file); }
-    catch { return; }
-    var tree = CSharpSyntaxTree.ParseText(text);
-    var rootNode = tree.GetRoot();
-    int count = 0;
-    foreach (var node in rootNode.DescendantNodes())
-    {
-        string? name = node switch
-        {
-            BaseTypeDeclarationSyntax t => t.Identifier.ValueText,
-            DelegateDeclarationSyntax d => d.Identifier.ValueText,
-            _ => null,
-        };
-        if (name is null || name.Length == 0)
-        {
-            continue;
-        }
-        var ns = GetNamespaceFor(node);
-        var decl = new Decl(name, ns, file);
-        var list = declsByShort.GetOrAdd(name, _ => new List<Decl>());
-        lock (list)
-        {
-            list.Add(decl);
-        }
-        count++;
-    }
-    declsByFile[file] = count;
-});
+Parallel.ForEach(sourceFiles, file => IndexSourceFile(file, declsByShort, declsByFile));
 swIndex.Stop();
 Log($"Indexed {sourceFiles.Count} source files in {swIndex.ElapsedMilliseconds} ms ({declsByShort.Count} distinct short names)");
 
@@ -174,77 +149,7 @@ foreach (var s in sourceFiles)
 }
 
 var swScan = System.Diagnostics.Stopwatch.StartNew();
-Parallel.ForEach(testFiles, file =>
-{
-    string text;
-    try { text = File.ReadAllText(file); }
-    catch { return; }
-    var tree = CSharpSyntaxTree.ParseText(text);
-    var rootNode = tree.GetRoot();
-
-    var usings = new HashSet<string>(StringComparer.Ordinal);
-    foreach (var u in rootNode.DescendantNodes().OfType<UsingDirectiveSyntax>())
-    {
-        var nm = u.Name?.ToString();
-        if (!string.IsNullOrEmpty(nm))
-        {
-            usings.Add(nm);
-        }
-    }
-    var localNs = rootNode.DescendantNodes().OfType<BaseNamespaceDeclarationSyntax>()
-        .FirstOrDefault()?.Name.ToString() ?? "";
-
-    var ids = new HashSet<string>(StringComparer.Ordinal);
-    foreach (var tok in rootNode.DescendantTokens())
-    {
-        if (tok.IsKind(SyntaxKind.IdentifierToken))
-        {
-            ids.Add(tok.ValueText);
-        }
-    }
-
-    var refs = new HashSet<string>(StringComparer.Ordinal);
-    foreach (var id in ids)
-    {
-        if (!declsByShort.TryGetValue(id, out var decls))
-        {
-            continue;
-        }
-        List<Decl>? preferred = null;
-        foreach (var d in decls)
-        {
-            // Declarations in the global namespace are visible without a
-            // using directive, so accept them unconditionally. (Skipping
-            // them previously meant types declared without a namespace were
-            // never attributed to any test file.)
-            if (d.Namespace.Length == 0
-                || usings.Contains(d.Namespace)
-                || d.Namespace == localNs
-                || (localNs.Length > 0 && localNs.StartsWith(d.Namespace + ".", StringComparison.Ordinal))
-                || IsUsingPrefix(usings, d.Namespace))
-            {
-                (preferred ??= new List<Decl>()).Add(d);
-            }
-        }
-        // Strict: skip identifiers whose declarations don't match any namespace
-        // visible to this test file. Avoids the noise where a common identifier
-        // (e.g., a type name shared across unrelated projects) gets attributed
-        // to every file declaring something with the same short name.
-        if (preferred is null)
-        {
-            continue;
-        }
-        foreach (var d in preferred)
-        {
-            refs.Add(d.File);
-        }
-    }
-
-    foreach (var src in refs)
-    {
-        sourceToTests[src][file] = 0;
-    }
-});
+Parallel.ForEach(testFiles, file => ScanTestFile(file, declsByShort, sourceToTests));
 swScan.Stop();
 Log($"Scanned {testFiles.Count} test files in {swScan.ElapsedMilliseconds} ms");
 
@@ -328,174 +233,8 @@ Log($"Total time: {swTotal.ElapsedMilliseconds} ms");
 return 0;
 
 // ============================================================================
-// Helpers
+// Local helpers (discovery and analysis helpers live in the included files)
 // ============================================================================
-
-static IEnumerable<string> EnumerateCsFiles(string root)
-{
-    var stack = new Stack<string>();
-    stack.Push(root);
-    while (stack.Count > 0)
-    {
-        var dir = stack.Pop();
-        IEnumerable<string> subdirs;
-        try { subdirs = Directory.EnumerateDirectories(dir); }
-        catch { continue; }
-        foreach (var sub in subdirs)
-        {
-            var name = Path.GetFileName(sub);
-            if (name.Length == 0)
-            {
-                continue;
-            }
-            if (string.Equals(name, "bin", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(name, "obj", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(name, "node_modules", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(name, ".git", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(name, ".vs", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(name, "packages", StringComparison.OrdinalIgnoreCase)
-                || name.StartsWith(".", StringComparison.Ordinal))
-            {
-                continue;
-            }
-            stack.Push(sub);
-        }
-        IEnumerable<string> files;
-        try { files = Directory.EnumerateFiles(dir, "*.cs"); }
-        catch { continue; }
-        foreach (var f in files)
-        {
-            if (IsSkippedFile(f))
-            {
-                continue;
-            }
-            yield return f;
-        }
-    }
-}
-
-static bool IsSkippedFile(string path)
-{
-    string[] skippedSuffixes =
-    {
-        ".g.cs",
-        ".Designer.cs",
-        ".AssemblyInfo.cs",
-        ".AssemblyAttributes.cs",
-        ".GlobalUsings.g.cs",
-    };
-    foreach (var suffix in skippedSuffixes)
-    {
-        if (path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
-static bool ClassifyProjectAsTest(string csproj)
-{
-    var name = Path.GetFileNameWithoutExtension(csproj);
-    string[] testSuffixes = { ".Tests", ".Test", ".UnitTests", ".IntegrationTests", ".E2E", ".EndToEnd", ".Spec", ".Specs" };
-    foreach (var suf in testSuffixes)
-    {
-        if (name.EndsWith(suf, StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-    }
-    try
-    {
-        var content = File.ReadAllText(csproj);
-        if (content.Contains("Microsoft.NET.Test.Sdk", StringComparison.OrdinalIgnoreCase)) { return true; }
-        if (content.Contains("MSTest.Sdk", StringComparison.OrdinalIgnoreCase)) { return true; }
-        if (content.Contains("Microsoft.Testing.Platform", StringComparison.OrdinalIgnoreCase)) { return true; }
-        if (content.Contains("<IsTestProject>true</IsTestProject>", StringComparison.OrdinalIgnoreCase)) { return true; }
-        if (content.Contains("xunit", StringComparison.OrdinalIgnoreCase)) { return true; }
-        if (content.Contains("NUnit", StringComparison.OrdinalIgnoreCase)) { return true; }
-        if (content.Contains("TUnit", StringComparison.OrdinalIgnoreCase)) { return true; }
-    }
-    catch
-    {
-    }
-    return false;
-}
-
-static string GetNamespaceFor(SyntaxNode node)
-{
-    // Walk all enclosing namespace declarations and join from outermost to
-    // innermost so nested blocks (namespace A { namespace B { ... } }) yield
-    // "A.B" rather than just "B".
-    List<string>? parts = null;
-    foreach (var ns in node.Ancestors().OfType<BaseNamespaceDeclarationSyntax>())
-    {
-        (parts ??= new List<string>()).Add(ns.Name.ToString());
-    }
-    if (parts is null)
-    {
-        return "";
-    }
-    parts.Reverse();
-    return string.Join(".", parts);
-}
-
-static bool IsUsingPrefix(HashSet<string> usings, string ns)
-{
-    if (ns.Length == 0)
-    {
-        return false;
-    }
-    foreach (var u in usings)
-    {
-        if (ns.StartsWith(u + ".", StringComparison.Ordinal))
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
-static Dictionary<string, string> BuildProductionToTestProjectMap(string root)
-{
-    var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-    List<string> allCsproj;
-    try
-    {
-        allCsproj = Directory.EnumerateFiles(root, "*.csproj", SearchOption.AllDirectories).ToList();
-    }
-    catch
-    {
-        return map;
-    }
-    // Sort so the deterministic "first write wins" rule below selects the
-    // same test project across runs/machines regardless of filesystem
-    // enumeration order.
-    allCsproj.Sort(StringComparer.Ordinal);
-    foreach (var testProj in allCsproj)
-    {
-        if (!ClassifyProjectAsTest(testProj))
-        {
-            continue;
-        }
-        string content;
-        try { content = File.ReadAllText(testProj); }
-        catch { continue; }
-        var testDir = Path.GetDirectoryName(testProj)!;
-        var matches = System.Text.RegularExpressions.Regex.Matches(content,
-            @"<ProjectReference\s+Include=""([^""]+)""");
-        foreach (System.Text.RegularExpressions.Match m in matches)
-        {
-            var rel = m.Groups[1].Value.Replace('\\', Path.DirectorySeparatorChar);
-            var abs = Path.GetFullPath(Path.Combine(testDir, rel));
-            if (File.Exists(abs) && !map.ContainsKey(abs))
-            {
-                map[abs] = testProj;
-            }
-        }
-    }
-    return map;
-}
 
 static string ToRel(string root, string path)
 {
@@ -504,5 +243,3 @@ static string ToRel(string root, string path)
 }
 
 static void Log(string msg) => Console.Error.WriteLine($"[find-untested-sources] {msg}");
-
-internal readonly record struct Decl(string ShortName, string Namespace, string File);

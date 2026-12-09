@@ -1,5 +1,14 @@
 # Affected-test selection rollout
 
+## Duplicate NUnit inventory (2026-12-07)
+
+The `net10.0` NUnit playground deliberately contains two cases with the same
+UID. Collection in [build 1710955](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1710955)
+rejected that inventory and aborted the remaining modules. The collection pool
+therefore excludes only that module and TFM; without its map, selection falls back
+to running its full suite. This preserves the duplicate-case playground until
+the collector supports it.
+
 ## Oversized-map collection partially re-enabled (2026-12-01)
 
 Only the measured `net10.0` `MSTestAdapter.PlatformServices.UnitTests` map is

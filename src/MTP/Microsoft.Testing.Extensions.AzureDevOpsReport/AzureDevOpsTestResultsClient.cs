@@ -117,13 +117,10 @@ internal sealed partial class AzureDevOpsTestResultsClient : IAzureDevOpsTestRes
 
         // Do not throw for an unexpected 2xx content type: Azure DevOps may have accepted this
         // non-idempotent POST, and retrying it could create duplicate result rows.
-        using var requestTimeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        requestTimeoutSource.CancelAfter(RequestTimeout);
-        using HttpResponseMessage response = await SendCoreAsync(request, requestTimeoutSource.Token, cancellationToken, AttemptTimeout, throwOnUnexpectedContentType: false).ConfigureAwait(false);
-
-        // From this point on the AzDO server has accepted the results. Failing to parse the response
-        // must not cause the caller to retry the publish (that would duplicate result rows).
-        return await TryReadAndParsePublishedResultsAsync(response, requestTimeoutSource.Token, cancellationToken, results, validateAutomatedTestName: true).ConfigureAwait(false);
+        // Once accepted, failing to parse the response must not cause the caller to retry.
+        return await SendWithRequestTimeoutAsync(request, cancellationToken, RequestTimeout, AttemptTimeout,
+            (response, token) => TryReadAndParsePublishedResultsAsync(response, token, cancellationToken, results, validateAutomatedTestName: true),
+            throwOnUnexpectedContentType: false).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -144,11 +141,8 @@ internal sealed partial class AzureDevOpsTestResultsClient : IAzureDevOpsTestRes
             results,
             UpdateJsonSerializerOptions);
 
-        using var requestTimeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        requestTimeoutSource.CancelAfter(RequestTimeout);
-        using HttpResponseMessage response = await SendCoreAsync(request, requestTimeoutSource.Token, cancellationToken, AttemptTimeout).ConfigureAwait(false);
-
-        return await TryReadAndParsePublishedResultsAsync(response, requestTimeoutSource.Token, cancellationToken, results, validateAutomatedTestName: false).ConfigureAwait(false);
+        return await SendWithRequestTimeoutAsync(request, cancellationToken, RequestTimeout, AttemptTimeout,
+            (response, token) => TryReadAndParsePublishedResultsAsync(response, token, cancellationToken, results, validateAutomatedTestName: false)).ConfigureAwait(false);
     }
 
     public async Task UpdateTestResultMetadataAsync(AzureDevOpsPublishConfiguration configuration, int runId, IReadOnlyDictionary<int, string> metadata, CancellationToken cancellationToken)

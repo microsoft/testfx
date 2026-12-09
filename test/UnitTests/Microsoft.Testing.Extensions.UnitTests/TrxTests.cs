@@ -1186,9 +1186,9 @@ public class TrxTests
 
         XNamespace ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
         XElement output = memoryStream.TrxContent!.Descendants(ns + "UnitTestResult").Single().Element(ns + "Output")!;
-        Assert.AreEqual("out 1\nout 2", output.Element(ns + "StdOut")!.Value.ReplaceLineEndings("\n"));
-        Assert.AreEqual("err 1\nerr 2", output.Element(ns + "StdErr")!.Value.ReplaceLineEndings("\n"));
-        Assert.AreEqual("trace 1\ntrace 2", output.Element(ns + "DebugTrace")!.Value.ReplaceLineEndings("\n"));
+        Assert.AreEqual("out 1\nout 2", output.Element(ns + "StdOut")!.Value.Replace("\r\n", "\n").Replace('\r', '\n'));
+        Assert.AreEqual("err 1\nerr 2", output.Element(ns + "StdErr")!.Value.Replace("\r\n", "\n").Replace('\r', '\n'));
+        Assert.AreEqual("trace 1\ntrace 2", output.Element(ns + "DebugTrace")!.Value.Replace("\r\n", "\n").Replace('\r', '\n'));
     }
 
     [TestMethod]

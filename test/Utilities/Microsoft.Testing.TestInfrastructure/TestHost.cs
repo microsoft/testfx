@@ -41,7 +41,8 @@ public sealed class TestHost
         bool disableAzureDevOpsOutput = true,
         CancellationToken cancellationToken = default,
         string? toolName = null,
-        bool useDefaultAnsiOption = true)
+        bool useDefaultAnsiOption = true,
+        bool useDefaultProgressOption = true)
     {
         await s_maxOutstandingExecutions_semaphore.WaitAsync(cancellationToken);
         try
@@ -89,14 +90,15 @@ public sealed class TestHost
 
             string finalArguments = command ?? string.Empty;
             string defaultAnsiOption = useDefaultAnsiOption ? "--ansi off " : string.Empty;
+            string defaultProgressOption = useDefaultProgressOption ? "--progress off " : string.Empty;
 
             CommandLine commandLine = new();
             // Disable ANSI rendering so tests have easier time parsing the output.
             // Disable progress so tests don't mix progress with overall progress, and with test process output.
             int exitCode = await commandLine.RunAsyncAndReturnExitCodeAsync(
                 toolName is null
-                    ? $"{FullName} {defaultAnsiOption}--progress off {finalArguments}"
-                    : $"{FullName} {toolName} {defaultAnsiOption}--progress off {finalArguments}",
+                    ? $"{FullName} {defaultAnsiOption}{defaultProgressOption}{finalArguments}"
+                    : $"{FullName} {toolName} {defaultAnsiOption}{defaultProgressOption}{finalArguments}",
                 environmentVariables: environmentVariables,
                 workingDirectory: null,
                 cleanDefaultEnvironmentVariableIfCustomAreProvided: true,

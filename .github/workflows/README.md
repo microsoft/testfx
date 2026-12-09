@@ -99,7 +99,7 @@ collaborator/context mentions, and keeps the bot-mention cap at 10. This preserv
 live inline work requests without allowing arbitrary notifications.
 The existing `address-review` workflow requires changes_requested and does not
 consume these advisory reviews. For an authorized audit-and-fix task,
-test-engineer owns investigation, correction, and verification through a final
+the invoking agent owns investigation, correction, and verification through a final
 disposition for each item. The managed auditor receives the same adapter through
 repository instructions; upstream skill and agent files remain unchanged.
 
