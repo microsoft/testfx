@@ -200,14 +200,17 @@ public sealed class ReviewAlwaysTrueAssertConditionAnalyzer : DiagnosticAnalyzer
     // Detects assertions comparing a literal with a const field from another assembly, in either argument order,
     // such as Assert.AreEqual(12, Protocol.HeaderVersion), which can pin the dependency's contract.
     private static bool IsReferencedConstantContractAssertion(IInvocationOperation operation, IAssemblySymbol currentAssembly)
+        => IsSymmetricAssertionPair(operation, IsContractLiteral, argument => IsReferencedConstant(argument, currentAssembly));
+
+    private static bool IsSymmetricAssertionPair(IInvocationOperation operation, Func<IOperation, bool> first, Func<IOperation, bool> second)
     {
         IOperation? expectedArgument = operation.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == AssertConditionAnalyzerHelper.ExpectedParameterName)?.Value;
         IOperation? actualArgument = operation.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == AssertConditionAnalyzerHelper.ActualParameterName)?.Value;
 
         return expectedArgument is not null
             && actualArgument is not null
-            && ((IsContractLiteral(expectedArgument) && IsReferencedConstant(actualArgument, currentAssembly))
-                || (IsReferencedConstant(expectedArgument, currentAssembly) && IsContractLiteral(actualArgument)));
+            && ((first(expectedArgument) && second(actualArgument))
+                || (second(expectedArgument) && first(actualArgument)));
     }
 
     private static bool IsContractLiteral(IOperation operation)
@@ -233,15 +236,7 @@ public sealed class ReviewAlwaysTrueAssertConditionAnalyzer : DiagnosticAnalyzer
         };
 
     private static bool IsEnumUnderlyingValueContractAssertion(IInvocationOperation operation)
-    {
-        IOperation? expectedArgument = operation.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == AssertConditionAnalyzerHelper.ExpectedParameterName)?.Value;
-        IOperation? actualArgument = operation.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == AssertConditionAnalyzerHelper.ActualParameterName)?.Value;
-
-        return expectedArgument is not null
-            && actualArgument is not null
-            && ((IsNumericLiteral(expectedArgument) && IsEnumMemberConvertedToUnderlyingType(actualArgument))
-                || (IsEnumMemberConvertedToUnderlyingType(expectedArgument) && IsNumericLiteral(actualArgument)));
-    }
+        => IsSymmetricAssertionPair(operation, IsNumericLiteral, IsEnumMemberConvertedToUnderlyingType);
 
     private static bool IsNumericLiteral(IOperation operation)
         => WalkDownImplicitConversionsAndParentheses(operation) switch

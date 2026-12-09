@@ -25,6 +25,83 @@ public sealed class InvokeTestingPlatformTaskTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    [DataRow(true, DisplayName = "Captured output stays out of live sinks")]
+    [DataRow(false, DisplayName = "Live output uses the appropriate sink")]
+    [ResourceLock(WellKnownResources.Console)]
+    public void Execute_CaptureOutputRoutesLiveLinesAndPersistsCompleteLog(bool captureOutput)
+    {
+        using AppHostTaskFixture fixture = new();
+        StubFileSystem fileSystem = new();
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, fileSystem);
+        task.TestingPlatformCaptureOutput = new TaskItem(captureOutput.ToString(CultureInfo.InvariantCulture));
+        string[] lines =
+        [
+            "ordinary 'quoted' & <tag>",
+            "##[group]wire <&>",
+            "##vso[task.logissue type=warning]wire",
+            "##[endgroup]",
+        ];
+        List<BuildMessageEventArgs> messages = [];
+        List<BuildErrorEventArgs> errors = [];
+        var engine = new Mock<IBuildEngine>();
+        engine.Setup(value => value.LogMessageEvent(It.IsAny<BuildMessageEventArgs>())).Callback<BuildMessageEventArgs>(messages.Add);
+        engine.Setup(value => value.LogErrorEvent(It.IsAny<BuildErrorEventArgs>())).Callback<BuildErrorEventArgs>(errors.Add);
+        task.BuildEngine = engine.Object;
+        task.OnSimulatedLaunch = current =>
+        {
+            foreach (string line in lines)
+            {
+                current.InvokeLogEventsFromTextOutput(line);
+            }
+
+            current.DeliverRequest(new ModuleInfoRequest("framework", "x64", "results"));
+            current.DeliverRequest(new RunSummaryInfoRequest(1, 0, 1, 0, "1s", AllowSkipped: true));
+        };
+        TextWriter originalOut = Console.Out;
+        using StringWriter stdout = new();
+        Console.SetOut(stdout);
+        try
+        {
+            Assert.IsTrue(task.Execute());
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+        }
+
+        Assert.IsEmpty(errors);
+        Assert.AreSequenceEqual(
+            captureOutput ? [] : [(MessageImportance.High, "simulated output"), (MessageImportance.High, lines[0])],
+            messages.Where(message => message.Message == "simulated output" || lines.Contains(message.Message))
+                .Select(message => (message.Importance, message.Message)));
+        Assert.AreEqual(
+            captureOutput
+                ? string.Empty
+                : """
+                ##[group]wire <&>
+                ##vso[task.logissue type=warning]wire
+                ##[endgroup]
+
+                """.ReplaceLineEndings(),
+            stdout.ToString().ReplaceLineEndings());
+        const string ExpectedLog = """
+            simulated output
+            ordinary 'quoted' & <tag>
+            ##[group]wire <&>
+            ##vso[task.logissue type=warning]wire
+            ##[endgroup]
+
+            === COMMAND LINE ===
+            simulated command
+
+
+            """;
+        MemoryStream log = fileSystem.CreatedFiles[Assert.ContainsSingle(fileSystem.CreatedFiles.Keys)];
+        Assert.AreEqual(ExpectedLog.ReplaceLineEndings(), Encoding.Unicode.GetString(log.ToArray()).TrimStart('\uFEFF').ReplaceLineEndings());
+        Assert.IsFalse(log.CanWrite);
+    }
+
+    [TestMethod]
     public async System.Threading.Tasks.Task ProcessStarted_ReceivesSerializedHandshakeAndSummary_ThenStopsCleanly()
     {
         using AppHostTaskFixture fixture = new();
@@ -938,6 +1015,36 @@ public sealed class InvokeTestingPlatformTaskTests
         Assert.AreEqual("framework.exe", task.GetToolName());
         Assert.AreEqual("framework.exe", task.GetFullToolPath());
         Assert.DoesNotContain("exec", task.GetGeneratedCommandLine());
+    }
+
+    [TestMethod]
+    [OSCondition(OperatingSystems.Windows)]
+    public void ToolResolution_FrameworkIgnoresExistingAppHostInputs()
+    {
+        using AppHostTaskFixture fixture = new();
+        using TestableInvokeTestingPlatformTask task = fixture.CreateTask();
+        task.TargetFrameworkIdentifier = new TaskItem(".NETFramework");
+        string target = Path.Join(fixture.DotnetRoot, "framework tests.exe");
+        task.TargetPath = new TaskItem(target);
+
+        Assert.AreEqual("framework tests.exe", task.GetToolName());
+        Assert.AreEqual(target, task.GetFullToolPath());
+        Assert.AreEqual($"--internal-msbuild-node {task.GetPipeName()}", task.GetGeneratedCommandLine());
+    }
+
+    [TestMethod]
+    [OSCondition(OperatingSystems.Windows)]
+    public void GenerateCommandLineCommands_FrameworkExecutableNamedDotnetDoesNotUseExec()
+    {
+        using AppHostTaskFixture fixture = new();
+        using TestableInvokeTestingPlatformTask task = fixture.CreateTask();
+        task.TargetFrameworkIdentifier = new TaskItem(".NETFramework");
+        string target = Path.Join(fixture.DotnetRoot, "dotnet.exe");
+        task.TargetPath = new TaskItem(target);
+
+        Assert.AreEqual("dotnet.exe", task.GetToolName());
+        Assert.AreEqual(target, task.GetFullToolPath());
+        Assert.AreEqual($"--internal-msbuild-node {task.GetPipeName()}", task.GetGeneratedCommandLine());
     }
 
     [TestMethod]

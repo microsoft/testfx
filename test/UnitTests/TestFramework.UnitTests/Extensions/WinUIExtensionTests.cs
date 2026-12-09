@@ -20,7 +20,9 @@ namespace Microsoft.VisualStudio.TestPlatform.TestFramework.UnitTests.Extensions
 
 public sealed class WinUIExtensionTests : TestContainer
 {
+#if !MUTATION_TESTING
     private const string ChildModeVariable = "TESTFX_EXTENSIONS_NATIVE_STARTUP_CHILD";
+#endif
     private static readonly TimeSpan RendezvousLimit = TimeSpan.FromSeconds(30);
 
     public void TargetAttributeValidatesAndPreservesApplicationType()
@@ -82,6 +84,9 @@ public sealed class WinUIExtensionTests : TestContainer
         duringPoll.Task.GetAwaiter().GetResult().Should().Be(29);
     }
 
+#if !MUTATION_TESTING
+    // Stryker launches the test host through 'dotnet <dll>', which bypasses the apphost manifest that
+    // registers the self-contained Windows App SDK WinRT classes, so activation-dependent tests cannot run.
     public async Task DispatcherLookupPreservesExplicitPrecedenceAndCachedFailure()
     {
         const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
@@ -358,5 +363,6 @@ public sealed class WinUIExtensionTests : TestContainer
     {
         public ThrowingApplication() => throw new InvalidOperationException("application constructor failure");
     }
+#endif
 }
 #endif

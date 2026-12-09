@@ -111,6 +111,14 @@ public sealed class TestApplicationCreationTests
     }
 
     [TestMethod]
+    public async Task BuildAsync_ProgramStatusHostKeepsServiceProviderAccessibleWithExternalCancellation()
+    {
+        SystemWrappersTests.ChildResult child = await SystemWrappersTests.RunChildAsync("builder-mode-external-cancel-service-provider");
+        Assert.AreEqual(0, child.ExitCode, child.Error);
+        Assert.Contains("service-provider:available", ReadRecords(child.Output));
+    }
+
+    [TestMethod]
     public async Task RunAsync_ExternalCancellationReachesLifetimeAndPreservesAbortedVerdict()
     {
         SystemWrappersTests.ChildResult child = await SystemWrappersTests.RunChildAsync("builder-mode-external-cancel");
@@ -358,6 +366,11 @@ public sealed class TestApplicationCreationTests
             args.AddRange(["--timeout", "1h"]);
         }
 
+        if (mode == "external-cancel-service-provider")
+        {
+            args.AddRange(["--ansi", "on"]);
+        }
+
         if (mode is "server-build" or "server-help" or "server-info")
         {
             args.AddRange(["--server", "jsonrpc", "--client-port", "1"]);
@@ -365,7 +378,11 @@ public sealed class TestApplicationCreationTests
 
         args.AddRange(extraArguments ?? []);
         using CancellationTokenSource external = new();
-        TestApplicationOptions options = new() { EnableTelemetry = false, CancellationToken = mode == "external-cancel" ? external.Token : default };
+        TestApplicationOptions options = new()
+        {
+            EnableTelemetry = false,
+            CancellationToken = mode is "external-cancel" or "external-cancel-service-provider" ? external.Token : default,
+        };
         options.Configuration.ConfigurationSources.RegisterEnvironmentVariablesConfigurationSource = false;
         ITestApplicationBuilder builder = await TestApplication.CreateBuilderAsync([.. args], options);
 
@@ -432,6 +449,12 @@ public sealed class TestApplicationCreationTests
         ((TestApplicationBuilder)builder).Tools.AddTool(_ => tool.Object);
         configureBuilder?.Invoke(builder);
         using ITestApplication application = await builder.BuildAsync();
+        if (mode == "external-cancel-service-provider")
+        {
+            _ = ((TestApplication)application).ServiceProvider;
+            record("service-provider:available");
+        }
+
         // Routed hosts also reuse this mode; inspect only the standalone CommonHost-backed probe.
         if (mode == "server-build" && extraArguments is null && configureBuilder is null)
         {
@@ -441,7 +464,7 @@ public sealed class TestApplicationCreationTests
             record("server-protocol:" + Assert.ContainsSingle(protocols));
         }
 
-        int result = mode is "server-build" or "build-only" ? 0 : await application.RunAsync();
+        int result = mode is "server-build" or "build-only" or "external-cancel-service-provider" ? 0 : await application.RunAsync();
         record("result:" + result.ToString(CultureInfo.InvariantCulture));
         record("framework-created:" + created.ToString(CultureInfo.InvariantCulture));
         record("capability-initialized:" + initialized.ToString(CultureInfo.InvariantCulture));

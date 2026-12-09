@@ -64,6 +64,14 @@ internal static class Program
                     [Ignore("https://github.com/microsoft/testfx/issues/456")]
                     public void TestTwo() { }
                 }
+
+                public static class Extensions
+                {
+                    extension(Assert)
+                    {
+                        public static void Check() { }
+                    }
+                }
                 """, new UTF8Encoding(true));
             RunGit(root, "init", "-q");
             RunGit(root, "add", "Sample.cs");
@@ -91,6 +99,11 @@ internal static class Program
         }
         finally
         {
+            foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+            {
+                File.SetAttributes(file, FileAttributes.Normal);
+            }
+
             Directory.Delete(root, recursive: true);
         }
     }

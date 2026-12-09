@@ -20,7 +20,7 @@ imports:
   - shared/review-shared.md
 
 # Broad PRs can require several risk-scope agents, validators, and specialist
-# reviews on claude-opus-4.6, so retain headroom above the default budget.
+# reviews, so retain headroom above the default budget.
 max-ai-credits: 2000
 
 safe-outputs:

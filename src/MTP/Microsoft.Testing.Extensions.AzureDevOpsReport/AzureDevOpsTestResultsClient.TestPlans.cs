@@ -153,28 +153,26 @@ internal sealed partial class AzureDevOpsTestResultsClient : IAzureDevOpsTestPla
                 : new Uri($"{firstPageUri.AbsoluteUri}&continuationToken={Uri.EscapeDataString(continuationToken)}", UriKind.Absolute);
 
             using HttpRequestMessage request = CreateRequest(HttpMethod.Get, pageUri, configuration.AccessToken);
-            using var requestTimeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            requestTimeoutSource.CancelAfter(RequestTimeout);
-            using HttpResponseMessage response = await SendCoreAsync(request, requestTimeoutSource.Token, cancellationToken, AttemptTimeout).ConfigureAwait(false);
-            string payload = await ReadAsStringAsync(response.Content, requestTimeoutSource.Token).ConfigureAwait(false);
-
-            using (JsonDocument document = ParseDocument(payload))
+            continuationToken = await SendWithRequestTimeoutAsync(request, cancellationToken, RequestTimeout, AttemptTimeout, async (response, token) =>
             {
-                foreach (JsonElement value in GetRequiredProperty(document.RootElement, "value").EnumerateArray())
+                string payload = await ReadAsStringAsync(response.Content, token).ConfigureAwait(false);
+                using (JsonDocument document = ParseDocument(payload))
                 {
-                    values.Add(value.Clone());
+                    foreach (JsonElement value in GetRequiredProperty(document.RootElement, "value").EnumerateArray())
+                    {
+                        values.Add(value.Clone());
+                    }
                 }
-            }
 
-            continuationToken = response.Headers.TryGetValues(ContinuationTokenHeaderName, out IEnumerable<string>? tokens)
-                ? tokens.FirstOrDefault(static token => !RoslynString.IsNullOrWhiteSpace(token))
-                : null;
+                string? nextToken = response.Headers.TryGetValues(ContinuationTokenHeaderName, out IEnumerable<string>? tokens)
+                    ? tokens.FirstOrDefault(static value => !RoslynString.IsNullOrWhiteSpace(value))
+                    : null;
 
-            // A server that keeps returning the same token would otherwise make the selection loop forever.
-            if (continuationToken is not null && !seenTokens.Add(continuationToken))
-            {
-                throw new InvalidOperationException(AzureDevOpsResources.AzureDevOpsTestPlanRepeatedContinuationToken);
-            }
+                // A server that keeps returning the same token would otherwise make the selection loop forever.
+                return nextToken is not null && !seenTokens.Add(nextToken)
+                    ? throw new InvalidOperationException(AzureDevOpsResources.AzureDevOpsTestPlanRepeatedContinuationToken)
+                    : nextToken;
+            }).ConfigureAwait(false);
         }
         while (continuationToken is not null);
 
@@ -182,12 +180,8 @@ internal sealed partial class AzureDevOpsTestResultsClient : IAzureDevOpsTestPla
     }
 
     private async Task<JsonDocument> SendForDocumentAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-    {
-        using var requestTimeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        requestTimeoutSource.CancelAfter(RequestTimeout);
-        using HttpResponseMessage response = await SendCoreAsync(request, requestTimeoutSource.Token, cancellationToken, AttemptTimeout).ConfigureAwait(false);
-        return ParseDocument(await ReadAsStringAsync(response.Content, requestTimeoutSource.Token).ConfigureAwait(false));
-    }
+        => await SendWithRequestTimeoutAsync(request, cancellationToken, RequestTimeout, AttemptTimeout, async (response, token) =>
+            ParseDocument(await ReadAsStringAsync(response.Content, token).ConfigureAwait(false))).ConfigureAwait(false);
 
     private static JsonDocument ParseDocument(string payload)
     {

@@ -95,15 +95,9 @@ internal sealed partial class CrashDumpProcessLifetimeHandler
             bool matchedCrashReportFile = false;
             if (generateCrashReport && Directory.Exists(dumpDirectory))
             {
-                foreach (string crashReportFile in Directory.EnumerateFiles(dumpDirectory, CrashReportFileSearchPattern))
+                foreach (string crashReportFile in GetCrashReportFiles(dumpDirectory))
                 {
                     string crashReportFileName = Path.GetFileName(crashReportFile);
-                    if (!crashReportFileName.EndsWith(CrashReportFileExtension, StringComparison.OrdinalIgnoreCase))
-                    {
-                        // Stryker disable once Statement: The '*.crashreport.json' search pattern already restricts enumeration to files with this suffix.
-                        continue;
-                    }
-
                     crashReportFiles ??= [];
                     crashReportFiles.Add(crashReportFile);
 
@@ -170,7 +164,7 @@ internal sealed partial class CrashDumpProcessLifetimeHandler
                 }
 
                 // Stryker disable once Boolean: Capturing the current context does not change artifact publication.
-                await PublishArtifactAsync(dumpFile, CrashDumpResources.CrashDumpArtifactDisplayName, CrashDumpResources.CrashDumpArtifactDescription).ConfigureAwait(false);
+                await PublishDumpArtifactAsync(dumpFile).ConfigureAwait(false);
                 publishedAny = true;
                 testhostProduced |= testhostDumpRegex.IsMatch(dumpFileNameOnDisk);
             }
@@ -197,7 +191,7 @@ internal sealed partial class CrashDumpProcessLifetimeHandler
                 if (!_preExistingDumpFiles.Contains(dumpFile))
                 {
                     // Stryker disable once Boolean: Capturing the current context does not change artifact publication.
-                    await PublishArtifactAsync(dumpFile, CrashDumpResources.CrashDumpArtifactDisplayName, CrashDumpResources.CrashDumpArtifactDescription).ConfigureAwait(false);
+                    await PublishDumpArtifactAsync(dumpFile).ConfigureAwait(false);
                 }
             }
         }
@@ -212,34 +206,39 @@ internal sealed partial class CrashDumpProcessLifetimeHandler
             if (expectedCrashReportFileExists)
             {
                 // Stryker disable once Boolean: Capturing the current context does not change artifact publication.
-                await PublishArtifactAsync(expectedCrashReportFile, CrashDumpResources.CrashReportArtifactDisplayName, CrashDumpResources.CrashReportArtifactDescription).ConfigureAwait(false);
+                await PublishCrashReportArtifactAsync(expectedCrashReportFile).ConfigureAwait(false);
                 return;
             }
 
-            if (matchedCrashReportFile)
+            if (!matchedCrashReportFile)
             {
-                foreach (string crashReportFile in crashReportFiles!)
-                {
-                    // Stryker disable once Boolean: Capturing the current context does not change artifact publication.
-                    await PublishArtifactAsync(crashReportFile, CrashDumpResources.CrashReportArtifactDisplayName, CrashDumpResources.CrashReportArtifactDescription).ConfigureAwait(false);
-                }
+                // Stryker disable once Boolean: Capturing the current context does not change the displayed diagnostic.
+                await _outputDisplay.DisplayAsync(
+                    _owner,
+                    new ErrorMessageOutputDeviceData(string.Format(CultureInfo.InvariantCulture, CrashDumpResources.CannotFindExpectedCrashReportFile, expectedCrashReportFile, CrashReportFileSearchPattern)),
+                    cancellationToken).ConfigureAwait(false);
 
-                return;
+                // Preserve the fallback's eager snapshot before publishing any reports.
+                crashReportFiles = GetCrashReportFiles(Path.GetDirectoryName(expectedCrashReportFile)!).ToList();
             }
 
-            // Stryker disable once Boolean: Capturing the current context does not change the displayed diagnostic.
-            await _outputDisplay.DisplayAsync(
-                _owner,
-                new ErrorMessageOutputDeviceData(string.Format(CultureInfo.InvariantCulture, CrashDumpResources.CannotFindExpectedCrashReportFile, expectedCrashReportFile, CrashReportFileSearchPattern)),
-                cancellationToken).ConfigureAwait(false);
-
-            foreach (string crashReportFile in Directory.GetFiles(Path.GetDirectoryName(expectedCrashReportFile)!, CrashReportFileSearchPattern)
-                .Where(static f => f.EndsWith(CrashReportFileExtension, StringComparison.OrdinalIgnoreCase)))
+            foreach (string crashReportFile in crashReportFiles!)
             {
                 // Stryker disable once Boolean: Capturing the current context does not change artifact publication.
-                await PublishArtifactAsync(crashReportFile, CrashDumpResources.CrashReportArtifactDisplayName, CrashDumpResources.CrashReportArtifactDescription).ConfigureAwait(false);
+                await PublishCrashReportArtifactAsync(crashReportFile).ConfigureAwait(false);
             }
         }
+
+        private static IEnumerable<string> GetCrashReportFiles(string dumpDirectory)
+            => Directory.EnumerateFiles(dumpDirectory, CrashReportFileSearchPattern)
+                // Stryker disable once Linq: The '*.crashreport.json' search pattern already restricts enumeration to files with this suffix.
+                .Where(static f => f.EndsWith(CrashReportFileExtension, StringComparison.OrdinalIgnoreCase));
+
+        private Task PublishDumpArtifactAsync(string path)
+            => PublishArtifactAsync(path, CrashDumpResources.CrashDumpArtifactDisplayName, CrashDumpResources.CrashDumpArtifactDescription);
+
+        private Task PublishCrashReportArtifactAsync(string path)
+            => PublishArtifactAsync(path, CrashDumpResources.CrashReportArtifactDisplayName, CrashDumpResources.CrashReportArtifactDescription);
 
         private Task PublishArtifactAsync(string path, string displayName, string description)
             => _messageBus.PublishAsync(_owner, new FileArtifact(new FileInfo(path), displayName, description));
