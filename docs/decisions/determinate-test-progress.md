@@ -547,8 +547,8 @@ claims of coverage. Record exact package provenance and execution evidence below
 
 ## Validation
 
-**Source state:** uncommitted worktree based on
-`4aeb01ee92e5931ebf4c4925b71197b662c508da`; no commit or PR was created.
+**Original validation source state (before PR preparation):** uncommitted
+worktree based on `4aeb01ee92e5931ebf4c4925b71197b662c508da`.
 
 **Builds and focused tests:**
 
@@ -616,3 +616,46 @@ records; direct terminal rendering remains unverified.
 
 The acceptance tests consume packed Shipping packages; the outer project build,
 unit tests, and behavior-removal check do not substitute for that evidence.
+
+## PR preparation on main
+
+The original parent, [#12701](https://github.com/microsoft/testfx/pull/12701),
+was merged and its branch deleted. The user selected `main` for this follow-up.
+The four progress commits were rebased onto
+`519cd259d4cf74d930f9912896a754e089625aba`. The only manual conflict resolution
+kept both imports in `ProgramStatusHost.cs`: the progress-message namespace and
+the helper namespace required by main's shared non-fatal exception filter.
+`git range-diff` confirmed no other change to the progress patches.
+
+The tested implementation revision is
+`efca255588844ee15994296e58a6e126138710ac`. Main pins SDK
+`12.0.100-alpha.1.26571.102`. The first test launch failed before executing
+tests because that SDK was not yet installed (exit `-2147450725`).
+Repository bootstrap then installed the pinned SDK and rebuilt the focused
+project:
+
+```powershell
+.\eng\build.ps1 -restore -build -projects test\UnitTests\Microsoft.Testing.Platform.UnitTests\Microsoft.Testing.Platform.UnitTests.csproj -msbuildEngine dotnet -c Debug -bl
+```
+
+Result: exit 0, zero warnings and errors. The focused selector was rerun with
+TRX output:
+
+```powershell
+.\.dotnet\dotnet.exe test test\UnitTests\Microsoft.Testing.Platform.UnitTests\Microsoft.Testing.Platform.UnitTests.csproj -c Debug --no-restore --filter "FullyQualifiedName~ProgramStatusHostTests" --report-trx --results-directory Q:\src\copilot-worktrees\testfx\dev-amauryleve-animated-journey\artifacts\tmp\progress-pr-main-results "-bl:artifacts\tmp\progress-pr-main-unit.binlog"
+```
+
+Result: exit 0; 57 executed, 57 passed, 0 failed, 0 skipped: 19 each on
+`net10.0`, `net11.0`, and `net462` (runtime `net481`). The merged TRX counters
+independently report the same totals. Local artifacts are
+`artifacts\tmp\progress-pr-main-bootstrap.log`,
+`artifacts\tmp\progress-pr-main-unit.binlog`, and
+`artifacts\tmp\progress-pr-main-results\merged\merged-7fe5526e47d1c240461bb41257ce8668.trx`;
+these files are not publicly attached.
+
+The earlier paired counterfactuals were not repeated after this rebase; their
+source-state provenance remains recorded above. The new run revalidates the
+correct implementation, not a new red/green pair or the MSTest producer.
+Shipping-package acceptance and actual rendered-terminal progress remain
+unverified. `git diff --check` passed, and all 19 changed C# files retain their
+UTF-8 BOM.
