@@ -8,6 +8,7 @@ using Microsoft.Testing.Platform.Extensions.TestHost;
 using Microsoft.Testing.Platform.Helpers;
 using Microsoft.Testing.Platform.IPC;
 using Microsoft.Testing.Platform.IPC.Models;
+using Microsoft.Testing.Platform.Messages;
 using Microsoft.Testing.Platform.OutputDevice;
 using Microsoft.Testing.Platform.Requests;
 using Microsoft.Testing.Platform.ServerMode;
@@ -68,13 +69,16 @@ internal sealed partial class TestHostBuilder
                         throw new PlatformNotSupportedException("Test host controller progress relay is not supported on WebAssembly targets.");
                     }
 
+                    token.ThrowIfCancellationRequested();
+                    // Interrupting an in-flight reply invalidates the shared pipe needed for completion.
+                    using CancellationTokenSource progressCancellationTokenSource = new(ShutdownTimeouts.DefaultControllerFinalization);
                     await testControllerConnection.RequestReplyAsync<TestHostControllerProgressRequest, VoidResponse>(
                         new TestHostControllerProgressRequest(
                             progress.SessionUid,
                             progress.CompletedUnits,
                             progress.TotalUnits,
                             progress.IsPlanSealed),
-                        token).ConfigureAwait(false);
+                        progressCancellationTokenSource.Token).ConfigureAwait(false);
                 };
             }
 #pragma warning restore TPEXP

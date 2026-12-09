@@ -3,7 +3,7 @@
 Status: **implementation approved for the standalone MTP/MSTest increment;
 SDK aggregation remains a follow-up.** The user approved proceeding with the
 recommended direction on 2026-12-09. See
-[Preferred direction and sketch](#preferred-direction-and-sketch). It follows [OSC 7501 program status](osc-7501-program-status.md),
+[Implemented contract and deferred SDK direction](#implemented-contract-and-deferred-sdk-direction). It follows [OSC 7501 program status](osc-7501-program-status.md),
 which ships root `working`/`idle`/`error` status and explicitly excludes
 percentages.
 
@@ -659,3 +659,116 @@ correct implementation, not a new red/green pair or the MSTest producer.
 Shipping-package acceptance and actual rendered-terminal progress remain
 unverified. `git diff --check` passed, and all 19 changed C# files retain their
 UTF-8 BOM.
+
+## PR review follow-up
+
+Review of `2491fb53e86d1757a1ce152f564fb822b2124567` identified an in-flight
+progress request using the run cancellation token on the primary controller
+connection. Canceling a named-pipe exchange intentionally invalidates that
+connection, so the subsequent completion request can lose exit information and
+artifact metadata. The correction retains the pipe framing invariant: check
+cancellation before starting, then give the exchange its own bounded transport
+lifetime using the existing 30-second controller-finalization budget. A late
+reply is consumed before completion; an unresponsive transport still fails
+rather than being silently ignored. A separate progress pipe would add another
+handshake and lifetime without being needed to address this cancellation path.
+
+The regression uses an isolated child, the real controlled-host builder and
+private progress serializer, and a controller peer that withholds the progress
+reply until the framework observes cooperative cancellation. Completion must
+still preserve both exit codes and the session, path, display name, description,
+and kind of a retained artifact. These are transport assertions, not a claim
+that a packaged TRX reporter or rendered terminal was exercised.
+
+The native MSTest harness also now checks sealed `0/2`, `1/2`, `2/2` snapshots
+for one passing and one failing selected test, and no progress for an empty
+selection. Its nine focused tests passed on `net10.0` before the relay change.
+The stale produced-types assertion responsible for the Bazel adapter-test
+failure now includes `TestProgressMessage`. The Markdown fragment reported by
+CI is corrected. The existing acceptance case is named `WithAndWithoutTrx`;
+`--report-trx` alone is not treated as proof of the process role or relay path.
+
+### Review validation
+
+The tested source state is `2491fb53e86d1757a1ce152f564fb822b2124567` plus
+the correction and test-support patch
+`artifacts\tmp\progress-pr-review-source.patch`, SHA256
+`0E931399979236F75138F8C6E2610B94DBDD7081593C5880EEB362220B8B49A2`.
+That patch contains the relay, the MTP test project and harness, and the native
+MSTest tests. The acceptance-test rename and this documentation are outside
+that behavioral patch. Runs used the pinned SDK above, Debug, Windows x64.
+
+The following commands ran from the feature worktree. `$workspace` denotes its
+absolute path; the result directories and binlogs are retained local artifacts,
+not public attachments.
+
+```powershell
+.\.dotnet\dotnet.exe test test\UnitTests\Microsoft.Testing.Platform.UnitTests\Microsoft.Testing.Platform.UnitTests.csproj -c Debug --no-restore --filter "FullyQualifiedName~TestApplicationCreationTests|FullyQualifiedName~ProgramStatusHostTests" --report-trx --results-directory "$workspace\artifacts\tmp\progress-pr-review-mtp-results" "-bl:artifacts\tmp\progress-pr-review-mtp.binlog"
+.\.dotnet\dotnet.exe test test\UnitTests\MSTestAdapter.UnitTests\MSTestAdapter.UnitTests.csproj -c Debug -f net10.0 --no-restore --report-trx --results-directory "$workspace\artifacts\tmp\progress-pr-review-adapter-full-results" "-bl:artifacts\tmp\progress-pr-review-adapter-full.binlog"
+.\.dotnet\dotnet.exe test test\UnitTests\MSTestAdapter.UnitTests\MSTestAdapter.UnitTests.csproj -c Debug -f net462 --no-restore --treenode-filter "/*/*/MSTestTestFrameworkContinuationTests/*" --report-trx --results-directory "$workspace\artifacts\tmp\progress-pr-review-adapter-legacy-results" "-bl:artifacts\tmp\progress-pr-review-adapter-legacy.binlog"
+```
+
+All exited 0 with no failures or skips: MTP 155/155 (52 each on `net10.0` and
+`net11.0`, 51 on `net462` running on `net481`); the complete adapter suite
+212/212 on `net10.0`; native MSTest producer/lifecycle tests 9/9 on `net462`.
+The nine native tests also passed on `net10.0` before the complete-suite run.
+The cancellation test additionally passed with process-scoped `TF_BUILD=True`,
+restored afterward:
+
+```powershell
+.\.dotnet\dotnet.exe test test\UnitTests\Microsoft.Testing.Platform.UnitTests\Microsoft.Testing.Platform.UnitTests.csproj -c Debug -f net10.0 --no-build --filter "FullyQualifiedName~BuildAsync_ControlledProgressCancellationPreservesCompletion" --report-trx --results-directory "$workspace\artifacts\tmp\progress-pr-review-ci-env-results" "-bl:artifacts\tmp\progress-pr-review-ci-env.binlog"
+```
+
+Result: exit 0, 1 executed and passed, no skips. This last invocation reused
+the already-built correct binaries to vary the CI environment only.
+
+MTP's method-parallel scheduling was retained. The transport regression owns
+its child process and unique pipes, uses a cancellation-observed rendezvous
+rather than a delay, restores all three prior relay/control environment values,
+and joins the child through the existing bounded process harness. The adapter's
+internal TestContainer runner remains serial. No assembly scheduling changed.
+
+### Review counterfactuals
+
+An isolated checkout outside the repository was detached at the same base and
+given the identical source/test patch above. Its initial test launch failed
+during setup with MSB4036 (`GenerateFileFromTemplate` unavailable); no test ran,
+so this is not red-phase evidence. Repository bootstrap with `-restore -build`
+for the MTP test project and `-restore` for the adapter project, using
+`-msbuildEngine dotnet -c Debug -bl`, repaired that setup. Both controls then
+passed, both targeted faults were detected, and both passed again after
+restoring byte-identical production and test inputs. Each test command rebuilt
+the selected project; none of these paired runs used `--no-build`.
+
+The retained counterfactual patches are:
+
+| Fault | Patch under `artifacts\tmp` | SHA256 |
+| --- | --- | --- |
+| Restore the original run-token relay | `progress-pr-review-counterfactual-relay.patch` | `AE53FDC3DC0C5DD4CBEA3D370B3E2CE461B42D70C730A06B819B9837B1BA3D6B` |
+| Remove only native `ProgressReporter` wiring, retaining the API and tests | `progress-pr-review-counterfactual-producer.patch` | `8FC707CBFDDC919FDEB30B5D5C6D6A369AD46676AB5DFC30F96B79419194BA0F` |
+
+Commands ran from the isolated checkout. `$dotnet` was the feature worktree's
+`.dotnet\dotnet.exe`, also selected by `DOTNET_INSTALL_DIR`; `$evidence` was
+`$workspace\artifacts\tmp`. Only artifact prefixes differed between phases:
+`$phase` was `green`, `red`, then `green-after`.
+
+```powershell
+& $dotnet test test\UnitTests\Microsoft.Testing.Platform.UnitTests\Microsoft.Testing.Platform.UnitTests.csproj -c Debug -f net10.0 --no-restore --filter "FullyQualifiedName~BuildAsync_ControlledProgressCancellationPreservesCompletion" --report-trx --results-directory "$evidence\progress-pr-review-comparison-$phase-relay-results" "-bl:$evidence\progress-pr-review-comparison-$phase-relay.binlog"
+& $dotnet test test\UnitTests\MSTestAdapter.UnitTests\MSTestAdapter.UnitTests.csproj -c Debug -f net10.0 --no-restore --treenode-filter "/*/*/MSTestTestFrameworkContinuationTests/RunPublishesSealedProgressForSelectedTests" --report-trx --results-directory "$evidence\progress-pr-review-comparison-$phase-producer-results" "-bl:$evidence\progress-pr-review-comparison-$phase-producer.binlog"
+```
+
+**Test-value evidence:** each row selected and executed exactly one test in
+each phase, with no skips and unchanged assertions.
+
+| Contract / case | Without correction or behavior | Correct implementation, before and after |
+| --- | --- | --- |
+| `BuildAsync_ControlledProgressCancellationPreservesCompletion` | Executed: detected; 1 failed, test-command exit 2. Child expected 0 but exited `-532462766`; `TestHostControlledHost.RunAsync` threw `InvalidOperationException` because the primary pipe "cannot be reused after a request was cancelled." | Executed: 1 passed, exit 0 in each run. Completion retains exit/unfiltered exit 3 and the exact session-associated artifact metadata. |
+| `RunPublishesSealedProgressForSelectedTests` | Executed: detected; 1 failed, exit 2. The exact session-tagged, sealed `(0,2)`, `(1,2)`, `(2,2)` sequence assertion found an empty collection. | Executed: 1 passed, exit 0 in each run, including the passed/failed selected-result associations. |
+
+TRX, logs and binlogs use the same phase/component prefixes above. The relay
+counterfactual restores the real defect; the producer counterfactual is a
+buildable feature-ablation check, not a pristine-base comparison. The native
+producer harness and controlled-host transport were exercised, but Shipping
+package acceptance and actual rendered-terminal progress remain unverified
+because the required Windows packaging toolchain is unavailable locally.
+No SDK aggregation or downstream enablement is claimed.

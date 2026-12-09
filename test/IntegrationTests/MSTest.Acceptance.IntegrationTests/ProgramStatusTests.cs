@@ -29,13 +29,13 @@ public sealed class ProgramStatusTests : AcceptanceTestBase<ProgramStatusTests.T
     }
 
     [TestMethod]
-    public async Task ProgramStatus_Progress_IsCumulativeAndSealed_ForStandaloneAndControllerHostedInvocations()
+    public async Task ProgramStatus_Progress_IsCumulativeAndSealed_WithAndWithoutTrx()
     {
-        TestHostResult standaloneResult = await ExecuteTestAsync("PassingTest", "--ansi on --progress on", 0, "Passed", reportTrx: false);
-        AssertProgressSequence(standaloneResult, "done", "PassingTest", "Passed");
+        TestHostResult withoutTrx = await ExecuteTestAsync("PassingTest", "--ansi on --progress on", 0, "Passed", reportTrx: false);
+        AssertProgressSequence(withoutTrx, "done", "PassingTest", "Passed");
 
-        TestHostResult controllerHostedResult = await ExecuteTestAsync("PassingTest", "--ansi on --progress on", 0, "Passed", reportTrx: true);
-        AssertProgressSequence(controllerHostedResult, "done", "PassingTest", "Passed");
+        TestHostResult withTrx = await ExecuteTestAsync("PassingTest", "--ansi on --progress on", 0, "Passed", reportTrx: true);
+        AssertProgressSequence(withTrx, "done", "PassingTest", "Passed");
     }
 
     [TestMethod]
