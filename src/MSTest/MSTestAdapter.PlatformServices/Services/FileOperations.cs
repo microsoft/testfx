@@ -30,6 +30,9 @@ internal sealed class FileOperations : IFileOperations
     /// </summary>
     /// <param name="assemblyName"> The assembly name. </param>
     /// <returns> The <see cref="Assembly"/>. </returns>
+#if WIN_UI
+    [UnconditionalSuppressMessage("ReflectionAnalysis", "IL2026:Members attributed with RequiresUnreferencedCode may break when trimming", Justification = "Assembly.LoadFrom is only used by unpackaged WinUI apps running in reflection mode. In trimmed/Native AOT apps, the source-generated mode resolves test assemblies through SourceGeneratedReflectionDataProvider before reaching this path.")]
+#endif
     public Assembly LoadAssembly(string assemblyName)
     {
 #if NETSTANDARD || NETCOREAPP || WINDOWS_UWP

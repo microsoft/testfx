@@ -24,7 +24,11 @@ internal sealed class SourceGeneratedFileOperations : IFileOperations
             ? assembly
             : _inner.LoadAssembly(assemblyName);
 
-    public bool DoesFileExist(string assemblyFileName) => _inner.DoesFileExist(assemblyFileName);
+    // Under Native AOT the test assembly is compiled into the executable and has no file on disk,
+    // so an assembly served by the source generator exists even when the file check fails.
+    public bool DoesFileExist(string assemblyFileName)
+        => DataProvider.TryGetAssembly(assemblyFileName, out _)
+            || _inner.DoesFileExist(assemblyFileName);
 
     public string GetFullFilePath(string assemblyFileName) => _inner.GetFullFilePath(assemblyFileName);
 }
