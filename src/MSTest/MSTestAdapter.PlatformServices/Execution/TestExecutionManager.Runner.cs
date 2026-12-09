@@ -18,6 +18,7 @@ internal partial class TestExecutionManager
         if (unitTestResults.Length == 0)
         {
             await testResultRecorder.RecordEmptyResultAsync(test).ConfigureAwait(false);
+            await ReportProgressAsync().ConfigureAwait(false);
             return;
         }
 
@@ -35,6 +36,37 @@ internal partial class TestExecutionManager
             {
                 _hasAnyTestFailed = true;
             }
+        }
+
+        await ReportProgressAsync().ConfigureAwait(false);
+    }
+
+    private async Task ReportProgressAsync()
+    {
+        if (ProgressReporter is not { } progressReporter || _progressTotalUnits == 0)
+        {
+            return;
+        }
+
+        await _progressReporterLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            long completedUnits = ++_progressCompletedUnits;
+            if (completedUnits > _progressTotalUnits)
+            {
+                throw new InvalidOperationException("The number of completed test units exceeded the sealed progress plan.");
+            }
+
+            int percentage = (int)((decimal)completedUnits * 100 / _progressTotalUnits);
+            if (percentage != _lastReportedProgressPercentage || completedUnits == _progressTotalUnits)
+            {
+                _lastReportedProgressPercentage = percentage;
+                await progressReporter(completedUnits, _progressTotalUnits, true).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _progressReporterLock.Release();
         }
     }
 

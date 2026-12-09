@@ -8,13 +8,20 @@ Microsoft.Testing.Platform.Hosts.ProgramStatusHost.ProgramStatusHost(Microsoft.T
 Microsoft.Testing.Platform.Hosts.ProgramStatusHost.ProgramStatusHost(Microsoft.Testing.Platform.Hosts.IHost! innerHost, System.Action<string!>! reportStatus, Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource! cancellationSource, System.Func<bool>! wasUserCancellationRequested, bool isHotReloadEnabled, System.IServiceProvider! serviceProvider, System.Action? statusLockContentionObserver) -> void
 Microsoft.Testing.Platform.Hosts.ProgramStatusHost.Dispose() -> void
 Microsoft.Testing.Platform.Hosts.ProgramStatusHost.ReportIntermediateStatus(string! state) -> void
+Microsoft.Testing.Platform.Hosts.ProgramStatusHost.ReportProgress(Microsoft.Testing.Platform.Extensions.Messages.TestProgressMessage! progress) -> void
 Microsoft.Testing.Platform.Hosts.ProgramStatusHost.ServiceProvider.get -> System.IServiceProvider!
 Microsoft.Testing.Platform.Hosts.ProgramStatusHost.RunAsync() -> System.Threading.Tasks.Task<int>!
 Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.CanReportProgramStatus.get -> bool
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.CanRelayProgramStatusProgress.get -> bool
 Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.HotReloadProgramStatusReporter.get -> System.Action<string!>?
 Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.HotReloadProgramStatusReporter.set -> void
 Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.OwnsProgramStatus.get -> bool
 Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.OwnsProgramStatus.set -> void
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.ProgramStatusProgressReporter.get -> System.Action<Microsoft.Testing.Platform.Extensions.Messages.TestProgressMessage!>?
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.ProgramStatusProgressReporter.set -> void
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.ReportProgramProgress(Microsoft.Testing.Platform.Extensions.Messages.TestProgressMessage! progressMessage) -> void
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.TestHostControllerProgressReporter.get -> System.Func<Microsoft.Testing.Platform.Extensions.Messages.TestProgressMessage!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>?
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.TestHostControllerProgressReporter.set -> void
 Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.WriteProgramStatus(string! state) -> void
 Microsoft.Testing.Platform.OutputDevice.Terminal.TerminalTestReporter.WriteProgramStatusSequence(string! sequence) -> void
 Microsoft.Testing.Platform.OutputDevice.Terminal.TestProgressStateAwareTerminal.WriteProgramStatusSequence(string! sequence) -> void

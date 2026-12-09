@@ -1,8 +1,8 @@
 # Determinate test progress: research and design alternatives
 
-Status: **preferred direction to explore (B′ + C); not decided, not
-implemented.** The user prefers an optional, experimental framework-emitted
-progress message that `dotnet test` captures and reroutes; see
+Status: **implementation approved for the standalone MTP/MSTest increment;
+SDK aggregation remains a follow-up.** The user approved proceeding with the
+recommended direction on 2026-12-09. See
 [Preferred direction and sketch](#preferred-direction-and-sketch). It follows [OSC 7501 program status](osc-7501-program-status.md),
 which ships root `working`/`idle`/`error` status and explicitly excludes
 percentages.
@@ -78,8 +78,9 @@ Shared policy for every determinate option:
 - The value is `floor(100 * completed / total)`, clamped to be non-decreasing
   and capped at 99 until the session's final result; then the final state
   (`idle`, or `error` for failures) replaces the record.
-- Skipped, not-run, and cancelled-before-start units count as completed.
-  On cancellation the producer reports `idle` without `progress`.
+- A skipped or not-run unit settles only when the framework emits its explicit
+  terminal result batch. Unstarted units are not fabricated as completed; on
+  cancellation the producer reports `idle` without progress.
 - Writes are throttled (coalesced to changes of at least 1%, at bounded
   frequency) and suppressed wherever OSC status is already suppressed.
 
@@ -242,12 +243,20 @@ does not reconstruct completion from result messages.
 
 ## Recommendation
 
-The user prefers to explore this direction; see the next section. Implement **B′ standalone first** (experimental MSTest + MTP), then **C** as the
-coordinated dotnet/sdk follow-up, transporting the same snapshots under a
-presence-aware handshake property. Reject A as the shipping design, because it
-encodes "planned set" implicitly in the message stream. Its only reusable piece
-is MSTest computing the run-wide post-filter count, which B′ needs anyway.
-Do not claim `dotnet test` support until C ships.
+Implement **B′ standalone first** (experimental MSTest + MTP). This increment
+includes a private test-host-controller relay, enabled only when the parent
+advertises support to its child. Without that signal, the child sends no new
+IPC message and progress remains indeterminate. This is needed because the
+outermost process owns OSC status; common controller-hosted runs such as
+`--report-trx` otherwise cannot report the child's framework progress. The
+relay is part of the same MTP controller/child package version and is not the
+dotnet-test SDK protocol.
+
+The coordinated dotnet/sdk IPC forwarding and aggregation (C) remain a separate
+follow-up. Do not claim `dotnet test` progress until C ships. Reject A as the
+shipping design, because it encodes "planned set" implicitly in the message
+stream. Its only reusable piece is MSTest computing the run-wide post-filter
+count, which B′ needs anyway.
 
 Assumptions:
 
@@ -256,21 +265,53 @@ Assumptions:
 - Folded units are rare enough that per-unit (not per-result) granularity is
   acceptable.
 
-## Preferred direction and sketch
+## Implementation decision (2026-12-09)
 
-**User's preferred direction to explore (not a final decision):** "I like the
-idea of a progress message emited or not byt the framework. For dotnet test, we
-can capture and reroute it so we can aggregate or something else."
+The user approved implementing the first increment. Confirmed scope:
 
-The candidate shape is an **optional, experimental data message** on the
+- Add an experimental, optional `TestProgressMessage` carrying cumulative
+  `CompletedUnits`, `TotalUnits`, and `IsPlanSealed`. MSTest is the first
+  producer; absence means indeterminate progress.
+- MSTest seals its selected plan after source discovery and partitioning, then
+  settles one logical `UnitTestElement` after its complete result batch. Folded
+  rows and in-process retries remain one unit.
+- MTP reports exact OSC 7501 progress only for a sealed, positive denominator:
+  `min(99, floor(100 * completed / total))`. Progress never decreases, is
+  throttled to changed percentages, and is suppressed after the final state.
+  Empty selection, cancellation, fail-fast, and unstarted work never become a
+  fabricated 100%.
+- For controller-hosted runs, the outer controller advertises progress relay
+  support through a per-child environment marker only when it owns reportable
+  OSC status. The child uses the existing private controller pipe to forward
+  snapshots. If the marker is absent (old peer, disabled/redirected terminal,
+  or server mode), it sends no new request and existing behavior remains.
+- Retry orchestration and dotnet-test SDK aggregation are out of scope.
+
+The simpler no-bridge increment would support only an outermost standalone
+process and leave the default `--report-trx` acceptance path indeterminate.
+The controller bridge is selected because it retains the same OSC owner and
+adds an explicit absent-handshake fallback without changing the public
+dotnet-test protocol. The affected consumer journey is: packed MSTest consumer
+discovers a filtered plan → MSTest emits cumulative snapshots → MTP terminal
+consumer writes standalone OSC or forwards through the controller pipe →
+controller writes OSC → final `done`/`error`/`idle` replaces progress.
+
+## Implemented contract and deferred SDK direction
+
+**User's preferred direction:** "I like the idea of a progress message emited
+or not byt the framework. For dotnet test, we can capture and reroute it so we
+can aggregate or something else." The user later approved the standalone-first
+implementation; SDK handling remains open.
+
+The selected shape is an **optional, experimental cumulative snapshot** on the
 existing message bus. There is no capability and no new service: emitting the
-message *is* the opt-in, and its absence means indeterminate progress. Under
-`dotnet test`, MTP captures the message and reroutes it over the IPC pipe. What
-the SDK then does with it is open (see the options below).
+message *is* the opt-in, and its absence means indeterminate progress. The
+standalone increment consumes it in MTP; a controller-hosted child relays it
+through the controller's private pipe so the process that owns OSC can report
+it. Native `dotnet test` protocol forwarding and SDK handling are a separate,
+unimplemented follow-up; possible SDK behaviors are listed below.
 
-Retry behavior is an open question; this sketch does not choose a default.
-
-This is a sketch for review, not final API. Names are placeholders.
+Retry behavior remains open and is not implemented.
 
 ### Message type (MTP, experimental public API)
 
@@ -279,8 +320,8 @@ This is a sketch for review, not final API. Names are placeholders.
 public sealed class TestProgressMessage(SessionUid sessionUid, long completedUnits, long totalUnits, bool isPlanSealed)
     : DataWithSessionUid(...)
 {
-    public long CompletedUnits { get; } = completedUnits; // cumulative, never decreases
-    public long TotalUnits { get; } = totalUnits;         // fixed once IsPlanSealed
+    public long CompletedUnits { get; } = completedUnits;
+    public long TotalUnits { get; } = totalUnits;
     public bool IsPlanSealed { get; } = isPlanSealed;
 }
 ```
@@ -291,11 +332,15 @@ public sealed class TestProgressMessage(SessionUid sessionUid, long completedUni
   get-only; there are no `init` accessors.
 - **Contract:**
   - A producer publishes cumulative snapshots. `0 <= CompletedUnits <= TotalUnits`.
+    Completed units never decrease within the session.
   - Once `IsPlanSealed` is true, `TotalUnits` never changes for that session.
   - A unit is one selected scheduled test. A folded or dynamically expanded
     parent counts as one unit, settled after its last child. Skipped, not-run
-    and `NotFound` units settle explicitly.
-  - A snapshot with `IsPlanSealed=false` never produces a percentage.
+    and `NotFound` units settle only when the framework reports their terminal
+    result batch; unstarted units are not settled.
+  - A snapshot with `IsPlanSealed=false` never produces a percentage. A sealed
+    total is immutable for that session; consumers ignore conflicting session or
+    total snapshots rather than silently changing the denominator.
 - Integers, not percentages, so that aggregation stays exact.
 - A framework declares the type in `DataTypesProduced`. Consumers that don't
   list it in `DataTypesConsumed` never see it, so old extensions are
@@ -306,53 +351,42 @@ public sealed class TestProgressMessage(SessionUid sessionUid, long completedUni
 | Point | Action | Source |
 | --- | --- | --- |
 | `MSTestTestFramework.DataTypesProduced` | Add `TestProgressMessage` | `MSTestTestFramework.cs:90-94` |
-| After the discovery loop, before the first source executes | Publish `(0, tests.Count, sealed: true)`; discovery already applied filter and partition, so no filter hoisting is needed on this path. If the total is 0, publish nothing. Add a test proving the run-time per-source filter selects the same set | `TestExecutionManager.cs:134-170`, `UnitTestDiscoverer.cs:139-175` |
-| Unit settlement | Settle once per `UnitTestElement` at the result-batch boundary in `TestExecutionManager` (after `SendTestResultsAsync`, the skipped-dependent path and the dependency-cycle path), **not** in `MtpTestResultRecorder`. The recorder's `Occurrence` exists only when `SupportsExecutionActivityLease` is true (not under .NET Framework AppDomains), so counting per result there would over-count folded rows and in-process retries | `TestExecutionManager.Runner.cs:11-35,111`; `TestExecutionManager.DependencyGraphExecution.cs:46-75`; `MtpTestResultRecorder.cs:109` |
-| Not-run / `NotFound` (hot reload) | These already flow through `SendTestResultsAsync`, so they settle at the same boundary | `MtpTestResultRecorder.cs:166-199` |
+| After the discovery loop, before the first source executes | Publish `(0, tests.Count, sealed: true)`; discovery applies filter and partition on this path. If the total is 0, publish nothing and show no numeric OSC progress. | `TestExecutionManager.cs:134-170`, `UnitTestDiscoverer.cs:139-175` |
+| Unit settlement | Settle once per `UnitTestElement` after its complete result batch, including skipped dependents, **not** per result in `MtpTestResultRecorder`. The recorder's `Occurrence` exists only when `SupportsExecutionActivityLease` is true (not under .NET Framework AppDomains), so counting per result there would over-count folded rows and in-process retries. | `TestExecutionManager.Runner.cs:11-35,111`; `TestExecutionManager.DependencyGraphExecution.cs:46-75`; `MtpTestResultRecorder.cs:109` |
+| Not-run / `NotFound` (hot reload) | Such units settle only when the execution path reports a result batch through `SendTestResultsAsync`; unstarted units are not fabricated as completed. | `MtpTestResultRecorder.cs:166-199` |
 | Cancellation, fail-fast, `--maximum-failed-tests` | Do **not** settle unstarted units. Progress simply stops and the host emits the final `idle`/`error`; a jump to 99% would be dishonest | `TestExecutionManager.Runner.cs:75-79` |
-| Throttle | Required before `IMessageBus.PublishAsync` (and before any IPC send): publish on an integer-percent change or a time window, always flushing the initial sealed snapshot | — |
+| Throttle | Publish the initial sealed snapshot and subsequent snapshots only when the integer percentage changes; final completion remains represented by the host's final status. | `TestExecutionManager.Runner.cs:35-65` |
 
-MSTest publishes progress only when MTP's version exposes the type. The adapter
-already ships against a matching MTP package, so a compile-time reference is
-enough; older MTP hosts are not a supported pairing for new MSTest.
+MSTest publishes progress only when this experimental API is available at
+compile time. A host whose output device does not consume the message remains
+indeterminate; the absence of a progress producer does not affect test results.
 
 ### MTP consumption (standalone OSC)
 
-- `TerminalOutputDevice` adds `TestProgressMessage` to its `DataTypesConsumed`
-  and stores the latest snapshot. Writes must go through
-  `ProgramStatusHost.ReportIntermediateStatus` (as hot reload does via
-  `HotReloadProgramStatusReporter`, `TestHostBuilder.cs:133`), not directly
-  through `WriteProgramStatus`, so a late progress update cannot overwrite the
-  final `done`/`error`/`idle` record. It adds `:progress=<n>` to the `working`
-  record when the following hold:
+- `TerminalOutputDevice` adds `TestProgressMessage` to `DataTypesConsumed`.
+  Standalone writes are routed through `ProgramStatusHost.ReportProgress`, so a
+  late update cannot overwrite the final `done`/`error`/`idle` record. It emits
+  `:progress=<n>` in the `working` record when:
   - The latest snapshot is sealed and `TotalUnits > 0`.
   - The OSC status is not already suppressed (`--progress off`, server mode,
     list-tests JSON).
-  - Any retry-attempt rule that is eventually chosen (open question).
-- **Controller-hosted runs (blocking gap):** status ownership belongs to the
-  outermost process, so when a test-host controller exists (default
-  `--report-trx`, CrashDump, HangDump) or a retry child runs, the child hosting
-  the framework never writes OSC and the controller never sees the message.
-  Without a bridge, standalone progress stays indeterminate in these common
-  configurations. The bridge is a controller-private request over the existing
-  `MONITORTOHOST_*` pipe, kept outside `IPC/Models/` and `IPC/Serializers/`
-  so `DotnetTestProtocolContract.props` stays untouched.
-- **Growth semantics:** if `TotalUnits` increases after `IsPlanSealed` (for
-  example TUnit's runtime `AddDynamicTest`), a consumer recomputes and keeps
-  the displayed percentage non-decreasing, or returns to indeterminate if the
-  plan is unsealed again. It never moves backwards or crashes.
-- `n = min(99, floor(100 * completed / total))`, clamped to be
-  non-decreasing. A write happens only when `n` changes, with a minimum
-  interval between writes. The final `done` or `error` record replaces it
-  without `progress`; cancellation reports `idle`.
-- Optionally, the terminal progress line can show `completed/total` units.
-  This is a separate UX decision and not required.
+  - The terminal status path is enabled and owns status output.
+- For controller-hosted runs, the controller sets a per-child relay marker only
+  when it owns reportable OSC status. The child registers the private request
+  serializer only when that marker is present, and forwards snapshots on the
+  existing controller pipe. Old or unsupported peers do not receive the new
+  request. The controller routes received snapshots through the same status
+  reporter and final-state guard.
+- `n = min(99, floor(100 * completed / total))`, clamped to be non-decreasing.
+  A write happens only when `n` changes. The final state replaces progress
+  without a `progress` key; cancellation reports `idle`.
 
-### `dotnet test` IPC forwarding (option C)
+### Deferred: native `dotnet test` IPC forwarding (option C)
 
-- `DotnetTestDataConsumer.DataTypesConsumed` adds `TestProgressMessage`. This
-  follows the `TestCoverageMessage` precedent (`DotnetTestDataConsumer.cs:31-37`),
-  which is forwarded behind the `CoverageSummaryVersion` handshake property.
+- No native `dotnet test` protocol changes are included in this increment. A
+  future coordinated SDK/MTP change could add `TestProgressMessage` to
+  `DotnetTestDataConsumer.DataTypesConsumed`, following the
+  `TestCoverageMessage` precedent (`DotnetTestDataConsumer.cs:31-37`).
 - **Throttle before sending:** `DotnetTestConnection.SendMessageAsync` awaits a
   pipe reply per message (`DotnetTestConnection.Messaging.cs:35-75`), and the
   bus consumer queue is unbounded (`AsyncConsumerDataProcessor.net.cs:19-74`).
@@ -397,25 +431,21 @@ enough; older MTP hosts are not a supported pairing for new MSTest.
   snapshot, including `(0, 0, sealed)` for a known-empty plan; missing never
   counts as zero. Option 3 has no producer using child ids today.
 
-## Unresolved decisions
+## Deferred decisions
 
-1. **Final names and placement:** the type name, the property names, the
-   namespace, and the experimental diagnostic id.
-2. **Retry progress (open):** possible approaches are:
+1. **Retry progress (open):** possible approaches are:
    - Each attempt shows its own percentage, which resets.
    - The first attempt is determinate and later attempts are indeterminate.
    - The retry orchestrator owns cross-process settlement, giving one
      combined percentage.
-3. **SDK handling of forwarded snapshots:** choose among the options listed
+2. **SDK handling of forwarded snapshots:** choose among the options listed
    in the IPC section.
-4. **Fail-fast and `--maximum-failed-tests`:** the reviewed proposal is that
-   unstarted units are not settled and the run simply ends. Confirm.
-5. **SDK roster:** whether to show a percentage before modules that have not
+3. **Fail-fast and `--maximum-failed-tests`:** unstarted units are not settled;
+   the run ends with its normal final status, without fabricated completion.
+4. **SDK roster:** whether to show a percentage before modules that have not
    yet launched report (requires knowing the module count and shard counts up
    front), and whether to publish per-module child records
    (`dotnet-test/<module>`).
-6. **Controller bridge:** whether v1 bridges controller-hosted runs, or ships
-   indeterminate there and documents it.
 
 ## Is "test discovered" a good assumption? (four-framework survey)
 
@@ -481,45 +511,108 @@ Disagreements and how they were weighed:
   MSTest callback is the smallest internal seam. The bus is kept because
   other frameworks and the SDK forwarder consume it.
 
-## Proposed first increment (not started)
+## Implemented first increment
 
-Standalone only, behind the experimental message, no SDK work:
+The implementation adds:
 
-1. `TestProgressMessage` plus a `TerminalOutputDevice` consumer that writes
-   through `ProgramStatusHost`.
-2. MSTest emission from `TestExecutionManager` (sealed plan after the discovery
-   loop, settlement per element, throttled).
-3. A decision on the controller bridge (unresolved decision 6).
-4. Real packed-package acceptance tests from the validation matrix.
+1. Experimental `TestProgressMessage` with validated cumulative unit counts.
+2. MSTest emission from `TestExecutionManager`: the filtered/partitioned plan is
+   sealed after discovery, and each `UnitTestElement` settles after its full
+   result batch; snapshots are sent only when the integer percentage changes.
+3. MTP standalone OSC reporting with a monotonic 0–99% range and final-state
+   protection.
+4. A controller-private relay, enabled only when the parent owns reportable OSC
+   output, plus packed-consumer acceptance coverage for standalone,
+   controller-hosted, failing, and empty-selection behavior.
 
-Left out of the first increment: retry settlement, the SDK IPC, child
-records, module weighting.
+Left out: retry aggregation across processes, native `dotnet test` protocol
+forwarding and SDK aggregation, child records, and module weighting.
 
-## Validation matrix (for the preferred direction)
+## Validation matrix
 
-Use real packed MTP/MSTest packages (`build.cmd -pack`) and acceptance tests
-that capture raw OSC output with forced ANSI:
+Use real packed MTP/MSTest packages (`.\build.cmd -pack -c Release -bl`) and
+acceptance tests that capture raw OSC output with forced ANSI. The focused
+acceptance test source asserts:
 
 | Scenario | Expected |
 | --- | --- |
-| Plain run, N unfolded tests | Monotonic 0..99, then final state without `progress` |
-| Folded data-driven test (DuringExecution) | One unit; advances only after all rows finish |
-| Unfold fallback (non-serializable data) | Same as folded |
-| Filter selects subset / zero tests | Total equals selected count / no `progress` |
-| Sharding/partition | Total reflects partition |
-| Multiple sources, filter excludes a whole source | Total sealed before first source; no drop |
-| Cancellation (Ctrl+C) | `idle`, no `progress` |
-| Retry extension | Matches the chosen retry rule (open); never decreasing within an attempt |
-| Default `--report-trx` (controller-hosted) | Determinate only if the bridge ships; otherwise indeterminate, documented |
-| .NET Framework AppDomains, folded `[DataRow]` plus in-process `[Retry]` | `CompletedUnits <= TotalUnits`; one unit per element |
-| `[TestFilterProvider]` drop, skipped dependents, dependency cycle | Each settles exactly once |
-| `--maximum-failed-tests`, fail-fast | Progress stops; no jump to 99%; final `error` |
-| Per-source run-time filter vs discovery count (multi-source) | Same set; total equals units executed |
-| Late progress update racing completion | Never emitted after the final `done`/`error`/`idle` |
-| Hot reload session, `NotFound` tests | Settled explicitly; reaches final state |
-| Framework without capability | Indeterminate (today's behavior) |
-| `--no-progress`, server mode, list-tests JSON | No OSC at all |
-| C: multi-module `dotnet test`, mixed old/new MTP | Indeterminate until all modules report; old module forces indeterminate |
-| C: module crash mid-run | Aggregate drops to indeterminate or error, never fake 100 |
+| Standalone one-test passing/failing run | Initial 0%, final capped at 99%, then exact `done`/`error` without progress |
+| Default controller-hosted (`--report-trx`) run | Child relays snapshots to the process owning OSC |
+| Two selected units, one pass and one fail | Exact `0%`, `50%`, `99%`, then final `error`; TRX associates both distinct test names with their respective outcomes |
+| Empty selection | Existing zero-test exit and no numeric progress |
+| Disabled/redirected status path | No OSC record |
 
-No measurements were taken during this research.
+The other scenarios in the earlier design matrix remain validation targets, not
+claims of coverage. Record exact package provenance and execution evidence below.
+
+## Validation
+
+**Source state:** uncommitted worktree based on
+`4aeb01ee92e5931ebf4c4925b71197b662c508da`; no commit or PR was created.
+
+**Builds and focused tests:**
+
+| Command | Result |
+| --- | --- |
+| `.\.dotnet\dotnet.exe build src\MTP\Microsoft.Testing.Platform\Microsoft.Testing.Platform.csproj -c Release --no-restore -v:minimal` | Exit 0 for `net10.0`, `net11.0`, and `netstandard2.0`; 0 warnings, 0 errors. |
+| `.\.dotnet\dotnet.exe build src\MSTest\MSTestAdapter.PlatformServices\MSTestAdapter.PlatformServices.csproj -c Release -f <tfm> --no-restore -v:minimal`, with `<tfm>` set to `net10.0`, `net11.0`, `net462`, and `net10.0-windows10.0.18362.0` | Each explicit target exited 0; 0 warnings, 0 errors. The all-target build also attempted `uap10.0.16299` and failed because desktop MSBuild is required. |
+| `.\.dotnet\dotnet.exe build src\MSTest\MSTest.TestAdapter\MSTest.TestAdapter.csproj -c Release -f <tfm> --no-restore -v:minimal`, with `<tfm>` set to `net10.0`, `net11.0`, and `net462` | Each explicit target exited 0; 0 warnings, 0 errors. |
+| `.\.dotnet\dotnet.exe build test\IntegrationTests\MSTest.Acceptance.IntegrationTests\MSTest.Acceptance.IntegrationTests.csproj -c Release -f net12.0 --no-restore -v:minimal` | Exit 0; acceptance project compiled against source product builds targeting `net11.0`; 0 warnings, 0 errors. This verifies compilation only, not the packed consumer. |
+| `.\.dotnet\dotnet.exe run --project test\UnitTests\Microsoft.Testing.Platform.UnitTests -f net10.0 -c Release -- --filter "FullyQualifiedName~ProgramStatusHostTests"` | Exit 0; 18 selected, 18 passed, 0 failed, 0 skipped. |
+| `.\.dotnet\dotnet.exe run --project test\UnitTests\Microsoft.Testing.Platform.UnitTests -f net10.0 --no-build -c Release -- --filter "FullyQualifiedName~ReportProgress_RequiresASealedPlanAndRemainsMonotonicBelowCompletion"` | Exit 0; 1 selected, 1 passed. |
+
+`git diff --check HEAD` passed, and the final encoding audit confirmed every
+changed C# file is UTF-8 with BOM.
+
+**Regression sensitivity:** the same focused MTP mapping test passed above.
+In an isolated worktree based on the same base commit, the current changes and
+tests were retained, then `ProgramStatusHost.ReportProgress` was changed to a
+no-op. Running
+`.\.dotnet\dotnet.exe run --project <comparison>\test\UnitTests\Microsoft.Testing.Platform.UnitTests -f net10.0 --no-restore -c Release -- --filter "FullyQualifiedName~ReportProgress_RequiresASealedPlanAndRemainsMonotonicBelowCompletion"`
+compiled and executed one test, which failed at the intended equality assertion:
+expected `working\nworking:progress=0\nworking:progress=50\nworking:progress=99\ndone`,
+actual `working\ndone` (exit 2). This is a behavior-removal check for the MTP
+status mapping, not proof of the MSTest producer or packaged-consumer path.
+
+**Hot Reload review follow-up:** the first code-review round found that each
+Hot Reload cycle emits an intermediate `working` status while the status host
+retained the prior cycle's session, denominator, and monotonic percentage.
+`ProgramStatusHost.ReportIntermediateStatus("working")` now resets that
+per-cycle progress state. `ProgramStatusHostTests.ReportProgress_RestartsForEachHotReloadSession`
+uses the same session UID in both cycles and asserts the exact sequence through
+fresh 0% and 50% updates.
+
+The same selector was run in a task-owned comparison worktree based on
+`4aeb01ee92e5931ebf4c4925b71197b662c508da`, with the feature and regression
+test retained. The counterfactual removed only the new reset block from
+`ProgramStatusHost.cs` (mutated file SHA-256
+`C7D5945B3E4F1B1B0A1808945FF46EFD51714735A7141A211ADAE2DAB60A74B1`;
+fixed file SHA-256
+`E8C99F82F3A37207813932C67053FC62AC5172A78805D249A16110CB1D3B9B7E`).
+
+- Fixed code before mutation: from the comparison worktree, `.\.dotnet\dotnet.exe clean test\UnitTests\Microsoft.Testing.Platform.UnitTests\Microsoft.Testing.Platform.UnitTests.csproj -c Debug -p:TargetFramework=net10.0 -v:quiet` exited 0, then `.\.dotnet\dotnet.exe test test\UnitTests\Microsoft.Testing.Platform.UnitTests\Microsoft.Testing.Platform.UnitTests.csproj -f net10.0 -c Debug --no-restore --filter "FullyQualifiedName~ProgramStatusHostTests.ReportProgress_RestartsForEachHotReloadSession" -bl:artifacts\tmp\progress-counterfactual-green-rawstring.binlog` — exit 0; 1 selected, 1 passed, 0 failed, 0 skipped.
+- Reset removed: `.\.dotnet\dotnet.exe test test\UnitTests\Microsoft.Testing.Platform.UnitTests\Microsoft.Testing.Platform.UnitTests.csproj -f net10.0 -c Debug --no-restore --filter "FullyQualifiedName~ProgramStatusHostTests.ReportProgress_RestartsForEachHotReloadSession" -bl:artifacts\tmp\progress-counterfactual-red-rawstring.binlog` — exit 2; 1 selected, 1 failed at the exact output equality assertion. Expected fresh `working:progress=0` and `working:progress=50`; actual output ended after the second `working`, then `done`.
+- Fixed code restored: the clean command above exited 0, then `.\.dotnet\dotnet.exe test test\UnitTests\Microsoft.Testing.Platform.UnitTests\Microsoft.Testing.Platform.UnitTests.csproj -f net10.0 -c Debug --no-restore --filter "FullyQualifiedName~ProgramStatusHostTests.ReportProgress_RestartsForEachHotReloadSession" -bl:artifacts\tmp\progress-counterfactual-green-after-rawstring.binlog` — exit 0; 1 selected, 1 passed, 0 failed, 0 skipped. The assertion uses a raw string and normalizes line endings on both operands.
+
+After the fix, `.\.dotnet\dotnet.exe test test\UnitTests\Microsoft.Testing.Platform.UnitTests\Microsoft.Testing.Platform.UnitTests.csproj -c Debug --no-restore --filter "FullyQualifiedName~ProgramStatusHostTests"` passed on all three Windows targets: 19/19 each on `net10.0`, `net11.0`, and `net462` (runtime `net481`), for 57/57 total.
+
+**Acceptance-test parallel-safety preflight:** `Program.cs` enables method-level parallelism with `Workers = 0` (one worker per logical processor). `ProgramStatusTests` shares one fixture-generated executable, but fixture setup/build completes before its methods run and fixture disposal follows them; methods read that executable and write TRX only under per-invocation GUID results directories. `TestHost.ExecuteAsync` builds a fresh environment-variable dictionary per invocation and uses a shared semaphore only to bound concurrent launches. No conflicting mutation of the shared asset or result path was found, so no `[DoNotParallelize]` or resource lock is needed.
+
+A second independent code-review pass found no additional high-confidence actionable defect. Shipping-package acceptance and actual terminal rendering remain unverified as described below.
+
+**Packed-consumer validation remains blocked.** The required
+`.\build.cmd -pack -c Release -bl` did not produce the Release Shipping package
+set: the Visual Studio 18.12/Universal workload was unavailable, and the
+`dotnet` MSBuild fallback failed on UWP projects requiring desktop MSBuild.
+Separate direct `dotnet pack` attempts also failed: `-f` was forwarded as an
+unsupported switch, while overriding `TargetFrameworks` to `net11.0` left the
+source-generator project's assets without that target. No current package
+hashes or consumer-resolved package paths are therefore available. The new
+`ProgramStatus_Progress_ReportsCumulativeSelectedUnits` case and the other
+MSTest acceptance cases were compiled but **not executed** against packed
+Shipping packages. The prior source-built terminal-canvas run passed its
+18/18 unit tests, but its rendered-text reader did not expose raw OSC control
+records; direct terminal rendering remains unverified.
+
+The acceptance tests consume packed Shipping packages; the outer project build,
+unit tests, and behavior-removal check do not substitute for that evidence.
