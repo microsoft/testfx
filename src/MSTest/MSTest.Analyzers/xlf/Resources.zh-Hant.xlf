@@ -1263,17 +1263,17 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenDescription">
         <source>When a test times out, MSTest signals 'TestContext.CancellationToken'. With cooperative cancellation, MSTest waits for the test to stop; otherwise, the abandoned test keeps running in the background. A test that never observes that token, for example by passing it to cancellable calls or checking it in loops, cannot stop when its timeout expires.</source>
-        <target state="new">When a test times out, MSTest signals 'TestContext.CancellationToken'. With cooperative cancellation, MSTest waits for the test to stop; otherwise, the abandoned test keeps running in the background. A test that never observes that token, for example by passing it to cancellable calls or checking it in loops, cannot stop when its timeout expires.</target>
+        <target state="translated">當測試逾時時，MSTest 會發出 'TestContext.CancellationToken' 訊號。使用合作式取消時，MSTest 會等候測試停止；否則，已放棄的測試仍會在背景執行。如果測試從未檢查該權杖，例如未將它傳遞給可取消的呼叫，或未在迴圈中檢查它，就無法在逾時期限到期時停止。</target>
         <note>{Locked="TestContext.CancellationToken"}</note>
       </trans-unit>
       <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenMessageFormat">
         <source>Test method '{0}' has a timeout but never observes the test cancellation token</source>
-        <target state="new">Test method '{0}' has a timeout but never observes the test cancellation token</target>
+        <target state="translated">測試方法 '{0}' 設定了逾時，但從未觀察測試取消權杖</target>
         <note>{0} is the test method name.</note>
       </trans-unit>
       <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenTitle">
         <source>Tests with a timeout should observe the cancellation token</source>
-        <target state="new">Tests with a timeout should observe the cancellation token</target>
+        <target state="translated">設定逾時的測試應觀察取消權杖</target>
         <note />
       </trans-unit>
       <trans-unit id="UndeclaredProcessGlobalStateMutationDescription">

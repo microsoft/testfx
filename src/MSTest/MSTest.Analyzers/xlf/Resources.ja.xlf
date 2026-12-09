@@ -1263,17 +1263,17 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenDescription">
         <source>When a test times out, MSTest signals 'TestContext.CancellationToken'. With cooperative cancellation, MSTest waits for the test to stop; otherwise, the abandoned test keeps running in the background. A test that never observes that token, for example by passing it to cancellable calls or checking it in loops, cannot stop when its timeout expires.</source>
-        <target state="new">When a test times out, MSTest signals 'TestContext.CancellationToken'. With cooperative cancellation, MSTest waits for the test to stop; otherwise, the abandoned test keeps running in the background. A test that never observes that token, for example by passing it to cancellable calls or checking it in loops, cannot stop when its timeout expires.</target>
+        <target state="translated">テストがタイムアウトすると、MSTest は 'TestContext.CancellationToken' に通知します。協調的取り消しでは、MSTest はテストが停止するまで待機します。それ以外の場合、放棄されたテストはバックグラウンドで実行され続けます。取り消し可能な呼び出しにそのトークンを渡したり、ループ内で確認したりして、そのトークンを一度も監視しないテストは、タイムアウトしても停止できません。</target>
         <note>{Locked="TestContext.CancellationToken"}</note>
       </trans-unit>
       <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenMessageFormat">
         <source>Test method '{0}' has a timeout but never observes the test cancellation token</source>
-        <target state="new">Test method '{0}' has a timeout but never observes the test cancellation token</target>
+        <target state="translated">テスト メソッド '{0}' にはタイムアウトが設定されていますが、テストの取り消しトークンを一度も監視していません</target>
         <note>{0} is the test method name.</note>
       </trans-unit>
       <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenTitle">
         <source>Tests with a timeout should observe the cancellation token</source>
-        <target state="new">Tests with a timeout should observe the cancellation token</target>
+        <target state="translated">タイムアウトが設定されたテストでは、取り消しトークンを監視する必要があります</target>
         <note />
       </trans-unit>
       <trans-unit id="UndeclaredProcessGlobalStateMutationDescription">

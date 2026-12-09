@@ -7,8 +7,9 @@ import argparse
 import fnmatch
 import hashlib
 import json
+import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 ROOT_FILES = ("AGENTS.md", "CONTRIBUTING.md", ".github/copilot-instructions.md")
@@ -37,6 +38,8 @@ MANAGED_END = "<!-- END gh-copilot-curate managed -->"
 DEFAULT_BATCH_SIZE = 5
 DEFAULT_MAX_BATCH_BYTES = 75_000
 DEFAULT_MAX_DOCUMENT_BYTES = 75_000
+DUPLICATE_RESULT_LIMIT = 20
+DUPLICATE_BODY_LIMIT = 2_000
 
 
 def _relative_path(root: Path, path: Path) -> str:
@@ -182,9 +185,61 @@ def collect_audit(
     }
 
 
+def find_duplicate_candidates(repository: str, path: str) -> list[dict[str, Any]]:
+    source = PurePosixPath(path)
+    # SKILL.md alone would match unrelated skills.
+    term = source.parent.name if source.name == "SKILL.md" else source.name.removesuffix(".agent.md")
+    try:
+        result = subprocess.run(
+            [
+                "gh", "api", "--method", "GET", "search/issues",
+                "-f", f'q=repo:{repository} is:open in:title,body "{term}"',
+                "-F", f"per_page={DUPLICATE_RESULT_LIMIT}",
+            ],
+            check=True,
+            stdout=subprocess.PIPE,
+            encoding="utf-8",
+            timeout=30,
+        )
+        payload = json.loads(result.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        raise ValueError(f"{path}: duplicate lookup failed: {error}") from error
+    if (
+        not isinstance(payload, dict)
+        or payload.get("incomplete_results") is not False
+        or not isinstance(items := payload.get("items"), list)
+        or type(payload.get("total_count")) is not int
+        or payload["total_count"] != len(items)
+        or len(items) > DUPLICATE_RESULT_LIMIT
+    ):
+        raise ValueError(f"{path}: incomplete or invalid duplicate search results")
+
+    candidates = []
+    for item in items:
+        if (
+            not isinstance(item, dict)
+            or type(item.get("number")) is not int
+            or item["number"] < 1
+            or not isinstance(item.get("title"), str)
+            or "body" not in item
+            or (item["body"] is not None and not isinstance(item["body"], str))
+        ):
+            raise ValueError(f"{path}: duplicate search returned an invalid issue or PR")
+        body = item["body"] or ""
+        candidates.append({
+            "number": item["number"],
+            "kind": "pull request" if "pull_request" in item else "issue",
+            "title": item["title"],
+            "body_excerpt": body[:DUPLICATE_BODY_LIMIT],
+            "body_truncated": len(body) > DUPLICATE_BODY_LIMIT,
+        })
+    return candidates
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repository-root", type=Path, default=Path("."))
+    parser.add_argument("--repository", required=True, help="GitHub repository (owner/name)")
     parser.add_argument("--run-number", type=int, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE)
@@ -199,6 +254,8 @@ def main(argv: list[str] | None = None) -> int:
             args.max_batch_bytes,
             args.max_document_bytes,
         )
+        for document in data["selected"]:
+            document["duplicate_candidates"] = find_duplicate_candidates(args.repository, document["path"])
     except (OSError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
