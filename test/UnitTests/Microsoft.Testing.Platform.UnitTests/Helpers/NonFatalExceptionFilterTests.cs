@@ -13,29 +13,64 @@ public sealed class NonFatalExceptionFilterTests
     [TestMethod]
     public void Policies_ClassifyIndividualExceptions()
     {
-        foreach ((string name, Func<Exception, bool> filter, int variant) in GetPolicies())
+        foreach ((Exception exception, bool basic, bool builder, bool strict) in GetExceptions())
         {
-            foreach ((Exception exception, bool basic, bool builder, bool strict) in GetExceptions())
-            {
-                bool expected = variant switch { 0 => basic, 1 => builder, _ => strict };
-                Assert.AreEqual(expected, filter(exception), $"{name}: {exception.GetType().Name}");
-            }
+            string exceptionName = exception.GetType().Name;
+            Assert.AreEqual(
+                basic,
+                NonFatalExceptionFilter.IsNonFatal(exception),
+                $"{nameof(NonFatalExceptionFilter.IsNonFatal)}: {exceptionName}");
+            Assert.AreEqual(
+                builder,
+                NonFatalExceptionFilter.IsNonFatalForBuilder(exception),
+                $"{nameof(NonFatalExceptionFilter.IsNonFatalForBuilder)}: {exceptionName}");
+            Assert.AreEqual(
+                strict,
+                NonFatalExceptionFilter.IsNonFatalForStatusReporting(exception),
+                $"{nameof(NonFatalExceptionFilter.IsNonFatalForStatusReporting)}: {exceptionName}");
         }
     }
 
     [TestMethod]
     public void Policies_ClassifyNestedAggregates()
     {
-        foreach ((string name, Func<Exception, bool> filter, int variant) in GetPolicies())
+        AggregateException emptyAggregate = new();
+        AggregateException nestedAggregate = new(new InvalidOperationException(), new AggregateException(new Exception()));
+        Assert.IsTrue(
+            NonFatalExceptionFilter.IsNonFatal(emptyAggregate),
+            $"{nameof(NonFatalExceptionFilter.IsNonFatal)}: empty AggregateException");
+        Assert.IsTrue(
+            NonFatalExceptionFilter.IsNonFatal(nestedAggregate),
+            $"{nameof(NonFatalExceptionFilter.IsNonFatal)}: nested AggregateException");
+        Assert.IsTrue(
+            NonFatalExceptionFilter.IsNonFatalForBuilder(emptyAggregate),
+            $"{nameof(NonFatalExceptionFilter.IsNonFatalForBuilder)}: empty AggregateException");
+        Assert.IsTrue(
+            NonFatalExceptionFilter.IsNonFatalForBuilder(nestedAggregate),
+            $"{nameof(NonFatalExceptionFilter.IsNonFatalForBuilder)}: nested AggregateException");
+        Assert.IsTrue(
+            NonFatalExceptionFilter.IsNonFatalForStatusReporting(emptyAggregate),
+            $"{nameof(NonFatalExceptionFilter.IsNonFatalForStatusReporting)}: empty AggregateException");
+        Assert.IsTrue(
+            NonFatalExceptionFilter.IsNonFatalForStatusReporting(nestedAggregate),
+            $"{nameof(NonFatalExceptionFilter.IsNonFatalForStatusReporting)}: nested AggregateException");
+
+        foreach ((Exception exception, bool basic, bool builder, bool strict) in GetExceptions())
         {
-            Assert.IsTrue(filter(new AggregateException()), name);
-            Assert.IsTrue(filter(new AggregateException(new InvalidOperationException(), new AggregateException(new Exception()))), name);
-            foreach ((Exception exception, bool basic, bool builder, bool strict) in GetExceptions())
-            {
-                bool expected = variant switch { 0 => basic, 1 => builder, _ => strict };
-                AggregateException aggregate = new(new InvalidOperationException(), new AggregateException(new Exception(), exception));
-                Assert.AreEqual(expected, filter(aggregate), $"{name}: nested {exception.GetType().Name}");
-            }
+            AggregateException aggregate = new(new InvalidOperationException(), new AggregateException(new Exception(), exception));
+            string exceptionName = $"nested {exception.GetType().Name}";
+            Assert.AreEqual(
+                basic,
+                NonFatalExceptionFilter.IsNonFatal(aggregate),
+                $"{nameof(NonFatalExceptionFilter.IsNonFatal)}: {exceptionName}");
+            Assert.AreEqual(
+                builder,
+                NonFatalExceptionFilter.IsNonFatalForBuilder(aggregate),
+                $"{nameof(NonFatalExceptionFilter.IsNonFatalForBuilder)}: {exceptionName}");
+            Assert.AreEqual(
+                strict,
+                NonFatalExceptionFilter.IsNonFatalForStatusReporting(aggregate),
+                $"{nameof(NonFatalExceptionFilter.IsNonFatalForStatusReporting)}: {exceptionName}");
         }
     }
 
@@ -59,12 +94,4 @@ public sealed class NonFatalExceptionFilterTests
 #else
         => (ThreadAbortException)RuntimeHelpers.GetUninitializedObject(typeof(ThreadAbortException));
 #endif
-
-    private static (string Name, Func<Exception, bool> Filter, int Variant)[] GetPolicies()
-        =>
-        [
-            (nameof(NonFatalExceptionFilter.IsNonFatal), NonFatalExceptionFilter.IsNonFatal, 0),
-            (nameof(NonFatalExceptionFilter.IsNonFatalForBuilder), NonFatalExceptionFilter.IsNonFatalForBuilder, 1),
-            (nameof(NonFatalExceptionFilter.IsNonFatalForStatusReporting), NonFatalExceptionFilter.IsNonFatalForStatusReporting, 2),
-        ];
 }
