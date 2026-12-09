@@ -33,6 +33,14 @@ permissions:
   contents: read
   pull-requests: read
 
+# gh-aw v1.4.5 routes workflows without a model by cost, which selected a
+# smaller model for this long multi-step review. Those runs submitted partial
+# reviews early, ended while waiting on background tasks, or ended on an
+# intermediate skill report without a terminal safe output (#12786). Keep the
+# model these reviews used before routing; repository variables still override.
+# Threat detection keeps its explicit `detection` model below.
+model: ${{ vars.GH_AW_MODEL_AGENT_COPILOT || vars.GH_AW_DEFAULT_MODEL_COPILOT || 'claude-sonnet-5.5' }}
+
 network:
   allowed:
     - defaults
@@ -578,6 +586,11 @@ workflow. Grading must not run tests, build, execute production code, apply
 mutations, edit files, or delegate a grading/audit task. Step 4B's separate
 read-only parallel-safety task remains required when applicable.
 
+A loaded skill's report format is an intermediate result for this workflow,
+not your final response. After a skill returns its assessment, continue with
+the remaining steps. The run is complete only after Step 6 queues a terminal
+safe output (`noop` or `report_incomplete`).
+
 Assess each test's claimed behavior independently, using only its own
 assertions and executed helpers/fixtures. Do not borrow sibling assertions,
 demand unrelated branches, or add a mutation scoring dimension or deduction.
@@ -841,8 +854,11 @@ END PARALLEL-SAFETY RESULT
 ```
 
 Otherwise launch one **foreground** task using `agent_type:
-"general-purpose"`. Pass the agent definition path explicitly, and begin the
-subtask prompt with this contract:
+"general-purpose"` and `mode: "sync"`. Never use background mode: the runner
+stops waiting for background tasks after a fixed timeout, and ending your turn
+while a task is pending ends the run without a review or terminal safe output.
+Pass the agent definition path explicitly, and begin the subtask prompt with
+this contract:
 
 > You are a subordinate analysis task. First read and follow
 > `.github/agents/parallel-safety-reviewer.agent.md`. You are not the publisher:

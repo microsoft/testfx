@@ -74,6 +74,13 @@ The [automatic test reviewer](./test-reviewer-on-pr.agent.md) and
 [the curated manifest](../../.copilot/curate/manifest.yml), without a local
 grading-weight fork.
 
+The shared prompt pins the agent model to `claude-sonnet-5.5` unless
+`GH_AW_MODEL_AGENT_COPILOT` or `GH_AW_DEFAULT_MODEL_COPILOT` overrides it.
+gh-aw v1.4.5 otherwise routes the reviewer by cost. Routed runs submitted
+partial reviews, ended while waiting on background tasks, or stopped without a
+terminal safe output ([#12786](https://github.com/microsoft/testfx/issues/12786)).
+Re-evaluate the pin against failure rate before switching back to `router`.
+
 The primary per-test result is `Pass`, `Failed`, or `Uncertain`; a valid empty
 scope is `Not applicable`. Quality bands are secondary: a focused `B / Pass`
 needs no invented improvement, while `A / Failed` still requires a concrete
