@@ -8,8 +8,10 @@ name: Update bundled Playwright
 # https://github.com/microsoft/testfx/issues/9362 for the full investigation.
 #
 # This workflow replaces that one Dependabot flow:
-#   - Scheduled / manual runs look up the latest STABLE release on nuget.org and,
-#     when newer, rewrite BOTH coupled values in Directory.Packages.props
+#   - Scheduled / manual runs look up the latest STABLE release on nuget.org
+#     whose version and direct Playwright dependencies are available on the
+#     dotnet-public CI feed and, when newer, rewrite BOTH coupled values in
+#     Directory.Packages.props
 #     (the <MicrosoftPlaywrightVersion> property and the literal PackageVersion,
 #     which _ValidateBundledSdkFeatureVersions requires to stay in sync) and open
 #     a PR.
@@ -25,6 +27,7 @@ on:
   pull_request:
     paths:
       - '.github/scripts/update_bundled_playwright.py'
+      - '.github/scripts/test_update_bundled_playwright.py'
       - '.github/workflows/update-bundled-playwright.yml'
 
 permissions:
@@ -43,8 +46,10 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Validate Directory.Packages.props is in sync
-        run: python .github/scripts/update_bundled_playwright.py check
+      - name: Validate updater and Directory.Packages.props
+        run: |
+          python .github/scripts/test_update_bundled_playwright.py
+          python .github/scripts/update_bundled_playwright.py check
 
   update:
     name: Bump bundled Playwright

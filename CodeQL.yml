@@ -1,6 +1,0 @@
-queries:
-  - exclude:
-      path:
-        - ".dotnet/packs/Microsoft.NET.Runtime.Emscripten.3.1.56.Sdk.win-x64/10.0.14/tools/emscripten/tools/link.py"
-      opaqueid:
-        - "SM02167"

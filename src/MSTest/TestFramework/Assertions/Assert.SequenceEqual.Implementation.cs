@@ -190,6 +190,11 @@ public sealed partial class Assert
         }
 
         missing = null;
+        if (expectedCounts.Count == 0 && missingNullCount == 0)
+        {
+            return unexpected is not null;
+        }
+
         int remainingNullCount = missingNullCount;
         foreach (T? element in expected)
         {

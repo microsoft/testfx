@@ -280,6 +280,137 @@ public sealed class AzureDevOpsHistoryClientTests
         Assert.AreEqual("Azure DevOps history request failed with status code 400 (BadRequest). " + new string('x', 500), error.Message);
     }
 
+    [TestMethod]
+    public async Task GetRunsAsync_EmptyPageWithContinuationStopsAfterSingleRequest()
+    {
+        ScriptedHandler handler = new(() => WithContinuation(CreateRunsResponse(), "more"));
+        using HttpClient http = new(handler);
+        AzureDevOpsHistoryClient client = new(new TestTask(), new TestClock(), http);
+
+        Assert.IsEmpty(await client.GetRunsAsync(CreateQuery(), 10, CancellationToken.None));
+        Assert.HasCount(1, handler.Requests);
+    }
+
+    [TestMethod]
+    public async Task GetRunsAsync_StopsInsidePageWhenMaximumIsReached()
+    {
+        ScriptedHandler handler = new(() => WithContinuation(CreateRunsResponse("https://example/run/1", "https://example/run/2", "https://example/run/3"), "more"));
+        using HttpClient http = new(handler);
+        AzureDevOpsHistoryClient client = new(new TestTask(), new TestClock(), http);
+
+        IReadOnlyList<AzureDevOpsTestRun> runs = await client.GetRunsAsync(CreateQuery(), 2, CancellationToken.None);
+
+        Assert.AreSequenceEqual(["https://example/run/1", "https://example/run/2"], runs.Select(run => run.Url));
+        Assert.HasCount(1, handler.Requests);
+    }
+
+    [TestMethod]
+    public async Task GetRunsAsync_ShortPageWithoutContinuationStopsWithoutSkipRequest()
+    {
+        ScriptedHandler handler = new(() => CreateRunsResponse("https://example/run/1", "https://example/run/2", "https://example/run/3"));
+        using HttpClient http = new(handler);
+        AzureDevOpsHistoryClient client = new(new TestTask(), new TestClock(), http);
+
+        IReadOnlyList<AzureDevOpsTestRun> runs = await client.GetRunsAsync(CreateQuery(), 10, CancellationToken.None);
+
+        Assert.AreSequenceEqual(["https://example/run/1", "https://example/run/2", "https://example/run/3"], runs.Select(run => run.Url));
+        Assert.HasCount(1, handler.Requests);
+    }
+
+    [TestMethod]
+    public async Task GetRunsAsync_FullPageWithoutContinuationAfterContinuationStops()
+    {
+        ScriptedHandler handler = new(
+            () => WithContinuation(CreateRunsResponse("https://example/run/0"), "next"),
+            () => CreateRunsResponse(Enumerable.Range(1, 200).Select(static i => $"https://example/run/{i}").ToArray()));
+        using HttpClient http = new(handler);
+        AzureDevOpsHistoryClient client = new(new TestTask(), new TestClock(), http);
+
+        IReadOnlyList<AzureDevOpsTestRun> runs = await client.GetRunsAsync(CreateQuery(), 300, CancellationToken.None);
+
+        Assert.HasCount(201, runs);
+        Assert.AreEqual("https://example/run/200", runs[200].Url);
+        Assert.HasCount(2, handler.Requests);
+        Assert.Contains("continuationToken=next", handler.Requests[1].RequestUri!.Query);
+    }
+
+    [TestMethod]
+    public void CreateRunsRequestUri_SkipFormMatchesAzureDevOpsContract()
+        => Assert.AreEqual(
+            "https://dev.azure.com/example/testfx/_apis/test/Runs?minLastUpdatedDate=2025-05-01T00%3A00%3A00.0000000%2B00%3A00&maxLastUpdatedDate=2025-05-16T00%3A00%3A00.0000000%2B00%3A00&definitions=123&automated=true&$top=50&$skip=25&api-version=7.1",
+            AzureDevOpsHistoryClient.CreateRunsRequestUri(CreateQuery(), 25, 50));
+
+    [TestMethod]
+    public void CreateRunsRequestUri_ContinuationFormAddsMissingSlashAndEscapesValues()
+    {
+        AzureDevOpsHistoryQuery query = new("https://dev.azure.com/example", "my project", "token", "1 2", new DateTimeOffset(2025, 05, 01, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2025, 05, 16, 0, 0, 0, TimeSpan.Zero));
+
+        Assert.AreEqual(
+            "https://dev.azure.com/example/my%20project/_apis/test/Runs?minLastUpdatedDate=2025-05-01T00%3A00%3A00.0000000%2B00%3A00&maxLastUpdatedDate=2025-05-16T00%3A00%3A00.0000000%2B00%3A00&definitions=1%202&automated=true&$top=7&continuationToken=a%26b&api-version=7.1",
+            AzureDevOpsHistoryClient.CreateRunsRequestUri(query, 3, 7, "a&b"));
+    }
+
+    [TestMethod]
+    [DataRow(400, "Bad Request", DisplayName = "Bad request is terminal")]
+    [DataRow(401, "Unauthorized", DisplayName = "Unauthorized is terminal")]
+    [DataRow(403, "Forbidden", DisplayName = "Forbidden is terminal")]
+    [DataRow(404, "Not Found", DisplayName = "Not found is terminal")]
+    public async Task GetResultsAsync_NonTransientStatusFailsWithoutRetry(int status, string reason)
+    {
+        ScriptedHandler handler = new(
+            () => Response((HttpStatusCode)status, string.Empty),
+            () => Response(HttpStatusCode.OK, """{"value":[]}"""));
+        using HttpClient http = new(handler);
+        TestTask task = new();
+        AzureDevOpsHistoryClient client = new(task, new TestClock(), http);
+
+        HttpRequestException error = await Assert.ThrowsExactlyAsync<HttpRequestException>(
+            () => client.GetResultsAsync(CreateQuery(), "https://example/run", 0, 10, null, CancellationToken.None));
+        Assert.AreEqual($"Azure DevOps history request failed with status code {status} ({reason}).", error.Message);
+        Assert.HasCount(1, handler.Requests);
+        Assert.IsEmpty(task.Delays);
+    }
+
+    [TestMethod]
+    public async Task GetResultsAsync_TransientStatusExhaustionFailsAfterThirdAttempt()
+    {
+        ScriptedHandler handler = new(
+            () => Response(HttpStatusCode.ServiceUnavailable, string.Empty),
+            () => Response(HttpStatusCode.ServiceUnavailable, string.Empty),
+            () => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { ReasonPhrase = "Throttled by policy", Content = new StringContent("retry later") },
+            () => Response(HttpStatusCode.OK, """{"value":[]}"""));
+        using HttpClient http = new(handler);
+        TestTask task = new();
+        AzureDevOpsHistoryClient client = new(task, new TestClock(), http);
+
+        HttpRequestException error = await Assert.ThrowsExactlyAsync<HttpRequestException>(
+            () => client.GetResultsAsync(CreateQuery(), "https://example/run", 0, 10, null, CancellationToken.None));
+        Assert.AreEqual("Azure DevOps history request failed with status code 503 (Throttled by policy). retry later", error.Message);
+        Assert.HasCount(3, handler.Requests);
+        Assert.AreSequenceEqual([TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(1000)], task.Delays);
+    }
+
+    [TestMethod]
+    public async Task GetResultsAsync_RetryAfterDateEqualToNowFallsBackToBaseDelay()
+    {
+        TestClock clock = new();
+        ScriptedHandler handler = new(
+            () =>
+            {
+                HttpResponseMessage response = Response(HttpStatusCode.ServiceUnavailable, string.Empty);
+                response.Headers.RetryAfter = new RetryConditionHeaderValue(clock.UtcNow);
+                return response;
+            },
+            () => Response(HttpStatusCode.OK, """{"value":[]}"""));
+        using HttpClient http = new(handler);
+        TestTask task = new();
+        AzureDevOpsHistoryClient client = new(task, clock, http);
+
+        await client.GetResultsAsync(CreateQuery(), "https://example/run", 0, 10, null, CancellationToken.None);
+
+        Assert.AreEqual(TimeSpan.FromMilliseconds(500), Assert.ContainsSingle(task.Delays));
+    }
+
     private static HttpResponseMessage Response(HttpStatusCode status, string body) => new(status) { Content = new StringContent(body) };
 
     private static HttpResponseMessage WithContinuation(HttpResponseMessage response, string token)

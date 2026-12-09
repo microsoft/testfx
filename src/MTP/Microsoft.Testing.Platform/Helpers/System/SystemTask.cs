@@ -37,7 +37,8 @@ internal sealed class SystemTask : ITask
             }
             catch (Exception ex)
             {
-                taskCompletionSource.SetException(ex);
+                // Mono can abort this background thread during SetResult, after the task has already completed.
+                taskCompletionSource.TrySetException(ex);
 
                 // We're not a normal Task.Run task so we won't go in the unobserved exception handler, but we want to act like an unhandled so we
                 // will end inside the AppDomain.CurrentDomain.UnhandledException handler as expected

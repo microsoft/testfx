@@ -4,6 +4,7 @@
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 using Microsoft.Testing.Extensions.CtrfReport;
 using Microsoft.Testing.Platform.CommandLine;
@@ -747,16 +748,93 @@ public class CtrfReportEngineTests
             Captured("s1", "Skipped", "skipped"),
             CapturedRaw("e1", "Errored", "failed", "errored"),
             CapturedRaw("t1", "Timed out", "failed", "timedOut"),
+            Captured("n1", "Pending", "pending"),
+            Captured("n2", "Pending too", "pending"),
+            Captured("o1", "Other", "other"),
         ];
 
         await engine.GenerateReportAsync(tests);
 
         using var document = JsonDocument.Parse(memoryStream.GetUtf8Content());
         JsonElement summary = document.RootElement.GetProperty("results").GetProperty("summary");
-        Assert.AreEqual(5, summary.GetProperty("tests").GetInt32());
+        Assert.AreEqual(8, summary.GetProperty("tests").GetInt32());
         Assert.AreEqual(1, summary.GetProperty("passed").GetInt32());
         Assert.AreEqual(3, summary.GetProperty("failed").GetInt32(), "errored + timedOut + failed all map to CTRF 'failed'.");
         Assert.AreEqual(1, summary.GetProperty("skipped").GetInt32());
+        Assert.AreEqual(2, summary.GetProperty("pending").GetInt32());
+        Assert.AreEqual(1, summary.GetProperty("other").GetInt32());
+        Assert.AreEqual(0, summary.GetProperty("flaky").GetInt32());
+    }
+
+    [TestMethod]
+    public async Task GenerateReportAsync_SummaryTiming_UsesStartTimeAndClock()
+    {
+        var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        using var memoryStream = new MemoryFileStream();
+        CtrfReportEngine engine = CreateEngine(memoryStream, startTime: start);
+        _ = _clockMock.SetupGet(_ => _.UtcNow).Returns(start.AddMilliseconds(1500));
+
+        await engine.GenerateReportAsync([Captured("p1", "Passed", "passed")]);
+
+        using var document = JsonDocument.Parse(memoryStream.GetUtf8Content());
+        JsonElement summary = document.RootElement.GetProperty("results").GetProperty("summary");
+        Assert.AreEqual(start.ToUnixTimeMilliseconds(), summary.GetProperty("start").GetInt64());
+        Assert.AreEqual(start.ToUnixTimeMilliseconds() + 1500, summary.GetProperty("stop").GetInt64());
+        Assert.AreEqual(1500, summary.GetProperty("duration").GetInt64());
+        Assert.AreEqual("2026-01-01T00:00:01.5000000+00:00", document.RootElement.GetProperty("timestamp").GetString());
+    }
+
+    [TestMethod]
+    public async Task GenerateReportAsync_SummaryDuration_IsZeroWhenClockPrecedesStart()
+    {
+        var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        using var memoryStream = new MemoryFileStream();
+        CtrfReportEngine engine = CreateEngine(memoryStream, startTime: start);
+        _ = _clockMock.SetupGet(_ => _.UtcNow).Returns(start.AddMilliseconds(-250));
+
+        await engine.GenerateReportAsync([Captured("p1", "Passed", "passed")]);
+
+        using var document = JsonDocument.Parse(memoryStream.GetUtf8Content());
+        JsonElement summary = document.RootElement.GetProperty("results").GetProperty("summary");
+        Assert.AreEqual(start.ToUnixTimeMilliseconds(), summary.GetProperty("start").GetInt64());
+        Assert.AreEqual(start.ToUnixTimeMilliseconds() - 250, summary.GetProperty("stop").GetInt64());
+        Assert.AreEqual(0, summary.GetProperty("duration").GetInt64());
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow("")]
+    public async Task GenerateReportAsync_Tool_UsesUnknownNameAndOmitsVersionWhenFrameworkMetadataIsMissing(string? metadata)
+    {
+        using var memoryStream = new MemoryFileStream();
+        CtrfReportEngine engine = CreateEngine(memoryStream);
+        _ = _testFrameworkMock.SetupGet(_ => _.DisplayName).Returns(metadata!);
+        _ = _testFrameworkMock.SetupGet(_ => _.Version).Returns(metadata!);
+
+        await engine.GenerateReportAsync([Captured("p1", "Passed", "passed")]);
+
+        JsonNode? tool = JsonNode.Parse(memoryStream.GetUtf8Content())!["results"]!["tool"];
+        Assert.IsTrue(
+            JsonNode.DeepEquals(JsonNode.Parse("""{ "name": "unknown", "extra": { "uid": "fake-uid" } }"""), tool),
+            $"Unexpected tool: {tool?.ToJsonString()}");
+    }
+
+    [TestMethod]
+    [DataRow("windows-user", "posix-user", "windows-user")]
+    [DataRow(null, "posix-user", "posix-user")]
+    [DataRow(null, null, "")]
+    public async Task GenerateReportAsync_EnvironmentUser_FallsBackFromUserNameToUser(string? userName, string? user, string expected)
+    {
+        using var memoryStream = new MemoryFileStream();
+        CtrfReportEngine engine = CreateEngine(memoryStream);
+        _ = _environmentMock.Setup(x => x.GetEnvironmentVariable("UserName")).Returns(userName);
+        _ = _environmentMock.Setup(x => x.GetEnvironmentVariable("USER")).Returns(user);
+
+        await engine.GenerateReportAsync([Captured("p1", "Passed", "passed")]);
+
+        JsonNode extra = JsonNode.Parse(memoryStream.GetUtf8Content())!["results"]!["environment"]!["extra"]!;
+        Assert.AreEqual(expected, (string?)extra["user"]);
+        Assert.AreEqual("MachineName", (string?)extra["machine"]);
     }
 
     [TestMethod]
@@ -1123,6 +1201,44 @@ public class CtrfReportEngineTests
     }
 
     [TestMethod]
+    public async Task GenerateReportAsync_PromotesEmptyValuedMetadataToTagsAndPreservesLabels()
+    {
+        using var memoryStream = new MemoryFileStream();
+        CtrfReportEngine engine = CreateEngine(memoryStream);
+        CapturedTestResult[] tests =
+        [
+            new CapturedTestResult
+            {
+                Uid = "id",
+                DisplayName = "T",
+                Status = "passed",
+                Duration = TimeSpan.Zero,
+                Traits =
+                [
+                    new KeyValuePair<string, string>("Fast", string.Empty),
+                    new KeyValuePair<string, string>("Smoke", string.Empty),
+                    new KeyValuePair<string, string>("TestCategory", string.Empty),
+                    new KeyValuePair<string, string>("Owner", "alice"),
+                ],
+            },
+        ];
+
+        await engine.GenerateReportAsync(tests);
+
+        using var document = JsonDocument.Parse(memoryStream.GetUtf8Content());
+        JsonElement test = document.RootElement.GetProperty("results").GetProperty("tests")[0];
+        Assert.AreSequenceEqual(
+            ["Fast", "Smoke", "TestCategory"],
+            test.GetProperty("tags").EnumerateArray().Select(tag => tag.GetString()!).ToArray());
+
+        JsonElement labels = test.GetProperty("labels");
+        Assert.AreEqual(string.Empty, labels.GetProperty("Fast").GetString());
+        Assert.AreEqual(string.Empty, labels.GetProperty("Smoke").GetString());
+        Assert.AreEqual(string.Empty, labels.GetProperty("TestCategory").GetString());
+        Assert.AreEqual("alice", labels.GetProperty("Owner").GetString());
+    }
+
+    [TestMethod]
     public async Task GenerateReportAsync_DefaultFileName_IncludesModuleNameAndTargetFramework()
     {
         string? pathSeen = null;
@@ -1413,9 +1529,9 @@ public class CtrfReportEngineTests
         // No `labels` is emitted when there are no traits at all (spec 9.15).
         Assert.IsFalse(test.TryGetProperty("labels", out _), "labels is only emitted when traits exist.");
 
-        // No `tags` is emitted when there is no TestCategory trait, and no `traits` is
-        // emitted under `extra` (we no longer write `extra.traits` — see labels above).
-        Assert.IsFalse(test.TryGetProperty("tags", out _), "tags is only emitted when TestCategory traits exist.");
+        // No `tags` is emitted when there are no tag-producing traits, and no `traits`
+        // is emitted under `extra` (we no longer write `extra.traits` — see labels above).
+        Assert.IsFalse(test.TryGetProperty("tags", out _), "tags is only emitted when tag-producing traits exist.");
         Assert.IsFalse(extra.TryGetProperty("traits", out _), "extra.traits is no longer emitted; traits go to top-level labels.");
     }
 
@@ -1713,15 +1829,15 @@ public class CtrfReportEngineTests
         Assert.HasCount(2, executionIds.Distinct(StringComparer.Ordinal));
     }
 
-    private CtrfReportEngine CreateEngine(MemoryFileStream stream, bool isIncomplete = false)
+    private CtrfReportEngine CreateEngine(MemoryFileStream stream, bool isIncomplete = false, DateTimeOffset? startTime = null)
     {
         _ = _fileSystem.Setup(x => x.ExistFile(It.IsAny<string>())).Returns(false);
         _ = _fileSystem.Setup(x => x.NewFileStream(It.IsAny<string>(), It.IsAny<FileMode>())).Returns(stream);
 
-        return CreateEngine(isIncomplete);
+        return CreateEngine(isIncomplete, startTime);
     }
 
-    private CtrfReportEngine CreateEngine(bool isIncomplete = false)
+    private CtrfReportEngine CreateEngine(bool isIncomplete = false, DateTimeOffset? startTime = null)
     {
         _ = _configurationMock.SetupGet(_ => _[It.IsAny<string>()]).Returns(string.Empty);
         _ = _environmentMock.SetupGet(_ => _.MachineName).Returns("MachineName");
@@ -1739,7 +1855,7 @@ public class CtrfReportEngineTests
             _configurationMock.Object,
             _clockMock.Object,
             _testFrameworkMock.Object,
-            DateTimeOffset.UtcNow,
+            startTime ?? DateTimeOffset.UtcNow,
             0,
             CancellationToken.None,
             IsIncomplete: isIncomplete));

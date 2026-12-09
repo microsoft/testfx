@@ -6,8 +6,11 @@ from __future__ import annotations
 
 import argparse
 import collections
+import datetime
+import hashlib
 import html
 import json
+import posixpath
 import shutil
 import subprocess
 import sys
@@ -18,6 +21,10 @@ from xml.sax.saxutils import escape
 
 SCHEMA_VERSION = 1
 DEFAULT_TARGET_FRAMEWORK = "net10.0"
+DEFAULT_RUNNER = "ubuntu-latest"
+RUNNERS = ("ubuntu-latest", "windows-latest")
+COVERAGE_ANALYSIS_MODES = ("off", "all", "perTest", "perTestInIsolation")
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 MUTANT_STATUSES = (
     "Killed",
     "Survived",
@@ -51,6 +58,13 @@ def load_manifest(path: Path) -> dict[str, Any]:
             for field in ("project", "reason")
         ):
             raise ValueError("Excluded mutation projects require a project and reason")
+        source_files = excluded.get("sourceFiles")
+        if not isinstance(source_files, list) or not all(
+            isinstance(source_file, str) and source_file for source_file in source_files
+        ):
+            raise ValueError(
+                f"Excluded mutation project {excluded['project']} must list its C# sourceFiles"
+            )
         if excluded["project"] in excluded_paths:
             raise ValueError(f"Duplicate excluded mutation project: {excluded['project']}")
         excluded_paths.add(excluded["project"])
@@ -82,6 +96,15 @@ def load_manifest(path: Path) -> dict[str, Any]:
         if module_id in module_ids:
             raise ValueError(f"Duplicate mutation module id: {module_id}")
         module_ids.add(module_id)
+        if module.get("day") not in WEEKDAYS:
+            raise ValueError(f"Mutation module {module_id} has an invalid day")
+        shard_count = module.get("shardCount", 1)
+        if (
+            not isinstance(shard_count, int)
+            or isinstance(shard_count, bool)
+            or not 1 <= shard_count <= 32
+        ):
+            raise ValueError(f"Mutation module {module_id} has an invalid shardCount")
 
         test_projects = module.get("testProjects")
         if (
@@ -101,6 +124,27 @@ def load_manifest(path: Path) -> dict[str, Any]:
         ):
             raise ValueError(
                 f"Mutation module {module_id} has an invalid targetFramework"
+            )
+
+        if module.get("runsOn", DEFAULT_RUNNER) not in RUNNERS:
+            raise ValueError(f"Mutation module {module_id} has an invalid runsOn")
+        inject_test_reference = module.get("injectTestReference", False)
+        if not isinstance(inject_test_reference, bool):
+            raise ValueError(
+                f"Mutation module {module_id} has an invalid injectTestReference flag"
+            )
+        if inject_test_reference and len(test_projects) != 1:
+            raise ValueError(
+                f"Mutation module {module_id} must have exactly one test project "
+                "when injectTestReference is set"
+            )
+
+        if (
+            "coverageAnalysis" in module
+            and module["coverageAnalysis"] not in COVERAGE_ANALYSIS_MODES
+        ):
+            raise ValueError(
+                f"Mutation module {module_id} has an invalid coverageAnalysis"
             )
 
         timeout = module.get("timeoutMinutes")
@@ -129,12 +173,37 @@ def load_manifest(path: Path) -> dict[str, Any]:
     return manifest
 
 
-def enabled_modules(manifest: dict[str, Any]) -> list[dict[str, Any]]:
-    return [module for module in manifest["modules"] if module["enabled"]]
+def enabled_modules(
+    manifest: dict[str, Any], day: str = "all"
+) -> list[dict[str, Any]]:
+    if day != "all" and day not in WEEKDAYS:
+        raise ValueError(f"Unknown mutation day: {day}")
+    result = []
+    for module in manifest["modules"]:
+        if not module["enabled"] or (day != "all" and module["day"] != day):
+            continue
+        count = module.get("shardCount", 1)
+        if count == 1:
+            result.append(module)
+        else:
+            for index in range(count):
+                result.append(module | {
+                    "id": f"{module['id']}-{index + 1}",
+                    "moduleId": module["id"],
+                    "displayName": f"{module['displayName']} ({index + 1}/{count})",
+                    "shardIndex": index,
+                })
+    ids = [module["id"] for module in result]
+    if len(set(ids)) != len(ids):
+        raise ValueError("Mutation shard ids must be unique")
+    return result
 
 
 def find_module(manifest: dict[str, Any], module_id: str) -> dict[str, Any]:
     for module in manifest["modules"]:
+        if module["id"] == module_id:
+            return module
+    for module in enabled_modules(manifest):
         if module["id"] == module_id:
             return module
     raise ValueError(f"Unknown mutation module: {module_id}")
@@ -183,6 +252,20 @@ def validate_project_coverage(
             details.append("duplicate manifest projects: " + ", ".join(duplicate_projects))
         raise ValueError("Mutation manifest project inventory mismatch (" + "; ".join(details) + ")")
 
+    for excluded in manifest.get("excludedProjects", []):
+        project_directory = (repository_root / excluded["project"]).parent
+        actual_files = sorted(
+            path.relative_to(project_directory).as_posix()
+            for path in project_directory.rglob("*.cs")
+            if not {"bin", "obj"} & set(path.relative_to(project_directory).parts)
+        )
+        if actual_files != sorted(excluded["sourceFiles"]):
+            raise ValueError(
+                f"Excluded mutation project {excluded['project']} C# files changed "
+                f"(expected {sorted(excluded['sourceFiles'])}, found {actual_files}); "
+                "onboard the project as a mutation module or justify the new files"
+            )
+
     if manifest["knownTargetCount"] != len(source_projects):
         raise ValueError(
             "Mutation manifest knownTargetCount must match the "
@@ -190,11 +273,15 @@ def validate_project_coverage(
         )
 
 
-def build_matrix(manifest: dict[str, Any], repository_root: Path) -> dict[str, Any]:
+def build_matrix(
+    manifest: dict[str, Any], repository_root: Path, day: str = "all"
+) -> dict[str, Any]:
     validate_project_coverage(manifest, repository_root)
-    modules = enabled_modules(manifest)
-    for module in modules:
+    for module in enabled_modules(manifest):
         validate_module_paths(module, repository_root)
+    modules = enabled_modules(manifest, day)
+    if not modules or len(modules) > 256:
+        raise ValueError("Mutation matrix must contain between 1 and 256 shards")
     for excluded in manifest.get("excludedProjects", []):
         if not (repository_root / excluded["project"]).is_file():
             raise ValueError(f"Excluded mutation project does not exist: {excluded['project']}")
@@ -203,11 +290,81 @@ def build_matrix(manifest: dict[str, Any], repository_root: Path) -> dict[str, A
             module | {
                 "targetFramework": module.get(
                     "targetFramework", DEFAULT_TARGET_FRAMEWORK
-                )
+                ),
+                "runsOn": module.get("runsOn", DEFAULT_RUNNER),
+                # Attach otherwise unreferenced projects only to the selected test host.
+                "testReferenceHost": (
+                    Path(module["testProjects"][0]).stem
+                    if module.get("injectTestReference", False)
+                    else ""
+                ),
+                "testReferenceProject": (
+                    module["project"]
+                    if module.get("injectTestReference", False)
+                    else ""
+                ),
             }
             for module in modules
         ]
     }
+
+
+def shard_files(
+    compile_items: dict[str, Any], repository_root: Path, shard_count: int
+) -> list[list[str]]:
+    buckets: list[list[str]] = [[] for _ in range(shard_count)]
+    paths = {Path(item["FullPath"]).resolve() for item in compile_items["Items"]["Compile"]}
+    for path in sorted(paths):
+        # Ignore intermediate/generated files using the same exclusions as Stryker.
+        if (
+            path.suffix != ".cs"
+            or "obj" in path.parts
+            or path.name.endswith((".g.cs", ".generated.cs", ".Generated.cs"))
+        ):
+            continue
+        relative = path.relative_to(repository_root.resolve()).as_posix()
+        bucket = int(hashlib.sha256(relative.encode("utf-8")).hexdigest(), 16) % shard_count
+        buckets[bucket].append(path.as_posix())
+    return buckets
+
+
+def write_config(
+    module: dict[str, Any], base_config: Path, output_dir: Path,
+    repository_root: Path, compile_items_path: Path | None,
+) -> None:
+    config = json.loads(base_config.read_text(encoding="utf-8"))
+    if "coverageAnalysis" in module:
+        config["stryker-config"]["coverage-analysis"] = module["coverageAnalysis"]
+    if "shardIndex" in module:
+        if compile_items_path is None:
+            raise ValueError("Sharded modules require evaluated Compile items")
+        filters = config["stryker-config"]["mutate"]
+        if any(not pattern.startswith("!") for pattern in filters):
+            raise ValueError("Sharding requires an exclusion-only base mutate configuration")
+        compile_items = json.loads(compile_items_path.read_text(encoding="utf-8-sig"))
+        buckets = shard_files(compile_items, repository_root, module["shardCount"])
+        selected = buckets[module["shardIndex"]]
+        if not selected:
+            raise ValueError(f"Mutation shard {module['id']} selects no source files")
+        patterns = set(selected)
+        project_dir = (repository_root / module["project"]).resolve().parent
+        for item in compile_items["Items"]["Compile"]:
+            if Path(item["FullPath"]).resolve().as_posix() in patterns:
+                # Stryker retains ../ in linked Compile identities when matching filters.
+                identity = Path(item.get("Identity", item["FullPath"]))
+                patterns.add((identity if identity.is_absolute() else project_dir / identity).as_posix())
+        config["stryker-config"]["mutate"] = sorted(patterns) + filters
+        output_dir.mkdir(parents=True, exist_ok=True)
+        (output_dir / "shard-selection.json").write_text(
+            json.dumps({
+                "id": module["id"], "files": selected,
+                "shardIndex": module["shardIndex"], "shardCount": module["shardCount"],
+            }, indent=2) + "\n", encoding="utf-8",
+        )
+    output_dir.mkdir(parents=True, exist_ok=True)
+    (output_dir / "stryker-config.json").write_text(
+        json.dumps(config, indent=2) + "\n", encoding="utf-8",
+    )
 
 
 def write_solution(module: dict[str, Any], output: Path) -> None:
@@ -289,6 +446,25 @@ def record_module(
 
     if report_path is not None:
         try:
+            if "shardIndex" in module:
+                selection = json.loads(
+                    (artifact_dir / "shard-selection.json").read_text(encoding="utf-8")
+                )
+                if selection["id"] != module_id:
+                    raise ValueError("Mutation shard selection identity mismatch")
+                report = json.loads(report_path.read_text(encoding="utf-8-sig"))
+                selected = set(selection["files"])
+                report["files"] = {
+                    posixpath.normpath(path.replace("\\", "/")): data
+                    for path, data in report["files"].items()
+                    if posixpath.normpath(path.replace("\\", "/")) in selected
+                }
+                if not report["files"] or not any(
+                    file["mutants"] for file in report["files"].values()
+                ):
+                    raise ValueError("Mutation shard report contains no selected mutants")
+                shutil.copyfile(report_path, report_path.with_suffix(".unfiltered.json"))
+                report_path.write_text(json.dumps(report) + "\n", encoding="utf-8")
             counts = parse_report(report_path)
             if exit_code == 0:
                 status = "success"
@@ -304,6 +480,7 @@ def record_module(
             "project": module["project"],
             "testProjects": module["testProjects"],
             "legacyReport": module.get("legacyReport", False),
+            "moduleId": module.get("moduleId", module["id"]),
         },
         "sourceCommit": source_commit,
         "status": status,
@@ -380,13 +557,13 @@ def build_aggregate_summary(report: dict[str, Any]) -> str:
     completion = "Complete" if report["complete"] else "Partial"
     totals = report["totals"]
     lines = [
-        "## Weekly mutation testing report",
+        "## Mutation testing report",
         "",
         f"Status: **{completion}**; source commit: `{report['sourceCommit']}`; "
         f"modules: **{report['successfulModules']}/{report['expectedModules']} "
-        f"successful**; onboarding coverage: "
-        f"**{report['expectedModules']}/{report['knownTargetCount']} discovered "
-        f"targets**.",
+        f"successful shards**; selection: **{report['day']}**; selected projects: "
+        f"**{report['expectedProjects']}/{report['enabledProjects']} enabled** "
+        f"({report['knownTargetCount']} inventoried source projects).",
         "",
         f"Aggregate mutation score for available results: "
         f"**{format_score(report['mutationScore'])}**.",
@@ -471,7 +648,7 @@ def build_aggregate_html(report: dict[str, Any]) -> str:
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Weekly mutation testing report</title>
+  <title>Mutation testing report</title>
   <style>
     body {{ font-family: sans-serif; margin: 2rem; }}
     table {{ border-collapse: collapse; width: 100%; }}
@@ -480,12 +657,13 @@ def build_aggregate_html(report: dict[str, Any]) -> str:
   </style>
 </head>
 <body>
-  <h1>Weekly mutation testing report</h1>
+  <h1>Mutation testing report</h1>
   <p>Status: <strong>{completion}</strong>; source commit:
   <code>{html.escape(report['sourceCommit'])}</code>; aggregate score:
-  <strong>{format_score(report['mutationScore'])}</strong>; onboarding coverage:
-  <strong>{report['expectedModules']}/{report['knownTargetCount']}</strong>
-  discovered targets.</p>
+  <strong>{format_score(report['mutationScore'])}</strong>; selection:
+  <strong>{html.escape(report['day'])}</strong>; selected projects:
+  <strong>{report['expectedProjects']}/{report['enabledProjects']}</strong> enabled
+  ({report['knownTargetCount']} inventoried source projects).</p>
   <table>
     <thead><tr><th>Module</th><th>Status</th><th>Score</th><th>Duration</th>
     <th>Killed</th><th>Survived</th><th>No coverage</th><th>Timeout</th></tr></thead>
@@ -503,8 +681,9 @@ def aggregate_results(
     artifacts_dir: Path,
     output_dir: Path,
     source_commit: str,
+    day: str = "all",
 ) -> dict[str, Any]:
-    expected = enabled_modules(manifest)
+    expected = enabled_modules(manifest, day)
     loaded_results = load_module_results(artifacts_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -577,6 +756,9 @@ def aggregate_results(
         "sourceCommit": source_commit,
         "complete": not problems,
         "expectedModules": len(expected),
+        "expectedProjects": len({module["project"] for module in expected}),
+        "enabledProjects": sum(module["enabled"] for module in manifest["modules"]),
+        "day": day,
         "knownTargetCount": manifest["knownTargetCount"],
         "excludedProjects": manifest.get("excludedProjects", []),
         "successfulModules": len(successful_results),
@@ -585,6 +767,7 @@ def aggregate_results(
         "modules": modules,
         "problems": problems,
     }
+    write_legacy_report(manifest, successful_results, output_dir, source_commit)
     (output_dir / "mutation-testing-summary.json").write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
@@ -600,6 +783,57 @@ def aggregate_results(
     return report
 
 
+def write_legacy_report(
+    manifest: dict[str, Any], results: list[dict[str, Any]],
+    output_dir: Path, source_commit: str,
+) -> None:
+    legacy = next(module for module in manifest["modules"] if module.get("legacyReport"))
+    shards = [
+        module for module in enabled_modules(manifest)
+        if module.get("moduleId", module["id"]) == legacy["id"]
+    ]
+    successful = {result["module"]["id"]: result for result in results}
+    if not all(shard["id"] in successful for shard in shards):
+        return
+    if len(shards) == 1:
+        return  # The original module directory already contains the legacy artifact.
+    combined: dict[str, Any] | None = None
+    for shard in shards:
+        result = successful[shard["id"]]
+        source = output_dir / "modules" / shard["id"] / result["reportPath"]
+        report = json.loads(source.read_text(encoding="utf-8"))
+        prefix = shard["id"] + ":"
+        for file in report["files"].values():
+            for mutant in file["mutants"]:
+                mutant["id"] = prefix + mutant["id"]
+                for field in ("coveredBy", "killedBy"):
+                    if field in mutant:
+                        mutant[field] = [prefix + test_id for test_id in mutant[field]]
+        for file in report.get("testFiles", {}).values():
+            for test in file["tests"]:
+                test["id"] = prefix + test["id"]
+        if combined is None:
+            combined = report
+        else:
+            overlap = combined["files"].keys() & report["files"].keys()
+            if overlap:
+                raise ValueError("Legacy mutation shard reports contain overlapping files")
+            combined["files"].update(report["files"])
+            for path, file in report.get("testFiles", {}).items():
+                if path in combined.setdefault("testFiles", {}):
+                    combined["testFiles"][path]["tests"].extend(file["tests"])
+                else:
+                    combined["testFiles"][path] = file
+    legacy_dir = output_dir / "modules" / legacy["id"]
+    report_path = legacy_dir / "reports" / "mutation-report.json"
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(json.dumps(combined) + "\n", encoding="utf-8")
+    record_module(
+        manifest, legacy["id"], legacy_dir, source_commit, 0,
+        sum(successful[shard["id"]]["durationSeconds"] for shard in shards),
+    )
+
+
 def gh_json(*arguments: str) -> Any:
     result = subprocess.run(
         ["gh", *arguments],
@@ -612,6 +846,25 @@ def gh_json(*arguments: str) -> Any:
     return json.loads(result.stdout)
 
 
+def scheduled_run_day(run: dict[str, Any]) -> str:
+    created = run.get("created_at", run.get("createdAt"))
+    if not isinstance(created, str):
+        raise ValueError("Scheduled mutation run is missing its creation time")
+    timestamp = datetime.datetime.fromisoformat(created.replace("Z", "+00:00"))
+    if timestamp.tzinfo is None:
+        raise ValueError("Scheduled mutation run creation time must include a timezone")
+    return WEEKDAYS[timestamp.astimezone(datetime.timezone.utc).weekday()]
+
+
+def includes_legacy_module(run: dict[str, Any]) -> bool:
+    title = run.get("display_title", run.get("displayTitle"))
+    if title == "Mutation testing (scheduled)":
+        return scheduled_run_day(run) == "sunday"
+    return title not in {
+        f"Mutation testing ({day})" for day in WEEKDAYS if day != "sunday"
+    }
+
+
 def prepare_improver_input(
     repository: str, event_name: str, event: dict[str, Any], output_dir: Path
 ) -> dict[str, Any]:
@@ -620,12 +873,15 @@ def prepare_improver_input(
     elif event_name == "workflow_dispatch":
         runs = gh_json(
             "run", "list", "--repo", repository, "--workflow", "mutation-testing.yml",
-            "--branch", "main", "--status", "completed", "--limit", "1",
-            "--json", "databaseId",
+            "--branch", "main", "--status", "completed", "--limit", "30",
+            "--json", "databaseId,displayTitle,createdAt",
         )
-        if not isinstance(runs, list) or len(runs) != 1:
-            raise ValueError("No completed main-branch mutation run was found")
-        run_id = runs[0]["databaseId"]
+        if not isinstance(runs, list):
+            raise ValueError("Invalid completed mutation run inventory")
+        candidates = [run for run in runs if includes_legacy_module(run)]
+        if not candidates:
+            raise ValueError("No completed main-branch ServerMode mutation run was found (last 30 runs)")
+        run_id = candidates[0]["databaseId"]
     else:
         raise ValueError(f"Unsupported mutation improver event: {event_name}")
 
@@ -678,7 +934,9 @@ def prepare_improver_input(
         "reportPath": None,
         "error": None,
     }
-    if not artifacts or artifacts[0]["expired"]:
+    if not includes_legacy_module(run):
+        prepared["artifactStatus"] = "not-scheduled"
+    elif not artifacts or artifacts[0]["expired"]:
         prepared["error"] = "Mutation report artifact is missing or expired"
     else:
         artifact_dir = output_dir / "stryker-report"
@@ -734,6 +992,18 @@ def main() -> int:
     matrix_parser = subparsers.add_parser("matrix")
     matrix_parser.add_argument("--manifest", type=Path, required=True)
     matrix_parser.add_argument("--repository-root", type=Path, default=Path.cwd())
+    matrix_parser.add_argument("--day", choices=("all", *WEEKDAYS), default="all")
+
+    scheduled_day_parser = subparsers.add_parser("scheduled-day")
+    scheduled_day_parser.add_argument("--created-at", required=True)
+
+    config_parser = subparsers.add_parser("create-config")
+    config_parser.add_argument("--manifest", type=Path, required=True)
+    config_parser.add_argument("--module", required=True)
+    config_parser.add_argument("--base-config", type=Path, required=True)
+    config_parser.add_argument("--output-dir", type=Path, required=True)
+    config_parser.add_argument("--repository-root", type=Path, default=Path.cwd())
+    config_parser.add_argument("--compile-items", type=Path)
 
     solution_parser = subparsers.add_parser("create-solution")
     solution_parser.add_argument("--manifest", type=Path, required=True)
@@ -757,6 +1027,7 @@ def main() -> int:
     aggregate_parser.add_argument("--artifacts-dir", type=Path, required=True)
     aggregate_parser.add_argument("--output-dir", type=Path, required=True)
     aggregate_parser.add_argument("--source-commit", required=True)
+    aggregate_parser.add_argument("--day", choices=("all", *WEEKDAYS), default="all")
 
     prepare_parser = subparsers.add_parser("prepare-improver")
     prepare_parser.add_argument("--repository", required=True)
@@ -770,9 +1041,20 @@ def main() -> int:
             manifest = load_manifest(args.manifest)
             print(
                 json.dumps(
-                    build_matrix(manifest, args.repository_root),
+                    build_matrix(manifest, args.repository_root, args.day),
                     separators=(",", ":"),
                 )
+            )
+            return 0
+
+        if args.command == "scheduled-day":
+            print(scheduled_run_day({"created_at": args.created_at}))
+            return 0
+
+        if args.command == "create-config":
+            write_config(
+                find_module(load_manifest(args.manifest), args.module),
+                args.base_config, args.output_dir, args.repository_root, args.compile_items,
             )
             return 0
 
@@ -805,6 +1087,7 @@ def main() -> int:
                 args.artifacts_dir,
                 args.output_dir,
                 args.source_commit,
+                args.day,
             )
             return 0 if report["complete"] else 1
         if args.command == "prepare-improver":

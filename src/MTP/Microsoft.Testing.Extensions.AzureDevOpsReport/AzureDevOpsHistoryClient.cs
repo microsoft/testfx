@@ -175,6 +175,7 @@ internal sealed class AzureDevOpsHistoryClient : IAzureDevOpsHistoryClient
         for (int attempt = 1; ; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            bool isTerminalFailure = false;
 
             try
             {
@@ -192,6 +193,7 @@ internal sealed class AzureDevOpsHistoryClient : IAzureDevOpsHistoryClient
                     string responseContent = await ReadResponseContentAsync(response).ConfigureAwait(false);
                     string reasonPhrase = RoslynString.IsNullOrWhiteSpace(response.ReasonPhrase) ? response.StatusCode.ToString() : response.ReasonPhrase!;
                     string responseSuffix = responseContent.Length == 0 ? string.Empty : $" {responseContent}";
+                    isTerminalFailure = true;
                     throw new HttpRequestException($"Azure DevOps history request failed with status code {(int)response.StatusCode} ({reasonPhrase}).{responseSuffix}");
                 }
 
@@ -205,7 +207,7 @@ internal sealed class AzureDevOpsHistoryClient : IAzureDevOpsHistoryClient
             {
                 throw new HttpRequestException("Azure DevOps history request timed out.", ex);
             }
-            catch (HttpRequestException) when (attempt < MaxAttempts)
+            catch (HttpRequestException) when (attempt < MaxAttempts && !isTerminalFailure)
             {
                 await _task.Delay(GetRetryDelay(response: null, attempt), cancellationToken).ConfigureAwait(false);
             }

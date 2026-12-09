@@ -6,6 +6,19 @@
   <PropertyGroup>
     <MutationTestingTargetFramework Condition="'$(MutationTesting)' == 'true' AND '$(MutationTestingTargetFramework)' == ''">net10.0</MutationTestingTargetFramework>
     <TargetFrameworks Condition="'$(MutationTesting)' == 'true'">$(MutationTestingTargetFramework)</TargetFrameworks>
+    <!-- Lets tests that need the apphost (Stryker launches 'dotnet <dll>') opt out of mutation runs. -->
+    <DefineConstants Condition="'$(MutationTesting)' == 'true'">$(DefineConstants);MUTATION_TESTING</DefineConstants>
+  </PropertyGroup>
+
+  <!-- Mutation testing only: give Stryker a test project for production projects that no test project references. -->
+  <PropertyGroup Condition="'$(MutationTesting)' == 'true' AND '$(MutationTestingReferenceProject)' != '' AND '$(MutationTestingReferenceHost)' == '$(MSBuildProjectName)'">
+    <_MutationTestingInjectReference>true</_MutationTestingInjectReference>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(_MutationTestingInjectReference)' == 'true'">
+    <ProjectReference Include="$(RepoRoot)$(MutationTestingReferenceProject)" Aliases="MutationTestingTarget" />
+  </ItemGroup>
+
+  <PropertyGroup>
     <GenerateProgramFile>false</GenerateProgramFile>
     <GenerateTestingPlatformEntryPoint>false</GenerateTestingPlatformEntryPoint>
     <Architecture Condition=" '$(Architecture)' == '' ">$(PlatformTarget)</Architecture>
@@ -284,6 +297,12 @@
          from the stable CodeCoverage version shipped by MSTest packages. -->
     <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" VersionOverride="$(MicrosoftTestingExtensionsAffectedTestsVersion)" GeneratePathProperty="True" />
   </ItemGroup>
+
+  <!-- Repository test hosts are MTP applications in both inner and outer (multi-targeting) builds. The source-imported
+       platform targets no longer default this, and 'dotnet test' in MTP mode reads it from the outer build. -->
+  <PropertyGroup Condition=" '$(EnableMSTestRunner)' == 'true' OR '$(UseInternalTestFramework)' == 'true' ">
+    <IsTestingPlatformApplication Condition=" '$(IsTestingPlatformApplication)' == '' ">true</IsTestingPlatformApplication>
+  </PropertyGroup>
 
   <!-- Import the capabilities for the Microsoft.Testing.Platform -->
   <Import Project="$(RepoRoot)src\MTP\Microsoft.Testing.Platform\buildMultiTargeting\Microsoft.Testing.Platform.props" Condition=" '$(EnableMSTestRunner)' == 'true' OR '$(UseInternalTestFramework)' == 'true' " />
