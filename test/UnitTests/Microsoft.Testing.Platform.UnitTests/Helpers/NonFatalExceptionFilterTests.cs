@@ -1,10 +1,9 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Reflection;
 using System.Runtime.CompilerServices;
 
-using Microsoft.Testing.Platform.Builder;
+using Microsoft.Testing.Platform.Helpers;
 
 namespace Microsoft.Testing.Platform.UnitTests;
 
@@ -62,25 +61,10 @@ public sealed class NonFatalExceptionFilterTests
 #endif
 
     private static (string Name, Func<Exception, bool> Filter, int Variant)[] GetPolicies()
-    {
-        Assembly assembly = typeof(TestApplicationBuilder).Assembly;
-        return
+        =>
         [
-            GetPolicy(assembly, "Builder.TestApplicationBuilder", "IsNonFatalException", 1),
-            GetPolicy(assembly, "Hosts.ProgramStatusHost", "IsNonFatalException", 2),
-            GetPolicy(assembly, "Services.CTRLPlusCCancellationTokenSource", "IsNonFatalException", 2),
-            GetPolicy(assembly, "Extensions.InvocationLifetime.InvocationLifetimeManager", "IsNonFatal", 0),
-            GetPolicy(assembly, "Extensions.InvocationLifetime.InvocationLifetimeRunner", "IsNonFatal", 0),
-            GetPolicy(assembly, "Hosts.CommonHost", "IsNonFatalStopException", 0),
-            GetPolicy(assembly, "Hosts.TestHostBuilder", "IsNonFatalInvocationLifetimeException", 0),
-            GetPolicy(assembly, "DotnetTestConnection", "IsNonFatalControlException", 0),
+            (nameof(NonFatalExceptionFilter.IsNonFatal), NonFatalExceptionFilter.IsNonFatal, 0),
+            (nameof(NonFatalExceptionFilter.IsNonFatalForBuilder), NonFatalExceptionFilter.IsNonFatalForBuilder, 1),
+            (nameof(NonFatalExceptionFilter.IsNonFatalForStatusReporting), NonFatalExceptionFilter.IsNonFatalForStatusReporting, 2),
         ];
-    }
-
-    private static (string, Func<Exception, bool>, int) GetPolicy(Assembly assembly, string typeName, string methodName, int variant)
-    {
-        Type type = assembly.GetType($"Microsoft.Testing.Platform.{typeName}", throwOnError: true)!;
-        MethodInfo method = type.GetMethod(methodName, BindingFlags.Static | BindingFlags.NonPublic)!;
-        return (typeName, (Func<Exception, bool>)method.CreateDelegate(typeof(Func<Exception, bool>)), variant);
-    }
 }

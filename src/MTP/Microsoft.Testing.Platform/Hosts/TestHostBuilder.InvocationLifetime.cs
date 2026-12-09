@@ -64,7 +64,7 @@ internal sealed partial class TestHostBuilder
                 }
             }
         }
-        catch (Exception ex) when (IsNonFatalInvocationLifetimeException(ex))
+        catch (Exception ex) when (NonFatalExceptionFilter.IsNonFatal(ex))
         {
             await ReleaseInvocationLifetimeHandlersAsync([.. remainingHandlers, .. handlers.Skip(nextHandlerToRelease)]).ConfigureAwait(false);
             throw;
@@ -110,21 +110,12 @@ internal sealed partial class TestHostBuilder
             {
                 await DisposeHelper.DisposeAsync(handler).ConfigureAwait(false);
             }
-            catch (Exception ex) when (IsNonFatalInvocationLifetimeException(ex))
+            catch (Exception ex) when (NonFatalExceptionFilter.IsNonFatal(ex))
             {
                 // Host construction already failed; release every handler without replacing that failure.
             }
         }
     }
-
-    private static bool IsNonFatalInvocationLifetimeException(Exception exception)
-        => exception is AggregateException aggregateException
-            ? aggregateException.Flatten().InnerExceptions.All(IsNonFatalInvocationLifetimeException)
-            : exception is not OutOfMemoryException
-                and not StackOverflowException
-                and not AccessViolationException
-                and not AppDomainUnloadedException
-                and not BadImageFormatException;
 
     private static void ClearInvocationLifetimeEnvironmentVariables(IEnvironment environment)
     {
