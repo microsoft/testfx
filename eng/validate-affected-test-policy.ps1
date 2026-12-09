@@ -164,9 +164,11 @@ $cases = @(
         "eng/collection-module-pool.ps1",
         "eng/collection-test-modules.ps1",
         "eng/collection-windows-process.cs",
+        "eng/collection-windows-process.job.cs",
+        "eng/collection-windows-process.interop.cs",
         "eng/seed-affected-tests-cache.ps1",
         "eng/pipelines/steps/test-affected-tests.yml"
-    ); Expected = @("ForceAll", "ForceAll", "ForceAll", "ForceAll", "ForceAll", "ForceAll") },
+    ); Expected = @("ForceAll", "ForceAll", "ForceAll", "ForceAll", "ForceAll", "ForceAll", "ForceAll", "ForceAll") },
     @{ Name = "BuildAndDependencyInputs"; Paths = @(
         "global.json",
         "Directory.Packages.props",
