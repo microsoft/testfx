@@ -209,6 +209,6 @@ public sealed class TelemetryCollectorTests : TestContainer
         TelemetryCollector.TrackAssertionCall("TelemetryCollectorTests.DisabledFailure", isEnabled: true);
         TelemetryCollector.TrackAssertionFailure(isEnabled: false);
 
-        TelemetryCollector.DrainAssertionFailureCounts().Should().NotContainKey("TelemetryCollectorTests.DisabledFailure");
+        TelemetryCollector.DrainAssertionFailureCounts().Should().BeEmpty();
     }
 }
