@@ -684,6 +684,8 @@ def aggregate_results(
     output_dir: Path,
     source_commit: str,
     day: str = "all",
+    *,
+    run_attempt: int | None = None,
 ) -> dict[str, Any]:
     expected = enabled_modules(manifest, day)
     loaded_results = load_module_results(artifacts_dir)
@@ -775,6 +777,8 @@ def aggregate_results(
         "modules": modules,
         "problems": problems,
     }
+    if run_attempt is not None:
+        report["runAttempt"] = run_attempt
     write_legacy_report(manifest, successful_results, output_dir, source_commit)
     (output_dir / "mutation-testing-summary.json").write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n",
@@ -1014,6 +1018,10 @@ def run_month(created_at: str) -> str:
     return timestamp.astimezone(datetime.timezone.utc).strftime("%Y-%m")
 
 
+def run_attempt_url(run_url: str, attempt: int | None) -> str:
+    return f"{run_url}/attempts/{attempt}" if attempt is not None else run_url
+
+
 def report_hotspots(report_path: Path, limit: int = HOTSPOTS_PER_MODULE) -> list[dict[str, Any]]:
     report = json.loads(report_path.read_text(encoding="utf-8-sig"))
     files = report.get("files") if isinstance(report, dict) else None
@@ -1102,14 +1110,14 @@ def merge_monthly_state(
     reports_dir: Path,
 ) -> dict[str, Any]:
     run_id = int(run["id"])
-    attempt = int(run.get("attempt", 1))
+    attempt = run.get("attempt")
     created_at = str(run["createdAt"])
     for existing in state["runs"]:
-        if existing["id"] == run_id and existing["attempt"] > attempt:
+        if existing["id"] == run_id and (existing["attempt"] or 0) > (attempt or 0):
             return state
 
     compatible_shards = compatible_monthly_shards(state, summary, [created_at, run_id])
-    attempt_url = f"{run['url']}/attempts/{attempt}"
+    attempt_url = run_attempt_url(run["url"], attempt)
     state["runs"] = [existing for existing in state["runs"] if existing["id"] != run_id]
     state["runs"].append(
         {
@@ -1371,9 +1379,11 @@ def render_monthly_report(state: dict[str, Any], enabled_shards: int) -> str:
     )
     for run in state["runs"]:
         commit = run.get("sourceCommit") or ""
+        attempt = run["attempt"]
+        run_label = f"{run['id']}#{attempt}" if attempt is not None else str(run["id"])
         lines.append(
             f"| {run['createdAt'][:10]} | {run.get('day') or 'n/a'} | "
-            f"[{run['id']}#{run['attempt']}]({run['url']}/attempts/{run['attempt']}) | "
+            f"[{run_label}]({run_attempt_url(run['url'], attempt)}) | "
             f"{run['successfulModules']} / {run['expectedModules']}"
             f"{'' if run['complete'] else ' (partial)'} | "
             f"{format_score(run.get('mutationScore'))} | `{commit[:7]}` |"
@@ -1543,6 +1553,7 @@ def main() -> int:
     aggregate_parser.add_argument("--output-dir", type=Path, required=True)
     aggregate_parser.add_argument("--source-commit", required=True)
     aggregate_parser.add_argument("--day", choices=("all", *WEEKDAYS), default="all")
+    aggregate_parser.add_argument("--run-attempt", type=int)
 
     prepare_parser = subparsers.add_parser("prepare-improver")
     prepare_parser.add_argument("--repository", required=True)
@@ -1554,7 +1565,6 @@ def main() -> int:
     monthly_parser.add_argument("--repository", required=True)
     monthly_parser.add_argument("--reports-dir", type=Path, required=True)
     monthly_parser.add_argument("--run-id", type=int, required=True)
-    monthly_parser.add_argument("--run-attempt", type=int, default=1)
     monthly_parser.add_argument("--run-url", required=True)
     monthly_parser.add_argument("--created-at", required=True)
     monthly_parser.add_argument("--body-file", type=Path, required=True)
@@ -1612,6 +1622,7 @@ def main() -> int:
                 args.output_dir,
                 args.source_commit,
                 args.day,
+                run_attempt=args.run_attempt,
             )
             return 0 if report["complete"] else 1
         if args.command == "prepare-improver":
@@ -1629,7 +1640,7 @@ def main() -> int:
                 summary,
                 {
                     "id": args.run_id,
-                    "attempt": args.run_attempt,
+                    "attempt": summary.get("runAttempt"),
                     "url": args.run_url,
                     "createdAt": args.created_at,
                 },

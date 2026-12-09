@@ -259,7 +259,8 @@ jobs:
             --artifacts-dir artifacts/mutation-testing-modules \
             --output-dir artifacts/mutation-testing-full \
             --day "$SELECTED_DAY" \
-            --source-commit "$GITHUB_SHA"
+            --source-commit "$GITHUB_SHA" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT"
           aggregate_exit_code=$?
           echo "AGGREGATE_EXIT_CODE=$aggregate_exit_code" >> "$GITHUB_ENV"
           exit 0
@@ -327,7 +328,6 @@ jobs:
             --repository "$GITHUB_REPOSITORY" \
             --reports-dir artifacts/mutation-testing-full \
             --run-id "$GITHUB_RUN_ID" \
-            --run-attempt "$GITHUB_RUN_ATTEMPT" \
             --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             --created-at "$created_at" \
             --body-file "$RUNNER_TEMP/mutation-monthly-report.md"

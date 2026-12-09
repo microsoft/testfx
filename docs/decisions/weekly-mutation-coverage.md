@@ -157,14 +157,16 @@ deterministic `monthly-report` job in `mutation-testing.yml` now feeds one
 ones. Each module keeps its newest result of the month (by run creation time,
 then ID); a failed module keeps its last successful counts and is listed as an
 action. Failed reruns link to the failed attempt separately from the successful
-attempt whose counts they retain. Reruns replace their run-history entry only
-with a higher attempt. The latest aggregate's shard layout determines which
-measurements count; stale layouts cannot restore obsolete shard results. On
-first reading an older state without layout data, keep the run history but
-rebuild measurements from layout-aware aggregates. State lives in a hidden
-marker in the issue body, so no extra storage is needed. Only issues authored by
-GitHub Actions are read, updated, reopened, or closed. The previous month's
-report is closed when the next one opens.
+attempt whose counts they retain. The aggregate records the attempt that
+produced its artifact, so retrying only the publisher preserves that provenance.
+Older artifacts without an attempt link to the run without claiming one.
+Older attempts cannot replace newer run-history entries. The latest aggregate's
+shard layout determines which measurements count; stale layouts cannot restore
+obsolete shard results. On first reading an older state without layout data,
+keep the run history but rebuild measurements from layout-aware aggregates.
+State lives in a hidden marker in the issue body, so no extra storage is needed.
+Only issues authored by GitHub Actions are read, updated, reopened, or closed.
+The previous month's report is closed when the next one opens.
 
 Alternatives: widening the agentic improver to all modules would spend AI
 credits on pure aggregation and mix reporting with PR authoring; a comment per

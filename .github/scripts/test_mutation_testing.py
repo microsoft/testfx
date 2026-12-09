@@ -1646,6 +1646,66 @@ class MonthlyReportTests(unittest.TestCase):
             body.splitlines(),
         )
 
+    def test_publication_retry_uses_downloaded_aggregate_attempt(self) -> None:
+        run_url = "https://github.com/microsoft/testfx/actions/runs/10"
+        type_result = {
+            "data": {"repository": {"issue": {"id": "I_7"}, "issueTypes": {
+                "nodes": [{"id": "T_TASK", "name": "Task"}],
+            }}},
+        }
+        for aggregate_attempt, label, link in (
+            (1, "10#1", f"{run_url}/attempts/1"),
+            (None, "10", run_url),
+        ):
+            with self.subTest(aggregate_attempt=aggregate_attempt), tempfile.TemporaryDirectory() as directory:
+                root = pathlib.Path(directory)
+                target_manifest = manifest(module("alpha", legacy=True))
+                manifest_file = root / "modules.json"
+                manifest_file.write_text(json.dumps(target_manifest), encoding="utf-8")
+                artifacts = root / "artifacts"
+                artifact = artifacts / "alpha"
+                write_mutation_report(artifact / "reports" / "mutation-report.json", ["Killed"])
+                MUTATION_TESTING.record_module(target_manifest, "alpha", artifact, "sha", 0, 5)
+                reports = root / "full"
+                aggregate_args = [
+                    str(SCRIPT_PATH), "aggregate", "--manifest", str(manifest_file),
+                    "--artifacts-dir", str(artifacts), "--output-dir", str(reports),
+                    "--source-commit", "sha",
+                ]
+                if aggregate_attempt is not None:
+                    aggregate_args += ["--run-attempt", str(aggregate_attempt)]
+                with patch("sys.argv", aggregate_args):
+                    self.assertEqual(0, MUTATION_TESTING.main())
+
+                body_file = root / "body.md"
+                with patch("sys.argv", [
+                    str(SCRIPT_PATH), "monthly-report", "--repository", "microsoft/testfx",
+                    "--reports-dir", str(reports), "--run-id", "10", "--run-url", run_url,
+                    "--created-at", "2026-12-07T05:00:00Z", "--body-file", str(body_file),
+                ]), patch.dict("os.environ", {"GITHUB_RUN_ATTEMPT": "2"}), \
+                        patch.object(MUTATION_TESTING, "gh_json", side_effect=[[], [], type_result]), \
+                        patch.object(MUTATION_TESTING, "gh_run", side_effect=[
+                            "https://github.com/microsoft/testfx/issues/7\n", "",
+                        ]):
+                    self.assertEqual(0, MUTATION_TESTING.main())
+
+                body = body_file.read_text(encoding="utf-8")
+                state = MUTATION_TESTING.parse_monthly_state(body, "2026-12")
+                self.assertEqual(
+                    [(10, aggregate_attempt)], [(run["id"], run["attempt"]) for run in state["runs"]]
+                )
+                self.assertEqual(
+                    [
+                        f"- [ ] Strengthen tests for [`alpha`]({link}) (score 100.00%).",
+                        "| `alpha` | success | 100.00% | 1 | 0 | 0 | 0 | "
+                        f"[run 10, 2026-12-07]({link}) |",
+                        f"| 2026-12-07 | all | [{label}]({link}) | 1 / 1 | 100.00% | `sha` |",
+                    ],
+                    [line for line in body.splitlines() if line.startswith(
+                        ("- [ ] Strengthen tests for ", "| `alpha` |", "| 2026-12-07 |")
+                    )],
+                )
+
     def test_render_monthly_report_and_round_trip_state(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             reports = pathlib.Path(directory)
@@ -2290,6 +2350,13 @@ class MonthlyReportTests(unittest.TestCase):
         self.assertIn("issues: write", job)
         self.assertIn("name: mutation-testing-full-report", job)
         self.assertIn("mutation_testing.py monthly-report", job)
+        aggregate_job = workflow.split("\n  aggregate:\n", 1)[1].split("\n  monthly-report:\n", 1)[0]
+        self.assertRegex(
+            aggregate_job,
+            r'(?m)^\s*--run-attempt "\$GITHUB_RUN_ATTEMPT"$',
+            "aggregate must stamp the producing attempt on its artifact",
+        )
+        self.assertNotIn("GITHUB_RUN_ATTEMPT", job, "publisher must use the artifact's attempt")
         self.assertRegex(
             job,
             r"(?m)^    needs:\n(?:      [^\n]*\n)*?      - aggregate\s*$",
