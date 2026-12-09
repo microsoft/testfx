@@ -6,9 +6,9 @@ using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Interfa
 namespace Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.SourceGeneration;
 
 /// <summary>
-/// Source-generator-backed implementation of <see cref="IFileOperations"/>. Assembly loading is
-/// served from the supplied <see cref="SourceGeneratedReflectionDataProvider"/>; the remaining
-/// file-system operations are delegated to the regular <see cref="FileOperations"/> implementation.
+/// Source-generator-backed implementation of <see cref="IFileOperations"/>. Assembly loading and
+/// existence checks use the supplied <see cref="SourceGeneratedReflectionDataProvider"/> so registered
+/// assemblies need not exist on disk. Other operations fall back to <see cref="FileOperations"/>.
 /// </summary>
 internal sealed class SourceGeneratedFileOperations : IFileOperations
 {

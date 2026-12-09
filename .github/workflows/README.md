@@ -1080,7 +1080,7 @@ fixtures, not live model output or safe-output publication.
 
 | Workflow | Trigger | Description |
 | --- | --- | --- |
-| [`sub-issue-closer.md`](./sub-issue-closer.md) | Schedule + manual + issues | Recursively closes parent issues when all sub-issues are 100% complete. |
+| [`sub-issue-closer.md`](./sub-issue-closer.md) | Schedule + manual | Sweeps visible parent issues and closes only those whose full sub-issue list is verified closed. |
 | [`dependabot-issue-bundler.md`](./dependabot-issue-bundler.md) | Issues | Finds all open Dependabot PRs and creates bundle issues for each runtime + manifest file. |
 | [`dependabot-pr-bundler.md`](./dependabot-pr-bundler.md) | Daily + manual | Bundles compatible Dependabot updates into single PRs, runs tests, and opens draft PRs. |
 | [`weekly-issue-activity.md`](./weekly-issue-activity.md) | Weekly + manual + issues | Weekly summary of issue activity including trends, charts, and insights. |
