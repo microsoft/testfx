@@ -597,7 +597,8 @@ public sealed class SourceGeneratedReflectionOperationsTests : TestContainer
             AssemblyName = name,
         });
 
-        fileOperations.DoesFileExist(Path.Combine(missingDirectory, name + ".dll")).Should().BeTrue();
+        string registeredAssemblyPath = missingDirectory + Path.DirectorySeparatorChar + name + ".dll";
+        fileOperations.DoesFileExist(registeredAssemblyPath).Should().BeTrue();
 
         // Unregistered assemblies keep the platform file check.
         string unregisteredPath = Path.Combine(missingDirectory, "unregistered.dll");
