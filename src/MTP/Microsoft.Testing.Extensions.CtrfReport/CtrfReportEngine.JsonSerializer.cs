@@ -19,11 +19,14 @@ internal sealed partial class CtrfReportEngine
             ? _environment.GetEnvironmentVariable(EnvironmentVariableConstants.TESTINGPLATFORM_TRX_TESTRUN_ID)
             : null;
         var testIdCounts = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (ReportTestResult result in preparedResults)
+        if (!RoslynString.IsNullOrEmpty(retryExecutionId))
         {
-            string testId = GetTestId(result.Final);
-            testIdCounts.TryGetValue(testId, out int count);
-            testIdCounts[testId] = count + 1;
+            foreach (ReportTestResult result in preparedResults)
+            {
+                string testId = GetTestId(result.Final);
+                testIdCounts.TryGetValue(testId, out int count);
+                testIdCounts[testId] = count + 1;
+            }
         }
 
         int passed = 0;
