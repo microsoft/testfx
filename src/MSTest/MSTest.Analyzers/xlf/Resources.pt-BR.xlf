@@ -1261,6 +1261,21 @@ O tipo que declara esses métodos também deve respeitar as seguintes regras:
         <target state="translated">A assinatura "{0}" do método de teste é inválida</target>
         <note>{0} is the method name.</note>
       </trans-unit>
+      <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenDescription">
+        <source>When a test times out, MSTest signals 'TestContext.CancellationToken'. With cooperative cancellation, MSTest waits for the test to stop; otherwise, the abandoned test keeps running in the background. A test that never observes that token, for example by passing it to cancellable calls or checking it in loops, cannot stop when its timeout expires.</source>
+        <target state="translated">Quando um teste excede o tempo limite, o MSTest sinaliza "TestContext.CancellationToken". Com o cancelamento cooperativo, o MSTest aguarda o término do teste; caso contrário, o teste abandonado continua sendo executado em segundo plano. Um teste que nunca respeita esse token, por exemplo, passando-o para chamadas que aceitam cancelamento ou verificando-o em loops, não consegue ser interrompido quando o tempo limite expira.</target>
+        <note>{Locked="TestContext.CancellationToken"}</note>
+      </trans-unit>
+      <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenMessageFormat">
+        <source>Test method '{0}' has a timeout but never observes the test cancellation token</source>
+        <target state="translated">O método de teste "{0}" tem um tempo limite, mas nunca respeita o token de cancelamento do teste</target>
+        <note>{0} is the test method name.</note>
+      </trans-unit>
+      <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenTitle">
+        <source>Tests with a timeout should observe the cancellation token</source>
+        <target state="translated">Os testes com tempo limite devem respeitar o token de cancelamento</target>
+        <note />
+      </trans-unit>
       <trans-unit id="UndeclaredProcessGlobalStateMutationDescription">
         <source>Mutating process-global state (such as environment variables or the console redirection) from a test is unsafe once in-assembly parallelization is enabled, because a sibling test running concurrently observes the mutation. Unlike '[ResourceLock]', which fails open when a key is forgotten, this rule flags the mutation at compile time. Declare '[ResourceLock]' with the matching 'WellKnownResources' key to serialize contending tests, or '[DoNotParallelize]' to opt the test out of parallelization.</source>
         <target state="translated">Alterar o estado global do processo, como variáveis de ambiente ou o redirecionamento do console, em um teste não é seguro quando a paralelização no assembly está habilitada, pois um teste irmão executado simultaneamente observa a mutação. Ao contrário de '[ResourceLock]', que permite a execução quando uma chave é esquecida, essa regra sinaliza a mutação em tempo de compilação. Declare '[ResourceLock]' com a chave 'WellKnownResources' correspondente para serializar testes concorrentes ou '[DoNotParallelize]' para excluir o teste da paralelização.</target>

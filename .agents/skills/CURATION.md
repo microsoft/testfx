@@ -13,7 +13,7 @@ in `.github/workflows/shared/test-reviewer-shared.md`, not a fork of the skill.
 The repository-owned `.github/skills/testfx-test-quality/SKILL.md` adapter
 adds improvement/investigation follow-through without changing upstream scores
 or result states. Repository instructions apply it to the managed
-test-quality-auditor; the retained test-engineer and both test-review workflows
+test-quality-auditor and both test-review workflows
 also load it. Keep the upstream grading skill and managed auditor unchanged on
 refresh; compare the adapter's report/permission contract with upstream changes.
 
@@ -54,22 +54,46 @@ on refresh and remove its exception once upstream carries the correction.
 These excluded files are not checked by `gh copilot-curate verify`; that check
 still verifies the remaining imported files. They do not fork the grading rubric.
 
-The installation also excludes
-[Find-UntestedSources.cs](find-untested-sources/scripts/Find-UntestedSources.cs).
-It matches upstream commit `0608d8924cd3173411e36650a7a01b4063e1f55a` except
-for the UTF-8 BOM required by `.editorconfig`.
+The installation also excludes the `find-untested-sources` helper scripts:
 
-This helper is repository-owned, not checked by `gh copilot-curate verify`.
-Compare it explicitly when refreshing upstream and preserve its C# encoding.
-The manifest's include list keeps updates from overwriting it.
+- [Find-UntestedSources.cs](find-untested-sources/scripts/Find-UntestedSources.cs)
+  (entry point and pipeline)
+- [Find-UntestedSources.Discovery.cs](find-untested-sources/scripts/Find-UntestedSources.Discovery.cs)
+  (file enumeration and test-project classification)
+- [Find-UntestedSources.Analysis.cs](find-untested-sources/scripts/Find-UntestedSources.Analysis.cs)
+  (source indexing and test-file scanning)
+
+Upstream commit `0608d8924cd3173411e36650a7a01b4063e1f55a` ships one 508-line
+file. This repository splits it with
+[`#:include`](https://learn.microsoft.com/dotnet/core/sdk/file-based-apps#include)
+to keep each file under 300 lines. The logic is moved verbatim into
+`partial class Program` members, and the JSON output is unchanged, including
+with `--top N`. The entry point also starts with `#!/usr/bin/env dotnet` because
+multi-file apps report CA2266 without it, and every file keeps the UTF-8 BOM
+required by `.editorconfig`. The documented `dotnet run Find-UntestedSources.cs`
+invocation is unchanged. `#:include` requires .NET SDK 10.0.300 or later, which
+the skill's SDK 11 prerequisite already covers.
+
+These helpers are repository-owned, not checked by `gh copilot-curate verify`.
+On refresh, compare upstream's single file with all three files and port any
+upstream changes into the split layout. Preserve the C# encoding. The manifest's
+include list keeps updates from overwriting them.
+
+In this checkout, the documented command currently fails with `NU1008` because
+the file app inherits central package management while specifying a package
+version. To run it with the repo-local SDK without those inherited build settings,
+use the following from the repository root:
+
+```sh
+./.dotnet/dotnet run .agents/skills/find-untested-sources/scripts/Find-UntestedSources.cs -p:ImportDirectoryBuildProps=false -p:ImportDirectoryBuildTargets=false -p:ManagePackageVersionsCentrally=false -p:PublishAot=false -- <repo-root> [--top N]
+```
 
 [Test generation guidance](../../.github/skills/code-testing/unit-test-generation.prompt.md)
-adapts upstream agents' relative links to the `.agents/skills` installation
-layout. The legacy [code-testing-generator](../../.github/agents/code-testing-generator.agent.md)
-agent remains available for existing workflows; new upstream guidance uses
-[test-engineer](../../.github/agents/test-engineer.agent.md). The retained generator
-resolves one absolute non-stageable state directory for phased work and passes
-its canonical artifact paths through each worker, retry, and iteration.
+adapts the retained workers' relative links to the `.agents/skills`
+installation layout. The `code-testing` and `code-testing-agent` skills and
+the `test-engineer` and `code-testing-generator` orchestrators are intentionally
+not installed. References to those entry points in unmodified upstream guidance
+do not make them available; handle test-generation requests directly instead.
 
 ## Repository-maintained testing skills
 
@@ -77,16 +101,13 @@ These skills retain their testing functionality without referrals to removed
 framework/platform migration skills. They are excluded from upstream curation
 updates to preserve that routing.
 
-The [test-engineer agent](../../.github/agents/test-engineer.agent.md) is also
-repository-maintained so its routing cannot restore the removed migration
-dispatcher. Framework/platform migration plugins remain intentionally absent.
+Framework/platform migration plugins remain intentionally absent.
 
 - [MTP hot reload](mtp-hot-reload/SKILL.md) - Iterate on test fixes without rebuilding.
 - [Running .NET tests](run-tests/SKILL.md) - Detect the current runner and select compatible commands.
 - [Test filter syntax](filter-syntax/SKILL.md) - Reference filter syntax by platform and framework.
 - [Test platform detection](platform-detection/SKILL.md) - Reference runner and framework detection.
 - [Writing MSTest tests](writing-mstest-tests/SKILL.md) - Write and modernize MSTest tests without major-version migrations.
-- [Code testing](code-testing/SKILL.md) - Generate and repair tests without referrals to removed framework/platform migration workflows.
 - [Test anti-patterns](test-anti-patterns/SKILL.md) - Diagnose test quality without offering an unavailable framework/version migration workflow.
 - [Test tagging](test-tagging/SKILL.md) - Classify/tag tests while keeping framework/platform migrations out of scope.
 - [Static dependency migration](migrate-static-to-wrapper/SKILL.md) - Replace static dependencies with testable abstractions, not test frameworks.

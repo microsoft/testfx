@@ -503,6 +503,20 @@ fi
 
 
 class CompiledWarningContractTests(unittest.TestCase):
+    def test_malicious_scan_has_full_credential_free_trigger_history(self) -> None:
+        frontmatter, body = authored("malicious-code-scan.md")
+        self.assertEqual(0, frontmatter.get("checkout", {}).get("fetch-depth"))
+        self.assertIn('test "$(git rev-parse --is-shallow-repository)" = false', body)
+        self.assertNotIn("git fetch --unshallow ||", body)
+
+        workflow = compiled("malicious-code-scan.lock.yml")
+        checkout = next(
+            step for step in checkout_steps(workflow["jobs"]["agent"])
+            if step["name"] == "Checkout repository (gh-aw default)"
+        )
+        self.assertEqual(0, checkout["with"]["fetch-depth"])
+        self.assertFalse(checkout["with"]["persist-credentials"])
+
     def assert_noop_detection_gate(self, name: str, source_name: str | None = None) -> None:
         source, _ = authored(source_name or name + ".md")
         jobs = compiled(name + ".lock.yml")["jobs"]
@@ -540,8 +554,10 @@ class CompiledWarningContractTests(unittest.TestCase):
                          jobs["detection"]["permissions"])
         execution = step_with_id(jobs["detection"]["steps"], "detection_agentic_execution")
         self.assertEqual("detection", execution["env"]["COPILOT_MODEL"])
-        self.assertIn("steps.detection_setup.outputs.ready == 'true'", execution["if"])
-        self.assertIn("steps.threat_detect_install.outcome == 'success'", execution["if"])
+        self.assertIn("steps.detection_guard.outputs.run_detection == 'true'", execution["if"])
+        self.assertIn("steps.detection_prepare.outcome == 'success'", execution["if"])
+        self.assertIn("steps.detection_staging_reset.outcome == 'success'", execution["if"])
+        self.assertIn("steps.detection_awf_install.outcome == 'success'", execution["if"])
         self.assertEqual(
             "always() && (!cancelled()) && needs.agent.result != 'skipped' && "
             "(needs.detection.result == 'success' || needs.detection.result == 'skipped')",
@@ -646,7 +662,7 @@ class CompiledWarningContractTests(unittest.TestCase):
         script = gateway["run"]
         marker = '"github": '
         server, _ = json.JSONDecoder().raw_decode(script[script.index(marker) + len(marker):])
-        self.assertEqual("ghcr.io/github/github-mcp-server:v2.1.0", server["container"])
+        self.assertEqual("ghcr.io/github/github-mcp-server:v2.3.0", server["container"])
         self.assertEqual("1", server["env"]["GITHUB_READ_ONLY"])
         self.assertEqual("all,dependabot", server["env"]["GITHUB_TOOLSETS"])
         self.assertEqual("${GITHUB_MCP_SERVER_TOKEN}", server["env"]["GITHUB_PERSONAL_ACCESS_TOKEN"])

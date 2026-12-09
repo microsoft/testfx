@@ -529,7 +529,7 @@ public sealed class ControllerTests
 }
 """;
 
-    private const string SourceCode = """
+    internal const string SourceCode = """
 #file MSBuild Tests.csproj
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>

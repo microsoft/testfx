@@ -331,6 +331,18 @@ public sealed class SystemWrappersTests
 #endif
     }
 
+#if NETFRAMEWORK
+    [TestMethod]
+    public async Task SystemTask_LongRunningAbortAfterCompletionDoesNotThrowUnhandledException()
+    {
+        ChildResult child = await RunChildAsync("long-running-completion-abort");
+
+        Assert.AreEqual(0, child.ExitCode, child.Error);
+        Assert.AreEqual("RanToCompletion", child.Output.Trim());
+        Assert.AreEqual(string.Empty, child.Error);
+    }
+#endif
+
     [TestMethod]
     [DataRow(false, false)]
     [DataRow(false, true)]
@@ -616,6 +628,57 @@ internal static class SystemWrapperChildProbe
                 _ = new SystemTask().RunLongRunning(() => throw new ProbeException(), "fatal-probe", CancellationToken.None);
                 BlockUntilParentTerminates();
                 break;
+#if NETFRAMEWORK
+            case "long-running-completion-abort":
+                {
+                    using ManualResetEventSlim releaseAction = new();
+                    using ManualResetEventSlim continuationStarted = new();
+                    using ManualResetEventSlim releaseContinuation = new();
+                    Thread? worker = null;
+                    Task task = new SystemTask().RunLongRunning(
+                        () =>
+                        {
+                            worker = Thread.CurrentThread;
+                            releaseAction.Wait();
+                            return Task.CompletedTask;
+                        },
+                        "completion-abort-probe",
+                        CancellationToken.None);
+                    _ = task.ContinueWith(
+                        _ =>
+                        {
+                            continuationStarted.Set();
+                            releaseContinuation.Wait();
+                        },
+                        CancellationToken.None,
+                        TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default);
+                    try
+                    {
+                        releaseAction.Set();
+                        if (!continuationStarted.Wait(TimeSpan.FromSeconds(30)))
+                        {
+                            throw new TimeoutException("The completion continuation did not start.");
+                        }
+
+                        // Model Mono shutdown aborting the worker inside SetResult after the task is complete.
+                        worker!.Abort();
+                        if (!worker.Join(TimeSpan.FromSeconds(30)))
+                        {
+                            throw new TimeoutException("The aborted worker did not terminate.");
+                        }
+                    }
+                    finally
+                    {
+                        releaseAction.Set();
+                        releaseContinuation.Set();
+                        Assert.IsTrue(worker is null || worker.Join(TimeSpan.FromSeconds(30)), "The worker did not terminate during cleanup.");
+                    }
+
+                    Console.WriteLine(task.Status);
+                    break;
+                }
+#endif
             case "server-handler-task":
             case "server-handler-thread":
                 using (ServerTestHost server = ServerTestHostTests.CreateUnhandledEventChild(Record))

@@ -486,6 +486,389 @@ public sealed class AnalyzersTests : AcceptanceTestBase<NopAssetFixture>
     }
 
     [TestMethod]
+    [DataRow("Attribute", DisplayName = "AttributeTimeout")]
+    [DataRow("AnalyzerConfig", DisplayName = "GlobalAnalyzerConfig")]
+    [DataRow("MSBuildProperty", DisplayName = "GlobalMSBuildProperty")]
+    [DataRow("SuppressedFlow", DisplayName = "GlobalTimeoutWithSuppressedFlowRule")]
+    public async Task PackagedTimeoutAnalyzer_ReportsApplicableRule(string configuration)
+    {
+        bool hasGlobalTimeout = configuration is not "Attribute";
+        bool suppressFlowRule = configuration is "SuppressedFlow";
+        string code = $$"""
+            #file TimeoutConsumer.csproj
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>$TargetFrameworks$</TargetFramework>
+                <RunAnalyzers>true</RunAnalyzers>
+                {{(configuration is "MSBuildProperty" ? "<mstest_test_timeout>1000</mstest_test_timeout>" : string.Empty)}}
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="MSTest.Analyzers" Version="$MSTestVersion$" />
+                <PackageReference Include="MSTest.TestFramework" Version="$MSTestVersion$" />
+                {{(configuration is "MSBuildProperty" ? "<CompilerVisibleProperty Include=\"mstest_test_timeout\" />" : string.Empty)}}
+              </ItemGroup>
+            </Project>
+
+            #file .editorconfig
+            root = true
+            [*.cs]
+            dotnet_diagnostic.MSTEST0094.severity = warning
+            dotnet_diagnostic.MSTEST0049.severity = {{(suppressFlowRule ? "none" : "warning")}}
+            {{(configuration is "AnalyzerConfig" or "SuppressedFlow" ? "mstest_test_timeout = 1000" : string.Empty)}}
+
+            #file ExplicitTimeout.cs
+            using System.Threading;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            [TestClass]
+            public class ExplicitTimeoutTests
+            {
+                [TestMethod, Timeout(1000)]
+                public void ExplicitTimeout() => Thread.Sleep(5000);
+            }
+
+            #file GlobalTimeout.cs
+            using System.Threading;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            [TestClass]
+            public class GlobalTimeoutTests
+            {
+                [TestMethod]
+                public void GlobalTimeout() => Thread.Sleep(5000);
+            }
+
+            #file Unflowed.cs
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            [TestClass]
+            public class UnflowedTests
+            {
+                public TestContext TestContext { get; set; }
+                [TestMethod, Timeout(1000)]
+                public async Task Unflowed() => await Task.Delay(5000);
+            }
+
+            #file Unrelated.cs
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            [TestClass]
+            public class UnrelatedTests
+            {
+                [TestMethod, Timeout(1000)]
+                public async Task Unrelated() => await Task.Delay(5000, CancellationToken.None);
+            }
+
+            #file OverwrittenToken.cs
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            [TestClass]
+            public class OverwrittenTokenTests
+            {
+                [TestMethod, Timeout(1000)]
+                public async Task OverwrittenToken(CancellationToken token)
+                {
+                    token = CancellationToken.None;
+                    await Task.Delay(5000, token);
+                }
+            }
+
+            #file OutContext.cs
+            using System.Threading;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            [TestClass]
+            public class OutContextTests
+            {
+                [TestMethod, Timeout(1000)]
+                public void OutContext()
+                {
+                    GetContext(out TestContext context);
+                    Thread.Sleep(5000);
+                }
+                private static void GetContext(out TestContext context) => context = null;
+            }
+
+            #file RefOutAndArray.cs
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            [TestClass]
+            public class RefOutAndArrayTests
+            {
+                public TestContext TestContext { get; set; }
+                private CancellationToken[] tokens;
+
+                [TestMethod, Timeout(1000)]
+                public async Task OutObserved()
+                {
+                    GetToken(out var token);
+                    await Task.Delay(5000, token);
+                }
+
+                [TestMethod, Timeout(1000)]
+                public async Task RefObserved()
+                {
+                    CancellationToken token = default;
+                    ReplaceToken(ref token);
+                    await Task.Delay(5000, token);
+                }
+
+                [TestMethod, Timeout(1000)]
+                public async Task ArrayObserved() => await Task.Delay(5000, tokens[0]);
+
+                [TestMethod, Timeout(1000)]
+                public void OutOnly()
+                {
+                    GetToken(out var token);
+                    Thread.Sleep(5000);
+                }
+
+                [TestMethod, Timeout(1000)]
+                public void RefOnly()
+                {
+                    CancellationToken token = default;
+                    ReplaceToken(ref token);
+                    Thread.Sleep(5000);
+                }
+
+                [TestMethod, Timeout(1000)]
+                public void ArrayWriteOnly()
+                {
+                    tokens[0] = default;
+                    Thread.Sleep(5000);
+                }
+
+                private void GetToken(out CancellationToken token) => token = TestContext.CancellationToken;
+                private void ReplaceToken(ref CancellationToken token) => token = TestContext.CancellationToken;
+            }
+
+            #file Observed.cs
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            [TestClass]
+            public class ObservedTests
+            {
+                public TestContext TestContext { get; set; }
+                [TestMethod, Timeout(1000)]
+                public async Task Observed() => await Task.Delay(5000, TestContext.CancellationToken);
+            }
+
+            #file TupleReplacement.cs
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            [TestClass]
+            public class TupleReplacementTests
+            {
+                public TestContext TestContext { get; set; }
+                [TestMethod, Timeout(1000)]
+                public async Task TupleReplacement(CancellationToken token)
+                {
+                    token = default;
+                    (token, _) = GetTokenPair();
+                    await Task.Delay(5000, token);
+                }
+                private (CancellationToken, int) GetTokenPair() => (TestContext.CancellationToken, 0);
+            }
+            """
+            .PatchTargetFrameworks(TargetFrameworks.NetCurrent)
+            .PatchCodeWithReplace("$MSTestVersion$", MSTestVersion);
+
+        using TestAsset testAsset = await TestAsset.GenerateAssetAsync(nameof(PackagedTimeoutAnalyzer_ReportsApplicableRule), code);
+        string isolatedPackages = Path.Join(testAsset.TargetAssetPath, ".nuget-packages");
+        var environmentVariables = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["NUGET_PACKAGES"] = isolatedPackages,
+            ["RestoreAdditionalProjectFallbackFolders"] = null,
+            ["DOTNET_CLI_UI_LANGUAGE"] = "en-US",
+            ["PreferredUILang"] = "en-US",
+            ["VSLang"] = "1033",
+        };
+        string binlogPath = Path.Join(testAsset.TargetAssetPath, "build.binlog");
+        DotnetMuxerResult result = await DotnetCli.RunAsync(
+            $"build \"{testAsset.TargetAssetPath}\" -p:RestoreAdditionalProjectFallbackFolders= -bl:\"{binlogPath}\"",
+            environmentVariables: environmentVariables,
+            failIfReturnValueIsNotZero: false,
+            warnAsError: false,
+            cancellationToken: TestContext.CancellationToken);
+
+        string output = result.StandardOutput + result.StandardError;
+        TestContext.WriteLine(output);
+        Assert.AreEqual(0, result.ExitCode, output);
+        Assert.DoesNotContain("AD0001", output);
+
+        var expected = new List<(string Rule, string File, string Message)>
+        {
+            ("MSTEST0094", "ExplicitTimeout.cs", "'ExplicitTimeout'"),
+            ("MSTEST0094", "Unrelated.cs", "'Unrelated'"),
+            ("MSTEST0094", "OverwrittenToken.cs", "'OverwrittenToken'"),
+            ("MSTEST0094", "OutContext.cs", "'OutContext'"),
+            ("MSTEST0094", "RefOutAndArray.cs", "'OutOnly'"),
+            ("MSTEST0094", "RefOutAndArray.cs", "'RefOnly'"),
+            ("MSTEST0094", "RefOutAndArray.cs", "'ArrayWriteOnly'"),
+            suppressFlowRule
+                ? ("MSTEST0094", "Unflowed.cs", "'Unflowed'")
+                : ("MSTEST0049", "Unflowed.cs", "TestContext.CancellationToken"),
+        };
+        if (hasGlobalTimeout)
+        {
+            expected.Add(("MSTEST0094", "GlobalTimeout.cs", "'GlobalTimeout'"));
+        }
+
+        string[] diagnostics = output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
+            .Where(line => line.Contains("warning MSTEST0049:", StringComparison.Ordinal)
+                || line.Contains("warning MSTEST0094:", StringComparison.Ordinal))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        Assert.HasCount(expected.Count, diagnostics, output);
+        foreach ((string rule, string file, string message) in expected)
+        {
+            Assert.HasCount(1, diagnostics.Where(line =>
+                line.Contains($"warning {rule}:", StringComparison.Ordinal)
+                && line.Contains(file, StringComparison.Ordinal)
+                && line.Contains(message, StringComparison.Ordinal)).ToArray(), output);
+        }
+
+        await AssertTimeoutAnalyzerPackageProvenanceAsync(testAsset.TargetAssetPath, isolatedPackages, binlogPath);
+    }
+
+    [TestMethod]
+    [DataRow("dotnet_analyzer_diagnostic.category-Usage.severity = none", false, null, "MSTEST0049", "note", DisplayName = "CategoryPackageDefault")]
+    [DataRow("dotnet_analyzer_diagnostic.severity = none", false, null, "MSTEST0049", "note", DisplayName = "GlobalPackageDefault")]
+    [DataRow("dotnet_analyzer_diagnostic.category-Usage.severity = none", true, null, "MSTEST0094", "warning", DisplayName = "CategoryBulkSuppressesFlow")]
+    [DataRow("dotnet_analyzer_diagnostic.severity = none", true, null, "MSTEST0094", "warning", DisplayName = "GlobalBulkSuppressesFlow")]
+    [DataRow("dotnet_analyzer_diagnostic.category-Usage.severity = none", true, "suggestion", "MSTEST0049", "note", DisplayName = "CategorySuggestionOverridesBulk")]
+    [DataRow("dotnet_analyzer_diagnostic.severity = none", true, "suggestion", "MSTEST0049", "note", DisplayName = "GlobalSuggestionOverridesBulk")]
+    public async Task PackagedTimeoutAnalyzer_RespectsBulkSeverityPrecedence(
+        string bulkSeverity,
+        bool excludePackageConfiguration,
+        string? flowSeverity,
+        string expectedRule,
+        string expectedLevel)
+    {
+        string code = $$"""
+            #file SeverityConsumer.csproj
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>$TargetFrameworks$</TargetFramework>
+                <ErrorLog>$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', 'diagnostics.sarif')),version=2.1</ErrorLog>
+                <RunAnalyzers>true</RunAnalyzers>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="MSTest.Analyzers" Version="$MSTestVersion$" {{(excludePackageConfiguration ? "ExcludeAssets=\"build;buildTransitive\"" : string.Empty)}} />
+                <PackageReference Include="MSTest.TestFramework" Version="$MSTestVersion$" />
+              </ItemGroup>
+            </Project>
+
+            #file .editorconfig
+            root = true
+            [*.cs]
+            {{bulkSeverity}}
+            dotnet_diagnostic.MSTEST0094.severity = warning
+            {{(flowSeverity is null ? string.Empty : $"dotnet_diagnostic.MSTEST0049.severity = {flowSeverity}")}}
+
+            #file Consumer.cs
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class TimedTests
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestMethod, Timeout(1000)]
+                public async Task Waits() => await Task.Delay(5000);
+            }
+            """
+            .PatchTargetFrameworks(TargetFrameworks.NetCurrent)
+            .PatchCodeWithReplace("$MSTestVersion$", MSTestVersion);
+
+        using TestAsset testAsset = await TestAsset.GenerateAssetAsync(nameof(PackagedTimeoutAnalyzer_RespectsBulkSeverityPrecedence), code);
+        string isolatedPackages = Path.Join(testAsset.TargetAssetPath, ".nuget-packages");
+        var environmentVariables = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["NUGET_PACKAGES"] = isolatedPackages,
+            ["RestoreAdditionalProjectFallbackFolders"] = null,
+            ["DOTNET_CLI_UI_LANGUAGE"] = "en-US",
+            ["PreferredUILang"] = "en-US",
+            ["VSLang"] = "1033",
+        };
+        string binlogPath = Path.Join(testAsset.TargetAssetPath, "build.binlog");
+        DotnetMuxerResult result = await DotnetCli.RunAsync(
+            $"build \"{testAsset.TargetAssetPath}\" -p:RestoreAdditionalProjectFallbackFolders= -bl:\"{binlogPath}\"",
+            environmentVariables: environmentVariables,
+            failIfReturnValueIsNotZero: false,
+            warnAsError: false,
+            cancellationToken: TestContext.CancellationToken);
+
+        string output = result.StandardOutput + result.StandardError;
+        TestContext.WriteLine(output);
+        Assert.AreEqual(0, result.ExitCode, output);
+        Assert.DoesNotContain("AD0001", output);
+        Assert.DoesNotContain("InvalidSeverityInAnalyzerConfig", output);
+        await AssertTimeoutAnalyzerPackageProvenanceAsync(testAsset.TargetAssetPath, isolatedPackages, binlogPath);
+
+        using var sarif = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Join(testAsset.TargetAssetPath, "diagnostics.sarif")));
+        JsonElement run = sarif.RootElement.GetProperty("runs")[0];
+        JsonElement[] diagnostics = run.TryGetProperty("results", out JsonElement results)
+            ? results.EnumerateArray()
+                .Where(diagnostic => diagnostic.GetProperty("ruleId").GetString() is "MSTEST0049" or "MSTEST0094")
+                .ToArray()
+            : [];
+        Assert.HasCount(1, diagnostics, output);
+        JsonElement diagnostic = diagnostics[0];
+        Assert.AreEqual(expectedRule, diagnostic.GetProperty("ruleId").GetString());
+        Assert.AreEqual(expectedLevel, diagnostic.GetProperty("level").GetString());
+        string expectedMessage = expectedRule is "MSTEST0049"
+            ? "Consider using the overload that accepts a CancellationToken and pass 'TestContext.CancellationToken'"
+            : "Test method 'Waits' has a timeout but never observes the test cancellation token";
+        Assert.AreEqual(expectedMessage, diagnostic.GetProperty("message").GetProperty("text").GetString());
+        JsonElement location = diagnostic.GetProperty("locations")[0].GetProperty("physicalLocation");
+        string? uri = location.GetProperty("artifactLocation").GetProperty("uri").GetString();
+        Assert.IsNotNull(uri);
+        Assert.AreEqual("Consumer.cs", Path.GetFileName(new Uri(uri).LocalPath));
+        JsonElement region = location.GetProperty("region");
+        Assert.AreEqual(10, region.GetProperty("startLine").GetInt32());
+        Assert.AreEqual(expectedRule is "MSTEST0049" ? 40 : 23, region.GetProperty("startColumn").GetInt32());
+    }
+
+    private async Task AssertTimeoutAnalyzerPackageProvenanceAsync(string targetAssetPath, string isolatedPackages, string binlogPath)
+    {
+        using var assets = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Join(targetAssetPath, "obj", "project.assets.json")));
+        Assert.IsTrue(assets.RootElement.GetProperty("packageFolders").EnumerateObject().Any(folder =>
+            string.Equals(Path.TrimEndingDirectorySeparator(folder.Name), Path.TrimEndingDirectorySeparator(isolatedPackages), StringComparison.OrdinalIgnoreCase)));
+        string normalizedVersion = Path.GetFileName(MSTestVersion.ToLowerInvariant());
+        foreach (string packageId in new[] { "MSTest.Analyzers", "MSTest.TestFramework" })
+        {
+            Assert.IsTrue(assets.RootElement.GetProperty("libraries").EnumerateObject().Any(library =>
+                string.Equals(library.Name, $"{packageId}/{MSTestVersion}", StringComparison.OrdinalIgnoreCase)));
+            string lowerId = packageId.ToLowerInvariant();
+            string normalizedLowerId = Path.GetFileName(lowerId);
+            string restoredFileName = $"{normalizedLowerId}.{normalizedVersion}.nupkg";
+            string shippingFileName = Path.GetFileName($"{packageId}.{MSTestVersion}.nupkg");
+            string shipping = Path.Join(Constants.ArtifactsPackagesShipping, shippingFileName);
+            string restored = Path.Join(isolatedPackages, normalizedLowerId, normalizedVersion, restoredFileName);
+            string shippingHash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(shipping)));
+            string restoredHash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(restored)));
+            Assert.AreEqual(shippingHash, restoredHash, $"The consumer must restore the current shipping {packageId} package.");
+            TestContext.WriteLine($"{packageId}: {restored}; SHA256: {restoredHash}");
+        }
+
+        string analyzerPath = Path.Join(isolatedPackages, "mstest.analyzers", normalizedVersion, "analyzers", "dotnet", "cs", "MSTest.Analyzers.dll");
+        string packageFileName = $"MSTest.Analyzers.{MSTestVersion}.nupkg";
+        string shippingPackagePath = Path.Join(Constants.ArtifactsPackagesShipping, Path.GetFileName(packageFileName));
+        using ZipArchive package = ZipFile.OpenRead(shippingPackagePath);
+        ZipArchiveEntry? analyzerEntry = package.GetEntry("analyzers/dotnet/cs/MSTest.Analyzers.dll");
+        Assert.IsNotNull(analyzerEntry);
+        Assert.IsTrue(File.Exists(analyzerPath), analyzerPath);
+        using Stream analyzerStream = analyzerEntry.Open();
+        Assert.AreEqual(
+            Convert.ToHexString(SHA256.HashData(analyzerStream)),
+            Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(analyzerPath))));
+        TestContext.WriteLine($"Packaged analyzer: {analyzerPath}; build log: {binlogPath}");
+    }
+
+    [TestMethod]
     [DataRow(false, false)]
     [DataRow(false, true)]
     [DataRow(true, false)]
