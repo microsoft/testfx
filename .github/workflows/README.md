@@ -609,9 +609,12 @@ and rejected input. The pin-check workflow runs these regressions as well.
 This does not prove hosted artifact access or safe-output publication.
 
 Failures before any jobs exist are not necessarily malformed YAML. For example,
-[run 40366844700](https://github.com/microsoft/testfx/actions/runs/40366844700)
-expired awaiting approval. Read the run annotation before changing triggers,
-permissions, or approval policy. Likewise, daily-credit HTTP 502 failures leave
+[Address Review Comments run 47904402295](https://github.com/microsoft/testfx/actions/runs/47904402295)
+and [Test Quality Review run 47812136303](https://github.com/microsoft/testfx/actions/runs/47812136303)
+expired awaiting approval. Check the run page's **Annotations** section when
+the jobs API returns no jobs. An authorized maintainer can review and approve
+an eligible run while it is pending; do not change triggers, permissions, or
+approval policy to bypass that gate. Likewise, daily-credit HTTP 502 failures leave
 usage unknown; they do not justify removing the credit guardrail.
 
 Full strict compilation also checks the link checker's command-file writes.
