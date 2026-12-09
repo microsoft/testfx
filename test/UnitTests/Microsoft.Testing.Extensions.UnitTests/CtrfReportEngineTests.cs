@@ -751,18 +751,21 @@ public class CtrfReportEngineTests
             Captured("n1", "Pending", "pending"),
             Captured("n2", "Pending too", "pending"),
             Captured("o1", "Other", "other"),
+            Captured("o2", "Other 2", "other"),
+            Captured("o3", "Other 3", "other"),
+            Captured("o4", "Other 4", "other"),
         ];
 
         await engine.GenerateReportAsync(tests);
 
         using var document = JsonDocument.Parse(memoryStream.GetUtf8Content());
         JsonElement summary = document.RootElement.GetProperty("results").GetProperty("summary");
-        Assert.AreEqual(8, summary.GetProperty("tests").GetInt32());
+        Assert.AreEqual(11, summary.GetProperty("tests").GetInt32());
         Assert.AreEqual(1, summary.GetProperty("passed").GetInt32());
         Assert.AreEqual(3, summary.GetProperty("failed").GetInt32(), "errored + timedOut + failed all map to CTRF 'failed'.");
         Assert.AreEqual(1, summary.GetProperty("skipped").GetInt32());
         Assert.AreEqual(2, summary.GetProperty("pending").GetInt32());
-        Assert.AreEqual(1, summary.GetProperty("other").GetInt32());
+        Assert.AreEqual(4, summary.GetProperty("other").GetInt32());
         Assert.AreEqual(0, summary.GetProperty("flaky").GetInt32());
     }
 
@@ -802,20 +805,24 @@ public class CtrfReportEngineTests
     }
 
     [TestMethod]
-    [DataRow(null)]
-    [DataRow("")]
-    public async Task GenerateReportAsync_Tool_UsesUnknownNameAndOmitsVersionWhenFrameworkMetadataIsMissing(string? metadata)
+    [DataRow(null, null, """{ "name": "unknown", "extra": { "uid": "fake-uid" } }""")]
+    [DataRow("", "", """{ "name": "unknown", "extra": { "uid": "fake-uid" } }""")]
+    [DataRow("Fake", null, """{ "name": "Fake", "extra": { "uid": "fake-uid" } }""")]
+    [DataRow(null, "1.2.3", """{ "name": "unknown", "version": "1.2.3", "extra": { "uid": "fake-uid" } }""")]
+    [DataRow("", "1.2.3", """{ "name": "unknown", "version": "1.2.3", "extra": { "uid": "fake-uid" } }""")]
+    [DataRow("Fake", "", """{ "name": "Fake", "extra": { "uid": "fake-uid" } }""")]
+    public async Task GenerateReportAsync_Tool_AppliesNameAndVersionFallbacksIndependently(string? displayName, string? version, string expectedToolJson)
     {
         using var memoryStream = new MemoryFileStream();
         CtrfReportEngine engine = CreateEngine(memoryStream);
-        _ = _testFrameworkMock.SetupGet(_ => _.DisplayName).Returns(metadata!);
-        _ = _testFrameworkMock.SetupGet(_ => _.Version).Returns(metadata!);
+        _ = _testFrameworkMock.SetupGet(_ => _.DisplayName).Returns(displayName!);
+        _ = _testFrameworkMock.SetupGet(_ => _.Version).Returns(version!);
 
         await engine.GenerateReportAsync([Captured("p1", "Passed", "passed")]);
 
         JsonNode? tool = JsonNode.Parse(memoryStream.GetUtf8Content())!["results"]!["tool"];
         Assert.IsTrue(
-            JsonNode.DeepEquals(JsonNode.Parse("""{ "name": "unknown", "extra": { "uid": "fake-uid" } }"""), tool),
+            JsonNode.DeepEquals(JsonNode.Parse(expectedToolJson), tool),
             $"Unexpected tool: {tool?.ToJsonString()}");
     }
 
