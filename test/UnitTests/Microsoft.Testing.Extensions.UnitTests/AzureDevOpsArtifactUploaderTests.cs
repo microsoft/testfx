@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+extern alias ghactions;
+
 using Microsoft.Testing.Extensions.AzureDevOpsReport;
 using Microsoft.Testing.Extensions.Reporting;
 using Microsoft.Testing.Extensions.UnitTests.Helpers;
@@ -264,6 +266,102 @@ public sealed class AzureDevOpsArtifactUploaderTests
         Assert.AreSequenceEqual(
             [$"##vso[artifact.upload containerfolder=Artifacts;artifactname=Artifacts]{InResults("keep.trx")}"],
             GetCommandLines());
+    }
+
+    [TestMethod]
+    public async Task ExplicitMatchAllIncludeStillAppliesExcludes()
+    {
+        AzureDevOpsArtifactUploader uploader = CreateUploader(new Dictionary<string, string[]>
+        {
+            [AzureDevOpsCommandLineOptions.AzureDevOpsUploadArtifactExclude] = ["skip/**"],
+            [AzureDevOpsCommandLineOptions.AzureDevOpsUploadArtifactInclude] = ["**/*"],
+            [AzureDevOpsCommandLineOptions.AzureDevOpsUploadArtifactName] = ["Artifacts"],
+            [AzureDevOpsCommandLineOptions.AzureDevOpsUploadArtifacts] = [AzureDevOpsCommandLineOptions.AzureDevOpsUploadArtifactsModeFiles],
+        });
+
+        _ = _environmentMock.Setup(environment => environment.GetEnvironmentVariable("TF_BUILD")).Returns("true");
+        _ = _fileSystemMock.Setup(fileSystem => fileSystem.ExistDirectory(ResultsDirectory)).Returns(true);
+        _ = _fileSystemMock.Setup(fileSystem => fileSystem.GetFiles(ResultsDirectory, "*", SearchOption.AllDirectories))
+            .Returns([InResults("keep.coverage"), InResults("skip", "ignored.trx")]);
+
+        await uploader.OnTestSessionStartingAsync(new TestSessionContext()).ConfigureAwait(false);
+        await uploader.OnTestSessionFinishingAsync(new TestSessionContext()).ConfigureAwait(false);
+
+        Assert.AreSequenceEqual(
+            [$"##vso[artifact.upload containerfolder=Artifacts;artifactname=Artifacts]{InResults("keep.coverage")}"],
+            GetCommandLines());
+    }
+
+    [TestMethod]
+    public async Task ArtifactUploads_AreOrderedByPath()
+    {
+        AzureDevOpsArtifactUploader uploader = CreateUploader(new Dictionary<string, string[]>
+        {
+            [AzureDevOpsCommandLineOptions.AzureDevOpsUploadArtifactName] = ["Artifacts"],
+            [AzureDevOpsCommandLineOptions.AzureDevOpsUploadArtifacts] = [AzureDevOpsCommandLineOptions.AzureDevOpsUploadArtifactsModeFiles],
+        });
+
+        _ = _environmentMock.Setup(environment => environment.GetEnvironmentVariable("TF_BUILD")).Returns("true");
+        _ = _fileSystemMock.Setup(fileSystem => fileSystem.ExistDirectory(ResultsDirectory)).Returns(true);
+        _ = _fileSystemMock.Setup(fileSystem => fileSystem.GetFiles(ResultsDirectory, "*", SearchOption.AllDirectories))
+            .Returns([InResults("c.trx"), InResults("a.trx"), InResults("b.trx")]);
+
+        await uploader.OnTestSessionStartingAsync(new TestSessionContext()).ConfigureAwait(false);
+        await uploader.OnTestSessionFinishingAsync(new TestSessionContext()).ConfigureAwait(false);
+
+        Assert.AreSequenceEqual(
+            [
+                $"##vso[artifact.upload containerfolder=Artifacts;artifactname=Artifacts]{InResults("a.trx")}",
+                $"##vso[artifact.upload containerfolder=Artifacts;artifactname=Artifacts]{InResults("b.trx")}",
+                $"##vso[artifact.upload containerfolder=Artifacts;artifactname=Artifacts]{InResults("c.trx")}",
+            ],
+            GetCommandLines());
+    }
+
+    [TestMethod]
+    [DataRow("MyAssembly", DisplayName = "Known assembly name")]
+    [DataRow(null, DisplayName = "Unknown assembly name")]
+    public async Task DefaultArtifactName_UsesAssemblyNameAndTargetFramework(string? assemblyName)
+    {
+        _ = _testApplicationModuleInfoMock.Setup(testApplicationModuleInfo => testApplicationModuleInfo.TryGetAssemblyName()).Returns(assemblyName);
+        AzureDevOpsArtifactUploader uploader = CreateUploader(new Dictionary<string, string[]>
+        {
+            [AzureDevOpsCommandLineOptions.AzureDevOpsUploadArtifactName] = [" "],
+            [AzureDevOpsCommandLineOptions.AzureDevOpsUploadArtifacts] = [AzureDevOpsCommandLineOptions.AzureDevOpsUploadArtifactsModeFiles],
+        });
+
+        _ = _environmentMock.Setup(environment => environment.GetEnvironmentVariable("TF_BUILD")).Returns("true");
+        _ = _fileSystemMock.Setup(fileSystem => fileSystem.ExistDirectory(ResultsDirectory)).Returns(true);
+        _ = _fileSystemMock.Setup(fileSystem => fileSystem.GetFiles(ResultsDirectory, "*", SearchOption.AllDirectories))
+            .Returns([InResults("a.trx")]);
+
+        await uploader.OnTestSessionStartingAsync(new TestSessionContext()).ConfigureAwait(false);
+        await uploader.OnTestSessionFinishingAsync(new TestSessionContext()).ConfigureAwait(false);
+
+        string tfm = ghactions::Microsoft.Testing.Extensions.TargetFrameworkMonikerHelper.GetTargetFrameworkMonikerIncludingPlatform();
+        string name = $"TestResults_{assemblyName ?? "unknown"}_{tfm}";
+        Assert.AreSequenceEqual(
+            [$"##vso[artifact.upload containerfolder={name};artifactname={name}]{InResults("a.trx")}"],
+            GetCommandLines());
+    }
+
+    [TestMethod]
+    public async Task MissingTestResultsDirectory_DoesNotEnumerateFiles()
+    {
+        AzureDevOpsArtifactUploader uploader = CreateUploader(new Dictionary<string, string[]>
+        {
+            [AzureDevOpsCommandLineOptions.AzureDevOpsUploadArtifactName] = ["Artifacts"],
+            [AzureDevOpsCommandLineOptions.AzureDevOpsUploadArtifacts] = [AzureDevOpsCommandLineOptions.AzureDevOpsUploadArtifactsModeFiles],
+        });
+
+        _ = _environmentMock.Setup(environment => environment.GetEnvironmentVariable("TF_BUILD")).Returns("true");
+        _ = _fileSystemMock.Setup(fileSystem => fileSystem.ExistDirectory(ResultsDirectory)).Returns(false);
+
+        await uploader.OnTestSessionStartingAsync(new TestSessionContext()).ConfigureAwait(false);
+        await uploader.OnTestSessionFinishingAsync(new TestSessionContext()).ConfigureAwait(false);
+
+        Assert.IsEmpty(GetCommandLines());
+        _fileSystemMock.Verify(fileSystem => fileSystem.GetFiles(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<SearchOption>()), Times.Never);
     }
 
     [TestMethod]

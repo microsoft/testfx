@@ -521,6 +521,114 @@ public class TestClassInfoTests : TestContainer
         => _testClassInfo.GetResultOrRunClassInitializeAsync(new TestTestContextImpl(testContext!), string.Empty, string.Empty, string.Empty, string.Empty).GetAwaiter().GetResult();
     #endregion
 
+    #region Fixture scope hooks tests
+
+    public void RunClassInitializeShouldInvokeFixtureScopeHooksAroundClassInitialize()
+    {
+        FixtureScopeHooks.Recorded.Clear();
+        DummyTestClass.ClassInitializeMethodBody = _ => FixtureScopeHooks.Recorded.Add(("init", null!));
+        _testClassInfo.ClassInitializeMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.ClassInitializeMethod))!;
+        _testAssemblyInfo.FixtureScopeStartingHooks.Add(typeof(FixtureScopeHooks).GetMethod(nameof(FixtureScopeHooks.Starting))!);
+        _testAssemblyInfo.FixtureScopeCompletedHooks.Add(typeof(FixtureScopeHooks).GetMethod(nameof(FixtureScopeHooks.Completed))!);
+
+        TestResult result = GetResultOrRunClassInitialize();
+
+        result.Outcome.Should().Be(UnitTestOutcome.Passed);
+        FixtureScopeHooks.Recorded.Select(r => r.Phase).Should().Equal("starting", "init", "completed");
+        FixtureScopeContext starting = FixtureScopeHooks.Recorded[0].Context;
+        FixtureScopeContext completed = FixtureScopeHooks.Recorded[2].Context;
+        starting.Kind.Should().Be(FixtureScopeKind.ClassInitialize);
+        starting.ClassName.Should().Be(typeof(DummyTestClass).FullName);
+        starting.AssemblyName.Should().Be(typeof(DummyTestClass).Assembly.GetName().Name);
+        starting.Exception.Should().BeNull();
+        completed.Kind.Should().Be(FixtureScopeKind.ClassInitialize);
+        completed.ScopeId.Should().Be(starting.ScopeId).And.NotBe(Guid.Empty);
+        completed.Exception.Should().BeNull();
+    }
+
+    public void RunClassInitializeShouldPassFixtureFailureToCompletedHook()
+    {
+        FixtureScopeHooks.Recorded.Clear();
+        DummyTestClass.ClassInitializeMethodBody = _ => throw new InvalidOperationException("init failed");
+        _testClassInfo.ClassInitializeMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.ClassInitializeMethod))!;
+        _testAssemblyInfo.FixtureScopeCompletedHooks.Add(typeof(FixtureScopeHooks).GetMethod(nameof(FixtureScopeHooks.Completed))!);
+
+        TestResult result = GetResultOrRunClassInitialize();
+
+        result.Outcome.Should().Be(UnitTestOutcome.Failed);
+        FixtureScopeHooks.Recorded.Should().ContainSingle();
+        FixtureScopeHooks.Recorded[0].Context.Exception.Should().NotBeNull();
+        FixtureScopeHooks.Recorded[0].Context.Exception!.ToString().Should().Contain("init failed");
+    }
+
+    public void FailingFixtureScopeHookIsReportedAsWarningWithoutChangingClassInitializeOutcome()
+    {
+        int classInitCallCount = 0;
+        DummyTestClass.ClassInitializeMethodBody = _ => classInitCallCount++;
+        _testClassInfo.ClassInitializeMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.ClassInitializeMethod))!;
+        _testAssemblyInfo.FixtureScopeStartingHooks.Add(typeof(FixtureScopeHooks).GetMethod(nameof(FixtureScopeHooks.Throwing))!);
+        var testContext = new Mock<TestContext>();
+        var cancellationTokenSource = new CancellationTokenSource();
+        testContext.SetupGet(x => x.CancellationTokenSource).Returns(cancellationTokenSource);
+
+        try
+        {
+            TestResult result = GetResultOrRunClassInitialize(testContext.Object);
+
+            result.Outcome.Should().Be(UnitTestOutcome.Passed);
+            classInitCallCount.Should().Be(1);
+            testContext.Verify(
+                tc => tc.DisplayMessage(MessageLevel.Warning, It.Is<string>(m => m.Contains(nameof(FixtureScopeHooks.Throwing)) && m.Contains("hook failed"))),
+                Times.Once);
+        }
+        finally
+        {
+            cancellationTokenSource.Dispose();
+        }
+    }
+
+    public void FatalFixtureScopeHookExceptionIsNotSuppressed()
+    {
+        _testAssemblyInfo.FixtureScopeStartingHooks.Add(typeof(FixtureScopeHooks).GetMethod(nameof(FixtureScopeHooks.ThrowContextException))!);
+        var exception = new OutOfMemoryException("fatal hook failure");
+        var context = new FixtureScopeContext(FixtureScopeKind.ClassInitialize, "assembly", "class", Guid.NewGuid(), exception);
+
+        TargetInvocationException invocationException = new Action(() => TestAssemblyInfo.InvokeFixtureScopeHooksAsync(_testAssemblyInfo, true, FixtureScopeKind.ClassInitialize, "class", context.ScopeId, exception, _testContext).GetAwaiter().GetResult())
+            .Should().Throw<TargetInvocationException>().Which;
+        invocationException.InnerException.Should().BeOfType<OutOfMemoryException>().Which.Message.Should().Be("fatal hook failure");
+    }
+
+    public async Task ExecuteClassCleanupShouldInvokeFixtureScopeHooksAroundClassCleanup()
+    {
+        FixtureScopeHooks.Recorded.Clear();
+        DummyTestClass.ClassCleanupMethodBody = () => FixtureScopeHooks.Recorded.Add(("cleanup", null!));
+        _testClassInfo.ClassCleanupMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.ClassCleanupMethod))!;
+        _testAssemblyInfo.FixtureScopeStartingHooks.Add(typeof(FixtureScopeHooks).GetMethod(nameof(FixtureScopeHooks.Starting))!);
+        _testAssemblyInfo.FixtureScopeCompletedHooks.Add(typeof(FixtureScopeHooks).GetMethod(nameof(FixtureScopeHooks.Completed))!);
+        GetResultOrRunClassInitialize(null);
+
+        TestFailedException? ex = await _testClassInfo.ExecuteClassCleanupAsync(CreateDummyTestContextImplementation());
+
+        ex.Should().BeNull();
+        FixtureScopeHooks.Recorded.Select(r => r.Phase).Should().Equal("starting", "cleanup", "completed");
+        FixtureScopeHooks.Recorded[0].Context.Kind.Should().Be(FixtureScopeKind.ClassCleanup);
+        FixtureScopeHooks.Recorded[2].Context.ScopeId.Should().Be(FixtureScopeHooks.Recorded[0].Context.ScopeId);
+    }
+
+    public static class FixtureScopeHooks
+    {
+        internal static readonly List<(string Phase, FixtureScopeContext Context)> Recorded = [];
+
+        public static void Starting(FixtureScopeContext context) => Recorded.Add(("starting", context));
+
+        public static void Completed(FixtureScopeContext context) => Recorded.Add(("completed", context));
+
+        public static void Throwing(FixtureScopeContext context) => throw new InvalidOperationException("hook failed");
+
+        public static void ThrowContextException(FixtureScopeContext context) => throw context.Exception!;
+    }
+
+    #endregion
     #region Run Class Cleanup tests
 
     public async Task RunClassCleanupShouldInvokeIfClassCleanupMethod()

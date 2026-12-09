@@ -19,7 +19,7 @@
          the two drift apart. -->
     <AspireHostingTestingVersion>13.6.5</AspireHostingTestingVersion>
     <DotNetRuntimePackagesVersion>10.0.15</DotNetRuntimePackagesVersion>
-    <DotNetExtensionsPackagesVersion>10.11.0</DotNetExtensionsPackagesVersion>
+    <DotNetExtensionsPackagesVersion>10.11.1</DotNetExtensionsPackagesVersion>
     <!-- MSBuild 18.10+ requires .NET 11; keep the latest version that supports our .NET 10 targets. -->
     <MicrosoftBuildVersion>18.9.6</MicrosoftBuildVersion>
     <!-- Roslyn is supplied by the analyzer host: Visual Studio 2022 17.14 / .NET SDK 9.0.300 or newer.
@@ -43,7 +43,7 @@
     <!-- UWP and WinUI dependencies -->
     <MicrosoftNETCoreUniversalWindowsPlatformVersion>6.2.14</MicrosoftNETCoreUniversalWindowsPlatformVersion>
     <!-- Test Platform, .NET Test SDK and Object Model  -->
-    <MicrosoftNETTestSdkVersion>18.12.0</MicrosoftNETTestSdkVersion>
+    <MicrosoftNETTestSdkVersion>18.13.0</MicrosoftNETTestSdkVersion>
     <MicrosoftTestPlatformFilterSourceVersion>$(MicrosoftNETTestSdkVersion)</MicrosoftTestPlatformFilterSourceVersion>
     <!-- MicrosoftPlaywrightVersion is consumed by the build and baked into the shipped MSTest.Sdk
          template. It MUST be kept in sync with the literal Microsoft.Playwright.MSTest.v4
@@ -120,7 +120,7 @@
   <ItemGroup Label="Test dependencies">
     <PackageVersion Include="AwesomeAssertions" Version="9.6.0" />
     <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
-    <PackageVersion Include="FSharp.Core" Version="11.0.101" />
+    <PackageVersion Include="FSharp.Core" Version="11.0.102" />
     <PackageVersion Include="NUnit" Version="5.0.0" />
     <PackageVersion Include="NUnit3TestAdapter" Version="6.3.1" />
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Analyzer.Testing" Version="$(MicrosoftCodeAnalysisAnalyzerTestingVersion)" />
@@ -158,7 +158,7 @@
     -->
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="$(DotNetRuntimePackagesVersion)" />
     <PackageVersion Include="StrongNamer" Version="0.2.5" />    
-    <PackageVersion Include="System.CommandLine" Version="3.0.0" />
+    <PackageVersion Include="System.CommandLine" Version="3.0.1" />
     <PackageVersion Include="System.Management" Version="$(DotNetRuntimePackagesVersion)" />
     <PackageVersion Include="xunit.v3.mtp-v2" Version="4.0.3" />
   </ItemGroup>

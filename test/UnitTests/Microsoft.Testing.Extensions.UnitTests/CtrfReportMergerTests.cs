@@ -1190,6 +1190,9 @@ public sealed class CtrfReportMergerTests
         Assert.AreEqual(1_767_225_601_500L, (long)summary["start"]!);
         Assert.AreEqual(1_767_225_602_500L, (long)summary["stop"]!);
         Assert.AreEqual(1000, (long)summary["duration"]!);
+
+        JsonNode lateOnly = JsonNode.Parse(CtrfReportMerger.Merge([WithSummaryBounds(1_767_225_601_800L, "late")]))!["results"]!["summary"]!;
+        Assert.AreEqual(1_767_225_601_800L, (long)lateOnly["stop"]!);
     }
 
     [TestMethod]

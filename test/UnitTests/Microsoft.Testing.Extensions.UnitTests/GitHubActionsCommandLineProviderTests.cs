@@ -507,6 +507,15 @@ public sealed class GitHubActionsCommandLineProviderTests
             GitHubActionsStepSummarySectionsParser.ToPersistedValues(GitHubActionsStepSummarySections.All));
 
     [TestMethod]
+    [DataRow((int)GitHubActionsStepSummarySections.TestResults, "test-results")]
+    [DataRow((int)GitHubActionsStepSummarySections.SlowTests, "slow-tests")]
+    [DataRow((int)GitHubActionsStepSummarySections.Coverage, "coverage")]
+    public void ToPersistedValues_SingleSection_PersistsOnlyThatSection(int section, string expected)
+        => Assert.AreSequenceEqual(
+            [expected],
+            GitHubActionsStepSummarySectionsParser.ToPersistedValues((GitHubActionsStepSummarySections)section));
+
+    [TestMethod]
     public async Task ValidateOptionArgumentsAsync_ReturnsInvalid_WhenSlowTestNoticesValueIsNotOnOrOffAsync()
     {
         GitHubActionsCommandLineProvider provider = new();

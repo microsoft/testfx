@@ -86,6 +86,11 @@ internal sealed partial class TestMethodRunner
                         iterationContext.SetOutcome(GetAggregateOutcome(testResults));
 
                         results.AddRange(testResults);
+                        if (MSTestSettings.CurrentSettings.RecycleOnUnresponsiveTest
+                            && testResults.Any(static result => result.IsUnresponsive))
+                        {
+                            break;
+                        }
                     }
                     finally
                     {

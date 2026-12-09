@@ -25,6 +25,16 @@ def load_workflow(workflow_id: str) -> tuple[dict, str]:
 
 
 class AgenticWorkflowIssueTypeTests(unittest.TestCase):
+    def test_agent_job_health_requires_an_id_to_type_each_created_issue(self) -> None:
+        frontmatter, _ = load_workflow("agent-job-health")
+        create_issue = frontmatter["safe-outputs"]["create-issue"]
+
+        self.assertIs(
+            create_issue.get("require-temporary-id"),
+            True,
+            "create_issue must reject requests that cannot be referenced by set_issue_type",
+        )
+
     def test_created_issues_receive_the_native_task_type(self) -> None:
         for workflow_id in WORKFLOW_IDS:
             with self.subTest(workflow_id=workflow_id):

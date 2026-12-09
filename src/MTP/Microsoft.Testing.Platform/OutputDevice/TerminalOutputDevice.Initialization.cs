@@ -138,6 +138,8 @@ internal sealed partial class TerminalOutputDevice
             ShowFlakyTests = TerminalTestReporterCommandLineOptionsProvider.IsFlakyTestsReportingEnabled(_commandLineOptions),
             ShowRunSummary = !IsRetryAttemptAfterTheFirst(_environment),
         }, _loggerFactory.CreateLogger<TestProgressStateAwareTerminal>());
+
+        ConfigureProgramStatus(ansiMode, noProgress);
     }
 
     /// <summary>

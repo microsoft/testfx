@@ -36,6 +36,7 @@ public sealed class ReviewAlwaysTrueAssertConditionAnalyzerTests
     [DataRow("Assert.AreEqual(16, Protocol.HeaderSize)", true)]
     [DataRow("Assert.AreEqual(Protocol.HeaderSize, 16)", true)]
     [DataRow("Assert.AreEqual(actual: Protocol.HeaderSize, expected: 16)", true)]
+    [DataRow("Assert.AreEqual(actual: 16, expected: Protocol.HeaderSize)", true)]
     [DataRow("Assert.AreEqual((16), (Protocol.HeaderSize))", true)]
     [DataRow("Assert.AreEqual(+16, Protocol.HeaderSize)", true)]
     [DataRow("Assert.AreEqual(-16, Protocol.Negative)", true)]
@@ -1592,6 +1593,7 @@ public sealed class ReviewAlwaysTrueAssertConditionAnalyzerTests
                     Assert.AreEqual(1, (int)ReportDumpType.Micro);
                     Assert.AreEqual((int)ReportDumpType.Mini, 2);
                     Assert.AreEqual(actual: (int)ReportDumpType.Heap, expected: 3);
+                    Assert.AreEqual(actual: 3, expected: (int)ReportDumpType.Heap);
                     Assert.AreEqual(-1, (int)ReportDumpType.All);
                     Assert.AreEqual(+1, (int)ReportDumpType.Micro);
                     Assert.AreEqual((1), ((int)ReportDumpType.Micro));

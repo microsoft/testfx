@@ -105,6 +105,9 @@ safe-outputs:
     # so exclude that sole non-publishable output while keeping detection enabled
     # for every real output or patch.
     enabled: ${{ (needs.agent.outputs.output_types != '' && needs.agent.outputs.output_types != 'noop') || needs.agent.outputs.has_patch == 'true' }}
+    # A detector can exit successfully without recording a verdict (#12842).
+    # Give gh-aw one chance to retry with its missing-report instructions.
+    retries: 1
     prompt: >
       The literal "[gh-aw framework system prompt block removed before analysis]"
       is trusted redaction metadata added by gh-aw. A safe-output JSON envelope,

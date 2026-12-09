@@ -231,6 +231,15 @@ public class TestResult
 #endif
     internal bool IsSupersededRetryAttempt { get; set; }
 
+    /// <summary>
+    /// Gets or sets a value indicating whether the test exceeded its timeout and then did not observe cancellation
+    /// within the configured grace period, so its worker may still be running.
+    /// </summary>
+#if NETFRAMEWORK
+    [field: OptionalField]
+#endif
+    internal bool IsUnresponsive { get; set; }
+
     internal static TestResult CreateIgnoredResult(string? ignoreReason)
         => new()
         {
