@@ -105,6 +105,7 @@ public sealed class UITestMethodAttribute : TestMethodAttribute
         return [await tcs.Task.ConfigureAwait(false)];
     }
 
+    [return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)]
     private static Type? GetApplicationType(Assembly assembly)
         => assembly.GetCustomAttribute<WinUITestTargetAttribute>()?.ApplicationType;
 
@@ -157,13 +158,10 @@ public sealed class UITestMethodAttribute : TestMethodAttribute
             // We need to initialize the SDK before calling Application.Start
             try
             {
-                // We need to execute all module initializers before doing any WinRT calls.
-                // This will cause the [ModuleInitializer]s to execute, if they haven't yet.
-                Type? id = applicationType.Assembly.GetType("Microsoft.WindowsAppSDK.Runtime.Identity");
-                if (id is not null)
-                {
-                    _ = Activator.CreateInstance(id);
-                }
+                // We need to execute all module initializers (for example the Windows App SDK bootstrap
+                // auto-initializer) before doing any WinRT calls. RunModuleConstructor is trim-safe and a
+                // no-op on Native AOT, where module initializers already run eagerly at startup.
+                RuntimeHelpers.RunModuleConstructor(applicationType.Module.ModuleHandle);
             }
             catch
             {
@@ -201,7 +199,7 @@ public sealed class UITestMethodAttribute : TestMethodAttribute
         return null;
     }
 
-    private static DispatcherQueue InitializeApplication(Type applicationType)
+    private static DispatcherQueue InitializeApplication([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type applicationType)
     {
         var tsc = new TaskCompletionSource<DispatcherQueue>();
         void OnApplicationInitialized(ApplicationInitializationCallbackParams e)
