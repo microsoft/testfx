@@ -772,3 +772,60 @@ producer harness and controlled-host transport were exercised, but Shipping
 package acceptance and actual rendered-terminal progress remain unverified
 because the required Windows packaging toolchain is unavailable locally.
 No SDK aggregation or downstream enablement is claimed.
+
+## Progress demonstration recordings
+
+On 2026-12-09, recorded real native MSTest-on-MTP runs from behavioral revision
+`7aaa521ee9fa86ec335a3a8305f4059350babaa0`, using freshly rebuilt Debug/net10.0
+DLLs and pinned SDK `12.0.100-alpha.1.26571.102` on Windows x64. The demo's copies
+of `MSTest.TestFramework`, `MSTest.TestAdapter`, `MSTestAdapter.PlatformServices`
+and `Microsoft.Testing.Platform` were SHA256-identical to the source-built
+outputs. These are DLL-reference consumers, not packed Shipping-package tests.
+
+The recordings use a real Windows pseudo-terminal, xterm.js 6.0.0 and
+Edge 158.0.4370.61, captured at 1152 x 820 pixels with 114 columns and 22 rows.
+The upper strip is an explicitly labeled OSC 7501 viewer, **not a new MTP UI**.
+It displays the application's actual records; it does not infer percentages
+from result text. The lower pane renders the application's unmodified output.
+The final green `Done` indication comes from `state=done`, not an emitted 100%.
+
+| Recording | Observed progress and results |
+| --- | --- |
+| [Normal MSTest run](https://github.com/user-attachments/assets/70570f19-d53f-44bf-a385-610935397bbe) | Eight selected methods: 0, 12, 25, 37, 50, 62, 75, 87, 99%, then `done`. Eight passed, zero failed/skipped; exit 0. |
+| [Folded data-driven run](https://github.com/user-attachments/assets/c1fcf208-e3ea-49a8-b7b8-4424aa464490) | Two parents with four rows each: 0, 50, 99%, then `done`. Each parent settles after its rows finish. Eight distinct row results passed, zero failed/skipped; exit 0. |
+
+The purpose-built fixture uses `AddMSTest`, serial execution and
+`[assembly: TestDataSourceOptions(TestDataSourceUnfoldingStrategy.Fold)]`.
+Its eight ordinary methods and two four-row methods perform JSON string
+round-trips, with 900 ms pauses solely to make the recording readable.
+The fixture, recorder, exact records, assembly hashes and source frames are
+retained under the task-owned `artifacts\tmp\progress-media` directory.
+The published GIFs are 13.26 seconds / 77,696 bytes and 13.38 seconds /
+59,410 bytes respectively.
+
+```powershell
+.\.dotnet\dotnet.exe build src\MSTest\MSTest.TestAdapter\MSTest.TestAdapter.csproj -c Debug -f net10.0 --no-restore -v:quiet -bl:artifacts\tmp\progress-media-native-build.binlog
+.\.dotnet\dotnet.exe build artifacts\tmp\progress-media\Demo\ProgressDemo.csproj -c Debug --no-restore -v:quiet -bl:artifacts\tmp\progress-media\demo-build.binlog
+```
+
+Both builds succeeded with zero warnings and errors. From the demo output
+directory, using the repository-local `dotnet`, the recorded commands were:
+
+```powershell
+dotnet ProgressDemo.dll --filter FullyQualifiedName~Standard --ansi on --progress on --show-test-results all
+dotnet ProgressDemo.dll --filter FullyQualifiedName~Folded --ansi on --progress on --show-test-results all
+```
+
+Both commands exited 0 with eight executed, passing results. The recorder also
+asserted the complete OSC sequence and rendered summary for each run. Inspected
+middle and final GIF frames: progress, names, escaped quotes/markup, a long data
+label and summary remained readable without clipping or overlap at this size.
+An initial redirected-stdout capture was discarded because its console encoding
+and dimensions did not match the renderer; the published recordings use the
+matching pseudo-terminal instead.
+
+These demonstrations establish source-built execution and rendering in this
+viewer. They do not close Shipping-package acceptance, native terminal-client
+interoperability, SDK aggregation, or the broader narrow/empty/error-state
+presentation matrix. The earlier red/green evidence remains unchanged; no
+production or test-suite behavior was changed for this media follow-up.
