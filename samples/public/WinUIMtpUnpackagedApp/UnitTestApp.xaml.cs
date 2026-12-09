@@ -3,6 +3,7 @@
 
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Threading.Tasks;
 
 using Microsoft.UI.Xaml;
 using Microsoft.VisualStudio.TestTools.UnitTesting.AppContainer;
@@ -44,7 +45,8 @@ public partial class UnitTestApp : Application
         try
         {
             // The WinUI-generated entry point is void, so publish the generated MTP runner's exit code.
-            Environment.ExitCode = await MicrosoftTestingPlatformApplication.RunAsync(Environment.GetCommandLineArgs()[1..]);
+            // Start off the UI thread so synchronous STA execution cannot block its dispatcher.
+            Environment.ExitCode = await Task.Run(() => MicrosoftTestingPlatformApplication.RunAsync(Environment.GetCommandLineArgs()[1..]));
         }
         finally
         {
