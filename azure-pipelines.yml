@@ -80,6 +80,16 @@ parameters:
   displayName: "Windows acceptance test shards (0 or 1 disables sharding, max 8)"
   type: number
   default: 4
+  values:
+  - 0
+  - 1
+  - 2
+  - 3
+  - 4
+  - 5
+  - 6
+  - 7
+  - 8
 
 variables:
   # Cannot use key:value syntax in root defined variables
