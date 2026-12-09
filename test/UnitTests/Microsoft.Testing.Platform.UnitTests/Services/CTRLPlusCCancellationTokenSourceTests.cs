@@ -201,28 +201,32 @@ public sealed class CTRLPlusCCancellationTokenSourceTests
 
     [TestMethod]
     [UnsupportedOSPlatform("browser")]
-    public async Task SecondCtrlC_WaitsForInProgressFinalStatusBeforeBoundedExit()
+    public async Task SecondCtrlC_WaitsForInProgressFinalStatusBeforeExiting()
     {
+        var observationLimit = TimeSpan.FromSeconds(30);
         var cleanupLimit = TimeSpan.FromSeconds(30);
         CancelableConsole console = new();
         RecordingEnvironment environment = new();
         RecordingLogger logger = new();
-        using CTRLPlusCCancellationTokenSource source = new(console, logger, environment) { ForceExitStatusTimeout = StatusWaitLimit };
+        // This test checks ordering, not the force-exit deadline covered by SecondCtrlC_ExitsWhenStatusReportingIsBlocked.
+        using CTRLPlusCCancellationTokenSource source = new(console, logger, environment) { ForceExitStatusTimeout = Timeout.InfiniteTimeSpan };
         using ManualResetEventSlim releaseStatus = new();
         TaskCompletionSource<bool> statusStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<bool> statusLockContentionObserved = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<int> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        List<string> states = [];
+        ConcurrentQueue<string> events = new();
+        environment.OnExit = _ => events.Enqueue("exit");
         using ProgramStatusHost host = new(
             new DeferredHost(completion.Task),
             state =>
             {
-                states.Add(state);
                 if (state == "idle")
                 {
                     statusStarted.TrySetResult(true);
-                    releaseStatus.Wait(cleanupLimit, TestContext.CancellationToken);
+                    releaseStatus.Wait(TestContext.CancellationToken);
                 }
+
+                events.Enqueue(state);
             },
             source,
             () => source.WasCancellationRequestedByConsole,
@@ -236,33 +240,29 @@ public sealed class CTRLPlusCCancellationTokenSourceTests
         {
             console.FireCancelKeyPress();
             completion.TrySetResult((int)ExitCode.TestSessionAborted);
-            await statusStarted.Task.TimeoutAfterAsync(cleanupLimit);
+            await statusStarted.Task.TimeoutAfterAsync(observationLimit);
 
-            forceExit = Task.Run(console.FireCancelKeyPress, CancellationToken.None);
+            forceExit = Task.Factory.StartNew(console.FireCancelKeyPress, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             Task<Task> firstCompletion = Task.WhenAny(statusLockContentionObserved.Task, forceExit);
-            await firstCompletion.TimeoutAfterAsync(cleanupLimit);
+            await firstCompletion.TimeoutAfterAsync(observationLimit);
             Task observedFirst = await firstCompletion;
             Assert.AreSame(
                 statusLockContentionObserved.Task,
                 observedFirst,
                 "Force exit must wait to acquire the final-status lock before exiting.");
-            Assert.IsNull(environment.ExitCode, "The controller must not exit while the final status write is in progress.");
             Assert.IsFalse(forceExit.IsCompleted, "Force exit must remain blocked until the final status write completes.");
-            Assert.AreEqual(0, logger.WarningCount);
-            Assert.IsNull(logger.LastWarning);
+            Assert.AreSequenceEqual(["working"], events);
         }
         finally
         {
             releaseStatus.Set();
-            if (forceExit is not null)
-            {
-                await forceExit.TimeoutAfterAsync(cleanupLimit);
-            }
-
-            await run.TimeoutAfterAsync(cleanupLimit);
+            await Task.WhenAll(run, forceExit ?? Task.CompletedTask).TimeoutAfterAsync(cleanupLimit);
         }
 
-        Assert.AreEqual("working\nidle", string.Join("\n", states));
+        Assert.AreSequenceEqual(["working", "idle", "exit"], events);
+        Assert.AreEqual((int)ExitCode.TestSessionAborted, environment.ExitCode);
+        Assert.AreEqual(0, logger.WarningCount);
+        Assert.IsNull(logger.LastWarning);
     }
 
     [TestMethod]
