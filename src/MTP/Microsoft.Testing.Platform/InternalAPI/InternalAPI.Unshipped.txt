@@ -1,4 +1,22 @@
 #nullable enable
+Microsoft.Testing.Platform.Hosts.ProgramStatusHost
+Microsoft.Testing.Platform.Hosts.ProgramStatusHost.ProgramStatusHost(Microsoft.Testing.Platform.Hosts.IHost! innerHost, System.Action<string!>! reportStatus, Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource! cancellationSource, System.Func<bool>! wasUserCancellationRequested, bool isHotReloadEnabled, System.IServiceProvider! serviceProvider) -> void
+Microsoft.Testing.Platform.Hosts.ProgramStatusHost.ProgramStatusHost(Microsoft.Testing.Platform.Hosts.IHost! innerHost, System.Action<string!>! reportStatus, Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource! cancellationSource, System.Func<bool>! wasUserCancellationRequested, bool isHotReloadEnabled, System.IServiceProvider! serviceProvider, System.Action? statusLockContentionObserver) -> void
+Microsoft.Testing.Platform.Hosts.ProgramStatusHost.Dispose() -> void
+Microsoft.Testing.Platform.Hosts.ProgramStatusHost.ReportIntermediateStatus(string! state) -> void
+Microsoft.Testing.Platform.Hosts.ProgramStatusHost.ServiceProvider.get -> System.IServiceProvider!
+Microsoft.Testing.Platform.Hosts.ProgramStatusHost.RunAsync() -> System.Threading.Tasks.Task<int>!
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.CanReportProgramStatus.get -> bool
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.HotReloadProgramStatusReporter.get -> System.Action<string!>?
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.HotReloadProgramStatusReporter.set -> void
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.OwnsProgramStatus.get -> bool
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.OwnsProgramStatus.set -> void
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.WriteProgramStatus(string! state) -> void
+Microsoft.Testing.Platform.OutputDevice.Terminal.TerminalTestReporter.WriteProgramStatusSequence(string! sequence) -> void
+Microsoft.Testing.Platform.OutputDevice.Terminal.TestProgressStateAwareTerminal.WriteProgramStatusSequence(string! sequence) -> void
+Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource.ForceExitStatusTimeout.get -> System.TimeSpan
+Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource.ForceExitStatusTimeout.set -> void
+Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource.RegisterForceExitStatusAction(System.Action! forceExitStatusAction) -> System.IDisposable!
 Microsoft.Testing.Platform.DotnetTestConnection.SendDisplayMessageAsync(Microsoft.Testing.Platform.IPC.Models.DisplayMessage! message, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Microsoft.Testing.Platform.Helpers.IUnhandledExceptionsHandler.ClearLogger(Microsoft.Testing.Platform.Logging.FileLoggerProvider! provider) -> void
 Microsoft.Testing.Platform.Helpers.IUnhandledExceptionsHandler.SetLogger(Microsoft.Testing.Platform.Logging.ILogger? logger) -> void

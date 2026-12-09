@@ -2898,6 +2898,29 @@ public sealed partial class GitHubActionsSummaryReporterTests
     }
 
     [TestMethod]
+    public void Clip_ValueExactlyAtLengthOrRowLimit_IsNotMarkedTruncated()
+    {
+        string atLength = new('a', 10);
+        Assert.AreEqual(atLength, GitHubActionsFailureDetails.Clip(atLength, maxLength: 10));
+        Assert.AreEqual("r1\nr2\nr3", GitHubActionsFailureDetails.Clip("r1\nr2\nr3", maxLength: 100, maxRows: 3));
+    }
+
+    [TestMethod]
+    public void BuildMarkdown_FailureLocationWithoutLineNumber_RendersPathOnly()
+    {
+        GitHubActionsTestRecord[] records =
+        [
+            new("Boom", "T.Boom", GitHubActionsTerminalKind.Failed, TimeSpan.FromMilliseconds(1),
+                new GitHubActionsTestFailureDetails("boom", "System.Exception", null, "src/T.cs", 0)),
+        ];
+
+        string markdown = GitHubActionsSummaryReporter.BuildMarkdown(records, "T", "net9.0", AtLeastOneTestFailedExitCode, includeFailureDetails: true, budget: BudgetOf(100_000));
+
+        Assert.Contains("**Location:** `src/T.cs`\n", markdown);
+        Assert.DoesNotContain("src/T.cs:", markdown);
+    }
+
+    [TestMethod]
     public void BuildAggregateMarkdown_DataDrivenTests_DistinguishesRowsInEverySection()
     {
         GitHubActionsTestRecord[] records =

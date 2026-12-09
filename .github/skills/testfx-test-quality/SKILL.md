@@ -1,6 +1,6 @@
 ---
 name: testfx-test-quality
-description: Turn bounded TestFx test-quality assessments into concrete improvements and Copilot follow-up. Use with grade-tests, test-quality-auditor, test-engineer, and PR test reviews when a test needs improvement or essential evidence is uncertain.
+description: Turn bounded TestFx test-quality assessments into concrete improvements and Copilot follow-up. Use with grade-tests, test-quality-auditor, and PR test reviews when a test needs improvement or essential evidence is uncertain.
 ---
 
 # Test quality follow-through
@@ -91,7 +91,7 @@ The agentic review's safe-output policy must explicitly allow `copilot`
 mentions; otherwise the publisher neutralizes the work request as code text.
 Keep arbitrary collaborator/context mentions disabled and bot mentions bounded.
 
-For an authorized audit-and-fix task, the invoking test-engineer owns the
+For an authorized audit-and-fix task, the invoking agent owns the
 checklist: investigate Uncertain items first, implement supported in-scope
 improvements, and verify the claimed outcomes with the smallest relevant
 tests. Preserve assertions and intended behavior. Apply

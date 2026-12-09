@@ -164,14 +164,7 @@ public partial class InvokeTestingPlatformTask
             // If the output file name is null and the exit code is invalid command line we create a default one.
             if (_outputFileName is null && ExitCode == (int)Helpers.ExitCode.InvalidCommandLine)
             {
-                _outputFileName = Path.Combine(Path.GetDirectoryName(TargetPath.ItemSpec.Trim())!, "TestResults");
-                _fileSystem.CreateDirectory(_outputFileName);
-                _outputFileName = Path.Combine(_outputFileName, $"{Path.GetFileNameWithoutExtension(TargetPath.ItemSpec.Trim())}_{TargetFramework.ItemSpec}_{TestArchitecture.ItemSpec}.log");
-                Log.LogMessage(MessageImportance.Low, $"Invalid command line exit code and empty output file name, creating default one '{_outputFileName}'");
-                _outputFileStream = new StreamWriter(_fileSystem.CreateNew(_outputFileName), Encoding.Unicode)
-                {
-                    AutoFlush = true,
-                };
+                InitializeOutputFile(Path.Combine(Path.GetDirectoryName(TargetPath.ItemSpec.Trim())!, "TestResults"));
             }
 
             Log.LogError(null, "run failed", null, TargetPath.ItemSpec.Trim(), 0, 0, 0, 0, Resources.MSBuildResources.TestFailed, _outputFileName, TargetFramework.ItemSpec, TestArchitecture.ItemSpec);
@@ -195,14 +188,7 @@ public partial class InvokeTestingPlatformTask
                     if (_moduleInfo is null)
                     {
                         _moduleInfo = moduleInfo;
-                        _fileSystem.CreateDirectory(_moduleInfo.TestResultFolder);
-                        _outputFileName = $"{Path.GetFileNameWithoutExtension(TargetPath.ItemSpec.Trim())}_{TargetFramework.ItemSpec}_{TestArchitecture.ItemSpec}.log";
-                        _outputFileName = Path.Combine(_moduleInfo.TestResultFolder, _outputFileName);
-                        Log.LogMessage(MessageImportance.Low, $"Initializing module info and output file '{_outputFileName}'");
-                        _outputFileStream = new StreamWriter(_fileSystem.CreateNew(_outputFileName), Encoding.Unicode)
-                        {
-                            AutoFlush = true,
-                        };
+                        InitializeOutputFile(_moduleInfo.TestResultFolder);
                     }
                 }
             }
@@ -284,6 +270,79 @@ public partial class InvokeTestingPlatformTask
         }
 
         throw new NotImplementedException($"Request '{request.GetType()}' not supported.");
+    }
+
+    /// <summary>
+    /// Creates the task's output log in <paramref name="resultsDirectory"/> without ever opening a path that
+    /// already exists. The directory can be chosen by the test application (e.g. <c>--results-directory</c>),
+    /// so the task must not overwrite, or write through, a file or link that it did not create.
+    /// </summary>
+    private void InitializeOutputFile(string resultsDirectory)
+    {
+        _fileSystem.CreateDirectory(resultsDirectory);
+        string baseName = $"{Path.GetFileNameWithoutExtension(TargetPath.ItemSpec.Trim())}_{TargetFramework.ItemSpec}_{TestArchitecture.ItemSpec}";
+        string outputFileName = Path.Combine(resultsDirectory, $"{baseName}.log");
+        Stream output;
+        try
+        {
+            output = _fileSystem.CreateNew(outputFileName);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A collision can be a directory link or disappear before an existence check. Try a unique name once
+            // without inspecting the path again. Create-new still prevents overwriting or following links, and
+            // failures unrelated to a collision propagate if this attempt also fails.
+            outputFileName = Path.Combine(resultsDirectory, GetUniqueLogFileName(resultsDirectory, baseName));
+            output = _fileSystem.CreateNew(outputFileName);
+        }
+
+        _outputFileStream = new StreamWriter(output, Encoding.Unicode)
+        {
+            AutoFlush = true,
+        };
+        _outputFileName = outputFileName;
+        Log.LogMessage(MessageImportance.Low, $"Initializing output file '{_outputFileName}'");
+    }
+
+    /// <summary>
+    /// Gets a unique log file name for <paramref name="baseName"/>. The base name is shortened when needed, so that
+    /// the suffix does not push a name that fits the file-name limit over it. On Windows, it is also shortened to keep
+    /// the full path within MAX_PATH when the directory leaves room for it: tools that still use legacy path APIs,
+    /// such as NuGet in .NET Framework MSBuild, fail on longer paths when they enumerate the directory.
+    /// </summary>
+    private static string GetUniqueLogFileName(string resultsDirectory, string baseName)
+    {
+        string suffix = $"_{Guid.NewGuid():N}.log";
+        int maxFileNameLength = MaxFileNameLength;
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            // MAX_PATH (260) includes the terminating null character. A separator is added before the file name unless
+            // the directory already ends with one.
+            string fullDirectory = Path.GetFullPath(resultsDirectory);
+            char lastCharacter = fullDirectory[fullDirectory.Length - 1];
+            int separatorLength = lastCharacter == Path.DirectorySeparatorChar || lastCharacter == Path.AltDirectorySeparatorChar ? 0 : 1;
+            int pathBudget = MaxLegacyPathLength - fullDirectory.Length - separatorLength;
+            if (pathBudget >= suffix.Length)
+            {
+                maxFileNameLength = Math.Min(maxFileNameLength, pathBudget);
+            }
+        }
+
+        int length = baseName.Length;
+
+        // UTF-8 bytes (the Linux and macOS limit) are never fewer than UTF-16 code units (the Windows limit).
+        while (length > 0 && Encoding.UTF8.GetByteCount(baseName.Substring(0, length)) + suffix.Length > maxFileNameLength)
+        {
+            length--;
+        }
+
+        // Do not leave the first half of a surrogate pair at the end.
+        if (length > 0 && char.IsHighSurrogate(baseName[length - 1]))
+        {
+            length--;
+        }
+
+        return baseName.Substring(0, length) + suffix;
     }
 
     private sealed class MSBuildLogger : Logging.ILogger

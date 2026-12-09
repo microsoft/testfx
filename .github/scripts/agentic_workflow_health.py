@@ -504,6 +504,12 @@ def collect_job_health(gh: GhRunner, repository: str, workflows_dir: Path, now: 
         )
     if annotated >= MAX_ANNOTATED_JOBS:
         notes.append(f"Failure annotations were fetched for the first {MAX_ANNOTATED_JOBS} failed jobs only.")
+    unclassified = sum(not run.get("failed_jobs") for run in failed_runs)
+    if unclassified:
+        notes.append(
+            f"{unclassified} failed run(s) have no failed-job details. Their causes are unknown; an unknown-phase "
+            "cluster does not establish a common cause. Inspect Actions run pages for workflow-level annotations."
+        )
 
     clusters = cluster_failures(failed_runs)
     totals_current = summarize_window(
@@ -701,17 +707,14 @@ def enrich_output_closures(
     return result
 
 
-def fetch_discussions(gh: GhRunner, repository: str, since: datetime) -> tuple[list[dict[str, Any]], bool]:
+def fetch_discussions(gh: GhRunner, repository: str, since: datetime, author: str) -> tuple[list[dict[str, Any]], bool]:
     query = (
         "query($q: String!, $cursor: String) { search(query: $q, type: DISCUSSION, first: 50, after: $cursor) { "
         "pageInfo { hasNextPage endCursor } nodes { ... on Discussion { number title body url createdAt closed closedAt "
         "stateReason comments { totalCount } upvoteCount reactions { totalCount } "
         "author { login } } } } }"
     )
-    search = (
-        f"repo:{repository} (author:app/github-actions OR author:nohwnd-bot) "
-        f"created:>={since.date().isoformat()}"
-    )
+    search = f"repo:{repository} author:{author} created:>={since.date().isoformat()}"
     discussions: list[dict[str, Any]] = []
     cursor: str | None = None
     truncated = False
@@ -899,15 +902,16 @@ def collect_adoption(gh: GhRunner, repository: str, workflows_dir: Path, now: da
             notes.append(f"{lock.file_name} has no registered Actions workflow; run counts are unknown.")
         runs[lock.workflow_id] = entry
 
-    query = (
-        f"repo:{repository} (author:app/github-actions OR author:nohwnd-bot) "
-        f"created:>={since.date().isoformat()}"
-    )
-    raw_items, total = search_issues(gh, query)
-    if total > len(raw_items):
-        notes.append(f"Issue/PR search returned {len(raw_items)} of {total} results (GitHub search cap).")
+    authors = ("app/github-actions", "nohwnd-bot")
+    raw_items_by_number: dict[int, dict[str, Any]] = {}
+    for author in authors:
+        query = f"repo:{repository} author:{author} created:>={since.date().isoformat()}"
+        raw_items, total = search_issues(gh, query)
+        if total > len(raw_items):
+            notes.append(f"Issue/PR search for {author} returned {len(raw_items)} of {total} results (GitHub search cap).")
+        raw_items_by_number.update((item["number"], item) for item in raw_items)
     items = [
-        item for issue in raw_items
+        item for issue in raw_items_by_number.values()
         if _is_in_output_window(item := normalize_issue(issue, now), since, now)
     ]
 
@@ -932,20 +936,23 @@ def collect_adoption(gh: GhRunner, repository: str, workflows_dir: Path, now: da
             if item["kind"] == "issue":
                 item["closing_prs"] = []
 
-    try:
-        discussions, truncated = fetch_discussions(gh, repository, since)
-        items.extend(
-            item for discussion in discussions
-            if _is_in_output_window(item := normalize_discussion(discussion, now), since, now)
-        )
-        if truncated:
-            notes.append(
-                f"Discussion search is a lower bound (capped at {MAX_DISCUSSION_PAGES * 50} results)."
-            )
-    except GitHubAuthError:
-        raise
-    except GitHubError as error:
-        notes.append(f"Discussion outputs are unknown: {error}")
+    discussions_by_number: dict[int, dict[str, Any]] = {}
+    for author in authors:
+        try:
+            discussions, truncated = fetch_discussions(gh, repository, since, author)
+            discussions_by_number.update((discussion["number"], discussion) for discussion in discussions)
+            if truncated:
+                notes.append(
+                    f"Discussion search for {author} is a lower bound (capped at {MAX_DISCUSSION_PAGES * 50} results)."
+                )
+        except GitHubAuthError:
+            raise
+        except GitHubError as error:
+            notes.append(f"Discussion outputs for {author} are unknown: {error}")
+    items.extend(
+        item for discussion in discussions_by_number.values()
+        if _is_in_output_window(item := normalize_discussion(discussion, now), since, now)
+    )
 
     for item in items:
         item["outcome"] = classify_outcome(item)

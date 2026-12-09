@@ -29,9 +29,11 @@ public sealed class TestApplication : ITestApplication
 
     internal TestApplication(IHost host) => _host = host;
 
-    // This cast looks like incorrect assumption.
     // This property is currently accessed in unit tests only.
-    internal IServiceProvider ServiceProvider => ((CommonHost)_host).ServiceProvider;
+    internal IServiceProvider ServiceProvider
+        => _host is ProgramStatusHost statusHost
+            ? statusHost.ServiceProvider
+            : ((CommonHost)_host).ServiceProvider;
 
     /// <summary>
     /// Creates a builder asynchronously.

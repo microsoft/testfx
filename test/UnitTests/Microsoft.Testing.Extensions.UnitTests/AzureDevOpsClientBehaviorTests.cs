@@ -384,6 +384,97 @@ public sealed class AzureDevOpsClientBehaviorTests
         Assert.IsEmpty(fixture.Delays);
     }
 
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task Request_DisposesIgnoredResponse(bool attachment)
+    {
+        using var fixture = new CiReporterFixture();
+        var content = new TrackingContent();
+        using var handler = new Handler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content }));
+        using var http = new HttpClient(handler);
+        var client = new AzureDevOpsTestResultsClient(http, fixture.TaskService.Object, fixture.Clock.Object);
+
+        if (attachment)
+        {
+            var value = AzureDevOpsTestResultAttachment.FromString("body", "log.txt", "ConsoleLog", "comment");
+            await client.UploadTestRunAttachmentAsync(fixture.PublishConfiguration(), 73, value, CancellationToken.None);
+        }
+        else
+        {
+            await client.UpdateTestRunStateAsync(fixture.PublishConfiguration(), 73, "Completed", CancellationToken.None);
+        }
+
+        Assert.IsTrue(content.IsDisposed);
+        Assert.HasCount(1, handler.Requests);
+    }
+
+#if NETCOREAPP
+    [TestMethod]
+    public async Task Request_UserCancellationDuringResponseBodyIsPropagated()
+    {
+        using var fixture = new CiReporterFixture();
+        using var cancellation = new CancellationTokenSource();
+        var content = new CancelDuringReadContent(cancellation);
+        using var handler = new Handler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content }));
+        using var http = new HttpClient(handler);
+        var client = new AzureDevOpsTestResultsClient(http, fixture.TaskService.Object, fixture.Clock.Object);
+
+        _ = await Assert.ThrowsAsync<OperationCanceledException>(() => client.CreateTestRunAsync(fixture.PublishConfiguration(), cancellation.Token));
+
+        Assert.IsTrue(content.ReadStarted);
+        Assert.IsTrue(content.IsDisposed);
+        Assert.HasCount(1, handler.Requests);
+        Assert.IsEmpty(fixture.Delays);
+    }
+
+    private sealed class CancelDuringReadContent(CancellationTokenSource cancellation) : HttpContent
+    {
+        public bool ReadStarted { get; private set; }
+
+        public bool IsDisposed { get; private set; }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+            => throw new NotSupportedException();
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken)
+        {
+            ReadStarted = true;
+            cancellation.Cancel();
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            IsDisposed = true;
+            base.Dispose(disposing);
+        }
+    }
+#endif
+
+    private sealed class TrackingContent : StringContent
+    {
+        public TrackingContent()
+            : base("{}")
+        {
+        }
+
+        public bool IsDisposed { get; private set; }
+
+        protected override void Dispose(bool disposing)
+        {
+            IsDisposed = true;
+            base.Dispose(disposing);
+        }
+    }
+
     private static Task<HttpResponseMessage> ReplyAsync(HttpStatusCode status, string body, string mediaType = "application/json")
         => Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, mediaType) });
 
