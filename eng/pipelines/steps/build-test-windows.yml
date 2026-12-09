@@ -6,6 +6,11 @@ parameters:
 - name: CollectCTS
   type: boolean
   default: false
+# When greater than 1, the Release leg publishes an acceptance test payload and skips the acceptance
+# integration tests, which the WindowsAcceptance jobs then run as this many partitions.
+- name: AcceptanceShardCount
+  type: number
+  default: 0
 
 steps:
 - template: /eng/pipelines/steps/install-windows-prereqs.yml
@@ -33,6 +38,52 @@ steps:
   name: Build
   displayName: Build
 
+- ${{ if and(eq(parameters.SkipTests, False), eq(parameters.CollectCTS, false), gt(parameters.AcceptanceShardCount, 1)) }}:
+  # The Debug leg only runs unit tests, so only the Release leg needs the filter and the payload.
+  - pwsh: ./eng/write-non-acceptance-slnf.ps1
+    displayName: Write non-acceptance test solution filter
+    condition: and(succeeded(), eq(variables._BuildConfig, 'Release'), ne(variables._XmlDocsOnly, 'true'))
+
+  # Everything the acceptance tests need at run time: their build output and generated coverage
+  # settings, plus the packed NuGet packages the generated test assets restore from.
+  - pwsh: |
+      $root = '$(Build.SourcesDirectory)'
+      $payload = '$(Build.ArtifactStagingDirectory)/acceptance-payload'
+      $folders = @(
+        'artifacts/bin/MSTest.Acceptance.IntegrationTests',
+        'artifacts/bin/Microsoft.Testing.Platform.Acceptance.IntegrationTests',
+        'artifacts/obj/MSTest.Acceptance.IntegrationTests',
+        'artifacts/obj/Microsoft.Testing.Platform.Acceptance.IntegrationTests',
+        'artifacts/packages/$(_BuildConfig)',
+        'artifacts/tmp/$(_BuildConfig)/packages'
+      )
+      foreach ($folder in $folders) {
+        $source = Join-Path $root $folder
+        if (-not (Test-Path -LiteralPath $source -PathType Container)) {
+          throw "Acceptance payload folder '$source' does not exist."
+        }
+        $target = Join-Path $payload $folder
+        robocopy $source $target /E /NFL /NDL /NJH /NP /R:2 /W:5 | Out-Host
+        if ($LASTEXITCODE -ge 8) { throw "robocopy of '$folder' failed with exit code $LASTEXITCODE." }
+      }
+      $global:LASTEXITCODE = 0
+    displayName: Stage acceptance test payload
+    condition: and(succeeded(), eq(variables._BuildConfig, 'Release'), ne(variables._XmlDocsOnly, 'true'))
+
+  - task: PublishPipelineArtifact@1
+    displayName: Publish acceptance test payload
+    inputs:
+      targetPath: '$(Build.ArtifactStagingDirectory)/acceptance-payload'
+      artifactName: AcceptancePayload_Windows_Attempt$(System.JobAttempt)
+    condition: and(succeeded(), eq(variables._BuildConfig, 'Release'), ne(variables._XmlDocsOnly, 'true'))
+
+  # WindowsAcceptance reads this output so shards are skipped, rather than failing to download, when the Release
+  # leg did not get this far, and so a rerun shard downloads the payload of the attempt that published it.
+  - pwsh: Write-Host "##vso[task.setvariable variable=artifactName;isOutput=true]AcceptancePayload_Windows_Attempt$(System.JobAttempt)"
+    name: acceptancePayload
+    displayName: Mark acceptance test payload as published
+    condition: and(succeeded(), eq(variables._BuildConfig, 'Release'), ne(variables._XmlDocsOnly, 'true'))
+
 - ${{ if eq(parameters.SkipTests, False) }}:
 
   - ${{ if eq(parameters.CollectCTS, true) }}:
@@ -40,6 +91,10 @@ steps:
   - ${{ else }}:
     - template: /eng/pipelines/steps/test-windows-configuration-tests.yml
       parameters:
+        ${{ if gt(parameters.AcceptanceShardCount, 1) }}:
+          solution: NonAcceptanceTests.slnf
+          # WindowsCoverage merges this job's coverage with the acceptance shards.
+          publishCoverage: false
         enableAffectedTests: ${{ parameters.EnableAffectedTests }}
         ${{ if eq(variables['Build.SourceBranch'], 'refs/heads/main') }}:
           affectedTestsMode: collect
