@@ -38,6 +38,7 @@ group source
     nuget Microsoft.Extensions.AI.OpenAI == 9.10.0-preview.1.25513.3
     nuget Azure.AI.OpenAI == 2.1.0
     nuget Azure.Core == 1.64.0
+    nuget Azure.Monitor.OpenTelemetry.Exporter == 1.9.0
     nuget Microsoft.Extensions.Resilience == 10.11.0
 
 group generator

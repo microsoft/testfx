@@ -8,7 +8,13 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 
 using Microsoft.Testing.Extensions.Telemetry;
+using Microsoft.Testing.Platform.Builder;
+using Microsoft.Testing.Platform.CommandLine;
+using Microsoft.Testing.Platform.Configurations;
 using Microsoft.Testing.Platform.Helpers;
+using Microsoft.Testing.Platform.Logging;
+using Microsoft.Testing.Platform.Services;
+using Microsoft.Testing.Platform.Telemetry;
 
 using Moq;
 
@@ -68,6 +74,60 @@ public sealed class OpenTelemetryTelemetryClientTests
 
         JsonElement envelope = Assert.ContainsSingle(capture.Envelopes);
         Assert.IsFalse(envelope.GetProperty("tags").TryGetProperty("ai.session.id", out _));
+    }
+
+    [TestMethod]
+    public async Task JsonRpcCollector_FlushesExitEventAfterApplicationCancellation()
+    {
+        using var capture = new IngestionCapture();
+        using CancellationTokenSource cancellation = new();
+        Mock<ITestApplicationCancellationTokenSource> appLifetime = new();
+        appLifetime.SetupGet(s => s.CancellationToken).Returns(cancellation.Token);
+        Mock<IEnvironment> environment = new();
+        environment.SetupGet(e => e.OsVersion).Returns("test-os");
+        environment.Setup(e => e.GetEnvironmentVariable(AppInsightsProvider.ConnectionStringEnvVar)).Returns(capture.ConnectionString);
+        environment.Setup(e => e.GetEnvironmentVariable(AppInsightsProvider.TelemetryClientEnvVar)).Returns("otel");
+        Mock<ICommandLineOptions> options = new();
+        string[]? protocol = [PlatformCommandLineProvider.JsonRpcProtocolName];
+        options.Setup(o => o.TryGetOptionArgumentList(PlatformCommandLineProvider.ServerOptionKey, out protocol)).Returns(true);
+        options.Setup(o => o.IsOptionSet(PlatformCommandLineProvider.NoBannerOptionKey)).Returns(true);
+        Mock<ILoggerFactory> loggerFactory = new();
+        loggerFactory.Setup(f => f.CreateLogger(It.IsAny<string>())).Returns(new Mock<ILogger>().Object);
+        ServiceProvider services = new();
+        services.AddServices([appLifetime.Object, environment.Object, options.Object, loggerFactory.Object, new SystemTask(), new SystemClock(), new Mock<IConfiguration>().Object]);
+
+        TestApplicationOptions applicationOptions = new() { EnableTelemetry = true };
+        var builder = new TestApplicationBuilder(
+            new ApplicationLoggingState(LogLevel.None, new CommandLineParseResult(null, [], [])),
+            DateTimeOffset.UtcNow,
+            applicationOptions,
+            new Mock<IUnhandledExceptionsHandler>().Object,
+            []);
+        builder.AddAppInsightsTelemetryProvider();
+
+        cancellation.Cancel();
+        const string AbortedExitCode = "3";
+        AppInsightsProvider collector = Assert.IsInstanceOfType<AppInsightsProvider>(
+            await ((TelemetryManager)builder.Telemetry).BuildTelemetryAsync(services, loggerFactory.Object, applicationOptions));
+        try
+        {
+            await collector.LogEventAsync(
+                TelemetryEvents.ServerTestHostExitEventName,
+                new Dictionary<string, object> { [TelemetryProperties.HostProperties.ExitCodePropertyName] = AbortedExitCode },
+                CancellationToken.None);
+        }
+        finally
+        {
+#if NETCOREAPP
+            await collector.DisposeAsync();
+#else
+            collector.Dispose();
+#endif
+        }
+
+        JsonElement payload = Assert.ContainsSingle(capture.Envelopes).GetProperty("data").GetProperty("baseData");
+        Assert.AreEqual(TelemetryEvents.ServerTestHostExitEventName, payload.GetProperty("name").GetString());
+        Assert.AreEqual(AbortedExitCode, payload.GetProperty("properties").GetProperty(TelemetryProperties.HostProperties.ExitCodePropertyName).GetString());
     }
 
     [TestMethod]

@@ -247,6 +247,12 @@ internal sealed class PlatformCommandLineProvider : CommandLineOptionsProviderBa
                 ? ZeroTestsPolicy.Strict
                 : ZeroTestsPolicy.AllowSkipped;
 
+    public static bool IsJsonRpcServer(ICommandLineOptions commandLineOptions)
+        => commandLineOptions.TryGetOptionArgumentList(ServerOptionKey, out string[]? protocolName)
+            && (protocolName is null
+                || protocolName.Length == 0
+                || protocolName[0].Equals(JsonRpcProtocolName, StringComparison.OrdinalIgnoreCase));
+
     public static bool IsListTestsJsonOutput(ICommandLineOptions commandLineOptions)
         => commandLineOptions.TryGetOptionArgumentList(DiscoverTestsOptionKey, out string[]? arguments)
             && arguments is { Length: 1 }

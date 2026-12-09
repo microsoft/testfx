@@ -196,10 +196,7 @@ internal sealed partial class TestHostBuilder
         context.PoliciesService = new StopPoliciesService(context.TestApplicationCancellationTokenSource);
         serviceProvider.AddService(context.PoliciesService);
 
-        bool hasServerFlag = context.CommandLineHandler.TryGetOptionArgumentList(PlatformCommandLineProvider.ServerOptionKey, out string[]? protocolName);
-        context.IsJsonRpcProtocol = hasServerFlag && (protocolName is null
-            || protocolName.Length == 0
-            || protocolName[0].Equals(PlatformCommandLineProvider.JsonRpcProtocolName, StringComparison.OrdinalIgnoreCase));
+        context.IsJsonRpcProtocol = PlatformCommandLineProvider.IsJsonRpcServer(context.CommandLineHandler);
 
         // Reuse the shared helper so the pipe-protocol detection stays in one place.
         bool isPipeProtocol = context.CommandLineHandler.HasDotnetTestServerOption();

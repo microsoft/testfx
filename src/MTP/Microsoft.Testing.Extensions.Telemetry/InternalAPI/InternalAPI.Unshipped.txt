@@ -5,6 +5,7 @@ const Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClient.Sessio
 const Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClientFactory.DefaultConnectionString = "InstrumentationKey=74cc1c9e-3e6e-4d05-b3fc-dde9101d0254;IngestionEndpoint=https://dc.services.visualstudio.com/" -> string!
 Microsoft.Testing.Extensions.Telemetry.AppInsightTelemetryClient.AppInsightTelemetryClient(string? connectionString, string? currentSessionId, string! osVersion) -> void
 Microsoft.Testing.Extensions.Telemetry.AppInsightTelemetryClientFactory.AppInsightTelemetryClientFactory(string? connectionString) -> void
+Microsoft.Testing.Extensions.Telemetry.AppInsightsProvider.AppInsightsProvider(Microsoft.Testing.Platform.Helpers.IEnvironment! environment, System.Threading.CancellationToken stopToken, Microsoft.Testing.Platform.Helpers.ITask! task, Microsoft.Testing.Platform.Logging.ILoggerFactory! loggerFactory, Microsoft.Testing.Platform.Helpers.IClock! clock, Microsoft.Testing.Platform.Configurations.IConfiguration! configuration, Microsoft.Testing.Platform.Telemetry.ITelemetryInformation! telemetryInformation, Microsoft.Testing.Extensions.Telemetry.ITelemetryClientFactory! telemetryClientFactory, string! sessionId) -> void
 Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClient
 Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClient.Flush() -> void
 Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClient.OpenTelemetryTelemetryClient(string! connectionString, string? currentSessionId, string! osVersion) -> void

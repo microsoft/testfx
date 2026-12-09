@@ -391,3 +391,4 @@ Microsoft.Testing.Platform.Telemetry.ServerTelemetry.LogProductEventAsync(string
 static Microsoft.Testing.Platform.Telemetry.ServerTelemetry.IsKnownClient(string! clientName) -> bool
 Microsoft.Testing.Platform.Telemetry.ServerTelemetry.Dispose() -> void
 Microsoft.Testing.Platform.Hosts.ServerTestHost.Client.get -> Microsoft.Testing.Platform.TestHost.ClientInfo?
+static Microsoft.Testing.Platform.CommandLine.PlatformCommandLineProvider.IsJsonRpcServer(Microsoft.Testing.Platform.CommandLine.ICommandLineOptions! commandLineOptions) -> bool

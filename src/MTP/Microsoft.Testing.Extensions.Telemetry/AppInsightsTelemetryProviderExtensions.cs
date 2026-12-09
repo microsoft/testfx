@@ -4,6 +4,7 @@
 using Microsoft.Testing.Extensions.Telemetry;
 using Microsoft.Testing.Extensions.Telemetry.Resources;
 using Microsoft.Testing.Platform.Builder;
+using Microsoft.Testing.Platform.CommandLine;
 using Microsoft.Testing.Platform.Helpers;
 using Microsoft.Testing.Platform.Services;
 using Microsoft.Testing.Platform.Telemetry;
@@ -44,9 +45,14 @@ public static class AppInsightsTelemetryProviderExtensions
 
             // We want to flow down the processes the same session id for correlation purposes.
             environment.SetEnvironmentVariable(AppInsightsProvider.SessionIdEnvVar, sessionId);
+
+            // JSON-RPC hosts enqueue their final event after application cancellation. Disposal owns the bounded drain.
+            CancellationToken stopToken = PlatformCommandLineProvider.IsJsonRpcServer(services.GetCommandLineOptions())
+                ? CancellationToken.None
+                : services.GetTestApplicationCancellationTokenSource().CancellationToken;
             return new AppInsightsProvider(
                 services.GetRequiredService<IEnvironment>(),
-                services.GetTestApplicationCancellationTokenSource(),
+                stopToken,
                 services.GetTask(),
                 services.GetLoggerFactory(),
                 services.GetClock(),
