@@ -316,6 +316,10 @@ An MSTest analyzer (`DuplicateDataRowDisplayNameAnalyzer`, warning severity, ena
 
 An MSTest analyzer (`ConflictingDataRowDisplayNamesAnalyzer`, warning severity, enabled by default) that reports constant `DisplayName` and `ArgumentsDisplayName` values supplied together on `[DataRow]`, `new DataRowAttribute(...)`, or `new TestDataRow<T>(...)` when the full name makes the non-blank argument label ineffective. A blank full name is unset on `DataRowAttribute`, but any non-null full name takes precedence on `TestDataRow<T>`. Null or blank argument labels, values not known at compile time, generated code, and custom derived attributes are not reported. Remove `ArgumentsDisplayName` to preserve the existing full name, or remove `DisplayName` to retain the method name with the argument label. The analyzer does not change runtime precedence.
 
+### MSTEST0094 (timed test should observe cancellation token)
+
+An MSTest analyzer (`TestWithTimeoutShouldObserveCancellationTokenAnalyzer`, informational severity, enabled by default) that reports a test method with a positive timeout that never reads the test cancellation token (`TestContext.CancellationToken`, a trailing `CancellationToken` parameter, or a `TestContext` passed to a helper). MSTest cancels that token when the timeout elapses, so a test that ignores it can keep running after the timeout. Configure the global timeout for tests without `[Timeout]` by mirroring it in `.editorconfig` or `.globalconfig` as `mstest_test_timeout`, because the analyzer cannot read runsettings or `testconfig.json`.
+
 ### MSTest
 
 Microsoft's unit testing framework for .NET. Provides attributes (`[TestClass]`, `[TestMethod]`, `[DataRow]`, etc.), assertions (`Assert`), and lifecycle hooks for writing and organizing tests. Packaged as `MSTest.TestFramework`, `MSTest.TestAdapter`, `MSTest.Analyzers`, and `MSTest.Sdk`.
@@ -491,6 +495,10 @@ A component in MTP that coordinates multi-process test execution. One orchestrat
 ### OpenTelemetry extension
 
 An MTP extension (`Microsoft.Testing.Extensions.OpenTelemetry`) that exposes test-session activities and metrics using the [OpenTelemetry](https://opentelemetry.io/) standard. `AddTestingPlatformDiagnostics()` activates the MTP diagnostics producer; application-owned providers configured through `HostApplicationBuilder`, Aspire ServiceDefaults, or another composition root subscribe with `AddTestingPlatformInstrumentation()`. For generated hosting, `<TestingPlatformOpenTelemetryMode>HostOwned</TestingPlatformOpenTelemetryMode>` contributes a builder hook that calls only `AddTestingPlatformDiagnostics()` and never creates a second provider, exporter, resource identity, or container. Setting the `TESTINGPLATFORM_OTEL_PROCESS_METRICS` environment variable opts in to test-host process resource metrics (`test.host.process.cpu.time`, `test.host.process.memory.working_set`, `test.host.process.memory.private`, `test.host.process.cpu.logical_count`), which cover only the test host process and exclude child processes. The focused `AddTestingPlatformTestResource()` and `AddTestingPlatformCIResource()` helpers add test and CI metadata without replacing application-owned `service.*`, host, OS, or process identity. See the [`HostApplicationBuilder` sample](../samples/public/MTPOTel).
+
+### OSC 7501 program status
+
+In the MTP 3.0 development version, Microsoft.Testing.Platform writes a terminal progress signal as an OSC 7501 escape sequence (`ESC ] 7501 ; state=<state>:app=mtp ESC \`) so that a terminal can show whether a test run is `working`, `idle`, `done`, or `error` without parsing screen text. The sequence is written only to an ANSI-capable interactive console (or when `--ansi on` is passed explicitly); it is never written in server mode, `--list-tests` JSON output, or when `--progress off` is set. Each record replaces the previous one. A `done` or `error` record is the final result of the run, and an explicit user cancellation reports `idle`. Terminals that do not support the sequence are expected to ignore it.
 
 ### OSConditionAttribute
 
