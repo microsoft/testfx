@@ -18,7 +18,6 @@ plugins:
         - agents/testability-migration.agent.md
         - skills/assertion-quality
         - skills/code-testing/unit-test-generation.prompt.md
-        - skills/code-testing-agent
         - skills/code-testing-extensions/extensions/cpp.md
         - skills/code-testing-extensions/extensions/dotnet-examples.md
         - skills/code-testing-extensions/extensions/go-examples.md

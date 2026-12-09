@@ -19,6 +19,51 @@ namespace Microsoft.Testing.Extensions.UnitTests;
 [TestClass]
 public sealed class VideoRecorderLifecycleBehaviorTests
 {
+    public TestContext TestContext { get; set; } = null!;
+
+    [TestMethod]
+    [DataRow(true, DisplayName = "Nested segment directory")]
+    [DataRow(false, DisplayName = "Already absent segment directory")]
+    public async Task Finish_ScratchCleanup_PreservesPublishedVideoAndNeighboringFiles(bool createSegments)
+    {
+        string directory = TestContext.TestTempDirectory!;
+        string scratch = Path.Combine(directory, "segments");
+        string output = Path.Combine(directory, "published.mp4");
+        string neighbor = Path.Combine(directory, "unrelated.txt");
+        File.WriteAllText(output, "published video");
+        File.WriteAllText(neighbor, "keep neighbor");
+        if (createSegments)
+        {
+            string nested = Path.Combine(scratch, "nested");
+            Directory.CreateDirectory(nested);
+            File.WriteAllText(Path.Combine(nested, "segment.mp4"), "scratch video");
+        }
+
+        var context = new VideoRecorderBehaviorContext
+        {
+            SegmentDirectory = scratch,
+            Segments = [new VideoSegment("first.mp4", 0, 4)],
+            ConcatResult = output,
+        };
+        await context.Handler.OnTestSessionStartingAsync(context.Session.Object);
+        await context.ConsumeAsync("test", "Kept clip", PassedTestNodeStateProperty.CachedInstance, Timing(1, 3));
+
+        await context.Handler.OnTestSessionFinishingAsync(context.Session.Object);
+
+        Assert.IsFalse(Directory.Exists(scratch));
+        Assert.AreEqual("published video", File.ReadAllText(output));
+        Assert.AreEqual("keep neighbor", File.ReadAllText(neighbor));
+        Assert.AreSequenceEqual(["start", "stop", "read", "concat", "publish"], context.Events);
+        ConcatCall call = Assert.ContainsSingle(context.Concats);
+        Assert.AreSequenceEqual(context.Segments, call.Segments);
+        SessionFileArtifact artifact = Assert.ContainsSingle(context.Published).Artifact;
+        Assert.AreEqual(SessionId, artifact.SessionUid);
+        Assert.AreEqual(output, artifact.FileInfo.FullName);
+        Assert.AreEqual(
+            string.Format(CultureInfo.CurrentCulture, VideoRecorderResources.ArtifactPerTestDisplayName, "Kept clip"),
+            artifact.DisplayName);
+    }
+
     [TestMethod]
     [DataRow(VideoCaptureGranularity.PerTest, VideoRecorderPersistenceMode.Always)]
     [DataRow(VideoCaptureGranularity.PerTest, VideoRecorderPersistenceMode.OnFailure)]

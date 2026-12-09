@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Concurrent;
+
 using AwesomeAssertions;
 
 #if DEBUG && !NETFRAMEWORK
@@ -176,6 +178,153 @@ public sealed class UnitTestRunnerRunSingleTestMutationTests : TestContainer
         testBodyCount.Should().Be(0, "because no test may run once its assembly failed to initialize");
     }
 
+    public async Task QuiescentCallbackWaitsForClassAndAssemblyFixturesOnTheRealRunner()
+    {
+        var state = new QuiescentPointFixtureState();
+        Type classA = typeof(QuiescentPointFixtureProbeClassA);
+        Type classB = typeof(QuiescentPointFixtureProbeClassB);
+        MethodInfo testA = classA.GetMethod(nameof(QuiescentPointFixtureProbeClassA.Test))!;
+        MethodInfo callback = classA.GetMethod(nameof(QuiescentPointFixtureProbeClassA.Callback))!;
+        MethodInfo testB = classB.GetMethod(nameof(QuiescentPointFixtureProbeClassB.Test))!;
+        MethodInfo assemblyInitialize = classB.GetMethod(nameof(QuiescentPointFixtureProbeClassB.AssemblyInitialize))!;
+        MethodInfo classInitialize = classB.GetMethod(nameof(QuiescentPointFixtureProbeClassB.ClassInitialize))!;
+        MethodInfo classCleanup = classB.GetMethod(nameof(QuiescentPointFixtureProbeClassB.ClassCleanup))!;
+        MethodInfo assemblyCleanup = classB.GetMethod(nameof(QuiescentPointFixtureProbeClassB.AssemblyCleanup))!;
+        var methodAttributes = new Dictionary<MethodInfo, Attribute[]>
+        {
+            [testA] = [new TestMethodAttribute()],
+            [callback] = [new QuiescentPointAttribute(1)],
+            [testB] = [new TestMethodAttribute()],
+            [assemblyInitialize] = [new AssemblyInitializeAttribute()],
+            [classInitialize] = [new ClassInitializeAttribute()],
+            [classCleanup] = [new ClassCleanupAttribute()],
+            [assemblyCleanup] = [new AssemblyCleanupAttribute()],
+        };
+        var invokers = new Dictionary<MethodInfo, Func<object?, object?[]?, object?>>
+        {
+            [testA] = (_, _) => Task.CompletedTask,
+            [callback] = (_, _) => state.InvokeCallbackAsync(),
+            [testB] = (_, _) => Task.CompletedTask,
+            [assemblyInitialize] = (_, _) => Task.CompletedTask,
+            [classInitialize] = (_, _) => state.InvokeClassInitializeAsync(),
+            [classCleanup] = (_, _) => state.InvokeClassCleanupAsync(),
+            [assemblyCleanup] = (_, _) => state.InvokeAssemblyCleanupAsync(),
+        };
+        _provider.SetReflectionOperations(new SourceGeneratedReflectionOperations(
+            new SourceGeneratedReflectionDataProvider
+            {
+                Assembly = classA.Assembly,
+                AssemblyName = classA.Assembly.GetName().Name!,
+                Types = [classA, classB],
+                TypesByName = new Dictionary<string, Type> { [classA.FullName!] = classA, [classB.FullName!] = classB },
+                AssemblyAttributes = [],
+                TypeAttributes = new Dictionary<Type, Attribute[]>
+                {
+                    [classA] = [new TestClassAttribute()],
+                    [classB] = [new TestClassAttribute()],
+                },
+                TypeMethodAttributes = methodAttributes,
+                TypeMethodInvokers = invokers,
+                TypeConstructorsInvoker = new Dictionary<Type, SourceGeneratedReflectionDataProvider.ConstructorInvoker[]>
+                {
+                    [classA] = [new() { Invoker = _ => new QuiescentPointFixtureProbeClassA() }],
+                    [classB] = [new() { Invoker = _ => new QuiescentPointFixtureProbeClassB() }],
+                },
+            }));
+        _provider.MockFileOperations.Setup(value => value.LoadAssembly(Source)).Returns(classA.Assembly);
+
+        var elementA = new UnitTestElement(new TestMethod(testA.Name, null, testA.Name, classA.FullName!, Source, null, null));
+        var elementB = new UnitTestElement(new TestMethod(testB.Name, null, testB.Name, classB.FullName!, Source, null, null));
+        var runner = new UnitTestRunner(CreateSettings(TestOutputCaptureMode.None), [elementA, elementB]);
+        IAdapterMessageLogger logger = new Mock<IAdapterMessageLogger>().Object;
+        Task<TestResult[]>? runA = null;
+        Task<TestResult[]>? runB = null;
+
+        try
+        {
+            runB = runner.RunSingleTestAsync(elementB, new Dictionary<string, object?>(), new Dictionary<string, object?>(), logger);
+            await WaitWithTimeoutAsync(state.ClassInitializeStarted.Task, TimeSpan.FromSeconds(30));
+
+            runA = runner.RunSingleTestAsync(elementA, new Dictionary<string, object?>(), new Dictionary<string, object?>(), logger);
+            var timeoutTask = Task.Delay(TimeSpan.FromSeconds(30));
+            Task firstCompletion = await Task.WhenAny(runA, state.CallbackStarted.Task, timeoutTask);
+            firstCompletion.Should().NotBe(timeoutTask, "the admitted test or its callback should reach the rendezvous");
+            bool callbackStartedBeforeClassInitializeFinished = state.CallbackStarted.Task.IsCompleted
+                && state.IsClassInitializeRunning;
+
+            state.AllowClassInitialize.TrySetResult(null);
+            await WaitWithTimeoutAsync(state.ClassCleanupStarted.Task, TimeSpan.FromSeconds(30));
+            bool callbackStartedDuringClassCleanup = state.CallbackStarted.Task.IsCompleted;
+            state.AllowClassCleanup.TrySetResult(null);
+
+            await WaitWithTimeoutAsync(state.AssemblyCleanupStarted.Task, TimeSpan.FromSeconds(30));
+            bool callbackStartedDuringAssemblyCleanup = state.CallbackStarted.Task.IsCompleted;
+            state.AllowAssemblyCleanup.TrySetResult(null);
+
+            await WaitWithTimeoutAsync(state.CallbackStarted.Task, TimeSpan.FromSeconds(30));
+            TestResult[] resultsA = await WaitWithTimeoutAsync(runA, TimeSpan.FromSeconds(30));
+            TestResult[] resultsB = await WaitWithTimeoutAsync(runB, TimeSpan.FromSeconds(30));
+
+            callbackStartedBeforeClassInitializeFinished.Should().BeFalse("the callback must wait for an admitted class initialization");
+            callbackStartedDuringClassCleanup.Should().BeFalse("the callback must wait for class cleanup");
+            callbackStartedDuringAssemblyCleanup.Should().BeFalse("the callback must wait for assembly cleanup");
+            state.CallbackObservedClassInitialize.Should().BeFalse();
+            state.CallbackObservedClassCleanup.Should().BeFalse();
+            state.CallbackObservedAssemblyCleanup.Should().BeFalse();
+            resultsA.Should().ContainSingle().Which.Outcome.Should().Be(UnitTestOutcome.Passed);
+            resultsB.Should().ContainSingle().Which.Outcome.Should().Be(UnitTestOutcome.Passed);
+        }
+        finally
+        {
+            state.AllowClassInitialize.TrySetResult(null);
+            state.AllowClassCleanup.TrySetResult(null);
+            state.AllowAssemblyCleanup.TrySetResult(null);
+            Task<TestResult[]>[] runningTasks = [.. new[] { runA, runB }.OfType<Task<TestResult[]>>()];
+            await WaitWithTimeoutAsync(Task.WhenAll(runningTasks), TimeSpan.FromSeconds(30));
+        }
+    }
+
+    public async Task SourceGeneratedQuiescentCallbackSynchronousFailureIsReportedAsWarning()
+    {
+        Type callbackType = typeof(QuiescentPointFixtureProbeClassA);
+        MethodInfo callback = callbackType.GetMethod(nameof(QuiescentPointFixtureProbeClassA.Callback))!;
+        int invocationCount = 0;
+        var invokers = new Dictionary<MethodInfo, Func<object?, object?[]?, object?>>
+        {
+            [callback] = (_, _) => Interlocked.Increment(ref invocationCount) == 1
+                ? throw new InvalidOperationException("direct callback failure")
+                : Task.CompletedTask,
+        };
+        _provider.SetReflectionOperations(new SourceGeneratedReflectionOperations(
+            new SourceGeneratedReflectionDataProvider
+            {
+                Assembly = callbackType.Assembly,
+                AssemblyName = callbackType.Assembly.GetName().Name!,
+                Types = [callbackType],
+                TypesByName = new Dictionary<string, Type> { [callbackType.FullName!] = callbackType },
+                AssemblyAttributes = [],
+                TypeAttributes = new Dictionary<Type, Attribute[]> { [callbackType] = [new TestClassAttribute()] },
+                TypeMethodAttributes = new Dictionary<MethodInfo, Attribute[]>
+                {
+                    [callback] = [new QuiescentPointAttribute(1)],
+                },
+                TypeMethodInvokers = invokers,
+            }));
+
+        var logger = new Mock<IAdapterMessageLogger>();
+        var gate = new QuiescentPointGate([(callback, 1)], () => new Mock<TestContext>().Object);
+
+        await gate.EnterAsync();
+        await gate.ExitAsync(logger.Object);
+        await gate.EnterAsync();
+        await gate.ExitAsync(logger.Object);
+
+        invocationCount.Should().Be(2, "because scheduling resumes after the synchronous callback failure");
+        logger.Verify(
+            value => value.SendMessage(MessageLevel.Warning, It.Is<string>(message => message.Contains("direct callback failure"))),
+            Times.Once);
+    }
+
     public async Task RunSingleTestAsyncRetriesOnlyTheTestsThatDidNotPass()
     {
         (string Description, bool Fails, int ExpectedInvocations, UnitTestOutcome[] ExpectedOutcomes)[] cases =
@@ -236,6 +385,23 @@ public sealed class UnitTestRunnerRunSingleTestMutationTests : TestContainer
 
     private static string? ReadProperty(TestContext context, string key)
         => context.Properties.TryGetValue(key, out object? value) ? value as string : null;
+
+    private static async Task WaitWithTimeoutAsync(Task task, TimeSpan timeout)
+    {
+        var timeoutTask = Task.Delay(timeout);
+        if (await Task.WhenAny(task, timeoutTask).ConfigureAwait(false) != task)
+        {
+            throw new TimeoutException($"The operation did not complete within {timeout}.");
+        }
+
+        await task.ConfigureAwait(false);
+    }
+
+    private static async Task<T> WaitWithTimeoutAsync<T>(Task<T> task, TimeSpan timeout)
+    {
+        await WaitWithTimeoutAsync((Task)task, timeout).ConfigureAwait(false);
+        return await task.ConfigureAwait(false);
+    }
 
     private static async Task RunPassingAsync(ProbeRun run, int index)
     {
@@ -391,7 +557,7 @@ public sealed class UnitTestRunnerRunSingleTestMutationTests : TestContainer
 
     private sealed class CapturingPlatformServiceProvider : TestablePlatformServiceProvider, IPlatformServiceProvider
     {
-        public List<RecordedContext> Contexts { get; } = [];
+        public ConcurrentQueue<RecordedContext> Contexts { get; } = new();
 
         public TestRunCancellationToken SharedToken { get; } = new();
 
@@ -401,7 +567,8 @@ public sealed class UnitTestRunnerRunSingleTestMutationTests : TestContainer
             context.SetOutcome(outcome);
 
             string kind = testMethod is not null ? "test" : testClassFullName is null ? "assembly" : "class";
-            Contexts.Add(new RecordedContext(kind, context));
+            Contexts.Enqueue(new RecordedContext(kind, context));
+
             return context;
         }
     }
@@ -436,4 +603,119 @@ public sealed class UnitTestRunnerRunSingleTestMutationTests : TestContainer
         {
         }
     }
+
+    private sealed class QuiescentPointFixtureState
+    {
+        internal TaskCompletionSource<object?> ClassInitializeStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal TaskCompletionSource<object?> AllowClassInitialize { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal TaskCompletionSource<object?> ClassCleanupStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal TaskCompletionSource<object?> AllowClassCleanup { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal TaskCompletionSource<object?> AssemblyCleanupStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal TaskCompletionSource<object?> AllowAssemblyCleanup { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal TaskCompletionSource<object?> CallbackStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        private int _classInitializeIsRunning;
+
+        private int _classCleanupIsRunning;
+
+        private int _assemblyCleanupIsRunning;
+
+        internal bool IsClassInitializeRunning => Volatile.Read(ref _classInitializeIsRunning) != 0;
+
+        private bool IsClassCleanupRunning => Volatile.Read(ref _classCleanupIsRunning) != 0;
+
+        private bool IsAssemblyCleanupRunning => Volatile.Read(ref _assemblyCleanupIsRunning) != 0;
+
+        internal bool CallbackObservedClassInitialize { get; private set; }
+
+        internal bool CallbackObservedClassCleanup { get; set; }
+
+        internal bool CallbackObservedAssemblyCleanup { get; set; }
+
+        internal async Task InvokeClassInitializeAsync()
+        {
+            Volatile.Write(ref _classInitializeIsRunning, 1);
+            ClassInitializeStarted.TrySetResult(null);
+            try
+            {
+                await AllowClassInitialize.Task.ConfigureAwait(false);
+            }
+            finally
+            {
+                Volatile.Write(ref _classInitializeIsRunning, 0);
+            }
+        }
+
+        internal async Task InvokeClassCleanupAsync()
+        {
+            Volatile.Write(ref _classCleanupIsRunning, 1);
+            ClassCleanupStarted.TrySetResult(null);
+            try
+            {
+                await AllowClassCleanup.Task.ConfigureAwait(false);
+            }
+            finally
+            {
+                Volatile.Write(ref _classCleanupIsRunning, 0);
+            }
+        }
+
+        internal async Task InvokeAssemblyCleanupAsync()
+        {
+            Volatile.Write(ref _assemblyCleanupIsRunning, 1);
+            AssemblyCleanupStarted.TrySetResult(null);
+            try
+            {
+                await AllowAssemblyCleanup.Task.ConfigureAwait(false);
+            }
+            finally
+            {
+                Volatile.Write(ref _assemblyCleanupIsRunning, 0);
+            }
+        }
+
+        internal Task InvokeCallbackAsync()
+        {
+            CallbackStarted.TrySetResult(null);
+            CallbackObservedClassInitialize = IsClassInitializeRunning;
+            CallbackObservedClassCleanup = IsClassCleanupRunning;
+            CallbackObservedAssemblyCleanup = IsAssemblyCleanupRunning;
+            return Task.CompletedTask;
+        }
+    }
+}
+
+public sealed class QuiescentPointFixtureProbeClassA
+{
+    public void Test()
+    {
+    }
+
+    public static Task Callback(TestContext context)
+        => Task.CompletedTask;
+}
+
+public sealed class QuiescentPointFixtureProbeClassB
+{
+    public static Task AssemblyInitialize(TestContext context)
+        => Task.CompletedTask;
+
+    public static Task ClassInitialize(TestContext context)
+        => Task.CompletedTask;
+
+    public void Test()
+    {
+    }
+
+    public static Task ClassCleanup(TestContext context)
+        => Task.CompletedTask;
+
+    public static Task AssemblyCleanup(TestContext context)
+        => Task.CompletedTask;
 }

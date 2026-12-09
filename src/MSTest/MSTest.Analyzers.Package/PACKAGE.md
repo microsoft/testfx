@@ -46,6 +46,36 @@ backoff values and delays below -1, which cause `Task.Delay` to throw when a
 retry occurs. A delay of -1 is accepted by `Task.Delay` but waits indefinitely.
 Neither rule offers an automatic fix for the invalid configuration.
 
+## Observing the test cancellation token
+
+MSTEST0094 reports test methods that have a timeout but never read the test
+cancellation token (`TestContext.CancellationToken`,
+`TestContext.CancellationTokenSource`, a trailing `CancellationToken` parameter,
+or a `TestContext` passed to a helper). MSTest cancels that token when the
+timeout elapses: with cooperative cancellation, it waits for the test to stop;
+otherwise, the abandoned test keeps running in the background. Tokens unrelated
+to the test, such as `CancellationToken.None` or one from a new
+`CancellationTokenSource` that is not linked to the test token, do not count as
+observing. A trailing by-value `CancellationToken` parameter is assumed to be
+the test token, although a data source may explicitly supply a different value.
+
+The rule applies to a positive `[Timeout]`, with or without
+`CooperativeCancellation`. Because runsettings and `testconfig.json` are not
+visible to analyzers, mirror the global `TestTimeout`/`timeout:test` setting in
+`.globalconfig` or `.editorconfig` to cover tests without `[Timeout]`:
+
+```ini
+mstest_test_timeout = 5000
+```
+
+The key can also be supplied as an MSBuild property made visible through
+`CompilerVisibleProperty`. The analyzer defers to MSTEST0049 and its code fix
+when a call can receive the token. If MSTEST0049 is suppressed for every such
+call through analyzer configuration, `#pragma`, or `[SuppressMessage]`,
+MSTEST0094 reports the test instead unless it observes the token elsewhere. No
+automatic fix is offered because how a test should observe cancellation depends
+on its code.
+
 ## Asynchronous exception assertions
 
 MSTEST0064 reports inline async-void delegates and statically resolved async-void

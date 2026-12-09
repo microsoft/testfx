@@ -99,7 +99,7 @@ collaborator/context mentions, and keeps the bot-mention cap at 10. This preserv
 live inline work requests without allowing arbitrary notifications.
 The existing `address-review` workflow requires changes_requested and does not
 consume these advisory reviews. For an authorized audit-and-fix task,
-test-engineer owns investigation, correction, and verification through a final
+the invoking agent owns investigation, correction, and verification through a final
 disposition for each item. The managed auditor receives the same adapter through
 repository instructions; upstream skill and agent files remain unchanged.
 
@@ -963,6 +963,12 @@ THREAT_DETECTION_STATUS: reason=invalid_report_exhausted exit=2
 `threat_detection_result` command and accepts only the out-of-band result written by that command.
 A custom prompt that still asks the model to print or format the legacy marker can make the model
 finish successfully without invoking the command, which produces `invalid_report_exhausted`.
+
+Even with the correct reporting instructions, a detector can exit without recording a verdict.
+The automatic and `/review-tests` workflows allow one retry in that case
+([#12842](https://github.com/microsoft/testfx/issues/12842)). gh-aw gives the second attempt
+explicit missing-report instructions. If neither attempt records a valid verdict, detection still
+reports `parse_error` under the existing safe-output policy.
 
 **Status.** The original mitigation pinned every detector to `gpt-5-mini` in
 [#10729](https://github.com/microsoft/testfx/pull/10729). Detection runs tracked by

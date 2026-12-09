@@ -51,6 +51,8 @@ internal sealed partial class MSTestSettings
         GlobalTestInitializeTimeout = 0;
         GlobalTestCleanupTimeout = 0;
         CooperativeCancellationTimeout = false;
+        TestTimeoutGracePeriod = 0;
+        RecycleOnUnresponsiveTest = false;
         OrderTestsByNameInClass = false;
         RandomizeTestOrder = false;
         RandomTestOrderSeed = null;
@@ -190,6 +192,17 @@ internal sealed partial class MSTestSettings
     /// Gets a value indicating whether all timeouts should be cooperative.
     /// </summary>
     internal bool CooperativeCancellationTimeout { get; private set; }
+
+    /// <summary>
+    /// Gets the time, in milliseconds, a timed-out test is given to observe cancellation before it is reported as unresponsive.
+    /// A value of 0 keeps the historical behavior (no unresponsive classification).
+    /// </summary>
+    internal int TestTimeoutGracePeriod { get; private set; }
+
+    /// <summary>
+    /// Gets a value indicating whether the remaining tests of a source are reported as not run after a test is unresponsive.
+    /// </summary>
+    internal bool RecycleOnUnresponsiveTest { get; private set; }
 
     /// <summary>
     /// Gets a value indicating whether tests should be ordered by name in the class.

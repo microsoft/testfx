@@ -13,6 +13,9 @@ permissions:
 
 tracker-id: malicious-code-scan
 
+checkout:
+  fetch-depth: 0
+
 network:
   allowed:
     - defaults
@@ -79,11 +82,12 @@ When suspicious patterns are detected, generate code-scanning alerts (not standa
 
 ### 1. Fetch Git History
 
-Since this is a fresh clone, fetch the complete git history:
+The checkout contains the triggering revision and its full history. Verify it
+is not shallow before using the local history; if history is unavailable, report
+the scan as incomplete rather than treating missing changes as clean:
 
 ```bash
-# Fetch all history for analysis
-git fetch --unshallow || echo "Repository already has full history"
+test "$(git rev-parse --is-shallow-repository)" = false
 
 # Get list of files changed in last 3 days
 git log --since="3 days ago" --name-only --pretty=format: | sort | uniq > /tmp/gh-aw/agent/changed_files.txt
@@ -164,14 +168,19 @@ done
 
 For each file that changed in the last 3 days:
 
-1. **Get the full diff** to understand what changed:
+1. **Review the diffs** to understand what changed. Enumerate the commits, then
+   inspect each changed file in each commit separately. If a diff is still too
+   large, inspect it in smaller sections; report an incomplete scan if any
+   section cannot be reviewed:
    ```bash
-   git log --since="3 days ago" --all -p -- $(cat /tmp/gh-aw/agent/changed_files.txt | tr '\n' ' ') 2>/dev/null | head -2000
+   git log --since="3 days ago" --format=%H HEAD > /tmp/gh-aw/agent/changed_commits.txt
+   git show --format=fuller --no-ext-diff "$commit" -- "$file"
    ```
 
-2. **Analyze new function additions** for suspicious logic:
+2. **Analyze new function additions** for suspicious logic. Use this search as
+   a navigation aid, not a substitute for reviewing every diff section:
    ```bash
-   git log --since="3 days ago" --all -p | grep -A 20 "^+.*\(func\|def\|function\|method\) "
+   git show --format= --no-ext-diff "$commit" -- "$file" | grep -A 20 "^+.*\(func\|def\|function\|method\) "
    ```
 
 3. **Check for obfuscated code**:

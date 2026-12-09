@@ -105,6 +105,7 @@ Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.TestDisplayName.set -> 
 Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.TestException.get -> System.Exception?
 Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.TestException.set -> void
 Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.TestRunCount.get -> int
+[MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.TestAttemptId.get -> System.Guid?
 [MSTESTEXP]static Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.Current.get -> Microsoft.VisualStudio.TestTools.UnitTesting.TestContext?
 abstract Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.AddResultFile(string! fileName) -> void
 abstract Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.DisplayMessage(Microsoft.VisualStudio.TestTools.UnitTesting.MessageLevel messageLevel, string! message) -> void
@@ -150,3 +151,21 @@ static Microsoft.VisualStudio.TestTools.UnitTesting.Assert.DoesNotContain<T>(Sys
 static Microsoft.VisualStudio.TestTools.UnitTesting.Assert.DoesNotContain<T>(T notExpected, System.Collections.Generic.IEnumerable<T>? collection, string? message = "", string! notExpectedExpression = "", string! collectionExpression = "") -> void
 *REMOVED*static Microsoft.VisualStudio.TestTools.UnitTesting.Assert.DoesNotContain<T>(T notExpected, System.Collections.Generic.IEnumerable<T>! collection, System.Collections.Generic.IEqualityComparer<T>! comparer, string? message = "", string! notExpectedExpression = "", string! collectionExpression = "") -> void
 static Microsoft.VisualStudio.TestTools.UnitTesting.Assert.DoesNotContain<T>(T notExpected, System.Collections.Generic.IEnumerable<T>? collection, System.Collections.Generic.IEqualityComparer<T>! comparer, string? message = "", string! notExpectedExpression = "", string! collectionExpression = "") -> void
+[MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.FixtureScopeContext
+[MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.FixtureScopeContext.AssemblyName.get -> string!
+[MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.FixtureScopeContext.ClassName.get -> string?
+[MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.FixtureScopeContext.Exception.get -> System.Exception?
+[MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.FixtureScopeContext.Kind.get -> Microsoft.VisualStudio.TestTools.UnitTesting.FixtureScopeKind
+[MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.FixtureScopeContext.ScopeId.get -> System.Guid
+[MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.FixtureScopeKind
+[MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.FixtureScopeKind.AssemblyCleanup = 1 -> Microsoft.VisualStudio.TestTools.UnitTesting.FixtureScopeKind
+[MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.FixtureScopeKind.AssemblyInitialize = 0 -> Microsoft.VisualStudio.TestTools.UnitTesting.FixtureScopeKind
+[MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.FixtureScopeKind.ClassCleanup = 3 -> Microsoft.VisualStudio.TestTools.UnitTesting.FixtureScopeKind
+[MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.FixtureScopeKind.ClassInitialize = 2 -> Microsoft.VisualStudio.TestTools.UnitTesting.FixtureScopeKind
+[MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.GlobalFixtureScopeCompletedAttribute
+[MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.GlobalFixtureScopeCompletedAttribute.GlobalFixtureScopeCompletedAttribute() -> void
+[MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.GlobalFixtureScopeStartingAttribute
+[MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.GlobalFixtureScopeStartingAttribute.GlobalFixtureScopeStartingAttribute() -> void
+[MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.QuiescentPointAttribute
+[MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.QuiescentPointAttribute.QuiescentPointAttribute(int testInterval) -> void
+[MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.QuiescentPointAttribute.TestInterval.get -> int
