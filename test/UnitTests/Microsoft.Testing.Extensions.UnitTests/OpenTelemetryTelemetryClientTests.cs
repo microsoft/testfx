@@ -7,6 +7,7 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
+using Microsoft.Testing.Extensions.OpenTelemetry;
 using Microsoft.Testing.Extensions.Telemetry;
 using Microsoft.Testing.Platform.Builder;
 using Microsoft.Testing.Platform.CommandLine;
@@ -26,8 +27,10 @@ public sealed class OpenTelemetryTelemetryClientTests
     private const string InstrumentationKey = "00000000-0000-0000-0000-000000000001";
 
     [TestMethod]
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
     public void TrackEvent_ThenFlush_SendsCustomEventEnvelopeWithoutAmbientTraceContext()
     {
+        using var sdk = new EnabledOpenTelemetrySdkScope();
         using var capture = new IngestionCapture();
         var client = new OpenTelemetryTelemetryClient(capture.ConnectionString, "session-1", "os-1");
 
@@ -64,8 +67,10 @@ public sealed class OpenTelemetryTelemetryClientTests
     }
 
     [TestMethod]
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
     public void TrackEvent_WithNullSessionId_DoesNotSendSessionTag()
     {
+        using var sdk = new EnabledOpenTelemetrySdkScope();
         using var capture = new IngestionCapture();
         var client = new OpenTelemetryTelemetryClient(capture.ConnectionString, null, "os-1");
 
@@ -77,8 +82,10 @@ public sealed class OpenTelemetryTelemetryClientTests
     }
 
     [TestMethod]
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
     public async Task JsonRpcCollector_FlushesExitEventAfterApplicationCancellation()
     {
+        using var sdk = new EnabledOpenTelemetrySdkScope();
         using var capture = new IngestionCapture();
         using CancellationTokenSource cancellation = new();
         Mock<ITestApplicationCancellationTokenSource> appLifetime = new();
@@ -107,22 +114,18 @@ public sealed class OpenTelemetryTelemetryClientTests
 
         cancellation.Cancel();
         const string AbortedExitCode = "3";
-        AppInsightsProvider collector = Assert.IsInstanceOfType<AppInsightsProvider>(
-            await ((TelemetryManager)builder.Telemetry).BuildTelemetryAsync(services, loggerFactory.Object, applicationOptions));
-        try
         {
+#if NETCOREAPP
+            await using AppInsightsProvider collector =
+#else
+            using AppInsightsProvider collector =
+#endif
+                Assert.IsInstanceOfType<AppInsightsProvider>(
+                    await ((TelemetryManager)builder.Telemetry).BuildTelemetryAsync(services, loggerFactory.Object, applicationOptions));
             await collector.LogEventAsync(
                 TelemetryEvents.ServerTestHostExitEventName,
                 new Dictionary<string, object> { [TelemetryProperties.HostProperties.ExitCodePropertyName] = AbortedExitCode },
                 CancellationToken.None);
-        }
-        finally
-        {
-#if NETCOREAPP
-            await collector.DisposeAsync();
-#else
-            collector.Dispose();
-#endif
         }
 
         JsonElement payload = Assert.ContainsSingle(capture.Envelopes).GetProperty("data").GetProperty("baseData");
@@ -142,6 +145,17 @@ public sealed class OpenTelemetryTelemetryClientTests
         ITelemetryClientFactory factory = AppInsightsTelemetryProviderExtensions.CreateTelemetryClientFactory(environment.Object);
 
         Assert.AreEqual(expectedFactoryType, factory.GetType());
+    }
+
+    private sealed class EnabledOpenTelemetrySdkScope : IDisposable
+    {
+        private readonly string? _previousValue = Environment.GetEnvironmentVariable(OpenTelemetryEnvironmentVariables.SdkDisabled);
+
+        public EnabledOpenTelemetrySdkScope()
+            => Environment.SetEnvironmentVariable(OpenTelemetryEnvironmentVariables.SdkDisabled, "false");
+
+        public void Dispose()
+            => Environment.SetEnvironmentVariable(OpenTelemetryEnvironmentVariables.SdkDisabled, _previousValue);
     }
 
     private sealed class IngestionCapture : IDisposable

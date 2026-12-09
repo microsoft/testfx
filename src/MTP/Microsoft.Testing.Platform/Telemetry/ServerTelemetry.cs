@@ -65,9 +65,10 @@ internal sealed class ServerTelemetry :
         {
             bool isKnownClient = IsKnownClient(client.Id);
             productParams[TelemetryProperties.HostProperties.ClientNamePropertyName] = isKnownClient ? client.Id : OtherClientName;
-            if (isKnownClient)
+            // Even known clients supply their own version string. Only report its numeric components.
+            if (isKnownClient && Version.TryParse(client.Version, out Version? version))
             {
-                productParams[TelemetryProperties.HostProperties.ClientVersionPropertyName] = client.Version;
+                productParams[TelemetryProperties.HostProperties.ClientVersionPropertyName] = version.ToString();
             }
         }
 

@@ -49,23 +49,34 @@ public sealed class ServerTelemetryTests : IDisposable
     }
 
     [TestMethod]
-    public async Task LogEvent_WithProductCollectorAndVisualStudioClient_TeesEventWithClientIdentity()
+    [DataRow("17.14.0", "17.14.0")]
+    [DataRow(" 017.014.000 ", "17.14.0")]
+    [DataRow("17.14.0-custom-label", null)]
+    public async Task LogEvent_WithProductCollectorAndVisualStudioClient_TeesEventWithClientIdentity(string clientVersion, string? expectedVersion)
     {
         RecordingTelemetryCollector productCollector = new();
-        ServerTelemetry serverTelemetry = new(_serverTestHost.Object, productCollector, () => new TestHost.ClientInfo(TestHost.WellKnownClients.VisualStudio, "17.14.0"));
+        using ServerTelemetry serverTelemetry = new(_serverTestHost.Object, productCollector, () => new TestHost.ClientInfo(TestHost.WellKnownClients.VisualStudio, clientVersion));
         Dictionary<string, object> metadata = new() { [TelemetryProperties.RequestProperties.TotalRanTestsPropertyName] = 2L };
 
         await serverTelemetry.LogEventAsync(TelemetryEvents.TestsRunEventName, metadata, CancellationToken.None);
 
-        (string eventName, IDictionary<string, object> productParams) = productCollector.Events.Single();
+        (string eventName, IDictionary<string, object> productParams) = Assert.ContainsSingle(productCollector.Events);
         Assert.AreEqual(TelemetryEvents.TestsRunEventName, eventName);
-        Assert.HasCount(3, productParams);
+        Assert.HasCount(expectedVersion is null ? 2 : 3, productParams);
         Assert.AreEqual(2L, productParams[TelemetryProperties.RequestProperties.TotalRanTestsPropertyName]);
         Assert.AreEqual(TestHost.WellKnownClients.VisualStudio, productParams[TelemetryProperties.HostProperties.ClientNamePropertyName]);
-        Assert.AreEqual("17.14.0", productParams[TelemetryProperties.HostProperties.ClientVersionPropertyName]);
+        if (expectedVersion is null)
+        {
+            Assert.IsFalse(productParams.ContainsKey(TelemetryProperties.HostProperties.ClientVersionPropertyName));
+        }
+        else
+        {
+            Assert.AreEqual(expectedVersion, productParams[TelemetryProperties.HostProperties.ClientVersionPropertyName]);
+        }
 
         // The client receives the original, unmodified payload.
         Assert.HasCount(1, metadata);
+        Assert.AreEqual(2L, metadata[TelemetryProperties.RequestProperties.TotalRanTestsPropertyName]);
         _serverTestHost.Verify(s => s.SendTelemetryEventUpdateAsync(new TelemetryEventArgs(TelemetryEvents.TestsRunEventName, metadata), CancellationToken.None), Times.Once);
     }
 
