@@ -198,12 +198,48 @@ public sealed partial class AssertTelemetryTrackingTests
     public void ContainsSingle_IsTracked()
     {
         using var assertions = new AssertionScope();
+        int suffix = 1;
+        IEnumerable<int> singleItem = [1];
+        IEnumerable nonGenericSingleItem = new[] { 1 };
         IEnumerable<int> items = [1, 2, 3];
         IEnumerable nonGenericItems = new[] { 1, 2, 3 };
         Func<int, bool> predicate = static x => x == 2;
         Func<object?, bool> nonGenericPredicate = static x => x is 2;
+        AssertTracked("Assert.ContainsSingle", () => Assert.ContainsSingle(singleItem));
+        AssertTracked("Assert.ContainsSingle", () => Assert.ContainsSingle(nonGenericSingleItem));
+        AssertTracked("Assert.ContainsSingle", () => Assert.ContainsSingle(singleItem, $"message {suffix}"));
         AssertTracked("Assert.ContainsSingle", () => Assert.ContainsSingle(predicate, items));
         AssertTracked("Assert.ContainsSingle", () => Assert.ContainsSingle(nonGenericPredicate, nonGenericItems));
+    }
+
+    public void ContainsSingle_EmptyEnumerableAfterPassingAssertion_TracksFailureToContainsSingle()
+    {
+        int[] empty = [];
+        _ = TelemetryCollector.DrainAssertionFailureCounts();
+
+        Assert.IsTrue(true);
+        Action assertion = () => Assert.ContainsSingle<int>((IEnumerable<int>)empty);
+        assertion.Should().Throw<AssertFailedException>();
+
+        TelemetryCollector.DrainAssertionFailureCounts().Should().BeEquivalentTo(
+            new Dictionary<string, long> { ["Assert.ContainsSingle"] = 1 });
+    }
+
+    public void ContainsSingle_EmptyEnumerableWithPassingNestedAssertion_TracksFailureToContainsSingle()
+    {
+        _ = TelemetryCollector.DrainAssertionFailureCounts();
+
+        Action assertion = () => Assert.ContainsSingle(Enumerate());
+        assertion.Should().Throw<AssertFailedException>();
+
+        TelemetryCollector.DrainAssertionFailureCounts().Should().BeEquivalentTo(
+            new Dictionary<string, long> { ["Assert.ContainsSingle"] = 1 });
+
+        static IEnumerable<int> Enumerate()
+        {
+            Assert.IsTrue(true);
+            yield break;
+        }
     }
 
     public void HasCount_IsTracked()

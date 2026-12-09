@@ -10,6 +10,8 @@ using AwesomeAssertions.Execution;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+using Moq;
+
 using TestFramework.ForTestingMSTest;
 
 namespace Microsoft.VisualStudio.TestPlatform.TestFramework.UnitTests;
@@ -72,6 +74,39 @@ public sealed partial class AssertTelemetryTrackingTests : TestContainer
         AssertTracked("Assert.AreEqual", () => Assert.AreEqual(1, 1, $"message {suffix}"));
         AssertTracked("Assert.AreEqual", () => Assert.AreEqual(1, 1, EqualityComparer<int>.Default, "message"));
         AssertTracked("Assert.AreEqual", () => Assert.AreEqual(1, 1, EqualityComparer<int>.Default, $"message {suffix}"));
+    }
+
+    public void AreEqual_UnequalComparerWithPassingNestedAssertion_TracksFailureToAreEqual()
+    {
+        var comparer = new Mock<IEqualityComparer<int>>();
+        comparer.Setup(c => c.Equals(1, 2)).Returns(() =>
+        {
+            Assert.IsTrue(true);
+            return false;
+        });
+        _ = TelemetryCollector.DrainAssertionCallCounts();
+        _ = TelemetryCollector.DrainAssertionFailureCounts();
+
+        Action assertion = () => Assert.AreEqual(1, 2, comparer.Object);
+        assertion.Should().Throw<AssertFailedException>();
+
+        using var assertions = new AssertionScope();
+        TelemetryCollector.DrainAssertionCallCounts().Should().BeEquivalentTo(
+            new Dictionary<string, long> { ["Assert.AreEqual"] = 1, ["Assert.IsTrue"] = 1 });
+        TelemetryCollector.DrainAssertionFailureCounts().Should().BeEquivalentTo(
+            new Dictionary<string, long> { ["Assert.AreEqual"] = 1 });
+    }
+
+    public void AreEqual_ValueRenderingWithPassingNestedAssertion_TracksFailureToAreEqual()
+    {
+        var actual = new ValueWithAssertionInToString();
+        _ = TelemetryCollector.DrainAssertionFailureCounts();
+
+        Action assertion = () => Assert.AreEqual<object>("expected", actual);
+        assertion.Should().Throw<AssertFailedException>().WithMessage("*rendered value*");
+
+        TelemetryCollector.DrainAssertionFailureCounts().Should().BeEquivalentTo(
+            new Dictionary<string, long> { ["Assert.AreEqual"] = 1 });
     }
 
     public void AreNotEqual_IsTracked()
@@ -282,5 +317,14 @@ public sealed partial class AssertTelemetryTrackingTests : TestContainer
         await AssertTrackedAsync("Assert.ThrowsExactlyAsync", () => Assert.ThrowsExactlyAsync<InvalidOperationException>(action, "message"));
         await AssertTrackedAsync("Assert.ThrowsExactlyAsync", () => Assert.ThrowsExactlyAsync<InvalidOperationException>(action, _ => "message"));
         await AssertTrackedAsync("Assert.ThrowsExactlyAsync", () => Assert.ThrowsExactlyAsync<InvalidOperationException>(action, $"message {suffix}"));
+    }
+
+    private sealed class ValueWithAssertionInToString
+    {
+        public override string ToString()
+        {
+            Assert.IsTrue(true);
+            return "rendered value";
+        }
     }
 }

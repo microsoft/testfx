@@ -117,9 +117,12 @@ internal sealed partial class TestMethodRunner
         }
 
 #if !WINDOWS_UWP
-        if (hasTestDataSource && _testContext.Context.TestRunCount == 1)
+        if (hasTestDataSource
+            && _testContext.Context.TestRunCount == 1
+            && MSTestTelemetryDataCollector.Current is { } collector
+            && !(_test.DataShapeTrackedBy?.TryGetTarget(out MSTestTelemetryDataCollector? trackedBy) == true && ReferenceEquals(trackedBy, collector)))
         {
-            MSTestTelemetryDataCollector.Current?.TrackDataDrivenTest(rowCount, attributes);
+            collector.TrackDataDrivenTest(rowCount, attributes);
         }
 #endif
 

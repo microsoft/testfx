@@ -283,9 +283,22 @@ internal class AssemblyEnumerator
             }
 
 #if !WINDOWS_UWP
-            if (isDataDriven)
+            if (isDataDriven && MSTestTelemetryDataCollector.Current is { } collector)
             {
-                Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.Current?.TrackDataDrivenTest(globalTestCaseIndex, allAttributes);
+                collector.TrackDataDrivenTest(globalTestCaseIndex, allAttributes);
+
+                // Only empty-source placeholders (not counted as rows) can re-enter folded execution.
+                if (tempListOfTests.Count > globalTestCaseIndex)
+                {
+                    var trackedBy = new WeakReference<MSTestTelemetryDataCollector>(collector);
+                    foreach (UnitTestElement discoveredTest in tempListOfTests)
+                    {
+                        if (discoveredTest.TestMethod.DataType == DynamicDataType.None)
+                        {
+                            discoveredTest.TestMethod.DataShapeTrackedBy = trackedBy;
+                        }
+                    }
+                }
             }
 #endif
 

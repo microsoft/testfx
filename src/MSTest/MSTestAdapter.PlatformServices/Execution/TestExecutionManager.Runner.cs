@@ -155,9 +155,6 @@ internal partial class TestExecutionManager
             }
 
             dependencyCoordinator?.RecordOutcome(currentTest, AllPassed(unitTestResult));
-#if !WINDOWS_UWP
-            MSTestTelemetryDataCollector.Current?.TrackTestExecution();
-#endif
 
             if (MSTestSettings.CurrentSettings.RecycleOnUnresponsiveTest && unitTestResult.Any(static r => r.IsUnresponsive))
             {

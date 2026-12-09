@@ -40,6 +40,7 @@ public sealed partial class Assert
     /// <returns>The item.</returns>
     public static T ContainsSingle<T>(IEnumerable<T> collection, string? message = "", [CallerArgumentExpression(nameof(collection))] string collectionExpression = "")
     {
+        TelemetryCollector.TrackAssertionCall("Assert.ContainsSingle");
         T item = default!;
         int count = 0;
         foreach (T current in collection)
@@ -74,6 +75,7 @@ public sealed partial class Assert
     /// <returns>The item.</returns>
     public static object? ContainsSingle(IEnumerable collection, string? message = "", [CallerArgumentExpression(nameof(collection))] string collectionExpression = "")
     {
+        TelemetryCollector.TrackAssertionCall("Assert.ContainsSingle");
         object? item = null;
         int count = 0;
         foreach (object? current in collection)
@@ -200,6 +202,7 @@ public sealed partial class Assert
         structured.WithEvidence(evidence);
         structured.WithExpectedAndActual("1", actualCount.ToString(CultureInfo.CurrentCulture));
         structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.ContainsSingle", collectionExpression, "<collection>"));
+        TelemetryCollector.SetCurrentAssertion("Assert.ContainsSingle");
         ReportAssertFailed(structured);
     }
 

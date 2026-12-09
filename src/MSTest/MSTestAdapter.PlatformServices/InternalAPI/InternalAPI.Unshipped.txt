@@ -93,3 +93,5 @@ static Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestAsse
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestAssemblyInfo.QuiescentPoints.get -> System.Collections.Generic.List<(System.Reflection.MethodInfo! Method, int TestInterval)>!
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestAssemblyInfo.FixtureScopeStartingHooks.get -> System.Collections.Generic.List<System.Reflection.MethodInfo!>!
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestAssemblyInfo.FixtureScopeCompletedHooks.get -> System.Collections.Generic.List<System.Reflection.MethodInfo!>!
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel.TestMethod.DataShapeTrackedBy.get -> System.WeakReference<Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector!>?
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel.TestMethod.DataShapeTrackedBy.set -> void

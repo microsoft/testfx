@@ -233,6 +233,38 @@ public sealed class TestMethodInfoLifecycleMutationTests : TestContainer
     }
 
 #if !WINDOWS_UWP && !WIN_UI
+    public async Task RunTestCleanupMethodAsyncTracksLocalFailureAndGlobalTimeoutSeparately()
+    {
+        using var harness = new LifecycleHarness();
+        MethodInfo cleanup = harness.FixtureMethod(nameof(LifecycleFixture.Cleanup));
+        harness.ClassInfo.TestCleanupMethod = cleanup;
+        harness.Fixture.Behaviors[cleanup.Name] = () => throw new InvalidOperationException("Local cleanup failed.");
+        harness.AssemblyInfo.GlobalTestCleanups.Add((
+            harness.FixtureMethod(nameof(LifecycleFixture.GlobalCleanup)),
+            CreateImmediateCooperativeTimeout()));
+        object state = harness.CreateInvocationState(harness.Fixture, lease: null, testContextSetSuccessful: true);
+        TestResult result = CreatePassedResult();
+        var collector = new MSTestTelemetryDataCollector();
+        MSTestTelemetryDataCollector? previousCollector = MSTestTelemetryDataCollector.Current;
+
+        try
+        {
+            MSTestTelemetryDataCollector.Current = collector;
+
+            bool cleanupExecuted = await harness.RunTestCleanupAsync(result, timeoutTokenSource: null, state);
+
+            cleanupExecuted.Should().BeTrue();
+            harness.Calls.Should().Equal(nameof(LifecycleFixture.Cleanup));
+            result.Outcome.Should().Be(UnitTestOutcome.Failed);
+            collector.BuildExecutionMetrics([], [], includeDiscoveryPayload: false)["mstest.execution.fixture_failures"]
+                .Should().Be("""{"test_cleanup_failed":1,"test_cleanup_timeout":1}""");
+        }
+        finally
+        {
+            MSTestTelemetryDataCollector.Current = previousCollector;
+        }
+    }
+
     public async Task InvokeAsyncRecordsGlobalInitializeFailuresInTestInitializeTelemetry()
     {
         using var harness = new LifecycleHarness();
