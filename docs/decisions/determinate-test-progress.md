@@ -722,6 +722,58 @@ restored afterward:
 Result: exit 0, 1 executed and passed, no skips. This last invocation reused
 the already-built correct binaries to vary the CI environment only.
 
+### Folded-result progress regression coverage
+
+PR review added `RunPublishesOneProgressIncrementForFoldedResults` and a folded
+two-row fixture alongside one ordinary selected test. The test asserts the
+sealed `0/2`, `1/2`, `2/2` snapshots, all three passing result messages, two
+distinct folded child results, and that final progress follows both folded
+results. The source change was limited to the unit-test fixture and the Bazel
+source links; production progress behavior did not change.
+
+At source revision `ac781efae575bad79391c6af3689f56f129a6fa1` plus the code
+patch (SHA256
+`8DBA59E3854D0E74CFCF9DF37B5C09460381AEEB58FB6E9C4134BFB14BF9E259`), the
+focused class passed 10/10 on both targets:
+
+```powershell
+.\.dotnet\dotnet.exe test test\UnitTests\MSTestAdapter.UnitTests\MSTestAdapter.UnitTests.csproj -c Debug -f net10.0 --no-restore --treenode-filter "/*/*/MSTestTestFrameworkContinuationTests/*" --report-trx --results-directory artifacts\tmp\progress-pr-review-final-net10 "-bl:artifacts\tmp\progress-pr-review-final-net10.binlog"
+.\.dotnet\dotnet.exe test test\UnitTests\MSTestAdapter.UnitTests\MSTestAdapter.UnitTests.csproj -c Debug -f net462 --no-restore --treenode-filter "/*/*/MSTestTestFrameworkContinuationTests/*" --report-trx --results-directory artifacts\tmp\progress-pr-review-final-net462 "-bl:artifacts\tmp\progress-pr-review-final-net462.binlog"
+```
+
+Both commands exited 0 with 10 passed, zero failed, and zero skipped; `net462`
+ran on `net481`. Two exploratory mutation probes also ran the new test alone on
+`net10.0` in the shared PR worktree, with separate results/binlogs but shared
+build outputs; they are not isolated counterfactual proof. Moving progress
+reporting inside the per-result loop compiled and failed at the sealed-plan
+runtime guard (`The number of completed test units exceeded the sealed progress
+plan.`), 1 failed, exit 2. Moving reporting before the result loop compiled and
+failed the ordering assertion (`Expected foldedBatchProgressIndex to be greater
+than 7, but found 5.`), 1 failed, exit 2. Both mutations were reverted; the
+normal 10/10 runs above rebuilt and passed. The mutation results and binlogs
+remain in `artifacts\pr-12861-progress-regression`; the final passing results
+and binlogs remain in `artifacts\tmp`.
+
+The mutation commands used the same single-test selection and rebuilt on
+`net10.0`:
+
+```powershell
+.\.dotnet\dotnet.exe test test\UnitTests\MSTestAdapter.UnitTests\MSTestAdapter.UnitTests.csproj -c Debug -f net10.0 --no-restore --treenode-filter "/*/*/MSTestTestFrameworkContinuationTests/RunPublishesOneProgressIncrementForFoldedResults" --report-trx --results-directory artifacts\pr-12861-progress-regression\counterfactual-net10 "-bl:artifacts\pr-12861-progress-regression\counterfactual-net10.binlog"
+.\.dotnet\dotnet.exe test test\UnitTests\MSTestAdapter.UnitTests\MSTestAdapter.UnitTests.csproj -c Debug -f net10.0 --no-restore --treenode-filter "/*/*/MSTestTestFrameworkContinuationTests/RunPublishesOneProgressIncrementForFoldedResults" --report-trx --results-directory artifacts\pr-12861-progress-regression\counterfactual-early-progress-net10 "-bl:artifacts\pr-12861-progress-regression\counterfactual-early-progress-net10.binlog"
+```
+
+The Bazel target was also attempted:
+
+```powershell
+.\eng\bazel.ps1 build //:platform_tests_app
+```
+
+It exited 1 during Bazel analysis because NuGet's `https://api.nuget.org/v3/index.json`
+could not be fetched (`SSLHandshakeException: handshake_failure`) for the
+`Microsoft.NETCore.App.Ref` 10.0.12 targeting pack. Compilation did not start,
+so Bazel linkage remains unverified despite the two source links being present
+in `platform_tests_app.linked_srcs`.
+
 MTP's method-parallel scheduling was retained. The transport regression owns
 its child process and unique pipes, uses a cancellation-observed rendezvous
 rather than a delay, restores all three prior relay/control environment values,

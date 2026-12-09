@@ -105,6 +105,43 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         await harness.CloseAsync();
     }
 
+    public async Task RunPublishesOneProgressIncrementForFoldedResults()
+    {
+        using var harness = new NativeHarness();
+        await harness.OpenAsync();
+
+        await harness.RunAsync(harness.Filter(nameof(NativeCoverageFixture.FoldedRows), nameof(NativeCoverageFixture.Succeeds)));
+
+        TestProgressMessage[] progress = harness.Messages.OfType<TestProgressMessage>().ToArray();
+        progress.Select(message => (message.SessionUid, message.CompletedUnits, message.TotalUnits, message.IsPlanSealed))
+            .Should().Equal(
+                (harness.Session, 0L, 2L, true),
+                (harness.Session, 1L, 2L, true),
+                (harness.Session, 2L, 2L, true));
+
+        TestNodeUpdateMessage[] results = harness.Messages.OfType<TestNodeUpdateMessage>()
+            .Where(message =>
+                message.TestNode.Properties.Any<PassedTestNodeStateProperty>()
+                || message.TestNode.Properties.Any<FailedTestNodeStateProperty>())
+            .ToArray();
+        results.Should().HaveCount(3);
+        results.Single(message => message.TestNode.DisplayName == nameof(NativeCoverageFixture.Succeeds))
+            .TestNode.Properties.Any<PassedTestNodeStateProperty>().Should().BeTrue();
+
+        TestNodeUpdateMessage[] foldedResults = results
+            .Where(message => message.TestNode.DisplayName.StartsWith(nameof(NativeCoverageFixture.FoldedRows), StringComparison.Ordinal))
+            .ToArray();
+        foldedResults.Should().HaveCount(2);
+        foldedResults.Select(message => message.TestNode.DisplayName).Distinct().Should().HaveCount(2);
+        foldedResults.Should().OnlyContain(message => message.TestNode.Properties.Any<PassedTestNodeStateProperty>());
+
+        int foldedBatchLastResultIndex = foldedResults.Max(message => harness.Messages.IndexOf(message));
+        int foldedBatchProgressIndex = harness.Messages.FindIndex(message =>
+            message is TestProgressMessage progressMessage && progressMessage.CompletedUnits == 2);
+        foldedBatchProgressIndex.Should().BeGreaterThan(foldedBatchLastResultIndex);
+        await harness.CloseAsync();
+    }
+
     public async Task RunWithNoSelectedTestsDoesNotPublishProgress()
     {
         using var harness = new NativeHarness();
@@ -443,6 +480,11 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
 
         [TestMethod]
         public void Fails() => throw new InvalidOperationException("Expected progress fixture failure.");
+
+        [TestMethod(UnfoldingStrategy = TestDataSourceUnfoldingStrategy.Fold)]
+        [DataRow("first")]
+        [DataRow("second")]
+        public void FoldedRows(string row) => TestContext.WriteLine(row);
 
         [TestMethod]
         public void AttachesFiles()
