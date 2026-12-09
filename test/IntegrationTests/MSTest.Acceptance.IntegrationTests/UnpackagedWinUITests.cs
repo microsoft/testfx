@@ -71,6 +71,7 @@ public sealed class UnpackagedWinUITests : AcceptanceTestBase<NopAssetFixture>
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    [TestCategory("WindowsApplicationModel")]
     public async Task SelfHostedUnpackagedWinUI_RunsTests_AndProcessExits()
     {
         const string AssetName = "SelfHostedWinUITests";
@@ -93,16 +94,11 @@ public sealed class UnpackagedWinUITests : AcceptanceTestBase<NopAssetFixture>
             TestHost.LocateFrom(testHostDirectory, AssetName),
             "--filter FullyQualifiedName~TestClass1");
 
-        // Passing all three proves in a single run that:
-        //  - the app has no package identity yet still hosts the platform (unpackaged works at all),
-        //  - a plain [TestMethod] can call a Windows App SDK WinRT API, and
-        //  - a [UITestMethod] reaches the UI thread through UITestMethodAttribute.DispatcherQueue.
+        // The unpackaged host runs assembly initialization and ordinary async tests off the dispatcher,
+        // while [UITestMethod] resumes on it after an await.
+        // The self-hosted app owns the UI loop and must call Exit after the platform run completes.
         testHostResult.AssertExitCodeIs(ExitCode.Success);
         testHostResult.AssertOutputContainsSummary(failed: 0, passed: 3, skipped: 0);
-
-        // Getting a result at all means the process exited rather than being killed by the timeout:
-        // Application.Start pumps a message loop that never returns, so the UI thread has to stay a
-        // background thread for the run to terminate (see https://github.com/microsoft/testfx/pull/9904).
     }
 
     [TestMethod]
@@ -187,10 +183,8 @@ public sealed class UnpackagedWinUITests : AcceptanceTestBase<NopAssetFixture>
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested && !TestContext.CancellationToken.IsCancellationRequested)
         {
             Assert.Fail(
-                $"The WinUI test host did not exit within {ExecutionTimeout}. It produced no result, which usually means it blocked during " +
-                "startup rather than while running tests - historically because an unpackaged app could not resolve the Windows App SDK " +
-                "runtime and its bootstrapper waited on a dialog. The asset is built Windows App SDK self-contained precisely to avoid " +
-                "that; check whether that setting still applies, and whether the agent can run a WinUI app at all.");
+                $"The WinUI test host did not exit within {ExecutionTimeout}. Check Windows App SDK startup, " +
+                "whether the platform blocked the UI dispatcher during execution, and whether the app exited after the run.");
             throw; // Unreachable: Assert.Fail always throws.
         }
     }
@@ -300,6 +294,7 @@ public sealed class UnpackagedWinUITests : AcceptanceTestBase<NopAssetFixture>
 
 #file UnitTestApp.xaml.cs
 using System;
+using System.Threading.Tasks;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.VisualStudio.TestTools.UnitTesting.AppContainer;
@@ -314,6 +309,8 @@ public partial class UnitTestApp : Application
 
     public static Window GetWindow() => s_window ??= new Window();
 
+    public static bool RunnerStartedOnUIThread { get; private set; }
+
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
         // OnLaunched already runs on the UI thread, so take its dispatcher directly. No window is shown:
@@ -323,7 +320,7 @@ public partial class UnitTestApp : Application
 
         try
         {
-            Environment.ExitCode = await MicrosoftTestingPlatformApplication.RunAsync(Environment.GetCommandLineArgs()[1..]);
+            Environment.ExitCode = await Task.Run(RunTestsAsync);
         }
         finally
         {
@@ -331,6 +328,14 @@ public partial class UnitTestApp : Application
             s_window?.Close();
             Exit();
         }
+    }
+
+    private static Task<int> RunTestsAsync()
+    {
+        // Record the entry thread before any platform await can yield, making the bootstrap check
+        // deterministic even when initialization happens to move execution to the thread pool.
+        RunnerStartedOnUIThread = UITestMethodAttribute.DispatcherQueue!.HasThreadAccess;
+        return MicrosoftTestingPlatformApplication.RunAsync(Environment.GetCommandLineArgs()[1..]);
     }
 }
 
@@ -348,9 +353,21 @@ namespace $AssetName$;
 [TestClass]
 public class TestClass1
 {
-    [TestMethod]
-    public void PlainTestMethod_Runs()
+    [AssemblyInitialize]
+    public static async Task InitializeAsync(TestContext context)
     {
+        Assert.IsFalse(UnitTestApp.RunnerStartedOnUIThread, "The platform must start off the UI thread.");
+        Assert.IsFalse(UITestMethodAttribute.DispatcherQueue!.HasThreadAccess);
+        await Task.Yield();
+        Assert.IsFalse(UITestMethodAttribute.DispatcherQueue!.HasThreadAccess);
+    }
+
+    [TestMethod]
+    public async Task PlainTestMethod_Runs()
+    {
+        Assert.IsFalse(UITestMethodAttribute.DispatcherQueue!.HasThreadAccess);
+        await Task.Yield();
+        Assert.IsFalse(UITestMethodAttribute.DispatcherQueue!.HasThreadAccess);
     }
 
     [TestMethod]
@@ -364,11 +381,14 @@ public class TestClass1
     }
 
     [UITestMethod]
-    public void UITestMethod_RunsOnUIThread()
+    public async Task UITestMethod_RunsOnUIThread()
     {
         var grid = new Grid();
 
         Assert.AreEqual(0, grid.MinWidth);
+        Assert.IsTrue(grid.DispatcherQueue.HasThreadAccess);
+        await Task.Yield();
+        Assert.IsTrue(grid.DispatcherQueue.HasThreadAccess);
     }
 }
 
