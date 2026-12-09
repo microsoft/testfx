@@ -20,13 +20,15 @@ public sealed partial class WindowsCollectionProcess
         Stopwatch timer = Stopwatch.StartNew();
         Check(QueryInformationJobObject(_job, 1, out JobAccounting accounting, (uint)Marshal.SizeOf<JobAccounting>(), IntPtr.Zero), nameof(QueryInformationJobObject));
         uint observedProcesses = accounting.Processes;
-        List<SafeFileHandle> members = CaptureMembers(accounting.ActiveProcesses);
+        List<SafeFileHandle> members = [];
         try
         {
+            CaptureMembers(accounting.ActiveProcesses, members);
             Check(TerminateJobObject(_job, uint.MaxValue), nameof(TerminateJobObject));
             foreach (SafeFileHandle member in members)
             {
                 uint remaining = (uint)Math.Max(0, milliseconds - timer.ElapsedMilliseconds);
+                // Wait on the verified job member's handle rather than reopening it by PID.
                 uint result = WaitForSingleObject(member, remaining);
                 if (result == 258)
                 {
@@ -54,9 +56,8 @@ public sealed partial class WindowsCollectionProcess
         }
     }
 
-    private List<SafeFileHandle> CaptureMembers(uint activeProcesses)
+    private void CaptureMembers(uint activeProcesses, List<SafeFileHandle> members)
     {
-        List<SafeFileHandle> members = [];
         int length = checked(8 + IntPtr.Size * (int)Math.Max(activeProcesses, 1));
         IntPtr buffer = IntPtr.Zero;
         try
@@ -103,6 +104,7 @@ public sealed partial class WindowsCollectionProcess
                     if (belongs != 0)
                     {
                         members.Add(member);
+                        // StopTree now owns the handle, including if a later capture fails.
                         member = null;
                     }
                 }
@@ -111,16 +113,6 @@ public sealed partial class WindowsCollectionProcess
                     member?.Dispose();
                 }
             }
-
-            return members;
-        }
-        catch
-        {
-            foreach (SafeFileHandle member in members)
-            {
-                member.Dispose();
-            }
-            throw;
         }
         finally
         {
