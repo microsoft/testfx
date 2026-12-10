@@ -203,18 +203,20 @@ public sealed class ResultFileTests : ServerModeTestsBase<ResultFileTests.TestAs
                 },
                 cancellationToken: TestContext.CancellationToken);
 
-            result.AssertExitCodeIs(ExitCode.TestHostProcessExitedNonGracefully);
             Assert.IsTrue(File.Exists(Path.Combine(sourceDirectory, "waiting-for-cancellation")), "The second test must reach its cancellation rendezvous.");
+            Assert.AreEqual("cleanup completed", File.ReadAllText(Path.Combine(sourceDirectory, "cancellation-cleanup")));
             result.AssertOutputContains("recovered 1 test result(s)");
-            result.AssertOutputContains("Test application process didn't exit gracefully, exit code is '3'");
             result.AssertOutputDoesNotContain("The attachment will be skipped.");
             XNamespace ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
             var document = XDocument.Load(Path.Combine(resultsDirectory, "recovered.trx"));
             Assert.AreEqual("Failed", document.Descendants(ns + "ResultSummary").Single().Attribute("outcome")!.Value);
-            XElement recovered = Assert.ContainsSingle(
-                testResult => testResult.Attribute("testName")?.Value == "FirstAttachment",
-                document.Descendants(ns + "UnitTestResult"));
+            XElement recovered = Assert.ContainsSingle(document.Descendants(ns + "UnitTestResult"));
+            Assert.AreEqual("FirstAttachment", (string?)recovered.Attribute("testName"));
+            Assert.AreEqual("Passed", (string?)recovered.Attribute("outcome"));
             AssertTrxResultAttachment(document, recovered, resultsDirectory);
+
+            result.AssertExitCodeIs(ExitCode.TestSessionAborted);
+            result.AssertOutputDoesNotContain("Test application process didn't exit gracefully");
         }
         finally
         {
@@ -313,6 +315,7 @@ public sealed class ResultFileTests : ServerModeTestsBase<ResultFileTests.TestAs
     <EnableMSTestRunner>true</EnableMSTestRunner>
     <TargetFrameworks>$TargetFrameworks$</TargetFrameworks>
     <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Testing.Platform" Version="$MicrosoftTestingPlatformVersion$" />
@@ -347,6 +350,8 @@ namespace MSTestResultFiles;
 [TestClass]
 public sealed class AttachmentTests
 {
+    private string? _cancellationDirectory;
+
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
@@ -361,11 +366,28 @@ public sealed class AttachmentTests
                 ?? throw new InvalidOperationException("MSTEST_RESULT_FILE_SOURCE_DIRECTORY is not set.");
             Directory.CreateDirectory(sourceDirectory);
             File.WriteAllText(Path.Combine(sourceDirectory, "waiting-for-cancellation"), "ready");
-            await Task.Delay(Timeout.Infinite, TestContext.CancellationToken);
+            try
+            {
+                await Task.Delay(Timeout.Infinite, TestContext.CancellationToken);
+            }
+            catch (OperationCanceledException) when (TestContext.CancellationToken.IsCancellationRequested)
+            {
+                _cancellationDirectory = sourceDirectory;
+                throw;
+            }
         }
         else
         {
             AddAttachment(nameof(SecondAttachment), "second attachment");
+        }
+    }
+
+    [TestCleanup]
+    public void Cleanup()
+    {
+        if (_cancellationDirectory is not null)
+        {
+            File.WriteAllText(Path.Combine(_cancellationDirectory, "cancellation-cleanup"), "cleanup completed");
         }
     }
 

@@ -55,10 +55,15 @@ internal sealed class TestHostControlledHost : IHost, IDisposable
     public async Task<int> RunAsync()
     {
         int exitCode = await _innerHost.RunAsync().ConfigureAwait(false);
+
+        // A child-owned timeout can cancel the application token before the inner host returns.
+        // Give that host the existing bounded window to report its abort, but don't let a later
+        // cancellation change whether the completed run qualifies.
+        bool completedCanceledRun = exitCode == (int)ExitCode.TestSessionAborted && _cancellationToken.IsCancellationRequested;
         using CancellationTokenSource completionCancellationTokenSource = new();
         using CancellationTokenRegistration completionCancellationRegistration = RegisterCompletionCancellationTransition(
             _cancellationToken,
-            () => _testHostControllerCancellationListener?.ShouldReportCompletionAfterCancellation == true,
+            () => completedCanceledRun || _testHostControllerCancellationListener?.ShouldReportCompletionAfterCancellation == true,
             completionCancellationTokenSource,
             ShutdownTimeouts.DefaultControllerFinalization);
         try
@@ -74,7 +79,7 @@ internal sealed class TestHostControlledHost : IHost, IDisposable
             oc.CancellationToken == _cancellationToken
             || oc.CancellationToken == completionCancellationTokenSource.Token)
         {
-            // We do nothing we're canceling
+            // The controller still checks whether it received completion before the child exited.
         }
         finally
         {
