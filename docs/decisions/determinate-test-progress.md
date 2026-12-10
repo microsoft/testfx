@@ -928,14 +928,47 @@ aggregation) is separate. This increment adds no shard-roster or retry protocol.
     execution and instance ids and the message's `SessionUid`.
   - The message bus already gives each consumer an unbounded queue
     (`AsyncConsumerDataProcessor`), so slow IPC never blocks the producer.
-  - MSTest emits only on whole-percent changes, plus the initial and terminal
-    snapshots. That is at most about 102 requests per session.
+  - **MSTest only:** MSTest emits on whole-percent changes, plus the initial
+    and terminal snapshots, so it sends at most about 102 requests per
+    session. That bound is a property of the MSTest producer, not of the
+    transport. `TestProgressMessage` is a public experimental type, and other
+    producers are not necessarily throttled: the transport sends one
+    request/reply per published message.
   - `CommonTestHost.NotifyTestSessionEndAsync` drains the bus before it calls
     `OnTestSessionFinishingAsync`. As a result, `TestSessionStart` is sent
     before every snapshot, and the latest (terminal, sealed) snapshot is sent
     before `TestSessionEnd`. These guarantees need no extra machinery.
   - Nothing is coalesced, so sealed transitions and terminal counts are never
-    dropped.
+    dropped. Not coalescing at forwarding time is a deliberate tradeoff for
+    now; it does not mean the number of requests is bounded in general.
+- **Unthrottled third-party producers (analysis, no new machinery):** the
+  existing bus and teardown behavior bounds cancellation and abort, but not a
+  normal run.
+  - **Normal completion:** the session-end drain and
+    `AsyncConsumerDataProcessor.CompleteAddingAsync` wait without a limit
+    (`Timeout.InfiniteTimeSpan`) for the queued backlog. A producer that
+    publishes N snapshots costs N in-order round-trips before
+    `TestSessionEnd`, the same per-message cost as test results and other
+    forwarded messages. The SDK still sees correct, ordered, cumulative data;
+    the only risk is a slower end of session in proportion to the producer's
+    own rate.
+  - **Cancellation and abort:**
+    - Once the application token is canceled, each queued snapshot is dropped
+      immediately without IPC. `DotnetTestConnection` and the bus share the
+      `ITestApplicationCancellationTokenSource` token.
+    - The pump keeps draining without blocking on I/O.
+    - The one in-flight request is bounded by
+      `ShutdownTimeouts.DefaultControllerFinalization`.
+    - `CompleteAddingAsync` switches to the bounded
+      `DefaultCanceledConsumerCompletion` wait.
+    - So a chatty producer cannot extend a canceled teardown beyond these
+      existing bounds.
+  - No contract gap has been shown: MSTest is throttled at the source and
+    other producers pay a cost proportional to their own publishing rate.
+    Latest-wins coalescing in the consumer stays a possible future
+    optimization, for when a real producer shows excessive request volume.
+    It would need to keep sealed transitions and the terminal snapshot before
+    `TestSessionEnd`.
 - **Cancellation (lesson from #12861):** `SendTestProgressAsync` skips a
   snapshot when the run is already canceled.
   - A request that has started is bounded by
@@ -988,22 +1021,59 @@ The coverage of the new tests is:
   - An empty filter gives exactly one sealed 0/0 between the session events;
     exit code 8.
 
-**Counterfactual (task-owned, restored afterwards):** three mutations were made
-in the working tree:
-1. The consumer send was replaced by a no-op.
-2. The capability was forced to `true || isCompatible`.
-3. The MSTest `_progressTotalUnits > 0` guard was restored.
+**Counterfactual: a non-isolated, in-place probe, not isolated red/green
+proof.**
+- The mutations were applied in place, in this worktree's shared source tree
+  and `artifacts\bin` output. No separate task-owned worktree or output folder
+  was used.
+- The sources were byte-restored from a temporary backup. Their timestamps
+  were then refreshed to force an incremental rebuild, because the restored
+  copies kept older write times and MSBuild first skipped them.
+- The packed Shipping packages were built **before** the probe and were not
+  rebuilt during it.
 
-With the same tests rebuilt and run:
-- The MTP selection failed 6/221. The failing tests were the four
-  `SendTestProgressAsync_RequiresCompatibleBaseAndAffirmativeCapability`
-  negative rows (`Assert.AreEqual(supported, IsTestProgressSupported)`),
-  `_RenegotiationWithoutCapabilityClearsSupport` and
-  `SessionWithProgress_SendsSnapshotsBetweenSessionEventsInBusOrder`
-  (`Assert.HasCount(5, sent)`).
-- `MSTestAdapter.UnitTests` failed 1/213:
-  `RunWithNoSelectedTestsPublishesSealedEmptyPlan`, with a sequence mismatch.
+Source states:
+- **Green:** the committed revision (the `Forward determinate MSTest progress
+  to native dotnet test` commit).
+- **Red:** the same tree with this exact patch applied:
 
-After the sources were restored and the projects rebuilt, the same runs passed
-221/221 and 213/213. The acceptance counterfactual was not re-packed; the unit
-counterfactuals cover the same production lines.
+```diff
+--- a/src/MTP/Microsoft.Testing.Platform/ServerMode/DotnetTest/IPC/DotnetTestDataConsumer.cs
++++ b/src/MTP/Microsoft.Testing.Platform/ServerMode/DotnetTest/IPC/DotnetTestDataConsumer.cs
+-                await _dotnetTestConnection.SendTestProgressAsync(new TestProgressSnapshot(
++                _ = Task.FromResult(new TestProgressSnapshot(
+--- a/src/MTP/Microsoft.Testing.Platform/ServerMode/DotnetTest/DotnetTestConnection.cs
++++ b/src/MTP/Microsoft.Testing.Platform/ServerMode/DotnetTest/DotnetTestConnection.cs
+-            IsTestProgressSupported = isCompatible
++            IsTestProgressSupported = true || isCompatible
+--- a/src/MSTest/MSTestAdapter.PlatformServices/Execution/TestExecutionManager.cs
++++ b/src/MSTest/MSTestAdapter.PlatformServices/Execution/TestExecutionManager.cs
+-        if (ProgressReporter is { } progressReporter)
++        if (_progressTotalUnits > 0 && ProgressReporter is { } progressReporter)
+```
+
+Commands, run for both states after building each test project with
+`dotnet build <project> -f net10.0`:
+- `dotnet run --project test\UnitTests\Microsoft.Testing.Platform.UnitTests -f net10.0 --no-build -- --filter "FullyQualifiedName~DotnetTestConnectionTests|FullyQualifiedName~DotnetTestDataConsumerTests|FullyQualifiedName~ProtocolTests"`
+- `dotnet run --project test\UnitTests\MSTestAdapter.UnitTests -f net10.0 --no-build`
+
+Red results:
+- **MTP: exit 2, 6 of 221 failed.**
+  - `DotnetTestConnectionTests.SendTestProgressAsync_RequiresCompatibleBaseAndAffirmativeCapability`
+    failed for the DataRows `TestProgressAbsent`, `TestProgressFalse`,
+    `TestProgressMalformed` and `TestProgressIncompatibleBase`, at
+    `Assert.AreEqual(supported, fixture.Connection.IsTestProgressSupported)`.
+  - `DotnetTestConnectionTests.SendTestProgressAsync_RenegotiationWithoutCapabilityClearsSupport`
+    failed at `Assert.IsFalse(fixture.Connection.IsTestProgressSupported)`.
+  - `DotnetTestDataConsumerTests.SessionWithProgress_SendsSnapshotsBetweenSessionEventsInBusOrder`
+    failed at `Assert.HasCount(5, sent)`.
+- **MSTestAdapter: exit 2, 1 of 213 failed.**
+  - `MSTestTestFrameworkContinuationTests.RunWithNoSelectedTestsPublishesSealedEmptyPlan`
+    failed with an `AssertFailedException` reporting a progress-sequence
+    mismatch.
+
+Green results: exit 0, with 221/221 and 213/213 passing.
+
+The acceptance-level counterfactual was not run, because it needs the
+packages re-packed. Before this counts as isolated proof, repeat the comparison
+in a separate task-owned worktree with its own `artifacts` folder.
