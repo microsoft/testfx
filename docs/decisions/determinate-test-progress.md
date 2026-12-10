@@ -1146,8 +1146,9 @@ This evidence was produced by the paired dotnet/sdk session, not in this
 repository. It is recorded here as reported, with its boundaries. It is
 separate from, and does not replace, the isolated unit-level counterfactual
 above. That counterfactual proves regression sensitivity; this section shows
-green composition with the real SDK. Nothing has been pushed or published: the
-TestFx commits and packages, and the SDK commits, are local only.
+green composition with the real SDK. All of it is bound to SDK commit
+`e8a432f6`; later SDK review fixes are not covered by it. The TestFx packages
+it used were never published; they were built locally from `464d06850`.
 
 **Provenance**
 
@@ -1159,14 +1160,31 @@ TestFx commits and packages, and the SDK commits, are local only.
 - The packages were not re-packed.
 - The SDK session restored them by exact hash into a private cache and
   verified the DLLs that were actually loaded.
-- Evidence and harness: `C:\Users\amauryleve\.copilot\session-state\c347b895-3721-4049-ae56-3de266517614\files\mstfix`.
-  - `EVIDENCE.md` holds the commands and per-case notes.
-  - `out\*.txt`, `*.raw` and `*.trace` are the captured output.
-  - `runreal.ps1` and `runreal.py` are the harness; `build.binlog` is the
-    build log.
+- The final SDK binary (`sdk\12.0.100-dev\dotnet.dll` in the redist layout)
+  has SHA-256
+  `5EA5AD8DF1D09EA4D78ABECE6FC64C669EC3B68FC56F01F91EB6728DACE45843`.
+- The exact commands, per-case outputs and TRX files are kept in the SDK
+  session's local evidence (`MATRIX.md`, `EVIDENCE.md`). The coordinator read
+  back the TRX files, binary hash, matrix and filters. They are not published.
 
-**Cases observed green.** Each case ran real packaged MSTest through ConPTY,
-and every intended outcome was observed:
+**Existing native-MTP integration tests in dotnet/sdk**, run against that
+binary from the SDK repository root:
+
+```powershell
+.\.dotnet\dotnet.exe scripts\RunTests.cs -- --project test\dotnet.Tests\dotnet.Tests.csproj --filter "<filter>"
+```
+
+| Filter | Result |
+| --- | --- |
+| `FullyQualifiedName~RunTestProjectWithTests_ShouldReturnExitCodeSuccess\|FullyQualifiedName~RunMultipleTestProjectsWithFailingTests_ShouldReturnExitCodeAtLeastOneTestFailed\|FullyQualifiedName~RunTestProjectWithWithRetryFeature_ShouldSucceed\|FullyQualifiedName~RunTestSessionFailure_ShouldNotReportPassedSummary\|FullyQualifiedName~RunTestProjectWithNoTests_ShouldReturnExitCodeZeroTests\|FullyQualifiedName~RunMTPProjectWithGlobalTimeoutReturnsTestSessionAborted\|FullyQualifiedName~GivenDotnetTestRunsConsoleAppWithoutHandshake` | 16/16 passed. Covers success, multi-module failure, session failure, zero tests, retry, session-timeout abort and a console app with no handshake, in Debug and Release. |
+| `FullyQualifiedName~GivenDotnetTestBuildsAndDiscoversTests\|FullyQualifiedName~GivenDotnetTestOutput\|FullyQualifiedName~GivenDotnetTestForwardsTestHostOutput` | 39/39 passed. Covers discovery (no progress tracker), CI and ANSI output selection, and forwarding of test-host output. |
+
+**Real-package scenarios.** 19 scenarios ran on the final binary using real
+packaged MSTest through ConPTY. Each used
+`<redist>\dotnet.exe test --solution mst.slnx --no-build [--filter ...]`, or
+`--project` for the single-project and HTTP cases.
+
+Every intended outcome was observed:
 
 | Case | Observed outcome |
 | --- | --- |
@@ -1189,6 +1207,6 @@ and every intended outcome was observed:
   indeterminate.
 - Retry aggregation across attempts remains deferred.
 - No repository-level test yet consumes published forwarder packages.
-- The SDK session's broader per-case matrix, and its focused selection of
-  existing native-MTP integration tests, were still in progress when this was
-  recorded. Their results are not claimed here.
+- This evidence is green-only composition. Regression sensitivity comes from
+  the unit-level counterfactual above; no re-packed acceptance counterfactual
+  was run.
