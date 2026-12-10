@@ -64,8 +64,11 @@
     </Copy>
   </Target>
 
-  <!-- Only package assemblies change rarely enough to amortize ReadyToRun compilation across builds. -->
-  <Target Name="_MSTestReadyToRunSelectAssemblies">
+  <!--
+    Only package assemblies change rarely enough to amortize ReadyToRun compilation across builds.
+    PostprocessAssembly is only set by _ComputeAssembliesToPostprocessOnPublish, so it must run first.
+  -->
+  <Target Name="_MSTestReadyToRunSelectAssemblies" DependsOnTargets="_ComputeAssembliesToPostprocessOnPublish">
     <ItemGroup>
       <PublishReadyToRunExclude Include="@(ResolvedFileToPublish->'%(Filename)%(Extension)')"
                                 Condition=" '%(ResolvedFileToPublish.PostprocessAssembly)' == 'true' AND '%(ResolvedFileToPublish.NuGetPackageId)' == '' " />
@@ -74,15 +77,25 @@
   </Target>
 
   <!--
-    The SDK's incremental check compares timestamps only, so a new SDK, compiler or runtime pack would
-    otherwise keep reusing images produced by the previous toolchain. Record the toolchain identity
-    and discard the intermediate images whenever it changes.
+    The SDK's incremental check compares timestamps only, so a new SDK, compiler or runtime pack, or a
+    switch to a different (possibly older) cached package version, would otherwise keep reusing images
+    produced from the previous inputs. Record the toolchain identity and the resolved package assembly
+    paths, and discard the intermediate images whenever they change.
   -->
-  <Target Name="_MSTestReadyToRunInvalidateOnToolchainChange">
+  <Target Name="_MSTestReadyToRunInvalidateOnToolchainChange" DependsOnTargets="_ComputeAssembliesToPostprocessOnPublish">
+    <ItemGroup>
+      <_MSTestReadyToRunInput Include="@(ResolvedFileToPublish->'%(FullPath)')"
+                              Condition=" '%(ResolvedFileToPublish.PostprocessAssembly)' == 'true' AND '%(ResolvedFileToPublish.NuGetPackageId)' != '' " />
+    </ItemGroup>
+
+    <Hash ItemsToHash="@(_MSTestReadyToRunInput)" IgnoreCase="false">
+      <Output TaskParameter="HashResult" PropertyName="_MSTestReadyToRunInputsHash" />
+    </Hash>
+
     <PropertyGroup>
       <_MSTestReadyToRunOutputPath>$(IntermediateOutputPath)R2R</_MSTestReadyToRunOutputPath>
       <_MSTestReadyToRunStampFile>$(IntermediateOutputPath)$(MSBuildProjectName).mstest.r2r.stamp</_MSTestReadyToRunStampFile>
-      <_MSTestReadyToRunToolchain>$(NETCoreSdkVersion)|$(RuntimeIdentifier)|@(ResolvedCrossgen2Pack->'%(NuGetPackageVersion)')|@(ResolvedRuntimePack->'%(NuGetPackageVersion)')|@(Crossgen2Tool)</_MSTestReadyToRunToolchain>
+      <_MSTestReadyToRunToolchain>$(NETCoreSdkVersion)|$(RuntimeIdentifier)|@(ResolvedCrossgen2Pack->'%(NuGetPackageVersion)')|@(ResolvedRuntimePack->'%(NuGetPackageVersion)')|@(Crossgen2Tool)|$(_MSTestReadyToRunInputsHash)</_MSTestReadyToRunToolchain>
       <_MSTestReadyToRunPreviousToolchain />
     </PropertyGroup>
 

@@ -27,8 +27,10 @@ Selected contract (`EnableMSTestReadyToRun=true` in an MSTest.Sdk project):
   so hard/symbolic links into the NuGet cache are never written through).
 - Only NuGet package assemblies are compiled; the test assembly and project
   references stay IL, so editing tests adds no R2R work.
-- A stamp file records SDK version, RID, Crossgen2/runtime pack versions and
-  compiler path; when it changes, the intermediate `R2R` folder is deleted so
+- A stamp file records SDK version, RID, Crossgen2/runtime pack versions,
+  compiler path and a hash of the resolved package assembly paths; when it
+  changes (including a switch to another cached package version, whose DLL may
+  predate the existing image), the intermediate `R2R` folder is deleted so
   images are regenerated.
 - If the packs are not resolved (for example the user forced
   `PublishReadyToRun=false`), it warns and leaves the IL output.
@@ -238,6 +240,8 @@ final `MSTest.Sdk.5.0.0-dev.nupkg` SHA-256
 | Test / check | Without behavior | With behavior |
 | --- | --- | --- |
 | `ReadyToRunSdkTests.EnableMSTestReadyToRun_PrecompilesPackageAssembliesOnBuildAndInvalidatesOnToolchainChange` (default build stays IL; opt-in makes MTP, MSTest.TestFramework, MSTest.TestAdapter R2R and the test assembly IL; unchanged rebuild keeps intermediate images; altered stamp recompiles; test host passes 1 test) | Build hook disabled (`AND 'false' == 'true'` on `_MSTestReadyToRunBuild`), repacked: 1 executed, 1 failed at `Assert.IsTrue(IsReadyToRun(Path.Combine(r2rOutput, packageAssembly)))`, exit 2. Invalidation disabled (same guard on `RemoveDir`), repacked: 1 executed, 1 failed at `Assert.IsGreaterThan(firstCompilation, ...)`, exit 2. | Final source repacked: 1 executed, 1 passed, exit 0. |
+| Review follow-up: same test with a project reference added to the asset (must stay IL) | Selection ran before the SDK set `PostprocessAssembly`, so project references were not excluded: 1 executed, 1 failed at `Assert.IsFalse(IsReadyToRun(Path.Combine(r2rOutput, "MSTestReadyToRunLibrary.dll")))`, exit 2. | `_MSTestReadyToRunSelectAssemblies` depends on `_ComputeAssembliesToPostprocessOnPublish`; repacked: passes. |
+| Review follow-up: `ReadyToRunSdkTests.EnableMSTestReadyToRun_RecompilesWhenSwitchingBetweenCachedPackageVersions` (local package without build assets; both versions restored first, build with 1.0.0, then 2.0.0 via `-p:DependencyVersion`) | Stamp without input paths: the 1.0.0 image was reused and copied over the 2.0.0 DLL; failed at `Assert.AreEqual(new Version(2, 0, 0, 0), ...)`, exit 2. | Stamp includes a hash of resolved package assembly paths; repacked: 2 executed, 2 passed, exit 0. |
 
 Command for each run (after repacking):
 `.\.dotnet\dotnet.exe test --project test\IntegrationTests\MSTest.Acceptance.IntegrationTests\MSTest.Acceptance.IntegrationTests.csproj -c Release --no-build --filter "FullyQualifiedName~ReadyToRunSdkTests" --results-directory <dir> --report-trx`.
