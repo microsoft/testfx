@@ -122,7 +122,7 @@
     <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
     <PackageVersion Include="FSharp.Core" Version="11.0.102" />
     <PackageVersion Include="NUnit" Version="5.0.0" />
-    <PackageVersion Include="NUnit3TestAdapter" Version="6.3.1" />
+    <PackageVersion Include="NUnit3TestAdapter" Version="6.4.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Analyzer.Testing" Version="$(MicrosoftCodeAnalysisAnalyzerTestingVersion)" />
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.CodeFix.Testing" Version="$(MicrosoftCodeAnalysisAnalyzerTestingVersion)" />
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.CodeRefactoring.Testing" Version="$(MicrosoftCodeAnalysisAnalyzerTestingVersion)" />
@@ -150,7 +150,7 @@
       AND <PackageReference Include="MessagePack" /> entries, otherwise the transitive (vulnerable)
       versions get restored. See PR #9120 / #9124 for context.
     -->
-    <PackageVersion Include="Nerdbank.MessagePack" Version="1.4.104" />
+    <PackageVersion Include="Nerdbank.MessagePack" Version="1.4.108" />
     <PackageVersion Include="MessagePack" Version="3.1.12" />
     <!--
       Keep the analyzer-testing dependency aligned with the runtime packages.
