@@ -1257,6 +1257,11 @@ Platné hodnoty jsou allow-skipped a strict. Výchozí hodnota allow-skipped zap
         <target state="translated">Parametr --shard-count vyžaduje .NET 10 nebo novější a spuštění v místním procesu. Nepodporuje opětovné načítání za provozu, vlastní spouštěč testovacího hostitele, režim serveru JSON-RPC ani platformy WebAssembly, iOS nebo tvOS.</target>
         <note>{Locked="--shard-count"}{Locked="JSON-RPC"}{Locked="WebAssembly"}</note>
       </trans-unit>
+      <trans-unit id="ShardOutputDrainTimedOut">
+        <source>Timed out while draining shard output.</source>
+        <target state="new">Timed out while draining shard output.</target>
+        <note />
+      </trans-unit>
       <trans-unit id="ShutdownProgressStillWaitingPrefix">
         <source>Still waiting for: </source>
         <target state="translated">Stále se čeká na: </target>
