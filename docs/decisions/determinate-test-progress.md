@@ -1139,3 +1139,56 @@ This is unit-level proof only. The packaged integration evidence is separate:
 the 19/19 MTP acceptance run, which includes the five
 `DotnetTestPipeTestProgressTests` cases against the packed Shipping packages,
 ran green only. No re-packed acceptance counterfactual was run.
+
+### Downstream composed SDK evidence (reported by the paired SDK session)
+
+This evidence was produced by the paired dotnet/sdk session, not in this
+repository. It is recorded here as reported, with its boundaries. It is
+separate from, and does not replace, the isolated unit-level counterfactual
+above. That counterfactual proves regression sensitivity; this section shows
+green composition with the real SDK. Nothing has been pushed or published: the
+TestFx commits and packages, and the SDK commits, are local only.
+
+**Provenance**
+
+| Component | Revision or artifact |
+| --- | --- |
+| SDK | dotnet/sdk `e8a432f6fa76101a1551802d20af2921c2b36173`, built on the OSC prerequisite `8e6d564d5b52949cdb284b92ec51c0b04dc6961b`, run as redist `12.0.100-dev` |
+| Producer | TestFx `464d06850c7cc707cadebeb9ab931133d18e9bb5`, using the unchanged Debug Shipping packages listed above |
+
+- The packages were not re-packed.
+- The SDK session restored them by exact hash into a private cache and
+  verified the DLLs that were actually loaded.
+- Evidence and harness: `C:\Users\amauryleve\.copilot\session-state\c347b895-3721-4049-ae56-3de266517614\files\mstfix`.
+  - `EVIDENCE.md` holds the commands and per-case notes.
+  - `out\*.txt`, `*.raw` and `*.trace` are the captured output.
+  - `runreal.ps1` and `runreal.py` are the harness; `build.binlog` is the
+    build log.
+
+**Cases observed green.** Each case ran real packaged MSTest through ConPTY,
+and every intended outcome was observed:
+
+| Case | Observed outcome |
+| --- | --- |
+| Two modules | Each module had 13 progress units and 19 results. |
+| Forced-fold filter | Each module had 2 units and 8 results. The root went 0, 25, 50, 75, 99, then done. |
+| Single project, filter, and a delayed module launch | Ran as intended. |
+| Explicit empty selection | Sealed `0/0`, exit 8, root state `error`. |
+| Failing tests | Exit 2, root state `error`. |
+| Cooperative cancellation | Exit 3, root state `idle`. |
+| Forced cancellation | Exit 130, root state `idle`. |
+| Retry extension | Root stays indeterminate; each attempt reports its own module progress. |
+| Old SDK with new producer, new SDK with old peer, and mixed peers | Fall back correctly. |
+| Redirected output or `--no-progress` | No capability is advertised and no snapshots are sent. |
+
+**Boundaries (not claimed)**
+- The HTTP transport case used a real desktop MSTest host presented as
+  `wasi-wasm` so that HTTP was selected. That proves the transport, not a real
+  browser or WASI host.
+- No shard orchestrator was available. The SDK leaves any orchestrated root
+  indeterminate.
+- Retry aggregation across attempts remains deferred.
+- No repository-level test yet consumes published forwarder packages.
+- The SDK session's broader per-case matrix, and its focused selection of
+  existing native-MTP integration tests, were still in progress when this was
+  recorded. Their results are not claimed here.
