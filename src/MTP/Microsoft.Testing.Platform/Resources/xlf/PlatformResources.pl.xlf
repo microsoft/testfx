@@ -1257,6 +1257,11 @@ Prawidłowe wartości to „allow-skipped” (wartość domyślna), która zlicz
         <target state="translated">Opcja „--shard-count” wymaga platformy .NET 10 lub nowszej oraz wykonania procesu lokalnego bez funkcji Przeładowywanie na gorąco, niestandardowego programu uruchamiającego hosta testów, trybu serwera JSON-RPC, platformy WebAssembly, systemu iOS lub systemu tvOS.</target>
         <note>{Locked="--shard-count"}{Locked="JSON-RPC"}{Locked="WebAssembly"}</note>
       </trans-unit>
+      <trans-unit id="ShardOutputDrainTimedOut">
+        <source>Timed out while draining shard output.</source>
+        <target state="new">Timed out while draining shard output.</target>
+        <note />
+      </trans-unit>
       <trans-unit id="ShutdownProgressStillWaitingPrefix">
         <source>Still waiting for: </source>
         <target state="translated">Nadal trwa oczekiwanie na: </target>

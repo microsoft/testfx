@@ -1257,6 +1257,11 @@ I valori validi sono 'allow-skipped' (impostazione predefinita) che conta i test
         <target state="translated">L'opzione '--shard-count' richiede .NET 10 o versioni successive e l'esecuzione in un processo locale senza ricaricamento rapido, launcher dell'host di test personalizzato, modalità server JSON-RPC, WebAssembly, iOS o tvOS.</target>
         <note>{Locked="--shard-count"}{Locked="JSON-RPC"}{Locked="WebAssembly"}</note>
       </trans-unit>
+      <trans-unit id="ShardOutputDrainTimedOut">
+        <source>Timed out while draining shard output.</source>
+        <target state="new">Timed out while draining shard output.</target>
+        <note />
+      </trans-unit>
       <trans-unit id="ShutdownProgressStillWaitingPrefix">
         <source>Still waiting for: </source>
         <target state="translated">Ancora in attesa di: </target>
