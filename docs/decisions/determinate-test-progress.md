@@ -1042,6 +1042,7 @@ aggregation) is separate. This increment adds no shard-roster or retry protocol.
 | `dotnet run --project test\IntegrationTests\MSTest.Acceptance.IntegrationTests --no-build -- --filter "FullyQualifiedName~ProgramStatusTests"` | 9/9 passed (standalone OSC unchanged, including empty selection) |
 
 The coverage of the new tests is:
+
 - **Serializer:** the pinned wire layout, checked against an independent
   `BinaryWriter` encoder; round-trip; missing fields versus defaults; unknown
   fields; registration of id 20; id 19 throwing.
@@ -1065,6 +1066,7 @@ The coverage of the new tests is:
 
 **Counterfactual: a non-isolated, in-place probe, not isolated red/green
 proof.**
+
 - The mutations were applied in place, in this worktree's shared source tree
   and `artifacts\bin` output. No separate task-owned worktree or output folder
   was used.
@@ -1075,6 +1077,7 @@ proof.**
   rebuilt during it.
 
 Source states:
+
 - **Green:** the committed revision (the `Forward determinate MSTest progress
   to native dotnet test` commit).
 - **Red:** the same tree with this exact patch applied:
@@ -1096,10 +1099,12 @@ Source states:
 
 Commands, run for both states after building each test project with
 `dotnet build <project> -f net10.0`:
+
 - `dotnet run --project test\UnitTests\Microsoft.Testing.Platform.UnitTests -f net10.0 --no-build -- --filter "FullyQualifiedName~DotnetTestConnectionTests|FullyQualifiedName~DotnetTestDataConsumerTests|FullyQualifiedName~ProtocolTests"`
 - `dotnet run --project test\UnitTests\MSTestAdapter.UnitTests -f net10.0 --no-build`
 
 Red results:
+
 - **MTP: exit 2, 6 of 221 failed.**
   - `DotnetTestConnectionTests.SendTestProgressAsync_RequiresCompatibleBaseAndAffirmativeCapability`
     failed for the DataRows `TestProgressAbsent`, `TestProgressFalse`,
@@ -1124,6 +1129,7 @@ unit-level regression-sensitivity evidence.
 tree).**
 
 Setup:
+
 - Created a detached worktree with
   `git worktree add --detach Q:\cfx\mtpprog 464d06850c7cc707cadebeb9ab931133d18e9bb5`.
   It has its own source and its own `Q:\cfx\mtpprog\artifacts` output.
@@ -1138,6 +1144,7 @@ Setup:
 
 Selectors (smallest covering forwarding and ordering, capability gating, and
 empty-plan production):
+
 - MTP:
   `dotnet run --project test\UnitTests\Microsoft.Testing.Platform.UnitTests -f net10.0 --no-build -- --filter "FullyQualifiedName~DotnetTestDataConsumerTests.SessionWithProgress_SendsSnapshotsBetweenSessionEventsInBusOrder|FullyQualifiedName~DotnetTestDataConsumerTests.ConsumeAsync_ProgressIsNotForwardedWithoutCapability|FullyQualifiedName~DotnetTestConnectionTests.SendTestProgressAsync_RequiresCompatibleBaseAndAffirmativeCapability|FullyQualifiedName~DotnetTestConnectionTests.SendTestProgressAsync_RenegotiationWithoutCapabilityClearsSupport" --show-test-results all`.
   It executes 10 tests:
@@ -1154,6 +1161,7 @@ empty-plan production):
   setup error, not counted as red.
 
 Mutations, applied one at a time; each built with 0 errors:
+
 - **M1 (forwarding):** in `DotnetTestDataConsumer.cs`, replace
   `await _dotnetTestConnection.SendTestProgressAsync(new TestProgressSnapshot(`
   with `_ = Task.FromResult(new TestProgressSnapshot(`.
@@ -1192,7 +1200,7 @@ green composition with the real SDK. All of it is bound to SDK commit
 `e8a432f6`; later SDK review fixes are not covered by it. The TestFx packages
 it used were never published; they were built locally from `464d06850`.
 
-**Provenance**
+#### Provenance
 
 | Component | Revision or artifact |
 | --- | --- |
@@ -1209,8 +1217,9 @@ it used were never published; they were built locally from `464d06850`.
   session's local evidence (`MATRIX.md`, `EVIDENCE.md`). The coordinator read
   back the TRX files, binary hash, matrix and filters. They are not published.
 
-**Existing native-MTP integration tests in dotnet/sdk**, run against that
-binary from the SDK repository root:
+#### Existing native-MTP integration tests in dotnet/sdk
+
+These were run against that binary from the SDK repository root:
 
 ```powershell
 .\.dotnet\dotnet.exe scripts\RunTests.cs -- --project test\dotnet.Tests\dotnet.Tests.csproj --filter "<filter>"
@@ -1221,7 +1230,9 @@ binary from the SDK repository root:
 | `FullyQualifiedName~RunTestProjectWithTests_ShouldReturnExitCodeSuccess\|FullyQualifiedName~RunMultipleTestProjectsWithFailingTests_ShouldReturnExitCodeAtLeastOneTestFailed\|FullyQualifiedName~RunTestProjectWithWithRetryFeature_ShouldSucceed\|FullyQualifiedName~RunTestSessionFailure_ShouldNotReportPassedSummary\|FullyQualifiedName~RunTestProjectWithNoTests_ShouldReturnExitCodeZeroTests\|FullyQualifiedName~RunMTPProjectWithGlobalTimeoutReturnsTestSessionAborted\|FullyQualifiedName~GivenDotnetTestRunsConsoleAppWithoutHandshake` | 16/16 passed. Covers success, multi-module failure, session failure, zero tests, retry, session-timeout abort and a console app with no handshake, in Debug and Release. |
 | `FullyQualifiedName~GivenDotnetTestBuildsAndDiscoversTests\|FullyQualifiedName~GivenDotnetTestOutput\|FullyQualifiedName~GivenDotnetTestForwardsTestHostOutput` | 39/39 passed. Covers discovery (no progress tracker), CI and ANSI output selection, and forwarding of test-host output. |
 
-**Real-package scenarios.** 19 scenarios ran on the final binary using real
+#### Real-package scenarios
+
+19 scenarios ran on the final binary using real
 packaged MSTest through ConPTY. Each used
 `<redist>\dotnet.exe test --solution mst.slnx --no-build [--filter ...]`, or
 `--project` for the single-project and HTTP cases.
@@ -1241,7 +1252,8 @@ Every intended outcome was observed:
 | Old SDK with new producer, new SDK with old peer, and mixed peers | Fall back correctly. |
 | Redirected output or `--no-progress` | No capability is advertised and no snapshots are sent. |
 
-**Boundaries (not claimed)**
+#### Boundaries (not claimed)
+
 - The HTTP transport case used a real desktop MSTest host presented as
   `wasi-wasm` so that HTTP was selected. That proves the transport, not a real
   browser or WASI host.
