@@ -187,6 +187,7 @@ public sealed class SdkPackageTests(TestContext context)
         string centralPackages = Write("Directory.Packages.props", """
             <Project><PropertyGroup>
               <MicrosoftNETTestSdkVersion>18.10.1</MicrosoftNETTestSdkVersion>
+              <DotNetRuntimePackagesVersion>10.0.16</DotNetRuntimePackagesVersion>
               <MicrosoftTestingExtensionsFakesVersion>18.1.1</MicrosoftTestingExtensionsFakesVersion>
               <MicrosoftPlaywrightVersion>1.64.1</MicrosoftPlaywrightVersion>
               <AspireHostingTestingVersion>13.5.3</AspireHostingTestingVersion>
