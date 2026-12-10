@@ -71,8 +71,10 @@ jobs:
   - task: Cache@2
     displayName: Cache BuildXL actions
     inputs:
-      key: '"$(BuildXLCacheKeyPrefix)" | "$(Agent.OS)" | "$(BuildXLConfiguration)" | global.json | eng\buildxl.ps1,eng\buildxl\config.dsc,eng\buildxl\msbuild.targets | "$(Build.BuildId)" | "$(System.JobAttempt)"'
+      key: '"$(BuildXLCacheKeyPrefix)" | "$(Agent.OS)" | "$(BuildXLConfiguration)" | eng\buildxl.ps1,eng\buildxl\config.dsc,eng\buildxl\msbuild.targets | global.json | "$(Build.BuildId)" | "$(System.JobAttempt)"'
+      # Try the cross-SDK key first; keep the exact-SDK legacy key for snapshots from before this key layout.
       restoreKeys: |
+        "buildxl-actions-v1" | "$(Agent.OS)" | "$(BuildXLConfiguration)" | eng\buildxl.ps1,eng\buildxl\config.dsc,eng\buildxl\msbuild.targets
         "buildxl-actions-v1" | "$(Agent.OS)" | "$(BuildXLConfiguration)" | global.json | eng\buildxl.ps1,eng\buildxl\config.dsc,eng\buildxl\msbuild.targets
       path: $(Build.SourcesDirectory)\artifacts\buildxl\cache
       cacheHitVar: BuildXLCacheRestored
