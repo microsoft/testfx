@@ -1,5 +1,11 @@
 # Test Improver Notes — microsoft/testfx
 
+## Run 2026-12-10 (48667189957)
+
+- Task 1: `./build.sh -test` installed pinned SDK 12.0.100-alpha.1.26571.102 but exited 1 during NuGet first-use migration because `/run/user/1001` was missing; no build or tests ran. This is an environment-specific blocker, not evidence of a repository defect.
+- Task 4: open `[test-improver]` PR search returned zero. Task 5: the only testing-labeled issue was integrity-filtered; no comment could be assessed.
+- No changes or substantive publishable activity; monthly summary lookup skipped. Existing control-channel testing candidates remain unverified.
+
 ## Run 2026-12-09 (48425267773)
 
 - Task 4: open `[test-improver]` PR search returned zero; no maintenance required.
