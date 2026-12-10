@@ -567,6 +567,12 @@ available in full; cursor-capable interactive output is unchanged.
 
 An MTP class (`Microsoft.Testing.Platform.Extensions.Messages.PropertyBag`) that holds a typed collection of `IProperty` instances attached to a [TestNode](#testnode). Extension authors populate a `PropertyBag` with properties such as `TimingProperty`, `TestFileLocationProperty`, and `TestMetadataProperty` to communicate rich metadata about a test to the platform and to other extensions. A `PropertyBag` enforces that at most one `TestNodeStateProperty` may be present at a time.
 
+## Q
+
+### QuiescentPointAttribute
+
+An experimental MSTest attribute (`Microsoft.VisualStudio.TestTools.UnitTesting.QuiescentPointAttribute`, `[Experimental("MSTESTEXP")]`) that marks a public static method for invocation at a quiescent point. After every `testInterval` completed tests, MSTest stops admitting new tests, waits until every admitted test and its class or assembly fixture work has finished, runs the method, and then resumes scheduling. The method must take a single `TestContext` parameter and return `void`, `Task`, or `ValueTask`. Use it to sample or reset shared process state, such as static caches or environment variables, without racing concurrently running tests. Exceptions thrown by the method are reported as warnings and do not fail any test. A non-positive `testInterval` disables the quiescent point.
+
 ## R
 
 ### ResourceLockAttribute
@@ -620,6 +626,10 @@ An optional [Server Mode](#server-mode) capability (`capabilities.testing.showMe
 ### TestArchitectures
 
 A `[Flags]` public enum in `Microsoft.VisualStudio.TestTools.UnitTesting` that specifies one or more processor architectures used with [ArchitectureConditionAttribute](#architectureconditionattribute). Available only on .NET (not .NET Framework). Flag values: `X86`, `X64`, `Arm`, `Arm64`, `Wasm`, `S390x`, `LoongArch64`, `Armv6`, `Ppc64le`, and (on .NET 9+) `RiscV64`. Values may be combined with bitwise OR to target multiple architectures (e.g. `TestArchitectures.X64 | TestArchitectures.Arm64`). The enum is named `TestArchitectures` rather than `Architecture` to avoid clashing with `System.Runtime.InteropServices.Architecture`, following the same pluralised `[Flags]`-enum pattern as `OperatingSystems`. Introduced in [PR #9233](https://github.com/microsoft/testfx/pull/9233).
+
+### TestAttemptId
+
+An experimental MSTest property (`Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.TestAttemptId`, `[Experimental("MSTESTEXP")]`, type `Guid?`) that identifies one framework invocation of a test. MSTest assigns a new value before global test initialization and keeps the same value through the constructor, initialization, test body, disposal, and global cleanup of that invocation. Each data row and each in-process retry receives its own value. Fixture contexts and runs executed by older adapters have no attempt ID and report `null`. The value is execution-context-local, so an asynchronous continuation from an earlier attempt does not observe a later attempt's identity. Having an attempt ID does not mean the attempt is still running. `TestContext.TestRunCount` remains the one-based in-process retry number and is not a substitute for this identifier.
 
 ### testconfig.json
 
@@ -678,6 +688,10 @@ A static ambient class (`Microsoft.VisualStudio.TestTools.UnitTesting.TestRun`, 
 ### TFM (Target Framework Moniker)
 
 A short string that identifies a specific .NET target framework (e.g., `net9.0`, `net48`, `netstandard2.0`). Used to distinguish test runs across multiple frameworks in multi-targeted projects.
+
+### Timeout grace period
+
+An opt-in, experimental MSTest setting that gives a cooperatively canceled test method a bounded window to finish after its `[Timeout]` deadline. Set it with `TestTimeoutGracePeriod` in RunSettings or `mstest:timeout:gracePeriod` in [`testconfig.json`](#testconfigjson), in milliseconds. The default `0` disables it. When the deadline passes, the test's cancellation token is canceled as usual. If the test then completes within the grace period, MSTest reports the ordinary timeout failure. If it does not, MSTest reports the attempt immediately as an unresponsive timeout failure, naming the test and its attempt ID, and stops waiting for it. The still-running body is not terminated. Process restart and dump collection remain the host's responsibility, so use the [HangDump](#hangdump) extension for evidence.
 
 ### TrxReport
 
