@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.IO.Pipes;
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.Loader;
 using System.Xml.Linq;
@@ -47,50 +48,28 @@ public sealed class CompatibilityPolyfillTests
     }
 
     [TestMethod]
+    // TimeoutHelper reads its environment setting once per loaded copy. The zero timeout is applied only while this
+    // test's private copy initializes; running alone prevents any other copy from initializing during that window.
+    [DoNotParallelize]
     public async Task NetstandardTask_BlockedHandlerTimeoutClosesLogAndRejectsLateModuleInfo()
-    {
-        // TimeoutHelper caches its environment setting. Confine the zero timeout (and any stuck worker)
-        // to an owned child rather than changing the parallel test host's environment or static state.
-        string host = Path.GetFullPath(Path.Combine(
-            RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", "..",
-            RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "dotnet.exe" : "dotnet"));
-        ProcessStartInfo start = new(host)
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        start.ArgumentList.Add(typeof(CompatibilityPolyfillTests).Assembly.Location);
-        start.ArgumentList.Add("--pipe-timeout-probe");
-        start.Environment["TESTINGPLATFORM_DEFAULT_HANG_TIMEOUT"] = "0s";
-        start.Environment["DOTNET_DbgEnableMiniDump"] = "0";
-        start.Environment["COMPlus_DbgEnableMiniDump"] = "0";
-        using Process child = new() { StartInfo = start };
-        Assert.IsTrue(child.Start());
-        Task<string> output = child.StandardOutput.ReadToEndAsync(CancellationToken.None);
-        Task<string> error = child.StandardError.ReadToEndAsync(CancellationToken.None);
-        var completed = Task.WhenAll(child.WaitForExitAsync(CancellationToken.None), output, error);
-        try
-        {
-            await completed.WaitAsync(TimeSpan.FromSeconds(60), TestContext.CancellationToken);
-            Assert.AreEqual(0, child.ExitCode, await error);
-            Assert.AreEqual("timeout reported; log closed; worker joined; no late module log", (await output).Trim());
-        }
-        finally
-        {
-            if (!child.HasExited)
-            {
-                child.Kill();
-            }
-
-            await completed.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
-        }
-    }
-
-    internal static async Task RunPipeTimeoutProbeAsync()
     {
         var operationLimit = TimeSpan.FromSeconds(30);
         using CompatibilityAssembly assembly = new();
+        Type timeoutHelper = assembly.GetRequiredType("Microsoft.Testing.Platform.Helpers.TimeoutHelper");
+        const string HangTimeoutVariable = "TESTINGPLATFORM_DEFAULT_HANG_TIMEOUT";
+        string? previousHangTimeout = Environment.GetEnvironmentVariable(HangTimeoutVariable);
+        Environment.SetEnvironmentVariable(HangTimeoutVariable, "0s");
+        try
+        {
+            RuntimeHelpers.RunClassConstructor(timeoutHelper.TypeHandle);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(HangTimeoutVariable, previousHangTimeout);
+        }
+
+        Assert.AreEqual(TimeSpan.Zero, timeoutHelper.GetProperty("DefaultHangTimeSpanTimeout")!.GetValue(null));
+
         Type taskType = assembly.GetRequiredType("Microsoft.Testing.Platform.MSBuild.InvokeTestingPlatformTask");
         using var task = (IDisposable)Activator.CreateInstance(taskType)!;
         const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -107,7 +86,7 @@ public sealed class CompatibilityPolyfillTests
             else if (message.Message.StartsWith("Passed!", StringComparison.Ordinal))
             {
                 entered.SetResult();
-                Assert.IsTrue(release.Task.Wait(operationLimit), "The blocked handler was not released.");
+                Assert.IsTrue(release.Task.Wait(operationLimit, TestContext.CancellationToken), "The blocked handler was not released.");
             }
         });
         taskType.GetProperty("BuildEngine")!.SetValue(task, engine.Object);
@@ -119,7 +98,8 @@ public sealed class CompatibilityPolyfillTests
         Task? connectionLoop = null;
         Task? queuedWrite = null;
         StreamWriter? writer = null;
-        using CancellationTokenSource cancellation = new(operationLimit);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+        cancellation.CancelAfter(operationLimit);
         object pipeDescription = taskType.GetField("_pipeNameDescription", PrivateInstance)!.GetValue(task)!;
         string pipeName = (string)pipeDescription.GetType().GetProperty("Name")!.GetValue(pipeDescription)!;
         using NamedPipeClientStream client = new(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
@@ -134,7 +114,7 @@ public sealed class CompatibilityPolyfillTests
             Invoke(taskType.GetMethod("ProcessStarted", PrivateInstance)!, task);
             connectionLoop = (Task)taskType.GetField("_connectionLoopTask", PrivateInstance)!.GetValue(task)!;
             await client.ConnectAsync(cancellation.Token);
-            await connected.Task.WaitAsync(operationLimit);
+            await connected.Task.WaitAsync(operationLimit, cancellation.Token);
             var connections = (List<IDisposable>)taskType.GetField("_connections", PrivateInstance)!.GetValue(task)!;
             IDisposable server = Assert.ContainsSingle(connections);
             serverLoop = (Task)server.GetType().GetField("_loopTask", PrivateInstance)!.GetValue(server)!;
@@ -155,7 +135,7 @@ public sealed class CompatibilityPolyfillTests
             }
 
             await WriteFrameAsync(summary);
-            await entered.Task.WaitAsync(operationLimit);
+            await entered.Task.WaitAsync(operationLimit, cancellation.Token);
             byte[] lateFrame;
             using (MemoryStream payload = new())
             {
@@ -189,7 +169,7 @@ public sealed class CompatibilityPolyfillTests
             int responseBytes = -1;
             try
             {
-                responseBytes = await client.ReadAsync(new byte[1]).AsTask().WaitAsync(operationLimit);
+                responseBytes = await client.ReadAsync(new byte[1], TestContext.CancellationToken).AsTask().WaitAsync(operationLimit, TestContext.CancellationToken);
             }
             catch (IOException)
             {
@@ -200,12 +180,11 @@ public sealed class CompatibilityPolyfillTests
             }
 
             Assert.AreEqual(0, responseBytes, "The timed-out server must close the connection without answering the blocked or the queued request.");
-            await serverLoop.WaitAsync(operationLimit);
+            await serverLoop.WaitAsync(operationLimit, cancellation.Token);
             Assert.IsNull(taskType.GetField("_moduleInfo", PrivateInstance)!.GetValue(task), "The queued request must not run after shutdown.");
             Assert.AreSame(writer, taskType.GetField("_outputFileStream", PrivateInstance)!.GetValue(task));
             Assert.IsFalse(Directory.Exists(Path.Combine(directory, "late")));
             Assert.AreEqual("before shutdown" + Environment.NewLine, File.ReadAllText(logPath, Encoding.Unicode));
-            Console.WriteLine("timeout reported; log closed; worker joined; no late module log");
         }
         finally
         {
@@ -214,19 +193,19 @@ public sealed class CompatibilityPolyfillTests
             task.Dispose();
             if (serverLoop is not null)
             {
-                await serverLoop.WaitAsync(operationLimit);
+                await serverLoop.WaitAsync(operationLimit, TestContext.CancellationToken);
             }
 
             if (connectionLoop is not null)
             {
-                await connectionLoop.WaitAsync(operationLimit);
+                await connectionLoop.WaitAsync(operationLimit, TestContext.CancellationToken);
             }
 
             if (queuedWrite is not null)
             {
                 try
                 {
-                    await queuedWrite.WaitAsync(operationLimit);
+                    await queuedWrite.WaitAsync(operationLimit, TestContext.CancellationToken);
                 }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
                 {
@@ -249,7 +228,7 @@ public sealed class CompatibilityPolyfillTests
         {
             if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
-                await queuedWrite!.WaitAsync(operationLimit);
+                await queuedWrite!.WaitAsync(operationLimit, cancellation.Token);
                 return;
             }
 

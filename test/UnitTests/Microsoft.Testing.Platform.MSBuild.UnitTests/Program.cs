@@ -5,12 +5,6 @@ using Microsoft.Testing.Extensions;
 
 [assembly: Parallelize(Scope = ExecutionScope.MethodLevel, Workers = 0)]
 
-if (args is ["--pipe-timeout-probe"])
-{
-    await Microsoft.Testing.Platform.MSBuild.UnitTests.CompatibilityPolyfillTests.RunPipeTimeoutProbeAsync();
-    return 0;
-}
-
 // DebuggerUtility.AttachVSToCurrentProcess();
 ITestApplicationBuilder builder = await TestApplication.CreateBuilderAsync(args);
 builder.AddAffectedTestsProvider();
