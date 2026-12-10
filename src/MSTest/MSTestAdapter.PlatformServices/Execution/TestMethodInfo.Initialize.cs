@@ -146,7 +146,9 @@ internal partial class TestMethodInfo
 
     private async SynchronizationContextPreservingTask<TestFailedException?> InvokeGlobalInitializeMethodAsync(MethodInfo methodInfo, TimeoutInfo? timeoutInfo, CancellationTokenSource? timeoutTokenSource)
     {
+#if !WINDOWS_UWP
         try
+#endif
         {
             TestFailedException? result = await InvokeFixtureMethodAsync(
                 methodInfo,
@@ -157,25 +159,25 @@ internal partial class TestMethodInfo
                 Resource.GlobalTestInitializeWasCancelled,
                 Resource.GlobalTestInitializeTimedOut).ConfigureAwait(false);
 
+#if !WINDOWS_UWP
             if (result is not null)
             {
-#if !WINDOWS_UWP
                 MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(
                     MSTestTelemetryDataCollector.TestInitializeFixture,
                     result.Outcome);
-#endif
             }
+#endif
 
             return result;
         }
+#if !WINDOWS_UWP
         catch (Exception ex)
         {
-#if !WINDOWS_UWP
             MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(
                 MSTestTelemetryDataCollector.TestInitializeFixture,
                 ex is TestFailedException { Outcome: var outcome } ? outcome : UnitTestOutcome.Failed);
-#endif
             throw;
         }
+#endif
     }
 }
