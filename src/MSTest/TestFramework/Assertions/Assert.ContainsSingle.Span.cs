@@ -99,6 +99,7 @@ public sealed partial class Assert
     /// <returns>The item.</returns>
     public static T ContainsSingle<T>(ReadOnlySpan<T> collection, string? message = "", [CallerArgumentExpression(nameof(collection))] string collectionExpression = "")
     {
+        TelemetryCollector.TrackAssertionCall("Assert.ContainsSingle");
         if (collection.Length == 1)
         {
             return collection[0];

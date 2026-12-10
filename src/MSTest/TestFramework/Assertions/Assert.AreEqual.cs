@@ -222,6 +222,7 @@ public sealed partial class Assert
         structured.WithExpectedAndActual(expectedRendered, actualRendered);
         structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.AreEqual", expectedExpression, actualExpression, "<expected>", "<actual>"));
 
+        TelemetryCollector.SetCurrentAssertion("Assert.AreEqual");
         ReportAssertFailed(structured);
     }
 
