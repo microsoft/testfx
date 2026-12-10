@@ -532,52 +532,6 @@ stages:
             parameters:
               shardCount: ${{ parameters.WindowsAcceptanceShardCount }}
 
-        - job: WindowsCoverage
-          displayName: Windows coverage
-          artifacts:
-            publish:
-              logs: false
-              manifests: true
-          dependsOn:
-          - DetectChanges
-          - Windows
-          - WindowsAcceptance
-          condition: and(succeededOrFailed(), ne(dependencies.DetectChanges.outputs['detect.infrastructureOnly'], 'true'), ne(dependencies.DetectChanges.outputs['detect.xmlDocsOnly'], 'true'))
-          timeoutInMinutes: 60
-          pool:
-            name: NetCore-Public
-            demands: ImageOverride -equals windows.vs2026preview.scout.amd64.open
-          variables:
-            - template: /eng/pipelines/variables/test-env-vars.yml
-          strategy:
-            matrix:
-              Release:
-                _BuildConfig: Release
-          steps:
-          - pwsh: |
-              $ci = $true
-              . ./eng/common/tools.ps1
-              $null = InitializeDotNetCli -install:$true
-            displayName: Install .NET SDK
-
-          - task: DownloadBuildArtifacts@1
-            displayName: Download coverage files
-            inputs:
-              buildType: current
-              downloadType: specific
-              itemPattern: |
-                TestResults_Windows_Release_Attempt*/**/*.coverage
-                TestResults_Windows_AcceptanceShard*_Attempt*/**/*.coverage
-              downloadPath: '$(Build.ArtifactStagingDirectory)\coverage-inputs'
-
-          - pwsh: Write-Host "##vso[task.setvariable variable=PublishCoverageReport]true"
-            displayName: Enable coverage publishing
-
-          - template: /eng/pipelines/steps/publish-windows-coverage.yml
-            parameters:
-              coverageDirectory: '$(Build.ArtifactStagingDirectory)\coverage-inputs'
-              recurse: true
-
       - job: WindowsSamples
         dependsOn: DetectChanges
         condition: and(succeededOrFailed(), ne(dependencies.DetectChanges.outputs['detect.hasSamplesChanges'], 'false'))
@@ -640,3 +594,57 @@ stages:
               filePath: './eng/test-samples.ps1'
               arguments: '-Configuration $(_BuildConfig) -BinaryLogDirectory "$(Build.SourcesDirectory)\artifacts\log\$(_BuildConfig)"'
               failOnStderr: false
+
+  # Coverage merging runs no build, so it disables log publishing. Job-level 'artifacts' cannot override the
+  # jobs template parameter (the template forwards both and fails with "'artifacts' is already defined").
+  - ${{ if and(eq(parameters.SkipTests, False), gt(parameters.WindowsAcceptanceShardCount, 1)) }}:
+    - template: /eng/common/templates/jobs/jobs.yml
+      parameters:
+        enableMicrobuild: true
+        artifacts:
+          publish:
+            logs: false
+            manifests: true
+        enableTelemetry: true
+        jobs:
+        - job: WindowsCoverage
+          displayName: Windows coverage
+          dependsOn:
+          - DetectChanges
+          - Windows
+          - WindowsAcceptance
+          condition: and(succeededOrFailed(), ne(dependencies.DetectChanges.outputs['detect.infrastructureOnly'], 'true'), ne(dependencies.DetectChanges.outputs['detect.xmlDocsOnly'], 'true'))
+          timeoutInMinutes: 60
+          pool:
+            name: NetCore-Public
+            demands: ImageOverride -equals windows.vs2026preview.scout.amd64.open
+          variables:
+            - template: /eng/pipelines/variables/test-env-vars.yml
+          strategy:
+            matrix:
+              Release:
+                _BuildConfig: Release
+          steps:
+          - pwsh: |
+              $ci = $true
+              . ./eng/common/tools.ps1
+              $null = InitializeDotNetCli -install:$true
+            displayName: Install .NET SDK
+
+          - task: DownloadBuildArtifacts@1
+            displayName: Download coverage files
+            inputs:
+              buildType: current
+              downloadType: specific
+              itemPattern: |
+                TestResults_Windows_Release_Attempt*/**/*.coverage
+                TestResults_Windows_AcceptanceShard*_Attempt*/**/*.coverage
+              downloadPath: '$(Build.ArtifactStagingDirectory)\coverage-inputs'
+
+          - pwsh: Write-Host "##vso[task.setvariable variable=PublishCoverageReport]true"
+            displayName: Enable coverage publishing
+
+          - template: /eng/pipelines/steps/publish-windows-coverage.yml
+            parameters:
+              coverageDirectory: '$(Build.ArtifactStagingDirectory)\coverage-inputs'
+              recurse: true
