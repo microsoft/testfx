@@ -26,6 +26,8 @@ static Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.TestPartition.TryP
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.UnitTestDiscoverer.UnitTestDiscoverer(Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Interface.ITestSourceHandler! testSourceHandler, Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.TestPartition? partition, System.Action<Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel.UnitTestElement!>? unpartitionedTestObserver = null) -> void
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestExecutionManager.Partition.get -> Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.TestPartition?
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestExecutionManager.Partition.set -> void
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestExecutionManager.ProgressReporter.get -> System.Func<long, long, bool, System.Threading.Tasks.Task!>?
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestExecutionManager.ProgressReporter.set -> void
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestExecutionManager.ShowParallelizationBanner.get -> bool
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestExecutionManager.ShowParallelizationBanner.set -> void
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestMethodRunner.ReportExpectedDurationWarnings(Microsoft.VisualStudio.TestTools.UnitTesting.TestResult![]! results) -> void

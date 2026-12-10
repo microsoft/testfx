@@ -90,6 +90,7 @@ internal sealed class MSTestTestFramework : ITestFramework, IDataProducer, IDisp
     public Type[] DataTypesProduced { get; } =
     [
         typeof(TestNodeUpdateMessage),
+        typeof(TestProgressMessage),
         typeof(SessionFileArtifact),
     ];
 
@@ -226,6 +227,12 @@ internal sealed class MSTestTestFramework : ITestFramework, IDataProducer, IDisp
             {
                 TestClassInstanceFactory = TestClassInstanceFactory,
             };
+#pragma warning disable TPEXP // MSTest produces the experimental MTP progress message.
+            executionManager.ProgressReporter = (completedUnits, totalUnits, isPlanSealed) =>
+                context.MessageBus.PublishAsync(
+                    this,
+                    new TestProgressMessage(sessionUid, completedUnits, totalUnits, isPlanSealed));
+#pragma warning restore TPEXP
             await engine.RunFromSourcesAsync(
                     assemblyPaths,
                     runSettings.SettingsXml,

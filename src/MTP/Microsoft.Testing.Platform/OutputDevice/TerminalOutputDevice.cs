@@ -122,12 +122,15 @@ internal sealed partial class TerminalOutputDevice : IHotReloadPlatformOutputDev
         }
     }
 
+#pragma warning disable TPEXP // The terminal consumes the experimental test progress message internally.
     public Type[] DataTypesConsumed { get; } =
     [
         typeof(TestNodeUpdateMessage),
+        typeof(TestProgressMessage),
         typeof(SessionFileArtifact),
         typeof(FileArtifact),
     ];
+#pragma warning restore TPEXP
 
     /// <inheritdoc />
     public string Uid => nameof(TerminalOutputDevice);

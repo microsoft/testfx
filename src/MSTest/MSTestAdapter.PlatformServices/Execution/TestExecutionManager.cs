@@ -14,14 +14,20 @@ namespace Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution;
 /// Class responsible for execution of tests at assembly level and sending tests via framework handle.
 /// </summary>
 #pragma warning disable CA1852 // Seal internal types - This class is inherited in tests.
+#pragma warning disable CA1001 // Types that own disposable fields should be disposable - not important to dispose the SemaphoreSlim, we don't access AvailableWaitHandle.
 [StackTraceHidden]
 internal partial class TestExecutionManager
+#pragma warning restore CA1001 // Types that own disposable fields should be disposable
 {
     /// <summary>
     /// Dictionary for test run parameters.
     /// </summary>
     private readonly IDictionary<string, object> _sessionParameters;
     private readonly Func<Func<Task>, Task> _taskFactory;
+    private readonly SemaphoreSlim _progressReporterLock = new(1, 1);
+    private long _progressTotalUnits;
+    private long _progressCompletedUnits;
+    private int _lastReportedProgressPercentage = -1;
 
     /// <summary>
     /// Specifies whether the test run is canceled or not.
@@ -86,6 +92,8 @@ internal partial class TestExecutionManager
     private List<UnitTestElement>? _unpartitionedTests;
 
     internal TestPartition? Partition { get; set; }
+
+    internal Func<long, long, bool, Task>? ProgressReporter { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether the informational test parallelization banner is reported.
@@ -165,6 +173,14 @@ internal partial class TestExecutionManager
 
             // Clear discoverSinksTests so that it just stores test for one source at one point of time
             discoverySink.TestElements.Clear();
+        }
+
+        _progressTotalUnits = tests.Count;
+        _progressCompletedUnits = 0;
+        _lastReportedProgressPercentage = 0;
+        if (_progressTotalUnits > 0 && ProgressReporter is { } progressReporter)
+        {
+            await progressReporter(0, _progressTotalUnits, true).ConfigureAwait(false);
         }
 
         bool isDeploymentDone = Deploy(tests, deploymentContext, messageLogger);

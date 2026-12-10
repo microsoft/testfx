@@ -1,9 +1,11 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Microsoft.Testing.Platform.Extensions.Messages;
 using Microsoft.Testing.Platform.Helpers;
 using Microsoft.Testing.Platform.Hosts;
 using Microsoft.Testing.Platform.Services;
+using Microsoft.Testing.Platform.TestHost;
 
 namespace Microsoft.Testing.Platform.UnitTests.Hosts;
 
@@ -143,6 +145,100 @@ public sealed class ProgramStatusHostTests
 
         Assert.AreEqual(0, exitCode);
         Assert.AreEqual("idle\ndone", string.Join("\n", states));
+    }
+
+    [TestMethod]
+    public async Task ReportProgress_RequiresASealedPlanAndRemainsMonotonicBelowCompletion()
+    {
+        List<string> states = [];
+        using CTRLPlusCCancellationTokenSource cancellation = new();
+        TaskCompletionSource<int> hostCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using CallbackHost innerHost = new(() => hostCompletion.Task);
+        using ProgramStatusHost host = new(innerHost, states.Add, cancellation, () => false, isHotReloadEnabled: false, serviceProvider: new ServiceProvider());
+
+        Task<int> run = host.RunAsync();
+        try
+        {
+#pragma warning disable TPEXP // The status host consumes the experimental test progress message internally.
+            host.ReportProgress(new TestProgressMessage(new SessionUid("session"), 0, 2, isPlanSealed: false));
+            host.ReportProgress(new TestProgressMessage(new SessionUid("session"), 0, 0, isPlanSealed: true));
+            host.ReportProgress(new TestProgressMessage(new SessionUid("session"), 0, 2, isPlanSealed: true));
+            host.ReportProgress(new TestProgressMessage(new SessionUid("session"), 0, 2, isPlanSealed: true));
+            host.ReportProgress(new TestProgressMessage(new SessionUid("session"), 1, 2, isPlanSealed: true));
+            host.ReportProgress(new TestProgressMessage(new SessionUid("session"), 2, 2, isPlanSealed: true));
+            host.ReportProgress(new TestProgressMessage(new SessionUid("session"), 1, 2, isPlanSealed: true));
+#pragma warning restore TPEXP
+        }
+        finally
+        {
+            hostCompletion.TrySetResult(0);
+            await run.TimeoutAfterAsync(CleanupLimit);
+        }
+
+#pragma warning disable TPEXP // The status host consumes the experimental test progress message internally.
+        host.ReportProgress(new TestProgressMessage(new SessionUid("session"), 2, 2, isPlanSealed: true));
+#pragma warning restore TPEXP
+
+        Assert.AreEqual(
+            "working\nworking:progress=0\nworking:progress=50\nworking:progress=99\ndone",
+            string.Join("\n", states));
+    }
+
+    [TestMethod]
+    public async Task ReportProgress_RestartsForEachHotReloadSession()
+    {
+        List<string> states = [];
+        using CTRLPlusCCancellationTokenSource cancellation = new();
+        TaskCompletionSource<int> hostCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using CallbackHost innerHost = new(() => hostCompletion.Task);
+        using ProgramStatusHost host = new(innerHost, states.Add, cancellation, () => false, isHotReloadEnabled: true, serviceProvider: new ServiceProvider());
+
+        Task<int> run = host.RunAsync();
+        try
+        {
+#pragma warning disable TPEXP // The status host consumes the experimental test progress message internally.
+            host.ReportIntermediateStatus("working");
+            host.ReportProgress(new TestProgressMessage(new SessionUid("session"), 0, 2, isPlanSealed: true));
+            host.ReportProgress(new TestProgressMessage(new SessionUid("session"), 2, 2, isPlanSealed: true));
+            host.ReportIntermediateStatus("idle");
+            host.ReportIntermediateStatus("working");
+            host.ReportProgress(new TestProgressMessage(new SessionUid("session"), 0, 2, isPlanSealed: true));
+            host.ReportProgress(new TestProgressMessage(new SessionUid("session"), 1, 2, isPlanSealed: true));
+#pragma warning restore TPEXP
+        }
+        finally
+        {
+            hostCompletion.TrySetResult(0);
+            await run.TimeoutAfterAsync(CleanupLimit);
+        }
+
+        Assert.AreEqual(
+            """
+            idle
+            working
+            working:progress=0
+            working:progress=99
+            idle
+            working
+            working:progress=0
+            working:progress=50
+            done
+            """.TrimEnd().Replace("\r\n", "\n"),
+            string.Join("\n", states).Replace("\r\n", "\n"));
+    }
+
+    [TestMethod]
+    [DataRow(-1L, 0L, "completedUnits")]
+    [DataRow(0L, -1L, "totalUnits")]
+    [DataRow(2L, 1L, "completedUnits")]
+    public void TestProgressMessage_RejectsInvalidUnitCounts(long completedUnits, long totalUnits, string parameterName)
+    {
+#pragma warning disable TPEXP // Validate the experimental progress message contract.
+        ArgumentOutOfRangeException actual = Assert.ThrowsExactly<ArgumentOutOfRangeException>(
+            () => new TestProgressMessage(new SessionUid("session"), completedUnits, totalUnits, isPlanSealed: true));
+#pragma warning restore TPEXP
+
+        Assert.AreEqual(parameterName, actual.ParamName);
     }
 
     [TestMethod]

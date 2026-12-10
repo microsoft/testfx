@@ -162,6 +162,17 @@ internal sealed partial class TerminalOutputDevice
 
         switch (value)
         {
+#pragma warning disable TPEXP // The terminal consumes the experimental test progress message internally.
+            case TestProgressMessage progressMessage:
+                if (TestHostControllerProgressReporter is { } progressReporter)
+                {
+                    return progressReporter(progressMessage, cancellationToken);
+                }
+
+                ProgramStatusProgressReporter?.Invoke(progressMessage);
+                break;
+#pragma warning restore TPEXP
+
             case TestNodeUpdateMessage testNodeStateChanged:
 
                 // Single-pass collection: replaces 3 × SingleOrDefault<T>() + 1 × OfType<T>() (4 O(n) traversals + 1 heap alloc)
