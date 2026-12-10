@@ -5,7 +5,6 @@
   "src/MTP/Microsoft.Testing.Platform": 23,
   "src/MSTest/MSTest.Analyzers": 54,
   "src/MSTest/MSTest.Analyzers.CodeFixes": 2,
-  "src/MSTest/MSTest.TestAdapter": 12,
   "src/MSTest/MSTestAdapter.PlatformServices": 4,
   "src/MSTest/TestFramework": 1
 }

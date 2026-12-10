@@ -36,9 +36,14 @@ namespace Microsoft.VisualStudio.TestTools.UnitTesting;
 [StackTraceHidden]
 internal sealed class MSTestTestFramework : ITestFramework, IDataProducer, IDisposable
 {
+#pragma warning disable IDE0028 // ConditionalWeakTable does not support collection expressions for the net462 target.
+    private static readonly ConditionalWeakTable<MSTestExtension, RunSettingsWarningState> RunSettingsWarningStates = new();
+#pragma warning restore IDE0028
+
     private readonly MSTestExtension _extension;
     private readonly Func<IEnumerable<Assembly>> _getTestAssemblies;
     private readonly IServiceProvider _serviceProvider;
+    private readonly RunSettingsWarningState _runSettingsWarningState;
     private readonly ITrxReportCapability? _trxReportCapability;
     private readonly PlatformServicesConfigurationAdapter _configuration;
     private readonly ILoggerFactory _loggerFactory;
@@ -48,7 +53,6 @@ internal sealed class MSTestTestFramework : ITestFramework, IDataProducer, IDisp
     private int _nextResultFileStagingDirectory;
     private int _resultFilesStagingDirectoryCreated;
     private int _hasDurableResultFiles;
-    private int _runSettingsWarningReported;
     private bool? _isTrxEnabled;
     private bool _isDisposed;
     private SessionUid? _sessionUid;
@@ -57,6 +61,7 @@ internal sealed class MSTestTestFramework : ITestFramework, IDataProducer, IDisp
         IServiceProvider serviceProvider, ITestFrameworkCapabilities capabilities)
     {
         _extension = extension;
+        _runSettingsWarningState = RunSettingsWarningStates.GetValue(extension, static _ => new());
         _getTestAssemblies = getTestAssemblies;
         _serviceProvider = serviceProvider;
         _trxReportCapability = capabilities.GetCapability<ITrxReportCapability>();
@@ -294,7 +299,7 @@ internal sealed class MSTestTestFramework : ITestFramework, IDataProducer, IDisp
             handle);
 
         if (_serviceProvider.GetCommandLineOptions().TryGetOptionArgumentList(MSTestRunSettingsCommandLineOptionsProvider.RunSettingsOptionName, out _)
-            && Interlocked.Exchange(ref _runSettingsWarningReported, 1) == 0)
+            && _runSettingsWarningState.TryReport())
         {
             handle.SendMessage(TestMessageLevel.Warning, PlatformAdapterResources.RunSettingsMigrationWarning);
         }
@@ -318,6 +323,13 @@ internal sealed class MSTestTestFramework : ITestFramework, IDataProducer, IDisp
             ?? throw new InvalidOperationException($"Cannot determine the name of assembly '{assembly}'.");
 
         return name + ".dll";
+    }
+
+    private sealed class RunSettingsWarningState
+    {
+        private int _reported;
+
+        public bool TryReport() => Interlocked.Exchange(ref _reported, 1) == 0;
     }
 
     private Func<string, IDictionary<string, object>, Task>? CreateTelemetrySender()

@@ -36,6 +36,7 @@ public class ParameterizedTestTests : AcceptanceTestBase<ParameterizedTestTests.
         TestHostResult testHostResult = await testHost.ExecuteAsync("--settings AppDomainEnabled.runsettings --filter ClassName=TestDataRowTests --list-tests", cancellationToken: TestContext.CancellationToken);
         testHostResult.AssertOutputMatchesRegexLines("""
             MSTest *
+            MSTest on Microsoft\.Testing\.Platform recommends testconfig\.json instead of \.runsettings\. Existing \.runsettings files remain supported\. See https://learn\.microsoft\.com/dotnet/core/testing/unit-testing-mstest-configure\.
               TestDataRowSingleParameterFolded
               TestDataRowSingleParameterUnfolded \("TestDataRowSingleParameterUnfolded - Only setting value"\)
               TestDataRowSingleParameterUnfolded \("TestDataRowSingleParameterUnfolded - Ignoring"\)
