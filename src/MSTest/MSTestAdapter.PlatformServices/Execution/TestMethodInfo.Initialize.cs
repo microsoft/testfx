@@ -170,7 +170,9 @@ internal partial class TestMethodInfo
         }
         catch (Exception ex)
         {
-#if !WINDOWS_UWP
+#if WINDOWS_UWP
+            _ = ex;
+#else
             MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(
                 MSTestTelemetryDataCollector.TestInitializeFixture,
                 ex is TestFailedException { Outcome: var outcome } ? outcome : UnitTestOutcome.Failed);
