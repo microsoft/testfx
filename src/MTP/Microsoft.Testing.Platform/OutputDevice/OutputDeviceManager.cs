@@ -1,6 +1,7 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Microsoft.Testing.Platform.Configurations;
 using Microsoft.Testing.Platform.Logging;
 #if !NET7_0_OR_GREATER
 using Microsoft.Testing.Platform.Resources;
@@ -80,7 +81,8 @@ internal sealed class PlatformOutputDeviceManager
                 serviceProvider.GetEnvironment(),
                 serviceProvider.GetPlatformInformation(),
                 serviceProvider.GetCommandLineOptions(),
-                serviceProvider.GetRequiredService<IStopPoliciesService>());
+                serviceProvider.GetRequiredService<IStopPoliciesService>(),
+                serviceProvider.GetService<IConfiguration>());
 #else
             throw new PlatformNotSupportedException(PlatformResources.BrowserPlatformNotSupportedOnOlderFrameworks);
 #endif
@@ -95,7 +97,8 @@ internal sealed class PlatformOutputDeviceManager
                 serviceProvider.GetRuntimeFeature(),
                 serviceProvider.GetEnvironment(),
                 serviceProvider.GetPlatformInformation(),
-                serviceProvider.GetRequiredService<IStopPoliciesService>());
+                serviceProvider.GetRequiredService<IStopPoliciesService>(),
+                serviceProvider.GetService<IConfiguration>());
         }
 
         // Default to terminal output device for other platforms.
@@ -117,6 +120,7 @@ internal sealed class PlatformOutputDeviceManager
         {
             // The result is registered after the output device and may fail after initialization.
             TestSessionFailureProvider = () => serviceProvider.GetService<ITestApplicationProcessExitCode>()?.HasTestAdapterTestSessionFailure == true,
+            Configuration = serviceProvider.GetService<IConfiguration>(),
         };
     }
 }

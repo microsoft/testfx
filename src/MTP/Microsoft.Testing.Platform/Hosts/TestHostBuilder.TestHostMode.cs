@@ -7,6 +7,9 @@ using Microsoft.Testing.Platform.Extensions.InvocationLifetime;
 using Microsoft.Testing.Platform.Extensions.TestHost;
 using Microsoft.Testing.Platform.Helpers;
 using Microsoft.Testing.Platform.IPC;
+using Microsoft.Testing.Platform.IPC.Models;
+using Microsoft.Testing.Platform.Messages;
+using Microsoft.Testing.Platform.OutputDevice;
 using Microsoft.Testing.Platform.Requests;
 using Microsoft.Testing.Platform.ServerMode;
 using Microsoft.Testing.Platform.Services;
@@ -50,6 +53,35 @@ internal sealed partial class TestHostBuilder
                 context.Configuration,
                 context.SystemEnvironment).ConfigureAwait(false);
 #pragma warning restore CA1416 // Preserve existing browser behavior while splitting the method.
+
+#pragma warning disable TPEXP // The test host relays the experimental progress snapshot internally.
+            if (testControllerConnection is not null
+                && !OperatingSystem.IsBrowser()
+                && !OperatingSystem.IsWasi()
+                && context.ProxyOutputDevice.OriginalOutputDevice is TerminalOutputDevice terminalOutputDevice
+                && context.SystemEnvironment.GetEnvironmentVariable(
+                    $"{EnvironmentVariableConstants.TESTINGPLATFORM_TESTHOSTCONTROLLER_PROGRESSRELAY}_{context.TestHostControllerInfo.GetTestHostControllerPID()}") == "1")
+            {
+                terminalOutputDevice.TestHostControllerProgressReporter = async (progress, token) =>
+                {
+                    if (OperatingSystem.IsBrowser() || OperatingSystem.IsWasi())
+                    {
+                        throw new PlatformNotSupportedException("Test host controller progress relay is not supported on WebAssembly targets.");
+                    }
+
+                    token.ThrowIfCancellationRequested();
+                    // Interrupting an in-flight reply invalidates the shared pipe needed for completion.
+                    using CancellationTokenSource progressCancellationTokenSource = new(ShutdownTimeouts.DefaultControllerFinalization);
+                    await testControllerConnection.RequestReplyAsync<TestHostControllerProgressRequest, VoidResponse>(
+                        new TestHostControllerProgressRequest(
+                            progress.SessionUid,
+                            progress.CompletedUnits,
+                            progress.TotalUnits,
+                            progress.IsPlanSealed),
+                        progressCancellationTokenSource.Token).ConfigureAwait(false);
+                };
+            }
+#pragma warning restore TPEXP
 
 #pragma warning disable CS0618 // Type or member is obsolete
             ITestHostApplicationLifetime[] testApplicationLifecycleCallback =

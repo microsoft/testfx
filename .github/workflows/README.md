@@ -74,6 +74,13 @@ The [automatic test reviewer](./test-reviewer-on-pr.agent.md) and
 [the curated manifest](../../.copilot/curate/manifest.yml), without a local
 grading-weight fork.
 
+The shared prompt pins the agent model to `claude-sonnet-5.5` unless
+`GH_AW_MODEL_AGENT_COPILOT` or `GH_AW_DEFAULT_MODEL_COPILOT` overrides it.
+gh-aw v1.4.5 otherwise routes the reviewer by cost. Routed runs submitted
+partial reviews, ended while waiting on background tasks, or stopped without a
+terminal safe output ([#12786](https://github.com/microsoft/testfx/issues/12786)).
+Re-evaluate the pin against failure rate before switching back to `router`.
+
 The primary per-test result is `Pass`, `Failed`, or `Uncertain`; a valid empty
 scope is `Not applicable`. Quality bands are secondary: a focused `B / Pass`
 needs no invented improvement, while `A / Failed` still requires a concrete
@@ -1077,7 +1084,7 @@ fixtures, not live model output or safe-output publication.
 | [`markdown-linter.md`](./markdown-linter.md) | Schedule + manual | Runs Markdown quality checks using markdownlint-cli2 and opens issues for violations. |
 | [`link-checker.md`](./link-checker.md) | Daily | Daily automated link checker that finds and fixes broken links in documentation files. |
 | [`glossary-maintainer.md`](./glossary-maintainer.md) | Schedule + manual | Maintains and updates the documentation glossary based on codebase changes. |
-| [`mutation-test-improver.md`](./mutation-test-improver.md) | Mutation testing workflow completion + manual | Tracks the weekly ServerMode Stryker.NET result in a monthly report issue and may open focused draft PRs for verified test gaps. |
+| [`mutation-test-improver.md`](./mutation-test-improver.md) | Mutation testing workflow completion + manual | Tracks the weekly ServerMode Stryker.NET result in a monthly report issue and may open focused draft PRs for verified test gaps. All-module results are rolled up separately, without AI, by the `monthly-report` job of `mutation-testing.yml` into a `[mutation-testing] Monthly Report YYYY-MM` issue. |
 
 #### Issue & PR housekeeping
 

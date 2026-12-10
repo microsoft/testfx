@@ -8,13 +8,20 @@ Microsoft.Testing.Platform.Hosts.ProgramStatusHost.ProgramStatusHost(Microsoft.T
 Microsoft.Testing.Platform.Hosts.ProgramStatusHost.ProgramStatusHost(Microsoft.Testing.Platform.Hosts.IHost! innerHost, System.Action<string!>! reportStatus, Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource! cancellationSource, System.Func<bool>! wasUserCancellationRequested, bool isHotReloadEnabled, System.IServiceProvider! serviceProvider, System.Action? statusLockContentionObserver) -> void
 Microsoft.Testing.Platform.Hosts.ProgramStatusHost.Dispose() -> void
 Microsoft.Testing.Platform.Hosts.ProgramStatusHost.ReportIntermediateStatus(string! state) -> void
+Microsoft.Testing.Platform.Hosts.ProgramStatusHost.ReportProgress(Microsoft.Testing.Platform.Extensions.Messages.TestProgressMessage! progress) -> void
 Microsoft.Testing.Platform.Hosts.ProgramStatusHost.ServiceProvider.get -> System.IServiceProvider!
 Microsoft.Testing.Platform.Hosts.ProgramStatusHost.RunAsync() -> System.Threading.Tasks.Task<int>!
 Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.CanReportProgramStatus.get -> bool
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.CanRelayProgramStatusProgress.get -> bool
 Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.HotReloadProgramStatusReporter.get -> System.Action<string!>?
 Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.HotReloadProgramStatusReporter.set -> void
 Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.OwnsProgramStatus.get -> bool
 Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.OwnsProgramStatus.set -> void
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.ProgramStatusProgressReporter.get -> System.Action<Microsoft.Testing.Platform.Extensions.Messages.TestProgressMessage!>?
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.ProgramStatusProgressReporter.set -> void
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.ReportProgramProgress(Microsoft.Testing.Platform.Extensions.Messages.TestProgressMessage! progressMessage) -> void
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.TestHostControllerProgressReporter.get -> System.Func<Microsoft.Testing.Platform.Extensions.Messages.TestProgressMessage!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>?
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.TestHostControllerProgressReporter.set -> void
 Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.WriteProgramStatus(string! state) -> void
 Microsoft.Testing.Platform.OutputDevice.Terminal.TerminalTestReporter.WriteProgramStatusSequence(string! sequence) -> void
 Microsoft.Testing.Platform.OutputDevice.Terminal.TestProgressStateAwareTerminal.WriteProgramStatusSequence(string! sequence) -> void
@@ -392,3 +399,12 @@ static Microsoft.Testing.Platform.Telemetry.ServerTelemetry.IsKnownClient(string
 Microsoft.Testing.Platform.Telemetry.ServerTelemetry.Dispose() -> void
 Microsoft.Testing.Platform.Hosts.ServerTestHost.Client.get -> Microsoft.Testing.Platform.TestHost.ClientInfo?
 static Microsoft.Testing.Platform.CommandLine.PlatformCommandLineProvider.IsJsonRpcServer(Microsoft.Testing.Platform.CommandLine.ICommandLineOptions! commandLineOptions) -> bool
+*REMOVED*Microsoft.Testing.Platform.OutputDevice.WasiOutputDevice.WasiOutputDevice(Microsoft.Testing.Platform.Helpers.IConsole! console, Microsoft.Testing.Platform.Services.ITestApplicationModuleInfo! testApplicationModuleInfo, Microsoft.Testing.Platform.Helpers.IAsyncMonitor! asyncMonitor, Microsoft.Testing.Platform.Helpers.IRuntimeFeature! runtimeFeature, Microsoft.Testing.Platform.Helpers.IEnvironment! environment, Microsoft.Testing.Platform.Services.IPlatformInformation! platformInformation, Microsoft.Testing.Platform.Services.IStopPoliciesService! policiesService) -> void
+Microsoft.Testing.Platform.OutputDevice.WasiOutputDevice.WasiOutputDevice(Microsoft.Testing.Platform.Helpers.IConsole! console, Microsoft.Testing.Platform.Services.ITestApplicationModuleInfo! testApplicationModuleInfo, Microsoft.Testing.Platform.Helpers.IAsyncMonitor! asyncMonitor, Microsoft.Testing.Platform.Helpers.IRuntimeFeature! runtimeFeature, Microsoft.Testing.Platform.Helpers.IEnvironment! environment, Microsoft.Testing.Platform.Services.IPlatformInformation! platformInformation, Microsoft.Testing.Platform.Services.IStopPoliciesService! policiesService, Microsoft.Testing.Platform.Configurations.IConfiguration? configuration) -> void
+*REMOVED*Microsoft.Testing.Platform.OutputDevice.SimplifiedConsoleOutputDeviceBase.SimplifiedConsoleOutputDeviceBase(Microsoft.Testing.Platform.Helpers.IConsole! console, Microsoft.Testing.Platform.Services.ITestApplicationModuleInfo! testApplicationModuleInfo, Microsoft.Testing.Platform.Helpers.IAsyncMonitor! asyncMonitor, Microsoft.Testing.Platform.Helpers.IRuntimeFeature! runtimeFeature, Microsoft.Testing.Platform.Helpers.IEnvironment! environment, Microsoft.Testing.Platform.Services.IPlatformInformation! platformInformation, Microsoft.Testing.Platform.Services.IStopPoliciesService! policiesService) -> void
+Microsoft.Testing.Platform.OutputDevice.SimplifiedConsoleOutputDeviceBase.SimplifiedConsoleOutputDeviceBase(Microsoft.Testing.Platform.Helpers.IConsole! console, Microsoft.Testing.Platform.Services.ITestApplicationModuleInfo! testApplicationModuleInfo, Microsoft.Testing.Platform.Helpers.IAsyncMonitor! asyncMonitor, Microsoft.Testing.Platform.Helpers.IRuntimeFeature! runtimeFeature, Microsoft.Testing.Platform.Helpers.IEnvironment! environment, Microsoft.Testing.Platform.Services.IPlatformInformation! platformInformation, Microsoft.Testing.Platform.Services.IStopPoliciesService! policiesService, Microsoft.Testing.Platform.Configurations.IConfiguration? configuration) -> void
+const Microsoft.Testing.Platform.Configurations.PlatformConfigurationConstants.PlatformSlowTestThresholdSeconds = "platformOptions:slowTestThresholdSeconds" -> string!
+const Microsoft.Testing.Platform.OutputDevice.ProgressReportingConfiguration.DefaultSlowTestThresholdSeconds = 60 -> int
+static Microsoft.Testing.Platform.OutputDevice.ProgressReportingConfiguration.GetSlowTestThreshold(Microsoft.Testing.Platform.Helpers.IEnvironment! environment, Microsoft.Testing.Platform.Configurations.IConfiguration? configuration) -> System.TimeSpan
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.Configuration.get -> Microsoft.Testing.Platform.Configurations.IConfiguration?
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.Configuration.init -> void
