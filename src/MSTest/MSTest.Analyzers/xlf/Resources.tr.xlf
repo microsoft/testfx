@@ -1263,17 +1263,17 @@ Bu metotları bildiren türün ayrıca aşağıdaki kurallara uyması gerekir:
       </trans-unit>
       <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenDescription">
         <source>When a test times out, MSTest signals 'TestContext.CancellationToken'. With cooperative cancellation, MSTest waits for the test to stop; otherwise, the abandoned test keeps running in the background. A test that never observes that token, for example by passing it to cancellable calls or checking it in loops, cannot stop when its timeout expires.</source>
-        <target state="new">When a test times out, MSTest signals 'TestContext.CancellationToken'. With cooperative cancellation, MSTest waits for the test to stop; otherwise, the abandoned test keeps running in the background. A test that never observes that token, for example by passing it to cancellable calls or checking it in loops, cannot stop when its timeout expires.</target>
+        <target state="translated">Bir test zaman aşımına uğradığında MSTest, 'TestContext.CancellationToken' sinyalini gönderir. İş birliğine yönelik iptal kullanıldığında MSTest testin durmasını bekler; aksi takdirde terk edilen test arka planda çalışmaya devam eder. İptal edilebilir çağrılara bu belirteci geçirmek veya döngülerde kontrol etmek gibi yollarla belirteci hiç gözlemlemeyen bir test, zaman aşımı süresi dolduğunda duramaz.</target>
         <note>{Locked="TestContext.CancellationToken"}</note>
       </trans-unit>
       <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenMessageFormat">
         <source>Test method '{0}' has a timeout but never observes the test cancellation token</source>
-        <target state="new">Test method '{0}' has a timeout but never observes the test cancellation token</target>
+        <target state="translated">Test yöntemi '{0}' için zaman aşımı belirtilmiş ancak test iptal belirtecini izlemiyor</target>
         <note>{0} is the test method name.</note>
       </trans-unit>
       <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenTitle">
         <source>Tests with a timeout should observe the cancellation token</source>
-        <target state="new">Tests with a timeout should observe the cancellation token</target>
+        <target state="translated">Zaman aşımı olan testler iptal belirtecini izlemelidir</target>
         <note />
       </trans-unit>
       <trans-unit id="UndeclaredProcessGlobalStateMutationDescription">
