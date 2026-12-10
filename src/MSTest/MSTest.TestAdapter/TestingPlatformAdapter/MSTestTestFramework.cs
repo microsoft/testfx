@@ -18,6 +18,7 @@ using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Resources;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.TestingPlatformAdapter;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices;
+using Microsoft.VisualStudio.TestPlatform.ObjectModel.Logging;
 
 using CreateTestSessionContext = Microsoft.Testing.Platform.Extensions.TestFramework.CreateTestSessionContext;
 
@@ -47,6 +48,7 @@ internal sealed class MSTestTestFramework : ITestFramework, IDataProducer, IDisp
     private int _nextResultFileStagingDirectory;
     private int _resultFilesStagingDirectoryCreated;
     private int _hasDurableResultFiles;
+    private int _runSettingsWarningReported;
     private bool? _isTrxEnabled;
     private bool _isDisposed;
     private SessionUid? _sessionUid;
@@ -276,12 +278,22 @@ internal sealed class MSTestTestFramework : ITestFramework, IDataProducer, IDisp
     }
 
     private MSTestRunSettings CreateRunSettings(MSTestFrameworkHandle handle)
-        => new(
+    {
+        var runSettings = new MSTestRunSettings(
             _serviceProvider.GetCommandLineOptions(),
             _serviceProvider.GetFileSystem(),
             _serviceProvider.GetConfiguration(),
             _serviceProvider.GetClientInfo(),
             handle);
+
+        if (_serviceProvider.GetCommandLineOptions().TryGetOptionArgumentList(MSTestRunSettingsCommandLineOptionsProvider.RunSettingsOptionName, out _)
+            && Interlocked.Exchange(ref _runSettingsWarningReported, 1) == 0)
+        {
+            handle.SendMessage(TestMessageLevel.Warning, PlatformAdapterResources.RunSettingsMigrationWarning);
+        }
+
+        return runSettings;
+    }
 
     private string[] GetAssemblyPaths()
         => [.. _getTestAssemblies().Select(GetAssemblyPath)];
