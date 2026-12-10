@@ -244,6 +244,7 @@ def native_mstest_packages():
             "@paket.source//azure.monitor.opentelemetry.exporter",
             "@paket.source//microsoft.applicationinsights",
             "@paket.source//system.diagnostics.diagnosticsource",
+            "@paket.source//system.text.json",
         ],
     )
     msbuild_project = "src/MTP/Microsoft.Testing.Platform.MSBuild"

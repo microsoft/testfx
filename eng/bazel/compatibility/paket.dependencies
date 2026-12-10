@@ -24,6 +24,7 @@ group compatibility_mstest
     nuget Microsoft.TestPlatform.Filter.Source = 18.10.1
     nuget System.Diagnostics.DiagnosticSource = 10.0.10
     nuget System.Memory = 4.6.3
+    nuget System.Text.Json = 10.0.16
     nuget System.Threading.Tasks.Extensions = 4.6.3
 
 group compatibility_hosting

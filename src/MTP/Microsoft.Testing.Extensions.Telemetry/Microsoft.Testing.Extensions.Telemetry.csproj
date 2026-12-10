@@ -57,6 +57,8 @@ $(CommonProductDescription)]]></PackageDescription>
     <!-- Microsoft.ApplicationInsights already has a dependency on DiagnosticSource. But we want to update the dependency to 6.0.0 instead of 5.0.0 -->
     <!-- This is because System.Diagnostics.DiagnosticSource is marked as not maintained -->
     <PackageReference Include="System.Diagnostics.DiagnosticSource" />
+    <!-- Keep the exporter's transitive JSON dependency aligned with the repository runtime packages. -->
+    <PackageReference Include="System.Text.Json" />
   </ItemGroup>
 
   <ItemGroup>

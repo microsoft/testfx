@@ -31,7 +31,7 @@ group source
     nuget Microsoft.Extensions.Hosting.Abstractions == 10.0.13
     nuget Microsoft.Extensions.Logging == 10.0.13
     nuget Microsoft.Extensions.FileSystemGlobbing == 9.0.4
-    nuget System.Text.Json == 10.0.12
+    nuget System.Text.Json == 10.0.16
     nuget OpenTelemetry == 1.19.1
     nuget OpenTelemetry.Exporter.OpenTelemetryProtocol == 1.19.1
     nuget Microsoft.Extensions.AI == 9.10.0

@@ -235,5 +235,6 @@ def platform_libraries():
             "microsoft.extensions.logging",
             "opentelemetry",
             "system.diagnostics.diagnosticsource",
+            "system.text.json",
         ], compatibility_group = "compatibility_mstest"),
     )
