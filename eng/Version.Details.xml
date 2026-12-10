@@ -13,13 +13,13 @@
       <Uri>https://github.com/dotnet/arcade</Uri>
       <Sha>0084d8af0b95aeab3f796c0869157ef2371ee947</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.Testing.Extensions.CodeCoverage" Version="18.14.0-preview.26608.4">
+    <Dependency Name="Microsoft.Testing.Extensions.CodeCoverage" Version="18.14.0-preview.26609.4">
       <Uri>https://dev.azure.com/devdiv/DevDiv/_git/vs-code-coverage</Uri>
-      <Sha>2cb648197d37509004bff9ddf2e514282184c289</Sha>
+      <Sha>e803fbb179da6623331e39613b02d323a06bc956</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.Testing.Extensions.AffectedTests" Version="18.14.0-preview.26608.4">
+    <Dependency Name="Microsoft.Testing.Extensions.AffectedTests" Version="18.14.0-preview.26609.4">
       <Uri>https://dev.azure.com/devdiv/DevDiv/_git/vs-code-coverage</Uri>
-      <Sha>2cb648197d37509004bff9ddf2e514282184c289</Sha>
+      <Sha>e803fbb179da6623331e39613b02d323a06bc956</Sha>
     </Dependency>
     <Dependency Name="MSTest" Version="5.0.0-preview.26607.20">
       <Uri>https://github.com/microsoft/testfx</Uri>
