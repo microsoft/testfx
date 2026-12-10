@@ -142,14 +142,16 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         await harness.CloseAsync();
     }
 
-    public async Task RunWithNoSelectedTestsDoesNotPublishProgress()
+    public async Task RunWithNoSelectedTestsPublishesSealedEmptyPlan()
     {
         using var harness = new NativeHarness();
         await harness.OpenAsync();
 
         await harness.RunAsync(harness.Filter("NoSuchMethod"));
 
-        harness.Messages.OfType<TestProgressMessage>().Should().BeEmpty();
+        harness.Messages.OfType<TestProgressMessage>()
+            .Select(progress => (progress.SessionUid, progress.CompletedUnits, progress.TotalUnits, progress.IsPlanSealed))
+            .Should().Equal((harness.Session, 0L, 0L, true));
         harness.Messages.OfType<TestNodeUpdateMessage>().Should().BeEmpty();
         harness.Notifier.Verify(value => value.Complete(), Times.Once);
         await harness.CloseAsync();

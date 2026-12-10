@@ -37,6 +37,7 @@ internal static class FakeDotnetTestSdk
         string? toolName = null,
         string? coverageSummaryVersion = null,
         string? testInProgressSupport = null,
+        string? testProgressSupport = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(testHost);
@@ -110,7 +111,7 @@ internal static class FakeDotnetTestSdk
                 receivedHandshake = DotnetTestPipeProtocol.DecodeHandshakeBody(frame.Body);
                 string selected = SelectHighestMutuallySupportedVersion(receivedHandshake, supportedProtocolVersions);
                 negotiatedVersion = selected;
-                sentHandshakeReply = BuildSdkHandshakeReply(selected, isIde, controlOsPipeName, coverageSummaryVersion, testInProgressSupport);
+                sentHandshakeReply = BuildSdkHandshakeReply(selected, isIde, controlOsPipeName, coverageSummaryVersion, testInProgressSupport, testProgressSupport);
                 byte[] replyBody = DotnetTestPipeProtocol.EncodeHandshakeBody(sentHandshakeReply);
                 await DotnetTestPipeProtocol.WriteFrameAsync(stream, DotnetTestPipeProtocol.SerializerIds.HandshakeMessage, replyBody, cancellationToken).ConfigureAwait(false);
             }
@@ -218,7 +219,7 @@ internal static class FakeDotnetTestSdk
     }
 
     private static Dictionary<byte, string> BuildSdkHandshakeReply(
-        string selectedVersion, bool isIde, string? serverControlPipeName = null, string? coverageSummaryVersion = null, string? testInProgressSupport = null)
+        string selectedVersion, bool isIde, string? serverControlPipeName = null, string? coverageSummaryVersion = null, string? testInProgressSupport = null, string? testProgressSupport = null)
     {
         Dictionary<byte, string> properties = new(capacity: 6)
         {
@@ -247,6 +248,11 @@ internal static class FakeDotnetTestSdk
         if (testInProgressSupport is not null)
         {
             properties.Add(DotnetTestPipeProtocol.HandshakeProperties.TestInProgressSupported, testInProgressSupport);
+        }
+
+        if (testProgressSupport is not null)
+        {
+            properties.Add(DotnetTestPipeProtocol.HandshakeProperties.TestProgressSupported, testProgressSupport);
         }
 
         return properties;

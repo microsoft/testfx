@@ -130,6 +130,11 @@ internal static class HandshakeMessagePropertyNames
     // Protocol 1.5.0. Sent by the SDK in its handshake reply with "true" only when it accepted this process as the
     // coordinated invocation-lifetime owner. Absence means Phase 1 (per-application) hook semantics.
     internal const byte InvocationLifetimeCoordinationAccepted = 24;
+
+    // Sent only by the SDK in its handshake reply. "true" (bool.TryParse) means the SDK consumes TestProgressSnapshot
+    // messages. Missing, false or malformed values mean unsupported, so the host never sends the message. This is a
+    // capability independent of the base protocol version, which must still be compatible.
+    internal const byte TestProgressSupported = 25;
 }
 
 [Embedded]

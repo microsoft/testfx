@@ -539,8 +539,64 @@ public sealed class DotnetTestDataConsumerTests
             [new TestSessionEvent(SessionEventTypes.TestSessionStart, "actual-session", "execution"), new TestSessionEvent(SessionEventTypes.TestSessionEnd, "actual-session", "execution")],
             sent);
         Assert.IsTrue(await consumer.IsEnabledAsync());
-        Assert.AreSequenceEqual([typeof(TestNodeUpdateMessage), typeof(SessionFileArtifact), typeof(FileArtifact), typeof(TestCoverageMessage)], consumer.DataTypesConsumed);
+#pragma warning disable TPEXP // The consumer forwards the experimental progress snapshot.
+        Assert.AreSequenceEqual([typeof(TestNodeUpdateMessage), typeof(SessionFileArtifact), typeof(FileArtifact), typeof(TestCoverageMessage), typeof(TestProgressMessage)], consumer.DataTypesConsumed);
+#pragma warning restore TPEXP
     }
+
+#pragma warning disable TPEXP // The consumer forwards the experimental progress snapshot.
+    [TestMethod]
+    [DataRow(null, DisplayName = "ProgressCapabilityAbsent")]
+    [DataRow("false", DisplayName = "ProgressCapabilityFalse")]
+    public async Task ConsumeAsync_ProgressIsNotForwardedWithoutCapability(string? capability)
+    {
+        using DotnetTestConnectionTests.ConnectionFixture fixture = DotnetTestConnectionTests.CreateConnection(TestContext.CancellationToken);
+        Dictionary<byte, string> reply = new() { [HandshakeMessagePropertyNames.SupportedProtocolVersions] = "1.5.0" };
+        if (capability is not null)
+        {
+            reply[25] = capability;
+        }
+
+        fixture.Client.Respond(new HandshakeMessage(reply), TestContext.CancellationToken);
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost));
+        fixture.Client.Mock.Invocations.Clear();
+        var consumer = new DotnetTestDataConsumer(fixture.Connection, fixture.Environment.Object);
+
+        await consumer.ConsumeAsync(Mock.Of<IDataProducer>(), new TestProgressMessage(new SessionUid("session"), 0, 0, isPlanSealed: true), TestContext.CancellationToken);
+
+        Assert.IsEmpty(fixture.Client.Mock.Invocations);
+    }
+
+    [TestMethod]
+    public async Task SessionWithProgress_SendsSnapshotsBetweenSessionEventsInBusOrder()
+    {
+        using DotnetTestConnectionTests.ConnectionFixture fixture = DotnetTestConnectionTests.CreateConnection(TestContext.CancellationToken);
+        fixture.Client.Respond(
+            new HandshakeMessage(new() { [HandshakeMessagePropertyNames.SupportedProtocolVersions] = "1.5.0", [25] = "true" }),
+            TestContext.CancellationToken);
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost));
+        List<object> sent = [];
+        fixture.Client.RespondVoid<TestSessionEvent>(TestContext.CancellationToken, sent.Add);
+        fixture.Client.RespondVoid<TestResultMessages>(TestContext.CancellationToken, sent.Add);
+        fixture.Client.RespondVoid<TestProgressSnapshot>(TestContext.CancellationToken, sent.Add, anyToken: true);
+        var consumer = new DotnetTestDataConsumer(fixture.Connection, fixture.Environment.Object);
+        var context = new Mock<ITestSessionContext>();
+        context.SetupGet(value => value.SessionUid).Returns(new SessionUid("session"));
+
+        await consumer.OnTestSessionStartingAsync(context.Object);
+        await consumer.ConsumeAsync(Mock.Of<IDataProducer>(), new TestProgressMessage(new SessionUid("session"), 0, 1, isPlanSealed: true), TestContext.CancellationToken);
+        await consumer.ConsumeAsync(Mock.Of<IDataProducer>(), CreateUpdate(PassedTestNodeStateProperty.CachedInstance), TestContext.CancellationToken);
+        await consumer.ConsumeAsync(Mock.Of<IDataProducer>(), new TestProgressMessage(new SessionUid("session"), 1, 1, isPlanSealed: true), TestContext.CancellationToken);
+        await consumer.OnTestSessionFinishingAsync(context.Object);
+
+        Assert.HasCount(5, sent);
+        Assert.AreEqual(new TestSessionEvent(SessionEventTypes.TestSessionStart, "session", "execution"), sent[0]);
+        Assert.AreEqual(new TestProgressSnapshot("execution", DotnetTestConnection.InstanceId, "session", 0, 1, true), sent[1]);
+        Assert.AreEqual("uid", Assert.ContainsSingle(((TestResultMessages)sent[2]).SuccessfulTestMessages).Uid);
+        Assert.AreEqual(new TestProgressSnapshot("execution", DotnetTestConnection.InstanceId, "session", 1, 1, true), sent[3]);
+        Assert.AreEqual(new TestSessionEvent(SessionEventTypes.TestSessionEnd, "session", "execution"), sent[4]);
+    }
+#pragma warning restore TPEXP
 
     [TestMethod]
     public async Task ConsumeAsync_OutcomeLessUpdateAndUnrelatedDataDoNotSendRequests()

@@ -45,6 +45,7 @@ internal static class DotnetTestPipeProtocol
         public const int WaitForServerControlRequest = 13;
         public const int ServerControlMessage = 14;
         public const int CoverageSummaryMessages = 15;
+        public const int TestProgressSnapshot = 20;
     }
 
     public static class HandshakeProperties
@@ -74,6 +75,7 @@ internal static class DotnetTestPipeProtocol
         public const byte TargetFramework = 21;
         public const byte InvocationLifetimeHandlers = 23;
         public const byte InvocationLifetimeCoordinationAccepted = 24;
+        public const byte TestProgressSupported = 25;
     }
 
     public static class ServerControlKinds
@@ -285,8 +287,59 @@ internal static class DotnetTestPipeProtocol
     }
 
     /// <summary>
-    /// Decodes the body of a <see cref="SerializerIds.AzureDevOpsLogMessage"/> frame.
-    /// Format: <c>ushort fieldCount; (ushort fieldId, int fieldSize, payload)*fieldCount</c>
+    /// Decodes the body of a <see cref="SerializerIds.TestProgressSnapshot"/> frame: ExecutionId (1, string), InstanceId
+    /// (2, string), SessionUid (3, string), CompletedUnits (4, long), TotalUnits (5, long), IsPlanSealed (6, bool).
+    /// Absent fields stay <see langword="null"/> and unknown fields are skipped.
+    /// </summary>
+    public static ProgressSnapshot DecodeTestProgressSnapshotBody(byte[] body)
+    {
+        string? executionId = null;
+        string? instanceId = null;
+        string? sessionUid = null;
+        long? completedUnits = null;
+        long? totalUnits = null;
+        bool? isPlanSealed = null;
+
+        using MemoryStream stream = new(body, writable: false);
+        using BinaryReader reader = new(stream, Encoding.UTF8, leaveOpen: true);
+        ushort fieldCount = ReadUShort(stream);
+        for (int i = 0; i < fieldCount; i++)
+        {
+            ushort fieldId = ReadUShort(stream);
+            int fieldSize = ReadInt(stream);
+            switch (fieldId)
+            {
+                case 1:
+                    executionId = ReadFixedSizeString(stream, fieldSize);
+                    break;
+                case 2:
+                    instanceId = ReadFixedSizeString(stream, fieldSize);
+                    break;
+                case 3:
+                    sessionUid = ReadFixedSizeString(stream, fieldSize);
+                    break;
+                case 4 when fieldSize == sizeof(long):
+                    completedUnits = reader.ReadInt64();
+                    break;
+                case 5 when fieldSize == sizeof(long):
+                    totalUnits = reader.ReadInt64();
+                    break;
+                case 6 when fieldSize == sizeof(bool):
+                    isPlanSealed = reader.ReadBoolean();
+                    break;
+                default:
+                    stream.Seek(fieldSize, SeekOrigin.Current);
+                    break;
+            }
+        }
+
+        return new ProgressSnapshot(executionId, instanceId, sessionUid, completedUnits, totalUnits, isPlanSealed);
+    }
+
+    public sealed record ProgressSnapshot(string? ExecutionId, string? InstanceId, string? SessionUid, long? CompletedUnits, long? TotalUnits, bool? IsPlanSealed);
+
+    /// <summary>
+    /// Decodes the body of a <see cref="SerializerIds.AzureDevOpsLogMessage"/> frame.    /// Format: <c>ushort fieldCount; (ushort fieldId, int fieldSize, payload)*fieldCount</c>
     /// where every field is a length-prefixed UTF-8 string. Returns <c>null</c> for absent fields.
     /// </summary>
     public static (string? ExecutionId, string? InstanceId, string? LogText) DecodeAzureDevOpsLogMessageBody(byte[] body)

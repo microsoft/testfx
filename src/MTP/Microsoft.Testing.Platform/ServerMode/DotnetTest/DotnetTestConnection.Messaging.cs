@@ -5,6 +5,7 @@ using Microsoft.Testing.Platform.Helpers;
 using Microsoft.Testing.Platform.IPC;
 using Microsoft.Testing.Platform.IPC.Models;
 using Microsoft.Testing.Platform.IPC.Serializers;
+using Microsoft.Testing.Platform.Messages;
 
 namespace Microsoft.Testing.Platform;
 
@@ -32,6 +33,23 @@ internal sealed partial class DotnetTestConnection
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(
             _cancellationTokenSource.CancellationToken, cancellationToken);
         await transportClient.RequestReplyAsync<DisplayMessage, VoidResponse>(message, cancellation.Token).ConfigureAwait(false);
+    }
+
+    // Progress is advisory, so it is never started once the run is canceled. A started request is bounded by the
+    // transport-lifetime budget instead of the run token: interrupting an in-flight reply would invalidate the shared
+    // pipe that the session end, results and artifacts still need.
+    internal async Task SendTestProgressAsync(TestProgressSnapshot snapshot)
+    {
+        IClient transportClient = _transportClient
+            ?? throw new InvalidOperationException("The dotnet test transport client is not connected.");
+
+        if (!IsTestProgressSupported || _cancellationTokenSource.CancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        using CancellationTokenSource transportLifetime = new(ShutdownTimeouts.DefaultControllerFinalization);
+        await transportClient.RequestReplyAsync<TestProgressSnapshot, VoidResponse>(snapshot, transportLifetime.Token).ConfigureAwait(false);
     }
 
     public async Task SendMessageAsync(IRequest message)

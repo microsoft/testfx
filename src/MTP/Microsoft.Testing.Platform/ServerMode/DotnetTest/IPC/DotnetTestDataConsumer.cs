@@ -34,6 +34,9 @@ internal sealed partial class DotnetTestDataConsumer : IPushOnlyProtocolConsumer
         typeof(SessionFileArtifact),
         typeof(FileArtifact),
         typeof(TestCoverageMessage),
+#pragma warning disable TPEXP // The dotnet test consumer forwards the experimental progress snapshot.
+        typeof(TestProgressMessage),
+#pragma warning restore TPEXP
     ];
 
     public string Uid => nameof(DotnetTestDataConsumer);
@@ -223,6 +226,21 @@ internal sealed partial class DotnetTestDataConsumer : IPushOnlyProtocolConsumer
                             coverage.CoverableCount),
                     ])).ConfigureAwait(false);
                 break;
+
+#pragma warning disable TPEXP // The dotnet test consumer forwards the experimental progress snapshot.
+            case TestProgressMessage progress when _dotnetTestConnection.IsTestProgressSupported:
+                // Forwarded inline, in bus order: the bus already decouples the producer from this IPC, MSTest only
+                // publishes on whole-percent changes, and the platform drains the bus before OnTestSessionFinishingAsync,
+                // so every snapshot reaches the SDK after TestSessionStart and before TestSessionEnd.
+                await _dotnetTestConnection.SendTestProgressAsync(new TestProgressSnapshot(
+                    _executionId,
+                    DotnetTestConnection.InstanceId,
+                    progress.SessionUid.Value,
+                    progress.CompletedUnits,
+                    progress.TotalUnits,
+                    progress.IsPlanSealed)).ConfigureAwait(false);
+                break;
+#pragma warning restore TPEXP
         }
     }
 

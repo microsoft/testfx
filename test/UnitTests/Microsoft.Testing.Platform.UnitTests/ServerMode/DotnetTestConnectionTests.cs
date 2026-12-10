@@ -251,6 +251,101 @@ public sealed class DotnetTestConnectionTests
     }
 
     [TestMethod]
+    [DataRow("1.0.0", "true", true, DisplayName = "TestProgressAffirmative")]
+    [DataRow("1.5.0", "True", true, DisplayName = "TestProgressAffirmativeCaseInsensitive")]
+    [DataRow("1.0.0", null, false, DisplayName = "TestProgressAbsent")]
+    [DataRow("1.0.0", "false", false, DisplayName = "TestProgressFalse")]
+    [DataRow("1.0.0", "1", false, DisplayName = "TestProgressMalformed")]
+    [DataRow("2.0.0", "true", false, DisplayName = "TestProgressIncompatibleBase")]
+    public async Task SendTestProgressAsync_RequiresCompatibleBaseAndAffirmativeCapability(string version, string? capability, bool supported)
+    {
+        using ConnectionFixture fixture = CreateConnection(TestContext.CancellationToken);
+        HandshakeMessage? sentHandshake = null;
+        Dictionary<byte, string> reply = new() { [HandshakeMessagePropertyNames.SupportedProtocolVersions] = version };
+        if (capability is not null)
+        {
+            reply[25] = capability;
+        }
+
+        fixture.Client.Respond(new HandshakeMessage(reply), TestContext.CancellationToken, value => sentHandshake = value);
+        Assert.AreEqual(version != "2.0.0", await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost));
+        List<TestProgressSnapshot> sent = [];
+        fixture.Client.RespondVoid<TestProgressSnapshot>(TestContext.CancellationToken, sent.Add, anyToken: true);
+        var snapshot = new TestProgressSnapshot("execution", "instance", "session", 1, 2, true);
+
+        await fixture.Connection.SendTestProgressAsync(snapshot);
+
+        // The capability is reply-only: the host never advertises it.
+        Assert.IsNotNull(sentHandshake?.Properties);
+        Assert.IsFalse(sentHandshake.Properties.ContainsKey(25));
+        Assert.AreEqual(supported, fixture.Connection.IsTestProgressSupported);
+        TestProgressSnapshot[] expected = supported ? [snapshot] : [];
+        Assert.AreSequenceEqual(expected, sent);
+    }
+
+    [TestMethod]
+    public async Task SendTestProgressAsync_RenegotiationWithoutCapabilityClearsSupport()
+    {
+        using ConnectionFixture fixture = CreateConnection(TestContext.CancellationToken);
+        fixture.Client.Respond(new HandshakeMessage(new() { [4] = "1.0.0", [25] = "true" }), TestContext.CancellationToken);
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost));
+        Assert.IsTrue(fixture.Connection.IsTestProgressSupported);
+        fixture.Client.Respond(new HandshakeMessage(new() { [4] = "1.0.0" }), TestContext.CancellationToken);
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost));
+        List<TestProgressSnapshot> sent = [];
+        fixture.Client.RespondVoid<TestProgressSnapshot>(TestContext.CancellationToken, sent.Add, anyToken: true);
+
+        await fixture.Connection.SendTestProgressAsync(new TestProgressSnapshot("execution", "instance", "session", 0, 0, true));
+
+        Assert.IsFalse(fixture.Connection.IsTestProgressSupported);
+        Assert.IsEmpty(sent);
+    }
+
+    [TestMethod]
+    public async Task SendTestProgressAsync_StartedRequestIsNotBoundToTheRunToken()
+    {
+        using var run = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+        var cancellation = new Mock<ITestApplicationCancellationTokenSource>();
+        cancellation.SetupGet(value => value.CancellationToken).Returns(run.Token);
+        using ConnectionFixture fixture = CreateConnection(run.Token, cancellationSource: cancellation.Object);
+        fixture.Client.Respond(new HandshakeMessage(new() { [4] = "1.0.0", [25] = "true" }), run.Token);
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost));
+        List<TestProgressSnapshot> sent = [];
+        fixture.Client.RespondVoid<TestProgressSnapshot>(run.Token, sent.Add, anyToken: true);
+        fixture.Client.Mock.Invocations.Clear();
+
+        await fixture.Connection.SendTestProgressAsync(new TestProgressSnapshot("execution", "instance", "session", 1, 1, true));
+        var requestToken = (CancellationToken)Assert.ContainsSingle(fixture.Client.Mock.Invocations).Arguments[1];
+        run.Cancel();
+
+        // Canceling the run must not reach a request that already started; the transport budget bounds it instead.
+        Assert.IsTrue(requestToken.CanBeCanceled);
+        Assert.IsFalse(requestToken.IsCancellationRequested);
+        Assert.ContainsSingle(sent);
+
+        // Once the run is canceled, advisory progress is no longer started, so the pipe is never left half-written.
+        fixture.Client.Mock.Invocations.Clear();
+        await fixture.Connection.SendTestProgressAsync(new TestProgressSnapshot("execution", "instance", "session", 1, 1, true));
+        Assert.IsEmpty(fixture.Client.Mock.Invocations);
+        Assert.ContainsSingle(sent);
+    }
+
+    [TestMethod]
+    public async Task SendTestProgressAsync_TransportFailureIsNotSwallowed()
+    {
+        using ConnectionFixture fixture = CreateConnection(TestContext.CancellationToken);
+        fixture.Client.Respond(new HandshakeMessage(new() { [4] = "1.0.0", [25] = "true" }), TestContext.CancellationToken);
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost));
+        var failure = new IOException("pipe broken");
+        fixture.Client.Throw<TestProgressSnapshot>(failure);
+
+        IOException actual = await Assert.ThrowsExactlyAsync<IOException>(
+            () => fixture.Connection.SendTestProgressAsync(new TestProgressSnapshot("execution", "instance", "session", 0, 1, true)));
+
+        Assert.AreSame(failure, actual);
+    }
+
+    [TestMethod]
     [DataRow("1.0.0", null, DisplayName = "ProgressRenegotiateLegacy")]
     [DataRow("1.0.0", "false", DisplayName = "ProgressRenegotiateOptOut")]
     [DataRow("2.0.0", "true", DisplayName = "ProgressRenegotiateIncompatible")]
@@ -1032,6 +1127,24 @@ public sealed class DotnetTestConnectionTests
         public void SetConnected()
             => typeof(ConnectionClient).GetMethod(nameof(ConfigureConnected), BindingFlags.NonPublic | BindingFlags.Static)!
                 .MakeGenericMethod(_type).Invoke(null, [Mock]);
+
+        public void Throw<TRequest>(Exception exception)
+        {
+            Type responseType = typeof(DotnetTestConnection).Assembly.GetType("Microsoft.Testing.Platform.IPC.Models.VoidResponse", throwOnError: true)!;
+            typeof(ConnectionClient).GetMethod(nameof(ConfigureThrow), BindingFlags.NonPublic | BindingFlags.Static)!
+                .MakeGenericMethod(_type, typeof(TRequest), responseType).Invoke(null, [Mock, exception]);
+        }
+
+        private static void ConfigureThrow<TClient, TRequest, TResponse>(Mock<TClient> mock, Exception exception)
+            where TClient : class
+        {
+            ParameterExpression client = Expression.Parameter(typeof(TClient), "client");
+            MethodInfo method = typeof(TClient).GetMethod("RequestReplyAsync")!.MakeGenericMethod(typeof(TRequest), typeof(TResponse));
+            MethodInfo any = typeof(It).GetMethod(nameof(It.IsAny))!.MakeGenericMethod(typeof(TRequest));
+            MethodInfo anyToken = typeof(It).GetMethod(nameof(It.IsAny))!.MakeGenericMethod(typeof(CancellationToken));
+            MethodCallExpression call = Expression.Call(client, method, Expression.Call(any), Expression.Call(anyToken));
+            mock.Setup(Expression.Lambda<Func<TClient, Task<TResponse>>>(call, client)).ThrowsAsync(exception);
+        }
 
         private void Configure(Type request, Type response, object value, CancellationToken token, Action<object> capture, bool anyToken = false)
             => typeof(ConnectionClient).GetMethod(nameof(ConfigureResponse), BindingFlags.NonPublic | BindingFlags.Static)!

@@ -351,7 +351,7 @@ public sealed class TestProgressMessage(SessionUid sessionUid, long completedUni
 | Point | Action | Source |
 | --- | --- | --- |
 | `MSTestTestFramework.DataTypesProduced` | Add `TestProgressMessage` | `MSTestTestFramework.cs:90-94` |
-| After the discovery loop, before the first source executes | Publish `(0, tests.Count, sealed: true)`; discovery applies filter and partition on this path. If the total is 0, publish nothing and show no numeric OSC progress. | `TestExecutionManager.cs:134-170`, `UnitTestDiscoverer.cs:139-175` |
+| After the discovery loop, before the first source executes | Publish `(0, tests.Count, sealed: true)`; discovery applies filter and partition on this path. If the total is 0, publish an explicit `(0, 0, sealed: true)` so consumers can tell a genuinely empty selection from a producer that never reported (changed by the native forwarding increment below; standalone `ProgramStatusHost` still ignores total 0 and shows no numeric OSC progress). | `TestExecutionManager.cs:134-170`, `UnitTestDiscoverer.cs:139-175` |
 | Unit settlement | Settle once per `UnitTestElement` after its complete result batch, including skipped dependents, **not** per result in `MtpTestResultRecorder`. The recorder's `Occurrence` exists only when `SupportsExecutionActivityLease` is true (not under .NET Framework AppDomains), so counting per result there would over-count folded rows and in-process retries. | `TestExecutionManager.Runner.cs:11-35,111`; `TestExecutionManager.DependencyGraphExecution.cs:46-75`; `MtpTestResultRecorder.cs:109` |
 | Not-run / `NotFound` (hot reload) | Such units settle only when the execution path reports a result batch through `SendTestResultsAsync`; unstarted units are not fabricated as completed. | `MtpTestResultRecorder.cs:166-199` |
 | Cancellation, fail-fast, `--maximum-failed-tests` | Do **not** settle unstarted units. Progress simply stops and the host emits the final `idle`/`error`; a jump to 99% would be dishonest | `TestExecutionManager.Runner.cs:75-79` |
@@ -382,6 +382,10 @@ indeterminate; the absence of a progress producer does not affect test results.
   without a `progress` key; cancellation reports `idle`.
 
 ### Deferred: native `dotnet test` IPC forwarding (option C)
+
+> The MTP/MSTest half of this forwarding was implemented later; see
+> [Native `dotnet test` forwarding (MTP half)](#native-dotnet-test-forwarding-mtp-half).
+> The text below is the original deferral record.
 
 - No native `dotnet test` protocol changes are included in this increment. A
   future coordinated SDK/MTP change could add `TestProgressMessage` to
@@ -881,3 +885,125 @@ viewer. They do not close Shipping-package acceptance, native terminal-client
 interoperability, SDK aggregation, or the broader narrow/empty/error-state
 presentation matrix. The earlier red/green evidence remains unchanged; no
 production or test-suite behavior was changed for this media follow-up.
+
+## Native `dotnet test` forwarding (MTP half)
+
+This increment implements the TestFx producer/transport half of option C. The
+paired dotnet/sdk change (module presentation and conservative command
+aggregation) is separate. This increment adds no shard-roster or retry protocol.
+
+### Wire contract (agreed with the SDK change)
+
+- **Serializer id 20**: `TestProgressSnapshot(string? ExecutionId, string? InstanceId, string? SessionUid, long? CompletedUnits, long? TotalUnits, bool? IsPlanSealed) : IRequest`
+  (`IPC/Models/TestProgressSnapshot.cs`, `IPC/Serializers/TestProgressSnapshotSerializer.cs`).
+  Id 19 stays private to `TestHostControllerProgressRequestSerializer` on the
+  controller pipe and is absent from the shared map.
+- **Fields** (`ObjectFieldIds.TestProgressSnapshotFieldsId`): ExecutionId 1,
+  InstanceId 2, SessionUid 3, CompletedUnits 4 (`long`), TotalUnits 5
+  (`long`), IsPlanSealed 6 (`bool`). The record uses standard `BaseSerializer`
+  field-list framing and the existing execution/instance header helpers.
+  - The serializer omits null fields, so a missing field stays distinguishable
+    from a default value.
+  - The deserializer skips unknown field ids.
+  - The sender always provides all six fields.
+- **Handshake property 25** (`HandshakeMessagePropertyNames.TestProgressSupported`):
+  - It is reply-only: the host never sends it.
+  - `DotnetTestConnection.IsTestProgressSupported` is `true` only when the SDK
+    reply has a compatible base protocol *and* the property parses as
+    `bool.TryParse` true.
+  - Missing, `false` or malformed values (for example `"1"`) mean the feature
+    is unsupported.
+  - Every handshake resets the flag, so renegotiation without the property
+    clears it.
+  - The base protocol version is unchanged.
+- The files live in the globbed `IPC/Models` and `IPC/Serializers` folders, so
+  `DotnetTestProtocolContract.props` shares them automatically with the
+  vendored SDK contract. The repository has no Bazel or explicit source lists.
+
+### Lifecycle and transport decisions
+
+- **Inline, in bus order; no worker or coalescer.**
+  - `DotnetTestDataConsumer` forwards each `TestProgressMessage` from
+    `ConsumeAsync` when progress is negotiated, using the connection's
+    execution and instance ids and the message's `SessionUid`.
+  - The message bus already gives each consumer an unbounded queue
+    (`AsyncConsumerDataProcessor`), so slow IPC never blocks the producer.
+  - MSTest emits only on whole-percent changes, plus the initial and terminal
+    snapshots. That is at most about 102 requests per session.
+  - `CommonTestHost.NotifyTestSessionEndAsync` drains the bus before it calls
+    `OnTestSessionFinishingAsync`. As a result, `TestSessionStart` is sent
+    before every snapshot, and the latest (terminal, sealed) snapshot is sent
+    before `TestSessionEnd`. These guarantees need no extra machinery.
+  - Nothing is coalesced, so sealed transitions and terminal counts are never
+    dropped.
+- **Cancellation (lesson from #12861):** `SendTestProgressAsync` skips a
+  snapshot when the run is already canceled.
+  - A request that has started is bounded by
+    `ShutdownTimeouts.DefaultControllerFinalization`, not by the run token.
+    Cancelling the run therefore never aborts an in-flight request/reply or
+    poisons the pipe, and completion and artifact delivery are preserved.
+  - A skipped snapshot is an intentional no-op. A transport failure in a
+    started request propagates; it is not swallowed.
+- **Empty selection:** MSTest now always publishes the initial sealed snapshot,
+  including `(0, 0, sealed)` for a genuinely empty selected plan
+  (`TestExecutionManager.RunTestsAsync`).
+  - Nothing infers emptiness from a missing message, exit code 8 or zero
+    results.
+  - `ProgramStatusHost` still ignores total 0, so standalone OSC behavior is
+    unchanged.
+  - Cancellation and fail-fast still never settle unstarted units.
+
+### Validation (Windows, repository-pinned SDK 12.0.100-alpha.1.26571.102)
+
+| Command | Result |
+| --- | --- |
+| `.\build.cmd -pack` | exit 0; 0 errors |
+| `dotnet run --project test\UnitTests\Microsoft.Testing.Platform.UnitTests -f net10.0 --no-build` | 5087/5087 passed |
+| same, `--filter "FullyQualifiedName~DotnetTestConnectionTests\|FullyQualifiedName~DotnetTestDataConsumerTests\|FullyQualifiedName~ProtocolTests"` | 221/221 passed |
+| `dotnet run --project test\UnitTests\Microsoft.Testing.Platform.DotnetTestProtocolContract.UnitTests -f net10.0 --no-build` | 32/32 passed |
+| `dotnet run --project test\UnitTests\MSTestAdapter.UnitTests -f net10.0 --no-build` | 213/213 passed |
+| `dotnet run --project test\UnitTests\MSTestAdapter.PlatformServices.UnitTests -f net10.0 --no-build` | 2383/2383 passed |
+| `dotnet run --project test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests --no-build -- --filter "FullyQualifiedName~DotnetTestPipeTestProgressTests\|FullyQualifiedName~DotnetTestPipeBaselineTests\|FullyQualifiedName~ProgramStatus"` (net12.0, packed Shipping packages) | 19/19 passed, including 5 new `DotnetTestPipeTestProgressTests` cases |
+| `dotnet run --project test\IntegrationTests\MSTest.Acceptance.IntegrationTests --no-build -- --filter "FullyQualifiedName~ProgramStatusTests"` | 9/9 passed (standalone OSC unchanged, including empty selection) |
+
+The coverage of the new tests is:
+- **Serializer:** the pinned wire layout, checked against an independent
+  `BinaryWriter` encoder; round-trip; missing fields versus defaults; unknown
+  fields; registration of id 20; id 19 throwing.
+- **Capability gating:** true, absent, false, malformed and an incompatible base
+  protocol; the host never advertising property 25; renegotiation clearing
+  support.
+- **Cancellation:** the started-request token is not the run token, and no new
+  request starts after cancellation.
+- **Transport:** a transport failure propagates.
+- **Consumer:** no forwarding without the capability; ordering of start,
+  snapshot, result, snapshot and end.
+- **MSTest:** an empty plan publishes a sealed 0/0.
+- **Real MSTest asset over the pipe with the fake SDK:**
+  - 3 units and 4 results (folded data rows) give snapshots 0/3 through 3/3,
+    sealed, with matching execution, instance and session ids, between the
+    session events; exit code 2.
+  - An absent, false or `"1"` capability sends no id-20 frames and leaves
+    results unchanged.
+  - An empty filter gives exactly one sealed 0/0 between the session events;
+    exit code 8.
+
+**Counterfactual (task-owned, restored afterwards):** three mutations were made
+in the working tree:
+1. The consumer send was replaced by a no-op.
+2. The capability was forced to `true || isCompatible`.
+3. The MSTest `_progressTotalUnits > 0` guard was restored.
+
+With the same tests rebuilt and run:
+- The MTP selection failed 6/221. The failing tests were the four
+  `SendTestProgressAsync_RequiresCompatibleBaseAndAffirmativeCapability`
+  negative rows (`Assert.AreEqual(supported, IsTestProgressSupported)`),
+  `_RenegotiationWithoutCapabilityClearsSupport` and
+  `SessionWithProgress_SendsSnapshotsBetweenSessionEventsInBusOrder`
+  (`Assert.HasCount(5, sent)`).
+- `MSTestAdapter.UnitTests` failed 1/213:
+  `RunWithNoSelectedTestsPublishesSealedEmptyPlan`, with a sequence mismatch.
+
+After the sources were restored and the projects rebuilt, the same runs passed
+221/221 and 213/213. The acceptance counterfactual was not re-packed; the unit
+counterfactuals cover the same production lines.

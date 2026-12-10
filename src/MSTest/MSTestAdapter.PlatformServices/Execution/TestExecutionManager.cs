@@ -178,7 +178,10 @@ internal partial class TestExecutionManager
         _progressTotalUnits = tests.Count;
         _progressCompletedUnits = 0;
         _lastReportedProgressPercentage = 0;
-        if (_progressTotalUnits > 0 && ProgressReporter is { } progressReporter)
+
+        // Publish the sealed plan even when it is empty: an explicit 0/0 snapshot is the only way a consumer can tell a
+        // genuinely empty selection apart from a producer that never reported progress.
+        if (ProgressReporter is { } progressReporter)
         {
             await progressReporter(0, _progressTotalUnits, true).ConfigureAwait(false);
         }
