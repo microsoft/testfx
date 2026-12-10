@@ -311,15 +311,23 @@ public sealed class DotnetTestConnectionTests
         fixture.Client.Respond(new HandshakeMessage(new() { [4] = "1.0.0", [25] = "true" }), run.Token);
         Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost));
         List<TestProgressSnapshot> sent = [];
-        fixture.Client.RespondVoid<TestProgressSnapshot>(run.Token, sent.Add, anyToken: true);
+        CancellationToken requestToken = default;
+        fixture.Client.RespondVoid<TestProgressSnapshot>(
+            run.Token,
+            sent.Add,
+            anyToken: true,
+            beforeReply: token =>
+            {
+                requestToken = token;
+                run.Cancel();
+            });
         fixture.Client.Mock.Invocations.Clear();
 
         await fixture.Connection.SendTestProgressAsync(new TestProgressSnapshot("execution", "instance", "session", 1, 1, true));
-        var requestToken = (CancellationToken)Assert.ContainsSingle(fixture.Client.Mock.Invocations).Arguments[1];
-        run.Cancel();
 
-        // Canceling the run must not reach a request that already started; the transport budget bounds it instead.
-        Assert.IsTrue(requestToken.CanBeCanceled);
+        // Cancellation during the transport callback must not reach the started request.
+        Assert.IsTrue(run.IsCancellationRequested);
+        Assert.AreEqual(CancellationToken.None, requestToken);
         Assert.IsFalse(requestToken.IsCancellationRequested);
         Assert.ContainsSingle(sent);
 
@@ -1111,10 +1119,21 @@ public sealed class DotnetTestConnectionTests
         public void Respond(HandshakeMessage response, CancellationToken token, Action<HandshakeMessage>? capture = null)
             => Configure(typeof(HandshakeMessage), typeof(HandshakeMessage), response, token, value => capture?.Invoke((HandshakeMessage)value));
 
-        public void RespondVoid<TRequest>(CancellationToken token, Action<TRequest>? capture = null, bool anyToken = false)
+        public void RespondVoid<TRequest>(
+            CancellationToken token,
+            Action<TRequest>? capture = null,
+            bool anyToken = false,
+            Action<CancellationToken>? beforeReply = null)
         {
             Type responseType = typeof(DotnetTestConnection).Assembly.GetType("Microsoft.Testing.Platform.IPC.Models.VoidResponse", throwOnError: true)!;
-            Configure(typeof(TRequest), responseType, Activator.CreateInstance(responseType)!, token, value => capture?.Invoke((TRequest)value), anyToken);
+            Configure(
+                typeof(TRequest),
+                responseType,
+                Activator.CreateInstance(responseType)!,
+                token,
+                value => capture?.Invoke((TRequest)value),
+                anyToken,
+                beforeReply);
         }
 
         public void StallDisplayMessage(TaskCompletionSource<bool> entered, TaskCompletionSource<bool> release)
@@ -1146,9 +1165,16 @@ public sealed class DotnetTestConnectionTests
             mock.Setup(Expression.Lambda<Func<TClient, Task<TResponse>>>(call, client)).ThrowsAsync(exception);
         }
 
-        private void Configure(Type request, Type response, object value, CancellationToken token, Action<object> capture, bool anyToken = false)
+        private void Configure(
+            Type request,
+            Type response,
+            object value,
+            CancellationToken token,
+            Action<object> capture,
+            bool anyToken = false,
+            Action<CancellationToken>? beforeReply = null)
             => typeof(ConnectionClient).GetMethod(nameof(ConfigureResponse), BindingFlags.NonPublic | BindingFlags.Static)!
-                .MakeGenericMethod(_type, request, response).Invoke(null, [Mock, value, token, capture, anyToken]);
+                .MakeGenericMethod(_type, request, response).Invoke(null, [Mock, value, token, capture, anyToken, beforeReply]);
 
         private static void ConfigureConnected<TClient>(Mock<TClient> mock)
             where TClient : class
@@ -1157,7 +1183,13 @@ public sealed class DotnetTestConnectionTests
             mock.Setup(Expression.Lambda<Func<TClient, bool>>(Expression.Property(client, "IsConnected"), client)).Returns(true);
         }
 
-        private static void ConfigureResponse<TClient, TRequest, TResponse>(Mock<TClient> mock, object response, CancellationToken token, Action<object> capture, bool anyToken)
+        private static void ConfigureResponse<TClient, TRequest, TResponse>(
+            Mock<TClient> mock,
+            object response,
+            CancellationToken token,
+            Action<object> capture,
+            bool anyToken,
+            Action<CancellationToken>? beforeReply)
             where TClient : class
         {
             ParameterExpression client = Expression.Parameter(typeof(TClient), "client");
@@ -1168,7 +1200,11 @@ public sealed class DotnetTestConnectionTests
                 : Expression.Constant(token);
             MethodCallExpression call = Expression.Call(client, method, Expression.Call(any), tokenArgument);
             mock.Setup(Expression.Lambda<Func<TClient, Task<TResponse>>>(call, client))
-                .Callback<TRequest, CancellationToken>((request, _) => capture(request!))
+                .Callback<TRequest, CancellationToken>((request, requestToken) =>
+                {
+                    beforeReply?.Invoke(requestToken);
+                    capture(request!);
+                })
                 .ReturnsAsync((TResponse)response);
         }
 

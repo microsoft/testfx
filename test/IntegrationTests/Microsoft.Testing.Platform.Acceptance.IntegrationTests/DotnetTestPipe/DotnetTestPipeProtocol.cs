@@ -339,7 +339,8 @@ internal static class DotnetTestPipeProtocol
     public sealed record ProgressSnapshot(string? ExecutionId, string? InstanceId, string? SessionUid, long? CompletedUnits, long? TotalUnits, bool? IsPlanSealed);
 
     /// <summary>
-    /// Decodes the body of a <see cref="SerializerIds.AzureDevOpsLogMessage"/> frame.    /// Format: <c>ushort fieldCount; (ushort fieldId, int fieldSize, payload)*fieldCount</c>
+    /// Decodes the body of a <see cref="SerializerIds.AzureDevOpsLogMessage"/> frame.
+    /// Format: <c>ushort fieldCount; (ushort fieldId, int fieldSize, payload)*fieldCount</c>
     /// where every field is a length-prefixed UTF-8 string. Returns <c>null</c> for absent fields.
     /// </summary>
     public static (string? ExecutionId, string? InstanceId, string? LogText) DecodeAzureDevOpsLogMessageBody(byte[] body)

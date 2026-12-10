@@ -670,12 +670,17 @@ Review of `2491fb53e86d1757a1ce152f564fb822b2124567` identified an in-flight
 progress request using the run cancellation token on the primary controller
 connection. Canceling a named-pipe exchange intentionally invalidates that
 connection, so the subsequent completion request can lose exit information and
-artifact metadata. The correction retains the pipe framing invariant: check
-cancellation before starting, then give the exchange its own bounded transport
-lifetime using the existing 30-second controller-finalization budget. A late
-reply is consumed before completion; an unresponsive transport still fails
-rather than being silently ignored. A separate progress pipe would add another
-handshake and lifetime without being needed to address this cancellation path.
+artifact metadata. The correction checks cancellation before starting and does
+not pass a cancelable token to the started request. `NamedPipeClient` marks its
+shared connection unusable after any canceled request/reply, including a local
+timeout, so catching that timeout cannot preserve later completion, results, or
+artifact traffic. Consequently, a started progress request has no cancellation
+deadline: it waits for the reply or a real transport failure. This can delay
+later messages if the peer stalls; bounding that wait safely requires a
+protocol/lifecycle change such as an independently framed connection, not
+canceling this shared exchange. The regression cancels the run from the mocked
+transport callback before its reply returns, and verifies the request remains
+uncanceled and succeeds.
 
 The regression uses an isolated child, the real controlled-host builder and
 private progress serializer, and a controller peer that withholds the progress
@@ -725,6 +730,39 @@ restored afterward:
 
 Result: exit 0, 1 executed and passed, no skips. This last invocation reused
 the already-built correct binaries to vary the CI environment only.
+
+### PR #12890 started-request timeout review (2026-12-10)
+
+`NamedPipeClient.RequestReplyAsync` catches any `OperationCanceledException`,
+sets `_requestCancelled`, and rethrows. A timeout caught by
+`SendTestProgressAsync` would therefore leave the shared connection unusable;
+the timeout was removed rather than caught. The started-request regression
+cancels the run inside the mock's transport callback and asserts the request
+uses `CancellationToken.None` and succeeds. A temporary timeout-token
+counterfactual executed the same test and failed at that assertion (exit 2);
+the restored implementation passed it (1/1). This counterfactual used the
+task-owned PR worktree rather than a separate comparison worktree.
+
+On review diff atop PR head `d5dca222855263dd9e78ed0c2ad77bb0f9b83eaa`, the
+focused unit-project build succeeded with three IDE0005 warnings. The final `net10.0`
+rebuild succeeded with one IDE0005 warning; the regression and the existing
+`SendTestProgressAsync_TransportFailureIsNotSwallowed` test each passed 1/1.
+The existing real named-pipe
+`BuildAsync_ControlledProgressCancellationPreservesCompletion` test passed 1/1.
+The red-phase temporary mutation restored a 30-second CTS token; its build
+succeeded and the same regression failed on the `CancellationToken.None`
+assertion (1 failed, exit 2). That targeted counterfactual ran in the task
+worktree, not a separate comparison worktree.
+
+```powershell
+.\eng\build.ps1 -restore -build -projects test\UnitTests\Microsoft.Testing.Platform.UnitTests\Microsoft.Testing.Platform.UnitTests.csproj -warnAsError $false -binaryLog -installWindowsSdk
+.\.dotnet\dotnet.exe build test\UnitTests\Microsoft.Testing.Platform.UnitTests\Microsoft.Testing.Platform.UnitTests.csproj -f net10.0 -c Debug --no-restore -p:TreatWarningsAsErrors=false -bl:artifacts\pr12890-progress-review\counterfactual.binlog
+.\.dotnet\dotnet.exe artifacts\bin\Microsoft.Testing.Platform.UnitTests\Debug\net10.0\Microsoft.Testing.Platform.UnitTests.dll --filter-uid 120d6935-a46f-8977-a7de-f03506459f26 --show-test-results all
+.\.dotnet\dotnet.exe build test\UnitTests\Microsoft.Testing.Platform.UnitTests\Microsoft.Testing.Platform.UnitTests.csproj -f net10.0 -c Debug --no-restore -p:TreatWarningsAsErrors=false -bl:artifacts\pr12890-progress-review\final-build.binlog
+.\.dotnet\dotnet.exe artifacts\bin\Microsoft.Testing.Platform.UnitTests\Debug\net10.0\Microsoft.Testing.Platform.UnitTests.dll --filter-uid 120d6935-a46f-8977-a7de-f03506459f26 --show-test-results all
+.\.dotnet\dotnet.exe artifacts\bin\Microsoft.Testing.Platform.UnitTests\Debug\net10.0\Microsoft.Testing.Platform.UnitTests.dll --filter-uid 10e4c6c1-1089-80b4-a68d-a696cbad3093 --show-test-results all
+.\.dotnet\dotnet.exe artifacts\bin\Microsoft.Testing.Platform.UnitTests\Debug\net10.0\Microsoft.Testing.Platform.UnitTests.dll --filter-uid 15e1d672-dbfb-8e0f-93cb-8cb81ed4a5fa --show-test-results all --timeout 3m
+```
 
 ### Folded-result progress regression coverage
 
@@ -956,13 +994,17 @@ aggregation) is separate. This increment adds no shard-roster or retry protocol.
     - Once the application token is canceled, each queued snapshot is dropped
       immediately without IPC. `DotnetTestConnection` and the bus share the
       `ITestApplicationCancellationTokenSource` token.
-    - The pump keeps draining without blocking on I/O.
-    - The one in-flight request is bounded by
-      `ShutdownTimeouts.DefaultControllerFinalization`.
+    - A started request is not canceled by a timeout because
+      `NamedPipeClient` poisons the shared connection on any canceled exchange.
+      It waits for the reply or an actual transport failure; a stalled peer can
+      therefore keep the consumer pump waiting and delay subsequent messages.
+      Once that request completes, queued snapshots are dropped without more
+      IPC.
     - `CompleteAddingAsync` switches to the bounded
       `DefaultCanceledConsumerCompletion` wait.
-    - So a chatty producer cannot extend a canceled teardown beyond these
-      existing bounds.
+    - The consumer-completion bound does not cancel or recover the in-flight
+      shared-pipe request. Safely bounding that request needs a separate
+      protocol/lifecycle change.
   - No contract gap has been shown: MSTest is throttled at the source and
     other producers pay a cost proportional to their own publishing rate.
     Latest-wins coalescing in the consumer stays a possible future
@@ -971,10 +1013,10 @@ aggregation) is separate. This increment adds no shard-roster or retry protocol.
     `TestSessionEnd`.
 - **Cancellation (lesson from #12861):** `SendTestProgressAsync` skips a
   snapshot when the run is already canceled.
-  - A request that has started is bounded by
-    `ShutdownTimeouts.DefaultControllerFinalization`, not by the run token.
-    Cancelling the run therefore never aborts an in-flight request/reply or
-    poisons the pipe, and completion and artifact delivery are preserved.
+  - A request that has started uses `CancellationToken.None`, so run
+    cancellation and timeout cancellation cannot poison the shared pipe.
+    It waits for its reply or a real transport failure; a stalled peer can
+    delay subsequent completion and artifact messages.
   - A skipped snapshot is an intentional no-op. A transport failure in a
     started request propagates; it is not swallowed.
 - **Empty selection:** MSTest now always publishes the initial sealed snapshot,
