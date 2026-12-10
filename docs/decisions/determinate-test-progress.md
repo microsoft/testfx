@@ -1075,5 +1075,67 @@ Red results:
 Green results: exit 0, with 221/221 and 213/213 passing.
 
 The acceptance-level counterfactual was not run, because it needs the
-packages re-packed. Before this counts as isolated proof, repeat the comparison
-in a separate task-owned worktree with its own `artifacts` folder.
+packages re-packed. The isolated comparison below supersedes this probe as the
+unit-level regression-sensitivity evidence.
+
+**Isolated unit-level counterfactual (task-owned, outside the repository
+tree).**
+
+Setup:
+- Created a detached worktree with
+  `git worktree add --detach Q:\cfx\mtpprog 464d06850c7cc707cadebeb9ab931133d18e9bb5`.
+  It has its own source and its own `Q:\cfx\mtpprog\artifacts` output.
+- Only the repository-pinned `.dotnet` toolchain was reused, read-only.
+- The development worktree, its `artifacts\packages\Debug\Shipping` packages
+  (SHA-256 prefixes unchanged afterwards) and commit `464d06850` were not
+  touched.
+- Each state was produced by `git checkout -- .` followed by one byte-exact
+  mutation (`Q:\cfx\mutate.py`), and was then built and run by
+  `Q:\cfx\run.ps1`. That script runs `dotnet build <project> -f net10.0` for
+  both test projects, then the selectors below.
+
+Selectors (smallest covering forwarding and ordering, capability gating, and
+empty-plan production):
+- MTP:
+  `dotnet run --project test\UnitTests\Microsoft.Testing.Platform.UnitTests -f net10.0 --no-build -- --filter "FullyQualifiedName~DotnetTestDataConsumerTests.SessionWithProgress_SendsSnapshotsBetweenSessionEventsInBusOrder|FullyQualifiedName~DotnetTestDataConsumerTests.ConsumeAsync_ProgressIsNotForwardedWithoutCapability|FullyQualifiedName~DotnetTestConnectionTests.SendTestProgressAsync_RequiresCompatibleBaseAndAffirmativeCapability|FullyQualifiedName~DotnetTestConnectionTests.SendTestProgressAsync_RenegotiationWithoutCapabilityClearsSupport" --show-test-results all`.
+  It executes 10 tests:
+  - `SessionWithProgress_SendsSnapshotsBetweenSessionEventsInBusOrder`;
+  - `ProgressCapabilityAbsent` and `ProgressCapabilityFalse`;
+  - `TestProgressAffirmative`, `TestProgressAffirmativeCaseInsensitive`,
+    `TestProgressAbsent`, `TestProgressFalse`, `TestProgressMalformed` and
+    `TestProgressIncompatibleBase`;
+  - `SendTestProgressAsync_RenegotiationWithoutCapabilityClearsSupport`.
+- MSTestAdapter:
+  `dotnet run --project test\UnitTests\MSTestAdapter.UnitTests -f net10.0 --no-build -- --treenode-filter "/*/*/MSTestTestFrameworkContinuationTests/RunWithNoSelectedTestsPublishesSealedEmptyPlan" --show-test-results all`.
+  It executes one test. This harness accepts `--treenode-filter`, not
+  `--filter`; a first attempt with `--filter` exited 5 and was discarded as a
+  setup error, not counted as red.
+
+Mutations, applied one at a time; each built with 0 errors:
+- **M1 (forwarding):** in `DotnetTestDataConsumer.cs`, replace
+  `await _dotnetTestConnection.SendTestProgressAsync(new TestProgressSnapshot(`
+  with `_ = Task.FromResult(new TestProgressSnapshot(`.
+- **M2 (gating):** in `DotnetTestConnection.cs`, replace
+  `IsTestProgressSupported = isCompatible` with
+  `IsTestProgressSupported = true || isCompatible`.
+- **M3 (empty plan):** in `TestExecutionManager.cs`, replace
+  `if (ProgressReporter is { } progressReporter)` with
+  `if (_progressTotalUnits > 0 && ProgressReporter is { } progressReporter)`.
+
+| State | MTP selector | MSTestAdapter selector | Failing tests and assertions |
+| --- | --- | --- | --- |
+| Green baseline (`464d06850`) | exit 0, 10/10 | exit 0, 1/1 | none |
+| M1 | exit 2, 1 of 10 failed | exit 0, 1/1 | `SessionWithProgress_SendsSnapshotsBetweenSessionEventsInBusOrder`: `Assert.HasCount(5, sent)` |
+| M2 | exit 2, 7 of 10 failed | exit 0, 1/1 | `TestProgressAbsent`, `TestProgressFalse`, `TestProgressMalformed`, `TestProgressIncompatibleBase`: `Assert.AreEqual(supported, fixture.Connection.IsTestProgressSupported)` (expected false). `SendTestProgressAsync_RenegotiationWithoutCapabilityClearsSupport`: `Assert.IsFalse(fixture.Connection.IsTestProgressSupported)`. `ProgressCapabilityAbsent`, `ProgressCapabilityFalse`: `Assert.IsEmpty(fixture.Client.Mock.Invocations)` |
+| M3 | exit 0, 10/10 | exit 2, 1 of 1 failed | `RunWithNoSelectedTestsPublishesSealedEmptyPlan`: `AssertFailedException`, progress sequence not equal to the expected `(Session, 0, 0, true)` |
+| Green restored (`git checkout -- .`) | exit 0, 10/10 | exit 0, 1/1 | none |
+
+Each mutation fails only the tests that guard it, and the affirmative gating
+rows keep passing under M2. Afterwards the temporary worktree was removed.
+The scripts and per-state logs (with the exact `git diff` of each state) were
+kept as session artifacts.
+
+This is unit-level proof only. The packaged integration evidence is separate:
+the 19/19 MTP acceptance run, which includes the five
+`DotnetTestPipeTestProgressTests` cases against the packed Shipping packages,
+ran green only. No re-packed acceptance counterfactual was run.
