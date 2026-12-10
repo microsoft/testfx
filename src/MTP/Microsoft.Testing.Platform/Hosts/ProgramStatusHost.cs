@@ -1,11 +1,14 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Microsoft.Testing.Platform.Extensions.Messages;
 using Microsoft.Testing.Platform.Helpers;
 using Microsoft.Testing.Platform.Services;
+using Microsoft.Testing.Platform.TestHost;
 
 namespace Microsoft.Testing.Platform.Hosts;
 
+#pragma warning disable TPEXP // This host consumes the experimental test progress message internally.
 internal sealed class ProgramStatusHost(
     IHost innerHost,
     Action<string> reportStatus,
@@ -32,6 +35,9 @@ internal sealed class ProgramStatusHost(
 
     internal void ReportIntermediateStatus(string state)
         => _statusReporter.ReportIntermediateStatus(state);
+
+    internal void ReportProgress(TestProgressMessage progress)
+        => _statusReporter.ReportProgress(progress);
 
     public async Task<int> RunAsync()
     {
@@ -68,6 +74,9 @@ internal sealed class ProgramStatusHost(
 #pragma warning restore IDE0330
         private int _activeReports;
         private bool _finalStatusReported;
+        private SessionUid? _progressSessionUid;
+        private long? _progressTotalUnits;
+        private int _lastProgress = -1;
 
         public void ReportInitialStatus(string state)
             => WithStatusLock(() =>
@@ -81,11 +90,48 @@ internal sealed class ProgramStatusHost(
         public void ReportIntermediateStatus(string state)
             => WithStatusLock(() =>
             {
-                if (!_finalStatusReported)
+                if (_finalStatusReported)
                 {
-                    reportStatus(state);
+                    return;
                 }
+
+                if (state == "working")
+                {
+                    _progressSessionUid = null;
+                    _progressTotalUnits = null;
+                    _lastProgress = -1;
+                }
+
+                reportStatus(state);
             });
+
+        public void ReportProgress(TestProgressMessage progress)
+        {
+            if (!progress.IsPlanSealed || progress.TotalUnits == 0)
+            {
+                return;
+            }
+
+            int progressPercentage = (int)Math.Min(
+                99m,
+                decimal.Floor((decimal)progress.CompletedUnits * 100 / progress.TotalUnits));
+
+            WithStatusLock(() =>
+            {
+                if (_finalStatusReported
+                    || (_progressSessionUid is { } sessionUid && !sessionUid.Equals(progress.SessionUid))
+                    || (_progressTotalUnits is { } totalUnits && totalUnits != progress.TotalUnits)
+                    || progressPercentage <= _lastProgress)
+                {
+                    return;
+                }
+
+                _progressSessionUid ??= progress.SessionUid;
+                _progressTotalUnits ??= progress.TotalUnits;
+                _lastProgress = progressPercentage;
+                reportStatus($"working:progress={progressPercentage}");
+            });
+        }
 
         public void ReportFinalStatus(string state)
             => WithStatusLock(() =>
@@ -131,3 +177,4 @@ internal sealed class ProgramStatusHost(
     public void Dispose()
         => (innerHost as IDisposable)?.Dispose();
 }
+#pragma warning restore TPEXP

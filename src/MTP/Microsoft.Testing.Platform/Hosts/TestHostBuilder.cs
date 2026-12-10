@@ -147,6 +147,9 @@ internal sealed partial class TestHostBuilder(IFileSystem fileSystem, IRuntimeFe
                 _runtimeFeature.IsHotReloadEnabled,
                 context.ServiceProvider);
             terminal.HotReloadProgramStatusReporter = programStatusHost.ReportIntermediateStatus;
+#pragma warning disable TPEXP // The status host consumes the experimental test progress message internally.
+            terminal.ProgramStatusProgressReporter = programStatusHost.ReportProgress;
+#pragma warning restore TPEXP
             host = programStatusHost;
         }
 

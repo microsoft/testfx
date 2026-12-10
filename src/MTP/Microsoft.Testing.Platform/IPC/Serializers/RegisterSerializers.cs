@@ -28,6 +28,7 @@ namespace Microsoft.Testing.Platform.IPC.Serializers;
  * InvocationSetupCompletedSerializer: 16
  * ModuleTestsCompletedSerializer: 17
  * InvocationCleanupCompletedSerializer: 18
+ * TestHostControllerProgressRequestSerializer: 19
 */
 
 [Embedded]
