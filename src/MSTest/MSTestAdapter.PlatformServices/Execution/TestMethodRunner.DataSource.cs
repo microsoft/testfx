@@ -71,39 +71,19 @@ internal sealed partial class TestMethodRunner
 
                 foreach (object dataRow in dataRows)
                 {
-                    // Create a fresh TestContextImplementation per row for the same structural
-                    // reason as in TryExecuteFoldedDataDrivenTestsAsync — each row should
-                    // start with no accumulated per-test state.
-                    TestContextImplementation iterationContext = outerContext.CloneForDataDrivenIteration();
-                    TestMethodInfo iterationTestMethodInfo = testMethodInfo;
-                    bool isUnresponsive = false;
-                    try
+                    int currentRowIndex = rowIndex++;
+                    TestMethodInfo? nextTestMethodInfo = await ExecuteDataDrivenIterationAsync(
+                        outerContext,
+                        testMethodInfo,
+                        results,
+                        (iterationContext, iterationTestMethodInfo) => ExecuteTestWithDataRowAsync(iterationContext, dataRow, currentRowIndex, iterationTestMethodInfo),
+                        resetArgumentsAfterResponsiveIteration: false).ConfigureAwait(false);
+                    if (nextTestMethodInfo is null)
                     {
-                        TestResult[] testResults = await ExecuteTestWithDataRowAsync(iterationContext, dataRow, rowIndex++, iterationTestMethodInfo).ConfigureAwait(false);
-                        FinalizeIterationAssertionFailureDiagnostics(iterationContext, outerContext, testResults);
-
-                        // Sync the clone's outcome with the final (post-cleanup) result before it is
-                        // disposed, so a row that passes its body but fails [TestCleanup]/Dispose is
-                        // not treated as passing by per-test resources keyed off the outcome (e.g.
-                        // TestTempDirectory retention). See TryExecuteFoldedDataDrivenTestsAsync.
-                        iterationContext.SetOutcome(GetAggregateOutcome(testResults));
-
-                        results.AddRange(testResults);
-                        isUnresponsive = testResults.Any(static result => result.IsUnresponsive);
-                        if (isUnresponsive)
-                        {
-                            if (MSTestSettings.CurrentSettings.RecycleOnUnresponsiveTest)
-                            {
-                                break;
-                            }
-
-                            testMethodInfo = iterationTestMethodInfo.CloneForDataRowAfterUnresponsiveTest();
-                        }
+                        break;
                     }
-                    finally
-                    {
-                        iterationContext.Dispose();
-                    }
+
+                    testMethodInfo = nextTestMethodInfo;
                 }
             }
             finally
