@@ -211,16 +211,26 @@ class BuildXLPipelineTests(unittest.TestCase):
         suffix = [
             '"$(Agent.OS)"',
             '"$(BuildXLConfiguration)"',
-            "global.json",
             r"eng\buildxl.ps1,eng\buildxl\config.dsc,eng\buildxl\msbuild.targets",
         ]
         self.assertEqual(
             ['"$(BuildXLCacheKeyPrefix)"'] + suffix
-            + ['"$(Build.BuildId)"', '"$(System.JobAttempt)"'],
+            + ["global.json", '"$(Build.BuildId)"', '"$(System.JobAttempt)"'],
             inputs["key"].split(" | "),
         )
         self.assertEqual(
-            [" | ".join(['"buildxl-actions-v1"'] + suffix)],
+            [
+                " | ".join(['"buildxl-actions-v1"'] + suffix),
+                " | ".join(
+                    [
+                        '"buildxl-actions-v1"',
+                        '"$(Agent.OS)"',
+                        '"$(BuildXLConfiguration)"',
+                        "global.json",
+                        r"eng\buildxl.ps1,eng\buildxl\config.dsc,eng\buildxl\msbuild.targets",
+                    ]
+                ),
+            ],
             inputs["restoreKeys"].strip().splitlines(),
         )
 

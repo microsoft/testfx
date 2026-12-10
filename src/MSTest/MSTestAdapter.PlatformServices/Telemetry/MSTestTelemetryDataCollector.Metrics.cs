@@ -15,6 +15,7 @@ internal sealed partial class MSTestTelemetryDataCollector
     {
         Dictionary<string, object> metrics = [];
         AddDiscoveryMetrics(metrics);
+        AddDataDrivenMetrics(metrics);
         return metrics;
     }
 
@@ -32,6 +33,16 @@ internal sealed partial class MSTestTelemetryDataCollector
     /// event already shipped these in this process.</param>
     /// <returns>A dictionary of telemetry key-value pairs for the sessionexit event.</returns>
     internal Dictionary<string, object> BuildExecutionMetrics(Dictionary<string, long> assertionCounts, bool includeDiscoveryPayload)
+        => BuildExecutionMetrics(assertionCounts, [], includeDiscoveryPayload);
+
+    /// <summary>
+    /// Builds the execution telemetry metrics dictionary, including per-API assertion failure counts.
+    /// </summary>
+    /// <param name="assertionCounts">Drained assertion call counts captured during execution.</param>
+    /// <param name="assertionFailureCounts">Drained assertion failure counts captured during execution.</param>
+    /// <param name="includeDiscoveryPayload">When true, also include the discovery metrics.</param>
+    /// <returns>A dictionary of telemetry key-value pairs for the sessionexit event.</returns>
+    internal Dictionary<string, object> BuildExecutionMetrics(Dictionary<string, long> assertionCounts, Dictionary<string, long> assertionFailureCounts, bool includeDiscoveryPayload)
     {
         Dictionary<string, object> metrics = [];
 
@@ -44,6 +55,14 @@ internal sealed partial class MSTestTelemetryDataCollector
         {
             metrics["mstest.assertion_usage"] = SerializeDictionary(assertionCounts);
         }
+
+        if (assertionFailureCounts.Count > 0)
+        {
+            metrics["mstest.assertion_failure_usage"] = SerializeDictionary(assertionFailureCounts);
+        }
+
+        AddDataDrivenMetrics(metrics);
+        AddExecutionCounterMetrics(metrics);
 
         return metrics;
     }

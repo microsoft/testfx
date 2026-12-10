@@ -398,6 +398,7 @@ Set an individual `Enable*` property to `false` to remove an extension supplied 
 | `EnableAspireTesting` | Off | Off | Off | Build error | Supported |
 | `EnablePlaywright` | Off | Off | Off | Build error | Supported |
 | `EnableWindowsUIAutomation` | Off | Off | Off | Build error | Supported |
+| `EnableMSTestReadyToRun` | Off | Off | Off | Build error | Build error |
 
 Individual extension toggles remain unset and disabled when a profile does not enable them. This differs from explicitly setting a toggle to `false`: VSTest rejects any non-empty MTP extension toggle. NativeAOT warnings and errors are reported during the build. Properties marked "Not available" or "Not added" do not add their package in NativeAOT mode.
 
@@ -571,6 +572,10 @@ available in full; cursor-capable interactive output is unchanged.
 An MTP class (`Microsoft.Testing.Platform.Extensions.Messages.PropertyBag`) that holds a typed collection of `IProperty` instances attached to a [TestNode](#testnode). Extension authors populate a `PropertyBag` with properties such as `TimingProperty`, `TestFileLocationProperty`, and `TestMetadataProperty` to communicate rich metadata about a test to the platform and to other extensions. A `PropertyBag` enforces that at most one `TestNodeStateProperty` may be present at a time.
 
 ## R
+
+### ReadyToRun builds
+
+An opt-in [MSTest.Sdk](#mstestsdk) feature that reduces test host startup time. Set `<EnableMSTestReadyToRun>true</EnableMSTestReadyToRun>` to precompile the NuGet package assemblies of a .NET 6+ test application (MSTest, Microsoft.Testing.Platform and other package dependencies) with ReadyToRun during a regular `dotnet build`. The test assembly and project references stay IL-only, so editing tests does not trigger recompilation; package images are reused until a package, the SDK, the ReadyToRun compiler, the runtime pack or the runtime identifier changes. The build output becomes runtime-specific for the current machine (for example `bin/Release/net10.0/win-x64/`), and `dotnet publish` of the project also produces ReadyToRun output. The first build pays the compilation cost, so consider disabling it on CI, for example with `Condition=" '$(ContinuousIntegrationBuild)' != 'true' "`. The feature is only available with the default MSTest runner; VSTest and `PublishAot=true` emit a build error.
 
 ### ResourceLockAttribute
 

@@ -116,6 +116,14 @@ internal sealed class TestMethod : ITestMethod
     /// </summary>
     internal DynamicDataType DataType { get; set; }
 
+#if !WINDOWS_UWP
+    // This is only meaningful for in-process execution with the same collector as discovery.
+#if NETFRAMEWORK
+    [field: NonSerialized]
+#endif
+    internal WeakReference<MSTestTelemetryDataCollector>? DataShapeTrackedBy { get; set; }
+#endif
+
     /// <summary>
     /// Gets or sets the serialized data.
     /// </summary>

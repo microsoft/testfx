@@ -71,6 +71,12 @@ internal partial class TestMethodInfo
             return true;
         }
 
+#if !WINDOWS_UWP
+        MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(
+            MSTestTelemetryDataCollector.TestInitializeFixture,
+            testInitializeException is TestFailedException { Outcome: var testInitOutcome } ? testInitOutcome : UnitTestOutcome.Failed);
+#endif
+
         // If the exception is already a `TestFailedException` we throw it as-is
         if (testInitializeException is TestFailedException tfe)
         {
@@ -139,12 +145,37 @@ internal partial class TestMethodInfo
     }
 
     private async SynchronizationContextPreservingTask<TestFailedException?> InvokeGlobalInitializeMethodAsync(MethodInfo methodInfo, TimeoutInfo? timeoutInfo, CancellationTokenSource? timeoutTokenSource)
-        => await InvokeFixtureMethodAsync(
-            methodInfo,
-            classInstance: null,
-            arguments: [TestContext],
-            timeoutInfo,
-            timeoutTokenSource,
-            Resource.GlobalTestInitializeWasCancelled,
-            Resource.GlobalTestInitializeTimedOut).ConfigureAwait(false);
+    {
+        try
+        {
+            TestFailedException? result = await InvokeFixtureMethodAsync(
+                methodInfo,
+                classInstance: null,
+                arguments: [TestContext],
+                timeoutInfo,
+                timeoutTokenSource,
+                Resource.GlobalTestInitializeWasCancelled,
+                Resource.GlobalTestInitializeTimedOut).ConfigureAwait(false);
+
+            if (result is not null)
+            {
+#if !WINDOWS_UWP
+                MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(
+                    MSTestTelemetryDataCollector.TestInitializeFixture,
+                    result.Outcome);
+#endif
+            }
+
+            return result;
+        }
+        catch (Exception ex)
+        {
+#if !WINDOWS_UWP
+            MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(
+                MSTestTelemetryDataCollector.TestInitializeFixture,
+                ex is TestFailedException { Outcome: var outcome } ? outcome : UnitTestOutcome.Failed);
+#endif
+            throw;
+        }
+    }
 }
