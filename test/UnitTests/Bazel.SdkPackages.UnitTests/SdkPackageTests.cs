@@ -204,6 +204,7 @@ public sealed class SdkPackageTests(TestContext context)
             <ProjectReference Include="$(RepoRoot)src\MTP\Microsoft.Testing.Extensions.TrxReport\Microsoft.Testing.Extensions.TrxReport.csproj" Condition="'$(TargetFramework)' != '$(UwpMinimum)'" />
             <PackageReference Include="Microsoft.NET.Test.Sdk" VersionOverride="$(MicrosoftNETTestSdkVersion)" Condition="'$(TargetFramework)' != '$(UwpMinimum)'" PrivateAssets="none" />
             <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
+            <PackageReference Include="System.Text.Json" Condition=" '$(TargetFramework)' == '$(NetFrameworkMinimum)' OR '$(TargetFramework)' == '$(UwpMinimum)' " />
             """;
         string id = sdk ? "MSTest.Sdk" : "MSTest";
         string project = Write("Package.csproj", $"""
