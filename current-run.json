@@ -1,10 +1,20 @@
 {
- "lastUpdatedUtc": "2026-12-09T21:55:40Z",
- "workflowRunId": "48411654603",
- "source": {"branch":"efficiency/ctrf-skip-unused-identity-counts","sha":"3766c64e305a28239e7dd34279988e907741ad5d","worktreeClean":true},
- "tasksSelected": [2,3,5,6,7],
- "roundRobinLastRunUtc": {"1":"2026-12-07","2":"2026-12-09","3":"2026-12-09","4":"2026-12-08","5":"2026-12-09","6":"2026-12-09","7":"2026-12-09"},
- "optimization": {
+ "lastUpdatedUtc": "2026-12-10T21:46:45Z",
+ "workflowRunId": "48653916208",
+ "source": {"branch":"main","sha":"11ff5c58904d7c706a0ba193f89befe452e5e69a","worktreeClean":true},
+ "tasksSelected": [4,6],
+ "roundRobinLastRunUtc": {"1":"2026-12-07","2":"2026-12-09","3":"2026-12-09","4":"2026-12-10","5":"2026-12-09","6":"2026-12-10","7":"2026-12-10"},
+ "currentRun": {
+  "task1": "Recently validated pinned-SDK build/test/benchmark commands cross-referenced with current global.json, performance README and nightly workflow; no expensive duplicate build or timing smoke. Current allocation-comparison checks rerun: TMPDIR=/tmp/gh-aw/agent PYTHONDONTWRITEBYTECODE=1 python .github/scripts/test_compare_benchmark_allocations.py; exit0,7/7. No dotnet build/test/benchmark executed this run.",
+  "task4": "Open exact-prefix PR search0. Exact CTRF identity title search found #12877; live get confirms merged2026-12-10T11:50:55Z by Evangelink, base main/head c41272bbd6b0d7aa0f687258a224876c86042a14. Current JsonSerializer source contains guard, with maintainer foreach cleanup. No updates to merged branch.",
+  "task6": "Static audit: six BenchmarkDotNet MemoryDiagnoser classes and no CTRF references in test/Performance C#/csproj files. Benchmark project net10 uses existing BDN; scheduled normal-job JSON/time+allocation rolling comparison already exists, so no duplicate CI proposal. Retain CTRF coverage lead grounded in historical measured optimization; no new saving claimed, no runtime or energy measurement today.",
+  "duplicateCheck": "CTRF allocation benchmark issue search total2,one closed visible,one integrity-filtered; related PR query broad unrelated results. Cannot establish no existing proposal; restrained from publishing potentially duplicate issue. No alternate reads of filtered material.",
+  "task7": "Open December exact-title lookup total6,all integrity-filtered. Leave tracker untouched; no alternate lookup,blind update,duplicate issue or checkbox changes. Ancillary reporting gap only, bounded primary investigation complete.",
+  "limits": "Shallow checkout provides only root HEAD; root git show stat is not a recent delta. LSP shutting down, direct known-path reads used. One guessed Serialization.cs path missing; glob located JsonSerializer.cs. Zero efficiency issue matches in initial broad search is not exhaustive inventory.",
+  "delivery": "No repository edits/commits/GitHub writes. Memory refreshed and checked against limits; completed investigation ends with safeoutputs noop. No task-created scratch files or processes; normal caches untouched. Historical results below were not rerun."
+ },
+ "historicalEvidenceDate": "2026-12-09",
+ "previousRunOptimization": {
   "base":"3a14b95a45beff557227987b5407c36960236c77",
   "change":"Populate CTRF identity counts only when their existing consumer has a nonempty retry scope. No API/output/lifecycle/test/infrastructure changes.",
   "measurement":"Retained reproducer calls actual BuildCtrfJson with mocked fixture. Release net10.0/runtime10.0.15/SDK12.0.100-alpha.1.26571.102. A/B/A/B processes, 7 batches each, 10 warmups; 25 reports/batch at1K, 5 at10K. GC.GetAllocatedBytesForCurrentThread; creation and validation excluded.",
@@ -13,10 +23,10 @@
   "tests":"Same315 identities/outcomes before/after on net10/net11:312 pass,3 platform skips,0 failures; identity/outcome SHA256 3b93e7bace65c78c32010c47b5081a3a37efde277ca42731807c855a38a8ebb5. Initial minimum315 counted skips incorrectly(exit9); corrected312 passes.",
   "checks":"Library all TFMs and tests build0 warnings/errors. Broad format hits generated Debug BuildInfo.cs charset; changed-file format/diff/BOM pass. No pack/acceptance/Windows execution."
  },
- "analysis":"Azure history already bounds paging/samples/retries; HTML per-group cap remains unmeasured backlog.0 open prefix PRs; open CTRF PRs unrelated.0 visible performance issues,no comments. Latest3 nightlies succeeded; Dec9 run48241687387 both collection jobs/comparison steps and5 artifacts. Logs/#12844 files filtered,no alternate reads. Comparator7/7 pass.",
- "task7":"December title search5 matches,all filtered; no alternate lookup,blind update or duplicate. Ancillary reporting gap only; checked-off state unchanged.",
- "delivery":"Committed one source file; draft submission is final action, verify branch/title next run. Scratch reproducer retained in memory; task-owned scratch cleaned, normal caches kept.",
- "nextRoundRobinFocus":[4,1],
+ "previousRunAnalysis":"Azure history already bounds paging/samples/retries; HTML per-group cap remains unmeasured backlog.0 open prefix PRs; open CTRF PRs unrelated.0 visible performance issues,no comments. Latest3 nightlies succeeded; Dec9 run48241687387 both collection jobs/comparison steps and5 artifacts. Logs/#12844 files filtered,no alternate reads. Comparator7/7 pass.",
+ "previousRunTask7":"December title search5 matches,all filtered; no alternate lookup,blind update or duplicate. Ancillary reporting gap only; checked-off state unchanged.",
+ "previousRunDelivery":"Committed one source file; draft submission was final action, now verified merged #12877. Scratch reproducer retained in memory; task-owned scratch cleaned, normal caches kept.",
+ "nextRoundRobinFocus":[2,3,5],
  "previousRun": {
  "lastUpdatedUtc": "2026-12-08T21:50:00Z",
  "workflowRunId": "48167695375",
