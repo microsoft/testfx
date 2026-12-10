@@ -132,8 +132,7 @@ internal sealed partial class TerminalOutputDevice
             ShowStderr = showStderr,
             HeartbeatSilenceThreshold = ProgressReportingConfiguration.GetThreshold(
                 _environment, ProgressReportingConfiguration.MTP_PROGRESS_SILENCE_SECONDS, defaultSeconds: 60),
-            SlowTestThreshold = ProgressReportingConfiguration.GetThreshold(
-                _environment, ProgressReportingConfiguration.MTP_PROGRESS_SLOW_TEST_SECONDS, defaultSeconds: 60),
+            SlowTestThreshold = ProgressReportingConfiguration.GetSlowTestThreshold(_environment, Configuration),
             SlowestTestsCount = slowestTestsCount,
             ShowFlakyTests = TerminalTestReporterCommandLineOptionsProvider.IsFlakyTestsReportingEnabled(_commandLineOptions),
             ShowRunSummary = !IsRetryAttemptAfterTheFirst(_environment),
