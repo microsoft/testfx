@@ -134,7 +134,7 @@ public sealed class OpenTelemetryTelemetryClientTests
     }
 
     [TestMethod]
-    [DataRow(null, typeof(OpenTelemetryTelemetryClientFactory))]
+    [DataRow(null, typeof(AppInsightTelemetryClientFactory))]
     [DataRow("otel", typeof(OpenTelemetryTelemetryClientFactory))]
     [DataRow("AppInsights", typeof(AppInsightTelemetryClientFactory))]
     public void CreateTelemetryClientFactory_SelectsClientFromEnvironment(string? clientSelection, Type expectedFactoryType)

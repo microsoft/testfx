@@ -32,7 +32,7 @@ internal sealed partial class AppInsightsProvider :
     // Note: We're currently using the same environment variable as dotnet CLI.
     public static readonly string SessionIdEnvVar = "TESTINGPLATFORM_APPINSIGHTS_SESSIONID";
 
-    // Experimental: selects the telemetry client ("appinsights" for the Application Insights SDK; OpenTelemetry otherwise).
+    // Experimental: set to "otel" to opt into OpenTelemetry; Application Insights remains the default.
     public static readonly string TelemetryClientEnvVar = "TESTINGPLATFORM_TELEMETRY_CLIENT";
 
     // Experimental: overrides the Azure Monitor connection string used by the OpenTelemetry client (e.g. a local capture endpoint).
