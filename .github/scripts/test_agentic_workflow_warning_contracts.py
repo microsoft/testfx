@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline regression tests for the four workflow-warning runtime contracts.
+"""Offline regression tests for agentic workflow runtime contracts.
 
 Run without arguments in CI, or use --workflow-root for retained-test baseline
 comparisons. WORKFLOW_WARNING_TMP optionally places owned fixtures in task
@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import UTC, datetime, timedelta
 
 import yaml
 
@@ -502,21 +503,143 @@ fi
                     self.assertEqual([], list(fixture.runner.iterdir()), "Failure must also clean up sources")
 
 
-class CompiledWarningContractTests(unittest.TestCase):
-    def test_malicious_scan_has_full_credential_free_trigger_history(self) -> None:
-        frontmatter, body = authored("malicious-code-scan.md")
-        self.assertEqual(0, frontmatter.get("checkout", {}).get("fetch-depth"))
-        self.assertIn('test "$(git rev-parse --is-shallow-repository)" = false', body)
-        self.assertNotIn("git fetch --unshallow ||", body)
+class MaliciousScanInputTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = pathlib.Path(temp.name)
+        self.repo = self.root / "source"
+        self.repo.mkdir()
+        self.env = {
+            **os.environ,
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_AUTHOR_NAME": "Fixture",
+            "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+            "GIT_COMMITTER_NAME": "Fixture",
+            "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
+        }
+        self.git("init", "--initial-branch=main")
 
-        workflow = compiled("malicious-code-scan.lock.yml")
-        checkout = next(
-            step for step in checkout_steps(workflow["jobs"]["agent"])
-            if step["name"] == "Checkout repository (gh-aw default)"
+    def git(self, *args: str, days_ago: int = 0) -> bytes:
+        date = (datetime.now(UTC) - timedelta(days=days_ago)).isoformat(timespec="seconds")
+        return subprocess.check_output(
+            [REAL_GIT, "-c", "core.autocrlf=false", *args], cwd=self.repo,
+            env={**self.env, "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date},
+            timeout=TIMEOUT,
         )
+
+    def commit(self, message: str, days_ago: int = 0) -> str:
+        self.git("add", "--all")
+        self.git("commit", "--quiet", "-m", message, days_ago=days_ago)
+        return self.git("rev-parse", "HEAD").decode("ascii").strip()
+
+    def prepare(self, head: str, output: pathlib.Path,
+                repo: pathlib.Path | None = None) -> subprocess.CompletedProcess:
+        frontmatter, _ = authored("malicious-code-scan.md")
+        steps = [step for step in frontmatter.get("steps", []) if step.get("id") == "prepare-scan"]
+        self.assertEqual(1, len(steps), "The runner must prepare scan inputs before starting the agent")
+        _, script = steps[0]["run"].split("\n", 1)
+        return subprocess.run(
+            [sys.executable, "-I", "-"], cwd=repo or self.repo,
+            env={**self.env, "SCAN_HEAD_SHA": head, "SCAN_INPUTS_DIR": str(output)},
+            input=script.removesuffix("PY\n"), capture_output=True, text=True, timeout=TIMEOUT,
+        )
+
+    def test_patch_batches_cover_all_in_window_diffs_without_retrieval_by_the_agent(self) -> None:
+        (self.repo / "old.txt").write_bytes(b"Outside the analysis window.\n")
+        self.commit("Old history", days_ago=4)
+        transient = self.repo / "transient changes.txt"
+        line = b"start-" + b"x" * 35_000 + b"-end\n"
+        transient.write_bytes(line)
+        added = self.commit("Add transient change", days_ago=2)
+        transient.unlink()
+        removed = self.commit("Remove transient change", days_ago=1)
+
+        output = self.root / "inputs"
+        result = self.prepare(removed, output)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        metadata = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+        batches = sorted(output.glob("batch-*.patch"))
+        self.assertGreater(len(batches), 1)
+        self.assertEqual({
+            "head": removed, "commits": 2, "file_diffs": 2, "batches": len(batches),
+        }, {key: metadata[key] for key in ("head", "commits", "file_diffs", "batches")})
+        self.assertEqual([f"batch-{i:04d}.patch" for i in range(1, len(batches) + 1)],
+                         [path.name for path in batches])
+
+        chunks = [path.read_bytes() for path in batches]
+        self.assertLessEqual(max(map(len, chunks)), 16 * 1024)
+        patch = b"".join(chunks)
+        self.assertEqual([removed.encode("ascii"), added.encode("ascii")],
+                         re.findall(rb"^commit ([a-f0-9]+)$", patch, re.M))
+        self.assertEqual([b"-" + line, b"+" + line],
+                         re.findall(rb"^[+-]start-.*-end\n", patch, re.M))
+        self.assertNotIn(b"Outside the analysis window.", patch)
+
+    def test_patches_include_branch_history_and_changes_introduced_by_the_merge(self) -> None:
+        (self.repo / "base.txt").write_bytes(b"Old history.\n")
+        self.commit("Old history", days_ago=4)
+        self.git("switch", "-c", "topic")
+        (self.repo / "topic.txt").write_bytes(b"Change on topic.\n")
+        topic = self.commit("Topic changes", days_ago=2)
+        self.git("switch", "main")
+        self.git("merge", "--no-ff", "--no-commit", "topic")
+        (self.repo / "merge.txt").write_bytes(b"Change made only in the merge.\n")
+        merged = self.commit("Merge changes", days_ago=1)
+
+        output = self.root / "inputs"
+        result = self.prepare(merged, output)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        patch = b"".join(path.read_bytes() for path in sorted(output.glob("batch-*.patch")))
+        merge_patch, topic_patch = patch.split(f"\ncommit {topic}\n".encode("ascii"))
+        self.assertTrue(merge_patch.startswith(f"commit {merged}\n".encode("ascii")))
+        self.assertEqual([b"Change made only in the merge.", b"Change on topic."],
+                         re.findall(rb"^\+(Change .*)$", merge_patch, re.M))
+        self.assertEqual([b"Change on topic."], re.findall(rb"^\+(Change .*)$", topic_patch, re.M))
+
+    def test_empty_window_is_distinct_from_mismatched_or_shallow_history(self) -> None:
+        (self.repo / "old.txt").write_bytes(b"Outside the analysis window.\n")
+        head = self.commit("Old history", days_ago=4)
+        empty = self.root / "empty"
+        result = self.prepare(head, empty)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        metadata = json.loads((empty / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual((head, 0, 0, 0), tuple(metadata[key] for key in
+                                              ("head", "commits", "file_diffs", "batches")))
+        self.assertEqual(["manifest.json"], [path.name for path in empty.iterdir()])
+
+        shallow = self.root / "shallow"
+        self.git("clone", "--quiet", "--depth=1", self.repo.as_uri(), str(shallow))
+        for checkout, expected_head, message in (
+            (self.repo, "0" * 40, "Scan checkout does not match the triggering revision."),
+            (shallow, head, "Full Git history is required for the malicious-code scan."),
+        ):
+            with self.subTest(message=message):
+                rejected = self.root / "rejected"
+                result = self.prepare(expected_head, rejected, checkout)
+                self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                self.assertEqual(message, result.stderr.strip())
+                self.assertFalse(rejected.exists(), "A failed input lookup cannot look like an empty window")
+
+    def test_compiled_input_step_uses_full_credential_free_trigger_history(self) -> None:
+        steps = compiled("malicious-code-scan.lock.yml")["jobs"]["agent"]["steps"]
+        checkout = next(step for step in steps if step.get("name") == "Checkout repository (gh-aw default)")
         self.assertEqual(0, checkout["with"]["fetch-depth"])
         self.assertFalse(checkout["with"]["persist-credentials"])
 
+        preparation = [step for step in steps if step.get("id") == "prepare-scan"]
+        self.assertEqual(1, len(preparation), "The compiled agent must receive prepared scan inputs")
+        self.assertEqual({
+            "SCAN_HEAD_SHA": "${{ github.sha }}",
+            "SCAN_INPUTS_DIR": "/tmp/gh-aw/malicious-code-scan",
+        }, preparation[0]["env"])
+        self.assertFalse(preparation[0].get("continue-on-error"))
+        self.assertLess(steps.index(checkout), steps.index(preparation[0]))
+        self.assertLess(steps.index(preparation[0]), steps.index(step_with_id(steps, "agentic_execution")))
+
+
+class CompiledWarningContractTests(unittest.TestCase):
     def assert_noop_detection_gate(self, name: str, source_name: str | None = None) -> None:
         source, _ = authored(source_name or name + ".md")
         jobs = compiled(name + ".lock.yml")["jobs"]
