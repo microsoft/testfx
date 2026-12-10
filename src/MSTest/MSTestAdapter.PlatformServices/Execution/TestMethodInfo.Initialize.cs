@@ -174,6 +174,8 @@ internal partial class TestMethodInfo
             MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(
                 MSTestTelemetryDataCollector.TestInitializeFixture,
                 ex is TestFailedException { Outcome: var outcome } ? outcome : UnitTestOutcome.Failed);
+#else
+            _ = ex;
 #endif
             throw;
         }
