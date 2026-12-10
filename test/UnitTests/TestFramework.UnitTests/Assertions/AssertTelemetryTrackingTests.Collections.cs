@@ -218,7 +218,7 @@ public sealed partial class AssertTelemetryTrackingTests
         _ = TelemetryCollector.DrainAssertionFailureCounts();
 
         Assert.IsTrue(true);
-        Action assertion = () => Assert.ContainsSingle<int>((IEnumerable<int>)empty);
+        Action assertion = () => Assert.ContainsSingle<int>(empty);
         assertion.Should().Throw<AssertFailedException>();
 
         TelemetryCollector.DrainAssertionFailureCounts().Should().BeEquivalentTo(

@@ -168,7 +168,11 @@ internal partial class TestMethodInfo
 
             return result;
         }
+#if WINDOWS_UWP
+        catch (Exception)
+#else
         catch (Exception ex)
+#endif
         {
 #if !WINDOWS_UWP
             MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(
