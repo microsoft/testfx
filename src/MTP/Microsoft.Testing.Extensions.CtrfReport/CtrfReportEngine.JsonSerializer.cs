@@ -21,9 +21,8 @@ internal sealed partial class CtrfReportEngine
         var testIdCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         if (!RoslynString.IsNullOrEmpty(retryExecutionId))
         {
-            foreach (ReportTestResult result in preparedResults)
+            foreach (string testId in preparedResults.Select(result => GetTestId(result.Final)))
             {
-                string testId = GetTestId(result.Final);
                 testIdCounts.TryGetValue(testId, out int count);
                 testIdCounts[testId] = count + 1;
             }
