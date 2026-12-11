@@ -30,6 +30,7 @@ public sealed class DotnetTestPipeTestProgressTests : AcceptanceTestBase<DotnetT
         // FoldedRows produces two results but is one execution unit, so the plan has three units and four results.
         int[] resultIndices = IndicesOf(result, DotnetTestPipeProtocol.SerializerIds.TestResultMessages);
         Assert.HasCount(4, resultIndices);
+        AssertExpectedResults(result, resultIndices, sessionUid);
         int[] progressIndices = IndicesOf(result, DotnetTestPipeProtocol.SerializerIds.TestProgressSnapshot);
         Assert.AreSequenceEqual(
             [
@@ -54,9 +55,9 @@ public sealed class DotnetTestPipeTestProgressTests : AcceptanceTestBase<DotnetT
         FakeDotnetTestSdkResult result = await RunAsync(testProgressSupport);
 
         Assert.AreEqual((int)ExitCode.AtLeastOneTestFailed, result.TestHostResult.ExitCode, result.TestHostResult.ToString());
-        _ = GetSessionBounds(result);
+        (_, _, string sessionUid) = GetSessionBounds(result);
         Assert.IsEmpty(IndicesOf(result, DotnetTestPipeProtocol.SerializerIds.TestProgressSnapshot));
-        Assert.HasCount(4, IndicesOf(result, DotnetTestPipeProtocol.SerializerIds.TestResultMessages));
+        AssertExpectedResults(result, IndicesOf(result, DotnetTestPipeProtocol.SerializerIds.TestResultMessages), sessionUid);
     }
 
     [TestMethod]
@@ -99,6 +100,32 @@ public sealed class DotnetTestPipeTestProgressTests : AcceptanceTestBase<DotnetT
         Assert.IsNotNull(startUid);
         Assert.AreEqual(startUid, endUid);
         return (sessionIndices[0], sessionIndices[1], startUid);
+    }
+
+    private static void AssertExpectedResults(FakeDotnetTestSdkResult result, int[] resultIndices, string sessionUid)
+    {
+        DotnetTestPipeProtocol.TestResult[] results =
+        [
+            .. resultIndices
+                .SelectMany(index => DotnetTestPipeProtocol.DecodeTestResults(result.ReceivedMessages[index].Body))
+                .OrderBy(testResult => testResult.DisplayName, StringComparer.Ordinal),
+        ];
+        (string? DisplayName, byte? State, string? SessionUid, bool IsFailedList)[] expected =
+        [
+            ("Fails", DotnetTestPipeProtocol.TestStates.Failed, sessionUid, true),
+            ("FoldedRows (\"first\")", DotnetTestPipeProtocol.TestStates.Passed, sessionUid, false),
+            ("FoldedRows (\"second\")", DotnetTestPipeProtocol.TestStates.Passed, sessionUid, false),
+            ("Passes", DotnetTestPipeProtocol.TestStates.Passed, sessionUid, false),
+        ];
+        Assert.AreSequenceEqual(
+            expected,
+            results.Select(testResult => (testResult.DisplayName, testResult.State, testResult.SessionUid, testResult.IsFailedList)).ToArray());
+
+        // Both folded rows report against the single FoldedRows test node; each other method has its own node.
+        string?[] uids = [.. results.Select(testResult => testResult.Uid)];
+        Assert.DoesNotContain((string?)null, uids);
+        Assert.AreEqual(uids[1], uids[2]);
+        Assert.HasCount(3, uids.Distinct());
     }
 
     private static int[] IndicesOf(FakeDotnetTestSdkResult result, int serializerId)

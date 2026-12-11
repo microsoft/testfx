@@ -89,6 +89,12 @@ internal static class DotnetTestPipeProtocol
         public const byte TestSessionEnd = 1;
     }
 
+    public static class TestStates
+    {
+        public const byte Passed = 1;
+        public const byte Failed = 3;
+    }
+
     public static class TestSessionEventFields
     {
         public const ushort SessionType = 1;
@@ -337,6 +343,74 @@ internal static class DotnetTestPipeProtocol
     }
 
     public sealed record ProgressSnapshot(string? ExecutionId, string? InstanceId, string? SessionUid, long? CompletedUnits, long? TotalUnits, bool? IsPlanSealed);
+
+    /// <summary>
+    /// Decodes the results carried by a <see cref="SerializerIds.TestResultMessages"/> frame. The successful (3) and
+    /// failed (4) lists are length-prefixed arrays of field-tagged messages sharing Uid (1), DisplayName (2) and State (3);
+    /// SessionUid is field 8 for successful and 9 for failed messages. Unknown fields are skipped.
+    /// </summary>
+    public static IReadOnlyList<TestResult> DecodeTestResults(byte[] body)
+    {
+        const ushort successfulListFieldId = 3;
+        const ushort failedListFieldId = 4;
+
+        List<TestResult> results = [];
+        using MemoryStream stream = new(body, writable: false);
+        ushort fieldCount = ReadUShort(stream);
+        for (int i = 0; i < fieldCount; i++)
+        {
+            ushort fieldId = ReadUShort(stream);
+            int fieldSize = ReadInt(stream);
+            if (fieldId is not (successfulListFieldId or failedListFieldId))
+            {
+                stream.Seek(fieldSize, SeekOrigin.Current);
+                continue;
+            }
+
+            bool isFailedList = fieldId == failedListFieldId;
+            ushort sessionUidFieldId = isFailedList ? (ushort)9 : (ushort)8;
+            int messageCount = ReadInt(stream);
+            for (int m = 0; m < messageCount; m++)
+            {
+                string? uid = null;
+                string? displayName = null;
+                byte? state = null;
+                string? sessionUid = null;
+                ushort messageFieldCount = ReadUShort(stream);
+                for (int f = 0; f < messageFieldCount; f++)
+                {
+                    ushort messageFieldId = ReadUShort(stream);
+                    int messageFieldSize = ReadInt(stream);
+                    if (messageFieldId == 1)
+                    {
+                        uid = ReadFixedSizeString(stream, messageFieldSize);
+                    }
+                    else if (messageFieldId == 2)
+                    {
+                        displayName = ReadFixedSizeString(stream, messageFieldSize);
+                    }
+                    else if (messageFieldId == 3 && messageFieldSize == sizeof(byte))
+                    {
+                        state = (byte)stream.ReadByte();
+                    }
+                    else if (messageFieldId == sessionUidFieldId)
+                    {
+                        sessionUid = ReadFixedSizeString(stream, messageFieldSize);
+                    }
+                    else
+                    {
+                        stream.Seek(messageFieldSize, SeekOrigin.Current);
+                    }
+                }
+
+                results.Add(new TestResult(uid, displayName, state, sessionUid, isFailedList));
+            }
+        }
+
+        return results;
+    }
+
+    public sealed record TestResult(string? Uid, string? DisplayName, byte? State, string? SessionUid, bool IsFailedList);
 
     /// <summary>
     /// Decodes the body of a <see cref="SerializerIds.AzureDevOpsLogMessage"/> frame.
