@@ -65,6 +65,17 @@ prompt-command extraction also accepts Markdown list indentation.
 These are local contract checks, not evidence of live GitHub alert access,
 model analysis, or review/PR publication. Live runs require separate authorization.
 
+### Malicious-code scan inputs
+
+The [daily and manually dispatched scan](./malicious-code-scan.md) prepares
+three days of commit patches once from the triggering revision. In
+[#12887](https://github.com/microsoft/testfx/issues/12887), the agent reported
+incomplete coverage after 127 per-file `git show` calls. Preparing bounded patch
+batches avoids repeated Git lookups without shortening the scan window or
+losing changes that were later reverted. Extraction failure stops the agent;
+unreviewed batches remain an incomplete scan, not a clean result. Alert
+publication still goes through the existing safe-output and detection jobs.
+
 ### Test-quality skill contract
 
 The [automatic test reviewer](./test-reviewer-on-pr.agent.md) and
