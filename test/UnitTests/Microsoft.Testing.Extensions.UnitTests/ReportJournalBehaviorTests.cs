@@ -284,7 +284,7 @@ public sealed class ReportJournalBehaviorTests
         };
 
     private static string ReportFileName(string format)
-        => Path.Combine("results", format switch { "html" => "report.html", "junit" => "report.xml", _ => "report.json" });
+        => "results" + Path.DirectorySeparatorChar + format switch { "html" => "report.html", "junit" => "report.xml", _ => "report.json" };
 
     private static TestNodeUpdateMessage Node(string uid)
         => Node(uid, []);
