@@ -1300,4 +1300,7 @@ Valid values are 'allow-skipped' (the default) which counts skipped tests as run
     <value>The '--shard-count' option requires .NET 10 or later and local process execution without hot reload, a custom test-host launcher, JSON-RPC server mode, WebAssembly, iOS, or tvOS.</value>
     <comment>{Locked="--shard-count"}{Locked="JSON-RPC"}{Locked="WebAssembly"}</comment>
   </data>
+  <data name="ShardOutputDrainTimedOut" xml:space="preserve">
+    <value>Timed out while draining shard output.</value>
+  </data>
 </root>

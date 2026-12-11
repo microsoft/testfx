@@ -207,11 +207,17 @@ internal partial class TestMethodInfo
         }
 
         TestFailedException cleanupFailure = CreateCleanupFailureException(testCleanupException, testCleanupMethod);
+#if !WINDOWS_UWP
+        MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(MSTestTelemetryDataCollector.TestCleanupFixture, cleanupFailure.Outcome);
+#endif
         result.Outcome = result.Outcome.GetMoreImportantOutcome(cleanupFailure.Outcome);
         result.TestFailureException = cleanupFailure;
         if (globalTestCleanupException is not null && testCleanupException != globalTestCleanupException)
         {
             TestFailedException globalFailure = CreateCleanupFailureException(globalTestCleanupException, globalTestCleanupFailingMethod);
+#if !WINDOWS_UWP
+            MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(MSTestTelemetryDataCollector.TestCleanupFixture, globalFailure.Outcome);
+#endif
             // Preserve the local timeout classification, but do not hide an independent global cleanup failure.
             if (cleanupFailure.Outcome != UnitTestOutcome.Timeout)
             {

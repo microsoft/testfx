@@ -77,6 +77,12 @@ internal sealed partial class AppInsightsProvider :
         "mstest.custom_test_method_types",
         "mstest.custom_test_class_types",
         "mstest.assertion_usage",
+        "mstest.assertion_failure_usage",
+        "mstest.execution.outcomes",
+        "mstest.execution.fixture_failures",
+        "mstest.attribute.parallelize_scope",
+        "mstest.data_driven.rows_buckets",
+        "mstest.data_driven.source_kinds",
         "mstest.setting.output_capture_mode",
         "mstest.setting.parallelization_scope",
     ];

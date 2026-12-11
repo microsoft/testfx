@@ -69,6 +69,7 @@ public sealed partial class Assert
         structured.WithEvidence(evidence);
         structured.WithExpectedAndActual(expectedPredicateResult ? "true" : "false", expectedPredicateResult ? "false" : "true");
         structured.WithCallSiteExpression(FormatCallSiteExpression(assertMethodName, predicateExpression, collectionExpression, "<predicate>", "<collection>"));
+        TelemetryCollector.SetCurrentAssertion(assertMethodName);
         ReportAssertFailed(structured);
     }
 }
