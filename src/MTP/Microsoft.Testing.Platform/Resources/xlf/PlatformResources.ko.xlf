@@ -1257,6 +1257,11 @@ Valid values are 'allow-skipped' (the default) which counts skipped tests as run
         <target state="translated">'--shard-count' 옵션을 사용하려면 .NET 10 이상이어야 하며, 핫 다시 로드 없이 로컬 프로세스에서 실행해야 합니다. 사용자 지정 테스트 호스트 시작 관리자, JSON-RPC 서버 모드, WebAssembly, iOS 또는 tvOS에서는 사용할 수 없습니다.</target>
         <note>{Locked="--shard-count"}{Locked="JSON-RPC"}{Locked="WebAssembly"}</note>
       </trans-unit>
+      <trans-unit id="ShardOutputDrainTimedOut">
+        <source>Timed out while draining shard output.</source>
+        <target state="new">Timed out while draining shard output.</target>
+        <note />
+      </trans-unit>
       <trans-unit id="ShutdownProgressStillWaitingPrefix">
         <source>Still waiting for: </source>
         <target state="translated">아직 대기 중: </target>
