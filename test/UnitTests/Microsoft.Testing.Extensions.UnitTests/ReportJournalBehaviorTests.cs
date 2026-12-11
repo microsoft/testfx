@@ -404,6 +404,8 @@ public sealed class ReportJournalBehaviorTests
     }
 
     // Captures the journal writer so a test decides exactly when it runs relative to queued records.
+    // Like production's RunLongRunning, the writer gets a dedicated thread so its first batch does not
+    // wait behind thread-pool work on a loaded machine.
     private sealed class ManualWriter
     {
         private readonly TaskCompletionSource<object?> _completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -417,7 +419,7 @@ public sealed class ReportJournalBehaviorTests
         public Task RunAsync(CancellationToken cancellationToken)
         {
             Func<Task> writer = _writer ?? throw new InvalidOperationException("The journal writer was not started.");
-            _ = Task.Run(
+            _ = Task.Factory.StartNew(
                 async () =>
                 {
                     try
@@ -430,7 +432,9 @@ public sealed class ReportJournalBehaviorTests
                         _completed.TrySetException(error);
                     }
                 },
-                CancellationToken.None);
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default);
             return WithinGuardAsync(_completed.Task, cancellationToken);
         }
     }
