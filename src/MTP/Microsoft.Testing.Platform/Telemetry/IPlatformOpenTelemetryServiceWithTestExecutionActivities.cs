@@ -10,4 +10,11 @@ internal interface IPlatformOpenTelemetryServiceWithTestExecutionActivities : IP
         IEnumerable<KeyValuePair<string, object?>>? tags,
         string? parentId,
         DateTimeOffset startTime);
+
+    IPlatformTestExecutionActivity? StartTestExecutionActivity(
+        string name,
+        IEnumerable<KeyValuePair<string, object?>>? tags,
+        string? parentId,
+        DateTimeOffset startTime,
+        PlatformActivityContext linkContext);
 }

@@ -8,6 +8,7 @@ using Microsoft.Testing.Platform.Extensions.OutputDevice;
 using Microsoft.Testing.Platform.Extensions.TestHostControllers;
 using Microsoft.Testing.Platform.Messages;
 using Microsoft.Testing.Platform.OutputDevice;
+using Microsoft.Testing.Platform.Telemetry;
 
 namespace Microsoft.Testing.Extensions.Diagnostics;
 
@@ -18,6 +19,8 @@ internal sealed partial class CrashDumpProcessLifetimeHandler : ITestHostProcess
     private readonly CrashDumpConfiguration _netCoreCrashDumpGeneratorConfiguration;
     private readonly CrashDumpArtifactPublisher _artifactPublisher;
     private readonly CrashDumpSequenceFileHandler _sequenceFileHandler;
+    private readonly IPlatformOpenTelemetryService? _openTelemetryService;
+    private PlatformActivityContext? _controllerContext;
 
     private int _ifSupportedIgnoredMessageEmitted;
 
@@ -26,12 +29,23 @@ internal sealed partial class CrashDumpProcessLifetimeHandler : ITestHostProcess
         IMessageBus messageBus,
         IOutputDevice outputDisplay,
         CrashDumpConfiguration netCoreCrashDumpGeneratorConfiguration)
+        : this(commandLineOptions, messageBus, outputDisplay, netCoreCrashDumpGeneratorConfiguration, null)
+    {
+    }
+
+    public CrashDumpProcessLifetimeHandler(
+        ICommandLineOptions commandLineOptions,
+        IMessageBus messageBus,
+        IOutputDevice outputDisplay,
+        CrashDumpConfiguration netCoreCrashDumpGeneratorConfiguration,
+        IPlatformOpenTelemetryService? openTelemetryService)
     {
         _commandLineOptions = commandLineOptions;
         _outputDisplay = outputDisplay;
         _netCoreCrashDumpGeneratorConfiguration = netCoreCrashDumpGeneratorConfiguration;
         _artifactPublisher = new(this, commandLineOptions, messageBus, outputDisplay, netCoreCrashDumpGeneratorConfiguration);
         _sequenceFileHandler = new(this, messageBus, outputDisplay, netCoreCrashDumpGeneratorConfiguration);
+        _openTelemetryService = openTelemetryService;
     }
 
     /// <inheritdoc />
@@ -93,6 +107,7 @@ internal sealed partial class CrashDumpProcessLifetimeHandler : ITestHostProcess
     {
         if (IsCrashHandlingEffective())
         {
+            _controllerContext = (_openTelemetryService as IPlatformOpenTelemetryServiceWithActivityLinks)?.CaptureCurrentActivityContext();
             _artifactPublisher.SnapshotPreExistingDumps(cancellationToken);
         }
 
@@ -102,6 +117,7 @@ internal sealed partial class CrashDumpProcessLifetimeHandler : ITestHostProcess
     public async Task OnTestHostProcessExitedAsync(ITestHostProcessInformation testHostProcessInformation, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        DateTimeOffset observedExitTime = DateTimeOffset.UtcNow;
 
         if (!IsCrashHandlingEffective())
         {
@@ -118,7 +134,7 @@ internal sealed partial class CrashDumpProcessLifetimeHandler : ITestHostProcess
         // Stryker disable once Boolean: Capturing the current context does not change artifact publication.
         await _artifactPublisher.PublishAsync(testHostProcessInformation, cancellationToken).ConfigureAwait(false);
         // Stryker disable once Boolean: Capturing the current context does not change sequence-file publication.
-        await _sequenceFileHandler.TryPublishAsync(cancellationToken).ConfigureAwait(false);
+        await _sequenceFileHandler.TryPublishAsync(observedExitTime, cancellationToken).ConfigureAwait(false);
     }
 
     internal static string GetDumpDirectory(string dumpFileNamePattern)

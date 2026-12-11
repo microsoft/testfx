@@ -7,6 +7,7 @@ using Microsoft.Testing.Extensions.UnitTests.Helpers;
 using Microsoft.Testing.Platform.Extensions.Messages;
 using Microsoft.Testing.Platform.Extensions.OutputDevice;
 using Microsoft.Testing.Platform.OutputDevice;
+using Microsoft.Testing.Platform.Telemetry;
 using Microsoft.Testing.Platform.TestHostControllers;
 
 using Moq;
@@ -17,6 +18,63 @@ namespace Microsoft.Testing.Extensions.UnitTests;
 [ResourceLock(CrashDumpArtifactPublisherMutationTests.ProcessKilledByHangDumpAppDomainDataResource, Mode = ResourceAccessMode.Read)]
 public sealed class CrashDumpSequenceRecoveryBehaviorTests
 {
+    [TestMethod]
+    public async Task Exit_ExportsOnlyUnmatchedStartWithObservedExitTimeAndNoInventedDump()
+    {
+        using var fixture = new DumpBehaviorFixture();
+        string path = fixture.WriteJournal(
+            DumpBehaviorFixture.JournalHeader,
+            "STARTED\t2026-10-30T12:00:00Z\tfinished\tFinished test",
+            "ENDED\t2026-10-30T12:00:05Z\tfinished\tPassed",
+            "STARTED\t2026-10-30T12:00:10Z\trunning\tRunning test");
+        fixture.Options[CrashDumpCommandLineOptions.CrashDumpOptionName] = [];
+        var context = new PlatformActivityContext("0af7651916cd43dd8448eb211c80319c", "b7ad6b7169203331", true, null);
+        Mock<IPlatformOpenTelemetryServiceWithTestExecutionActivities> service = new();
+        service.As<IPlatformOpenTelemetryServiceWithActivityLinks>().Setup(s => s.CaptureCurrentActivityContext()).Returns(context);
+        Mock<IPlatformTestExecutionActivity> activity = new();
+        Dictionary<string, object?>? tags = null;
+        service.Setup(s => s.StartTestExecutionActivity(
+            "TestExecution.Incomplete",
+            It.IsAny<IEnumerable<KeyValuePair<string, object?>>?>(),
+            "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+            DateTimeOffset.Parse("2026-10-30T12:00:10Z", CultureInfo.InvariantCulture),
+            context))
+            .Callback<string, IEnumerable<KeyValuePair<string, object?>>?, string?, DateTimeOffset, PlatformActivityContext>(
+                (_, values, _, _, _) => tags = values!.ToDictionary(pair => pair.Key, pair => pair.Value))
+            .Returns(activity.Object);
+        var handler = new CrashDumpProcessLifetimeHandler(
+            new TestCommandLineOptions(fixture.Options), fixture.MessageBus.Object, fixture.Output.Object,
+            new CrashDumpConfiguration
+            {
+                DumpFileNamePattern = Path.Combine(fixture.RootDirectory, "missing", "host_%p.dmp"),
+                SequenceFileName = path,
+            },
+            service.Object);
+        var process = new TestHostProcessInformation(4321, 1, false);
+        await handler.OnTestHostProcessStartedAsync(process, CancellationToken.None);
+        DateTimeOffset beforeExit = DateTimeOffset.UtcNow;
+
+        await handler.OnTestHostProcessExitedAsync(process, CancellationToken.None);
+
+        Assert.IsNotNull(tags);
+        Assert.AreEqual("running", tags["test.case.id"]);
+        Assert.AreEqual("Running test", tags["test.case.name"]);
+        Assert.AreEqual("error", tags["test.case.result.status"]);
+        Assert.IsTrue(Assert.IsInstanceOfType<bool>(tags["test.case.incomplete"]));
+        Assert.IsTrue(Assert.IsInstanceOfType<bool>(tags["test.case.incomplete.end_time_is_upper_bound"]));
+        Assert.IsEmpty(Assert.IsInstanceOfType<string[]>(tags["test.host.crash.dump.uris"]));
+        Assert.AreEqual(new Uri(path).AbsoluteUri, tags["test.host.crash.sequence.uri"]);
+        Assert.IsFalse(tags.ContainsKey("test.case.attempt.id"));
+        activity.Verify(a => a.SetStatus(PlatformActivityStatusCode.Error, null), Times.Once);
+        DateTimeOffset afterExit = DateTimeOffset.UtcNow;
+        activity.Verify(a => a.Stop(It.Is<DateTimeOffset>(end => end >= beforeExit && end <= afterExit)), Times.Once);
+        activity.Verify(a => a.Dispose(), Times.Once);
+        service.Verify(
+            s => s.StartTestExecutionActivity(
+                It.IsAny<string>(), It.IsAny<IEnumerable<KeyValuePair<string, object?>>?>(), It.IsAny<string?>(), It.IsAny<DateTimeOffset>(), It.IsAny<PlatformActivityContext>()),
+            Times.Once);
+    }
+
     [TestMethod]
     public async Task Exit_ReconstructsOnlyUnfinishedTestsUsingLatestValidTimestamp()
     {
