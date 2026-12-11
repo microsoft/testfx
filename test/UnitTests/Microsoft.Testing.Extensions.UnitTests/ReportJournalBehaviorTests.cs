@@ -19,8 +19,10 @@ using Moq;
 namespace Microsoft.Testing.Extensions.UnitTests;
 
 // The recovery journal is shared source compiled into each reporter, so every scenario runs
-// against all three shipping generators rather than a single probe.
+// against all three shipping generators rather than a single probe. Report paths are resolved
+// against the process current directory, so read-lock it against tests that change it.
 [TestClass]
+[ResourceLock(WellKnownResources.CurrentDirectory, Mode = ResourceAccessMode.Read)]
 public sealed class ReportJournalBehaviorTests
 {
     private const string JournalPath = "journal.jsonl";
@@ -224,8 +226,7 @@ public sealed class ReportJournalBehaviorTests
         await running;
 
         string[] reported = ReportedUids(format, fixture.WrittenFiles[ReportFileName(format)].Text);
-        Assert.HasCount(3, reported);
-        Assert.AreSequenceEqual(new[] { "queued-after-large", "after-budget" }, reported.Skip(1));
+        Assert.AreSequenceEqual(new[] { "oversized", "queued-after-large", "after-budget" }, reported);
         string[] records = journal.Text.Split(['\n'], StringSplitOptions.RemoveEmptyEntries);
         Assert.AreEqual(0, RecordType(records[0]));
         if (offset > 0)
@@ -283,7 +284,7 @@ public sealed class ReportJournalBehaviorTests
         };
 
     private static string ReportFileName(string format)
-        => Path.Combine("results", "report." + format switch { "html" => "html", "junit" => "xml", _ => "json" });
+        => Path.Combine("results", format switch { "html" => "report.html", "junit" => "report.xml", _ => "report.json" });
 
     private static TestNodeUpdateMessage Node(string uid)
         => Node(uid, []);
