@@ -265,7 +265,7 @@ ale obdržel {4} argumentů s typy '{5}'.</target>
       </trans-unit>
       <trans-unit id="Execution_Test_NotRunAfterUnresponsive">
         <source>Test was not run because test '{0}' was unresponsive and RecycleOnUnresponsiveTest is enabled.</source>
-        <target state="new">Test was not run because test '{0}' was unresponsive and RecycleOnUnresponsiveTest is enabled.</target>
+        <target state="translated">Test se nespustil, protože testovací '{0}' neodpovídal a RecycleOnUnresponsiveTest je povolený.</target>
         <note>{0} is the name of the unresponsive test. {Locked="RecycleOnUnresponsiveTest"}</note>
       </trans-unit>
       <trans-unit id="Execution_Test_Timeout">
@@ -275,7 +275,7 @@ ale obdržel {4} argumentů s typy '{5}'.</target>
       </trans-unit>
       <trans-unit id="Execution_Test_Unresponsive">
         <source>Test '{0}' timed out after {1}ms and did not stop within the {2}ms grace period; it is unresponsive and may still be running (attempt '{3}'). Use the hang dump extension to capture evidence.</source>
-        <target state="new">Test '{0}' timed out after {1}ms and did not stop within the {2}ms grace period; it is unresponsive and may still be running (attempt '{3}'). Use the hang dump extension to capture evidence.</target>
+        <target state="translated">Časový limit testovacího '{0}' vypršel po {1}ms a nezastavil se během poskytnuté lhůty {2}ms. Nereaguje a pravděpodobně stále běží (pokus '{3}'). K zachycení důkazního materiálu použijte rozšíření výpisu stavu systému.</target>
         <note>{0} is the test name. {1} is the timeout in milliseconds. {2} is the grace period in milliseconds. {3} is the test attempt identifier.</note>
       </trans-unit>
       <trans-unit id="FailedToGetCustomAttribute">
