@@ -1078,7 +1078,7 @@ fixtures, not live model output or safe-output publication.
 
 | Workflow | Trigger | Description |
 | --- | --- | --- |
-| [`adhoc-qa.md`](./adhoc-qa.md) | Daily + manual | Performs ad hoc, subjective quality assurance — verifies code builds, tests pass, docs are clear, structure is healthy. Opens discussions and may submit draft PRs. |
+| [`adhoc-qa.md`](./adhoc-qa.md) | Daily + manual | Checks builds, tests, and documentation. Uses earlier QA discussions when readable, but does not require access to them to report actionable current findings. May submit draft PRs. |
 | [`agent-job-health.md`](./agent-job-health.md) | Weekdays + manual | Monitors compiled agentic workflow failures and scheduled-run heartbeats; opens issues only for repeated, novel, actionable signals. |
 | [`agentic-workflow-adoption.md`](./agentic-workflow-adoption.md) | Weekly + manual | Reports lifecycle/adoption proxies for attributed issues, PRs, and discussions; does not claim causal value or maintainer-time savings. |
 | [`code-simplifier.md`](./code-simplifier.md) | Daily + manual + `/code-simplify` | Analyzes recently modified code and opens PRs that simplify it while preserving behavior. |
