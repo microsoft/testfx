@@ -1257,6 +1257,11 @@ Geçerli değerler atlanan testleri çalıştırma sayımında hesaba katan, dol
         <target state="translated">'--shard-count' seçeneği .NET 10 veya sonraki bir sürümünü ve sıcak yeniden yükleme, özel test konağı başlatıcısı, JSON-RPC sunucusu modu, WebAssembly, iOS veya tvOS kullanılmadan yerel işlem yürütmeyi gerektirir.</target>
         <note>{Locked="--shard-count"}{Locked="JSON-RPC"}{Locked="WebAssembly"}</note>
       </trans-unit>
+      <trans-unit id="ShardOutputDrainTimedOut">
+        <source>Timed out while draining shard output.</source>
+        <target state="new">Timed out while draining shard output.</target>
+        <note />
+      </trans-unit>
       <trans-unit id="ShutdownProgressStillWaitingPrefix">
         <source>Still waiting for: </source>
         <target state="translated">Hala bekleyenler: </target>

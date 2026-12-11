@@ -265,7 +265,7 @@ but received {4} argument(s), with types '{5}'.</source>
       </trans-unit>
       <trans-unit id="Execution_Test_NotRunAfterUnresponsive">
         <source>Test was not run because test '{0}' was unresponsive and RecycleOnUnresponsiveTest is enabled.</source>
-        <target state="new">Test was not run because test '{0}' was unresponsive and RecycleOnUnresponsiveTest is enabled.</target>
+        <target state="translated">测试未运行，因为测试 '{0}' 无响应并且已启用 RecycleOnUnresponsiveTest。</target>
         <note>{0} is the name of the unresponsive test. {Locked="RecycleOnUnresponsiveTest"}</note>
       </trans-unit>
       <trans-unit id="Execution_Test_Timeout">
@@ -275,7 +275,7 @@ but received {4} argument(s), with types '{5}'.</source>
       </trans-unit>
       <trans-unit id="Execution_Test_Unresponsive">
         <source>Test '{0}' timed out after {1}ms and did not stop within the {2}ms grace period; it is unresponsive and may still be running (attempt '{3}'). Use the hang dump extension to capture evidence.</source>
-        <target state="new">Test '{0}' timed out after {1}ms and did not stop within the {2}ms grace period; it is unresponsive and may still be running (attempt '{3}'). Use the hang dump extension to capture evidence.</target>
+        <target state="translated">测试 '{0}' 在 {1}毫秒后超时，并且未在 {2}毫秒宽限期内停止;它没有响应，并且可能仍在运行 (尝试 '{3}')。使用挂起转储扩展捕获证据。</target>
         <note>{0} is the test name. {1} is the timeout in milliseconds. {2} is the grace period in milliseconds. {3} is the test attempt identifier.</note>
       </trans-unit>
       <trans-unit id="FailedToGetCustomAttribute">

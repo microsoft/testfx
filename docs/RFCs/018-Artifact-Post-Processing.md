@@ -447,7 +447,8 @@ The relaunched host runs a **platform-owned dispatcher `ITool`** (`internal-merg
 
 1. Skips discovery and test execution (it is a tool host, not a test host).
 2. Resolves all registered `IArtifactPostProcessor` instances exactly as any extension.
-3. Reads the manifest and filters out processors that did not opt into its truncation state.
+3. Reads the manifest, creates its output directory without creating the normal test-run results
+   directory, and filters out processors that did not opt into the manifest's truncation state.
 4. Routes inputs to eligible processors **by Kind first, then by file-extension fallback** for untagged inputs. An input is never routed to more than one processor.
 5. Calls each matched processor's `ProcessAsync` once with the run context.
 6. Reports each merged `ProcessedArtifact` back over the connected `dotnet-test` pipe as a
