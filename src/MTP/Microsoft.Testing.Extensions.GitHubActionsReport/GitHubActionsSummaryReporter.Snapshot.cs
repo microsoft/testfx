@@ -79,6 +79,8 @@ internal sealed partial class GitHubActionsSummaryReporter
                         failureDetails.LineNumber)
                     {
                         Attachments = failureDetails.Attachments,
+                        StandardOutput = failureDetails.StandardOutput,
+                        StandardError = failureDetails.StandardError,
                     };
                 }
 

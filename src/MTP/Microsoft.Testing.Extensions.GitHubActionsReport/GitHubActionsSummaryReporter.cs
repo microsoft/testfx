@@ -225,11 +225,8 @@ internal sealed partial class GitHubActionsSummaryReporter :
 
             TimeSpan duration = timing?.GlobalTiming.Duration ?? TimeSpan.Zero;
 
-            // Capture only what is cheap to hold and small: the explanation, the exception reference, and the
-            // declared source location read out of the property bag now — the node itself is not retained, since
-            // its bag can carry a run's entire captured output. Formatting Exception.StackTrace, walking it for a
-            // location and clipping the result is the expensive part, and at most MaxFailures of these are ever
-            // rendered, so that work is deferred to session end and done only for the failures selected.
+            // Retain only the diagnostics needed for the summary, not the test node or its full captured output.
+            // Stack trace formatting and location resolution are deferred to the failures selected at session end.
             (string? Explanation, Exception? Exception)? pendingFailure = kind == TerminalKind.Failed && _includeFailureDetails
                 ? TryGetFailureInfo(state)
                 : null;
@@ -294,7 +291,11 @@ internal sealed partial class GitHubActionsSummaryReporter :
                         info.Explanation,
                         info.Exception,
                         declared?.FilePath,
-                        declared?.LineSpan.Start.Line ?? 0);
+                        declared?.LineSpan.Start.Line ?? 0)
+                    {
+                        StandardOutput = ClipCapturedOutput(update.TestNode.Properties.FirstOrDefault<StandardOutputProperty>()?.StandardOutput),
+                        StandardError = ClipCapturedOutput(update.TestNode.Properties.FirstOrDefault<StandardErrorProperty>()?.StandardError),
+                    };
                 }
 
                 ApplyPendingFailure(_pendingFailures, recordKey, failure, MaxFailures);

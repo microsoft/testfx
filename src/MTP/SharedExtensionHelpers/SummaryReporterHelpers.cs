@@ -68,6 +68,10 @@ internal sealed class TestFailureDetails
 {
     public CiRunSummaryAttachment[]? Attachments { get; set; }
 
+    public string? StandardOutput { get; init; }
+
+    public string? StandardError { get; init; }
+
     public TestFailureDetails(string? message, string? exceptionType, string? stackTrace, string? filePath, int lineNumber)
     {
         Message = message;
@@ -110,6 +114,8 @@ internal sealed class TestFailureDetails
             && RoslynString.IsNullOrWhiteSpace(ExceptionType)
             && RoslynString.IsNullOrWhiteSpace(StackTrace)
             && RoslynString.IsNullOrWhiteSpace(FilePath)
+            && RoslynString.IsNullOrWhiteSpace(StandardOutput)
+            && RoslynString.IsNullOrWhiteSpace(StandardError)
             && Attachments is not { Length: > 0 };
 }
 
