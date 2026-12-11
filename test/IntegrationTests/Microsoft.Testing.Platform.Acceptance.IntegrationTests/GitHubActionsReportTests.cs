@@ -74,6 +74,57 @@ public sealed class GitHubActionsReportTests : AcceptanceTestBase<GitHubActionsR
         Assert.Contains("</details>", summary);
     }
 
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task WhenTestFailsWithCapturedOutput_SummaryHonorsFailureDetailsSetting(bool includeDetails)
+    {
+        (TestHostResult result, string summary) = await RunAsync(
+            TargetFrameworks.NetCurrent, testMode: "failex",
+            extraArgs: includeDetails ? string.Empty : "--report-gh-failure-details off");
+
+        result.AssertExitCodeIs(ExitCode.AtLeastOneTestFailed);
+        Assert.Contains("| 1 | 0 | 1 | 0 | 0 |", summary);
+
+        if (includeDetails)
+        {
+            AssertCapturedOutput(summary);
+        }
+        else
+        {
+            Assert.Contains("### ❌ Failures (1)", summary);
+            Assert.DoesNotContain("first line", summary);
+            Assert.DoesNotContain("error line", summary);
+        }
+    }
+
+    private static void AssertCapturedOutput(string summary)
+    {
+        string details = Assert.ContainsSingle(summary.Split("\n</details>\n\n", StringSplitOptions.None)
+            .Select(section => section.Split("<details>\n", StringSplitOptions.None)[^1])
+            .Where(section => section.StartsWith("<summary><code>FailingTest</code>", StringComparison.Ordinal)));
+        int outputStart = details.IndexOf("**Standard Output:**", StringComparison.Ordinal);
+        Assert.IsGreaterThanOrEqualTo(0, outputStart, "The failing test should have a standard output section.");
+        Assert.AreEqual(
+            """
+            **Standard Output:**
+
+            ````text
+            first line
+            ```
+            </details>
+            ````
+
+            **Standard Error:**
+
+            ```text
+            error line
+            [... truncated]
+            ```
+            """.Replace("\r\n", "\n"),
+            details[outputStart..].TrimEnd());
+    }
+
     [DynamicData(nameof(TargetFrameworks.AllForDynamicData), typeof(TargetFrameworks))]
     [TestMethod]
     public async Task WhenRunPassesAndSummaryIsOnFailure_SummaryIsNotCreated(string tfm)
@@ -575,6 +626,7 @@ public sealed class GitHubActionsReportTests : AcceptanceTestBase<GitHubActionsR
         string totals = mode switch
         {
             "location" => "| 2 | 0 | 1 | 1 | 0 | 0ms |",
+            "failex" => "| 1 | 0 | 1 | 0 | 0 | 0ms |",
             "zero" => "| 0 | 0 | 0 | 0 | 0 | 0ms |",
             _ => "| 1 | 1 | 0 | 0 | 0 | 0ms |",
         };
@@ -587,6 +639,10 @@ public sealed class GitHubActionsReportTests : AcceptanceTestBase<GitHubActionsR
         {
             Assert.Contains("FailingTest", moduleSummary);
             Assert.Contains("Expected 1 but got 2", moduleSummary);
+        }
+        else if (mode == "failex")
+        {
+            AssertCapturedOutput(moduleSummary);
         }
     }
 
@@ -732,7 +788,10 @@ public class DummyTestFramework : ITestFramework, IDataProducer
                 {
                     Uid = "test-1",
                     DisplayName = "FailingTest",
-                    Properties = new PropertyBag(new FailedTestNodeStateProperty(exception, "Expected 42 but got 41")),
+                    Properties = new PropertyBag(
+                        new FailedTestNodeStateProperty(exception, "Expected 42 but got 41"),
+                        new StandardOutputProperty("first line\r\n```\r\n</details>"),
+                        new StandardErrorProperty("error line" + new string('\n', 100) + "omitted line")),
                 }));
         }
         else if (mode == "location")

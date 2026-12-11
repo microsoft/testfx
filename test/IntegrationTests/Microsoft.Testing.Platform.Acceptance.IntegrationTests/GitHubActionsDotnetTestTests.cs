@@ -138,6 +138,21 @@ public sealed class GitHubActionsDotnetTestTests : AcceptanceTestBase<NopAssetFi
     }
 
     [TestMethod]
+    public async Task DotnetTest_MixedModules_PreservesCapturedOutputForTheFailedTest()
+    {
+        using TestAsset asset = await GenerateConsumerAsync(multipleModules: true);
+        Dictionary<string, string?> environment = CreateEnvironment(asset.TargetAssetPath, "pass");
+        environment[$"GH_TEST_MODE_{FailingAssetName}"] = "failex";
+
+        DotnetMuxerResult result = await RunDotnetTestAsync(asset, environment, "solution");
+
+        result.AssertExitCodeIs(ExitCode.AtLeastOneTestFailed);
+        string summary = File.ReadAllText(environment["GITHUB_STEP_SUMMARY"]!);
+        GitHubActionsReportTests.AssertModuleSummary(summary, AssetName, "pass");
+        GitHubActionsReportTests.AssertModuleSummary(summary, FailingAssetName, "failex");
+    }
+
+    [TestMethod]
     public async Task DotnetTest_HistoryRemainsAssociatedWithItsModuleAndDataRow()
     {
         using TestAsset asset = await GenerateConsumerAsync(multipleModules: true);

@@ -49,11 +49,17 @@ internal readonly struct GitHubActionsFailureEntry
 
     public CiRunSummaryAttachment[]? Attachments { get; }
 
+    public string? StandardOutput { get; init; }
+
+    public string? StandardError { get; init; }
+
     public bool HasDetails
         => !RoslynString.IsNullOrWhiteSpace(Message)
             || !RoslynString.IsNullOrWhiteSpace(ExceptionType)
             || !RoslynString.IsNullOrWhiteSpace(StackTrace)
             || !RoslynString.IsNullOrWhiteSpace(FilePath)
+            || !RoslynString.IsNullOrWhiteSpace(StandardOutput)
+            || !RoslynString.IsNullOrWhiteSpace(StandardError)
             || Attachments is { Length: > 0 };
 }
 
@@ -202,15 +208,31 @@ internal static class GitHubActionsFailureDetails
     /// </summary>
     internal static string? Clip(string? value, int maxLength, int maxRows = int.MaxValue)
     {
-        if (RoslynString.IsNullOrWhiteSpace(value))
+        if (value is null)
         {
             return null;
         }
 
+        int trimmedLength = value.Length;
+        while (trimmedLength > 0 && char.IsWhiteSpace(value[trimmedLength - 1]))
+        {
+            trimmedLength--;
+        }
+
+        if (trimmedLength == 0)
+        {
+            return null;
+        }
+
+        // CRLF pairs shrink by at most half, so this prefix always contains the normalized length limit
+        // plus the next character needed to detect truncation without copying the rest of the log.
+        int prefixLength = (int)Math.Min(trimmedLength, (2L * maxLength) + 1);
+        string prefix = prefixLength == value.Length ? value : value.Substring(0, prefixLength);
+
         // Normalize every line ending, not just CRLF. A lone carriage return still renders as a line break, so
         // leaving it unnormalized lets a \r-separated message defeat the row cap entirely: Split('\n') sees one
         // row where the reader sees hundreds.
-        string normalized = value!.Replace("\r\n", "\n").Replace('\r', '\n').TrimEnd();
+        string normalized = prefix.Replace("\r\n", "\n").Replace('\r', '\n');
         bool truncated = false;
 
         if (normalized.Length > maxLength)
@@ -368,9 +390,11 @@ internal static class GitHubActionsFailureDetails
         string body = BuildBody(entry);
         if (body.Length > 0)
         {
-            string fence = GetCodeFence(body);
-            builder.Append(fence).Append("text\n").Append(body).Append('\n').Append(fence).Append('\n');
+            AppendCodeBlock(builder, body);
         }
+
+        AppendCapturedOutput(builder, GitHubActionsResources.FailureDetailStandardOutputLabel, entry.StandardOutput);
+        AppendCapturedOutput(builder, GitHubActionsResources.FailureDetailStandardErrorLabel, entry.StandardError);
 
         if (entry.Attachments is { Length: > 0 })
         {
@@ -397,6 +421,21 @@ internal static class GitHubActionsFailureDetails
         }
 
         builder.Append("\n</details>\n\n");
+    }
+
+    private static void AppendCapturedOutput(StringBuilder builder, string label, string? output)
+    {
+        if (!RoslynString.IsNullOrWhiteSpace(output))
+        {
+            builder.Append("\n**").Append(label).Append(":**\n\n");
+            AppendCodeBlock(builder, output!);
+        }
+    }
+
+    private static void AppendCodeBlock(StringBuilder builder, string body)
+    {
+        string fence = GetCodeFence(body);
+        builder.Append(fence).Append("text\n").Append(body).Append('\n').Append(fence).Append('\n');
     }
 
     private static string BuildBody(GitHubActionsFailureEntry entry)

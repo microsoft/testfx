@@ -54,7 +54,7 @@ The extension activates when the test run is on GitHub Actions (`GITHUB_ACTIONS=
 | `--report-gh-attachments <directory>` | Stage failed-test attachments and an association manifest for workflow upload | off |
 | `--report-gh-step-summary on\|off\|on-failure` | Markdown job summary; `on-failure` writes it only when the test invocation fails | on |
 | `--report-gh-step-summary-sections <section>...` | Job-summary content: `test-results`, `coverage`, `slow-tests`, or `all`; accepts repeated, space-separated, and comma-separated values | `all` |
-| `--report-gh-failure-details on\|off` | Expand each failed test in the job summary into a collapsible section carrying its failure message, exception type, source location and stack trace | on |
+| `--report-gh-failure-details on\|off` | Expand each failed test in the job summary with its failure message, exception type, source location, stack trace, and captured standard output and error when available. Long output is truncated. | on |
 | `--report-gh-history <path>` | Read and update the test history snapshot at the specified local path | off |
 | `--report-gh-history-window <days>` | Retain and use 1–90 days of history | 30 |
 | `--report-gh-history-window-runs <count>` | Limit flaky-test context to the most recent 1–1,000 run attempts within the day-based history window | all retained attempts |

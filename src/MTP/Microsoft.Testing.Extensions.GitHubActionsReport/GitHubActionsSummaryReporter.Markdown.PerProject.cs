@@ -106,14 +106,18 @@ internal sealed partial class GitHubActionsSummaryReporter
                     "###",
                     [
                         .. failures.Select(static failure => new GitHubActionsFailureEntry(
-                        ShortenSummaryTestLabel(TestNodeIdentity.GetDisplayLabel(failure.FullyQualifiedName, failure.DisplayName)),
-                        failure.Duration,
-                        failure.Failure?.Message,
-                        failure.Failure?.ExceptionType,
-                        failure.Failure?.StackTrace,
-                        failure.Failure?.FilePath,
-                        failure.Failure?.LineNumber ?? 0,
-                        failure.Failure?.Attachments)),
+                            ShortenSummaryTestLabel(TestNodeIdentity.GetDisplayLabel(failure.FullyQualifiedName, failure.DisplayName)),
+                            failure.Duration,
+                            failure.Failure?.Message,
+                            failure.Failure?.ExceptionType,
+                            failure.Failure?.StackTrace,
+                            failure.Failure?.FilePath,
+                            failure.Failure?.LineNumber ?? 0,
+                            failure.Failure?.Attachments)
+                        {
+                            StandardOutput = failure.Failure?.StandardOutput,
+                            StandardError = failure.Failure?.StandardError,
+                        }),
                     ],
                     failed,
                     includeFailureDetails,
@@ -239,14 +243,18 @@ internal sealed partial class GitHubActionsSummaryReporter
                     heading + "#",
                     [
                         .. module.Failures.Select(static failure => new GitHubActionsFailureEntry(
-                        ShortenSummaryTestLabel(TestNodeIdentity.GetDisplayLabel(failure.FullyQualifiedName, failure.DisplayName)),
-                        TimeSpan.FromTicks(failure.DurationTicks),
-                        failure.ErrorMessage,
-                        failure.ErrorType,
-                        failure.StackTrace,
-                        failure.FilePath,
-                        failure.LineNumber ?? 0,
-                        failure.Attachments)),
+                            ShortenSummaryTestLabel(TestNodeIdentity.GetDisplayLabel(failure.FullyQualifiedName, failure.DisplayName)),
+                            TimeSpan.FromTicks(failure.DurationTicks),
+                            failure.ErrorMessage,
+                            failure.ErrorType,
+                            failure.StackTrace,
+                            failure.FilePath,
+                            failure.LineNumber ?? 0,
+                            failure.Attachments)
+                        {
+                            StandardOutput = failure.StandardOutput,
+                            StandardError = failure.StandardError,
+                        }),
                     ],
                     module.FailedTests,
                     includeFailureDetails,
