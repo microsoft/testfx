@@ -17,13 +17,14 @@ namespace Microsoft.Testing.Extensions.UnitTests;
 #pragma warning disable TPEXP // Artifact post-processing is experimental.
 
 [TestClass]
-public sealed class CiRunSummaryHistoryAggregationTests
+public sealed class CiRunSummaryHistoryAggregationTests : IDisposable
 {
     private const string AzureDevOps = AzureDevOpsSummaryArtifactPostProcessor.Provider;
     private const string GitHubActions = GitHubSummaryPostProcessor.Provider;
     private const string HistoryPath = "run-history.json";
 
-    public TestContext TestContext { get; set; } = null!;
+    // The per-test deployment path leaves too little room for the atomic write suffix on .NET Framework.
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), $"ci-history-{Guid.NewGuid():N}");
 
     [TestMethod]
     [DataRow(AzureDevOps, 1)]
@@ -98,13 +99,20 @@ public sealed class CiRunSummaryHistoryAggregationTests
         }
     }
 
+    public void Dispose()
+    {
+        if (Directory.Exists(_directory))
+        {
+            Directory.Delete(_directory, recursive: true);
+        }
+    }
+
     private async Task<InputArtifact> WriteHistoryFragmentAsync(string provider, int window)
     {
-        string directory = TestContext.TestTempDirectory!;
         var module = new CiRunSummaryModule
         {
             AssemblyName = "Tests",
-            ModulePath = $"{directory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)}{Path.DirectorySeparatorChar}Tests.dll",
+            ModulePath = Path.Combine(_directory, "Tests.dll"),
             TargetFramework = "net10.0",
             Architecture = "x64",
             SessionUid = "session",
@@ -133,7 +141,7 @@ public sealed class CiRunSummaryHistoryAggregationTests
                 new() { TestId = "skip-id", DisplayName = "Skip", FullyQualifiedName = "Tests.Skip", Outcome = "skipped" },
             ],
         };
-        string path = await CiRunSummaryAggregation.WriteFragmentAsync(directory, provider, provider, module);
+        string path = await CiRunSummaryAggregation.WriteFragmentAsync(_directory, provider, provider, module);
         string kind = provider == GitHubActions ? GitHubSummaryPostProcessor.FragmentArtifactKind : AzureDevOpsSummaryArtifactPostProcessor.FragmentArtifactKind;
         return new InputArtifact(path, kind, module.ModulePath, module.TargetFramework, module.Architecture, executionId: null);
     }
