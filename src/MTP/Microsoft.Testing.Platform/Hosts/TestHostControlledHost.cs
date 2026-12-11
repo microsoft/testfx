@@ -21,6 +21,7 @@ internal sealed class TestHostControlledHost : IHost, IDisposable
 {
     private readonly NamedPipeClient _namedPipeClient;
     private readonly IHost _innerHost;
+    private readonly CTRLPlusCCancellationTokenSource? _applicationCancellationTokenSource;
     private readonly CancellationToken _cancellationToken;
     private readonly TestApplicationResult? _testApplicationResult;
     private TestCoverageResult? _coverageResult;
@@ -39,12 +40,30 @@ internal sealed class TestHostControlledHost : IHost, IDisposable
         IHost innerHost,
         CancellationToken cancellationToken,
         TestApplicationResult? testApplicationResult = null)
+        : this(testHostControllerPipeClient, innerHost, cancellationToken, testApplicationResult, applicationCancellationTokenSource: null)
+    {
+    }
+
+    private TestHostControlledHost(
+        NamedPipeClient testHostControllerPipeClient,
+        IHost innerHost,
+        CancellationToken cancellationToken,
+        TestApplicationResult? testApplicationResult,
+        CTRLPlusCCancellationTokenSource? applicationCancellationTokenSource)
     {
         _namedPipeClient = testHostControllerPipeClient;
         _innerHost = innerHost;
+        _applicationCancellationTokenSource = applicationCancellationTokenSource;
         _cancellationToken = cancellationToken;
         _testApplicationResult = testApplicationResult;
     }
+
+    internal static TestHostControlledHost Create(
+        NamedPipeClient testHostControllerPipeClient,
+        IHost innerHost,
+        CTRLPlusCCancellationTokenSource applicationCancellationTokenSource,
+        TestApplicationResult testApplicationResult)
+        => new(testHostControllerPipeClient, innerHost, applicationCancellationTokenSource.CancellationToken, testApplicationResult, applicationCancellationTokenSource);
 
     public void SetCancellationListener(TestHostControllerCancellationListener? testHostControllerCancellationListener)
         => _testHostControllerCancellationListener = testHostControllerCancellationListener;
@@ -56,14 +75,14 @@ internal sealed class TestHostControlledHost : IHost, IDisposable
     {
         int exitCode = await _innerHost.RunAsync().ConfigureAwait(false);
 
-        // A child-owned timeout can cancel the application token before the inner host returns.
-        // Give that host the existing bounded window to report its abort, but don't let a later
-        // cancellation change whether the completed run qualifies.
-        bool completedCanceledRun = exitCode == (int)ExitCode.TestSessionAborted && _cancellationToken.IsCancellationRequested;
+        // Only a child-owned timeout that already canceled the run gets the bounded completion window.
+        bool completedTimedOutRun = exitCode == (int)ExitCode.TestSessionAborted
+            && _cancellationToken.IsCancellationRequested
+            && _applicationCancellationTokenSource?.WasCancellationRequestedByTimeout == true;
         using CancellationTokenSource completionCancellationTokenSource = new();
         using CancellationTokenRegistration completionCancellationRegistration = RegisterCompletionCancellationTransition(
             _cancellationToken,
-            () => completedCanceledRun || _testHostControllerCancellationListener?.ShouldReportCompletionAfterCancellation == true,
+            () => completedTimedOutRun || _testHostControllerCancellationListener?.ShouldReportCompletionAfterCancellation == true,
             completionCancellationTokenSource,
             ShutdownTimeouts.DefaultControllerFinalization);
         try

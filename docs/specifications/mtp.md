@@ -145,7 +145,7 @@ also forces this path. Only one enabled launcher is allowed. The platform suppli
 arguments/environment/working directory, owns IPC/lifetime notifications and monitors the returned
 handle. The launcher substitutes creation/start, not the entire run loop.
 Controller cancellation requests cooperative child shutdown with a bounded termination fallback.
-If a child finishes shutting down after application cancellation (including `--timeout`), it has a
+If a child finishes shutting down after its application `--timeout` expires, it has a
 bounded window to report its abort to the controller. A confirmed abort preserves exit code `3`;
 a child that exits with `3` without the completion handshake is still reported as non-graceful (`7`).
 An application service-provider clone does not transfer live objects into the child.
