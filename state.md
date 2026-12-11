@@ -1,7 +1,7 @@
 # Perf Improver State
 
 ## Validated Commands
-Last command/help revalidation: 2026-12-09, checkout `a9cc3581f0a8c7afc077ffae858cd2f6cf014f64`.
+Last build/benchmark revalidation: 2026-12-11, base `6b03d2f3f344b9db462e583ce23d93f7d7913ce9`, proposal `190dee6d2048ea05a158e898d54483b0444ea1b2`.
 The build commands below are configured entry points, not successful builds in
 the 2026-12-09 run. Earlier execution claims are historical.
 ```sh
@@ -72,16 +72,20 @@ Revalidated on 2026-12-09 at checkout
 
 ## Task Schedule (last run dates)
 - Task 1 (Discover Commands): 2026-12-09 (CI/docs cross-check; help and 7 comparator tests passed; pinned benchmark build failed during first-use initialization before compilation)
-- Task 2 (Identify Opportunities): 2026-12-08 (36 recent main commit summaries; inspected three performance-relevant patches and current sequence-assertion benchmarks/source; one unmeasured benchmark candidate retained; older partial cursor unchanged)
+- Task 2 (Identify Opportunities): 2026-12-11 (76 recent commit summaries; inspected CTRF counting and per-row execution patches plus ReadyToRun build contract; measured ordered sequence candidate; older partial cursor unchanged)
 - Task 3 (Implement): 2026-09-27 (PR #11561 merged; no new work since - nothing to implement, backlog exhausted)
-- Task 4 (Maintain PRs): 2026-12-09 (live open in:title "[perf-improver]" search returned total_count=0; no updates needed)
-- Task 5 (Comment Issues): 2026-12-08 (open label:performance, performance in:title,body excluding monthly activity, and slow in:title searches each returned total_count=0; no comment justified; not proof that no differently worded concerns exist)
-- Task 6 (Infrastructure): 2026-12-09 (latest 3 nightly runs succeeded; latest Windows/Linux jobs, comparator steps and 5 artifacts verified; local comparator suite 7/7 passed; six benchmark classes remain configured)
-- Task 7 (Monthly Summary): 2026-12-09 lookup integrity-filtered; skipped per current reporting rule, not a primary-work failure. Last historical claimed update: 2026-11-17; not live-verified.
+- Task 4 (Maintain PRs): 2026-12-11 (live prefixed open PR search returned 0 before preparing the new proposal; no existing branch updates)
+- Task 5 (Comment Issues): 2026-12-11 (open performance, label:performance and slow-in-title searches returned 0; no comment justified; bounded queries, not global absence)
+- Task 6 (Infrastructure): 2026-12-11 (committed six ordered sequence benchmark cases plus README; normal job executed 6/6; nightly comparator accepted all six identities; comparator tests 7/7)
+- Task 7 (Monthly Summary): 2026-12-11 current-month lookup returned six integrity-filtered items; left untouched, no duplicate or alternate access. Ancillary reporting gap only.
 
 Full history of individual PRs/fixes from July-August 2026 and early September 2026 is condensed in the "September 2026 Runs" and "August 2026 Runs Summary" sections below (all cross-referenced by PR number).
 
 ## Monthly Activity Issue
+- 2026-12-11: Current-month open title lookup returned total_count=6, all
+  integrity-filtered. Summary and maintainer check-offs cannot safely be read;
+  no alternate retrieval, replacement issue or blind update. Record the gap
+  in the draft proposal; it does not invalidate completed infrastructure work.
 - 2026-12-09: Open current-month title lookup returned total_count=5 with every
   result removed by integrity policy. No further retrieval, duplicate creation,
   blind overwrite or issue mutation. Summary left untouched. Current task says
@@ -124,14 +128,17 @@ Full history of individual PRs/fixes from July-August 2026 and early September 2
 - Issue #11691 (October 2026, open) — kept updated every run (updated 2026-10-01, 2026-10-02). No duplication-bug recurrence observed since the September append-vs-replace issue.
 
 ## Work In Progress
-2026-12-09: Tasks 1/4/6 completed as command/measurement-infrastructure checks.
-No source changes, comments, commits or PR created. Benchmark-project build
-failed before compilation during local .NET/NuGet first-use initialization;
-cannot measure the low-priority ordered-sequence candidate in this environment.
-No optimization or performance gain claimed; no issue warranted for a runner
-initialization limitation. Candidate remains unmeasured, not implementation work.
-Next rotation: Tasks 2/5; Task 3 only with a successful measurable baseline.
-Task 7 skipped after filtered lookup per current task, without alternate reads.
+2026-12-11: Tasks 2/5/6 completed; benchmark-only proposal committed as
+`190dee6d2048ea05a158e898d54483b0444ea1b2` on
+`perf-assist/ordered-sequence-benchmarks-48793083002` from main
+`6b03d2f3f344b9db462e583ce23d93f7d7913ce9`. The final safe-output action will
+request the draft PR; its eventual number is not available when memory is
+written. Verify the live branch/PR next run before treating it as published.
+No production behavior changed and no speedup claimed. Array-copy cost is now
+measured, but eliminating snapshots may change custom comparer behavior.
+Next rotation: Task 4 (verify this proposal) and Task 1; Task 3 only with a safe
+behavior-preservation contract and matched before/after measurements.
+Task 7 skipped after integrity-filtered lookup; no alternate reads or mutation.
 Do not treat historical backlog exhaustion as a current full-source assessment.
 Current opportunity-scan cursor: `baec44c320bc35e5d8c57f9cba39153ef26be8db`,
 2026-12-04 13:35 UTC (unchanged; Dec 6 scan incomplete). Approved inspection of
@@ -141,6 +148,56 @@ Current opportunity-scan cursor: `baec44c320bc35e5d8c57f9cba39153ef26be8db`,
 retrieve those through alternate paths. This cursor does not establish a
 complete scan of changes since the older October opportunity scan.
 Historical: PR #11561 was reported merged 2026-09-27; not rechecked this run.
+
+## Run 2026-12-11 13:35 UTC
+- Run: https://github.com/microsoft/testfx/actions/runs/48793083002
+- Tasks 2/5/6; incidental prefixed PR check and build-command revalidation.
+  Recent main commit listing since Dec 8 13:31 returned 76 summaries. Read
+  full patches for `b1da4bd3` (#12877), `9a04b72b` (#12883) and the ReadyToRun
+  build contract in `eaa3a482` (#12889). Existing CTRF counting optimization
+  and opt-in R2R are already delivered; no duplicate implementation proposed.
+  Per-row refactor introduces delegate work but has no measured regression.
+  This is a bounded inspection, not a complete patch scan; old cursor retained.
+- Initial benchmark build with relative --projects exited 1 (MSB3202); Arcade
+  resolves that input from its toolset project. The same command with absolute
+  --projects succeeded, 0 warnings/errors. Prior first-use failure did not recur.
+  Valid command from repo root (expand the absolute project path):
+  `TMPDIR=/tmp/gh-aw/agent ./build.sh -c Release --projects /home/runner/work/testfx/testfx/test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --disablePipelineSetResult`.
+- Added `SequenceEqualBenchmarks` (arrays/Lists, Count 0/5/1000, prebuilt distinct
+  fixtures) and README rationale/commands. Baseline discovery: 12 methods in six
+  classes, no ordered cases. Proposal: 14 methods in seven classes, six new
+  parameterized cases; no runtime/library changes or dependencies.
+- Normal BenchmarkDotNet 0.15.8 job, .NET 10.0.15, Linux x64, pinned SDK
+  12.0.100-alpha.1.26571.102; command:
+  `TMPDIR=/tmp/gh-aw/agent ./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Benchmarks -c Release --no-build -- --filter '*SequenceEqualBenchmarks*' --exporters JSON --buildTimeout 600 --cli /home/runner/work/testfx/testfx/.dotnet/dotnet --artifacts /tmp/gh-aw/agent/ordered-sequence-48793083002`.
+  Exit 0, all 6 cases completed; 132.72s measurement, 282.47s including build.
+  Retained samples N=15/15/15/12/15/14 in array/list order per size.
+  Array mean ns/B: 0=15.526/64; 5=44.536/160; 1000=1976.129/8112.
+  List mean ns/B: 0=0.712/0; 5=6.821/0; 1000=1052.280/0.
+  Near-overhead empty List timing is bimodal; high-priority setup was denied
+  and not changed. One machine/launch only; these are different workloads,
+  not before/after optimization evidence. Future comparisons must match cases.
+- Final benchmark build and `./.dotnet/dotnet format test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --include test/Performance/MSTest.Performance.Benchmarks/SequenceEqualBenchmarks.cs --no-restore --verify-no-changes --verbosity quiet`
+  exited 0. BOM and staged diff checked. Allocation comparator suite ran via
+  `TMPDIR=/tmp/gh-aw/agent python -B .github/scripts/test_compare_benchmark_allocations.py -v`:
+  7 passed, 0 failed/skipped. Its actual JSON loader accepted exactly the six
+  expected FullName parameter identities with timing/allocation metrics.
+- Supplemental sequence unit validation: do not override TargetFramework(s)
+  globally; those experiments exited 1 with pruning/retargeting/assets errors.
+  Canonical unit-project build without overrides compiled net10/net11 but exited
+  1 on Linux's missing net48 instrumentation DLL. Direct built net10 host:
+  `TMPDIR=/tmp/gh-aw/agent ./.dotnet/dotnet run --project test/UnitTests/TestFramework.UnitTests -c Release -f net10.0 --no-build -- --treenode-filter '/*/*/AssertTests/AreSequenceEqual_*' --results-directory /tmp/gh-aw/agent/sequence-tests-48793083002`
+  recorded 49 distinct passed tests, 0 failed/skipped, but exited 7 after
+  coverage teardown failed to create its runtime-directory mutex. Reports are
+  marked incomplete: NOT a clean unit pass. No environment or host workaround.
+- Live open prefixed PR, performance, label:performance and slow-title issue
+  queries returned 0; sequence-benchmark PR query also 0. No comments warranted.
+  Monthly lookup returned six integrity-filtered items; leave summary untouched.
+- Prepared one draft PR with measurements and limitations; final publication
+  declaration follows memory validation. Generated reports are not committed;
+  measurements are included as concise text in the proposal. No product gain.
+  Both exact task-owned temporary benchmark/test directories were removed after
+  recording results; repository build outputs and normal tool caches retained.
 
 ## Run 2026-12-09 13:35 UTC
 - Run: https://github.com/microsoft/testfx/actions/runs/48313442302
@@ -352,12 +409,13 @@ Historical: PR #11561 was reported merged 2026-09-27; not rechecked this run.
 - No new dependencies, source edits, performance claims, or public noise.
 
 ## Optimization Backlog
-### Measurement candidate (2026-12-08; unmeasured, not approved for implementation)
+### Measurement candidate (measured 2026-12-11; optimization not approved)
 - Ordered `Assert.AreSequenceEqual` success path materializes non-List inputs.
-  Existing microbenchmarks cover unordered assertions only. Compare prebuilt
-  distinct arrays and Lists at 0/5/1000 elements using the existing BenchmarkDotNet
-  project, normal job and MemoryDiagnoser; record B/op and time distributions.
-  Priority: low pending user demand and measurements. Any optimization must
+  Existing baseline microbenchmarks cover unordered assertions only; six new
+  ordered cases are committed in the Dec 11 infrastructure proposal (verify its
+  live PR next run). Arrays allocate 64/160/8112 B/op at sizes 0/5/1000; Lists
+  allocate 0 B/op. Normal-job distributions recorded above, not a speedup claim.
+  Priority: low pending user demand and a compatibility-safe design. Any optimization must
   retain complete failure diagnostics, comparer calls and enumeration behavior.
   Do not assume copies are avoidable or add an issue without stronger evidence.
 
