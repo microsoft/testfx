@@ -55,7 +55,7 @@ public sealed class CodeCoverageThresholdTests : AcceptanceTestBase<CodeCoverage
                 .Descendants("MicrosoftTestingExtensionsCodeCoverageVersion").Single().Value;
 
             return (AssetName, AssetName, Source
-                .PatchTargetFrameworks(TargetFrameworks.All)
+                .PatchTargetFrameworks(TargetFrameworks.NetCurrent)
                 .PatchCodeWithReplace("$MicrosoftTestingPlatformVersion$", MicrosoftTestingPlatformVersion)
                 .PatchCodeWithReplace("$CodeCoverageVersion$", collectorVersion));
         }

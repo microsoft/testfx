@@ -249,6 +249,9 @@ internal sealed class TestAssemblyInfo
                             if (AssemblyInitializationException is not null)
                             {
                                 activity?.RecordException(AssemblyInitializationException);
+#if !WINDOWS_UWP
+                                MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(MSTestTelemetryDataCollector.AssemblyInitializeFixture, AssemblyInitializationException.Outcome);
+#endif
                             }
 
                             await InvokeFixtureScopeHooksAsync(this, starting: false, FixtureScopeKind.AssemblyInitialize, className: null, scopeId, AssemblyInitializationException, testContext).ConfigureAwait(false);
@@ -404,6 +407,12 @@ internal sealed class TestAssemblyInfo
         {
             return null;
         }
+
+#if !WINDOWS_UWP
+        MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(
+            MSTestTelemetryDataCollector.AssemblyCleanupFixture,
+            AssemblyCleanupException is TestFailedException { Outcome: var assemblyCleanupOutcome } ? assemblyCleanupOutcome : UnitTestOutcome.Failed);
+#endif
 
         // If the exception is already a `TestFailedException` we throw it as-is
         if (AssemblyCleanupException is TestFailedException assemblyCleanupEx)
