@@ -193,7 +193,28 @@ internal sealed class AsyncConsumerDataProcessor : IAsyncConsumerDataProcessorWi
 
         // Wait either for the drain marker to be dequeued, or for the consume task to finish/fault.
         // If the consume task ends before the marker is reached, propagate any failure it surfaced.
-        Task completed = await Task.WhenAny(drainMarker.Task, _consumeTask).ConfigureAwait(false);
+        // The wait observes the run token: a consumer blocked in a non-cancelable call would otherwise keep the
+        // marker queued forever and the canceled session would never reach the bounded shutdown in
+        // CompleteAddingAsync, which still surfaces any failure of the consume task. On cancellation we keep
+        // waiting for a bounded time, so a responsive consumer still flushes what precedes the marker.
+        Task<Task> drainOrConsumerEnd = Task.WhenAny(drainMarker.Task, _consumeTask);
+        Task completed;
+        try
+        {
+            completed = await drainOrConsumerEnd.WaitAsync(_cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException oc) when (oc.CancellationToken == _cancellationToken)
+        {
+            try
+            {
+                completed = await drainOrConsumerEnd.WaitAsync(_canceledShutdownTimeout).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                return;
+            }
+        }
+
         if (completed == _consumeTask)
         {
             await _consumeTask.ConfigureAwait(false);

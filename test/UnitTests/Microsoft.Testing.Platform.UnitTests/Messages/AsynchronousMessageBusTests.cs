@@ -643,6 +643,81 @@ public sealed class AsynchronousMessageBusTests
     }
 
     [TestMethod]
+    public async Task DrainDataAsync_WhenCanceledBehindConsumerIgnoringTheToken_ShouldStopWaitingForTheMarker()
+    {
+        using CTRLPlusCCancellationTokenSource cancellationTokenSource = new();
+        using MessageBusProxy proxy = new();
+        GatedConsumer consumer = new(nameof(GatedConsumer));
+
+        Mock<IEnvironment> environmentMock = new();
+        environmentMock
+            .Setup(x => x.GetEnvironmentVariable(EnvironmentVariableConstants.TESTINGPLATFORM_MESSAGEBUS_CANCELED_SHUTDOWN_TIMEOUT_SECONDS))
+            .Returns("0.5");
+
+        using var asynchronousMessageBus = new AsynchronousMessageBus(
+            [consumer],
+            cancellationTokenSource,
+            new SystemTask(),
+            new NopLoggerFactory(),
+            environmentMock.Object);
+        await asynchronousMessageBus.InitAsync();
+        proxy.SetBuiltMessageBus(asynchronousMessageBus);
+
+        // The consumer is parked in a call that ignores the run token (like a pipe request awaiting a reply the
+        // peer withholds), so the drain marker queued behind it cannot be reached.
+        DummyProducer producer = new("GatedProducer", typeof(GatedData));
+        await proxy.PublishAsync(producer, new GatedData());
+        await consumer.ConsumeStarted.Task.TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
+
+        Task drainTask = asynchronousMessageBus.DrainDataAsync();
+        Assert.IsFalse(drainTask.IsCompleted);
+
+        cancellationTokenSource.Cancel();
+
+        // Without observing the token the drain waits forever and the canceled session never reaches the
+        // bounded shutdown below.
+        await drainTask.TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
+        await asynchronousMessageBus.DisableAsync().TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
+
+        Assert.Contains(consumer, asynchronousMessageBus.ConsumersStillRunning.ToList());
+        Assert.AreEqual(0, consumer.ConsumedCount);
+
+        consumer.AllowConsumeToComplete.SetResult(true);
+    }
+
+    [TestMethod]
+    public async Task DrainDataAsync_WhenCanceledBehindResponsiveConsumer_ShouldStillFlushPrecedingData()
+    {
+        using CTRLPlusCCancellationTokenSource cancellationTokenSource = new();
+        using MessageBusProxy proxy = new();
+        GatedConsumer consumer = new(nameof(GatedConsumer));
+
+        using var asynchronousMessageBus = new AsynchronousMessageBus(
+            [consumer],
+            cancellationTokenSource,
+            new SystemTask(),
+            new NopLoggerFactory(),
+            new SystemEnvironment());
+        await asynchronousMessageBus.InitAsync();
+        proxy.SetBuiltMessageBus(asynchronousMessageBus);
+
+        DummyProducer producer = new("GatedProducer", typeof(GatedData));
+        await proxy.PublishAsync(producer, new GatedData());
+        await consumer.ConsumeStarted.Task.TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
+
+        Task drainTask = asynchronousMessageBus.DrainDataAsync();
+        cancellationTokenSource.Cancel();
+        consumer.AllowConsumeToComplete.SetResult(true);
+
+        // Cancellation only bounds the wait: data queued before the marker is still flushed when the consumer
+        // finishes within the canceled-shutdown timeout, so session-end notifications cannot overtake it.
+        await drainTask.TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
+        Assert.AreEqual(1, consumer.ConsumedCount);
+
+        await asynchronousMessageBus.DisableAsync().TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
+    }
+
+    [TestMethod]
     public async Task ConsumersStillRunning_WhenTheHandshakeCompleted_ShouldBeEmpty()
     {
         using MessageBusProxy proxy = new();

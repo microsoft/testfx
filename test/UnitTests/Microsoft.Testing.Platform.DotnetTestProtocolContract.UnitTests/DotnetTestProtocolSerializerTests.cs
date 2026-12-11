@@ -470,6 +470,93 @@ public sealed class DotnetTestProtocolSerializerTests
     }
 
     [TestMethod]
+    public void TestProgressSnapshot_EncodesPinnedWireLayoutAndRoundTrips()
+    {
+        var message = new TestProgressSnapshot("exec", "inst", "session", 3_000_000_000L, long.MaxValue, true);
+
+        using var actualBytes = new MemoryStream();
+        new TestProgressSnapshotSerializer().Serialize(message, actualBytes);
+
+        // Independent encoder of the agreed SDK contract: ushort field count, then [ushort id][int size][payload] in
+        // id order with little-endian primitives and UTF-8 strings.
+        using var expectedBytes = new MemoryStream();
+        using (var writer = new BinaryWriter(expectedBytes, Encoding.UTF8, leaveOpen: true))
+        {
+            writer.Write((ushort)6);
+            WriteStringField(writer, 1, "exec");
+            WriteStringField(writer, 2, "inst");
+            WriteStringField(writer, 3, "session");
+            writer.Write((ushort)4);
+            writer.Write(sizeof(long));
+            writer.Write(3_000_000_000L);
+            writer.Write((ushort)5);
+            writer.Write(sizeof(long));
+            writer.Write(long.MaxValue);
+            writer.Write((ushort)6);
+            writer.Write(sizeof(bool));
+            writer.Write(true);
+        }
+
+        Assert.AreEqual(20, new TestProgressSnapshotSerializer().Id);
+        Assert.AreSequenceEqual(expectedBytes.ToArray(), actualBytes.ToArray());
+        Assert.AreEqual(message, RoundTrip(new TestProgressSnapshotSerializer(), message));
+    }
+
+    [TestMethod]
+    public void TestProgressSnapshot_MissingFieldsStayDistinguishableFromDefaults()
+    {
+        Assert.AreEqual(
+            new TestProgressSnapshot(null, null, null, null, null, null),
+            RoundTrip(new TestProgressSnapshotSerializer(), new TestProgressSnapshot(null, null, null, null, null, null)));
+        Assert.AreEqual(
+            new TestProgressSnapshot(null, null, "session", 0, 0, false),
+            RoundTrip(new TestProgressSnapshotSerializer(), new TestProgressSnapshot(null, null, "session", 0, 0, false)));
+    }
+
+    [TestMethod]
+    public void TestProgressSnapshot_UnknownFieldsAreSkipped()
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true))
+        {
+            writer.Write((ushort)4);
+            writer.Write((ushort)99);
+            writer.Write(3);
+            writer.Write(new byte[] { 1, 2, 3 });
+            writer.Write((ushort)4);
+            writer.Write(sizeof(long));
+            writer.Write(2L);
+            WriteStringField(writer, 77, "future");
+            writer.Write((ushort)6);
+            writer.Write(sizeof(bool));
+            writer.Write(true);
+        }
+
+        stream.Position = 0;
+
+        Assert.AreEqual(new TestProgressSnapshot(null, null, null, 2, null, true), new TestProgressSnapshotSerializer().Deserialize(stream));
+    }
+
+    [TestMethod]
+    public void RegisterAllSerializers_RegistersTestProgressSnapshot()
+    {
+        var registry = new SerializerRegistry();
+        registry.RegisterAllSerializers();
+
+        Assert.IsInstanceOfType<TestProgressSnapshotSerializer>(registry.Get(20));
+        Assert.IsInstanceOfType<TestProgressSnapshotSerializer>(registry.GetByType(typeof(TestProgressSnapshot)));
+        Assert.ThrowsExactly<KeyNotFoundException>(() => registry.Get(19));
+    }
+
+    private static void WriteStringField(BinaryWriter writer, ushort id, string value)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(value);
+        writer.Write(id);
+        writer.Write(bytes.Length);
+        writer.Write(bytes);
+    }
+
+    [TestMethod]
     public void AzureDevOpsLogMessage_RoundTripsWithNullOptionalFields()
     {
         var message = new AzureDevOpsLogMessage(null, null, "##[endgroup]");

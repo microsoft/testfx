@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 #if !WINDOWS_UWP
+using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
@@ -97,6 +98,15 @@ internal sealed partial class MSTestTelemetryDataCollector
     /// <param name="outcome">The outcome assigned to the fixture failure.</param>
     internal void TrackFixtureFailure(string fixtureKind, UnitTestOutcome outcome)
         => Increment(_fixtureCounts, fixtureKind + (outcome == UnitTestOutcome.Timeout ? "_timeout" : "_failed"));
+
+    /// <summary>
+    /// Records that a fixture failed with <paramref name="exception"/>. A <see cref="TestFailedException"/> contributes
+    /// its <see cref="TestFailedException.Outcome"/>; any other exception is recorded as <see cref="UnitTestOutcome.Failed"/>.
+    /// </summary>
+    /// <param name="fixtureKind">One of the <c>*Fixture</c> constants.</param>
+    /// <param name="exception">The exception produced by the fixture.</param>
+    internal void TrackFixtureFailure(string fixtureKind, Exception exception)
+        => TrackFixtureFailure(fixtureKind, exception is TestFailedException { Outcome: var outcome } ? outcome : UnitTestOutcome.Failed);
 
     /// <summary>
     /// Records a data-driven test method with the number of rows it produced and the data source attributes it uses.

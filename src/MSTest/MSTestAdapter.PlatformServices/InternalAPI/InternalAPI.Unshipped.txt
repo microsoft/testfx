@@ -73,6 +73,9 @@ Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollec
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.TrackAssemblyParallelization(bool parallelizePresent, int workers, Microsoft.VisualStudio.TestTools.UnitTesting.ExecutionScope scope, bool hasDoNotParallelize) -> void
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.TrackDataDrivenTest(int rowCount, System.Attribute![]! attributes) -> void
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.TrackFixtureFailure(string! fixtureKind, Microsoft.VisualStudio.TestTools.UnitTesting.UnitTestOutcome outcome) -> void
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.TrackFixtureFailure(string! fixtureKind, System.Exception! exception) -> void
+static Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Extensions.ExceptionExtensions.GetFixtureFailureMessage(this System.Exception! realException) -> string!
+static Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Extensions.ExceptionExtensions.GetFixtureFailureOutcome(this System.Exception! realException) -> Microsoft.VisualStudio.TestTools.UnitTesting.UnitTestOutcome
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.TrackTestExecution() -> void
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.TrackTestResults(Microsoft.VisualStudio.TestTools.UnitTesting.TestResult![]! results) -> void
 static Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.GetDataSourceKind(System.Attribute! attribute) -> string!

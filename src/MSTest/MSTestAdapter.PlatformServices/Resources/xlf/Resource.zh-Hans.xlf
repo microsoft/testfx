@@ -250,12 +250,12 @@ but received {4} argument(s), with types '{5}'.</source>
       </trans-unit>
       <trans-unit id="Execution_FixtureScopeHookFailed">
         <source>Fixture scope hook '{0}' threw an exception: {1}</source>
-        <target state="new">Fixture scope hook '{0}' threw an exception: {1}</target>
+        <target state="translated">Fixture 作用域挂钩“{0}”引发了异常: {1}</target>
         <note>{0} is the method name. {1} is the exception details.</note>
       </trans-unit>
       <trans-unit id="Execution_QuiescentPointFailed">
         <source>Quiescent point method '{0}' threw an exception: {1}</source>
-        <target state="new">Quiescent point method '{0}' threw an exception: {1}</target>
+        <target state="translated">静止点方法“{0}”引发了异常: {1}</target>
         <note>{0} is the method name. {1} is the exception details.</note>
       </trans-unit>
       <trans-unit id="Execution_Test_Cancelled">

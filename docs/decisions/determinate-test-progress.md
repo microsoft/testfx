@@ -351,7 +351,7 @@ public sealed class TestProgressMessage(SessionUid sessionUid, long completedUni
 | Point | Action | Source |
 | --- | --- | --- |
 | `MSTestTestFramework.DataTypesProduced` | Add `TestProgressMessage` | `MSTestTestFramework.cs:90-94` |
-| After the discovery loop, before the first source executes | Publish `(0, tests.Count, sealed: true)`; discovery applies filter and partition on this path. If the total is 0, publish nothing and show no numeric OSC progress. | `TestExecutionManager.cs:134-170`, `UnitTestDiscoverer.cs:139-175` |
+| After the discovery loop, before the first source executes | Publish `(0, tests.Count, sealed: true)`; discovery applies filter and partition on this path. If the total is 0, publish an explicit `(0, 0, sealed: true)` so consumers can tell a genuinely empty selection from a producer that never reported (changed by the native forwarding increment below; standalone `ProgramStatusHost` still ignores total 0 and shows no numeric OSC progress). | `TestExecutionManager.cs:134-170`, `UnitTestDiscoverer.cs:139-175` |
 | Unit settlement | Settle once per `UnitTestElement` after its complete result batch, including skipped dependents, **not** per result in `MtpTestResultRecorder`. The recorder's `Occurrence` exists only when `SupportsExecutionActivityLease` is true (not under .NET Framework AppDomains), so counting per result there would over-count folded rows and in-process retries. | `TestExecutionManager.Runner.cs:11-35,111`; `TestExecutionManager.DependencyGraphExecution.cs:46-75`; `MtpTestResultRecorder.cs:109` |
 | Not-run / `NotFound` (hot reload) | Such units settle only when the execution path reports a result batch through `SendTestResultsAsync`; unstarted units are not fabricated as completed. | `MtpTestResultRecorder.cs:166-199` |
 | Cancellation, fail-fast, `--maximum-failed-tests` | Do **not** settle unstarted units. Progress simply stops and the host emits the final `idle`/`error`; a jump to 99% would be dishonest | `TestExecutionManager.Runner.cs:75-79` |
@@ -382,6 +382,10 @@ indeterminate; the absence of a progress producer does not affect test results.
   without a `progress` key; cancellation reports `idle`.
 
 ### Deferred: native `dotnet test` IPC forwarding (option C)
+
+> The MTP/MSTest half of this forwarding was implemented later; see
+> [Native `dotnet test` forwarding (MTP half)](#native-dotnet-test-forwarding-mtp-half).
+> The text below is the original deferral record.
 
 - No native `dotnet test` protocol changes are included in this increment. A
   future coordinated SDK/MTP change could add `TestProgressMessage` to
@@ -666,12 +670,17 @@ Review of `2491fb53e86d1757a1ce152f564fb822b2124567` identified an in-flight
 progress request using the run cancellation token on the primary controller
 connection. Canceling a named-pipe exchange intentionally invalidates that
 connection, so the subsequent completion request can lose exit information and
-artifact metadata. The correction retains the pipe framing invariant: check
-cancellation before starting, then give the exchange its own bounded transport
-lifetime using the existing 30-second controller-finalization budget. A late
-reply is consumed before completion; an unresponsive transport still fails
-rather than being silently ignored. A separate progress pipe would add another
-handshake and lifetime without being needed to address this cancellation path.
+artifact metadata. The correction checks cancellation before starting and does
+not pass a cancelable token to the started request. `NamedPipeClient` marks its
+shared connection unusable after any canceled request/reply, including a local
+timeout, so catching that timeout cannot preserve later completion, results, or
+artifact traffic. Consequently, a started progress request has no cancellation
+deadline: it waits for the reply or a real transport failure. This can delay
+later messages if the peer stalls; bounding that wait safely requires a
+protocol/lifecycle change such as an independently framed connection, not
+canceling this shared exchange. The regression cancels the run from the mocked
+transport callback before its reply returns, and verifies the request remains
+uncanceled and succeeds.
 
 The regression uses an isolated child, the real controlled-host builder and
 private progress serializer, and a controller peer that withholds the progress
@@ -721,6 +730,39 @@ restored afterward:
 
 Result: exit 0, 1 executed and passed, no skips. This last invocation reused
 the already-built correct binaries to vary the CI environment only.
+
+### PR #12890 started-request timeout review (2026-12-10)
+
+`NamedPipeClient.RequestReplyAsync` catches any `OperationCanceledException`,
+sets `_requestCancelled`, and rethrows. A timeout caught by
+`SendTestProgressAsync` would therefore leave the shared connection unusable;
+the timeout was removed rather than caught. The started-request regression
+cancels the run inside the mock's transport callback and asserts the request
+uses `CancellationToken.None` and succeeds. A temporary timeout-token
+counterfactual executed the same test and failed at that assertion (exit 2);
+the restored implementation passed it (1/1). This counterfactual used the
+task-owned PR worktree rather than a separate comparison worktree.
+
+On review diff atop PR head `d5dca222855263dd9e78ed0c2ad77bb0f9b83eaa`, the
+focused unit-project build succeeded with three IDE0005 warnings. The final `net10.0`
+rebuild succeeded with one IDE0005 warning; the regression and the existing
+`SendTestProgressAsync_TransportFailureIsNotSwallowed` test each passed 1/1.
+The existing real named-pipe
+`BuildAsync_ControlledProgressCancellationPreservesCompletion` test passed 1/1.
+The red-phase temporary mutation restored a 30-second CTS token; its build
+succeeded and the same regression failed on the `CancellationToken.None`
+assertion (1 failed, exit 2). That targeted counterfactual ran in the task
+worktree, not a separate comparison worktree.
+
+```powershell
+.\eng\build.ps1 -restore -build -projects test\UnitTests\Microsoft.Testing.Platform.UnitTests\Microsoft.Testing.Platform.UnitTests.csproj -warnAsError $false -binaryLog -installWindowsSdk
+.\.dotnet\dotnet.exe build test\UnitTests\Microsoft.Testing.Platform.UnitTests\Microsoft.Testing.Platform.UnitTests.csproj -f net10.0 -c Debug --no-restore -p:TreatWarningsAsErrors=false -bl:artifacts\pr12890-progress-review\counterfactual.binlog
+.\.dotnet\dotnet.exe artifacts\bin\Microsoft.Testing.Platform.UnitTests\Debug\net10.0\Microsoft.Testing.Platform.UnitTests.dll --filter-uid 120d6935-a46f-8977-a7de-f03506459f26 --show-test-results all
+.\.dotnet\dotnet.exe build test\UnitTests\Microsoft.Testing.Platform.UnitTests\Microsoft.Testing.Platform.UnitTests.csproj -f net10.0 -c Debug --no-restore -p:TreatWarningsAsErrors=false -bl:artifacts\pr12890-progress-review\final-build.binlog
+.\.dotnet\dotnet.exe artifacts\bin\Microsoft.Testing.Platform.UnitTests\Debug\net10.0\Microsoft.Testing.Platform.UnitTests.dll --filter-uid 120d6935-a46f-8977-a7de-f03506459f26 --show-test-results all
+.\.dotnet\dotnet.exe artifacts\bin\Microsoft.Testing.Platform.UnitTests\Debug\net10.0\Microsoft.Testing.Platform.UnitTests.dll --filter-uid 10e4c6c1-1089-80b4-a68d-a696cbad3093 --show-test-results all
+.\.dotnet\dotnet.exe artifacts\bin\Microsoft.Testing.Platform.UnitTests\Debug\net10.0\Microsoft.Testing.Platform.UnitTests.dll --filter-uid 15e1d672-dbfb-8e0f-93cb-8cb81ed4a5fa --show-test-results all --timeout 3m
+```
 
 ### Folded-result progress regression coverage
 
@@ -881,3 +923,365 @@ viewer. They do not close Shipping-package acceptance, native terminal-client
 interoperability, SDK aggregation, or the broader narrow/empty/error-state
 presentation matrix. The earlier red/green evidence remains unchanged; no
 production or test-suite behavior was changed for this media follow-up.
+
+## Native `dotnet test` forwarding (MTP half)
+
+This increment implements the TestFx producer/transport half of option C. The
+paired dotnet/sdk change (module presentation and conservative command
+aggregation) is separate. This increment adds no shard-roster or retry protocol.
+
+### Wire contract (agreed with the SDK change)
+
+- **Serializer id 20**: `TestProgressSnapshot(string? ExecutionId, string? InstanceId, string? SessionUid, long? CompletedUnits, long? TotalUnits, bool? IsPlanSealed) : IRequest`
+  (`IPC/Models/TestProgressSnapshot.cs`, `IPC/Serializers/TestProgressSnapshotSerializer.cs`).
+  Id 19 stays private to `TestHostControllerProgressRequestSerializer` on the
+  controller pipe and is absent from the shared map.
+- **Fields** (`ObjectFieldIds.TestProgressSnapshotFieldsId`): ExecutionId 1,
+  InstanceId 2, SessionUid 3, CompletedUnits 4 (`long`), TotalUnits 5
+  (`long`), IsPlanSealed 6 (`bool`). The record uses standard `BaseSerializer`
+  field-list framing and the existing execution/instance header helpers.
+  - The serializer omits null fields, so a missing field stays distinguishable
+    from a default value.
+  - The deserializer skips unknown field ids.
+  - The sender always provides all six fields.
+- **Handshake property 25** (`HandshakeMessagePropertyNames.TestProgressSupported`):
+  - It is reply-only: the host never sends it.
+  - `DotnetTestConnection.IsTestProgressSupported` is `true` only when the SDK
+    reply has a compatible base protocol *and* the property parses as
+    `bool.TryParse` true.
+  - Missing, `false` or malformed values (for example `"1"`) mean the feature
+    is unsupported.
+  - Every handshake resets the flag, so renegotiation without the property
+    clears it.
+  - The base protocol version is unchanged.
+- The files live in the globbed `IPC/Models` and `IPC/Serializers` folders, so
+  `DotnetTestProtocolContract.props` shares them automatically with the
+  vendored SDK contract. The repository has no Bazel or explicit source lists.
+
+### Lifecycle and transport decisions
+
+- **Inline, in bus order; no worker or coalescer.**
+  - `DotnetTestDataConsumer` forwards each `TestProgressMessage` from
+    `ConsumeAsync` when progress is negotiated, using the connection's
+    execution and instance ids and the message's `SessionUid`.
+  - The message bus already gives each consumer an unbounded queue
+    (`AsyncConsumerDataProcessor`), so slow IPC never blocks the producer.
+  - **MSTest only:** MSTest emits on whole-percent changes, plus the initial
+    and terminal snapshots, so it sends at most about 102 requests per
+    session. That bound is a property of the MSTest producer, not of the
+    transport. `TestProgressMessage` is a public experimental type, and other
+    producers are not necessarily throttled: the transport sends one
+    request/reply per published message.
+  - `CommonTestHost.NotifyTestSessionEndAsync` drains the bus before it calls
+    `OnTestSessionFinishingAsync`, so the latest (terminal, sealed) snapshot
+    is sent before `TestSessionEnd`.
+  - Extension session handlers run `OnTestSessionStartingAsync` before the
+    protocol consumer, and the bus pumps what they publish meanwhile. The
+    consumer therefore holds a snapshot consumed before it sent
+    `TestSessionStart` (latest wins; counts are cumulative) and flushes it right
+    after `TestSessionStart`. A small gate serializes progress sends with that
+    transition, so `TestSessionStart` precedes every snapshot (PR #12890 review).
+    That flush owns the gate until its reply arrives, but the start callback only
+    waits for it until the session is canceled, so a peer that withholds the reply
+    cannot block startup after cancellation; the exchange itself is never canceled.
+  - Nothing is coalesced, so sealed transitions and terminal counts are never
+    dropped. Not coalescing at forwarding time is a deliberate tradeoff for
+    now; it does not mean the number of requests is bounded in general.
+- **Unthrottled third-party producers (analysis, no new machinery):** the
+  existing bus and teardown behavior bounds cancellation and abort, but not a
+  normal run.
+  - **Normal completion:** the session-end drain and
+    `AsyncConsumerDataProcessor.CompleteAddingAsync` wait without a limit
+    (`Timeout.InfiniteTimeSpan`) for the queued backlog. A producer that
+    publishes N snapshots costs N in-order round-trips before
+    `TestSessionEnd`, the same per-message cost as test results and other
+    forwarded messages. The SDK still sees correct, ordered, cumulative data;
+    the only risk is a slower end of session in proportion to the producer's
+    own rate.
+  - **Cancellation and abort:**
+    - Once the application token is canceled, each queued snapshot is dropped
+      immediately without IPC. `DotnetTestConnection` and the bus share the
+      `ITestApplicationCancellationTokenSource` token.
+    - A started request is not canceled by a timeout because
+      `NamedPipeClient` poisons the shared connection on any canceled exchange.
+      It waits for the reply or an actual transport failure; a stalled peer can
+      therefore keep the consumer pump waiting and delay subsequent messages.
+      Once that request completes, queued snapshots are dropped without more
+      IPC.
+    - Both `AsyncConsumerDataProcessor` drain waits observe the run token. On
+      cancellation, a drain marker queued behind the stalled request is awaited
+      only for `DefaultCanceledConsumerCompletion`, so session teardown cannot
+      hang, while a responsive consumer still flushes earlier messages.
+    - `CompleteAddingAsync` switches to the bounded
+      `DefaultCanceledConsumerCompletion` wait.
+    - The consumer-completion bound does not cancel or recover the in-flight
+      shared-pipe request. Safely bounding that request needs a separate
+      protocol/lifecycle change.
+  - No contract gap has been shown: MSTest is throttled at the source and
+    other producers pay a cost proportional to their own publishing rate.
+    Latest-wins coalescing in the consumer stays a possible future
+    optimization, for when a real producer shows excessive request volume.
+    It would need to keep sealed transitions and the terminal snapshot before
+    `TestSessionEnd`.
+- **Cancellation (lesson from #12861):** `SendTestProgressAsync` skips a
+  snapshot when the run is already canceled.
+  - A request that has started uses `CancellationToken.None`, so run
+    cancellation and timeout cancellation cannot poison the shared pipe.
+    It waits for its reply or a real transport failure; a stalled peer can
+    delay subsequent completion and artifact messages. If the run is then
+    canceled, bus drains and consumer completion both fall back to the bounded
+    `DefaultCanceledConsumerCompletion` wait.
+  - Out of scope: the invocation-lifetime lifecycle messages
+    (`ModuleTestsCompleted`, `InvocationCleanupCompleted`) are also sent with
+    `CancellationToken.None` and awaited during cleanup, so a live peer that
+    withholds any reply on the shared pipe already blocks a coordinated owner's
+    cleanup. A withheld progress reply joins that existing stalled-peer case; it
+    does not create a new one. A disconnect fails the pending request and releases
+    the transport. Bounding invocation cleanup is a separate protocol decision.
+  - A skipped snapshot is an intentional no-op. A transport failure in a
+    started request propagates; it is not swallowed.
+- **Empty selection:** MSTest now always publishes the initial sealed snapshot,
+  including `(0, 0, sealed)` for a genuinely empty selected plan
+  (`TestExecutionManager.RunTestsAsync`).
+  - Nothing infers emptiness from a missing message, exit code 8 or zero
+    results.
+  - `ProgramStatusHost` still ignores total 0, so standalone OSC behavior is
+    unchanged.
+  - Cancellation and fail-fast still never settle unstarted units.
+
+### Validation (Windows, repository-pinned SDK 12.0.100-alpha.1.26571.102)
+
+| Command | Result |
+| --- | --- |
+| `.\build.cmd -pack` | exit 0; 0 errors |
+| `dotnet run --project test\UnitTests\Microsoft.Testing.Platform.UnitTests -f net10.0 --no-build` | 5087/5087 passed |
+| same, `--filter "FullyQualifiedName~DotnetTestConnectionTests\|FullyQualifiedName~DotnetTestDataConsumerTests\|FullyQualifiedName~ProtocolTests"` | 221/221 passed |
+| `dotnet run --project test\UnitTests\Microsoft.Testing.Platform.DotnetTestProtocolContract.UnitTests -f net10.0 --no-build` | 32/32 passed |
+| `dotnet run --project test\UnitTests\MSTestAdapter.UnitTests -f net10.0 --no-build` | 213/213 passed |
+| `dotnet run --project test\UnitTests\MSTestAdapter.PlatformServices.UnitTests -f net10.0 --no-build` | 2383/2383 passed |
+| `dotnet run --project test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests --no-build -- --filter "FullyQualifiedName~DotnetTestPipeTestProgressTests\|FullyQualifiedName~DotnetTestPipeBaselineTests\|FullyQualifiedName~ProgramStatus"` (net12.0, packed Shipping packages) | 19/19 passed, including 5 new `DotnetTestPipeTestProgressTests` cases |
+| `dotnet run --project test\IntegrationTests\MSTest.Acceptance.IntegrationTests --no-build -- --filter "FullyQualifiedName~ProgramStatusTests"` | 9/9 passed (standalone OSC unchanged, including empty selection) |
+
+The coverage of the new tests is:
+
+- **Serializer:** the pinned wire layout, checked against an independent
+  `BinaryWriter` encoder; round-trip; missing fields versus defaults; unknown
+  fields; registration of id 20; id 19 throwing.
+- **Capability gating:** true, absent, false, malformed and an incompatible base
+  protocol; the host never advertising property 25; renegotiation clearing
+  support.
+- **Cancellation:** the started-request token is not the run token, and no new
+  request starts after cancellation.
+- **Transport:** a transport failure propagates.
+- **Consumer:** no forwarding without the capability; ordering of start,
+  snapshot, result, snapshot and end.
+- **MSTest:** an empty plan publishes a sealed 0/0.
+- **Real MSTest asset over the pipe with the fake SDK:**
+  - 3 units and 4 results (folded data rows) give snapshots 0/3 through 3/3,
+    sealed, with matching execution, instance and session ids, between the
+    session events; exit code 2.
+  - An absent, false or `"1"` capability sends no id-20 frames and leaves
+    results unchanged.
+  - An empty filter gives exactly one sealed 0/0 between the session events;
+    exit code 8.
+
+**Counterfactual: a non-isolated, in-place probe, not isolated red/green
+proof.**
+
+- The mutations were applied in place, in this worktree's shared source tree
+  and `artifacts\bin` output. No separate task-owned worktree or output folder
+  was used.
+- The sources were byte-restored from a temporary backup. Their timestamps
+  were then refreshed to force an incremental rebuild, because the restored
+  copies kept older write times and MSBuild first skipped them.
+- The packed Shipping packages were built **before** the probe and were not
+  rebuilt during it.
+
+Source states:
+
+- **Green:** the committed revision (the `Forward determinate MSTest progress
+  to native dotnet test` commit).
+- **Red:** the same tree with this exact patch applied:
+
+```diff
+--- a/src/MTP/Microsoft.Testing.Platform/ServerMode/DotnetTest/IPC/DotnetTestDataConsumer.cs
++++ b/src/MTP/Microsoft.Testing.Platform/ServerMode/DotnetTest/IPC/DotnetTestDataConsumer.cs
+-                await _dotnetTestConnection.SendTestProgressAsync(new TestProgressSnapshot(
++                _ = Task.FromResult(new TestProgressSnapshot(
+--- a/src/MTP/Microsoft.Testing.Platform/ServerMode/DotnetTest/DotnetTestConnection.cs
++++ b/src/MTP/Microsoft.Testing.Platform/ServerMode/DotnetTest/DotnetTestConnection.cs
+-            IsTestProgressSupported = isCompatible
++            IsTestProgressSupported = true || isCompatible
+--- a/src/MSTest/MSTestAdapter.PlatformServices/Execution/TestExecutionManager.cs
++++ b/src/MSTest/MSTestAdapter.PlatformServices/Execution/TestExecutionManager.cs
+-        if (ProgressReporter is { } progressReporter)
++        if (_progressTotalUnits > 0 && ProgressReporter is { } progressReporter)
+```
+
+Commands, run for both states after building each test project with
+`dotnet build <project> -f net10.0`:
+
+- `dotnet run --project test\UnitTests\Microsoft.Testing.Platform.UnitTests -f net10.0 --no-build -- --filter "FullyQualifiedName~DotnetTestConnectionTests|FullyQualifiedName~DotnetTestDataConsumerTests|FullyQualifiedName~ProtocolTests"`
+- `dotnet run --project test\UnitTests\MSTestAdapter.UnitTests -f net10.0 --no-build`
+
+Red results:
+
+- **MTP: exit 2, 6 of 221 failed.**
+  - `DotnetTestConnectionTests.SendTestProgressAsync_RequiresCompatibleBaseAndAffirmativeCapability`
+    failed for the DataRows `TestProgressAbsent`, `TestProgressFalse`,
+    `TestProgressMalformed` and `TestProgressIncompatibleBase`, at
+    `Assert.AreEqual(supported, fixture.Connection.IsTestProgressSupported)`.
+  - `DotnetTestConnectionTests.SendTestProgressAsync_RenegotiationWithoutCapabilityClearsSupport`
+    failed at `Assert.IsFalse(fixture.Connection.IsTestProgressSupported)`.
+  - `DotnetTestDataConsumerTests.SessionWithProgress_SendsSnapshotsBetweenSessionEventsInBusOrder`
+    failed at `Assert.HasCount(5, sent)`.
+- **MSTestAdapter: exit 2, 1 of 213 failed.**
+  - `MSTestTestFrameworkContinuationTests.RunWithNoSelectedTestsPublishesSealedEmptyPlan`
+    failed with an `AssertFailedException` reporting a progress-sequence
+    mismatch.
+
+Green results: exit 0, with 221/221 and 213/213 passing.
+
+The acceptance-level counterfactual was not run, because it needs the
+packages re-packed. The isolated comparison below supersedes this probe as the
+unit-level regression-sensitivity evidence.
+
+**Isolated unit-level counterfactual (task-owned, outside the repository
+tree).**
+
+Setup:
+
+- Created a detached worktree with
+  `git worktree add --detach Q:\cfx\mtpprog 464d06850c7cc707cadebeb9ab931133d18e9bb5`.
+  It has its own source and its own `Q:\cfx\mtpprog\artifacts` output.
+- Only the repository-pinned `.dotnet` toolchain was reused, read-only.
+- The development worktree, its `artifacts\packages\Debug\Shipping` packages
+  (SHA-256 prefixes unchanged afterwards) and commit `464d06850` were not
+  touched.
+- Each state was produced by `git checkout -- .` followed by one byte-exact
+  mutation (`Q:\cfx\mutate.py`), and was then built and run by
+  `Q:\cfx\run.ps1`. That script runs `dotnet build <project> -f net10.0` for
+  both test projects, then the selectors below.
+
+Selectors (smallest covering forwarding and ordering, capability gating, and
+empty-plan production):
+
+- MTP:
+  `dotnet run --project test\UnitTests\Microsoft.Testing.Platform.UnitTests -f net10.0 --no-build -- --filter "FullyQualifiedName~DotnetTestDataConsumerTests.SessionWithProgress_SendsSnapshotsBetweenSessionEventsInBusOrder|FullyQualifiedName~DotnetTestDataConsumerTests.ConsumeAsync_ProgressIsNotForwardedWithoutCapability|FullyQualifiedName~DotnetTestConnectionTests.SendTestProgressAsync_RequiresCompatibleBaseAndAffirmativeCapability|FullyQualifiedName~DotnetTestConnectionTests.SendTestProgressAsync_RenegotiationWithoutCapabilityClearsSupport" --show-test-results all`.
+  It executes 10 tests:
+  - `SessionWithProgress_SendsSnapshotsBetweenSessionEventsInBusOrder`;
+  - `ProgressCapabilityAbsent` and `ProgressCapabilityFalse`;
+  - `TestProgressAffirmative`, `TestProgressAffirmativeCaseInsensitive`,
+    `TestProgressAbsent`, `TestProgressFalse`, `TestProgressMalformed` and
+    `TestProgressIncompatibleBase`;
+  - `SendTestProgressAsync_RenegotiationWithoutCapabilityClearsSupport`.
+- MSTestAdapter:
+  `dotnet run --project test\UnitTests\MSTestAdapter.UnitTests -f net10.0 --no-build -- --treenode-filter "/*/*/MSTestTestFrameworkContinuationTests/RunWithNoSelectedTestsPublishesSealedEmptyPlan" --show-test-results all`.
+  It executes one test. This harness accepts `--treenode-filter`, not
+  `--filter`; a first attempt with `--filter` exited 5 and was discarded as a
+  setup error, not counted as red.
+
+Mutations, applied one at a time; each built with 0 errors:
+
+- **M1 (forwarding):** in `DotnetTestDataConsumer.cs`, replace
+  `await _dotnetTestConnection.SendTestProgressAsync(new TestProgressSnapshot(`
+  with `_ = Task.FromResult(new TestProgressSnapshot(`.
+- **M2 (gating):** in `DotnetTestConnection.cs`, replace
+  `IsTestProgressSupported = isCompatible` with
+  `IsTestProgressSupported = true || isCompatible`.
+- **M3 (empty plan):** in `TestExecutionManager.cs`, replace
+  `if (ProgressReporter is { } progressReporter)` with
+  `if (_progressTotalUnits > 0 && ProgressReporter is { } progressReporter)`.
+
+| State | MTP selector | MSTestAdapter selector | Failing tests and assertions |
+| --- | --- | --- | --- |
+| Green baseline (`464d06850`) | exit 0, 10/10 | exit 0, 1/1 | none |
+| M1 | exit 2, 1 of 10 failed | exit 0, 1/1 | `SessionWithProgress_SendsSnapshotsBetweenSessionEventsInBusOrder`: `Assert.HasCount(5, sent)` |
+| M2 | exit 2, 7 of 10 failed | exit 0, 1/1 | `TestProgressAbsent`, `TestProgressFalse`, `TestProgressMalformed`, `TestProgressIncompatibleBase`: `Assert.AreEqual(supported, fixture.Connection.IsTestProgressSupported)` (expected false). `SendTestProgressAsync_RenegotiationWithoutCapabilityClearsSupport`: `Assert.IsFalse(fixture.Connection.IsTestProgressSupported)`. `ProgressCapabilityAbsent`, `ProgressCapabilityFalse`: `Assert.IsEmpty(fixture.Client.Mock.Invocations)` |
+| M3 | exit 0, 10/10 | exit 2, 1 of 1 failed | `RunWithNoSelectedTestsPublishesSealedEmptyPlan`: `AssertFailedException`, progress sequence not equal to the expected `(Session, 0, 0, true)` |
+| Green restored (`git checkout -- .`) | exit 0, 10/10 | exit 0, 1/1 | none |
+
+Each mutation fails only the tests that guard it, and the affirmative gating
+rows keep passing under M2. Afterwards the temporary worktree was removed.
+The scripts and per-state logs (with the exact `git diff` of each state) were
+kept as session artifacts.
+
+This is unit-level proof only. The packaged integration evidence is separate:
+the 19/19 MTP acceptance run, which includes the five
+`DotnetTestPipeTestProgressTests` cases against the packed Shipping packages,
+ran green only. No re-packed acceptance counterfactual was run.
+
+### Downstream composed SDK evidence (reported by the paired SDK session)
+
+This evidence was produced by the paired dotnet/sdk session, not in this
+repository. It is recorded here as reported, with its boundaries. It is
+separate from, and does not replace, the isolated unit-level counterfactual
+above. That counterfactual proves regression sensitivity; this section shows
+green composition with the real SDK. All of it is bound to SDK commit
+`e8a432f6`; later SDK review fixes are not covered by it. The TestFx packages
+it used were never published; they were built locally from `464d06850`.
+
+#### Provenance
+
+| Component | Revision or artifact |
+| --- | --- |
+| SDK | dotnet/sdk `e8a432f6fa76101a1551802d20af2921c2b36173`, built on the OSC prerequisite `8e6d564d5b52949cdb284b92ec51c0b04dc6961b`, run as redist `12.0.100-dev` |
+| Producer | TestFx `464d06850c7cc707cadebeb9ab931133d18e9bb5`, using the unchanged Debug Shipping packages listed above |
+
+- The packages were not re-packed.
+- The SDK session restored them by exact hash into a private cache and
+  verified the DLLs that were actually loaded.
+- The final SDK binary (`sdk\12.0.100-dev\dotnet.dll` in the redist layout)
+  has SHA-256
+  `5EA5AD8DF1D09EA4D78ABECE6FC64C669EC3B68FC56F01F91EB6728DACE45843`.
+- The exact commands, per-case outputs and TRX files are kept in the SDK
+  session's local evidence (`MATRIX.md`, `EVIDENCE.md`). The coordinator read
+  back the TRX files, binary hash, matrix and filters. They are not published.
+
+#### Existing native-MTP integration tests in dotnet/sdk
+
+These were run against that binary from the SDK repository root:
+
+```powershell
+.\.dotnet\dotnet.exe scripts\RunTests.cs -- --project test\dotnet.Tests\dotnet.Tests.csproj --filter "<filter>"
+```
+
+| Filter | Result |
+| --- | --- |
+| `FullyQualifiedName~RunTestProjectWithTests_ShouldReturnExitCodeSuccess\|FullyQualifiedName~RunMultipleTestProjectsWithFailingTests_ShouldReturnExitCodeAtLeastOneTestFailed\|FullyQualifiedName~RunTestProjectWithWithRetryFeature_ShouldSucceed\|FullyQualifiedName~RunTestSessionFailure_ShouldNotReportPassedSummary\|FullyQualifiedName~RunTestProjectWithNoTests_ShouldReturnExitCodeZeroTests\|FullyQualifiedName~RunMTPProjectWithGlobalTimeoutReturnsTestSessionAborted\|FullyQualifiedName~GivenDotnetTestRunsConsoleAppWithoutHandshake` | 16/16 passed. Covers success, multi-module failure, session failure, zero tests, retry, session-timeout abort and a console app with no handshake, in Debug and Release. |
+| `FullyQualifiedName~GivenDotnetTestBuildsAndDiscoversTests\|FullyQualifiedName~GivenDotnetTestOutput\|FullyQualifiedName~GivenDotnetTestForwardsTestHostOutput` | 39/39 passed. Covers discovery (no progress tracker), CI and ANSI output selection, and forwarding of test-host output. |
+
+#### Real-package scenarios
+
+19 scenarios ran on the final binary using real
+packaged MSTest through ConPTY. Each used
+`<redist>\dotnet.exe test --solution mst.slnx --no-build [--filter ...]`, or
+`--project` for the single-project and HTTP cases.
+
+Every intended outcome was observed:
+
+| Case | Observed outcome |
+| --- | --- |
+| Two modules | Each module had 13 progress units and 19 results. |
+| Forced-fold filter | Each module had 2 units and 8 results. The root went 0, 25, 50, 75, 99, then done. |
+| Single project, filter, and a delayed module launch | Ran as intended. |
+| Explicit empty selection | Sealed `0/0`, exit 8, root state `error`. |
+| Failing tests | Exit 2, root state `error`. |
+| Cooperative cancellation | Exit 3, root state `idle`. |
+| Forced cancellation | Exit 130, root state `idle`. |
+| Retry extension | Root stays indeterminate; each attempt reports its own module progress. |
+| Old SDK with new producer, new SDK with old peer, and mixed peers | Fall back correctly. |
+| Redirected output or `--no-progress` | No capability is advertised and no snapshots are sent. |
+
+#### Boundaries (not claimed)
+
+- The HTTP transport case used a real desktop MSTest host presented as
+  `wasi-wasm` so that HTTP was selected. That proves the transport, not a real
+  browser or WASI host.
+- No shard orchestrator was available. The SDK leaves any orchestrated root
+  indeterminate.
+- Retry aggregation across attempts remains deferred.
+- No repository-level test yet consumes published forwarder packages.
+- This evidence is green-only composition. Regression sensitivity comes from
+  the unit-level counterfactual above; no re-packed acceptance counterfactual
+  was run.

@@ -5,6 +5,7 @@
 using AwesomeAssertions;
 
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
+using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using TestFramework.ForTestingMSTest;
@@ -102,6 +103,24 @@ public sealed class MSTestTelemetryDataCollectorExecutionTests : TestContainer
         metrics["mstest.execution.fixture_failures"].Should()
             .Be("""{"assembly_initialize_timeout":1,"class_initialize_failed":2,"test_cleanup_timeout":1}""");
         metrics.Should().NotContainKey("mstest.execution.tests_executed");
+    }
+
+    public void TrackFixtureFailure_WithException_UsesWrappedOutcomeAndCountsOtherExceptionsAsFailed()
+    {
+        var collector = new MSTestTelemetryDataCollector();
+
+        collector.TrackFixtureFailure(MSTestTelemetryDataCollector.AssemblyCleanupFixture, new TestFailedException(UnitTestOutcome.Timeout, "timed out"));
+        collector.TrackFixtureFailure(MSTestTelemetryDataCollector.ClassInitializeFixture, new TestFailedException(UnitTestOutcome.Inconclusive, "inconclusive"));
+        collector.TrackFixtureFailure(MSTestTelemetryDataCollector.TestInitializeFixture, new InvalidOperationException("plain"));
+
+        // Telemetry only honors the outcome carried by a TestFailedException; a raw assertion exception is not mapped
+        // with the fixture-result rule and must still be bucketed as a failure.
+        collector.TrackFixtureFailure(MSTestTelemetryDataCollector.TestInitializeFixture, new AssertInconclusiveException("raw"));
+
+        Dictionary<string, object> metrics = collector.BuildExecutionMetrics([], [], includeDiscoveryPayload: false);
+
+        metrics["mstest.execution.fixture_failures"].Should()
+            .Be("""{"assembly_cleanup_timeout":1,"class_initialize_failed":1,"test_initialize_failed":2}""");
     }
 
     public void TrackDataDrivenTest_AggregatesRowsAndSourceKinds()

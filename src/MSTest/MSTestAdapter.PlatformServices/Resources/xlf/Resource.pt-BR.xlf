@@ -250,7 +250,7 @@ mas recebeu {4} argumento(s), com tipos '{5}'.</target>
       </trans-unit>
       <trans-unit id="Execution_FixtureScopeHookFailed">
         <source>Fixture scope hook '{0}' threw an exception: {1}</source>
-        <target state="new">Fixture scope hook '{0}' threw an exception: {1}</target>
+        <target state="translated">O hook de escopo do acessório de teste '{0}' lançou uma exceção: {1}</target>
         <note>{0} is the method name. {1} is the exception details.</note>
       </trans-unit>
       <trans-unit id="Execution_QuiescentPointFailed">

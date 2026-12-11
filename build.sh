@@ -13,4 +13,11 @@ while [[ -h $source ]]; do
 done
 
 scriptroot="$( cd -P "$( dirname "$source" )" && pwd )"
+
+# Headless Linux containers can inherit a session runtime directory that is not mounted.
+# Let .NET use its home-directory fallback for first-use mutexes in that case.
+if [[ "$OSTYPE" == linux* && -n "${XDG_RUNTIME_DIR:-}" && ! -d "$XDG_RUNTIME_DIR" ]]; then
+  unset XDG_RUNTIME_DIR
+fi
+
 "$scriptroot/eng/common/build.sh" --build --restore $@
