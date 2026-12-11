@@ -255,7 +255,7 @@ but received {4} argument(s), with types '{5}'.</source>
       </trans-unit>
       <trans-unit id="Execution_QuiescentPointFailed">
         <source>Quiescent point method '{0}' threw an exception: {1}</source>
-        <target state="new">Quiescent point method '{0}' threw an exception: {1}</target>
+        <target state="translated">休止ポイント メソッド '{0}' が例外をスローしました: {1}</target>
         <note>{0} is the method name. {1} is the exception details.</note>
       </trans-unit>
       <trans-unit id="Execution_Test_Cancelled">
@@ -265,7 +265,7 @@ but received {4} argument(s), with types '{5}'.</source>
       </trans-unit>
       <trans-unit id="Execution_Test_NotRunAfterUnresponsive">
         <source>Test was not run because test '{0}' was unresponsive and RecycleOnUnresponsiveTest is enabled.</source>
-        <target state="new">Test was not run because test '{0}' was unresponsive and RecycleOnUnresponsiveTest is enabled.</target>
+        <target state="translated">テスト '{0}' が応答せず、RecycleOnUnresponsiveTest が有効になっているため、テストは実行されませんでした。</target>
         <note>{0} is the name of the unresponsive test. {Locked="RecycleOnUnresponsiveTest"}</note>
       </trans-unit>
       <trans-unit id="Execution_Test_Timeout">

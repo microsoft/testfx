@@ -214,11 +214,11 @@ public sealed partial class AssertTelemetryTrackingTests
 
     public void ContainsSingle_EmptyEnumerableAfterPassingAssertion_TracksFailureToContainsSingle()
     {
-        int[] empty = [];
+        IEnumerable<int> empty = [];
         _ = TelemetryCollector.DrainAssertionFailureCounts();
 
         Assert.IsTrue(true);
-        Action assertion = () => Assert.ContainsSingle<int>((IEnumerable<int>)empty);
+        Action assertion = () => Assert.ContainsSingle(empty);
         assertion.Should().Throw<AssertFailedException>();
 
         TelemetryCollector.DrainAssertionFailureCounts().Should().BeEquivalentTo(

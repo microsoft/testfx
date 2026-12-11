@@ -255,7 +255,7 @@ mas recebeu {4} argumento(s), com tipos '{5}'.</target>
       </trans-unit>
       <trans-unit id="Execution_QuiescentPointFailed">
         <source>Quiescent point method '{0}' threw an exception: {1}</source>
-        <target state="new">Quiescent point method '{0}' threw an exception: {1}</target>
+        <target state="translated">O método de ponto quiescente '{0}' gerou uma exceção: {1}</target>
         <note>{0} is the method name. {1} is the exception details.</note>
       </trans-unit>
       <trans-unit id="Execution_Test_Cancelled">
@@ -265,7 +265,7 @@ mas recebeu {4} argumento(s), com tipos '{5}'.</target>
       </trans-unit>
       <trans-unit id="Execution_Test_NotRunAfterUnresponsive">
         <source>Test was not run because test '{0}' was unresponsive and RecycleOnUnresponsiveTest is enabled.</source>
-        <target state="new">Test was not run because test '{0}' was unresponsive and RecycleOnUnresponsiveTest is enabled.</target>
+        <target state="translated">O teste não foi executado porque o '{0}' de teste não respondeu e RecycleOnUnresponsiveTest está habilitado.</target>
         <note>{0} is the name of the unresponsive test. {Locked="RecycleOnUnresponsiveTest"}</note>
       </trans-unit>
       <trans-unit id="Execution_Test_Timeout">
@@ -275,7 +275,7 @@ mas recebeu {4} argumento(s), com tipos '{5}'.</target>
       </trans-unit>
       <trans-unit id="Execution_Test_Unresponsive">
         <source>Test '{0}' timed out after {1}ms and did not stop within the {2}ms grace period; it is unresponsive and may still be running (attempt '{3}'). Use the hang dump extension to capture evidence.</source>
-        <target state="new">Test '{0}' timed out after {1}ms and did not stop within the {2}ms grace period; it is unresponsive and may still be running (attempt '{3}'). Use the hang dump extension to capture evidence.</target>
+        <target state="translated">A '{0}' de teste atingiu o tempo limite após {1}ms e não parou dentro do período de carência de {2}ms; Ele não responde e ainda pode estar em execução (tentativa '{3}'). Use a extensão de despejo de travamento para capturar evidências.</target>
         <note>{0} is the test name. {1} is the timeout in milliseconds. {2} is the grace period in milliseconds. {3} is the test attempt identifier.</note>
       </trans-unit>
       <trans-unit id="FailedToGetCustomAttribute">
