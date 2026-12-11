@@ -281,6 +281,21 @@ internal static class InvocationCleanupCompletedFieldsId
     public const ushort ErrorMessage = 4;
 }
 
+// Serializer id 19 is used privately by the test-host controller progress relay (TestHostControllerProgressRequest)
+// on the controller <-> test host pipe and must not be reused for a 'dotnet test' message.
+[Embedded]
+internal static class TestProgressSnapshotFieldsId
+{
+    public const int MessagesSerializerId = 20;
+
+    public const ushort ExecutionId = 1;
+    public const ushort InstanceId = 2;
+    public const ushort SessionUid = 3;
+    public const ushort CompletedUnits = 4;
+    public const ushort TotalUnits = 5;
+    public const ushort IsPlanSealed = 6;
+}
+
 [Embedded]
 internal static class CoverageSummaryMessagesFieldsId
 {

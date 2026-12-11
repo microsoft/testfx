@@ -34,6 +34,21 @@ internal sealed partial class DotnetTestConnection
         await transportClient.RequestReplyAsync<DisplayMessage, VoidResponse>(message, cancellation.Token).ConfigureAwait(false);
     }
 
+    // Progress is advisory, so it is never started once the run is canceled. A started request must not be canceled:
+    // NamedPipeClient invalidates the shared pipe after any canceled request/reply, including one canceled by a timeout.
+    internal async Task SendTestProgressAsync(TestProgressSnapshot snapshot)
+    {
+        IClient transportClient = _transportClient
+            ?? throw new InvalidOperationException("The dotnet test transport client is not connected.");
+
+        if (!IsTestProgressSupported || _cancellationTokenSource.CancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        await transportClient.RequestReplyAsync<TestProgressSnapshot, VoidResponse>(snapshot, CancellationToken.None).ConfigureAwait(false);
+    }
+
     public async Task SendMessageAsync(IRequest message)
     {
         IClient transportClient = _transportClient
