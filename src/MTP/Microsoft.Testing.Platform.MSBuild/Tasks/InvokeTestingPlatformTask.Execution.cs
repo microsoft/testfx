@@ -67,14 +67,34 @@ public partial class InvokeTestingPlatformTask
                 {
                     while (!_waitForConnections.IsCancellationRequested)
                     {
-                        NamedPipeServer pipeServer = new(_pipeNameDescription, HandleRequestAsync, new SystemEnvironment(), new MSBuildLogger(), new SystemTask(), maxNumberOfServerInstances: 100, CancellationToken.None);
-                        pipeServer.RegisterSerializer(new ModuleInfoRequestSerializer(), typeof(ModuleInfoRequest));
-                        pipeServer.RegisterSerializer(new VoidResponseSerializer(), typeof(VoidResponse));
-                        pipeServer.RegisterSerializer(new FailedTestInfoRequestSerializer(), typeof(FailedTestInfoRequest));
-                        pipeServer.RegisterSerializer(new RunSummaryInfoRequestSerializer(), typeof(RunSummaryInfoRequest));
-                        await pipeServer.WaitConnectionAsync(_waitForConnections.Token).ConfigureAwait(false);
-                        _connections.Add(pipeServer);
-                        Log.LogMessage(MessageImportance.Low, $"Client connected to '{_pipeNameDescription.Name}'");
+                        // Pass the connection loop's token (rather than CancellationToken.None) so connected servers stop
+                        // their read loops when the task completes, and Dispose() on .NET Framework can close the pipe
+                        // right away instead of waiting for the in-flight read.
+                        NamedPipeServer pipeServer = new(_pipeNameDescription, HandleRequestAsync, new SystemEnvironment(), new MSBuildLogger(), new SystemTask(), maxNumberOfServerInstances: 100, _waitForConnections.Token);
+                        try
+                        {
+                            pipeServer.RegisterSerializer(new ModuleInfoRequestSerializer(), typeof(ModuleInfoRequest));
+                            pipeServer.RegisterSerializer(new VoidResponseSerializer(), typeof(VoidResponse));
+                            pipeServer.RegisterSerializer(new FailedTestInfoRequestSerializer(), typeof(FailedTestInfoRequest));
+                            pipeServer.RegisterSerializer(new RunSummaryInfoRequestSerializer(), typeof(RunSummaryInfoRequest));
+                            await pipeServer.WaitConnectionAsync(_waitForConnections.Token).ConfigureAwait(false);
+                            _connections.Add(pipeServer);
+                            Log.LogMessage(MessageImportance.Low, $"Client connected to '{_pipeNameDescription.Name}'");
+                        }
+                        finally
+                        {
+                            // Connected servers are tracked in _connections and disposed by Dispose(). A server that
+                            // never got a client (cancelled at the end of the run or failed while waiting) is not, so
+                            // dispose it here instead of leaking its pipe instance until finalization.
+                            if (!pipeServer.WasConnected)
+                            {
+#if NET
+                                await pipeServer.DisposeAsync().ConfigureAwait(false);
+#else
+                                pipeServer.Dispose();
+#endif
+                            }
+                        }
                     }
                 }
                 catch (OperationCanceledException) when (_waitForConnections.IsCancellationRequested)
@@ -83,7 +103,9 @@ public partial class InvokeTestingPlatformTask
                 }
                 catch (Exception ex)
                 {
-                    Log.LogError(ex.ToString());
+                    // Losing the connection loop means module info, failure details and the run summary may never
+                    // arrive; Execute() turns this into a failed task instead of trusting the child's exit code.
+                    ReportInfrastructureError(ex, includeStackTrace: true);
                 }
             },
             CancellationToken.None);
@@ -98,19 +120,52 @@ public partial class InvokeTestingPlatformTask
         _showTestsFailure = bool.Parse(TestingPlatformShowTestsFailure.ItemSpec);
         AddAppHostDotnetRootEnvironmentVariable();
 
-        bool returnValue = base.Execute();
-        if (_toolCommand is not null)
+        bool returnValue;
+        try
         {
-            _output.AppendLine();
-            _output.AppendLine("=== COMMAND LINE ===");
-            _output.AppendLine(_toolCommand);
+            returnValue = base.Execute();
+            if (_toolCommand is not null)
+            {
+                _output.AppendLine();
+                _output.AppendLine("=== COMMAND LINE ===");
+                _output.AppendLine(_toolCommand);
+            }
+
+            // Persist the output to the file.
+            _outputFileStream?.WriteLine(_output);
+        }
+        finally
+        {
+            // Stop the connection loop and release the pipes and the log file even when base.Execute() throws;
+            // otherwise the listener keeps accepting connections after the task has finished.
+            try
+            {
+                Dispose();
+            }
+            catch (Exception ex)
+            {
+                // A teardown failure fails the task with an MSBuild error. It must not escape as an unhandled
+                // exception, nor replace an exception that base.Execute() is already propagating.
+                ReportInfrastructureError(ex, includeStackTrace: true);
+            }
+            finally
+            {
+                // Errors from the run that HandleTaskExecutionErrors() did not already report (the test application
+                // exited successfully), and errors raised while the connection loop was stopping. Logged here so
+                // they are not lost when this method throws.
+                LogPendingInfrastructureErrors();
+            }
         }
 
-        // Persist the output to the file.
-        _outputFileStream?.WriteLine(_output);
+        if (returnValue && _hasInfrastructureError && _outputFileStream is null)
+        {
+            // Without a log file, keep the captured output available in detailed build logs.
+            Log.LogMessage(MessageImportance.Low, "{0}", _output);
+        }
 
-        _waitForConnections.Cancel();
-        Dispose();
+        // The child process may have exited successfully while the task itself failed to receive its IPC messages
+        // or to create its log. Those failures were reported as errors, so do not report success.
+        returnValue &= !_hasInfrastructureError;
 
         if (returnValue)
         {
@@ -154,6 +209,8 @@ public partial class InvokeTestingPlatformTask
     /// <inheritdoc />
     protected override bool HandleTaskExecutionErrors()
     {
+        LogPendingInfrastructureErrors();
+
         // This is an unexpected situation we simply print to the console the output and return false.
         if (RoslynString.IsNullOrEmpty(_outputFileName) && ExitCode != (int)Helpers.ExitCode.InvalidCommandLine)
         {
@@ -164,7 +221,14 @@ public partial class InvokeTestingPlatformTask
             // If the output file name is null and the exit code is invalid command line we create a default one.
             if (_outputFileName is null && ExitCode == (int)Helpers.ExitCode.InvalidCommandLine)
             {
-                InitializeOutputFile(Path.Combine(Path.GetDirectoryName(TargetPath.ItemSpec.Trim())!, "TestResults"));
+                if (!TryInitializeOutputFile(Path.Combine(Path.GetDirectoryName(TargetPath.ItemSpec.Trim())!, "TestResults")))
+                {
+                    // There is no log to point at, so show the captured output directly; it explains why the command
+                    // line was rejected.
+                    LogPendingInfrastructureErrors();
+                    Log.LogError(null, "run failed", null, TargetPath.ItemSpec.Trim(), 0, 0, 0, 0, Resources.MSBuildResources.TestFailedNoDetail, _output);
+                    return false;
+                }
             }
 
             Log.LogError(null, "run failed", null, TargetPath.ItemSpec.Trim(), 0, 0, 0, 0, Resources.MSBuildResources.TestFailed, _outputFileName, TargetFramework.ItemSpec, TestArchitecture.ItemSpec);
@@ -187,8 +251,12 @@ public partial class InvokeTestingPlatformTask
                 {
                     if (_moduleInfo is null)
                     {
-                        _moduleInfo = moduleInfo;
-                        InitializeOutputFile(_moduleInfo.TestResultFolder);
+                        // Record the module only once its log exists. If creating the log failed (already reported),
+                        // a later ModuleInfoRequest, e.g. from a retry test host, gets another chance to create it.
+                        if (TryInitializeOutputFile(moduleInfo.TestResultFolder))
+                        {
+                            _moduleInfo = moduleInfo;
+                        }
                     }
                 }
             }
@@ -277,31 +345,106 @@ public partial class InvokeTestingPlatformTask
     /// already exists. The directory can be chosen by the test application (e.g. <c>--results-directory</c>),
     /// so the task must not overwrite, or write through, a file or link that it did not create.
     /// </summary>
-    private void InitializeOutputFile(string resultsDirectory)
+    /// <returns>
+    /// <see langword="false"/> when teardown has closed the log or creation failed and the task has been marked as failed.
+    /// </returns>
+    private bool TryInitializeOutputFile(string resultsDirectory)
     {
-        _fileSystem.CreateDirectory(resultsDirectory);
-        string baseName = $"{Path.GetFileNameWithoutExtension(TargetPath.ItemSpec.Trim())}_{TargetFramework.ItemSpec}_{TestArchitecture.ItemSpec}";
-        string outputFileName = Path.Combine(resultsDirectory, $"{baseName}.log");
-        Stream output;
+        if (_outputLogClosed)
+        {
+            return false;
+        }
+
         try
         {
-            output = _fileSystem.CreateNew(outputFileName);
+            _fileSystem.CreateDirectory(resultsDirectory);
+            string baseName = $"{Path.GetFileNameWithoutExtension(TargetPath.ItemSpec.Trim())}_{TargetFramework.ItemSpec}_{TestArchitecture.ItemSpec}";
+            string outputFileName = Path.Combine(resultsDirectory, $"{baseName}.log");
+            Stream output;
+            try
+            {
+                output = _fileSystem.CreateNew(outputFileName);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // A collision can be a directory link or disappear before an existence check. Try a unique name once
+                // without inspecting the path again. Create-new still prevents overwriting or following links, and
+                // failures unrelated to a collision propagate if this attempt also fails.
+                outputFileName = Path.Combine(resultsDirectory, GetUniqueLogFileName(resultsDirectory, baseName));
+                output = _fileSystem.CreateNew(outputFileName);
+            }
+
+            StreamWriter writer;
+            try
+            {
+                writer = new StreamWriter(output, Encoding.Unicode)
+                {
+                    AutoFlush = true,
+                };
+            }
+            catch
+            {
+                // The writer never took ownership of the stream, so nothing else would close the file handle.
+                output.Dispose();
+                throw;
+            }
+
+            bool published;
+            lock (_outputLogLock)
+            {
+                published = !_outputLogClosed;
+                if (published)
+                {
+                    _outputFileName = outputFileName;
+                    _outputFileStream = writer;
+                }
+            }
+
+            if (!published)
+            {
+                writer.Dispose();
+                return false;
+            }
+
+            Log.LogMessage(MessageImportance.Low, $"Initializing output file '{outputFileName}'");
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // A collision can be a directory link or disappear before an existence check. Try a unique name once
-            // without inspecting the path again. Create-new still prevents overwriting or following links, and
-            // failures unrelated to a collision propagate if this attempt also fails.
-            outputFileName = Path.Combine(resultsDirectory, GetUniqueLogFileName(resultsDirectory, baseName));
-            output = _fileSystem.CreateNew(outputFileName);
+            // Expected file-system failures (read-only or inaccessible results directory, the unique fallback name
+            // also existing, ...) become an MSBuild error instead of an unhandled exception on a pipe connection.
+            ReportInfrastructureError(ex, includeStackTrace: false);
+            return false;
         }
+    }
 
-        _outputFileStream = new StreamWriter(output, Encoding.Unicode)
+    /// <summary>
+    /// Records a failure of the task's own infrastructure (IPC or output log) and marks the task as failed.
+    /// </summary>
+    /// <remarks>
+    /// The error is logged later, on the task thread, by <see cref="LogPendingInfrastructureErrors"/>. When errors are
+    /// logged while the test application runs, <c>ToolTask</c> turns its successful exit code into -1, which would
+    /// make a real -1 exit of the test application indistinguishable from that rewrite.
+    /// </remarks>
+    private void ReportInfrastructureError(Exception exception, bool includeStackTrace)
+    {
+        _hasInfrastructureError = true;
+        _pendingInfrastructureErrors.Enqueue((exception, includeStackTrace));
+    }
+
+    private void LogPendingInfrastructureErrors()
+    {
+        while (_pendingInfrastructureErrors.TryDequeue(out (Exception Exception, bool IncludeStackTrace) error))
         {
-            AutoFlush = true,
-        };
-        _outputFileName = outputFileName;
-        Log.LogMessage(MessageImportance.Low, $"Initializing output file '{_outputFileName}'");
+            if (error.IncludeStackTrace)
+            {
+                Log.LogError(error.Exception.ToString());
+            }
+            else
+            {
+                Log.LogErrorFromException(error.Exception, showStackTrace: false);
+            }
+        }
     }
 
     /// <summary>

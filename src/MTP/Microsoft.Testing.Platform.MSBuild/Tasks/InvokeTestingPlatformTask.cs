@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Runtime.ExceptionServices;
+
 using Microsoft.Build.Framework;
 using Microsoft.Testing.Extensions.MSBuild.Serializers;
 using Microsoft.Testing.Platform.IPC;
@@ -21,31 +23,39 @@ public partial class InvokeTestingPlatformTask : Build.Utilities.ToolTask, IDisp
 
     // Longest full path, without the terminating null character, that legacy Windows path APIs accept.
     private const int MaxLegacyPathLength = 259;
+
     // Stryker disable once all: The inactive platform branch and its literal are unobservable on the current operating system.
     private static readonly string DotnetRunnerName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "dotnet.exe" : "dotnet";
 
     private readonly IFileSystem _fileSystem;
     private readonly PipeNameDescription _pipeNameDescription;
     private readonly CancellationTokenSource _waitForConnections = new();
-    private readonly List<NamedPipeServer> _connections = [];
+    private readonly List<IDisposable> _connections = [];
     private readonly StringBuilder _output = new();
 
 #if NET9_0_OR_GREATER
     private readonly Lock _initLock = new();
+    private readonly Lock _outputLogLock = new();
 #else
     private readonly object _initLock = new();
+    private readonly object _outputLogLock = new();
 #endif
 
     private readonly Architecture _currentProcessArchitecture = RuntimeInformation.ProcessArchitecture;
+    private readonly ConcurrentQueue<(Exception Exception, bool IncludeStackTrace)> _pendingInfrastructureErrors = new();
 
     private Task? _connectionLoopTask;
     private ModuleInfoRequest? _moduleInfo;
     private bool _receivedRunSummaryInfoRequest;
     private string? _outputFileName;
     private StreamWriter? _outputFileStream;
+    private volatile bool _outputLogClosed;
     private string? _toolCommand;
     private bool _captureOutput;
     private bool _showTestsFailure;
+    // Written from pipe-connection threads and read on the task thread.
+    private volatile bool _hasInfrastructureError;
+    private bool _disposed;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="InvokeTestingPlatformTask"/> class.
@@ -167,15 +177,70 @@ public partial class InvokeTestingPlatformTask : Build.Utilities.ToolTask, IDisp
     /// <inheritdoc />
     public void Dispose()
     {
-        _outputFileStream?.Dispose();
-        _waitForConnections.Cancel();
-        _connectionLoopTask?.Wait();
-
-        foreach (NamedPipeServer serverInstance in _connections)
+        if (_disposed)
         {
-            serverInstance.Dispose();
+            return;
+        }
+
+        _disposed = true;
+
+        // Attempt every step even when one fails, so a failing server neither leaves the other pipes open nor the log
+        // file locked. The log is closed last, after the connection loop has stopped and disposal of every server has
+        // been attempted: until then, a ModuleInfoRequest handled on a connection can still create the log.
+        List<Exception>? failures = null;
+        try
+        {
+            _waitForConnections.Cancel();
+        }
+        catch (Exception ex)
+        {
+            (failures ??= []).Add(ex);
+        }
+
+        try
+        {
+            _connectionLoopTask?.Wait();
+        }
+        catch (Exception ex)
+        {
+            (failures ??= []).Add(ex);
+        }
+
+        foreach (IDisposable serverInstance in _connections)
+        {
+            try
+            {
+                serverInstance.Dispose();
+            }
+            catch (Exception ex)
+            {
+                (failures ??= []).Add(ex);
+            }
+        }
+
+        try
+        {
+            // A request can outlive a timed-out connection. Close publication without waiting for its file I/O.
+            lock (_outputLogLock)
+            {
+                _outputLogClosed = true;
+            }
+
+            _outputFileStream?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            (failures ??= []).Add(ex);
         }
 
         GC.SuppressFinalize(this);
+        if (failures is [Exception failure])
+        {
+            ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+        else if (failures is not null)
+        {
+            throw new AggregateException(failures);
+        }
     }
 }
