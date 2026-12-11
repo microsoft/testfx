@@ -10,6 +10,43 @@ namespace Microsoft.Testing.Extensions.UnitTests;
 public sealed class JUnitXmlWriterBehaviorTests
 {
     [TestMethod]
+    public async Task WriteXmlAsync_CanceledBeforeEmptySuite_ThrowsWithTokenAndDisposesStream()
+    {
+        var fixture = new ReportBehaviorFixture();
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        SuiteSet suites = CreateSuiteSet([CreateSuite("Suite", [])]);
+
+        OperationCanceledException exception = await Assert.ThrowsExactlyAsync<OperationCanceledException>(
+            () => new JUnitXmlWriter(fixture.FileSystem.Object, fixture.Environment.Object, fixture.Framework.Object, 0, cancellation.Token)
+                .WriteXmlAsync("report.xml", suites));
+
+        Assert.AreEqual(cancellation.Token, exception.CancellationToken);
+        Assert.IsTrue(fixture.WrittenFiles["report.xml"].IsDisposed);
+    }
+
+    [TestMethod]
+    public async Task WriteXmlAsync_CanceledAfterSuiteStarts_ThrowsBeforeTestCaseAndDisposesStream()
+    {
+        var fixture = new ReportBehaviorFixture();
+        using var cancellation = new CancellationTokenSource();
+        fixture.Environment.SetupGet(environment => environment.MachineName).Returns(() =>
+        {
+            cancellation.Cancel();
+            return "agent";
+        });
+        SuiteSet suites = CreateSuiteSet([CreateSuite("Suite", [CreateCase("case", new CapturedTestResult { RawUid = "raw", Outcome = "passed" })])]);
+
+        OperationCanceledException exception = await Assert.ThrowsExactlyAsync<OperationCanceledException>(
+            () => new JUnitXmlWriter(fixture.FileSystem.Object, fixture.Environment.Object, fixture.Framework.Object, 0, cancellation.Token)
+                .WriteXmlAsync("report.xml", suites));
+
+        Assert.AreEqual(cancellation.Token, exception.CancellationToken);
+        Assert.IsTrue(fixture.WrittenFiles["report.xml"].IsDisposed);
+        Assert.IsEmpty(XDocument.Parse(fixture.WrittenFiles["report.xml"].Text).Descendants("testcase"));
+    }
+
+    [TestMethod]
     public async Task WriteXmlAsync_EmptyCompletedRun_EmitsModuleMetadataWithoutSuites()
     {
         var fixture = new ReportBehaviorFixture();
