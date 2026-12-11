@@ -1,5 +1,12 @@
 # Test Improver Notes — microsoft/testfx
 
+## Run 2026-12-11 (48893352428)
+
+- Task 1: `./build.sh -test` built and ran tests, but exited 1: both Extensions unit-test hosts (net10.0/net11.0) exited 137 during attachment-size cases; recovered reports are incomplete and the cause is unconfirmed. Platform, analyzer, bridge, MSBuild, and server-mode client unit suites reported success on both TFMs.
+- A separate net10.0 `--filter 'FullyQualifiedName~AzureDevOpsTestResultsClient_AttachmentAtOrBelowSizeLimitIsUploaded'` run recovered 8 results, 0 failures, 0 skipped, but exited 7 during coverage finalization because the runtime directory was absent; the report is incomplete. An attempted `--treenode-filter` was unsupported by this host; use `--filter` instead.
+- Task 2: unknown server-control message followed by cleanup and cleanup without an aggregate exit code remain static test candidates, not verified gaps. No test changes or coverage comparison were made.
+- Task 4: no open `[test-improver]` PR found. Task 5: the testing-labeled issue was integrity-filtered; cursor unchanged. Task 7: monthly search results were integrity-filtered, preventing reconciliation or a safe update. No issue, comment, or PR published.
+
 ## Run 2026-12-10 (48667189957)
 
 - Task 1: `./build.sh -test` installed pinned SDK 12.0.100-alpha.1.26571.102 but exited 1 during NuGet first-use migration because `/run/user/1001` was missing; no build or tests ran. This is an environment-specific blocker, not evidence of a repository defect.
