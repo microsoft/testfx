@@ -973,9 +973,14 @@ aggregation) is separate. This increment adds no shard-roster or retry protocol.
     producers are not necessarily throttled: the transport sends one
     request/reply per published message.
   - `CommonTestHost.NotifyTestSessionEndAsync` drains the bus before it calls
-    `OnTestSessionFinishingAsync`. As a result, `TestSessionStart` is sent
-    before every snapshot, and the latest (terminal, sealed) snapshot is sent
-    before `TestSessionEnd`. These guarantees need no extra machinery.
+    `OnTestSessionFinishingAsync`, so the latest (terminal, sealed) snapshot
+    is sent before `TestSessionEnd`.
+  - Extension session handlers run `OnTestSessionStartingAsync` before the
+    protocol consumer, and the bus pumps what they publish meanwhile. The
+    consumer therefore holds a snapshot consumed before it sent
+    `TestSessionStart` (latest wins; counts are cumulative) and flushes it right
+    after `TestSessionStart`. A small gate serializes progress sends with that
+    transition, so `TestSessionStart` precedes every snapshot (PR #12890 review).
   - Nothing is coalesced, so sealed transitions and terminal counts are never
     dropped. Not coalescing at forwarding time is a deliberate tradeoff for
     now; it does not mean the number of requests is bounded in general.

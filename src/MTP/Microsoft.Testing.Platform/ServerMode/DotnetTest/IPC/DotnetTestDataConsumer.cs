@@ -9,6 +9,7 @@ using Microsoft.Testing.Platform.Services;
 
 namespace Microsoft.Testing.Platform.IPC;
 
+[SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "The progress gate's wait handle is never created, so it holds no resource to release.")]
 internal sealed partial class DotnetTestDataConsumer : IPushOnlyProtocolConsumer
 {
     internal const string DeferredTrxRootEnvironmentVariable = "TESTINGPLATFORM_RETRY_DEFERRED_TRX_ROOT";
@@ -19,6 +20,13 @@ internal sealed partial class DotnetTestDataConsumer : IPushOnlyProtocolConsumer
     private readonly string? _executionId;
     private readonly string? _deferredTrxRoot;
     private readonly string? _deferredTrxDirectory;
+
+    // Serializes progress sends with the session start transition. Extension handlers run their
+    // OnTestSessionStartingAsync before this consumer, so a snapshot can be consumed before TestSessionStart was sent;
+    // the latest one is held (counts are cumulative) and flushed right after TestSessionStart.
+    private readonly SemaphoreSlim _progressGate = new(1, 1);
+    private bool _sessionStarted;
+    private TestProgressSnapshot? _pendingProgress;
 
     public DotnetTestDataConsumer(DotnetTestConnection dotnetTestConnection, IEnvironment environment)
     {
@@ -230,15 +238,33 @@ internal sealed partial class DotnetTestDataConsumer : IPushOnlyProtocolConsumer
 #pragma warning disable TPEXP // The dotnet test consumer forwards the experimental progress snapshot.
             case TestProgressMessage progress when _dotnetTestConnection.IsTestProgressSupported:
                 // Forwarded inline, in bus order: the bus already decouples the producer from this IPC, MSTest only
-                // publishes on whole-percent changes, and the platform drains the bus before OnTestSessionFinishingAsync,
-                // so every snapshot reaches the SDK after TestSessionStart and before TestSessionEnd.
-                await _dotnetTestConnection.SendTestProgressAsync(new TestProgressSnapshot(
+                // publishes on whole-percent changes, and the platform drains the bus before OnTestSessionFinishingAsync.
+                // The gate holds snapshots consumed before TestSessionStart, so every snapshot reaches the SDK after
+                // TestSessionStart and before TestSessionEnd.
+                TestProgressSnapshot snapshot = new(
                     _executionId,
                     DotnetTestConnection.InstanceId,
                     progress.SessionUid.Value,
                     progress.CompletedUnits,
                     progress.TotalUnits,
-                    progress.IsPlanSealed)).ConfigureAwait(false);
+                    progress.IsPlanSealed);
+                await _progressGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+                try
+                {
+                    if (!_sessionStarted)
+                    {
+                        _pendingProgress = snapshot;
+                        break;
+                    }
+
+                    _pendingProgress = null;
+                    await _dotnetTestConnection.SendTestProgressAsync(snapshot).ConfigureAwait(false);
+                }
+                finally
+                {
+                    _progressGate.Release();
+                }
+
                 break;
 #pragma warning restore TPEXP
         }
@@ -254,6 +280,17 @@ internal sealed partial class DotnetTestDataConsumer : IPushOnlyProtocolConsumer
             _executionId);
 
         await _dotnetTestConnection.SendMessageAsync(sessionStartEvent).ConfigureAwait(false);
+
+        await _progressGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            _sessionStarted = true;
+            await FlushPendingProgressAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _progressGate.Release();
+        }
     }
 
     public async Task OnTestSessionFinishingAsync(ITestSessionContext testSessionContext)
@@ -264,5 +301,15 @@ internal sealed partial class DotnetTestDataConsumer : IPushOnlyProtocolConsumer
             _executionId);
 
         await _dotnetTestConnection.SendMessageAsync(sessionEndEvent).ConfigureAwait(false);
+    }
+
+    // Must be called while holding _progressGate.
+    private async Task FlushPendingProgressAsync()
+    {
+        if (_pendingProgress is { } pending)
+        {
+            _pendingProgress = null;
+            await _dotnetTestConnection.SendTestProgressAsync(pending).ConfigureAwait(false);
+        }
     }
 }

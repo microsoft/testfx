@@ -596,6 +596,41 @@ public sealed class DotnetTestDataConsumerTests
         Assert.AreEqual(new TestProgressSnapshot("execution", DotnetTestConnection.InstanceId, "session", 1, 1, true), sent[3]);
         Assert.AreEqual(new TestSessionEvent(SessionEventTypes.TestSessionEnd, "session", "execution"), sent[4]);
     }
+
+    [TestMethod]
+    public async Task ProgressConsumedBeforeSessionStart_IsHeldAndFlushedAfterTestSessionStart()
+    {
+        using DotnetTestConnectionTests.ConnectionFixture fixture = DotnetTestConnectionTests.CreateConnection(TestContext.CancellationToken);
+        fixture.Client.Respond(
+            new HandshakeMessage(new() { [HandshakeMessagePropertyNames.SupportedProtocolVersions] = "1.5.0", [25] = "true" }),
+            TestContext.CancellationToken);
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost));
+        List<object> sent = [];
+        fixture.Client.RespondVoid<TestSessionEvent>(TestContext.CancellationToken, sent.Add);
+        fixture.Client.RespondVoid<TestProgressSnapshot>(TestContext.CancellationToken, sent.Add, anyToken: true);
+        var consumer = new DotnetTestDataConsumer(fixture.Connection, fixture.Environment.Object);
+        var context = new Mock<ITestSessionContext>();
+        context.SetupGet(value => value.SessionUid).Returns(new SessionUid("session"));
+
+        // Extension handlers run OnTestSessionStartingAsync before this consumer, and the bus pumps what they publish
+        // meanwhile, so progress can be consumed before the consumer has sent TestSessionStart.
+        await consumer.ConsumeAsync(Mock.Of<IDataProducer>(), new TestProgressMessage(new SessionUid("session"), 0, 0, isPlanSealed: false), TestContext.CancellationToken);
+        await consumer.ConsumeAsync(Mock.Of<IDataProducer>(), new TestProgressMessage(new SessionUid("session"), 0, 0, isPlanSealed: true), TestContext.CancellationToken);
+        Assert.IsEmpty(sent);
+
+        await consumer.OnTestSessionStartingAsync(context.Object);
+        await consumer.ConsumeAsync(Mock.Of<IDataProducer>(), new TestProgressMessage(new SessionUid("session"), 0, 0, isPlanSealed: true), TestContext.CancellationToken);
+        await consumer.OnTestSessionFinishingAsync(context.Object);
+
+        Assert.AreSequenceEqual(
+            [
+                new TestSessionEvent(SessionEventTypes.TestSessionStart, "session", "execution"),
+                new TestProgressSnapshot("execution", DotnetTestConnection.InstanceId, "session", 0, 0, true),
+                new TestProgressSnapshot("execution", DotnetTestConnection.InstanceId, "session", 0, 0, true),
+                new TestSessionEvent(SessionEventTypes.TestSessionEnd, "session", "execution"),
+            ],
+            sent);
+    }
 #pragma warning restore TPEXP
 
     [TestMethod]
