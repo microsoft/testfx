@@ -1081,7 +1081,7 @@ fixtures, not live model output or safe-output publication.
 | [`adhoc-qa.md`](./adhoc-qa.md) | Daily + manual | Checks builds, tests, and documentation. Uses earlier QA discussions when readable, but does not require access to them to report actionable current findings. May submit draft PRs. |
 | [`agent-job-health.md`](./agent-job-health.md) | Weekdays + manual | Monitors compiled agentic workflow failures and scheduled-run heartbeats; opens issues only for repeated, novel, actionable signals. |
 | [`agentic-workflow-adoption.md`](./agentic-workflow-adoption.md) | Weekly + manual | Reports lifecycle/adoption proxies for attributed issues, PRs, and discussions; does not claim causal value or maintainer-time savings. |
-| [`code-simplifier.md`](./code-simplifier.md) | Daily + manual + `/code-simplify` | Analyzes recently modified code and opens PRs that simplify it while preserving behavior. |
+| [`code-simplifier.md`](./code-simplifier.md) | Daily + manual | Uses local Git history to find source files changed on the checked-out branch in the last 24 hours and opens behavior-preserving simplification PRs. |
 | [`efficiency-improver.md`](./efficiency-improver.md) | Daily + manual + `/efficiency-assist` | Green-software-focused assistant that identifies and implements energy/compute efficiency improvements. |
 | [`perf-improver.md`](./perf-improver.md) | Daily + manual + `/perf-assist` | Performance-focused assistant that identifies bottlenecks and lands measured improvements. |
 | [`test-improver.md`](./test-improver.md) | Daily + manual + `/test-assist` | Testing-focused assistant that improves test quality and coverage. |
