@@ -104,7 +104,7 @@ public sealed class CiRunSummaryHistoryAggregationTests
         var module = new CiRunSummaryModule
         {
             AssemblyName = "Tests",
-            ModulePath = Path.Combine(directory, "Tests.dll"),
+            ModulePath = $"{directory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)}{Path.DirectorySeparatorChar}Tests.dll",
             TargetFramework = "net10.0",
             Architecture = "x64",
             SessionUid = "session",
