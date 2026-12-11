@@ -33,6 +33,8 @@ internal static class TelemetryProperties
         public const string ProcessArchitecturePropertyName = "architecture";
         public const string OSArchitecturePropertyName = "os architecture";
         public const string OSDescriptionPropertyName = "os";
+        public const string ClientNamePropertyName = "client name";
+        public const string ClientVersionPropertyName = "client version";
 
         // Reported in dotnet/testingplatform/host/testhostbuilt.
 

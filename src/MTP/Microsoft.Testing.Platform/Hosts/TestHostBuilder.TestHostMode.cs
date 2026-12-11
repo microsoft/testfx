@@ -154,7 +154,12 @@ internal sealed partial class TestHostBuilder
         // earlier by TelemetryManager in SetupCommonServicesAsync. This is always registered regardless of
         // whether platform telemetry is enabled or disabled, because server-mode telemetry is a protocol
         // concern (JSON-RPC forwarding to the client), not a data-collection concern.
-        context.ServiceProvider.ReplaceService<ITelemetryCollector>(new ServerTelemetry(serverTestHost));
+        // When platform telemetry is enabled, events are also sent to the replaced product collector so that
+        // server mode (IDEs) reports to the same backend as console mode. ServerTelemetry owns its lifetime.
+        ITelemetryCollector? productCollector = context.ServiceProvider.GetTelemetryInformation().IsEnabled
+            ? context.ServiceProvider.GetTelemetryCollector()
+            : null;
+        context.ServiceProvider.ReplaceService<ITelemetryCollector>(new ServerTelemetry(serverTestHost, productCollector, () => serverTestHost.Client));
 
         CompleteBuilderActivity(context.BuilderActivity, testControllerConnection is not null ? nameof(TestHostControlledHost) : nameof(ServerTestHost));
         return actualTestHost;

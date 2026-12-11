@@ -1,1 +1,18 @@
 #nullable enable
+const Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClient.CustomEventNameAttribute = "microsoft.custom_event.name" -> string!
+const Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClient.DeviceOsVersionAttribute = "ai.device.osVersion" -> string!
+const Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClient.SessionIdAttribute = "microsoft.session.id" -> string!
+const Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClientFactory.DefaultConnectionString = "InstrumentationKey=74cc1c9e-3e6e-4d05-b3fc-dde9101d0254;IngestionEndpoint=https://dc.services.visualstudio.com/" -> string!
+Microsoft.Testing.Extensions.Telemetry.AppInsightTelemetryClient.AppInsightTelemetryClient(string? connectionString, string? currentSessionId, string! osVersion) -> void
+Microsoft.Testing.Extensions.Telemetry.AppInsightTelemetryClientFactory.AppInsightTelemetryClientFactory(string? connectionString) -> void
+Microsoft.Testing.Extensions.Telemetry.AppInsightsProvider.AppInsightsProvider(Microsoft.Testing.Platform.Helpers.IEnvironment! environment, System.Threading.CancellationToken stopToken, Microsoft.Testing.Platform.Helpers.ITask! task, Microsoft.Testing.Platform.Logging.ILoggerFactory! loggerFactory, Microsoft.Testing.Platform.Helpers.IClock! clock, Microsoft.Testing.Platform.Configurations.IConfiguration! configuration, Microsoft.Testing.Platform.Telemetry.ITelemetryInformation! telemetryInformation, Microsoft.Testing.Extensions.Telemetry.ITelemetryClientFactory! telemetryClientFactory, string! sessionId) -> void
+Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClient
+Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClient.Flush() -> void
+Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClient.OpenTelemetryTelemetryClient(string! connectionString, string? currentSessionId, string! osVersion) -> void
+Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClient.TrackEvent(string! eventName, System.Collections.Generic.Dictionary<string!, string!>! properties, System.Collections.Generic.Dictionary<string!, double>! metrics) -> void
+Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClientFactory
+Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClientFactory.Create(string? currentSessionId, string! osVersion) -> Microsoft.Testing.Extensions.Telemetry.ITelemetryClient!
+Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClientFactory.OpenTelemetryTelemetryClientFactory(string? connectionString = null) -> void
+static Microsoft.Testing.Extensions.AppInsightsTelemetryProviderExtensions.CreateTelemetryClientFactory(Microsoft.Testing.Platform.Helpers.IEnvironment! environment) -> Microsoft.Testing.Extensions.Telemetry.ITelemetryClientFactory!
+static readonly Microsoft.Testing.Extensions.Telemetry.AppInsightsProvider.ConnectionStringEnvVar -> string!
+static readonly Microsoft.Testing.Extensions.Telemetry.AppInsightsProvider.TelemetryClientEnvVar -> string!

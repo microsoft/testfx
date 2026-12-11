@@ -32,6 +32,12 @@ internal sealed partial class AppInsightsProvider :
     // Note: We're currently using the same environment variable as dotnet CLI.
     public static readonly string SessionIdEnvVar = "TESTINGPLATFORM_APPINSIGHTS_SESSIONID";
 
+    // Experimental: set to "otel" to opt into OpenTelemetry; Application Insights remains the default.
+    public static readonly string TelemetryClientEnvVar = "TESTINGPLATFORM_TELEMETRY_CLIENT";
+
+    // Experimental: overrides the Azure Monitor connection string used by the OpenTelemetry client (e.g. a local capture endpoint).
+    public static readonly string ConnectionStringEnvVar = "TESTINGPLATFORM_TELEMETRY_CONNECTIONSTRING";
+
     private static bool ContinueOnCapturedContext => false;
 
     // Allows us to correlate events produced from the same process.
@@ -40,7 +46,7 @@ internal sealed partial class AppInsightsProvider :
     private readonly string _currentSessionId;
     private readonly bool _isCi;
     private readonly IEnvironment _environment;
-    private readonly ITestApplicationCancellationTokenSource _testApplicationCancellationTokenSource;
+    private readonly CancellationToken _stopToken;
     private readonly IClock _clock;
     private readonly ITelemetryInformation _telemetryInformation;
     private readonly ITelemetryClientFactory _telemetryClientFactory;
@@ -68,6 +74,8 @@ internal sealed partial class AppInsightsProvider :
         TelemetryProperties.HostProperties.ApplicationModePropertyName,
         TelemetryProperties.HostProperties.ExitCodePropertyName,
         TelemetryProperties.HostProperties.ExtensionsPropertyName,
+        TelemetryProperties.HostProperties.ClientNamePropertyName,
+        TelemetryProperties.HostProperties.ClientVersionPropertyName,
 
         // MSTest session telemetry (see MSTestTelemetryDataCollector). These carry aggregated
         // counts, anonymized SHA256 type hashes inside JSON envelopes, and well-known enum/string
@@ -101,12 +109,26 @@ internal sealed partial class AppInsightsProvider :
         ITelemetryInformation telemetryInformation,
         ITelemetryClientFactory telemetryClientFactory,
         string sessionId)
+        : this(environment, testApplicationCancellationTokenSource.CancellationToken, task, loggerFactory, clock, configuration, telemetryInformation, telemetryClientFactory, sessionId)
+    {
+    }
+
+    public AppInsightsProvider(
+        IEnvironment environment,
+        CancellationToken stopToken,
+        ITask task,
+        ILoggerFactory loggerFactory,
+        IClock clock,
+        IConfiguration configuration,
+        ITelemetryInformation telemetryInformation,
+        ITelemetryClientFactory telemetryClientFactory,
+        string sessionId)
     {
         _ = bool.TryParse(configuration[PlatformConfigurationConstants.PlatformTelemetryIsDevelopmentRepository], out _isDevelopmentRepository);
         _isCi = new CIEnvironmentDetector(environment).IsCIEnvironment();
         _environment = environment;
         _currentSessionId = sessionId;
-        _testApplicationCancellationTokenSource = testApplicationCancellationTokenSource;
+        _stopToken = stopToken;
         _clock = clock;
         _telemetryInformation = telemetryInformation;
         _telemetryClientFactory = telemetryClientFactory;
@@ -126,7 +148,7 @@ internal sealed partial class AppInsightsProvider :
             RuntimeFeatureHelper.IsMultiThreaded,
             task,
             IngestLoopAsync,
-            _testApplicationCancellationTokenSource.CancellationToken);
+            _stopToken);
         _logger = loggerFactory.CreateLogger<AppInsightsProvider>();
     }
 
@@ -157,16 +179,16 @@ internal sealed partial class AppInsightsProvider :
     // Start ingesting events, initializing the telemetry client only when there is data to send.
     private async Task IngestLoopAsync()
     {
-        if (_testApplicationCancellationTokenSource.CancellationToken.IsCancellationRequested)
+        if (_stopToken.IsCancellationRequested)
         {
             return;
         }
 
         DateTimeOffset? lastLoggedError = null;
 #if NETCOREAPP
-        _testApplicationCancellationTokenSource.CancellationToken.Register(_flushTimeoutOrStop.Cancel);
+        using CancellationTokenRegistration stopRegistration = _stopToken.Register(_flushTimeoutOrStop.Cancel);
 #else
-        _testApplicationCancellationTokenSource.CancellationToken.Register(() =>
+        using CancellationTokenRegistration stopRegistration = _stopToken.Register(() =>
         {
             _flushTimeoutOrStop.Cancel();
             _payloads.Complete();

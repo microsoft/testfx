@@ -240,7 +240,12 @@ def native_mstest_packages():
         deps = [":platform_package"],
         dependency_excludes = {"Microsoft.Testing.Platform": ["Build", "Analyzers"]},
         bound_platform = True,
-        nuget_deps = ["@paket.source//microsoft.applicationinsights", "@paket.source//system.diagnostics.diagnosticsource"],
+        nuget_deps = [
+            "@paket.source//azure.monitor.opentelemetry.exporter",
+            "@paket.source//microsoft.applicationinsights",
+            "@paket.source//system.diagnostics.diagnosticsource",
+            "@paket.source//system.text.json",
+        ],
     )
     msbuild_project = "src/MTP/Microsoft.Testing.Platform.MSBuild"
     _package(

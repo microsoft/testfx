@@ -15,9 +15,14 @@ internal sealed class AppInsightTelemetryClient : ITelemetryClient
     private readonly TelemetryClient _telemetryClient;
 
     public AppInsightTelemetryClient(string? currentSessionId, string osVersion)
+        : this(null, currentSessionId, osVersion)
+    {
+    }
+
+    public AppInsightTelemetryClient(string? connectionString, string? currentSessionId, string osVersion)
     {
         var config = TelemetryConfiguration.CreateDefault();
-        config.ConnectionString = $"InstrumentationKey={InstrumentationKey};IngestionEndpoint={TelemetryServiceEndpoint}";
+        config.ConnectionString = connectionString ?? $"InstrumentationKey={InstrumentationKey};IngestionEndpoint={TelemetryServiceEndpoint}";
         _telemetryClient = new TelemetryClient(config);
         _telemetryClient.Context.Session.Id = currentSessionId;
         _telemetryClient.Context.Device.OperatingSystem = osVersion;

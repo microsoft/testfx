@@ -18,12 +18,14 @@ group compatibility_mstest
     lowest_matching: true
 
     // Use exact requirements, not Paket's == override of transitive constraints.
+    nuget Azure.Monitor.OpenTelemetry.Exporter = 1.9.0
     nuget Microsoft.ApplicationInsights = 2.23.0
-    nuget System.Diagnostics.DiagnosticSource = 6.0.0
     nuget Microsoft.TestPlatform.ObjectModel = 18.10.1
     nuget Microsoft.TestPlatform.Filter.Source = 18.10.1
+    nuget System.Diagnostics.DiagnosticSource = 10.0.10
     nuget System.Memory = 4.6.3
-    nuget System.Threading.Tasks.Extensions = 4.5.4
+    nuget System.Text.Json = 10.0.16
+    nuget System.Threading.Tasks.Extensions = 4.6.3
 
 group compatibility_hosting
     source https://api.nuget.org/v3/index.json
