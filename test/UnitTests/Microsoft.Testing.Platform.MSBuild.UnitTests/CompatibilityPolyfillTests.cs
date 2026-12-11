@@ -166,7 +166,7 @@ public sealed class CompatibilityPolyfillTests
 
             // Read before joining: a server that kept serving would block writing its reply into the zero-buffer pipe.
             // End of stream proves the connection was closed without a reply; -1 means it was left open.
-            int responseBytes = -1;
+            int responseBytes;
             try
             {
                 responseBytes = await client.ReadAsync(new byte[1], TestContext.CancellationToken).AsTask().WaitAsync(operationLimit, TestContext.CancellationToken);
@@ -177,6 +177,8 @@ public sealed class CompatibilityPolyfillTests
             }
             catch (TimeoutException)
             {
+                // Neither a reply nor end of stream arrived: the server left the connection open.
+                responseBytes = -1;
             }
 
             Assert.AreEqual(0, responseBytes, "The timed-out server must close the connection without answering the blocked or the queued request.");
