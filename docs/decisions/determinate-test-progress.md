@@ -1031,6 +1031,13 @@ aggregation) is separate. This increment adds no shard-roster or retry protocol.
     delay subsequent completion and artifact messages. If the run is then
     canceled, bus drains and consumer completion both fall back to the bounded
     `DefaultCanceledConsumerCompletion` wait.
+  - Out of scope: the invocation-lifetime lifecycle messages
+    (`ModuleTestsCompleted`, `InvocationCleanupCompleted`) are also sent with
+    `CancellationToken.None` and awaited during cleanup, so a live peer that
+    withholds any reply on the shared pipe already blocks a coordinated owner's
+    cleanup. A withheld progress reply joins that existing stalled-peer case; it
+    does not create a new one. A disconnect fails the pending request and releases
+    the transport. Bounding invocation cleanup is a separate protocol decision.
   - A skipped snapshot is an intentional no-op. A transport failure in a
     started request propagates; it is not swallowed.
 - **Empty selection:** MSTest now always publishes the initial sealed snapshot,
