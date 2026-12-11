@@ -1000,6 +1000,10 @@ aggregation) is separate. This increment adds no shard-roster or retry protocol.
       therefore keep the consumer pump waiting and delay subsequent messages.
       Once that request completes, queued snapshots are dropped without more
       IPC.
+    - Both `AsyncConsumerDataProcessor` drain waits observe the run token. On
+      cancellation, a drain marker queued behind the stalled request is awaited
+      only for `DefaultCanceledConsumerCompletion`, so session teardown cannot
+      hang, while a responsive consumer still flushes earlier messages.
     - `CompleteAddingAsync` switches to the bounded
       `DefaultCanceledConsumerCompletion` wait.
     - The consumer-completion bound does not cancel or recover the in-flight
@@ -1016,7 +1020,9 @@ aggregation) is separate. This increment adds no shard-roster or retry protocol.
   - A request that has started uses `CancellationToken.None`, so run
     cancellation and timeout cancellation cannot poison the shared pipe.
     It waits for its reply or a real transport failure; a stalled peer can
-    delay subsequent completion and artifact messages.
+    delay subsequent completion and artifact messages. If the run is then
+    canceled, bus drains and consumer completion both fall back to the bounded
+    `DefaultCanceledConsumerCompletion` wait.
   - A skipped snapshot is an intentional no-op. A transport failure in a
     started request propagates; it is not swallowed.
 - **Empty selection:** MSTest now always publishes the initial sealed snapshot,
