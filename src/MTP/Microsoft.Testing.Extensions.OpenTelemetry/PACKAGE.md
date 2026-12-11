@@ -85,6 +85,21 @@ then adds the reported result attributes, status, output, artifacts, and timing 
 with the execution-end timestamp recorded by MSTest. The asynchronous result queue therefore does not inflate the
 test duration, and no duplicate `MSTest.TestMethod` plus MTP result spans are emitted.
 
+MSTest also emits a non-ambient `MSTest.TestAttempt` child span for each invocation, including individual data rows
+and in-process retries. These spans do not change the parent of automatic or custom activities. They have no
+`test.case.id` and do not count as additional test results. A skip that never invokes the test has no attempt span.
+
+| Attempt span attribute | Meaning |
+| --- | --- |
+| `test.case.attempt.id` | The invocation's `TestContext.TestAttemptId` GUID, formatted as a string. |
+| `test.case.name` | The invocation's display name, or the method name if no display name is set. |
+| `test.case.retry.attempt` | One-based MSTest in-process attempt number. It does not count MTP retry-extension host restarts. |
+| `test.case.attempt.outcome` | Raw MSTest outcome (for example, `Failed`, `Passed`, or `Timeout`), when the invocation returns a result. The canonical span still represents the reported outcome. |
+
+Use the exported span timestamps to find attempts that overlapped without writing a separate timeline file.
+Overlap does not prove interference. These spans describe execution from the adapter's perspective: a timeout span
+can end while user code is still running, and a crash or hang can prevent a span from completing or being exported.
+
 Frameworks that do not participate in this internal execution-lease integration keep the existing compatibility
 behavior demonstrated by the sample: the framework's execution activity and MTP's test-result activity remain
 siblings under `TestFramework`, and the result activity carries an `ActivityLink` to the activity that was current

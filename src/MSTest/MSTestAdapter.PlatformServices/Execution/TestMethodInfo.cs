@@ -215,7 +215,9 @@ internal partial class TestMethodInfo : ITestMethod
     /// <returns>Result of test method invocation.</returns>
     public virtual async Task<TestResult> InvokeAsync(object?[]? arguments)
     {
-        TestContext.Context.TestAttemptId = Guid.NewGuid();
+        TestContext context = TestContext.Context;
+        var attemptId = Guid.NewGuid();
+        context.TestAttemptId = attemptId;
         var testContextImpl = TestContext as TestContextImplementation;
         using IDisposable? assertionFailureDiagnosticsScope = testContextImpl?.StartAssertionFailureDiagnosticsScope();
         Stopwatch watch = new();
@@ -223,6 +225,16 @@ internal partial class TestMethodInfo : ITestMethod
 
         // check if arguments are set for data driven tests
         arguments ??= Arguments;
+
+        using IMSTestActivity? attempt = MSTestInstrumentation.IsEnabled
+            ? MSTestInstrumentation.StartActivity(
+                MSTestInstrumentation.ActivityNames.TestAttempt,
+                [
+                    new(MSTestInstrumentation.Attributes.AttemptId, attemptId.ToString("D")),
+                    new(MSTestInstrumentation.Attributes.TestMethod, context.TestDisplayName ?? MethodInfo.Name),
+                    new(MSTestInstrumentation.Attributes.RetryAttempt, context.TestRunCount),
+                ])
+            : null;
 
         watch.Start();
 
@@ -239,6 +251,7 @@ internal partial class TestMethodInfo : ITestMethod
 
             if (result is not null)
             {
+                attempt?.SetTag(MSTestInstrumentation.Attributes.AttemptOutcome, result.Outcome.ToString());
                 result.SetOutputAndTraces(testContextImpl, TestContext);
                 testContextImpl?.FinalizeAssertionFailureDiagnostics(result.Outcome);
                 result.ResultFiles = TestContext?.GetResultFiles();

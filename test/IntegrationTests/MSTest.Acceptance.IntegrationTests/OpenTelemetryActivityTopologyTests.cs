@@ -260,6 +260,7 @@ internal static class ActivityTopologyVerifier
             Require(folded.GetTagItem("test.case.result.status")?.ToString() == "pass", "The folded data-row occurrence did not aggregate to pass.");
             Require(unfolded.Select(activity => activity.SpanId).Distinct().Count() == 2, "Unfolded data rows did not receive distinct occurrences.");
             Require(skipped.GetTagItem("test.case.result.status")?.ToString() == "skipped", "The skipped occurrence did not retain its result status.");
+            VerifyAttempts(activities, firstTest, secondTest);
 
             PrintTopology("application-root", applicationRoot);
             PrintTopology("mtp-builder", builder);
@@ -284,6 +285,36 @@ internal static class ActivityTopologyVerifier
                 $"{ex.Message}{Environment.NewLine}Captured activities:{Environment.NewLine}{Dump(activities)}",
                 ex);
         }
+    }
+
+    private static void VerifyAttempts(ActivitySnapshot[] activities, ActivitySnapshot firstTest, ActivitySnapshot secondTest)
+    {
+        ActivitySnapshot[] attempts = Multiple(activities, MtpSourceName, "MSTest.TestAttempt", expectedCount: 9);
+        TelemetryProbe.AttemptSnapshot[] observed = TelemetryProbe.ObservedAttempts.ToArray();
+        Require(observed.Length == 9 && observed.Select(attempt => attempt.Id).Distinct().Count() == 9,
+            "The nine invocations did not observe distinct TestContext attempt IDs.");
+
+        foreach (TelemetryProbe.AttemptSnapshot expected in observed)
+        {
+            ActivitySnapshot[] matches = attempts.Where(activity => Equals(activity.GetTagItem("test.case.attempt.id"), expected.Id.ToString("D"))).ToArray();
+            Require(matches.Length == 1, $"Expected exactly one exported span for {expected.Name} attempt {expected.RetryNumber}, observed {matches.Length}.");
+            ActivitySnapshot attempt = matches[0];
+            Require(
+                attempt.ParentSpanId == expected.Parent
+                && attempt.TraceId == expected.TraceId
+                && Equals(attempt.GetTagItem("test.case.name"), expected.Name)
+                && Equals(attempt.GetTagItem("test.case.retry.attempt"), expected.RetryNumber)
+                && Equals(attempt.GetTagItem("test.case.attempt.outcome"), expected.Outcome)
+                && attempt.GetTagItem("test.case.id") is null,
+                $"Exported span does not match the invocation of {expected.Name} attempt {expected.RetryNumber}.");
+            Require(attempt.StartTimeUtc <= expected.ObservedAtUtc && expected.ObservedAtUtc <= attempt.StartTimeUtc + attempt.Duration,
+                $"Exported span does not cover the observed execution of {expected.Name} attempt {expected.RetryNumber}.");
+        }
+
+        ActivitySnapshot first = attempts.Single(activity => activity.ParentSpanId == firstTest.SpanId);
+        ActivitySnapshot second = attempts.Single(activity => activity.ParentSpanId == secondTest.SpanId);
+        Require(first.StartTimeUtc < second.StartTimeUtc + second.Duration && second.StartTimeUtc < first.StartTimeUtc + first.Duration,
+            "The two rendezvousing tests did not overlap in the exported attempt timeline.");
     }
 
     private static ActivitySnapshot SingleResult(ActivitySnapshot[] activities, string methodName)
@@ -569,6 +600,8 @@ internal static class TelemetryProbe
 
     public const string SourceName = "MSTestOpenTelemetryActivityTopology";
 
+    public static ConcurrentBag<AttemptSnapshot> ObservedAttempts { get; } = new();
+
     public static ActivitySpanId AssemblyInitializeAmbientSpanId { get; private set; }
 
     public static ActivitySpanId AssemblyCleanupAmbientSpanId { get; private set; }
@@ -606,6 +639,15 @@ internal static class TelemetryProbe
 
     public static void CaptureProducerExecutionEnd()
         => ProducerExecutionEnd = DateTimeOffset.UtcNow;
+
+    public static void RecordAttempt(TestContext context, string name, int retryNumber = 1, string outcome = "Passed")
+    {
+#pragma warning disable MSTESTEXP // Compare the exporter against the existing experimental invocation identity.
+        Guid id = context.TestAttemptId ?? throw new InvalidOperationException($"{name} did not have an attempt ID.");
+#pragma warning restore MSTESTEXP
+        Activity parent = RequireCurrent(name);
+        ObservedAttempts.Add(new(id, name, parent.SpanId, parent.TraceId, DateTime.UtcNow, retryNumber, outcome));
+    }
 
     public static async Task CaptureTestAsync(string name, TaskCompletionSource started, Task otherStarted)
     {
@@ -646,6 +688,8 @@ internal static class TelemetryProbe
     private static Activity RequireCurrent(string location)
         => Activity.Current
             ?? throw new InvalidOperationException($"{location} did not have an ambient activity.");
+
+    public sealed record AttemptSnapshot(Guid Id, string Name, ActivitySpanId Parent, ActivityTraceId TraceId, DateTime ObservedAtUtc, int RetryNumber, string Outcome);
 
     public sealed record Snapshot(
         string Name,
@@ -753,11 +797,17 @@ public sealed class ParallelActivityTests
 
     [TestMethod]
     public Task FirstTest()
-        => TelemetryProbe.CaptureFirstAsync();
+    {
+        TelemetryProbe.RecordAttempt(TestContext, nameof(FirstTest));
+        return TelemetryProbe.CaptureFirstAsync();
+    }
 
     [TestMethod]
     public Task SecondTest()
-        => TelemetryProbe.CaptureSecondAsync();
+    {
+        TelemetryProbe.RecordAttempt(TestContext, nameof(SecondTest));
+        return TelemetryProbe.CaptureSecondAsync();
+    }
 }
 
 [TestClass]
@@ -766,27 +816,31 @@ public sealed class OccurrenceIdentityTests
 {
     private static int s_retryAttempt;
 
+    public TestContext TestContext { get; set; } = null!;
+
     [TestMethod]
     [Retry(1)]
     public void RetryTest()
     {
-        if (Interlocked.Increment(ref s_retryAttempt) == 1)
+        int attempt = Interlocked.Increment(ref s_retryAttempt);
+        TelemetryProbe.RecordAttempt(TestContext, nameof(RetryTest), attempt, attempt == 1 ? "Failed" : "Passed");
+        if (attempt == 1)
         {
             Assert.Fail("First attempt fails.");
         }
     }
 
     [TestMethod(UnfoldingStrategy = TestDataSourceUnfoldingStrategy.Fold)]
-    [DataRow(1)]
-    [DataRow(2)]
+    [DataRow(1, DisplayName = "Folded first row")]
+    [DataRow(2, DisplayName = "Folded second row")]
     public void FoldedDataRows(int value)
-        => Assert.IsGreaterThan(0, value);
+        => TelemetryProbe.RecordAttempt(TestContext, value == 1 ? "Folded first row" : "Folded second row");
 
     [TestMethod(UnfoldingStrategy = TestDataSourceUnfoldingStrategy.Unfold)]
-    [DataRow(1)]
-    [DataRow(2)]
+    [DataRow(1, DisplayName = "Unfolded first row")]
+    [DataRow(2, DisplayName = "Unfolded second row")]
     public void UnfoldedDataRows(int value)
-        => Assert.IsGreaterThan(0, value);
+        => TelemetryProbe.RecordAttempt(TestContext, value == 1 ? "Unfolded first row" : "Unfolded second row");
 
     [TestMethod]
     [Ignore("Characterize a selected test that never enters user execution.")]
@@ -798,9 +852,14 @@ public sealed class OccurrenceIdentityTests
 [TestClass]
 public sealed class ProducerTimestampTests
 {
+    public TestContext TestContext { get; set; } = null!;
+
     [TestMethod]
     public void DelayedResultPublication()
-        => TelemetryProbe.CaptureProducerExecutionEnd();
+    {
+        TelemetryProbe.RecordAttempt(TestContext, nameof(DelayedResultPublication));
+        TelemetryProbe.CaptureProducerExecutionEnd();
+    }
 }
 """;
 
