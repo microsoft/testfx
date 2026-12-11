@@ -32,12 +32,13 @@ public sealed class TrxXxHashSimdHelperTests
             [0x0000800000000000UL, 0x00007FFFFFFFFFFFUL, 0x9E3779B185EBCA87UL, 0x0000000100000001UL],
         ];
 
-        foreach (ulong[] c in cases)
+        for (int i = 0; i < cases.Length; i++)
         {
+            ulong[] c = cases[i];
             Vector128<ulong> result = InvokeSimdHelper<Vector128<ulong>>("ScrambleAccumulator128", Vector128.Create(c[0], c[1]), Vector128.Create(c[2], c[3]));
 
-            Assert.AreEqual(ScrambleReference(c[0], c[2]), result.GetElement(0));
-            Assert.AreEqual(ScrambleReference(c[1], c[3]), result.GetElement(1));
+            Assert.AreEqual(ScrambleReference(c[0], c[2]), result.GetElement(0), $"Case {i}, lane 0");
+            Assert.AreEqual(ScrambleReference(c[1], c[3]), result.GetElement(1), $"Case {i}, lane 1");
         }
     }
 
@@ -52,12 +53,13 @@ public sealed class TrxXxHashSimdHelperTests
             [0U, uint.MaxValue, uint.MaxValue, 0U],
         ];
 
-        foreach (uint[] c in cases)
+        for (int i = 0; i < cases.Length; i++)
         {
+            uint[] c = cases[i];
             Vector128<ulong> result = InvokeSimdHelper<Vector128<ulong>>("MultiplyWideningLower", Vector128.Create(c[0], c[1], c[2], c[3]));
 
-            Assert.AreEqual((ulong)c[0] * c[1], result.GetElement(0));
-            Assert.AreEqual((ulong)c[2] * c[3], result.GetElement(1));
+            Assert.AreEqual((ulong)c[0] * c[1], result.GetElement(0), $"Case {i}, lane 0");
+            Assert.AreEqual((ulong)c[2] * c[3], result.GetElement(1), $"Case {i}, lane 1");
         }
     }
 
