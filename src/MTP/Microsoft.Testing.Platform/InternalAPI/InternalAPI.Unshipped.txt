@@ -28,6 +28,7 @@ Microsoft.Testing.Platform.OutputDevice.Terminal.TestProgressStateAwareTerminal.
 Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource.ForceExitStatusTimeout.get -> System.TimeSpan
 Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource.ForceExitStatusTimeout.set -> void
 Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource.RegisterForceExitStatusAction(System.Action! forceExitStatusAction) -> System.IDisposable!
+Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource.WasCancellationRequestedByTimeout.get -> bool
 Microsoft.Testing.Platform.DotnetTestConnection.SendDisplayMessageAsync(Microsoft.Testing.Platform.IPC.Models.DisplayMessage! message, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Microsoft.Testing.Platform.Helpers.IUnhandledExceptionsHandler.ClearLogger(Microsoft.Testing.Platform.Logging.FileLoggerProvider! provider) -> void
 Microsoft.Testing.Platform.Helpers.IUnhandledExceptionsHandler.SetLogger(Microsoft.Testing.Platform.Logging.ILogger? logger) -> void
@@ -163,6 +164,7 @@ static Microsoft.Testing.Platform.Services.CoverageThresholdPolicy.IsDeferredToC
 Microsoft.Testing.Platform.Services.TestCoverageResult.ControllerSummaryArtifacts.get -> Microsoft.Testing.Platform.Extensions.Messages.SessionFileArtifact![]!
 Microsoft.Testing.Platform.Services.TestCoverageResult.DeferToController() -> void
 Microsoft.Testing.Platform.Hosts.TestHostControlledHost.SetCoverageResult(Microsoft.Testing.Platform.Services.TestCoverageResult! coverageResult) -> void
+static Microsoft.Testing.Platform.Hosts.TestHostControlledHost.Create(Microsoft.Testing.Platform.IPC.NamedPipeClient! testHostControllerPipeClient, Microsoft.Testing.Platform.Hosts.IHost! innerHost, Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource! applicationCancellationTokenSource, Microsoft.Testing.Platform.Services.TestApplicationResult! testApplicationResult) -> Microsoft.Testing.Platform.Hosts.TestHostControlledHost!
 Microsoft.Testing.Platform.IPC.Models.TestHostCompletedRequest.SummaryArtifacts.get -> Microsoft.Testing.Platform.Extensions.Messages.SessionFileArtifact![]!
 Microsoft.Testing.Platform.IPC.Models.TestHostCompletedRequest.TestHostCompletedRequest(int returnCode, int unfilteredReturnCode, Microsoft.Testing.Platform.Extensions.Messages.SessionFileArtifact![]! summaryArtifacts) -> void
 const Microsoft.Testing.Platform.Helpers.EnvironmentVariableConstants.TESTINGPLATFORM_TESTHOSTCONTROLLER_COVERAGEPOLICY = "TESTINGPLATFORM_TESTHOSTCONTROLLER_COVERAGEPOLICY" -> string!

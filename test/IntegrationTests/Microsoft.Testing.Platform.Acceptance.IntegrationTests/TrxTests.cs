@@ -419,32 +419,33 @@ public class TrxTests : AcceptanceTestBase<TrxTests.TestAssetFixture>
 
     [DynamicData(nameof(TargetFrameworks.NetForDynamicData), typeof(TargetFrameworks))]
     [TestMethod]
-    public async Task Trx_WhenTimeoutTerminatesTestHost_RecoversCompletedResults(string tfm)
+    public async Task Trx_WhenTestHostExitsWithAbortCodeWithoutCompletion_RecoversCompletedResults(string tfm)
     {
         string fileName = $"{Guid.NewGuid():N}.trx";
         string testResultsPath = Path.Combine(AssetFixture.TargetAssetPath, Guid.NewGuid().ToString("N"));
         var testHost = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, TestAssetFixture.AssetName, tfm);
 
         TestHostResult testHostResult = await testHost.ExecuteAsync(
-            $"--crashdump --report-trx --report-trx-filename {fileName} --results-directory \"{testResultsPath}\" --timeout 2s",
-            new() { ["WAIT_FOR_TIMEOUT"] = "1" },
+            $"--report-trx --report-trx-filename {fileName} --results-directory \"{testResultsPath}\"",
+            new() { ["EXIT_WITHOUT_COMPLETION_RESULTS_DIRECTORY"] = testResultsPath, ["TESTINGPLATFORM_UI_LANGUAGE"] = "en-US" },
             cancellationToken: TestContext.CancellationToken);
 
         testHostResult.AssertExitCodeIs(ExitCode.TestHostProcessExitedNonGracefully);
+        testHostResult.AssertOutputContains("Test application process didn't exit gracefully, exit code is '3'");
         testHostResult.AssertOutputContains("Test session was aborted; recovered 1 test result(s)");
-        testHostResult.AssertOutputContains("Canceling the test session");
         testHostResult.AssertOutputDoesNotContain("Test run summary: Passed!");
 
         string[] trxFiles = Directory.GetFiles(testResultsPath, fileName, SearchOption.AllDirectories);
         Assert.HasCount(1, trxFiles, $"Expected exactly one trx file but found {trxFiles.Length}: {string.Join(", ", trxFiles)}");
         string trxContent = File.ReadAllText(trxFiles[0]);
-        Assert.Contains("""<ResultSummary outcome="Failed">""", trxContent, trxContent);
         Assert.Contains("was terminated because the test session was aborted", trxContent, trxContent);
         var trxDocument = XDocument.Parse(trxContent);
         XNamespace ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
-        XElement recoveredResult = trxDocument.Descendants(ns + "UnitTestResult")
-            .Single(result => result.Attribute("testName")?.Value == "Test");
-        Assert.AreEqual("Passed", recoveredResult.Attribute("outcome")?.Value, trxContent);
+        XElement summary = Assert.ContainsSingle(trxDocument.Descendants(ns + "ResultSummary"));
+        Assert.AreEqual("Failed", (string?)summary.Attribute("outcome"), trxContent);
+        XElement recoveredResult = Assert.ContainsSingle(trxDocument.Descendants(ns + "UnitTestResult"));
+        Assert.AreEqual("Test", (string?)recoveredResult.Attribute("testName"), trxContent);
+        Assert.AreEqual("Passed", (string?)recoveredResult.Attribute("outcome"), trxContent);
     }
 
     [DynamicData(nameof(TargetFrameworks.NetForDynamicData), typeof(TargetFrameworks))]
@@ -759,9 +760,19 @@ public class DummyTestFramework : ITestFramework, IDataProducer
 
         await context.MessageBus.PublishAsync(this, new TestNodeUpdateMessage(context.Request.Session.SessionUid,
             new TestNode() { Uid = "0", DisplayName = "Test", Properties = properties }));
-        if (Environment.GetEnvironmentVariable("WAIT_FOR_TIMEOUT") == "1")
+        if (Environment.GetEnvironmentVariable("EXIT_WITHOUT_COMPLETION_RESULTS_DIRECTORY") is { } resultsDirectory)
         {
-            Thread.Sleep(10000);
+            // Publishing enqueues the result. Wait until the TRX writer has flushed it before
+            // exiting with the abort code, deliberately bypassing the completion handshake.
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(60));
+            while (!Directory.Exists(resultsDirectory)
+                || !Directory.EnumerateFiles(resultsDirectory, "trx-stream-*.bin").Any(path => new FileInfo(path).Length > 0))
+            {
+                await Task.Delay(10, timeout.Token);
+            }
+
+            Environment.Exit(3);
         }
 
         context.Complete();
