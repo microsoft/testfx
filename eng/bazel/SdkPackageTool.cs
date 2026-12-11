@@ -39,6 +39,7 @@ var substitutions = new Dictionary<string, string>(StringComparer.Ordinal)
     ["MSTestWindowsUIAutomationVersion"] = ExperimentalVersion(versions, "VersionPrefix"),
     ["MicrosoftTestingPlatformVersion"] = ExperimentalVersion(versions, "TestingPlatformVersionPrefix"),
     ["MicrosoftTestingExtensionsCodeCoverageVersion"] = Property(versions, "MicrosoftTestingExtensionsCodeCoverageVersion"),
+    ["DotNetRuntimePackagesVersion"] = Property(centralPackages, "DotNetRuntimePackagesVersion"),
     ["MicrosoftNETTestSdkVersion"] = Property(centralPackages, "MicrosoftNETTestSdkVersion"),
     ["MicrosoftTestingExtensionsFakesVersion"] = Property(centralPackages, "MicrosoftTestingExtensionsFakesVersion"),
     ["MicrosoftPlaywrightVersion"] = Property(centralPackages, "MicrosoftPlaywrightVersion"),
