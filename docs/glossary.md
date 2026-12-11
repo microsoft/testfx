@@ -168,6 +168,10 @@ A public enum in the `Microsoft.VisualStudio.TestTools.UnitTesting` namespace th
 
 An MSTest attribute (`[DynamicData]`) for data-driven tests where test data is sourced from a static property, method, or field rather than inline `[DataRow]` values. The data source name is passed as a constructor argument; `DynamicDataSourceType` controls how the source is located (`Property`, `Method`, `Field`, or `AutoDetect`). Unlike `[DataRow]`, a single `[DynamicData]` source can be shared across multiple test methods and can produce any number of test cases at runtime. See `docs/RFCs/006-DynamicData-Attribute.md` for the original design.
 
+### Determinate progress
+
+An experimental, opt-in way for a test framework to report how much of its selected work has finished, so a terminal can show a percentage instead of an indeterminate "working" state. The framework publishes a `TestProgressMessage` (`Microsoft.Testing.Platform.Extensions.Messages.TestProgressMessage`, `[Experimental("TPEXP")]`) carrying cumulative `CompletedUnits`, `TotalUnits`, and `IsPlanSealed`. A unit is one selected scheduled test; a folded or dynamically expanded data-driven test counts as one unit, settled after its last child. Progress is shown only once the plan is sealed. MTP then reports `working:progress=N` through [OSC 7501 program status](#osc-7501-program-status), where `N` is `floor(CompletedUnits × 100 / TotalUnits)` capped at 99, so a percentage never reaches 100 while work continues. The value never decreases within a session, and a sealed `TotalUnits` does not change. Final `done`, `error`, and `idle` records still come from the host. Frameworks that do not publish the message stay indeterminate, and so do cancelled, fail-fast, or unstarted units, which are never counted as completed. MSTest publishes this message from its native MTP execution path. Introduced in [PR #12861](https://github.com/microsoft/testfx/pull/12861). See also [TestRun](#testrun) and [PlannedTest](#plannedtest).
+
 ## E
 
 ### ExecutableConditionAttribute
@@ -499,7 +503,7 @@ An MTP extension (`Microsoft.Testing.Extensions.OpenTelemetry`) that exposes tes
 
 ### OSC 7501 program status
 
-In the MTP 3.0 development version, Microsoft.Testing.Platform writes a terminal progress signal as an OSC 7501 escape sequence (`ESC ] 7501 ; state=<state>:app=mtp ESC \`) so that a terminal can show whether a test run is `working`, `idle`, `done`, or `error` without parsing screen text. The sequence is written only to an ANSI-capable interactive console (or when `--ansi on` is passed explicitly); it is never written in server mode, `--list-tests` JSON output, or when `--progress off` is set. Each record replaces the previous one. A `done` or `error` record is the final result of the run, and an explicit user cancellation reports `idle`. Terminals that do not support the sequence are expected to ignore it.
+In the MTP 3.0 development version, Microsoft.Testing.Platform writes a terminal progress signal as an OSC 7501 escape sequence (`ESC ] 7501 ; state=<state>:app=mtp ESC \`) so that a terminal can show whether a test run is `working`, `idle`, `done`, or `error` without parsing screen text. The sequence is written only to an ANSI-capable interactive console (or when `--ansi on` is passed explicitly); it is never written in server mode, `--list-tests` JSON output, or when `--progress off` is set. Each record replaces the previous one. A `done` or `error` record is the final result of the run, and an explicit user cancellation reports `idle`. When a framework publishes a sealed [determinate progress](#determinate-progress) plan, the `working` record may also carry a `progress=<0-99>` value (for example `ESC ] 7501 ; state=working:progress=42:app=mtp ESC \`). Terminals that do not support the sequence are expected to ignore it.
 
 ### OSConditionAttribute
 
