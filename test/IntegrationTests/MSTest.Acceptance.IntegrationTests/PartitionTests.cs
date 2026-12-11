@@ -33,9 +33,8 @@ public sealed class PartitionTests : AcceptanceTestBase<PartitionTests.TestAsset
     // Cancellation stops the readers immediately; allow for process startup, JIT, and teardown on loaded agents.
     private static readonly TimeSpan CanceledParentExitLimit = TimeSpan.FromSeconds(15);
 
-    // Without cancellation the orchestrator waits 30 seconds for the inherited pipes to drain, then the drain
-    // TimeoutException escapes the asset's Main. Unhandled-exception teardown (crash reporting on macOS) can
-    // take well over 15 seconds, so leave a generous allowance on top of the drain timeout.
+    // Without cancellation the orchestrator waits 30 seconds for the inherited pipes to drain.
+    // Allow extra time for process teardown on loaded agents.
     private static readonly TimeSpan DrainTimeoutParentExitLimit = TimeSpan.FromSeconds(30 + 60);
 
     public TestContext TestContext { get; set; } = null!;
@@ -536,7 +535,8 @@ public sealed class PartitionTests : AcceptanceTestBase<PartitionTests.TestAsset
                 }
                 else
                 {
-                    Assert.AreNotEqual((int)ExitCode.Success, parent.ExitCode);
+                    Assert.AreEqual((int)ExitCode.GenericFailure, parent.ExitCode);
+                    Assert.IsFalse(grandchild.HasExited, "The parent must exit without waiting for the descendant to close its pipes.");
                     grandchild.Kill(entireProcessTree: true);
                     await grandchild.WaitForExitAsync(deadline.Token);
                     Assert.Contains("Timed out while draining shard output.", await stdout + await stderr);
