@@ -97,9 +97,7 @@ internal sealed partial class TestClassInfo
         }
 
 #if !WINDOWS_UWP
-        MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(
-            MSTestTelemetryDataCollector.ClassCleanupFixture,
-            ClassCleanupException is TestFailedException { Outcome: var classCleanupOutcome } ? classCleanupOutcome : UnitTestOutcome.Failed);
+        MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(MSTestTelemetryDataCollector.ClassCleanupFixture, ClassCleanupException);
 #endif
 
         // If the exception is already a `TestFailedException` we throw it as-is
@@ -110,10 +108,7 @@ internal sealed partial class TestClassInfo
 
         Exception realException = ClassCleanupException.GetRealException();
 
-        // special case AssertFailedException to trim off part of the stack trace
-        string errorMessage = realException is AssertFailedException or AssertInconclusiveException
-            ? realException.Message
-            : realException.GetFormattedExceptionMessage();
+        string errorMessage = realException.GetFixtureFailureMessage();
 
         StackTraceInformation? exceptionStackTraceInfo = realException.TryGetStackTraceInformation();
 
