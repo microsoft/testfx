@@ -76,17 +76,21 @@ public sealed class CompatibilityPolyfillTests
         TaskCompletionSource connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool handlerReleased = false;
         var engine = new Mock<IBuildEngine>();
         engine.Setup(value => value.LogMessageEvent(It.IsAny<BuildMessageEventArgs>())).Callback<BuildMessageEventArgs>(message =>
         {
-            if (message.Message!.StartsWith("Client connected to", StringComparison.Ordinal))
+            // This runs inside the server's request handler, where an exception before shutdown makes NamedPipeServer
+            // call FailFast and terminate the test host. Never throw here: record the outcome and assert it after the
+            // server loop has been joined.
+            if (message.Message?.StartsWith("Client connected to", StringComparison.Ordinal) == true)
             {
                 connected.TrySetResult();
             }
-            else if (message.Message.StartsWith("Passed!", StringComparison.Ordinal))
+            else if (message.Message?.StartsWith("Passed!", StringComparison.Ordinal) == true)
             {
-                entered.SetResult();
-                Assert.IsTrue(release.Task.Wait(operationLimit, TestContext.CancellationToken), "The blocked handler was not released.");
+                entered.TrySetResult();
+                Volatile.Write(ref handlerReleased, release.Task.Wait(operationLimit, CancellationToken.None));
             }
         });
         taskType.GetProperty("BuildEngine")!.SetValue(task, engine.Object);
@@ -183,6 +187,7 @@ public sealed class CompatibilityPolyfillTests
 
             Assert.AreEqual(0, responseBytes, "The timed-out server must close the connection without answering the blocked or the queued request.");
             await serverLoop.WaitAsync(operationLimit, cancellation.Token);
+            Assert.IsTrue(Volatile.Read(ref handlerReleased), "The blocked handler was not released.");
             Assert.IsNull(taskType.GetField("_moduleInfo", PrivateInstance)!.GetValue(task), "The queued request must not run after shutdown.");
             Assert.AreSame(writer, taskType.GetField("_outputFileStream", PrivateInstance)!.GetValue(task));
             Assert.IsFalse(Directory.Exists(Path.Combine(directory, "late")));
@@ -190,24 +195,26 @@ public sealed class CompatibilityPolyfillTests
         }
         finally
         {
+            // Joining is bounded by operationLimit and must not depend on test cancellation, so the server worker is
+            // always released and awaited before the assembly load context goes away.
             release.TrySetResult();
             client.Dispose();
             task.Dispose();
             if (serverLoop is not null)
             {
-                await serverLoop.WaitAsync(operationLimit, TestContext.CancellationToken);
+                await serverLoop.WaitAsync(operationLimit, CancellationToken.None);
             }
 
             if (connectionLoop is not null)
             {
-                await connectionLoop.WaitAsync(operationLimit, TestContext.CancellationToken);
+                await connectionLoop.WaitAsync(operationLimit, CancellationToken.None);
             }
 
             if (queuedWrite is not null)
             {
                 try
                 {
-                    await queuedWrite.WaitAsync(operationLimit, TestContext.CancellationToken);
+                    await queuedWrite.WaitAsync(operationLimit, CancellationToken.None);
                 }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
                 {
