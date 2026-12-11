@@ -72,9 +72,7 @@ internal partial class TestMethodInfo
         }
 
 #if !WINDOWS_UWP
-        MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(
-            MSTestTelemetryDataCollector.TestInitializeFixture,
-            testInitializeException is TestFailedException { Outcome: var testInitOutcome } ? testInitOutcome : UnitTestOutcome.Failed);
+        MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(MSTestTelemetryDataCollector.TestInitializeFixture, testInitializeException);
 #endif
 
         // If the exception is already a `TestFailedException` we throw it as-is
@@ -99,9 +97,7 @@ internal partial class TestMethodInfo
             exceptionMessage);
         StackTraceInformation? stackTrace = realException.GetStackTraceInformation();
 
-        result.Outcome = realException is AssertInconclusiveException
-            ? UnitTestOutcome.Inconclusive
-            : UnitTestOutcome.Failed;
+        result.Outcome = realException.GetFixtureFailureOutcome();
         result.TestFailureException = new TestFailedException(
             result.Outcome,
             errorMessage,
@@ -173,9 +169,7 @@ internal partial class TestMethodInfo
 #if !WINDOWS_UWP
         catch (Exception ex)
         {
-            MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(
-                MSTestTelemetryDataCollector.TestInitializeFixture,
-                ex is TestFailedException { Outcome: var outcome } ? outcome : UnitTestOutcome.Failed);
+            MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(MSTestTelemetryDataCollector.TestInitializeFixture, ex);
             throw;
         }
 #endif
