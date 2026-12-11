@@ -121,6 +121,70 @@ public sealed class TrxHashingBehaviorTests
         Assert.AreSequenceEqual(original, source);
     }
 
+    // The 4-to-8-byte path folds the byte-swapped low seed half into the high half; seeds with overlapping high bits
+    // distinguish xor from or. Vectors verified with the official System.IO.Hashing 10.0.15.
+    [TestMethod]
+    [DataRow(4, -1L, "A0363D6F1777E0CB2230B34CBEDC4C9E", DisplayName = "Four bytes negative seed")]
+    [DataRow(8, -1L, "B6F75AF0FFD59841E00A7B8896A30FCC", DisplayName = "Eight bytes negative seed")]
+    [DataRow(4, 1234605616436508552L, "58D2030812F1005A12FA4028AD8C2393", DisplayName = "Four bytes full-width seed")]
+    [DataRow(8, 1234605616436508552L, "ECFD5BD8FD92468C251C3CC27E6B8B99", DisplayName = "Eight bytes full-width seed")]
+    public void Hash_FourToEightByteInputsMixFullWidthSeeds(int length, long seed, string expectedHex)
+    {
+        byte[] source = CreateInput(length);
+        byte[] expected = ParseHex(expectedHex);
+
+        var streaming = new ProductHash128(seed);
+        streaming.Append(source);
+
+        Assert.AreSequenceEqual(expected, ProductHash128.Hash(source, seed));
+        Assert.AreSequenceEqual(expected, streaming.GetCurrentHash());
+    }
+
+    // Each partition drives a distinct internal-buffer or block boundary of the streaming state; every one must
+    // reproduce the independent one-shot vector (verified with the official System.IO.Hashing 10.0.15).
+    [TestMethod]
+    [DataRow(2049, "B8426FE5C52FE94AAFF24B24399F219F", "100,156,1024,769", DisplayName = "Exact buffer fill then exactly one block")]
+    [DataRow(2049, "B8426FE5C52FE94AAFF24B24399F219F", "10,2039", DisplayName = "Block ingestion after a partially filled buffer")]
+    [DataRow(2049, "B8426FE5C52FE94AAFF24B24399F219F", "100,668,1281", DisplayName = "Buffer-sized chunks ending on an exact buffer")]
+    [DataRow(2049, "B8426FE5C52FE94AAFF24B24399F219F", "1024,768,257", DisplayName = "Buffer-sized chunks ending one byte past the buffer")]
+    [DataRow(2112, "0A7154A5395B552F63E5724B4A11B695", "2112", DisplayName = "Stripe-aligned single append")]
+    [DataRow(2112, "0A7154A5395B552F63E5724B4A11B695", "200,1912", DisplayName = "Stripe-aligned block ingestion after a partial buffer")]
+    [DataRow(2112, "0A7154A5395B552F63E5724B4A11B695", "1,511,1600", DisplayName = "Exactly one buffer after completing the buffer")]
+    [DataRow(2200, "70DEA6647C2EFD41DFD4DCE28F8D9374", "1857,343", DisplayName = "Buffer consumption crossing a block boundary")]
+    [DataRow(2200, "70DEA6647C2EFD41DFD4DCE28F8D9374", "300,1900", DisplayName = "Block ingestion with a mid-block stripe offset")]
+    public void StreamingHash_BoundaryPartitionsMatchIndependentOneShotVector(int length, string expectedHex, string partitions)
+    {
+        const long seed = 1;
+        byte[] source = CreateInput(length);
+        byte[] expected = ParseHex(expectedHex);
+        var hash = new ProductHash128(seed);
+
+        int offset = 0;
+        foreach (int partLength in partitions.Split(',').Select(part => int.Parse(part, CultureInfo.InvariantCulture)))
+        {
+            hash.Append(source.Skip(offset).Take(partLength).ToArray());
+            offset += partLength;
+        }
+
+        Assert.AreEqual(length, offset);
+        Assert.AreSequenceEqual(expected, ProductHash128.Hash(source, seed));
+        Assert.AreSequenceEqual(expected, hash.GetCurrentHash());
+    }
+
+#if NET
+    [TestMethod]
+    public void UInt128Accessors_MatchBigEndianHashBytes()
+    {
+        byte[] source = CreateInput(2049);
+        var expected = UInt128.Parse("B8426FE5C52FE94AAFF24B24399F219F", NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        var hash = new ProductHash128(1);
+        hash.Append(source);
+
+        Assert.AreEqual(expected, ProductHash128.HashToUInt128(source, 1));
+        Assert.AreEqual(expected, hash.GetCurrentHashAsUInt128());
+    }
+#endif
+
     private static byte[] CreateInput(int length)
         => [.. Enumerable.Range(0, length).Select(index => unchecked((byte)((index * 131) + 17)))];
 
