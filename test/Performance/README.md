@@ -85,7 +85,7 @@ of an optimization. No timing threshold or new dependency is introduced.
 Run only these cases with the normal BenchmarkDotNet job:
 
 ```powershell
-.\build.cmd -c Release --projects "$PWD\test\Performance\MSTest.Performance.Benchmarks\MSTest.Performance.Benchmarks.csproj"
+.\build.cmd -c Release -projects "$PWD\test\Performance\MSTest.Performance.Benchmarks\MSTest.Performance.Benchmarks.csproj"
 .\.dotnet\dotnet.exe run --project test\Performance\MSTest.Performance.Benchmarks -c Release --no-build -- --filter "*SequenceEqualBenchmarks*" --exporters JSON --buildTimeout 600
 ```
 
