@@ -435,6 +435,43 @@ public sealed class OpenTelemetryPlatformServiceTests : IDisposable
     }
 
     [TestMethod]
+    public void StartTestExecutionActivity_WithLink_PreservesTimingContextAndAmbientActivity()
+    {
+        using Activity ambient = new Activity(Name("parent")).SetIdFormat(ActivityIdFormat.W3C).Start();
+        var link = new PlatformActivityContext(
+            ambient.TraceId.ToHexString(),
+            ambient.SpanId.ToHexString(),
+            isRecorded: true,
+            traceState: "vendor=crash");
+        DateTimeOffset start = DateTimeOffset.UtcNow.AddSeconds(-5);
+        DateTimeOffset end = start.AddSeconds(3);
+        using (IPlatformTestExecutionActivity? activity = _service.StartTestExecutionActivity(
+            Name("recovered"), [new("test.case.incomplete", true)], ambient.Id, start, link))
+        {
+            Assert.IsNotNull(activity);
+            Assert.AreSame(ambient, Activity.Current);
+            activity.SetStatus(PlatformActivityStatusCode.Error);
+            activity.Stop(end);
+            Assert.AreSame(ambient, Activity.Current);
+        }
+
+        Activity stopped = Single();
+        Assert.AreEqual(start.UtcDateTime, stopped.StartTimeUtc);
+        Assert.AreEqual(TimeSpan.FromSeconds(3), stopped.Duration);
+        Assert.AreEqual(ActivityStatusCode.Error, stopped.Status);
+        Assert.IsTrue(Assert.IsInstanceOfType<bool>(stopped.GetTagItem("test.case.incomplete")));
+        Assert.AreEqual(ambient.TraceId, stopped.TraceId);
+        Assert.AreEqual(ambient.SpanId, stopped.ParentSpanId);
+        Assert.AreNotEqual(ambient.SpanId, stopped.SpanId);
+        ActivityLink actualLink = Assert.ContainsSingle(stopped.Links);
+        Assert.AreEqual(ambient.TraceId, actualLink.Context.TraceId);
+        Assert.AreEqual(ambient.SpanId, actualLink.Context.SpanId);
+        Assert.AreEqual(ActivityTraceFlags.Recorded, actualLink.Context.TraceFlags);
+        Assert.AreEqual("vendor=crash", actualLink.Context.TraceState);
+        Assert.AreSame(ambient, Activity.Current);
+    }
+
+    [TestMethod]
     public void StopTestExecutionActivity_UsesProducerEndTime()
     {
         DateTimeOffset startTime = DateTimeOffset.UtcNow.AddSeconds(-1);

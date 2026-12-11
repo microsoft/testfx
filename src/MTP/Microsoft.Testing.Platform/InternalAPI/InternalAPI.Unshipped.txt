@@ -1,4 +1,5 @@
 #nullable enable
+Microsoft.Testing.Platform.Telemetry.IPlatformOpenTelemetryServiceWithTestExecutionActivities.StartTestExecutionActivity(string! name, System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, object?>>? tags, string? parentId, System.DateTimeOffset startTime, Microsoft.Testing.Platform.Telemetry.PlatformActivityContext! linkContext) -> Microsoft.Testing.Platform.Telemetry.IPlatformTestExecutionActivity?
 Microsoft.Testing.Platform.Helpers.NonFatalExceptionFilter
 static Microsoft.Testing.Platform.Helpers.NonFatalExceptionFilter.IsNonFatal(System.Exception! exception) -> bool
 static Microsoft.Testing.Platform.Helpers.NonFatalExceptionFilter.IsNonFatalForBuilder(System.Exception! exception) -> bool
