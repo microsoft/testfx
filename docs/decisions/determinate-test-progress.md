@@ -981,6 +981,9 @@ aggregation) is separate. This increment adds no shard-roster or retry protocol.
     `TestSessionStart` (latest wins; counts are cumulative) and flushes it right
     after `TestSessionStart`. A small gate serializes progress sends with that
     transition, so `TestSessionStart` precedes every snapshot (PR #12890 review).
+    That flush owns the gate until its reply arrives, but the start callback only
+    waits for it until the session is canceled, so a peer that withholds the reply
+    cannot block startup after cancellation; the exchange itself is never canceled.
   - Nothing is coalesced, so sealed transitions and terminal counts are never
     dropped. Not coalescing at forwarding time is a deliberate tradeoff for
     now; it does not mean the number of requests is bounded in general.

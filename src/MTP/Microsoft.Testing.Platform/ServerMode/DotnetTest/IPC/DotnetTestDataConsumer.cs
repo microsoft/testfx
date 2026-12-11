@@ -27,6 +27,7 @@ internal sealed partial class DotnetTestDataConsumer : IPushOnlyProtocolConsumer
     private readonly SemaphoreSlim _progressGate = new(1, 1);
     private bool _sessionStarted;
     private TestProgressSnapshot? _pendingProgress;
+    private Task? _startupFlush;
 
     public DotnetTestDataConsumer(DotnetTestConnection dotnetTestConnection, IEnvironment environment)
     {
@@ -282,19 +283,31 @@ internal sealed partial class DotnetTestDataConsumer : IPushOnlyProtocolConsumer
         await _dotnetTestConnection.SendMessageAsync(sessionStartEvent).ConfigureAwait(false);
 
         await _progressGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
-        try
-        {
-            _sessionStarted = true;
-            await FlushPendingProgressAsync().ConfigureAwait(false);
-        }
-        finally
+        _sessionStarted = true;
+        if (_pendingProgress is not { } pending)
         {
             _progressGate.Release();
+            return;
         }
+
+        _pendingProgress = null;
+
+        // The started exchange must not be canceled (that would poison the pipe), but the lifecycle must not hang on a
+        // peer that withholds the reply after the run is canceled. The flush therefore owns the gate until its reply
+        // arrives, which keeps later snapshots ordered after it, while this callback only waits for it until cancellation.
+        _startupFlush = FlushAndReleaseGateAsync(pending);
+        await _startupFlush.WaitAsync(testSessionContext.CancellationToken).ConfigureAwait(false);
     }
 
     public async Task OnTestSessionFinishingAsync(ITestSessionContext testSessionContext)
     {
+        // Surface a failure of a startup flush whose wait was abandoned on cancellation; one still pending is left to
+        // the bounded teardown rather than awaited here.
+        if (_startupFlush is { IsCompleted: true } startupFlush)
+        {
+            await startupFlush.ConfigureAwait(false);
+        }
+
         TestSessionEvent sessionEndEvent = new(
             SessionEventTypes.TestSessionEnd,
             testSessionContext.SessionUid.Value,
@@ -303,13 +316,15 @@ internal sealed partial class DotnetTestDataConsumer : IPushOnlyProtocolConsumer
         await _dotnetTestConnection.SendMessageAsync(sessionEndEvent).ConfigureAwait(false);
     }
 
-    // Must be called while holding _progressGate.
-    private async Task FlushPendingProgressAsync()
+    private async Task FlushAndReleaseGateAsync(TestProgressSnapshot pending)
     {
-        if (_pendingProgress is { } pending)
+        try
         {
-            _pendingProgress = null;
             await _dotnetTestConnection.SendTestProgressAsync(pending).ConfigureAwait(false);
+        }
+        finally
+        {
+            _progressGate.Release();
         }
     }
 }

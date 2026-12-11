@@ -1137,10 +1137,14 @@ public sealed class DotnetTestConnectionTests
         }
 
         public void StallDisplayMessage(TaskCompletionSource<bool> entered, TaskCompletionSource<bool> release)
+            => StallRequest<DisplayMessage>(entered, release);
+
+        // Holds the reply asynchronously until released or the request token is canceled.
+        public void StallRequest<TRequest>(TaskCompletionSource<bool> entered, TaskCompletionSource<bool> release)
         {
             Type responseType = typeof(DotnetTestConnection).Assembly.GetType("Microsoft.Testing.Platform.IPC.Models.VoidResponse", throwOnError: true)!;
-            typeof(ConnectionClient).GetMethod(nameof(ConfigureStalledDisplay), BindingFlags.NonPublic | BindingFlags.Static)!
-                .MakeGenericMethod(_type, responseType).Invoke(null, [Mock, entered, release]);
+            typeof(ConnectionClient).GetMethod(nameof(ConfigureStalled), BindingFlags.NonPublic | BindingFlags.Static)!
+                .MakeGenericMethod(_type, typeof(TRequest), responseType).Invoke(null, [Mock, entered, release]);
         }
 
         public void SetConnected()
@@ -1208,17 +1212,17 @@ public sealed class DotnetTestConnectionTests
                 .ReturnsAsync((TResponse)response);
         }
 
-        private static void ConfigureStalledDisplay<TClient, TResponse>(
+        private static void ConfigureStalled<TClient, TRequest, TResponse>(
             Mock<TClient> mock, TaskCompletionSource<bool> entered, TaskCompletionSource<bool> release)
             where TClient : class
         {
             ParameterExpression client = Expression.Parameter(typeof(TClient), "client");
-            MethodInfo method = typeof(TClient).GetMethod("RequestReplyAsync")!.MakeGenericMethod(typeof(DisplayMessage), typeof(TResponse));
-            MethodInfo any = typeof(It).GetMethod(nameof(It.IsAny))!.MakeGenericMethod(typeof(DisplayMessage));
+            MethodInfo method = typeof(TClient).GetMethod("RequestReplyAsync")!.MakeGenericMethod(typeof(TRequest), typeof(TResponse));
+            MethodInfo any = typeof(It).GetMethod(nameof(It.IsAny))!.MakeGenericMethod(typeof(TRequest));
             MethodInfo anyToken = typeof(It).GetMethod(nameof(It.IsAny))!.MakeGenericMethod(typeof(CancellationToken));
             MethodCallExpression call = Expression.Call(client, method, Expression.Call(any), Expression.Call(anyToken));
             mock.Setup(Expression.Lambda<Func<TClient, Task<TResponse>>>(call, client))
-                .Returns<DisplayMessage, CancellationToken>(async (_, token) =>
+                .Returns<TRequest, CancellationToken>(async (_, token) =>
                 {
                     entered.TrySetResult(true);
                     await Task.WhenAny(release.Task, Task.Delay(Timeout.Infinite, token));

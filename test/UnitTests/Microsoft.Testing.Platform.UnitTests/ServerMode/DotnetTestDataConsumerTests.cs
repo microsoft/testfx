@@ -4,6 +4,7 @@
 using System.Reflection;
 
 using Microsoft.Testing.Platform.Extensions.Messages;
+using Microsoft.Testing.Platform.Helpers;
 using Microsoft.Testing.Platform.IPC;
 using Microsoft.Testing.Platform.IPC.Models;
 using Microsoft.Testing.Platform.Services;
@@ -630,6 +631,39 @@ public sealed class DotnetTestDataConsumerTests
                 new TestSessionEvent(SessionEventTypes.TestSessionEnd, "session", "execution"),
             ],
             sent);
+    }
+
+    [TestMethod]
+    public async Task StartupProgressFlushWithWithheldReply_DoesNotBlockSessionStartAfterCancellation()
+    {
+        using DotnetTestConnectionTests.ConnectionFixture fixture = DotnetTestConnectionTests.CreateConnection(TestContext.CancellationToken);
+        fixture.Client.Respond(
+            new HandshakeMessage(new() { [HandshakeMessagePropertyNames.SupportedProtocolVersions] = "1.5.0", [25] = "true" }),
+            TestContext.CancellationToken);
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost));
+        List<object> sent = [];
+        fixture.Client.RespondVoid<TestSessionEvent>(TestContext.CancellationToken, sent.Add);
+        TaskCompletionSource<bool> flushEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> releaseFlush = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Client.StallRequest<TestProgressSnapshot>(flushEntered, releaseFlush);
+        var consumer = new DotnetTestDataConsumer(fixture.Connection, fixture.Environment.Object);
+        using CancellationTokenSource sessionCancellation = new();
+        var context = new Mock<ITestSessionContext>();
+        context.SetupGet(value => value.SessionUid).Returns(new SessionUid("session"));
+        context.SetupGet(value => value.CancellationToken).Returns(sessionCancellation.Token);
+
+        await consumer.ConsumeAsync(Mock.Of<IDataProducer>(), new TestProgressMessage(new SessionUid("session"), 0, 0, isPlanSealed: true), TestContext.CancellationToken);
+        Task startTask = consumer.OnTestSessionStartingAsync(context.Object);
+        await flushEntered.Task.TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
+        Assert.IsFalse(startTask.IsCompleted);
+
+        sessionCancellation.Cancel();
+
+        // The lifecycle stops waiting, while the started exchange itself is left uncanceled so the pipe stays usable.
+        await Assert.ThrowsAsync<OperationCanceledException>(() => startTask.TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout));
+        Assert.AreSequenceEqual([new TestSessionEvent(SessionEventTypes.TestSessionStart, "session", "execution")], sent);
+
+        releaseFlush.SetResult(true);
     }
 #pragma warning restore TPEXP
 
