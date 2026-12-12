@@ -1,0 +1,47 @@
+{
+  "dateUtc": "2026-12-12",
+  "workflowRunId": "49029649839",
+  "source": {
+    "branch": "main",
+    "sha": "6a05f18b37ec03f3a7f220cf98520ead87b1e848",
+    "worktreeClean": true
+  },
+  "tasksSelected": [4, 6],
+  "roundRobinLastRunUtc": {
+    "1": "2026-12-07",
+    "2": "2026-12-11",
+    "3": "2026-12-11",
+    "4": "2026-12-12",
+    "5": "2026-12-11",
+    "6": "2026-12-12",
+    "7": "2026-12-12"
+  },
+  "task1": "Skipped costly build/benchmark revalidation: commands validated recently. Current global.json still pins SDK 12.0.100-alpha.1.26571.102, runtimes 10.0.15/11.0.0. No restore/install required for the executed Python check.",
+  "task4": {
+    "openPrefixMatches": 0,
+    "previousHtmlBranchMatches": 0,
+    "previousHtmlTitleMatches": 0,
+    "decision": "No live destination established for previous HTML submission. Preserve prior local revision/evidence in current-run.json; do not invent a PR number, recreate it, or infer merged/closed status. No maintenance edit or push."
+  },
+  "task6": {
+    "nightlies": [
+      {"runId": "48940058270", "date": "2026-12-12", "conclusion": "success", "sha": "6a05f18b37ec03f3a7f220cf98520ead87b1e848"},
+      {"runId": "48726260878", "date": "2026-12-11", "conclusion": "success"},
+      {"runId": "48485301153", "date": "2026-12-10", "conclusion": "success"}
+    ],
+    "latestRun": "Both Windows/Linux collection jobs, package builds, timing pipelines and uploads succeeded. Linux allocation execution/comparison and timing comparison steps succeeded. Five unexpired artifacts: timing result JSON for both OSes, timing baseline, allocation baseline and microbenchmark output. Artifact metadata not downloaded or interpreted as measurements.",
+    "logGap": "get_job_logs for Linux job 150522575628 with tail_lines90 was integrity-filtered. No retry/alternate access. Cannot establish case counts, baseline comparisons or warnings from live logs.",
+    "staticAssessment": "Six MemoryDiagnoser classes, net10.0 BDN project, no reporting serializer references in performance C#/projects. Process runner validates exit and exact test counts, samples standalone CPU/working set, excludes parent-only dotnet test resource metrics. Linux live CPU sampling every10ms can miss final slice; don't equate it to total CPU instructions or direct energy. Profiling integrations exist but not executed.",
+    "baselinePolicy": "Time/allocation comparator7-run window,3 compatible samples,>15% nonblocking warnings; process comparator7/3/>10%. No dependency/configuration change proposed. Missing allocation reports are intentionally accepted by build_summary and its test; it iterates current cases only. Completeness signaling is an assessment lead, not measured savings or evidence that the latest nightly omitted cases.",
+    "command": "TMPDIR=/tmp/gh-aw/agent PYTHONDONTWRITEBYTECODE=1 python .github/scripts/test_compare_benchmark_allocations.py",
+    "result": "Exit0;7/7 checks;0.003s unittest runner duration. Execution validation only, not a performance baseline.",
+    "crossReference": ".github/workflows/test-benchmark-allocation-comparison.yml invokes exactly the same script. Performance README/nightly config confirm pinned build/package prerequisites.",
+    "search": "Scoped open performance issue search0 (not exhaustive). Open benchmark/report PR search returned #12925 (ordered sequence array/List coverage) and unrelated #11990 (F# analyzers), neither a reporting benchmark. No duplicated proposal or unsolicited comment. Retain existing CTRF durable-coverage lead, do not promote without stronger evidence."
+  },
+  "task7": {
+    "lookup": "Exact December open title search:6 matches, all removed by integrity policy.",
+    "action": "No alternate lookup, blind update or replacement issue. Ancillary reporting gap; checked-off state unchanged."
+  },
+  "delivery": "Completed bounded maintenance/infrastructure assessment. No source/infra/deployment/dependency changes, commits, PRs/issues/comments or optimization claims. No task-owned scratch files left; normal caches untouched. Final noop records no publishable new action plus evidence gaps.",
+  "nextRoundRobinFocus": [2, 3, 5]
+}
