@@ -21,13 +21,13 @@
       <Uri>https://dev.azure.com/devdiv/DevDiv/_git/vs-code-coverage</Uri>
       <Sha>cda48d2bf1b4cc234cf182daef98474b632705d3</Sha>
     </Dependency>
-    <Dependency Name="MSTest" Version="5.0.0-preview.26610.7">
+    <Dependency Name="MSTest" Version="5.0.0-preview.26611.12">
       <Uri>https://github.com/microsoft/testfx</Uri>
-      <Sha>11ff5c58904d7c706a0ba193f89befe452e5e69a</Sha>
+      <Sha>6a05f18b37ec03f3a7f220cf98520ead87b1e848</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.Testing.Platform" Version="3.0.0-preview.26610.7">
+    <Dependency Name="Microsoft.Testing.Platform" Version="3.0.0-preview.26611.12">
       <Uri>https://github.com/microsoft/testfx</Uri>
-      <Sha>11ff5c58904d7c706a0ba193f89befe452e5e69a</Sha>
+      <Sha>6a05f18b37ec03f3a7f220cf98520ead87b1e848</Sha>
     </Dependency>
   </ToolsetDependencies>
 </Dependencies>
