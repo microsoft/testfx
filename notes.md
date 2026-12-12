@@ -1,5 +1,12 @@
 # Test Improver Notes — microsoft/testfx
 
+## Run 2026-12-12 (49037092545)
+
+- Task 4: open `[test-improver]` PR search returned zero; no maintenance required.
+- Task 5: testing-label search filtered #11698 and title search filtered #5346; neither was assessed and the cursor remains unchanged. No comment published.
+- Task 6: acceptance assets already have isolated temporary directories and reflection/source-generation builds; Windows acceptance shards preserve class grouping and publish results and coverage. No justified infrastructure change identified. No tests or coverage run.
+- No substantive publishable activity; monthly summary lookup skipped.
+
 ## Run 2026-12-11 (48893352428)
 
 - Task 1: `./build.sh -test` built and ran tests, but exited 1: both Extensions unit-test hosts (net10.0/net11.0) exited 137 during attachment-size cases; recovered reports are incomplete and the cause is unconfirmed. Platform, analyzer, bridge, MSBuild, and server-mode client unit suites reported success on both TFMs.
