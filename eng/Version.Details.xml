@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Dependencies>
   <ToolsetDependencies>
-    <Dependency Name="Microsoft.DotNet.Arcade.Sdk" Version="12.0.0-beta.26610.2">
+    <Dependency Name="Microsoft.DotNet.Arcade.Sdk" Version="12.0.0-beta.26611.8">
       <Uri>https://github.com/dotnet/arcade</Uri>
-      <Sha>3fb7dd19405900464a6a5a622b02229bb45a78e1</Sha>
+      <Sha>5ab50b23eb6c364b16961cab1dfcb221193bd31f</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.Build.Tasks.Templating" Version="12.0.0-beta.26610.2">
+    <Dependency Name="Microsoft.DotNet.Build.Tasks.Templating" Version="12.0.0-beta.26611.8">
       <Uri>https://github.com/dotnet/arcade</Uri>
-      <Sha>3fb7dd19405900464a6a5a622b02229bb45a78e1</Sha>
+      <Sha>5ab50b23eb6c364b16961cab1dfcb221193bd31f</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.XliffTasks" Version="12.0.0-beta.26610.2">
+    <Dependency Name="Microsoft.DotNet.XliffTasks" Version="12.0.0-beta.26611.8">
       <Uri>https://github.com/dotnet/arcade</Uri>
-      <Sha>3fb7dd19405900464a6a5a622b02229bb45a78e1</Sha>
+      <Sha>5ab50b23eb6c364b16961cab1dfcb221193bd31f</Sha>
     </Dependency>
     <Dependency Name="Microsoft.Testing.Extensions.CodeCoverage" Version="18.14.0-preview.26610.2">
       <Uri>https://dev.azure.com/devdiv/DevDiv/_git/vs-code-coverage</Uri>
