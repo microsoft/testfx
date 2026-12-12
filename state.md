@@ -1,7 +1,7 @@
 # Perf Improver State
 
 ## Validated Commands
-Last build/benchmark revalidation: 2026-12-11, base `6b03d2f3f344b9db462e583ce23d93f7d7913ce9`, proposal `190dee6d2048ea05a158e898d54483b0444ea1b2`.
+Last build/benchmark revalidation: 2026-12-12, main `6a05f18b37ec03f3a7f220cf98520ead87b1e848`; no repository changes.
 The build commands below are configured entry points, not successful builds in
 the 2026-12-09 run. Earlier execution claims are historical.
 ```sh
@@ -70,18 +70,43 @@ Revalidated on 2026-12-09 at checkout
   formatting command cross-checked. No pack, .NET tests, formatter, benchmark or
   profiler executed. Python tests/help do not prove .NET build correctness.
 
+Revalidated on 2026-12-12 at main
+`6a05f18b37ec03f3a7f220cf98520ead87b1e848`:
+- `TMPDIR=/tmp/gh-aw/agent ./build.sh --help`, both comparator help commands,
+  and the allocation comparator test command above exited 0; 7/7 tests passed.
+- `TMPDIR=/tmp/gh-aw/agent ./build.sh -c Release --projects /home/runner/work/testfx/testfx/test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --disablePipelineSetResult`
+  exited 0, 0 warnings/errors, MSBuild elapsed 1:45.24 (not a build-performance
+  baseline). Use the absolute project path with Arcade's project entry point.
+- `TMPDIR=/tmp/gh-aw/agent ./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Benchmarks -c Release --no-build -- --filter '*AssertThatBenchmarks*' --job short --exporters JSON --buildTimeout 600 --cli /home/runner/work/testfx/testfx/.dotnet/dotnet --artifacts /tmp/gh-aw/agent/perf-command-smoke-48979992158`
+  exited 0; 1/1 benchmark executed on net10.0/10.0.15, BenchmarkDotNet 0.15.8.
+  Actual JSON accepted by the nightly comparator with exactly the expected
+  FullName; mean 1544.446 ns, allocated 1640 B/op, N=3. ShortRun verifies command
+  execution/export only; no before/after result or improvement claim. High
+  priority was denied; no permission or host changes were attempted.
+- `TMPDIR=/tmp/gh-aw/agent ./.dotnet/dotnet format test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --no-restore --verify-no-changes --verbosity quiet`
+  exited 2: existing IDE0005 on `TestDataSourceUtilitiesBenchmarks.cs:4`.
+  No source edits were made; this is not a new-change lint failure or a clean
+  format result. No pack, process-runner, or .NET unit-test run this cycle.
+- Cross-checked performance README, nightly workflow, comparator-test workflow,
+  benchmark project and global.json. Exact smoke artifacts were removed after
+  recording results; normal repository build outputs/caches were left alone.
+
 ## Task Schedule (last run dates)
-- Task 1 (Discover Commands): 2026-12-09 (CI/docs cross-check; help and 7 comparator tests passed; pinned benchmark build failed during first-use initialization before compilation)
+- Task 1 (Discover Commands): 2026-12-12 (CI/docs cross-check; build and 1/1 benchmark smoke passed; comparator tests 7/7; existing IDE0005 blocks whole benchmark-project formatting)
 - Task 2 (Identify Opportunities): 2026-12-11 (76 recent commit summaries; inspected CTRF counting and per-row execution patches plus ReadyToRun build contract; measured ordered sequence candidate; older partial cursor unchanged)
-- Task 3 (Implement): 2026-09-27 (PR #11561 merged; no new work since - nothing to implement, backlog exhausted)
-- Task 4 (Maintain PRs): 2026-12-11 (live prefixed open PR search returned 0 before preparing the new proposal; no existing branch updates)
+- Task 3 (Implement): 2026-12-12 eligibility check only (ordered-sequence infrastructure already in open PR #12925; snapshot compatibility unresolved; no safe new optimization attempted)
+- Task 4 (Maintain PRs): 2026-12-12 (verified #12925 live head 797caa8063e7a38ecab32bbc14f45a5b9ac38aee; no failed check runs; no mutation needed)
 - Task 5 (Comment Issues): 2026-12-11 (open performance, label:performance and slow-in-title searches returned 0; no comment justified; bounded queries, not global absence)
 - Task 6 (Infrastructure): 2026-12-11 (committed six ordered sequence benchmark cases plus README; normal job executed 6/6; nightly comparator accepted all six identities; comparator tests 7/7)
-- Task 7 (Monthly Summary): 2026-12-11 current-month lookup returned six integrity-filtered items; left untouched, no duplicate or alternate access. Ancillary reporting gap only.
+- Task 7 (Monthly Summary): 2026-12-12 current-month lookup returned six integrity-filtered items; left untouched, no duplicate or alternate access. Ancillary reporting gap only.
 
 Full history of individual PRs/fixes from July-August 2026 and early September 2026 is condensed in the "September 2026 Runs" and "August 2026 Runs Summary" sections below (all cross-referenced by PR number).
 
 ## Monthly Activity Issue
+- 2026-12-12: Current-month open title lookup returned total_count=6 and all
+  six items were integrity-filtered. Summary left untouched; no alternate
+  read, duplicate creation or blind update. Record this ancillary reporting
+  gap in the terminal noop; command-validation/maintenance tasks are complete.
 - 2026-12-11: Current-month open title lookup returned total_count=6, all
   integrity-filtered. Summary and maintainer check-offs cannot safely be read;
   no alternate retrieval, replacement issue or blind update. Record the gap
@@ -128,6 +153,25 @@ Full history of individual PRs/fixes from July-August 2026 and early September 2
 - Issue #11691 (October 2026, open) — kept updated every run (updated 2026-10-01, 2026-10-02). No duplication-bug recurrence observed since the September append-vs-replace issue.
 
 ## Work In Progress
+2026-12-12 live verification: proposal is open PR #12925, now non-draft,
+`state/approved`, base main, same-repository head branch
+`perf-assist/ordered-sequence-benchmarks-48793083002-8284bca021fbc759`, head
+`797caa8063e7a38ecab32bbc14f45a5b9ac38aee`. Its current body is `Closes #12924`;
+4 commits/3 files reflect subsequent changes, not just the original proposal.
+46 head check runs contain no failures (success/skipped); combined status has
+no entries and is pending; mergeable_state is blocked. Do not equate this with
+merge readiness or complete unit-test evidence: visible triage notes missing
+Windows unit artifacts. Two review results were integrity-filtered; no bypass.
+No human request or CI failure requiring a branch update was visible. No push,
+comment or duplicate PR made. No new implementation selected: current source
+snapshots arrays before custom comparer calls, whereas Lists are reused;
+removing array snapshots may expose mutations by a comparer. Static risk only,
+not an executed behavioral regression. Historical backlog is not exhausted by
+this bounded eligibility check.
+Next rotation: Tasks 2/5 and optionally 6, using recent changes/user concerns;
+do not duplicate #12925 or repeatedly propose the array fast path without a
+compatibility-safe contract. Tasks 1/4 have fresh evidence. No local WIP.
+
 2026-12-11: Tasks 2/5/6 completed; benchmark-only proposal committed as
 `190dee6d2048ea05a158e898d54483b0444ea1b2` on
 `perf-assist/ordered-sequence-benchmarks-48793083002` from main
@@ -148,6 +192,29 @@ Current opportunity-scan cursor: `baec44c320bc35e5d8c57f9cba39153ef26be8db`,
 retrieve those through alternate paths. This cursor does not establish a
 complete scan of changes since the older October opportunity scan.
 Historical: PR #11561 was reported merged 2026-09-27; not rechecked this run.
+
+## Run 2026-12-12 13:32 UTC
+- Run: https://github.com/microsoft/testfx/actions/runs/48979992158
+- Selected Tasks 1/4, with a bounded Task 3 eligibility check. Worktree stayed
+  clean on main `6a05f18b37ec03f3a7f220cf98520ead87b1e848` throughout.
+- Pinned benchmark build passed with 0 warnings/errors. Build/comparator help
+  passed; allocation comparator suite 7/7 passed. Assert.That ShortRun executed
+  1/1, JSON shape/identity verified through the actual nightly loader. Mean
+  1544.446 ns/1640 B/op, N=3, 99.9% CI half-width 945.384 ns. Not optimization
+  evidence. Benchmark-project format verification exited 2 on a pre-existing
+  IDE0005 import; no unrelated fix, new dependency or performance claim.
+- Verified live #12925/current head/checks/comments/visible reviews. No failed
+  check runs; combined status pending without entries and mergeability blocked.
+  Existing triage gaps remain explicitly unverified; no need for an unsolicited
+  comment, branch mutation or duplicate benchmark proposal. Review reads were
+  partial (2 integrity-filtered results); no alternate retrieval attempted.
+- Current source retains non-List snapshots before comparer calls. No measured,
+  compatibility-safe optimization available for this candidate; Task 3 deferred.
+  No complete opportunity scan claimed; old scan cursor/check-off record retained.
+- Monthly lookup returned 6 entirely integrity-filtered items. No summary
+  mutation or duplicate issue. Ancillary reporting gap does not invalidate
+  completed command validation/maintenance. Final signal: noop with results and
+  limitations; memory validated first. Exact smoke artifact directory removed.
 
 ## Run 2026-12-11 13:35 UTC
 - Run: https://github.com/microsoft/testfx/actions/runs/48793083002
