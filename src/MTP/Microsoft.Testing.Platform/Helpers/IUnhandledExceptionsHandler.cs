@@ -9,5 +9,7 @@ internal interface IUnhandledExceptionsHandler
 {
     void Subscribe();
 
-    void SetLogger(ILogger logger);
+    void SetLogger(ILogger? logger);
+
+    void ClearLogger(FileLoggerProvider provider);
 }

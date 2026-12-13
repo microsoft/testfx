@@ -1,5 +1,13 @@
 #nullable enable
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestSettings.DiscoverReferencedAssemblyFixtureProviders.get -> bool
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestSettings.PreloadReferencedAssemblies.get -> bool
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AssemblyPreloader
+static Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AssemblyPreloader.IsPreloading.get -> bool
+static Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AssemblyPreloader.IsSupported.get -> bool
+static Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AssemblyPreloader.Preload(System.Reflection.Assembly! testAssembly) -> (int Loaded, int Failed)
+static Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AssemblyPreloader.Preload(System.Reflection.Assembly! testAssembly, System.Func<System.Reflection.Assembly!, System.Reflection.AssemblyName![]!>! getReferences, System.Func<System.Reflection.Assembly!, System.Reflection.AssemblyName!, System.Reflection.Assembly?>! tryLoad, System.Func<bool>! isCanceled) -> (int Loaded, int Failed)
+static Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TypeCache.IsFrameworkAssemblyName(string! name) -> bool
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.UnitTestRunner.PreloadAssemblies(string! source, Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Interface.IAdapterMessageLogger! messageLogger) -> void
 Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.AppContainer.AppModel
 static Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.AppContainer.AppModel.GetCurrentPackagePath() -> string?
 static Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.AppContainer.AppModel.IsPackagedProcess() -> bool
@@ -18,6 +26,8 @@ static Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.TestPartition.TryP
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.UnitTestDiscoverer.UnitTestDiscoverer(Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Interface.ITestSourceHandler! testSourceHandler, Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.TestPartition? partition, System.Action<Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel.UnitTestElement!>? unpartitionedTestObserver = null) -> void
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestExecutionManager.Partition.get -> Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.TestPartition?
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestExecutionManager.Partition.set -> void
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestExecutionManager.ProgressReporter.get -> System.Func<long, long, bool, System.Threading.Tasks.Task!>?
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestExecutionManager.ProgressReporter.set -> void
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestExecutionManager.ShowParallelizationBanner.get -> bool
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestExecutionManager.ShowParallelizationBanner.set -> void
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestMethodRunner.ReportExpectedDurationWarnings(Microsoft.VisualStudio.TestTools.UnitTesting.TestResult![]! results) -> void
@@ -43,7 +53,9 @@ static Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.AppMod
 static Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.AppModelCapabilities.SupportsDiscoveryCache.get -> bool
 static Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.AppModelCapabilities.SupportsTelemetry.get -> bool
 Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Interface.ITestDeployment.GetUnsupportedDeploymentMessage(System.Reflection.MethodInfo! method, System.Type! type) -> string?
+Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.MSTestAdapterSettings.CreateDeploymentDirectoriesWithoutDeploymentItems.get -> bool
 Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.TestDeployment.GetUnsupportedDeploymentMessage(System.Reflection.MethodInfo! method, System.Type! type) -> string?
+static Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.TestDeployment.DeploymentDirectoriesCreatedWithoutDeploymentItems.get -> bool
 Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.UnsupportedTestDeployment
 Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.UnsupportedTestDeployment.Cleanup() -> void
 Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.UnsupportedTestDeployment.Deploy(System.Collections.Generic.IEnumerable<Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel.UnitTestElement!>! testElements, Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Deployment.DeploymentContext! deploymentContext, Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Interface.IAdapterMessageLogger! messageLogger) -> bool
@@ -51,3 +63,40 @@ Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.UnsupportedTe
 Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.UnsupportedTestDeployment.GetDeploymentItems(System.Reflection.MethodInfo! method, System.Type! type, System.Collections.Generic.ICollection<string!>! warnings) -> System.Collections.Generic.KeyValuePair<string!, string!>[]?
 Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.UnsupportedTestDeployment.GetUnsupportedDeploymentMessage(System.Reflection.MethodInfo! method, System.Type! type) -> string?
 Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.UnsupportedTestDeployment.UnsupportedTestDeployment() -> void
+const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.AssemblyCleanupFixture = "assembly_cleanup" -> string!
+const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.AssemblyInitializeFixture = "assembly_initialize" -> string!
+const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.ClassCleanupFixture = "class_cleanup" -> string!
+const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.ClassInitializeFixture = "class_initialize" -> string!
+const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.TestCleanupFixture = "test_cleanup" -> string!
+const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.TestInitializeFixture = "test_initialize" -> string!
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.BuildExecutionMetrics(System.Collections.Generic.Dictionary<string!, long>! assertionCounts, System.Collections.Generic.Dictionary<string!, long>! assertionFailureCounts, bool includeDiscoveryPayload) -> System.Collections.Generic.Dictionary<string!, object!>!
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.TrackAssemblyParallelization(bool parallelizePresent, int workers, Microsoft.VisualStudio.TestTools.UnitTesting.ExecutionScope scope, bool hasDoNotParallelize) -> void
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.TrackDataDrivenTest(int rowCount, System.Attribute![]! attributes) -> void
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.TrackFixtureFailure(string! fixtureKind, Microsoft.VisualStudio.TestTools.UnitTesting.UnitTestOutcome outcome) -> void
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.TrackFixtureFailure(string! fixtureKind, System.Exception! exception) -> void
+static Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Extensions.ExceptionExtensions.GetFixtureFailureMessage(this System.Exception! realException) -> string!
+static Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Extensions.ExceptionExtensions.GetFixtureFailureOutcome(this System.Exception! realException) -> Microsoft.VisualStudio.TestTools.UnitTesting.UnitTestOutcome
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.TrackTestExecution() -> void
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.TrackTestResults(Microsoft.VisualStudio.TestTools.UnitTesting.TestResult![]! results) -> void
+static Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.GetDataSourceKind(System.Attribute! attribute) -> string!
+static Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector.GetRowBucket(int rowCount) -> string!
+*REMOVED*static Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Helpers.CancellationTimeoutHelper.RunWithCooperativeCancellationAsync<TResult>(System.Func<System.Threading.CancellationTokenSource!, Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Execution.SynchronizationContextPreservingTask<TResult>>! action, System.Threading.CancellationTokenSource! outerCancellationTokenSource, int timeout, System.Func<bool, TResult>! failureFactory) -> Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Execution.SynchronizationContextPreservingTask<TResult>
+static Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Helpers.CancellationTimeoutHelper.RunWithCooperativeCancellationAsync<TResult>(System.Func<System.Threading.CancellationTokenSource!, Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Execution.SynchronizationContextPreservingTask<TResult>>! action, System.Threading.CancellationTokenSource! outerCancellationTokenSource, int timeout, System.Func<bool, TResult>! failureFactory, int gracePeriod = 0, System.Func<TResult>? unresponsiveFactory = null) -> Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Execution.SynchronizationContextPreservingTask<TResult>
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestSettings.TestTimeoutGracePeriod.get -> int
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestSettings.RecycleOnUnresponsiveTest.get -> bool
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.QuiescentPointGate
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.QuiescentPointGate.QuiescentPointGate(System.Collections.Generic.IEnumerable<(System.Reflection.MethodInfo! Method, int TestInterval)>! points, System.Func<Microsoft.VisualStudio.TestTools.UnitTesting.TestContext!>! contextFactory) -> void
+static Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.QuiescentPointGate.Create(Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestAssemblyInfo! assemblyInfo, System.Collections.Generic.IDictionary<string!, object?>! lifecycleContextProperties, Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Interface.IAdapterMessageLogger! messageLogger) -> Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.QuiescentPointGate?
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.QuiescentPointGate.CompletedTests.get -> long
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.QuiescentPointGate.EnterAsync() -> System.Threading.Tasks.Task!
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.QuiescentPointGate.ExitAsync(Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Interface.IAdapterMessageLogger! messageLogger) -> System.Threading.Tasks.Task!
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.QuiescentPointGate.ExitAsync(Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Interface.IAdapterMessageLogger! messageLogger, bool testCompleted) -> System.Threading.Tasks.Task!
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.QuiescentPointGate.RequestStop(string! unresponsiveTestName) -> void
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.QuiescentPointGate.TryEnterTestAsync() -> System.Threading.Tasks.Task<string?>!
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestMethodInfo.CloneForDataRowAfterUnresponsiveTest() -> Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestMethodInfo!
+static Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestAssemblyInfo.InvokeFixtureScopeHooksAsync(Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestAssemblyInfo! assemblyInfo, bool starting, Microsoft.VisualStudio.TestTools.UnitTesting.FixtureScopeKind kind, string? className, System.Guid scopeId, System.Exception? exception, Microsoft.VisualStudio.TestTools.UnitTesting.TestContext! testContext) -> System.Threading.Tasks.Task!
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestAssemblyInfo.QuiescentPoints.get -> System.Collections.Generic.List<(System.Reflection.MethodInfo! Method, int TestInterval)>!
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestAssemblyInfo.FixtureScopeStartingHooks.get -> System.Collections.Generic.List<System.Reflection.MethodInfo!>!
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestAssemblyInfo.FixtureScopeCompletedHooks.get -> System.Collections.Generic.List<System.Reflection.MethodInfo!>!
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel.TestMethod.DataShapeTrackedBy.get -> System.WeakReference<Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector!>?
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel.TestMethod.DataShapeTrackedBy.set -> void

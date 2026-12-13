@@ -297,6 +297,8 @@ def unit_tests():
             _PLATFORM + "/IPC/Serializers/TestHostCompletedRequestSerializer.cs",
             _PLATFORM + "/IPC/Models/TestHostProcessPIDRequest.cs",
             _PLATFORM + "/IPC/Serializers/TestHostProcessPIDRequestSerializer.cs",
+            _PLATFORM + "/Hosts/TestHostControllerProgressRequest.cs",
+            _PLATFORM + "/Hosts/TestHostControllerProgressRequestSerializer.cs",
             _PLATFORM + "/ServerMode/DotnetTest/IPC/Constants.cs",
             _PLATFORM + "/Helpers/RoslynString.cs",
             _PLATFORM + "/Helpers/ApplicationStateGuard.cs",

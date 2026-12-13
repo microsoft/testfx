@@ -74,7 +74,10 @@ internal sealed partial class TerminalOutputDevice
     }
 
     public async Task DisplayBeforeHotReloadSessionStartAsync(CancellationToken cancellationToken)
-        => await DisplayBeforeSessionStartAsync(cancellationToken).ConfigureAwait(false);
+    {
+        WriteHotReloadProgramStatus("working");
+        await DisplayBeforeSessionStartAsync(cancellationToken).ConfigureAwait(false);
+    }
 
     public async Task DisplayBeforeSessionStartAsync(CancellationToken cancellationToken)
     {
@@ -122,6 +125,10 @@ internal sealed partial class TerminalOutputDevice
         }
 
         await DisplayAfterSessionEndRunInternalAsync().ConfigureAwait(false);
+        if (!_policiesService.IsDeadlineTriggered && !_testApplicationCancellationTokenSource.CancellationToken.IsCancellationRequested)
+        {
+            WriteHotReloadProgramStatus("idle");
+        }
     }
 
     public async Task DisplayAfterSessionEndRunAsync(CancellationToken cancellationToken)

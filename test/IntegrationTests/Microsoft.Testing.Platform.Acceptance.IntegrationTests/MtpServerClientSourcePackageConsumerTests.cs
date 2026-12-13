@@ -69,6 +69,8 @@ public sealed class MtpServerClientSourcePackageConsumerTests : AcceptanceTestBa
             <Nullable>enable</Nullable>
             <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
             <CheckEolTargetFramework>false</CheckEolTargetFramework>
+            <!-- Microsoft.Testing.Platform warns for net5.0-net9.0; this consumer deliberately covers them. -->
+            <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>
             <!-- C# 12 is the documented minimum. Pinning it proves the package does not accidentally
                  require a newer compiler feature. -->
             <LangVersion>12.0</LangVersion>

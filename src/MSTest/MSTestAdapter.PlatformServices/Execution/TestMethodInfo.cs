@@ -48,6 +48,22 @@ internal partial class TestMethodInfo : ITestMethod
         set;
     }
 
+    internal TestMethodInfo CloneForDataRowAfterUnresponsiveTest()
+    {
+        var clone = new TestMethodInfo(MethodInfo, Parent)
+        {
+            Arguments = Arguments,
+            Executor = Executor,
+            TimeoutInfo = TimeoutInfo,
+            _executionContext = _executionContext?.CreateCopy(),
+#if NETFRAMEWORK
+            _hostContext = _hostContext,
+#endif
+        };
+
+        return clone;
+    }
+
     /// <summary>
     /// Gets a value indicating whether timeout is set.
     /// </summary>
@@ -199,6 +215,7 @@ internal partial class TestMethodInfo : ITestMethod
     /// <returns>Result of test method invocation.</returns>
     public virtual async Task<TestResult> InvokeAsync(object?[]? arguments)
     {
+        TestContext.Context.TestAttemptId = Guid.NewGuid();
         var testContextImpl = TestContext as TestContextImplementation;
         using IDisposable? assertionFailureDiagnosticsScope = testContextImpl?.StartAssertionFailureDiagnosticsScope();
         Stopwatch watch = new();

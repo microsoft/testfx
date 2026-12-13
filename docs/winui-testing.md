@@ -147,15 +147,29 @@ protected override async void OnLaunched(LaunchActivatedEventArgs args)
     _window.Activate();
     UITestMethodAttribute.DispatcherQueue = _window.DispatcherQueue;
 
-    // The WinUI-generated entry point is 'void', so publish the exit code yourself.
-    Environment.ExitCode = await MicrosoftTestingPlatformApplication.RunAsync(
-        Environment.GetCommandLineArgs()[1..]);
-    _window.Close();
-    Exit();
+    try
+    {
+        // The WinUI-generated entry point is 'void', so publish the exit code yourself.
+        Environment.ExitCode = await Task.Run(() => MicrosoftTestingPlatformApplication.RunAsync(
+            Environment.GetCommandLineArgs()[1..]));
+    }
+    finally
+    {
+        _window.Close();
+        Exit();
+    }
 }
 ```
 
 > [!IMPORTANT]
+> Start the platform on a thread-pool thread with `Task.Run` (`System.Threading.Tasks`).
+> Calling `RunAsync` directly can execute tests synchronously on the STA UI thread before
+> any await yields. MSTest's synchronous STA execution can then block the dispatcher while
+> an asynchronous test or `[AssemblyInitialize]` awaits a continuation queued to it.
+> `ConfigureAwait(false)` on the direct call does not move that initial work off the UI thread.
+> Keep the outer await on the UI context so window shutdown runs on the dispatcher;
+> `[UITestMethod]` still uses the dispatcher published above.
+>
 > Do **not** use `[assembly: WinUITestTarget(...)]` in a self-hosted app. That attribute makes `UITestMethodAttribute` start an application itself, which would be a second `Application.Start` in the same process and fails.
 
 **Separate host.** When the test host is an ordinary executable with no `ApplicationDefinition` and no `Application` has been started yet, `MSTest.Sdk` keeps the generated MTP entry point and the attribute starts the application:

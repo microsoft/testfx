@@ -19,22 +19,22 @@ The type declaring these methods should also respect the following rules:
 -The class shouldn't be 'static'
 -The class should be marked with '[TestClass]' (or a derived attribute)
 -the class should not be generic.</source>
-        <target state="new">Methods marked with '[AssemblyCleanup]' should follow the following layout to be valid:
--it can't be declared on a generic class
--it should be 'public'
--it should be 'static'
--it should not be 'async void'
--it should not be a special method (finalizer, operator...).
--it should not be generic
--it should either not take any parameter, or take a single parameter of type 'TestContext'
--return type should be 'void', 'Task' or 'ValueTask'
+        <target state="translated">Los métodos marcados con "[AssemblyCleanup]" deben seguir el siguiente diseño para ser válidos:
+-no se puede declarar en una class genérica
+- debería ser "public" 
+- debería estar "static"
+-no debe ser "async void"
+-no debe ser un método especial (finalizador, operador...).
+-no debe ser genérico
+-no debe tomar ningún parámetro o tomar un único parámetro de tipo "TestContext"
+- El tipo de valor devuelto debe ser "void", "Task" o "ValueTask"
 
-The type declaring these methods should also respect the following rules:
--The type should be a class
--The class should be 'public' or 'internal' (if the test project is using the '[DiscoverInternals]' attribute)
--The class shouldn't be 'static'
--The class should be marked with '[TestClass]' (or a derived attribute)
--the class should not be generic.</target>
+El tipo que declara estos métodos también debe respetar las reglas siguientes:
+-El tipo debe ser una class
+-La class debe ser "public" o "internal" (si el proyecto de prueba usa el atributo "[DiscoverInternals]")
+-La class no debe ser "static"
+-La class debe marcarse con "[TestClass]" (o un atributo derivado)
+-la class no debe ser genérica.</target>
         <note>{Locked="[DiscoverInternals]"}{Locked="[AssemblyCleanup]"}{Locked="[TestClass]"}{Locked="TestContext"}{Locked="ValueTask"}{Locked="Task"}{Locked="public"}{Locked="internal"}{Locked="static"}{Locked="void"}{Locked="async void"}{Locked="async"}{Locked="class"}</note>
       </trans-unit>
       <trans-unit id="AssemblyCleanupShouldBeValidMessageFormat">
@@ -79,22 +79,22 @@ The type declaring these methods should also respect the following rules:
 -The class shouldn't be 'static'
 -The class should be marked with '[TestClass]' (or a derived attribute)
 -the class should not be generic.</source>
-        <target state="new">Methods marked with '[AssemblyInitialize]' should follow the following layout to be valid:
--it can't be declared on a generic class
--it should be 'public'
--it should be 'static'
--it should not be 'async void'
--it should not be a special method (finalizer, operator...).
--it should not be generic
--it should take one parameter of type 'TestContext'
--return type should be 'void', 'Task' or 'ValueTask'
+        <target state="translated">Los métodos marcados con "[AssemblyInitialize]" deben seguir el siguiente diseño para ser válidos:
+-no se puede declarar en una class genérica
+- debería ser "public" 
+- debería estar "static"
+-no debe ser "async void"
+-no debe ser un método especial (finalizador, operador...).
+-no debe ser genérico
+-debe tomar un parámetro de tipo "TestContext"
+- El tipo de valor devuelto debe ser "void", "Task" o "ValueTask"
 
-The type declaring these methods should also respect the following rules:
--The type should be a class
--The class should be 'public' or 'internal' (if the test project is using the '[DiscoverInternals]' attribute)
--The class shouldn't be 'static'
--The class should be marked with '[TestClass]' (or a derived attribute)
--the class should not be generic.</target>
+El tipo que declara estos métodos también debe respetar las reglas siguientes:
+-El tipo debe ser una class
+-La class debe ser "public" o "internal" (si el proyecto de prueba usa el atributo "[DiscoverInternals]")
+-La class no debe ser "static"
+-La class debe marcarse con "[TestClass]" (o un atributo derivado)
+-la class no debe ser genérica.</target>
         <note>{Locked="[AssemblyInitialize]"}{Locked="[DiscoverInternals]"}{Locked="[TestClass]"}{Locked="TestContext"}{Locked="ValueTask"}{Locked="Task"}{Locked="public"}{Locked="internal"}{Locked="static"}{Locked="void"}{Locked="async void"}{Locked="async"}{Locked="class"}</note>
       </trans-unit>
       <trans-unit id="AssemblyInitializeShouldBeValidMessageFormat">
@@ -246,24 +246,24 @@ The type declaring these methods should also respect the following rules:
 -The class shouldn't be 'static'
 -If the class is 'sealed', it should be marked with '[TestClass]' (or a derived attribute)
 -the class should not be generic.</source>
-        <target state="new">Methods marked with '[ClassCleanup]' should follow the following layout to be valid:
--it can't be declared on a generic class without the 'InheritanceBehavior' mode is set
--it should be 'public'
--it should be 'static'
--it should not be 'async void'
--it should not be a special method (finalizer, operator...).
--it should not be generic
--it should either not take any parameter, or take a single parameter of type 'TestContext'
--return type should be 'void', 'Task' or 'ValueTask'
--'InheritanceBehavior.BeforeEachDerivedClass' attribute parameter should be specified if the class is 'abstract'
--'InheritanceBehavior.BeforeEachDerivedClass' attribute parameter should not be specified if the class is 'sealed'
+        <target state="translated">Los métodos marcados con "[ClassCleanup]" deben seguir el siguiente diseño para ser válidos:
+-no se puede declarar en una class genérica sin el modo "InheritanceBehavior" establecido
+- debería ser "public" 
+- debería estar "static"
+-no debe ser "async void"
+-no debe ser un método especial (finalizador, operador...).
+-no debe ser genérico
+-no debe tomar ningún parámetro o tomar un único parámetro de tipo "TestContext"
+- El tipo de valor devuelto debe ser "void", "Task" o "ValueTask"
+Se debe especificar el parámetro de atributo -"InheritanceBehavior.BeforeEachDerivedClass" si la class es "abstract"
+No se debe especificar el parámetro de atributo -"InheritanceBehavior.BeforeEachDerivedClass" si la class es "sealed"
 
-The type declaring these methods should also respect the following rules:
--The type should be a class
--The class should be 'public' or 'internal' (if the test project is using the '[DiscoverInternals]' attribute)
--The class shouldn't be 'static'
--If the class is 'sealed', it should be marked with '[TestClass]' (or a derived attribute)
--the class should not be generic.</target>
+El tipo que declara estos métodos también debe respetar las reglas siguientes:
+-El tipo debe ser una class
+-La class debe ser "public" o "internal" (si el proyecto de prueba usa el atributo "[DiscoverInternals]")
+-La class no debe ser "static"
+-Si la class es "sealed", debe marcarse con "[TestClass]" (o un atributo derivado)
+-la class no debe ser genérica.</target>
         <note>{Locked="InheritanceBehavior.BeforeEachDerivedClass"}{Locked="[DiscoverInternals]"}{Locked="[ClassCleanup]"}{Locked="[TestClass]"}{Locked="TestContext"}{Locked="ValueTask"}{Locked="Task"}{Locked="public"}{Locked="internal"}{Locked="static"}{Locked="void"}{Locked="async void"}{Locked="abstract"}{Locked="sealed"}{Locked="async"}{Locked="class"}</note>
       </trans-unit>
       <trans-unit id="ClassCleanupShouldBeValidMessageFormat">
@@ -295,24 +295,24 @@ The type declaring these methods should also respect the following rules:
 -The class shouldn't be 'static'
 -If the class is 'sealed', it should be marked with '[TestClass]' (or a derived attribute)
 -the class should not be generic.</source>
-        <target state="new">Methods marked with '[ClassInitialize]' should follow the following layout to be valid:
--it can't be declared on a generic class without the 'InheritanceBehavior' mode is set
--it should be 'public'
--it should be 'static'
--it should not be 'async void'
--it should not be a special method (finalizer, operator...).
--it should not be generic
--it should take one parameter of type 'TestContext'
--return type should be 'void', 'Task' or 'ValueTask'
--'InheritanceBehavior.BeforeEachDerivedClass' attribute parameter should be specified if the class is 'abstract'
--'InheritanceBehavior.BeforeEachDerivedClass' attribute parameter should not be specified if the class is 'sealed'
+        <target state="translated">Los métodos marcados con "[ClassInitialize]" deben seguir el siguiente diseño para ser válidos:
+-no se puede declarar en una class genérica sin el modo "InheritanceBehavior" establecido
+- debería ser "public" 
+- debería estar "static"
+-no debe ser "async void"
+-no debe ser un método especial (finalizador, operador...).
+-no debe ser genérico
+-debe tomar un parámetro de tipo "TestContext"
+- El tipo de valor devuelto debe ser "void", "Task" o "ValueTask"
+Se debe especificar el parámetro de atributo -"InheritanceBehavior.BeforeEachDerivedClass" si la class es "abstract"
+No se debe especificar el parámetro de atributo -"InheritanceBehavior.BeforeEachDerivedClass" si la class es "sealed"
 
-The type declaring these methods should also respect the following rules:
--The type should be a class
--The class should be 'public' or 'internal' (if the test project is using the '[DiscoverInternals]' attribute)
--The class shouldn't be 'static'
--If the class is 'sealed', it should be marked with '[TestClass]' (or a derived attribute)
--the class should not be generic.</target>
+El tipo que declara estos métodos también debe respetar las reglas siguientes:
+-El tipo debe ser una class
+-La class debe ser "public" o "internal" (si el proyecto de prueba usa el atributo "[DiscoverInternals]")
+-La class no debe ser "static"
+-Si la class es "sealed", debe marcarse con "[TestClass]" (o un atributo derivado)
+-la class no debe ser genérica.</target>
         <note>{Locked="InheritanceBehavior.BeforeEachDerivedClass"}{Locked="[DiscoverInternals]"}{Locked="[ClassInitialize]"}{Locked="[TestClass]"}{Locked="TestContext"}{Locked="ValueTask"}{Locked="Task"}{Locked="public"}{Locked="internal"}{Locked="static"}{Locked="void"}{Locked="async void"}{Locked="abstract"}{Locked="sealed"}{Locked="async"}{Locked="class"}</note>
       </trans-unit>
       <trans-unit id="ClassInitializeShouldBeValidMessageFormat">
@@ -327,7 +327,7 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="CollectionAssertToAssertDescription">
         <source>'CollectionAssert' methods have equivalent 'Assert' counterparts. Using one assertion API improves consistency and discoverability.</source>
-        <target state="new">'CollectionAssert' methods have equivalent 'Assert' counterparts. Using one assertion API improves consistency and discoverability.</target>
+        <target state="translated">Los métodos "CollectionAssert" tienen equivalentes 'Assert'. El uso de una API de aserción mejora la coherencia y la detectabilidad.</target>
         <note>{Locked="CollectionAssert"}{Locked="'Assert'"}{Locked="API"}</note>
       </trans-unit>
       <trans-unit id="CollectionAssertToAssertMessageFormat">
@@ -339,6 +339,36 @@ The type declaring these methods should also respect the following rules:
         <source>Use 'Assert' instead of 'CollectionAssert'</source>
         <target state="translated">Usar "Assert" en lugar de "CollectionAssert"</target>
         <note>{Locked="CollectionAssert"}{Locked="Assert"}</note>
+      </trans-unit>
+      <trans-unit id="CombinatorialDataShouldBeValidDescription">
+        <source>Combinatorial test parameters need an unambiguous value provider or a supported inferred type, and built-in providers require valid configuration.</source>
+        <target state="translated">Los parámetros de prueba combinatoria necesitan un proveedor de valores inequívocos o un tipo deducido admitido, y los proveedores integrados requieren una configuración válida.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_InvalidRandom">
+        <source>CombinatorialRandomData requires a positive Count and ordered bounds containing at least Count values</source>
+        <target state="translated">CombinatorialRandomData requiere un Count positivo y límites ordenados que contengan al menos valores Count</target>
+        <note>{Locked="CombinatorialRandomData"}{Locked="Count"}</note>
+      </trans-unit>
+      <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_InvalidRange">
+        <source>CombinatorialRange arguments must define a valid non-empty range</source>
+        <target state="translated">Los argumentos CombinatorialRange deben definir un intervalo no vacío válido</target>
+        <note>{Locked="CombinatorialRange"}</note>
+      </trans-unit>
+      <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_MultipleProviders">
+        <source>Parameter '{0}' has multiple combinatorial value providers</source>
+        <target state="translated">El parámetro ''{0}'' tiene varios proveedores de valores combinatorios.</target>
+        <note>{0} is the parameter name.</note>
+      </trans-unit>
+      <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_UnsupportedType">
+        <source>Cannot infer combinatorial values for parameter '{0}' of type '{1}'</source>
+        <target state="translated">No se pueden inferir valores combinatorios para el parámetro '{0}' de tipo '{1}'</target>
+        <note>{0} is the parameter name. {1} is the parameter type.</note>
+      </trans-unit>
+      <trans-unit id="CombinatorialDataShouldBeValidTitle">
+        <source>Combinatorial test data should be valid</source>
+        <target state="translated">Los datos de pruebas combinatorias deben ser válidos</target>
+        <note />
       </trans-unit>
       <trans-unit id="ConflictingDataRowDisplayNamesDescription">
         <source>Specify either 'DisplayName' for a full test case name or 'ArgumentsDisplayName' for an argument label that retains the method display name, but not both. Remove the ignored 'ArgumentsDisplayName' to preserve the current name, or remove 'DisplayName' to use the argument label.</source>
@@ -763,21 +793,21 @@ The type declaring these methods should also respect the following rules:
 -The class should be 'public'
 -The class should be marked with '[TestClass]' (or a derived attribute)
 -the class should not be generic.</source>
-        <target state="new">Methods marked with '[GlobalTestInitialize]' or '[GlobalTestCleanup]' should follow the following layout to be valid:
--it can't be declared on a generic class
--it should be 'public'
--it should be 'static'
--it should not be 'async void'
--it should not be a special method (finalizer, operator...).
--it should not be generic
--it should take one parameter of type 'TestContext'
--return type should be 'void', 'Task' or 'ValueTask'
+        <target state="translated">Los métodos marcados con "[GlobalTestInitialize]" o "[GlobalTestCleanup]" deben seguir el siguiente diseño para ser válidos:
+-no se puede declarar en una class genérica
+- debería ser "public" 
+- debería estar "static"
+-no debe ser "async void"
+-no debe ser un método especial (finalizador, operador...).
+-no debe ser genérico
+-debe tomar un parámetro de tipo "TestContext"
+- El tipo de valor devuelto debe ser "void", "Task" o "ValueTask"
 
-The type declaring these methods should also respect the following rules:
--The type should be a class
--The class should be 'public'
--The class should be marked with '[TestClass]' (or a derived attribute)
--the class should not be generic.</target>
+El tipo que declara estos métodos también debe respetar las reglas siguientes:
+-El tipo debe ser una class
+-La class debe ser "public"
+-La class debe marcarse con "[TestClass]" (o un atributo derivado)
+-la class no debe ser genérica.</target>
         <note>{Locked="[GlobalTestInitialize]"}{Locked="[GlobalTestCleanup]"}{Locked="[TestClass]"}{Locked="TestContext"}{Locked="ValueTask"}{Locked="Task"}{Locked="public"}{Locked="static"}{Locked="void"}{Locked="async void"}{Locked="async"}{Locked="class"}</note>
       </trans-unit>
       <trans-unit id="GlobalTestFixtureShouldBeValidMessageFormat">
@@ -860,10 +890,20 @@ The type declaring these methods should also respect the following rules:
         <target state="translated">Al comprobar las excepciones del código asincrónico, use los métodos de asynchronous async en lugar de bloquear la operación asynchronous con GetAwaiter().GetResult().</target>
         <note>{Locked="GetAwaiter().GetResult()"}</note>
       </trans-unit>
+      <trans-unit id="PreferAsyncAssertionDescription_WithAsyncVoid">
+        <source>When verifying exceptions from asynchronous code, use the async assertion methods instead of passing an async void delegate or blocking the asynchronous operation with GetAwaiter().GetResult().</source>
+        <target state="translated">Al comprobar las excepciones del código asincrónico, use los métodos de aserción asincrónica en lugar de pasar un delegado async void o bloquear la operación asincrónica con GetAwaiter().GetResult().</target>
+        <note>{Locked="GetAwaiter().GetResult()"}{Locked="async void"}</note>
+      </trans-unit>
       <trans-unit id="PreferAsyncAssertionMessageFormat">
         <source>Use 'Assert.{0}' instead of blocking an async call in 'Assert.{1}'</source>
         <target state="translated">Use "Assert{0}" en lugar de bloquear una llamada async en "Assert{1}"</target>
         <note>{0} is the async assert method name. {1} is the blocking assert method name. {Locked="Assert"}{Locked="async"}</note>
+      </trans-unit>
+      <trans-unit id="PreferAsyncAssertionMessageFormat_AsyncVoid">
+        <source>Use 'Assert.{0}' instead of passing an async void delegate to 'Assert.{1}'</source>
+        <target state="translated">Use "Assert.{0}" en lugar de pasar un delegado async void a "Assert.{1}"</target>
+        <note>{0} is the async assert method name. {1} is the synchronous assert method name. {Locked="Assert"}{Locked="async void"}</note>
       </trans-unit>
       <trans-unit id="PreferAsyncAssertionTitle">
         <source>Prefer async assertion methods</source>
@@ -877,7 +917,7 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="PreferConstantForResourceLockMessageFormat">
         <source>The '[ResourceLock]' resource key '{0}' is a bare string literal; reference a shared constant (such as a 'WellKnownResources' member or your own 'const') so that typos do not silently produce a different, unshared key</source>
-        <target state="new">The '[ResourceLock]' resource key '{0}' is a bare string literal; reference a shared constant (such as a 'WellKnownResources' member or your own 'const') so that typos do not silently produce a different, unshared key</target>
+        <target state="translated">La clave de recurso "[ResourceLock]" "{0}" es un literal de cadena sin sistema operativo; haga referencia a una constante compartida (como un miembro "WellKnownResources" o su propio 'const') para que los errores tipográficos no generen de forma silenciosa una clave diferente y sin compartir</target>
         <note>{0} is the resource key value. {Locked="[ResourceLock]"}{Locked="WellKnownResources"}{Locked="'const'"}</note>
       </trans-unit>
       <trans-unit id="PreferConstantForResourceLockTitle">
@@ -892,7 +932,7 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="PreferDisposeOverTestCleanupDescription">
         <source>'Dispose' and 'DisposeAsync' follow standard .NET lifetime patterns, making test cleanup consistent with production code. This opt-in style rule is mutually exclusive with MSTEST0022.</source>
-        <target state="new">'Dispose' and 'DisposeAsync' follow standard .NET lifetime patterns, making test cleanup consistent with production code. This opt-in style rule is mutually exclusive with MSTEST0022.</target>
+        <target state="translated">'Dispose' y "DisposeAsync" siguen patrones de duración estándar de .NET, lo que hace que la limpieza de pruebas sea coherente con el código de producción. Esta regla de estilo de participación se excluye mutuamente con MSTEST0022.</target>
         <note>{Locked="DisposeAsync"}{Locked="'Dispose'"}{Locked=".NET"}{Locked="MSTEST0022"}</note>
       </trans-unit>
       <trans-unit id="PreferTestCleanupOverDisposeDescription">
@@ -1057,7 +1097,7 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="StringAssertToAssertDescription">
         <source>'StringAssert' methods have equivalent 'Assert' counterparts. Using one assertion API improves consistency and discoverability.</source>
-        <target state="new">'StringAssert' methods have equivalent 'Assert' counterparts. Using one assertion API improves consistency and discoverability.</target>
+        <target state="translated">Los métodos "StringAssert" tienen equivalentes 'Assert'. El uso de una API de aserción mejora la coherencia y la detectabilidad.</target>
         <note>{Locked="StringAssert"}{Locked="'Assert'"}{Locked="API"}</note>
       </trans-unit>
       <trans-unit id="StringAssertToAssertMessageFormat">
@@ -1069,6 +1109,31 @@ The type declaring these methods should also respect the following rules:
         <source>Use 'Assert' instead of 'StringAssert'</source>
         <target state="translated">Usar 'Assert' en lugar de 'StringAssert'</target>
         <note>{Locked="StringAssert"}{Locked="Assert"}</note>
+      </trans-unit>
+      <trans-unit id="TestAttributeValuesShouldBeValidDescription">
+        <source>Timeout, retry, and expected-duration attributes require valid values when used by a test or fixture.</source>
+        <target state="translated">Los atributos de tiempo de espera, reintento y duración prevista requieren valores válidos cuando se usan en una prueba o un accesorio.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="TestAttributeValuesShouldBeValidMessageFormat_Backoff">
+        <source>The Retry.BackoffType value is not defined</source>
+        <target state="translated">El valor Retry.BackoffType no está definido</target>
+        <note>{Locked="Retry.BackoffType"}</note>
+      </trans-unit>
+      <trans-unit id="TestAttributeValuesShouldBeValidMessageFormat_Delay">
+        <source>MillisecondsDelayBetweenRetries must be -1 or greater</source>
+        <target state="translated">MillisecondsDelayBetweenRetries debe ser -1 o mayor</target>
+        <note>{Locked="MillisecondsDelayBetweenRetries"}</note>
+      </trans-unit>
+      <trans-unit id="TestAttributeValuesShouldBeValidMessageFormat_Positive">
+        <source>'{0}' requires a positive '{1}' value</source>
+        <target state="translated">''{0}'' requiere un valor positivo ''{1}''</target>
+        <note>{0} is the attribute type name. {1} is the constructor parameter name.</note>
+      </trans-unit>
+      <trans-unit id="TestAttributeValuesShouldBeValidTitle">
+        <source>Test attribute values should be valid</source>
+        <target state="translated">Los valores de atributo de prueba deben ser válidos</target>
+        <note />
       </trans-unit>
       <trans-unit id="TestClassAttributeShouldNotBeAppliedToAbstractClassDescription">
         <source>MSTest ignores '[TestClass]' attributes applied to abstract classes. Test methods declared by an abstract class are discovered through concrete derived test classes, which must declare their own '[TestClass]' attribute.</source>
@@ -1095,10 +1160,26 @@ The type declaring these methods should also respect the following rules:
         <target state="translated">La clase de prueba "{0}" tiene varios constructores public marcados con ActivatorUtilitiesConstructorAttribute. Marque exactamente un constructor.</target>
         <note>{0} is the test class name. {Locked="public"}{Locked="ActivatorUtilitiesConstructorAttribute"}</note>
       </trans-unit>
+      <trans-unit id="TestClassShouldBeValidDescription_WithOpenGeneric">
+        <source>Test classes, classes marked with the '[TestClass]' attribute, should respect the following layout to be considered valid by MSTest:
+- it should be 'public' (or 'internal' if '[assembly: DiscoverInternals]' attribute is set)
+- it should not be 'static' (except if it contains only 'AssemblyInitialize' and/or 'AssemblyCleanup' methods)
+- it should not be an open generic type unless it is abstract.</source>
+        <target state="translated">Las clases de prueba, las clases marcadas con el atributo "[TestClass]", deben respetar el siguiente diseño para que MSTest lo considere válido:
+- debe ser "public" (o "internal" si se establece el atributo "[assembly: DiscoverInternals]")
+- no debe ser "static" (excepto si contiene solo los métodos "AssemblyInitialize" o "AssemblyCleanup")
+: no debe ser un tipo genérico abierto a menos que sea abstracto.</target>
+        <note>{Locked="AssemblyInitialize"}{Locked="AssemblyCleanup"}{Locked="[TestClass]"}{Locked="MSTest"}{Locked="public"}{Locked="internal"}{Locked="static"}</note>
+      </trans-unit>
       <trans-unit id="TestClassShouldBeValidMessageFormat">
         <source>Test class '{0}' should be valid</source>
         <target state="translated">La class de prueba "{0}" debe ser válida</target>
         <note>{0} is the test class name. {Locked="class"}</note>
+      </trans-unit>
+      <trans-unit id="TestClassShouldBeValidMessageFormat_OpenGeneric">
+        <source>Test class '{0}' cannot be an open generic type</source>
+        <target state="translated">La clase de prueba ''{0}'' no puede ser un tipo genérico abierto</target>
+        <note>{0} is the test class name.</note>
       </trans-unit>
       <trans-unit id="TestContextShouldBeValidMessageFormat">
         <source>Property 'TestContext' should be valid</source>
@@ -1180,6 +1261,21 @@ The type declaring these methods should also respect the following rules:
         <target state="translated">La firma del método de prueba '{0}' no es válida</target>
         <note>{0} is the method name.</note>
       </trans-unit>
+      <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenDescription">
+        <source>When a test times out, MSTest signals 'TestContext.CancellationToken'. With cooperative cancellation, MSTest waits for the test to stop; otherwise, the abandoned test keeps running in the background. A test that never observes that token, for example by passing it to cancellable calls or checking it in loops, cannot stop when its timeout expires.</source>
+        <target state="translated">Cuando se agota el tiempo de espera de una prueba, MSTest indica el token 'TestContext.CancellationToken'. Con la cancelación cooperativa, MSTest espera a que la prueba se detenga; de lo contrario, la prueba abandonada sigue ejecutándose en segundo plano. Si una prueba nunca observa ese token, por ejemplo, pasándolo a llamadas cancelables o comprobándolo en bucles, no podrá detenerse cuando se agote el tiempo de espera.</target>
+        <note>{Locked="TestContext.CancellationToken"}</note>
+      </trans-unit>
+      <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenMessageFormat">
+        <source>Test method '{0}' has a timeout but never observes the test cancellation token</source>
+        <target state="translated">El método de prueba '{0}' tiene un tiempo de espera, pero nunca observa el token de cancelación de la prueba</target>
+        <note>{0} is the test method name.</note>
+      </trans-unit>
+      <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenTitle">
+        <source>Tests with a timeout should observe the cancellation token</source>
+        <target state="translated">Las pruebas con un tiempo de espera deben observar el token de cancelación</target>
+        <note />
+      </trans-unit>
       <trans-unit id="UndeclaredProcessGlobalStateMutationDescription">
         <source>Mutating process-global state (such as environment variables or the console redirection) from a test is unsafe once in-assembly parallelization is enabled, because a sibling test running concurrently observes the mutation. Unlike '[ResourceLock]', which fails open when a key is forgotten, this rule flags the mutation at compile time. Declare '[ResourceLock]' with the matching 'WellKnownResources' key to serialize contending tests, or '[DoNotParallelize]' to opt the test out of parallelization.</source>
         <target state="translated">La mutación del estado global del proceso (como las variables de entorno o el redireccionamiento de la consola) de una prueba no es segura una vez habilitada la paralelización en el ensamblado, ya que una prueba del mismo nivel que se ejecuta simultáneamente observa la mutación. A diferencia de "[ResourceLock]", que no se abre cuando se olvida una clave, esta regla marca la mutación en tiempo de compilación. Declare "[ResourceLock]" con la clave "WellKnownResources" coincidente para serializar las pruebas contendientes, o "[DoNotParallelize]" para dejar la prueba fuera de la paralelización.</target>
@@ -1214,6 +1310,11 @@ The type declaring these methods should also respect the following rules:
         <source>MSTest ignores these attributes outside a test context.</source>
         <target state="translated">MSTest omite estos atributos fuera de un contexto de prueba.</target>
         <note>{Locked="MSTest"}</note>
+      </trans-unit>
+      <trans-unit id="UseAttributeOnTestMethodAnalyzerFixtureMessageFormat">
+        <source>[{0}] has no effect on fixture methods; coordinate all affected tests or synchronize the fixture explicitly</source>
+        <target state="translated">[{0}] no tiene ningún efecto en los métodos de accesorio; coordinar todas las pruebas afectadas o sincronizar el accesorio explícitamente</target>
+        <note>{0} is the attribute name without brackets.</note>
       </trans-unit>
       <trans-unit id="UseCIConditionAttributeInsteadOfEnvironmentCheckDescription">
         <source>Test methods that null-check the 'CI' environment variable and then early return or call 'Assert.Inconclusive' should use the '[CICondition]' attribute instead. This attribute recognizes all the continuous integration providers MSTest knows about and parses their values, and it reports the test as skipped rather than passed, which an early return does not.</source>
@@ -1292,21 +1393,21 @@ The type declaring these methods should also respect the following rules:
 -The class should be 'public' or 'internal' (if the test project is using the '[DiscoverInternals]' attribute)
 -The class shouldn't be 'static'
 -If the class is 'sealed', it should be marked with '[TestClass]' (or a derived attribute).</source>
-        <target state="new">Methods marked with '[TestCleanup]' should follow the following layout to be valid:
--it should be 'public'
--it should not be 'abstract'
--it should not be 'async void'
--it should not be 'static'
--it should not be a special method (finalizer, operator...).
--it should not be generic
--it should not take any parameter
--return type should be 'void', 'Task' or 'ValueTask'
+        <target state="translated">Los métodos marcados con "[TestCleanup]" deben seguir el siguiente diseño para ser válidos:
+-debe ser "public" 
+-no debe ser "abstract"
+-no debe ser "async void"
+-no debe ser "static"
+-no debe ser un método especial (finalizador, operador...).
+-no debe ser genérico
+-no debe tomar ningún parámetro
+- El tipo de valor devuelto debe ser "void", "Task" o "ValueTask"
 
-The type declaring these methods should also respect the following rules:
--The type should be a class
--The class should be 'public' or 'internal' (if the test project is using the '[DiscoverInternals]' attribute)
--The class shouldn't be 'static'
--If the class is 'sealed', it should be marked with '[TestClass]' (or a derived attribute).</target>
+El tipo que declara estos métodos también debe respetar las reglas siguientes:
+-El tipo debe ser una class
+-La class debe ser "public" o "internal" (si el proyecto de prueba usa el atributo "[DiscoverInternals]")
+-La class no debe ser "static"
+-Si la class es "sealed", debe marcarse con "[TestClass]" (o un atributo derivado).</target>
         <note>{Locked="[DiscoverInternals]"}{Locked="[TestCleanup]"}{Locked="[TestClass]"}{Locked="ValueTask"}{Locked="Task"}{Locked="public"}{Locked="internal"}{Locked="static"}{Locked="void"}{Locked="async void"}{Locked="abstract"}{Locked="sealed"}{Locked="async"}{Locked="class"}</note>
       </trans-unit>
       <trans-unit id="TestCleanupShouldBeValidMessageFormat">
@@ -1324,10 +1425,10 @@ The type declaring these methods should also respect the following rules:
 - it should be 'public' regardless of whether '[assembly: DiscoverInternals]' attribute is set or not.
 - it should not be 'static'
 - it should have a setter.</source>
-        <target state="new">'TestContext' should be a non-static property assigned in constructor or set by MSTest. To be set by MSTest, it should follow the layout:
-- it should be 'public' regardless of whether '[assembly: DiscoverInternals]' attribute is set or not.
-- it should not be 'static'
-- it should have a setter.</target>
+        <target state="translated">"TestContext" debe ser una propiedad non-static asignada en el constructor o establecida por MSTest. Para que MSTest lo establezca, debe seguir el diseño:
+- debe ser "public" independientemente de si el atributo "[assembly: DiscoverInternals]" está establecido o no.
+- no debe ser "static"
+- debe tener un establecedor.</target>
         <note>{Locked="TestContext"}{Locked="MSTest"}{Locked="public"}{Locked="static"}</note>
       </trans-unit>
       <trans-unit id="TestContextShouldBeValidTitle">
@@ -1351,21 +1452,21 @@ The type declaring these methods should also respect the following rules:
 -The class should be 'public' or 'internal' (if the test project is using the '[DiscoverInternals]' attribute)
 -The class shouldn't be 'static'
 -If the class is 'sealed', it should be marked with '[TestClass]' (or a derived attribute).</source>
-        <target state="new">Methods marked with '[TestInitialize]' should follow the following layout to be valid:
--it should be 'public'
--it should not be 'abstract'
--it should not be 'async void'
--it should not be 'static'
--it should not be a special method (finalizer, operator...).
--it should not be generic
--it should not take any parameter
--return type should be 'void', 'Task' or 'ValueTask'
+        <target state="translated">Los métodos marcados con "[TestInitialize]" deben seguir el siguiente diseño para ser válidos:
+-debe ser "public" 
+-no debe ser "abstract"
+-no debe ser "async void"
+-no debe ser "static"
+-no debe ser un método especial (finalizador, operador...).
+-no debe ser genérico
+-no debe tomar ningún parámetro
+- El tipo de valor devuelto debe ser "void", "Task" o "ValueTask"
 
-The type declaring these methods should also respect the following rules:
--The type should be a class
--The class should be 'public' or 'internal' (if the test project is using the '[DiscoverInternals]' attribute)
--The class shouldn't be 'static'
--If the class is 'sealed', it should be marked with '[TestClass]' (or a derived attribute).</target>
+El tipo que declara estos métodos también debe respetar las reglas siguientes:
+-El tipo debe ser una class
+-La class debe ser "public" o "internal" (si el proyecto de prueba usa el atributo "[DiscoverInternals]")
+-La class no debe ser "static"
+-Si la class es "sealed", debe marcarse con "[TestClass]" (o un atributo derivado).</target>
         <note>{Locked="[DiscoverInternals]"}{Locked="[TestInitialize]"}{Locked="[TestClass]"}{Locked="ValueTask"}{Locked="Task"}{Locked="public"}{Locked="internal"}{Locked="static"}{Locked="void"}{Locked="async void"}{Locked="abstract"}{Locked="sealed"}{Locked="async"}{Locked="class"}</note>
       </trans-unit>
       <trans-unit id="TestInitializeShouldBeValidMessageFormat">

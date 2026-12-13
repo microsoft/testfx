@@ -669,6 +669,51 @@
         <target state="translated">Argumentos de linha de comando inválidos:</target>
         <note />
       </trans-unit>
+      <trans-unit id="InvalidShardCountOptionArgument">
+        <source>The '--shard-count' option requires a positive decimal Int32 value.</source>
+        <target state="translated">A opção "--shard-count" requer um valor decimal Int32 positivo.</target>
+        <note>{Locked="--shard-count"}{Locked="Int32"}</note>
+      </trans-unit>
+      <trans-unit id="InvocationLifetimeCleanupFailedErrorMessage">
+        <source>Invocation lifetime handler '{0}' failed after the tests ran: {1}</source>
+        <target state="translated">O manipulador de tempo de vida de invocação "{0}" falhou após a execução dos testes: {1}</target>
+        <note>{0} is the handler UID. {1} is the exception message.</note>
+      </trans-unit>
+      <trans-unit id="InvocationLifetimeCleanupNotRequestedErrorMessage">
+        <source>dotnet test did not request the invocation lifetime cleanup. The handlers were cleaned up with the result of this test module.</source>
+        <target state="translated">O dotnet test não solicitou a limpeza do tempo de vida da invocação. Os manipuladores foram limpos com o resultado deste módulo de teste.</target>
+        <note>{Locked="dotnet test"}</note>
+      </trans-unit>
+      <trans-unit id="InvocationLifetimeCoordinationFailedErrorMessage">
+        <source>Coordinating the invocation lifetime handlers with dotnet test failed: {0}</source>
+        <target state="translated">Falha ao coordenar os manipuladores do ciclo de vida da invocação com o dotnet test: {0}</target>
+        <note>{0} is the exception message. {Locked="dotnet test"}</note>
+      </trans-unit>
+      <trans-unit id="InvocationLifetimeHandlerNotCoordinatedWarningMessage">
+        <source>Invocation lifetime handler '{0}' is not coordinated by dotnet test for this invocation and runs for this test module.</source>
+        <target state="translated">O manipulador de tempo de vida de invocação "{0}" não é coordenado pelo dotnet test para essa invocação e é executado para este módulo de teste.</target>
+        <note>{0} is the handler UID. {Locked="dotnet test"}</note>
+      </trans-unit>
+      <trans-unit id="InvocationLifetimeInvalidEnvironmentVariableName">
+        <source>The environment variable name '{0}' is invalid. A name cannot be blank, cannot contain '=' or a null character, and cannot start with the reserved prefix '{1}'.</source>
+        <target state="translated">O nome da variável de ambiente '{0}' é inválido. Um nome não pode ficar em branco, não pode conter '=' ou um caractere nulo e não pode começar com o prefixo reservado '{1}'.</target>
+        <note>{0} is the environment variable name. {1} is the reserved prefix.</note>
+      </trans-unit>
+      <trans-unit id="InvocationLifetimeServerRequestCleanupFailedErrorMessage">
+        <source>Invocation lifetime cleanup failed for the server request; see the server output for details.</source>
+        <target state="translated">Falha na limpeza do tempo de vida de invocação para a solicitação do servidor; Consulte a saída do servidor para obter detalhes.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="InvocationLifetimeServerRequestSetupFailedErrorMessage">
+        <source>Invocation lifetime setup failed for the server request; see the server output for details.</source>
+        <target state="translated">Falha na configuração do tempo de vida da invocação para a solicitação do servidor; Consulte a saída do servidor para obter detalhes.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="InvocationLifetimeSetupFailedErrorMessage">
+        <source>Invocation lifetime handler '{0}' failed before the tests ran, so no test ran: {1}</source>
+        <target state="translated">O manipulador de tempo de vida de invocação '{0}' falhou antes da execução dos testes, portanto, nenhum teste foi executado: {1}</target>
+        <note>{0} is the handler UID. {1} is the exception message.</note>
+      </trans-unit>
       <trans-unit id="JsonCommandLineOptionDefaultMustHaveValueErrorMessage">
         <source>The entry '{0}' under section '{1}' in the testconfig.json file ('{2}') must provide a non-null scalar value or a non-empty array of scalar values.</source>
         <target state="translated">A entrada '{0}' da seção '{1}' no arquivo testconfig.json ('{2}') deve fornecer um valor escalar não nulo ou uma matriz não vazia de valores escalares.</target>
@@ -885,8 +930,8 @@ Se não for especificado, o arquivo será gerado dentro do diretório 'TestResul
       <trans-unit id="PlatformCommandLineDiagnosticVerbosityOptionDescription">
         <source>Define the level of the verbosity for the --diagnostic.
 The available values are 'Trace', 'Debug', 'Information', 'Warning', 'Error', and 'Critical'.</source>
-        <target state="new">Define the level of the verbosity for the --diagnostic.
-The available values are 'Trace', 'Debug', 'Information', 'Warning', 'Error', and 'Critical'.</target>
+        <target state="translated">Defina o nível de detalhamento para o --diagnostic.
+Os valores disponíveis são 'Trace', 'Debug', 'Information', 'Warning', 'Error', e 'Critical'.</target>
         <note>{Locked="--diagnostic"}{Locked="Trace"}{Locked="Debug"}{Locked="Information"}{Locked="Warning"}{Locked="Error"}{Locked="Critical"}</note>
       </trans-unit>
       <trans-unit id="PlatformCommandLineDiscoverTestsInvalidArgument">
@@ -1007,9 +1052,9 @@ Opcionalmente, aceita 'text' (a saída legível por humanos padrão) ou 'json' p
         <source>Do not report a non-successful exit value for the specified exit codes.
 For example, '--ignore-exit-code 8;9' ignores exit codes 8 and 9 and returns 0 in those cases.
 For more information about exit codes, see https://learn.microsoft.com/dotnet/core/testing/microsoft-testing-platform-troubleshooting#exit-codes.</source>
-        <target state="new">Do not report a non-successful exit value for the specified exit codes.
-For example, '--ignore-exit-code 8;9' ignores exit codes 8 and 9 and returns 0 in those cases.
-For more information about exit codes, see https://learn.microsoft.com/dotnet/core/testing/microsoft-testing-platform-troubleshooting#exit-codes.</target>
+        <target state="translated">Não relate um valor de saída não bem-sucedido para os códigos de saída especificados.
+Por exemplo, '--ignore-exit-code 8;9' ignora os códigos de saída 8 e 9 e retorna 0 nesses casos.
+Para obter mais informações sobre os códigos de saída, veja https://learn.microsoft.com/dotnet/core/testing/microsoft-testing-platform-troubleshooting#exit-codes.</target>
         <note>{Locked="--ignore-exit-code 8;9"} {Locked="https://learn.microsoft.com/dotnet/core/testing/microsoft-testing-platform-troubleshooting#exit-codes"}</note>
       </trans-unit>
       <trans-unit id="PlatformCommandLineInfoOptionDescription">
@@ -1197,6 +1242,26 @@ Os valores válidos são ‘allow-skipped’ (o padrão), que conta os testes ig
         <target state="translated">Instâncias do tipo "ITestFramework" não devem ser registradas por meio do provedor de serviços, mas por meio de "ITestApplicationBuilder.RegisterTestFramework"</target>
         <note>{Locked="ITestFramework"}{Locked="ITestApplicationBuilder.RegisterTestFramework"}</note>
       </trans-unit>
+      <trans-unit id="ShardCountAndPartitionAreExclusive">
+        <source>The '--shard-count' and '--partition' options cannot be used together.</source>
+        <target state="translated">As opções "--shard-count" e "--partition" não podem ser usadas juntas.</target>
+        <note>{Locked="--shard-count"}{Locked="--partition"}</note>
+      </trans-unit>
+      <trans-unit id="ShardCountOptionDescription">
+        <source>Split the tests into the specified number of shards and run each shard in a separate local process, keeping test classes and dependencies together.</source>
+        <target state="translated">Divida os testes no número especificado de fragmentos e execute cada fragmento em um processo local separado, mantendo as classes de teste e as dependências juntas.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="ShardCountUnsupportedMode">
+        <source>The '--shard-count' option requires .NET 10 or later and local process execution without hot reload, a custom test-host launcher, JSON-RPC server mode, WebAssembly, iOS, or tvOS.</source>
+        <target state="translated">A opção "--shard-count" requer o .NET 10 ou posterior e a execução do processo local sem recarga dinâmica, um inicializador de host de teste personalizado, modo de servidor JSON-RPC, WebAssembly, iOS ou tvOS.</target>
+        <note>{Locked="--shard-count"}{Locked="JSON-RPC"}{Locked="WebAssembly"}</note>
+      </trans-unit>
+      <trans-unit id="ShardOutputDrainTimedOut">
+        <source>Timed out while draining shard output.</source>
+        <target state="new">Timed out while draining shard output.</target>
+        <note />
+      </trans-unit>
       <trans-unit id="ShutdownProgressStillWaitingPrefix">
         <source>Still waiting for: </source>
         <target state="translated">Ainda aguardando: </target>
@@ -1249,12 +1314,12 @@ Microsoft Testing Platform collects usage data in order to help us improve your 
 You can opt-out of telemetry by setting the TESTINGPLATFORM_TELEMETRY_OPTOUT or DOTNET_CLI_TELEMETRY_OPTOUT environment variable to '1' or 'true' using your favorite shell.
 
 Read more about Microsoft Testing Platform telemetry: https://aka.ms/testingplatform/telemetry</source>
-        <target state="new">Telemetry
+        <target state="translated">Telemetria
 ---------
-Microsoft Testing Platform collects usage data in order to help us improve your experience. The data is collected by Microsoft and are not shared with anyone.
-You can opt-out of telemetry by setting the TESTINGPLATFORM_TELEMETRY_OPTOUT or DOTNET_CLI_TELEMETRY_OPTOUT environment variable to '1' or 'true' using your favorite shell.
+A Plataforma de Testes da Microsoft coleta dados de uso para nos ajudar a melhorar sua experiência. Os dados são coletados pela Microsoft e não são compartilhados com ninguém.
+Você pode cancelar a telemetria definindo a variável de ambiente TESTINGPLATFORM_TELEMETRY_OPTOUT ou DOTNET_CLI_TELEMETRY_OPTOUT como “1” ou “true” usando seu shell favorito.
 
-Read more about Microsoft Testing Platform telemetry: https://aka.ms/testingplatform/telemetry</target>
+Leia mais sobre a telemetria da Plataforma de Testes da Microsoft: https://aka.ms/testingplatform/telemetry</target>
         <note>{Locked="TESTINGPLATFORM_TELEMETRY_OPTOUT"}{Locked="DOTNET_CLI_TELEMETRY_OPTOUT"}{Locked="1"}{Locked="true"}{Locked="https://aka.ms/testingplatform/telemetry"}</note>
       </trans-unit>
       <trans-unit id="TelemetryProviderAlreadySetErrorMessage">
@@ -1354,8 +1419,13 @@ Read more about Microsoft Testing Platform telemetry: https://aka.ms/testingplat
       </trans-unit>
       <trans-unit id="TestHostControllersManagerDoesNotSupportDataConsumersErrorMessage">
         <source>Test host controllers manager of type '{0}' does not support controller data consumer registration. Implement 'ITestHostControllerDataConsumerManager' on the manager type to support it.</source>
-        <target state="new">Test host controllers manager of type '{0}' does not support controller data consumer registration. Implement 'ITestHostControllerDataConsumerManager' on the manager type to support it.</target>
+        <target state="translated">O gerenciador de controladores de host de teste do tipo '{0}' não oferece suporte ao registro de consumidor de dados do controlador. Implemente 'ITestHostControllerDataConsumerManager' no tipo de gerenciador para dar suporte a ele.</target>
         <note>{0} is the concrete manager type name. {Locked="ITestHostControllerDataConsumerManager"}</note>
+      </trans-unit>
+      <trans-unit id="TestHostExecutionOrchestratorChainIsInvalidErrorMessage">
+        <source>The internal test host orchestrator chain value is invalid.</source>
+        <target state="translated">O valor da cadeia interna de orquestradores de host de teste é inválido.</target>
+        <note />
       </trans-unit>
       <trans-unit id="TestHostExecutionOrchestratorMiddlewareFabricatedSuccessErrorMessage">
         <source>Middleware '{0}' short-circuited the test host execution orchestrator pipeline (it did not invoke 'next') but returned the success exit code. Short-circuiting middleware must return an explicit non-success exit code so skipped execution cannot be reported as if tests actually ran and passed.</source>
@@ -1386,6 +1456,26 @@ Read more about Microsoft Testing Platform telemetry: https://aka.ms/testingplat
         <source>Middleware '{0}' returned successfully after the downstream execution it started with 'next' actually faulted. The failure was not observed or propagated by the middleware, so it cannot be allowed to look like success.</source>
         <target state="translated">O middleware ''{0}'' retornou com sucesso depois que a execução downstream iniciada com ''next'' falhou. A falha não foi detectada nem propagada pelo middleware, portanto, não pode ser tratada como se tivesse ocorrido um sucesso.</target>
         <note>{0} is the middleware's Uid. {Locked="next"}</note>
+      </trans-unit>
+      <trans-unit id="TestHostExecutionOrchestratorRepetitionAndRecoveryUnsupportedOnDotnetTestPipeErrorMessage">
+        <source>Test host orchestrators '{0}' cannot compose the 'Repetition' and 'Recovery' stages under the 'dotnettestcli' named-pipe protocol because a retry in one repeated iteration can make the next iteration report a lower attempt number to the SDK.</source>
+        <target state="translated">Os orquestradores do host de teste '{0}' não podem compor os estágios de 'Repetição' e 'Recuperação' no protocolo de pipe nomeado 'dotnettestcli' porque uma repetição em uma iteração repetida pode fazer com que o próximo relatório de iteração tenha um número menor de tentativas para o SDK.</target>
+        <note>{0} is the list of orchestrator Uids. {Locked="dotnettestcli"}</note>
+      </trans-unit>
+      <trans-unit id="TestHostExecutionOrchestratorStageIsInvalidErrorMessage">
+        <source>Test host orchestrator '{0}' declares an unsupported stage value '{1}'.</source>
+        <target state="translated">O orquestrador de host de teste '{0}' declara um valor de estágio sem suporte: '{1}'.</target>
+        <note>{0} is an orchestrator Uid. {1} is an invalid TestHostExecutionOrchestratorStage value.</note>
+      </trans-unit>
+      <trans-unit id="TestHostExecutionOrchestratorsMustBeComposableErrorMessage">
+        <source>Test host orchestrator(s) '{0}' cannot be composed. When multiple orchestrators are enabled, each must implement 'IComposableTestHostExecutionOrchestrator'.</source>
+        <target state="translated">Os orquestradores de host de teste '{0}' não podem ser compostos. Quando vários orquestradores estão habilitados, cada um deve implementar 'IComposableTestHostExecutionOrchestrator'.</target>
+        <note>{0} is the list of orchestrator Uids. {Locked="IComposableTestHostExecutionOrchestrator"}</note>
+      </trans-unit>
+      <trans-unit id="TestHostExecutionOrchestratorsMustUseDistinctStagesErrorMessage">
+        <source>Multiple test host orchestrators use the same stage '{0}': '{1}'. Only one orchestrator per stage can be composed.</source>
+        <target state="translated">Vários orquestradores de host de teste usam o mesmo estágio '{0}': '{1}'. Apenas um orquestrador por estágio pode ser composto.</target>
+        <note>{0} is a TestHostExecutionOrchestratorStage value. {1} is the list of orchestrator Uids.</note>
       </trans-unit>
       <trans-unit id="TestHostOrchestratorManagerDoesNotSupportMiddlewareErrorMessage">
         <source>Test host orchestrator manager of type '{0}' does not support 'ITestHostExecutionOrchestratorMiddleware' registration. Implement 'ITestHostExecutionOrchestratorMiddlewareManager' on the manager type to support it.</source>

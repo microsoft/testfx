@@ -67,30 +67,23 @@ internal sealed partial class TestMethodRunner
             {
                 int rowIndex = 0;
                 var outerContext = (TestContextImplementation)_testContext.Context;
+                TestMethodInfo testMethodInfo = _testMethodInfo;
 
                 foreach (object dataRow in dataRows)
                 {
-                    // Create a fresh TestContextImplementation per row for the same structural
-                    // reason as in TryExecuteFoldedDataDrivenTestsAsync — each row should
-                    // start with no accumulated per-test state.
-                    TestContextImplementation iterationContext = outerContext.CloneForDataDrivenIteration();
-                    try
+                    int currentRowIndex = rowIndex++;
+                    TestMethodInfo? nextTestMethodInfo = await ExecuteDataDrivenIterationAsync(
+                        outerContext,
+                        testMethodInfo,
+                        results,
+                        (iterationContext, iterationTestMethodInfo) => ExecuteTestWithDataRowAsync(iterationContext, dataRow, currentRowIndex, iterationTestMethodInfo),
+                        resetArgumentsAfterResponsiveIteration: false).ConfigureAwait(false);
+                    if (nextTestMethodInfo is null)
                     {
-                        TestResult[] testResults = await ExecuteTestWithDataRowAsync(iterationContext, dataRow, rowIndex++).ConfigureAwait(false);
-                        FinalizeIterationAssertionFailureDiagnostics(iterationContext, outerContext, testResults);
-
-                        // Sync the clone's outcome with the final (post-cleanup) result before it is
-                        // disposed, so a row that passes its body but fails [TestCleanup]/Dispose is
-                        // not treated as passing by per-test resources keyed off the outcome (e.g.
-                        // TestTempDirectory retention). See TryExecuteFoldedDataDrivenTestsAsync.
-                        iterationContext.SetOutcome(GetAggregateOutcome(testResults));
-
-                        results.AddRange(testResults);
+                        break;
                     }
-                    finally
-                    {
-                        iterationContext.Dispose();
-                    }
+
+                    testMethodInfo = nextTestMethodInfo;
                 }
             }
             finally
@@ -111,8 +104,15 @@ internal sealed partial class TestMethodRunner
         }
     }
 
-    private async Task<TestResult[]> ExecuteTestWithDataSourceAsync(ITestContext executionContext, UTF.ITestDataSource? testDataSource, object?[]? data, bool actualDataAlreadyHandledDuringDiscovery)
+    private async Task<TestResult[]> ExecuteTestWithDataSourceAsync(
+        ITestContext executionContext,
+        UTF.ITestDataSource? testDataSource,
+        object?[]? data,
+        bool actualDataAlreadyHandledDuringDiscovery,
+        TestMethodInfo? testMethodInfo = null)
     {
+        testMethodInfo ??= _testMethodInfo;
+
         string? displayName = StringEx.IsNullOrWhiteSpace(_test.DisplayName)
             ? _test.Name
             : _test.DisplayName;
@@ -164,13 +164,13 @@ internal sealed partial class TestMethodRunner
         }
 
         var stopwatch = Stopwatch.StartNew();
-        _testMethodInfo.SetArguments(data);
+        testMethodInfo.SetArguments(data);
         executionContext.SetTestData(data);
         executionContext.SetDisplayName(displayName);
 
         TestResult[] testResults = ignoreFromTestDataRow is not null
             ? [TestResult.CreateIgnoredResult(ignoreFromTestDataRow)]
-            : await ExecuteTestAsync(executionContext, _testMethodInfo).ConfigureAwait(false);
+            : await ExecuteTestAsync(executionContext, testMethodInfo).ConfigureAwait(false);
 
         stopwatch.Stop();
 

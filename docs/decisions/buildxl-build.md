@@ -1,5 +1,189 @@
 # BuildXL build: research and decisions
 
+## 2026-12-10: restore compatible snapshots across SDK changes
+
+### Problem and contract
+
+`global.json` is part of the BuildXL Cache@2 key. Before this change, it was
+also part of the only restore-key prefix. When the pinned SDK changes, neither
+the exact key nor the restore prefix can select the preceding `main` snapshot,
+so PR builds run cold until a successful `main` build saves a snapshot under
+the new SDK hash. The action cache is an optimization, not the correctness
+boundary: BuildXL still computes and checks each process pip's fingerprints
+against the restored store.
+
+### Research and experiment
+
+On 2026-12-09, dependency PR #12793 changed `global.json` and merged at
+12:56 UTC. The prior batched `main` run (1716303) used source commit
+`4ee92dc0`, queued at 11:52 and finished at 14:26 UTC. The first subsequent
+`main` run (1716624) queued at 14:26; its BuildXL job started at 14:38 and its
+Debug cache snapshot was saved at 14:56 UTC. Six sampled Debug PR builds
+(1716501, 1716545, 1716552, 1716601, 1716628, and 1716633) ran during the
+interval and had no cache snapshot to restore. The resolved key included the
+new `global.json` hash. This shows the key boundary makes the PRs cold while
+the new snapshot is not yet available; it does not prove that the older
+snapshot would have produced a particular hit count.
+
+The dependency update changed the SDK, so those zero-hit PR builds should not
+be treated as evidence that an ordinary `Directory.Packages.props` edit makes
+all actions miss. Separately, PR #12807 changed only the central Hosting
+package version and restored a snapshot but reported 0/226 Debug action hits.
+That is a distinct hypothesis, not addressed by this key change; the package
+change may invalidate the whole workload through its real project inputs.
+
+### Alternatives and decision
+
+- Keeping `global.json` in the restore prefix preserves the current cold-start
+  behavior.
+- Disabling batching at the root pipeline would affect every main-branch push
+  and increase concurrent pipeline demand.
+- Instead, keep `global.json` in each immutable exact snapshot key, after the
+  stable OS, configuration, BuildXL driver, and BuildXL configuration
+  fingerprint. Try a trusted-main restore prefix that stops before
+  `global.json`; this allows a snapshot from another SDK revision only when the
+  BuildXL configuration fingerprint matches. Keep the old exact-SDK restore
+  prefix second so existing snapshots from the previous key layout can still
+  be restored during migration. BuildXL remains responsible for rejecting
+  action fingerprints that changed. Build IDs and attempts still make exact
+  snapshots immutable. PR cache saves remain isolated and discarded.
+
+Reconsider this choice if the hosted run shows a restored cross-SDK snapshot
+cannot be read by the pinned BuildXL engine, fails to improve compatible
+action hits, or introduces cache correctness concerns.
+
+### Validation
+
+Before the pipeline edit, the existing focused contract test passed against the
+old key. After strengthening it to require the SDK hash in the exact key but
+not the first restore prefix, plus a legacy prefix for snapshots from the
+previous key layout, the same test failed against the old YAML at the key
+segment order assertion. The test also failed when the new restore prefix was
+present but the legacy prefix was absent. It passed with both prefixes.
+
+`python .github\scripts\test_buildxl_pipeline.py BuildXLPipelineTests.test_action_cache_uses_qualified_immutable_key_and_compatible_restore_prefix BuildXLPipelineTests.test_action_cache_restores_only_actions_between_checkout_and_native_build BuildXLPipelineTests.test_action_cache_hit_never_skips_native_build BuildXLPipelineTests.test_pull_requests_save_under_a_prefix_no_restore_key_matches BuildXLPipelineTests.test_pull_request_cache_snapshot_is_discarded_last -v`
+passed all five selected tests. YAML parsing separately confirmed the exact
+key retains `global.json` and the restore prefix excludes it while retaining
+the BuildXL configuration hash.
+
+The full `python .github\scripts\test_buildxl_pipeline.py -v` run exited 1:
+54 tests run, six failed subcases in the existing
+`test_pack_overrides_track_the_product_targets_they_replace` test, and one
+test skipped because the repository-local .NET SDK was not restored. The six
+pack-override failures are unrelated to the three changed files and were
+previously observed on the base as well. The focused cache tests all passed.
+Local YAML tests prove the configured key shape; they do not prove Azure
+Cache@2 restore selection or CI hit rates. A hosted cross-SDK restore and
+comparison of resulting hit counts remain necessary to validate the pilot's
+effectiveness.
+
+## 2026-12-01: measure cache reuse and stop saving unused PR snapshots
+
+### Measured cache reuse
+
+All figures come from `BuildXL.stats` in the published `buildxl-<Configuration>-Attempt*`
+artifacts of pipeline definition 209 (dnceng-public). Process-pip hit rates:
+
+- main, scheduled and batched CI combined: 50.5%. Scheduled builds rebuild the same SHA
+  as the preceding CI build, which inflates this figure.
+- main, batched CI only: 25.8% (932/3616).
+- pull requests: 3.4%.
+
+Without hits, BuildXL is still faster. Over 30 builds (60 legs), a cold BuildXL build took
+828.7 s against 968.2 s for MSBuild. That is a 15.8% paired saving, or 8.8% once
+Cache@2 restore/save is included. The MSBuild reference also packs, so the comparison
+is indicative, not equal-work.
+
+Notes on the version:
+
+- The commit SHA appears only in `SourceRevisionId` and the SourceLink PDB data, not in
+  `InformationalVersion` or the package version (`5.0.0-dev`).
+- A SHA change alone does not cause misses: build 1703187 had 219 hits out of 226 process
+  pips.
+
+### Why pull requests miss
+
+A PR restores main's latest snapshot through `restoreKeys`. Its own save goes to the PR
+merge scope, which restore logs (for example build 1702498) never searched; only the
+source-branch and `main` scopes were queried.
+
+Main's snapshot lags behind its merges because the CI trigger is batched. Latency from
+merge to snapshot was 21 min minimum, 129 min median and 173 min maximum. Keeping
+batching was an accepted tradeoff: unbatching multiplies the agent cost and does not fix
+PRs whose merge base sits beyond the snapshot.
+
+Misses then cascade from root changes:
+
+- In build 1701122, OneLoc `PlatformResources.*.xlf` updates invalidated 3 Microsoft.Testing.Platform
+  pips. That cascaded to 187 pips. Found with `bxlanalyzer /m:FingerprintText`.
+- Changes to `eng\Versions.props` or other core inputs invalidate nearly everything.
+
+### Changes
+
+- `eng\buildxl.ps1` passes `/cacheMiss+` and records
+  `CacheMissAnalysis = LocalFingerprintStore`. The FingerprintStore under
+  `artifacts\buildxl\cache\EngineCache` is persisted by Cache@2, so the run compares against
+  the restored snapshot. Per-pip reasons are written to `logs\BuildXL.CacheMiss.log` in the
+  existing build artifact.
+- A new always-run step, "Summarize BuildXL cache reuse", reads `BuildXL.stats` and
+  writes `logs\cache-summary.json` and `logs\cache-summary.md` (also uploaded to the build
+  summary). They hold hits, misses, hit rate, weak/strong misses, frontier misses (misses
+  whose dependencies all hit, i.e. root causes), time to first pip, engine time, and the
+  Cache@2 restore outcome. If the engine did not produce statistics, the step writes
+  nothing and succeeds. On the Release leg of build 1703448, it reported 0 of 226 hits,
+  with 11 frontier misses behind the 226 weak-fingerprint misses.
+- The BuildXL task removes `BuildXL.stats` before invoking the driver. Azure retries the
+  whole task, so a retry that fails during NuGet restore must not publish counters left
+  by an earlier engine attempt.
+- Pull requests save under the `buildxl-pr-discard-v1` prefix, which no `restoreKeys`
+  entry matches. A final PR-only step replaces the cache directory with a marker file.
+  Cache@2 has no option to skip the save, so this avoids uploading roughly 5.4 GB per leg
+  (about 100 s) for a snapshot that is never restored. PRs still restore main's snapshot.
+- Changing `eng\buildxl.ps1` changes the Cache@2 key hash, so each configuration runs one
+  cold build after merge.
+
+Open question: Microsoft Learn documents the PR merge scope as readable, but the restore
+logs show otherwise. If PR-to-PR reuse becomes observable, revisit the discard step.
+
+### Test-value evidence
+
+On base `e562c30d1d0a18adb9c6a747ab6e216a74ecc82d`, the new tests were run with only
+`eng\buildxl.ps1` and `eng\pipelines\jobs\buildxl.yml` restored to that revision. The
+command was `python .github\scripts\test_buildxl_pipeline.py -v`. All six new tests and
+the rewritten cache-key test failed or errored, because the step, prefix and
+`/cacheMiss+` argument were missing. With the change applied, they pass.
+
+Six subtests of `test_pack_overrides_track_the_product_targets_they_replace` fail
+identically on the base and with the change. They predate this change and are unrelated.
+
+### 2026-12-02: prevent stale statistics after a task retry
+
+The BuildXL task permits one retry. If the first driver invocation writes `BuildXL.stats`
+and fails, then the retry fails during restore before starting the engine, the always-run
+summary step would otherwise publish the first attempt's counters. The task now deletes
+the stats file before each driver invocation.
+
+`test_native_build_retry_does_not_publish_statistics_from_previous_attempt` simulates an
+engine failure that writes counters, followed by a pre-engine restore failure. On the
+fixed worktree, `python .github\scripts\test_buildxl_pipeline.py BuildXLPipelineTests.test_native_build_retry_does_not_publish_statistics_from_previous_attempt -v`
+exited 0 (1 selected, 1 passed): the summary step wrote no JSON/Markdown and uploaded no
+summary. Python 3.12.10 and PowerShell 7.7.0 were used.
+
+For the red check, an isolated minimal checkout retained the same test and removed only
+the task's stats-cleanup block. Its pipeline YAML SHA-256 was
+`d809880079ebe7db5352f5408d96e7a80a5b17499ce03aad8ffdcc7ec9b1a191`. The same test exited
+1 (1 selected, 1 failed) at the assertion that no prior-attempt summary JSON is published;
+the output showed the stale 36/226 hit count and the `task.uploadsummary` command.
+
+The PR cache-discard step runs only when preceding steps succeeded. Cache@2 skips saving
+failed or cancelled jobs, so cleanup is unnecessary on those paths; on a successful job,
+cleanup remains blocking so a failed discard cannot be followed by a large snapshot save.
+`test_pull_request_cache_snapshot_is_discarded_last` and
+`test_buildxl_failures_are_blocking_without_benchmark_or_msbuild_fallback` both passed
+with this condition. In an isolated checkout, changing only the condition back to
+`always()` made the first test fail at its condition assertion. This verifies the pipeline
+contract, not the hosted Azure Cache@2 behavior for failed or cancelled jobs.
+
 ## 2026-11-19: run the BuildXL unit suites on all agent cores
 
 The CI step (renamed from "Run Bazel-matched unit tests with BuildXL outputs"
@@ -1171,7 +1355,8 @@ No BuildXL remote backend or custom cache credentials are configured.
 `Cache@2` separately persists `artifacts/buildxl/cache` with Azure's native
 branch/pipeline isolation. Keys bind the OS, configuration, SDK/toolchain files,
 and driver/resolver imports; a build/attempt suffix creates a new immutable
-snapshot while a compatible prefix restores the latest prior one.
+snapshot while a compatible prefix restores the latest prior one. Pull requests
+save under a non-restorable prefix with an emptied directory (see 2026-12-01).
 `NUGET_PACKAGES` is the stable checkout-local `.packages` path, so build IDs
 do not salt tracked package paths. A clean checkout prevents leftover local
 state from bypassing the pipeline cache's authorization scope. Cache restoration

@@ -1,6 +1,7 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Microsoft.Testing.Platform.Configurations;
 using Microsoft.Testing.Platform.Extensions;
 using Microsoft.Testing.Platform.Extensions.OutputDevice;
 using Microsoft.Testing.Platform.Extensions.TestHost;
@@ -52,7 +53,7 @@ internal abstract partial class SimplifiedConsoleOutputDeviceBase : IPlatformOut
         IConsole console,
         ITestApplicationModuleInfo testApplicationModuleInfo, IAsyncMonitor asyncMonitor,
         IRuntimeFeature runtimeFeature, IEnvironment environment, IPlatformInformation platformInformation,
-        IStopPoliciesService policiesService)
+        IStopPoliciesService policiesService, IConfiguration? configuration)
         : this(
             console,
             testApplicationModuleInfo,
@@ -61,8 +62,7 @@ internal abstract partial class SimplifiedConsoleOutputDeviceBase : IPlatformOut
             environment,
             platformInformation,
             policiesService,
-            ProgressReportingConfiguration.GetThreshold(
-                environment, ProgressReportingConfiguration.MTP_PROGRESS_SLOW_TEST_SECONDS, defaultSeconds: 60),
+            ProgressReportingConfiguration.GetSlowTestThreshold(environment, configuration),
             SystemStopwatch.StartNew,
             TimeSpan.FromSeconds(1))
     {

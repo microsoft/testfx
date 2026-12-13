@@ -2,6 +2,41 @@
 <xliff xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="1.2" xsi:schemaLocation="urn:oasis:names:tc:xliff:document:1.2 xliff-core-1.2-transitional.xsd">
   <file datatype="xml" source-language="en" target-language="zh-Hans" original="../ExtensionResources.resx">
     <body>
+      <trans-unit id="AgentTrxToolDescription">
+        <source>Creates an indexed diagnostic view of one TRX report.</source>
+        <target state="translated">为单个 TRX 报告创建索引诊断视图。</target>
+        <note>Do not localize format name {Locked="TRX"}.</note>
+      </trans-unit>
+      <trans-unit id="AgentTrxToolDisplayName">
+        <source>TRX agent index tool</source>
+        <target state="translated">TRX 智能体索引工具</target>
+        <note>Do not localize format name {Locked="TRX"}.</note>
+      </trans-unit>
+      <trans-unit id="AgentTrxToolInputDescription">
+        <source>The input TRX report path.</source>
+        <target state="translated">TRX 报告输入路径。</target>
+        <note>Do not localize format name {Locked="TRX"}.</note>
+      </trans-unit>
+      <trans-unit id="AgentTrxToolInvalidInput">
+        <source>'--input-trx' expects an existing TRX file path.</source>
+        <target state="translated">'--input-trx' 需要现有的 TRX 文件路径。</target>
+        <note>Do not localize option name {Locked="--input-trx"} or format name {Locked="TRX"}.</note>
+      </trans-unit>
+      <trans-unit id="AgentTrxToolInvalidOutput">
+        <source>'--output-jsonl' expects a new JSONL file path.</source>
+        <target state="translated">'--output-jsonl' 需要新的 JSONL 文件路径。</target>
+        <note>Do not localize option name {Locked="--output-jsonl"} or format name {Locked="JSONL"}.</note>
+      </trans-unit>
+      <trans-unit id="AgentTrxToolOutputDescription">
+        <source>The new JSONL output file path.</source>
+        <target state="translated">新的 JSONL 输出文件路径。</target>
+        <note>Do not localize format name {Locked="JSONL"}.</note>
+      </trans-unit>
+      <trans-unit id="AgentTrxToolProjectionFailed">
+        <source>Could not create the TRX agent index: {0}</source>
+        <target state="translated">无法创建 TRX 智能体索引: {0}</target>
+        <note>Do not localize format name {Locked="TRX"}. {0} is the underlying error message.</note>
+      </trans-unit>
       <trans-unit id="InvalidTestApplicationBuilderType">
         <source>TRX report generation and merge tools require a test application builder that supports artifact post-processing</source>
         <target state="translated">TRX 报告生成和合并工具需要支持工件后处理的测试应用程序生成器</target>
@@ -54,7 +89,7 @@
       </trans-unit>
       <trans-unit id="TrxFileExistsAndWillBeOverwritten">
         <source>Warning: Trx file '{0}' already exists and will be overwritten.</source>
-        <target state="new">Warning: Trx file '{0}' already exists and will be overwritten.</target>
+        <target state="translated">警告: Trx 文件“{0}”已存在，将被覆盖。</target>
         <note>{0} is the {Locked="Trx"} report file path.</note>
       </trans-unit>
       <trans-unit id="TrxInvalidTestResultConflictingTestDefinitionName">

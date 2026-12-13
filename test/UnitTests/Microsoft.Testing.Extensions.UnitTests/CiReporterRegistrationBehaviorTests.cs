@@ -15,6 +15,7 @@ using Microsoft.Testing.Platform.Extensions.Messages;
 using Microsoft.Testing.Platform.Extensions.TestHost;
 using Microsoft.Testing.Platform.Extensions.TestHostControllers;
 using Microsoft.Testing.Platform.OutputDevice;
+using Microsoft.Testing.Platform.Requests;
 using Microsoft.Testing.Platform.TestHost;
 using Microsoft.Testing.Platform.TestHostControllers;
 using Microsoft.Testing.Platform.TestHostOrchestrator;
@@ -29,16 +30,28 @@ namespace Microsoft.Testing.Extensions.UnitTests;
 public sealed class CiReporterRegistrationBehaviorTests
 {
     [TestMethod]
-    [DataRow(false, false, DisplayName = "AzureDevOps_DirectRegistration")]
-    [DataRow(true, true, DisplayName = "AzureDevOps_HookAndArtifactRegistration")]
-    public async Task AzureDevOps_RegisteredFactoriesShareRolesAndProduceOwnedOutput(bool hook, bool artifacts)
+    [DataRow(false, false, false, DisplayName = "AzureDevOps_DirectRegistration")]
+    [DataRow(true, true, false, DisplayName = "AzureDevOps_HookAndArtifactRegistration")]
+    [DataRow(false, false, true, DisplayName = "AzureDevOps_TestPlanDirectRegistration")]
+    [DataRow(true, true, true, DisplayName = "AzureDevOps_TestPlanHookAndArtifactRegistration")]
+    public async Task AzureDevOps_RegisteredFactoriesShareRolesAndProduceOwnedOutput(bool hook, bool artifacts, bool testPlan)
     {
         using var fixture = new CiReporterFixture();
         fixture.EnableAzureDevOps();
         string path = Path.Combine(fixture.Root, "summary.md");
         fixture.Options[AzureDevOpsCommandLineOptions.AzureDevOpsSummary] = [path];
+        fixture.Options[AzureDevOpsCommandLineOptions.AzureDevOpsUploadArtifacts] = [AzureDevOpsCommandLineOptions.AzureDevOpsUploadArtifactsModeAll];
+        fixture.Options[AzureDevOpsCommandLineOptions.AzureDevOpsSlowTestHistory] = ["30"];
+        fixture.Options[AzureDevOpsCommandLineOptions.AzureDevOpsGroups] = [AzureDevOpsCommandLineOptions.OptionOn];
+        fixture.Options[AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestResultsOptionName] = [];
+        if (testPlan)
+        {
+            fixture.Options[AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestPlanOptionName] = ["42"];
+            fixture.Options[AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestConfigurationOptionName] = ["7"];
+        }
+
         fixture.Options[PlatformCommandLineProvider.CoverageThresholdLineOptionKey] = ["90"];
-        var registration = new Registration(artifacts);
+        var registration = new Registration(artifacts, useRealHost: true);
         if (hook)
         {
             AzureDevOpsReport.TestingPlatformBuilderHook.AddExtensions(registration.Builder.Object, ["unused hook argument"]);
@@ -48,21 +61,42 @@ public sealed class CiReporterRegistrationBehaviorTests
             registration.Builder.Object.AddAzureDevOpsProvider();
         }
 
-        IDataConsumer[] consumers = registration.Consumers(fixture.Services);
-        ITestSessionLifetimeHandler[] sessions = registration.Sessions(fixture.Services);
+        List<ICompositeExtensionFactory> built = [];
+        IDataConsumer[] consumers = [
+            .. (await registration.RealHost.BuildDataConsumersAsync(fixture.Services, built))
+                .Select(value => (IDataConsumer)value.Consumer),
+        ];
+        ITestSessionLifetimeHandler[] sessions = [
+            .. (await registration.RealHost.BuildTestSessionLifetimeHandleAsync(fixture.Services, built))
+                .Select(value => (ITestSessionLifetimeHandler)value.TestSessionLifetimeHandler),
+        ];
+        string publisherUid = testPlan ? nameof(AzureDevOpsTestPlanPublisher) : nameof(AzureDevOpsTestResultsPublisher);
         Assert.AreSequenceEqual(
-            ["AzureDevOpsReporter", "AzureDevOpsArtifactUploader", "AzureDevOpsSummaryReporter", "AzureDevOpsSlowTestReporter", "AzureDevOpsTestResultsPublisher", "AzureDevOpsLogGroupReporter"],
+            ["AzureDevOpsReporter", "AzureDevOpsArtifactUploader", "AzureDevOpsSummaryReporter", "AzureDevOpsSlowTestReporter", publisherUid, "AzureDevOpsLogGroupReporter"],
             consumers.Select(consumer => consumer.Uid));
         Assert.AreSequenceEqual(
-            ["AzureDevOpsHistoryService", "AzureDevOpsArtifactUploader", "AzureDevOpsSummaryReporter", "AzureDevOpsSlowTestReporter", "AzureDevOpsTestResultsPublisher", "AzureDevOpsLogGroupReporter"],
+            ["AzureDevOpsHistoryService", "AzureDevOpsArtifactUploader", "AzureDevOpsSummaryReporter", "AzureDevOpsSlowTestReporter", publisherUid, "AzureDevOpsLogGroupReporter"],
             sessions.Select(session => session.Uid));
         foreach (IDataConsumer consumer in consumers.Skip(1))
         {
             Assert.AreSame<IExtension>(consumer, sessions.Single(session => session.Uid == consumer.Uid));
         }
 
+#pragma warning disable TPEXP // Test execution filter providers are experimental.
+        ITestExecutionFilterProvider[] filters = await registration.RealHost.BuildTestExecutionFilterProvidersAsync(fixture.Services);
+        if (testPlan)
+        {
+            Assert.IsInstanceOfType<AzureDevOpsTestPlanFilterProvider>(Assert.ContainsSingle(filters));
+        }
+        else
+        {
+            Assert.IsEmpty(filters);
+        }
+#pragma warning restore TPEXP
+
         // The plain history factory is shared too, not recreated for a second factory invocation.
-        Assert.AreSame(sessions[0], registration.Sessions(fixture.Services)[0]);
+        Assert.AreSame(sessions[0], (await registration.RealHost.BuildTestSessionLifetimeHandleAsync(fixture.Services, built))
+            .Single(value => value.TestSessionLifetimeHandler.Uid == sessions[0].Uid).TestSessionLifetimeHandler);
         await consumers[0].ConsumeAsync(null!, CiReporterFixture.Update("Tests.Registered", new FailedTestNodeStateProperty("registered failure")), CancellationToken.None);
         AzureDevOpsSummaryReporter summary = Assert.IsInstanceOfType<AzureDevOpsSummaryReporter>(consumers[2]);
         await summary.OnTestSessionStartingAsync(new CiReporterFixture.Session());
@@ -77,8 +111,11 @@ public sealed class CiReporterRegistrationBehaviorTests
         Func<IServiceProvider, Platform.Extensions.TestHostOrchestrator.ITestHostOrchestratorApplicationLifetime> orchestratorFactory = Assert.IsInstanceOfType<Func<IServiceProvider, Microsoft.Testing.Platform.Extensions.TestHostOrchestrator.ITestHostOrchestratorApplicationLifetime>>(
             Assert.ContainsSingle(registration.Orchestrator.Invocations).Arguments[0]);
         AzureDevOpsTestRunOrchestratorLifetime orchestrator = Assert.IsInstanceOfType<AzureDevOpsTestRunOrchestratorLifetime>(orchestratorFactory(fixture.Services));
-        Assert.IsFalse(await orchestrator.IsEnabledAsync());
+        Assert.AreEqual(!testPlan, await orchestrator.IsEnabledAsync());
         Assert.IsNull(orchestrator.RunId);
+        fixture.Options.Remove(AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestResultsOptionName);
+        Assert.IsFalse(await orchestrator.IsEnabledAsync());
+        fixture.Options[AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestResultsOptionName] = [];
         ICommandLineOptionsProvider provider = registration.CommandLineProvider();
         Assert.Contains("report-azdo", provider.GetCommandLineOptions().Select(option => option.Name));
         Assert.Contains("publish-azdo-test-results", provider.GetCommandLineOptions().Select(option => option.Name));
@@ -92,7 +129,7 @@ public sealed class CiReporterRegistrationBehaviorTests
         }
 
         Assert.ContainsSingle((await registration.Controllers.BuildAsync(fixture.Services)).RunCompletionHandlers);
-        foreach (IDisposable consumer in consumers.OfType<IDisposable>())
+        foreach (IDisposable consumer in built.Select(factory => factory.GetInstance()).OfType<IDisposable>())
         {
             consumer.Dispose();
         }
@@ -190,14 +227,14 @@ public sealed class CiReporterRegistrationBehaviorTests
 
     private sealed class Registration
     {
-        public Registration(bool artifacts)
+        public Registration(bool artifacts, bool useRealHost = false)
         {
             if (artifacts)
             {
                 Builder.As<IArtifactPostProcessingApplicationBuilder>().SetupGet(value => value.ArtifactPostProcessing).Returns(Artifacts.Object);
             }
 
-            Builder.SetupGet(value => value.TestHost).Returns(Host.Object);
+            Builder.SetupGet(value => value.TestHost).Returns(useRealHost ? RealHost : Host.Object);
             Builder.SetupGet(value => value.TestHostControllers).Returns(Controllers);
             Builder.SetupGet(value => value.TestHostOrchestrator).Returns(Orchestrator.Object);
             Builder.SetupGet(value => value.CommandLine).Returns(CommandLine.Object);
@@ -210,6 +247,8 @@ public sealed class CiReporterRegistrationBehaviorTests
         public Mock<ITestApplicationBuilder> Builder { get; } = new();
 
         public Mock<ITestHostManager> Host { get; } = new();
+
+        public TestHostManager RealHost { get; } = new();
 
         public TestHostControllersManager Controllers { get; } = new();
 

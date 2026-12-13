@@ -15,6 +15,7 @@ internal static class PlatformConfigurationConstants
     public const string PlatformTestHostWorkingDirectory = "platformOptions:testHostWorkingDirectory";
     public const string PlatformExitProcessOnUnhandledException = "platformOptions:exitProcessOnUnhandledException";
     public const string PlatformTelemetryIsDevelopmentRepository = "platformOptions:telemetry:isDevelopmentRepository";
+    public const string PlatformSlowTestThresholdSeconds = "platformOptions:slowTestThresholdSeconds";
     public const string PlatformConfigSuffixFileName = ".testconfig.json";
 
     /// <summary>

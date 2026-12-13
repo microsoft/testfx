@@ -39,18 +39,12 @@ internal sealed partial class AzureDevOpsSummaryReporter
             {
                 switch (enumerator.Current)
                 {
-                    case TimingProperty t: timing = GetSingleOrDefaultValue(timing, t); break;
+                    case TimingProperty t: timing = SinglePropertyHelper.GetSingleOrDefaultValue(timing, t); break;
                     case SerializableKeyValuePairStringProperty kv when kv.Key == MSTestDependencyPropertyKey:
                         (encodedDependencies ??= []).Add(kv.Value);
                         break;
                 }
             }
-
-            static TProperty GetSingleOrDefaultValue<TProperty>(TProperty? existingProperty, TProperty property)
-                where TProperty : class, IProperty
-                => existingProperty is not null
-                    ? throw new InvalidOperationException($"Found multiple properties of type '{typeof(TProperty)}'.")
-                    : property;
 
             string fullyQualifiedName = TestNodeIdentity.GetTestName(update.TestNode);
             TimeSpan duration = timing?.GlobalTiming.Duration ?? TimeSpan.Zero;

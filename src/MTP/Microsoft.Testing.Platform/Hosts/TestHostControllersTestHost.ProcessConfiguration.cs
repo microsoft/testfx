@@ -74,6 +74,11 @@ internal sealed partial class TestHostControllersTestHost
                 : ServiceProvider.GetConfiguration().GetCurrentWorkingDirectory(),
         };
 
+        if (outputDevice.OriginalOutputDevice is TerminalOutputDevice { CanRelayProgramStatusProgress: true })
+        {
+            processStartInfo.EnvironmentVariables[$"{EnvironmentVariableConstants.TESTINGPLATFORM_TESTHOSTCONTROLLER_PROGRESSRELAY}_{currentPid}"] = "1";
+        }
+
         // Out-of-process coverage becomes available only after the child has exited. Its controller
         // owns the gate, so the child must not fail for the measurements it cannot receive.
         bool ownsCoverage = _testHostsInformation.LifetimeHandlers.OfType<IDataProducer>()
@@ -189,6 +194,12 @@ internal sealed partial class TestHostControllersTestHost
         }
 
         TestHostCooperativeShutdownTimeout = GetTestHostCooperativeShutdownTimeout(environmentVariables);
+
+        if (OrchestratorChain is not null)
+        {
+            // The controller is a relay, not another stage. Its test host must skip the same consumed orchestrators.
+            processStartInfo.EnvironmentVariables[EnvironmentVariableConstants.TESTINGPLATFORM_TESTHOSTORCHESTRATORCHAIN] = OrchestratorChain;
+        }
 
         if (ownsCoverage)
         {

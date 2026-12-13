@@ -127,6 +127,17 @@ internal partial class TestExecutionManager
             ? sourceSettingsProvider.GetSettings(source)
             : new TestAssemblySettings();
 
+#if !WINDOWS_UWP
+        if (sourceSettingsProvider is not null)
+        {
+            MSTestTelemetryDataCollector.Current?.TrackAssemblyParallelization(
+                parallelizePresent: sourceSettings.Workers != -1,
+                sourceSettings.Workers,
+                sourceSettings.Scope,
+                hasDoNotParallelize: !sourceSettings.CanParallelizeAssembly);
+        }
+#endif
+
         int parallelWorkers = sourceSettings.Workers;
         ExecutionScope parallelScope = sourceSettings.Scope;
         UnitTestElement[] testsToRun = [.. tests.Where(t => MatchTestFilter(filter, t, source))];
@@ -143,6 +154,12 @@ internal partial class TestExecutionManager
 
         // Ensures that the cancellation token gets through AppDomain boundary.
         _testRunCancellationToken?.Register(static state => ((UnitTestRunner)state!).Cancel(), testRunner);
+
+        // Do the work in the execution domain before any test-start notification.
+        if (testsToRun.Length > 0 && MSTestSettings.CurrentSettings.PreloadReferencedAssemblies)
+        {
+            testRunner.PreloadAssemblies(source, usesAppDomains ? new RemotingMessageLogger(adapterMessageLogger) : adapterMessageLogger);
+        }
 
         if (MSTestSettings.CurrentSettings.ParallelizationWorkers.HasValue)
         {

@@ -99,16 +99,10 @@ internal sealed partial class AzureDevOpsTestResultsPublisher
                         AzureDevOpsAttachmentTypes.GeneralAttachment,
                         comment: fileArtifact.Description ?? fileArtifact.DisplayName));
                     break;
-                case StandardOutputProperty so: stdout = GetSingleOrDefaultValue(stdout, so); break;
-                case StandardErrorProperty se: stderr = GetSingleOrDefaultValue(stderr, se); break;
+                case StandardOutputProperty so: stdout = SinglePropertyHelper.GetSingleOrDefaultValue(stdout, so); break;
+                case StandardErrorProperty se: stderr = SinglePropertyHelper.GetSingleOrDefaultValue(stderr, se); break;
             }
         }
-
-        static TProperty GetSingleOrDefaultValue<TProperty>(TProperty? existingProperty, TProperty property)
-            where TProperty : class, IProperty
-            => existingProperty is not null
-                ? throw new InvalidOperationException($"Found multiple properties of type '{typeof(TProperty)}'.")
-                : property;
 
         if (stdout is not null && !RoslynString.IsNullOrEmpty(stdout.StandardOutput))
         {

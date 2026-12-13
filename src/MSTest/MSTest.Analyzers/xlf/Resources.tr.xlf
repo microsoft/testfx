@@ -19,22 +19,22 @@ The type declaring these methods should also respect the following rules:
 -The class shouldn't be 'static'
 -The class should be marked with '[TestClass]' (or a derived attribute)
 -the class should not be generic.</source>
-        <target state="new">Methods marked with '[AssemblyCleanup]' should follow the following layout to be valid:
--it can't be declared on a generic class
--it should be 'public'
--it should be 'static'
--it should not be 'async void'
--it should not be a special method (finalizer, operator...).
--it should not be generic
--it should either not take any parameter, or take a single parameter of type 'TestContext'
--return type should be 'void', 'Task' or 'ValueTask'
+        <target state="translated">'[AssemblyCleanup]' ile işaretlenen metotların geçerli olması için aşağıdaki düzeni takip etmesi gerekir:
+-genel bir class'ta tanımlanamaz
+-'public' olmalıdır
+-'static' olmalıdır
+-'async void' olmamalıdır
+-özel bir metot (sonlandırıcı, işleç...) olmamalıdır.
+-genel olmamalıdır
+-ya hiç parametre almamalı ya da 'TestContext' türünde tek bir parametre almalıdır
+-dönüş türü 'void', 'Task' veya 'ValueTask' olmalıdır
 
-The type declaring these methods should also respect the following rules:
--The type should be a class
--The class should be 'public' or 'internal' (if the test project is using the '[DiscoverInternals]' attribute)
--The class shouldn't be 'static'
--The class should be marked with '[TestClass]' (or a derived attribute)
--the class should not be generic.</target>
+Bu metotları bildiren türün ayrıca aşağıdaki kurallara uyması gerekir:
+-Tür bir class olmalıdır
+-class 'public' veya 'internal' olmalıdır (test projesi '[DiscoverInternals]' özniteliğini kullanıyorsa)
+-class 'static' olmamalıdır
+-class '[TestClass]' (veya türetilmiş bir öznitelik) ile işaretlenmelidir
+-class genel olmamalıdır.</target>
         <note>{Locked="[DiscoverInternals]"}{Locked="[AssemblyCleanup]"}{Locked="[TestClass]"}{Locked="TestContext"}{Locked="ValueTask"}{Locked="Task"}{Locked="public"}{Locked="internal"}{Locked="static"}{Locked="void"}{Locked="async void"}{Locked="async"}{Locked="class"}</note>
       </trans-unit>
       <trans-unit id="AssemblyCleanupShouldBeValidMessageFormat">
@@ -79,22 +79,22 @@ The type declaring these methods should also respect the following rules:
 -The class shouldn't be 'static'
 -The class should be marked with '[TestClass]' (or a derived attribute)
 -the class should not be generic.</source>
-        <target state="new">Methods marked with '[AssemblyInitialize]' should follow the following layout to be valid:
--it can't be declared on a generic class
--it should be 'public'
--it should be 'static'
--it should not be 'async void'
--it should not be a special method (finalizer, operator...).
--it should not be generic
--it should take one parameter of type 'TestContext'
--return type should be 'void', 'Task' or 'ValueTask'
+        <target state="translated">'[AssemblyInitialize]' ile işaretlenen metotların geçerli olması için aşağıdaki düzeni izlemesi gerekir:
+-genel bir class'ta tanımlanamaz
+-'public' olmalıdır
+-'static' olmalıdır
+-'async void' olmamalıdır
+-özel bir metot (sonlandırıcı, işleç...) olmamalıdır.
+-genel olmamalıdır
+-'TestContext' türünden bir parametre almalıdır
+-dönüş türü 'void', 'Task' veya 'ValueTask' olmalıdır
 
-The type declaring these methods should also respect the following rules:
--The type should be a class
--The class should be 'public' or 'internal' (if the test project is using the '[DiscoverInternals]' attribute)
--The class shouldn't be 'static'
--The class should be marked with '[TestClass]' (or a derived attribute)
--the class should not be generic.</target>
+Bu metotları bildiren türün ayrıca aşağıdaki kurallara uyması gerekir:
+-Tür bir class olmalıdır
+-class 'public' veya 'internal' olmalıdır (test projesi '[DiscoverInternals]' özniteliğini kullanıyorsa)
+-class 'static' olmamalıdır
+-class '[TestClass]' (veya türetilmiş bir öznitelik) ile işaretlenmelidir
+-class genel olmamalıdır.</target>
         <note>{Locked="[AssemblyInitialize]"}{Locked="[DiscoverInternals]"}{Locked="[TestClass]"}{Locked="TestContext"}{Locked="ValueTask"}{Locked="Task"}{Locked="public"}{Locked="internal"}{Locked="static"}{Locked="void"}{Locked="async void"}{Locked="async"}{Locked="class"}</note>
       </trans-unit>
       <trans-unit id="AssemblyInitializeShouldBeValidMessageFormat">
@@ -246,24 +246,24 @@ The type declaring these methods should also respect the following rules:
 -The class shouldn't be 'static'
 -If the class is 'sealed', it should be marked with '[TestClass]' (or a derived attribute)
 -the class should not be generic.</source>
-        <target state="new">Methods marked with '[ClassCleanup]' should follow the following layout to be valid:
--it can't be declared on a generic class without the 'InheritanceBehavior' mode is set
--it should be 'public'
--it should be 'static'
--it should not be 'async void'
--it should not be a special method (finalizer, operator...).
--it should not be generic
--it should either not take any parameter, or take a single parameter of type 'TestContext'
--return type should be 'void', 'Task' or 'ValueTask'
--'InheritanceBehavior.BeforeEachDerivedClass' attribute parameter should be specified if the class is 'abstract'
--'InheritanceBehavior.BeforeEachDerivedClass' attribute parameter should not be specified if the class is 'sealed'
+        <target state="translated">'[ClassCleanup]' ile işaretlenen metotların geçerli olması için aşağıdaki düzeni takip etmesi gereklidir:
+-'InheritanceBehavior' modu ayarlanmadan genel bir class'ta tanımlanamaz
+-'public' olmalıdır
+-'static' olmalıdır
+-'async void' olmamalıdır
+-özel bir metot (sonlandırıcı, işleç...) olmamalıdır.
+-genel olmamalıdır
+-ya hiç parametre almamalı ya da 'TestContext' türünde tek bir parametre almalıdır
+-dönüş türü 'void', 'Task' veya 'ValueTask' olmalıdır
+-class 'abstract' ise 'InheritanceBehavior.BeforeEachDerivedClass' öznitelik parametresi belirtilmelidir
+-'InheritanceBehavior.BeforeEachDerivedClass' öznitelik parametresi, class 'sealed' ise belirtilmemelidir
 
-The type declaring these methods should also respect the following rules:
--The type should be a class
--The class should be 'public' or 'internal' (if the test project is using the '[DiscoverInternals]' attribute)
--The class shouldn't be 'static'
--If the class is 'sealed', it should be marked with '[TestClass]' (or a derived attribute)
--the class should not be generic.</target>
+Bu metotları bildiren türün ayrıca aşağıdaki kurallara uyması gerekir:
+-Tür bir class olmalıdır
+-class 'public' veya 'internal' olmalıdır (test projesi '[DiscoverInternals]' özniteliğini kullanıyorsa)
+-class 'static' olmamalıdır
+-class 'sealed' ise '[TestClass]' (veya türetilmiş bir öznitelik) ile işaretlenmelidir
+-class genel olmamalıdır.</target>
         <note>{Locked="InheritanceBehavior.BeforeEachDerivedClass"}{Locked="[DiscoverInternals]"}{Locked="[ClassCleanup]"}{Locked="[TestClass]"}{Locked="TestContext"}{Locked="ValueTask"}{Locked="Task"}{Locked="public"}{Locked="internal"}{Locked="static"}{Locked="void"}{Locked="async void"}{Locked="abstract"}{Locked="sealed"}{Locked="async"}{Locked="class"}</note>
       </trans-unit>
       <trans-unit id="ClassCleanupShouldBeValidMessageFormat">
@@ -295,24 +295,24 @@ The type declaring these methods should also respect the following rules:
 -The class shouldn't be 'static'
 -If the class is 'sealed', it should be marked with '[TestClass]' (or a derived attribute)
 -the class should not be generic.</source>
-        <target state="new">Methods marked with '[ClassInitialize]' should follow the following layout to be valid:
--it can't be declared on a generic class without the 'InheritanceBehavior' mode is set
--it should be 'public'
--it should be 'static'
--it should not be 'async void'
--it should not be a special method (finalizer, operator...).
--it should not be generic
--it should take one parameter of type 'TestContext'
--return type should be 'void', 'Task' or 'ValueTask'
--'InheritanceBehavior.BeforeEachDerivedClass' attribute parameter should be specified if the class is 'abstract'
--'InheritanceBehavior.BeforeEachDerivedClass' attribute parameter should not be specified if the class is 'sealed'
+        <target state="translated">'[ClassInitialize]' ile işaretlenen metotların geçerli olması için aşağıdaki düzeni takip etmesi gereklidir:
+-'InheritanceBehavior' modu ayarlanmadan genel bir class'ta tanımlanamaz
+-'public' olmalıdır
+-'static' olmalıdır
+-'async void' olmamalıdır
+-özel bir metot (sonlandırıcı, işleç...) olmamalıdır.
+-genel olmamalıdır
+-'TestContext' türünden bir parametre almalıdır
+-dönüş türü 'void', 'Task' veya 'ValueTask' olmalıdır
+-class 'abstract' ise 'InheritanceBehavior.BeforeEachDerivedClass' öznitelik parametresi belirtilmelidir
+-'InheritanceBehavior.BeforeEachDerivedClass' öznitelik parametresi, class 'sealed' ise belirtilmemelidir
 
-The type declaring these methods should also respect the following rules:
--The type should be a class
--The class should be 'public' or 'internal' (if the test project is using the '[DiscoverInternals]' attribute)
--The class shouldn't be 'static'
--If the class is 'sealed', it should be marked with '[TestClass]' (or a derived attribute)
--the class should not be generic.</target>
+Bu metotları bildiren türün ayrıca aşağıdaki kurallara uyması gerekir:
+-Tür bir class olmalıdır
+-class 'public' veya 'internal' olmalıdır (test projesi '[DiscoverInternals]' özniteliğini kullanıyorsa)
+-class 'static' olmamalıdır
+-class 'sealed' ise '[TestClass]' (veya türetilmiş bir öznitelik) ile işaretlenmelidir
+-class genel olmamalıdır.</target>
         <note>{Locked="InheritanceBehavior.BeforeEachDerivedClass"}{Locked="[DiscoverInternals]"}{Locked="[ClassInitialize]"}{Locked="[TestClass]"}{Locked="TestContext"}{Locked="ValueTask"}{Locked="Task"}{Locked="public"}{Locked="internal"}{Locked="static"}{Locked="void"}{Locked="async void"}{Locked="abstract"}{Locked="sealed"}{Locked="async"}{Locked="class"}</note>
       </trans-unit>
       <trans-unit id="ClassInitializeShouldBeValidMessageFormat">
@@ -339,6 +339,36 @@ The type declaring these methods should also respect the following rules:
         <source>Use 'Assert' instead of 'CollectionAssert'</source>
         <target state="translated">'CollectionAssert' yerine 'Assert' kullanın</target>
         <note>{Locked="CollectionAssert"}{Locked="Assert"}</note>
+      </trans-unit>
+      <trans-unit id="CombinatorialDataShouldBeValidDescription">
+        <source>Combinatorial test parameters need an unambiguous value provider or a supported inferred type, and built-in providers require valid configuration.</source>
+        <target state="translated">Kombinatoryal test parametreleri, belirsizliğe yer vermeyen bir değer sağlayıcı veya desteklenen bir çıkarım türü gerektirir. Yerleşik sağlayıcılar için de geçerli yapılandırma gerekir.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_InvalidRandom">
+        <source>CombinatorialRandomData requires a positive Count and ordered bounds containing at least Count values</source>
+        <target state="translated">CombinatorialRandomData, pozitif bir Count değeri ve en az Count değeri içeren sıralı sınırlar gerektirir</target>
+        <note>{Locked="CombinatorialRandomData"}{Locked="Count"}</note>
+      </trans-unit>
+      <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_InvalidRange">
+        <source>CombinatorialRange arguments must define a valid non-empty range</source>
+        <target state="translated">CombinatorialRange bağımsız değişkenleri, geçerli ve boş olmayan bir aralık tanımlamalıdır</target>
+        <note>{Locked="CombinatorialRange"}</note>
+      </trans-unit>
+      <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_MultipleProviders">
+        <source>Parameter '{0}' has multiple combinatorial value providers</source>
+        <target state="translated">'{0}' parametresinde birden çok kombinatoryal değer sağlayıcısı var</target>
+        <note>{0} is the parameter name.</note>
+      </trans-unit>
+      <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_UnsupportedType">
+        <source>Cannot infer combinatorial values for parameter '{0}' of type '{1}'</source>
+        <target state="translated">'{1}' türündeki parametre '{0}' için birleşimsel değerler çıkarsanamıyor</target>
+        <note>{0} is the parameter name. {1} is the parameter type.</note>
+      </trans-unit>
+      <trans-unit id="CombinatorialDataShouldBeValidTitle">
+        <source>Combinatorial test data should be valid</source>
+        <target state="translated">Kombinatoryal test verileri geçerli olmalıdır</target>
+        <note />
       </trans-unit>
       <trans-unit id="ConflictingDataRowDisplayNamesDescription">
         <source>Specify either 'DisplayName' for a full test case name or 'ArgumentsDisplayName' for an argument label that retains the method display name, but not both. Remove the ignored 'ArgumentsDisplayName' to preserve the current name, or remove 'DisplayName' to use the argument label.</source>
@@ -763,21 +793,21 @@ The type declaring these methods should also respect the following rules:
 -The class should be 'public'
 -The class should be marked with '[TestClass]' (or a derived attribute)
 -the class should not be generic.</source>
-        <target state="new">Methods marked with '[GlobalTestInitialize]' or '[GlobalTestCleanup]' should follow the following layout to be valid:
--it can't be declared on a generic class
--it should be 'public'
--it should be 'static'
--it should not be 'async void'
--it should not be a special method (finalizer, operator...).
--it should not be generic
--it should take one parameter of type 'TestContext'
--return type should be 'void', 'Task' or 'ValueTask'
+        <target state="translated">'[GlobalTestInitialize]' veya '[GlobalTestCleanup]' ile işaretlenmiş metotların geçerli olabilmesi için şu düzeni izlemesi gerekir:
+-genel bir class'ta tanımlanamaz
+-'public' olmalıdır
+-'static' olmalıdır
+-'async void' olmamalıdır
+-özel bir metot (sonlandırıcı, işleç...) olmamalıdır.
+-genel olmamalıdır
+-'TestContext' türünden bir parametre almalıdır
+-dönüş türü 'void', 'Task' veya 'ValueTask' olmalıdır
 
-The type declaring these methods should also respect the following rules:
--The type should be a class
--The class should be 'public'
--The class should be marked with '[TestClass]' (or a derived attribute)
--the class should not be generic.</target>
+Bu metotları bildiren türün ayrıca aşağıdaki kurallara uyması gerekir:
+-Tür bir class olmalıdır
+-class 'public' olmalıdır
+-class '[TestClass]' (veya türetilmiş bir öznitelik) ile işaretlenmelidir
+-class genel olmamalıdır.</target>
         <note>{Locked="[GlobalTestInitialize]"}{Locked="[GlobalTestCleanup]"}{Locked="[TestClass]"}{Locked="TestContext"}{Locked="ValueTask"}{Locked="Task"}{Locked="public"}{Locked="static"}{Locked="void"}{Locked="async void"}{Locked="async"}{Locked="class"}</note>
       </trans-unit>
       <trans-unit id="GlobalTestFixtureShouldBeValidMessageFormat">
@@ -860,10 +890,20 @@ The type declaring these methods should also respect the following rules:
         <target state="translated">Asynchronous koddan gelen özel durumları doğrularken GetAwaiter().GetResult() ile async işlemi engellemek yerine asynchronous onaylama yöntemlerini kullanın.</target>
         <note>{Locked="GetAwaiter().GetResult()"}</note>
       </trans-unit>
+      <trans-unit id="PreferAsyncAssertionDescription_WithAsyncVoid">
+        <source>When verifying exceptions from asynchronous code, use the async assertion methods instead of passing an async void delegate or blocking the asynchronous operation with GetAwaiter().GetResult().</source>
+        <target state="translated">Asenkron koddan kaynaklanan özel durumları doğrularken async void temsilcisi geçirmek ya da asenkron işlemi GetAwaiter().GetResult() ile engellemek yerine asenkron onaylama yöntemlerini kullanın.</target>
+        <note>{Locked="GetAwaiter().GetResult()"}{Locked="async void"}</note>
+      </trans-unit>
       <trans-unit id="PreferAsyncAssertionMessageFormat">
         <source>Use 'Assert.{0}' instead of blocking an async call in 'Assert.{1}'</source>
         <target state="translated">'Assert.{0}' içinde async bir çağrıyı engellemek yerine 'Assert.{1}' kullanın</target>
         <note>{0} is the async assert method name. {1} is the blocking assert method name. {Locked="Assert"}{Locked="async"}</note>
+      </trans-unit>
+      <trans-unit id="PreferAsyncAssertionMessageFormat_AsyncVoid">
+        <source>Use 'Assert.{0}' instead of passing an async void delegate to 'Assert.{1}'</source>
+        <target state="translated">'AssertAssert.{0}' öğesine async void bir temsilci geçirmek yerine '.{1}' kullanın</target>
+        <note>{0} is the async assert method name. {1} is the synchronous assert method name. {Locked="Assert"}{Locked="async void"}</note>
       </trans-unit>
       <trans-unit id="PreferAsyncAssertionTitle">
         <source>Prefer async assertion methods</source>
@@ -1070,6 +1110,31 @@ The type declaring these methods should also respect the following rules:
         <target state="translated">‘StringAssert’ yerine ‘Assert’ kullanın</target>
         <note>{Locked="StringAssert"}{Locked="Assert"}</note>
       </trans-unit>
+      <trans-unit id="TestAttributeValuesShouldBeValidDescription">
+        <source>Timeout, retry, and expected-duration attributes require valid values when used by a test or fixture.</source>
+        <target state="translated">Zaman aşımı, yeniden deneme ve beklenen süre öznitelikleri, bir test veya fikstür tarafından kullanıldığında geçerli değerler gerektirir.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="TestAttributeValuesShouldBeValidMessageFormat_Backoff">
+        <source>The Retry.BackoffType value is not defined</source>
+        <target state="translated">Retry.BackoffType değeri tanımlı değil</target>
+        <note>{Locked="Retry.BackoffType"}</note>
+      </trans-unit>
+      <trans-unit id="TestAttributeValuesShouldBeValidMessageFormat_Delay">
+        <source>MillisecondsDelayBetweenRetries must be -1 or greater</source>
+        <target state="translated">MillisecondsDelayBetweenRetries -1 veya daha büyük olmalıdır</target>
+        <note>{Locked="MillisecondsDelayBetweenRetries"}</note>
+      </trans-unit>
+      <trans-unit id="TestAttributeValuesShouldBeValidMessageFormat_Positive">
+        <source>'{0}' requires a positive '{1}' value</source>
+        <target state="translated">'{0}' için '{1}' değerinin pozitif olması gerekir</target>
+        <note>{0} is the attribute type name. {1} is the constructor parameter name.</note>
+      </trans-unit>
+      <trans-unit id="TestAttributeValuesShouldBeValidTitle">
+        <source>Test attribute values should be valid</source>
+        <target state="translated">Test öznitelik değerleri geçerli olmalıdır</target>
+        <note />
+      </trans-unit>
       <trans-unit id="TestClassAttributeShouldNotBeAppliedToAbstractClassDescription">
         <source>MSTest ignores '[TestClass]' attributes applied to abstract classes. Test methods declared by an abstract class are discovered through concrete derived test classes, which must declare their own '[TestClass]' attribute.</source>
         <target state="translated">MSTest, soyut sınıflara uygulanan '[TestClass]' özniteliklerini yok sayar. Soyut bir sınıf tarafından bildirilen test yöntemleri, kendi '[TestClass]' özniteliklerini bildirmesi gereken somut türetilmiş test sınıfları aracılığıyla bulunur.</target>
@@ -1095,10 +1160,26 @@ The type declaring these methods should also respect the following rules:
         <target state="translated">'{0}' test sınıfında ActivatorUtilitiesConstructorAttribute ile işaretlenmiş birden çok public oluşturucu var. Tam olarak bir oluşturucu işaretle.</target>
         <note>{0} is the test class name. {Locked="public"}{Locked="ActivatorUtilitiesConstructorAttribute"}</note>
       </trans-unit>
+      <trans-unit id="TestClassShouldBeValidDescription_WithOpenGeneric">
+        <source>Test classes, classes marked with the '[TestClass]' attribute, should respect the following layout to be considered valid by MSTest:
+- it should be 'public' (or 'internal' if '[assembly: DiscoverInternals]' attribute is set)
+- it should not be 'static' (except if it contains only 'AssemblyInitialize' and/or 'AssemblyCleanup' methods)
+- it should not be an open generic type unless it is abstract.</source>
+        <target state="translated">'[TestClass]' özniteliğiyle işaretlenen sınıflar olan test sınıfları, MSTest: Şunun tarafından geçerli kabul edilmeleri için aşağıdaki düzene uygum olmalıdır: 
+- 'public' (veya '[assembly: DiscoverInternals]' özniteliği ayarlanmışsa 'internal') olmalıdır
+- 'static' olmamalıdır (yalnızca 'AssemblyInitialize' ve/veya 'AssemblyCleanup' yöntemlerini içermesi hariç)
+- soyut olmadıkça açık genel tür olmamalıdır.</target>
+        <note>{Locked="AssemblyInitialize"}{Locked="AssemblyCleanup"}{Locked="[TestClass]"}{Locked="MSTest"}{Locked="public"}{Locked="internal"}{Locked="static"}</note>
+      </trans-unit>
       <trans-unit id="TestClassShouldBeValidMessageFormat">
         <source>Test class '{0}' should be valid</source>
         <target state="translated">'{0}' test class geçerli olmalıdır</target>
         <note>{0} is the test class name. {Locked="class"}</note>
+      </trans-unit>
+      <trans-unit id="TestClassShouldBeValidMessageFormat_OpenGeneric">
+        <source>Test class '{0}' cannot be an open generic type</source>
+        <target state="translated">Test sınıfı '{0}' açık genel tür olamaz</target>
+        <note>{0} is the test class name.</note>
       </trans-unit>
       <trans-unit id="TestContextShouldBeValidMessageFormat">
         <source>Property 'TestContext' should be valid</source>
@@ -1180,6 +1261,21 @@ The type declaring these methods should also respect the following rules:
         <target state="translated">'{0}' test yöntemi imzası geçersiz</target>
         <note>{0} is the method name.</note>
       </trans-unit>
+      <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenDescription">
+        <source>When a test times out, MSTest signals 'TestContext.CancellationToken'. With cooperative cancellation, MSTest waits for the test to stop; otherwise, the abandoned test keeps running in the background. A test that never observes that token, for example by passing it to cancellable calls or checking it in loops, cannot stop when its timeout expires.</source>
+        <target state="translated">Bir test zaman aşımına uğradığında MSTest, 'TestContext.CancellationToken' sinyalini gönderir. İş birliğine yönelik iptal kullanıldığında MSTest testin durmasını bekler; aksi takdirde terk edilen test arka planda çalışmaya devam eder. İptal edilebilir çağrılara bu belirteci geçirmek veya döngülerde kontrol etmek gibi yollarla belirteci hiç gözlemlemeyen bir test, zaman aşımı süresi dolduğunda duramaz.</target>
+        <note>{Locked="TestContext.CancellationToken"}</note>
+      </trans-unit>
+      <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenMessageFormat">
+        <source>Test method '{0}' has a timeout but never observes the test cancellation token</source>
+        <target state="translated">Test yöntemi '{0}' için zaman aşımı belirtilmiş ancak test iptal belirtecini izlemiyor</target>
+        <note>{0} is the test method name.</note>
+      </trans-unit>
+      <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenTitle">
+        <source>Tests with a timeout should observe the cancellation token</source>
+        <target state="translated">Zaman aşımı olan testler iptal belirtecini izlemelidir</target>
+        <note />
+      </trans-unit>
       <trans-unit id="UndeclaredProcessGlobalStateMutationDescription">
         <source>Mutating process-global state (such as environment variables or the console redirection) from a test is unsafe once in-assembly parallelization is enabled, because a sibling test running concurrently observes the mutation. Unlike '[ResourceLock]', which fails open when a key is forgotten, this rule flags the mutation at compile time. Declare '[ResourceLock]' with the matching 'WellKnownResources' key to serialize contending tests, or '[DoNotParallelize]' to opt the test out of parallelization.</source>
         <target state="translated">Testten işlem-genel durumu değiştirmek (ortam değişkenleri veya konsol yeniden yönlendirmesi gibi), derleme içi paralelleştirme etkinleştirildiğinde güvenli değildir; çünkü eşzamanlı çalışan kardeş bir test bu değişikliği gözlemler. Anahtar unutulduğunda sessizce başarısız olan '[ResourceLock]''un aksine bu kural, değişikliği derleme zamanında işaretler. Çakışan testleri sıralamak için eşleşen 'WellKnownResources' anahtarıyla '[ResourceLock]' bildirin ya da testi paralelleştirmeden çıkarmak için '[DoNotParallelize]' kullanın.</target>
@@ -1214,6 +1310,11 @@ The type declaring these methods should also respect the following rules:
         <source>MSTest ignores these attributes outside a test context.</source>
         <target state="translated">MSTest, bu öznitelikleri bir test bağlamı dışında yok sayar.</target>
         <note>{Locked="MSTest"}</note>
+      </trans-unit>
+      <trans-unit id="UseAttributeOnTestMethodAnalyzerFixtureMessageFormat">
+        <source>[{0}] has no effect on fixture methods; coordinate all affected tests or synchronize the fixture explicitly</source>
+        <target state="translated">[{0}] test fikstürü yöntemlerini etkilemez; etkilenen tüm testleri eşgüdümleyin veya fikstürü açıkça eşitleyin</target>
+        <note>{0} is the attribute name without brackets.</note>
       </trans-unit>
       <trans-unit id="UseCIConditionAttributeInsteadOfEnvironmentCheckDescription">
         <source>Test methods that null-check the 'CI' environment variable and then early return or call 'Assert.Inconclusive' should use the '[CICondition]' attribute instead. This attribute recognizes all the continuous integration providers MSTest knows about and parses their values, and it reports the test as skipped rather than passed, which an early return does not.</source>
@@ -1292,21 +1393,21 @@ The type declaring these methods should also respect the following rules:
 -The class should be 'public' or 'internal' (if the test project is using the '[DiscoverInternals]' attribute)
 -The class shouldn't be 'static'
 -If the class is 'sealed', it should be marked with '[TestClass]' (or a derived attribute).</source>
-        <target state="new">Methods marked with '[TestCleanup]' should follow the following layout to be valid:
--it should be 'public'
--it should not be 'abstract'
--it should not be 'async void'
--it should not be 'static'
--it should not be a special method (finalizer, operator...).
--it should not be generic
--it should not take any parameter
--return type should be 'void', 'Task' or 'ValueTask'
+        <target state="translated">'[TestCleanup]' ile işaretlenen metotların geçerli olması için aşağıdaki düzeni takip etmesi gerekir:
+-'public' olmalıdır
+-'abstract' olmamalıdır
+-'async void' olmamalıdır
+-'static' olmamalıdır
+-özel bir metot (sonlandırıcı, işleç...) olmamalıdır.
+-genel olmamalıdır
+-herhangi bir parametre almamalıdır
+-dönüş türü 'void', 'Task' veya 'ValueTask' olmalıdır
 
-The type declaring these methods should also respect the following rules:
--The type should be a class
--The class should be 'public' or 'internal' (if the test project is using the '[DiscoverInternals]' attribute)
--The class shouldn't be 'static'
--If the class is 'sealed', it should be marked with '[TestClass]' (or a derived attribute).</target>
+Bu metotları bildiren türün ayrıca aşağıdaki kurallara uyması gerekir:
+-Tür bir class olmalıdır
+-class 'public' veya 'internal' olmalıdır (test projesi '[DiscoverInternals]' özniteliğini kullanıyorsa)
+-class 'static' olmamalıdır
+-class 'sealed' ise '[TestClass]' (veya türetilmiş bir öznitelik) ile işaretlenmelidir.</target>
         <note>{Locked="[DiscoverInternals]"}{Locked="[TestCleanup]"}{Locked="[TestClass]"}{Locked="ValueTask"}{Locked="Task"}{Locked="public"}{Locked="internal"}{Locked="static"}{Locked="void"}{Locked="async void"}{Locked="abstract"}{Locked="sealed"}{Locked="async"}{Locked="class"}</note>
       </trans-unit>
       <trans-unit id="TestCleanupShouldBeValidMessageFormat">
@@ -1351,21 +1452,21 @@ The type declaring these methods should also respect the following rules:
 -The class should be 'public' or 'internal' (if the test project is using the '[DiscoverInternals]' attribute)
 -The class shouldn't be 'static'
 -If the class is 'sealed', it should be marked with '[TestClass]' (or a derived attribute).</source>
-        <target state="new">Methods marked with '[TestInitialize]' should follow the following layout to be valid:
--it should be 'public'
--it should not be 'abstract'
--it should not be 'async void'
--it should not be 'static'
--it should not be a special method (finalizer, operator...).
--it should not be generic
--it should not take any parameter
--return type should be 'void', 'Task' or 'ValueTask'
+        <target state="translated">'[TestInitialize]' ile işaretlenen metotların geçerli olması için aşağıdaki düzeni izlemesi gerekir:
+-'public' olmalıdır
+-'abstract' olmamalıdır
+-'async void' olmamalıdır
+-'static' olmamalıdır
+-özel bir metot (sonlandırıcı, işleç...) olmamalıdır.
+-genel olmamalıdır
+-herhangi bir parametre almamalıdır
+-dönüş türü 'void', 'Task' veya 'ValueTask' olmalıdır
 
-The type declaring these methods should also respect the following rules:
--The type should be a class
--The class should be 'public' or 'internal' (if the test project is using the '[DiscoverInternals]' attribute)
--The class shouldn't be 'static'
--If the class is 'sealed', it should be marked with '[TestClass]' (or a derived attribute).</target>
+Bu metotları bildiren türün ayrıca aşağıdaki kurallara uyması gerekir:
+-Tür bir class olmalıdır
+-class 'public' veya 'internal' olmalıdır (test projesi '[DiscoverInternals]' özniteliğini kullanıyorsa)
+-class 'static' olmamalıdır
+-class 'sealed' ise '[TestClass]' (veya türetilmiş bir öznitelik) ile işaretlenmelidir.</target>
         <note>{Locked="[DiscoverInternals]"}{Locked="[TestInitialize]"}{Locked="[TestClass]"}{Locked="ValueTask"}{Locked="Task"}{Locked="public"}{Locked="internal"}{Locked="static"}{Locked="void"}{Locked="async void"}{Locked="abstract"}{Locked="sealed"}{Locked="async"}{Locked="class"}</note>
       </trans-unit>
       <trans-unit id="TestInitializeShouldBeValidMessageFormat">
@@ -1599,12 +1700,12 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="AvoidAssertsInCatchBlocksMessageFormat">
         <source>Do not use asserts in catch blocks because they may not fail the test if no exception is thrown</source>
-        <target state="new">Do not use asserts in catch blocks because they may not fail the test if no exception is thrown</target>
+        <target state="translated">Assert ifadelerini catch bloklarında kullanmayın, çünkü özel durum oluşturulmadığında test başarısız olmayabilir</target>
         <note>{Locked="catch"}</note>
       </trans-unit>
       <trans-unit id="AvoidAssertsInCatchBlocksDescription">
         <source>Using asserts in catch blocks is problematic because the test will pass even if no exception is thrown and the catch block is never executed. Use 'Assert.Throws', 'Assert.ThrowsExactly', 'Assert.ThrowsAsync' or 'Assert.ThrowsExactlyAsync' to verify that an exception is thrown, and then make additional assertions on the caught exception without using the try-catch block. The rule also flags 'throw new AssertFailedException(...)' and 'throw new AssertInconclusiveException(...)' (the desugared forms of 'Assert.Fail' and 'Assert.Inconclusive'). 'Assert.Inconclusive' (and 'throw new AssertInconclusiveException(...)') is exempt when used inside a filtered catch ('catch (...) when (...)'), because demoting a caught failure to an Inconclusive outcome is the only use case that cannot be expressed without a catch block. For other intentional bypasses (for example, attaching a runtime-built message to the failure), suppress the diagnostic with '#pragma warning disable MSTEST0058'.</source>
-        <target state="new">Using asserts in catch blocks is problematic because the test will pass even if no exception is thrown and the catch block is never executed. Use 'Assert.Throws', 'Assert.ThrowsExactly', 'Assert.ThrowsAsync' or 'Assert.ThrowsExactlyAsync' to verify that an exception is thrown, and then make additional assertions on the caught exception without using the try-catch block. The rule also flags 'throw new AssertFailedException(...)' and 'throw new AssertInconclusiveException(...)' (the desugared forms of 'Assert.Fail' and 'Assert.Inconclusive'). 'Assert.Inconclusive' (and 'throw new AssertInconclusiveException(...)') is exempt when used inside a filtered catch ('catch (...) when (...)'), because demoting a caught failure to an Inconclusive outcome is the only use case that cannot be expressed without a catch block. For other intentional bypasses (for example, attaching a runtime-built message to the failure), suppress the diagnostic with '#pragma warning disable MSTEST0058'.</target>
+        <target state="translated">Assert ifadelerini catch bloklarında kullanmak sorunludur, çünkü özel durum oluşturulmasa ve catch bloğu hiç çalıştırılmasa bile test geçecektir. Bir özel durumun oluşturulduğunu doğrulamak için 'Assert.Throws', 'Assert.ThrowsExactly', 'Assert.ThrowsAsync' veya 'Assert.ThrowsExactlyAsync' kullanın ve ardından try-catch bloğu kullanmadan yakalanan özel durum üzerinde ek doğrulamalar yapın. Kural ayrıca 'throw new AssertFailedException(...)' ve 'throw new AssertInconclusiveException(...)' ('Assert.Fail' ve 'Assert.Inconclusive' ifadelerinin açılmış biçimleri) ifadelerini de işaretler. Yakalanan bir hatayı Inconclusive sonucuna düşürmek, catch bloğu olmadan ifade edilemeyen tek kullanım senaryosu olduğundan, 'Assert.Inconclusive' ve 'throw new AssertInconclusiveException(...)', filtreli bir catch ('catch (...) when (...)') içinde kullanıldığında bu kuraldan muaftır. Diğer kasıtlı atlamalar için (örneğin hataya çalışma zamanında oluşturulan bir ileti eklemek), tanılamayı '#pragma warning disable MSTEST0058' ile gizleyin.</target>
         <note>{Locked="#pragma warning disable MSTEST0058"}{Locked="Assert.ThrowsExactlyAsync"}{Locked="Assert.ThrowsExactly"}{Locked="Assert.Inconclusive"}{Locked="Assert.ThrowsAsync"}{Locked="Assert.Throws"}{Locked="Assert.Fail"}{Locked="throw new AssertFailedException(...)"}{Locked="throw new AssertInconclusiveException(...)"}{Locked="catch"}</note>
       </trans-unit>
       <trans-unit id="DoNotUseParallelizeAndDoNotParallelizeTogetherDescription">

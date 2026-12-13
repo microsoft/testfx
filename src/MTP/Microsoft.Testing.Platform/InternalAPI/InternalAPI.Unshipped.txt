@@ -1,4 +1,66 @@
 #nullable enable
+Microsoft.Testing.Platform.Helpers.NonFatalExceptionFilter
+static Microsoft.Testing.Platform.Helpers.NonFatalExceptionFilter.IsNonFatal(System.Exception! exception) -> bool
+static Microsoft.Testing.Platform.Helpers.NonFatalExceptionFilter.IsNonFatalForBuilder(System.Exception! exception) -> bool
+static Microsoft.Testing.Platform.Helpers.NonFatalExceptionFilter.IsNonFatalForStatusReporting(System.Exception! exception) -> bool
+Microsoft.Testing.Platform.Hosts.ProgramStatusHost
+Microsoft.Testing.Platform.Hosts.ProgramStatusHost.ProgramStatusHost(Microsoft.Testing.Platform.Hosts.IHost! innerHost, System.Action<string!>! reportStatus, Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource! cancellationSource, System.Func<bool>! wasUserCancellationRequested, bool isHotReloadEnabled, System.IServiceProvider! serviceProvider) -> void
+Microsoft.Testing.Platform.Hosts.ProgramStatusHost.ProgramStatusHost(Microsoft.Testing.Platform.Hosts.IHost! innerHost, System.Action<string!>! reportStatus, Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource! cancellationSource, System.Func<bool>! wasUserCancellationRequested, bool isHotReloadEnabled, System.IServiceProvider! serviceProvider, System.Action? statusLockContentionObserver) -> void
+Microsoft.Testing.Platform.Hosts.ProgramStatusHost.Dispose() -> void
+Microsoft.Testing.Platform.Hosts.ProgramStatusHost.ReportIntermediateStatus(string! state) -> void
+Microsoft.Testing.Platform.Hosts.ProgramStatusHost.ReportProgress(Microsoft.Testing.Platform.Extensions.Messages.TestProgressMessage! progress) -> void
+Microsoft.Testing.Platform.Hosts.ProgramStatusHost.ServiceProvider.get -> System.IServiceProvider!
+Microsoft.Testing.Platform.Hosts.ProgramStatusHost.RunAsync() -> System.Threading.Tasks.Task<int>!
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.CanReportProgramStatus.get -> bool
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.CanRelayProgramStatusProgress.get -> bool
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.HotReloadProgramStatusReporter.get -> System.Action<string!>?
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.HotReloadProgramStatusReporter.set -> void
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.OwnsProgramStatus.get -> bool
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.OwnsProgramStatus.set -> void
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.ProgramStatusProgressReporter.get -> System.Action<Microsoft.Testing.Platform.Extensions.Messages.TestProgressMessage!>?
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.ProgramStatusProgressReporter.set -> void
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.ReportProgramProgress(Microsoft.Testing.Platform.Extensions.Messages.TestProgressMessage! progressMessage) -> void
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.TestHostControllerProgressReporter.get -> System.Func<Microsoft.Testing.Platform.Extensions.Messages.TestProgressMessage!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>?
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.TestHostControllerProgressReporter.set -> void
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.WriteProgramStatus(string! state) -> void
+Microsoft.Testing.Platform.OutputDevice.Terminal.TerminalTestReporter.WriteProgramStatusSequence(string! sequence) -> void
+Microsoft.Testing.Platform.OutputDevice.Terminal.TestProgressStateAwareTerminal.WriteProgramStatusSequence(string! sequence) -> void
+Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource.ForceExitStatusTimeout.get -> System.TimeSpan
+Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource.ForceExitStatusTimeout.set -> void
+Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource.RegisterForceExitStatusAction(System.Action! forceExitStatusAction) -> System.IDisposable!
+Microsoft.Testing.Platform.DotnetTestConnection.SendDisplayMessageAsync(Microsoft.Testing.Platform.IPC.Models.DisplayMessage! message, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Microsoft.Testing.Platform.Helpers.IUnhandledExceptionsHandler.ClearLogger(Microsoft.Testing.Platform.Logging.FileLoggerProvider! provider) -> void
+Microsoft.Testing.Platform.Helpers.IUnhandledExceptionsHandler.SetLogger(Microsoft.Testing.Platform.Logging.ILogger? logger) -> void
+Microsoft.Testing.Platform.Helpers.UnhandledExceptionHandler.ClearLogger(Microsoft.Testing.Platform.Logging.FileLoggerProvider! provider) -> void
+Microsoft.Testing.Platform.Helpers.UnhandledExceptionHandler.SetLogger(Microsoft.Testing.Platform.Logging.ILogger? logger) -> void
+Microsoft.Testing.Platform.Logging.FileLoggerCategory.IsFromProvider(Microsoft.Testing.Platform.Logging.FileLoggerProvider! provider) -> bool
+Microsoft.Testing.Platform.TestHostOrchestrator.ShardingCommandLineOptionsProvider
+Microsoft.Testing.Platform.TestHostOrchestrator.ShardingCommandLineOptionsProvider.ShardingCommandLineOptionsProvider() -> void
+const Microsoft.Testing.Platform.TestHostOrchestrator.ShardingCommandLineOptionsProvider.ShardCountOptionName = "shard-count" -> string!
+const Microsoft.Testing.Platform.TestHostOrchestrator.ShardingCommandLineOptionsProvider.PartitionOptionName = "partition" -> string!
+override Microsoft.Testing.Platform.TestHostOrchestrator.ShardingCommandLineOptionsProvider.ValidateCommandLineOptionsAsync(Microsoft.Testing.Platform.CommandLine.ICommandLineOptions! commandLineOptions) -> System.Threading.Tasks.Task<Microsoft.Testing.Platform.Extensions.ValidationResult>!
+override Microsoft.Testing.Platform.TestHostOrchestrator.ShardingCommandLineOptionsProvider.ValidateOptionArgumentsAsync(Microsoft.Testing.Platform.Extensions.CommandLine.CommandLineOption! commandOption, string![]! arguments) -> System.Threading.Tasks.Task<Microsoft.Testing.Platform.Extensions.ValidationResult>!
+static Microsoft.Testing.Platform.TestHostOrchestrator.ShardingCommandLineOptionsProvider.IsSupportedBy(Microsoft.Testing.Platform.Capabilities.TestFramework.ITestFrameworkCapabilities? capabilities) -> bool
+Microsoft.Testing.Platform.TestHostOrchestrator.ShardingOrchestrator
+Microsoft.Testing.Platform.TestHostOrchestrator.ShardingOrchestrator.ShardingOrchestrator(System.IServiceProvider! serviceProvider) -> void
+Microsoft.Testing.Platform.TestHostOrchestrator.ShardingOrchestrator.Description.get -> string!
+Microsoft.Testing.Platform.TestHostOrchestrator.ShardingOrchestrator.DisplayName.get -> string!
+Microsoft.Testing.Platform.TestHostOrchestrator.ShardingOrchestrator.IsEnabledAsync() -> System.Threading.Tasks.Task<bool>!
+Microsoft.Testing.Platform.TestHostOrchestrator.ShardingOrchestrator.OrchestrateTestHostExecutionAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
+Microsoft.Testing.Platform.TestHostOrchestrator.ShardingOrchestrator.Stage.get -> Microsoft.Testing.Platform.Extensions.TestHostOrchestrator.TestHostExecutionOrchestratorStage
+Microsoft.Testing.Platform.TestHostOrchestrator.ShardingOrchestrator.Uid.get -> string!
+Microsoft.Testing.Platform.TestHostOrchestrator.ShardingOrchestrator.Version.get -> string!
+static Microsoft.Testing.Platform.TestHostOrchestrator.ShardingOrchestrator.AggregateExitCode(int current, int next) -> int
+static Microsoft.Testing.Platform.TestHostOrchestrator.ShardingOrchestrator.RemoveOwnedArguments(string![]! arguments) -> string![]!
+Microsoft.Testing.Platform.Hosts.TestHostControllersTestHost.OrchestratorChain.get -> string?
+Microsoft.Testing.Platform.Hosts.TestHostControllersTestHost.OrchestratorChain.set -> void
+Microsoft.Testing.Platform.TestHostOrchestrator.TestHostOrchestratorManager.BuildAsync(Microsoft.Testing.Platform.Services.ServiceProvider! serviceProvider, string? orchestratorChain) -> System.Threading.Tasks.Task<Microsoft.Testing.Platform.TestHostOrchestrator.TestHostOrchestratorConfiguration!>!
+const Microsoft.Testing.Platform.Helpers.EnvironmentVariableConstants.TESTINGPLATFORM_TESTHOSTORCHESTRATORCHAIN = "TESTINGPLATFORM_TESTHOSTORCHESTRATORCHAIN" -> string!
+const Microsoft.Testing.Platform.Helpers.EnvironmentVariableConstants.TESTINGPLATFORM_SHARD_GROUP_ID = "TESTINGPLATFORM_SHARD_GROUP_ID" -> string!
+Microsoft.Testing.Platform.TestHostOrchestrator.TestHostOrchestratorConfiguration.ConsumedOrchestratorUids.get -> string![]!
+Microsoft.Testing.Platform.TestHostOrchestrator.TestHostOrchestratorConfiguration.IsCompositionActive.get -> bool
+Microsoft.Testing.Platform.TestHostOrchestrator.TestHostOrchestratorConfiguration.IsOutermostProcess.get -> bool
+Microsoft.Testing.Platform.TestHostOrchestrator.TestHostOrchestratorConfiguration.TestHostOrchestratorConfiguration(Microsoft.Testing.Platform.Extensions.TestHostOrchestrator.ITestHostExecutionOrchestrator![]! testHostOrchestrators, Microsoft.Testing.Platform.Extensions.TestHostOrchestrator.ITestHostExecutionOrchestratorMiddleware![]! middleware, string![]! consumedOrchestratorUids, bool isCompositionActive) -> void
 const Microsoft.Testing.Platform.Telemetry.TelemetryProperties.IsLLMPropertyName = "is llm" -> string!
 const Microsoft.Testing.Platform.Telemetry.TelemetryProperties.CopilotAgentSessionIdPropertyName = "CopilotAgentSessionId" -> string!
 Microsoft.Testing.Platform.TestHostControllers.TestHostControllersManager.AddDataConsumerWhenControllerStarts<T>(Microsoft.Testing.Platform.Extensions.CompositeExtensionFactory<T!>! compositeServiceFactory) -> void
@@ -114,11 +176,16 @@ Microsoft.Testing.Platform.Services.TestCoverageResult.ConfigureThresholds(Micro
 Microsoft.Testing.Platform.Services.TestCoverageResult.GetThresholdErrors() -> System.Collections.Generic.IReadOnlyList<string!>!
 static Microsoft.Testing.Platform.Services.CoverageThresholdPolicy.Evaluate(Microsoft.Testing.Platform.CommandLine.ICommandLineOptions! commandLineOptions, System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Platform.Services.CoverageScopeSummary!>! scopes, Microsoft.Testing.Platform.TestHost.SessionUid? sessionUid) -> (System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Platform.Extensions.Messages.TestCoverageThresholdMessage!>! Thresholds, System.Collections.Generic.IReadOnlyList<string!>! Errors)
 const Microsoft.Testing.Platform.ServerMode.JsonRpcStrings.ShowMessage = "showMessage" -> string!
+const Microsoft.Testing.Platform.ServerMode.JsonRpcStrings.SupportsTestNodeHierarchy = "supportsTestNodeHierarchy" -> string!
 const Microsoft.Testing.Platform.ServerMode.JsonRpcMethods.ClientShowMessage = "client/showMessage" -> string!
 Microsoft.Testing.Platform.ServerMode.ClientCapabilities.ShowMessage.get -> bool?
 Microsoft.Testing.Platform.ServerMode.ClientCapabilities.ShowMessage.init -> void
+Microsoft.Testing.Platform.ServerMode.ClientCapabilities.SupportsTestNodeHierarchy.get -> bool?
+Microsoft.Testing.Platform.ServerMode.ClientCapabilities.SupportsTestNodeHierarchy.init -> void
 Microsoft.Testing.Platform.ServerMode.ServerTestingCapabilities.ShowMessage.get -> bool?
 Microsoft.Testing.Platform.ServerMode.ServerTestingCapabilities.ShowMessage.init -> void
+Microsoft.Testing.Platform.ServerMode.PerRequestServerDataConsumer.PerRequestServerDataConsumer(System.IServiceProvider! serviceProvider, Microsoft.Testing.Platform.Hosts.IServerTestHost! serverTestHost, System.Guid runId, Microsoft.Testing.Platform.Helpers.ITask! task, bool supportsTestNodeHierarchy) -> void
+Microsoft.Testing.Platform.ServerMode.PerRequestServerDataConsumer.ProjectForClient(Microsoft.Testing.Platform.Extensions.Messages.TestNodeUpdateMessage! update) -> Microsoft.Testing.Platform.Extensions.Messages.TestNodeUpdateMessage?
 Microsoft.Testing.Platform.DotnetTestConnection.IsCoverageSummarySupported.get -> bool
 Microsoft.Testing.Platform.ServerMode.IPushOnlyProtocol.IsCoverageSummarySupported.get -> bool
 *REMOVED*Microsoft.Testing.Platform.IPC.Models.FileArtifactMessage.Deconstruct(out string? FullPath, out string? DisplayName, out string? Description, out string? TestUid, out string? TestDisplayName, out string? SessionUid, out string? Kind, out string![]? InputArtifactPaths) -> void
@@ -195,3 +262,188 @@ Microsoft.Testing.Platform.OutputDevice.Terminal.TerminalTestReporterOptions.Use
 static Microsoft.Testing.Platform.OutputDevice.Terminal.AnsiCodes.MoveCursorTo(int row, int column) -> string!
 static Microsoft.Testing.Platform.OutputDevice.Terminal.AnsiCodes.MoveCursorUp(int count) -> string!
 static Microsoft.Testing.Platform.OutputDevice.Terminal.AnsiCodes.SetScrollRegion(int top, int bottom) -> string!
+[TPEXP]Microsoft.Testing.Platform.Builder.TestApplicationBuilder.InvocationLifetime.get -> Microsoft.Testing.Platform.Extensions.InvocationLifetime.IInvocationLifetimeManager!
+[TPEXP]Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationStartingContext.InvocationStartingContext(System.Action<string!, string?>! setEnvironmentVariable) -> void
+Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationLifetimeManager
+Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationLifetimeManager.AddInvocationLifetimeHandler(System.Func<System.IServiceProvider!, Microsoft.Testing.Platform.Extensions.InvocationLifetime.IInvocationLifetimeHandler!>! factory) -> void
+Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationLifetimeManager.BuildAsync(System.IServiceProvider! serviceProvider) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Platform.Extensions.InvocationLifetime.IInvocationLifetimeHandler!>!>!
+Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationLifetimeManager.HasHandlers.get -> bool
+Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationLifetimeManager.InvocationLifetimeManager() -> void
+Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationLifetimeRunner
+Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationLifetimeRunner.Description.get -> string!
+Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationLifetimeRunner.DisplayName.get -> string!
+Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationLifetimeRunner.InvocationLifetimeRunner(System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Platform.Extensions.InvocationLifetime.IInvocationLifetimeHandler!>! handlers, Microsoft.Testing.Platform.Helpers.IEnvironment! environment, Microsoft.Testing.Platform.OutputDevice.IOutputDevice! outputDevice, Microsoft.Testing.Platform.Logging.ILogger! logger, bool setOwnerMarker, bool restoreEnvironment, System.TimeSpan? setupTimeout = null) -> void
+Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationLifetimeRunner.IsCleanupCompleted.get -> bool
+Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationLifetimeRunner.IsEnabledAsync() -> System.Threading.Tasks.Task<bool>!
+Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationLifetimeRunner.ReleaseIfNotStartedAsync() -> System.Threading.Tasks.Task!
+Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationLifetimeRunner.RunCleanupAsync(int exitCode, bool isCanceled) -> System.Threading.Tasks.Task<int>!
+Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationLifetimeRunner.RunSetupAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int?>!
+Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationLifetimeRunner.Uid.get -> string!
+Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationLifetimeRunner.Version.get -> string!
+Microsoft.Testing.Platform.Hosts.CommonHost.IsGracefulSessionStopRequested.get -> bool
+Microsoft.Testing.Platform.Hosts.CommonHost.RunInvocationCleanupAsync(Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationLifetimeRunner! invocationLifetimeRunner, int exitCode, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
+Microsoft.Testing.Platform.Hosts.CommonHost.RunInvocationSetupAsync(Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationLifetimeRunner! invocationLifetimeRunner, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int?>!
+Microsoft.Testing.Platform.Hosts.ITestHostBuilder.InvocationLifetime.get -> Microsoft.Testing.Platform.Extensions.InvocationLifetime.IInvocationLifetimeManager!
+Microsoft.Testing.Platform.Hosts.TestHostBuilder.InvocationLifetime.get -> Microsoft.Testing.Platform.Extensions.InvocationLifetime.IInvocationLifetimeManager!
+Microsoft.Testing.Platform.DotnetTestConnection.IsInvocationLifetimeCoordinationAccepted.get -> bool
+Microsoft.Testing.Platform.DotnetTestConnection.SendInvocationCleanupCompletedAsync(bool succeeded, string? errorMessage) -> System.Threading.Tasks.Task!
+Microsoft.Testing.Platform.DotnetTestConnection.SendInvocationSetupCompletedAsync(bool succeeded, string? errorMessage, System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput!>! outputs) -> System.Threading.Tasks.Task!
+Microsoft.Testing.Platform.DotnetTestConnection.SendModuleTestsCompletedAsync(int exitCode) -> System.Threading.Tasks.Task!
+Microsoft.Testing.Platform.DotnetTestConnection.WaitForInvocationCleanupRequestAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Microsoft.Testing.Platform.ServerMode.InvocationCleanupRequest?>!
+Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationLifetimeJson
+Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationLifetimeRunner.EnableCoordination(Microsoft.Testing.Platform.ServerMode.IInvocationLifetimeCoordinationChannel! coordinationChannel) -> void
+Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationLifetimeRunner.GetHandlersHandshakeValue() -> string!
+Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationLifetimeRunner.InvocationLifetimeRunner(System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Platform.Extensions.InvocationLifetime.IInvocationLifetimeHandler!>! handlers, Microsoft.Testing.Platform.Helpers.IEnvironment! environment, Microsoft.Testing.Platform.OutputDevice.IOutputDevice! outputDevice, Microsoft.Testing.Platform.Logging.ILogger! logger, bool setOwnerMarker, bool restoreEnvironment, System.TimeSpan? setupTimeout = null, bool isCoordinatedOwnerCandidate = false, System.Collections.Generic.IReadOnlyList<string!>? uncoordinatedHandlerUids = null) -> void
+Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationLifetimeRunner.IsCoordinated.get -> bool
+Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationLifetimeRunner.IsCoordinatedOwnerCandidate.get -> bool
+Microsoft.Testing.Platform.IPC.Models.InvocationCleanupCompleted
+Microsoft.Testing.Platform.IPC.Models.InvocationCleanupCompleted.<Clone>$() -> Microsoft.Testing.Platform.IPC.Models.InvocationCleanupCompleted!
+Microsoft.Testing.Platform.IPC.Models.InvocationCleanupCompleted.Deconstruct(out string? ExecutionId, out string? InstanceId, out bool Succeeded, out string? ErrorMessage) -> void
+Microsoft.Testing.Platform.IPC.Models.InvocationCleanupCompleted.Equals(Microsoft.Testing.Platform.IPC.Models.InvocationCleanupCompleted? other) -> bool
+Microsoft.Testing.Platform.IPC.Models.InvocationCleanupCompleted.ErrorMessage.get -> string?
+Microsoft.Testing.Platform.IPC.Models.InvocationCleanupCompleted.ErrorMessage.init -> void
+Microsoft.Testing.Platform.IPC.Models.InvocationCleanupCompleted.ExecutionId.get -> string?
+Microsoft.Testing.Platform.IPC.Models.InvocationCleanupCompleted.ExecutionId.init -> void
+Microsoft.Testing.Platform.IPC.Models.InvocationCleanupCompleted.InstanceId.get -> string?
+Microsoft.Testing.Platform.IPC.Models.InvocationCleanupCompleted.InstanceId.init -> void
+Microsoft.Testing.Platform.IPC.Models.InvocationCleanupCompleted.InvocationCleanupCompleted(string? ExecutionId, string? InstanceId, bool Succeeded, string? ErrorMessage) -> void
+Microsoft.Testing.Platform.IPC.Models.InvocationCleanupCompleted.Succeeded.get -> bool
+Microsoft.Testing.Platform.IPC.Models.InvocationCleanupCompleted.Succeeded.init -> void
+Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput
+Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput.<Clone>$() -> Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput!
+Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput.Deconstruct(out string! Name, out bool HasValue, out string? Value) -> void
+Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput.Equals(Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput? other) -> bool
+Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput.HasValue.get -> bool
+Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput.HasValue.init -> void
+Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput.InvocationLifetimeOutput(string! Name, bool HasValue, string? Value) -> void
+Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput.Name.get -> string!
+Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput.Name.init -> void
+Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput.Value.get -> string?
+Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput.Value.init -> void
+Microsoft.Testing.Platform.IPC.Models.InvocationSetupCompleted
+Microsoft.Testing.Platform.IPC.Models.InvocationSetupCompleted.<Clone>$() -> Microsoft.Testing.Platform.IPC.Models.InvocationSetupCompleted!
+Microsoft.Testing.Platform.IPC.Models.InvocationSetupCompleted.Deconstruct(out string? ExecutionId, out string? InstanceId, out bool Succeeded, out string? ErrorMessage, out Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput![]! Outputs) -> void
+Microsoft.Testing.Platform.IPC.Models.InvocationSetupCompleted.Equals(Microsoft.Testing.Platform.IPC.Models.InvocationSetupCompleted? other) -> bool
+Microsoft.Testing.Platform.IPC.Models.InvocationSetupCompleted.ErrorMessage.get -> string?
+Microsoft.Testing.Platform.IPC.Models.InvocationSetupCompleted.ErrorMessage.init -> void
+Microsoft.Testing.Platform.IPC.Models.InvocationSetupCompleted.ExecutionId.get -> string?
+Microsoft.Testing.Platform.IPC.Models.InvocationSetupCompleted.ExecutionId.init -> void
+Microsoft.Testing.Platform.IPC.Models.InvocationSetupCompleted.InstanceId.get -> string?
+Microsoft.Testing.Platform.IPC.Models.InvocationSetupCompleted.InstanceId.init -> void
+Microsoft.Testing.Platform.IPC.Models.InvocationSetupCompleted.InvocationSetupCompleted(string? ExecutionId, string? InstanceId, bool Succeeded, string? ErrorMessage, Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput![]! Outputs) -> void
+Microsoft.Testing.Platform.IPC.Models.InvocationSetupCompleted.Outputs.get -> Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput![]!
+Microsoft.Testing.Platform.IPC.Models.InvocationSetupCompleted.Outputs.init -> void
+Microsoft.Testing.Platform.IPC.Models.InvocationSetupCompleted.Succeeded.get -> bool
+Microsoft.Testing.Platform.IPC.Models.InvocationSetupCompleted.Succeeded.init -> void
+Microsoft.Testing.Platform.IPC.Models.ModuleTestsCompleted
+Microsoft.Testing.Platform.IPC.Models.ModuleTestsCompleted.<Clone>$() -> Microsoft.Testing.Platform.IPC.Models.ModuleTestsCompleted!
+Microsoft.Testing.Platform.IPC.Models.ModuleTestsCompleted.Deconstruct(out string? ExecutionId, out string? InstanceId, out int ExitCode) -> void
+Microsoft.Testing.Platform.IPC.Models.ModuleTestsCompleted.Equals(Microsoft.Testing.Platform.IPC.Models.ModuleTestsCompleted? other) -> bool
+Microsoft.Testing.Platform.IPC.Models.ModuleTestsCompleted.ExecutionId.get -> string?
+Microsoft.Testing.Platform.IPC.Models.ModuleTestsCompleted.ExecutionId.init -> void
+Microsoft.Testing.Platform.IPC.Models.ModuleTestsCompleted.ExitCode.get -> int
+Microsoft.Testing.Platform.IPC.Models.ModuleTestsCompleted.ExitCode.init -> void
+Microsoft.Testing.Platform.IPC.Models.ModuleTestsCompleted.InstanceId.get -> string?
+Microsoft.Testing.Platform.IPC.Models.ModuleTestsCompleted.InstanceId.init -> void
+Microsoft.Testing.Platform.IPC.Models.ModuleTestsCompleted.ModuleTestsCompleted(string? ExecutionId, string? InstanceId, int ExitCode) -> void
+Microsoft.Testing.Platform.IPC.Models.ServerControlMessage.AggregateExitCode.get -> int?
+Microsoft.Testing.Platform.IPC.Models.ServerControlMessage.IsCanceled.get -> bool?
+Microsoft.Testing.Platform.IPC.Models.ServerControlMessage.ServerControlMessage(byte kind, int? aggregateExitCode, bool? isCanceled) -> void
+Microsoft.Testing.Platform.IPC.Serializers.InvocationCleanupCompletedSerializer
+Microsoft.Testing.Platform.IPC.Serializers.InvocationCleanupCompletedSerializer.InvocationCleanupCompletedSerializer() -> void
+Microsoft.Testing.Platform.IPC.Serializers.InvocationSetupCompletedSerializer
+Microsoft.Testing.Platform.IPC.Serializers.InvocationSetupCompletedSerializer.InvocationSetupCompletedSerializer() -> void
+Microsoft.Testing.Platform.IPC.Serializers.ModuleTestsCompletedSerializer
+Microsoft.Testing.Platform.IPC.Serializers.ModuleTestsCompletedSerializer.ModuleTestsCompletedSerializer() -> void
+Microsoft.Testing.Platform.ServerMode.IInvocationLifetimeCoordinationChannel
+Microsoft.Testing.Platform.ServerMode.IInvocationLifetimeCoordinationChannel.IsInvocationLifetimeCoordinationAccepted.get -> bool
+Microsoft.Testing.Platform.ServerMode.IInvocationLifetimeCoordinationChannel.SendInvocationCleanupCompletedAsync(bool succeeded, string? errorMessage) -> System.Threading.Tasks.Task!
+Microsoft.Testing.Platform.ServerMode.IInvocationLifetimeCoordinationChannel.SendInvocationSetupCompletedAsync(bool succeeded, string? errorMessage, System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput!>! outputs) -> System.Threading.Tasks.Task!
+Microsoft.Testing.Platform.ServerMode.IInvocationLifetimeCoordinationChannel.SendModuleTestsCompletedAsync(int exitCode) -> System.Threading.Tasks.Task!
+Microsoft.Testing.Platform.ServerMode.IInvocationLifetimeCoordinationChannel.WaitForInvocationCleanupRequestAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Microsoft.Testing.Platform.ServerMode.InvocationCleanupRequest?>!
+Microsoft.Testing.Platform.ServerMode.InvocationCleanupRequest
+Microsoft.Testing.Platform.ServerMode.InvocationCleanupRequest.<Clone>$() -> Microsoft.Testing.Platform.ServerMode.InvocationCleanupRequest!
+Microsoft.Testing.Platform.ServerMode.InvocationCleanupRequest.AggregateExitCode.get -> int
+Microsoft.Testing.Platform.ServerMode.InvocationCleanupRequest.AggregateExitCode.init -> void
+Microsoft.Testing.Platform.ServerMode.InvocationCleanupRequest.Deconstruct(out int AggregateExitCode, out bool IsCanceled) -> void
+Microsoft.Testing.Platform.ServerMode.InvocationCleanupRequest.Equals(Microsoft.Testing.Platform.ServerMode.InvocationCleanupRequest? other) -> bool
+Microsoft.Testing.Platform.ServerMode.InvocationCleanupRequest.InvocationCleanupRequest(int AggregateExitCode, bool IsCanceled) -> void
+Microsoft.Testing.Platform.ServerMode.InvocationCleanupRequest.IsCanceled.get -> bool
+Microsoft.Testing.Platform.ServerMode.InvocationCleanupRequest.IsCanceled.init -> void
+override Microsoft.Testing.Platform.IPC.Models.InvocationCleanupCompleted.Equals(object? obj) -> bool
+override Microsoft.Testing.Platform.IPC.Models.InvocationCleanupCompleted.GetHashCode() -> int
+override Microsoft.Testing.Platform.IPC.Models.InvocationCleanupCompleted.ToString() -> string!
+override Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput.Equals(object? obj) -> bool
+override Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput.GetHashCode() -> int
+override Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput.ToString() -> string!
+override Microsoft.Testing.Platform.IPC.Models.InvocationSetupCompleted.Equals(object? obj) -> bool
+override Microsoft.Testing.Platform.IPC.Models.InvocationSetupCompleted.GetHashCode() -> int
+override Microsoft.Testing.Platform.IPC.Models.InvocationSetupCompleted.ToString() -> string!
+override Microsoft.Testing.Platform.IPC.Models.ModuleTestsCompleted.Equals(object? obj) -> bool
+override Microsoft.Testing.Platform.IPC.Models.ModuleTestsCompleted.GetHashCode() -> int
+override Microsoft.Testing.Platform.IPC.Models.ModuleTestsCompleted.ToString() -> string!
+override Microsoft.Testing.Platform.IPC.Serializers.InvocationCleanupCompletedSerializer.Id.get -> int
+override Microsoft.Testing.Platform.IPC.Serializers.InvocationSetupCompletedSerializer.Id.get -> int
+override Microsoft.Testing.Platform.IPC.Serializers.ModuleTestsCompletedSerializer.Id.get -> int
+override Microsoft.Testing.Platform.ServerMode.InvocationCleanupRequest.Equals(object? obj) -> bool
+override Microsoft.Testing.Platform.ServerMode.InvocationCleanupRequest.GetHashCode() -> int
+override Microsoft.Testing.Platform.ServerMode.InvocationCleanupRequest.ToString() -> string!
+static Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationLifetimeJson.AppendString(System.Text.StringBuilder! builder, string! value) -> void
+static Microsoft.Testing.Platform.Extensions.InvocationLifetime.InvocationLifetimeJson.TryParseStringArray(string? json) -> System.Collections.Generic.List<string!>?
+static Microsoft.Testing.Platform.IPC.Models.InvocationCleanupCompleted.operator !=(Microsoft.Testing.Platform.IPC.Models.InvocationCleanupCompleted? left, Microsoft.Testing.Platform.IPC.Models.InvocationCleanupCompleted? right) -> bool
+static Microsoft.Testing.Platform.IPC.Models.InvocationCleanupCompleted.operator ==(Microsoft.Testing.Platform.IPC.Models.InvocationCleanupCompleted? left, Microsoft.Testing.Platform.IPC.Models.InvocationCleanupCompleted? right) -> bool
+static Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput.operator !=(Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput? left, Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput? right) -> bool
+static Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput.operator ==(Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput? left, Microsoft.Testing.Platform.IPC.Models.InvocationLifetimeOutput? right) -> bool
+static Microsoft.Testing.Platform.IPC.Models.InvocationSetupCompleted.operator !=(Microsoft.Testing.Platform.IPC.Models.InvocationSetupCompleted? left, Microsoft.Testing.Platform.IPC.Models.InvocationSetupCompleted? right) -> bool
+static Microsoft.Testing.Platform.IPC.Models.InvocationSetupCompleted.operator ==(Microsoft.Testing.Platform.IPC.Models.InvocationSetupCompleted? left, Microsoft.Testing.Platform.IPC.Models.InvocationSetupCompleted? right) -> bool
+static Microsoft.Testing.Platform.IPC.Models.ModuleTestsCompleted.operator !=(Microsoft.Testing.Platform.IPC.Models.ModuleTestsCompleted? left, Microsoft.Testing.Platform.IPC.Models.ModuleTestsCompleted? right) -> bool
+static Microsoft.Testing.Platform.IPC.Models.ModuleTestsCompleted.operator ==(Microsoft.Testing.Platform.IPC.Models.ModuleTestsCompleted? left, Microsoft.Testing.Platform.IPC.Models.ModuleTestsCompleted? right) -> bool
+static Microsoft.Testing.Platform.ServerMode.InvocationCleanupRequest.operator !=(Microsoft.Testing.Platform.ServerMode.InvocationCleanupRequest? left, Microsoft.Testing.Platform.ServerMode.InvocationCleanupRequest? right) -> bool
+static Microsoft.Testing.Platform.ServerMode.InvocationCleanupRequest.operator ==(Microsoft.Testing.Platform.ServerMode.InvocationCleanupRequest? left, Microsoft.Testing.Platform.ServerMode.InvocationCleanupRequest? right) -> bool
+Microsoft.Testing.Platform.CommandLine.CommandLineHandler.RemoveExtensionsCommandLineOptionsProviders(System.Func<Microsoft.Testing.Platform.Extensions.CommandLine.ICommandLineOptionsProvider!, bool>! predicate) -> void
+Microsoft.Testing.Platform.TestHostOrchestrator.ShardingExtension
+Microsoft.Testing.Platform.TestHostOrchestrator.ShardingExtension.Description.get -> string!
+Microsoft.Testing.Platform.TestHostOrchestrator.ShardingExtension.DisplayName.get -> string!
+Microsoft.Testing.Platform.TestHostOrchestrator.ShardingExtension.IsEnabledAsync() -> System.Threading.Tasks.Task<bool>!
+Microsoft.Testing.Platform.TestHostOrchestrator.ShardingExtension.Uid.get -> string!
+Microsoft.Testing.Platform.TestHostOrchestrator.ShardingExtension.Version.get -> string!
+static Microsoft.Testing.Platform.TestHostOrchestrator.ShardingExtension.Instance.get -> Microsoft.Testing.Platform.TestHostOrchestrator.ShardingExtension!
+Microsoft.Testing.Platform.OutputDevice.JsonStringWriter.WriteBoolean(string! name, bool value) -> void
+Microsoft.Testing.Platform.OutputDevice.JsonStringWriter.WriteNumber(string! name, long value) -> void
+*REMOVED*Microsoft.Testing.Platform.OutputDevice.WasiOutputDevice.WasiOutputDevice(Microsoft.Testing.Platform.Helpers.IConsole! console, Microsoft.Testing.Platform.Services.ITestApplicationModuleInfo! testApplicationModuleInfo, Microsoft.Testing.Platform.Helpers.IAsyncMonitor! asyncMonitor, Microsoft.Testing.Platform.Helpers.IRuntimeFeature! runtimeFeature, Microsoft.Testing.Platform.Helpers.IEnvironment! environment, Microsoft.Testing.Platform.Services.IPlatformInformation! platformInformation, Microsoft.Testing.Platform.Services.IStopPoliciesService! policiesService) -> void
+Microsoft.Testing.Platform.OutputDevice.WasiOutputDevice.WasiOutputDevice(Microsoft.Testing.Platform.Helpers.IConsole! console, Microsoft.Testing.Platform.Services.ITestApplicationModuleInfo! testApplicationModuleInfo, Microsoft.Testing.Platform.Helpers.IAsyncMonitor! asyncMonitor, Microsoft.Testing.Platform.Helpers.IRuntimeFeature! runtimeFeature, Microsoft.Testing.Platform.Helpers.IEnvironment! environment, Microsoft.Testing.Platform.Services.IPlatformInformation! platformInformation, Microsoft.Testing.Platform.Services.IStopPoliciesService! policiesService, Microsoft.Testing.Platform.Configurations.IConfiguration? configuration) -> void
+*REMOVED*Microsoft.Testing.Platform.OutputDevice.SimplifiedConsoleOutputDeviceBase.SimplifiedConsoleOutputDeviceBase(Microsoft.Testing.Platform.Helpers.IConsole! console, Microsoft.Testing.Platform.Services.ITestApplicationModuleInfo! testApplicationModuleInfo, Microsoft.Testing.Platform.Helpers.IAsyncMonitor! asyncMonitor, Microsoft.Testing.Platform.Helpers.IRuntimeFeature! runtimeFeature, Microsoft.Testing.Platform.Helpers.IEnvironment! environment, Microsoft.Testing.Platform.Services.IPlatformInformation! platformInformation, Microsoft.Testing.Platform.Services.IStopPoliciesService! policiesService) -> void
+Microsoft.Testing.Platform.OutputDevice.SimplifiedConsoleOutputDeviceBase.SimplifiedConsoleOutputDeviceBase(Microsoft.Testing.Platform.Helpers.IConsole! console, Microsoft.Testing.Platform.Services.ITestApplicationModuleInfo! testApplicationModuleInfo, Microsoft.Testing.Platform.Helpers.IAsyncMonitor! asyncMonitor, Microsoft.Testing.Platform.Helpers.IRuntimeFeature! runtimeFeature, Microsoft.Testing.Platform.Helpers.IEnvironment! environment, Microsoft.Testing.Platform.Services.IPlatformInformation! platformInformation, Microsoft.Testing.Platform.Services.IStopPoliciesService! policiesService, Microsoft.Testing.Platform.Configurations.IConfiguration? configuration) -> void
+const Microsoft.Testing.Platform.Configurations.PlatformConfigurationConstants.PlatformSlowTestThresholdSeconds = "platformOptions:slowTestThresholdSeconds" -> string!
+const Microsoft.Testing.Platform.OutputDevice.ProgressReportingConfiguration.DefaultSlowTestThresholdSeconds = 60 -> int
+static Microsoft.Testing.Platform.OutputDevice.ProgressReportingConfiguration.GetSlowTestThreshold(Microsoft.Testing.Platform.Helpers.IEnvironment! environment, Microsoft.Testing.Platform.Configurations.IConfiguration? configuration) -> System.TimeSpan
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.Configuration.get -> Microsoft.Testing.Platform.Configurations.IConfiguration?
+Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.Configuration.init -> void
+const Microsoft.Testing.Platform.IPC.HandshakeMessagePropertyNames.TestProgressSupported = 25 -> byte
+Microsoft.Testing.Platform.DotnetTestConnection.IsTestProgressSupported.get -> bool
+Microsoft.Testing.Platform.DotnetTestConnection.SendTestProgressAsync(Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot! snapshot) -> System.Threading.Tasks.Task!
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.<Clone>$() -> Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot!
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.CompletedUnits.get -> long?
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.CompletedUnits.init -> void
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.Deconstruct(out string? ExecutionId, out string? InstanceId, out string? SessionUid, out long? CompletedUnits, out long? TotalUnits, out bool? IsPlanSealed) -> void
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.Equals(Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot? other) -> bool
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.ExecutionId.get -> string?
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.ExecutionId.init -> void
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.InstanceId.get -> string?
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.InstanceId.init -> void
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.IsPlanSealed.get -> bool?
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.IsPlanSealed.init -> void
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.SessionUid.get -> string?
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.SessionUid.init -> void
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.TestProgressSnapshot(string? ExecutionId, string? InstanceId, string? SessionUid, long? CompletedUnits, long? TotalUnits, bool? IsPlanSealed) -> void
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.TotalUnits.get -> long?
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.TotalUnits.init -> void
+Microsoft.Testing.Platform.IPC.Serializers.TestProgressSnapshotSerializer
+Microsoft.Testing.Platform.IPC.Serializers.TestProgressSnapshotSerializer.TestProgressSnapshotSerializer() -> void
+override Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.Equals(object? obj) -> bool
+override Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.GetHashCode() -> int
+override Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.ToString() -> string!
+override Microsoft.Testing.Platform.IPC.Serializers.TestProgressSnapshotSerializer.Id.get -> int
+static Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.operator !=(Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot? left, Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot? right) -> bool
+static Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.operator ==(Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot? left, Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot? right) -> bool

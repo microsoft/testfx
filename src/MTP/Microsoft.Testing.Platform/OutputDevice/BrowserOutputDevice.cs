@@ -5,6 +5,7 @@
 using System.Runtime.InteropServices.JavaScript;
 
 using Microsoft.Testing.Platform.CommandLine;
+using Microsoft.Testing.Platform.Configurations;
 using Microsoft.Testing.Platform.Helpers;
 using Microsoft.Testing.Platform.OutputDevice.Terminal;
 using Microsoft.Testing.Platform.Services;
@@ -27,8 +28,9 @@ internal sealed partial class BrowserOutputDevice : SimplifiedConsoleOutputDevic
         IEnvironment environment,
         IPlatformInformation platformInformation,
         ICommandLineOptions commandLineOptions,
-        IStopPoliciesService policiesService)
-        : base(console, testApplicationModuleInfo, asyncMonitor, runtimeFeature, environment, platformInformation, policiesService)
+        IStopPoliciesService policiesService,
+        IConfiguration? configuration)
+        : base(console, testApplicationModuleInfo, asyncMonitor, runtimeFeature, environment, platformInformation, policiesService, configuration)
     {
         _displayActiveTestProgress = IsProgressEnabled(commandLineOptions);
     }

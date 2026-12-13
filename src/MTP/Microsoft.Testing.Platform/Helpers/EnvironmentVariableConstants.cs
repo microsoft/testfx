@@ -29,6 +29,7 @@ internal static class EnvironmentVariableConstants
     public const string TESTINGPLATFORM_TESTHOSTCONTROLLER_PARENTPID = nameof(TESTINGPLATFORM_TESTHOSTCONTROLLER_PARENTPID);
     public const string TESTINGPLATFORM_TESTHOSTCONTROLLER_TESTHOSTPROCESSSTARTTIME = nameof(TESTINGPLATFORM_TESTHOSTCONTROLLER_TESTHOSTPROCESSSTARTTIME);
     public const string TESTINGPLATFORM_TESTHOSTCONTROLLER_COVERAGEPOLICY = nameof(TESTINGPLATFORM_TESTHOSTCONTROLLER_COVERAGEPOLICY);
+    public const string TESTINGPLATFORM_TESTHOSTCONTROLLER_PROGRESSRELAY = nameof(TESTINGPLATFORM_TESTHOSTCONTROLLER_PROGRESSRELAY);
 
     // Overrides, in seconds, the total post-exit budget for controller callbacks, output, and disposal.
     public const string TESTINGPLATFORM_TESTHOSTCONTROLLER_FINALIZATION_TIMEOUT_SECONDS = nameof(TESTINGPLATFORM_TESTHOSTCONTROLLER_FINALIZATION_TIMEOUT_SECONDS);
@@ -67,9 +68,33 @@ internal static class EnvironmentVariableConstants
     // dotnet test
     public const string TESTINGPLATFORM_DOTNETTEST_EXECUTIONID = nameof(TESTINGPLATFORM_DOTNETTEST_EXECUTIONID);
 
+    // Invocation lifetime: every variable with this prefix is reserved for the platform.
+    public const string TESTINGPLATFORM_INVOCATIONLIFETIME_PREFIX = "TESTINGPLATFORM_INVOCATIONLIFETIME_";
+
+    // Set by the process that owns the invocation lifetime hooks (orchestrator or test host controller) before it
+    // launches children, so the children run as participants and never run the hooks again.
+    public const string TESTINGPLATFORM_INVOCATIONLIFETIME_OWNER = nameof(TESTINGPLATFORM_INVOCATIONLIFETIME_OWNER);
+
+    // Set by dotnet test (protocol 1.5.0) to "owner" on the single module it selected to own the coordinated
+    // invocation-lifetime hooks. That module's outermost process advertises its handlers during the handshake.
+    public const string TESTINGPLATFORM_INVOCATIONLIFETIME_ROLE = nameof(TESTINGPLATFORM_INVOCATIONLIFETIME_ROLE);
+
+    // Set by dotnet test (protocol 1.5.0) on every other module: a JSON string array of the handler UIDs the owner
+    // runs once for the whole invocation, so these modules must not run them again.
+    public const string TESTINGPLATFORM_INVOCATIONLIFETIME_COORDINATED = nameof(TESTINGPLATFORM_INVOCATIONLIFETIME_COORDINATED);
+
+    public const string TESTINGPLATFORM_INVOCATIONLIFETIME_ROLE_OWNER = "owner";
+
     // Carries the 1-based retry attempt number from the retry orchestrator to each launched test host, which
     // then reports it back to dotnet test through the AttemptNumber handshake property.
     public const string TESTINGPLATFORM_DOTNETTEST_ATTEMPTNUMBER = nameof(TESTINGPLATFORM_DOTNETTEST_ATTEMPTNUMBER);
+
+    // Carries orchestrator Uids already consumed by outer processes in a composed orchestration run.
+    public const string TESTINGPLATFORM_TESTHOSTORCHESTRATORCHAIN = nameof(TESTINGPLATFORM_TESTHOSTORCHESTRATORCHAIN);
+
+    // Identifies the sibling child hosts launched by one sharding invocation.
+    public const string TESTINGPLATFORM_SHARD_GROUP_ID = nameof(TESTINGPLATFORM_SHARD_GROUP_ID);
+
     public const string DOTNET_CLI_TEST_COMMAND_WORKING_DIRECTORY = nameof(DOTNET_CLI_TEST_COMMAND_WORKING_DIRECTORY);
 
     // Unhandled Exception

@@ -39,6 +39,18 @@ internal sealed class JsonStringWriter
         _builder.Append(value.ToString(CultureInfo.InvariantCulture));
     }
 
+    public void WriteNumber(string name, long value)
+    {
+        WritePropertyHead(name);
+        _builder.Append(value.ToString(CultureInfo.InvariantCulture));
+    }
+
+    public void WriteBoolean(string name, bool value)
+    {
+        WritePropertyHead(name);
+        _builder.Append(value ? "true" : "false");
+    }
+
     public override string ToString() => _builder.ToString();
 
     private void WriteStartContainer(string? name, ContainerKind kind)

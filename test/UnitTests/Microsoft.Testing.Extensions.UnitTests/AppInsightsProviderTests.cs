@@ -265,6 +265,12 @@ public sealed class AppInsightsProviderTests
     [DataRow("mstest.custom_test_method_types")]
     [DataRow("mstest.custom_test_class_types")]
     [DataRow("mstest.assertion_usage")]
+    [DataRow("mstest.assertion_failure_usage")]
+    [DataRow("mstest.execution.outcomes")]
+    [DataRow("mstest.execution.fixture_failures")]
+    [DataRow("mstest.attribute.parallelize_scope")]
+    [DataRow("mstest.data_driven.rows_buckets")]
+    [DataRow("mstest.data_driven.source_kinds")]
     [DataRow("mstest.setting.parallelization_scope")]
     public void IsKnownUnhashedProperty_ReturnsTrueForMSTestTelemetryProperty(string propertyName)
         => Assert.IsTrue((bool)IsKnownUnhashedPropertyMethod.Invoke(null, [propertyName])!);

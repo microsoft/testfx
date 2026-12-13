@@ -201,6 +201,9 @@ public sealed partial class Assert
                 .WithCallSiteExpression(FormatCallSiteExpression($"Assert.{assertMethodName}<{expectedTypeName}>", actionExpression, "action"));
         }
 
+        // The action, the message builder or an async continuation may have run other assertions
+        // (or switched threads) since entry, so re-attribute the failure to this assertion.
+        TelemetryCollector.SetCurrentAssertion(GetTrackedThrowsName(assertMethodName));
         ReportAssertFailed(message);
     }
 

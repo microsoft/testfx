@@ -19,22 +19,22 @@ The type declaring these methods should also respect the following rules:
 -The class shouldn't be 'static'
 -The class should be marked with '[TestClass]' (or a derived attribute)
 -the class should not be generic.</source>
-        <target state="new">Methods marked with '[AssemblyCleanup]' should follow the following layout to be valid:
--it can't be declared on a generic class
--it should be 'public'
--it should be 'static'
--it should not be 'async void'
--it should not be a special method (finalizer, operator...).
--it should not be generic
--it should either not take any parameter, or take a single parameter of type 'TestContext'
--return type should be 'void', 'Task' or 'ValueTask'
+        <target state="translated">'[AssemblyCleanup]'으로 표시된 메서드가 유효하려면 다음 레이아웃을 따라야 합니다.
+- 제네릭 class에서 선언할 수 없습니다.
+- 'public'이어야 합니다. 
+- 'static'이어야 합니다.
+- 'async void'가 아니어야 합니다.
+- 특수 메서드(종료자, 연산자...)가 아니어야 합니다.
+- 제네릭이 아니어야 합니다.
+- 매개 변수를 사용하거나 'TestContext' 형식의 단일 매개 변수를 사용해서는 안 됩니다.
+- 반환 형식은 'void', 'Task' 또는 'ValueTask'여야 합니다.
 
-The type declaring these methods should also respect the following rules:
--The type should be a class
--The class should be 'public' or 'internal' (if the test project is using the '[DiscoverInternals]' attribute)
--The class shouldn't be 'static'
--The class should be marked with '[TestClass]' (or a derived attribute)
--the class should not be generic.</target>
+이러한 메서드를 선언하는 형식은 다음 규칙도 준수해야 합니다.
+-형식은 class여야 합니다.
+-class는 'public' 또는 'internal'이어야 합니다(테스트 프로젝트에서 '[DiscoverInternals]' 특성을 사용하는 경우).
+- class는 'static'이어서는 안 됩니다.
+- class는 '[TestClass]'(또는 파생 특성)로 표시되어야 합니다.
+- class는 제네릭이 아니어야 합니다.</target>
         <note>{Locked="[DiscoverInternals]"}{Locked="[AssemblyCleanup]"}{Locked="[TestClass]"}{Locked="TestContext"}{Locked="ValueTask"}{Locked="Task"}{Locked="public"}{Locked="internal"}{Locked="static"}{Locked="void"}{Locked="async void"}{Locked="async"}{Locked="class"}</note>
       </trans-unit>
       <trans-unit id="AssemblyCleanupShouldBeValidMessageFormat">
@@ -79,22 +79,22 @@ The type declaring these methods should also respect the following rules:
 -The class shouldn't be 'static'
 -The class should be marked with '[TestClass]' (or a derived attribute)
 -the class should not be generic.</source>
-        <target state="new">Methods marked with '[AssemblyInitialize]' should follow the following layout to be valid:
--it can't be declared on a generic class
--it should be 'public'
--it should be 'static'
--it should not be 'async void'
--it should not be a special method (finalizer, operator...).
--it should not be generic
--it should take one parameter of type 'TestContext'
--return type should be 'void', 'Task' or 'ValueTask'
+        <target state="translated">'[AssemblyInitialize]'로 표시된 메서드가 유효하려면 다음 레이아웃을 따라야 합니다.
+- 제네릭 class에서 선언할 수 없습니다.
+- 'public'이어야 합니다. 
+- 'static'이어야 합니다.
+- 'async void'가 아니어야 합니다.
+- 특수 메서드(종료자, 연산자...)가 아니어야 합니다.
+- 제네릭이 아니어야 합니다.
+- 'TestContext' 형식의 매개 변수를 하나 사용해야 합니다.
+- 반환 형식은 'void', 'Task' 또는 'ValueTask'여야 합니다.
 
-The type declaring these methods should also respect the following rules:
--The type should be a class
--The class should be 'public' or 'internal' (if the test project is using the '[DiscoverInternals]' attribute)
--The class shouldn't be 'static'
--The class should be marked with '[TestClass]' (or a derived attribute)
--the class should not be generic.</target>
+이러한 메서드를 선언하는 형식은 다음 규칙도 준수해야 합니다.
+-형식은 class여야 합니다.
+-class는 'public' 또는 'internal'이어야 합니다(테스트 프로젝트에서 '[DiscoverInternals]' 특성을 사용하는 경우).
+- class는 'static'이어서는 안 됩니다.
+- class는 '[TestClass]'(또는 파생 특성)로 표시되어야 합니다.
+- class는 제네릭이 아니어야 합니다.</target>
         <note>{Locked="[AssemblyInitialize]"}{Locked="[DiscoverInternals]"}{Locked="[TestClass]"}{Locked="TestContext"}{Locked="ValueTask"}{Locked="Task"}{Locked="public"}{Locked="internal"}{Locked="static"}{Locked="void"}{Locked="async void"}{Locked="async"}{Locked="class"}</note>
       </trans-unit>
       <trans-unit id="AssemblyInitializeShouldBeValidMessageFormat">
@@ -246,24 +246,24 @@ The type declaring these methods should also respect the following rules:
 -The class shouldn't be 'static'
 -If the class is 'sealed', it should be marked with '[TestClass]' (or a derived attribute)
 -the class should not be generic.</source>
-        <target state="new">Methods marked with '[ClassCleanup]' should follow the following layout to be valid:
--it can't be declared on a generic class without the 'InheritanceBehavior' mode is set
--it should be 'public'
--it should be 'static'
--it should not be 'async void'
--it should not be a special method (finalizer, operator...).
--it should not be generic
--it should either not take any parameter, or take a single parameter of type 'TestContext'
--return type should be 'void', 'Task' or 'ValueTask'
--'InheritanceBehavior.BeforeEachDerivedClass' attribute parameter should be specified if the class is 'abstract'
--'InheritanceBehavior.BeforeEachDerivedClass' attribute parameter should not be specified if the class is 'sealed'
+        <target state="translated">'[ClassCleanup]'으로 표시된 메서드가 유효하려면 다음 레이아웃을 따라야 합니다.
+- 'InheritanceBehavior' 모드가 설정되지 않은 제네릭 class에서 선언할 수 없습니다.
+- 'public'이어야 합니다. 
+- 'static'이어야 합니다.
+- 'async void'가 아니어야 합니다.
+- 특수 메서드(종료자, 연산자...)가 아니어야 합니다.
+- 제네릭이 아니어야 합니다.
+- 매개 변수를 사용하거나 'TestContext' 형식의 단일 매개 변수를 사용해서는 안 됩니다.
+- 반환 형식은 'void', 'Task' 또는 'ValueTask'여야 합니다.
+- class가 'abstract'인 경우 'InheritanceBehavior.BeforeEachDerivedClass' 특성 매개 변수를 지정해야 합니다.
+- class가 'sealed'인 경우 'InheritanceBehavior.BeforeEachDerivedClass' 특성 매개 변수를 지정하면 안 됩니다.
 
-The type declaring these methods should also respect the following rules:
--The type should be a class
--The class should be 'public' or 'internal' (if the test project is using the '[DiscoverInternals]' attribute)
--The class shouldn't be 'static'
--If the class is 'sealed', it should be marked with '[TestClass]' (or a derived attribute)
--the class should not be generic.</target>
+이러한 메서드를 선언하는 형식은 다음 규칙도 준수해야 합니다.
+- 형식은 class여야 합니다.
+- class는 'public' 또는 'internal'이어야 합니다(테스트 프로젝트에서 '[DiscoverInternals]' 특성을 사용하는 경우).
+-class는 'static'이 되어서는 안 됩니다.
+- class가 'sealed'인 경우 '[TestClass]'(또는 파생 특성)로 표시되어야 합니다.
+- class는 제네릭이 아니어야 합니다.</target>
         <note>{Locked="InheritanceBehavior.BeforeEachDerivedClass"}{Locked="[DiscoverInternals]"}{Locked="[ClassCleanup]"}{Locked="[TestClass]"}{Locked="TestContext"}{Locked="ValueTask"}{Locked="Task"}{Locked="public"}{Locked="internal"}{Locked="static"}{Locked="void"}{Locked="async void"}{Locked="abstract"}{Locked="sealed"}{Locked="async"}{Locked="class"}</note>
       </trans-unit>
       <trans-unit id="ClassCleanupShouldBeValidMessageFormat">
@@ -295,24 +295,24 @@ The type declaring these methods should also respect the following rules:
 -The class shouldn't be 'static'
 -If the class is 'sealed', it should be marked with '[TestClass]' (or a derived attribute)
 -the class should not be generic.</source>
-        <target state="new">Methods marked with '[ClassInitialize]' should follow the following layout to be valid:
--it can't be declared on a generic class without the 'InheritanceBehavior' mode is set
--it should be 'public'
--it should be 'static'
--it should not be 'async void'
--it should not be a special method (finalizer, operator...).
--it should not be generic
--it should take one parameter of type 'TestContext'
--return type should be 'void', 'Task' or 'ValueTask'
--'InheritanceBehavior.BeforeEachDerivedClass' attribute parameter should be specified if the class is 'abstract'
--'InheritanceBehavior.BeforeEachDerivedClass' attribute parameter should not be specified if the class is 'sealed'
+        <target state="translated">'[ClassInitialize]'로 표시된 메서드가 유효하려면 다음 레이아웃을 따라야 합니다.
+- 'InheritanceBehavior' 모드가 설정되지 않은 제네릭 class에서 선언할 수 없습니다.
+- 'public'이어야 합니다. 
+- 'static'이어야 합니다.
+- 'async void'가 아니어야 합니다.
+- 특수 메서드(종료자, 연산자...)가 아니어야 합니다.
+- 제네릭이 아니어야 합니다.
+- 'TestContext' 형식의 매개 변수를 하나 사용해야 합니다.
+- 반환 형식은 'void', 'Task' 또는 'ValueTask'여야 합니다.
+- class가 'abstract'인 경우 'InheritanceBehavior.BeforeEachDerivedClass' 특성 매개 변수를 지정해야 합니다.
+- class가 'sealed'인 경우 'InheritanceBehavior.BeforeEachDerivedClass' 특성 매개 변수를 지정하면 안 됩니다.
 
-The type declaring these methods should also respect the following rules:
--The type should be a class
--The class should be 'public' or 'internal' (if the test project is using the '[DiscoverInternals]' attribute)
--The class shouldn't be 'static'
--If the class is 'sealed', it should be marked with '[TestClass]' (or a derived attribute)
--the class should not be generic.</target>
+이러한 메서드를 선언하는 형식은 다음 규칙도 준수해야 합니다.
+- 형식은 class여야 합니다.
+- class는 'public' 또는 'internal'이어야 합니다(테스트 프로젝트에서 '[DiscoverInternals]' 특성을 사용하는 경우).
+-class는 'static'이 되어서는 안 됩니다.
+- class가 'sealed'인 경우 '[TestClass]'(또는 파생 특성)로 표시되어야 합니다.
+- class는 제네릭이 아니어야 합니다.</target>
         <note>{Locked="InheritanceBehavior.BeforeEachDerivedClass"}{Locked="[DiscoverInternals]"}{Locked="[ClassInitialize]"}{Locked="[TestClass]"}{Locked="TestContext"}{Locked="ValueTask"}{Locked="Task"}{Locked="public"}{Locked="internal"}{Locked="static"}{Locked="void"}{Locked="async void"}{Locked="abstract"}{Locked="sealed"}{Locked="async"}{Locked="class"}</note>
       </trans-unit>
       <trans-unit id="ClassInitializeShouldBeValidMessageFormat">
@@ -339,6 +339,36 @@ The type declaring these methods should also respect the following rules:
         <source>Use 'Assert' instead of 'CollectionAssert'</source>
         <target state="translated">'CollectionAssert' 대신 'Assert'를 사용하세요.</target>
         <note>{Locked="CollectionAssert"}{Locked="Assert"}</note>
+      </trans-unit>
+      <trans-unit id="CombinatorialDataShouldBeValidDescription">
+        <source>Combinatorial test parameters need an unambiguous value provider or a supported inferred type, and built-in providers require valid configuration.</source>
+        <target state="translated">조합 테스트 매개 변수에는 모호하지 않은 값 공급자 또는 지원되는 유추 형식이 필요합니다. 기본 제공 공급자를 사용하는 경우 유효한 구성을 지정해야 합니다.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_InvalidRandom">
+        <source>CombinatorialRandomData requires a positive Count and ordered bounds containing at least Count values</source>
+        <target state="translated">CombinatorialRandomData에는 양의 Count 및 Count 이상의 값을 포함하는 순서가 지정된 경계가 필요합니다.</target>
+        <note>{Locked="CombinatorialRandomData"}{Locked="Count"}</note>
+      </trans-unit>
+      <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_InvalidRange">
+        <source>CombinatorialRange arguments must define a valid non-empty range</source>
+        <target state="translated">CombinatorialRange 인수는 비어 있지 않은 유효한 범위를 정의해야 함</target>
+        <note>{Locked="CombinatorialRange"}</note>
+      </trans-unit>
+      <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_MultipleProviders">
+        <source>Parameter '{0}' has multiple combinatorial value providers</source>
+        <target state="translated">매개 변수 '{0}'에 조합 값 공급자가 여러 개 있음</target>
+        <note>{0} is the parameter name.</note>
+      </trans-unit>
+      <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_UnsupportedType">
+        <source>Cannot infer combinatorial values for parameter '{0}' of type '{1}'</source>
+        <target state="translated">'{1}' 형식의 매개 변수 '{0}'에 대한 조합 값을 유추할 수 없음</target>
+        <note>{0} is the parameter name. {1} is the parameter type.</note>
+      </trans-unit>
+      <trans-unit id="CombinatorialDataShouldBeValidTitle">
+        <source>Combinatorial test data should be valid</source>
+        <target state="translated">조합 테스트 데이터는 유효해야 함</target>
+        <note />
       </trans-unit>
       <trans-unit id="ConflictingDataRowDisplayNamesDescription">
         <source>Specify either 'DisplayName' for a full test case name or 'ArgumentsDisplayName' for an argument label that retains the method display name, but not both. Remove the ignored 'ArgumentsDisplayName' to preserve the current name, or remove 'DisplayName' to use the argument label.</source>
@@ -763,21 +793,21 @@ The type declaring these methods should also respect the following rules:
 -The class should be 'public'
 -The class should be marked with '[TestClass]' (or a derived attribute)
 -the class should not be generic.</source>
-        <target state="new">Methods marked with '[GlobalTestInitialize]' or '[GlobalTestCleanup]' should follow the following layout to be valid:
--it can't be declared on a generic class
--it should be 'public'
--it should be 'static'
--it should not be 'async void'
--it should not be a special method (finalizer, operator...).
--it should not be generic
--it should take one parameter of type 'TestContext'
--return type should be 'void', 'Task' or 'ValueTask'
+        <target state="translated">'[GlobalTestInitialize]' 또는 '[GlobalTestCleanup]'으로 표시된 메서드는 다음 레이아웃을 따라야 유효합니다.
+- 제네릭 class에서 선언할 수 없습니다.
+- 'public'이어야 합니다. 
+- 'static'이어야 합니다.
+- 'async void'가 아니어야 합니다.
+- 특수 메서드(종료자, 연산자...)가 아니어야 합니다.
+- 제네릭이 아니어야 합니다.
+- 'TestContext' 형식의 매개 변수를 하나 사용해야 합니다.
+- 반환 형식은 'void', 'Task' 또는 'ValueTask'여야 합니다.
 
-The type declaring these methods should also respect the following rules:
--The type should be a class
--The class should be 'public'
--The class should be marked with '[TestClass]' (or a derived attribute)
--the class should not be generic.</target>
+이러한 메서드를 선언하는 형식은 다음 규칙도 준수해야 합니다.
+-형식은 class여야 합니다.
+- class는 'public'이어야 합니다.
+-class는 '[TestClass]'(또는 파생 특성)로 표시되어야 합니다.
+- class는 제네릭이 아니어야 합니다.</target>
         <note>{Locked="[GlobalTestInitialize]"}{Locked="[GlobalTestCleanup]"}{Locked="[TestClass]"}{Locked="TestContext"}{Locked="ValueTask"}{Locked="Task"}{Locked="public"}{Locked="static"}{Locked="void"}{Locked="async void"}{Locked="async"}{Locked="class"}</note>
       </trans-unit>
       <trans-unit id="GlobalTestFixtureShouldBeValidMessageFormat">
@@ -860,10 +890,20 @@ The type declaring these methods should also respect the following rules:
         <target state="translated">asynchronous 코드의 예외를 검증할 때 GetAwaiter().GetResult()를 사용하여 async 작업을 차단하는 대신 asynchronous 어설션 메서드를 사용합니다.</target>
         <note>{Locked="GetAwaiter().GetResult()"}</note>
       </trans-unit>
+      <trans-unit id="PreferAsyncAssertionDescription_WithAsyncVoid">
+        <source>When verifying exceptions from asynchronous code, use the async assertion methods instead of passing an async void delegate or blocking the asynchronous operation with GetAwaiter().GetResult().</source>
+        <target state="translated">비동기 코드에서 예외를 확인할 때는 async void 대리자를 전달하거나 GetAwaiter().GetResult()를 사용해 비동기 작업을 차단하는 대신 비동기 어설션 메서드를 사용하세요.</target>
+        <note>{Locked="GetAwaiter().GetResult()"}{Locked="async void"}</note>
+      </trans-unit>
       <trans-unit id="PreferAsyncAssertionMessageFormat">
         <source>Use 'Assert.{0}' instead of blocking an async call in 'Assert.{1}'</source>
         <target state="translated">'Assert.{1}'에서 async 호출을 차단하는 대신 'Assert.{0}'을(를) 사용합니다.</target>
         <note>{0} is the async assert method name. {1} is the blocking assert method name. {Locked="Assert"}{Locked="async"}</note>
+      </trans-unit>
+      <trans-unit id="PreferAsyncAssertionMessageFormat_AsyncVoid">
+        <source>Use 'Assert.{0}' instead of passing an async void delegate to 'Assert.{1}'</source>
+        <target state="translated">'Assert.{1}'에 async void 대리자를 전달하는 대신 'Assert.{0}' 사용</target>
+        <note>{0} is the async assert method name. {1} is the synchronous assert method name. {Locked="Assert"}{Locked="async void"}</note>
       </trans-unit>
       <trans-unit id="PreferAsyncAssertionTitle">
         <source>Prefer async assertion methods</source>
@@ -877,7 +917,7 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="PreferConstantForResourceLockMessageFormat">
         <source>The '[ResourceLock]' resource key '{0}' is a bare string literal; reference a shared constant (such as a 'WellKnownResources' member or your own 'const') so that typos do not silently produce a different, unshared key</source>
-        <target state="new">The '[ResourceLock]' resource key '{0}' is a bare string literal; reference a shared constant (such as a 'WellKnownResources' member or your own 'const') so that typos do not silently produce a different, unshared key</target>
+        <target state="translated">'[ResourceLock]' 리소스 키 '{0}'은(는) 기본 문자열 리터럴입니다. 오타 때문에 다른 공유되지 않은 키가 자동으로 만들어지지 않도록 WellKnownResources 멤버 같은 공유 상수나 직접 만든 'const'를 참조하세요.</target>
         <note>{0} is the resource key value. {Locked="[ResourceLock]"}{Locked="WellKnownResources"}{Locked="'const'"}</note>
       </trans-unit>
       <trans-unit id="PreferConstantForResourceLockTitle">
@@ -1070,6 +1110,31 @@ The type declaring these methods should also respect the following rules:
         <target state="translated">'StringAssert' 대신 'Assert' 사용</target>
         <note>{Locked="StringAssert"}{Locked="Assert"}</note>
       </trans-unit>
+      <trans-unit id="TestAttributeValuesShouldBeValidDescription">
+        <source>Timeout, retry, and expected-duration attributes require valid values when used by a test or fixture.</source>
+        <target state="translated">테스트 또는 픽스처에서 시간 제한, 재시도 및 예상 기간 특성을 사용할 때는 유효한 값을 지정해야 합니다.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="TestAttributeValuesShouldBeValidMessageFormat_Backoff">
+        <source>The Retry.BackoffType value is not defined</source>
+        <target state="translated">Retry.BackoffType 값이 정의되지 않음</target>
+        <note>{Locked="Retry.BackoffType"}</note>
+      </trans-unit>
+      <trans-unit id="TestAttributeValuesShouldBeValidMessageFormat_Delay">
+        <source>MillisecondsDelayBetweenRetries must be -1 or greater</source>
+        <target state="translated">MillisecondsDelayBetweenRetries는 -1 이상이어야 함</target>
+        <note>{Locked="MillisecondsDelayBetweenRetries"}</note>
+      </trans-unit>
+      <trans-unit id="TestAttributeValuesShouldBeValidMessageFormat_Positive">
+        <source>'{0}' requires a positive '{1}' value</source>
+        <target state="translated">'{0}'에는 양수 '{1}' 값이 필요함</target>
+        <note>{0} is the attribute type name. {1} is the constructor parameter name.</note>
+      </trans-unit>
+      <trans-unit id="TestAttributeValuesShouldBeValidTitle">
+        <source>Test attribute values should be valid</source>
+        <target state="translated">테스트 특성 값은 유효해야 함</target>
+        <note />
+      </trans-unit>
       <trans-unit id="TestClassAttributeShouldNotBeAppliedToAbstractClassDescription">
         <source>MSTest ignores '[TestClass]' attributes applied to abstract classes. Test methods declared by an abstract class are discovered through concrete derived test classes, which must declare their own '[TestClass]' attribute.</source>
         <target state="translated">MSTest는 추상 클래스에 적용된 '[TestClass]' 특성을 무시합니다. 추상 클래스를 통해 선언된 테스트 메서드는 구체적인 파생 테스트 클래스를 통해 검색되며, 이러한 클래스는 자체 '[TestClass]' 특성을 선언해야 합니다.</target>
@@ -1095,10 +1160,26 @@ The type declaring these methods should also respect the following rules:
         <target state="translated">테스트 클래스 '{0}'에 ActivatorUtilitiesConstructorAttribute로 표시된 여러 public 생성자가 있습니다. 생성자를 하나만 표시합니다.</target>
         <note>{0} is the test class name. {Locked="public"}{Locked="ActivatorUtilitiesConstructorAttribute"}</note>
       </trans-unit>
+      <trans-unit id="TestClassShouldBeValidDescription_WithOpenGeneric">
+        <source>Test classes, classes marked with the '[TestClass]' attribute, should respect the following layout to be considered valid by MSTest:
+- it should be 'public' (or 'internal' if '[assembly: DiscoverInternals]' attribute is set)
+- it should not be 'static' (except if it contains only 'AssemblyInitialize' and/or 'AssemblyCleanup' methods)
+- it should not be an open generic type unless it is abstract.</source>
+        <target state="translated">'[TestClass]' 특성으로 표시된 클래스인 테스트 클래스는 MSTest에서 유효하다고 간주하려면 다음 레이아웃을 준수해야 합니다.
+- 'public'(혹은 '[assembly: DiscoverInternals]' 특성이 설정된 경우 'internal')이어야 합니다.
+- 'static'이 아니어야 합니다('AssemblyInitialize' 및/또는 'AssemblyCleanup' 메서드만 포함된 경우 제외).
+- 추상 형식이 아닌 경우 개방형 제네릭 형식이어서는 안 됩니다.</target>
+        <note>{Locked="AssemblyInitialize"}{Locked="AssemblyCleanup"}{Locked="[TestClass]"}{Locked="MSTest"}{Locked="public"}{Locked="internal"}{Locked="static"}</note>
+      </trans-unit>
       <trans-unit id="TestClassShouldBeValidMessageFormat">
         <source>Test class '{0}' should be valid</source>
         <target state="translated">테스트 class '{0}'은(는) 유효해야 합니다.</target>
         <note>{0} is the test class name. {Locked="class"}</note>
+      </trans-unit>
+      <trans-unit id="TestClassShouldBeValidMessageFormat_OpenGeneric">
+        <source>Test class '{0}' cannot be an open generic type</source>
+        <target state="translated">테스트 클래스 '{0}'은(는) 개방형 제네릭 형식일 수 없음</target>
+        <note>{0} is the test class name.</note>
       </trans-unit>
       <trans-unit id="TestContextShouldBeValidMessageFormat">
         <source>Property 'TestContext' should be valid</source>
@@ -1180,6 +1261,21 @@ The type declaring these methods should also respect the following rules:
         <target state="translated">테스트 메서드 '{0}' 시그니처가 잘못되었습니다.</target>
         <note>{0} is the method name.</note>
       </trans-unit>
+      <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenDescription">
+        <source>When a test times out, MSTest signals 'TestContext.CancellationToken'. With cooperative cancellation, MSTest waits for the test to stop; otherwise, the abandoned test keeps running in the background. A test that never observes that token, for example by passing it to cancellable calls or checking it in loops, cannot stop when its timeout expires.</source>
+        <target state="translated">테스트 시간이 초과되면 MSTest는 'TestContext.CancellationToken'에 취소 신호를 보냅니다. 협동적인 취소를 사용하면 MSTest는 테스트가 중지될 때까지 기다립니다. 그렇지 않으면 중단된 테스트가 백그라운드에서 계속 실행됩니다. 취소 가능한 호출에 토큰을 전달하거나 루프에서 토큰을 확인하는 등 토큰을 확인하지 않는 테스트는 시간 제한이 만료되어도 중지할 수 없습니다.</target>
+        <note>{Locked="TestContext.CancellationToken"}</note>
+      </trans-unit>
+      <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenMessageFormat">
+        <source>Test method '{0}' has a timeout but never observes the test cancellation token</source>
+        <target state="translated">테스트 메서드 '{0}'에 시간 제한이 설정되어 있지만 테스트 취소 토큰을 확인하지 않습니다.</target>
+        <note>{0} is the test method name.</note>
+      </trans-unit>
+      <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenTitle">
+        <source>Tests with a timeout should observe the cancellation token</source>
+        <target state="translated">시간 제한이 설정된 테스트는 취소 토큰을 확인해야 합니다.</target>
+        <note />
+      </trans-unit>
       <trans-unit id="UndeclaredProcessGlobalStateMutationDescription">
         <source>Mutating process-global state (such as environment variables or the console redirection) from a test is unsafe once in-assembly parallelization is enabled, because a sibling test running concurrently observes the mutation. Unlike '[ResourceLock]', which fails open when a key is forgotten, this rule flags the mutation at compile time. Declare '[ResourceLock]' with the matching 'WellKnownResources' key to serialize contending tests, or '[DoNotParallelize]' to opt the test out of parallelization.</source>
         <target state="translated">환경 변수나 콘솔 리디렉션처럼 프로세스 전역 상태를 테스트에서 변경하는 것은 어셈블리 내 병렬화를 사용하면 안전하지 않습니다. 동시에 실행되는 다른 테스트가 이 변경을 관찰하기 때문입니다. 키를 빠뜨리면 실패 없이 열리는 '[ResourceLock]'과(와) 달리, 이 규칙은 컴파일 시점에 변경을 플래그 지정합니다. 충돌하는 테스트를 직렬화하려면 일치하는 'WellKnownResources' 키와 함께 '[ResourceLock]'을(를) 선언하고, 테스트를 병렬화에서 제외하려면 '[DoNotParallelize]'을(를) 선언하세요.</target>
@@ -1214,6 +1310,11 @@ The type declaring these methods should also respect the following rules:
         <source>MSTest ignores these attributes outside a test context.</source>
         <target state="translated">MSTest는 테스트 컨텍스트 외부에서 이러한 특성을 무시합니다.</target>
         <note>{Locked="MSTest"}</note>
+      </trans-unit>
+      <trans-unit id="UseAttributeOnTestMethodAnalyzerFixtureMessageFormat">
+        <source>[{0}] has no effect on fixture methods; coordinate all affected tests or synchronize the fixture explicitly</source>
+        <target state="translated">[{0}]은(는) 픽스처 메서드에 영향을 주지 않으므로 영향을 받는 모든 테스트를 조정하거나 픽스처를 명시적으로 동기화해야 함</target>
+        <note>{0} is the attribute name without brackets.</note>
       </trans-unit>
       <trans-unit id="UseCIConditionAttributeInsteadOfEnvironmentCheckDescription">
         <source>Test methods that null-check the 'CI' environment variable and then early return or call 'Assert.Inconclusive' should use the '[CICondition]' attribute instead. This attribute recognizes all the continuous integration providers MSTest knows about and parses their values, and it reports the test as skipped rather than passed, which an early return does not.</source>
@@ -1292,21 +1393,21 @@ The type declaring these methods should also respect the following rules:
 -The class should be 'public' or 'internal' (if the test project is using the '[DiscoverInternals]' attribute)
 -The class shouldn't be 'static'
 -If the class is 'sealed', it should be marked with '[TestClass]' (or a derived attribute).</source>
-        <target state="new">Methods marked with '[TestCleanup]' should follow the following layout to be valid:
--it should be 'public'
--it should not be 'abstract'
--it should not be 'async void'
--it should not be 'static'
--it should not be a special method (finalizer, operator...).
--it should not be generic
--it should not take any parameter
--return type should be 'void', 'Task' or 'ValueTask'
+        <target state="translated">'[TestCleanup]'으로 표시된 메서드가 유효하려면 다음 레이아웃을 따라야 합니다.
+- 'public'이어야 합니다. 
+- 'abstract'가 아니어야 합니다.
+- 'async void'가 아니어야 합니다.
+- 'static'이 아니어야 합니다.
+- 특수 메서드(종료자, 연산자...)가 아니어야 합니다.
+- 제네릭이 아니어야 합니다.
+- 매개 변수를 사용하지 않아야 합니다.
+- 반환 형식은 'void', 'Task' 또는 'ValueTask'여야 합니다.
 
-The type declaring these methods should also respect the following rules:
--The type should be a class
--The class should be 'public' or 'internal' (if the test project is using the '[DiscoverInternals]' attribute)
--The class shouldn't be 'static'
--If the class is 'sealed', it should be marked with '[TestClass]' (or a derived attribute).</target>
+이러한 메서드를 선언하는 형식은 다음 규칙도 준수해야 합니다.
+-형식은 class여야 합니다.
+-class는 'public' 또는 'internal'이어야 합니다(테스트 프로젝트에서 '[DiscoverInternals]' 특성을 사용하는 경우).
+- class는 'static'이어서는 안 됩니다.
+-class가 'sealed'인 경우 '[TestClass]'(또는 파생 특성)로 표시되어야 합니다.</target>
         <note>{Locked="[DiscoverInternals]"}{Locked="[TestCleanup]"}{Locked="[TestClass]"}{Locked="ValueTask"}{Locked="Task"}{Locked="public"}{Locked="internal"}{Locked="static"}{Locked="void"}{Locked="async void"}{Locked="abstract"}{Locked="sealed"}{Locked="async"}{Locked="class"}</note>
       </trans-unit>
       <trans-unit id="TestCleanupShouldBeValidMessageFormat">
@@ -1324,10 +1425,10 @@ The type declaring these methods should also respect the following rules:
 - it should be 'public' regardless of whether '[assembly: DiscoverInternals]' attribute is set or not.
 - it should not be 'static'
 - it should have a setter.</source>
-        <target state="new">'TestContext' should be a non-static property assigned in constructor or set by MSTest. To be set by MSTest, it should follow the layout:
-- it should be 'public' regardless of whether '[assembly: DiscoverInternals]' attribute is set or not.
-- it should not be 'static'
-- it should have a setter.</target>
+        <target state="translated">'TestContext'는 non-static 속성이어야 하며, 생성자에서 할당되거나 MSTest에 의해 설정되어야 합니다. MSTest에서 설정하려면 다음 레이아웃을 따라야 합니다.
+- '[assembly: DiscoverInternals]' 특성이 설정되었는지 여부에 관계없이 'public'이어야 합니다.
+- 'static'이 아니어야 합니다.
+- setter가 있어야 합니다.</target>
         <note>{Locked="TestContext"}{Locked="MSTest"}{Locked="public"}{Locked="static"}</note>
       </trans-unit>
       <trans-unit id="TestContextShouldBeValidTitle">
@@ -1351,21 +1452,21 @@ The type declaring these methods should also respect the following rules:
 -The class should be 'public' or 'internal' (if the test project is using the '[DiscoverInternals]' attribute)
 -The class shouldn't be 'static'
 -If the class is 'sealed', it should be marked with '[TestClass]' (or a derived attribute).</source>
-        <target state="new">Methods marked with '[TestInitialize]' should follow the following layout to be valid:
--it should be 'public'
--it should not be 'abstract'
--it should not be 'async void'
--it should not be 'static'
--it should not be a special method (finalizer, operator...).
--it should not be generic
--it should not take any parameter
--return type should be 'void', 'Task' or 'ValueTask'
+        <target state="translated">'[TestInitialize]'로 표시된 메서드가 유효하려면 다음 레이아웃을 따라야 합니다.
+- 'public'이어야 합니다. 
+- 'abstract'가 아니어야 합니다.
+- 'async void'가 아니어야 합니다.
+- 'static'이 아니어야 합니다.
+- 특수 메서드(종료자, 연산자...)가 아니어야 합니다.
+- 제네릭이 아니어야 합니다.
+- 매개 변수를 사용하지 않아야 합니다.
+- 반환 형식은 'void', 'Task' 또는 'ValueTask'여야 합니다.
 
-The type declaring these methods should also respect the following rules:
--The type should be a class
--The class should be 'public' or 'internal' (if the test project is using the '[DiscoverInternals]' attribute)
--The class shouldn't be 'static'
--If the class is 'sealed', it should be marked with '[TestClass]' (or a derived attribute).</target>
+이러한 메서드를 선언하는 형식은 다음 규칙도 준수해야 합니다.
+-형식은 class여야 합니다.
+-class는 'public' 또는 'internal'이어야 합니다(테스트 프로젝트에서 '[DiscoverInternals]' 특성을 사용하는 경우).
+- class는 'static'이어서는 안 됩니다.
+-class가 'sealed'인 경우 '[TestClass]'(또는 파생 특성)로 표시되어야 합니다.</target>
         <note>{Locked="[DiscoverInternals]"}{Locked="[TestInitialize]"}{Locked="[TestClass]"}{Locked="ValueTask"}{Locked="Task"}{Locked="public"}{Locked="internal"}{Locked="static"}{Locked="void"}{Locked="async void"}{Locked="abstract"}{Locked="sealed"}{Locked="async"}{Locked="class"}</note>
       </trans-unit>
       <trans-unit id="TestInitializeShouldBeValidMessageFormat">

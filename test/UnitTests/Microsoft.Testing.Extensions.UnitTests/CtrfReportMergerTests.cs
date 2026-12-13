@@ -110,6 +110,125 @@ public sealed class CtrfReportMergerTests
     }
 
     [TestMethod]
+    [DataRow("0.0.0", false, false)]
+    [DataRow("0.0.0", true, false)]
+    [DataRow("0.0.0", false, true)]
+    [DataRow("0.0.0", true, true)]
+    [DataRow("0.0.4", false, false)]
+    [DataRow("0.0.4", true, false)]
+    [DataRow("0.0.4", false, true)]
+    [DataRow("0.0.4", true, true)]
+    [DataRow("0.1.0", false, false)]
+    [DataRow("0.1.0", true, false)]
+    [DataRow("0.1.0", false, true)]
+    [DataRow("0.1.0", true, true)]
+    [DataRow("0.2.0", false, false)]
+    [DataRow("0.2.0", true, false)]
+    [DataRow("0.2.0", false, true)]
+    [DataRow("0.2.0", true, true)]
+    public void Merge_CompatibleSpecVersions_UsesVersion03(string earlierVersion, bool currentFirst, bool collapseRetries)
+    {
+        JsonObject earlierTest = Attempt("Case", "failed", uid: "case");
+        earlierTest["executionId"] = "shared-execution";
+        if (earlierVersion == "0.2.0")
+        {
+            earlierTest["attemptId"] = "earlier-attempt";
+        }
+        else
+        {
+            earlierTest["extra"]!["mtpAttemptId"] = "earlier-attempt";
+        }
+
+        JsonObject currentTest = Attempt("Case", "passed", uid: "case");
+        currentTest["executionId"] = "shared-execution";
+        currentTest["attemptId"] = "current-attempt";
+        string earlier = BuildReport(specVersion: earlierVersion, testEntries: [earlierTest]);
+        string current = BuildReport(specVersion: "0.3.0", testEntries: [currentTest]);
+        CtrfMergeMode mode = collapseRetries ? CtrfMergeMode.CollapseRetryAttempts : CtrfMergeMode.Concatenate;
+
+        JsonNode merged = JsonNode.Parse(CtrfReportMerger.Merge(currentFirst ? [current, earlier] : [earlier, current], mode))!;
+
+        Assert.AreEqual("0.3.0", (string?)merged["specVersion"]);
+        JsonArray tests = merged["results"]!["tests"]!.AsArray();
+        Assert.HasCount(collapseRetries ? 1 : 2, tests);
+        Assert.AreEqual(collapseRetries ? 1 : 2, (long)merged["results"]!["summary"]!["tests"]!);
+        if (collapseRetries)
+        {
+            JsonNode final = tests[0]!;
+            Assert.AreEqual(currentFirst ? "failed" : "passed", (string?)final["status"]);
+            Assert.AreEqual("shared-execution", (string?)final["executionId"]);
+            Assert.AreEqual(
+                currentFirst ? "earlier-attempt" : "current-attempt",
+                (string?)(final["attemptId"] ?? final["extra"]!["mtpAttemptId"]));
+            Assert.AreEqual(
+                currentFirst ? "current-attempt" : "earlier-attempt",
+                (string?)final["retryAttempts"]![0]!["attemptId"]);
+        }
+        else
+        {
+            Assert.AreSequenceEqual(
+                currentFirst ? ["passed", "failed"] : ["failed", "passed"],
+                tests.Select(test => (string)test!["status"]!).ToArray());
+            Assert.AreEqual("current-attempt", (string?)tests[currentFirst ? 0 : 1]!["attemptId"]);
+            JsonNode earlierRow = tests[currentFirst ? 1 : 0]!;
+            Assert.AreEqual("earlier-attempt", (string?)(earlierRow["attemptId"] ?? earlierRow["extra"]!["mtpAttemptId"]));
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Merge_Version03_PreservesRunErrorsInInputOrder(bool collapseRetries)
+    {
+        JsonObject first = JsonNode.Parse(BuildReport(specVersion: "0.3.0", testEntries: [Test("first", "passed")]))!.AsObject();
+        first["results"]!["errors"] = JsonNode.Parse("""[{"message":"setup"},{"message":"duplicate"}]""");
+        string legacy = BuildReport(specVersion: "0.2.0", testEntries: [Test("legacy", "passed")]);
+        JsonObject last = JsonNode.Parse(BuildReport(specVersion: "0.3.0", testEntries: [Test("last", "passed")]))!.AsObject();
+        last["results"]!["errors"] = JsonNode.Parse("""[{"message":"duplicate"},{"trace":"cleanup","extra":{"stage":"teardown"}}]""");
+        CtrfMergeMode mode = collapseRetries ? CtrfMergeMode.CollapseRetryAttempts : CtrfMergeMode.Concatenate;
+
+        JsonNode merged = JsonNode.Parse(CtrfReportMerger.Merge([first.ToJsonString(), legacy, last.ToJsonString()], mode))!;
+
+        Assert.AreEqual("0.3.0", (string?)merged["specVersion"]);
+        JsonNode results = merged["results"]!;
+        Assert.AreEqual(3, (long)results["summary"]!["tests"]!);
+        Assert.AreSequenceEqual(
+            ["first", "legacy", "last"],
+            results["tests"]!.AsArray().Select(test => (string)test!["name"]!).ToArray());
+        const string expectedErrors = """[{"message":"setup"},{"message":"duplicate"},{"message":"duplicate"},{"trace":"cleanup","extra":{"stage":"teardown"}}]""";
+        Assert.IsNotNull(results["errors"], "Run-level errors from the input reports must be retained.");
+        Assert.AreEqual(JsonNode.Parse(expectedErrors)!.ToJsonString(), results["errors"]!.ToJsonString());
+    }
+
+    [TestMethod]
+    [DataRow("0.3.0", """{"message":"setup"}""")]
+    [DataRow("0.3.0", """[{"message":"setup"},"unstructured"]""")]
+    [DataRow("0.2.0", """[null]""")]
+    public void Merge_Version03_WithMalformedRunErrors_Throws(string inputVersion, string errorsJson)
+    {
+        JsonObject invalid = JsonNode.Parse(BuildReport(specVersion: inputVersion))!.AsObject();
+        invalid["results"]!["errors"] = JsonNode.Parse(errorsJson);
+
+        ArgumentException exception = Assert.ThrowsExactly<ArgumentException>(
+            () => CtrfReportMerger.Merge([invalid.ToJsonString(), BuildReport(specVersion: "0.3.0")]));
+
+        Assert.AreEqual("inputReports", exception.ParamName);
+        Assert.Contains("run-level errors", exception.Message);
+    }
+
+    [TestMethod]
+    public void Merge_Version02_IgnoresUnrecognizedRunErrors()
+    {
+        JsonObject report = JsonNode.Parse(BuildReport(specVersion: "0.2.0"))!.AsObject();
+        report["results"]!["errors"] = "unrecognized";
+
+        JsonNode merged = JsonNode.Parse(CtrfReportMerger.Merge([report.ToJsonString()]))!;
+
+        Assert.AreEqual("0.2.0", (string?)merged["specVersion"]);
+        Assert.IsNull(merged["results"]!["errors"]);
+    }
+
+    [TestMethod]
     [DataRow("0.0.0")]
     [DataRow("0.0.4")]
     [DataRow("0.1.0")]
@@ -128,8 +247,8 @@ public sealed class CtrfReportMergerTests
     [DataRow("", true)]
     [DataRow("0.0.3", false)]
     [DataRow("0.0.3", true)]
-    [DataRow("0.3.0", false)]
-    [DataRow("0.3.0", true)]
+    [DataRow("0.4.0", false)]
+    [DataRow("0.4.0", true)]
     [DataRow("1.0.0", false)]
     [DataRow("1.0.0", true)]
     public void Merge_Version02WithUnreviewedSpecVersion_Throws(string? otherVersion, bool currentFirst)
@@ -145,6 +264,38 @@ public sealed class CtrfReportMergerTests
     }
 
     [TestMethod]
+    [DataRow(null, false, false, DisplayName = "Version03_UndeclaredFirst_Concatenate")]
+    [DataRow(null, true, false, DisplayName = "Version03_UndeclaredLast_Concatenate")]
+    [DataRow(null, false, true, DisplayName = "Version03_UndeclaredFirst_Collapse")]
+    [DataRow(null, true, true, DisplayName = "Version03_UndeclaredLast_Collapse")]
+    [DataRow("", false, false, DisplayName = "Version03_EmptyFirst_Concatenate")]
+    [DataRow("", true, false, DisplayName = "Version03_EmptyLast_Concatenate")]
+    [DataRow("", false, true, DisplayName = "Version03_EmptyFirst_Collapse")]
+    [DataRow("", true, true, DisplayName = "Version03_EmptyLast_Collapse")]
+    [DataRow("0.4.0", false, false)]
+    [DataRow("0.4.0", true, false)]
+    [DataRow("0.4.0", false, true)]
+    [DataRow("0.4.0", true, true)]
+    public void Merge_Version03WithUnreviewedSpecVersion_Throws(string? otherVersion, bool currentFirst, bool collapseRetries)
+    {
+        string current = BuildReport(specVersion: "0.3.0");
+        JsonObject other = JsonNode.Parse(BuildReport(specVersion: otherVersion))!.AsObject();
+        if (otherVersion is null)
+        {
+            other.Remove("specVersion");
+        }
+
+        string otherReport = other.ToJsonString();
+        CtrfMergeMode mode = collapseRetries ? CtrfMergeMode.CollapseRetryAttempts : CtrfMergeMode.Concatenate;
+
+        ArgumentException exception = Assert.ThrowsExactly<ArgumentException>(
+            () => CtrfReportMerger.Merge(currentFirst ? [current, otherReport] : [otherReport, current], mode));
+
+        Assert.AreEqual("inputReports", exception.ParamName);
+        Assert.Contains("0.3.0", exception.Message);
+    }
+
+    [TestMethod]
     public void Merge_SkippedInputs_DoNotAffectSpecVersion()
     {
         const string foreign = """{"reportFormat":"JUnit","specVersion":"0.3.0","results":{"tests":[]}}""";
@@ -157,7 +308,15 @@ public sealed class CtrfReportMergerTests
     }
 
     [TestMethod]
-    public async Task MergeToFileAsync_IncompatibleSpecVersions_PreservesInputsAndExistingOutput()
+    [DataRow("0.2.0", null, false)]
+    [DataRow("0.2.0", null, true)]
+    [DataRow("0.2.0", "0.4.0", false)]
+    [DataRow("0.2.0", "0.4.0", true)]
+    [DataRow("0.3.0", null, false)]
+    [DataRow("0.3.0", null, true)]
+    [DataRow("0.3.0", "0.4.0", false)]
+    [DataRow("0.3.0", "0.4.0", true)]
+    public async Task MergeToFileAsync_IncompatibleSpecVersions_PreservesInputsAndExistingOutput(string currentVersion, string? otherVersion, bool collapseRetries)
     {
         string tempDirectory = Path.Combine(Path.GetTempPath(), $"ctrf-version-merge-{Guid.NewGuid():N}");
         try
@@ -166,14 +325,22 @@ public sealed class CtrfReportMergerTests
             string currentPath = Path.Combine(tempDirectory, "current.json");
             string unsupportedPath = Path.Combine(tempDirectory, "unsupported.json");
             string outputPath = Path.Combine(tempDirectory, "merged.json");
-            string current = BuildReport(specVersion: "0.2.0");
-            string unsupported = BuildReport(specVersion: "0.3.0");
+            string current = BuildReport(specVersion: currentVersion);
+            JsonObject other = JsonNode.Parse(BuildReport(specVersion: otherVersion))!.AsObject();
+            if (otherVersion is null)
+            {
+                other.Remove("specVersion");
+            }
+
+            string unsupported = other.ToJsonString();
             File.WriteAllText(currentPath, current);
             File.WriteAllText(unsupportedPath, unsupported);
             File.WriteAllText(outputPath, "previous output");
 
             ArgumentException exception = await Assert.ThrowsExactlyAsync<ArgumentException>(
-                () => CtrfReportMerger.MergeAllToFileAsync([currentPath, unsupportedPath], outputPath, CancellationToken.None));
+                () => CtrfReportMerger.MergeAllToFileAsync(
+                    [currentPath, unsupportedPath], outputPath,
+                    collapseRetries ? CtrfMergeMode.CollapseRetryAttempts : CtrfMergeMode.Concatenate, CancellationToken.None));
 
             Assert.AreEqual("inputPaths", exception.ParamName);
             Assert.AreEqual(current, File.ReadAllText(currentPath));
@@ -305,6 +472,40 @@ public sealed class CtrfReportMergerTests
 
         Assert.AreEqual(previousReportId, (string?)merged["reportId"]);
         Assert.AreEqual("0.2.0", (string?)merged["specVersion"]);
+    }
+
+    [TestMethod]
+    [DataRow(false, "e847e177-8569-dab2-76e3-c9d3d2387bf6")]
+    [DataRow(true, "81f87a08-c19b-5bad-53d4-2f2eff540b63")]
+    public void Merge_Version03_UsesDistinctDeterministicFormatIdentity(bool collapseRetries, string previousFormatId)
+    {
+        const string input = """{"reportFormat":"CTRF","specVersion":"0.3.0","results":{"tests":[]}}""";
+        CtrfMergeMode mode = collapseRetries ? CtrfMergeMode.CollapseRetryAttempts : CtrfMergeMode.Concatenate;
+        CtrfMergeMode otherMode = collapseRetries ? CtrfMergeMode.Concatenate : CtrfMergeMode.CollapseRetryAttempts;
+
+        JsonNode merged = JsonNode.Parse(CtrfReportMerger.Merge([input], mode))!;
+        JsonNode repeated = JsonNode.Parse(CtrfReportMerger.Merge([input], mode))!;
+        JsonNode other = JsonNode.Parse(CtrfReportMerger.Merge([input], otherMode))!;
+
+        string reportId = (string)merged["reportId"]!;
+        Assert.IsTrue(Guid.TryParse(reportId, out _));
+        Assert.AreNotEqual(previousFormatId, reportId, "A .3 projection must not reuse the previous unsalted format identity.");
+        Assert.AreEqual(reportId, (string?)repeated["reportId"]);
+        Assert.AreNotEqual(reportId, (string?)other["reportId"]);
+        Assert.AreEqual("0.3.0", (string?)merged["specVersion"]);
+    }
+
+    [TestMethod]
+    [DataRow(false, "a126f25a-6f5c-addc-8911-6d9f155e6751")]
+    [DataRow(true, "275d0831-c88c-e293-786d-205761003d6b")]
+    public void Merge_Version03_ReleasedProjectionDoesNotReuseDraftReportId(bool collapseRetries, string draftReportId)
+    {
+        const string input = """{"reportFormat":"CTRF","specVersion":"0.3.0","results":{"tests":[],"errors":[{"message":"setup"}]}}""";
+        CtrfMergeMode mode = collapseRetries ? CtrfMergeMode.CollapseRetryAttempts : CtrfMergeMode.Concatenate;
+
+        JsonNode merged = JsonNode.Parse(CtrfReportMerger.Merge([input], mode))!;
+
+        Assert.AreNotEqual(draftReportId, (string?)merged["reportId"]);
     }
 
     [TestMethod]
@@ -834,6 +1035,212 @@ public sealed class CtrfReportMergerTests
         Assert.AreEqual(1, (long)merged["results"]!["summary"]!["tests"]!);
     }
 
+    [TestMethod]
+    public void Merge_CollapseRetryAttempts_ProjectsEveryAttemptFieldAndNormalizesStatuses()
+    {
+        var fullFailure = new JsonObject
+        {
+            ["testId"] = "case",
+            ["name"] = "Case",
+            ["status"] = "failed",
+            ["duration"] = 5,
+            ["message"] = "first failure",
+            ["trace"] = "at Case()",
+            ["assertionFailures"] = new JsonArray(new JsonObject { ["message"] = "expected 1" }),
+            ["line"] = 7,
+            ["snippet"] = "Assert.AreEqual(1, x);",
+            ["stdout"] = new JsonArray("out"),
+            ["stderr"] = new JsonArray("err"),
+            ["start"] = 10,
+            ["stop"] = 15,
+            ["attachments"] = new JsonArray(new JsonObject { ["name"] = "log", ["contentType"] = "text/plain", ["path"] = "a.log" }),
+            ["attemptId"] = "attempt-1",
+            ["threadId"] = "worker-1",
+            ["rawStatus"] = "timedOut",
+            ["tags"] = new JsonArray("slow"),
+            ["extra"] = new JsonObject { ["uid"] = "u1" },
+        };
+        var unknownStatus = new JsonObject { ["testId"] = "case", ["name"] = "Case", ["status"] = "blocked", ["duration"] = 2 };
+        var pending = new JsonObject
+        {
+            ["testId"] = "case",
+            ["name"] = "Case",
+            ["status"] = "pending",
+            ["duration"] = 3,
+            ["rawStatus"] = "inconclusive",
+            ["extra"] = new JsonObject { ["mtpAttemptId"] = "attempt-3" },
+        };
+        var skipped = new JsonObject { ["testId"] = "case", ["name"] = "Case", ["status"] = "skipped", ["duration"] = 4, ["extra"] = new JsonObject() };
+        var earlierPass = new JsonObject { ["testId"] = "case", ["name"] = "Case", ["status"] = "passed", ["duration"] = 8 };
+        var final = new JsonObject { ["testId"] = "case", ["name"] = "Case", ["status"] = "passed", ["duration"] = 6 };
+
+        var tests = (JsonArray)JsonNode.Parse(CtrfReportMerger.Merge(
+            [
+                BuildReport(testEntries: [fullFailure]),
+                BuildReport(testEntries: [unknownStatus]),
+                BuildReport(testEntries: [pending]),
+                BuildReport(testEntries: [skipped]),
+                BuildReport(testEntries: [earlierPass]),
+                BuildReport(testEntries: [final]),
+            ],
+            CtrfMergeMode.CollapseRetryAttempts))!["results"]!["tests"]!;
+
+        Assert.HasCount(1, tests);
+        JsonNode expectedAttempts = JsonNode.Parse(
+            """
+            [
+              {
+                "attempt": 1,
+                "status": "failed",
+                "attemptId": "attempt-1",
+                "duration": 5,
+                "message": "first failure",
+                "trace": "at Case()",
+                "assertionFailures": [ { "message": "expected 1" } ],
+                "line": 7,
+                "snippet": "Assert.AreEqual(1, x);",
+                "stdout": [ "out" ],
+                "stderr": [ "err" ],
+                "start": 10,
+                "stop": 15,
+                "attachments": [ { "name": "log", "contentType": "text/plain", "path": "a.log" } ],
+                "extra": { "uid": "u1", "rawStatus": "timedOut" }
+              },
+              { "attempt": 2, "status": "other", "duration": 2 },
+              { "attempt": 3, "status": "pending", "attemptId": "attempt-3", "duration": 3, "extra": { "mtpAttemptId": "attempt-3", "rawStatus": "inconclusive" } },
+              { "attempt": 4, "status": "skipped", "duration": 4 },
+              { "attempt": 5, "status": "passed", "duration": 8 }
+            ]
+            """)!;
+        JsonNode test = tests[0]!;
+        Assert.IsTrue(
+            JsonNode.DeepEquals(expectedAttempts, test["retryAttempts"]),
+            $"Unexpected retry attempts: {test["retryAttempts"]?.ToJsonString()}");
+        Assert.AreEqual("passed", (string?)test["status"]);
+        Assert.AreEqual(6, (long)test["duration"]!);
+        Assert.AreEqual(5, (long)test["retries"]!);
+        Assert.IsTrue((bool)test["flaky"]!);
+    }
+
+    [TestMethod]
+    public void Merge_CollapseRetryAttempts_TestIdTakesPrecedenceOverConflictingLegacyIdentities()
+    {
+        var failing = new JsonObject
+        {
+            ["testId"] = "stable",
+            ["id"] = "legacy-a",
+            ["name"] = "Old name",
+            ["status"] = "failed",
+            ["duration"] = 1,
+            ["extra"] = new JsonObject { ["uid"] = "uid-a" },
+        };
+        var passing = new JsonObject
+        {
+            ["testId"] = "stable",
+            ["id"] = "legacy-b",
+            ["name"] = "New name",
+            ["status"] = "passed",
+            ["duration"] = 1,
+            ["extra"] = new JsonObject { ["uid"] = "uid-b" },
+        };
+        var unrelatedFailure = (JsonObject)passing.DeepClone();
+        unrelatedFailure["testId"] = "different";
+        unrelatedFailure["status"] = "failed";
+
+        JsonNode results = JsonNode.Parse(CtrfReportMerger.Merge(
+            [BuildReport(testEntries: [failing]), BuildReport(testEntries: [passing]), BuildReport(testEntries: [unrelatedFailure])],
+            CtrfMergeMode.CollapseRetryAttempts))!["results"]!;
+
+        var tests = (JsonArray)results["tests"]!;
+        Assert.HasCount(2, tests);
+        JsonNode collapsed = Assert.ContainsSingle(test => (string?)test!["testId"] == "stable", tests)!;
+        Assert.AreEqual("New name", (string?)collapsed["name"]);
+        Assert.AreEqual("legacy-b", (string?)collapsed["id"]);
+        Assert.AreEqual("passed", (string?)collapsed["status"]);
+        Assert.AreEqual(1, (long)collapsed["retries"]!);
+        Assert.IsTrue(JsonNode.DeepEquals(
+            JsonNode.Parse("""[ { "attempt": 1, "status": "failed", "duration": 1, "extra": { "uid": "uid-a" } } ]"""),
+            collapsed["retryAttempts"]));
+        var separate = (JsonObject)Assert.ContainsSingle(test => (string?)test!["testId"] == "different", tests)!;
+        Assert.AreEqual("legacy-b", (string?)separate["id"]);
+        Assert.AreEqual("failed", (string?)separate["status"]);
+        Assert.IsFalse(separate.ContainsKey("retryAttempts"));
+        Assert.AreEqual(1, (long)results["summary"]!["flaky"]!);
+    }
+
+    [TestMethod]
+    public void Merge_SummaryTiming_TruncatesFractionalAndIgnoresNonNumericBounds()
+    {
+        static string WithSummaryBounds(JsonNode start, JsonNode stop)
+        {
+            JsonNode report = JsonNode.Parse(BuildReport())!;
+            report["results"]!["summary"]!["start"] = start;
+            report["results"]!["summary"]!["stop"] = stop;
+            return report.ToJsonString();
+        }
+
+        JsonNode summary = JsonNode.Parse(CtrfReportMerger.Merge(
+            [
+                WithSummaryBounds(1_767_225_601_800L, 1_767_225_601_900L),
+                WithSummaryBounds(1_767_225_601_500.7, "late"),
+                WithSummaryBounds("1767225601400", "1767225602600"),
+                WithSummaryBounds(1_767_225_601_600L, 1_767_225_602_500.9),
+            ]))!["results"]!["summary"]!;
+
+        Assert.AreEqual(1_767_225_601_500L, (long)summary["start"]!);
+        Assert.AreEqual(1_767_225_602_500L, (long)summary["stop"]!);
+        Assert.AreEqual(1000, (long)summary["duration"]!);
+
+        JsonNode lateOnly = JsonNode.Parse(CtrfReportMerger.Merge([WithSummaryBounds(1_767_225_601_800L, "late")]))!["results"]!["summary"]!;
+        Assert.AreEqual(1_767_225_601_800L, (long)lateOnly["stop"]!);
+    }
+
+    [TestMethod]
+    public void Merge_Environment_KeepsOnlyFieldsSharedByEveryInput()
+    {
+        string first = WithEnvironment(BuildReport(), """{ "osPlatform": "linux", "osRelease": "x64", "osVersion": "6.8", "extra": { "user": "a", "machine": "m", "region": "west", "testApplication": "1.dll", "exitCode": 0 } }""");
+        string second = WithEnvironment(BuildReport(), """{ "osPlatform": "linux", "osRelease": "arm64", "osVersion": "6.8", "extra": { "user": "b", "machine": "m", "region": "west", "testApplication": "2.dll", "exitCode": 1 } }""");
+        string third = WithEnvironment(BuildReport(), """{ "osPlatform": "linux", "osRelease": "x64", "extra": { "user": "a", "machine": "m" } }""");
+
+        JsonNode? environment = JsonNode.Parse(CtrfReportMerger.Merge([first, second, third]))!["results"]!["environment"];
+
+        Assert.IsTrue(
+            JsonNode.DeepEquals(JsonNode.Parse("""{ "osPlatform": "linux", "extra": { "machine": "m" } }"""), environment),
+            $"Unexpected environment: {environment?.ToJsonString()}");
+    }
+
+    [TestMethod]
+    public void Merge_Environment_OmitsExtraWhenNoExtraFieldIsShared()
+    {
+        string first = WithEnvironment(BuildReport(), """{ "osPlatform": "linux", "extra": { "user": "a", "testApplication": "1.dll" } }""");
+        string second = WithEnvironment(BuildReport(), """{ "osPlatform": "linux", "extra": { "user": "b", "testApplication": "1.dll" } }""");
+
+        JsonNode? environment = JsonNode.Parse(CtrfReportMerger.Merge([first, second]))!["results"]!["environment"];
+
+        Assert.IsTrue(
+            JsonNode.DeepEquals(JsonNode.Parse("""{ "osPlatform": "linux" }"""), environment),
+            $"Unexpected environment: {environment?.ToJsonString()}");
+    }
+
+    [TestMethod]
+    public void Merge_Environment_IsOmittedWhenNoFieldIsShared()
+    {
+        string first = WithEnvironment(BuildReport(), """{ "osPlatform": "linux", "extra": { "user": "a" } }""");
+        string second = WithEnvironment(BuildReport(), """{ "osPlatform": "win32", "extra": { "user": "b" } }""");
+
+        var results = (JsonObject)JsonNode.Parse(CtrfReportMerger.Merge([first, second]))!["results"]!;
+
+        Assert.IsFalse(results.ContainsKey("environment"));
+        Assert.AreEqual(2, (long)results["summary"]!["tests"]!);
+    }
+
+    private static string WithEnvironment(string report, string environmentJson)
+    {
+        JsonNode node = JsonNode.Parse(report)!;
+        node["results"]!["environment"] = JsonNode.Parse(environmentJson);
+        return node.ToJsonString();
+    }
+
     private static JsonObject Test(string name, string status)
         => new()
         {
@@ -1077,6 +1484,154 @@ public sealed class CtrfReportMergerTests
         Assert.AreEqual(2, (long)retryAttempts[1]!["attempt"]!);
         Assert.AreEqual("first-attempt", (string?)retryAttempts[0]!["attemptId"]);
         Assert.AreEqual("second-attempt", (string?)retryAttempts[1]!["attemptId"]);
+    }
+
+    [TestMethod]
+    [DataRow("0.2.0", "0.2.0")]
+    [DataRow("0.2.0", "0.3.0")]
+    [DataRow("0.3.0", "0.2.0")]
+    [DataRow("0.3.0", "0.3.0")]
+    public void Merge_CollapseRetryAttempts_PreservesThreadIdsOnlyInVersion03(string firstVersion, string finalVersion)
+    {
+        bool supportsRetryThreadId = firstVersion == "0.3.0" || finalVersion == "0.3.0";
+        JsonObject first = Attempt("Case", "failed", uid: "case");
+        first["executionId"] = "shared-execution";
+        first["attemptId"] = "first-attempt";
+        first["threadId"] = "first-worker";
+        var expectedIds = new List<string>();
+        var expectedWorkers = new List<string?>();
+        if (firstVersion == "0.3.0")
+        {
+            first["retryAttempts"] = new JsonArray(new JsonObject
+            {
+                ["attempt"] = 1,
+                ["attemptId"] = "first-nested",
+                ["status"] = "failed",
+                ["threadId"] = "first-nested-worker",
+            });
+            expectedIds.Add("first-nested");
+            expectedWorkers.Add("first-nested-worker");
+        }
+
+        expectedIds.Add("first-attempt");
+        expectedWorkers.Add(supportsRetryThreadId ? "first-worker" : null);
+        JsonObject final = Attempt("Case", "passed", uid: "case");
+        final["executionId"] = "shared-execution";
+        final["attemptId"] = "final-attempt";
+        final["threadId"] = "final-worker";
+        if (finalVersion == "0.3.0")
+        {
+            final["retryAttempts"] = new JsonArray(new JsonObject
+            {
+                ["attempt"] = 1,
+                ["attemptId"] = "final-nested",
+                ["status"] = "failed",
+                ["threadId"] = "final-nested-worker",
+            });
+            expectedIds.Add("final-nested");
+            expectedWorkers.Add("final-nested-worker");
+        }
+
+        string[] reports =
+        [
+            BuildReport(specVersion: firstVersion, testEntries: [first]),
+            BuildReport(specVersion: finalVersion, testEntries: [final]),
+        ];
+        JsonNode merged = JsonNode.Parse(CtrfReportMerger.Merge(reports, CtrfMergeMode.CollapseRetryAttempts))!;
+
+        Assert.AreEqual(supportsRetryThreadId ? "0.3.0" : "0.2.0", (string?)merged["specVersion"]);
+        JsonNode test = Assert.ContainsSingle(merged["results"]!["tests"]!.AsArray())!;
+        Assert.AreEqual("passed", (string?)test["status"]);
+        Assert.AreEqual("final-attempt", (string?)test["attemptId"]);
+        Assert.AreEqual("final-worker", (string?)test["threadId"]);
+        JsonArray history = test["retryAttempts"]!.AsArray();
+        Assert.HasCount(expectedIds.Count, history);
+        Assert.AreSequenceEqual(expectedIds, history.Select(attempt => (string)attempt!["attemptId"]!).ToArray());
+        Assert.AreSequenceEqual(expectedWorkers, history.Select(attempt => (string?)attempt!["threadId"]).ToArray());
+    }
+
+    [TestMethod]
+    [DataRow(false, DisplayName = "ForeignComparisons_FinalFailure")]
+    [DataRow(true, DisplayName = "ForeignComparisons_FinalPass")]
+    public void Merge_CollapseRetryAttempts_PreservesOrderedAssertionFailuresAndNestedHistory(bool finalPass)
+    {
+        const string nestedFailures = """
+            [{"expected":"nested expected","actual":"nested actual"},{"actual":"","extra":{"position":2}}]
+            """;
+        const string firstFailures = """
+            [{"expected":"first expected","actual":"first actual","message":"entry diagnostic","trace":"entry trace","extra":{"diff":{"line":3}}},{"message":"second assertion","extra":{"labels":["x","y"]}}]
+            """;
+        const string finalNestedFailures = """
+            [{"expected":"retry nested expected"},{"actual":"retry nested actual","trace":"nested trace"}]
+            """;
+        const string finalFailures = """
+            [{"expected":"final expected","actual":"final actual"},{"expected":"","actual":"","extra":{"count":2}}]
+            """;
+        JsonObject first = Attempt("Comparison", "failed", uid: "case", message: "first overall diagnostic");
+        first["executionId"] = "shared-execution";
+        first["attemptId"] = "first-attempt";
+        first["assertionFailures"] = JsonNode.Parse(firstFailures);
+        first["retryAttempts"] = new JsonArray(new JsonObject
+        {
+            ["attemptId"] = "nested-attempt",
+            ["attempt"] = 1,
+            ["status"] = "failed",
+            ["assertionFailures"] = JsonNode.Parse(nestedFailures),
+        });
+        JsonObject final = Attempt("Comparison", finalPass ? "passed" : "failed", uid: "case", message: finalPass ? null : "final overall diagnostic");
+        final["executionId"] = "shared-execution";
+        final["attemptId"] = "final-attempt";
+        if (!finalPass)
+        {
+            final["assertionFailures"] = JsonNode.Parse(finalFailures);
+        }
+
+        final["retryAttempts"] = new JsonArray(new JsonObject
+        {
+            ["attemptId"] = "final-nested-attempt",
+            ["attempt"] = 1,
+            ["status"] = "failed",
+            ["assertionFailures"] = JsonNode.Parse(finalNestedFailures),
+        });
+        string[] reports =
+        [
+            BuildReport(specVersion: "0.3.0", testEntries: [first]),
+            BuildReport(specVersion: "0.3.0", testEntries: [final]),
+        ];
+
+        JsonNode merged = JsonNode.Parse(CtrfReportMerger.Merge(reports, CtrfMergeMode.CollapseRetryAttempts))!;
+
+        JsonNode test = Assert.ContainsSingle(merged["results"]!["tests"]!.AsArray())!;
+        Assert.AreEqual("case", (string?)test["extra"]!["uid"]);
+        Assert.AreEqual("shared-execution", (string?)test["executionId"]);
+        Assert.AreEqual("final-attempt", (string?)test["attemptId"]);
+        Assert.AreEqual(finalPass ? "passed" : "failed", (string?)test["status"]);
+        Assert.AreEqual(3, (long)test["retries"]!);
+        JsonArray history = test["retryAttempts"]!.AsArray();
+        Assert.HasCount(3, history);
+        Assert.AreSequenceEqual([1, 2, 3], history.Select(attempt => (int)attempt!["attempt"]!).ToArray());
+        Assert.AreSequenceEqual(
+            ["nested-attempt", "first-attempt", "final-nested-attempt"],
+            history.Select(attempt => (string)attempt!["attemptId"]!).ToArray());
+        Assert.IsNotNull(history[0]!["assertionFailures"], "The first nested attempt must retain its assertion failures.");
+        Assert.IsNotNull(history[1]!["assertionFailures"], "The promoted failed test must retain its assertion failures.");
+        Assert.IsNotNull(history[2]!["assertionFailures"], "The final execution's nested attempt must retain its assertion failures.");
+        Assert.AreEqual(JsonNode.Parse(nestedFailures)!.ToJsonString(), history[0]!["assertionFailures"]!.ToJsonString());
+        Assert.AreEqual(JsonNode.Parse(firstFailures)!.ToJsonString(), history[1]!["assertionFailures"]!.ToJsonString());
+        Assert.AreEqual(JsonNode.Parse(finalNestedFailures)!.ToJsonString(), history[2]!["assertionFailures"]!.ToJsonString());
+        Assert.AreEqual("first overall diagnostic", (string?)history[1]!["message"]);
+        if (finalPass)
+        {
+            Assert.IsFalse(test.AsObject().ContainsKey("assertionFailures"));
+            Assert.IsTrue((bool)test["flaky"]!);
+        }
+        else
+        {
+            Assert.IsNotNull(test["assertionFailures"], "The final failure must retain its own assertion failures.");
+            Assert.AreEqual(JsonNode.Parse(finalFailures)!.ToJsonString(), test["assertionFailures"]!.ToJsonString());
+            Assert.AreEqual("final overall diagnostic", (string?)test["message"]);
+            Assert.IsNull(test["flaky"]);
+        }
     }
 
     [TestMethod]

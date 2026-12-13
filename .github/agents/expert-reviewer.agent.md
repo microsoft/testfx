@@ -790,9 +790,9 @@ Before analyzing the diff, load the repository history knowledge base produced b
 
 2. Build the internal [scope plan](#review-scope-routing), then launch **one
    sub-agent per applicable scope** (`task` tool,
-   `agent_type: "general-purpose"`, `model: "claude-opus-4.6"`). Run applicable
-   scopes in parallel batches of up to 6. Most PRs should need 2–5 scope agents,
-   not all 9.
+   `agent_type: "general-purpose"`). Do not specify a model; use the
+   runtime-selected default. Run applicable scopes in parallel batches of up to
+   6. Most PRs should need 2–5 scope agents, not all 9.
 
    Give every scope agent the PR title and description, complete changed-file
    map, relevant diff hunks, the scope's dimension rules and checklists, folder
@@ -880,7 +880,7 @@ is folded into the same pipeline:
 - Fold the specialist result into the **Build, dependencies & scripts** scope in
   Wave 4. Do not publish a second clean-status block for the same scope.
 
-Invoke as a background `task` (`agent_type: "general-purpose"`, `model: "claude-opus-4.6"`, **NOT** `mode: "background"` — this one you must read because its findings are folded in). Provide it with: the changed MSBuild file paths, their PR-branch contents (via `github-mcp-server-get_file_contents` with `ref: "refs/pull/{pr}/head"`), and the PR description for intent. Remind it that **diff mode is read-only** — it must not call `create_pull_request_review_comment`, `submit_pull_request_review`, `create_issue`, or `create_pull_request`. Posting is your responsibility.
+Invoke as a background `task` (`agent_type: "general-purpose"`, **NOT** `mode: "background"` — this one you must read because its findings are folded in). Do not specify a model; use the runtime-selected default. Provide it with: the changed MSBuild file paths, their PR-branch contents (via `github-mcp-server-get_file_contents` with `ref: "refs/pull/{pr}/head"`), and the PR description for intent. Remind it that **diff mode is read-only** — it must not call `create_pull_request_review_comment`, `submit_pull_request_review`, `create_issue`, or `create_pull_request`. Posting is your responsibility.
 
 ### Wave 2: Validate
 

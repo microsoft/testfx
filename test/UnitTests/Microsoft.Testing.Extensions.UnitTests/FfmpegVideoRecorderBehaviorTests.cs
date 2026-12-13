@@ -202,6 +202,154 @@ public sealed class FfmpegVideoRecorderBehaviorTests
         Assert.AreEqual("current", File.ReadAllText(retained));
     }
 
+    [TestMethod]
+    [DataRow(false, DisplayName = "Concat without chapters")]
+    [DataRow(true, DisplayName = "Concat with chapter metadata")]
+    public async Task ConcatAsync_InvocationFailure_BuildsEscapedListAndArgumentsThenRemovesOnlyScratchList(bool includeChapters)
+    {
+        string tempRoot = TestContext.TestTempDirectory!;
+        string apostropheDirectoryName = "O'Brien";
+        Assert.IsFalse(Path.IsPathRooted(apostropheDirectoryName));
+        string directory = $"{tempRoot}{Path.DirectorySeparatorChar}{apostropheDirectoryName}";
+        Directory.CreateDirectory(directory);
+        Assert.IsTrue(directory.Contains("'", StringComparison.Ordinal));
+        string executableFileName = "not-an-executable.invalid";
+        Assert.IsFalse(Path.IsPathRooted(executableFileName));
+        string executable = Path.Combine(directory, executableFileName);
+        string firstFileName = "first clip.mp4";
+        Assert.IsFalse(Path.IsPathRooted(firstFileName));
+        string first = Path.Combine(directory, firstFileName);
+        string secondFileName = "second's clip.mp4";
+        Assert.IsFalse(Path.IsPathRooted(secondFileName));
+        string second = Path.Combine(directory, secondFileName);
+        string metadataFileName = "chapter info.txt";
+        Assert.IsFalse(Path.IsPathRooted(metadataFileName));
+        string? metadata = includeChapters ? Path.Combine(directory, metadataFileName) : null;
+        File.WriteAllText(executable, "not executable");
+        File.WriteAllText(first, "first video");
+        File.WriteAllText(second, "second video");
+        string? capturedList = null;
+        string? capturedArguments = null;
+        string? listPath = null;
+        var logs = new List<string>();
+        var recorder = new FfmpegVideoRecorder(
+            new VideoRecorderOptions { FfmpegPath = executable }, directory, Mock.Of<IClock>(),
+            message =>
+            {
+                logs.Add(message);
+                if (message.StartsWith("Running ffmpeg:", StringComparison.Ordinal))
+                {
+                    // The existing diagnostic callback lets us inspect the invocation boundary
+                    // and inject a failure before any external process is started.
+                    listPath = Assert.ContainsSingle(Directory.GetFiles(directory, "concat_*.txt"));
+                    capturedList = File.ReadAllText(listPath);
+                    capturedArguments = message;
+                    throw new InvalidOperationException("injected invocation failure");
+                }
+            },
+            null);
+        typeof(FfmpegVideoRecorder).GetProperty(nameof(FfmpegVideoRecorder.SegmentDirectory))!.SetValue(recorder, directory);
+
+        string? result = await recorder.ConcatAsync(
+            [new VideoSegment(first, 0, 4), new VideoSegment(second, 4, 8)],
+            "result video.mp4", metadata, TestContext.CancellationToken);
+
+        string escapedDirectory = directory.Replace("'", "'\\''");
+        string expectedList = $"""
+            file '{escapedDirectory}{Path.DirectorySeparatorChar}first clip.mp4'
+            file '{escapedDirectory}{Path.DirectorySeparatorChar}second'\''s clip.mp4'
+
+            """;
+        string expectedMetadata = includeChapters ? $" -i \"{metadata}\" -map 0 -map_chapters 1" : string.Empty;
+        Assert.AreEqual(expectedList.Replace("\r\n", "\n"), capturedList?.Replace("\r\n", "\n"));
+        Assert.AreEqual(
+            $"Running ffmpeg: \"{executable}\" -y -f concat -safe 0 -i \"{listPath}\"{expectedMetadata} -c copy \"{directory}{Path.DirectorySeparatorChar}result video.mp4\"",
+            capturedArguments);
+        Assert.IsNull(result);
+        Assert.AreEqual("Failed to concatenate segments into 'result video.mp4': injected invocation failure", logs[logs.Count - 1]);
+        Assert.IsEmpty(Directory.GetFiles(directory, "concat_*.txt"));
+        Assert.IsFalse(File.Exists($"{directory}{Path.DirectorySeparatorChar}result video.mp4"));
+        Assert.AreEqual("first video", File.ReadAllText(first));
+        Assert.AreEqual("second video", File.ReadAllText(second));
+    }
+
+    [TestMethod]
+    public void BuildSegmentArguments_DefaultScreenInput_UsesExactPlatformCaptureAndConfiguredFrameRate()
+    {
+        string directory = TestContext.TestTempDirectory!;
+        string listFileName = "segments.csv";
+        Assert.IsFalse(Path.IsPathRooted(listFileName));
+        string listPath = Path.Combine(directory, listFileName);
+        var options = new VideoRecorderOptions
+        {
+            FrameRate = 23,
+            Source = VideoCaptureSource.Screen,
+            X11CaptureSize = "801x603",
+        };
+        FfmpegVideoRecorder recorder = CreateRecorder(options, directory);
+        string expectedPlatformInput = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+            ? "-f gdigrab -framerate 23 -i desktop"
+            : RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
+                ? "-f avfoundation -capture_cursor 1 -framerate 23 -i \"Capture screen 0\""
+                : "-f x11grab -framerate 23 -video_size 801x603 -i ";
+
+        string arguments = InvokeArguments(recorder, directory, listPath);
+        int inputEnd = arguments.IndexOf(" -vf ", StringComparison.Ordinal);
+        Assert.IsPositive(inputEnd);
+        string actualInput = arguments[..inputEnd];
+        string expectedInputPrefix = $"-y {expectedPlatformInput}";
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) || RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+        {
+            Assert.AreEqual(expectedInputPrefix, actualInput);
+        }
+        else
+        {
+            Assert.StartsWith(expectedInputPrefix, actualInput);
+            Assert.IsFalse(string.IsNullOrWhiteSpace(actualInput[expectedInputPrefix.Length..]));
+        }
+
+        string expectedOutputArguments =
+            " -vf \"crop=trunc(iw/2)*2:trunc(ih/2)*2\" -c:v libx264 -preset veryfast -crf 28 "
+            + "-pix_fmt yuv420p -force_key_frames \"expr:gte(t,n_forced*4)\" -f segment -segment_time 4 -segment_format mp4 "
+            + $"-reset_timestamps 1 -segment_list \"{listPath}\" -segment_list_type csv \"{directory}{Path.DirectorySeparatorChar}seg_%05d.mp4\"";
+        Assert.AreEqual(expectedOutputArguments, arguments[inputEnd..]);
+    }
+
+    [TestMethod]
+    [DataRow("DeNiEd opening capture", DisplayName = "Denied at first character")]
+    [DataRow("capture DeNiEd", DisplayName = "Denied inside line")]
+    [DataRow("ErRoR opening capture", DisplayName = "Error at first character")]
+    [DataRow("capture ErRoR", DisplayName = "Error inside line")]
+    [DataRow("CoUlD nOt open capture", DisplayName = "Could not at first character")]
+    [DataRow("capture CoUlD nOt open", DisplayName = "Could not inside line")]
+    [DataRow("FaIlEd opening capture", DisplayName = "Failed at first character")]
+    [DataRow("capture FaIlEd", DisplayName = "Failed inside line")]
+    public void OutputDiagnostics_ErrorKeywordBeforeProgress_PreservesDiagnostic(string diagnostic)
+    {
+        FfmpegVideoRecorder recorder = CreateRecorder(new VideoRecorderOptions(), TestContext.TestTempDirectory!);
+        FeedOutput(recorder, diagnostic);
+        FeedOutput(recorder, "frame 42");
+
+        Assert.AreEqual(diagnostic, recorder.DescribeLastFfmpegError());
+    }
+
+    [TestMethod]
+    public void OutputDiagnostics_ExactlyEightLinesRetainOldestError_NinthEvictsIt()
+    {
+        FfmpegVideoRecorder recorder = CreateRecorder(new VideoRecorderOptions(), TestContext.TestTempDirectory!);
+        FeedOutput(recorder, "denied at capacity boundary");
+        for (int i = 1; i < 8; i++)
+        {
+            FeedOutput(recorder, $"frame {i}");
+        }
+
+        Assert.AreEqual("denied at capacity boundary", recorder.DescribeLastFfmpegError());
+
+        FeedOutput(recorder, "frame 8");
+
+        Assert.AreEqual("frame 8", recorder.DescribeLastFfmpegError());
+    }
+
     private static FfmpegVideoRecorder CreateRecorder(VideoRecorderOptions options, string directory, Action<string>? warn = null)
     {
         options.FfmpegPath ??= Path.Combine(directory, "missing-ffmpeg");

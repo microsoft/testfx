@@ -39,6 +39,7 @@ var substitutions = new Dictionary<string, string>(StringComparer.Ordinal)
     ["MSTestWindowsUIAutomationVersion"] = ExperimentalVersion(versions, "VersionPrefix"),
     ["MicrosoftTestingPlatformVersion"] = ExperimentalVersion(versions, "TestingPlatformVersionPrefix"),
     ["MicrosoftTestingExtensionsCodeCoverageVersion"] = Property(versions, "MicrosoftTestingExtensionsCodeCoverageVersion"),
+    ["DotNetRuntimePackagesVersion"] = Property(centralPackages, "DotNetRuntimePackagesVersion"),
     ["MicrosoftNETTestSdkVersion"] = Property(centralPackages, "MicrosoftNETTestSdkVersion"),
     ["MicrosoftTestingExtensionsFakesVersion"] = Property(centralPackages, "MicrosoftTestingExtensionsFakesVersion"),
     ["MicrosoftPlaywrightVersion"] = Property(centralPackages, "MicrosoftPlaywrightVersion"),
@@ -217,7 +218,10 @@ static Dependency[] MetaPackageDependencies(XElement project, Dictionary<string,
 
     XElement[] references = project.Descendants("PackageReference").ToArray();
     XElement testSdk = references.Single(item => (string?)item.Attribute("Include") == "Microsoft.NET.Test.Sdk");
-    if (references.Length != 2
+    XElement json = references.Single(item => (string?)item.Attribute("Include") == "System.Text.Json");
+    // This reference only applies to Windows frameworks, which the portable native package does not target.
+    if (references.Length != 3
+        || Regex.Replace((string?)json.Attribute("Condition") ?? "", @"\s", "") != "'$(TargetFramework)'=='$(NetFrameworkMinimum)'OR'$(TargetFramework)'=='$(UwpMinimum)'"
         || !references.Any(item => (string?)item.Attribute("Include") == "Microsoft.Testing.Extensions.CodeCoverage")
         || (string?)testSdk.Attribute("PrivateAssets") != "none"
         || (string?)testSdk.Attribute("VersionOverride") != "$(MicrosoftNETTestSdkVersion)")

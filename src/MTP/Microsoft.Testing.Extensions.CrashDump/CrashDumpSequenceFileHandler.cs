@@ -114,6 +114,7 @@ internal sealed partial class CrashDumpProcessLifetimeHandler
             string? sequenceFilePath = _configuration.SequenceFileName;
             if (RoslynString.IsNullOrEmpty(sequenceFilePath))
             {
+                // Stryker disable once Statement: File.Exists returns false for null or empty paths, so nothing is deleted either way.
                 return;
             }
 

@@ -6,6 +6,7 @@ MSTest.Sdk.nuspec
 PACKAGE.md
 Sdk/Features/Aspire.targets
 Sdk/Features/Playwright.targets
+Sdk/Features/ReadyToRun.targets
 Sdk/Features/WindowsUIAutomation.targets
 Sdk/Runner/ClassicEngine.targets
 Sdk/Runner/Common.targets

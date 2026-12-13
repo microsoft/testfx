@@ -17,18 +17,19 @@ namespace Microsoft.Testing.Platform.IPC;
 #endif
 internal sealed class NamedPipeClient : NamedPipeConnectionBase, IClient
 {
-    private const PipeOptions AsyncCurrentUserPipeOptions = PipeOptions.Asynchronous
 #if NET
-        | PipeOptions.CurrentUserOnly
+    private const PipeOptions AsyncCurrentUserPipeOptions = PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly;
+#else
+    private static readonly PipeOptions AsyncCurrentUserPipeOptions = PipeOptions.Asynchronous | NamedPipeServerSecurity.CurrentUserOnlyPipeOptionIfSupported;
 #endif
-        ;
 
     private readonly NamedPipeClientStream _namedPipeClientStream;
     private readonly SemaphoreSlim _lock = new(1, 1);
     private readonly IEnvironment _environment;
-    private readonly bool _exitProcessOnConnectionLoss;
+    private bool _exitProcessOnConnectionLoss;
 
     private bool _disposed;
+    private bool _requestCancelled;
 
     public NamedPipeClient(string name)
         : this(name, new SystemEnvironment())
@@ -49,10 +50,11 @@ internal sealed class NamedPipeClient : NamedPipeConnectionBase, IClient
     /// <param name="exitProcessOnConnectionLoss">
     /// When <see langword="true"/> (the default) a lost connection - the server disconnecting while we write a
     /// request or before it sends a response - terminates the process via <see cref="IEnvironment.Exit(int)"/>.
-    /// This is the right behavior for the primary data pipe: if we cannot talk to the host there is no way to
-    /// recover. Set it to <see langword="false"/> for auxiliary channels (e.g. the reverse server-control pipe)
+    /// This is the default behavior for the primary data pipe. Set it to <see langword="false"/> for auxiliary
+    /// channels (e.g. the reverse server-control pipe)
     /// where a dropped connection should surface as an exception the caller can handle cooperatively rather than
-    /// killing the whole test host.
+    /// killing the whole test host. An accepted coordinated owner also switches to cooperative handling so it can
+    /// release resources if its SDK process disappears.
     /// </param>
     public NamedPipeClient(string name, IEnvironment environment, bool exitProcessOnConnectionLoss)
     {
@@ -77,9 +79,33 @@ internal sealed class NamedPipeClient : NamedPipeConnectionBase, IClient
 
     public bool IsConnected => _namedPipeClientStream.IsConnected;
 
+    internal void AllowCooperativeConnectionLoss()
+        => Volatile.Write(ref _exitProcessOnConnectionLoss, false);
+
     public async Task ConnectAsync(CancellationToken cancellationToken)
+    {
         // Stryker disable once Boolean: continuation scheduling does not change connection completion.
-        => await _namedPipeClientStream.ConnectAsync(cancellationToken).ConfigureAwait(false);
+        await _namedPipeClientStream.ConnectAsync(cancellationToken).ConfigureAwait(false);
+
+#if !NET
+        // .NET validates the pipe owner itself when PipeOptions.CurrentUserOnly is passed. .NET Framework has
+        // no such option, so refuse to talk to a pipe that another identity created. AppContainer-local pipes
+        // are owned by the controller outside the container and are protected by their DACL instead.
+        if (NamedPipeServerSecurity.RequiresManualCurrentUserOnlyEnforcement
+            && !PipeName.StartsWith(NamedPipeServerSecurity.SandboxedApplicationPipeNamePrefix, StringComparison.Ordinal))
+        {
+            try
+            {
+                NamedPipeServerSecurity.EnsurePipeIsOwnedByCurrentUser(_namedPipeClientStream.SafePipeHandle, PipeName);
+            }
+            catch
+            {
+                _namedPipeClientStream.Dispose();
+                throw;
+            }
+        }
+#endif
+    }
 
     public async Task<TResponse> RequestReplyAsync<TRequest, TResponse>(TRequest request, CancellationToken cancellationToken)
        where TRequest : IRequest
@@ -89,22 +115,28 @@ internal sealed class NamedPipeClient : NamedPipeConnectionBase, IClient
         await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (_requestCancelled)
+            {
+                throw new InvalidOperationException($"Pipe '{PipeName}' cannot be reused after a request was cancelled.");
+            }
+
             INamedPipeSerializer requestNamedPipeSerializer = GetSerializer(typeof(TRequest));
 
             // Serialize and send the request
             try
             {
                 // Stryker disable once Boolean: continuation scheduling does not change the request bytes.
-                await WriteMessageAsync(_namedPipeClientStream, requestNamedPipeSerializer, request, cancellationToken).ConfigureAwait(false);
+                // A reply already proves the peer consumed the request; WaitForPipeDrain is synchronous and cannot be cancelled.
+                await WriteMessageAsync(_namedPipeClientStream, requestNamedPipeSerializer, request, cancellationToken, waitForPipeDrain: false).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException)
             {
                 // The server disconnected while we were writing the request. Mirror the read-EOF handling
                 // below: if we cannot deliver the request there's no way to recover, so exit abnormally
                 // instead of surfacing a raw IPC error to the caller.
-                if (!_exitProcessOnConnectionLoss)
+                if (!Volatile.Read(ref _exitProcessOnConnectionLoss))
                 {
-                    // Auxiliary channel: let the caller observe the disconnect and react cooperatively.
+                    // Let the caller observe the disconnect and react cooperatively.
                     throw;
                 }
 
@@ -123,11 +155,9 @@ internal sealed class NamedPipeClient : NamedPipeConnectionBase, IClient
                 // This is especially important for 'dotnet test', where the user can simply kill the dotnet.exe process themselves.
                 // In that case, we want the MTP process to also die.
                 // Exit code 1 indicates abnormal termination due to IPC connection loss.
-                if (!_exitProcessOnConnectionLoss)
+                if (!Volatile.Read(ref _exitProcessOnConnectionLoss))
                 {
-                    // Auxiliary channel (e.g. the reverse server-control pipe): a dropped connection means the
-                    // peer went away. Surface it as an exception so the caller can react (e.g. treat "host gone"
-                    // as a cooperative cancel) instead of killing the whole test host.
+                    // Surface a dropped connection so the caller can react instead of killing the test host.
                     throw new IOException($"Pipe '{PipeName}' was closed by the server before a response was received.");
                 }
 
@@ -157,6 +187,12 @@ internal sealed class NamedPipeClient : NamedPipeConnectionBase, IClient
             }
 
             return (TResponse)response!;
+        }
+        catch (OperationCanceledException)
+        {
+            // A partial frame or a late reply would corrupt the next request/reply exchange.
+            _requestCancelled = true;
+            throw;
         }
         finally
         {

@@ -20,8 +20,11 @@ internal sealed partial class MSTestSettings
         CurrentSettings.ClassInitializeTimeout = settings.ClassInitializeTimeout;
         CurrentSettings.ConsiderEmptyDataSourceAsInconclusive = settings.ConsiderEmptyDataSourceAsInconclusive;
         CurrentSettings.CooperativeCancellationTimeout = settings.CooperativeCancellationTimeout;
+        CurrentSettings.TestTimeoutGracePeriod = settings.TestTimeoutGracePeriod;
+        CurrentSettings.RecycleOnUnresponsiveTest = settings.RecycleOnUnresponsiveTest;
         CurrentSettings.DisableParallelization = settings.DisableParallelization;
         CurrentSettings.DiscoverReferencedAssemblyFixtureProviders = settings.DiscoverReferencedAssemblyFixtureProviders;
+        CurrentSettings.PreloadReferencedAssemblies = settings.PreloadReferencedAssemblies;
         CurrentSettings.MapInconclusiveToFailed = settings.MapInconclusiveToFailed;
         CurrentSettings.MapNotRunnableToFailed = settings.MapNotRunnableToFailed;
         CurrentSettings.OrderTestsByNameInClass = settings.OrderTestsByNameInClass;
@@ -119,6 +122,9 @@ internal sealed partial class MSTestSettings
                     case "DISCOVERREFERENCEDASSEMBLYFIXTUREPROVIDERS":
                         ParseBoolSetting(reader.ReadInnerXml(), nameof(DiscoverReferencedAssemblyFixtureProviders), logger, v => settings.DiscoverReferencedAssemblyFixtureProviders = v);
                         break;
+                    case "PRELOADREFERENCEDASSEMBLIES":
+                        ParseBoolSetting(reader.ReadInnerXml(), nameof(PreloadReferencedAssemblies), logger, v => settings.PreloadReferencedAssemblies = v);
+                        break;
                     case "PARALLELIZE":
                         SetParallelSettings(reader.ReadSubtree(), settings);
                         reader.SkipToNextElement();
@@ -152,6 +158,12 @@ internal sealed partial class MSTestSettings
                         break;
                     case "GLOBALTESTCLEANUPTIMEOUT":
                         ParseTimeoutSetting(reader.ReadInnerXml(), "GlobalTestCleanupTimeout", logger, v => settings.GlobalTestCleanupTimeout = v);
+                        break;
+                    case "TESTTIMEOUTGRACEPERIOD":
+                        ParseTimeoutSetting(reader.ReadInnerXml(), "TestTimeoutGracePeriod", logger, v => settings.TestTimeoutGracePeriod = v);
+                        break;
+                    case "RECYCLEONUNRESPONSIVETEST":
+                        ParseBoolSetting(reader.ReadInnerXml(), "RecycleOnUnresponsiveTest", logger, v => settings.RecycleOnUnresponsiveTest = v);
                         break;
                     case "COOPERATIVECANCELLATIONTIMEOUT":
                         ParseBoolSetting(reader.ReadInnerXml(), "CooperativeCancellationTimeout", logger, v => settings.CooperativeCancellationTimeout = v);

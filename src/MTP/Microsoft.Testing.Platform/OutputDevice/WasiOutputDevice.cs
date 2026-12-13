@@ -1,6 +1,7 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Microsoft.Testing.Platform.Configurations;
 using Microsoft.Testing.Platform.Helpers;
 using Microsoft.Testing.Platform.Services;
 
@@ -21,8 +22,9 @@ internal sealed class WasiOutputDevice : SimplifiedConsoleOutputDeviceBase
         IRuntimeFeature runtimeFeature,
         IEnvironment environment,
         IPlatformInformation platformInformation,
-        IStopPoliciesService policiesService)
-        : base(console, testApplicationModuleInfo, asyncMonitor, runtimeFeature, environment, platformInformation, policiesService)
+        IStopPoliciesService policiesService,
+        IConfiguration? configuration)
+        : base(console, testApplicationModuleInfo, asyncMonitor, runtimeFeature, environment, platformInformation, policiesService, configuration)
     {
         _console = console;
     }

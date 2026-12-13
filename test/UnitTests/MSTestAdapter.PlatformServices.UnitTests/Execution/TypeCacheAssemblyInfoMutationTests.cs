@@ -70,6 +70,24 @@ public class TypeCacheAssemblyInfoMutationTests : TestContainer
             Times.Once);
     }
 
+    public void DiagnosticHooksShouldBeCollectedFromPublicNestedTestClasses()
+    {
+        Type type = typeof(NestedDiagnosticTestClass);
+        MethodInfo quiescentPoint = type.GetMethod(nameof(NestedDiagnosticTestClass.QuiescentPoint))!;
+        MethodInfo scopeStarting = type.GetMethod(nameof(NestedDiagnosticTestClass.ScopeStarting))!;
+        MethodInfo scopeCompleted = type.GetMethod(nameof(NestedDiagnosticTestClass.ScopeCompleted))!;
+        var typeCache = new TypeCache(new ReflectHelper());
+
+        typeCache.GetTestMethodInfo(CreateTestMethod(type)).Should().NotBeNull();
+
+        TestAssemblyInfo assemblyInfo = typeCache.AssemblyInfoCache.Single();
+        (MethodInfo Method, int TestInterval) discoveredQuiescentPoint = assemblyInfo.QuiescentPoints.Should().ContainSingle().Which;
+        discoveredQuiescentPoint.Method.Should().BeSameAs(quiescentPoint);
+        discoveredQuiescentPoint.TestInterval.Should().Be(1);
+        assemblyInfo.FixtureScopeStartingHooks.Should().ContainSingle().Which.Should().BeSameAs(scopeStarting);
+        assemblyInfo.FixtureScopeCompletedHooks.Should().ContainSingle().Which.Should().BeSameAs(scopeCompleted);
+    }
+
 #if DEBUG && !NETFRAMEWORK
     public void UpdateInfoWithInitializeAndCleanupMethodsShouldAssertThatExactlyTwoMethodSlotsAreProvided()
     {
@@ -111,4 +129,29 @@ public class TypeCacheAssemblyInfoMutationTests : TestContainer
         {
         }
     }
+
+#pragma warning disable MSTESTEXP
+    [TestClass]
+    public class NestedDiagnosticTestClass
+    {
+        public void TestMethod()
+        {
+        }
+
+        [QuiescentPoint(1)]
+        public static void QuiescentPoint(TestContext context)
+        {
+        }
+
+        [GlobalFixtureScopeStarting]
+        public static void ScopeStarting(FixtureScopeContext context)
+        {
+        }
+
+        [GlobalFixtureScopeCompleted]
+        public static void ScopeCompleted(FixtureScopeContext context)
+        {
+        }
+    }
+#pragma warning restore MSTESTEXP
 }

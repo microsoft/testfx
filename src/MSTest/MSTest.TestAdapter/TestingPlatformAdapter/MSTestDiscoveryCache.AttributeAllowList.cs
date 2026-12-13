@@ -17,6 +17,7 @@ internal sealed partial class MSTestDiscoveryCache
         typeof(ClassInitializeAttribute), typeof(ClassCleanupAttribute),
         typeof(TestInitializeAttribute), typeof(TestCleanupAttribute),
         typeof(GlobalTestInitializeAttribute), typeof(GlobalTestCleanupAttribute),
+        typeof(QuiescentPointAttribute), typeof(GlobalFixtureScopeStartingAttribute), typeof(GlobalFixtureScopeCompletedAttribute),
         typeof(DiscoverInternalsAttribute), typeof(ParallelizeAttribute),
         typeof(TestDataSourceOptionsAttribute), typeof(TestDataSourceDiscoveryAttribute),
     ];

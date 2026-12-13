@@ -342,6 +342,71 @@ public class DiagnosticTests : AcceptanceTestBase<DiagnosticTests.TestAssetFixtu
         }
     }
 
+    [DynamicData(nameof(TargetFrameworks.AllForDynamicData), typeof(TargetFrameworks))]
+    [TestMethod]
+    public async Task Diag_MixedLogging_HasConsistentRecordsAndActionableHeader(string tfm)
+    {
+        var testHost = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, AssetName, tfm);
+        foreach (bool synchronousWrite in new[] { false, true })
+        {
+            string directory = Path.Combine(AssetFixture.TargetAssetPath, Guid.NewGuid().ToString("N"));
+            string mode = synchronousWrite ? "--diagnostic-synchronous-write" : string.Empty;
+            TestHostResult result = await testHost.ExecuteAsync(
+                $"--diagnostic --diagnostic-output-directory \"{directory}\" {mode}",
+                CreateDiagnosticEnvironment(),
+                cancellationToken: TestContext.CancellationToken);
+
+            result.AssertExitCodeIs(ExitCode.ZeroTests);
+            string file = Assert.ContainsSingle(Directory.GetFiles(directory, "*.diag"));
+            string content = await File.ReadAllTextAsync(file, TestContext.CancellationToken);
+            Assert.Contains($" INFORMATION Working directory: {testHost.DirectoryName}{Environment.NewLine}", content);
+            Assert.Contains($" INFORMATION Infrastructure hang timeout: {TimeSpan.FromMinutes(5)}{Environment.NewLine}", content);
+            Assert.DoesNotContain("TotalAvailableMemoryBytes(GB)", content);
+            Assert.DoesNotMatchRegex(@"(?m)^\[\d{2}:\d{2}:\d{2}\.\d{3} ", content);
+            MatchCollection records = Regex.Matches(content, @"(?m)^(\S+) DiagnosticAudit INFORMATION (.+)\r?$");
+            Assert.HasCount(2, records);
+            foreach (Match record in records)
+            {
+                Assert.IsTrue(DateTimeOffset.TryParseExact(record.Groups[1].Value, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out _));
+            }
+
+            string expected = """
+                Synchronous message: <markup> "quotes" λ
+                Asynchronous message: <markup> "quotes" λ
+
+                """;
+            Assert.AreEqual(
+                expected.Replace("\r\n", "\n"),
+                string.Join("\n", records.Select(record => record.Groups[2].Value.TrimEnd('\r'))) + "\n");
+        }
+    }
+
+    [DynamicData(nameof(TargetFrameworks.AllForDynamicData), typeof(TargetFrameworks))]
+    [TestMethod]
+    public async Task Diag_WhenConfigurationIsMissing_FlushesOriginalException(string tfm)
+    {
+        var testHost = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, AssetName, tfm);
+        foreach (bool synchronousWrite in new[] { false, true })
+        {
+            string directory = Path.Combine(AssetFixture.TargetAssetPath, Guid.NewGuid().ToString("N"));
+            string missingConfiguration = Path.Combine(directory, "missing.testconfig.json");
+            string mode = synchronousWrite ? "--diagnostic-synchronous-write" : string.Empty;
+            TestHostResult result = await testHost.ExecuteAsync(
+                $"--diagnostic --diagnostic-output-directory \"{directory}\" --config-file \"{missingConfiguration}\" {mode}",
+                CreateDiagnosticEnvironment(),
+                cancellationToken: TestContext.CancellationToken);
+
+            // The asset catches FileNotFoundException and returns this distinct code.
+            Assert.AreEqual(42, result.ExitCode, result.ToString());
+            string file = Assert.ContainsSingle(Directory.GetFiles(directory, "*.diag"));
+            string content = await File.ReadAllTextAsync(file, TestContext.CancellationToken);
+            Assert.Contains(" ERROR Test application build failed.", content);
+            Assert.Contains("System.IO.FileNotFoundException:", content);
+            Assert.Contains(missingConfiguration, content);
+            Assert.Contains("JsonConfigurationProvider", content);
+        }
+    }
+
     private static Dictionary<string, string?> CreateDiagnosticEnvironment(
         string? prefix = null,
         string? synchronousWrite = null,
@@ -354,6 +419,7 @@ public class DiagnosticTests : AcceptanceTestBase<DiagnosticTests.TestAssetFixtu
             [EnvironmentVariableConstants.TESTINGPLATFORM_DIAGNOSTIC_OUTPUT_DIRECTORY] = null,
             [EnvironmentVariableConstants.TESTINGPLATFORM_DIAGNOSTIC_FILE_PREFIX] = prefix,
             [EnvironmentVariableConstants.TESTINGPLATFORM_DIAGNOSTIC_SYNCHRONOUS_WRITE] = synchronousWrite,
+            ["TESTINGPLATFORM_DEFAULT_HANG_TIMEOUT"] = null,
             ["TESTINGPLATFORM_DIAGNOSTIC_OUTPUT_FILEPREFIX"] = removedPrefix,
             ["TESTINGPLATFORM_DIAGNOSTIC_FILELOGGER_SYNCHRONOUSWRITE"] = removedSynchronousWrite,
         };
@@ -423,9 +489,17 @@ public class Program
         ITestApplicationBuilder builder = await TestApplication.CreateBuilderAsync(args);
         builder.RegisterTestFramework(
             serviceProvider => new DiagnosticTestFrameworkCapabilities(serviceProvider.GetDiagnosticLoggingInformation()),
-            (capabilities, _) => new DummyTestFramework(((DiagnosticTestFrameworkCapabilities)capabilities).DiagnosticLoggingInformation));
-        using ITestApplication app = await builder.BuildAsync();
-        return await app.RunAsync();
+            (capabilities, services) => new DummyTestFramework(((DiagnosticTestFrameworkCapabilities)capabilities).DiagnosticLoggingInformation, services.GetRequiredService<ILoggerFactory>()));
+        try
+        {
+            using ITestApplication app = await builder.BuildAsync();
+            return await app.RunAsync();
+        }
+        catch (FileNotFoundException exception)
+        {
+            Console.Error.WriteLine(exception);
+            return 42;
+        }
     }
 }
 
@@ -439,10 +513,15 @@ public sealed class DiagnosticTestFrameworkCapabilities(
 
 public class DummyTestFramework : ITestFramework
 {
-    public DummyTestFramework(IDiagnosticLoggingInformation? diagnosticLoggingInformation)
-        => Console.WriteLine(diagnosticLoggingInformation is null
+    private readonly ILogger _logger;
+
+    public DummyTestFramework(IDiagnosticLoggingInformation? diagnosticLoggingInformation, ILoggerFactory loggerFactory)
+    {
+        _logger = loggerFactory.CreateLogger("DiagnosticAudit");
+        Console.WriteLine(diagnosticLoggingInformation is null
             ? "Diagnostic service: disabled"
             : $"Diagnostic service: {diagnosticLoggingInformation.LogFile.FullName}|{diagnosticLoggingInformation.LogLevel}|{diagnosticLoggingInformation.SynchronousWrite}");
+    }
 
     public string Uid => nameof(DummyTestFramework);
 
@@ -458,10 +537,11 @@ public class DummyTestFramework : ITestFramework
         => Task.FromResult(new CreateTestSessionResult() { IsSuccess = true });
     public Task<CloseTestSessionResult> CloseTestSessionAsync(CloseTestSessionContext context)
         => Task.FromResult(new CloseTestSessionResult() { IsSuccess = true });
-    public Task ExecuteRequestAsync(ExecuteRequestContext context)
+    public async Task ExecuteRequestAsync(ExecuteRequestContext context)
     {
+       _logger.LogInformation("Synchronous message: <markup> \"quotes\" \u03bb");
+       await _logger.LogInformationAsync("Asynchronous message: <markup> \"quotes\" \u03bb");
        context.Complete();
-       return Task.CompletedTask;
     }
 }
 """;

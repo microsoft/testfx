@@ -37,6 +37,7 @@ public sealed class TestContextTests : TestContainer
         testName.Should().ThrowExactly<InvalidOperationException>().WithMessage("*TestName*");
         context.CurrentTestOutcome.Should().Be(UnitTestOutcome.Unknown);
         context.TestRunCount.Should().Be(0);
+        context.TestAttemptId.Should().BeNull();
         context.TestTempDirectory.Should().BeNull();
         context.TestRunDirectory.Should().BeNull();
         context.DeploymentDirectory.Should().BeNull();

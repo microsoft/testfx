@@ -145,7 +145,7 @@ public sealed class TreeNodeFilterTests
             // The filter's regex is created on first use, but must still use the culture the filter was created under.
             CultureInfo.CurrentCulture = new CultureInfo("tr-TR");
 
-            Assert.IsTrue(regex.IsMatch("file1"));
+            Assert.MatchesRegex(regex, "file1");
             Assert.IsTrue(filter.MatchesFilter("/file1", new PropertyBag()));
         }
         finally

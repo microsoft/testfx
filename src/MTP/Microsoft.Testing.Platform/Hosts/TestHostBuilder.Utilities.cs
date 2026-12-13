@@ -44,6 +44,11 @@ internal sealed partial class TestHostBuilder
 
         NamedPipeClient client = new(pipeName, environment);
         client.RegisterAllSerializers();
+        if (environment.GetEnvironmentVariable(
+            $"{EnvironmentVariableConstants.TESTINGPLATFORM_TESTHOSTCONTROLLER_PROGRESSRELAY}_{testHostControllerInfo.GetTestHostControllerPID()}") == "1")
+        {
+            client.RegisterSerializer(new TestHostControllerProgressRequestSerializer(), typeof(TestHostControllerProgressRequest));
+        }
 
         await logger.LogDebugAsync($"Connecting to named pipe '{pipeName}'").ConfigureAwait(false);
         string? seconds = configuration[PlatformConfigurationConstants.PlatformTestHostControllersManagerNamedPipeClientConnectTimeoutSeconds];

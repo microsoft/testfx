@@ -13,6 +13,108 @@ public sealed class AnsiOptionTests : AcceptanceTestBase<AnsiOptionTests.TestAss
     private const string EscapeCharacter = "\u001b";
 
     [TestMethod]
+    [DataRow("", 0, "done")]
+    [DataRow("--minimum-expected-tests 2", 9, "error")]
+    [DataRow("--minimum-expected-tests 2 --ignore-exit-code 9", 0, "done")]
+    public async Task ProgramStatus_ReportsTheEffectiveExitAfterTheTestRun(string arguments, int exitCode, string finalState)
+    {
+        var testHost = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, AssetName, TargetFrameworks.NetCurrent);
+        TestHostResult result = await testHost.ExecuteAsync(
+            $"--ansi on --show-test-results all {arguments}",
+            cancellationToken: TestContext.CancellationToken,
+            useDefaultAnsiOption: false,
+            useDefaultProgressOption: false);
+
+        result.AssertExitCodeIs((ExitCode)exitCode);
+        result.AssertOutputContains("Test1");
+        string[] records = GetProgramStatusRecords(result.StandardOutput);
+        Assert.AreEqual(
+            $"\u001b]7501;state=working:app=mtp\u001b\\\u001b]7501;state={finalState}:app=mtp\u001b\\",
+            string.Concat(records));
+        int testIndex = result.StandardOutput.IndexOf("Test1", StringComparison.Ordinal);
+        Assert.IsLessThan(testIndex, result.StandardOutput.IndexOf(records[0], StringComparison.Ordinal));
+        Assert.IsLessThan(result.StandardOutput.IndexOf(records[1], StringComparison.Ordinal), testIndex);
+    }
+
+    [TestMethod]
+    [DataRow("")]
+    [DataRow("--ansi off")]
+    [DataRow("--ansi on --progress off")]
+    public async Task ProgramStatus_RedirectionAndExplicitDisablementSuppressTheRecord(string arguments)
+    {
+        var testHost = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, AssetName, TargetFrameworks.NetCurrent);
+        TestHostResult result = await testHost.ExecuteAsync(
+            $"{arguments} --show-test-results all",
+            cancellationToken: TestContext.CancellationToken,
+            useDefaultAnsiOption: false,
+            useDefaultProgressOption: false);
+
+        result.AssertExitCodeIs(ExitCode.Success);
+        result.AssertOutputContains("Test1");
+        Assert.DoesNotContain("\u001b]7501;", result.StandardOutput);
+    }
+
+    [TestMethod]
+    public async Task ProgramStatus_JsonDiscoveryRemainsAStandaloneJsonDocument()
+    {
+        var testHost = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, AssetName, TargetFrameworks.NetCurrent);
+        TestHostResult result = await testHost.ExecuteAsync(
+            "--ansi on --list-tests json",
+            cancellationToken: TestContext.CancellationToken,
+            useDefaultAnsiOption: false,
+            useDefaultProgressOption: false);
+
+        result.AssertExitCodeIs(ExitCode.Success);
+        using var document = System.Text.Json.JsonDocument.Parse(result.StandardOutput);
+        Assert.AreEqual(System.Text.Json.JsonValueKind.Object, document.RootElement.ValueKind);
+        Assert.DoesNotContain("\u001b]7501;", result.StandardOutput);
+    }
+
+    [TestMethod]
+    public async Task ProgramStatus_NestedOrchestratorDoesNotReplaceItsOwnersRecord()
+    {
+        var testHost = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, AssetName, TargetFrameworks.NetCurrent);
+        TestHostResult result = await testHost.ExecuteAsync(
+            "--ansi on --show-test-results all",
+            environmentVariables: new Dictionary<string, string?>
+            {
+                ["TESTINGPLATFORM_TESTHOSTORCHESTRATORCHAIN"] = "b3V0ZXI=",
+            },
+            cancellationToken: TestContext.CancellationToken,
+            useDefaultAnsiOption: false,
+            useDefaultProgressOption: false);
+
+        result.AssertExitCodeIs(ExitCode.Success);
+        result.AssertOutputContains("Test1");
+        Assert.DoesNotContain("\u001b]7501;", result.StandardOutput);
+    }
+
+    [TestMethod]
+    public async Task ProgramStatus_HelpDoesNotStartATestRunRecord()
+    {
+        var testHost = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, AssetName, TargetFrameworks.NetCurrent);
+        TestHostResult result = await testHost.ExecuteAsync(
+            "--ansi on --help",
+            cancellationToken: TestContext.CancellationToken,
+            useDefaultAnsiOption: false,
+            useDefaultProgressOption: false);
+
+        result.AssertExitCodeIs(ExitCode.Success);
+        result.AssertOutputContains("--ansi");
+        Assert.DoesNotContain("\u001b]7501;", result.StandardOutput);
+    }
+
+    private static string[] GetProgramStatusRecords(string output)
+    {
+        string[] records = System.Text.RegularExpressions.Regex.Matches(output, """\x1b\]7501;[^\x1b]*\x1b\\""")
+            .Cast<System.Text.RegularExpressions.Match>()
+            .Select(match => match.Value)
+            .ToArray();
+        Assert.AreEqual(records.Length, (output.Length - output.Replace("\u001b]7501;", string.Empty).Length) / "\u001b]7501;".Length);
+        return records;
+    }
+
+    [TestMethod]
     [DataRow("on")]
     [DataRow("true")]
     [DataRow("enable")]

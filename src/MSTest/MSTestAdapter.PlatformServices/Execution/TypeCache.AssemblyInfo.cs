@@ -102,6 +102,8 @@ internal sealed partial class TypeCache
                         assemblyInfo.GlobalTestCleanups.Add((methodInfo, @this.TryGetTimeoutInfo(methodInfo, FixtureKind.GlobalTestCleanup)));
                     }
                 }
+
+                DiscoverDiagnosticHooks(@this, methodInfo, assemblyInfo);
             }
         }
 
@@ -112,6 +114,47 @@ internal sealed partial class TypeCache
         DiscoverFixturesFromProviders(assembly, assemblyInfo, @this);
 
         return assemblyInfo;
+    }
+
+    private static void DiscoverDiagnosticHooks(TypeCache @this, MethodInfo methodInfo, TestAssemblyInfo assemblyInfo)
+    {
+        QuiescentPointAttribute? quiescentPoint = @this._reflectionHelper.GetFirstAttributeOrDefault<QuiescentPointAttribute>(methodInfo);
+        bool isScopeStarting = @this._reflectionHelper.IsAttributeDefined<GlobalFixtureScopeStartingAttribute>(methodInfo);
+        bool isScopeCompleted = @this._reflectionHelper.IsAttributeDefined<GlobalFixtureScopeCompletedAttribute>(methodInfo);
+        if (quiescentPoint is null && !isScopeStarting && !isScopeCompleted)
+        {
+            return;
+        }
+
+        if (methodInfo is not { IsSpecialName: false, IsPublic: true, IsStatic: true, IsGenericMethod: false, DeclaringType.IsGenericType: false, DeclaringType.IsVisible: true }
+            || !methodInfo.IsValidReturnType())
+        {
+            return;
+        }
+
+        ParameterInfo[] parameters = methodInfo.GetParameters();
+        if (parameters.Length != 1)
+        {
+            return;
+        }
+
+        if (quiescentPoint is { TestInterval: > 0 } && parameters[0].ParameterType == typeof(TestContext))
+        {
+            assemblyInfo.QuiescentPoints.Add((methodInfo, quiescentPoint.TestInterval));
+        }
+
+        if (parameters[0].ParameterType == typeof(FixtureScopeContext))
+        {
+            if (isScopeStarting)
+            {
+                assemblyInfo.FixtureScopeStartingHooks.Add(methodInfo);
+            }
+
+            if (isScopeCompleted)
+            {
+                assemblyInfo.FixtureScopeCompletedHooks.Add(methodInfo);
+            }
+        }
     }
 
     /// <summary>

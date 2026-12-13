@@ -4,7 +4,7 @@
     <body>
       <trans-unit id="AnnotationsOptionDescription">
         <source>Enable or disable Azure DevOps failure annotations ('on' or 'off'). Defaults to 'on'. Requires '--report-azdo'.</source>
-        <target state="new">Enable or disable Azure DevOps failure annotations ('on' or 'off'). Defaults to 'on'. Requires '--report-azdo'.</target>
+        <target state="translated">启用或禁用 Azure DevOps 失败注释('on' 或 "off")。默认为 'on'。需要 "--report-azdo"。</target>
         <note>{Locked="'on'"}{Locked="off"}{Locked="--report-azdo"}</note>
       </trans-unit>
       <trans-unit id="ArtifactUploadOptionsRequireUploadArtifacts">
@@ -232,6 +232,56 @@
         <target state="translated">'--report-azdo-summary' 要求启用 '--report-azdo'</target>
         <note>{Locked="--report-azdo-summary"}{Locked="--report-azdo"}</note>
       </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanInvalidAutomatedTestId">
+        <source>Test case {0} has a missing or invalid automated test identifier.</source>
+        <target state="translated">测试用例 {0} 缺少自动化测试标识符，或自动化测试标识符无效。</target>
+        <note>{0} is the test case identifier.</note>
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanNoMatchingPoints">
+        <source>No automated test point in the selected suites is associated with test storage '{0}'. Refusing to run tests unfiltered.</source>
+        <target state="translated">所选套件中没有与测试存储 "{0}" 关联的自动化测试点。拒绝运行未经筛选的测试。</target>
+        <note>{0} is the test storage (module file name).</note>
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanPublishFailed">
+        <source>Failed to publish test results to Azure Test Plans plan {0}: {1}</source>
+        <target state="translated">未能将测试结果发布到 Azure Test Plans 计划 {0}: {1}</target>
+        <note>{0} is the plan identifier. {1} is the reason.</note>
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanPublished">
+        <source>Published {0} test point result(s) to Azure Test Plans plan {1} in test run {2}.</source>
+        <target state="translated">已将 {0} 个测试点结果发布到 Azure Test Plans 计划 {1} 中的测试运行 {2}。</target>
+        <note>{0} is the number of test points. {1} is the plan identifier. {2} is the test run identifier.</note>
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanRepeatedContinuationToken">
+        <source>Azure DevOps returned a repeated continuation token while reading Azure Test Plans data.</source>
+        <target state="translated">Azure DevOps 在读取 Azure Test Plans 数据时返回了重复的延续令牌。</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanSelected">
+        <source>Azure Test Plans plan {0}: selected {1} automated test(s) for {2} test point(s).</source>
+        <target state="translated">Azure Test Plans 计划 {0}: 已选择 {1} 个自动化测试，用于 {2} 个测试点。</target>
+        <note>{0} is the plan identifier. {1} is the number of tests. {2} is the number of test points.</note>
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanSelectionFailed">
+        <source>Unable to select tests from Azure Test Plans plan {0}: {1}</source>
+        <target state="translated">无法从 Azure Test Plans 计划 {0} 中选择测试: {1}</target>
+        <note>{0} is the plan identifier. {1} is the reason.</note>
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanServerModeNotSupported">
+        <source>'--publish-azdo-test-plan' is not supported when the test application runs in server mode.</source>
+        <target state="translated">测试应用程序在服务器模式下运行时，不支持 "--publish-azdo-test-plan"。</target>
+        <note>{Locked="--publish-azdo-test-plan"}</note>
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanTestNotExecuted">
+        <source>Automated test '{0}' associated with test case {1} did not run; its test point is published as not executed.</source>
+        <target state="translated">自动化测试 "{0}" (关联测试用例 {1})未运行；其测试点已发布为“未执行”。</target>
+        <note>{0} is the automated test name. {1} is the test case identifier.</note>
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanUnknownSuite">
+        <source>Test suite {0} does not belong to test plan {1}.</source>
+        <target state="translated">测试套件 {0} 不属于测试计划 {1}。</target>
+        <note>{0} is the suite identifier. {1} is the plan identifier.</note>
+      </trans-unit>
       <trans-unit id="DemoteKnownFlakyOptionDescription">
         <source>Demote failures with an Azure DevOps flaky history of at least {0}% in the selected window to warnings.</source>
         <target state="translated">将所选时间窗口内 Azure DevOps 不可靠历史记录至少为 {0}% 的失败降级为警告。</target>
@@ -382,6 +432,11 @@
         <target state="translated">项目上传模式 {0} 无效。</target>
         <note>{0} is the invalid artifact upload mode.</note>
       </trans-unit>
+      <trans-unit id="InvalidAzureDevOpsIdentifier">
+        <source>'{0}' is not a valid identifier for option '--{1}'. Specify distinct positive integers.</source>
+        <target state="translated">'{0}' 不是选项 “--{1}” 的有效标识符。指定非重复正整数。</target>
+        <note>{0} is the invalid value. {1} is the option name.</note>
+      </trans-unit>
       <trans-unit id="InvalidFlakyHistoryDays">
         <source>Invalid value '{0}' for '--report-azdo-flaky-history'. Provide an integer between 1 and 90.</source>
         <target state="translated">"--report-azdo-flaky-history" 的值“{0}”无效。请提供 1 到 90 之间的整数。</target>
@@ -442,9 +497,44 @@
         <target state="translated">"--publish-azdo-run-name" 需要启用 "--publish-azdo-test-results"</target>
         <note>{Locked="--publish-azdo-run-name"}{Locked="--publish-azdo-test-results"}</note>
       </trans-unit>
+      <trans-unit id="PublishAzdoTestConfigurationOptionDescription">
+        <source>The required Azure Test Plans configuration identifier whose test points are run and published.</source>
+        <target state="translated">用于运行和发布其测试点的必需 Azure Test Plans 配置标识符。</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="PublishAzdoTestPlanConflictsWithRetry">
+        <source>'--publish-azdo-test-plan' cannot be combined with '--retry-failed-tests'</source>
+        <target state="translated">"--publish-azdo-test-plan" 不能与 "--retry-failed-tests" 结合使用</target>
+        <note>{Locked="--publish-azdo-test-plan"}{Locked="--retry-failed-tests"}</note>
+      </trans-unit>
+      <trans-unit id="PublishAzdoTestPlanOptionDescription">
+        <source>Run only the automated test cases of the given Azure Test Plans plan identifier and publish their outcomes to the plan's test points. Requires '--publish-azdo-test-results' and '--publish-azdo-test-configuration'.</source>
+        <target state="translated">仅运行指定 Azure Test Plans 计划标识符中的自动化测试用例，并将结果发布到该计划的测试点。需要同时指定 "--publish-azdo-test-results" 和 "--publish-azdo-test-configuration"。</target>
+        <note>{Locked="--publish-azdo-test-results"}{Locked="--publish-azdo-test-configuration"}</note>
+      </trans-unit>
+      <trans-unit id="PublishAzdoTestPlanRequiresConfiguration">
+        <source>'--publish-azdo-test-plan' requires '--publish-azdo-test-configuration'</source>
+        <target state="translated">"--publish-azdo-test-plan" 需要 "--publish-azdo-test-configuration"</target>
+        <note>{Locked="--publish-azdo-test-plan"}{Locked="--publish-azdo-test-configuration"}</note>
+      </trans-unit>
+      <trans-unit id="PublishAzdoTestPlanRequiresPublishAzdoTestResults">
+        <source>'--publish-azdo-test-plan' requires '--publish-azdo-test-results' to be enabled</source>
+        <target state="translated">"--publish-azdo-test-plan" 需要启用 "--publish-azdo-test-results"</target>
+        <note>{Locked="--publish-azdo-test-plan"}{Locked="--publish-azdo-test-results"}</note>
+      </trans-unit>
+      <trans-unit id="PublishAzdoTestPlanSubOptionsRequireTestPlan">
+        <source>'--publish-azdo-test-suite' and '--publish-azdo-test-configuration' require '--publish-azdo-test-plan'</source>
+        <target state="translated">"--publish-azdo-test-suite" 和 "--publish-azdo-test-configuration" 需要 "--publish-azdo-test-plan"</target>
+        <note>{Locked="--publish-azdo-test-suite"}{Locked="--publish-azdo-test-configuration"}{Locked="--publish-azdo-test-plan"}</note>
+      </trans-unit>
       <trans-unit id="PublishAzdoTestResultsOptionDescription">
         <source>Publish test results to an Azure DevOps test run as tests complete. The run is listed in the build's Tests tab once the test session finishes.</source>
         <target state="translated">在测试完成时，将测试结果发布到 Azure DevOps 测试运行。测试会话结束后，该运行会在生成的“测试”选项卡中列出。</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="PublishAzdoTestSuiteOptionDescription">
+        <source>One or more Azure Test Plans suite identifiers that restrict which suites of the plan are used. By default, all suites of the plan are used.</source>
+        <target state="translated">一个或多个 Azure Test Plans 套件标识符，用于限制计划中使用的套件。默认使用计划中的所有套件。</target>
         <note />
       </trans-unit>
       <trans-unit id="QuarantineFileLoadFailedWarning">

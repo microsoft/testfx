@@ -608,6 +608,8 @@ public class TrxTests : AcceptanceTestBase<TrxTests.TestAssetFixture>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <OutputType>Exe</OutputType>
+        <IsTestingPlatformApplication>true</IsTestingPlatformApplication>
+        <GenerateTestingPlatformEntryPoint>false</GenerateTestingPlatformEntryPoint>
         <LangVersion>preview</LangVersion>
     </PropertyGroup>
     <ItemGroup>

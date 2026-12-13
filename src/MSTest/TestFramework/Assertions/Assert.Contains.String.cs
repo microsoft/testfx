@@ -99,6 +99,7 @@ public sealed partial class Assert
         StructuredAssertionMessage structured = new(FrameworkMessages.ContainsPredicateFailedSummary);
         structured.WithUserMessage(userMessage);
         structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.Contains", predicateExpression, collectionExpression, "<predicate>", "<collection>"));
+        TelemetryCollector.SetCurrentAssertion("Assert.Contains");
         ReportAssertFailed(structured);
     }
 

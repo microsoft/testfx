@@ -3,6 +3,7 @@
 
 #pragma warning disable SA1121 // Keep IntPtr for older target frameworks sharing this file.
 
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
@@ -142,6 +143,71 @@ public sealed class TestExecutionManagerRunnerLoopMutationTests : TestContainer
 
         harness.Services.MockTraceLogger.Verify(logger => logger.Info("Executing test {0}", "One"), Times.Once);
         harness.Services.MockTraceLogger.Verify(logger => logger.Info("Executed test {0}", "One"), Times.Once);
+    }
+
+    public async Task RecycleStopsFoldedRowsAndRetriesAndNamesTheUnresponsiveTestInLaterSkips()
+    {
+        const int WorkerCleanupTimeoutMilliseconds = 30_000;
+        UnresponsiveFixture.RunState state = UnresponsiveFixture.BeginRun();
+        using var harness = new LoopHarness(
+            """
+            <TestTimeoutGracePeriod>50</TestTimeoutGracePeriod>
+            <RecycleOnUnresponsiveTest>true</RecycleOnUnresponsiveTest>
+            """);
+        UnitTestElement unresponsive = Managed<UnresponsiveFixture>(nameof(UnresponsiveFixture.Unresponsive));
+        UnitTestElement later = Managed<ObserverFixture>(nameof(ObserverFixture.After));
+        UnitTestElement[] tests = [unresponsive, later];
+        Task run = harness.ExecuteAsync(tests, usesAppDomains: false, harness.CreateRunner(tests));
+
+        bool bodyStarted = false;
+        ExceptionDispatchInfo? runFailure = null;
+        try
+        {
+            Task started = state.Started;
+            if (await Task.WhenAny(started, Task.Delay(WorkerCleanupTimeoutMilliseconds)) != started)
+            {
+                throw new TimeoutException("The unresponsive data-row body did not start.");
+            }
+
+            bodyStarted = true;
+            await run.ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            runFailure = ExceptionDispatchInfo.Capture(exception);
+        }
+        finally
+        {
+            state.Release.TrySetResult(true);
+        }
+
+        try
+        {
+            await WaitWithTimeoutAsync(run, TimeSpan.FromMilliseconds(WorkerCleanupTimeoutMilliseconds));
+        }
+        catch (Exception exception)
+        {
+            runFailure ??= ExceptionDispatchInfo.Capture(exception);
+        }
+
+        if (bodyStarted)
+        {
+            try
+            {
+                await WaitWithTimeoutAsync(state.CleanedUp, TimeSpan.FromMilliseconds(WorkerCleanupTimeoutMilliseconds));
+            }
+            catch (Exception exception)
+            {
+                runFailure ??= ExceptionDispatchInfo.Capture(exception);
+            }
+        }
+
+        runFailure?.Throw();
+
+        state.StartedRows.Should().Equal(1);
+        harness.Recorder.Events.Count(e => e.Kind == "RecordResult:Timeout" && e.Test == "UnresponsiveFixture.Unresponsive").Should().Be(1);
+        RecordedEvent skipped = harness.Recorder.Events.Single(e => e.Kind == "RecordResult:Ignored" && e.Test == "ObserverFixture.After");
+        skipped.Message.Should().Contain("test 'Unresponsive'").And.NotContain("After");
     }
 
     public async Task NothingIsLoggedWhenInfoLoggingIsDisabled()
@@ -307,6 +373,17 @@ public sealed class TestExecutionManagerRunnerLoopMutationTests : TestContainer
         failure?.Throw();
     }
 
+    private static async Task WaitWithTimeoutAsync(Task task, TimeSpan timeout)
+    {
+        var timeoutTask = Task.Delay(timeout);
+        if (await Task.WhenAny(task, timeoutTask).ConfigureAwait(false) != task)
+        {
+            throw new TimeoutException($"The task did not complete within {timeout}.");
+        }
+
+        await task.ConfigureAwait(false);
+    }
+
     private static UnitTestElement Managed<T>(string method, params TestDependencyInfo[] dependencies)
         => new(new TestMethod(method, null, method, typeof(T).FullName!, Source, method, null)
         {
@@ -366,7 +443,7 @@ public sealed class TestExecutionManagerRunnerLoopMutationTests : TestContainer
             {
                 Assembly = typeof(AlphaFixture).Assembly,
                 AssemblyName = typeof(AlphaFixture).Assembly.GetName().Name!,
-                Types = [typeof(AlphaFixture), typeof(BetaFixture), typeof(YieldingFixture), typeof(CleanupFixture)],
+                Types = [typeof(AlphaFixture), typeof(BetaFixture), typeof(YieldingFixture), typeof(CleanupFixture), typeof(UnresponsiveFixture), typeof(ObserverFixture)],
                 AssemblyAttributes = [],
             }));
             Services.MockFileOperations.Setup(value => value.LoadAssembly(It.IsAny<string>())).Returns(typeof(AlphaFixture).Assembly);
@@ -445,22 +522,23 @@ public sealed class TestExecutionManagerRunnerLoopMutationTests : TestContainer
 
         public Task<bool> RecordResultAsync(UnitTestElement test, TestResult result, DateTimeOffset startTime, DateTimeOffset endTime)
         {
-            Add("RecordResult:" + result.Outcome, test);
+            Add("RecordResult:" + result.Outcome, test, result.IgnoreReason ?? result.TestFailureException?.Message);
             return Task.FromResult(false);
         }
 
-        private void Add(string kind, UnitTestElement test)
-            => Events.Add(new RecordedEvent(kind, Describe(test), Thread.CurrentThread.IsThreadPoolThread, test.SupportsExecutionActivityLease));
+        private void Add(string kind, UnitTestElement test, string? message = null)
+            => Events.Add(new RecordedEvent(kind, Describe(test), Thread.CurrentThread.IsThreadPoolThread, test.SupportsExecutionActivityLease, message));
     }
 
     private sealed class RecordedEvent
     {
-        internal RecordedEvent(string kind, string test, bool onPoolThread, bool supportsLease)
+        internal RecordedEvent(string kind, string test, bool onPoolThread, bool supportsLease, string? message)
         {
             Kind = kind;
             Test = test;
             OnPoolThread = onPoolThread;
             SupportsLease = supportsLease;
+            Message = message;
         }
 
         internal string Kind { get; }
@@ -470,6 +548,8 @@ public sealed class TestExecutionManagerRunnerLoopMutationTests : TestContainer
         internal bool OnPoolThread { get; }
 
         internal bool SupportsLease { get; }
+
+        internal string? Message { get; }
     }
 
     private sealed class Probe
@@ -574,6 +654,76 @@ public sealed class TestExecutionManagerRunnerLoopMutationTests : TestContainer
 
         [TestMethod]
         public void Dependent()
+        {
+        }
+    }
+
+    [TestClass]
+    public sealed class UnresponsiveFixture
+    {
+        private static RunState? CurrentRun { get; set; }
+
+        internal static RunState BeginRun()
+        {
+            var state = new RunState();
+            CurrentRun = state;
+            return state;
+        }
+
+        [TestMethod]
+        [DataRow(1)]
+        [DataRow(2)]
+#pragma warning disable MSTESTEXP
+        [Retry(1)]
+#pragma warning restore MSTESTEXP
+        [Timeout(1_000, CooperativeCancellation = true)]
+        public async Task Unresponsive(int row)
+        {
+            RunState state = CurrentRun ?? throw new InvalidOperationException("The test state was not initialized.");
+            state.Start(row);
+            await state.Release.Task.ConfigureAwait(false);
+        }
+
+        [TestCleanup]
+        public void Cleanup()
+            => CurrentRun?.MarkCleanedUp();
+
+        internal sealed class RunState
+        {
+            private readonly ConcurrentQueue<int> _startedRows = new();
+            private readonly TaskCompletionSource<bool> _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            private readonly TaskCompletionSource<bool> _cleanedUp = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            private int _cleanupCount;
+
+            internal Task Started => _started.Task;
+
+            internal Task CleanedUp => _cleanedUp.Task;
+
+            internal TaskCompletionSource<bool> Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            internal int[] StartedRows => [.. _startedRows];
+
+            internal void Start(int row)
+            {
+                _startedRows.Enqueue(row);
+                _started.TrySetResult(true);
+            }
+
+            internal void MarkCleanedUp()
+            {
+                if (Interlocked.Increment(ref _cleanupCount) == _startedRows.Count)
+                {
+                    _cleanedUp.TrySetResult(true);
+                }
+            }
+        }
+    }
+
+    [TestClass]
+    public sealed class ObserverFixture
+    {
+        [TestMethod]
+        public void After()
         {
         }
     }

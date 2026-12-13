@@ -248,15 +248,35 @@ but received {4} argument(s), with types '{5}'.</source>
         <target state="translated">“{0}”:(由于类型“{1}”异常，无法获取异常说明。</target>
         <note>{0} is the type of the original exception. {1} is the thrown exception type.</note>
       </trans-unit>
+      <trans-unit id="Execution_FixtureScopeHookFailed">
+        <source>Fixture scope hook '{0}' threw an exception: {1}</source>
+        <target state="translated">Fixture 作用域挂钩“{0}”引发了异常: {1}</target>
+        <note>{0} is the method name. {1} is the exception details.</note>
+      </trans-unit>
+      <trans-unit id="Execution_QuiescentPointFailed">
+        <source>Quiescent point method '{0}' threw an exception: {1}</source>
+        <target state="translated">静止点方法“{0}”引发了异常: {1}</target>
+        <note>{0} is the method name. {1} is the exception details.</note>
+      </trans-unit>
       <trans-unit id="Execution_Test_Cancelled">
         <source>Test '{0}' was canceled</source>
         <target state="translated">测试“{0}”已取消</target>
         <note>{0} is the test name.</note>
       </trans-unit>
+      <trans-unit id="Execution_Test_NotRunAfterUnresponsive">
+        <source>Test was not run because test '{0}' was unresponsive and RecycleOnUnresponsiveTest is enabled.</source>
+        <target state="translated">测试未运行，因为测试 '{0}' 无响应并且已启用 RecycleOnUnresponsiveTest。</target>
+        <note>{0} is the name of the unresponsive test. {Locked="RecycleOnUnresponsiveTest"}</note>
+      </trans-unit>
       <trans-unit id="Execution_Test_Timeout">
         <source>Test '{0}' timed out after {1}ms</source>
         <target state="translated">测试“{0}”在 {1} 毫秒后超时</target>
         <note>{0} is the test name. {1} is the timeout in milliseconds.</note>
+      </trans-unit>
+      <trans-unit id="Execution_Test_Unresponsive">
+        <source>Test '{0}' timed out after {1}ms and did not stop within the {2}ms grace period; it is unresponsive and may still be running (attempt '{3}'). Use the hang dump extension to capture evidence.</source>
+        <target state="translated">测试 '{0}' 在 {1}毫秒后超时，并且未在 {2}毫秒宽限期内停止;它没有响应，并且可能仍在运行 (尝试 '{3}')。使用挂起转储扩展捕获证据。</target>
+        <note>{0} is the test name. {1} is the timeout in milliseconds. {2} is the grace period in milliseconds. {3} is the test attempt identifier.</note>
       </trans-unit>
       <trans-unit id="FailedToGetCustomAttribute">
         <source>Getting custom attributes for type {0} threw exception (will ignore and use the reflection way): {1}</source>
@@ -352,6 +372,16 @@ but received {4} argument(s), with types '{5}'.</source>
         <source>An older version of MSTestV2 package is loaded in assembly, test discovery might fail to discover all data tests if they depend on `.runsettings` file.</source>
         <target state="translated">程序集中加载了 MSTestV2 包的较旧版本，如果测试发现依赖于“.runsettings”文件，则它们可能无法发现所有数据测试。</target>
         <note>{Locked="MSTestV2"}{Locked=".runsettings"}</note>
+      </trans-unit>
+      <trans-unit id="PreloadReferencedAssembliesNotSupported">
+        <source>'PreloadReferencedAssemblies' is not supported on this runtime (for example Native AOT or UWP) and is ignored.</source>
+        <target state="translated">'PreloadReferencedAssemblies' 在此运行时中不受支持(例如 Native AOT 或 UWP)，已忽略。</target>
+        <note>{Locked="PreloadReferencedAssemblies"}</note>
+      </trans-unit>
+      <trans-unit id="PreloadReferencedAssembliesSummary">
+        <source>Preloaded {0} referenced assemblies before running tests. {1} could not be loaded.</source>
+        <target state="translated">在运行测试之前预加载 {0} 引用的程序集。无法加载 {1}。</target>
+        <note>{0} is the number of assemblies that were loaded. {1} is the number of referenced assemblies that could not be loaded.</note>
       </trans-unit>
       <trans-unit id="RandomTestOrderAndOrderTestsByNameInClassConflict">
         <source>Both 'RandomizeTestOrder' and 'OrderTestsByNameInClass' are set. 'OrderTestsByNameInClass' will be ignored.</source>

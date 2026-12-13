@@ -189,5 +189,6 @@
   <Import Project="$(MSBuildThisFileDirectory)../Features/Aspire.targets" Condition=" '$(EnableAspireTesting)' == 'true' " />
   <Import Project="$(MSBuildThisFileDirectory)../Features/WindowsUIAutomation.targets" Condition=" '$(EnableWindowsUIAutomation)' == 'true' " />
   <Import Project="$(MSBuildThisFileDirectory)../Features/Playwright.targets" Condition=" '$(EnablePlaywright)' == 'true' " />
+  <Import Project="$(MSBuildThisFileDirectory)../Features/ReadyToRun.targets" Condition=" '$(EnableMSTestReadyToRun)' == 'true' " />
 
 </Project>

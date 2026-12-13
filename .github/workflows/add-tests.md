@@ -98,13 +98,13 @@ Analyze the pull request diff to identify source files that were added or modifi
 
 ### Step 3: Generate Tests
 
-Use the `code-testing-generator` agent (defined at `.github/agents/code-testing-generator.agent.md`) via the task tool to generate tests:
+Generate the tests directly:
 
-1. Follow the Research → Plan → Implement pipeline from the skill
+1. Research the affected behavior and existing tests, plan focused cases, and implement them
 2. **Scope**: Only generate tests for code modified in this PR — do not attempt full-repo coverage
 3. **Test framework**: This repo uses MSTest with `[TestMethod]`, `[DataRow]` attributes for MTP and analyzer tests. Unit tests for MSTest itself MUST use the internal test framework from `test/Utilities/TestFramework.ForTestingMSTest`
 4. **Test type preference**: For MSTest framework code, **prefer integration tests** (under `test/IntegrationTests/`) over unit tests — unit tests are often not sufficient to validate framework behavior. The exception is `MSTest.Analyzers`, where unit tests are appropriate
-5. **Assertions**: All assertions must use FluentAssertions style
+5. **Assertions**: Follow each test project's assertion conventions and `BannedSymbols.txt`
 6. **Naming**: Test classes as `{Feature}Tests`, test methods as PascalCase descriptive names following `Method_Condition_ExpectedResult` pattern
 7. **License header**: Every `.cs` file must start with the .NET Foundation MIT license header:
 

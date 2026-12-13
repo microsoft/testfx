@@ -38,6 +38,8 @@ internal sealed partial class TestClassInfo
         DebugEx.Assert(!IsClassInitializeExecuted, "Caller shouldn't call us if it was executed.");
         if (!IsClassInitializeExecuted)
         {
+            var scopeId = Guid.NewGuid();
+            await TestAssemblyInfo.InvokeFixtureScopeHooksAsync(Parent, starting: true, FixtureScopeKind.ClassInitialize, ClassType.FullName, scopeId, exception: null, testContext).ConfigureAwait(false);
             try
             {
                 // We have discovered the methods from bottom (most derived) to top (less derived) but we want to execute
@@ -67,6 +69,8 @@ internal sealed partial class TestClassInfo
             {
                 IsClassInitializeExecuted = true;
             }
+
+            await TestAssemblyInfo.InvokeFixtureScopeHooksAsync(Parent, starting: false, FixtureScopeKind.ClassInitialize, ClassType.FullName, scopeId, ClassInitializationException, testContext).ConfigureAwait(false);
         }
 
         // If classInitialization was successful, then don't do anything
@@ -74,6 +78,10 @@ internal sealed partial class TestClassInfo
         {
             return;
         }
+
+#if !WINDOWS_UWP
+        MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(MSTestTelemetryDataCollector.ClassInitializeFixture, ClassInitializationException);
+#endif
 
         // If the exception is already a `TestFailedException` we throw it as-is
         if (ClassInitializationException is TestFailedException)
@@ -84,7 +92,7 @@ internal sealed partial class TestClassInfo
         // Fail the current test if it was a failure.
         Exception realException = ClassInitializationException.GetRealException();
 
-        UnitTestOutcome outcome = realException is AssertInconclusiveException ? UnitTestOutcome.Inconclusive : UnitTestOutcome.Failed;
+        UnitTestOutcome outcome = realException.GetFixtureFailureOutcome();
 
         // Do not use StackTraceHelper.GetFormattedExceptionMessage(realException) as it prefixes the message with the exception type name.
         string exceptionMessage = realException.TryGetMessage();

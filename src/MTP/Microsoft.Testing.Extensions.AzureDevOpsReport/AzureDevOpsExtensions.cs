@@ -8,6 +8,7 @@ using Microsoft.Testing.Platform;
 using Microsoft.Testing.Platform.Builder;
 using Microsoft.Testing.Platform.Extensions;
 using Microsoft.Testing.Platform.Extensions.ArtifactPostProcessing;
+using Microsoft.Testing.Platform.Helpers;
 using Microsoft.Testing.Platform.Logging;
 using Microsoft.Testing.Platform.ServerMode;
 using Microsoft.Testing.Platform.Services;
@@ -27,6 +28,30 @@ public static class AzureDevOpsExtensions
     {
         AzureDevOpsHistoryService? historyService = null;
 
+        // The filter provider and the plan publisher must observe the same resolved plan.
+        AzureDevOpsTestPlanSelection? testPlanSelection = null;
+        AzureDevOpsTestPlanSelection GetTestPlanSelection(IServiceProvider serviceProvider)
+            => testPlanSelection ??= new AzureDevOpsTestPlanSelection(
+                serviceProvider.GetCommandLineOptions(),
+                serviceProvider.GetConfiguration(),
+                serviceProvider.GetEnvironment(),
+                serviceProvider.GetTestApplicationModuleInfo(),
+                new AzureDevOpsTestResultsClient(serviceProvider.GetTask(), serviceProvider.GetClock(), serviceProvider.GetLoggerFactory()));
+
+        var compositeTestPlanPublisher =
+            new CompositeExtensionFactory<AzureDevOpsTestPlanPublisher>(serviceProvider =>
+                new AzureDevOpsTestPlanPublisher(
+                    GetTestPlanSelection(serviceProvider),
+                    new AzureDevOpsTestResultsClient(serviceProvider.GetTask(), serviceProvider.GetClock(), serviceProvider.GetLoggerFactory()),
+                    serviceProvider.GetOutputDevice(),
+                    serviceProvider.GetTestApplicationProcessExitCode(),
+                    serviceProvider.GetLoggerFactory(),
+                    serviceProvider.GetClock()));
+
+#pragma warning disable TPEXP // Test execution filter providers are experimental.
+        builder.AddTestExecutionFilterProvider(serviceProvider =>
+            new AzureDevOpsTestPlanFilterProvider(GetTestPlanSelection(serviceProvider), serviceProvider.GetOutputDevice(), serviceProvider.GetTestApplicationProcessExitCode()));
+#pragma warning restore TPEXP
         var compositeArtifactUploader =
             new CompositeExtensionFactory<AzureDevOpsArtifactUploader>(serviceProvider =>
                 new AzureDevOpsArtifactUploader(
@@ -106,6 +131,7 @@ public static class AzureDevOpsExtensions
         builder.TestHost.AddDataConsumer(compositeSummaryReporter);
         builder.TestHost.AddDataConsumer(compositeSlowTestReporter);
         builder.TestHost.AddDataConsumer(compositeTestResultsPublisher);
+        builder.TestHost.AddDataConsumer(compositeTestPlanPublisher);
         builder.TestHost.AddDataConsumer(compositeLogGroupReporter);
         builder.TestHost.AddTestSessionLifetimeHandler(serviceProvider =>
             historyService ??= CreateHistoryService(serviceProvider));
@@ -113,6 +139,7 @@ public static class AzureDevOpsExtensions
         builder.TestHost.AddTestSessionLifetimeHandler(compositeSummaryReporter);
         builder.TestHost.AddTestSessionLifetimeHandler(compositeSlowTestReporter);
         builder.TestHost.AddTestSessionLifetimeHandler(compositeTestResultsPublisher);
+        builder.TestHost.AddTestSessionLifetimeHandler(compositeTestPlanPublisher);
 
         // Registered last so its OnTestSessionFinishingAsync (the closing ##[endgroup]) runs after
         // the other AzDO handlers' finishing callbacks, ensuring the group wraps all their output.

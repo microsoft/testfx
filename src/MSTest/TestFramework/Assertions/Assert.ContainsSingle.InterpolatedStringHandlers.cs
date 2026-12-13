@@ -123,6 +123,7 @@ public sealed partial class Assert
 
         internal TItem ComputeAssertion(string collectionExpression)
         {
+            TelemetryCollector.TrackAssertionCall("Assert.ContainsSingle");
             if (_builder is not null)
             {
                 ReportAssertContainsSingleFailed(_actualCount, _builder.ToString(), collectionExpression);

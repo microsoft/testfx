@@ -16,8 +16,42 @@ parameters:
   - disabled
   - collect
   - run
+# Solution or filter used by the full Release test run. The Windows job passes NonAcceptanceTests.slnf when the
+# acceptance integration tests are sharded onto separate WindowsAcceptance jobs.
+- name: solution
+  type: string
+  default: TestFx.slnx
+  values:
+  - TestFx.slnx
+  - NonAcceptanceTests.slnf
+# When false, the .coverage files are still published with the test results, but merging them into the Cobertura
+# report is left to the WindowsCoverage job, which also collects the acceptance shards' coverage.
+- name: publishCoverage
+  type: boolean
+  default: true
 
 steps:
+# Keep the required pipe cases independent of affected-test selection and reject prerequisite skips.
+- pwsh: |
+    $env:TESTFX_MTP_NETSTANDARD_PATH = "$(Build.SourcesDirectory)\artifacts\bin\Microsoft.Testing.Platform\$(_BuildConfig)\netstandard2.0\Microsoft.Testing.Platform.dll"
+    Get-FileHash -LiteralPath $env:TESTFX_MTP_NETSTANDARD_PATH -Algorithm SHA256 | Format-List
+    $names = @(
+      'NamedPipeServer_WithoutAuthorizedIdentities_GrantsOnlyTheCurrentUser',
+      'NamedPipeClient_RefusesAPipeOwnedByAnotherIdentity',
+      'EnsurePipeIsOwnedBy_AcceptsTheOwnerAndRejectsAnyOtherIdentity',
+      'NetStandardAssembly_EnforcesCurrentUserOnlyOnServerAndClient'
+    )
+    $filter = ($names | ForEach-Object { "FullyQualifiedName=Microsoft.Testing.Platform.UnitTests.NamedPipeServerSecurityTests.$_" }) -join '|'
+    $results = Join-Path "$(Build.SourcesDirectory)\artifacts\TestResults\$(_BuildConfig)\PipeCurrentUser" ([Guid]::NewGuid().ToString('N'))
+    foreach ($framework in @('net462', 'net10.0')) {
+      $hostPath = "$(Build.SourcesDirectory)\artifacts\bin\Microsoft.Testing.Platform.UnitTests\$(_BuildConfig)\$framework\Microsoft.Testing.Platform.UnitTests.exe"
+      & $hostPath --filter $filter --report-trx --results-directory $results --report-trx-filename "$framework.trx"
+      if ($LASTEXITCODE -ne 0) { throw "Current-user pipe tests failed on $framework (exit $LASTEXITCODE)." }
+      & .\eng\verify-pipe-current-user-tests.ps1 -TrxPath (Join-Path $results "$framework.trx")
+    }
+  displayName: Verify MTP current-user pipes on .NET Framework and .NET
+  condition: and(succeeded(), eq(variables._BuildConfig, 'Release'), ne(variables._XmlDocsOnly, 'true'), ne(variables._CollectAffectedTests, 'true'))
+
 - pwsh: ./eng/validate-code-coverage-settings.ps1 -Configuration $(_BuildConfig)
   displayName: Validate generated coverage settings
   condition: and(succeeded(), eq(variables._BuildConfig, 'Release'), ne(variables._XmlDocsOnly, 'true'))
@@ -48,7 +82,7 @@ steps:
 - ${{ if eq(parameters.enableAffectedTests, false) }}:
   - script: |
       echo ##vso[task.setvariable variable=PublishCoverageReport]true
-      dotnet test --solution TestFx.slnx -c $(_BuildConfig) --no-build -bl:$(BUILD.SOURCESDIRECTORY)\artifacts\TestResults\$(_BuildConfig)\TestStep.binlog -p:UsingDotNetTest=true -p:TestingPlatformCaptureOutput=false --show-test-results failed
+      dotnet test --solution ${{ parameters.solution }} -c $(_BuildConfig) --no-build -bl:$(BUILD.SOURCESDIRECTORY)\artifacts\TestResults\$(_BuildConfig)\TestStep.binlog -p:UsingDotNetTest=true -p:TestingPlatformCaptureOutput=false --show-test-results failed
     name: Test
     displayName: Test
     condition: and(succeeded(), eq(variables._BuildConfig, 'Release'), ne(variables._XmlDocsOnly, 'true'))
@@ -69,7 +103,7 @@ steps:
   # entry owns full testing and coverage; it does not share the collection entry's timeout or failure state.
   - script: |
       echo ##vso[task.setvariable variable=PublishCoverageReport]true
-      dotnet test --solution TestFx.slnx -c $(_BuildConfig) --no-build -bl:$(BUILD.SOURCESDIRECTORY)\artifacts\TestResults\$(_BuildConfig)\TestStep.binlog -p:UsingDotNetTest=true -p:TestingPlatformCaptureOutput=false --show-test-results failed
+      dotnet test --solution ${{ parameters.solution }} -c $(_BuildConfig) --no-build -bl:$(BUILD.SOURCESDIRECTORY)\artifacts\TestResults\$(_BuildConfig)\TestStep.binlog -p:UsingDotNetTest=true -p:TestingPlatformCaptureOutput=false --show-test-results failed
     name: Test
     displayName: Test
     condition: and(succeeded(), eq(variables._BuildConfig, 'Release'), ne(variables._XmlDocsOnly, 'true'), ne(variables._CollectAffectedTests, 'true'))
@@ -79,7 +113,7 @@ steps:
 - ${{ if and(eq(parameters.enableAffectedTests, true), eq(parameters.affectedTestsMode, 'run')) }}:
   - template: /eng/pipelines/steps/test-affected-tests.yml
     parameters:
-      solution: TestFx.slnx
+      solution: ${{ parameters.solution }}
       affectedTestsMode: run
 
   # Scheduled and manual runs keep their full-validation contract. PRs use this explicit fallback only when the
@@ -94,7 +128,7 @@ steps:
           Remove-Item -Force
       }
 
-      dotnet test --solution TestFx.slnx -c $(_BuildConfig) --no-build -bl:$(BUILD.SOURCESDIRECTORY)\artifacts\TestResults\$(_BuildConfig)\TestFallback.binlog -p:UsingDotNetTest=true -p:TestingPlatformCaptureOutput=false --show-test-results failed
+      dotnet test --solution ${{ parameters.solution }} -c $(_BuildConfig) --no-build -bl:$(BUILD.SOURCESDIRECTORY)\artifacts\TestResults\$(_BuildConfig)\TestFallback.binlog -p:UsingDotNetTest=true -p:TestingPlatformCaptureOutput=false --show-test-results failed
       exit $LASTEXITCODE
     name: Test
     displayName: Test (affected-test fallback)
@@ -128,52 +162,6 @@ steps:
   continueOnError: true
   condition: and(always(), ne(variables._XmlDocsOnly, 'true'), ne(variables._CollectAffectedTests, 'true'), ne(variables.TESTFX_AZDO_LIVE_PUBLISHING_SUCCEEDED, 'true'))
 
-# Publish a portable, compact report separately from the large TestResults artifact so external consumers can
-# retrieve it without downloading every test result and binary .coverage file.
-- task: PowerShell@2
-  displayName: 'Merge coverage as Cobertura'
-  inputs:
-    targetType: 'inline'
-    script: |
-      dotnet tool restore
-      if ($LASTEXITCODE -ne 0) {
-        exit $LASTEXITCODE
-      }
-
-      $testResultsDirectory = "$(Build.SourcesDirectory)\artifacts\TestResults\$(_BuildConfig)"
-      $coverageFiles = @()
-      if (Test-Path $testResultsDirectory) {
-        $coverageFiles = @(Get-ChildItem $testResultsDirectory -Filter *.coverage -File)
-      }
-      if ($coverageFiles.Count -eq 0) {
-        Write-Host "##vso[task.logissue type=error]No coverage files were produced; every Windows Release run must publish coverage."
-        exit 1
-      }
-
-      $coverageOutputDirectory = "$(Build.ArtifactStagingDirectory)\coverage"
-      New-Item -Path $coverageOutputDirectory -ItemType Directory -Force | Out-Null
-
-      $mergeArguments = @("coverage", "merge") + $coverageFiles.FullName + @("--output", "$coverageOutputDirectory\coverage.cobertura.xml", "--output-format", "cobertura")
-      & dotnet @mergeArguments
-      if ($LASTEXITCODE -ne 0) {
-        exit $LASTEXITCODE
-      }
-
-      Write-Host "##vso[task.setvariable variable=CoverageReportReady]true"
-  condition: and(succeededOrFailed(), eq(variables._BuildConfig, 'Release'), eq(variables['PublishCoverageReport'], 'true'))
-
-- task: PublishBuildArtifacts@1
-  displayName: 'Publish Cobertura coverage report'
-  inputs:
-    PathtoPublish: '$(Build.ArtifactStagingDirectory)/coverage'
-    ArtifactName: Coverage_Windows_Release_Attempt$(System.JobAttempt)
-  condition: and(succeededOrFailed(), eq(variables['CoverageReportReady'], 'true'))
-
-# Use the merged Cobertura report for the Azure DevOps Code Coverage tab and summary. This is the same portable
-# report saved above, avoiding a second merge of the binary .coverage inputs inside the publishing task.
-- task: PublishCodeCoverageResults@2
-  displayName: 'Publish coverage to Azure DevOps'
-  inputs:
-    summaryFileLocation: '$(Build.ArtifactStagingDirectory)/coverage/coverage.cobertura.xml'
-    pathToSources: '$(Build.SourcesDirectory)/src'
-  condition: and(succeededOrFailed(), eq(variables['CoverageReportReady'], 'true'))
+# Without publishCoverage the WindowsCoverage job merges this leg's .coverage files with the acceptance shards'.
+- ${{ if eq(parameters.publishCoverage, true) }}:
+  - template: /eng/pipelines/steps/publish-windows-coverage.yml

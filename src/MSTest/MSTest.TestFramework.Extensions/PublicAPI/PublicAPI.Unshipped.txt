@@ -80,6 +80,7 @@ Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.TestDisplayName.set -> 
 Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.TestException.get -> System.Exception? (forwarded, contained in MSTest.TestFramework)
 Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.TestException.set -> void (forwarded, contained in MSTest.TestFramework)
 Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.TestRunCount.get -> int (forwarded, contained in MSTest.TestFramework)
+[MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.TestAttemptId.get -> System.Guid? (forwarded, contained in MSTest.TestFramework)
 virtual Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.CancellationTokenSource.get -> System.Threading.CancellationTokenSource! (forwarded, contained in MSTest.TestFramework)
 virtual Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.CancellationTokenSource.set -> void (forwarded, contained in MSTest.TestFramework)
 virtual Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.CurrentTestOutcome.get -> Microsoft.VisualStudio.TestTools.UnitTesting.UnitTestOutcome (forwarded, contained in MSTest.TestFramework)

@@ -70,6 +70,7 @@ internal sealed partial class MSTestTelemetryDataCollector
             // even when no sender is wired (VSTest mode) or no collector was initialized
             // (e.g. telemetry opted out before EnsureInitialized was called).
             Dictionary<string, long> assertionCounts = TelemetryCollector.DrainAssertionCallCounts();
+            Dictionary<string, long> assertionFailureCounts = TelemetryCollector.DrainAssertionFailureCounts();
 
             MSTestTelemetryDataCollector? collector = Current;
             if (collector is null || telemetrySender is null)
@@ -90,7 +91,7 @@ internal sealed partial class MSTestTelemetryDataCollector
             // session reset.
             bool includeDiscoveryPayload = Interlocked.CompareExchange(ref s_discoveryEventEmitted, 0, 0) == 0;
 
-            Dictionary<string, object> metrics = collector.BuildExecutionMetrics(assertionCounts, includeDiscoveryPayload);
+            Dictionary<string, object> metrics = collector.BuildExecutionMetrics(assertionCounts, assertionFailureCounts, includeDiscoveryPayload);
             if (metrics.Count > 0)
             {
                 await telemetrySender("dotnet/testingplatform/mstest/sessionexit", metrics).ConfigureAwait(false);

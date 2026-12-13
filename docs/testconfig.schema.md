@@ -22,6 +22,38 @@ It covers:
 
 The schema is the source for IDE auto-completion and validation when authoring `testconfig.json`.
 
+## Migrating from runsettings
+
+For MSTest on Microsoft.Testing.Platform, prefer `testconfig.json` (or
+`<AssemblyName>.testconfig.json`) for new configuration. Passing `--settings`
+produces an advisory warning once per test host, during discovery or execution.
+Existing runsettings support and configuration precedence are unchanged; the
+warning does not make the run fail. JSON-only runs do not produce this warning.
+
+See [MSTest configuration](https://learn.microsoft.com/dotnet/core/testing/unit-testing-mstest-configure)
+for the supported settings. Translate the settings rather than merely renaming
+the XML file. This recommendation does not apply to VSTest, which continues to
+use `.runsettings`, or imply that another framework's custom runsettings sections
+have JSON equivalents.
+
+For modern .NET runs with deployment enabled but no deployment items, MSTest creates per-run result
+directories by default. To restore the v4 behavior and use the test assembly directory for these
+properties, set `mstest:deployment:createDirectoriesWithoutDeploymentItems` to `false`:
+
+```json
+{
+  "mstest": {
+    "deployment": {
+      "createDirectoriesWithoutDeploymentItems": false
+    }
+  }
+}
+```
+
+The equivalent `.runsettings` entry is
+`<MSTest><CreateDeploymentDirectoriesWithoutDeploymentItems>false</CreateDeploymentDirectoriesWithoutDeploymentItems></MSTest>`.
+This compatibility setting does not affect runs with deployment items or .NET Framework runs.
+
 ## Referencing the schema
 
 Editors that honor [SchemaStore](https://www.schemastore.org) (Visual Studio, VS Code, Rider, …)
@@ -108,6 +140,41 @@ generation is unavailable, such as NativeAOT.
 Assertions raised from work queued without flowing `ExecutionContext` are not captured because
 neither the active diagnostic scope nor `TestContext.Current` can be attributed safely on that
 worker.
+
+### Preloading referenced assemblies
+
+Set `mstest:execution:preloadReferencedAssemblies` to `true` to load direct and transitive
+dependencies before MSTest announces the first test in a source. By default MSTest does not
+perform this walk. Dependencies not already loaded by discovery or the host may then load during a test.
+Preloading does not warm up methods or change how MSTest measures duration.
+
+```json
+{
+  "mstest": {
+    "execution": {
+      "preloadReferencedAssemblies": true
+    }
+  }
+}
+```
+
+The equivalent legacy `.runsettings` entry is:
+
+```xml
+<RunSettings>
+  <MSTest>
+    <PreloadReferencedAssemblies>true</PreloadReferencedAssemblies>
+  </MSTest>
+</RunSettings>
+```
+
+Preloading is disabled by default. MSTest resolves references by name, skipping framework and
+test-platform libraries; it does not scan the output directory for DLLs. Load failures are traced
+and the walk checks for cancellation between loads. Enabling the setting can increase startup time
+and lock otherwise-unused files. It is ignored, with a warning, on classic UWP and on .NET runtimes
+without dynamic code support (such as Native AOT). See
+[`decisions/mstest-assembly-preload.md`](./decisions/mstest-assembly-preload.md) for the design and its
+limits.
 
 ## How versioning works
 

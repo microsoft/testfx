@@ -437,6 +437,9 @@ dotnet_diagnostic.CA1836.severity = warning
 # CA1840: Use 'Environment.CurrentManagedThreadId'
 dotnet_diagnostic.CA1840.severity = warning
 
+# CA1849: Call async methods when in an async method
+dotnet_diagnostic.CA1849.severity = suggestion
+
 # CA1852: Seal internal types
 dotnet_diagnostic.CA1852.severity = warning
 dotnet_code_quality.CA1852.ignore_internalsvisibleto = true
@@ -460,6 +463,9 @@ dotnet_diagnostic.CA2208.severity = warning
 # CA2211: Non-constant fields should not be visible
 dotnet_diagnostic.CA2211.severity = warning
 
+# CA2213: Disposable fields should be disposed
+dotnet_diagnostic.CA2213.severity = suggestion
+
 # CA2215: Dispose methods should call base class dispose
 dotnet_diagnostic.CA2215.severity = warning
 
@@ -481,8 +487,8 @@ dotnet_diagnostic.CA2245.severity = warning
 # CA2248: Provide correct enum argument to Enum.HasFlag
 dotnet_diagnostic.CA2248.severity = warning
 
-# RS0041: Do not use 'Obsolete' attribute
-dotnet_diagnostic.RS0041.severity = none
+# RS0041: Public members should not use oblivious types
+dotnet_diagnostic.RS0041.severity = warning
 
 # RS0051-RS0061: Internal APIs
 dotnet_diagnostic.RS0051.severity = warning
@@ -491,7 +497,7 @@ dotnet_diagnostic.RS0053.severity = warning
 dotnet_diagnostic.RS0054.severity = warning
 dotnet_diagnostic.RS0055.severity = warning
 dotnet_diagnostic.RS0056.severity = warning
-## Do not use oblivious types
+# RS0057 reports oblivious T in ObjectPool<T> delegate constructors on netstandard2.0
 dotnet_diagnostic.RS0057.severity = none
 dotnet_diagnostic.RS0058.severity = warning
 dotnet_diagnostic.RS0059.severity = warning

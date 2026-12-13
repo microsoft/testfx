@@ -80,6 +80,10 @@ public static class TrxReportExtensions
         ToolTrxMergeFactory toolTrxMergeFactory = new();
         builder.CommandLine.AddProvider(toolTrxMergeFactory.CreateCommandLine);
         artifactPostProcessingBuilder.Tools.AddTool(serviceProvider => toolTrxMergeFactory.CreateTool(serviceProvider.GetCommandLineOptions()));
+
+        AgentTrxToolFactory agentTrxToolFactory = new();
+        builder.CommandLine.AddProvider(agentTrxToolFactory.CreateCommandLine);
+        artifactPostProcessingBuilder.Tools.AddTool(serviceProvider => agentTrxToolFactory.CreateTool(serviceProvider.GetCommandLineOptions(), serviceProvider.GetOutputDevice()));
     }
 
     [UnsupportedOSPlatform("android")]

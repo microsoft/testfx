@@ -6,6 +6,7 @@ using Microsoft.Testing.Platform.IPC;
 using Microsoft.Testing.Platform.IPC.Models;
 using Microsoft.Testing.Platform.IPC.Serializers;
 using Microsoft.Testing.Platform.Logging;
+using Microsoft.Testing.Platform.OutputDevice;
 using Microsoft.Testing.Platform.Services;
 
 namespace Microsoft.Testing.Platform.Hosts;
@@ -27,6 +28,7 @@ internal sealed partial class TestHostControllersTestHost
             authorizedSecurityIdentities,
             cancellationToken);
         testHostControllerIpc.RegisterAllSerializers();
+        testHostControllerIpc.RegisterSerializer(new TestHostControllerProgressRequestSerializer(), typeof(TestHostControllerProgressRequest));
         return testHostControllerIpc;
     }
 
@@ -46,6 +48,20 @@ internal sealed partial class TestHostControllersTestHost
                 case TestHostProcessPIDRequest testHostProcessPIDRequest:
                     _testHostPID = testHostProcessPIDRequest.PID;
                     _waitForPid.Set();
+                    return Task.FromResult<IResponse>(VoidResponse.CachedInstance);
+
+                case TestHostControllerProgressRequest progressRequest:
+#pragma warning disable TPEXP // The controller relays the experimental progress snapshot internally.
+                    if (ServiceProvider.GetOutputDevice() is ProxyOutputDevice { OriginalOutputDevice: TerminalOutputDevice terminalOutputDevice })
+                    {
+                        terminalOutputDevice.ReportProgramProgress(new TestProgressMessage(
+                            progressRequest.SessionUid,
+                            progressRequest.CompletedUnits,
+                            progressRequest.TotalUnits,
+                            progressRequest.IsPlanSealed));
+                    }
+#pragma warning restore TPEXP
+
                     return Task.FromResult<IResponse>(VoidResponse.CachedInstance);
 
                 default:

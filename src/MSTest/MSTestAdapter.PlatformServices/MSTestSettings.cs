@@ -38,6 +38,7 @@ internal sealed partial class MSTestSettings
         MapNotRunnableToFailed = true;
         TreatDiscoveryWarningsAsErrors = true;
         DiscoverReferencedAssemblyFixtureProviders = true;
+        PreloadReferencedAssemblies = false;
         DisableParallelization = false;
         ConsiderEmptyDataSourceAsInconclusive = false;
         TestTimeout = 0;
@@ -50,6 +51,8 @@ internal sealed partial class MSTestSettings
         GlobalTestInitializeTimeout = 0;
         GlobalTestCleanupTimeout = 0;
         CooperativeCancellationTimeout = false;
+        TestTimeoutGracePeriod = 0;
+        RecycleOnUnresponsiveTest = false;
         OrderTestsByNameInClass = false;
         RandomizeTestOrder = false;
         RandomTestOrderSeed = null;
@@ -110,6 +113,12 @@ internal sealed partial class MSTestSettings
     /// Gets a value indicating whether to look for assembly fixture providers beyond the test assembly itself.
     /// </summary>
     internal bool DiscoverReferencedAssemblyFixtureProviders { get; private set; }
+
+    /// <summary>
+    /// Gets a value indicating whether the assemblies referenced (directly or transitively) by the test assembly are
+    /// loaded before the first test of the source starts, instead of lazily when a test first needs them.
+    /// </summary>
+    internal bool PreloadReferencedAssemblies { get; private set; }
 
     /// <summary>
     /// Gets the number of threads/workers to be used for parallelization.
@@ -183,6 +192,17 @@ internal sealed partial class MSTestSettings
     /// Gets a value indicating whether all timeouts should be cooperative.
     /// </summary>
     internal bool CooperativeCancellationTimeout { get; private set; }
+
+    /// <summary>
+    /// Gets the time, in milliseconds, a timed-out test is given to observe cancellation before it is reported as unresponsive.
+    /// A value of 0 keeps the historical behavior (no unresponsive classification).
+    /// </summary>
+    internal int TestTimeoutGracePeriod { get; private set; }
+
+    /// <summary>
+    /// Gets a value indicating whether the remaining tests of a source are reported as not run after a test is unresponsive.
+    /// </summary>
+    internal bool RecycleOnUnresponsiveTest { get; private set; }
 
     /// <summary>
     /// Gets a value indicating whether tests should be ordered by name in the class.

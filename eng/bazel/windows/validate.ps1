@@ -32,6 +32,7 @@ $inputHashes = @(Get-FileHash -Algorithm SHA256 -LiteralPath @(
     (Join-Path $root 'eng\bazel\compatibility.bzl'), (Join-Path $root 'eng\bazel\tests.bzl'),
     (Join-Path $root 'eng\bazel\analyzer-tests.bzl'), (Join-Path $root 'eng\bazel\extension-tests.bzl'),
     (Join-Path $root 'eng\bazel\extra-tests.bzl'), (Join-Path $root 'eng\bazel\mstest.bzl'),
+    (Join-Path $root 'eng\verify-pipe-current-user-tests.ps1'),
     (Join-Path $root 'test\Utilities\TestFxOpenTelemetry.cs'),
     (Join-Path $PSScriptRoot 'validate.ps1'),
     (Join-Path $PSScriptRoot 'paket.lock'), (Join-Path $PSScriptRoot 'LibraryProbe.cs'),
@@ -160,9 +161,43 @@ try {
         }
         Copy-Item -LiteralPath $inventoryPath -Destination (Join-Path $directory "managed_$framework.json")
         $compatibilityInventories[$framework] = $inventory.Count
+        if ($framework -eq 'netstandard2_0') {
+            $platform = @($inventory | Where-Object assembly -CEQ 'Microsoft.Testing.Platform')
+            $platformFiles = @($platform.files | Where-Object { $_.EndsWith('/Microsoft.Testing.Platform.dll', [StringComparison]::Ordinal) })
+            if ($platform.Count -ne 1 -or $platformFiles.Count -ne 1) {
+                throw 'Expected one exact netstandard2.0 platform implementation.'
+            }
+            $netstandardPlatform = Join-Path $executionRoot $platformFiles[0].Replace('/', '\')
+        }
     }
 
+    Get-FileHash -LiteralPath $netstandardPlatform -Algorithm SHA256 | Format-List | Out-Host
+    $pipeTests = @(
+        'NamedPipeServer_WithoutAuthorizedIdentities_GrantsOnlyTheCurrentUser',
+        'NamedPipeClient_RefusesAPipeOwnedByAnotherIdentity',
+        'EnsurePipeIsOwnedBy_AcceptsTheOwnerAndRejectsAnyOtherIdentity',
+        'NetStandardAssembly_EnforcesCurrentUserOnlyOnServerAndClient'
+    )
+    $pipeFilter = ($pipeTests | ForEach-Object { "FullyQualifiedName=Microsoft.Testing.Platform.UnitTests.NamedPipeServerSecurityTests.$_" }) -join '|'
+    $pipeArguments = Join-Path $directory 'pipe-current-user-tests.rsp'
+    @('--filter', $pipeFilter) | Set-Content -LiteralPath $pipeArguments -Encoding utf8
+    $pipeStart = [DateTime]::UtcNow
+    try {
+        Invoke-BazelStep 'pipe-current-user-tests' @(
+            'test', '//:platform_tests', '--jobs=2', '--nocache_test_results', '--noshow_progress', '--show_result=0',
+            "--test_arg=@$pipeArguments", "--test_env=TESTFX_MTP_NETSTANDARD_PATH=$netstandardPlatform"
+        )
+    }
+    finally {
+        $pipeReport = Join-Path $testLogs 'platform_tests\test.outputs\tests.trx'
+        if ((Test-Path -LiteralPath $pipeReport) -and (Get-Item -LiteralPath $pipeReport).LastWriteTimeUtc -ge $pipeStart) {
+            Copy-Item -LiteralPath $pipeReport -Destination (Join-Path $directory 'pipe-current-user-tests.trx')
+        }
+    }
+    & (Join-Path $root 'eng\verify-pipe-current-user-tests.ps1') -TrxPath (Join-Path $directory 'pipe-current-user-tests.trx')
+
     $testCounts = [ordered]@{}
+    $testCounts['pipe-current-user-tests'] = Assert-ExpandedTrx (Join-Path $directory 'pipe-current-user-tests.trx')
     foreach ($name in $expandedTests) {
         $testReport = Join-Path $directory "$name.trx"
         if (-not (Test-Path -LiteralPath $testReport)) { throw "$name did not produce a test report in this run." }

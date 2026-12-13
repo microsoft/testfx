@@ -344,12 +344,12 @@
       </trans-unit>
       <trans-unit id="CompositeTestExecutionFilterCannotContainNull">
         <source>A composite test execution filter cannot contain a null child filter.</source>
-        <target state="new">A composite test execution filter cannot contain a null child filter.</target>
+        <target state="translated">복합 테스트 실행 필터는 null 자식 필터를 포함할 수 없습니다.</target>
         <note />
       </trans-unit>
       <trans-unit id="CompositeTestExecutionFilterRequiresTwoFilters">
         <source>A composite test execution filter requires at least two child filters.</source>
-        <target state="new">A composite test execution filter requires at least two child filters.</target>
+        <target state="translated">복합 테스트 실행 필터에는 두 개 이상의 자식 필터가 필요합니다.</target>
         <note />
       </trans-unit>
       <trans-unit id="ConfigurationFileNotFound">
@@ -668,6 +668,51 @@
         <source>Invalid command line arguments:</source>
         <target state="translated">잘못된 명령줄 인수:</target>
         <note />
+      </trans-unit>
+      <trans-unit id="InvalidShardCountOptionArgument">
+        <source>The '--shard-count' option requires a positive decimal Int32 value.</source>
+        <target state="translated">'--shard-count' 옵션에는 양수인 10진수 Int32 값이 필요합니다.</target>
+        <note>{Locked="--shard-count"}{Locked="Int32"}</note>
+      </trans-unit>
+      <trans-unit id="InvocationLifetimeCleanupFailedErrorMessage">
+        <source>Invocation lifetime handler '{0}' failed after the tests ran: {1}</source>
+        <target state="translated">테스트 실행 후 호출 수명 처리기 '{0}'이(가) 실패함: {1}</target>
+        <note>{0} is the handler UID. {1} is the exception message.</note>
+      </trans-unit>
+      <trans-unit id="InvocationLifetimeCleanupNotRequestedErrorMessage">
+        <source>dotnet test did not request the invocation lifetime cleanup. The handlers were cleaned up with the result of this test module.</source>
+        <target state="translated">dotnet test에서 호출 수명 정리를 요청하지 않았습니다. 처리기는 이 테스트 모듈의 결과와 함께 정리되었습니다.</target>
+        <note>{Locked="dotnet test"}</note>
+      </trans-unit>
+      <trans-unit id="InvocationLifetimeCoordinationFailedErrorMessage">
+        <source>Coordinating the invocation lifetime handlers with dotnet test failed: {0}</source>
+        <target state="translated">dotnet test와 호출 수명 처리기를 조정하지 못함: {0}</target>
+        <note>{0} is the exception message. {Locked="dotnet test"}</note>
+      </trans-unit>
+      <trans-unit id="InvocationLifetimeHandlerNotCoordinatedWarningMessage">
+        <source>Invocation lifetime handler '{0}' is not coordinated by dotnet test for this invocation and runs for this test module.</source>
+        <target state="translated">호출 수명 처리기 '{0}'은(는) 이 호출에서 dotnet test가 조정하지 않으며 이 테스트 모듈에 대해 실행됩니다.</target>
+        <note>{0} is the handler UID. {Locked="dotnet test"}</note>
+      </trans-unit>
+      <trans-unit id="InvocationLifetimeInvalidEnvironmentVariableName">
+        <source>The environment variable name '{0}' is invalid. A name cannot be blank, cannot contain '=' or a null character, and cannot start with the reserved prefix '{1}'.</source>
+        <target state="translated">환경 변수 이름 '{0}'이(가) 유효하지 않습니다. 이름을 비워 둘 수 없고, '=' 또는 null 문자를 포함할 수 없으며, 예약된 접두사 '{1}'로 시작할 수 없습니다.</target>
+        <note>{0} is the environment variable name. {1} is the reserved prefix.</note>
+      </trans-unit>
+      <trans-unit id="InvocationLifetimeServerRequestCleanupFailedErrorMessage">
+        <source>Invocation lifetime cleanup failed for the server request; see the server output for details.</source>
+        <target state="translated">서버 요청에 대한 호출 수명 정리에 실패했습니다. 자세한 내용은 서버 출력을 참조하십시오.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="InvocationLifetimeServerRequestSetupFailedErrorMessage">
+        <source>Invocation lifetime setup failed for the server request; see the server output for details.</source>
+        <target state="translated">서버 요청에 대한 호출 수명을 설정하지 못했습니다. 자세한 내용은 서버 출력을 참조하십시오.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="InvocationLifetimeSetupFailedErrorMessage">
+        <source>Invocation lifetime handler '{0}' failed before the tests ran, so no test ran: {1}</source>
+        <target state="translated">테스트 실행 전에 호출 수명 처리기 '{0}'이(가) 실패하여 테스트가 실행되지 않음: {1}</target>
+        <note>{0} is the handler UID. {1} is the exception message.</note>
       </trans-unit>
       <trans-unit id="JsonCommandLineOptionDefaultMustHaveValueErrorMessage">
         <source>The entry '{0}' under section '{1}' in the testconfig.json file ('{2}') must provide a non-null scalar value or a non-empty array of scalar values.</source>
@@ -1197,6 +1242,26 @@ Valid values are 'allow-skipped' (the default) which counts skipped tests as run
         <target state="translated">'ITestFramework' 형식의 인스턴스는 서비스 공급자를 통해 등록하지 않아야 하지만 'ITestApplicationBuilder.RegisterTestFramework'를 통해 등록해야 합니다.</target>
         <note>{Locked="ITestFramework"}{Locked="ITestApplicationBuilder.RegisterTestFramework"}</note>
       </trans-unit>
+      <trans-unit id="ShardCountAndPartitionAreExclusive">
+        <source>The '--shard-count' and '--partition' options cannot be used together.</source>
+        <target state="translated">'--shard-count' 옵션과 '--partition' 옵션은 함께 사용할 수 없습니다.</target>
+        <note>{Locked="--shard-count"}{Locked="--partition"}</note>
+      </trans-unit>
+      <trans-unit id="ShardCountOptionDescription">
+        <source>Split the tests into the specified number of shards and run each shard in a separate local process, keeping test classes and dependencies together.</source>
+        <target state="translated">테스트를 지정한 수의 샤드로 분할하고 각 샤드를 별도의 로컬 프로세스에서 실행하세요. 테스트 클래스와 종속성은 함께 유지됩니다.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="ShardCountUnsupportedMode">
+        <source>The '--shard-count' option requires .NET 10 or later and local process execution without hot reload, a custom test-host launcher, JSON-RPC server mode, WebAssembly, iOS, or tvOS.</source>
+        <target state="translated">'--shard-count' 옵션을 사용하려면 .NET 10 이상이어야 하며, 핫 다시 로드 없이 로컬 프로세스에서 실행해야 합니다. 사용자 지정 테스트 호스트 시작 관리자, JSON-RPC 서버 모드, WebAssembly, iOS 또는 tvOS에서는 사용할 수 없습니다.</target>
+        <note>{Locked="--shard-count"}{Locked="JSON-RPC"}{Locked="WebAssembly"}</note>
+      </trans-unit>
+      <trans-unit id="ShardOutputDrainTimedOut">
+        <source>Timed out while draining shard output.</source>
+        <target state="new">Timed out while draining shard output.</target>
+        <note />
+      </trans-unit>
       <trans-unit id="ShutdownProgressStillWaitingPrefix">
         <source>Still waiting for: </source>
         <target state="translated">아직 대기 중: </target>
@@ -1314,7 +1379,7 @@ Microsoft 테스트 플랫폼 원격 분석에 대해 자세히 알아보기: ht
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableProviderDescription">
         <source>Applies environment variables declared in the 'environmentVariables' section of the testconfig.json file to the test host child process.</source>
-        <target state="new">Applies environment variables declared in the 'environmentVariables' section of the testconfig.json file to the test host child process.</target>
+        <target state="translated">testconfig.json 파일의 'environmentVariables' 섹션에 선언된 환경 변수를 테스트 호스트 자식 프로세스에 적용합니다.</target>
         <note>{Locked="environmentVariables"}{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableProviderDisplayName">
@@ -1354,8 +1419,13 @@ Microsoft 테스트 플랫폼 원격 분석에 대해 자세히 알아보기: ht
       </trans-unit>
       <trans-unit id="TestHostControllersManagerDoesNotSupportDataConsumersErrorMessage">
         <source>Test host controllers manager of type '{0}' does not support controller data consumer registration. Implement 'ITestHostControllerDataConsumerManager' on the manager type to support it.</source>
-        <target state="new">Test host controllers manager of type '{0}' does not support controller data consumer registration. Implement 'ITestHostControllerDataConsumerManager' on the manager type to support it.</target>
+        <target state="translated">유형 '{0}'의 테스트 호스트 컨트롤러 관리자는 컨트롤러 데이터 소비자 등록을 지원하지 않습니다. 관리자 유형에 'ITestHostControllerDataConsumerManager' 구현하여 지원하세요.</target>
         <note>{0} is the concrete manager type name. {Locked="ITestHostControllerDataConsumerManager"}</note>
+      </trans-unit>
+      <trans-unit id="TestHostExecutionOrchestratorChainIsInvalidErrorMessage">
+        <source>The internal test host orchestrator chain value is invalid.</source>
+        <target state="translated">내부 테스트 호스트 오케스트레이터 체인 값이 잘못되었습니다.</target>
+        <note />
       </trans-unit>
       <trans-unit id="TestHostExecutionOrchestratorMiddlewareFabricatedSuccessErrorMessage">
         <source>Middleware '{0}' short-circuited the test host execution orchestrator pipeline (it did not invoke 'next') but returned the success exit code. Short-circuiting middleware must return an explicit non-success exit code so skipped execution cannot be reported as if tests actually ran and passed.</source>
@@ -1386,6 +1456,26 @@ Microsoft 테스트 플랫폼 원격 분석에 대해 자세히 알아보기: ht
         <source>Middleware '{0}' returned successfully after the downstream execution it started with 'next' actually faulted. The failure was not observed or propagated by the middleware, so it cannot be allowed to look like success.</source>
         <target state="translated">'next'로 시작한 다운스트림 실행이 실제로 오류가 발생했음에도 불구하고 미들웨어 '{0}'은(는) 올바르게 반환되었습니다. 미들웨어에서 실패를 확인하거나 전파하지 않았으므로 이를 성공으로 간주해서는 안 됩니다.</target>
         <note>{0} is the middleware's Uid. {Locked="next"}</note>
+      </trans-unit>
+      <trans-unit id="TestHostExecutionOrchestratorRepetitionAndRecoveryUnsupportedOnDotnetTestPipeErrorMessage">
+        <source>Test host orchestrators '{0}' cannot compose the 'Repetition' and 'Recovery' stages under the 'dotnettestcli' named-pipe protocol because a retry in one repeated iteration can make the next iteration report a lower attempt number to the SDK.</source>
+        <target state="translated">테스트 호스트 오케스트레이터 '{0}'은(는) 'dotnettestcli' 명명된 파이프 프로토콜에서 'Repetition' 단계와 'Recovery' 단계를 함께 구성할 수 없습니다. 반복되는 한 번의 실행에서 재시도가 발생하면 다음 반복 실행이 SDK에 더 낮은 시도 횟수를 보고할 수 있기 때문입니다.</target>
+        <note>{0} is the list of orchestrator Uids. {Locked="dotnettestcli"}</note>
+      </trans-unit>
+      <trans-unit id="TestHostExecutionOrchestratorStageIsInvalidErrorMessage">
+        <source>Test host orchestrator '{0}' declares an unsupported stage value '{1}'.</source>
+        <target state="translated">테스트 호스트 오케스트레이터 '{0}'이(가) 지원되지 않는 단계 값 '{1}'을(를) 선언합니다.</target>
+        <note>{0} is an orchestrator Uid. {1} is an invalid TestHostExecutionOrchestratorStage value.</note>
+      </trans-unit>
+      <trans-unit id="TestHostExecutionOrchestratorsMustBeComposableErrorMessage">
+        <source>Test host orchestrator(s) '{0}' cannot be composed. When multiple orchestrators are enabled, each must implement 'IComposableTestHostExecutionOrchestrator'.</source>
+        <target state="translated">테스트 호스트 오케스트레이터 '{0}'를 구성할 수 없습니다. 여러 오케스트레이터를 사용하도록 설정한 경우 각각 'IComposableTestHostExecutionOrchestrator' 구현해야 합니다.</target>
+        <note>{0} is the list of orchestrator Uids. {Locked="IComposableTestHostExecutionOrchestrator"}</note>
+      </trans-unit>
+      <trans-unit id="TestHostExecutionOrchestratorsMustUseDistinctStagesErrorMessage">
+        <source>Multiple test host orchestrators use the same stage '{0}': '{1}'. Only one orchestrator per stage can be composed.</source>
+        <target state="translated">여러 테스트 호스트 오케스트레이터가 동일한 단계 '{0}'을(를) 사용합니다: '{1}'. 단계당 하나의 오케스트레이터만 구성할 수 있습니다.</target>
+        <note>{0} is a TestHostExecutionOrchestratorStage value. {1} is the list of orchestrator Uids.</note>
       </trans-unit>
       <trans-unit id="TestHostOrchestratorManagerDoesNotSupportMiddlewareErrorMessage">
         <source>Test host orchestrator manager of type '{0}' does not support 'ITestHostExecutionOrchestratorMiddleware' registration. Implement 'ITestHostExecutionOrchestratorMiddlewareManager' on the manager type to support it.</source>

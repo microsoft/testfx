@@ -224,6 +224,26 @@ public sealed class CrashDumpSequenceLoggerTests
 #endif
 
     [TestMethod]
+    public void Dispose_ReleasesAndDisposesSemaphore()
+    {
+        CrashDumpSequenceLogger logger = CreateLogger();
+        var semaphore = (SemaphoreSlim)(typeof(CrashDumpSequenceLogger)
+            .GetField("_writeSemaphore", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(logger)!);
+
+        logger.Dispose();
+
+        Assert.AreEqual(1, semaphore.CurrentCount);
+        Assert.ThrowsExactly<ObjectDisposedException>(() => semaphore.Wait(0, TestContext.CancellationToken));
+    }
+
+    [TestMethod]
+    public void Description_IsExact()
+        => Assert.AreEqual(
+            "Records the start and end of each test to a sequence file that can be used to identify the tests that were running at the time of a crash.",
+            CreateLogger().Description);
+
+    [TestMethod]
     [OSCondition(OperatingSystems.Windows)]
     public async Task OnTestSessionStartingAsync_WhenFileCannotBeOpened_ReportsPathAndFullExceptionViaOutputDevice()
     {

@@ -57,6 +57,7 @@ public class ForwardCompatibilityTests : AcceptanceTestBase<ForwardCompatibility
         <Nullable>enable</Nullable>
         <OutputType>Exe</OutputType>
         <LangVersion>preview</LangVersion>
+        <IsTestingPlatformApplication>true</IsTestingPlatformApplication>
         <!-- We provide our own Main, so disable the SDK-generated entry point. -->
         <GenerateTestingPlatformEntryPoint>false</GenerateTestingPlatformEntryPoint>
     </PropertyGroup>

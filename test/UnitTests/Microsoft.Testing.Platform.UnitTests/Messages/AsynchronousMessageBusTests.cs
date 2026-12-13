@@ -181,13 +181,8 @@ public sealed class AsynchronousMessageBusTests
         Assert.AreSame(firstContext, consumer.ExecutionActivityContexts[1]);
     }
 
-    // This test relies on the background consumer tasks (started via ITask.Run) ping-ponging
-    // messages between the two consumers so the drain keeps observing newly received payloads and
-    // ultimately surfaces the publisher/consumer loop. On .NET Framework, under the assembly's
-    // method-level parallelism (many concurrent test methods competing for the slowly-growing
-    // ThreadPool), those background tasks can be starved long enough that the drain finishes its
-    // attempts without seeing the loop, making the test intermittently fail (see #6892). Running it
-    // non-parallel removes that contention and keeps the loop detection deterministic.
+    // Publishing only enqueues the first message; wait until the consumers have completed one
+    // ping-pong cycle before draining so the background tasks cannot lose the race to the drain.
     [TestMethod]
     [DoNotParallelize]
     public async Task DrainDataAsync_Loop_ShouldFail()
@@ -204,14 +199,19 @@ public sealed class AsynchronousMessageBusTests
         await asynchronousMessageBus.InitAsync();
         proxy.SetBuiltMessageBus(asynchronousMessageBus);
 
-        await proxy.PublishAsync(consumerA, new LoopDataA());
+        try
+        {
+            await proxy.PublishAsync(consumerA, new LoopDataA());
+            await consumerA.LoopEstablished.WaitAsync(TestContext.CancellationToken);
 
-        InvalidOperationException ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(asynchronousMessageBus.DrainDataAsync);
-        Assert.Contains("Publisher/Consumer loop detected during the drain after", ex.Message);
-
-        // Prevent loop to continue
-        consumerA.StopConsume();
-        consumerB.StopConsume();
+            InvalidOperationException ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(asynchronousMessageBus.DrainDataAsync);
+            Assert.Contains("Publisher/Consumer loop detected during the drain after", ex.Message);
+        }
+        finally
+        {
+            consumerA.StopConsume();
+            consumerB.StopConsume();
+        }
     }
 
     [TestMethod]
@@ -640,6 +640,81 @@ public sealed class AsynchronousMessageBusTests
         Assert.Contains(consumer, asynchronousMessageBus.ConsumersStillRunning.ToList());
 
         consumer.AllowConsumeToComplete.SetResult(true);
+    }
+
+    [TestMethod]
+    public async Task DrainDataAsync_WhenCanceledBehindConsumerIgnoringTheToken_ShouldStopWaitingForTheMarker()
+    {
+        using CTRLPlusCCancellationTokenSource cancellationTokenSource = new();
+        using MessageBusProxy proxy = new();
+        GatedConsumer consumer = new(nameof(GatedConsumer));
+
+        Mock<IEnvironment> environmentMock = new();
+        environmentMock
+            .Setup(x => x.GetEnvironmentVariable(EnvironmentVariableConstants.TESTINGPLATFORM_MESSAGEBUS_CANCELED_SHUTDOWN_TIMEOUT_SECONDS))
+            .Returns("0.5");
+
+        using var asynchronousMessageBus = new AsynchronousMessageBus(
+            [consumer],
+            cancellationTokenSource,
+            new SystemTask(),
+            new NopLoggerFactory(),
+            environmentMock.Object);
+        await asynchronousMessageBus.InitAsync();
+        proxy.SetBuiltMessageBus(asynchronousMessageBus);
+
+        // The consumer is parked in a call that ignores the run token (like a pipe request awaiting a reply the
+        // peer withholds), so the drain marker queued behind it cannot be reached.
+        DummyProducer producer = new("GatedProducer", typeof(GatedData));
+        await proxy.PublishAsync(producer, new GatedData());
+        await consumer.ConsumeStarted.Task.TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
+
+        Task drainTask = asynchronousMessageBus.DrainDataAsync();
+        Assert.IsFalse(drainTask.IsCompleted);
+
+        cancellationTokenSource.Cancel();
+
+        // Without observing the token the drain waits forever and the canceled session never reaches the
+        // bounded shutdown below.
+        await drainTask.TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
+        await asynchronousMessageBus.DisableAsync().TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
+
+        Assert.Contains(consumer, asynchronousMessageBus.ConsumersStillRunning.ToList());
+        Assert.AreEqual(0, consumer.ConsumedCount);
+
+        consumer.AllowConsumeToComplete.SetResult(true);
+    }
+
+    [TestMethod]
+    public async Task DrainDataAsync_WhenCanceledBehindResponsiveConsumer_ShouldStillFlushPrecedingData()
+    {
+        using CTRLPlusCCancellationTokenSource cancellationTokenSource = new();
+        using MessageBusProxy proxy = new();
+        GatedConsumer consumer = new(nameof(GatedConsumer));
+
+        using var asynchronousMessageBus = new AsynchronousMessageBus(
+            [consumer],
+            cancellationTokenSource,
+            new SystemTask(),
+            new NopLoggerFactory(),
+            new SystemEnvironment());
+        await asynchronousMessageBus.InitAsync();
+        proxy.SetBuiltMessageBus(asynchronousMessageBus);
+
+        DummyProducer producer = new("GatedProducer", typeof(GatedData));
+        await proxy.PublishAsync(producer, new GatedData());
+        await consumer.ConsumeStarted.Task.TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
+
+        Task drainTask = asynchronousMessageBus.DrainDataAsync();
+        cancellationTokenSource.Cancel();
+        consumer.AllowConsumeToComplete.SetResult(true);
+
+        // Cancellation only bounds the wait: data queued before the marker is still flushed when the consumer
+        // finishes within the canceled-shutdown timeout, so session-end notifications cannot overtake it.
+        await drainTask.TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
+        Assert.AreEqual(1, consumer.ConsumedCount);
+
+        await asynchronousMessageBus.DisableAsync().TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
     }
 
     [TestMethod]
@@ -1148,9 +1223,12 @@ public sealed class AsynchronousMessageBusTests
     private sealed class LoopConsumerA : IDataConsumer, IDataProducer
     {
         private readonly IMessageBus _messageBus;
+        private readonly TaskCompletionSource<bool> _loopEstablished = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private bool _stopConsume;
 
         public LoopConsumerA(IMessageBus messageBus) => _messageBus = messageBus;
+
+        public Task LoopEstablished => _loopEstablished.Task;
 
         public Type[] DataTypesConsumed => [typeof(LoopDataB)];
 
@@ -1178,6 +1256,7 @@ public sealed class AsynchronousMessageBusTests
             if (value is LoopDataB)
             {
                 await _messageBus.PublishAsync(this, new LoopDataA());
+                _loopEstablished.TrySetResult(true);
             }
         }
     }

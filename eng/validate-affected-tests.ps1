@@ -169,6 +169,13 @@ function Assert-CTSComparisonWiring {
         throw "CTSComparisonPreservesNativeCollection: run the actual CTS tool, preserve failures, and store its maps separately."
     }
 
+    $archiveStep = [regex]::Match($WindowsBuildTemplate,
+        '(?ms)^  - \$\{\{ if eq\(parameters\.CollectCTS, true\) \}\}:\r?\n    - pwsh: \./eng/collect-cts-comparison\.ps1 -PrepareArtifacts -ResultsDirectory "[^"\r\n]+/CTS"\r?\n      displayName: Archive CTS maps for publication\r?\n      condition: and\(always\(\), ne\(variables\._XmlDocsOnly, ''true''\)\)')
+    $publishIndex = $WindowsBuildTemplate.IndexOf("- task: PublishBuildArtifacts@1", [StringComparison]::Ordinal)
+    if (-not $archiveStep.Success -or $publishIndex -lt 0 -or $archiveStep.Index -ge $publishIndex) {
+        throw "CTSComparisonArchivesMapsBeforePublication: archive CTS maps even after failures, before the results artifact is published."
+    }
+
     $manifest = $ManifestText | ConvertFrom-Json
     if (-not $manifest.isRoot -or @($manifest.tools.PSObject.Properties).Count -ne 1 -or
         $manifest.tools.cts.version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$' -or
@@ -260,6 +267,19 @@ function Invoke-CTSComparisonSelfTest {
                 "    - template: /eng/pipelines/steps/test-cts-comparison.yml",
                 "    - template: /eng/pipelines/steps/test-cts-comparison.yml`n    - template: /eng/pipelines/steps/test-windows-configuration-tests.yml")
             ExpectedFailure = "CTSComparisonAndValidationAreExclusive"
+        },
+        @{
+            Name = "CTSComparisonMissingArchiveStepIsRejected"
+            WindowsBuildTemplate = $WindowsBuildTemplate.Replace("-PrepareArtifacts -ResultsDirectory", "-MissingArchive -ResultsDirectory")
+            ExpectedFailure = "CTSComparisonArchivesMapsBeforePublication"
+        },
+        @{
+            Name = "CTSComparisonArchiveSkippedOnFailureIsRejected"
+            WindowsBuildTemplate = [regex]::Replace(
+                $WindowsBuildTemplate,
+                '(displayName: Archive CTS maps for publication\r?\n      condition: and\()always\(\)',
+                '$1succeeded()')
+            ExpectedFailure = "CTSComparisonArchivesMapsBeforePublication"
         },
         @{
             Name = "CTSComparisonRuntimeRollForwardIsRejected"
@@ -881,13 +901,61 @@ foreach ($path in @(
 }
 
 foreach ($requiredForceAllPattern in @(
-    "Directory.Build.*",
-    "src/**/Directory.Build.*",
-    "test/**/Directory.Build.*"
+    "**/Directory.Build.*",
+    "eng/**/*.props",
+    "eng/**/*.targets"
 )) {
     if ($requiredForceAllPattern -notin $affectedTests.changes.forceAllTests) {
         throw "global.json test.affectedTests.changes.forceAllTests must include '$requiredForceAllPattern'."
     }
+}
+
+$requiredIgnorePatterns = @(
+    ".github/**",
+    "docs/**",
+    "**/*.md",
+    "**/*.xlf",
+    "samples/public/**",
+    "eng/Version.Details.xml",
+    "eng/cgmanifest.json",
+    "eng/collect-cts-comparison.ps1",
+    "eng/pipelines/steps/test-cts-comparison.yml",
+    "eng/common/core-templates/job/onelocbuild.yml",
+    "**/InternalAPI.Shipped.txt",
+    "**/InternalAPI.Unshipped.txt",
+    "**/PublicAPI.Shipped.txt",
+    "**/PublicAPI.Unshipped.txt"
+)
+foreach ($requiredIgnorePattern in $requiredIgnorePatterns) {
+    if ($requiredIgnorePattern -notin $affectedTests.changes.ignore) {
+        throw "global.json test.affectedTests.changes.ignore must include '$requiredIgnorePattern'."
+    }
+}
+
+$requiredAssertBaselinePatterns = @(
+    "src/MSTest/TestFramework/PublicAPI/PublicAPI.Shipped.txt",
+    "src/MSTest/TestFramework/PublicAPI/PublicAPI.Unshipped.txt",
+    "src/MSTest/TestFramework/PublicAPI/net/PublicAPI.Shipped.txt",
+    "src/MSTest/TestFramework/PublicAPI/net/PublicAPI.Unshipped.txt",
+    "src/MSTest/TestFramework/PublicAPI/net10.0/PublicAPI.Shipped.txt",
+    "src/MSTest/TestFramework/PublicAPI/net10.0/PublicAPI.Unshipped.txt"
+)
+foreach ($requiredAssertBaselinePattern in $requiredAssertBaselinePatterns) {
+    if ($requiredAssertBaselinePattern -notin $affectedTests.changes.forceAllTests) {
+        throw "global.json test.affectedTests.changes.forceAllTests must include '$requiredAssertBaselinePattern' so AssertSourceCompatibilityTests runs for every Assert baseline change."
+    }
+}
+
+if ("eng/**" -in $affectedTests.changes.forceAllTests) {
+    throw "global.json test.affectedTests.changes.forceAllTests must not contain the blanket 'eng/**' rule."
+}
+
+$unexpectedTestFrameworkPublicApiOverrides = @(
+    $affectedTests.changes.forceAllTests |
+        Where-Object { $_ -like "*TestFramework/PublicAPI*" -and $_ -notin $requiredAssertBaselinePatterns }
+)
+if ($unexpectedTestFrameworkPublicApiOverrides.Count -gt 0) {
+    throw "global.json must not contain unexpected TestFramework PublicAPI force-all patterns: $($unexpectedTestFrameworkPublicApiOverrides -join ', '). Keep only the six exact Assert baseline overrides."
 }
 
 $globalJsonText = Get-Content -LiteralPath $globalJsonPath -Raw

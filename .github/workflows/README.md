@@ -65,6 +65,17 @@ prompt-command extraction also accepts Markdown list indentation.
 These are local contract checks, not evidence of live GitHub alert access,
 model analysis, or review/PR publication. Live runs require separate authorization.
 
+### Malicious-code scan inputs
+
+The [daily and manually dispatched scan](./malicious-code-scan.md) prepares
+three days of commit patches once from the triggering revision. In
+[#12887](https://github.com/microsoft/testfx/issues/12887), the agent reported
+incomplete coverage after 127 per-file `git show` calls. Preparing bounded patch
+batches avoids repeated Git lookups without shortening the scan window or
+losing changes that were later reverted. Extraction failure stops the agent;
+unreviewed batches remain an incomplete scan, not a clean result. Alert
+publication still goes through the existing safe-output and detection jobs.
+
 ### Test-quality skill contract
 
 The [automatic test reviewer](./test-reviewer-on-pr.agent.md) and
@@ -74,10 +85,60 @@ The [automatic test reviewer](./test-reviewer-on-pr.agent.md) and
 [the curated manifest](../../.copilot/curate/manifest.yml), without a local
 grading-weight fork.
 
+The shared prompt pins the agent model to `claude-sonnet-5.5` unless
+`GH_AW_MODEL_AGENT_COPILOT` or `GH_AW_DEFAULT_MODEL_COPILOT` overrides it.
+gh-aw v1.4.5 otherwise routes the reviewer by cost. Routed runs submitted
+partial reviews, ended while waiting on background tasks, or stopped without a
+terminal safe output ([#12786](https://github.com/microsoft/testfx/issues/12786)).
+Re-evaluate the pin against failure rate before switching back to `router`.
+
 The primary per-test result is `Pass`, `Failed`, or `Uncertain`; a valid empty
 scope is `Not applicable`. Quality bands are secondary: a focused `B / Pass`
 needs no invented improvement, while `A / Failed` still requires a concrete
-action. Clean automatic runs still publish revision-bound test-value evidence,
+action. The repository-owned [test-quality adapter](../skills/testfx-test-quality/SKILL.md)
+adds **Follow-up** without forking the upstream rubric or its Pass/None output.
+Investigate meaningful below-A deductions; retain supported improvements even
+for Pass, or explain why no change is justified. Resolve doubts with bounded
+inspection, then prefer inline test-method **Improvement** or **Investigation**
+comments with explicit @copilot actions and acceptance criteria. Uncertain and
+material evidence gaps must not end at an informational scorecard row.
+
+Keep one comment per root cause, valid changed-line anchors, live-head checks,
+and existing-thread deduplication. When inline publication is blocked by an
+anchor, missing thread context, or the cap, retain the exact request and reason
+in the summary. An applicable existing thread is referenced with its outstanding
+action rather than duplicated. Investigation requests do not assert an
+unverified defect or include speculative suggestions.
+
+These reviews remain read-only COMMENT reviews. They request work, but do not
+start a fixing agent, run PR code, or prove that a bot mention triggered Copilot.
+The safe-output mention policy explicitly allowlists only `copilot`, disables
+collaborator/context mentions, and keeps the bot-mention cap at 10. This preserves
+live inline work requests without allowing arbitrary notifications.
+The existing `address-review` workflow requires changes_requested and does not
+consume these advisory reviews. For an authorized audit-and-fix task,
+the invoking agent owns investigation, correction, and verification through a final
+disposition for each item. The managed auditor receives the same adapter through
+repository instructions; upstream skill and agent files remain unchanged.
+
+The correction is motivated by [the review on PR #12603](https://github.com/microsoft/testfx/pull/12603#pullrequestreview-6037636105):
+several Pass/B rows explained wildcard-message weaknesses but reported no
+improvement, and a packaged-consumer uncertainty stayed in the summary.
+Keeping the upstream rubric plus a follow-through adapter avoids a grading
+fork; allowing only Copilot mentions avoids arbitrary notifications. Turning
+every below-A score into a defect or converting advisory reviews to mandatory
+autofixes was rejected: neither establishes the missing behavior or evidence.
+
+Offline regression evidence uses retained tests against the old prompt and
+compiled workflows. The old prompt fails the improvement/uncertainty contract
+checks; the old publisher renders the work request as `` `@copilot` ``.
+With the adapter and mention policy, the input/report contracts and pinned
+v1.2.2 runtime suite pass, and the real handler manager/buffer submits the exact
+inline request with a live Copilot mention while neutralizing unrelated users.
+Only external GitHub I/O is doubled. This proves payload behavior, not model
+compliance, live publication, or Copilot accepting/executing the request.
+
+Clean automatic runs still publish revision-bound test-value evidence,
 regardless of letter grade. Suppress only a complete same-head duplicate when
 no new actionable findings, material evidence, or resolved analysis limitations
 remain. Command runs always return the requested result, including incomplete
@@ -566,9 +627,12 @@ and rejected input. The pin-check workflow runs these regressions as well.
 This does not prove hosted artifact access or safe-output publication.
 
 Failures before any jobs exist are not necessarily malformed YAML. For example,
-[run 40366844700](https://github.com/microsoft/testfx/actions/runs/40366844700)
-expired awaiting approval. Read the run annotation before changing triggers,
-permissions, or approval policy. Likewise, daily-credit HTTP 502 failures leave
+[Address Review Comments run 47904402295](https://github.com/microsoft/testfx/actions/runs/47904402295)
+and [Test Quality Review run 47812136303](https://github.com/microsoft/testfx/actions/runs/47812136303)
+expired awaiting approval. Check the run page's **Annotations** section when
+the jobs API returns no jobs. An authorized maintainer can review and approve
+an eligible run while it is pending; do not change triggers, permissions, or
+approval policy to bypass that gate. Likewise, daily-credit HTTP 502 failures leave
 usage unknown; they do not justify removing the credit guardrail.
 
 Full strict compilation also checks the link checker's command-file writes.
@@ -921,6 +985,12 @@ THREAT_DETECTION_STATUS: reason=invalid_report_exhausted exit=2
 A custom prompt that still asks the model to print or format the legacy marker can make the model
 finish successfully without invoking the command, which produces `invalid_report_exhausted`.
 
+Even with the correct reporting instructions, a detector can exit without recording a verdict.
+The automatic and `/review-tests` workflows allow one retry in that case
+([#12842](https://github.com/microsoft/testfx/issues/12842)). gh-aw gives the second attempt
+explicit missing-report instructions. If neither attempt records a valid verdict, detection still
+reports `parse_error` under the existing safe-output policy.
+
 **Status.** The original mitigation pinned every detector to `gpt-5-mini` in
 [#10729](https://github.com/microsoft/testfx/pull/10729). Detection runs tracked by
 [#10821](https://github.com/microsoft/testfx/issues/10821) showed that the pin was unreliable: it
@@ -1008,13 +1078,16 @@ fixtures, not live model output or safe-output publication.
 
 | Workflow | Trigger | Description |
 | --- | --- | --- |
-| [`adhoc-qa.md`](./adhoc-qa.md) | Daily + manual | Performs ad hoc, subjective quality assurance — verifies code builds, tests pass, docs are clear, structure is healthy. Opens discussions and may submit draft PRs. |
-| [`code-simplifier.md`](./code-simplifier.md) | Daily + manual + `/code-simplify` | Analyzes recently modified code and opens PRs that simplify it while preserving behavior. |
+| [`adhoc-qa.md`](./adhoc-qa.md) | Daily + manual | Checks builds, tests, and documentation. Uses earlier QA discussions when readable, but does not require access to them to report actionable current findings. May submit draft PRs. |
+| [`agent-job-health.md`](./agent-job-health.md) | Weekdays + manual | Monitors compiled agentic workflow failures and scheduled-run heartbeats; opens issues only for repeated, novel, actionable signals. |
+| [`agentic-workflow-adoption.md`](./agentic-workflow-adoption.md) | Weekly + manual | Reports lifecycle/adoption proxies for attributed issues, PRs, and discussions; does not claim causal value or maintainer-time savings. |
+| [`code-simplifier.md`](./code-simplifier.md) | Daily + manual | Uses local Git history to find source files changed on the checked-out branch in the last 24 hours and opens behavior-preserving simplification PRs. |
 | [`efficiency-improver.md`](./efficiency-improver.md) | Daily + manual + `/efficiency-assist` | Green-software-focused assistant that identifies and implements energy/compute efficiency improvements. |
 | [`perf-improver.md`](./perf-improver.md) | Daily + manual + `/perf-assist` | Performance-focused assistant that identifies bottlenecks and lands measured improvements. |
 | [`test-improver.md`](./test-improver.md) | Daily + manual + `/test-assist` | Testing-focused assistant that improves test quality and coverage. |
 | [`resource-lock-refactoring.md`](./resource-lock-refactoring.md) | Daily + manual | Prepares one bounded test project for safe parallel execution by eliminating shared state or applying the narrowest appropriate `[ResourceLock]`, then opens a draft PR. |
 | [`repository-quality-improver.md`](./repository-quality-improver.md) | Weekday schedule + manual | Daily analysis of repository quality, rotating focus areas. Opens tracking issues like this one. |
+| [`instructions-janitor.md`](./instructions-janitor.md) | Weekly + manual | Audits a bounded, rotating set of active instruction sources for evidence-backed drift; proposes only narrow, human-reviewed changes. |
 | [`daily-file-diet.md`](./daily-file-diet.md) | Daily + manual | Identifies oversized source files and opens actionable refactoring issues. |
 | [`unskip-closed-tests.md`](./unskip-closed-tests.md) | Weekly + manual | Builds a source-bound Ignore inventory at the exact commit, accepts only completed issues or merged PRs, and opens one draft PR only for tests proven executed and passed in structured TRX results. |
 | [`duplicate-code-detector.md`](./duplicate-code-detector.md) | Schedule + manual | Identifies duplicate code patterns and suggests refactoring opportunities. |
@@ -1022,13 +1095,13 @@ fixtures, not live model output or safe-output publication.
 | [`markdown-linter.md`](./markdown-linter.md) | Schedule + manual | Runs Markdown quality checks using markdownlint-cli2 and opens issues for violations. |
 | [`link-checker.md`](./link-checker.md) | Daily | Daily automated link checker that finds and fixes broken links in documentation files. |
 | [`glossary-maintainer.md`](./glossary-maintainer.md) | Schedule + manual | Maintains and updates the documentation glossary based on codebase changes. |
-| [`mutation-test-improver.md`](./mutation-test-improver.md) | Mutation testing workflow completion + manual | Tracks the weekly ServerMode Stryker.NET result in a monthly report issue and may open focused draft PRs for verified test gaps. |
+| [`mutation-test-improver.md`](./mutation-test-improver.md) | Mutation testing workflow completion + manual | Tracks the weekly ServerMode Stryker.NET result in a monthly report issue and may open focused draft PRs for verified test gaps. All-module results are rolled up separately, without AI, by the `monthly-report` job of `mutation-testing.yml` into a `[mutation-testing] Monthly Report YYYY-MM` issue. |
 
 #### Issue & PR housekeeping
 
 | Workflow | Trigger | Description |
 | --- | --- | --- |
-| [`sub-issue-closer.md`](./sub-issue-closer.md) | Schedule + manual + issues | Recursively closes parent issues when all sub-issues are 100% complete. |
+| [`sub-issue-closer.md`](./sub-issue-closer.md) | Schedule + manual | Sweeps visible parent issues and closes only those whose full sub-issue list is verified closed. |
 | [`dependabot-issue-bundler.md`](./dependabot-issue-bundler.md) | Issues | Finds all open Dependabot PRs and creates bundle issues for each runtime + manifest file. |
 | [`dependabot-pr-bundler.md`](./dependabot-pr-bundler.md) | Daily + manual | Bundles compatible Dependabot updates into single PRs, runs tests, and opens draft PRs. |
 | [`weekly-issue-activity.md`](./weekly-issue-activity.md) | Weekly + manual + issues | Weekly summary of issue activity including trends, charts, and insights. |

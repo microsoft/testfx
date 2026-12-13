@@ -1,5 +1,150 @@
 # Affected-test selection rollout
 
+## Duplicate NUnit inventory (2026-12-07)
+
+The `net10.0` NUnit playground deliberately contains two cases with the same
+UID. Collection in [build 1710955](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1710955)
+rejected that inventory and aborted the remaining modules. The collection pool
+therefore excludes only that module and TFM; without its map, selection falls back
+to running its full suite. This preserves the duplicate-case playground until
+the collector supports it.
+
+## Oversized-map collection partially re-enabled (2026-12-01)
+
+Only the measured `net10.0` `MSTestAdapter.PlatformServices.UnitTests` map is
+re-enabled. The `net462`, `net48`, `net10.0-windows10.0.18362.0`, and `net11.0`
+modules remain excluded until a hosted run confirms both v4 collection and artifact
+publication. Without a published map, PR selection conservatively falls back to the
+full suite.
+
+- The provider moves to `18.14.0-preview.26601.2` (codecoverage commit
+  `09749a123c49f49541cc8f22da3a8c324549f544`). It contains vs-code-coverage PRs
+  812027 (compact schema v4 maps) and 810762 (conservative map reuse and identity
+  checks): its assembly defines `CompactAffectedTestsMappingShard`,
+  `SourceToTestIndexes`, `LegacyMappingSchemaVersion`/`LegacyStorageKey`, and
+  `IdentityMatches`, which `26580.2` lacks. The version also drives
+  `Storage.AzureDevOps` and the test-only CodeCoverage override.
+- `global.json` sets `test.affectedTests.maximumMappingSizeMiB` to `512`, the new
+  provider default, explicitly so the bound is reviewable and survives a default
+  change. The provider's own `AffectedTestsConfiguration.Load` returns
+  `MaximumMappingSize = 536870912`; a temporary `256` returned `268435456`.
+- `$script:CollectionMapSizeExclusions` in `eng/collection-module-pool.ps1` retains
+  the four unmeasured or historically rejected modules. The `net10.0` map is enabled
+  because its local v4 map measured 14.02 MiB; this does not establish artifact-upload
+  success.
+- `eng/Version.Details.xml` still records an older darc version; as in earlier
+  provider bumps, only `eng/Versions.props` is edited.
+
+### Evidence
+
+| Claim | Evidence |
+| --- | --- |
+| Collection is limited to measured or unaffected modules. | `ModulePoolCollectsOnlyMeasuredMaps` requires PlatformServices `net10.0` to remain enabled, keeps its unmeasured Framework/Windows and previously rejected `net11.0` maps excluded, and ensures other projects and PlatformServices `net12.0` remain eligible. `pwsh -NoLogo -NoProfile -File .\eng\validate-collection-module-pool.ps1` passed all 59 checks (exit 0); the same validator against the PR-head pool script (`84ff472df38d56b50fd44672a3d013cdd517b45c`) failed at this assertion (exit 1). `ModulePoolSkipsOnlyOversizedMaps` continues to verify per-module/TFM filtering. |
+| The enabled `net10.0` v4 map is modest in size. | A local native collection of the `net10.0` PlatformServices module with provider `26601.2` (2255 tests, 807 source paths) produced a `14.02 MiB` (`14698092` bytes) `.v4.json` map, versus roughly `127 MiB` for the v3 Framework map. The local filesystem-backed collection did not exercise Azure DevOps artifact upload. |
+| The packages resolve together. | `dotnet restore` of `MSTestAdapter.PlatformServices.UnitTests` resolved AffectedTests, Storage.AzureDevOps and CodeCoverage at `26601.2`; the Release `net48` build loads that provider. |
+| The change policy still loads. | `eng/validate-affected-test-policy.ps1` passed its nine cases against the `26601.2` assembly. `eng/validate-affected-tests.ps1 -SelfTest` passed. |
+
+Remaining gaps:
+
+- Only the `net10.0` map size was measured. Local `net48` collection crashed
+  with an access violation inside an injected Office DLL (`mso20win32client.dll`),
+  so no map was written; neither Framework TFM has v4 size evidence. The Windows
+  `net10.0` module previously exceeded the old 128-MiB collector bound, and `net11.0`
+  collection was rejected with HTTP 413 during upload. A successful local map write
+  also does not prove Azure DevOps artifact-upload safety; the 512-MiB serialized-map
+  limit does not change upload limits. A separate collection upload failed with
+  `TF205023` for paths over 399 characters (addressed by archiving maps). Keep these
+  TFMs excluded until a hosted v4 run confirms collection and publication. If any
+  excluded module is rejected or exceeds 512 MiB, retain its exclusion and investigate
+  separately.
+- Maps published as schema v3 are treated as legacy. Expect cache misses until main
+  publishes v4 maps.
+- The two-test packaged consumer above, rerun with `26601.2`, still falls back with
+  "the current test inventory differs from the collected mapping". This happens even
+  without a rebuild between collection and selection, and the map's test UIDs match
+  the discovered UIDs. This is a provider-side identity issue to report upstream, not
+  an effect of this change. Hosted cache-hit improvement remains unmeasured.
+
+## Narrow change exclusions (2026-12-01)
+
+The change policy should ignore metadata only when another changed input or an
+independent validation surface owns its behavior. API baseline TXT files are
+generally ignored: the associated C# edit remains eligible for normal selection,
+and API analyzers validate baselines during the build. The six TestFramework Assert
+API baselines are an exception because `PublicAssertCallShapes_CompileWithCSharp12`
+reads them directly; changing one must force the full test suite even when no C#
+source file changes.
+
+The exclusions are translation XLF files, public samples, dependency
+provenance/security manifests (`eng/Version.Details.xml` and `eng/cgmanifest.json`),
+the standalone CTS comparison script/step, and Arcade's localization-only
+`eng/common/core-templates/job/onelocbuild.yml`. The CTS comparison job itself is
+main-only, but the PR `DetectChanges` job runs the collector and pipeline-wiring
+self-tests, so these exact inputs still receive PR validation. Samples keep their
+independent build/test job; XLF-only PR triggers already exclude translations.
+Mixed PRs must still select tests for their product edits. This does not exclude
+playgrounds, shipping MSBuild assets, RESX resources, or the real version pins in
+`eng/Versions.props`.
+
+The blanket `eng/**` force-all rule is replaced with explicit build-policy and
+affected-test infrastructure rules. Other engineering paths remain unignored:
+an unknown, unmapped engineering input still triggers the provider's conservative
+full-suite fallback rather than silently skipping validation. Do not ignore all
+pipeline YAML or all `eng/common` content.
+
+The three `Directory.Build.*` rules are not duplicates: the provider's root-only
+glob does not match nested files. They are consolidated as `**/Directory.Build.*`,
+which also protects future nested build policy outside `src` and `test`.
+
+`eng/validate-affected-test-policy.ps1` exercises the pinned provider's actual
+configuration loader/glob matcher, not an approximation of its glob syntax.
+It checks Assert API baselines, API-only and mixed product changes, nested build
+policy, safe engineering paths and their unsafe neighbors. `Relevant` means a path
+is neither ignored nor forced; it does not prove that the path has a test-map
+association. Force-all rules take precedence in these checks, including Assert
+baseline overrides and a public sample's `Directory.Build.props`.
+
+### Test-value evidence
+
+On the review worktree based on `84ff472df38d56b50fd44672a3d013cdd517b45c`,
+the nine `ChangePolicy*` cases passed against provider
+`18.14.0-preview.26601.2`; the six TestFramework Assert baselines resolve to
+`ForceAll`, and a baseline-plus-source change resolves to `ForceAll` and
+`Relevant`, respectively. As a counterfactual, an isolated copy of `global.json`
+with the six overrides removed was checked using
+`pwsh -NoLogo -NoProfile -File .\eng\validate-affected-test-policy.ps1 -Repository <counterfactual-config-dir>`;
+the `ApiBaselineOnly` and `ApiBaselineAndProductSource` cases failed as intended
+(exit 1), reporting the baselines as `Ignored`. The CI configuration validator
+also passed with the same worktree changes.
+
+After restoring packages, run the validator without arguments; it resolves the
+provider version from `eng/Versions.props` and loads its assemblies from the NuGet
+package cache. To use assemblies from another directory, pass
+`-TestModuleDirectory <directory-containing-both-assemblies>`. To reproduce the
+counterfactual, put the base revision's `global.json` in an isolated directory and
+pass that directory as `-Repository`; leave the validator and its expectations unchanged.
+
+```powershell
+pwsh -NoLogo -NoProfile -File .\eng\validate-affected-test-policy.ps1
+pwsh -NoLogo -NoProfile -File .\eng\validate-affected-test-policy.ps1 -TestModuleDirectory <directory-containing-both-assemblies>
+pwsh -NoLogo -NoProfile -File .\eng\validate-affected-test-policy.ps1 -TestModuleDirectory <provider-assembly-directory> -Repository <base-config-directory>
+pwsh -NoLogo -NoProfile -File .\eng\validate-affected-tests.ps1 -SelfTest -EnableAffectedTests true -EnableNonWindowsAffectedTests false
+```
+
+The provider-backed policy checks are useful locally but remain standalone. CI runs
+`validate-affected-tests.ps1` on every PR; it protects the required ignore/force-all
+patterns, rejects blanket `eng/**`, and preserves only the six exact Assert baseline
+overrides. Its `-SelfTest` suite also checks the CTS collector and pipeline wiring.
+
+A separate two-test packaged consumer was built with the pinned SDK
+`12.0.100-alpha.1.26570.125`, provider `18.14.0-preview.26580.2`, and MSTest/MTP
+previews `26577.5`, then `26580.3`. Both attempts collected a map, but an unchanged
+selection immediately fell back because "the current test inventory differs from
+the collected mapping"; both tests actually executed. Consequently this experiment
+does not validate ignored-only, mixed-source, or unknown-input selection end to end.
+It is a validation gap, not evidence that these exclusions caused the fallback.
+Hosted cache-hit improvement remains unmeasured; policy checks alone cannot prove it.
+
 This repository is wired for the experimental affected-test workflow from
 [dotnet/sdk#55574](https://github.com/dotnet/sdk/pull/55574). The workflow is Microsoft.Testing.Platform-only and
 builds on the composable filter-provider support from
@@ -656,10 +801,99 @@ the production or test-helper fix. Tests are run from `artifacts\bin\<project>\D
 each image, and the next `Windows AffectedTests` and `Windows CTS comparison` runs are the first end-to-end proof.
 Media is inapplicable to these CI and test fixes.
 
+## CI fixes for build 1696417 (2026-11-24)
+
+In [build 1696417](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1696417), the Windows
+affected-test job failed when `MSTestAdapter.PlatformServices.UnitTests` on `net10.0-windows10.0.18362.0`
+exceeded the collector's 128-MiB map limit. Like the two previously excluded Framework hosts, that exact
+module/TFM is now omitted from collection; a missing shard conservatively runs the entire module on PRs.
+The concurrently running `net10.0` module had not finished when the failed module stopped the pool, so it remains
+enabled rather than being excluded without evidence.
+
+The CTS collector itself exited zero for 48 modules. Its test-results artifact upload failed with `TF205023`:
+the Azure DevOps container rejected map paths longer than 399 characters. Before publication, the CTS-only
+pipeline step archives each run's `maps` directory as `maps.zip`, preserving relative paths and keeping TRX,
+logs, and `comparison.json` as separate files. Extract `maps.zip` into a `maps` directory to restore the previous
+layout. Preparation also runs after collection failures to preserve partial maps; a failed archive leaves the
+original maps in place and fails the step. The archive is created before the original tree is removed.
+`PublishBuildArtifacts@1`'s `StoreAsTar` is not an alternative on this Windows agent: the
+[task documentation](https://learn.microsoft.com/en-us/azure/devops/pipelines/tasks/reference/publish-build-artifacts-v1)
+says that setting is ignored on Windows.
+
+**Test-value evidence:** base `8321e6cf4ceeba5bd68579aa631384b531f0c117`, with these local changes:
+`pwsh -NoLogo -NoProfile -File .\eng\validate-collection-module-pool.ps1` exited 1 at
+`ModulePoolSkipsOnlyOversizedMaps` with the new expectation and the original exclusion list, then exited 0
+with the fix. `pwsh -NoLogo -NoProfile -File .\eng\collect-cts-comparison.ps1 -SelfTest` exited 1 at
+`CTSMapsAreArchivedForPublication` with the archive function replaced by a no-op, then exited 0 with the
+implementation; the test checks a path longer than 399 characters, hidden-file contents, and unchanged
+diagnostics. `CTSArchiveCollisionPreservesMaps` verifies that an existing archive is not overwritten or the maps
+deleted. `pwsh -NoLogo -NoProfile -File .\eng\validate-affected-tests.ps1 -SelfTest -EnableAffectedTests true
+-EnableNonWindowsAffectedTests false` verifies the CTS archive step and rejects its removal or a success-only
+condition. The actual Azure DevOps upload and the remaining module collections require a hosted run and are not
+validated by these local tests.
+
+## CI fixes for build 1698498 (2026-11-24)
+
+In [build 1698498](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1698498), the previously
+unmeasured `MSTestAdapter.PlatformServices.UnitTests` `net10.0` map also exceeded 128 MiB. The following
+[build 1698822](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1698822), with collector
+`18.14.0-preview.26574.4`, failed uploading the same module with HTTP 413. Windows collection therefore excludes
+that exact module/TFM too. When the selected baseline has no shard, affected-test selection is expected to run the
+whole module. Cache seeding or the provider can still select an older eligible shard even if a newer collection
+omits it. At that point `net11.0` remained enabled because neither run established that
+its map was oversized. The later [build 1700413](#ci-fixes-for-build-1700413-2026-11-25) also excludes `net11.0`.
+The new exclusion and fallback have not been validated together with the current collector in a hosted run.
+
+## CI fixes for build 1700413 (2026-11-25)
+
+In [build 1700413](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1700413), the
+[Windows affected-test job](https://dev.azure.com/dnceng-public/public/_apis/build/builds/1700413/logs/244)
+failed with HTTP 413 while uploading the `MSTestAdapter.PlatformServices.UnitTests` `net11.0` map. Collection
+now excludes that exact module/TFM as well. The response identifies a size rejection but does not report the
+map's actual size. If no eligible shard exists, selection runs the entire module; the provider may still select
+an older eligible shard even when a newer collection omits it. The failed collection reported 33 of 44
+modules and one cancellation, so it did not establish that the remaining modules would collect successfully.
+
+The [Windows Debug job](https://dev.azure.com/dnceng-public/public/_apis/build/builds/1700413/logs/134) also
+timed out after 30 seconds waiting for the `net48` assertion child in
+`DefaultSchemaMalformedVersionsAndCommandFailuresReturnNull`; the `net462` module passed all 2,328 tests on
+the same runtime. The probe now allows two minutes for completion, then still kills and joins a stuck child
+with a separate 30-second cleanup bound. The CI log did not establish why the child was delayed, so the
+longer bound is a mitigation, not a confirmed root-cause fix.
+
+**Test-value evidence:** base `03ae017029766b520d0be3fae45c05005dac2ef7`; the source/test patch has SHA-256
+`D6E39D7C2A1E83EE2C0F97F1AF098E7966D3F27F30082AB51F28F58E26776C7B`. This is the byte output of
+`git diff --binary --no-ext-diff --full-index <base> -- eng\collection-module-pool.ps1
+eng\validate-collection-module-pool.ps1
+test\UnitTests\MSTestAdapter.PlatformServices.UnitTests\Helpers\DebugAssertionChildProbe.cs`, excluding this
+evidence-only documentation.
+
+| Contract | Executed comparison and outcome |
+| --- | --- |
+| Only the failing map is excluded. | The unchanged updated `ModulePoolSkipsOnlyOversizedMaps` validator, run against the original pool script (Git blob `fecd6d147e8d08cf74e87e4baf0d6f164b2e7ede`) in an isolated fixture, failed at that assertion, exit 1. `pwsh -NoLogo -NoProfile -File .\eng\validate-collection-module-pool.ps1` passed all 58 checks with the fix, exit 0. Another project's `net11.0` and this project's `net12.0` remain eligible. |
+| A delayed assertion child may complete, but a stuck child still fails and is cleaned up. | A controlled 35-second suspension of the owned `net48` child made the original probe fail at 30 seconds, exit 2; the changed probe passed the same test, exit 0. A 125-second suspension made the changed probe fail at two minutes, exit 2, and both owned processes exited. This synthetic delay does not explain the CI delay. |
+| Missing map selection is conservative. | The pinned SDK and `18.14.0-preview.26574.4` AffectedTests and Azure storage binaries ran an isolated `net11.0` two-test host against a loopback Azure API. The newest artifact existed but its shard returned 404; the older eligible artifact also returned 404. The provider requested both, reported fallback, and executed `First` and `Second` once each, both passed, exit 0. A local-storage missing-shard run produced the same two results. |
+
+The Debug adapter project built successfully with
+`.\build.cmd -projects test\UnitTests\MSTestAdapter.PlatformServices.UnitTests\MSTestAdapter.PlatformServices.UnitTests.csproj
+-c Debug -bl /p:SkipUapTargetFramework=true`. Six related probe tests passed on each of `net48` and `net462`;
+the same six also passed on both frameworks with the process-only `TF_BUILD=true` setting. The shared
+`PdbValidationRejectsNonBinariesMissingAndInvalidSymbolSources` and
+`DirectInvokerPreservesFrameworkFailuresAndReportsMalformedReflectionFailures` probes passed on each of
+`net10.0`, `net11.0`, and `net10.0-windows10.0.18362.0`.
+The loopback provider DLLs matched the resolved package assets: AffectedTests SHA-256
+`92A7AD80043DF24B72B21ABD09510126F5FA6824E8E310A3852C5A274D7C4661`, Azure storage SHA-256
+`459CA80C90C58C51EB4E4FE25D6DD5510E018D6F87EEA50E879864477D18D502`.
+The hosted Azure upload, hosted selection and a pipeline rerun remain unverified.
+
 ## CI layout
 
 - `global.json` defines the repository-specific `test.affectedTests` change policy and selects Azure DevOps artifact
-  storage for the public `microsoft.testfx` pipeline.
+  storage for the public `microsoft.testfx` pipeline. Selection ignores shipped and unshipped `PublicAPI` and
+  `InternalAPI` text baselines; build-time API checks still run. Six public baselines are test inputs:
+  [`AssertSourceCompatibilityTests`](../test/IntegrationTests/MSTest.Acceptance.IntegrationTests/AssertSourceCompatibilityTests.cs)
+  reads the shipped and unshipped files in `src/MSTest/TestFramework/PublicAPI` and its `net` and `net10.0` subdirectories.
+  Their exact paths therefore use `forceAllTests`, which takes precedence over `ignore`.
 - The trusted main-branch Windows Release entry runs full tests and publishes coverage. When affected tests are enabled,
   a separate `WindowsAffectedTests` job runs `--collect-test-map` without the normal report, retry, or coverage arguments, because
   collection owns its instrumentation and launches discovery children with `--list-tests`. A collection failure
@@ -672,9 +906,10 @@ Media is inapplicable to these CI and test fixes.
   writes to `TestFx_AffectedTestsMaps`; see [CTS comparison activation](#cts-comparison-activation-2026-11-19).
 - With the rollout enabled, the Windows Release PR test runs `--affected-tests`.
 - Affected-test collection and selection cover all repository test TFMs, including .NET Framework through the
-  package's `netstandard2.0` assets. The exception is MSTestAdapter.PlatformServices.UnitTests on net462 and net48:
-  their maps exceed the collector's 128-MiB limit, so they are not collected and selection runs all of their tests
-  ([CI fixes for build 1691751](#ci-fixes-for-build-1691751-2026-11-20)). The build restores the collector's required x64 native files beneath
+  package's `netstandard2.0` assets. The exceptions are `MSTestAdapter.PlatformServices.UnitTests` on `net462`,
+  `net48`, `net10.0`, `net10.0-windows10.0.18362.0`, and `net11.0`: their maps exceeded the collector limit or
+  had their uploads rejected in CI. They are not collected, and selection runs all their tests when no eligible
+  shard is available. The build restores the collector's required x64 native files beneath
   `runtimes/win-x64/native`, because NuGet otherwise flattens them for .NET Framework and `win-x64` RID-specific
   outputs, including the WinUI test-framework unit host.
   The native symbol reader (`msdia140.dll`) must accompany the profiler; otherwise collection can succeed with
@@ -835,6 +1070,8 @@ usually two module slots with two child batches each. Each module owns logs/resu
 publication still uses the provider's shared-container coordination. Scheduling must not silently multiply
 per-module child limits, omit frameworks or turn partial/canceled collection into success.
 
+The label design in this paragraph and its evidence below are superseded by
+[Collection console presentation](#collection-console-presentation-2026-11-23) and retained as history.
 The pool adds a project/TFM label to unscoped stdout and stderr. Affected-test diagnostics that already start
 with `[affected-tests] [assembly | framework | ...]` retain that context without an additional pool label.
 Assembly names may contain balanced bracketed text, but recognition cannot cross an unscoped tag such as
@@ -942,6 +1179,106 @@ is supported for legacy .NET Framework deployment paths. With the unchanged publ
 196-UID startup-heavy two-framework fixture, the first interleaved measurement was 18.79 seconds with one module
 slot and 11.91 seconds with two, both with ten startups and two complete 98-UID maps. This isolates module overlap,
 not the new batching feedback or cache benefit, and is not a full-suite forecast.
+
+#### Collection console presentation (2026-11-23)
+
+The `Test and collect affected-test map` step of
+[build 1695348](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1695348&view=logs&j=88896cab-fdcf-5663-ba27-dbd4faf1ed02&t=38027b7a-cac6-5a9e-d77b-89d30e80d7fd)
+(job `Windows AffectedTests`, log 244) printed 610 console lines for 46 modules and was hard to read:
+
+- `[affected-tests]` appeared only on provider diagnostics, not on pool or SDK lines, so it identified nothing.
+- Full contexts such as `[MSTest.SelfRealExamples.UnitTests | .NETCoreApp,Version=v11.0 | .NET 11.0.0 | win-x64]`
+  restated the framework up to three times on every line.
+- Module success was spread over provider banners (`Experimental test-map collection:`, `Discovered`,
+  `Mapping timing:`, `Collected test map`) and a per-module SDK `Test map collection: Completed.` block with
+  a repeated `Module completion is not a test verdict` line. No single line said which module finished,
+  how long it took or what it produced.
+
+The console now mirrors a normal MTP run of the same modules (log 134 of that build:
+`Running tests from <path> (net11.0|x64)`, then `<path> (net462|x64, runtime: net48) passed [...] (7s 507ms)`
+and a `Test run summary:` block), with only the extra collection details:
+
+- `eng/collect-affected-test-maps.ps1` writes one header,
+  `Collecting test maps for N modules (up to S at a time, at most C instrumentation children).`
+- `eng/collection-module-pool.ps1` writes `Collecting test map from <module path> (<tfm>)` when a module starts.
+- Diagnostics use `[<project> <tfm>]` for the module's own lines. A different assembly or target keeps its own
+  short framework, architecture and differing runtime when available, since it has no completion line here.
+  Neither `[affected-tests]` nor redundant runtime/RID details are repeated. Azure DevOps (`##vso[`, `##[`) and
+  GitHub (`::`) commands pass through unlabeled; other bracket shapes are kept verbatim.
+- After a blank line, each module gets one completion line in MTP's framework display:
+  `<path> (<tfm>|<arch>[, runtime: <runtime>]) <outcome> (<duration>)`. Outcome is
+  `mapped N tests to M source paths`, `completed (map counts not reported)`, `failed with exit code X` or `canceled`.
+  As in MTP, the runtime is shown only when it differs from the TFM (`net48|x64`, not
+  `.NETFramework,Version=v4.8 | .NET Framework 4.8.9363.0`).
+- The entry script ends with `Test map collection summary: Completed!` or `Failed! (exit code X)`, followed by
+  `modules`, `canceled` (only when non-zero), `tests mapped`, `duration` and the module-log directory.
+  A reported zero is distinct from an absent count. The summary qualifies partial totals with the number
+  of finished modules reporting counts, or says `not reported` when none did.
+
+Only lines whose information moves into the completion line or summary are suppressed: those provider
+banners, `Mapping timing` with zero conservative fallback, the SDK's successful completion block, its
+`Child test-result reporting is suppressed` banner and repeated `Telemetry is:` lines (shown once per pool).
+Non-zero conservative fallback, failed completion blocks, warnings and unrecognized provider details are kept. The
+`Test-map collection child failed: MSTest v...` banner drops its `[RID - runtime]` suffix because the
+completion line carries it. Per-module `collection.log` still holds the raw child output. `module.json`
+additionally records `ProcessId`, `Discovered`, `Tests`, `SourcePaths`, `MapUri`, `Runtime` and `Rid`.
+
+The pool checks for a native exit before stopping each remaining process tree. If the process already exited,
+its result belongs in `Modules` and counts as finished, including a nonzero exit. `CanceledModules` contains
+only peers still running when cancellation was requested. The console and JSON use the same classification;
+cleanup and native-exit precedence are unchanged.
+
+Alternatives considered:
+
+- Applying `[affected-tests]` consistently to pool and SDK lines: every line would carry the same constant.
+- Always showing the full `[assembly | framework | runtime | RID]` context: correct, but MTP shows
+  architecture/runtime once per module rather than on every line.
+- Changing provider or SDK text: neither is owned here. Rewriting only console presentation avoids
+  cross-repository package flow. The provider-owned `Process launch attempts`,
+  `Mapping batch timing feedback is unavailable` and multi-line `Collector error:` stacks remain verbatim and
+  are follow-up candidates for their owner.
+- Buffering each module's output until it completes, like grouped test output: long acceptance modules run
+  for over an hour in log 244 and would give no live progress.
+
+The start line has no architecture because the RID is known only after the child reports it. Full-context
+lines are attributed using the child's pipe, assembly file name or project name, and declared target. A bare
+provider TFM can match a platform-suffixed module; another reported target cannot supply that module's counts.
+Colors and the live progress area of the MTP terminal reporter are not reproduced; this
+is plain CI log text in English.
+
+**Initial evidence (2026-11-23):** the change is based on `be3cf477a83f9b94e416b0401163a48580e389aa`; its
+source/test patch (`git --no-pager diff --binary -- eng`, redirected through `cmd`), excluding this document,
+has SHA-256 `49472E5378645885599C880E2DF7F7A485E89581E48C4E2DD57D95B4E4DC68F4`. All runs use Windows,
+PowerShell 7.7.0 and `pwsh -NoLogo -NoProfile -File .\eng\validate-collection-module-pool.ps1`, with
+process-scoped `TEMP`/`TMP` under `artifacts\tmp`, in isolated comparisons outside the repository:
+
+- base validator and scripts: exit 0, 34 passed;
+- new validator with the base scripts: exit 1, all 31 exact multi-line output cases fail on stdout and stderr;
+- new validator and scripts with drained native-failure detection disabled: exit 1 in
+  `ModulePoolReportsNativeFailureDuringOutputError`, which sees `canceled` rather than
+  `failed with exit code 37`;
+- new validator and scripts: exit 0, 51 passed.
+
+A session-local replay of the new presenter over log 244, attributing lines to modules by their labels,
+reduces 610 console lines to 205: 46 completion lines, a 57,399 `tests mapped` total equal to the sum of the
+original `Collected test map` counts, and two unattributed `Skipping map collection` notices printed by the
+entry script before the pool starts. It is not an SDK collection run.
+
+**Review evidence (2026-11-24):** Windows, PowerShell 7.7.0, comparison commit
+`98a5f0a60706675f1496085eef35aebb0104dc79`, review patch SHA-256
+`D4CDD21F885EE42CEDF3D32597B03A9979B589B9FF2D44ED9BF5BC7DAD03E962` (`git diff --binary HEAD -- eng`
+before the review commit). The validator above recorded 58 named checks (exit 0). The previous presenter
+assigned another target's seven UIDs to the parent and missed a map path containing an apostrophe. An isolated
+comparison that classified an already-exited successful peer as canceled failed `ModulePoolCountsAlreadyExitedPeer`
+with one finished, one canceled and no reported count instead of two finished and three mapped tests (exit 1).
+The final replay still yielded 46 module completions, 57,399 mapped tests and 205 lines.
+
+The real entry script also collected a clean `net12.0` two-row MSTest module via SDK `12.0.100-alpha.1.26570.125`,
+MSTest `5.0.0-preview.26571.1`, MTP `3.0.0-preview.26571.1` and affected-tests provider `18.14.0-preview.26570.4`.
+With filesystem storage, exit 0 produced two distinct UIDs associated with `MapTests.cs`, matching `module.json`
+and the console. With an untracked source-tree marker, the SDK exited 1; the summary retained that exit and
+reported unavailable counts rather than zero. Both transcripts were inspected in an 80-by-24 terminal.
+Hosted Azure DevOps rendering and Linux/macOS execution of this revision have not been verified.
 
 #### Final local composition and performance evidence
 

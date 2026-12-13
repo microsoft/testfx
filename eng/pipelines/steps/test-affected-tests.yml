@@ -4,6 +4,7 @@ parameters:
   values:
   - TestFx.slnx
   - NonWindowsTests.slnf
+  - NonAcceptanceTests.slnf
 - name: affectedTestsMode
   type: string
   values:
@@ -86,6 +87,7 @@ steps:
       $testArguments += '--affected-tests'
     }
 
+    Write-Host "Test host runtime capacity: ProcessorCount=$([Environment]::ProcessorCount)"
     & dotnet test @testArguments
     if ($affectedTestsMode -eq 'collect') {
       exit $LASTEXITCODE

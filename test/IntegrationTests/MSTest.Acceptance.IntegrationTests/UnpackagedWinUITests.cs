@@ -71,6 +71,7 @@ public sealed class UnpackagedWinUITests : AcceptanceTestBase<NopAssetFixture>
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    [TestCategory("WindowsApplicationModel")]
     public async Task SelfHostedUnpackagedWinUI_RunsTests_AndProcessExits()
     {
         const string AssetName = "SelfHostedWinUITests";
@@ -93,16 +94,55 @@ public sealed class UnpackagedWinUITests : AcceptanceTestBase<NopAssetFixture>
             TestHost.LocateFrom(testHostDirectory, AssetName),
             "--filter FullyQualifiedName~TestClass1");
 
-        // Passing all three proves in a single run that:
-        //  - the app has no package identity yet still hosts the platform (unpackaged works at all),
-        //  - a plain [TestMethod] can call a Windows App SDK WinRT API, and
-        //  - a [UITestMethod] reaches the UI thread through UITestMethodAttribute.DispatcherQueue.
+        // The unpackaged host runs assembly initialization and ordinary async tests off the dispatcher,
+        // while [UITestMethod] resumes on it after an await.
+        // The self-hosted app owns the UI loop and must call Exit after the platform run completes.
         testHostResult.AssertExitCodeIs(ExitCode.Success);
         testHostResult.AssertOutputContainsSummary(failed: 0, passed: 3, skipped: 0);
+    }
 
-        // Getting a result at all means the process exited rather than being killed by the timeout:
-        // Application.Start pumps a message loop that never returns, so the UI thread has to stay a
-        // background thread for the run to terminate (see https://github.com/microsoft/testfx/pull/9904).
+    [TestMethod]
+    [DataRow("Rooting")]
+    [DataRow("ReflectionFree")]
+    public async Task SelfHostedUnpackagedWinUI_NativeAot_RunsWithoutTestAssemblyFile(string sourceGenMode)
+    {
+        const string AssetName = "NativeAotWinUITests";
+        using TestAsset testAsset = await GenerateAssetAsync(AssetName, SelfHostedSourceCode, sourceGenMode);
+        DotnetMuxerResult publish = await DotnetCli.RunAsync(
+            "publish -c Release -bl:{}",
+            workingDirectory: testAsset.TargetAssetPath,
+            // WinUI currently emits trim warnings; this regression checks runtime discovery, not warning-free publishing.
+            warnAsError: false,
+            cancellationToken: TestContext.CancellationToken);
+        publish.AssertExitCodeIs(0);
+        publish.AssertOutputContains("Generating native code");
+
+        string buildDirectory = Path.Combine(testAsset.TargetAssetPath, "bin", "Release", TargetFramework, RuntimeIdentifier);
+        string publishDirectory = Path.Combine(buildDirectory, "publish");
+        Assert.IsFalse(File.Exists(Path.Combine(publishDirectory, AssetName + ".dll")));
+
+        // Windows App SDK does not copy the app's PRI into the Native AOT publish layout.
+        // Supply the XAML resources, but deliberately leave the IL test assembly absent.
+        File.Copy(Path.Combine(buildDirectory, AssetName + ".pri"), Path.Combine(publishDirectory, AssetName + ".pri"), overwrite: true);
+
+        TestHostResult result = await ExecuteBoundedAsync(
+            TestHost.LocateFrom(publishDirectory, AssetName),
+            "--filter FullyQualifiedName~TestClass1 --report-trx --report-trx-filename native-aot.trx");
+        result.AssertExitCodeIs(ExitCode.Success);
+        result.AssertOutputContainsSummary(failed: 0, passed: 3, skipped: 0);
+
+        string reportPath = Assert.ContainsSingle(Directory.GetFiles(testAsset.TargetAssetPath, "native-aot.trx", SearchOption.AllDirectories));
+        XNamespace ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
+        var report = XDocument.Load(reportPath);
+        Assert.AreSequenceEqual(
+            [
+                "PlainTestMethod_CanCallWindowsAppSdkWinRT:Passed",
+                "PlainTestMethod_Runs:Passed",
+                "UITestMethod_RunsOnUIThread:Passed",
+            ],
+            report.Descendants(ns + "UnitTestResult")
+                .Select(test => $"{test.Attribute("testName")!.Value}:{test.Attribute("outcome")!.Value}")
+                .Order(StringComparer.Ordinal));
     }
 
     [TestMethod]
@@ -187,15 +227,13 @@ public sealed class UnpackagedWinUITests : AcceptanceTestBase<NopAssetFixture>
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested && !TestContext.CancellationToken.IsCancellationRequested)
         {
             Assert.Fail(
-                $"The WinUI test host did not exit within {ExecutionTimeout}. It produced no result, which usually means it blocked during " +
-                "startup rather than while running tests - historically because an unpackaged app could not resolve the Windows App SDK " +
-                "runtime and its bootstrapper waited on a dialog. The asset is built Windows App SDK self-contained precisely to avoid " +
-                "that; check whether that setting still applies, and whether the agent can run a WinUI app at all.");
+                $"The WinUI test host did not exit within {ExecutionTimeout}. Check Windows App SDK startup, " +
+                "whether the platform blocked the UI dispatcher during execution, and whether the app exited after the run.");
             throw; // Unreachable: Assert.Fail always throws.
         }
     }
 
-    private static Task<TestAsset> GenerateAssetAsync(string assetName, string sourceCode)
+    private static Task<TestAsset> GenerateAssetAsync(string assetName, string sourceCode, string sourceGenMode = "")
         => TestAsset.GenerateAssetAsync(
             assetName,
             sourceCode
@@ -205,6 +243,14 @@ public sealed class UnpackagedWinUITests : AcceptanceTestBase<NopAssetFixture>
                 .PatchCodeWithReplace("$MSTestVersion$", MSTestVersion)
                 .PatchCodeWithReplace("$WindowsAppSdkVersion$", WindowsAppSdkVersion)
                 .PatchCodeWithReplace("$WindowsSdkBuildToolsVersion$", WindowsSdkBuildToolsVersion)
+                .PatchCodeWithReplace("$NativeAotProperties$", sourceGenMode.Length == 0 ? string.Empty : $"""
+                    <PublishAot>true</PublishAot>
+                    <MSTestSourceGenMode>{sourceGenMode}</MSTestSourceGenMode>
+                    """)
+                .PatchCodeWithReplace("$NativeAotReferences$", sourceGenMode.Length == 0 ? string.Empty : $"""
+                    <PackageReference Include="MSTest.SourceGeneration" Version="{MSTestSourceGenerationVersion}" />
+                    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" Version="{MicrosoftTestingPlatformVersion}" />
+                    """)
                 .PatchCodeWithReplace("$ThrowingConstructorMessage$", ThrowingConstructorMessage));
 
     /// <summary>
@@ -266,6 +312,7 @@ public sealed class UnpackagedWinUITests : AcceptanceTestBase<NopAssetFixture>
     <GenerateTestingPlatformEntryPoint>false</GenerateTestingPlatformEntryPoint>
     <!-- This asset references the individual packages rather than MSTest.Sdk, so opt into its reusable helper explicitly. -->
     <GenerateTestingPlatformApplicationHelper>true</GenerateTestingPlatformApplicationHelper>
+    $NativeAotProperties$
   </PropertyGroup>
 
   <ItemGroup>
@@ -278,6 +325,7 @@ public sealed class UnpackagedWinUITests : AcceptanceTestBase<NopAssetFixture>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="$WindowsAppSdkVersion$" />
     <PackageReference Include="MSTest.TestFramework" Version="$MSTestVersion$" />
     <PackageReference Include="MSTest.TestAdapter" Version="$MSTestVersion$" />
+    $NativeAotReferences$
   </ItemGroup>
 
 </Project>
@@ -300,6 +348,7 @@ public sealed class UnpackagedWinUITests : AcceptanceTestBase<NopAssetFixture>
 
 #file UnitTestApp.xaml.cs
 using System;
+using System.Threading.Tasks;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.VisualStudio.TestTools.UnitTesting.AppContainer;
@@ -314,6 +363,8 @@ public partial class UnitTestApp : Application
 
     public static Window GetWindow() => s_window ??= new Window();
 
+    public static bool RunnerStartedOnUIThread { get; private set; }
+
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
         // OnLaunched already runs on the UI thread, so take its dispatcher directly. No window is shown:
@@ -323,7 +374,7 @@ public partial class UnitTestApp : Application
 
         try
         {
-            Environment.ExitCode = await MicrosoftTestingPlatformApplication.RunAsync(Environment.GetCommandLineArgs()[1..]);
+            Environment.ExitCode = await Task.Run(RunTestsAsync);
         }
         finally
         {
@@ -331,6 +382,14 @@ public partial class UnitTestApp : Application
             s_window?.Close();
             Exit();
         }
+    }
+
+    private static Task<int> RunTestsAsync()
+    {
+        // Record the entry thread before any platform await can yield, making the bootstrap check
+        // deterministic even when initialization happens to move execution to the thread pool.
+        RunnerStartedOnUIThread = UITestMethodAttribute.DispatcherQueue!.HasThreadAccess;
+        return MicrosoftTestingPlatformApplication.RunAsync(Environment.GetCommandLineArgs()[1..]);
     }
 }
 
@@ -348,9 +407,21 @@ namespace $AssetName$;
 [TestClass]
 public class TestClass1
 {
-    [TestMethod]
-    public void PlainTestMethod_Runs()
+    [AssemblyInitialize]
+    public static async Task InitializeAsync(TestContext context)
     {
+        Assert.IsFalse(UnitTestApp.RunnerStartedOnUIThread, "The platform must start off the UI thread.");
+        Assert.IsFalse(UITestMethodAttribute.DispatcherQueue!.HasThreadAccess);
+        await Task.Yield();
+        Assert.IsFalse(UITestMethodAttribute.DispatcherQueue!.HasThreadAccess);
+    }
+
+    [TestMethod]
+    public async Task PlainTestMethod_Runs()
+    {
+        Assert.IsFalse(UITestMethodAttribute.DispatcherQueue!.HasThreadAccess);
+        await Task.Yield();
+        Assert.IsFalse(UITestMethodAttribute.DispatcherQueue!.HasThreadAccess);
     }
 
     [TestMethod]
@@ -364,11 +435,14 @@ public class TestClass1
     }
 
     [UITestMethod]
-    public void UITestMethod_RunsOnUIThread()
+    public async Task UITestMethod_RunsOnUIThread()
     {
         var grid = new Grid();
 
         Assert.AreEqual(0, grid.MinWidth);
+        Assert.IsTrue(grid.DispatcherQueue.HasThreadAccess);
+        await Task.Yield();
+        Assert.IsTrue(grid.DispatcherQueue.HasThreadAccess);
     }
 }
 

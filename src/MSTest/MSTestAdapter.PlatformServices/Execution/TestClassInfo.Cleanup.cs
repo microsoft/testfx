@@ -46,6 +46,8 @@ internal sealed partial class TestClassInfo
                 return null;
             }
 
+            var scopeId = Guid.NewGuid();
+            await TestAssemblyInfo.InvokeFixtureScopeHooksAsync(Parent, starting: true, FixtureScopeKind.ClassCleanup, ClassType.FullName, scopeId, exception: null, testContext).ConfigureAwait(false);
             try
             {
                 if (classCleanupMethod is not null)
@@ -80,6 +82,8 @@ internal sealed partial class TestClassInfo
             {
                 IsClassCleanupExecuted = true;
             }
+
+            await TestAssemblyInfo.InvokeFixtureScopeHooksAsync(Parent, starting: false, FixtureScopeKind.ClassCleanup, ClassType.FullName, scopeId, ClassCleanupException, testContext).ConfigureAwait(false);
         }
         finally
         {
@@ -92,6 +96,10 @@ internal sealed partial class TestClassInfo
             return null;
         }
 
+#if !WINDOWS_UWP
+        MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(MSTestTelemetryDataCollector.ClassCleanupFixture, ClassCleanupException);
+#endif
+
         // If the exception is already a `TestFailedException` we throw it as-is
         if (ClassCleanupException is TestFailedException classCleanupEx)
         {
@@ -100,10 +108,7 @@ internal sealed partial class TestClassInfo
 
         Exception realException = ClassCleanupException.GetRealException();
 
-        // special case AssertFailedException to trim off part of the stack trace
-        string errorMessage = realException is AssertFailedException or AssertInconclusiveException
-            ? realException.Message
-            : realException.GetFormattedExceptionMessage();
+        string errorMessage = realException.GetFixtureFailureMessage();
 
         StackTraceInformation? exceptionStackTraceInfo = realException.TryGetStackTraceInformation();
 

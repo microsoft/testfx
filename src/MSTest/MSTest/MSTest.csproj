@@ -59,6 +59,8 @@ $(CommonProductDescription)]]></PackageDescription>
     <!--      https://github.com/microsoft/vstest/pull/4104 -->
     <PackageReference Include="Microsoft.NET.Test.Sdk" VersionOverride="$(MicrosoftNETTestSdkVersion)" Condition="'$(TargetFramework)' != '$(UwpMinimum)'" PrivateAssets="none" />
     <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
+    <!-- Raise the dependency floor for the .NET Standard coverage assets until the coverage package does so. -->
+    <PackageReference Include="System.Text.Json" Condition=" '$(TargetFramework)' == '$(NetFrameworkMinimum)' OR '$(TargetFramework)' == '$(UwpMinimum)' " />
   </ItemGroup>
 
   <!-- SDK bottom import -->

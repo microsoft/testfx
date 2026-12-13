@@ -440,6 +440,67 @@ public sealed class CrashDumpTests
     }
 
     [TestMethod]
+    [OSCondition(ConditionMode.Include, OperatingSystems.Windows, IgnoreMessage = "Best-effort crash reports are unsupported on Windows.")]
+    public async Task OnTestHostProcessStartedAsync_UnsupportedCrashReportIfSupported_DoesNotRequireDumpPattern()
+    {
+        var messageBus = new RecordingMessageBus();
+        var outputDevice = new CapturingOutputDevice();
+        var handler = new CrashDumpProcessLifetimeHandler(
+            new TestCommandLineOptions(new Dictionary<string, string[]>
+            {
+                [CrashDumpCommandLineOptions.CrashReportIfSupportedOptionName] = [],
+            }),
+            messageBus,
+            outputDevice,
+            new CrashDumpConfiguration());
+
+        Assert.IsTrue(await handler.IsEnabledAsync().ConfigureAwait(false));
+        await handler.OnTestHostProcessStartedAsync(
+            new TestHostProcessInformation(pid: 123, exitCode: 0, completionMessageReceived: false),
+            CancellationToken.None).ConfigureAwait(false);
+
+        Assert.IsEmpty(messageBus.Published);
+        Assert.IsEmpty(outputDevice.Displayed);
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    [OSCondition(ConditionMode.Include, OperatingSystems.Windows, IgnoreMessage = "Best-effort crash reports are unsupported on Windows.")]
+    public async Task OnTestHostProcessExitedAsync_UnsupportedCrashReportIfSupported_PreservesSequenceFile(bool gracefulExit)
+    {
+        string sequenceFile = Path.GetTempFileName();
+        const string sequenceContents = "test-host sequence";
+        try
+        {
+            File.WriteAllText(sequenceFile, sequenceContents);
+            var messageBus = new RecordingMessageBus();
+            var outputDevice = new CapturingOutputDevice();
+            var handler = new CrashDumpProcessLifetimeHandler(
+                new TestCommandLineOptions(new Dictionary<string, string[]>
+                {
+                    [CrashDumpCommandLineOptions.CrashReportIfSupportedOptionName] = [],
+                }),
+                messageBus,
+                outputDevice,
+                new CrashDumpConfiguration { SequenceFileName = sequenceFile });
+
+            await handler.OnTestHostProcessExitedAsync(
+                new TestHostProcessInformation(pid: 123, exitCode: gracefulExit ? 0 : 1, completionMessageReceived: gracefulExit),
+                CancellationToken.None).ConfigureAwait(false);
+
+            Assert.IsTrue(File.Exists(sequenceFile));
+            Assert.AreEqual(sequenceContents, File.ReadAllText(sequenceFile));
+            Assert.IsEmpty(messageBus.Published);
+            Assert.IsEmpty(outputDevice.Displayed);
+        }
+        finally
+        {
+            File.Delete(sequenceFile);
+        }
+    }
+
+    [TestMethod]
     public async Task OnTestHostProcessExitedAsync_CrashHandlingDisabled_DoesNotDeleteSequenceFileOrPublishArtifacts()
     {
         string sequenceFile = Path.GetTempFileName();
@@ -581,18 +642,18 @@ public sealed class CrashDumpTests
     public void BuildDumpFileNameRegex_LiteralGlobMetacharactersInName_DoesNotOverMatch()
     {
         Regex regex = CrashDumpProcessLifetimeHandler.BuildDumpFileNameRegex("my*dump_%p.dmp");
-        Assert.IsTrue(regex.IsMatch("my*dump_123.dmp"), "Literal '*' must be matched literally.");
-        Assert.IsFalse(regex.IsMatch("myXYZdump_123.dmp"), "Literal '*' must not act as a wildcard.");
-        Assert.IsFalse(regex.IsMatch("mydump_123.dmp"), "Literal '*' must require at least the '*' character to be present.");
+        Assert.MatchesRegex(regex, "my*dump_123.dmp", "Literal '*' must be matched literally.");
+        Assert.DoesNotMatchRegex(regex, "myXYZdump_123.dmp", "Literal '*' must not act as a wildcard.");
+        Assert.DoesNotMatchRegex(regex, "mydump_123.dmp", "Literal '*' must require at least the '*' character to be present.");
     }
 
     [TestMethod]
     public void BuildDumpFileNameRegex_LiteralPercentInName_DoesNotOverMatch()
     {
         Regex regex = CrashDumpProcessLifetimeHandler.BuildDumpFileNameRegex("My%%App_%p.dmp");
-        Assert.IsTrue(regex.IsMatch("My%App_123.dmp"), "Literal '%' must be matched literally.");
-        Assert.IsFalse(regex.IsMatch("MyApp_123.dmp"), "Literal '%' must require the '%' character to be present.");
-        Assert.IsFalse(regex.IsMatch("MyXApp_123.dmp"), "Literal '%' must not be treated as a wildcard.");
+        Assert.MatchesRegex(regex, "My%App_123.dmp", "Literal '%' must be matched literally.");
+        Assert.DoesNotMatchRegex(regex, "MyApp_123.dmp", "Literal '%' must require the '%' character to be present.");
+        Assert.DoesNotMatchRegex(regex, "MyXApp_123.dmp", "Literal '%' must not be treated as a wildcard.");
     }
 
     [TestMethod]

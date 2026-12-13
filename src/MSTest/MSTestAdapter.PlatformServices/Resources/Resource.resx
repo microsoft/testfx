@@ -312,6 +312,22 @@ but received {4} argument(s), with types '{5}'.</value>
     <value>Test '{0}' timed out after {1}ms</value>
     <comment>{0} is the test name. {1} is the timeout in milliseconds.</comment>
   </data>
+  <data name="Execution_Test_Unresponsive" xml:space="preserve">
+    <value>Test '{0}' timed out after {1}ms and did not stop within the {2}ms grace period; it is unresponsive and may still be running (attempt '{3}'). Use the hang dump extension to capture evidence.</value>
+    <comment>{0} is the test name. {1} is the timeout in milliseconds. {2} is the grace period in milliseconds. {3} is the test attempt identifier.</comment>
+  </data>
+  <data name="Execution_Test_NotRunAfterUnresponsive" xml:space="preserve">
+    <value>Test was not run because test '{0}' was unresponsive and RecycleOnUnresponsiveTest is enabled.</value>
+    <comment>{0} is the name of the unresponsive test. {Locked="RecycleOnUnresponsiveTest"}</comment>
+  </data>
+  <data name="Execution_QuiescentPointFailed" xml:space="preserve">
+    <value>Quiescent point method '{0}' threw an exception: {1}</value>
+    <comment>{0} is the method name. {1} is the exception details.</comment>
+  </data>
+  <data name="Execution_FixtureScopeHookFailed" xml:space="preserve">
+    <value>Fixture scope hook '{0}' threw an exception: {1}</value>
+    <comment>{0} is the method name. {1} is the exception details.</comment>
+  </data>
   <data name="FailedToGetCustomAttribute" xml:space="preserve">
     <value>Getting custom attributes for type {0} threw exception (will ignore and use the reflection way): {1}</value>
     <comment>{0} is the attribute full type name. {1} is the exception description.</comment>
@@ -433,6 +449,14 @@ but received {4} argument(s), with types '{5}'.</value>
   <data name="RandomTestOrderBanner" xml:space="preserve">
     <value>Random test order enabled (Seed: {0}). Set 'RandomTestOrderSeed' to reproduce this order.</value>
     <comment>{0} is the random test order seed. {Locked="Seed"}{Locked="RandomTestOrderSeed"}</comment>
+  </data>
+  <data name="PreloadReferencedAssembliesSummary" xml:space="preserve">
+    <value>Preloaded {0} referenced assemblies before running tests. {1} could not be loaded.</value>
+    <comment>{0} is the number of assemblies that were loaded. {1} is the number of referenced assemblies that could not be loaded.</comment>
+  </data>
+  <data name="PreloadReferencedAssembliesNotSupported" xml:space="preserve">
+    <value>'PreloadReferencedAssemblies' is not supported on this runtime (for example Native AOT or UWP) and is ignored.</value>
+    <comment>{Locked="PreloadReferencedAssemblies"}</comment>
   </data>
   <data name="RandomTestOrderAndOrderTestsByNameInClassConflict" xml:space="preserve">
     <value>Both 'RandomizeTestOrder' and 'OrderTestsByNameInClass' are set. 'OrderTestsByNameInClass' will be ignored.</value>

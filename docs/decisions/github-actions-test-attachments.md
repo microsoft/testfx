@@ -283,9 +283,9 @@ The standard `./build.sh -pack -c Release -bl` step passed, followed by the
 12-execution composed smoke, official upload, the exact documented post-upload
 script, real archive download, and byte/association verification.
 
-- [Failed-test attachments](https://github.com/microsoft/testfx/actions/runs/41629546864/artifacts/13227777694):
+- [Failed-test attachments](https://github.com/microsoft/testfx/actions/runs/41629546864) (artifact expired; linked to the run):
   four staged files and four manifests, all eight downloaded files verified.
-- [Reproducible validation evidence](https://github.com/microsoft/testfx/actions/runs/41629546864/artifacts/13226914918):
+- [Reproducible validation evidence](https://github.com/microsoft/testfx/actions/runs/41629546864) (artifact expired; linked to the run):
   binlogs, actual package versions/hashes, TRX, source-resolved assets and summary
   transcripts.
 - Artifact digest:

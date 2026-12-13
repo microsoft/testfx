@@ -38,7 +38,9 @@ internal partial class TestMethodInfo
                         isTimeout
                             ? string.Format(CultureInfo.CurrentCulture, Resource.Execution_Test_Timeout, TestMethodName, TimeoutInfo.Timeout)
                             : string.Format(CultureInfo.CurrentCulture, Resource.Execution_Test_Cancelled, TestMethodName)),
-                }).ConfigureAwait(false);
+                },
+                MSTestSettings.CurrentSettings.TestTimeoutGracePeriod,
+                CreateUnresponsiveResult).ConfigureAwait(false);
         }
 
         TestResult? result = null;
@@ -271,6 +273,22 @@ internal partial class TestMethodInfo
             }
         }
     }
+
+    private TestResult CreateUnresponsiveResult()
+        => new()
+        {
+            Outcome = UnitTestOutcome.Timeout,
+            IsUnresponsive = true,
+            TestFailureException = new TestFailedException(
+                UnitTestOutcome.Timeout,
+                string.Format(
+                    CultureInfo.CurrentCulture,
+                    Resource.Execution_Test_Unresponsive,
+                    TestMethodName,
+                    TimeoutInfo.Timeout,
+                    MSTestSettings.CurrentSettings.TestTimeoutGracePeriod,
+                    TestContext.Context.TestAttemptId)),
+        };
 
     private sealed class TestInvocationState
     {

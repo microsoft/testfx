@@ -971,8 +971,8 @@ public sealed class PackagedWinUITests : AcceptanceTestBase<NopAssetFixture>
             $"/mstest.testframework/{mstestVersion}/lib/net10.0/MSTest.TestFramework.dll",
             $"/mstest.testframework/{mstestVersion}/lib/net10.0/MSTest.TestFramework.Extensions.dll",
             $"/mstest.testframework/{mstestVersion}/buildTransitive/net10.0/winui/MSTest.WinUI.dll",
-            $"/mstest.testadapter/{mstestVersion}/buildTransitive/net10.0/ui/MSTest.TestAdapter.dll",
-            $"/mstest.testadapter/{mstestVersion}/buildTransitive/net10.0/ui/MSTestAdapter.PlatformServices.dll",
+            $"/mstest.testadapter/{mstestVersion}/buildTransitive/net10.0/MSTest.TestAdapter.dll",
+            $"/mstest.testadapter/{mstestVersion}/buildTransitive/net10.0/MSTestAdapter.PlatformServices.dll",
             "/lib/net10.0-windows10.0.19041/Microsoft.Testing.Extensions.PackagedApp.dll",
         ];
         string[] rejected =
@@ -1375,6 +1375,7 @@ public sealed class PackagedWinUITests : AcceptanceTestBase<NopAssetFixture>
 #file UnitTestApp.xaml.cs
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.VisualStudio.TestTools.UnitTesting.AppContainer;
 
@@ -1395,8 +1396,8 @@ public partial class UnitTestApp : Application
         try
         {
             string[] testArguments = Environment.GetCommandLineArgs().Skip(1).ToArray();
-            Environment.ExitCode = await MicrosoftTestingPlatformApplication.RunAsync(
-                testArguments);
+            Environment.ExitCode = await Task.Run(() => MicrosoftTestingPlatformApplication.RunAsync(
+                testArguments));
         }
         finally
         {

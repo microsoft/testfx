@@ -232,6 +232,56 @@
         <target state="translated">'--report-azdo-summary'를 사용하려면 '--report-azdo' 활성화 필요</target>
         <note>{Locked="--report-azdo-summary"}{Locked="--report-azdo"}</note>
       </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanInvalidAutomatedTestId">
+        <source>Test case {0} has a missing or invalid automated test identifier.</source>
+        <target state="translated">테스트 사례 {0}에 자동화된 테스트 식별자가 없거나 잘못되었습니다.</target>
+        <note>{0} is the test case identifier.</note>
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanNoMatchingPoints">
+        <source>No automated test point in the selected suites is associated with test storage '{0}'. Refusing to run tests unfiltered.</source>
+        <target state="translated">선택한 도구 모음의 자동화된 테스트 지점이 테스트 스토리지 '{0}'과 연결되어 있지 않습니다. 필터링되지 않은 테스트 실행을 거부합니다.</target>
+        <note>{0} is the test storage (module file name).</note>
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanPublishFailed">
+        <source>Failed to publish test results to Azure Test Plans plan {0}: {1}</source>
+        <target state="translated">테스트 결과를 Azure Test Plans 계획 {0}에 게시하지 못했습니다. {1}</target>
+        <note>{0} is the plan identifier. {1} is the reason.</note>
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanPublished">
+        <source>Published {0} test point result(s) to Azure Test Plans plan {1} in test run {2}.</source>
+        <target state="translated">Azure Test Plans 계획 {1}의 테스트 실행 {2}에 테스트 지점 결과 {0}개를 게시했습니다.</target>
+        <note>{0} is the number of test points. {1} is the plan identifier. {2} is the test run identifier.</note>
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanRepeatedContinuationToken">
+        <source>Azure DevOps returned a repeated continuation token while reading Azure Test Plans data.</source>
+        <target state="translated">Azure DevOps가 Azure Test Plans 데이터를 읽는 동안 반복된 연속 토큰을 반환했습니다.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanSelected">
+        <source>Azure Test Plans plan {0}: selected {1} automated test(s) for {2} test point(s).</source>
+        <target state="translated">Azure Test Plans 계획 {0}: 테스트 지점 {2}개에 대해 자동화된 테스트 {1}개를 선택했습니다.</target>
+        <note>{0} is the plan identifier. {1} is the number of tests. {2} is the number of test points.</note>
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanSelectionFailed">
+        <source>Unable to select tests from Azure Test Plans plan {0}: {1}</source>
+        <target state="translated">Azure Test Plans 계획 {0}에서 테스트를 선택할 수 없습니다. {1}</target>
+        <note>{0} is the plan identifier. {1} is the reason.</note>
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanServerModeNotSupported">
+        <source>'--publish-azdo-test-plan' is not supported when the test application runs in server mode.</source>
+        <target state="translated">테스트 애플리케이션이 서버 모드로 실행될 때는 '--publish-azdo-test-plan'이 지원되지 않습니다.</target>
+        <note>{Locked="--publish-azdo-test-plan"}</note>
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanTestNotExecuted">
+        <source>Automated test '{0}' associated with test case {1} did not run; its test point is published as not executed.</source>
+        <target state="translated">테스트 사례 {1}와(과) 연결된 자동화된 테스트 '{0}'이(가) 실행되지 않았습니다. 해당 테스트 지점은 실행되지 않음으로 게시됩니다.</target>
+        <note>{0} is the automated test name. {1} is the test case identifier.</note>
+      </trans-unit>
+      <trans-unit id="AzureDevOpsTestPlanUnknownSuite">
+        <source>Test suite {0} does not belong to test plan {1}.</source>
+        <target state="translated">{0} 테스트 도구 모음이 {1} 테스트 계획에 속하지 않습니다.</target>
+        <note>{0} is the suite identifier. {1} is the plan identifier.</note>
+      </trans-unit>
       <trans-unit id="DemoteKnownFlakyOptionDescription">
         <source>Demote failures with an Azure DevOps flaky history of at least {0}% in the selected window to warnings.</source>
         <target state="translated">선택한 기간에서 Azure DevOps 불안정성 기록이 최소 {0}% 이상인 실패를 경고로 낮춥니다.</target>
@@ -382,6 +432,11 @@
         <target state="translated">아티팩트 업로드 모드 {0}이(가) 잘못되었습니다.</target>
         <note>{0} is the invalid artifact upload mode.</note>
       </trans-unit>
+      <trans-unit id="InvalidAzureDevOpsIdentifier">
+        <source>'{0}' is not a valid identifier for option '--{1}'. Specify distinct positive integers.</source>
+        <target state="translated">'{0}'는 '--{1}' 옵션에 대한 유효한 식별자가 아닙니다. 고유한 양의 정수를 지정하십시오.</target>
+        <note>{0} is the invalid value. {1} is the option name.</note>
+      </trans-unit>
       <trans-unit id="InvalidFlakyHistoryDays">
         <source>Invalid value '{0}' for '--report-azdo-flaky-history'. Provide an integer between 1 and 90.</source>
         <target state="translated">'--report-azdo-flaky-history'의 값 '{0}'이(가) 잘못되었습니다. 1에서 90 사이의 정수를 입력하세요.</target>
@@ -442,9 +497,44 @@
         <target state="translated">'--publish-azdo-run-name'에는 '--publish-azdo-test-results'를 사용하도록 설정해야 합니다.</target>
         <note>{Locked="--publish-azdo-run-name"}{Locked="--publish-azdo-test-results"}</note>
       </trans-unit>
+      <trans-unit id="PublishAzdoTestConfigurationOptionDescription">
+        <source>The required Azure Test Plans configuration identifier whose test points are run and published.</source>
+        <target state="translated">테스트 지점을 실행하고 게시할 필수 Azure Test Plans 구성 식별자입니다.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="PublishAzdoTestPlanConflictsWithRetry">
+        <source>'--publish-azdo-test-plan' cannot be combined with '--retry-failed-tests'</source>
+        <target state="translated">'--publish-azdo-test-plan'은 '--retry-failed-tests'와 함께 사용할 수 없음</target>
+        <note>{Locked="--publish-azdo-test-plan"}{Locked="--retry-failed-tests"}</note>
+      </trans-unit>
+      <trans-unit id="PublishAzdoTestPlanOptionDescription">
+        <source>Run only the automated test cases of the given Azure Test Plans plan identifier and publish their outcomes to the plan's test points. Requires '--publish-azdo-test-results' and '--publish-azdo-test-configuration'.</source>
+        <target state="translated">지정된 Azure Test Plans 계획 식별자에 해당하는 자동화된 테스트 사례만 실행하고 결과를 계획의 테스트 지점에 게시합니다. '--publish-azdo-test-results' 및 '--publish-azdo-test-configuration'이 필요합니다.</target>
+        <note>{Locked="--publish-azdo-test-results"}{Locked="--publish-azdo-test-configuration"}</note>
+      </trans-unit>
+      <trans-unit id="PublishAzdoTestPlanRequiresConfiguration">
+        <source>'--publish-azdo-test-plan' requires '--publish-azdo-test-configuration'</source>
+        <target state="translated">'--publish-azdo-test-plan'에는 '--publish-azdo-test-configuration'이 필요함</target>
+        <note>{Locked="--publish-azdo-test-plan"}{Locked="--publish-azdo-test-configuration"}</note>
+      </trans-unit>
+      <trans-unit id="PublishAzdoTestPlanRequiresPublishAzdoTestResults">
+        <source>'--publish-azdo-test-plan' requires '--publish-azdo-test-results' to be enabled</source>
+        <target state="translated">'--publish-azdo-test-plan'을 사용하려면 '--publish-azdo-test-results'를 사용하도록 설정해야 함</target>
+        <note>{Locked="--publish-azdo-test-plan"}{Locked="--publish-azdo-test-results"}</note>
+      </trans-unit>
+      <trans-unit id="PublishAzdoTestPlanSubOptionsRequireTestPlan">
+        <source>'--publish-azdo-test-suite' and '--publish-azdo-test-configuration' require '--publish-azdo-test-plan'</source>
+        <target state="translated">'--publish-azdo-test-suite' 및 '--publish-azdo-test-configuration'에는 '--publish-azdo-test-plan'이 필요함</target>
+        <note>{Locked="--publish-azdo-test-suite"}{Locked="--publish-azdo-test-configuration"}{Locked="--publish-azdo-test-plan"}</note>
+      </trans-unit>
       <trans-unit id="PublishAzdoTestResultsOptionDescription">
         <source>Publish test results to an Azure DevOps test run as tests complete. The run is listed in the build's Tests tab once the test session finishes.</source>
         <target state="translated">테스트가 완료되면 테스트 결과를 Azure DevOps 테스트 실행에 게시합니다. 테스트 세션이 완료되면 해당 실행이 빌드의 테스트 탭에 나열됩니다.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="PublishAzdoTestSuiteOptionDescription">
+        <source>One or more Azure Test Plans suite identifiers that restrict which suites of the plan are used. By default, all suites of the plan are used.</source>
+        <target state="translated">계획에서 사용할 테스트 모음을 제한하는 하나 이상의 Azure Test Plans 테스트 모음 식별자입니다. 기본적으로 계획의 모든 테스트 모음을 사용합니다.</target>
         <note />
       </trans-unit>
       <trans-unit id="QuarantineFileLoadFailedWarning">

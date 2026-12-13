@@ -38,6 +38,23 @@ The controller passes its selected mode to the test host, so a custom launcher c
 
 When another extension starts a controller, in-process mode still includes that controller's file attachments in the completed TRX. This does not enable crash recovery or make TRX request a controller.
 
+### Agent-friendly TRX index
+
+The `agent-trx` tool optionally projects a caller-selected TRX report into a
+new JSONL file with bounded failure excerpts and byte offsets for retrieving
+individual detail records:
+
+```powershell
+dotnet .\Tests\bin\Release\net10.0\Tests.dll agent-trx --input-trx $reportPath --output-jsonl $indexPath
+```
+
+Invoke the test application that registers this extension after the run. The
+projection does not overwrite an existing output, determine whether execution
+completed, or recover diagnostics that TRX did not retain. Keep the original
+exit code, terminal log and report; select final retry reports and process
+modules independently. See the [agent guide](https://github.com/microsoft/testfx/blob/main/docs/mtp-for-agents.md#index-a-trx-report-for-selective-retrieval)
+for the format and retrieval example.
+
 ## Related packages
 
 - [Microsoft.Testing.Extensions.TrxReport.Abstractions](https://www.nuget.org/packages/Microsoft.Testing.Extensions.TrxReport.Abstractions): interfaces for extensions interoperating with TRX reports

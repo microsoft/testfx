@@ -164,8 +164,14 @@ Extension options:
         Same as '--hangdump-type' but silently falls back (with an informational message) to the closest supported dump type when the requested type is not available on the current runtime (e.g. 'Triage' is only supported on .NET Core and falls back to 'Mini' on .NET Framework). Use this option to keep the same command line across CI matrices that mix .NET Framework and .NET. Valid values are 'Mini', 'Heap', 'Full', 'Triage', 'None'. Mutually exclusive with '--hangdump-type'.
     --publish-azdo-run-name
         Custom Azure DevOps test run name for live test-result publishing.
+    --publish-azdo-test-configuration
+        The required Azure Test Plans configuration identifier whose test points are run and published.
+    --publish-azdo-test-plan
+        Run only the automated test cases of the given Azure Test Plans plan identifier and publish their outcomes to the plan's test points. Requires '--publish-azdo-test-results' and '--publish-azdo-test-configuration'.
     --publish-azdo-test-results
         Publish test results to an Azure DevOps test run as tests complete. The run is listed in the build's Tests tab once the test session finishes.
+    --publish-azdo-test-suite
+        One or more Azure Test Plans suite identifiers that restrict which suites of the plan are used. By default, all suites of the plan are used.
     --report-azdo
         Enable Azure DevOps report generator to write errors to the output in a way that Azure DevOps understands.
     --report-azdo-annotations
@@ -218,6 +224,8 @@ Extension options:
         Read and update a bounded GitHub Actions test history snapshot at the specified path. The workflow is responsible for downloading the prior snapshot before the test run and uploading the updated file afterward. Requires '--report-gh'.
     --report-gh-history-window
         Number of days of test history to retain and use for flaky-test context (1-90). Defaults to 30. Requires '--report-gh-history'.
+    --report-gh-history-window-runs
+        Limit flaky-test context to the most recent 1-1000 run attempts within the day-based history window. By default, use all retained attempts. Requires '--report-gh-history'.
     --report-gh-slow-test-notices
         Enable or disable GitHub Actions slow-test notices. Valid values are 'on' (also accepts 'true', 'enable', '1') or 'off' (also accepts 'false', 'disable', '0'). Defaults to 'on' when running on GitHub Actions.
     --report-gh-slow-test-threshold
@@ -499,10 +507,22 @@ Registered command line providers:
         Arity: 1
         Hidden: False
         Description: Custom Azure DevOps test run name for live test-result publishing.
+      --publish-azdo-test-configuration
+        Arity: 1
+        Hidden: False
+        Description: The required Azure Test Plans configuration identifier whose test points are run and published.
+      --publish-azdo-test-plan
+        Arity: 1
+        Hidden: False
+        Description: Run only the automated test cases of the given Azure Test Plans plan identifier and publish their outcomes to the plan's test points. Requires '--publish-azdo-test-results' and '--publish-azdo-test-configuration'.
       --publish-azdo-test-results
         Arity: 0
         Hidden: False
         Description: Publish test results to an Azure DevOps test run as tests complete. The run is listed in the build's Tests tab once the test session finishes.
+      --publish-azdo-test-suite
+        Arity: 1..N
+        Hidden: False
+        Description: One or more Azure Test Plans suite identifiers that restrict which suites of the plan are used. By default, all suites of the plan are used.
       --report-azdo
         Arity: 0
         Hidden: False
@@ -649,6 +669,10 @@ Registered command line providers:
         Arity: 1
         Hidden: False
         Description: Number of days of test history to retain and use for flaky-test context (1-90). Defaults to 30. Requires '--report-gh-history'.
+      --report-gh-history-window-runs
+        Arity: 1
+        Hidden: False
+        Description: Limit flaky-test context to the most recent 1-1000 run attempts within the day-based history window. By default, use all retained attempts. Requires '--report-gh-history'.
       --report-gh-slow-test-notices
         Arity: 1
         Hidden: False
@@ -814,6 +838,25 @@ Registered command line providers:
         Hidden: False
         Description: What to capture: 'screen' (default, the full screen) or 'window' (only the current process window; Windows only, falls back to full screen elsewhere). Requires --capture-video.
 Registered tools:
+  Microsoft.Testing.Extensions.TrxReport.AgentTool
+    Command: agent-trx
+    Name: TRX agent index tool
+    Version: *
+    Description: Creates an indexed diagnostic view of one TRX report.
+    Tool command line providers:
+      Microsoft.Testing.Extensions.TrxReport.AgentTool
+        Name: TRX agent index tool
+        Version: *
+        Description: Creates an indexed diagnostic view of one TRX report.
+        Options:
+          --input-trx
+            Arity: 1
+            Hidden: False
+            Description: The input TRX report path.
+          --output-jsonl
+            Arity: 1
+            Hidden: False
+            Description: The new JSONL output file path.
   Microsoft.Testing.Extensions.TrxReport.MergeTool
     Command: merge-trx
     Name: TRX report merge tool
@@ -876,6 +919,7 @@ Registered tools:
         <OutputType>Exe</OutputType>
         <LangVersion>preview</LangVersion>
         <GenerateTestingPlatformEntryPoint>false</GenerateTestingPlatformEntryPoint>
+        <IsTestingPlatformApplication>true</IsTestingPlatformApplication>
     </PropertyGroup>
     <ItemGroup>
         <PackageReference Include="Microsoft.Testing.Platform.MSBuild" Version="$MicrosoftTestingPlatformVersion$" />

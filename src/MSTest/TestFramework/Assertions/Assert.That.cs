@@ -122,6 +122,7 @@ public static partial class AssertExtensions
                 sb.AppendLine(details);
             }
 
+            TelemetryCollector.SetCurrentAssertion("Assert.That");
             Assert.ReportAssertFailed($"Assert.That({expressionText})", sb.ToString().TrimEnd());
         }
     }

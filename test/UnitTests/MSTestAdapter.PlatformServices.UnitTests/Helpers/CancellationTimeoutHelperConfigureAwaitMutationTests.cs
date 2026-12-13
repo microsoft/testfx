@@ -14,7 +14,13 @@ public sealed class CancellationTimeoutHelperConfigureAwaitMutationTests : TestC
 {
     private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(30);
 
-    public async Task RunWithCooperativeCancellationAsync_NeverResumesOnTheCapturedSynchronizationContext()
+    public Task RunWithCooperativeCancellationAsync_NeverResumesOnTheCapturedSynchronizationContext()
+        => VerifyContextIsNotCapturedAsync(gracePeriod: 0);
+
+    public Task RunWithCooperativeCancellationAsync_WithGraceNeverResumesOnTheCapturedSynchronizationContext()
+        => VerifyContextIsNotCapturedAsync(gracePeriod: 30_000);
+
+    private static async Task VerifyContextIsNotCapturedAsync(int gracePeriod)
     {
         var probe = new ContinuationProbe();
         using CancellationTokenSource outerCancellation = new();
@@ -22,7 +28,7 @@ public sealed class CancellationTimeoutHelperConfigureAwaitMutationTests : TestC
 
         // The action is awaited on the calling thread and is still pending.
         SynchronizationContextPreservingTask<string> call = probe.Run(() => CancellationTimeoutHelper.RunWithCooperativeCancellationAsync(
-            _ => PendingAction(), outerCancellation, 60_000, _ => "failure"));
+            _ => PendingAction(), outerCancellation, 60_000, _ => "failure", gracePeriod, () => "unresponsive"));
         Task<string> task = AsTask(call);
 
         task.IsCompleted.Should().BeFalse();

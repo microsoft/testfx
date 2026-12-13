@@ -340,6 +340,36 @@ The type declaring these methods should also respect the following rules:
         <target state="translated">Použijte Assert namísto CollectionAssert</target>
         <note>{Locked="CollectionAssert"}{Locked="Assert"}</note>
       </trans-unit>
+      <trans-unit id="CombinatorialDataShouldBeValidDescription">
+        <source>Combinatorial test parameters need an unambiguous value provider or a supported inferred type, and built-in providers require valid configuration.</source>
+        <target state="translated">Každý parametr kombinatorického testu musí mít jednoznačně určeného poskytovatele hodnot nebo podporovaný typ, pro který lze hodnoty odvodit. Integrovaní poskytovatelé vyžadují platnou konfiguraci.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_InvalidRandom">
+        <source>CombinatorialRandomData requires a positive Count and ordered bounds containing at least Count values</source>
+        <target state="translated">U atributu CombinatorialRandomData musí být hodnota vlastnosti Count kladná a meze rozsahu musí být ve vzestupném pořadí. Rozsah musí obsahovat alespoň tolik hodnot, kolik určuje vlastnost Count.</target>
+        <note>{Locked="CombinatorialRandomData"}{Locked="Count"}</note>
+      </trans-unit>
+      <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_InvalidRange">
+        <source>CombinatorialRange arguments must define a valid non-empty range</source>
+        <target state="translated">Argumenty atributu CombinatorialRange musí vymezovat platný neprázdný rozsah.</target>
+        <note>{Locked="CombinatorialRange"}</note>
+      </trans-unit>
+      <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_MultipleProviders">
+        <source>Parameter '{0}' has multiple combinatorial value providers</source>
+        <target state="translated">Parametr {0} má více poskytovatelů kombinatorických hodnot.</target>
+        <note>{0} is the parameter name.</note>
+      </trans-unit>
+      <trans-unit id="CombinatorialDataShouldBeValidMessageFormat_UnsupportedType">
+        <source>Cannot infer combinatorial values for parameter '{0}' of type '{1}'</source>
+        <target state="translated">U parametru {0} typu {1} nejde odvodit kombinatorické hodnoty.</target>
+        <note>{0} is the parameter name. {1} is the parameter type.</note>
+      </trans-unit>
+      <trans-unit id="CombinatorialDataShouldBeValidTitle">
+        <source>Combinatorial test data should be valid</source>
+        <target state="translated">Data kombinatorických testů musí být platná</target>
+        <note />
+      </trans-unit>
       <trans-unit id="ConflictingDataRowDisplayNamesDescription">
         <source>Specify either 'DisplayName' for a full test case name or 'ArgumentsDisplayName' for an argument label that retains the method display name, but not both. Remove the ignored 'ArgumentsDisplayName' to preserve the current name, or remove 'DisplayName' to use the argument label.</source>
         <target state="translated">Zadejte buď DisplayName pro úplný název testovacího případu, nebo ArgumentsDisplayName pro popisek argumentu, který zachová zobrazovaný název metody, ale ne obojí. Odeberte ignorované ArgumentsDisplayName, pokud chcete zachovat aktuální název, nebo odeberte DisplayName, pokud chcete použít popisek argumentu.</target>
@@ -860,10 +890,20 @@ Typ deklarující tyto metody by měl také respektovat následující pravidla:
         <target state="translated">Při ověřování výjimek z asynchronního kódu používejte asynchronní metody kontrolních výrazů místo blokování asynchronní operace pomocí GetAwaiter().GetResult().</target>
         <note>{Locked="GetAwaiter().GetResult()"}</note>
       </trans-unit>
+      <trans-unit id="PreferAsyncAssertionDescription_WithAsyncVoid">
+        <source>When verifying exceptions from asynchronous code, use the async assertion methods instead of passing an async void delegate or blocking the asynchronous operation with GetAwaiter().GetResult().</source>
+        <target state="translated">Při ověřování výjimek z asynchronního kódu použijte asynchronní ověřovací metody. Nepředávejte delegáta async void ani neblokujte asynchronní operaci voláním metod GetAwaiter().GetResult().</target>
+        <note>{Locked="GetAwaiter().GetResult()"}{Locked="async void"}</note>
+      </trans-unit>
       <trans-unit id="PreferAsyncAssertionMessageFormat">
         <source>Use 'Assert.{0}' instead of blocking an async call in 'Assert.{1}'</source>
         <target state="translated">Místo blokování asynchronního volání v Assert.{1} použijte Assert.{0}.</target>
         <note>{0} is the async assert method name. {1} is the blocking assert method name. {Locked="Assert"}{Locked="async"}</note>
+      </trans-unit>
+      <trans-unit id="PreferAsyncAssertionMessageFormat_AsyncVoid">
+        <source>Use 'Assert.{0}' instead of passing an async void delegate to 'Assert.{1}'</source>
+        <target state="translated">Místo předání delegáta async void metodě Assert.{1} použijte metodu Assert.{0}.</target>
+        <note>{0} is the async assert method name. {1} is the synchronous assert method name. {Locked="Assert"}{Locked="async void"}</note>
       </trans-unit>
       <trans-unit id="PreferAsyncAssertionTitle">
         <source>Prefer async assertion methods</source>
@@ -1070,6 +1110,31 @@ Typ deklarující tyto metody by měl také respektovat následující pravidla:
         <target state="translated">Použijte Assert místo StringAssert</target>
         <note>{Locked="StringAssert"}{Locked="Assert"}</note>
       </trans-unit>
+      <trans-unit id="TestAttributeValuesShouldBeValidDescription">
+        <source>Timeout, retry, and expected-duration attributes require valid values when used by a test or fixture.</source>
+        <target state="translated">Pokud test nebo testovací přípravek používá atributy pro časový limit, opakování nebo očekávanou dobu trvání, musí mít tyto atributy platné hodnoty.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="TestAttributeValuesShouldBeValidMessageFormat_Backoff">
+        <source>The Retry.BackoffType value is not defined</source>
+        <target state="translated">Hodnota vlastnosti Retry.BackoffType není definovaná.</target>
+        <note>{Locked="Retry.BackoffType"}</note>
+      </trans-unit>
+      <trans-unit id="TestAttributeValuesShouldBeValidMessageFormat_Delay">
+        <source>MillisecondsDelayBetweenRetries must be -1 or greater</source>
+        <target state="translated">Hodnota vlastnosti MillisecondsDelayBetweenRetries nesmí být menší než -1.</target>
+        <note>{Locked="MillisecondsDelayBetweenRetries"}</note>
+      </trans-unit>
+      <trans-unit id="TestAttributeValuesShouldBeValidMessageFormat_Positive">
+        <source>'{0}' requires a positive '{1}' value</source>
+        <target state="translated">Atribut {0} vyžaduje, aby hodnota {1} byla kladná.</target>
+        <note>{0} is the attribute type name. {1} is the constructor parameter name.</note>
+      </trans-unit>
+      <trans-unit id="TestAttributeValuesShouldBeValidTitle">
+        <source>Test attribute values should be valid</source>
+        <target state="translated">Hodnoty atributů testů musí být platné</target>
+        <note />
+      </trans-unit>
       <trans-unit id="TestClassAttributeShouldNotBeAppliedToAbstractClassDescription">
         <source>MSTest ignores '[TestClass]' attributes applied to abstract classes. Test methods declared by an abstract class are discovered through concrete derived test classes, which must declare their own '[TestClass]' attribute.</source>
         <target state="translated">MSTest ignoruje atributy [TestClass] použité u abstraktních tříd. Testovací metody deklarované abstraktní třídou se zjišťují prostřednictvím konkrétních odvozených testovacích tříd, které musí deklarovat vlastní atribut [TestClass].</target>
@@ -1095,10 +1160,26 @@ Typ deklarující tyto metody by měl také respektovat následující pravidla:
         <target state="translated">Testovací třída {0} má několik konstruktorů public označených atributem ActivatorUtilitiesConstructorAttribute. Označte přesně jeden konstruktor.</target>
         <note>{0} is the test class name. {Locked="public"}{Locked="ActivatorUtilitiesConstructorAttribute"}</note>
       </trans-unit>
+      <trans-unit id="TestClassShouldBeValidDescription_WithOpenGeneric">
+        <source>Test classes, classes marked with the '[TestClass]' attribute, should respect the following layout to be considered valid by MSTest:
+- it should be 'public' (or 'internal' if '[assembly: DiscoverInternals]' attribute is set)
+- it should not be 'static' (except if it contains only 'AssemblyInitialize' and/or 'AssemblyCleanup' methods)
+- it should not be an open generic type unless it is abstract.</source>
+        <target state="translated">Testovací třídy, třídy označené atributem '[TestClass]', by měly respektovat následující rozložení, aby je MSTest považoval za platné:
+– Musí být 'public' (nebo 'internal', pokud je nastavený atribut [assembly: DiscoverInternals])
+- neměl by být 'static' (kromě případů, kdy obsahuje pouze 'AssemblyInitialize' a/nebo 'AssemblyCleanup' metody)
+- Neměl by to být otevřený obecný typ, pokud není abstraktní.</target>
+        <note>{Locked="AssemblyInitialize"}{Locked="AssemblyCleanup"}{Locked="[TestClass]"}{Locked="MSTest"}{Locked="public"}{Locked="internal"}{Locked="static"}</note>
+      </trans-unit>
       <trans-unit id="TestClassShouldBeValidMessageFormat">
         <source>Test class '{0}' should be valid</source>
         <target state="translated">Testovací class ‚{0}' by měla být platná.</target>
         <note>{0} is the test class name. {Locked="class"}</note>
+      </trans-unit>
+      <trans-unit id="TestClassShouldBeValidMessageFormat_OpenGeneric">
+        <source>Test class '{0}' cannot be an open generic type</source>
+        <target state="translated">Testovací třída {0} nesmí být otevřeným obecným typem.</target>
+        <note>{0} is the test class name.</note>
       </trans-unit>
       <trans-unit id="TestContextShouldBeValidMessageFormat">
         <source>Property 'TestContext' should be valid</source>
@@ -1180,6 +1261,21 @@ Typ deklarující tyto metody by měl také respektovat následující pravidla:
         <target state="translated">Signatura {0} metody Test je neplatná.</target>
         <note>{0} is the method name.</note>
       </trans-unit>
+      <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenDescription">
+        <source>When a test times out, MSTest signals 'TestContext.CancellationToken'. With cooperative cancellation, MSTest waits for the test to stop; otherwise, the abandoned test keeps running in the background. A test that never observes that token, for example by passing it to cancellable calls or checking it in loops, cannot stop when its timeout expires.</source>
+        <target state="translated">Po vypršení časového limitu testu MSTest signalizuje zrušení prostřednictvím TestContext.CancellationToken. Při kooperativním rušení MSTest počká, až se test zastaví. Jinak opuštěný test dál běží na pozadí. Test, který tento token nikdy nesleduje, například tím, že ho předá voláním podporujícím zrušení nebo ho kontroluje ve smyčkách, se po vypršení časového limitu nemůže zastavit.</target>
+        <note>{Locked="TestContext.CancellationToken"}</note>
+      </trans-unit>
+      <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenMessageFormat">
+        <source>Test method '{0}' has a timeout but never observes the test cancellation token</source>
+        <target state="translated">Testovací metoda „{0}“ má časový limit, ale nikdy nesleduje token zrušení testu</target>
+        <note>{0} is the test method name.</note>
+      </trans-unit>
+      <trans-unit id="TestWithTimeoutShouldObserveCancellationTokenTitle">
+        <source>Tests with a timeout should observe the cancellation token</source>
+        <target state="translated">Testy s časovým limitem by měly sledovat token zrušení</target>
+        <note />
+      </trans-unit>
       <trans-unit id="UndeclaredProcessGlobalStateMutationDescription">
         <source>Mutating process-global state (such as environment variables or the console redirection) from a test is unsafe once in-assembly parallelization is enabled, because a sibling test running concurrently observes the mutation. Unlike '[ResourceLock]', which fails open when a key is forgotten, this rule flags the mutation at compile time. Declare '[ResourceLock]' with the matching 'WellKnownResources' key to serialize contending tests, or '[DoNotParallelize]' to opt the test out of parallelization.</source>
         <target state="translated">Ztlumení globálního stavu procesu (například proměnných prostředí nebo přesměrování konzoly) z testu je po povolení paralelizace v sestavení nebezpečné, protože test na stejné úrovni, který běží souběžně, pozoruje mutaci. Na rozdíl od metody [ResourceLock], která se při zapomenutí klíče nezdaří, označí toto pravidlo příznakem mutaci při kompilaci. Deklarujte [ResourceLock] s odpovídajícím klíčem WellKnownResources pro serializaci sporných testů, nebo [DoNotParallelize] pro vyjádření výslovného nesouhlasu s paralelizací testu.</target>
@@ -1214,6 +1310,11 @@ Typ deklarující tyto metody by měl také respektovat následující pravidla:
         <source>MSTest ignores these attributes outside a test context.</source>
         <target state="translated">MSTest tyto atributy mimo testovací kontext ignoruje.</target>
         <note>{Locked="MSTest"}</note>
+      </trans-unit>
+      <trans-unit id="UseAttributeOnTestMethodAnalyzerFixtureMessageFormat">
+        <source>[{0}] has no effect on fixture methods; coordinate all affected tests or synchronize the fixture explicitly</source>
+        <target state="translated">Atribut [{0}] nemá na metody testovacího přípravku žádný účinek. Koordinujte všechny dotčené testy nebo testovací přípravek explicitně synchronizujte.</target>
+        <note>{0} is the attribute name without brackets.</note>
       </trans-unit>
       <trans-unit id="UseCIConditionAttributeInsteadOfEnvironmentCheckDescription">
         <source>Test methods that null-check the 'CI' environment variable and then early return or call 'Assert.Inconclusive' should use the '[CICondition]' attribute instead. This attribute recognizes all the continuous integration providers MSTest knows about and parses their values, and it reports the test as skipped rather than passed, which an early return does not.</source>

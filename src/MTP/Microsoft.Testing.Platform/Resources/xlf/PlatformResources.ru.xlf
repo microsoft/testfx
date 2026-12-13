@@ -669,6 +669,51 @@
         <target state="translated">Недопустимые аргументы командной строки:</target>
         <note />
       </trans-unit>
+      <trans-unit id="InvalidShardCountOptionArgument">
+        <source>The '--shard-count' option requires a positive decimal Int32 value.</source>
+        <target state="translated">Параметр "--shard-count" требует положительного десятичного значения Int32.</target>
+        <note>{Locked="--shard-count"}{Locked="Int32"}</note>
+      </trans-unit>
+      <trans-unit id="InvocationLifetimeCleanupFailedErrorMessage">
+        <source>Invocation lifetime handler '{0}' failed after the tests ran: {1}</source>
+        <target state="translated">Обработчик жизненного цикла вызова "{0}" завершился сбоем после выполнения тестов: {1}</target>
+        <note>{0} is the handler UID. {1} is the exception message.</note>
+      </trans-unit>
+      <trans-unit id="InvocationLifetimeCleanupNotRequestedErrorMessage">
+        <source>dotnet test did not request the invocation lifetime cleanup. The handlers were cleaned up with the result of this test module.</source>
+        <target state="translated">dotnet test не запросил очистку жизненного цикла вызова. Обработчики были очищены вместе с результатом этого тестового модуля.</target>
+        <note>{Locked="dotnet test"}</note>
+      </trans-unit>
+      <trans-unit id="InvocationLifetimeCoordinationFailedErrorMessage">
+        <source>Coordinating the invocation lifetime handlers with dotnet test failed: {0}</source>
+        <target state="translated">Не удалось скоординировать обработчики жизненного цикла вызова с dotnet test: {0}</target>
+        <note>{0} is the exception message. {Locked="dotnet test"}</note>
+      </trans-unit>
+      <trans-unit id="InvocationLifetimeHandlerNotCoordinatedWarningMessage">
+        <source>Invocation lifetime handler '{0}' is not coordinated by dotnet test for this invocation and runs for this test module.</source>
+        <target state="translated">Обработчик жизненного цикла вызова "{0}" не координируется с dotnet test для этого вызова и выполняется для этого тестового модуля.</target>
+        <note>{0} is the handler UID. {Locked="dotnet test"}</note>
+      </trans-unit>
+      <trans-unit id="InvocationLifetimeInvalidEnvironmentVariableName">
+        <source>The environment variable name '{0}' is invalid. A name cannot be blank, cannot contain '=' or a null character, and cannot start with the reserved prefix '{1}'.</source>
+        <target state="translated">Имя переменной среды '{0}' недопустимо. Имя не может быть пустым, не может содержать "=" или нуль-символ и не может начинаться с зарезервированного префикса '{1}'.</target>
+        <note>{0} is the environment variable name. {1} is the reserved prefix.</note>
+      </trans-unit>
+      <trans-unit id="InvocationLifetimeServerRequestCleanupFailedErrorMessage">
+        <source>Invocation lifetime cleanup failed for the server request; see the server output for details.</source>
+        <target state="translated">Сбой очистки времени существования вызова для запроса сервера; Дополнительные сведения см. в выходных данных сервера.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="InvocationLifetimeServerRequestSetupFailedErrorMessage">
+        <source>Invocation lifetime setup failed for the server request; see the server output for details.</source>
+        <target state="translated">Сбой настройки времени жизни вызова для запроса сервера; Дополнительные сведения см. в выходных данных сервера.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="InvocationLifetimeSetupFailedErrorMessage">
+        <source>Invocation lifetime handler '{0}' failed before the tests ran, so no test ran: {1}</source>
+        <target state="translated">Обработчик жизненного цикла вызова "{0}" завершился сбоем до запуска тестов, поэтому тесты не выполнялись: {1}</target>
+        <note>{0} is the handler UID. {1} is the exception message.</note>
+      </trans-unit>
       <trans-unit id="JsonCommandLineOptionDefaultMustHaveValueErrorMessage">
         <source>The entry '{0}' under section '{1}' in the testconfig.json file ('{2}') must provide a non-null scalar value or a non-empty array of scalar values.</source>
         <target state="translated">Запись "{0}" в разделе "{1}" файла testconfig.json ("{2}") должна содержать ненулевое скалярное значение или непустой массив скалярных значений.</target>
@@ -1197,6 +1242,26 @@ Valid values are 'allow-skipped' (the default) which counts skipped tests as run
         <target state="translated">Экземпляры типа "ITestFramework" следует регистрировать не через поставщика услуг, а через "ITestApplicationBuilder.RegisterTestFramework"</target>
         <note>{Locked="ITestFramework"}{Locked="ITestApplicationBuilder.RegisterTestFramework"}</note>
       </trans-unit>
+      <trans-unit id="ShardCountAndPartitionAreExclusive">
+        <source>The '--shard-count' and '--partition' options cannot be used together.</source>
+        <target state="translated">Параметры "--shard-count" и "--partition" нельзя использовать одновременно.</target>
+        <note>{Locked="--shard-count"}{Locked="--partition"}</note>
+      </trans-unit>
+      <trans-unit id="ShardCountOptionDescription">
+        <source>Split the tests into the specified number of shards and run each shard in a separate local process, keeping test classes and dependencies together.</source>
+        <target state="translated">Разделяет тесты на указанное количество сегментов и запускает каждый сегмент в отдельном локальном процессе, сохраняя тестовые классы и зависимости вместе.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="ShardCountUnsupportedMode">
+        <source>The '--shard-count' option requires .NET 10 or later and local process execution without hot reload, a custom test-host launcher, JSON-RPC server mode, WebAssembly, iOS, or tvOS.</source>
+        <target state="translated">Для параметра "--shard-count" требуется .NET 10 или более поздней версии и локальное выполнение процесса без горячей перезагрузки, пользовательского средства запуска узла тестов, режима сервера JSON-RPC, WebAssembly, iOS или tvOS.</target>
+        <note>{Locked="--shard-count"}{Locked="JSON-RPC"}{Locked="WebAssembly"}</note>
+      </trans-unit>
+      <trans-unit id="ShardOutputDrainTimedOut">
+        <source>Timed out while draining shard output.</source>
+        <target state="new">Timed out while draining shard output.</target>
+        <note />
+      </trans-unit>
       <trans-unit id="ShutdownProgressStillWaitingPrefix">
         <source>Still waiting for: </source>
         <target state="translated">По-прежнему ожидается: </target>
@@ -1354,8 +1419,13 @@ Read more about Microsoft Testing Platform telemetry: https://aka.ms/testingplat
       </trans-unit>
       <trans-unit id="TestHostControllersManagerDoesNotSupportDataConsumersErrorMessage">
         <source>Test host controllers manager of type '{0}' does not support controller data consumer registration. Implement 'ITestHostControllerDataConsumerManager' on the manager type to support it.</source>
-        <target state="new">Test host controllers manager of type '{0}' does not support controller data consumer registration. Implement 'ITestHostControllerDataConsumerManager' on the manager type to support it.</target>
+        <target state="translated">Тестовый диспетчер хост-контроллеров типа '{0}' не поддерживает регистрацию потребителя данных контроллера. Реализуйте 'ITestHostControllerDataConsumerManager' для типа диспетчера для его поддержки.</target>
         <note>{0} is the concrete manager type name. {Locked="ITestHostControllerDataConsumerManager"}</note>
+      </trans-unit>
+      <trans-unit id="TestHostExecutionOrchestratorChainIsInvalidErrorMessage">
+        <source>The internal test host orchestrator chain value is invalid.</source>
+        <target state="translated">Недопустимое значение внутренней цепочки оркестратора тестового узла.</target>
+        <note />
       </trans-unit>
       <trans-unit id="TestHostExecutionOrchestratorMiddlewareFabricatedSuccessErrorMessage">
         <source>Middleware '{0}' short-circuited the test host execution orchestrator pipeline (it did not invoke 'next') but returned the success exit code. Short-circuiting middleware must return an explicit non-success exit code so skipped execution cannot be reported as if tests actually ran and passed.</source>
@@ -1386,6 +1456,26 @@ Read more about Microsoft Testing Platform telemetry: https://aka.ms/testingplat
         <source>Middleware '{0}' returned successfully after the downstream execution it started with 'next' actually faulted. The failure was not observed or propagated by the middleware, so it cannot be allowed to look like success.</source>
         <target state="translated">ПО промежуточного слоя "{0}" успешно завершило работу после того, как запущенный им с помощью команды "next" нисходящий процесс выполнения фактически завершился сбоем. Этот сбой не был замечен или распространен ПО промежуточного слоя, поэтому нельзя допускать, чтобы это выглядело как успешное завершение.</target>
         <note>{0} is the middleware's Uid. {Locked="next"}</note>
+      </trans-unit>
+      <trans-unit id="TestHostExecutionOrchestratorRepetitionAndRecoveryUnsupportedOnDotnetTestPipeErrorMessage">
+        <source>Test host orchestrators '{0}' cannot compose the 'Repetition' and 'Recovery' stages under the 'dotnettestcli' named-pipe protocol because a retry in one repeated iteration can make the next iteration report a lower attempt number to the SDK.</source>
+        <target state="translated">Оркестраторы тестового узла "{0}" не могут составить этапы "Repetition" и "Recovery" по протоколу именованных каналов "dotnettestcli", поскольку повтор в одной повторяющейся итерации может привести к тому, что следующая итерация сообщит SDK меньший номер попытки.</target>
+        <note>{0} is the list of orchestrator Uids. {Locked="dotnettestcli"}</note>
+      </trans-unit>
+      <trans-unit id="TestHostExecutionOrchestratorStageIsInvalidErrorMessage">
+        <source>Test host orchestrator '{0}' declares an unsupported stage value '{1}'.</source>
+        <target state="translated">Оркестратор тестового узла "{0}" объявляет неподдерживаемое значение этапа "{1}".</target>
+        <note>{0} is an orchestrator Uid. {1} is an invalid TestHostExecutionOrchestratorStage value.</note>
+      </trans-unit>
+      <trans-unit id="TestHostExecutionOrchestratorsMustBeComposableErrorMessage">
+        <source>Test host orchestrator(s) '{0}' cannot be composed. When multiple orchestrators are enabled, each must implement 'IComposableTestHostExecutionOrchestrator'.</source>
+        <target state="translated">Не удается создать оркестраторы узлов тестирования '{0}'. Если включено несколько оркестраторов, каждый из них должен реализовывать 'IComposableTestHostExecutionOrchestrator'.</target>
+        <note>{0} is the list of orchestrator Uids. {Locked="IComposableTestHostExecutionOrchestrator"}</note>
+      </trans-unit>
+      <trans-unit id="TestHostExecutionOrchestratorsMustUseDistinctStagesErrorMessage">
+        <source>Multiple test host orchestrators use the same stage '{0}': '{1}'. Only one orchestrator per stage can be composed.</source>
+        <target state="translated">Несколько оркестраторов узла тестирования используют один и тот же этап '{0}': '{1}'. Можно создать только один оркестратор на сцене.</target>
+        <note>{0} is a TestHostExecutionOrchestratorStage value. {1} is the list of orchestrator Uids.</note>
       </trans-unit>
       <trans-unit id="TestHostOrchestratorManagerDoesNotSupportMiddlewareErrorMessage">
         <source>Test host orchestrator manager of type '{0}' does not support 'ITestHostExecutionOrchestratorMiddleware' registration. Implement 'ITestHostExecutionOrchestratorMiddlewareManager' on the manager type to support it.</source>

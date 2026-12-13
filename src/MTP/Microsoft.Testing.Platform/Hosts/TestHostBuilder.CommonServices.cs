@@ -5,6 +5,7 @@ using Microsoft.Testing.Platform.Builder;
 using Microsoft.Testing.Platform.CommandLine;
 using Microsoft.Testing.Platform.Configurations;
 using Microsoft.Testing.Platform.Extensions;
+using Microsoft.Testing.Platform.Extensions.ArtifactPostProcessing;
 using Microsoft.Testing.Platform.Extensions.CommandLine;
 using Microsoft.Testing.Platform.Helpers;
 using Microsoft.Testing.Platform.Logging;
@@ -13,6 +14,7 @@ using Microsoft.Testing.Platform.Resources;
 using Microsoft.Testing.Platform.Services;
 using Microsoft.Testing.Platform.Telemetry;
 using Microsoft.Testing.Platform.TestHostControllers;
+using Microsoft.Testing.Platform.TestHostOrchestrator;
 using Microsoft.Testing.Platform.Tools;
 
 namespace Microsoft.Testing.Platform.Hosts;
@@ -244,6 +246,12 @@ internal sealed partial class TestHostBuilder
 
         serviceProvider.AddService(context.TestFrameworkCapabilities);
 
+        if (!ShardingCommandLineOptionsProvider.IsSupportedBy(context.TestFrameworkCapabilities))
+        {
+            context.CommandLineHandler.RemoveExtensionsCommandLineOptionsProviders(
+                provider => provider.Uid == ShardingExtension.Instance.Uid);
+        }
+
         IReadOnlyList<JsonCommandLineOptionEntry> jsonCommandLineOptions;
         IReadOnlyList<JsonCommandLineOptionEntry> jsonCommandLineOptionDefaults;
         try
@@ -326,7 +334,10 @@ internal sealed partial class TestHostBuilder
         context.IsHelpCommand = context.CommandLineHandler.IsHelpInvoked();
         context.IsInfoCommand = context.CommandLineHandler.IsInfoInvoked();
 
-        if (!context.IsHelpCommand && !context.IsInfoCommand)
+        // The artifact merge dispatcher creates its output directory from the manifest.
+        if (!context.IsHelpCommand
+            && !context.IsInfoCommand
+            && loggingState.CommandLineParseResult.ToolName != ArtifactPostProcessingDispatcherTool.ToolName)
         {
             await context.Configuration.CheckTestResultsDirectoryOverrideAndCreateItAsync(loggingState.FileLoggerProvider).ConfigureAwait(false);
         }

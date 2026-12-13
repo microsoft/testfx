@@ -16,6 +16,7 @@
     <Error Condition=" '$(EnableMicrosoftTestingExtensionsRetry)' != '' " Text="'EnableMicrosoftTestingExtensionsRetry' is not supported by VSTest." />
     <Error Condition=" '$(EnableMicrosoftTestingExtensionsTrxReport)' != '' " Text="'EnableMicrosoftTestingExtensionsTrxReport' is not supported by VSTest." />
     <Error Condition=" '$(EnableMSTestRunner)' == 'true' " Text="'EnableMSTestRunner' cannot be combined with 'UseVSTest'." />
+    <Error Condition=" '$(EnableMSTestReadyToRun)' == 'true' " Text="'EnableMSTestReadyToRun' is not supported by VSTest." />
     <Error Condition=" '$(TestingExtensionsProfile)' != '' " Text="'TestingExtensionsProfile' is not supported by VSTest." />
     <Error Condition=" '$(TestingPlatformDotnetTestSupport)' == 'true' " Text="'TestingPlatformDotnetTestSupport' is not supported by VSTest." />
   </Target>

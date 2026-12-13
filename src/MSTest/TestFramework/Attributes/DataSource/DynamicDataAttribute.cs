@@ -40,10 +40,11 @@ public enum DynamicDataSourceType
 public sealed class DynamicDataAttribute : Attribute, ITestDataSource, ITestDataSourceEmptyDataSourceExceptionInfo, ITestDataSourceIgnoreCapability
 {
     private readonly string _dynamicDataSourceName;
-    private readonly DynamicDataSourceType _dynamicDataSourceType;
     private readonly object?[] _dynamicDataSourceArguments = [];
     [DynamicallyAccessedMembers(DynamicDataOperations.RequiredMemberTypes)]
     private readonly Type? _dynamicDataDeclaringType;
+
+    internal DynamicDataSourceType SourceType { get; }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DynamicDataAttribute"/> class.
@@ -58,7 +59,7 @@ public sealed class DynamicDataAttribute : Attribute, ITestDataSource, ITestData
     public DynamicDataAttribute(string dynamicDataSourceName, DynamicDataSourceType dynamicDataSourceType)
     {
         _dynamicDataSourceName = dynamicDataSourceName;
-        _dynamicDataSourceType = dynamicDataSourceType;
+        SourceType = dynamicDataSourceType;
     }
 
     /// <summary>
@@ -70,7 +71,7 @@ public sealed class DynamicDataAttribute : Attribute, ITestDataSource, ITestData
     public DynamicDataAttribute(string dynamicDataSourceName)
     {
         _dynamicDataSourceName = dynamicDataSourceName;
-        _dynamicDataSourceType = DynamicDataSourceType.AutoDetect;
+        SourceType = DynamicDataSourceType.AutoDetect;
     }
 
     /// <summary>
@@ -85,7 +86,7 @@ public sealed class DynamicDataAttribute : Attribute, ITestDataSource, ITestData
     public DynamicDataAttribute(string dynamicDataSourceName, params object?[] dynamicDataSourceArguments)
     {
         _dynamicDataSourceName = dynamicDataSourceName;
-        _dynamicDataSourceType = DynamicDataSourceType.AutoDetect;
+        SourceType = DynamicDataSourceType.AutoDetect;
         _dynamicDataSourceArguments = dynamicDataSourceArguments;
     }
 
@@ -160,7 +161,7 @@ public sealed class DynamicDataAttribute : Attribute, ITestDataSource, ITestData
 
     /// <inheritdoc />
     public IEnumerable<object[]> GetData(MethodInfo methodInfo)
-        => DynamicDataOperations.GetData(_dynamicDataDeclaringType, _dynamicDataSourceType, _dynamicDataSourceName, _dynamicDataSourceArguments, methodInfo);
+        => DynamicDataOperations.GetData(_dynamicDataDeclaringType, SourceType, _dynamicDataSourceName, _dynamicDataSourceArguments, methodInfo);
 
     /// <inheritdoc />
     public string? GetDisplayName(MethodInfo methodInfo, object?[]? data)

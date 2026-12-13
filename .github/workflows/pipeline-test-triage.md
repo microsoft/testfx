@@ -667,6 +667,17 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+engine:
+  id: copilot
+  env:
+    GH_AW_ADO_BUILD_ID: ${{ steps.agent-context.outputs.GH_AW_ADO_BUILD_ID }}
+    GH_AW_PR_NUMBER: ${{ steps.agent-context.outputs.GH_AW_PR_NUMBER }}
+    GH_AW_SOURCE_BRANCH: ${{ steps.agent-context.outputs.GH_AW_SOURCE_BRANCH }}
+    GH_AW_ANALYSIS_MODE: ${{ steps.agent-context.outputs.GH_AW_ANALYSIS_MODE }}
+    GH_AW_TRIGGERING_CHECK: ${{ steps.agent-context.outputs.GH_AW_TRIGGERING_CHECK }}
+    GH_AW_EXPECTED_PR_HEAD_SHA: ${{ steps.agent-context.outputs.GH_AW_EXPECTED_PR_HEAD_SHA }}
+    GH_AW_EXPECTED_PR_MERGE_SHA: ${{ steps.agent-context.outputs.GH_AW_EXPECTED_PR_MERGE_SHA }}
+
 steps:
   - name: Download test evidence
     uses: actions/download-artifact@v8.0.2
@@ -675,6 +686,7 @@ steps:
       path: /tmp/gh-aw/agent/pipeline-test-triage
 
   - name: Export analysis context
+    id: agent-context
     shell: bash
     env:
       BUILD_ID: ${{ needs.collect-test-evidence.outputs.build-id }}
@@ -693,7 +705,7 @@ steps:
         echo "GH_AW_TRIGGERING_CHECK=${TRIGGERING_CHECK}"
         echo "GH_AW_EXPECTED_PR_HEAD_SHA=${EXPECTED_PR_HEAD_SHA}"
         echo "GH_AW_EXPECTED_PR_MERGE_SHA=${EXPECTED_PR_MERGE_SHA}"
-      } >> "${GITHUB_ENV}"
+      } >> "${GITHUB_OUTPUT}"
 
 network:
   allowed:

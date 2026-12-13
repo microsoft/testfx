@@ -248,15 +248,35 @@ ma ha ricevuto {4} argomento/i, con tipi '{5}'.</target>
         <target state="translated">"{0}": (non è stato possibile ottenere la descrizione dell'eccezione a causa di un'eccezione di tipo "{1}".</target>
         <note>{0} is the type of the original exception. {1} is the thrown exception type.</note>
       </trans-unit>
+      <trans-unit id="Execution_FixtureScopeHookFailed">
+        <source>Fixture scope hook '{0}' threw an exception: {1}</source>
+        <target state="new">Fixture scope hook '{0}' threw an exception: {1}</target>
+        <note>{0} is the method name. {1} is the exception details.</note>
+      </trans-unit>
+      <trans-unit id="Execution_QuiescentPointFailed">
+        <source>Quiescent point method '{0}' threw an exception: {1}</source>
+        <target state="translated">Il metodo del punto inattivo '{0}' ha generato un'eccezione: {1}</target>
+        <note>{0} is the method name. {1} is the exception details.</note>
+      </trans-unit>
       <trans-unit id="Execution_Test_Cancelled">
         <source>Test '{0}' was canceled</source>
         <target state="translated">Il test '{0}' è stato annullato</target>
         <note>{0} is the test name.</note>
       </trans-unit>
+      <trans-unit id="Execution_Test_NotRunAfterUnresponsive">
+        <source>Test was not run because test '{0}' was unresponsive and RecycleOnUnresponsiveTest is enabled.</source>
+        <target state="new">Test was not run because test '{0}' was unresponsive and RecycleOnUnresponsiveTest is enabled.</target>
+        <note>{0} is the name of the unresponsive test. {Locked="RecycleOnUnresponsiveTest"}</note>
+      </trans-unit>
       <trans-unit id="Execution_Test_Timeout">
         <source>Test '{0}' timed out after {1}ms</source>
         <target state="translated">Timeout del test '{0}' dopo {1} ms</target>
         <note>{0} is the test name. {1} is the timeout in milliseconds.</note>
+      </trans-unit>
+      <trans-unit id="Execution_Test_Unresponsive">
+        <source>Test '{0}' timed out after {1}ms and did not stop within the {2}ms grace period; it is unresponsive and may still be running (attempt '{3}'). Use the hang dump extension to capture evidence.</source>
+        <target state="translated">Timeout del test '{0}' dopo {1}ms e non si è interrotto entro il periodo di tolleranza di {2}ms; Non risponde e potrebbe essere ancora in esecuzione (tentativo '{3}'). Usare l'estensione del dump di blocco per acquisire prove.</target>
+        <note>{0} is the test name. {1} is the timeout in milliseconds. {2} is the grace period in milliseconds. {3} is the test attempt identifier.</note>
       </trans-unit>
       <trans-unit id="FailedToGetCustomAttribute">
         <source>Getting custom attributes for type {0} threw exception (will ignore and use the reflection way): {1}</source>
@@ -352,6 +372,16 @@ ma ha ricevuto {4} argomento/i, con tipi '{5}'.</target>
         <source>An older version of MSTestV2 package is loaded in assembly, test discovery might fail to discover all data tests if they depend on `.runsettings` file.</source>
         <target state="translated">Nell'assembly è caricata una versione precedente del pacchetto MSTestV2. L'individuazione dei test potrebbe non riuscire a individuare tutti i test dei dati se dipendono dal file '.runsettings'.</target>
         <note>{Locked="MSTestV2"}{Locked=".runsettings"}</note>
+      </trans-unit>
+      <trans-unit id="PreloadReferencedAssembliesNotSupported">
+        <source>'PreloadReferencedAssemblies' is not supported on this runtime (for example Native AOT or UWP) and is ignored.</source>
+        <target state="translated">'PreloadReferencedAssemblies' non è supportato in questo runtime, ad esempio AOT nativo o UWP, e viene ignorato.</target>
+        <note>{Locked="PreloadReferencedAssemblies"}</note>
+      </trans-unit>
+      <trans-unit id="PreloadReferencedAssembliesSummary">
+        <source>Preloaded {0} referenced assemblies before running tests. {1} could not be loaded.</source>
+        <target state="translated">Assembly di riferimento {0} precaricati prima dell'esecuzione dei test. Impossibile caricare {1}.</target>
+        <note>{0} is the number of assemblies that were loaded. {1} is the number of referenced assemblies that could not be loaded.</note>
       </trans-unit>
       <trans-unit id="RandomTestOrderAndOrderTestsByNameInClassConflict">
         <source>Both 'RandomizeTestOrder' and 'OrderTestsByNameInClass' are set. 'OrderTestsByNameInClass' will be ignored.</source>

@@ -132,6 +132,36 @@
     <value>Artifact post-processor '{0}' declares invalid capability '{1}'. Kinds cannot be blank, and fallback extensions must be lowercase and start with a dot.</value>
     <comment>{0} is the processor UID. {1} is an artifact kind or file extension.</comment>
   </data>
+  <data name="InvocationLifetimeCleanupFailedErrorMessage" xml:space="preserve">
+    <value>Invocation lifetime handler '{0}' failed after the tests ran: {1}</value>
+    <comment>{0} is the handler UID. {1} is the exception message.</comment>
+  </data>
+  <data name="InvocationLifetimeCoordinationFailedErrorMessage" xml:space="preserve">
+    <value>Coordinating the invocation lifetime handlers with dotnet test failed: {0}</value>
+    <comment>{0} is the exception message. {Locked="dotnet test"}</comment>
+  </data>
+  <data name="InvocationLifetimeCleanupNotRequestedErrorMessage" xml:space="preserve">
+    <value>dotnet test did not request the invocation lifetime cleanup. The handlers were cleaned up with the result of this test module.</value>
+    <comment>{Locked="dotnet test"}</comment>
+  </data>
+  <data name="InvocationLifetimeHandlerNotCoordinatedWarningMessage" xml:space="preserve">
+    <value>Invocation lifetime handler '{0}' is not coordinated by dotnet test for this invocation and runs for this test module.</value>
+    <comment>{0} is the handler UID. {Locked="dotnet test"}</comment>
+  </data>
+  <data name="InvocationLifetimeServerRequestCleanupFailedErrorMessage" xml:space="preserve">
+    <value>Invocation lifetime cleanup failed for the server request; see the server output for details.</value>
+  </data>
+  <data name="InvocationLifetimeInvalidEnvironmentVariableName" xml:space="preserve">
+    <value>The environment variable name '{0}' is invalid. A name cannot be blank, cannot contain '=' or a null character, and cannot start with the reserved prefix '{1}'.</value>
+    <comment>{0} is the environment variable name. {1} is the reserved prefix.</comment>
+  </data>
+  <data name="InvocationLifetimeServerRequestSetupFailedErrorMessage" xml:space="preserve">
+    <value>Invocation lifetime setup failed for the server request; see the server output for details.</value>
+  </data>
+  <data name="InvocationLifetimeSetupFailedErrorMessage" xml:space="preserve">
+    <value>Invocation lifetime handler '{0}' failed before the tests ran, so no test ran: {1}</value>
+    <comment>{0} is the handler UID. {1} is the exception message.</comment>
+  </data>
   <data name="ArtifactPostProcessingDispatcherDescription" xml:space="preserve">
     <value>Dispatches artifact post-processing jobs selected by dotnet test.</value>
     <comment>Do not localize command name {Locked="dotnet test"}.</comment>
@@ -1090,6 +1120,25 @@ Valid values are 'allow-skipped' (the default) which counts skipped tests as run
     <value>One or more 'ITestHostExecutionOrchestratorMiddleware' instances are registered, but exactly one 'ITestHostExecutionOrchestrator' must also be registered for middleware to wrap. Found {0} orchestrator(s) instead.</value>
     <comment>{0} is the number of registered orchestrators (0 or more than 1). {Locked="ITestHostExecutionOrchestratorMiddleware"} {Locked="ITestHostExecutionOrchestrator"}</comment>
   </data>
+  <data name="TestHostExecutionOrchestratorsMustBeComposableErrorMessage" xml:space="preserve">
+    <value>Test host orchestrator(s) '{0}' cannot be composed. When multiple orchestrators are enabled, each must implement 'IComposableTestHostExecutionOrchestrator'.</value>
+    <comment>{0} is the list of orchestrator Uids. {Locked="IComposableTestHostExecutionOrchestrator"}</comment>
+  </data>
+  <data name="TestHostExecutionOrchestratorsMustUseDistinctStagesErrorMessage" xml:space="preserve">
+    <value>Multiple test host orchestrators use the same stage '{0}': '{1}'. Only one orchestrator per stage can be composed.</value>
+    <comment>{0} is a TestHostExecutionOrchestratorStage value. {1} is the list of orchestrator Uids.</comment>
+  </data>
+  <data name="TestHostExecutionOrchestratorStageIsInvalidErrorMessage" xml:space="preserve">
+    <value>Test host orchestrator '{0}' declares an unsupported stage value '{1}'.</value>
+    <comment>{0} is an orchestrator Uid. {1} is an invalid TestHostExecutionOrchestratorStage value.</comment>
+  </data>
+  <data name="TestHostExecutionOrchestratorRepetitionAndRecoveryUnsupportedOnDotnetTestPipeErrorMessage" xml:space="preserve">
+    <value>Test host orchestrators '{0}' cannot compose the 'Repetition' and 'Recovery' stages under the 'dotnettestcli' named-pipe protocol because a retry in one repeated iteration can make the next iteration report a lower attempt number to the SDK.</value>
+    <comment>{0} is the list of orchestrator Uids. {Locked="dotnettestcli"}</comment>
+  </data>
+  <data name="TestHostExecutionOrchestratorChainIsInvalidErrorMessage" xml:space="preserve">
+    <value>The internal test host orchestrator chain value is invalid.</value>
+  </data>
   <data name="TestHostExecutionOrchestratorMiddlewareNextInvokedMoreThanOnceErrorMessage" xml:space="preserve">
     <value>The 'next' delegate passed to an 'ITestHostExecutionOrchestratorMiddleware' can be invoked at most once. It was invoked again after already being invoked, concurrently with another invocation, or after the middleware's own call already returned or threw.</value>
     <comment>{Locked="next"} {Locked="ITestHostExecutionOrchestratorMiddleware"}</comment>
@@ -1235,5 +1284,23 @@ Valid values are 'allow-skipped' (the default) which counts skipped tests as run
   </data>
   <data name="IncompleteInformationalResponse" xml:space="preserve">
     <value>The test host exited without completing the expected help or discovery protocol. No complete informational result was received.</value>
+  </data>
+  <data name="ShardCountOptionDescription" xml:space="preserve">
+    <value>Split the tests into the specified number of shards and run each shard in a separate local process, keeping test classes and dependencies together.</value>
+  </data>
+  <data name="InvalidShardCountOptionArgument" xml:space="preserve">
+    <value>The '--shard-count' option requires a positive decimal Int32 value.</value>
+    <comment>{Locked="--shard-count"}{Locked="Int32"}</comment>
+  </data>
+  <data name="ShardCountAndPartitionAreExclusive" xml:space="preserve">
+    <value>The '--shard-count' and '--partition' options cannot be used together.</value>
+    <comment>{Locked="--shard-count"}{Locked="--partition"}</comment>
+  </data>
+  <data name="ShardCountUnsupportedMode" xml:space="preserve">
+    <value>The '--shard-count' option requires .NET 10 or later and local process execution without hot reload, a custom test-host launcher, JSON-RPC server mode, WebAssembly, iOS, or tvOS.</value>
+    <comment>{Locked="--shard-count"}{Locked="JSON-RPC"}{Locked="WebAssembly"}</comment>
+  </data>
+  <data name="ShardOutputDrainTimedOut" xml:space="preserve">
+    <value>Timed out while draining shard output.</value>
   </data>
 </root>

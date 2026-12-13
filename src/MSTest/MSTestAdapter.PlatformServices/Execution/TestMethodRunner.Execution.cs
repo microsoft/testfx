@@ -46,9 +46,9 @@ internal sealed partial class TestMethodRunner
                 {
                     testMethodInfo.TestContext = executionContext;
                     results = _executionActivityLease is null
-                        ? await _testMethodInfo.Executor.ExecuteAsync(testMethodInfo).ConfigureAwait(false)
+                        ? await testMethodInfo.Executor.ExecuteAsync(testMethodInfo).ConfigureAwait(false)
                         : await _executionActivityLease.RunAsync(
-                            () => _testMethodInfo.Executor.ExecuteAsync(testMethodInfo)).ConfigureAwait(false);
+                            () => testMethodInfo.Executor.ExecuteAsync(testMethodInfo)).ConfigureAwait(false);
                 }
             }
             else
@@ -66,9 +66,9 @@ internal sealed partial class TestMethodRunner
                             {
                                 testMethodInfo.TestContext = executionContext;
                                 TestResult[] executionResults = _executionActivityLease is null
-                                    ? await _testMethodInfo.Executor.ExecuteAsync(testMethodInfo).ConfigureAwait(false)
+                                    ? await testMethodInfo.Executor.ExecuteAsync(testMethodInfo).ConfigureAwait(false)
                                     : await _executionActivityLease.RunAsync(
-                                        () => _testMethodInfo.Executor.ExecuteAsync(testMethodInfo)).ConfigureAwait(false);
+                                        () => testMethodInfo.Executor.ExecuteAsync(testMethodInfo)).ConfigureAwait(false);
                                 tcs.SetResult(executionResults);
                             }
                         }
@@ -92,7 +92,7 @@ internal sealed partial class TestMethodRunner
                         string.Format(
                             CultureInfo.CurrentCulture,
                             Resource.UTA_ExecuteThrewException,
-                            _testMethodInfo.Executor.GetType().FullName,
+                            testMethodInfo.Executor.GetType().FullName,
                             ex.ToString()),
                         ex),
                 },
