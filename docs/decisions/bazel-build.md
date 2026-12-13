@@ -2332,6 +2332,26 @@ The native `//:platform` build gets past the pin guard but is blocked by a
 NuGet.org TLS handshake failure while restoring the unchanged bootstrap
 reference pack.
 
+### SDK pin refresh (2026-12-13)
+
+The Arcade update in [#12932](https://github.com/microsoft/testfx/pull/12932)
+moves both `global.json` SDK pins to `12.0.100-alpha.1.26609.104`. As in the
+previous refresh, keep the opt-in Bazel toolchain aligned without changing the
+default SDK 11, bootstrap SDK, or target-pack policy.
+
+Microsoft's [version-specific SHA-512 manifests](https://ci.dot.net/public-checksums/Sdk/12.0.100-alpha.1.26609.104/)
+provide the six archive hashes. The downloaded Windows x64 archive matches its
+manifest, identifies SDK commit `a63f0c07b4b1868c6e730ded85b4eb96f5227fc8` in
+`.version`, reports C# compiler `5.15.0-1.26609.104` with default C# 15.0 and
+F# 11.2, bundles runtime `12.0.0-alpha.1.26609.104` (also requested by the C#
+compiler's runtime configuration), and retains `net12.0` as its maximum target.
+
+All 12 verifier fixtures pass against the real new engineering SDK and
+published SDK `11.0.100-rc.3.26522.148`. The previous verifier rejects the same
+positive fixture after executing the new compiler, with `Unexpected compiler
+identity: 5.15.0-1.26609.104`. Other host archives were checked only against
+published checksums.
+
 ### Narrow, reversible registration decision
 
 Use the pinned rules' existing `dotnet_sdk_repositories` and
