@@ -1552,17 +1552,20 @@ public sealed class TerminalTestReporterTests
     }
 
     [TestMethod]
-    public void AnsiTerminal_ScrollRegion_EraseProgressAfterResizeClearsBelowCursor()
+    public void AnsiTerminal_ScrollRegion_EraseProgressAfterResizeKeepsOutputAroundCursor()
     {
         var console = new StringBuilderConsoleWithCustomWidths(bufferWidth: 20, windowWidth: 20, windowHeight: 20);
         var terminal = new AnsiTerminal(console, useScrollRegion: true);
         RenderFrame(terminal, new TerminalProgressMessageState(1, 1, "Restoring"));
 
+        // The cursor is in the middle of output, so erasing from it would remove "cdef".
+        console.Write("abcdef\rXY");
         console.WindowHeight = 10;
         int eraseStart = console.Output.Length;
         terminal.EraseProgress();
 
-        Assert.AreEqual("␛7␛[r␛8␛[J", ShowEscape(console.Output[eraseStart..]));
+        // The position of the pinned rows is unknown after the resize, so only the scroll region is reset.
+        Assert.AreEqual("␛7␛[r␛8", ShowEscape(console.Output[eraseStart..]));
     }
 
     [TestMethod]
@@ -1707,8 +1710,9 @@ public sealed class TerminalTestReporterTests
         int resizedFrameStart = console.Output.Length;
         RenderFrame(terminal, new TerminalProgressMessageState(1, 1, "Restoring"));
 
+        // Nothing is erased, because the position of the previous pinned rows is unknown after the resize.
         Assert.AreEqual(
-            "␛7␛[r␛8␛[J"
+            "␛7␛[r␛8"
             + "␛7␛[r␛8␛D␛D␛[2A␛7␛[1;8r␛8"
             + "␛7␛[?6l␛[9;1H␛[2K␛[10;1H␛[2KRestoring␛8",
             ShowEscape(console.Output[resizedFrameStart..]));

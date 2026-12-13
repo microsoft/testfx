@@ -93,7 +93,10 @@ Design of the chosen option:
   origin mode, draws in the reserved rows, and restores the cursor. Releasing resets
   the region (`CSI r`) and clears the reserved rows. The reserved height follows the
   frame and is recomputed on resize; a window too small for the frame falls back to
-  not pinning.
+  not pinning. After a resize, or when the window height is unknown, the old rows'
+  position is unknown, so releasing only resets the region and erases nothing:
+  erasing from the cursor would also remove user output to its right (for example
+  after `\r`).
 - Each batch (`StartUpdate`/`StopUpdate`) is written with one `IConsole.WriteAtomically`
   call, so another writer cannot land between the cursor save and restore. This is
   best effort: the OS can split a write (Unix partial writes).
@@ -118,7 +121,8 @@ thread never finishes its batch, a stale frame can remain; there is one DECSC sa
 slot, so user code that saves the cursor itself, positions the cursor absolutely, or
 switches to the alternate screen can be disturbed; terminals without DECSTBM are not
 detected; many active workers are truncated to the reserved rows; a resize between
-measuring and writing a frame can draw one frame at stale coordinates.
+measuring and writing a frame can draw one frame at stale coordinates; after a
+resize, stale progress rows stay on screen until output overwrites them.
 
 ## Validation and demonstration
 

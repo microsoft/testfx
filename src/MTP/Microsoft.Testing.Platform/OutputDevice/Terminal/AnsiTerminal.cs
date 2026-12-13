@@ -656,8 +656,10 @@ internal sealed class AnsiTerminal : ITerminal
         else
         {
             // The window was resized or its size is unknown, so the position of the pinned rows is unknown too.
-            // Let output scroll the whole window again, and clear below the cursor, where the rows were.
-            builder.Append(ResetScrollRegionKeepingCursor).Append(AnsiCodes.CsiEraseInDisplay);
+            // Only let output scroll the whole window again. Erasing would also erase output around the cursor, for
+            // example the end of a line that was overwritten after a carriage return, while stale progress rows are
+            // overwritten by later output.
+            builder.Append(ResetScrollRegionKeepingCursor);
         }
     }
 
