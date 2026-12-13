@@ -142,6 +142,23 @@ foreach ($settingsFile in $SettingsFiles) {
     $packagePath = $context.PackagesRoot.TrimEnd("\", "/") + $packageSeparator +
         "coverage-validation/1.0.0/src/Source.cs".Replace("/", $packageSeparator)
     Assert-PatternMatch $sourceExcludes $packagePath $true "NuGet package sources are not excluded by '$settingsFile'."
+    foreach ($path in @(
+        "/_1/coverage-validation/1.0.0/src/Source.cs",
+        "\_1\coverage-validation\1.0.0\src\Source.cs",
+        "/_12/coverage-validation/1.0.0/src/Source.cs",
+        "\_12\coverage-validation\1.0.0\src\Source.cs"
+    )) {
+        Assert-PatternMatch $sourceExcludes $path $true "Deterministically mapped NuGet package sources are not excluded by '$settingsFile'."
+    }
+
+    foreach ($path in @(
+        "/_/src/MTP/Microsoft.Testing.Platform/Helpers/TaskExtensions.cs",
+        "\_\src\MTP\Microsoft.Testing.Platform\Helpers\TaskExtensions.cs",
+        "/_/src/Polyfills/Index.cs",
+        "\_\src\Polyfills\Index.cs"
+    )) {
+        Assert-PatternMatch $sourceExcludes $path $false "Remapped production sources must remain measurable in '$settingsFile'."
+    }
 
     foreach ($path in @(
         "C:\coverage-validation\src\Polyfills\Index.cs",
@@ -159,7 +176,7 @@ foreach ($settingsFile in $SettingsFiles) {
         Assert-PatternMatch $sourceExcludes $path $false "Validation and process-lifetime logic must remain measurable in '$settingsFile'."
     }
 
-    $productionPath = $sourceRoot + "src/Platform/Microsoft.Testing.Platform/Helpers/TaskExtensions.cs".Replace("/", $separator)
+    $productionPath = $sourceRoot + "src/MTP/Microsoft.Testing.Platform/Helpers/TaskExtensions.cs".Replace("/", $separator)
     Assert-PatternMatch $sourceExcludes $productionPath $false "Production sources must remain measurable in '$settingsFile'."
 
     $includeTestAssembly = $settings.SelectSingleNode("/Configuration/IncludeTestAssembly")
@@ -173,7 +190,7 @@ foreach ($settingsFile in $SettingsFiles) {
         }
 
         Assert-PatternMatch $sourceIncludes $productionPath $true "Linked production sources must remain measurable in '$settingsFile'."
-        Assert-PatternMatch $sourceIncludes "/_/src/Platform/Microsoft.Testing.Platform/Helpers/TaskExtensions.cs" $true "Remapped production sources must remain measurable in '$settingsFile'."
+        Assert-PatternMatch $sourceIncludes "/_/src/MTP/Microsoft.Testing.Platform/Helpers/TaskExtensions.cs" $true "Remapped production sources must remain measurable in '$settingsFile'."
         $testPath = $sourceRoot + "test/UnitTests/Microsoft.Testing.Platform.UnitTests/TestApplicationBuilderTests.cs".Replace("/", $separator)
         Assert-PatternMatch $sourceIncludes $testPath $false "Test implementation must not contribute to source-linked coverage in '$settingsFile'."
         Assert-PatternMatch $sourceIncludes "/_/test/UnitTests/Microsoft.Testing.Platform.UnitTests/TestApplicationBuilderTests.cs" $false "Remapped tests must not contribute to source-linked coverage in '$settingsFile'."

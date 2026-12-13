@@ -28,20 +28,17 @@ public sealed class GitHubActionsAnnotationReporterTests
     [DataRow("failed")]
     [DataRow("error")]
     [DataRow("timeout")]
-    [DataRow("cancelled")]
     public async Task ConsumeAsync_FailureStatesEmitEscapedSourceAnnotationAndOriginalToken(string kind)
     {
         AnnotationExecutionFixture fixture = new(trace: true);
         const string explanation = "boom\nnext%line";
-#pragma warning disable CS0618, MTP0001 // Exercise the supported legacy cancellation wire outcome.
         TestNodeStateProperty state = kind switch
         {
             "failed" => new FailedTestNodeStateProperty(explanation),
             "error" => new ErrorTestNodeStateProperty(explanation),
             "timeout" => new TimeoutTestNodeStateProperty(explanation),
-            _ => new CancelledTestNodeStateProperty(explanation),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         };
-#pragma warning restore CS0618, MTP0001
         TestNode node = fixture.CreateNode(state);
 
         await fixture.Reporter.ConsumeAsync(Mock.Of<IDataProducer>(), new TestNodeUpdateMessage(new SessionUid("session"), node), TestContext.CancellationToken);
@@ -285,6 +282,44 @@ public sealed class GitHubActionsAnnotationReporterTests
             exception: null);
 
         Assert.AreEqual("boom Historical context: flaked 2 of 6 prior runs within the 14-day history window.", message);
+    }
+
+    [TestMethod]
+    public void AppendHistoryContext_ReportsConfiguredRunAttemptWindow()
+    {
+        GitHubActionsAnnotationReporter reporter = CreateReporter(
+            new GitHubActionsHistoryStats(passCount: 7, failCount: 3),
+            historyWindowInRuns: 5);
+
+        string? message = reporter.AppendHistoryContext(
+            "flaky-id",
+            "Tests.Flaky",
+            "Flaky",
+            "boom",
+            exception: null);
+
+        Assert.AreEqual(
+            "boom Historical context: failed 3 and flaked 0 of 10 prior run attempts within the latest 5 run attempts and 14-day history window.",
+            message);
+    }
+
+    [TestMethod]
+    [DataRow(4, 2, "boom Historical context: flaked 2 of 4 prior run attempts within the latest 5 run attempts and 14-day history window.")]
+    [DataRow(5, 0, "boom Historical context: passed all 5 prior run attempts within the latest 5 run attempts and 14-day history window.")]
+    public void AppendHistoryContext_ReportsRunAttemptWindowForFlakyAndPassedRuns(int passCount, int flakyCount, string expected)
+    {
+        GitHubActionsAnnotationReporter reporter = CreateReporter(
+            new GitHubActionsHistoryStats(passCount, failCount: 0, flakyCount: flakyCount),
+            historyWindowInRuns: 5);
+
+        string? message = reporter.AppendHistoryContext(
+            "test-id",
+            "Tests.Sample",
+            "Sample",
+            "boom",
+            exception: null);
+
+        Assert.AreEqual(expected, message);
     }
 
     [TestMethod]
@@ -561,7 +596,9 @@ public sealed class GitHubActionsAnnotationReporterTests
         return fileSystem.Object;
     }
 
-    private static GitHubActionsAnnotationReporter CreateReporter(GitHubActionsHistoryStats stats)
+    private static GitHubActionsAnnotationReporter CreateReporter(
+        GitHubActionsHistoryStats stats,
+        int? historyWindowInRuns = null)
     {
         var environment = new Mock<IEnvironment>();
         environment.Setup(item => item.GetEnvironmentVariable("GITHUB_ACTIONS")).Returns("true");
@@ -577,7 +614,7 @@ public sealed class GitHubActionsAnnotationReporterTests
             Mock.Of<IOutputDevice>(),
             Mock.Of<ITestApplicationProcessExitCode>(),
             loggerFactory.Object,
-            new FakeHistoryService(stats, historyWindowInDays: 14));
+            new FakeHistoryService(stats, historyWindowInDays: 14, historyWindowInRuns: historyWindowInRuns));
     }
 
     // Exception whose StackTrace is a caller-supplied synthetic string, letting tests exercise the
@@ -607,13 +644,16 @@ public sealed class GitHubActionsAnnotationReporterTests
 
     private sealed class FakeHistoryService(
         GitHubActionsHistoryStats stats,
-        int historyWindowInDays) : IGitHubActionsHistoryService
+        int historyWindowInDays,
+        int? historyWindowInRuns = null) : IGitHubActionsHistoryService
     {
         public bool IsEnabled => true;
 
         public string? HistoryPath => null;
 
         public int HistoryWindowInDays { get; } = historyWindowInDays;
+
+        public int? HistoryWindowInRuns { get; } = historyWindowInRuns;
 
         public bool TryGetStats(
             string testId,

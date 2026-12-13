@@ -1,56 +1,64 @@
 {
   "schemaVersion": 1,
-  "knownTargetCount": 41,
+  "knownTargetCount": 43,
   "excludedProjects": [
     {
-      "project": "src/Platform/Microsoft.Testing.Extensions.PackagedApp.Controller/Microsoft.Testing.Extensions.PackagedApp.Controller.csproj",
-      "reason": "Windows-only controller targets net8.0-windows/net9.0-windows and win-x64; it cannot execute in the Ubuntu/net8.0 mutation shards."
+      "project": "src/MTP/Microsoft.Testing.Extensions.PackagedApp.MSBuild/Microsoft.Testing.Extensions.PackagedApp.MSBuild.csproj",
+      "reason": "Build-only packaging project with no compiled production assembly; its only C# file is a buildTransitive content file compiled into consumer apps, so its MSBuild targets and bootstrap are covered by acceptance tests.",
+      "sourceFiles": [
+        "buildTransitive/ClassicUwpMtpBootstrap.cs"
+      ]
     },
     {
-      "project": "src/Platform/Microsoft.Testing.Extensions.PackagedApp.MSBuild/Microsoft.Testing.Extensions.PackagedApp.MSBuild.csproj",
-      "reason": "Build-only packaging project with no compiled production assembly; its MSBuild targets and packaged controller are covered by acceptance tests, not Stryker."
+      "project": "src/MTP/Microsoft.Testing.Extensions.PackagedApp.Controller/Microsoft.Testing.Extensions.PackagedApp.Controller.csproj",
+      "reason": "Windows-only controller executable whose only code is Program.Main, launched out-of-process inside a packaged app; no existing unit test executes it in-process. Its argument contract lives in the mutated packaged-app module, and the executable is covered by packaged-app acceptance tests. Injecting it into Microsoft.Testing.Extensions.UnitTests forces a Windows TFM that breaks 80 unrelated tests under Stryker.",
+      "sourceFiles": [
+        "Program.cs"
+      ]
     },
     {
-      "project": "src/Package/MSTest.Sdk/MSTest.Sdk.csproj",
-      "reason": "MSBuild SDK packaging project that ships props and targets rather than a production assembly; validate its package layout with SDK acceptance tests, not Stryker."
+      "project": "src/MSTest/MSTest.Sdk/MSTest.Sdk.csproj",
+      "reason": "MSBuild SDK packaging project that ships props and targets rather than a production assembly; validate its package layout with SDK acceptance tests, not Stryker.",
+      "sourceFiles": []
     },
     {
-      "project": "src/Package/MSTest/MSTest.csproj",
-      "reason": "Meta-package project that composes existing packages without a production assembly; validate dependency and package behavior with acceptance tests, not Stryker."
+      "project": "src/MSTest/MSTest/MSTest.csproj",
+      "reason": "Meta-package project that composes existing packages without a production assembly; validate dependency and package behavior with acceptance tests, not Stryker.",
+      "sourceFiles": []
     },
     {
-      "project": "src/Analyzers/MSTest.Analyzers.Package/MSTest.Analyzers.Package.csproj",
-      "reason": "Packaging project that assembles analyzer assets and global configs but contains no independent production code; validate the packaged analyzer with acceptance tests, not Stryker."
+      "project": "src/MSTest/MSTest.Analyzers.Package/MSTest.Analyzers.Package.csproj",
+      "reason": "Packaging project that assembles analyzer assets and global configs but contains no independent production code; validate the packaged analyzer with acceptance tests, not Stryker.",
+      "sourceFiles": []
     },
     {
-      "project": "src/Analyzers/MSTest.GlobalConfigsGenerator/MSTest.GlobalConfigsGenerator.csproj",
-      "reason": "Build-time executable invoked by the analyzer package to generate global configs, with no dedicated test project; validate its output through package acceptance tests, not Stryker."
-    },
-    {
-      "project": "src/TestFramework/TestFramework.SourceGeneration/TestFramework.SourceGeneration.csproj",
-      "reason": "Internal, non-packable source generator with no dedicated test project; its generated framework behavior is exercised by consumer tests, not as a standalone Stryker module."
-    },
-    {
-      "project": "src/TestFramework/TestFramework.Windows.UIAutomation/TestFramework.Windows.UIAutomation.csproj",
-      "reason": "Windows desktop UI Automation project requiring the WPF framework; it cannot execute in the Ubuntu/net8.0 mutation shards."
+      "project": "src/MSTest/MSTest.TestFramework.Extensions/MSTest.TestFramework.Extensions.csproj",
+      "reason": "Forwarding-only compatibility facade with no executable implementation to mutate; its type-forwarding and binary-compatibility contracts are covered by packed metadata and precompiled consumer tests.",
+      "sourceFiles": [
+        "TypeForwarders.cs"
+      ]
     }
   ],
   "modules": [
     {
       "id": "server-mode-client",
+      "day": "sunday",
       "displayName": "Microsoft.Testing.Platform ServerMode client",
-      "project": "src/Platform/Microsoft.Testing.Platform.ServerMode.Client.Sources/Microsoft.Testing.Platform.ServerMode.Client.Sources.csproj",
+      "project": "src/MTP/Microsoft.Testing.Platform.ServerMode.Client.Sources/Microsoft.Testing.Platform.ServerMode.Client.Sources.csproj",
       "testProjects": [
         "test/UnitTests/Microsoft.Testing.Platform.ServerMode.Client.Sources.UnitTests/Microsoft.Testing.Platform.ServerMode.Client.Sources.UnitTests.csproj"
       ],
+              "coverageAnalysis": "perTestInIsolation",
+      "shardCount": 4,
       "timeoutMinutes": 360,
       "enabled": true,
       "legacyReport": true
     },
     {
       "id": "azure-devops-report",
+      "day": "thursday",
       "displayName": "Microsoft.Testing.Extensions.AzureDevOpsReport",
-      "project": "src/Platform/Microsoft.Testing.Extensions.AzureDevOpsReport/Microsoft.Testing.Extensions.AzureDevOpsReport.csproj",
+      "project": "src/MTP/Microsoft.Testing.Extensions.AzureDevOpsReport/Microsoft.Testing.Extensions.AzureDevOpsReport.csproj",
       "testProjects": [
         "test/UnitTests/Microsoft.Testing.Extensions.UnitTests/Microsoft.Testing.Extensions.UnitTests.csproj"
       ],
@@ -60,8 +68,9 @@
     },
     {
       "id": "azure-foundry",
+      "day": "tuesday",
       "displayName": "Microsoft.Testing.Extensions.AzureFoundry",
-      "project": "src/Platform/Microsoft.Testing.Extensions.AzureFoundry/Microsoft.Testing.Extensions.AzureFoundry.csproj",
+      "project": "src/MTP/Microsoft.Testing.Extensions.AzureFoundry/Microsoft.Testing.Extensions.AzureFoundry.csproj",
       "testProjects": [
         "test/UnitTests/Microsoft.Testing.Extensions.UnitTests/Microsoft.Testing.Extensions.UnitTests.csproj"
       ],
@@ -71,8 +80,9 @@
     },
     {
       "id": "configuration",
+      "day": "wednesday",
       "displayName": "Microsoft.Testing.Extensions.Configuration",
-      "project": "src/Platform/Microsoft.Testing.Extensions.Configuration/Microsoft.Testing.Extensions.Configuration.csproj",
+      "project": "src/MTP/Microsoft.Testing.Extensions.Configuration/Microsoft.Testing.Extensions.Configuration.csproj",
       "testProjects": [
         "test/UnitTests/Microsoft.Testing.Extensions.UnitTests/Microsoft.Testing.Extensions.UnitTests.csproj"
       ],
@@ -82,8 +92,9 @@
     },
     {
       "id": "crash-dump",
+      "day": "wednesday",
       "displayName": "Microsoft.Testing.Extensions.CrashDump",
-      "project": "src/Platform/Microsoft.Testing.Extensions.CrashDump/Microsoft.Testing.Extensions.CrashDump.csproj",
+      "project": "src/MTP/Microsoft.Testing.Extensions.CrashDump/Microsoft.Testing.Extensions.CrashDump.csproj",
       "testProjects": [
         "test/UnitTests/Microsoft.Testing.Extensions.UnitTests/Microsoft.Testing.Extensions.UnitTests.csproj"
       ],
@@ -93,8 +104,9 @@
     },
     {
       "id": "ctrf-report",
+      "day": "thursday",
       "displayName": "Microsoft.Testing.Extensions.CtrfReport",
-      "project": "src/Platform/Microsoft.Testing.Extensions.CtrfReport/Microsoft.Testing.Extensions.CtrfReport.csproj",
+      "project": "src/MTP/Microsoft.Testing.Extensions.CtrfReport/Microsoft.Testing.Extensions.CtrfReport.csproj",
       "testProjects": [
         "test/UnitTests/Microsoft.Testing.Extensions.UnitTests/Microsoft.Testing.Extensions.UnitTests.csproj"
       ],
@@ -104,8 +116,9 @@
     },
     {
       "id": "github-actions-report",
+      "day": "thursday",
       "displayName": "Microsoft.Testing.Extensions.GitHubActionsReport",
-      "project": "src/Platform/Microsoft.Testing.Extensions.GitHubActionsReport/Microsoft.Testing.Extensions.GitHubActionsReport.csproj",
+      "project": "src/MTP/Microsoft.Testing.Extensions.GitHubActionsReport/Microsoft.Testing.Extensions.GitHubActionsReport.csproj",
       "testProjects": [
         "test/UnitTests/Microsoft.Testing.Extensions.UnitTests/Microsoft.Testing.Extensions.UnitTests.csproj"
       ],
@@ -115,8 +128,9 @@
     },
     {
       "id": "hang-dump",
+      "day": "wednesday",
       "displayName": "Microsoft.Testing.Extensions.HangDump",
-      "project": "src/Platform/Microsoft.Testing.Extensions.HangDump/Microsoft.Testing.Extensions.HangDump.csproj",
+      "project": "src/MTP/Microsoft.Testing.Extensions.HangDump/Microsoft.Testing.Extensions.HangDump.csproj",
       "testProjects": [
         "test/UnitTests/Microsoft.Testing.Extensions.UnitTests/Microsoft.Testing.Extensions.UnitTests.csproj"
       ],
@@ -126,8 +140,9 @@
     },
     {
       "id": "hosting",
+      "day": "wednesday",
       "displayName": "Microsoft.Testing.Extensions.Hosting",
-      "project": "src/Platform/Microsoft.Testing.Extensions.Hosting/Microsoft.Testing.Extensions.Hosting.csproj",
+      "project": "src/MTP/Microsoft.Testing.Extensions.Hosting/Microsoft.Testing.Extensions.Hosting.csproj",
       "testProjects": [
         "test/UnitTests/Microsoft.Testing.Extensions.UnitTests/Microsoft.Testing.Extensions.UnitTests.csproj"
       ],
@@ -137,8 +152,9 @@
     },
     {
       "id": "hot-reload",
+      "day": "wednesday",
       "displayName": "Microsoft.Testing.Extensions.HotReload",
-      "project": "src/Platform/Microsoft.Testing.Extensions.HotReload/Microsoft.Testing.Extensions.HotReload.csproj",
+      "project": "src/MTP/Microsoft.Testing.Extensions.HotReload/Microsoft.Testing.Extensions.HotReload.csproj",
       "testProjects": [
         "test/UnitTests/Microsoft.Testing.Extensions.UnitTests/Microsoft.Testing.Extensions.UnitTests.csproj"
       ],
@@ -148,8 +164,9 @@
     },
     {
       "id": "html-report",
+      "day": "thursday",
       "displayName": "Microsoft.Testing.Extensions.HtmlReport",
-      "project": "src/Platform/Microsoft.Testing.Extensions.HtmlReport/Microsoft.Testing.Extensions.HtmlReport.csproj",
+      "project": "src/MTP/Microsoft.Testing.Extensions.HtmlReport/Microsoft.Testing.Extensions.HtmlReport.csproj",
       "testProjects": [
         "test/UnitTests/Microsoft.Testing.Extensions.UnitTests/Microsoft.Testing.Extensions.UnitTests.csproj"
       ],
@@ -159,8 +176,9 @@
     },
     {
       "id": "junit-report",
+      "day": "thursday",
       "displayName": "Microsoft.Testing.Extensions.JUnitReport",
-      "project": "src/Platform/Microsoft.Testing.Extensions.JUnitReport/Microsoft.Testing.Extensions.JUnitReport.csproj",
+      "project": "src/MTP/Microsoft.Testing.Extensions.JUnitReport/Microsoft.Testing.Extensions.JUnitReport.csproj",
       "testProjects": [
         "test/UnitTests/Microsoft.Testing.Extensions.UnitTests/Microsoft.Testing.Extensions.UnitTests.csproj"
       ],
@@ -170,8 +188,9 @@
     },
     {
       "id": "logging",
+      "day": "tuesday",
       "displayName": "Microsoft.Testing.Extensions.Logging",
-      "project": "src/Platform/Microsoft.Testing.Extensions.Logging/Microsoft.Testing.Extensions.Logging.csproj",
+      "project": "src/MTP/Microsoft.Testing.Extensions.Logging/Microsoft.Testing.Extensions.Logging.csproj",
       "testProjects": [
         "test/UnitTests/Microsoft.Testing.Extensions.UnitTests/Microsoft.Testing.Extensions.UnitTests.csproj"
       ],
@@ -181,8 +200,9 @@
     },
     {
       "id": "extension-msbuild",
+      "day": "friday",
       "displayName": "Microsoft.Testing.Extensions.MSBuild",
-      "project": "src/Platform/Microsoft.Testing.Extensions.MSBuild/Microsoft.Testing.Extensions.MSBuild.csproj",
+      "project": "src/MTP/Microsoft.Testing.Extensions.MSBuild/Microsoft.Testing.Extensions.MSBuild.csproj",
       "testProjects": [
         "test/UnitTests/Microsoft.Testing.Platform.MSBuild.UnitTests/Microsoft.Testing.Platform.MSBuild.UnitTests.csproj"
       ],
@@ -192,8 +212,9 @@
     },
     {
       "id": "open-telemetry",
+      "day": "tuesday",
       "displayName": "Microsoft.Testing.Extensions.OpenTelemetry",
-      "project": "src/Platform/Microsoft.Testing.Extensions.OpenTelemetry/Microsoft.Testing.Extensions.OpenTelemetry.csproj",
+      "project": "src/MTP/Microsoft.Testing.Extensions.OpenTelemetry/Microsoft.Testing.Extensions.OpenTelemetry.csproj",
       "testProjects": [
         "test/UnitTests/Microsoft.Testing.Extensions.UnitTests/Microsoft.Testing.Extensions.UnitTests.csproj"
       ],
@@ -203,8 +224,9 @@
     },
     {
       "id": "packaged-app",
+      "day": "wednesday",
       "displayName": "Microsoft.Testing.Extensions.PackagedApp",
-      "project": "src/Platform/Microsoft.Testing.Extensions.PackagedApp/Microsoft.Testing.Extensions.PackagedApp.csproj",
+      "project": "src/MTP/Microsoft.Testing.Extensions.PackagedApp/Microsoft.Testing.Extensions.PackagedApp.csproj",
       "testProjects": [
         "test/UnitTests/Microsoft.Testing.Extensions.UnitTests/Microsoft.Testing.Extensions.UnitTests.csproj"
       ],
@@ -214,8 +236,9 @@
     },
     {
       "id": "retry",
+      "day": "wednesday",
       "displayName": "Microsoft.Testing.Extensions.Retry",
-      "project": "src/Platform/Microsoft.Testing.Extensions.Retry/Microsoft.Testing.Extensions.Retry.csproj",
+      "project": "src/MTP/Microsoft.Testing.Extensions.Retry/Microsoft.Testing.Extensions.Retry.csproj",
       "testProjects": [
         "test/UnitTests/Microsoft.Testing.Extensions.UnitTests/Microsoft.Testing.Extensions.UnitTests.csproj"
       ],
@@ -225,8 +248,9 @@
     },
     {
       "id": "telemetry",
+      "day": "tuesday",
       "displayName": "Microsoft.Testing.Extensions.Telemetry",
-      "project": "src/Platform/Microsoft.Testing.Extensions.Telemetry/Microsoft.Testing.Extensions.Telemetry.csproj",
+      "project": "src/MTP/Microsoft.Testing.Extensions.Telemetry/Microsoft.Testing.Extensions.Telemetry.csproj",
       "testProjects": [
         "test/UnitTests/Microsoft.Testing.Extensions.UnitTests/Microsoft.Testing.Extensions.UnitTests.csproj"
       ],
@@ -236,8 +260,9 @@
     },
     {
       "id": "trx-report",
+      "day": "thursday",
       "displayName": "Microsoft.Testing.Extensions.TrxReport",
-      "project": "src/Platform/Microsoft.Testing.Extensions.TrxReport/Microsoft.Testing.Extensions.TrxReport.csproj",
+      "project": "src/MTP/Microsoft.Testing.Extensions.TrxReport/Microsoft.Testing.Extensions.TrxReport.csproj",
       "testProjects": [
         "test/UnitTests/Microsoft.Testing.Extensions.UnitTests/Microsoft.Testing.Extensions.UnitTests.csproj"
       ],
@@ -247,8 +272,9 @@
     },
     {
       "id": "trx-report-abstractions",
+      "day": "thursday",
       "displayName": "Microsoft.Testing.Extensions.TrxReport.Abstractions",
-      "project": "src/Platform/Microsoft.Testing.Extensions.TrxReport.Abstractions/Microsoft.Testing.Extensions.TrxReport.Abstractions.csproj",
+      "project": "src/MTP/Microsoft.Testing.Extensions.TrxReport.Abstractions/Microsoft.Testing.Extensions.TrxReport.Abstractions.csproj",
       "testProjects": [
         "test/UnitTests/Microsoft.Testing.Extensions.UnitTests/Microsoft.Testing.Extensions.UnitTests.csproj"
       ],
@@ -258,8 +284,9 @@
     },
     {
       "id": "video-recorder",
+      "day": "wednesday",
       "displayName": "Microsoft.Testing.Extensions.VideoRecorder",
-      "project": "src/Platform/Microsoft.Testing.Extensions.VideoRecorder/Microsoft.Testing.Extensions.VideoRecorder.csproj",
+      "project": "src/MTP/Microsoft.Testing.Extensions.VideoRecorder/Microsoft.Testing.Extensions.VideoRecorder.csproj",
       "testProjects": [
         "test/UnitTests/Microsoft.Testing.Extensions.UnitTests/Microsoft.Testing.Extensions.UnitTests.csproj"
       ],
@@ -269,8 +296,9 @@
     },
     {
       "id": "vstest-bridge",
+      "day": "friday",
       "displayName": "Microsoft.Testing.Extensions.VSTestBridge",
-      "project": "src/Platform/Microsoft.Testing.Extensions.VSTestBridge/Microsoft.Testing.Extensions.VSTestBridge.csproj",
+      "project": "src/MTP/Microsoft.Testing.Extensions.VSTestBridge/Microsoft.Testing.Extensions.VSTestBridge.csproj",
       "testProjects": [
         "test/UnitTests/Microsoft.Testing.Extensions.VSTestBridge.UnitTests/Microsoft.Testing.Extensions.VSTestBridge.UnitTests.csproj"
       ],
@@ -280,8 +308,9 @@
     },
     {
       "id": "platform-msbuild",
+      "day": "friday",
       "displayName": "Microsoft.Testing.Platform.MSBuild",
-      "project": "src/Platform/Microsoft.Testing.Platform.MSBuild/Microsoft.Testing.Platform.MSBuild.csproj",
+      "project": "src/MTP/Microsoft.Testing.Platform.MSBuild/Microsoft.Testing.Platform.MSBuild.csproj",
       "testProjects": [
         "test/UnitTests/Microsoft.Testing.Platform.MSBuild.UnitTests/Microsoft.Testing.Platform.MSBuild.UnitTests.csproj"
       ],
@@ -291,8 +320,9 @@
     },
     {
       "id": "platform-ai",
+      "day": "tuesday",
       "displayName": "Microsoft.Testing.Platform.AI",
-      "project": "src/Platform/Microsoft.Testing.Platform.AI/Microsoft.Testing.Platform.AI.csproj",
+      "project": "src/MTP/Microsoft.Testing.Platform.AI/Microsoft.Testing.Platform.AI.csproj",
       "testProjects": [
         "test/UnitTests/Microsoft.Testing.Platform.UnitTests/Microsoft.Testing.Platform.UnitTests.csproj"
       ],
@@ -302,21 +332,25 @@
     },
     {
       "id": "platform-core",
+      "day": "monday",
       "displayName": "Microsoft.Testing.Platform",
-      "project": "src/Platform/Microsoft.Testing.Platform/Microsoft.Testing.Platform.csproj",
+      "project": "src/MTP/Microsoft.Testing.Platform/Microsoft.Testing.Platform.csproj",
       "testProjects": [
         "test/UnitTests/Microsoft.Testing.Platform.UnitTests/Microsoft.Testing.Platform.UnitTests.csproj",
         "test/UnitTests/MSTest.SelfRealExamples.UnitTests/MSTest.SelfRealExamples.UnitTests.csproj"
       ],
-      "targetFramework": "net9.0",
+      "targetFramework": "net10.0",
+      "coverageAnalysis": "perTestInIsolation",
+      "shardCount": 8,
       "timeoutMinutes": 360,
       "enabled": true,
       "legacyReport": false
     },
     {
       "id": "adapter-hosting",
+      "day": "friday",
       "displayName": "MSTest.Extensions.Hosting",
-      "project": "src/Adapter/MSTest.Extensions.Hosting/MSTest.Extensions.Hosting.csproj",
+      "project": "src/MSTest/MSTest.Extensions.Hosting/MSTest.Extensions.Hosting.csproj",
       "testProjects": [
         "test/UnitTests/MSTestAdapter.UnitTests/MSTestAdapter.UnitTests.csproj"
       ],
@@ -326,10 +360,12 @@
     },
     {
       "id": "mstest-adapter",
+      "day": "friday",
       "displayName": "MSTest.TestAdapter",
-      "project": "src/Adapter/MSTest.TestAdapter/MSTest.TestAdapter.csproj",
+      "project": "src/MSTest/MSTest.TestAdapter/MSTest.TestAdapter.csproj",
       "testProjects": [
-        "test/UnitTests/MSTestAdapter.UnitTests/MSTestAdapter.UnitTests.csproj"
+        "test/UnitTests/MSTestAdapter.UnitTests/MSTestAdapter.UnitTests.csproj",
+        "test/UnitTests/MSTestAdapter.PlatformServices.UnitTests/MSTestAdapter.PlatformServices.UnitTests.csproj"
       ],
       "timeoutMinutes": 360,
       "enabled": true,
@@ -337,8 +373,9 @@
     },
     {
       "id": "analyzer-code-fixes",
+      "day": "saturday",
       "displayName": "MSTest.Analyzers.CodeFixes",
-      "project": "src/Analyzers/MSTest.Analyzers.CodeFixes/MSTest.Analyzers.CodeFixes.csproj",
+      "project": "src/MSTest/MSTest.Analyzers.CodeFixes/MSTest.Analyzers.CodeFixes.csproj",
       "testProjects": [
         "test/UnitTests/MSTest.Analyzers.UnitTests/MSTest.Analyzers.UnitTests.csproj"
       ],
@@ -348,8 +385,9 @@
     },
     {
       "id": "mstest-source-generation",
+      "day": "saturday",
       "displayName": "MSTest.SourceGeneration",
-      "project": "src/Analyzers/MSTest.SourceGeneration/MSTest.SourceGeneration.csproj",
+      "project": "src/MSTest/MSTest.SourceGeneration/MSTest.SourceGeneration.csproj",
       "testProjects": [
         "test/UnitTests/MSTest.SourceGeneration.UnitTests/MSTest.SourceGeneration.UnitTests.csproj"
       ],
@@ -359,8 +397,9 @@
     },
     {
       "id": "mstest-analyzers",
+      "day": "saturday",
       "displayName": "MSTest.Analyzers",
-      "project": "src/Analyzers/MSTest.Analyzers/MSTest.Analyzers.csproj",
+      "project": "src/MSTest/MSTest.Analyzers/MSTest.Analyzers.csproj",
       "testProjects": [
         "test/UnitTests/MSTest.Analyzers.UnitTests/MSTest.Analyzers.UnitTests.csproj"
       ],
@@ -370,19 +409,9 @@
     },
     {
       "id": "test-framework",
+      "day": "saturday",
       "displayName": "MSTest.TestFramework",
-      "project": "src/TestFramework/TestFramework/TestFramework.csproj",
-      "testProjects": [
-        "test/UnitTests/TestFramework.UnitTests/TestFramework.UnitTests.csproj"
-      ],
-      "timeoutMinutes": 360,
-      "enabled": true,
-      "legacyReport": false
-    },
-    {
-      "id": "test-framework-extensions",
-      "displayName": "MSTest.TestFramework.Extensions",
-      "project": "src/TestFramework/TestFramework.Extensions/TestFramework.Extensions.csproj",
+      "project": "src/MSTest/TestFramework/TestFramework.csproj",
       "testProjects": [
         "test/UnitTests/TestFramework.UnitTests/TestFramework.UnitTests.csproj"
       ],
@@ -392,14 +421,79 @@
     },
     {
       "id": "adapter-platform-services",
+      "day": "friday",
       "displayName": "MSTestAdapter.PlatformServices",
-      "project": "src/Adapter/MSTestAdapter.PlatformServices/MSTestAdapter.PlatformServices.csproj",
+      "project": "src/MSTest/MSTestAdapter.PlatformServices/MSTestAdapter.PlatformServices.csproj",
       "testProjects": [
         "test/UnitTests/MSTestAdapter.PlatformServices.UnitTests/MSTestAdapter.PlatformServices.UnitTests.csproj"
       ],
+      "shardCount": 4,
       "timeoutMinutes": 360,
       "enabled": true,
       "legacyReport": false
+    },
+    {
+      "id": "test-framework-source-generation",
+      "day": "saturday",
+      "displayName": "MSTest.TestFramework.SourceGeneration",
+      "project": "src/MSTest/TestFramework.SourceGeneration/TestFramework.SourceGeneration.csproj",
+      "testProjects": [
+        "test/UnitTests/TestFramework.UnitTests/TestFramework.UnitTests.csproj"
+      ],
+      "timeoutMinutes": 120,
+      "enabled": true
+    },
+    {
+      "id": "global-configs-generator",
+      "day": "saturday",
+      "displayName": "MSTest.GlobalConfigsGenerator",
+      "project": "src/MSTest/MSTest.GlobalConfigsGenerator/MSTest.GlobalConfigsGenerator.csproj",
+      "testProjects": [
+        "test/UnitTests/MSTest.Analyzers.UnitTests/MSTest.Analyzers.UnitTests.csproj"
+      ],
+      "timeoutMinutes": 180,
+      "enabled": true
+    },
+    {
+      "id": "mstest-winui",
+      "day": "sunday",
+      "displayName": "MSTest.WinUI",
+      "project": "src/MSTest/MSTest.WinUI/MSTest.WinUI.csproj",
+      "testProjects": [
+        "test/UnitTests/TestFramework.UnitTests/TestFramework.UnitTests.csproj"
+      ],
+      "runsOn": "windows-latest",
+      "targetFramework": "net10.0-windows10.0.18362.0",
+      "timeoutMinutes": 180,
+      "enabled": true
+    },
+    {
+      "id": "mstest-uwp",
+      "day": "sunday",
+      "displayName": "MSTest.Uwp",
+      "project": "src/MSTest/MSTest.Uwp/MSTest.Uwp.csproj",
+      "testProjects": [
+        "test/UnitTests/TestFramework.UnitTests/TestFramework.UnitTests.csproj"
+      ],
+      "runsOn": "windows-latest",
+      "targetFramework": "net10.0-windows10.0.18362.0",
+      "injectTestReference": true,
+      "timeoutMinutes": 120,
+      "enabled": true
+    },
+    {
+      "id": "windows-ui-automation",
+      "day": "sunday",
+      "displayName": "MSTest.Windows.UIAutomation",
+      "project": "src/MSTest/TestFramework.Windows.UIAutomation/TestFramework.Windows.UIAutomation.csproj",
+      "testProjects": [
+        "test/UnitTests/TestFramework.UnitTests/TestFramework.UnitTests.csproj"
+      ],
+      "runsOn": "windows-latest",
+      "targetFramework": "net10.0-windows10.0.18362.0",
+      "injectTestReference": true,
+      "timeoutMinutes": 120,
+      "enabled": true
     }
   ]
 }

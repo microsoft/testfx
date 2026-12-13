@@ -7,6 +7,8 @@ using Microsoft.Testing.Platform.Builder;
 using Microsoft.Testing.Platform.Capabilities.TestFramework;
 using Microsoft.Testing.Platform.CommandLine;
 using Microsoft.Testing.Platform.Configurations;
+using Microsoft.Testing.Platform.Extensions;
+using Microsoft.Testing.Platform.Extensions.InvocationLifetime;
 using Microsoft.Testing.Platform.Extensions.TestFramework;
 using Microsoft.Testing.Platform.Extensions.TestHostControllers;
 using Microsoft.Testing.Platform.Helpers;
@@ -28,6 +30,39 @@ namespace Microsoft.Testing.Platform.UnitTests;
 [UnsupportedOSPlatform("browser")]
 public sealed class TestHostBuilderTests
 {
+    [TestMethod]
+    [DoNotParallelize]
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
+    public async Task BuildAsync_WhenTimeoutArgumentIsInvalid_ReturnsInvalidCommandLineExitCode()
+    {
+        string[] args = ["--timeout", "5", "--no-banner"];
+        CommandLineParseResult parseResult = CommandLineParser.Parse(args, new SystemEnvironment());
+        TestApplicationBuilder builder = new(
+            new ApplicationLoggingState(LogLevel.None, parseResult),
+            DateTimeOffset.UtcNow,
+            new TestApplicationOptions(),
+            Mock.Of<IUnhandledExceptionsHandler>(),
+            args);
+        builder.RegisterTestFramework(
+            _ => new TestFrameworkCapabilities(),
+            (_, _) => Mock.Of<ITestFramework>());
+
+        // The real host writes to the console; on Azure Pipelines it would surface the expected
+        // invalid-option message as a pipeline error annotation, so opt out of log issues here.
+        string? originalAzdoOutput = Environment.GetEnvironmentVariable("TESTINGPLATFORM_AZDO_OUTPUT");
+        try
+        {
+            Environment.SetEnvironmentVariable("TESTINGPLATFORM_AZDO_OUTPUT", "off");
+            using ITestApplication application = await builder.BuildAsync();
+
+            Assert.AreEqual((int)ExitCode.InvalidCommandLine, await application.RunAsync());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("TESTINGPLATFORM_AZDO_OUTPUT", originalAzdoOutput);
+        }
+    }
+
     [TestMethod]
     public async Task ControllerPreLaunch_StartsLifetimeHandlersBeforePublishingEnvironment()
     {
@@ -213,7 +248,7 @@ public sealed class TestHostBuilderTests
         builder.RegisterTestFramework(
             _ => new TestFrameworkCapabilities(),
             (_, _) => Mock.Of<ITestFramework>());
-        var orchestratorManager = (PublicApi.TestHostOrchestratorManager)builder.TestHostOrchestrator;
+        var orchestratorManager = (PublicApi.TestHostOrchestratorManager)((ITestApplicationBuilder)builder).TestHostOrchestrator;
         for (int i = 0; i < orchestratorCount; i++)
         {
             int orchestratorIndex = i;
@@ -227,9 +262,186 @@ public sealed class TestHostBuilderTests
                 });
         }
 
-        ((PublicApi.ITestHostExecutionOrchestratorMiddlewareManager)orchestratorManager)
-            .AddTestHostExecutionOrchestratorMiddleware(
-                _ =>
+        orchestratorManager.AddTestHostExecutionOrchestratorMiddleware(
+            _ =>
+            {
+                Mock<BackCompat.ITestHostExecutionOrchestratorMiddleware> middleware = new();
+                middleware.SetupGet(x => x.Uid).Returns("middleware");
+                middleware.Setup(x => x.IsEnabledAsync()).ReturnsAsync(true);
+                return middleware.Object;
+            });
+
+        InvalidOperationException exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => builder.BuildAsync());
+
+        if (orchestratorCount == 0)
+        {
+            Assert.Contains("Found 0 orchestrator(s) instead.", exception.Message, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Contains("orchestrator-0", exception.Message, StringComparison.Ordinal);
+            Assert.Contains("orchestrator-1", exception.Message, StringComparison.Ordinal);
+            Assert.Contains(nameof(BackCompat.IComposableTestHostExecutionOrchestrator), exception.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [TestMethod]
+    public async Task BuilderRegistrationWithMultipleLegacyOrchestrators_RejectsBeforeBuildingLifetimes()
+    {
+        var builder = new TestApplicationBuilder(
+            new ApplicationLoggingState(LogLevel.None, new CommandLineParseResult(null, [], [])),
+            DateTimeOffset.UtcNow,
+            new TestApplicationOptions(),
+            Mock.Of<IUnhandledExceptionsHandler>(),
+            ["--no-banner"]);
+        builder.RegisterTestFramework(
+            _ => new TestFrameworkCapabilities(),
+            (_, _) => Mock.Of<ITestFramework>());
+        var orchestratorManager = (PublicApi.TestHostOrchestratorManager)((ITestApplicationBuilder)builder).TestHostOrchestrator;
+        orchestratorManager.AddTestHostOrchestrator(_ => CreateEnabledOrchestrator("first-legacy"));
+        orchestratorManager.AddTestHostOrchestrator(_ => CreateEnabledOrchestrator("second-legacy"));
+
+        bool lifetimeFactoryInvoked = false;
+        orchestratorManager.AddTestHostOrchestratorApplicationLifetime(_ =>
+        {
+            lifetimeFactoryInvoked = true;
+            return Mock.Of<BackCompat.ITestHostOrchestratorApplicationLifetime>();
+        });
+
+        InvalidOperationException exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => builder.BuildAsync());
+
+        Assert.Contains("first-legacy", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("second-legacy", exception.Message, StringComparison.Ordinal);
+        Assert.IsFalse(lifetimeFactoryInvoked);
+    }
+
+    private static BackCompat.ITestHostExecutionOrchestrator CreateEnabledOrchestrator(string uid)
+    {
+        Mock<BackCompat.ITestHostExecutionOrchestrator> orchestrator = new();
+        orchestrator.SetupGet(x => x.Uid).Returns(uid);
+        orchestrator.Setup(x => x.IsEnabledAsync()).ReturnsAsync(true);
+        return orchestrator.Object;
+    }
+
+    [TestMethod]
+    public async Task Discovery_WithTwoLegacyOrchestrators_DoesNotBuildAnOrchestratorHost()
+    {
+        var builder = new TestApplicationBuilder(
+            new ApplicationLoggingState(LogLevel.None, new CommandLineParseResult(null, [new CommandLineParseOption("list-tests", [])], [])),
+            DateTimeOffset.UtcNow,
+            new TestApplicationOptions(),
+            Mock.Of<IUnhandledExceptionsHandler>(),
+            ["--list-tests"]);
+        builder.RegisterTestFramework(_ => new TestFrameworkCapabilities(), (_, _) => Mock.Of<ITestFramework>());
+        PublicApi.ITestHostOrchestratorManager manager = ((ITestApplicationBuilder)builder).TestHostOrchestrator;
+        int factoriesInvoked = 0;
+        manager.AddTestHostOrchestrator(_ => CreateEnabledOrchestrator($"one-{++factoriesInvoked}"));
+        manager.AddTestHostOrchestrator(_ => CreateEnabledOrchestrator($"two-{++factoriesInvoked}"));
+
+        using ITestApplication application = await builder.BuildAsync();
+        Assert.AreEqual(0, factoriesInvoked);
+    }
+
+#pragma warning disable TPEXP // Invocation lifetime handlers are experimental.
+    // The invocation-lifetime tests below depend on process-wide TESTINGPLATFORM_INVOCATIONLIFETIME_* variables.
+    // Every test that builds a test host clears them, and most of those tests do not take the environment lock,
+    // so these tests must not run concurrently with any other test.
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(3)]
+    [DoNotParallelize]
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
+    public async Task BuilderFilteringFailure_DisposesEveryHandlerOnceAndPreservesOriginalException(int failingIndex)
+    {
+        const string ownerVariable = EnvironmentVariableConstants.TESTINGPLATFORM_INVOCATIONLIFETIME_OWNER;
+        const string coordinatedVariable = EnvironmentVariableConstants.TESTINGPLATFORM_INVOCATIONLIFETIME_COORDINATED;
+        string? originalOwner = Environment.GetEnvironmentVariable(ownerVariable);
+        string? originalCoordinated = Environment.GetEnvironmentVariable(coordinatedVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(ownerVariable, null);
+            Environment.SetEnvironmentVariable(coordinatedVariable, """["handler-1","handler-3"]""");
+            var builder = new TestApplicationBuilder(
+                new ApplicationLoggingState(LogLevel.None, new CommandLineParseResult(null, [], [])),
+                DateTimeOffset.UtcNow,
+                new TestApplicationOptions(),
+                Mock.Of<IUnhandledExceptionsHandler>(),
+                ["--no-banner"]);
+            builder.RegisterTestFramework(_ => new TestFrameworkCapabilities(), (_, _) => Mock.Of<ITestFramework>());
+            InvalidOperationException expected = new("Suppressed handler disposal failed.");
+            List<Mock<IInvocationLifetimeHandler>> handlers = [];
+            List<Mock<IDisposable>> disposals = [];
+            for (int i = 0; i < 5; i++)
+            {
+                Mock<IInvocationLifetimeHandler> handler = new();
+                handler.SetupGet(h => h.Uid).Returns($"handler-{i}");
+                handler.Setup(h => h.IsEnabledAsync()).ReturnsAsync(true);
+                Mock<IDisposable> disposal = handler.As<IDisposable>();
+                if (i == failingIndex)
+                {
+                    disposal.Setup(d => d.Dispose()).Throws(expected);
+                }
+                else if (i == 4)
+                {
+                    disposal.Setup(d => d.Dispose()).Throws(new IOException("Subsequent disposal failed."));
+                }
+
+                handlers.Add(handler);
+                disposals.Add(disposal);
+                builder.InvocationLifetime.AddInvocationLifetimeHandler(_ => handler.Object);
+            }
+
+            InvalidOperationException exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => builder.BuildAsync());
+            Assert.AreSame(expected, exception);
+            foreach (Mock<IDisposable> disposal in disposals)
+            {
+                disposal.Verify(d => d.Dispose(), Times.Once);
+            }
+
+            foreach (Mock<IInvocationLifetimeHandler> handler in handlers)
+            {
+                handler.Verify(h => h.OnInvocationStartingAsync(It.IsAny<InvocationStartingContext>(), It.IsAny<CancellationToken>()), Times.Never);
+                handler.Verify(h => h.OnInvocationCompletedAsync(It.IsAny<InvocationCompletedContext>(), It.IsAny<CancellationToken>()), Times.Never);
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(ownerVariable, originalOwner);
+            Environment.SetEnvironmentVariable(coordinatedVariable, originalCoordinated);
+        }
+    }
+
+    [TestMethod]
+    [DoNotParallelize]
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
+    public async Task BuilderHostConstructionFailure_DisposesInvocationLifetimeHandlersWithoutCompletion()
+    {
+        const string ownerVariable = EnvironmentVariableConstants.TESTINGPLATFORM_INVOCATIONLIFETIME_OWNER;
+        SystemEnvironment environment = new();
+        string? originalOwnerValue = environment.GetEnvironmentVariable(ownerVariable);
+        environment.SetEnvironmentVariable(ownerVariable, null);
+
+        try
+        {
+            var builder = new TestApplicationBuilder(
+                new ApplicationLoggingState(LogLevel.None, new CommandLineParseResult(null, [], [])),
+                DateTimeOffset.UtcNow,
+                new TestApplicationOptions(),
+                Mock.Of<IUnhandledExceptionsHandler>(),
+                ["--no-banner"]);
+            builder.RegisterTestFramework(
+                _ => new TestFrameworkCapabilities(),
+                (_, _) => Mock.Of<ITestFramework>());
+            Mock<IInvocationLifetimeHandler> handler = new();
+            handler.SetupGet(h => h.Uid).Returns("invocation");
+            handler.Setup(h => h.IsEnabledAsync()).ReturnsAsync(true);
+            Mock<IDisposable> disposable = handler.As<IDisposable>();
+            disposable.Setup(d => d.Dispose()).Throws(new ObjectDisposedException("invocation"));
+            builder.InvocationLifetime.AddInvocationLifetimeHandler(_ => handler.Object);
+            ((PublicApi.TestHostOrchestratorManager)((ITestApplicationBuilder)builder).TestHostOrchestrator)
+                .AddTestHostExecutionOrchestratorMiddleware(_ =>
                 {
                     Mock<BackCompat.ITestHostExecutionOrchestratorMiddleware> middleware = new();
                     middleware.SetupGet(x => x.Uid).Returns("middleware");
@@ -237,19 +449,82 @@ public sealed class TestHostBuilderTests
                     return middleware.Object;
                 });
 
-        InvalidOperationException exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
-            () => builder.BuildAsync());
+            InvalidOperationException exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+                () => builder.BuildAsync());
 
-        Assert.Contains($"Found {orchestratorCount} orchestrator(s) instead.", exception.Message, StringComparison.Ordinal);
+            Assert.Contains("Found 0 orchestrator(s) instead.", exception.Message, StringComparison.Ordinal);
+            disposable.Verify(d => d.Dispose(), Times.Once);
+            handler.Verify(
+                h => h.OnInvocationCompletedAsync(It.IsAny<InvocationCompletedContext>(), It.IsAny<CancellationToken>()),
+                Times.Never);
+        }
+        finally
+        {
+            environment.SetEnvironmentVariable(ownerVariable, originalOwnerValue);
+        }
     }
+
+    [TestMethod]
+    [DoNotParallelize]
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
+    public async Task BuilderHostConstructionFailure_PropagatesFatalHandlerDisposalException()
+    {
+        const string ownerVariable = EnvironmentVariableConstants.TESTINGPLATFORM_INVOCATIONLIFETIME_OWNER;
+        SystemEnvironment environment = new();
+        string? originalOwnerValue = environment.GetEnvironmentVariable(ownerVariable);
+        environment.SetEnvironmentVariable(ownerVariable, null);
+
+        try
+        {
+            var builder = new TestApplicationBuilder(
+                new ApplicationLoggingState(LogLevel.None, new CommandLineParseResult(null, [], [])),
+                DateTimeOffset.UtcNow,
+                new TestApplicationOptions(),
+                Mock.Of<IUnhandledExceptionsHandler>(),
+                ["--no-banner"]);
+            builder.RegisterTestFramework(
+                _ => new TestFrameworkCapabilities(),
+                (_, _) => Mock.Of<ITestFramework>());
+            Mock<IInvocationLifetimeHandler> handler = new();
+            handler.SetupGet(h => h.Uid).Returns("invocation");
+            handler.Setup(h => h.IsEnabledAsync()).ReturnsAsync(true);
+            Mock<IDisposable> disposable = handler.As<IDisposable>();
+            disposable.Setup(d => d.Dispose()).Throws(new OutOfMemoryException("Fatal disposal failure."));
+            builder.InvocationLifetime.AddInvocationLifetimeHandler(_ => handler.Object);
+            ((PublicApi.TestHostOrchestratorManager)((ITestApplicationBuilder)builder).TestHostOrchestrator)
+                .AddTestHostExecutionOrchestratorMiddleware(_ =>
+                {
+                    Mock<BackCompat.ITestHostExecutionOrchestratorMiddleware> middleware = new();
+                    middleware.SetupGet(x => x.Uid).Returns("middleware");
+                    middleware.Setup(x => x.IsEnabledAsync()).ReturnsAsync(true);
+                    return middleware.Object;
+                });
+
+            OutOfMemoryException exception = await Assert.ThrowsExactlyAsync<OutOfMemoryException>(
+                () => builder.BuildAsync());
+
+            Assert.AreEqual("Fatal disposal failure.", exception.Message);
+            disposable.Verify(d => d.Dispose(), Times.Once);
+            handler.Verify(
+                h => h.OnInvocationCompletedAsync(It.IsAny<InvocationCompletedContext>(), It.IsAny<CancellationToken>()),
+                Times.Never);
+        }
+        finally
+        {
+            environment.SetEnvironmentVariable(ownerVariable, originalOwnerValue);
+        }
+    }
+#pragma warning restore TPEXP
 
     private static TestHostControllerInfo CreateTestHostControllerInfo(int? testHostControllerPid)
         => new(new CommandLineParseResult(
             null,
             testHostControllerPid.HasValue
-                ? [new CommandLineParseOption(
+                ? [
+                    new CommandLineParseOption(
                     PlatformCommandLineProvider.TestHostControllerPIDOptionKey,
-                    [testHostControllerPid.Value.ToString(CultureInfo.InvariantCulture)])]
+                    [testHostControllerPid.Value.ToString(CultureInfo.InvariantCulture)]),
+                ]
                 : [],
             []));
 

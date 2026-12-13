@@ -1,33 +1,29 @@
 {
   "tools": {
-    "dotnet": "12.0.100-alpha.1.26509.101",
+    "dotnet": "12.0.100-alpha.1.26571.102",
     "runtimes": {
       "dotnet": [
-        "8.0.32",
-        "9.0.21",
-        "10.0.13",
-        "11.0.0-rc.2.26504.105"
+        "10.0.15",
+        "11.0.0"
       ],
       "dotnet/x86": [
-        "9.0.21",
-        "10.0.13",
-        "11.0.0-rc.2.26504.105"
+        "10.0.15",
+        "11.0.0"
       ],
       "aspnetcore": [
-        "9.0.21",
-        "10.0.13",
-        "11.0.0-rc.2.26504.105"
+        "10.0.15",
+        "11.0.0"
       ]
     },
     "vs": {
-      "version": "17.14.10",
+      "version": "18.12",
       "components": [
         "Microsoft.VisualStudio.Workload.Universal"
       ]
     }
   },
   "sdk": {
-    "version": "12.0.100-alpha.1.26509.101",
+    "version": "12.0.100-alpha.1.26571.102",
     "paths": [
       ".dotnet",
       "$host$"
@@ -39,15 +35,27 @@
   "test": {
     "runner": "Microsoft.Testing.Platform",
     "affectedTests": {
+      "maximumMappingSizeMiB": 512,
       "changes": {
         "ignore": [
           ".github/**",
           "docs/**",
-          "**/*.md"
+          "**/*.md",
+          "**/*.xlf",
+          "samples/public/**",
+          "eng/Version.Details.xml",
+          "eng/cgmanifest.json",
+          "eng/collect-cts-comparison.ps1",
+          "eng/pipelines/steps/test-cts-comparison.yml",
+          "eng/common/core-templates/job/onelocbuild.yml",
+          "**/InternalAPI.Shipped.txt",
+          "**/InternalAPI.Unshipped.txt",
+          "**/PublicAPI.Shipped.txt",
+          "**/PublicAPI.Unshipped.txt"
         ],
         "forceAllTests": [
           "global.json",
-          "Directory.Build.*",
+          "**/Directory.Build.*",
           "Directory.Packages.props",
           "NuGet.config",
           "TestFx.slnx",
@@ -56,9 +64,23 @@
           "Test.cmd",
           "build.sh",
           "test.sh",
-          "eng/**",
-          "src/**/Directory.Build.*",
-          "test/**/Directory.Build.*"
+          "eng/**/*.props",
+          "eng/**/*.targets",
+          "eng/build.ps1",
+          "eng/configure-toolset.*",
+          "eng/restore-toolset.*",
+          "eng/CodeCoverage.config.template",
+          "eng/stylecop.json",
+          "eng/collect-affected-test-maps.ps1",
+          "eng/collection-*",
+          "eng/seed-affected-tests-cache.ps1",
+          "eng/pipelines/steps/test-affected-tests.yml",
+          "src/MSTest/TestFramework/PublicAPI/PublicAPI.Shipped.txt",
+          "src/MSTest/TestFramework/PublicAPI/PublicAPI.Unshipped.txt",
+          "src/MSTest/TestFramework/PublicAPI/net/PublicAPI.Shipped.txt",
+          "src/MSTest/TestFramework/PublicAPI/net/PublicAPI.Unshipped.txt",
+          "src/MSTest/TestFramework/PublicAPI/net10.0/PublicAPI.Shipped.txt",
+          "src/MSTest/TestFramework/PublicAPI/net10.0/PublicAPI.Unshipped.txt"
         ]
       },
       "storage": {
@@ -70,7 +92,7 @@
     }
   },
   "msbuild-sdks": {
-    "Microsoft.DotNet.Arcade.Sdk": "12.0.0-beta.26530.2",
+    "Microsoft.DotNet.Arcade.Sdk": "12.0.0-beta.26610.2",
     "MSBuild.Sdk.Extras": "3.0.44"
   }
 }

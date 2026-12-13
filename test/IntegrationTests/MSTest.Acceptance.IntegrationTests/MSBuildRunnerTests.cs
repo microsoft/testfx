@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Text.Json;
+
 using Microsoft.Testing.Platform.Acceptance.IntegrationTests;
 using Microsoft.Testing.Platform.Acceptance.IntegrationTests.Helpers;
 
@@ -12,6 +14,39 @@ namespace MSTest.Acceptance.IntegrationTests;
 public class MSBuildRunnerTests : AcceptanceTestBase<NopAssetFixture>
 {
     private const string AssetName = "MSTestProject";
+
+    [TestMethod]
+    [DataRow("true", "true", "true")]
+    [DataRow("false", "", "false")]
+    [DataRow("", "", "false")]
+    public async Task MultiTargeting_RespectsMSTestRunnerOptIn(string runner, string expectedOuter, string expectedInner)
+    {
+        string runnerProperty = runner.Length == 0 ? string.Empty : $"<EnableMSTestRunner>{runner}</EnableMSTestRunner>";
+        using TestAsset asset = await TestAsset.GenerateAssetAsync(
+            AssetName,
+            CurrentMSTestSourceCode
+                .PatchCodeWithReplace("$TargetFramework$", "<TargetFrameworks>net11.0;net10.0</TargetFrameworks>")
+                .PatchCodeWithReplace("$MicrosoftNETTestSdkVersion$", MicrosoftNETTestSdkVersion)
+                .PatchCodeWithReplace("$MSTestVersion$", MSTestVersion)
+                .PatchCodeWithReplace("$EnableMSTestRunner$", runnerProperty)
+                .PatchCodeWithReplace("$OutputType$", "<OutputType>Exe</OutputType>")
+                .PatchCodeWithReplace("$Extra$", string.Empty));
+
+        await DotnetCli.RunAsync($"restore \"{asset.TargetAssetPath}\"", cancellationToken: TestContext.CancellationToken);
+
+        await AssertApplicationPropertyAsync(string.Empty, expectedOuter);
+        await AssertApplicationPropertyAsync(" -p:TargetFramework=net11.0", expectedInner);
+
+        async Task AssertApplicationPropertyAsync(string framework, string expected)
+        {
+            DotnetMuxerResult result = await DotnetCli.RunAsync(
+                $"msbuild \"{asset.TargetAssetPath}\" -getProperty:IsTestingPlatformApplication,TargetFramework{framework}",
+                environmentVariables: new() { ["DOTNET_CLI_CONTEXT_VERBOSE"] = "false" },
+                cancellationToken: TestContext.CancellationToken);
+            using var evaluation = JsonDocument.Parse(result.StandardOutput);
+            Assert.AreEqual(expected, evaluation.RootElement.GetProperty("Properties").GetProperty("IsTestingPlatformApplication").GetString());
+        }
+    }
 
     [TestMethod]
     [DynamicData(nameof(GetBuildMatrixSingleAndMultiTfmBuildConfiguration))]

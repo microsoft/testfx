@@ -16,11 +16,11 @@ tests to understand the changed behavior before commenting.
 ## Review process
 
 1. Identify the product area from the changed paths:
-   - `src/Platform` and related tests: Microsoft.Testing.Platform and extensions.
-   - `src/TestFramework`: the public MSTest framework API.
-   - `src/Adapter`: MSTest adapters and platform services.
-   - `src/Analyzers`: Roslyn analyzers and code fixes.
-   - `src/Package/MSTest.Sdk`, `eng`, and MSBuild files: build and packaging.
+   - `src/MTP` and related tests: Microsoft.Testing.Platform and extensions.
+   - `src/MSTest/TestFramework`: the public MSTest framework API.
+   - `src/MSTest/MSTest.TestAdapter` and `src/MSTest/MSTestAdapter.PlatformServices`: MSTest adapters and platform services.
+   - `src/MSTest/MSTest.Analyzers*`: Roslyn analyzers and code fixes.
+   - `src/MSTest/MSTest.Sdk`, `eng`, and MSBuild files: build and packaging.
 2. Trace each behavior change through its callers, tests, target frameworks,
    shipped packages, and linked source files. Apply the context checks below
    before treating a checklist match as a finding.
@@ -93,9 +93,12 @@ not automatic instructions to comment.
   anchor alone does not justify repeating an unresolved, still-applicable
   finding. Reopen a resolved or declined concern only with new evidence that
   addresses the earlier disposition.
-- Keep per-test grades and rubric-only improvements in the combined review
-  summary. A below-A grade is not a defect or an inline-publication threshold;
-  do not add assertions, churn, or unsupported modernizations just to raise it.
+- Apply [test quality follow-through](../testfx-test-quality/SKILL.md) to
+  test-quality feedback. Prefer inline test-method comments for supported
+  improvements and unresolved doubts, explicitly distinguishing an investigation
+  request from a verified defect. A below-A grade alone is not a defect:
+  explain a no-change disposition rather than inventing assertions or churn.
+  Preserve the context, authorization, anchoring and deduplication gates above.
 - For automatic specialist checks that are fully clean, prefer `noop` when the
   main review already covers that dimension. Explicit slash-command reviews may
   still publish an informational `COMMENT` review. The test-quality workflow

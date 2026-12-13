@@ -107,9 +107,10 @@ public sealed class TestApplicationBuilderTests
                 fixture.Events.Where(value => !value.StartsWith("dispose-", StringComparison.Ordinal)));
             Assert.AreEqual(606, fixture.StartedInformation!.PID);
             Assert.ThrowsExactly<InvalidOperationException>(() => fixture.StartedInformation.ExitCode);
+            Assert.ThrowsExactly<InvalidOperationException>(() => fixture.StartedInformation.HasReceivedTestHostCompletedMessage);
             Assert.AreEqual(606, fixture.ExitedInformation!.PID);
             Assert.AreEqual(0, fixture.ExitedInformation.ExitCode);
-            Assert.IsTrue(fixture.ExitedInformation.HasExitedGracefully);
+            Assert.IsTrue(fixture.ExitedInformation.HasReceivedTestHostCompletedMessage);
             Assert.AreEqual(0, fixture.CompletionExitCode);
             SessionFileArtifact artifact = Assert.ContainsSingle(fixture.CompletionArtifacts);
             Assert.AreEqual("child summary", artifact.DisplayName);
@@ -223,7 +224,7 @@ public sealed class TestApplicationBuilderTests
             await run.TimeoutAfterAsync(ControllerHostFixture.OperationLimit);
             Assert.AreEqual(nonauthoritative ? 0 : 7, await run);
             Assert.AreEqual(nonauthoritative ? 0 : 7, fixture.CompletionExitCode);
-            Assert.IsTrue(fixture.ExitedInformation!.HasExitedGracefully);
+            Assert.IsTrue(fixture.ExitedInformation!.HasReceivedTestHostCompletedMessage);
             if (nonauthoritative)
             {
                 Assert.IsEmpty(fixture.OutputMessages);
@@ -248,7 +249,7 @@ public sealed class TestApplicationBuilderTests
             Task<int> run = fixture.RunAsync();
             await run.TimeoutAfterAsync(ControllerHostFixture.OperationLimit);
             Assert.AreEqual(7, await run);
-            Assert.IsFalse(fixture.ExitedInformation!.HasExitedGracefully);
+            Assert.IsFalse(fixture.ExitedInformation!.HasReceivedTestHostCompletedMessage);
             Assert.AreEqual(7, fixture.CompletionExitCode);
             Assert.HasCount(1, fixture.OutputMessages);
         }
@@ -369,6 +370,17 @@ public sealed class TestApplicationBuilderTests
         testHostManager.AddDataConsumer(compositeExtensionFactory);
         InvalidOperationException invalidOperationException = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => testHostManager.BuildDataConsumersAsync(_serviceProvider, []));
         Assert.IsTrue(invalidOperationException.Message.Contains("duplicatedId") && invalidOperationException.Message.Contains(typeof(Consumer).ToString()));
+    }
+
+    [TestMethod]
+    [DataRow(typeof(ITestHostManager))]
+    [DataRow(typeof(TestHostManager))]
+    public void TestSessionLifetimeHandlerRegistration_UsesCorrectMethodName(Type managerType)
+    {
+        string[] methodNames = [.. managerType.GetMethods().Select(method => method.Name)];
+
+        Assert.DoesNotContain("AddTestSessionLifetimeHandle", methodNames);
+        Assert.HasCount(2, methodNames.Where(name => name == nameof(ITestHostManager.AddTestSessionLifetimeHandler)));
     }
 
     [TestMethod]
@@ -625,7 +637,7 @@ public sealed class TestApplicationBuilderTests
         Assert.AreEqual(1, exit);
         Assert.AreEqual(pidUnavailable ? 0 : 37, info.PID);
         Assert.AreEqual(1, info.ExitCode);
-        Assert.IsFalse(info.HasExitedGracefully);
+        Assert.IsFalse(info.HasReceivedTestHostCompletedMessage);
         Assert.AreEqual(telemetry ? "[]" : null, extensions);
         Assert.AreEqual(
             "The test host process did not connect to the controller's named pipe after '0' seconds. The test host process exited with code '17'.",
@@ -711,7 +723,7 @@ public sealed class TestApplicationBuilderTests
 
         Assert.AreEqual((int)ExitCode.GenericFailure, exitCode);
         Assert.AreEqual((int)ExitCode.GenericFailure, processInformation.ExitCode);
-        Assert.IsFalse(processInformation.HasExitedGracefully);
+        Assert.IsFalse(processInformation.HasReceivedTestHostCompletedMessage);
         handle.Verify(x => x.Terminate(), Times.Once);
         handle.Verify(x => x.Dispose(), Times.Never);
 
@@ -1097,6 +1109,7 @@ public sealed class TestApplicationBuilderTests
     [DataRow("lifetime")]
     [DataRow("launcher")]
     [DataRow("consumer")]
+    [DataRow("observer-consumer")]
     public void ControllerRegistration_NullCompositeFactoryIsRejectedBeforeBuild(string kind)
     {
         TestHostControllersManager manager = new();
@@ -1105,7 +1118,8 @@ public sealed class TestApplicationBuilderTests
             "environment" => () => manager.AddEnvironmentVariableProvider((CompositeExtensionFactory<TestHostEnvironmentVariableProvider>)null!),
             "lifetime" => () => manager.AddProcessLifetimeHandler((CompositeExtensionFactory<TestHostProcessLifetimeHandler>)null!),
             "launcher" => () => manager.AddTestHostLauncher((CompositeExtensionFactory<TestHostLauncher>)null!),
-            _ => () => manager.AddDataConsumer((CompositeExtensionFactory<Consumer>)null!),
+            "consumer" => () => manager.AddDataConsumer((CompositeExtensionFactory<Consumer>)null!),
+            _ => () => ((ITestHostControllersManager)manager).AddDataConsumerWhenControllerStarts((CompositeExtensionFactory<Consumer>)null!),
         };
         ArgumentNullException error = Assert.ThrowsExactly<ArgumentNullException>(register);
         Assert.AreEqual("compositeServiceFactory", error.ParamName);
@@ -1116,6 +1130,7 @@ public sealed class TestApplicationBuilderTests
     [DataRow("lifetime")]
     [DataRow("launcher")]
     [DataRow("consumer")]
+    [DataRow("observer-consumer")]
     public void ControllerRegistration_SameCompositeFactoryCannotBeRegisteredTwiceInOneCategory(string kind)
     {
         TestHostControllersManager manager = new();
@@ -1135,10 +1150,15 @@ public sealed class TestApplicationBuilderTests
             CompositeExtensionFactory<TestHostLauncher> factory = new(() => new TestHostLauncher("launcher"));
             register = () => manager.AddTestHostLauncher(factory);
         }
-        else
+        else if (kind == "consumer")
         {
             CompositeExtensionFactory<Consumer> factory = new(() => new Consumer("consumer"));
             register = () => manager.AddDataConsumer(factory);
+        }
+        else
+        {
+            CompositeExtensionFactory<Consumer> factory = new(() => new Consumer("observer.consumer"));
+            register = () => ((ITestHostControllersManager)manager).AddDataConsumerWhenControllerStarts(factory);
         }
 
         register();
@@ -1263,6 +1283,80 @@ public sealed class TestApplicationBuilderTests
         {
             Assert.AreSame(observer.Object, configuration.RunCompletionHandlers[0]);
         }
+    }
+
+    [TestMethod]
+    public async Task ControllerDataConsumerObserver_DoesNotCreateControllerByItself()
+    {
+        TestHostControllersManager manager = new();
+        ITestHostControllersManager publicManager = manager;
+        int constructions = 0;
+        publicManager.AddDataConsumerWhenControllerStarts(_ =>
+        {
+            constructions++;
+            return new Consumer("controller.observer");
+        });
+
+        TestHostControllerConfiguration configuration = await manager.BuildAsync(_serviceProvider);
+
+        Assert.IsFalse(configuration.RequireProcessRestart);
+        Assert.AreEqual(0, constructions);
+        Assert.IsEmpty(configuration.DataConsumer);
+        Assert.IsEmpty(_serviceProvider.GetServicesInternal(typeof(IDataConsumer)));
+    }
+
+    [TestMethod]
+    public async Task ControllerDataConsumerObserver_IsAddedWhenAnotherExtensionRequiresController()
+    {
+        TestHostControllersManager manager = new();
+        ITestHostControllersManager publicManager = manager;
+        Consumer consumer = new("controller.observer");
+        manager.AddProcessLifetimeHandler(_ => new TestHostProcessLifetimeHandler("controller"));
+        publicManager.AddDataConsumerWhenControllerStarts(_ => consumer);
+
+        TestHostControllerConfiguration configuration = await manager.BuildAsync(_serviceProvider);
+
+        Assert.IsTrue(configuration.RequireProcessRestart);
+        Assert.AreSame(consumer, Assert.ContainsSingle(configuration.DataConsumer));
+        Assert.Contains(service => ReferenceEquals(service, consumer), _serviceProvider.Services);
+    }
+
+    [TestMethod]
+    public async Task ControllerDataConsumerObserver_CompositeFactoryIsAddedOnlyWhenControllerIsRequired()
+    {
+        TestHostControllersManager manager = new();
+        ITestHostControllersManager publicManager = manager;
+        Consumer? consumer = null;
+        int constructions = 0;
+        CompositeExtensionFactory<Consumer> factory = new(_ =>
+        {
+            constructions++;
+            return consumer = new Consumer("controller.observer");
+        });
+        publicManager.AddDataConsumerWhenControllerStarts(factory);
+        TestHostControllerConfiguration withoutController = await manager.BuildAsync(_serviceProvider);
+
+        Assert.IsFalse(withoutController.RequireProcessRestart);
+        Assert.AreEqual(0, constructions);
+
+        manager.AddProcessLifetimeHandler(_ => new TestHostProcessLifetimeHandler("controller"));
+        TestHostControllerConfiguration withController = await manager.BuildAsync(_serviceProvider);
+
+        Assert.IsTrue(withController.RequireProcessRestart);
+        Assert.AreEqual(1, constructions);
+        Assert.AreSame(consumer, Assert.ContainsSingle(withController.DataConsumer));
+        Assert.Contains(service => ReferenceEquals(service, consumer), _serviceProvider.Services);
+    }
+
+    [TestMethod]
+    public void ControllerDataConsumerObserver_UnsupportedManagerThrowsActionableError()
+    {
+        ITestHostControllersManager manager = Mock.Of<ITestHostControllersManager>();
+
+        NotSupportedException error = Assert.ThrowsExactly<NotSupportedException>(
+            () => manager.AddDataConsumerWhenControllerStarts(_ => new Consumer("controller.observer")));
+
+        Assert.Contains("ITestHostControllerDataConsumerManager", error.Message);
     }
 
     [TestMethod]

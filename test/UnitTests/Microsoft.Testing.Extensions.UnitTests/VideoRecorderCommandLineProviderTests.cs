@@ -284,6 +284,77 @@ public sealed class VideoRecorderCommandLineProviderTests
         Assert.IsTrue(validationResult.IsValid, validationResult.ErrorMessage);
     }
 
+    [TestMethod]
+    [DataRow(VideoRecorderCommandLineProvider.EnableOptionName, "On-FaIlUrE")]
+    [DataRow(VideoRecorderCommandLineProvider.SourceOptionName, "ScReEn")]
+    [DataRow(VideoRecorderCommandLineProvider.SourceOptionName, "WiNdOw")]
+    [DataRow(VideoRecorderCommandLineProvider.GranularityOptionName, "TeSt")]
+    [DataRow(VideoRecorderCommandLineProvider.GranularityOptionName, "SeSsIoN")]
+    [DataRow(VideoRecorderCommandLineProvider.ChaptersOptionName, "On")]
+    [DataRow(VideoRecorderCommandLineProvider.ChaptersOptionName, "OfF")]
+    public async Task ValidateOptionArgumentsAsync_MixedCaseValues_AreAccepted(string optionName, string value)
+    {
+        var provider = new VideoRecorderCommandLineProvider();
+        CommandLineOption option = provider.GetCommandLineOptions().Single(option => option.Name == optionName);
+
+        ValidationResult result = await provider.ValidateOptionArgumentsAsync(option, [value]);
+
+        Assert.IsTrue(result.IsValid, result.ErrorMessage);
+        Assert.IsNull(result.ErrorMessage);
+    }
+
+    [TestMethod]
+    [DataRow(VideoRecorderCommandLineProvider.EnableOptionName, " always ", "'on-failure', 'always'", DisplayName = "Padded persistence mode")]
+    [DataRow(VideoRecorderCommandLineProvider.SourceOptionName, "", "'screen', 'window'", DisplayName = "Empty capture source")]
+    [DataRow(VideoRecorderCommandLineProvider.GranularityOptionName, " test", "'test', 'session'", DisplayName = "Padded granularity")]
+    [DataRow(VideoRecorderCommandLineProvider.ChaptersOptionName, "off ", "'on', 'off'", DisplayName = "Padded chapter mode")]
+    public async Task ValidateOptionArgumentsAsync_EmptyOrPaddedEnumValue_ReportsExactAllowedValues(string optionName, string value, string allowedValues)
+    {
+        var provider = new VideoRecorderCommandLineProvider();
+        CommandLineOption option = provider.GetCommandLineOptions().Single(option => option.Name == optionName);
+
+        ValidationResult result = await provider.ValidateOptionArgumentsAsync(option, [value]);
+
+        Assert.IsFalse(result.IsValid);
+        Assert.AreEqual(
+            string.Format(CultureInfo.CurrentCulture, VideoRecorderResources.InvalidOptionValue, value, optionName, allowedValues),
+            result.ErrorMessage);
+    }
+
+    [TestMethod]
+    [DataRow(" +1 ", true, DisplayName = "Signed minimum positive duration")]
+    [DataRow("2147483647", true, DisplayName = "Maximum integer duration")]
+    [DataRow("2147483648", false, DisplayName = "Overflow duration")]
+    [DataRow("", false, DisplayName = "Empty duration")]
+    [DataRow(" ", false, DisplayName = "Whitespace duration")]
+    [DataRow("-2147483648", false, DisplayName = "Minimum negative integer duration")]
+    public async Task ValidateOptionArgumentsAsync_DurationBoundaries_UseInvariantPositiveIntegers(string value, bool valid)
+    {
+        var provider = new VideoRecorderCommandLineProvider();
+        CommandLineOption option = provider.GetCommandLineOptions().Single(option => option.Name == VideoRecorderCommandLineProvider.MaxDurationOptionName);
+
+        ValidationResult result = await provider.ValidateOptionArgumentsAsync(option, [value]);
+
+        Assert.AreEqual(valid, result.IsValid);
+        Assert.AreEqual(
+            valid ? null : string.Format(CultureInfo.CurrentCulture, VideoRecorderResources.InvalidOptionPositiveInteger, value, option.Name),
+            result.ErrorMessage);
+    }
+
+    [TestMethod]
+    public async Task ValidateOptionArgumentsAsync_NoArguments_LeavesArityValidationToParser()
+    {
+        var provider = new VideoRecorderCommandLineProvider();
+
+        foreach (CommandLineOption option in provider.GetCommandLineOptions())
+        {
+            ValidationResult result = await provider.ValidateOptionArgumentsAsync(option, []);
+
+            Assert.IsTrue(result.IsValid, option.Name);
+            Assert.IsNull(result.ErrorMessage, option.Name);
+        }
+    }
+
     private static void AssertOption(CommandLineOption option, string name, string description, ArgumentArity arity)
     {
         Assert.AreEqual(name, option.Name);

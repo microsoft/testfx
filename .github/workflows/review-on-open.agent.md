@@ -1,4 +1,6 @@
 ---
+tools:
+  cli-proxy: false
 name: "Expert Code Review (on PR ready)"
 description: "Automatically runs the expert-reviewer agent when a PR becomes ready and submits one consolidated review with bundled inline findings."
 
@@ -32,7 +34,7 @@ imports:
   - shared/review-shared.md
 
 # Broad PRs can require several risk-scope agents, validators, and specialist
-# reviews on claude-opus-4.6, so retain headroom above the default budget.
+# reviews, so retain headroom above the default budget.
 max-ai-credits: 2000
 
 # Retain a higher 24h budget so several broad reviews can run on a busy PR day

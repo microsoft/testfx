@@ -20,6 +20,8 @@ public sealed class DotnetTestPipeArtifactPostProcessingTests
         Directory.CreateDirectory(directory);
         try
         {
+            string unusedResultsDirectory = Path.Combine(directory, "TestResults");
+            string manifestOutputDirectory = Path.Combine(directory, "out");
             string firstPath = Path.Combine(directory, "first.trx");
             string secondPath = Path.Combine(directory, "second.trx");
             WriteMinimalReport(firstPath, "first");
@@ -30,7 +32,7 @@ public sealed class DotnetTestPipeArtifactPostProcessingTests
                 JsonSerializer.Serialize(new
                 {
                     schemaVersion = 1,
-                    outputDirectory = directory,
+                    outputDirectory = manifestOutputDirectory,
                     inputs = new[]
                     {
                         new { path = firstPath, kind = "microsoft.testing.trx", executionId = "execution-1" },
@@ -45,6 +47,11 @@ public sealed class DotnetTestPipeArtifactPostProcessingTests
             FakeDotnetTestSdkResult result = await FakeDotnetTestSdk.RunAsync(
                 testHost,
                 extraArguments: $"--manifest \"{manifestPath}\"",
+                environmentVariables: new()
+                {
+                    ["platformOptions__resultDirectory"] = unusedResultsDirectory,
+                    [EnvironmentVariableConstants.TESTINGPLATFORM_DIAGNOSTIC] = "0",
+                },
                 supportedProtocolVersions: "1.4.0",
                 toolName: "internal-merge-artifacts",
                 cancellationToken: TestContext.CancellationToken);
@@ -70,11 +77,13 @@ public sealed class DotnetTestPipeArtifactPostProcessingTests
             Assert.HasCount(1, artifacts);
             Assert.AreEqual("microsoft.testing.trx", artifacts[0].Kind);
             Assert.IsNotNull(artifacts[0].FullPath);
+            Assert.AreEqual(Path.Combine(manifestOutputDirectory, "merged"), Path.GetDirectoryName(artifacts[0].FullPath));
             Assert.IsTrue(File.Exists(artifacts[0].FullPath));
             Assert.IsNotNull(artifacts[0].InputArtifactPaths);
             Assert.AreSequenceEqual(
                 [Path.GetFullPath(firstPath), Path.GetFullPath(secondPath)],
                 artifacts[0].InputArtifactPaths);
+            Assert.IsFalse(Directory.Exists(unusedResultsDirectory), "The merge should not create the configured test results directory.");
         }
         finally
         {

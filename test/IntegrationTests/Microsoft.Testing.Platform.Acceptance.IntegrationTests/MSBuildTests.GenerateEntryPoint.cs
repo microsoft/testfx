@@ -341,6 +341,7 @@ module MicrosoftTestingPlatformEntryPoint =
         <LangVersion>preview</LangVersion>
         <OutputType>Exe</OutputType>
         <NoWarn>$(NoWarn);NETSDK1201</NoWarn>
+        <IsTestingPlatformApplication>true</IsTestingPlatformApplication>
     </PropertyGroup>
 
     <ItemGroup>
@@ -428,6 +429,7 @@ internal sealed class Capabilities : ITestFrameworkCapabilities
         <TargetFramework>$TargetFrameworks$</TargetFramework>
         <OutputType>Exe</OutputType>
         <NoWarn>$(NoWarn);NETSDK1201</NoWarn>
+        <IsTestingPlatformApplication>true</IsTestingPlatformApplication>
     </PropertyGroup>
 
     <ItemGroup>
@@ -554,6 +556,7 @@ End Namespace
         <LangVersion>preview</LangVersion>
         <OutputType>Exe</OutputType>
         <NoWarn>$(NoWarn);NETSDK1201</NoWarn>
+        <IsTestingPlatformApplication>true</IsTestingPlatformApplication>
     </PropertyGroup>
 
     <ItemGroup>

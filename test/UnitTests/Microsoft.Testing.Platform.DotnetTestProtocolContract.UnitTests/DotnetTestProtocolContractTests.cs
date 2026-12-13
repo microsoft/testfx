@@ -12,7 +12,7 @@ namespace Microsoft.Testing.Platform.DotnetTestProtocolContract.UnitTests;
 /// </summary>
 /// <remarks>
 /// This project does not reference Microsoft.Testing.Platform's protocol types; it compiles the same source files
-/// (the whole serializer stack for ids 0-12 - see <see cref="DotnetTestProtocolSerializerTests"/> for the round-trip
+/// (the whole serializer stack for ids 0-22 - see <see cref="DotnetTestProtocolSerializerTests"/> for the round-trip
 /// coverage). The assertions here pin every value that flows over the pipe, so an accidental change to the contract -
 /// or drift from the copy dotnet/sdk consumes from this same source - fails the build here. The fact that this
 /// assembly compiles at all is the proof that the contract is self-contained and consumable with a single source of
@@ -46,6 +46,10 @@ public sealed class DotnetTestProtocolContractTests
             [CoverageSummaryMessagesFieldsId.MessagesSerializerId] = nameof(CoverageSummaryMessagesFieldsId),
             [FileArtifactTransferRequestFieldsId.MessagesSerializerId] = nameof(FileArtifactTransferRequestFieldsId),
             [FileArtifactTransferResponseFieldsId.MessagesSerializerId] = nameof(FileArtifactTransferResponseFieldsId),
+            [InvocationSetupCompletedFieldsId.MessagesSerializerId] = nameof(InvocationSetupCompletedFieldsId),
+            [ModuleTestsCompletedFieldsId.MessagesSerializerId] = nameof(ModuleTestsCompletedFieldsId),
+            [InvocationCleanupCompletedFieldsId.MessagesSerializerId] = nameof(InvocationCleanupCompletedFieldsId),
+            [TestProgressSnapshotFieldsId.MessagesSerializerId] = nameof(TestProgressSnapshotFieldsId),
         };
 
         Assert.AreEqual(nameof(VoidResponseFieldsId), serializerIds[0]);
@@ -65,9 +69,14 @@ public sealed class DotnetTestProtocolContractTests
         Assert.AreEqual(nameof(WaitForServerControlRequestFieldsId), serializerIds[13]);
         Assert.AreEqual(nameof(ServerControlMessageFieldsId), serializerIds[14]);
         Assert.AreEqual(nameof(CoverageSummaryMessagesFieldsId), serializerIds[15]);
-        Assert.IsFalse(serializerIds.ContainsKey(16), "Serializer id 16 is retired and must not be reassigned.");
-        Assert.AreEqual(nameof(FileArtifactTransferRequestFieldsId), serializerIds[17]);
-        Assert.AreEqual(nameof(FileArtifactTransferResponseFieldsId), serializerIds[18]);
+        Assert.AreEqual(nameof(FileArtifactTransferRequestFieldsId), serializerIds[21]);
+        Assert.AreEqual(nameof(FileArtifactTransferResponseFieldsId), serializerIds[22]);
+        Assert.AreEqual(nameof(InvocationSetupCompletedFieldsId), serializerIds[16]);
+        Assert.AreEqual(nameof(ModuleTestsCompletedFieldsId), serializerIds[17]);
+        Assert.AreEqual(nameof(InvocationCleanupCompletedFieldsId), serializerIds[18]);
+        // Id 19 is used privately by the test-host controller progress relay and must not be reused on the SDK pipe.
+        Assert.IsFalse(serializerIds.ContainsKey(19), "Serializer id 19 is reserved for the controller progress relay.");
+        Assert.AreEqual(nameof(TestProgressSnapshotFieldsId), serializerIds[20]);
     }
 
     [TestMethod]
@@ -102,6 +111,10 @@ public sealed class DotnetTestProtocolContractTests
             [HandshakeMessagePropertyNames.FileArtifactTransferMaxFileBytes] = nameof(HandshakeMessagePropertyNames.FileArtifactTransferMaxFileBytes),
             [HandshakeMessagePropertyNames.FileArtifactTransferMaxModuleBytes] = nameof(HandshakeMessagePropertyNames.FileArtifactTransferMaxModuleBytes),
             [HandshakeMessagePropertyNames.FileArtifactTransferMaxFileCount] = nameof(HandshakeMessagePropertyNames.FileArtifactTransferMaxFileCount),
+            [HandshakeMessagePropertyNames.TargetFramework] = nameof(HandshakeMessagePropertyNames.TargetFramework),
+            [HandshakeMessagePropertyNames.InvocationLifetimeHandlers] = nameof(HandshakeMessagePropertyNames.InvocationLifetimeHandlers),
+            [HandshakeMessagePropertyNames.InvocationLifetimeCoordinationAccepted] = nameof(HandshakeMessagePropertyNames.InvocationLifetimeCoordinationAccepted),
+            [HandshakeMessagePropertyNames.TestProgressSupported] = nameof(HandshakeMessagePropertyNames.TestProgressSupported),
         };
 
         Assert.AreEqual(nameof(HandshakeMessagePropertyNames.PID), properties[0]);
@@ -125,17 +138,16 @@ public sealed class DotnetTestProtocolContractTests
         Assert.AreEqual(nameof(HandshakeMessagePropertyNames.RequiredPostProcessorKinds), properties[18]);
         Assert.AreEqual(nameof(HandshakeMessagePropertyNames.RequiredPostProcessingSupported), properties[19]);
         Assert.AreEqual(nameof(HandshakeMessagePropertyNames.CoverageSummaryVersion), properties[20]);
-        for (byte retiredId = 21; retiredId <= 25; retiredId++)
-        {
-            Assert.IsFalse(properties.ContainsKey(retiredId), $"Handshake property {retiredId} is retired.");
-        }
-
         Assert.AreEqual(nameof(HandshakeMessagePropertyNames.ServerControlTransport), properties[26]);
         Assert.AreEqual(nameof(HandshakeMessagePropertyNames.FileArtifactTransfer), properties[27]);
         Assert.AreEqual(nameof(HandshakeMessagePropertyNames.FileArtifactTransferMaxChunkBytes), properties[28]);
         Assert.AreEqual(nameof(HandshakeMessagePropertyNames.FileArtifactTransferMaxFileBytes), properties[29]);
         Assert.AreEqual(nameof(HandshakeMessagePropertyNames.FileArtifactTransferMaxModuleBytes), properties[30]);
         Assert.AreEqual(nameof(HandshakeMessagePropertyNames.FileArtifactTransferMaxFileCount), properties[31]);
+        Assert.AreEqual(nameof(HandshakeMessagePropertyNames.TargetFramework), properties[21]);
+        Assert.AreEqual(nameof(HandshakeMessagePropertyNames.InvocationLifetimeHandlers), properties[23]);
+        Assert.AreEqual(nameof(HandshakeMessagePropertyNames.InvocationLifetimeCoordinationAccepted), properties[24]);
+        Assert.AreEqual(nameof(HandshakeMessagePropertyNames.TestProgressSupported), properties[25]);
     }
 
     [TestMethod]

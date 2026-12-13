@@ -1,0 +1,29 @@
+#nullable enable
+*REMOVED*const Microsoft.VisualStudio.TestTools.UnitTesting.FrameworkConstants.DoNotUseCollectionAssertEquals = "CollectionAssert.Equals should not be used for Assertions. Please use CollectionAssert.AreEqual & overloads instead." -> string!
+*REMOVED*const Microsoft.VisualStudio.TestTools.UnitTesting.FrameworkConstants.DoNotUseCollectionAssertReferenceEquals = "CollectionAssert.ReferenceEquals should not be used for Assertions. Please use CollectionAssert methods or Assert.AreSame & overloads instead." -> string!
+*REMOVED*const Microsoft.VisualStudio.TestTools.UnitTesting.FrameworkConstants.DoNotUseStringAssertEquals = "StringAssert.Equals should not be used for Assertions. Please use StringAssert methods or Assert.AreEqual & overloads instead." -> string!
+*REMOVED*const Microsoft.VisualStudio.TestTools.UnitTesting.FrameworkConstants.DoNotUseStringAssertReferenceEquals = "StringAssert.ReferenceEquals should not be used for Assertions. Please use StringAssert methods or Assert.AreSame & overloads instead." -> string!
+*REMOVED*static Microsoft.VisualStudio.TestTools.UnitTesting.CollectionAssert.IsSubsetOfHelper(System.Collections.ICollection! subset, System.Collections.ICollection! superset) -> System.Tuple<bool, System.Collections.Generic.ICollection<object?>!>!
+[MSTESTEXP]static Microsoft.VisualStudio.TestTools.UnitTesting.PlannedTest.CreateFromOwnedArrays(string! fullyQualifiedTestClassName, string! testName, string? testDisplayName, string! assemblyPath, string? managedTypeName, string? managedMethodName, string? declaringFilePath, int? declaringLineNumber, string![]! testCategories, System.Collections.Generic.KeyValuePair<string!, string!>[]! testProperties) -> Microsoft.VisualStudio.TestTools.UnitTesting.PlannedTest!
+[MSTESTEXP]static Microsoft.VisualStudio.TestTools.UnitTesting.TestRun.SetCurrent(Microsoft.VisualStudio.TestTools.UnitTesting.ITestRunInfo? info) -> void
+static Microsoft.VisualStudio.TestTools.UnitTesting.AssertionValueRenderer.RenderValueWithoutEnumeratingCollections(object? value) -> string!
+static Microsoft.VisualStudio.TestTools.UnitTesting.Internal.TestDataSourceUtilities.GetDataParameterCount(System.Reflection.ParameterInfo![]! parameters) -> int
+static Microsoft.VisualStudio.TestTools.UnitTesting.Internal.TestDataSourceUtilities.IsDataWithExplicitCancellationToken(object?[]! data, System.Reflection.ParameterInfo![]! parameters) -> bool
+Microsoft.VisualStudio.TestTools.UnitTesting.ITestClassInstanceFactory
+Microsoft.VisualStudio.TestTools.UnitTesting.ITestClassInstanceFactory.CreateInstance(System.Type! testClassType, Microsoft.VisualStudio.TestTools.UnitTesting.TestContext! testContext) -> Microsoft.VisualStudio.TestTools.UnitTesting.ITestClassInstanceLease!
+Microsoft.VisualStudio.TestTools.UnitTesting.ITestClassInstanceLease
+Microsoft.VisualStudio.TestTools.UnitTesting.ITestClassInstanceLease.DisposeAsync() -> System.Threading.Tasks.Task!
+Microsoft.VisualStudio.TestTools.UnitTesting.ITestClassInstanceLease.Instance.get -> object!
+Microsoft.VisualStudio.TestTools.UnitTesting.ITestClassInstanceLease.RequiresCleanup.get -> bool
+Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.TestRunCount.set -> void
+Microsoft.VisualStudio.TestTools.UnitTesting.DynamicDataAttribute.SourceType.get -> Microsoft.VisualStudio.TestTools.UnitTesting.DynamicDataSourceType
+[MSTESTEXP]static Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.Current.set -> void
+static readonly Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.FullyQualifiedTestClassNameLabel -> string!
+static readonly Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.TestNameLabel -> string!
+static Microsoft.VisualStudio.TestTools.UnitTesting.TelemetryCollector.DrainAssertionFailureCounts() -> System.Collections.Generic.Dictionary<string!, long>!
+static Microsoft.VisualStudio.TestTools.UnitTesting.TelemetryCollector.SetCurrentAssertion(string! assertionName) -> void
+static Microsoft.VisualStudio.TestTools.UnitTesting.TelemetryCollector.TrackAssertionFailure() -> void
+[MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.TestAttemptId.set -> void
+Microsoft.VisualStudio.TestTools.UnitTesting.TestResult.IsUnresponsive.get -> bool
+Microsoft.VisualStudio.TestTools.UnitTesting.TestResult.IsUnresponsive.set -> void
+[MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.FixtureScopeContext.FixtureScopeContext(Microsoft.VisualStudio.TestTools.UnitTesting.FixtureScopeKind kind, string! assemblyName, string? className, System.Guid scopeId, System.Exception? exception) -> void

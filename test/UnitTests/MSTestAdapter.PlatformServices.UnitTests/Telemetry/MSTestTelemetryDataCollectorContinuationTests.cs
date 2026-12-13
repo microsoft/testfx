@@ -227,6 +227,8 @@ public sealed class MSTestTelemetryDataCollectorContinuationTests : TestContaine
             ["mstest.setting.global_test_initialize_timeout"] = 37d,
             ["mstest.setting.global_test_cleanup_timeout"] = 41d,
             ["mstest.setting.cooperative_cancellation"] = "true",
+            ["mstest.setting.test_timeout_grace_period"] = 0d,
+            ["mstest.setting.recycle_on_unresponsive_test"] = "false",
             ["mstest.setting.map_inconclusive_to_failed"] = "true",
             ["mstest.setting.map_not_runnable_to_failed"] = "false",
             ["mstest.setting.treat_discovery_warnings_as_errors"] = "false",

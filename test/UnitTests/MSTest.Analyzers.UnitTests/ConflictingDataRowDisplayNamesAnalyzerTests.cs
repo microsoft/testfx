@@ -4,9 +4,6 @@
 using VerifyCS = MSTest.Analyzers.Test.CSharpCodeFixVerifier<
     MSTest.Analyzers.ConflictingDataRowDisplayNamesAnalyzer,
     Microsoft.CodeAnalysis.Testing.EmptyCodeFixProvider>;
-using VerifyVB = MSTest.Analyzers.Test.VisualBasicCodeFixVerifier<
-    MSTest.Analyzers.ConflictingDataRowDisplayNamesAnalyzer,
-    Microsoft.CodeAnalysis.Testing.EmptyCodeFixProvider>;
 
 namespace MSTest.Analyzers.Test;
 
@@ -144,11 +141,16 @@ public sealed class ConflictingDataRowDisplayNamesAnalyzerTests
     public async Task CustomDataRowAttributeAndUnrelatedTypes_NoDiagnostic()
     {
         string code = """
+            using System;
+            using System.Collections.Generic;
             using System.Reflection;
             using Microsoft.VisualStudio.TestTools.UnitTesting;
-            public class CustomDataRowAttribute : DataRowAttribute
+            public class CustomDataRowAttribute : Attribute, ITestDataSource
             {
-                public override string GetDisplayName(MethodInfo method, object[] data)
+                public string DisplayName { get; set; }
+                public string ArgumentsDisplayName { get; set; }
+                public IEnumerable<object[]> GetData(MethodInfo method) => new[] { new object[] { 1 } };
+                public string GetDisplayName(MethodInfo method, object[] data)
                     => DisplayName + ArgumentsDisplayName;
             }
             public class OtherRow
@@ -169,6 +171,54 @@ public sealed class ConflictingDataRowDisplayNamesAnalyzerTests
             """;
 
         await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
+    [TestMethod]
+    public async Task DerivedDataRowAttributeWithDisplayNameOverride_NoDiagnostic()
+    {
+        string code = """
+            using System.Reflection;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            public class CustomDataRowAttribute : DataRowAttribute
+            {
+                public override string GetDisplayName(MethodInfo method, object[] data)
+                    => DisplayName + ArgumentsDisplayName;
+            }
+            public class MyClass
+            {
+                [CustomDataRow(DisplayName = "full", ArgumentsDisplayName = "label")]
+                public void Test() { }
+                public object Create()
+                    => new CustomDataRowAttribute { DisplayName = "full", ArgumentsDisplayName = "label" };
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
+    [TestMethod]
+    public async Task LegacyDerivedDataRowAttribute_NoDiagnostic()
+    {
+        string code = """
+            using System.Reflection;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            public class CustomDataRowAttribute : DataRowAttribute
+            {
+                // Argument labels are not part of v4 DataRowAttribute; this custom attribute owns the property.
+                public string ArgumentsDisplayName { get; set; }
+                public override string GetDisplayName(MethodInfo method, object[] data)
+                    => DisplayName + ArgumentsDisplayName;
+            }
+            public class MyClass
+            {
+                [CustomDataRow(DisplayName = "full", ArgumentsDisplayName = "label")]
+                public void Test() { }
+                public object Create()
+                    => new CustomDataRowAttribute { DisplayName = "full", ArgumentsDisplayName = "label" };
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code, useMSTestV4: true);
     }
 
     [TestMethod]
@@ -209,50 +259,6 @@ public sealed class ConflictingDataRowDisplayNamesAnalyzerTests
         test.TestState.AdditionalReferences.Clear();
 
         await test.RunAsync(TestContext.CancellationToken);
-    }
-
-    [TestMethod]
-    public async Task VisualBasicAttributeAndObjectInitializer_ReportDiagnostic()
-    {
-        string code = """
-            Imports Microsoft.VisualStudio.TestTools.UnitTesting
-            <TestClass>
-            Public Class MyTestClass
-                <TestMethod>
-                <{|#0:DataRow(1, DisplayName:="full", ArgumentsDisplayName:="label")|}>
-                Public Sub Test(value As Integer)
-                End Sub
-
-                Public Function Create() As Object
-                    Return {|#1:New TestDataRow(Of Integer)(1) With {.ArgumentsDisplayName = "label", .DisplayName = ""}|}
-                End Function
-            End Class
-            """;
-
-        await VerifyVB.VerifyAnalyzerAsync(code, VerifyVB.Diagnostic().WithLocation(0), VerifyVB.Diagnostic().WithLocation(1));
-    }
-
-    [TestMethod]
-    public async Task VisualBasicUnsetAndUnknownNames_NoDiagnostic()
-    {
-        string code = """
-            Imports Microsoft.VisualStudio.TestTools.UnitTesting
-            Public Class SampleClass
-                <DataRow(1, DisplayName:="", ArgumentsDisplayName:="label")>
-                Public Sub Test(value As Integer)
-                End Sub
-
-                Public Function Create(fullName As String) As Object()
-                    Return {
-                        New TestDataRow(Of Integer)(1) With {.DisplayName = Nothing, .ArgumentsDisplayName = "label"},
-                        New TestDataRow(Of Integer)(2) With {.DisplayName = "full", .ArgumentsDisplayName = ""},
-                        New TestDataRow(Of Integer)(3) With {.DisplayName = fullName, .ArgumentsDisplayName = "label"}
-                    }
-                End Function
-            End Class
-            """;
-
-        await VerifyVB.VerifyAnalyzerAsync(code);
     }
 
     public TestContext TestContext { get; set; } = default!;

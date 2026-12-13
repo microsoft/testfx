@@ -1,6 +1,6 @@
 # 004 - `dotnet test` Binary Protocol
 
-> **Current implementation note (2026-10-09):** [Host handshake/capability parsing](../../src/Platform/Microsoft.Testing.Platform/ServerMode/DotnetTest/DotnetTestConnection.cs),
+> **Current implementation note (2026-10-09):** [Host handshake/capability parsing](../../src/MTP/Microsoft.Testing.Platform/ServerMode/DotnetTest/DotnetTestConnection.cs),
 > pipe/HTTP transport and local fake-SDK fixtures support the host-side protocol topics.
 > See [MTP-011](../specifications/mtp.md#mtp-011--native-binary-channel-versus-legacy-msbuild) and
 > [MTP-016](../specifications/mtp.md#mtp-016--no-handshake-and-undeclared-capability-fallback).
@@ -10,15 +10,22 @@
 **Experimental 1.5.0 contract.** The HTTP control and artifact-transfer entries below describe this
 browser-launcher prototype, not support in a released SDK. Its source-matched SDK counterpart is pinned
 in [`eng/browser-testing/sdk.json`](../../eng/browser-testing/sdk.json). The coordinated allocation
-reserves serializers 17/18 and handshake properties 26-31 for the experiment, preserving upstream
-coverage serializer 15 and handshake property 20. Both repositories must use this allocation before
+reserves serializers 21/22 and handshake properties 26-31 for the experiment, preserving upstream
+serializers 15-20 and handshake properties 20-25. Both repositories must use this allocation before
 the pin is advanced; negotiating 1.5.0 alone does not establish support.
+
+**2026-12-13 main reconciliation.** Main now owns serializer IDs 16-20 for invocation
+lifetime and progress. The browser artifact serializers therefore move to 21/22, while
+handshake properties 26-31 remain unchanged. The browser package follows the `src/MTP`
+layout, and its package filter follows `src/MSTest`. The current SDK pin still requires
+matching vendored serializer IDs and updated TestFx layout references before composed
+validation can pass; it is deliberately not advanced without that counterpart.
 
 **Alignment decision (2026-11-02).** The owners of this experiment and
 [dotnet/sdk#56305](https://github.com/dotnet/sdk/pull/56305) compared TestFx `main`
 `6075756d0590f3d1643d4fdf4bc03f79684660fd`, SDK `main`
 `652269386d3c0702de4e6c9a6b8495e7eef5cfbc`, and the prior paired experiment.
-Fresh allocations avoid reinterpreting retired experimental serializer 16 and properties 21-25.
+The initial reconciliation avoided the earlier experimental serializer 16 and properties 21-25.
 Keeping the old browser IDs would collide with upstream coverage; moving only one peer would break
 the composed product. Older experiment peers therefore follow the existing undeclared-capability
 fallback rather than receiving aliased messages. Real composed validation with newly packed TestFx
@@ -99,8 +106,8 @@ It is a *different* protocol from the [JSON-RPC server-mode protocol](./001-prot
 > [!IMPORTANT]
 > **Source of truth.** The wire contract (serializer IDs, field IDs, handshake/session/state
 > constants, message models, and serializers) lives in
-> `src/Platform/Microsoft.Testing.Platform/ServerMode/DotnetTest/IPC/` and
-> `src/Platform/Microsoft.Testing.Platform/IPC/`. Those files are **vendored (hand-copied) into
+> `src/MTP/Microsoft.Testing.Platform/ServerMode/DotnetTest/IPC/` and
+> `src/MTP/Microsoft.Testing.Platform/IPC/`. Those files are **vendored (hand-copied) into
 > `dotnet/sdk`**. testfx is authoritative; any change to the shared files is a coordinated,
 > potentially breaking, wire-protocol change. The enumeration of shared files is
 > `ServerMode/DotnetTest/DotnetTestProtocolContract.props`.
@@ -442,9 +449,13 @@ change or reuse an ID.
 | 13 | `WaitForServerControlRequest` | host → SDK (on auxiliary control transport) | Request | 1.4.0; HTTP in experimental 1.5.0 |
 | 14 | `ServerControlMessage` | SDK → host reply (on auxiliary control transport) | Response | 1.4.0; HTTP in experimental 1.5.0 |
 | 15 | `CoverageSummaryMessages` | host → SDK | Request | `CoverageSummaryVersion=1` capability |
-| 16 | *(reserved — retired experimental artifact response)* | — | — | — |
-| 17 | `FileArtifactTransferRequest` | host → SDK (HTTP primary channel) | Request | Experimental 1.5.0 |
-| 18 | `FileArtifactTransferResponse` | SDK → host reply (HTTP primary channel) | Response | Experimental 1.5.0 |
+| 16 | `InvocationSetupCompleted` | host → SDK | Request | 1.5.0 |
+| 17 | `ModuleTestsCompleted` | host → SDK | Request | 1.5.0 |
+| 18 | `InvocationCleanupCompleted` | host → SDK | Request | 1.5.0 |
+| 19 | *(reserved for controller progress relay)* | — | — | — |
+| 20 | `TestProgressSnapshot` | host → SDK | Request | `TestProgressSupported` capability |
+| 21 | `FileArtifactTransferRequest` | host → SDK (HTTP primary channel) | Request | Experimental 1.5.0 |
+| 22 | `FileArtifactTransferResponse` | SDK → host reply (HTTP primary channel) | Response | Experimental 1.5.0 |
 
 > IDs 1 and 2 belong to the sibling **test host controller** pipe (a monitoring channel between a test
 > host controller process and the test host). They share the same framing and registry but are not part
@@ -526,7 +537,11 @@ Property IDs (`HandshakeMessagePropertyNames`):
 | 18 | `RequiredPostProcessorKinds` | test host, server test host, test host controller, or artifact post-processor | Subset of ID 14 containing internal coordination kinds that must be post-processed even when only one matching artifact exists. |
 | 19 | `RequiredPostProcessingSupported` | SDK handshake response only | Boolean capability. `true` means the SDK honors ID 18 and supplies the authoritative `runSummary` manifest block before producers defer their standalone output. |
 | 20 | `CoverageSummaryVersion` | Both peers | Exactly `1` on both sides enables coverage summaries and artifact coverage metadata, independently of the base protocol version and control transport. |
-| 21-25 | *(reserved — retired experimental browser properties)* | — | Must not be reassigned or interpreted as the new browser capabilities. |
+| 21 | `TargetFramework` | Test host | Declared target framework, when available. |
+| 22 | `TestInProgressSupported` | SDK handshake response only | Explicit opt-in to in-progress test messages. |
+| 23 | `InvocationLifetimeHandlers` | Invocation-lifetime owner | Enabled handler UIDs as a compact JSON array. |
+| 24 | `InvocationLifetimeCoordinationAccepted` | SDK handshake response only | Explicit acceptance of the coordinated owner. |
+| 25 | `TestProgressSupported` | SDK handshake response only | Explicit opt-in to progress snapshots. |
 | 26 | `ServerControlTransport` | SDK handshake response only | Experimental capability. Exactly `http` enables authenticated HTTP control on a second client; it does not activate a named pipe. |
 | 27 | `FileArtifactTransfer` | SDK handshake response only | Experimental capability. Exactly `chunked-v1`, with valid limits at IDs 28-30, enables HTTP artifact export. |
 | 28 | `FileArtifactTransferMaxChunkBytes` | SDK handshake response only | Positive decimal `Int32` chunk limit; the host additionally caps each chunk at 1 MiB. |
@@ -724,7 +739,7 @@ and `--report-gh`; regular (informational) host output remains discarded. Unlike
 the display-message transport is **not** gated on an ADO agent. An SDK that negotiates a version below
 1.3.0 receives none of these messages; job-summary file writing is independent of this transport.
 
-### 9.9 Chunked file-artifact transfer (experimental IDs 17/18)
+### 9.9 Chunked file-artifact transfer (experimental IDs 21/22)
 
 This exchange is enabled only on HTTP when the SDK advertises `FileArtifactTransfer=chunked-v1` and
 positive chunk, file, and module byte limits. The SDK owns destination paths, quotas, authentication,
@@ -789,7 +804,7 @@ the existing export flow.
 | 1.2.0 | Adds `AzureDevOpsLogMessage` (ID 11). Host forwards ADO logging commands (only on an ADO agent). |
 | 1.3.0 | Adds `DisplayMessage` (ID 12). Host forwards warning/error host diagnostics (always). |
 | 1.4.0 | Adds the reverse **server-control** channel (`WaitForServerControlRequest` ID 13, `ServerControlMessage` ID 14). Version is bumped so negotiated state advances in lockstep, but named-pipe control is gated on `ServerControlPipeName`, not on the version alone. SDK support must be verified for the specific counterpart (see §12). |
-| 1.5.0 (experimental) | Reuses IDs 13/14 on a second authenticated HTTP client, gated by `ServerControlTransport=http` at property 26, and adds bounded chunked artifact-transfer IDs 17/18, gated by `FileArtifactTransfer=chunked-v1` at property 27 and the advertised limits. Neither capability follows from the version string alone. |
+| 1.5.0 (experimental) | Reuses IDs 13/14 on a second authenticated HTTP client, gated by `ServerControlTransport=http` at property 26, and adds bounded chunked artifact-transfer IDs 21/22, gated by `FileArtifactTransfer=chunked-v1` at property 27 and the advertised limits. Neither capability follows from the version string alone. |
 
 Additive fields on known messages do not require a protocol-version bump:
 
@@ -984,7 +999,9 @@ handshake on the **same** Execution ID:
 - **Test host** — `HostType = TestHost` (or `ServerTestHost`); actually runs tests.
 - **Test host controller** — `HostType = TestHostController`; monitors/restarts the test host.
 - **Test host orchestrator** — `HostType = TestHostOrchestrator`; drives one or more test host
-  executions (e.g. the retry orchestrator, which also sends `OrchestratorFeature`). A control-channel
+  executions (e.g. the retry orchestrator, which also sends `OrchestratorFeature`). When multiple
+  composable orchestrators participate, each runs in its own process and sends its own handshake;
+  outer stages launch child test-application processes that activate the next stage. A control-channel
   cancel maps to cancelling its application token, which propagates to the orchestrated hosts.
 
 These are the root test-app process and its child process tree. Each advertises its own `InstanceId`;

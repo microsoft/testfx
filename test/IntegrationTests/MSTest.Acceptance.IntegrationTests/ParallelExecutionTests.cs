@@ -95,6 +95,24 @@ public sealed class ParallelExecutionTests : AcceptanceTestBase<ParallelExecutio
         Assert.Contains("succeeded: 5", result.StandardOutput);
     }
 
+    [TestMethod]
+    [DynamicData(nameof(TargetFrameworks.AllForDynamicData), typeof(TargetFrameworks))]
+    public async Task ParallelizationBannerIsHiddenWithMinimalOutput(string tfm)
+    {
+        const string BannerPrefix = "Test Parallelization enabled for ";
+        TestHost testHost = AssetFixture.GetTestHost(DoNotParallelizeOrderingProjectName, tfm);
+
+        TestHostResult normalResult = await testHost.ExecuteAsync("--output normal", cancellationToken: TestContext.CancellationToken);
+
+        Assert.AreEqual(0, normalResult.ExitCode, normalResult.StandardOutput);
+        Assert.Contains(BannerPrefix, normalResult.StandardOutput);
+
+        TestHostResult minimalResult = await testHost.ExecuteAsync("--output minimal", cancellationToken: TestContext.CancellationToken);
+
+        Assert.AreEqual(0, minimalResult.ExitCode, minimalResult.StandardOutput);
+        Assert.DoesNotContain(BannerPrefix, minimalResult.StandardOutput);
+    }
+
     public sealed class TestAssetFixture : ITestAssetFixture
     {
         private readonly TempDirectory _tempDirectory = new();
@@ -126,9 +144,20 @@ public sealed class ParallelExecutionTests : AcceptanceTestBase<ParallelExecutio
                     .PatchTargetFrameworks(TargetFrameworks.All)
                     .PatchCodeWithReplace("$MSTestVersion$", MSTestVersion);
                 TestAsset asset = await TestAsset.GenerateAssetAsync(projectName, patched, _tempDirectory);
-                await DotnetCli.RunAsync($"build \"{asset.TargetAssetPath}\" -c Release", callerMemberName: projectName, cancellationToken: cancellationToken);
                 _assets.Add(projectName, asset);
             }
+
+            const string SolutionFileName = "ParallelExecution.slnx";
+            await TempDirectory.WriteFileAsync(_tempDirectory.Path, SolutionFileName, $"""
+<Solution>
+  <Project Path="{MethodParallelProjectName}/{MethodParallelProjectName}.csproj" />
+  <Project Path="{ClassParallelProjectName}/{ClassParallelProjectName}.csproj" />
+  <Project Path="{DoNotParallelizeProjectName}/{DoNotParallelizeProjectName}.csproj" />
+  <Project Path="{DoNotParallelizeOrderingProjectName}/{DoNotParallelizeOrderingProjectName}.csproj" />
+</Solution>
+""");
+            string solutionPath = Path.Combine(_tempDirectory.Path, SolutionFileName);
+            await DotnetCli.RunAsync($"build \"{solutionPath}\" -c Release", callerMemberName: nameof(ParallelExecutionTests), cancellationToken: cancellationToken);
         }
 
         public void Dispose()

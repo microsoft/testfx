@@ -418,6 +418,45 @@ public sealed class ProtocolEdgeCaseTests
     }
 
     [TestMethod]
+    public void TestResultMessages_WhenFieldsAreDuplicated_LastValuesWin()
+    {
+        byte[] successfulResult = WriteFields(
+            (SuccessfulTestResultMessageFieldsId.DisplayName, WriteString("first passed")),
+            (SuccessfulTestResultMessageFieldsId.DisplayName, WriteString("last passed")));
+        byte[] exception = WriteFields(
+            (ExceptionMessageFieldsId.ErrorMessage, WriteString("first error")),
+            (ExceptionMessageFieldsId.ErrorMessage, WriteString("last error")));
+        byte[] failedResult = WriteFields(
+            (FailedTestResultMessageFieldsId.Expected, WriteString("first expected")),
+            (FailedTestResultMessageFieldsId.Expected, WriteString("last expected")),
+            (FailedTestResultMessageFieldsId.ExceptionMessageList, WriteList(exception)));
+        byte[] payload = WriteFields(
+            (TestResultMessagesFieldsId.InstanceId, WriteString("first instance")),
+            (TestResultMessagesFieldsId.InstanceId, WriteString("last instance")),
+            (TestResultMessagesFieldsId.SuccessfulTestMessageList, WriteList(WriteFields())),
+            (TestResultMessagesFieldsId.SuccessfulTestMessageList, WriteList(successfulResult)),
+            (TestResultMessagesFieldsId.FailedTestMessageList, WriteList(failedResult)));
+
+        TestResultMessages actual = DeserializePayload<TestResultMessages>(new TestResultMessagesSerializer(), payload);
+
+        Assert.AreEqual("last instance", actual.InstanceId);
+        Assert.AreEqual("last passed", Assert.ContainsSingle(actual.SuccessfulTestMessages).DisplayName);
+        FailedTestResultMessage failed = Assert.ContainsSingle(actual.FailedTestMessages);
+        Assert.AreEqual("last expected", failed.Expected);
+        Assert.AreEqual("last error", Assert.ContainsSingle(failed.Exceptions!).ErrorMessage);
+    }
+
+    [TestMethod]
+    public void TestResultMessages_WhenMalformedListPrecedesValidDuplicate_Throws()
+    {
+        byte[] payload = WriteFields(
+            (TestResultMessagesFieldsId.SuccessfulTestMessageList, WriteInt(-1)),
+            (TestResultMessagesFieldsId.SuccessfulTestMessageList, WriteList(WriteFields())));
+
+        AssertDeserializeThrows<InvalidDataException>(new TestResultMessagesSerializer(), payload);
+    }
+
+    [TestMethod]
     public void DiscoveredTestMessages_WhenEmptyList_RoundTrips()
     {
         var message = new DiscoveredTestMessages("exec", "inst", []);

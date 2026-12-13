@@ -183,6 +183,71 @@ public class TestMethodInfoTests : TestContainer
         ((int?)_testMethodInfo.Arguments[2]).Should().Be(30);
     }
 
+    public async Task InvokeAsyncKeepsAttemptIdentityThroughHooksAndDoesNotRelabelEarlierContinuations()
+    {
+        var observations = new List<(string Phase, Guid? Id)>();
+        ExecutionContext? capturedExecutionContext = null;
+        DummyTestClass.GlobalTestInitializeMethodBodyAsync = _ =>
+        {
+            observations.Add(("global initialize", _testContextImplementation.TestAttemptId));
+            return Task.CompletedTask;
+        };
+        DummyTestClass.TestConstructorMethodBody = () => observations.Add(("constructor", _testContextImplementation.TestAttemptId));
+        DummyTestClass.TestInitializeMethodBody = _ => observations.Add(("initialize", _testContextImplementation.TestAttemptId));
+        DummyTestClass.TestMethodBody = _ =>
+        {
+            observations.Add(("body", _testContextImplementation.TestAttemptId));
+            capturedExecutionContext ??= ExecutionContext.Capture();
+        };
+        DummyTestClass.TestCleanupMethodBody = _ => observations.Add(("cleanup", _testContextImplementation.TestAttemptId));
+        DummyTestClass.GlobalTestCleanupMethodBodyAsync = _ =>
+        {
+            observations.Add(("global cleanup", _testContextImplementation.TestAttemptId));
+            return Task.CompletedTask;
+        };
+        _testAssemblyInfo.GlobalTestInitializations.Add((typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyNonAsyncGlobalTestInitializeMethod))!, null));
+        _testAssemblyInfo.GlobalTestCleanups.Add((typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyGlobalTestCleanupMethod))!, null));
+        _testClassInfo.TestInitializeMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyTestInitializeMethod))!;
+        _testClassInfo.TestCleanupMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyTestCleanupMethod))!;
+        _testMethodInfo.TestContext = _testContextImplementation;
+
+        foreach (TimeoutInfo timeout in new[]
+        {
+            TimeoutInfo.FromTimeout(0),
+            TimeoutInfo.FromTimeout(30_000),
+            TimeoutInfo.FromTimeoutAttribute(new TimeoutAttribute(30_000) { CooperativeCancellation = true }),
+        })
+        {
+            _testMethodInfo.TimeoutInfo = timeout;
+            observations.Clear();
+            capturedExecutionContext = null;
+
+            TestResult firstResult = await _testMethodInfo.InvokeAsync(null);
+            firstResult.Outcome.Should().Be(UnitTestOutcome.Passed, firstResult.ExceptionMessage);
+            _testContextImplementation.TestAttemptId.Should().BeNull("an invocation must not leak its identity to its caller");
+
+            using ExecutionContext? earlierContext = capturedExecutionContext;
+
+            TestResult secondResult = await _testMethodInfo.InvokeAsync(null);
+            secondResult.Outcome.Should().Be(UnitTestOutcome.Passed, secondResult.ExceptionMessage);
+            _testContextImplementation.TestAttemptId.Should().BeNull("an invocation must not leak its identity to its caller");
+
+            observations.Select(o => o.Phase).Should().Equal(
+                "global initialize", "constructor", "initialize", "body", "cleanup", "global cleanup",
+                "global initialize", "constructor", "initialize", "body", "cleanup", "global cleanup");
+            Guid? firstId = observations[0].Id;
+            Guid? secondId = observations[6].Id;
+            firstId.Should().NotBeNull().And.NotBe(Guid.Empty);
+            secondId.Should().NotBeNull().And.NotBe(Guid.Empty).And.NotBe(firstId.GetValueOrDefault());
+            observations.Take(6).Select(o => o.Id).Should().OnlyContain(id => id == firstId);
+            observations.Skip(6).Select(o => o.Id).Should().OnlyContain(id => id == secondId);
+            ExecutionContext.Run(
+                earlierContext!,
+                _ => _testContextImplementation.TestAttemptId.Should().Be(firstId, "earlier asynchronous work must retain its own attempt identity"),
+                null);
+        }
+    }
+
     public async Task InvokeAsyncInjectsCurrentCancellationTokenForSupportedReturnTypes()
     {
         string[] methodNames =
@@ -954,6 +1019,64 @@ public class TestMethodInfoTests : TestContainer
         releaseFirstInvocation.Set();
     }
 
+    public async Task NonCooperativeTimeoutDoesNotUseTheCooperativeGracePeriod()
+    {
+        const int TestTimeoutMilliseconds = 1_000;
+        const int GracePeriodMilliseconds = 100;
+        const int WorkerCleanupTimeoutMilliseconds = 30_000;
+        MSTestSettings originalSettings = MSTestSettings.CurrentSettings;
+        TimeoutInfo originalTimeoutInfo = _testMethodInfo.TimeoutInfo;
+        using var releaseBody = new ManualResetEventSlim();
+        var bodyStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var bodyCompleted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        MSTestSettings.PopulateSettings(
+            $"""
+            <RunSettings>
+              <MSTest>
+                <TestTimeoutGracePeriod>{GracePeriodMilliseconds}</TestTimeoutGracePeriod>
+              </MSTest>
+            </RunSettings>
+            """,
+            logger: null,
+            configuration: null);
+        _testMethodInfo.TimeoutInfo = TimeoutInfo.FromTimeout(TestTimeoutMilliseconds);
+        DummyTestClass.TestMethodBody = _ =>
+        {
+            bodyStarted.TrySetResult(true);
+            releaseBody.Wait();
+            bodyCompleted.TrySetResult(true);
+        };
+
+        try
+        {
+            Task<TestResult> invocation = _testMethodInfo.InvokeAsync(null);
+            Task started = bodyStarted.Task;
+            if (await Task.WhenAny(started, Task.Delay(WorkerCleanupTimeoutMilliseconds)) != started)
+            {
+                throw new TimeoutException("The non-cooperative test body did not start.");
+            }
+
+            TestResult result = await invocation.ConfigureAwait(false);
+            releaseBody.Set();
+
+            Task completed = bodyCompleted.Task;
+            if (await Task.WhenAny(completed, Task.Delay(WorkerCleanupTimeoutMilliseconds)) != completed)
+            {
+                throw new TimeoutException("The non-cooperative test body did not finish after release.");
+            }
+
+            result.Outcome.Should().Be(UnitTestOutcome.Timeout);
+            result.IsUnresponsive.Should().BeFalse();
+        }
+        finally
+        {
+            releaseBody.Set();
+            _testMethodInfo.TimeoutInfo = originalTimeoutInfo;
+            MSTestSettings.PopulateSettings(originalSettings);
+        }
+    }
+
     public async Task NonCooperativeTimeoutAndNextInvocationDisposeTheirOwnLeasesExactlyOnce()
     {
         var firstInstance = new DummyTestClass();
@@ -1365,6 +1488,241 @@ public class TestMethodInfoTests : TestContainer
         // Assert: the SynchronizationContext should be preserved at the start of TestCleanup
         result.Outcome.Should().Be(UnitTestOutcome.Passed);
         capturedContextInTestCleanup.Should().BeSameAs(syncContext);
+    }
+
+    public async Task TestMethodInfo_YieldingTestCleanup_PreservesSynchronizationContextForLaterCleanupSteps()
+    {
+        // Arrange: the test cleanup returns a task that completes off the test's synchronization context (#12561).
+        CountingTestClassInstanceLease? lease = null;
+        using IDisposable factoryScope = TestClassInstanceFactoryProvider.Push(
+            new CallbackTestClassInstanceFactory(() => lease = new CountingTestClassInstanceLease(new DummyTestClass())));
+        SynchronizationContext? baseCleanupContext = null;
+        SynchronizationContext? globalCleanupContext = null;
+        DummyTestClass.DummyAsyncTestMethodBody = YieldFixtureAsync;
+        DummyTestClassBase.BaseTestClassMethodBody = _ => baseCleanupContext = SynchronizationContext.Current;
+        DummyTestClass.GlobalTestCleanupMethodBodyAsync = _ =>
+        {
+            globalCleanupContext = SynchronizationContext.Current;
+            return Task.CompletedTask;
+        };
+        _testClassInfo.TestCleanupMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyAsyncTestMethod))!;
+        _testClassInfo.BaseTestCleanupMethodsQueue.Add(typeof(DummyTestClassBase).GetMethod(nameof(DummyTestClassBase.DummyBaseTestClassMethod))!);
+        _testAssemblyInfo.GlobalTestCleanups.Add((typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyGlobalTestCleanupMethod))!, null));
+        var testMethodInfo = new TestMethodInfo(_methodInfo, _testClassInfo)
+        {
+            Executor = _testMethodAttribute,
+        };
+
+        // Act
+        using var syncContext = new SingleThreadedSynchronizationContextForTesting();
+        TestResult result = await RunInvokeAsyncOnContextAsync(testMethodInfo, syncContext);
+
+        // Assert
+        result.Outcome.Should().Be(UnitTestOutcome.Passed, "{0}", result.TestFailureException);
+        baseCleanupContext.Should().BeSameAs(syncContext);
+        lease.Should().NotBeNull();
+        lease!.DisposalContext.Should().BeSameAs(syncContext);
+        globalCleanupContext.Should().BeSameAs(syncContext);
+    }
+
+    public async Task TestMethodInfo_YieldingBaseTestCleanup_PreservesSynchronizationContextForDisposalAndGlobalTestCleanup()
+    {
+        // Arrange: the base test cleanup returns a task that completes off the test's synchronization context (#12561).
+        CountingTestClassInstanceLease? lease = null;
+        using IDisposable factoryScope = TestClassInstanceFactoryProvider.Push(
+            new CallbackTestClassInstanceFactory(() => lease = new CountingTestClassInstanceLease(new DummyTestClass())));
+        SynchronizationContext? globalCleanupContext = null;
+        DummyTestClass.DummyAsyncTestMethodBody = YieldFixtureAsync;
+        DummyTestClass.GlobalTestCleanupMethodBodyAsync = _ =>
+        {
+            globalCleanupContext = SynchronizationContext.Current;
+            return Task.CompletedTask;
+        };
+        _testClassInfo.BaseTestCleanupMethodsQueue.Add(typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyAsyncTestMethod))!);
+        _testAssemblyInfo.GlobalTestCleanups.Add((typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyGlobalTestCleanupMethod))!, null));
+        var testMethodInfo = new TestMethodInfo(_methodInfo, _testClassInfo)
+        {
+            Executor = _testMethodAttribute,
+        };
+
+        // Act
+        using var syncContext = new SingleThreadedSynchronizationContextForTesting();
+        TestResult result = await RunInvokeAsyncOnContextAsync(testMethodInfo, syncContext);
+
+        // Assert
+        result.Outcome.Should().Be(UnitTestOutcome.Passed, "{0}", result.TestFailureException);
+        lease.Should().NotBeNull();
+        lease!.DisposalContext.Should().BeSameAs(syncContext);
+        globalCleanupContext.Should().BeSameAs(syncContext);
+    }
+
+    public async Task TestMethodInfo_YieldingTestClassDisposal_PreservesSynchronizationContextForGlobalTestCleanup()
+    {
+        // Arrange: disposing the test class instance completes off the test's synchronization context (#12561).
+        using IDisposable factoryScope = TestClassInstanceFactoryProvider.Push(
+            new CallbackTestClassInstanceFactory(() => new YieldingTestClassInstanceLease(new DummyTestClass())));
+        SynchronizationContext? globalCleanupContext = null;
+        DummyTestClass.GlobalTestCleanupMethodBodyAsync = _ =>
+        {
+            globalCleanupContext = SynchronizationContext.Current;
+            return Task.CompletedTask;
+        };
+        _testAssemblyInfo.GlobalTestCleanups.Add((typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyGlobalTestCleanupMethod))!, null));
+        var testMethodInfo = new TestMethodInfo(_methodInfo, _testClassInfo)
+        {
+            Executor = _testMethodAttribute,
+        };
+
+        // Act
+        using var syncContext = new SingleThreadedSynchronizationContextForTesting();
+        TestResult result = await RunInvokeAsyncOnContextAsync(testMethodInfo, syncContext);
+
+        // Assert
+        result.Outcome.Should().Be(UnitTestOutcome.Passed, "{0}", result.TestFailureException);
+        globalCleanupContext.Should().BeSameAs(syncContext);
+    }
+
+    public async Task TestMethodInfo_YieldingGlobalTestCleanup_PreservesSynchronizationContextForNextGlobalTestCleanup()
+    {
+        // Arrange: the first global test cleanup returns a task that completes off the test's synchronization context (#12561).
+        int globalCleanupCount = 0;
+        SynchronizationContext? secondGlobalCleanupContext = null;
+        DummyTestClass.GlobalTestCleanupMethodBodyAsync = _ =>
+        {
+            if (++globalCleanupCount == 1)
+            {
+                return YieldFixtureAsync();
+            }
+
+            secondGlobalCleanupContext = SynchronizationContext.Current;
+            return Task.CompletedTask;
+        };
+        _testAssemblyInfo.GlobalTestCleanups.Add((typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyNonAsyncGlobalTestCleanupMethod))!, null));
+        _testAssemblyInfo.GlobalTestCleanups.Add((typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummySecondGlobalTestCleanupMethod))!, null));
+        var testMethodInfo = new TestMethodInfo(_methodInfo, _testClassInfo)
+        {
+            Executor = _testMethodAttribute,
+        };
+
+        // Act
+        using var syncContext = new SingleThreadedSynchronizationContextForTesting();
+        TestResult result = await RunInvokeAsyncOnContextAsync(testMethodInfo, syncContext);
+
+        // Assert
+        result.Outcome.Should().Be(UnitTestOutcome.Passed, "{0}", result.TestFailureException);
+        globalCleanupCount.Should().Be(2);
+        secondGlobalCleanupContext.Should().BeSameAs(syncContext);
+    }
+
+    public async Task TestMethodInfo_YieldingBaseTestInitialize_PreservesSynchronizationContextForTestInitialize()
+    {
+        // Arrange: the base test initialize returns a task that completes off the test's synchronization context (#12561).
+        SynchronizationContext? testInitializeContext = null;
+        DummyTestClass.DummyAsyncTestMethodBody = YieldFixtureAsync;
+        DummyTestClass.TestInitializeMethodBody = _ => testInitializeContext = SynchronizationContext.Current;
+        _testClassInfo.BaseTestInitializeMethodsQueue.Add(typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyAsyncTestMethod))!);
+        _testClassInfo.TestInitializeMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyTestInitializeMethod))!;
+        var testMethodInfo = new TestMethodInfo(_methodInfo, _testClassInfo)
+        {
+            Executor = _testMethodAttribute,
+        };
+
+        // Act
+        using var syncContext = new SingleThreadedSynchronizationContextForTesting();
+        TestResult result = await RunInvokeAsyncOnContextAsync(testMethodInfo, syncContext);
+
+        // Assert
+        result.Outcome.Should().Be(UnitTestOutcome.Passed, "{0}", result.TestFailureException);
+        testInitializeContext.Should().BeSameAs(syncContext);
+    }
+
+    public async Task TestMethodInfo_YieldingGlobalTestInitialize_PreservesSynchronizationContextForTestClassAndTestMethod()
+    {
+        // Arrange: the global test initialize returns a task that completes off the test's synchronization context (#12561).
+        SynchronizationContext? constructorContext = null;
+        SynchronizationContext? testMethodContext = null;
+        DummyTestClass.GlobalTestInitializeMethodBodyAsync = _ => YieldFixtureAsync();
+        DummyTestClass.TestConstructorMethodBody = () => constructorContext = SynchronizationContext.Current;
+        DummyTestClass.TestMethodBody = _ => testMethodContext = SynchronizationContext.Current;
+        _testAssemblyInfo.GlobalTestInitializations.Add((typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyNonAsyncGlobalTestInitializeMethod))!, null));
+        var testMethodInfo = new TestMethodInfo(_methodInfo, _testClassInfo)
+        {
+            Executor = _testMethodAttribute,
+        };
+
+        // Act
+        using var syncContext = new SingleThreadedSynchronizationContextForTesting();
+        TestResult result = await RunInvokeAsyncOnContextAsync(testMethodInfo, syncContext);
+
+        // Assert
+        result.Outcome.Should().Be(UnitTestOutcome.Passed, "{0}", result.TestFailureException);
+        constructorContext.Should().BeSameAs(syncContext);
+        testMethodContext.Should().BeSameAs(syncContext);
+    }
+
+    public async Task TestMethodInfo_SynchronizationContextInstalledByTestInitialize_IsNotUsedToResumeTestCleanup()
+    {
+        // Arrange: the test starts without a synchronization context and its test initialize installs one that is never pumped,
+        // so resuming the yielding test cleanup on it would hang the test (#12561).
+        var nonPumpingContext = new NonPumpingSynchronizationContextForTesting();
+        var releaseCleanup = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        SynchronizationContext? testCleanupContext = null;
+        DummyTestClass.TestInitializeMethodBody = _ => SynchronizationContext.SetSynchronizationContext(nonPumpingContext);
+        DummyTestClass.DummyAsyncTestMethodBody = () =>
+        {
+            testCleanupContext = SynchronizationContext.Current;
+            return releaseCleanup.Task;
+        };
+        _testClassInfo.TestInitializeMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyTestInitializeMethod))!;
+        _testClassInfo.TestCleanupMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyAsyncTestMethod))!;
+        var testMethodInfo = new TestMethodInfo(_methodInfo, _testClassInfo)
+        {
+            Executor = _testMethodAttribute,
+        };
+
+        // Act
+        Task<TestResult> invocation = Task.Run(() =>
+        {
+            Task<TestResult> resultTask = testMethodInfo.InvokeAsync(null);
+            releaseCleanup.SetResult(true);
+            return resultTask;
+        });
+        await WaitForCompletionAsync(invocation);
+        TestResult result = await invocation;
+
+        // Assert
+        result.Outcome.Should().Be(UnitTestOutcome.Passed, "{0}", result.TestFailureException);
+        testCleanupContext.Should().BeSameAs(nonPumpingContext);
+        nonPumpingContext.PostCount.Should().Be(0);
+    }
+
+    public async Task TestMethodInfo_SynchronizationContextReplacedByTestInitialize_IsNotUsedToResumeTestCleanup()
+    {
+        // Arrange: the test starts on a pumped synchronization context and its test initialize replaces it with one that is never pumped,
+        // so resuming the yielding test cleanup on the replacement would hang the test (#12561).
+        using var syncContext = new SingleThreadedSynchronizationContextForTesting();
+        var nonPumpingContext = new NonPumpingSynchronizationContextForTesting();
+        SynchronizationContext? testCleanupContext = null;
+        DummyTestClass.TestInitializeMethodBody = _ => SynchronizationContext.SetSynchronizationContext(nonPumpingContext);
+        DummyTestClass.DummyAsyncTestMethodBody = () =>
+        {
+            testCleanupContext = SynchronizationContext.Current;
+            return YieldFixtureAsync(syncContext);
+        };
+        _testClassInfo.TestInitializeMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyTestInitializeMethod))!;
+        _testClassInfo.TestCleanupMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyAsyncTestMethod))!;
+        var testMethodInfo = new TestMethodInfo(_methodInfo, _testClassInfo)
+        {
+            Executor = _testMethodAttribute,
+        };
+
+        // Act
+        TestResult result = await RunInvokeAsyncOnContextAsync(testMethodInfo, syncContext);
+
+        // Assert
+        result.Outcome.Should().Be(UnitTestOutcome.Passed, "{0}", result.TestFailureException);
+        testCleanupContext.Should().BeSameAs(nonPumpingContext);
+        nonPumpingContext.PostCount.Should().Be(0);
     }
 
     public async Task NonCooperativeTimeoutPreservesSynchronizationContextAcrossAsyncLifecycle()
@@ -2134,6 +2492,322 @@ public class TestMethodInfoTests : TestContainer
         result.Outcome.Should().Be(UnitTestOutcome.Failed);
     }
 
+    public Task GlobalCleanupAfterLocalCancellationRunsAndPreservesFailure()
+        => VerifyGlobalCleanupAfterLocalCancellationAsync(throwCancellation: false);
+
+    public Task GlobalCleanupAfterLocalCancellationExceptionRunsAndPreservesFailure()
+        => VerifyGlobalCleanupAfterLocalCancellationAsync(throwCancellation: true);
+
+    public Task GlobalCleanupAfterLocalCancellationKeepsOriginalUnrelatedFailure()
+        => VerifyGlobalCleanupAfterLocalCancellationAsync(throwCancellation: false, throwUnrelatedFailure: true);
+
+    public Task GlobalCleanupFailureDoesNotMaskLocalCancellation()
+        => VerifyGlobalCleanupAfterLocalCancellationAsync(throwCancellation: true, throwGlobalFailure: true);
+
+    public Task GlobalCleanupFailureDoesNotMaskLocalUnrelatedFailureAfterCancellation()
+        => VerifyGlobalCleanupAfterLocalCancellationAsync(throwCancellation: false, throwUnrelatedFailure: true, throwGlobalFailure: true);
+
+    public Task GlobalCleanupFailureDoesNotMaskUncancelledLocalFailure()
+        => VerifyGlobalCleanupAfterLocalCancellationAsync(throwCancellation: false, throwUnrelatedFailure: true, throwGlobalFailure: true, cancelLocal: false);
+
+    public async Task GlobalCleanupFailureFailsInconclusiveLocalCleanup()
+    {
+        DummyTestClass.TestCleanupMethodBody = _ => throw new AssertInconclusiveException("local cleanup was inconclusive");
+        DummyTestClass.GlobalTestCleanupMethodBodyAsync = _ => throw new InvalidOperationException("global cleanup failed");
+        _testClassInfo.TestCleanupMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyTestCleanupMethod))!;
+        _testAssemblyInfo.GlobalTestCleanups.Add((typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyGlobalTestCleanupMethod))!, null));
+        _testMethodInfo.TimeoutInfo = TimeoutInfo.FromTimeout(0);
+
+        TestResult result = await _testMethodInfo.InvokeAsync(null);
+
+        result.Outcome.Should().Be(UnitTestOutcome.Failed);
+        AggregateException failures = result.TestFailureException.Should().BeOfType<AggregateException>().Subject;
+        failures.InnerExceptions.Should().HaveCount(2);
+        failures.InnerExceptions[0].Should().BeOfType<TestFailedException>().Which.Outcome.Should().Be(UnitTestOutcome.Inconclusive);
+        failures.InnerExceptions[1].Should().BeOfType<TestFailedException>().Which.Outcome.Should().Be(UnitTestOutcome.Failed);
+    }
+
+    public Task GlobalCleanupAfterLocalCancellationKeepsInheritedCleanupFailFast()
+        => VerifyGlobalCleanupAfterLocalCancellationAsync(throwCancellation: true, hasBaseCleanup: true);
+
+    public Task NonCooperativeTimeoutWaitsForGlobalCleanupAfterLocalCancellation()
+        => VerifyNonCooperativeGlobalCleanupAsync(useSynchronizationContext: false, expireDeadline: false);
+
+    public Task NonCooperativeTimeoutOnSynchronizationContextWaitsForGlobalCleanupAfterLocalCancellation()
+        => VerifyNonCooperativeGlobalCleanupAsync(useSynchronizationContext: true, expireDeadline: false);
+
+    public Task NonCooperativeTimeoutCancelsRenewedGlobalCleanupAtOriginalDeadline()
+        => VerifyNonCooperativeGlobalCleanupAsync(useSynchronizationContext: false, expireDeadline: true);
+
+    public Task NonCooperativeTimeoutReportsTerminalLocalCleanupCancellation()
+        => VerifyNonCooperativeTerminalCleanupCancellationAsync(globalCleanup: false, useSynchronizationContext: false);
+
+    public Task NonCooperativeTimeoutOnSynchronizationContextReportsTerminalLocalCleanupCancellation()
+        => VerifyNonCooperativeTerminalCleanupCancellationAsync(globalCleanup: false, useSynchronizationContext: true);
+
+    public Task NonCooperativeTimeoutReportsTerminalGlobalCleanupCancellation()
+        => VerifyNonCooperativeTerminalCleanupCancellationAsync(globalCleanup: true, useSynchronizationContext: false);
+
+    public Task NonCooperativeTimeoutOnSynchronizationContextReportsTerminalGlobalCleanupCancellation()
+        => VerifyNonCooperativeTerminalCleanupCancellationAsync(globalCleanup: true, useSynchronizationContext: true);
+
+    public Task NonCooperativeBodyCancellationDoesNotCancelRenewedCleanup()
+        => VerifyNonCooperativeBodyCancellationAsync(cancelRunDuringCleanup: false, expireDeadline: false);
+
+    public Task NonCooperativeBodyCancellationPreservesActiveRunCancellation()
+        => VerifyNonCooperativeBodyCancellationAsync(cancelRunDuringCleanup: true, expireDeadline: false);
+
+    public Task NonCooperativeBodyCancellationRetainsCleanupDeadline()
+        => VerifyNonCooperativeBodyCancellationAsync(cancelRunDuringCleanup: false, expireDeadline: true);
+
+    public Task NonCooperativeBodyCancellationDoesNotRestartElapsedCleanupDeadline()
+        => VerifyNonCooperativeBodyCancellationAsync(cancelRunDuringCleanup: false, expireDeadline: true, expireBeforeMonitorReturns: true);
+
+    public async Task GlobalCleanupRenewedSourceRemainsUsableAfterInvocation()
+    {
+        DummyTestClass.TestCleanupMethodBody = _ => _testContextImplementation.CancellationTokenSource.Cancel();
+        _testClassInfo.TestCleanupMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyTestCleanupMethod))!;
+        _testAssemblyInfo.GlobalTestCleanups.Add((typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyGlobalTestCleanupMethod))!, null));
+        _testMethodInfo.TimeoutInfo = TimeoutInfo.FromTimeout(0);
+
+        TestResult result = await _testMethodInfo.InvokeAsync(null);
+
+        result.Outcome.Should().Be(UnitTestOutcome.Timeout);
+        int cancellationCalls = 0;
+        using CancellationTokenRegistration registration = _testContextImplementation.CancellationToken.Register(() => cancellationCalls++);
+        _testContextImplementation.CancellationTokenSource.Cancel();
+        cancellationCalls.Should().Be(1);
+    }
+
+    public async Task GlobalCleanupDoesNotRefreshHealthyToken()
+    {
+        CancellationTokenSource originalSource = _testContextImplementation.CancellationTokenSource;
+        CancellationTokenSource? globalSource = null;
+        DummyTestClass.GlobalTestCleanupMethodBodyAsync = context =>
+        {
+            globalSource = context.CancellationTokenSource;
+            return Task.CompletedTask;
+        };
+        _testAssemblyInfo.GlobalTestCleanups.Add((typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyGlobalTestCleanupMethod))!, null));
+        _testMethodInfo.TimeoutInfo = TimeoutInfo.FromTimeout(0);
+
+        TestResult result = await _testMethodInfo.InvokeAsync(null);
+
+        result.Outcome.Should().Be(UnitTestOutcome.Passed);
+        globalSource.Should().BeSameAs(originalSource);
+        originalSource.IsCancellationRequested.Should().BeFalse();
+    }
+
+    public async Task GlobalCleanupRetainsActiveTestDeadlineAfterLocalCancellation()
+    {
+        CancellationToken globalToken = default;
+        DummyTestClass.TestCleanupMethodBody = _ =>
+        {
+            _testContextImplementation.CancellationTokenSource.Cancel();
+            _testContextImplementation.CancellationToken.ThrowIfCancellationRequested();
+        };
+        DummyTestClass.GlobalTestCleanupMethodBodyAsync = async context =>
+        {
+            globalToken = context.CancellationToken;
+            await Task.Delay(Timeout.Infinite, globalToken);
+        };
+        _testClassInfo.TestCleanupMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyTestCleanupMethod))!;
+        _testAssemblyInfo.GlobalTestCleanups.Add((typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyGlobalTestCleanupMethod))!, null));
+
+        TestResult result = await InvokeWithTestDeadlineAsync();
+
+        globalToken.CanBeCanceled.Should().BeTrue();
+        globalToken.IsCancellationRequested.Should().BeTrue();
+        result.Outcome.Should().Be(UnitTestOutcome.Timeout);
+        result.ExceptionMessage.Should().Contain(nameof(DummyTestClass.DummyTestCleanupMethod));
+    }
+
+    public async Task GlobalCleanupDoesNotRestartExpiredTestDeadline()
+    {
+        CancellationTokenSource originalSource = _testContextImplementation.CancellationTokenSource;
+        bool globalEntered = false;
+        DummyTestClass.TestCleanupMethodBody = _ => Task.Delay(Timeout.Infinite, _testContextImplementation.CancellationToken).GetAwaiter().GetResult();
+        DummyTestClass.GlobalTestCleanupMethodBodyAsync = _ =>
+        {
+            globalEntered = true;
+            return Task.CompletedTask;
+        };
+        _testClassInfo.TestCleanupMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyTestCleanupMethod))!;
+        _testAssemblyInfo.GlobalTestCleanups.Add((typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyGlobalTestCleanupMethod))!, null));
+
+        TestResult result = await InvokeWithTestDeadlineAsync();
+
+        globalEntered.Should().BeFalse();
+        _testContextImplementation.CancellationTokenSource.Should().BeSameAs(originalSource);
+        originalSource.IsCancellationRequested.Should().BeTrue();
+        result.Outcome.Should().Be(UnitTestOutcome.Timeout);
+    }
+
+    public async Task GlobalCleanupAfterLocalCancellationIgnoresAlreadyExpiredTestDeadline()
+    {
+        CancellationTokenSource? localSource = null;
+        CancellationTokenSource? globalSource = null;
+        DummyTestClass.TestMethodBody = _ => Task.Delay(Timeout.Infinite, _testContextImplementation.CancellationToken).GetAwaiter().GetResult();
+        DummyTestClass.TestCleanupMethodBody = _ =>
+        {
+            localSource = _testContextImplementation.CancellationTokenSource;
+            localSource.Cancel();
+            _testContextImplementation.CancellationToken.ThrowIfCancellationRequested();
+        };
+        DummyTestClass.GlobalTestCleanupMethodBodyAsync = context =>
+        {
+            globalSource = context.CancellationTokenSource;
+            return Task.CompletedTask;
+        };
+        _testClassInfo.TestCleanupMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyTestCleanupMethod))!;
+        _testAssemblyInfo.GlobalTestCleanups.Add((typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyGlobalTestCleanupMethod))!, null));
+
+        TestResult result = await InvokeWithTestDeadlineAsync();
+
+        globalSource.Should().NotBeNull().And.NotBeSameAs(localSource);
+        globalSource!.IsCancellationRequested.Should().BeFalse();
+        result.Outcome.Should().Be(UnitTestOutcome.Timeout);
+        result.TestFailureException.Should().BeOfType<AggregateException>().Which.InnerExceptions.Should().HaveCount(2);
+    }
+
+    public async Task GlobalCleanupDoesNotRestartRunCancellation()
+    {
+        var runCancellation = new TestRunCancellationToken();
+        IPlatformServiceProvider services = PlatformServiceProvider.Instance;
+        TestRunCancellationToken? previousRunCancellation = services.TestRunCancellationToken;
+        using var context = new TestContextImplementation(null, typeof(DummyTestClass).FullName, new Dictionary<string, object?>(), null, runCancellation);
+        _testMethodInfo.TestContext = context;
+        _testMethodInfo.TimeoutInfo = TimeoutInfo.FromTimeout(0);
+        CancellationTokenSource originalSource = context.CancellationTokenSource;
+        bool globalEntered = false;
+        DummyTestClass.TestCleanupMethodBody = _ =>
+        {
+            runCancellation.Cancel();
+            context.CancellationToken.ThrowIfCancellationRequested();
+        };
+        DummyTestClass.GlobalTestCleanupMethodBodyAsync = _ =>
+        {
+            globalEntered = true;
+            return Task.CompletedTask;
+        };
+        _testClassInfo.TestCleanupMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyTestCleanupMethod))!;
+        _testAssemblyInfo.GlobalTestCleanups.Add((typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyGlobalTestCleanupMethod))!, null));
+        services.TestRunCancellationToken = runCancellation;
+        try
+        {
+            TestResult result = await _testMethodInfo.InvokeAsync(null);
+
+            globalEntered.Should().BeFalse();
+            context.CancellationTokenSource.Should().BeSameAs(originalSource);
+            originalSource.IsCancellationRequested.Should().BeTrue();
+            result.Outcome.Should().Be(UnitTestOutcome.Timeout);
+        }
+        finally
+        {
+            services.TestRunCancellationToken = previousRunCancellation;
+        }
+    }
+
+    public async Task GlobalCleanupRetainsRunCancellationAfterLocalCancellation()
+    {
+        var runCancellation = new TestRunCancellationToken();
+        IPlatformServiceProvider services = PlatformServiceProvider.Instance;
+        TestRunCancellationToken? previousRunCancellation = services.TestRunCancellationToken;
+        using var context = new TestContextImplementation(null, typeof(DummyTestClass).FullName, new Dictionary<string, object?>(), null, runCancellation);
+        _testMethodInfo.TestContext = context;
+        _testMethodInfo.TimeoutInfo = TimeoutInfo.FromTimeout(0);
+        CancellationToken globalToken = default;
+        DummyTestClass.TestCleanupMethodBody = _ =>
+        {
+            context.CancellationTokenSource.Cancel();
+            context.CancellationToken.ThrowIfCancellationRequested();
+        };
+        DummyTestClass.GlobalTestCleanupMethodBodyAsync = globalContext =>
+        {
+            globalToken = globalContext.CancellationToken;
+            runCancellation.Cancel();
+            return Task.CompletedTask;
+        };
+        _testClassInfo.TestCleanupMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyTestCleanupMethod))!;
+        _testAssemblyInfo.GlobalTestCleanups.Add((typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyGlobalTestCleanupMethod))!, null));
+        services.TestRunCancellationToken = runCancellation;
+        try
+        {
+            TestResult result = await _testMethodInfo.InvokeAsync(null);
+
+            globalToken.CanBeCanceled.Should().BeTrue();
+            globalToken.IsCancellationRequested.Should().BeTrue();
+            result.Outcome.Should().Be(UnitTestOutcome.Timeout);
+        }
+        finally
+        {
+            services.TestRunCancellationToken = previousRunCancellation;
+        }
+    }
+
+    public async Task GlobalCleanupAfterLocalCancellationIgnoresPreviouslyRequestedRunCancellation()
+    {
+        var runCancellation = new TestRunCancellationToken();
+        IPlatformServiceProvider services = PlatformServiceProvider.Instance;
+        TestRunCancellationToken? previousRunCancellation = services.TestRunCancellationToken;
+        using var context = new TestContextImplementation(null, typeof(DummyTestClass).FullName, new Dictionary<string, object?>(), null, runCancellation);
+        _testMethodInfo.TestContext = context;
+        _testMethodInfo.TimeoutInfo = TimeoutInfo.FromTimeout(0);
+        CancellationTokenSource? globalSource = null;
+        DummyTestClass.TestMethodBody = _ =>
+        {
+            runCancellation.Cancel();
+            context.CancellationToken.ThrowIfCancellationRequested();
+        };
+        DummyTestClass.TestCleanupMethodBody = _ =>
+        {
+            context.CancellationTokenSource.Cancel();
+            context.CancellationToken.ThrowIfCancellationRequested();
+        };
+        DummyTestClass.GlobalTestCleanupMethodBodyAsync = globalContext =>
+        {
+            globalSource = globalContext.CancellationTokenSource;
+            return Task.CompletedTask;
+        };
+        _testClassInfo.TestCleanupMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyTestCleanupMethod))!;
+        _testAssemblyInfo.GlobalTestCleanups.Add((typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyGlobalTestCleanupMethod))!, null));
+        services.TestRunCancellationToken = runCancellation;
+        try
+        {
+            TestResult result = await _testMethodInfo.InvokeAsync(null);
+
+            globalSource.Should().NotBeNull();
+            globalSource!.IsCancellationRequested.Should().BeFalse();
+            result.Outcome.Should().Be(UnitTestOutcome.Timeout);
+        }
+        finally
+        {
+            services.TestRunCancellationToken = previousRunCancellation;
+        }
+    }
+
+    public async Task GlobalCleanupCancellationKeepsMultipleGlobalCleanupFailFast()
+    {
+        int globalCalls = 0;
+        DummyTestClass.GlobalTestCleanupMethodBodyAsync = context =>
+        {
+            globalCalls++;
+            context.CancellationTokenSource.Cancel();
+            context.CancellationToken.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        };
+        MethodInfo firstCleanup = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyGlobalTestCleanupMethod))!;
+        _testAssemblyInfo.GlobalTestCleanups.Add((firstCleanup, null));
+        _testAssemblyInfo.GlobalTestCleanups.Add((typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummySecondGlobalTestCleanupMethod))!, null));
+        _testMethodInfo.TimeoutInfo = TimeoutInfo.FromTimeout(0);
+
+        TestResult result = await _testMethodInfo.InvokeAsync(null);
+
+        globalCalls.Should().Be(1);
+        result.Outcome.Should().Be(UnitTestOutcome.Timeout);
+        result.ExceptionMessage.Should().Contain(firstCleanup.Name);
+    }
+
     public async Task TestMethodInfoInvokeShouldPreserveTimeoutOutcomeForGlobalTestCleanup()
     {
         DummyTestClass.GlobalTestCleanupMethodBodyAsync = async testContext =>
@@ -2236,6 +2910,26 @@ public class TestMethodInfoTests : TestContainer
         // Assert
         disposeCalledOrder.Should().Be(2);
         disposeAsyncCalledOrder.Should().Be(1);
+    }
+
+    public async Task TestMethodInfoInvoke_WhenAsyncDisposeYields_ShouldDisposeOnSynchronizationContext()
+    {
+        // Arrange: DisposeAsync completes off the test's synchronization context (#12561).
+        DummyTestClassWithYieldingAsyncDisposableAndDisposable.DisposeContext = null;
+        ConstructorInfo ctorInfo = typeof(DummyTestClassWithYieldingAsyncDisposableAndDisposable).GetConstructor([])!;
+        var testClass = new TestClassInfo(typeof(DummyTestClassWithYieldingAsyncDisposableAndDisposable), ctorInfo, true, _classAttribute, _testAssemblyInfo);
+        var method = new TestMethodInfo(typeof(DummyTestClassWithYieldingAsyncDisposableAndDisposable).GetMethod(nameof(DummyTestClassWithYieldingAsyncDisposableAndDisposable.DummyTestMethod))!, testClass)
+        {
+            Executor = _testMethodAttribute,
+        };
+
+        // Act
+        using var syncContext = new SingleThreadedSynchronizationContextForTesting();
+        TestResult result = await RunInvokeAsyncOnContextAsync(method, syncContext);
+
+        // Assert
+        result.Outcome.Should().Be(UnitTestOutcome.Passed, "{0}", result.TestFailureException);
+        DummyTestClassWithYieldingAsyncDisposableAndDisposable.DisposeContext.Should().BeSameAs(syncContext);
     }
 #endif
 
@@ -2850,6 +3544,428 @@ public class TestMethodInfoTests : TestContainer
 
     #region helper methods
 
+    private async Task VerifyGlobalCleanupAfterLocalCancellationAsync(
+        bool throwCancellation,
+        bool throwUnrelatedFailure = false,
+        bool throwGlobalFailure = false,
+        bool hasBaseCleanup = false,
+        bool cancelLocal = true)
+    {
+        List<string> events = [];
+        CancellationTokenSource originalSource = _testContextImplementation.CancellationTokenSource;
+        CancellationTokenSource? globalSource = null;
+        var localFailure = new InvalidOperationException("local cleanup failed after cancellation");
+        var globalFailure = new InvalidOperationException("global cleanup also failed");
+        DummyTestClass.TestCleanupMethodBody = _ =>
+        {
+            events.Add("local");
+            if (cancelLocal)
+            {
+                originalSource.Cancel();
+            }
+
+            if (throwUnrelatedFailure)
+            {
+                throw localFailure;
+            }
+
+            if (throwCancellation)
+            {
+                originalSource.Token.ThrowIfCancellationRequested();
+            }
+        };
+        DummyTestClass.GlobalTestCleanupMethodBodyAsync = context =>
+        {
+            events.Add("global");
+            globalSource = context.CancellationTokenSource;
+            return throwGlobalFailure
+                ? throw globalFailure
+                : Task.CompletedTask;
+        };
+        MethodInfo localCleanup = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyTestCleanupMethod))!;
+        _testClassInfo.TestCleanupMethod = localCleanup;
+        if (hasBaseCleanup)
+        {
+            _testClassInfo.BaseTestCleanupMethodsQueue.Add(typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummySecondTestCleanupMethod))!);
+        }
+
+        _testAssemblyInfo.GlobalTestCleanups.Add((typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyGlobalTestCleanupMethod))!, null));
+        _testMethodInfo.TimeoutInfo = TimeoutInfo.FromTimeout(0);
+
+        TestResult result = await _testMethodInfo.InvokeAsync(null);
+
+        events.Should().Equal("local", "global");
+        originalSource.IsCancellationRequested.Should().Be(cancelLocal);
+        globalSource.Should().NotBeNull();
+        if (cancelLocal)
+        {
+            globalSource.Should().NotBeSameAs(originalSource);
+        }
+        else
+        {
+            globalSource.Should().BeSameAs(originalSource);
+        }
+
+        globalSource!.IsCancellationRequested.Should().BeFalse();
+        result.Outcome.Should().Be(throwUnrelatedFailure ? UnitTestOutcome.Failed : UnitTestOutcome.Timeout);
+        TestFailedException failure;
+        if (throwGlobalFailure)
+        {
+            AggregateException failures = result.TestFailureException.Should().BeOfType<AggregateException>().Subject;
+            failures.InnerExceptions.Should().HaveCount(2);
+            failure = failures.InnerExceptions[0].Should().BeOfType<TestFailedException>().Subject;
+            TestFailedException globalCleanupFailure = failures.InnerExceptions[1].Should().BeOfType<TestFailedException>().Subject;
+            globalCleanupFailure.InnerException.Should().BeSameAs(globalFailure);
+            globalCleanupFailure.Message.Should().Contain(nameof(DummyTestClass.DummyGlobalTestCleanupMethod));
+        }
+        else
+        {
+            failure = result.TestFailureException.Should().BeOfType<TestFailedException>().Subject;
+        }
+
+        failure.Message.Should().Contain(localCleanup.Name);
+        failure.Outcome.Should().Be(throwUnrelatedFailure ? UnitTestOutcome.Failed : UnitTestOutcome.Timeout);
+        if (throwUnrelatedFailure)
+        {
+            failure.InnerException.Should().BeSameAs(localFailure);
+        }
+    }
+
+    private Task<TestResult> InvokeWithTestDeadlineAsync()
+    {
+        _testMethodInfo.TimeoutInfo = TimeoutInfo.FromTimeoutAttribute(new TimeoutAttribute(1_000) { CooperativeCancellation = true });
+
+        return _testMethodInfo.InvokeAsync(null);
+    }
+
+    private async Task VerifyNonCooperativeTerminalCleanupCancellationAsync(bool globalCleanup, bool useSynchronizationContext)
+    {
+        var cleanupEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseCleanup = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var workerCompleted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool cleanupCompleted = false;
+        IPlatformServiceProvider previousServices = PlatformServiceProvider.Instance;
+        var services = new TestablePlatformServiceProvider();
+        services.MockThreadOperations
+            .Setup(operations => operations.Execute(It.IsAny<Action>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Returns((Action action, int timeout, CancellationToken token) => new ThreadOperations().Execute(
+                () =>
+                {
+                    try
+                    {
+                        action();
+                    }
+                    finally
+                    {
+                        workerCompleted.TrySetResult(true);
+                    }
+                },
+                timeout,
+                token));
+
+        async Task CancelDuringCleanupAsync()
+        {
+            _testContextImplementation.CancellationTokenSource.Cancel();
+            cleanupEntered.TrySetResult(true);
+            await releaseCleanup.Task;
+            cleanupCompleted = true;
+        }
+
+        if (globalCleanup)
+        {
+            DummyTestClass.GlobalTestCleanupMethodBodyAsync = _ => CancelDuringCleanupAsync();
+            _testAssemblyInfo.GlobalTestCleanups.Add((typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyGlobalTestCleanupMethod))!, null));
+        }
+        else
+        {
+            DummyTestClass.TestCleanupMethodBodyAsync = _ => CancelDuringCleanupAsync();
+            _testClassInfo.TestCleanupMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyTestCleanupMethodAsync))!;
+        }
+
+        _testMethodInfo.TimeoutInfo = TimeoutInfo.FromTimeout(30_000);
+        using SingleThreadedSynchronizationContextForTesting? synchronizationContext = useSynchronizationContext ? new SingleThreadedSynchronizationContextForTesting() : null;
+        PlatformServiceProvider.Instance = services;
+        Task<TestResult> invocation = useSynchronizationContext
+            ? RunInvokeAsyncOnContextAsync(_testMethodInfo, synchronizationContext!)
+            : Task.Run(() => _testMethodInfo.InvokeAsync(null));
+        TestResult result;
+        try
+        {
+            await WaitForCompletionAsync(cleanupEntered.Task);
+            invocation.IsCompleted.Should().BeFalse("cancellation must not end the wait for an already-running cleanup");
+            releaseCleanup.TrySetResult(true);
+            await WaitForCompletionAsync(invocation);
+            result = await invocation;
+        }
+        finally
+        {
+            releaseCleanup.TrySetResult(true);
+            try
+            {
+                await WaitForCompletionAsync(Task.WhenAll(
+                    invocation,
+                    useSynchronizationContext ? Task.WhenAll(synchronizationContext!.DispatchedTasks) : workerCompleted.Task));
+            }
+            finally
+            {
+                PlatformServiceProvider.Instance = previousServices;
+            }
+        }
+
+        cleanupCompleted.Should().BeTrue();
+        result.Outcome.Should().Be(UnitTestOutcome.Timeout);
+        result.TestFailureException.Should().BeOfType<TestFailedException>().Which.Message.Should().Be(string.Format(
+            CultureInfo.CurrentCulture,
+            Resource.Execution_Test_Cancelled,
+            _testMethodInfo.TestMethodName));
+    }
+
+    private async Task VerifyNonCooperativeBodyCancellationAsync(
+        bool cancelRunDuringCleanup,
+        bool expireDeadline,
+        bool expireBeforeMonitorReturns = false)
+    {
+        const int CleanupDeadlineMilliseconds = 5_000;
+        const int DeadlineExpiryMarginMilliseconds = 100;
+        using ManualResetEventSlim cleanupEntered = new();
+        var releaseCleanup = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cleanupCanceled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var runCancellation = new TestRunCancellationToken();
+        CancellationTokenSource? cleanupSource = null;
+        Task? worker = null;
+        Task<TestResult>? invocation = null;
+        int globalCalls = 0;
+        IPlatformServiceProvider previousServices = PlatformServiceProvider.Instance;
+        var services = new TestablePlatformServiceProvider { TestRunCancellationToken = runCancellation };
+        services.MockThreadOperations
+            .Setup(operations => operations.Execute(It.IsAny<Action>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Returns((Action action, int timeout, CancellationToken token) =>
+            {
+                worker = Task.Run(action, CancellationToken.None);
+                cleanupEntered.Wait(TimeSpan.FromSeconds(30), CancellationToken.None).Should().BeTrue();
+                token.IsCancellationRequested.Should().BeTrue();
+                if (expireBeforeMonitorReturns)
+                {
+                    // The margin avoids timer-tick rounding when proving that the original budget is exhausted.
+                    using var deadline = new CancellationTokenSource(timeout + DeadlineExpiryMarginMilliseconds);
+                    deadline.Token.WaitHandle.WaitOne(TimeSpan.FromSeconds(30)).Should().BeTrue();
+                }
+
+                return false;
+            });
+        DummyTestClass.TestMethodBody = _ =>
+        {
+            _testContextImplementation.CancellationTokenSource.Cancel();
+            throw new InvalidOperationException("test body failed after cancellation");
+        };
+        DummyTestClass.TestCleanupMethodBodyAsync = async _ =>
+        {
+            cleanupSource = _testContextImplementation.CancellationTokenSource;
+            using CancellationTokenRegistration registration = cleanupSource.Token.Register(() => cleanupCanceled.TrySetResult(true));
+            cleanupEntered.Set();
+            await releaseCleanup.Task;
+        };
+        DummyTestClass.GlobalTestCleanupMethodBodyAsync = _ =>
+        {
+            globalCalls++;
+            return Task.CompletedTask;
+        };
+        _testClassInfo.TestCleanupMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyTestCleanupMethodAsync))!;
+        _testAssemblyInfo.GlobalTestCleanups.Add((typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyGlobalTestCleanupMethod))!, null));
+        _testMethodInfo.TimeoutInfo = TimeoutInfo.FromTimeout(expireDeadline ? CleanupDeadlineMilliseconds : 30_000);
+        PlatformServiceProvider.Instance = services;
+        TestResult result;
+        try
+        {
+            // Execute returns only after the worker renewed its cleanup source, fixing the monitor/worker interleaving.
+            invocation = _testMethodInfo.InvokeAsync(null);
+            cleanupSource.Should().NotBeNull();
+            cleanupSource!.IsCancellationRequested.Should().Be(
+                expireBeforeMonitorReturns,
+                "only an elapsed whole-test deadline may cancel the renewed source at this point");
+            if (!expireBeforeMonitorReturns)
+            {
+                invocation.IsCompleted.Should().BeFalse("the original test budget still permits cleanup to finish");
+            }
+
+            if (cancelRunDuringCleanup)
+            {
+                runCancellation.Cancel();
+            }
+
+            if (cancelRunDuringCleanup || expireDeadline)
+            {
+                await WaitForCompletionAsync(cleanupCanceled.Task);
+            }
+
+            releaseCleanup.TrySetResult(true);
+            await WaitForCompletionAsync(invocation);
+            result = await invocation;
+        }
+        finally
+        {
+            releaseCleanup.TrySetResult(true);
+            try
+            {
+                try
+                {
+                    if (invocation is not null)
+                    {
+                        await WaitForCompletionAsync(invocation);
+                    }
+                }
+                finally
+                {
+                    if (worker is not null)
+                    {
+                        await WaitForCompletionAsync(worker);
+                    }
+                }
+            }
+            finally
+            {
+                PlatformServiceProvider.Instance = previousServices;
+            }
+        }
+
+        globalCalls.Should().Be(cancelRunDuringCleanup || expireDeadline ? 0 : 1);
+        cleanupSource!.IsCancellationRequested.Should().Be(cancelRunDuringCleanup || expireDeadline);
+        result.Outcome.Should().Be(UnitTestOutcome.Timeout);
+        result.ExceptionMessage.Should().Be(expireBeforeMonitorReturns
+            ? string.Format(CultureInfo.CurrentCulture, Resource.Execution_Test_Timeout, _testMethodInfo.TestMethodName, CleanupDeadlineMilliseconds)
+            : string.Format(CultureInfo.CurrentCulture, Resource.Execution_Test_Cancelled, _testMethodInfo.TestMethodName));
+    }
+
+    private async Task VerifyNonCooperativeGlobalCleanupAsync(bool useSynchronizationContext, bool expireDeadline)
+    {
+        const int TestDeadlineMilliseconds = 5_000;
+        var localEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var globalEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseGlobal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var workerCompleted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationTokenSource? localSource = null;
+        bool globalCompleted = false;
+        bool globalCancellationRequested = false;
+        bool monitorCanceledByLocalCleanup = false;
+        CancellationToken monitorToken = default;
+        IPlatformServiceProvider previousServices = PlatformServiceProvider.Instance;
+        var services = new TestablePlatformServiceProvider();
+        services.MockThreadOperations
+            .Setup(operations => operations.Execute(It.IsAny<Action>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Returns((Action action, int timeout, CancellationToken token) =>
+            {
+                monitorToken = token;
+                return new ThreadOperations().Execute(
+                    () =>
+                    {
+                        try
+                        {
+                            action();
+                        }
+                        finally
+                        {
+                            workerCompleted.TrySetResult(true);
+                        }
+                    },
+                    timeout,
+                    token);
+            });
+        MethodInfo localCleanup = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyTestCleanupMethodAsync))!;
+        _testClassInfo.TestCleanupMethod = localCleanup;
+        _testAssemblyInfo.GlobalTestCleanups.Add((typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyGlobalTestCleanupMethod))!, null));
+        _testMethodInfo.TimeoutInfo = TimeoutInfo.FromTimeout(TestDeadlineMilliseconds);
+        DummyTestClass.TestCleanupMethodBodyAsync = _ =>
+        {
+            localSource = _testContextImplementation.CancellationTokenSource;
+            var canceled = Task.Delay(Timeout.Infinite, localSource.Token);
+            localEntered.TrySetResult(true);
+            return canceled;
+        };
+        DummyTestClass.GlobalTestCleanupMethodBodyAsync = async context =>
+        {
+            monitorCanceledByLocalCleanup = monitorToken.IsCancellationRequested;
+            globalEntered.TrySetResult(true);
+            if (expireDeadline)
+            {
+                await Task.WhenAny(releaseGlobal.Task, Task.Delay(Timeout.Infinite, context.CancellationToken));
+                globalCancellationRequested = context.CancellationToken.IsCancellationRequested;
+            }
+            else
+            {
+                await releaseGlobal.Task;
+            }
+
+            globalCompleted = true;
+        };
+
+        using SingleThreadedSynchronizationContextForTesting? synchronizationContext = useSynchronizationContext ? new SingleThreadedSynchronizationContextForTesting() : null;
+        PlatformServiceProvider.Instance = services;
+        Task<TestResult> invocation = useSynchronizationContext
+            ? RunInvokeAsyncOnContextAsync(_testMethodInfo, synchronizationContext!)
+            // The real monitor blocks; leave thread-pool workers available for cleanup continuations.
+            : Task.Factory.StartNew(
+                () => _testMethodInfo.InvokeAsync(null),
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default).Unwrap();
+        TestResult result;
+        try
+        {
+            await WaitForCompletionAsync(Task.WhenAny(localEntered.Task, invocation));
+            localEntered.Task.IsCompleted.Should().BeTrue("the local cleanup must start before its cancellation is requested");
+            // Exercise local cancellation after startup, rather than racing a short fixture timer against dispatch.
+            localSource!.Cancel();
+            await WaitForCompletionAsync(Task.WhenAny(globalEntered.Task, invocation));
+            globalEntered.Task.IsCompleted.Should().BeTrue("local cleanup cancellation must not bypass global cleanup");
+            invocation.IsCompleted.Should().BeFalse("the original invocation must still wait for the blocked global cleanup");
+            if (!expireDeadline)
+            {
+                releaseGlobal.TrySetResult(true);
+            }
+
+            await WaitForCompletionAsync(invocation);
+            result = await invocation;
+        }
+        finally
+        {
+            localSource?.Cancel();
+            releaseGlobal.TrySetResult(true);
+            var operations = Task.WhenAll(
+                invocation,
+                useSynchronizationContext
+                    ? Task.WhenAll(synchronizationContext!.DispatchedTasks)
+                    : workerCompleted.Task);
+            try
+            {
+                await WaitForCompletionAsync(operations);
+            }
+            finally
+            {
+                if (operations.IsCompleted)
+                {
+                    PlatformServiceProvider.Instance = previousServices;
+                }
+            }
+        }
+
+        globalCompleted.Should().BeTrue();
+        monitorCanceledByLocalCleanup.Should().BeFalse();
+        result.Outcome.Should().Be(UnitTestOutcome.Timeout);
+        if (expireDeadline)
+        {
+            globalCancellationRequested.Should().BeTrue();
+            result.ExceptionMessage.Should().Be(string.Format(
+                CultureInfo.CurrentCulture,
+                Resource.Execution_Test_Timeout,
+                _testMethodInfo.TestMethodName,
+                TestDeadlineMilliseconds));
+        }
+        else
+        {
+            result.ExceptionMessage.Should().Contain(localCleanup.Name);
+        }
+    }
+
     private TestMethodInfo CreateCancellationTokenTestMethod(string methodName)
     {
         Type type = typeof(CancellationTokenInvocationFixture);
@@ -2894,6 +4010,18 @@ public class TestMethodInfoTests : TestContainer
         var testClassInfo = new TestClassInfo(classType, constructorInfo, isParameterlessConstructor: true, _classAttribute, _testAssemblyInfo);
 
         return new TestMethodInfo(methodInfo, testClassInfo);
+    }
+
+    private static Task YieldFixtureAsync()
+        => YieldFixtureAsync((SingleThreadedSynchronizationContextForTesting)SynchronizationContext.Current!);
+
+    private static Task YieldFixtureAsync(SingleThreadedSynchronizationContextForTesting pump)
+    {
+        // The pump cannot run this callback until the invocation yields. Completing on the thread pool
+        // then makes a missing context capture observable without depending on a timer.
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        pump.Post(_ => ThreadPool.QueueUserWorkItem(_ => completion.SetResult(true)), null);
+        return completion.Task;
     }
 
     private static async Task<TestResult> RunInvokeAsyncOnContextAsync(
@@ -3097,6 +4225,15 @@ public class TestMethodInfoTests : TestContainer
         }
     }
 
+    private sealed class YieldingTestClassInstanceLease(object instance) : ITestClassInstanceLease
+    {
+        public object Instance { get; } = instance;
+
+        public bool RequiresCleanup => true;
+
+        public Task DisposeAsync() => YieldFixtureAsync();
+    }
+
     private sealed class SingleThreadedSynchronizationContextForTesting : SynchronizationContext, IDisposable
     {
         private readonly BlockingCollection<(SendOrPostCallback Callback, object? State)> _queue = [];
@@ -3149,6 +4286,18 @@ public class TestMethodInfoTests : TestContainer
 
             _queue.Dispose();
         }
+    }
+
+    private sealed class NonPumpingSynchronizationContextForTesting : SynchronizationContext
+    {
+        private int _postCount;
+
+        public int PostCount => Volatile.Read(ref _postCount);
+
+        // Drops the callback, like a context whose thread never pumps its queue.
+        public override void Post(SendOrPostCallback d, object? state) => Interlocked.Increment(ref _postCount);
+
+        public override SynchronizationContext CreateCopy() => this;
     }
 
     public class DummyTestClassBase
@@ -3208,6 +4357,8 @@ public class TestMethodInfoTests : TestContainer
         [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]
         public void DummyTestCleanupMethod() => TestCleanupMethodBody(this);
 
+        public void DummySecondTestCleanupMethod() => TestCleanupMethodBody(this);
+
         [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]
         public async Task DummyTestCleanupMethodAsync() => await TestCleanupMethodBodyAsync(this);
 
@@ -3233,6 +4384,15 @@ public class TestMethodInfoTests : TestContainer
 
         [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]
         public static async Task DummyGlobalTestCleanupMethod(TestContext testContext) => await GlobalTestCleanupMethodBodyAsync(testContext);
+
+        public static async Task DummySecondGlobalTestCleanupMethod(TestContext testContext) => await GlobalTestCleanupMethodBodyAsync(testContext);
+
+        // The non-async global fixtures return the body's task directly so it can complete off the caller's synchronization context.
+        [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]
+        public static Task DummyNonAsyncGlobalTestInitializeMethod(TestContext testContext) => GlobalTestInitializeMethodBodyAsync(testContext);
+
+        [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]
+        public static Task DummyNonAsyncGlobalTestCleanupMethod(TestContext testContext) => GlobalTestCleanupMethodBodyAsync(testContext);
     }
 
     public class DummyTestClassWithRetryAttributeMethods
@@ -3404,6 +4564,19 @@ public class TestMethodInfoTests : TestContainer
         }
 
         public void Dispose() => DisposeMethodBody!();
+    }
+
+    public class DummyTestClassWithYieldingAsyncDisposableAndDisposable : IAsyncDisposable, IDisposable
+    {
+        public static SynchronizationContext? DisposeContext { get; set; }
+
+        public void DummyTestMethod()
+        {
+        }
+
+        public ValueTask DisposeAsync() => new(YieldFixtureAsync());
+
+        public void Dispose() => DisposeContext = SynchronizationContext.Current;
     }
 #endif
 

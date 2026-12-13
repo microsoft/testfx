@@ -37,7 +37,7 @@ public sealed class StackTraceResolutionBehaviorTests
             Assert.AreEqual("Tests.Example()", locationless.Groups["code1"].Value);
         }
 
-        Assert.IsFalse(regex.IsMatch("at Tests.Example() in /_/src/Example.cs:line 42"));
+        Assert.DoesNotMatchRegex(regex, "at Tests.Example() in /_/src/Example.cs:line 42");
     }
 
     [TestMethod]

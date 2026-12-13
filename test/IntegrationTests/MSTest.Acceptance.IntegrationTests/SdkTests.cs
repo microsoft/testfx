@@ -3,6 +3,7 @@
 
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 
 using Microsoft.Testing.Platform.Acceptance.IntegrationTests;
 using Microsoft.Testing.Platform.Acceptance.IntegrationTests.Helpers;
@@ -13,7 +14,7 @@ using SL = Microsoft.Build.Logging.StructuredLogger;
 namespace MSTest.Acceptance.IntegrationTests;
 
 [TestClass]
-public sealed class SdkTests : AcceptanceTestBase<NopAssetFixture>
+public sealed partial class SdkTests : AcceptanceTestBase<NopAssetFixture>
 {
     private const string AssetName = "MSTestSdk";
 
@@ -67,6 +68,69 @@ namespace MSTestSdkTest
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
+    public async Task JUnitReport_UsesPlatformVersion_WhenOptedIn(bool useCentralPackageManagement)
+    {
+        string sourceCode = SingleTestSourceCode
+            .PatchCodeWithReplace("$MSTestVersion$", MSTestVersion)
+            .PatchCodeWithReplace("$TargetFramework$", TargetFrameworks.NetCurrent)
+            .PatchCodeWithReplace("$ExtraProperties$", """
+                <TestingExtensionsProfile>None</TestingExtensionsProfile>
+                <EnableMicrosoftTestingExtensionsJUnitReport>true</EnableMicrosoftTestingExtensionsJUnitReport>
+                """);
+        if (useCentralPackageManagement)
+        {
+            sourceCode += """
+
+                #file Directory.Packages.props
+                <Project>
+                  <PropertyGroup>
+                    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+                    <CentralPackageVersionOverrideEnabled>false</CentralPackageVersionOverrideEnabled>
+                  </PropertyGroup>
+                </Project>
+                """;
+        }
+
+        using TestAsset testAsset = await TestAsset.GenerateAssetAsync(AssetName, sourceCode);
+        string buildLog = Path.Combine(testAsset.TargetAssetPath, "build.binlog");
+        DotnetMuxerResult buildResult = await DotnetCli.RunAsync(
+            $"build \"{testAsset.TargetAssetPath}\" -c Release -bl:\"{buildLog}\"",
+            cancellationToken: TestContext.CancellationToken);
+        buildResult.AssertExitCodeIs(0);
+
+        using var assets = JsonDocument.Parse(
+            await File.ReadAllTextAsync(Path.Combine(testAsset.TargetAssetPath, "obj", "project.assets.json"), TestContext.CancellationToken));
+        const string packagePrefix = "Microsoft.Testing.Extensions.JUnitReport/";
+        JsonProperty package = Assert.ContainsSingle(
+            assets.RootElement.GetProperty("libraries").EnumerateObject()
+                .Where(property => property.Name.StartsWith(packagePrefix, StringComparison.Ordinal)));
+        Assert.AreEqual(MicrosoftTestingPlatformVersion, package.Name[packagePrefix.Length..]);
+
+        string resultsDirectory = Path.Combine(testAsset.TargetAssetPath, "results");
+        var testHost = TestHost.LocateFrom(testAsset.TargetAssetPath, AssetName, TargetFrameworks.NetCurrent);
+        TestHostResult result = await testHost.ExecuteAsync(
+            $"--report-junit --report-junit-filename version.junit.xml --results-directory \"{resultsDirectory}\"",
+            cancellationToken: TestContext.CancellationToken);
+        result.AssertExitCodeIs(ExitCode.Success);
+        result.AssertOutputContainsSummary(0, 1, 0);
+
+        XElement report = XDocument.Load(Path.Combine(resultsDirectory, "version.junit.xml")).Root!;
+        Assert.AreEqual("testsuites", report.Name.LocalName);
+        Assert.AreEqual("1", report.Attribute("tests")!.Value);
+        Assert.AreEqual("0", report.Attribute("failures")!.Value);
+        Assert.AreEqual("0", report.Attribute("errors")!.Value);
+        Assert.AreEqual("0", report.Attribute("skipped")!.Value);
+        XElement suite = Assert.ContainsSingle(report.Elements("testsuite"));
+        Assert.AreEqual("MSTestSdkTest.UnitTest1", suite.Attribute("name")!.Value);
+        XElement test = Assert.ContainsSingle(suite.Elements("testcase"));
+        Assert.AreEqual("MSTestSdkTest.UnitTest1", test.Attribute("classname")!.Value);
+        Assert.AreEqual("TestMethod1", test.Attribute("name")!.Value);
+        Assert.IsEmpty(test.Elements("failure").Concat(test.Elements("error")).Concat(test.Elements("skipped")));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
     public async Task CtrfReport_UsesPlatformVersion_WhenOptedIn(bool useCentralPackageManagement)
     {
         string sourceCode = SingleTestSourceCode
@@ -115,7 +179,7 @@ namespace MSTestSdkTest
         using var report = JsonDocument.Parse(
             await File.ReadAllTextAsync(Path.Combine(resultsDirectory, "version.ctrf.json"), TestContext.CancellationToken));
         Assert.AreEqual($"Microsoft.Testing.Extensions.CtrfReport@{MicrosoftTestingPlatformVersion}", report.RootElement.GetProperty("generatedBy").GetString());
-        Assert.AreEqual("0.2.0", report.RootElement.GetProperty("specVersion").GetString());
+        Assert.AreEqual("0.3.0", report.RootElement.GetProperty("specVersion").GetString());
     }
 
     [TestMethod]
@@ -195,7 +259,7 @@ namespace MSTestSdkTest
         string markerPath = Path.Combine(testAsset.TargetAssetPath, "working-directory.txt");
         string resultsDirectory = Path.Combine(testAsset.TargetAssetPath, "TestResults");
         DotnetMuxerResult runResult = await DotnetCli.RunAsync(
-            $"run --no-build -c Release -f {TargetFrameworks.NetCurrent} -- --coverage --coverage-settings \"{settingsPath}\" --coverage-output-format cobertura --coverage-output coverage.cobertura.xml --results-directory \"{resultsDirectory}\" --no-ansi --progress off",
+            $"run --no-build -c Release -f {TargetFrameworks.NetCurrent} -- --coverage --coverage-settings \"{settingsPath}\" --coverage-output-format cobertura --coverage-output coverage.cobertura.xml --results-directory \"{resultsDirectory}\" --ansi off --progress off",
             workingDirectory: testAsset.TargetAssetPath,
             environmentVariables: new()
             {
@@ -272,8 +336,9 @@ namespace MSTestSdkTest
                 buildConfiguration.ToString(),
                 targetFramework,
                 $"{AssetName}.{(isNetFramework ? "exe" : "dll")}");
-            string reportedFrameworkPattern = isNetFramework ? @"net4\d+" : Regex.Escape(targetFramework);
-            compilationResult.AssertOutputMatchesRegex($@"{Regex.Escape(modulePath)} \({reportedFrameworkPattern}\|x64\) passed");
+            // The SDK reports the installed .NET Framework runtime separately from the net462 target.
+            string runtimePattern = isNetFramework ? @", runtime: net4\d+" : string.Empty;
+            compilationResult.AssertOutputMatchesRegex($@"{Regex.Escape(modulePath)} \({Regex.Escape(targetFramework)}\|x64{runtimePattern}\) passed");
         }
     }
 
@@ -308,6 +373,8 @@ namespace MSTestSdkTest
     [DataRow("MTP", "ParentCultureDoesNotMatchSpecific", "<SatelliteResourceLanguages>pt</SatelliteResourceLanguages>", "")]
     [DataRow("MTP", "NeutralLanguageOnly", "<NeutralLanguage>en-US</NeutralLanguage>", "cs;de;es;fr;it;ja;ko;pl;pt-BR;ru;tr;zh-Hans;zh-Hant")]
     [DataRow("MTP", "NeutralLanguageFilter", "<NeutralLanguage>en-US</NeutralLanguage><SatelliteResourceLanguages>en-US</SatelliteResourceLanguages>", "")]
+    [DataRow("MTP", "ModernUwpDefault", "<UseUwpTools>true</UseUwpTools><OutputType>Exe</OutputType>", "", DisplayName = "SatelliteResourceLanguages_ModernUwpDefault")]
+    [DataRow("MTP", "ModernUwpFrench", "<UseUwpTools>true</UseUwpTools><OutputType>Exe</OutputType><SatelliteResourceLanguages>fr</SatelliteResourceLanguages>", "fr", DisplayName = "SatelliteResourceLanguages_ModernUwpFrench")]
     [DataRow("VSTest", "Unset", "", "fr")]
     [DataRow("VSTest", "Empty", "<SatelliteResourceLanguages />", "fr")]
     [DataRow("VSTest", "SingleLanguage", "<SatelliteResourceLanguages>fr</SatelliteResourceLanguages>", "fr")]
@@ -343,6 +410,84 @@ namespace MSTestSdkTest
     }
 
     [TestMethod]
+    [DataRow("VSTestDefault", "", true, "fr")]
+    [DataRow("VSTestWithoutCopyResources", "<EnableMSTestV2CopyResources>false</EnableMSTestV2CopyResources>", true, "")]
+    [DataRow("MTPDefault", "<EnableMSTestRunner>true</EnableMSTestRunner><OutputType>Exe</OutputType>", true, "cs;de;es;fr;it;ja;ko;pl;pt-BR;ru;tr;zh-Hans;zh-Hant")]
+    [DataRow("ModernUwpDefault", "<EnableMSTestRunner>true</EnableMSTestRunner><OutputType>Exe</OutputType><UseUwpTools>true</UseUwpTools>", true, "", DisplayName = "RuntimeStorePublish_ModernUwpDefault")]
+    [DataRow("ModernUwpFrench", "<EnableMSTestRunner>true</EnableMSTestRunner><OutputType>Exe</OutputType><UseUwpTools>true</UseUwpTools><SatelliteResourceLanguages>fr</SatelliteResourceLanguages>", true, "fr", DisplayName = "RuntimeStorePublish_ModernUwpFrench")]
+    [DataRow("NotTestApplication", "<IsTestApplication>false</IsTestApplication>", false, "")]
+    public async Task RuntimeStorePublish_AppliesAdapterAssetPolicy(string scenario, string properties, bool expectAdapterAssemblies, string expectedCultures)
+    {
+        // 'dotnet publish --manifest' makes the SDK re-resolve copy-local package assets for publish,
+        // bypassing the build-time copy-local list, so the adapter policy must also apply there.
+        const string Source = """
+            #file $AssetName$.csproj
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>$TargetFramework$</TargetFramework>
+                <NoWarn>$(NoWarn);NU1507</NoWarn>
+                $ExtraProperties$
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="MSTest.TestAdapter" Version="$MSTestVersion$" />
+                <PackageReference Include="MSTest.TestFramework" Version="$MSTestVersion$" />
+              </ItemGroup>
+            </Project>
+
+            #file UnitTest1.cs
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class UnitTest1
+            {
+                [TestMethod]
+                public void TestMethod1()
+                {
+                }
+            }
+
+            #file store.xml
+            <StoreArtifacts>
+              <Package Id="Unrelated.Store.Package" Version="1.0.0" />
+            </StoreArtifacts>
+            """;
+
+        string assetName = $"RuntimeStorePublish{scenario}";
+        using TestAsset testAsset = await TestAsset.GenerateAssetAsync(
+            assetName,
+            Source
+                .PatchCodeWithReplace("$AssetName$", assetName)
+                .PatchCodeWithReplace("$MSTestVersion$", MSTestVersion)
+                .PatchCodeWithReplace("$TargetFramework$", TargetFrameworks.NetCurrent)
+                .PatchCodeWithReplace("$ExtraProperties$", properties));
+
+        string manifestPath = Path.Combine(testAsset.TargetAssetPath, "store.xml");
+        DotnetMuxerResult publishResult = await DotnetCli.RunAsync(
+            $"publish -c {BuildConfiguration.Release} --manifest \"{manifestPath}\" {testAsset.TargetAssetPath}",
+            environmentVariables: new() { ["DOTNET_CLI_UI_LANGUAGE"] = "fr" },
+            cancellationToken: TestContext.CancellationToken);
+        publishResult.AssertExitCodeIs(0);
+
+        string publishDirectory = Path.Combine(testAsset.TargetAssetPath, "bin", BuildConfiguration.Release.ToString(), TargetFrameworks.NetCurrent, "publish");
+        string[] adapterAssemblies = Directory.GetFiles(publishDirectory, "*.dll", SearchOption.AllDirectories)
+            .Select(path => Path.GetRelativePath(publishDirectory, path))
+            .Where(path => Path.GetFileName(path) is "MSTest.TestAdapter.dll" or "MSTestAdapter.PlatformServices.dll")
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        string[] expectedAdapterAssemblies = expectAdapterAssemblies
+            ? ["MSTest.TestAdapter.dll", "MSTestAdapter.PlatformServices.dll"]
+            : [];
+        Assert.AreSequenceEqual(
+            expectedAdapterAssemblies,
+            adapterAssemblies,
+            $"Unexpected published adapter assemblies. Actual: '{string.Join(";", adapterAssemblies)}'.");
+
+        string[] expected = expectedCultures.Split(';', StringSplitOptions.RemoveEmptyEntries);
+        AssertSatelliteCultures(publishDirectory, "MSTest.TestAdapter.resources.dll", expected);
+        AssertSatelliteCultures(publishDirectory, "MSTestAdapter.PlatformServices.resources.dll", expected);
+    }
+
+    [TestMethod]
     [OSCondition(OperatingSystems.Windows, IgnoreMessage = "Classic UWP package assets are produced only on Windows.")]
     [DataRow("Unset", "", "fr;fr")]
     [DataRow("Empty", "<SatelliteResourceLanguages />", "fr;fr")]
@@ -364,6 +509,8 @@ namespace MSTestSdkTest
                 <PackageReference Include="MSTest.TestAdapter" Version="$MSTestVersion$" GeneratePathProperty="true" ExcludeAssets="all" />
               </ItemGroup>
 
+              <Import Project="$(PkgMSTest_TestAdapter)\buildTransitive\uap10.0\MSTest.TestAdapter.props"
+                      Condition=" '$(PkgMSTest_TestAdapter)' != '' " />
               <Import Project="$(PkgMSTest_TestAdapter)\buildTransitive\uap10.0\MSTest.TestAdapter.targets"
                       Condition=" '$(PkgMSTest_TestAdapter)' != '' " />
 
@@ -406,6 +553,8 @@ namespace MSTestSdkTest
                 <PackageReference Include="MSTest.TestAdapter" Version="$MSTestVersion$" GeneratePathProperty="true" ExcludeAssets="all" />
               </ItemGroup>
 
+              <Import Project="$(PkgMSTest_TestAdapter)\buildTransitive\uap10.0\MSTest.TestAdapter.props"
+                      Condition=" '$(PkgMSTest_TestAdapter)' != '' " />
               <Import Project="$(PkgMSTest_TestAdapter)\buildTransitive\uap10.0\MSTest.TestAdapter.targets"
                       Condition=" '$(PkgMSTest_TestAdapter)' != '' " />
 
@@ -741,11 +890,13 @@ namespace MSTestSdkTest
         SL.Task cscTask = binLog.FindChildrenRecursive<SL.Task>(task => task.Name == "Csc").Single();
         SL.Item[] references = [.. cscTask.FindChildrenRecursive<SL.Parameter>(p => p.Name == "References").Single().Children.OfType<SL.Item>()];
 
-        // Ensure that MSTest.Framework is referenced
+        // Ordinary helpers reference shared core and its forwarding-only compatibility facade.
         Assert.Contains(r => r.Text.EndsWith("MSTest.TestFramework.dll", StringComparison.OrdinalIgnoreCase), references);
         Assert.Contains(r => r.Text.EndsWith("MSTest.TestFramework.Extensions.dll", StringComparison.OrdinalIgnoreCase), references);
+        Assert.DoesNotContain(r => r.Text.EndsWith("MSTest.Uwp.dll", StringComparison.OrdinalIgnoreCase), references);
+        Assert.DoesNotContain(r => r.Text.EndsWith("MSTest.WinUI.dll", StringComparison.OrdinalIgnoreCase), references);
 
-        // No adapter, no extensions, no vstest sdk
+        // No adapter, no MTP extensions, no vstest sdk
         Assert.DoesNotContain(r => r.Text.EndsWith("MSTest.TestAdapter.dll", StringComparison.OrdinalIgnoreCase), references);
         Assert.DoesNotContain(r => r.Text.Contains("Microsoft.Testing.Extensions.", StringComparison.OrdinalIgnoreCase), references);
 
@@ -1180,18 +1331,22 @@ namespace MSTestWebTest
     [TestMethod]
     [TestCategory("WindowsApplicationModel")]
     [OSCondition(OperatingSystems.Windows, IgnoreMessage = "UWP is Windows-only.")]
-    public async Task MSTestSdk_ModernUwp_DefaultsToMtpWithAppModelController()
+    [DataRow("net10.0-windows10.0.26100.0", "net10.0")]
+    [DataRow("net11.0-windows10.0.26100.0", "net11.0")]
+    public async Task MSTestSdk_ModernUwp_DefaultsToMtpWithAppModelController(string targetFramework, string controllerTfm)
     {
         DotnetMuxerResult result = await EvaluateWindowsApplicationModelAsync(
             "ModernUwpSdk",
             """
             <UseUwp>true</UseUwp>
             <_IncludeApplicationDefinition>true</_IncludeApplicationDefinition>
-            """);
+            """,
+            targetFramework: targetFramework,
+            expectedUiAssetKind: WindowsApplicationModelAssetKind.ModernUwp);
 
         result.AssertOutputContains("WindowsTestContract:UseVSTest=false;GenerateEntryPoint=false;GenerateHelper=true;PackagedApp=true");
         result.AssertOutputContains("Controller=mstest-appmodel-controller.exe");
-        result.AssertOutputContains("ControllerTfm=net9.0");
+        result.AssertOutputContains($"ControllerTfm={controllerTfm}");
         result.AssertOutputContains("ControllerExtensions=msbuild;packagedapp;codecoverage;trx;mstest;EndContract");
         result.AssertOutputContains("MSTest.TestAdapter");
         result.AssertOutputContains("MSTest.TestFramework");
@@ -1212,7 +1367,8 @@ namespace MSTestWebTest
             <UseUwpTools>true</UseUwpTools>
             <UseVSTest>false</UseVSTest>
             <_IncludeApplicationDefinition>true</_IncludeApplicationDefinition>
-            """);
+            """,
+            expectedUiAssetKind: WindowsApplicationModelAssetKind.ModernUwp);
 
         result.AssertOutputContains("WindowsTestContract:UseVSTest=false;GenerateEntryPoint=false;GenerateHelper=true;PackagedApp=true");
         result.AssertOutputContains("Controller=mstest-appmodel-controller.exe");
@@ -1309,12 +1465,12 @@ namespace MSTestWebTest
         Assert.Contains("PackagedApp=false", resolvedAssets);
         Assert.Contains("TestingPlatformExecutablePath=", resolvedAssets);
 
-        string adapterPath = resolvedAssets.Single(
-            path => path.EndsWith("MSTest.TestAdapter.dll", StringComparison.OrdinalIgnoreCase));
-        string frameworkExtensionsPath = resolvedAssets.Single(
-            path => path.EndsWith("MSTest.TestFramework.Extensions.dll", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain($"{Path.DirectorySeparatorChar}uwp{Path.DirectorySeparatorChar}", adapterPath, adapterPath);
-        Assert.DoesNotContain($"{Path.DirectorySeparatorChar}uwp{Path.DirectorySeparatorChar}", frameworkExtensionsPath, frameworkExtensionsPath);
+        // UseUwpTools=false opts out of the UWP model: the ordinary adapter from lib/<tfm> and no UI framework assembly.
+        await AssertResolvedMSTestReferencesAsync(testAsset.TargetAssetPath, uiAssetKind: null);
+        await AssertResolvedMSTestCompositionAsync(
+            testAsset.TargetAssetPath,
+            $"{TargetFrameworks.NetCurrent}-windows10.0.26100.0",
+            expectAdapter: true);
         Assert.DoesNotContain(
             path => path.Contains("Microsoft.Testing.Extensions.PackagedApp", StringComparison.OrdinalIgnoreCase),
             resolvedAssets);
@@ -1365,7 +1521,8 @@ namespace MSTestWebTest
             <UseUwp>true</UseUwp>
             <UseUwpTools>false</UseUwpTools>
             <_IncludeApplicationDefinition>true</_IncludeApplicationDefinition>
-            """);
+            """,
+            expectedUiAssetKind: WindowsApplicationModelAssetKind.WinUI);
 
         result.AssertOutputContains("WindowsTestContract:UseVSTest=false;GenerateEntryPoint=false;GenerateHelper=true;PackagedApp=false;OutputType=Exe");
         result.AssertOutputContains(";Controller=;ControllerTfm=;ControllerExtensions=");
@@ -1373,6 +1530,7 @@ namespace MSTestWebTest
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.Windows, IgnoreMessage = UIPayloadsIgnoreMessage)]
     public async Task MSTestSdk_UnpackagedWinUI_DefaultsToMtpWithoutPackagedAppLauncher()
     {
         DotnetMuxerResult result = await EvaluateWindowsApplicationModelAsync(
@@ -1381,7 +1539,8 @@ namespace MSTestWebTest
             <UseWinUI>true</UseWinUI>
             <WindowsPackageType>None</WindowsPackageType>
             <_IncludeApplicationDefinition>true</_IncludeApplicationDefinition>
-            """);
+            """,
+            expectedUiAssetKind: WindowsApplicationModelAssetKind.WinUI);
 
         result.AssertOutputContains("WindowsTestContract:UseVSTest=false;GenerateEntryPoint=false;GenerateHelper=true;PackagedApp=false");
         result.AssertOutputContains("OutputType=Exe");
@@ -1391,6 +1550,7 @@ namespace MSTestWebTest
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.Windows, IgnoreMessage = UIPayloadsIgnoreMessage)]
     public async Task MSTestSdk_UnpackagedWinUIWithExplicitPackagedAppExtension_KeepsDirectLaunch()
     {
         DotnetMuxerResult result = await EvaluateWindowsApplicationModelAsync(
@@ -1400,7 +1560,8 @@ namespace MSTestWebTest
             <WindowsPackageType>None</WindowsPackageType>
             <EnableMicrosoftTestingExtensionsPackagedApp>true</EnableMicrosoftTestingExtensionsPackagedApp>
             <_IncludeApplicationDefinition>true</_IncludeApplicationDefinition>
-            """);
+            """,
+            expectedUiAssetKind: WindowsApplicationModelAssetKind.WinUI);
 
         result.AssertOutputContains("WindowsTestContract:UseVSTest=false;GenerateEntryPoint=false;GenerateHelper=true;PackagedApp=true");
         result.AssertOutputContains(";Controller=;ControllerTfm=;ControllerExtensions=");
@@ -1422,6 +1583,7 @@ namespace MSTestWebTest
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.Windows, IgnoreMessage = UIPayloadsIgnoreMessage)]
     public async Task MSTestSdk_UnpackagedWinUI_AllowsVSTest()
     {
         DotnetMuxerResult result = await EvaluateWindowsApplicationModelAsync(
@@ -1432,7 +1594,7 @@ namespace MSTestWebTest
             <UseVSTest>true</UseVSTest>
             """,
             failIfReturnValueIsNotZero: false,
-            target: "PrepareForBuild;PrintWindowsTestContract");
+            expectedUiAssetKind: WindowsApplicationModelAssetKind.WinUI);
 
         result.AssertExitCodeIs(0);
         result.AssertOutputContains("WindowsTestContract:UseVSTest=true;GenerateEntryPoint=false;GenerateHelper=false;PackagedApp=;OutputType=Exe;IsTestProject=true;");
@@ -1443,30 +1605,33 @@ namespace MSTestWebTest
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task MSTestSdk_WinUIWithUwpTools_RejectsConflictingApplicationModels(bool useVSTest)
+    [OSCondition(OperatingSystems.Windows, IgnoreMessage = UIPayloadsIgnoreMessage)]
+    [DataRow("<UseUwpTools>true</UseUwpTools>", false, false, DisplayName = "WinUI conflicts with UWP tooling (MTP)")]
+    [DataRow("<UseUwpTools>true</UseUwpTools>", true, false, DisplayName = "WinUI conflicts with UWP tooling (VSTest)")]
+    [DataRow("<UseUwp>true</UseUwp>", false, false, DisplayName = "WinUI conflicts with inferred UWP")]
+    [DataRow("<UseUwpTools>true</UseUwpTools>", false, true, DisplayName = "WinUI conflicts with late UWP tooling")]
+    public async Task MSTestSdk_WinUIWithUwp_RejectsConflictingApplicationModels(string uwpProperties, bool useVSTest, bool lateImport)
     {
         DotnetMuxerResult result = await EvaluateWindowsApplicationModelAsync(
             "ConflictingWindowsApplicationModelsSdk",
             $$"""
             <UseWinUI>true</UseWinUI>
             <WindowsPackageType>None</WindowsPackageType>
-            <UseUwpTools>true</UseUwpTools>
+            {{(lateImport ? string.Empty : uwpProperties)}}
             <UseVSTest>{{useVSTest}}</UseVSTest>
             """,
-            failIfReturnValueIsNotZero: false);
+            lateApplicationModelProperties: lateImport ? uwpProperties : null,
+            expectBuildFailure: true);
 
         Assert.AreNotEqual(0, result.ExitCode);
         result.AssertOutputContains("A test project cannot use both WinUI and UWP application models.");
     }
 
     [TestMethod]
-    [DataRow("net8.0", "Windows_NT", "mstest-appmodel-controller.exe", "net8.0", "msbuild;packagedapp;codecoverage;trx;mstest")]
-    [DataRow("net9.0", "Windows_NT", "mstest-appmodel-controller.exe", "net9.0", "msbuild;packagedapp;codecoverage;trx;mstest")]
-    [DataRow("net10.0", "Windows_NT", "mstest-appmodel-controller.exe", "net9.0", "msbuild;packagedapp;codecoverage;trx;mstest")]
-    [DataRow("net11.0", "Windows_NT", "mstest-appmodel-controller.exe", "net9.0", "msbuild;packagedapp;codecoverage;trx;mstest")]
-    [DataRow("net11.0", "Unix", "", "", "")]
+    [OSCondition(OperatingSystems.Windows, IgnoreMessage = UIPayloadsIgnoreMessage)]
+    [DataRow("net10.0-windows10.0.26100.0", "Windows_NT", "mstest-appmodel-controller.exe", "net10.0", "msbuild;packagedapp;codecoverage;trx;mstest")]
+    [DataRow("net11.0-windows10.0.26100.0", "Windows_NT", "mstest-appmodel-controller.exe", "net11.0", "msbuild;packagedapp;codecoverage;trx;mstest")]
+    [DataRow("net11.0-windows10.0.26100.0", "Unix", "", "", "")]
     public async Task MSTestSdk_PackagedWinUI_SelectsLauncherOnlyOnWindows(
         string targetFramework, string operatingSystem, string controller, string controllerTfm, string controllerExtensions)
     {
@@ -1477,7 +1642,8 @@ namespace MSTestWebTest
             <_IncludeApplicationDefinition>true</_IncludeApplicationDefinition>
             <OS>{{operatingSystem}}</OS>
             """,
-            targetFramework: targetFramework);
+            targetFramework: targetFramework,
+            expectedUiAssetKind: WindowsApplicationModelAssetKind.WinUI);
 
         result.AssertOutputContains(
             "WindowsTestContract:UseVSTest=false;GenerateEntryPoint=false;GenerateHelper=true;PackagedApp=true;OutputType=Exe;");
@@ -1487,6 +1653,7 @@ namespace MSTestWebTest
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.Windows, IgnoreMessage = UIPayloadsIgnoreMessage)]
     public async Task MSTestSdk_WinUISeparateHost_KeepsGeneratedEntryPoint()
     {
         DotnetMuxerResult result = await EvaluateWindowsApplicationModelAsync(
@@ -1494,7 +1661,8 @@ namespace MSTestWebTest
             """
             <UseWinUI>true</UseWinUI>
             <WindowsPackageType>None</WindowsPackageType>
-            """);
+            """,
+            expectedUiAssetKind: WindowsApplicationModelAssetKind.WinUI);
 
         result.AssertOutputContains("WindowsTestContract:UseVSTest=false;GenerateEntryPoint=true;GenerateHelper=true;PackagedApp=false");
         result.AssertOutputContains("OutputType=Exe");
@@ -1518,8 +1686,12 @@ namespace MSTestWebTest
         string assetName,
         string applicationModelProperties,
         bool failIfReturnValueIsNotZero = true,
-        string target = "PrintWindowsTestContract",
-        string? targetFramework = null)
+        string target = "PrepareForBuild;PrintWindowsTestContract",
+        string? targetFramework = null,
+        WindowsApplicationModelAssetKind? expectedUiAssetKind = null,
+        bool useCentralPackageManagement = false,
+        string? lateApplicationModelProperties = null,
+        bool expectBuildFailure = false)
     {
         const string Source = """
             #file $AssetName$.csproj
@@ -1527,6 +1699,7 @@ namespace MSTestWebTest
               <PropertyGroup>
                 <TargetFramework>$TargetFramework$</TargetFramework>
                 <OutputType>Exe</OutputType>
+                <EnableWindowsTargeting>true</EnableWindowsTargeting>
                 <EnableMicrosoftTestingPlatform>true</EnableMicrosoftTestingPlatform>
                 <NoWarn>$(NoWarn);NETSDK1201;NU1507</NoWarn>
                 $ApplicationModelProperties$
@@ -1537,29 +1710,63 @@ namespace MSTestWebTest
               </ItemGroup>
 
               <Target Name="PrintWindowsTestContract"
-                      DependsOnTargets="_MSTestSDKValidateWindowsApplicationModel;_CalculateGenerateTestingPlatformEntryPoint">
+                      DependsOnTargets="ResolveReferences;_CalculateGenerateTestingPlatformEntryPoint">
                 <Message Importance="high"
                          Text="WindowsTestContract:UseVSTest=$(UseVSTest);GenerateEntryPoint=$(GenerateTestingPlatformEntryPoint);GenerateHelper=$(GenerateTestingPlatformApplicationHelper);PackagedApp=$(EnableMicrosoftTestingExtensionsPackagedApp);OutputType=$(OutputType);IsTestProject=$(IsTestProject);Controller=$([System.IO.Path]::GetFileName($(TestingPlatformExecutablePath)));ControllerTfm=$(_TestingPlatformPackagedAppControllerTfm);ControllerExtensions=$(_TestingPlatformPackagedAppControllerExtensions);EndContract" />
                 <Message Importance="high"
                          Text="PackageReferences=@(PackageReference->'%(Identity)')" />
                 <Message Importance="high"
                          Text="Capabilities=@(ProjectCapability->'%(Identity)')" />
+                <Message Importance="high"
+                         Text="MSTestComposition:TargetFramework=$(TargetFramework);Uwp=$(_MSTestUwpApplicationModel);WinUI=$(_MSTestWinUIApplicationModel);EndComposition" />
+                <WriteLinesToFile File="$(MSBuildProjectDirectory)/resolved-mstest-assets.txt"
+                                  Lines="@(ReferencePath->'%(FullPath)')"
+                                  Overwrite="true" />
               </Target>
             </Project>
             """;
 
-        using TestAsset testAsset = await TestAsset.GenerateAssetAsync(
-            assetName,
-            Source
-                .PatchCodeWithReplace("$AssetName$", assetName)
-                .PatchCodeWithReplace("$MSTestVersion$", MSTestVersion)
-                .PatchCodeWithReplace("$TargetFramework$", targetFramework ?? TargetFrameworks.NetCurrent)
-                .PatchCodeWithReplace("$ApplicationModelProperties$", applicationModelProperties));
+        targetFramework ??= $"{TargetFrameworks.NetCurrent}-windows10.0.26100.0";
+        string source = Source
+            .PatchCodeWithReplace("$AssetName$", assetName)
+            .PatchCodeWithReplace("$MSTestVersion$", MSTestVersion)
+            .PatchCodeWithReplace("$TargetFramework$", targetFramework)
+            .PatchCodeWithReplace("$ApplicationModelProperties$", applicationModelProperties);
+        if (useCentralPackageManagement)
+        {
+            source += CompositionCentralPackageManagementSource;
+        }
+
+        if (lateApplicationModelProperties is not null)
+        {
+            // Directory.Build.targets is imported after the SDK and package targets; the parent import keeps the shared test-infrastructure targets.
+            source += $$"""
+
+                #file Directory.Build.targets
+                <Project>
+                  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.targets', '$(MSBuildThisFileDirectory)../'))" />
+                  <PropertyGroup>
+                    {{lateApplicationModelProperties}}
+                  </PropertyGroup>
+                </Project>
+                """;
+        }
+
+        using TestAsset testAsset = await TestAsset.GenerateAssetAsync(assetName, source);
         string binlogPath = Path.Combine(testAsset.TargetAssetPath, $"{assetName}.binlog");
 
-        return await DotnetCli.RunAsync(
-            $"build {testAsset.TargetAssetPath} -restore -t:{target} -bl:\"{binlogPath}\"",
-            failIfReturnValueIsNotZero: failIfReturnValueIsNotZero,
+        DotnetMuxerResult result = await DotnetCli.RunAsync(
+            $"build \"{testAsset.TargetAssetPath}\" -restore -t:{target} -bl:\"{binlogPath}\"",
+            failIfReturnValueIsNotZero: failIfReturnValueIsNotZero && !expectBuildFailure,
             cancellationToken: TestContext.CancellationToken);
+
+        // Callers expecting a build error assert the exit code themselves, so an unexpected success fails there.
+        if (result.ExitCode == 0 && !expectBuildFailure)
+        {
+            await AssertResolvedMSTestCompositionAsync(testAsset.TargetAssetPath, targetFramework, expectAdapter: true);
+            await AssertResolvedMSTestReferencesAsync(testAsset.TargetAssetPath, expectedUiAssetKind);
+        }
+
+        return result;
     }
 }

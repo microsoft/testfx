@@ -1,10 +1,12 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Microsoft.Testing.Platform.Extensions.InvocationLifetime;
 using Microsoft.Testing.Platform.Extensions.TestHostOrchestrator;
 using Microsoft.Testing.Platform.Helpers;
 using Microsoft.Testing.Platform.Hosts;
 using Microsoft.Testing.Platform.Logging;
+using Microsoft.Testing.Platform.OutputDevice;
 using Microsoft.Testing.Platform.ServerMode;
 using Microsoft.Testing.Platform.Services;
 using Microsoft.Testing.Platform.TestHostOrchestrator;
@@ -323,7 +325,8 @@ public sealed class TestHostOrchestratorHostTests
 
         public int ExitCode { get; }
 
-        public FakeApplicationCancellationTokenSource CancellationTokenSource { get; set; } = new();
+        // Assigned by the host factory; the service provider owns this source.
+        public FakeApplicationCancellationTokenSource CancellationTokenSource { get; set; } = null!;
 
         public string Uid => nameof(RecordingOrchestrator);
 
@@ -540,6 +543,70 @@ public sealed class TestHostOrchestratorHostTests
         protocol.Verify(p => p.StartServerControlChannelAsync(It.IsAny<Func<CancellationToken, Task>>()), compatible && control ? Times.Once() : Times.Never());
     }
 
+#pragma warning disable TPEXP // Invocation lifetime handlers are experimental.
+    [TestMethod]
+    public async Task RunAsync_FatalInvocationDisposalAfterSetupFailure_DoesNotRepeatTeardown()
+    {
+        using FakeApplicationCancellationTokenSource cancellation = new();
+        RecordingLifetime lifetime = new();
+        Mock<IInvocationLifetimeHandler> handler = new();
+        handler.Setup(h => h.OnInvocationStartingAsync(It.IsAny<InvocationStartingContext>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("setup failed"));
+        BadImageFormatException fatal = new("disposal failed");
+        Mock<IDisposable> disposable = handler.As<IDisposable>();
+        disposable.Setup(d => d.Dispose()).Throws(fatal);
+        InvocationLifetimeRunner runner = new([handler.Object], Mock.Of<IEnvironment>(), Mock.Of<IOutputDevice>(), new NopLogger(), setOwnerMarker: false, restoreEnvironment: false);
+        ServiceProvider services = new();
+        services.AddServices([cancellation, new NopLoggerFactory(), lifetime, runner]);
+        TestHostOrchestratorHost host = new(new([new RecordingOrchestrator()]), services);
+
+        Assert.AreSame(fatal, await Assert.ThrowsExactlyAsync<BadImageFormatException>(host.RunAsync));
+        Assert.AreEqual(1, lifetime.AfterRunCount);
+        Assert.AreEqual(1, lifetime.DisposeCount);
+        Assert.AreSame(fatal, await Assert.ThrowsExactlyAsync<BadImageFormatException>(() => runner.RunCleanupAsync(0, isCanceled: false)));
+        handler.Verify(h => h.OnInvocationCompletedAsync(It.IsAny<InvocationCompletedContext>(), CancellationToken.None), Times.Once);
+        disposable.Verify(d => d.Dispose(), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task RunAsync_ProtocolHandshakeThrows_ReleasesUnstartedInvocationLifetimeHandlers()
+    {
+        Mock<IInvocationLifetimeHandler> handler = new();
+        Mock<IDisposable> disposable = handler.As<IDisposable>();
+        InvocationLifetimeRunner invocationLifetimeRunner = new(
+            [handler.Object],
+            Mock.Of<IEnvironment>(),
+            Mock.Of<IOutputDevice>(),
+            new NopLogger(),
+            setOwnerMarker: false,
+            restoreEnvironment: false);
+        Mock<ITestHostExecutionOrchestrator> orchestrator = new();
+        orchestrator.SetupGet(o => o.Uid).Returns("wire-orchestrator");
+        IOException expectedException = new("protocol handshake failed");
+        Mock<IPushOnlyProtocol> protocol = new();
+        protocol.SetupGet(p => p.IsServerMode).Returns(true);
+        protocol.Setup(p => p.IsCompatibleProtocolAsync(It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<byte, string>?>()))
+            .ThrowsAsync(expectedException);
+        ServiceProvider services = new();
+        services.AddService(new FakeApplicationCancellationTokenSource());
+        services.AddService(new NopLoggerFactory());
+        services.AddService(protocol.Object);
+        services.AddService(invocationLifetimeRunner);
+        TestHostOrchestratorHost host = new(new([orchestrator.Object]), services);
+
+        IOException actualException = await Assert.ThrowsExactlyAsync<IOException>(host.RunAsync);
+
+        Assert.AreSame(expectedException, actualException);
+        disposable.Verify(d => d.Dispose(), Times.Once);
+        handler.Verify(
+            h => h.OnInvocationStartingAsync(It.IsAny<InvocationStartingContext>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        handler.Verify(
+            h => h.OnInvocationCompletedAsync(It.IsAny<InvocationCompletedContext>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+#pragma warning restore TPEXP
+
     [TestMethod]
     public async Task RunAsync_MultipleOrchestratorsRejectBeforeLifetimeOrExecution()
     {
@@ -559,6 +626,33 @@ public sealed class TestHostOrchestratorHostTests
         Assert.AreEqual(0, lifetime.DisposeCount);
         first.Verify(o => o.OrchestrateTestHostExecutionAsync(It.IsAny<CancellationToken>()), Times.Never);
         second.Verify(o => o.OrchestrateTestHostExecutionAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task RunAsync_InnerComposedProcess_SkipsApplicationLifetimes()
+    {
+        using FakeApplicationCancellationTokenSource cancellation = new();
+        RecordingLifetime lifetime = new();
+        List<string> log = [];
+        RecordingOrchestrator orchestrator = new(onOrchestrate: _ => log.Add("orchestrator"));
+        Mock<IEnvironment> environment = new();
+        environment.Setup(x => x.GetEnvironmentVariable(It.IsAny<string>())).Returns((string?)null);
+        ServiceProvider serviceProvider = new();
+        serviceProvider.AddServices([cancellation, new NopLoggerFactory(), lifetime, environment.Object]);
+        TestHostOrchestratorConfiguration configuration = new(
+            [orchestrator],
+            [],
+            ["outer-orchestrator"],
+            isCompositionActive: true);
+        TestHostOrchestratorHost host = new(configuration, serviceProvider);
+
+        int exitCode = await host.RunAsync();
+
+        Assert.AreEqual(0, exitCode);
+        Assert.AreSequenceEqual(new[] { "orchestrator" }, log);
+        Assert.AreEqual(0, lifetime.BeforeRunCount);
+        Assert.AreEqual(0, lifetime.AfterRunCount);
+        Assert.AreEqual(0, lifetime.DisposeCount);
     }
 
     [TestMethod]

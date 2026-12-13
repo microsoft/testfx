@@ -34,7 +34,7 @@ using GitHubSummaryPostProcessor = ghactions::Microsoft.Testing.Extensions.GitHu
 namespace Microsoft.Testing.Extensions.UnitTests;
 
 [TestClass]
-public sealed class GitHubActionsSummaryReporterTests
+public sealed partial class GitHubActionsSummaryReporterTests
 {
     public TestContext TestContext { get; set; } = null!;
 
@@ -49,9 +49,181 @@ public sealed class GitHubActionsSummaryReporterTests
         await fixture.Reporter.OnTestSessionFinishingAsync(fixture.Session.Object);
 
         string markdown = File.ReadAllText(fixture.SummaryPath);
-        Assert.Contains("Tests.WithHistory", markdown);
-        Assert.Contains("boom Historical context: failed 3 and flaked 1 of 10 prior runs within the 30-day history window.", markdown);
+        string details = FailureDetailsFor(markdown, "Tests.WithHistory");
+        Assert.Contains("boom Historical context: failed 3 and flaked 1 of 10 prior runs within the 30-day history window.", details);
         Assert.AreEqual("failed", Assert.ContainsSingle(Assert.ContainsSingle(Assert.ContainsSingle(fixture.History.Writes)).HistoryTests).Outcome);
+    }
+
+    [TestMethod]
+    public async Task SessionFinishing_FailureDetailsIncludeConfiguredRunAttemptWindow()
+    {
+        using SummaryExecutionFixture fixture = new(exitCode: 2);
+        fixture.History.Stats = new GitHubActionsHistoryStats(passCount: 2, failCount: 1, flakyCount: 1);
+        fixture.History.HistoryWindowInRuns = 5;
+        await fixture.Reporter.OnTestSessionStartingAsync(fixture.Session.Object);
+        await fixture.Reporter.ConsumeAsync(Mock.Of<IDataProducer>(), CreateRetryUpdate(new FailedTestNodeStateProperty("boom"), 1, false, "Tests.WithHistory"), TestContext.CancellationToken);
+
+        await fixture.Reporter.OnTestSessionFinishingAsync(fixture.Session.Object);
+
+        string markdown = File.ReadAllText(fixture.SummaryPath);
+        string details = FailureDetailsFor(markdown, "Tests.WithHistory");
+        Assert.Contains("boom Historical context: failed 1 and flaked 1 of 3 prior run attempts within the latest 5 run attempts and 30-day history window.", details);
+    }
+
+    [TestMethod]
+    public async Task SessionFinishing_PassingTestReportsPreviousFailuresWithoutInventingRetryFlakiness()
+    {
+        using SummaryExecutionFixture fixture = new();
+        fixture.History.StatsByName["Tests.PreviouslyFailed"] = new GitHubActionsHistoryStats(passCount: 2, failCount: 1);
+        fixture.History.StatsByName["Tests.AlwaysPassed"] = new GitHubActionsHistoryStats(passCount: 3, failCount: 0);
+        fixture.History.StatsByName["Tests.Skipped"] = new GitHubActionsHistoryStats(passCount: 0, failCount: 4);
+        await fixture.Reporter.OnTestSessionStartingAsync(fixture.Session.Object);
+        foreach ((string name, TestNodeStateProperty state) in new (string, TestNodeStateProperty)[]
+        {
+            ("Tests.PreviouslyFailed", PassedTestNodeStateProperty.CachedInstance),
+            ("Tests.AlwaysPassed", PassedTestNodeStateProperty.CachedInstance),
+            ("Tests.NoHistory", PassedTestNodeStateProperty.CachedInstance),
+            ("Tests.Skipped", SkippedTestNodeStateProperty.CachedInstance),
+        })
+        {
+            await fixture.Reporter.ConsumeAsync(Mock.Of<IDataProducer>(), CreateRetryUpdate(state, 1, false, name), TestContext.CancellationToken);
+        }
+
+        await fixture.Reporter.OnTestSessionFinishingAsync(fixture.Session.Object);
+
+        string markdown = File.ReadAllText(fixture.SummaryPath).Replace("\r\n", "\n").TrimEnd();
+        Assert.EndsWith(
+            """
+            ### Passing tests with previous failures (1)
+
+            - `Tests.PreviouslyFailed` — prior attempts: 2 passed, 1 failed
+            """.Replace("\r\n", "\n"),
+            markdown);
+        Assert.DoesNotContain("Tests.AlwaysPassed", markdown);
+        Assert.DoesNotContain("Tests.NoHistory", markdown);
+        Assert.DoesNotContain("Tests.Skipped", markdown);
+        Assert.DoesNotContain("Flaky tests (", markdown);
+
+        GitHubCiRunSummaryModule module = Assert.ContainsSingle(Assert.ContainsSingle(fixture.History.Writes));
+        Assert.AreEqual(4, module.TotalTests);
+        Assert.AreEqual(3, module.PassedTests);
+        Assert.AreEqual(0, module.FailedTests);
+        Assert.AreEqual(1, module.SkippedTests);
+        Assert.IsEmpty(module.FlakyTests);
+        GitHubCiRunSummaryHistoryTest history = Assert.ContainsSingle(module.HistoryTests.Where(test => test.FullyQualifiedName == "Tests.PreviouslyFailed"));
+        Assert.AreEqual("passed", history.Outcome);
+        Assert.IsFalse(history.IsFlaky);
+        Assert.AreEqual(2, history.HistoricalPassCount);
+        Assert.AreEqual(1, history.HistoricalFailCount);
+        Assert.AreEqual(30, history.HistoryWindowInDays);
+    }
+
+    [TestMethod]
+    public async Task SessionFinishing_PreviousFailureBeyondHistorySampleLimitIsReported()
+    {
+        using SummaryExecutionFixture fixture = new();
+        fixture.History.StatsByName["Tests.ZPreviouslyFailed"] = new GitHubActionsHistoryStats(passCount: 2, failCount: 1);
+        await fixture.Reporter.OnTestSessionStartingAsync(fixture.Session.Object);
+        IDataProducer producer = Mock.Of<IDataProducer>();
+        for (int index = 0; index < 10_000; index++)
+        {
+            string name = $"Tests.A{index:D5}";
+            await fixture.Reporter.ConsumeAsync(
+                producer,
+                CreateRetryUpdate(PassedTestNodeStateProperty.CachedInstance, 1, false, name, name),
+                TestContext.CancellationToken);
+        }
+
+        await fixture.Reporter.ConsumeAsync(
+            producer,
+            CreateRetryUpdate(PassedTestNodeStateProperty.CachedInstance, 1, false, "Tests.ZPreviouslyFailed", "previously-failed"),
+            TestContext.CancellationToken);
+        await fixture.Reporter.OnTestSessionFinishingAsync(fixture.Session.Object);
+
+        string markdown = File.ReadAllText(fixture.SummaryPath);
+        Assert.Contains("| 10001 | 10001 | 0 | 0 | 0 |", markdown);
+        Assert.Contains("- `Tests.ZPreviouslyFailed` — prior attempts: 2 passed, 1 failed", markdown);
+        GitHubCiRunSummaryModule module = Assert.ContainsSingle(Assert.ContainsSingle(fixture.History.Writes));
+        Assert.HasCount(10_000, module.HistoryTests);
+        Assert.Contains(test => test.TestId == "previously-failed", module.HistoryTests);
+        Assert.IsEmpty(fixture.Warnings);
+    }
+
+    [TestMethod]
+    public async Task SessionFinishing_LongHistoricalLabelDoesNotDropSummary()
+    {
+        using SummaryExecutionFixture fixture = new();
+        string name = "Tests.Z" + string.Concat(Enumerable.Repeat("\U0001F600", 300_000));
+        fixture.History.StatsByName[name] = new GitHubActionsHistoryStats(passCount: 2, failCount: 1);
+        await fixture.Reporter.OnTestSessionStartingAsync(fixture.Session.Object);
+        await fixture.Reporter.ConsumeAsync(
+            Mock.Of<IDataProducer>(),
+            CreateRetryUpdate(PassedTestNodeStateProperty.CachedInstance, 1, false, name),
+            TestContext.CancellationToken);
+        await fixture.Reporter.OnTestSessionFinishingAsync(fixture.Session.Object);
+
+        string markdown = File.ReadAllText(fixture.SummaryPath);
+        Assert.Contains("| 1 | 1 | 0 | 0 | 0 |", markdown);
+        Assert.Contains("### Passing tests with previous failures (1)", markdown);
+        Assert.Contains("…", markdown);
+        Assert.Contains("` — prior attempts: 2 passed, 1 failed", markdown);
+        Assert.DoesNotContain(name, markdown);
+        Assert.DoesNotContain("\uFFFD", markdown);
+        Assert.IsLessThanOrEqualTo(GitHubActionsFailureDetails.EffectiveStepSummaryLimit, new FileInfo(fixture.SummaryPath).Length);
+        Assert.IsEmpty(fixture.Warnings);
+    }
+
+    [TestMethod]
+    public async Task SessionFinishing_LongHistoricalLabelInSlowTestsKeepsSummaryAndIdentityEnds()
+    {
+        using SummaryExecutionFixture fixture = new();
+        string name = "Tests.Z" + string.Concat(Enumerable.Repeat("\U0001F600", 300_000)) + "Tail";
+        fixture.History.StatsByName[name] = new GitHubActionsHistoryStats(passCount: 2, failCount: 1);
+        await fixture.Reporter.OnTestSessionStartingAsync(fixture.Session.Object);
+        DateTimeOffset start = DateTimeOffset.UtcNow;
+        await fixture.Reporter.ConsumeAsync(
+            Mock.Of<IDataProducer>(),
+            new TestNodeUpdateMessage(
+                fixture.Session.Object.SessionUid,
+                new TestNode
+                {
+                    Uid = "long-name",
+                    DisplayName = name,
+                    Properties = new PropertyBag(
+                        PassedTestNodeStateProperty.CachedInstance,
+                        new TimingProperty(new TimingInfo(start, start.AddSeconds(1), TimeSpan.FromSeconds(1)))),
+                }),
+            TestContext.CancellationToken);
+        await fixture.Reporter.OnTestSessionFinishingAsync(fixture.Session.Object);
+
+        string markdown = File.ReadAllText(fixture.SummaryPath);
+        Assert.Contains("| 1 | 1 | 0 | 0 | 0 |", markdown);
+        Assert.Contains("### Passing tests with previous failures (1)", markdown);
+        Assert.Contains("### ⏱ Slowest tests", markdown);
+        Assert.Contains("Tail` — prior attempts: 2 passed, 1 failed", markdown);
+        Assert.Contains("Tail` — 1.00s", markdown);
+        Assert.Contains("…", markdown);
+        Assert.DoesNotContain(name, markdown);
+        Assert.DoesNotContain("\uFFFD", markdown);
+        Assert.IsLessThanOrEqualTo(GitHubActionsFailureDetails.EffectiveStepSummaryLimit, new FileInfo(fixture.SummaryPath).Length);
+        Assert.IsEmpty(fixture.Warnings);
+    }
+
+    [TestMethod]
+    public async Task SessionFinishing_DisabledHistoryDoesNotReportPreviousFailures()
+    {
+        using SummaryExecutionFixture fixture = new(historyEnabled: false);
+        fixture.History.Stats = new GitHubActionsHistoryStats(passCount: 0, failCount: 1);
+        await fixture.Reporter.OnTestSessionStartingAsync(fixture.Session.Object);
+        await fixture.Reporter.ConsumeAsync(
+            Mock.Of<IDataProducer>(),
+            CreateRetryUpdate(PassedTestNodeStateProperty.CachedInstance, 1, false, "Tests.NoHistory"),
+            TestContext.CancellationToken);
+
+        await fixture.Reporter.OnTestSessionFinishingAsync(fixture.Session.Object);
+
+        Assert.DoesNotContain("Passing tests with previous failures", File.ReadAllText(fixture.SummaryPath));
+        Assert.IsEmpty(Assert.ContainsSingle(Assert.ContainsSingle(fixture.History.Writes)).HistoryTests);
     }
 
     [TestMethod]
@@ -323,26 +495,54 @@ public sealed class GitHubActionsSummaryReporterTests
         private readonly Mock<IConfiguration> _configuration = new();
         private readonly Mock<IEnvironment> _environment = new();
         private readonly Mock<IMessageBus> _bus = new();
-        private readonly Mock<IOutputDevice> _output = new();
         private readonly Mock<ITestApplicationModuleInfo> _module = new();
         private readonly Mock<ITestApplicationProcessExitCode> _exit = new();
         private readonly Mock<ITestCoverageResult> _coverage = new();
         private readonly Mock<ILoggerFactory> _factory = new();
+        private readonly bool _deferToArtifactPostProcessing;
 
-        public SummaryExecutionFixture(bool historyOnly = false, bool summaryPathMissing = false, bool onFailureOnly = false, int exitCode = 0)
+        public SummaryExecutionFixture(
+            bool historyOnly = false,
+            bool summaryPathMissing = false,
+            bool onFailureOnly = false,
+            int exitCode = 0,
+            bool stageAttachments = false,
+            bool includeFailureDetails = true,
+            bool reportGh = true,
+            string? githubActions = "true",
+            bool deferToArtifactPostProcessing = false,
+            bool historyEnabled = true)
         {
             DirectoryPath = Path.Combine(Path.GetTempPath(), "github-summary-coverage-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(DirectoryPath);
             SummaryPath = Path.Combine(DirectoryPath, "summary.md");
-            Dictionary<string, string[]> options = new() { [GitHubActionsCommandLineOptions.GitHubActionsOptionName] = [] };
+            History = new CapturingHistoryService(isEnabled: historyEnabled);
+            _deferToArtifactPostProcessing = deferToArtifactPostProcessing;
+            Dictionary<string, string[]> options = [];
+            if (reportGh)
+            {
+                options[GitHubActionsCommandLineOptions.GitHubActionsOptionName] = [];
+            }
+
             if (historyOnly || onFailureOnly)
             {
                 options[GitHubActionsCommandLineOptions.GitHubActionsStepSummary] =
                     [historyOnly ? "off" : GitHubActionsCommandLineOptions.StepSummaryOnFailureValue];
             }
 
+            if (stageAttachments)
+            {
+                options[GitHubActionsCommandLineOptions.GitHubActionsAttachments] = [AttachmentsDirectory];
+            }
+
+            if (!includeFailureDetails)
+            {
+                options[GitHubActionsCommandLineOptions.GitHubActionsFailureDetails] = ["off"];
+            }
+
             _options = new TestCommandLineOptions(options);
-            _environment.Setup(value => value.GetEnvironmentVariable("GITHUB_ACTIONS")).Returns("true");
+            _configuration.SetupGet(value => value[PlatformConfigurationConstants.PlatformResultDirectory]).Returns(DirectoryPath);
+            _environment.Setup(value => value.GetEnvironmentVariable("GITHUB_ACTIONS")).Returns(githubActions);
             _environment.Setup(value => value.GetEnvironmentVariable("GITHUB_STEP_SUMMARY")).Returns(summaryPathMissing ? null : SummaryPath);
             _module.Setup(value => value.TryGetAssemblyName()).Returns("Coverage.Reporter.Tests");
             _module.Setup(value => value.GetCurrentTestApplicationFullPath()).Returns(Path.Combine(DirectoryPath, "Tests.dll"));
@@ -351,8 +551,11 @@ public sealed class GitHubActionsSummaryReporterTests
             _coverage.SetupGet(value => value.Thresholds).Returns([]);
             Logger.Setup(value => value.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
             _factory.Setup(value => value.CreateLogger(It.IsAny<string>())).Returns(Logger.Object);
-            _output.Setup(value => value.DisplayAsync(It.IsAny<Microsoft.Testing.Platform.Extensions.OutputDevice.IOutputDeviceDataProducer>(), It.IsAny<Microsoft.Testing.Platform.OutputDevice.IOutputDeviceData>(), It.IsAny<CancellationToken>()))
+            Output.Setup(value => value.DisplayAsync(It.IsAny<Microsoft.Testing.Platform.Extensions.OutputDevice.IOutputDeviceDataProducer>(), It.IsAny<Microsoft.Testing.Platform.OutputDevice.IOutputDeviceData>(), It.IsAny<CancellationToken>()))
                 .Callback<Microsoft.Testing.Platform.Extensions.OutputDevice.IOutputDeviceDataProducer, Microsoft.Testing.Platform.OutputDevice.IOutputDeviceData, CancellationToken>((_, data, _) => Warnings.Add(((WarningMessageOutputDeviceData)data).Message))
+                .Returns(Task.CompletedTask);
+            _bus.Setup(value => value.PublishAsync(It.IsAny<IDataProducer>(), It.IsAny<IData>()))
+                .Callback<IDataProducer, IData>((_, data) => Artifacts.Add((SessionFileArtifact)data))
                 .Returns(Task.CompletedTask);
             Session.SetupGet(value => value.SessionUid).Returns(new SessionUid("summary-coverage-session"));
             Session.SetupGet(value => value.CancellationToken).Returns(CancellationToken.None);
@@ -363,7 +566,11 @@ public sealed class GitHubActionsSummaryReporterTests
 
         public string SummaryPath { get; }
 
-        public CapturingHistoryService History { get; } = new(isEnabled: true);
+        public string AttachmentsDirectory => Path.Combine(DirectoryPath, "attachments");
+
+        public List<SessionFileArtifact> Artifacts { get; } = [];
+
+        public CapturingHistoryService History { get; }
 
         public Mock<ITestSessionContext> Session { get; } = new();
 
@@ -373,9 +580,11 @@ public sealed class GitHubActionsSummaryReporterTests
 
         public Mock<ILogger> Logger { get; } = new();
 
+        public Mock<IOutputDevice> Output { get; } = new();
+
         public GitHubActionsSummaryReporter CreateReporter(IFileSystem fileSystem)
             => new(_options, _configuration.Object, _environment.Object, fileSystem, _bus.Object,
-                _output.Object, _module.Object, _exit.Object, _coverage.Object, _factory.Object, static () => false, History);
+                Output.Object, _module.Object, _exit.Object, _coverage.Object, _factory.Object, () => _deferToArtifactPostProcessing, History);
 
         public void Dispose() => Directory.Delete(DirectoryPath, recursive: true);
     }
@@ -403,6 +612,112 @@ public sealed class GitHubActionsSummaryReporterTests
         Assert.AreSequenceEqual(
             [ArtifactPostProcessingMode.TestModules, ArtifactPostProcessingMode.RetryAttempts],
             processor.SupportedModes);
+    }
+
+    [TestMethod]
+    public async Task SummaryPostProcessor_OnFailurePolicyIgnoresEmptyPartitionsWhenAggregatePassedAsync()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), $"github-empty-shard-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            GitHubCiRunSummaryModule emptyPartition = CreateAggregateModule("Empty", null, "Empty.Run");
+            emptyPartition.ExitCode = ZeroTestsExitCode;
+            emptyPartition.TotalTests = 0;
+            emptyPartition.PassedTests = 0;
+            emptyPartition.TestDurationTicks = 0;
+            emptyPartition.SlowestTests = [];
+            emptyPartition.WriteOnFailureOnly = true;
+            emptyPartition.ShardGroupId = "group-a";
+            GitHubCiRunSummaryModule passingPartition = CreateAggregateModule("Passing", null, "Passing.Run");
+            passingPartition.WriteOnFailureOnly = true;
+            passingPartition.ShardGroupId = "group-a";
+            string emptyFragmentPath = await GitHubCiRunSummaryAggregation.WriteFragmentAsync(
+                directory, GitHubSummaryPostProcessor.Provider, GitHubSummaryPostProcessor.ProviderSlug, emptyPartition);
+            string passingFragmentPath = await GitHubCiRunSummaryAggregation.WriteFragmentAsync(
+                directory, GitHubSummaryPostProcessor.Provider, GitHubSummaryPostProcessor.ProviderSlug, passingPartition);
+            string stepSummaryPath = Path.Combine(directory, "step-summary.md");
+            var environment = new Mock<IEnvironment>();
+            environment.Setup(item => item.GetEnvironmentVariable("GITHUB_STEP_SUMMARY")).Returns(stepSummaryPath);
+            GitHubSummaryPostProcessor processor = new(
+                new TestCommandLineOptions([]),
+                environment.Object,
+                new SystemFileSystem(),
+                Mock.Of<ILoggerFactory>(),
+                static () => false);
+
+            ProcessedArtifact? output = await processor.ProcessAsync(
+                [
+                    new InputArtifact(emptyFragmentPath, GitHubSummaryPostProcessor.FragmentArtifactKind, null, null, null, emptyPartition.ExecutionId),
+                    new InputArtifact(passingFragmentPath, GitHubSummaryPostProcessor.FragmentArtifactKind, null, null, null, passingPartition.ExecutionId),
+                ],
+                directory,
+                new ArtifactPostProcessingContext(ArtifactPostProcessingTruncationReason.None),
+                CancellationToken.None);
+
+            Assert.IsNotNull(output);
+            Assert.IsFalse(File.Exists(stepSummaryPath));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false, DisplayName = "On-failure keeps an unsharded empty project")]
+    [DataRow(true, DisplayName = "On-failure keeps a different empty shard group")]
+    public async Task SummaryPostProcessor_OnFailurePolicyReportsEmptyOtherProjectAsync(bool isShard)
+    {
+        string directory = Path.Combine(Path.GetTempPath(), $"github-empty-project-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            GitHubCiRunSummaryModule empty = CreateAggregateModule("Empty", null, "Empty.Run");
+            empty.ExitCode = ZeroTestsExitCode;
+            empty.TotalTests = 0;
+            empty.PassedTests = 0;
+            empty.TestDurationTicks = 0;
+            empty.SlowestTests = [];
+            empty.WriteOnFailureOnly = true;
+            empty.ShardGroupId = isShard ? "group-b" : null;
+            GitHubCiRunSummaryModule passing = CreateAggregateModule("Passing", null, "Passing.Run");
+            passing.WriteOnFailureOnly = true;
+            passing.ShardGroupId = "group-a";
+            string emptyPath = await GitHubCiRunSummaryAggregation.WriteFragmentAsync(
+                directory, GitHubSummaryPostProcessor.Provider, GitHubSummaryPostProcessor.ProviderSlug, empty);
+            string passingPath = await GitHubCiRunSummaryAggregation.WriteFragmentAsync(
+                directory, GitHubSummaryPostProcessor.Provider, GitHubSummaryPostProcessor.ProviderSlug, passing);
+            string summaryPath = Path.Combine(directory, "step-summary.md");
+            var environment = new Mock<IEnvironment>();
+            environment.Setup(item => item.GetEnvironmentVariable("GITHUB_STEP_SUMMARY")).Returns(summaryPath);
+            GitHubSummaryPostProcessor processor = new(
+                new TestCommandLineOptions([]),
+                environment.Object,
+                new SystemFileSystem(),
+                Mock.Of<ILoggerFactory>(),
+                static () => false);
+
+            await processor.ProcessAsync(
+                [
+                    new InputArtifact(emptyPath, GitHubSummaryPostProcessor.FragmentArtifactKind, null, null, null, empty.ExecutionId),
+                    new InputArtifact(passingPath, GitHubSummaryPostProcessor.FragmentArtifactKind, null, null, null, passing.ExecutionId),
+                ],
+                directory,
+                new ArtifactPostProcessingContext(ArtifactPostProcessingTruncationReason.None),
+                CancellationToken.None);
+
+            Assert.IsTrue(File.Exists(summaryPath), "A failed empty project must trigger the on-failure summary.");
+            string summary = File.ReadAllText(summaryPath);
+            Assert.Contains("## ❌ Overall Test Run Summary", summary);
+            Assert.Contains("### ❌ Empty", summary);
+            Assert.Contains("ZeroTests", summary);
+            Assert.Contains("### ✅ Passing", summary);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     [TestMethod]
@@ -542,6 +857,266 @@ public sealed class GitHubActionsSummaryReporterTests
     }
 
     [TestMethod]
+    public async Task SummaryPostProcessor_PreviousFailureInLaterModuleSurvivesHistoryLimit()
+    {
+        string directory = Path.Combine(
+            Path.GetTempPath(),
+            Path.GetFileName($"github-history-bound-{Guid.NewGuid():N}"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            GitHubCiRunSummaryModule first = CreateRetryModule("first", attempt: 1, passed: 10_000, failed: 0);
+            first.AssemblyName = "First";
+            first.ModulePath = "First.dll";
+            first.ExecutionId = "first";
+            first.HistoryTests =
+            [
+                .. Enumerable.Range(0, 10_000).Select(index =>
+                    CreateHistoryTest($"first-{index}", $"Tests.First{index:D5}", "passed")),
+            ];
+            GitHubCiRunSummaryModule second = CreateRetryModule("second", attempt: 1, passed: 1, failed: 0);
+            second.AssemblyName = "Second";
+            second.ModulePath = "Second.dll";
+            second.ExecutionId = "second";
+            second.HistoryTests = [CreateHistoryTest("previously-failed", "Tests.PreviouslyFailed", "passed")];
+            second.HistoryTests[0].HistoricalPassCount = 2;
+            second.HistoryTests[0].HistoricalFailCount = 1;
+            second.HistoryTests[0].HistoryWindowInDays = 30;
+            string firstPath = await GitHubCiRunSummaryAggregation.WriteFragmentAsync(
+                directory, GitHubSummaryPostProcessor.Provider, GitHubSummaryPostProcessor.ProviderSlug, first);
+            string secondPath = await GitHubCiRunSummaryAggregation.WriteFragmentAsync(
+                directory, GitHubSummaryPostProcessor.Provider, GitHubSummaryPostProcessor.ProviderSlug, second);
+            string stepSummaryPath = Path.Combine(directory, "step-summary.md");
+            var environment = new Mock<IEnvironment>();
+            environment.Setup(item => item.GetEnvironmentVariable("GITHUB_STEP_SUMMARY")).Returns(stepSummaryPath);
+            var history = new CapturingHistoryService(isEnabled: true);
+            GitHubSummaryPostProcessor processor = new(
+                new TestCommandLineOptions([]), environment.Object, new SystemFileSystem(),
+                Mock.Of<ILoggerFactory>(), static () => false, history);
+
+            await processor.ProcessAsync(
+                [
+                    new InputArtifact(firstPath, GitHubSummaryPostProcessor.FragmentArtifactKind, null, null, null, "first"),
+                    new InputArtifact(secondPath, GitHubSummaryPostProcessor.FragmentArtifactKind, null, null, null, "second"),
+                ],
+                directory,
+                new ArtifactPostProcessingContext(ArtifactPostProcessingTruncationReason.None),
+                TestContext.CancellationToken);
+
+            string markdown = File.ReadAllText(stepSummaryPath);
+            int secondStart = markdown.IndexOf("<summary>Second (", StringComparison.Ordinal);
+            Assert.IsGreaterThanOrEqualTo(0, secondStart);
+            Assert.Contains(
+                "- `Tests.PreviouslyFailed` — prior attempts: 2 passed, 1 failed",
+                markdown.Substring(secondStart));
+            IReadOnlyList<GitHubCiRunSummaryModule> modules = Assert.ContainsSingle(history.Writes);
+            Assert.AreEqual(10_000, modules.Sum(module => module.HistoryTests.Length));
+            Assert.Contains(test => test.TestId == "previously-failed", modules.Single(module => module.AssemblyName == "Second").HistoryTests);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task SummaryPostProcessor_RetryHistoryLimitPreservesRecoveryAndPreviousFailures()
+    {
+        string directory = Path.Combine(
+            Path.GetTempPath(),
+            Path.GetFileName($"github-history-retry-bound-{Guid.NewGuid():N}"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            GitHubCiRunSummaryModule first = CreateRetryModule("first", attempt: 1, passed: 9_999, failed: 1);
+            first.HistoryTests =
+            [
+                .. Enumerable.Range(0, 9_999).Select(index =>
+                    CreateHistoryTest($"first-{index}", $"Tests.First{index:D5}", "passed")),
+                CreateHistoryTest("previously-failed", "Tests.PreviouslyFailed", "failed"),
+            ];
+            GitHubCiRunSummaryModule retry = CreateRetryModule("retry", attempt: 2, passed: 1, failed: 0);
+            retry.HistoryTests = [CreateHistoryTest("previously-failed", "Tests.PreviouslyFailed", "passed")];
+            retry.HistoryTests[0].HistoricalPassCount = 2;
+            retry.HistoryTests[0].HistoricalFailCount = 1;
+            retry.HistoryTests[0].HistoryWindowInDays = 30;
+            string firstPath = await GitHubCiRunSummaryAggregation.WriteFragmentAsync(
+                directory, GitHubSummaryPostProcessor.Provider, GitHubSummaryPostProcessor.ProviderSlug, first);
+            string retryPath = await GitHubCiRunSummaryAggregation.WriteFragmentAsync(
+                directory, GitHubSummaryPostProcessor.Provider, GitHubSummaryPostProcessor.ProviderSlug, retry);
+            string stepSummaryPath = Path.Combine(directory, "step-summary.md");
+            var environment = new Mock<IEnvironment>();
+            environment.Setup(item => item.GetEnvironmentVariable("GITHUB_STEP_SUMMARY")).Returns(stepSummaryPath);
+            var history = new CapturingHistoryService(isEnabled: true);
+            GitHubSummaryPostProcessor processor = new(
+                new TestCommandLineOptions([]), environment.Object, new SystemFileSystem(),
+                Mock.Of<ILoggerFactory>(), static () => false, history);
+            var context = new ArtifactPostProcessingContext(
+                ArtifactPostProcessingTruncationReason.None,
+                ArtifactPostProcessingMode.RetryAttempts,
+                new ArtifactPostProcessingRunSummary(
+                    totalTests: 10_000, passedTests: 10_000, failedTests: 0, skippedTests: 0,
+                    duration: TimeSpan.FromSeconds(1), exitCode: 0, testModuleCount: 1));
+
+            await processor.ProcessAsync(
+                [
+                    new InputArtifact(firstPath, GitHubSummaryPostProcessor.FragmentArtifactKind, null, null, null, "1"),
+                    new InputArtifact(retryPath, GitHubSummaryPostProcessor.FragmentArtifactKind, null, null, null, "2"),
+                ],
+                directory,
+                context,
+                TestContext.CancellationToken);
+
+            GitHubCiRunSummaryModule module = Assert.ContainsSingle(Assert.ContainsSingle(history.Writes));
+            GitHubCiRunSummaryHistoryTest recovered = Assert.ContainsSingle(
+                module.HistoryTests.Where(test => test.TestId == "previously-failed"));
+            Assert.AreEqual("passed", recovered.Outcome);
+            Assert.IsTrue(recovered.IsFlaky);
+            Assert.AreEqual(2, recovered.HistoricalPassCount);
+            Assert.AreEqual(1, recovered.HistoricalFailCount);
+            Assert.IsLessThanOrEqualTo(10_000, module.HistoryTests.Length);
+            Assert.Contains(
+                "- `Tests.PreviouslyFailed` — prior attempts: 2 passed, 1 failed",
+                File.ReadAllText(stepSummaryPath));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task SummaryPostProcessor_RetryHistoryPriorityPreservesOtherRecoveredOutcomes()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), $"github-history-retry-priority-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            GitHubCiRunSummaryModule first = CreateRetryModule("first", attempt: 1, passed: 9_998, failed: 1);
+            first.HistoryTests =
+            [
+                .. Enumerable.Range(0, 9_998).Select(index =>
+                    CreateHistoryTest($"first-{index}", $"Tests.First{index:D5}", "passed")),
+                CreateHistoryTest("recovered", "Tests.Recovered", "failed"),
+            ];
+            GitHubCiRunSummaryModule retry = CreateRetryModule("retry", attempt: 2, passed: 2, failed: 0);
+            retry.HistoryTests =
+            [
+                CreateHistoryTest("recovered", "Tests.Recovered", "passed"),
+                CreateHistoryTest("previously-failed", "Tests.PreviouslyFailed", "passed"),
+            ];
+            retry.HistoryTests[1].HistoricalFailCount = 1;
+            retry.HistoryTests[1].HistoryWindowInDays = 30;
+            string firstPath = await GitHubCiRunSummaryAggregation.WriteFragmentAsync(
+                directory, GitHubSummaryPostProcessor.Provider, GitHubSummaryPostProcessor.ProviderSlug, first);
+            string retryPath = await GitHubCiRunSummaryAggregation.WriteFragmentAsync(
+                directory, GitHubSummaryPostProcessor.Provider, GitHubSummaryPostProcessor.ProviderSlug, retry);
+            var history = new CapturingHistoryService(isEnabled: true);
+            GitHubSummaryPostProcessor processor = new(
+                new TestCommandLineOptions([]), Mock.Of<IEnvironment>(), new SystemFileSystem(),
+                Mock.Of<ILoggerFactory>(), static () => false, history);
+            var context = new ArtifactPostProcessingContext(
+                ArtifactPostProcessingTruncationReason.None,
+                ArtifactPostProcessingMode.RetryAttempts,
+                new ArtifactPostProcessingRunSummary(
+                    totalTests: 10_000, passedTests: 10_000, failedTests: 0, skippedTests: 0,
+                    duration: TimeSpan.FromSeconds(1), exitCode: 0, testModuleCount: 1));
+
+            await processor.ProcessAsync(
+                [
+                    new InputArtifact(firstPath, GitHubSummaryPostProcessor.FragmentArtifactKind, null, null, null, "1"),
+                    new InputArtifact(retryPath, GitHubSummaryPostProcessor.FragmentArtifactKind, null, null, null, "2"),
+                ],
+                directory,
+                context,
+                TestContext.CancellationToken);
+
+            GitHubCiRunSummaryModule module = Assert.ContainsSingle(Assert.ContainsSingle(history.Writes));
+            Assert.Contains(test => test.TestId == "previously-failed" && test.HistoricalFailCount == 1, module.HistoryTests);
+            GitHubCiRunSummaryHistoryTest recovered = Assert.ContainsSingle(
+                module.HistoryTests.Where(test => test.TestId == "recovered"));
+            Assert.AreEqual("passed", recovered.Outcome);
+            Assert.IsTrue(recovered.IsFlaky);
+            Assert.IsLessThanOrEqualTo(10_000, module.HistoryTests.Length);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task SummaryPostProcessor_RetryHistoryLimitDoesNotRetainPartialHistoricalIdentity(bool hasPreviousFailure)
+    {
+        string directory = Path.Combine(Path.GetTempPath(), $"github-history-retry-overflow-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            GitHubCiRunSummaryModule first = CreateRetryModule("first", attempt: 1, passed: 1, failed: 4_999);
+            first.HistoryTests =
+            [
+                .. Enumerable.Range(0, 4_999).Select(index =>
+                    CreateHistoryTest($"id-{index:D5}", $"Tests.Case{index:D5}", "failed")),
+                CreateHistoryTest("overflow", "Tests.ZOverflow", "passed"),
+            ];
+            first.HistoryTests[^1].HistoricalFailCount = hasPreviousFailure ? 1 : 0;
+            GitHubCiRunSummaryModule second = CreateRetryModule("second", attempt: 2, passed: 5_000, failed: 0);
+            second.HistoryTests =
+            [
+                .. Enumerable.Range(0, 4_999).Select(index =>
+                {
+                    GitHubCiRunSummaryHistoryTest test = CreateHistoryTest($"id-{index:D5}", $"Tests.Case{index:D5}", "passed");
+                    test.HistoricalFailCount = 1;
+                    return test;
+                }),
+                CreateHistoryTest("overflow", "Tests.ZOverflow", "passed"),
+            ];
+            second.HistoryTests[^1].HistoricalFailCount = hasPreviousFailure ? 1 : 0;
+            GitHubCiRunSummaryModule third = CreateRetryModule("third", attempt: 3, passed: 0, failed: 1);
+            third.HistoryTests = [CreateHistoryTest("overflow", "Tests.ZOverflow", "failed")];
+            string firstPath = await GitHubCiRunSummaryAggregation.WriteFragmentAsync(
+                directory, GitHubSummaryPostProcessor.Provider, GitHubSummaryPostProcessor.ProviderSlug, first);
+            string secondPath = await GitHubCiRunSummaryAggregation.WriteFragmentAsync(
+                directory, GitHubSummaryPostProcessor.Provider, GitHubSummaryPostProcessor.ProviderSlug, second);
+            string thirdPath = await GitHubCiRunSummaryAggregation.WriteFragmentAsync(
+                directory, GitHubSummaryPostProcessor.Provider, GitHubSummaryPostProcessor.ProviderSlug, third);
+            string stepSummaryPath = Path.Combine(directory, "step-summary.md");
+            var environment = new Mock<IEnvironment>();
+            environment.Setup(item => item.GetEnvironmentVariable("GITHUB_STEP_SUMMARY")).Returns(stepSummaryPath);
+            var history = new CapturingHistoryService(isEnabled: true);
+            GitHubSummaryPostProcessor processor = new(
+                new TestCommandLineOptions([]), environment.Object, new SystemFileSystem(),
+                Mock.Of<ILoggerFactory>(), static () => false, history);
+            var context = new ArtifactPostProcessingContext(
+                ArtifactPostProcessingTruncationReason.None,
+                ArtifactPostProcessingMode.RetryAttempts,
+                new ArtifactPostProcessingRunSummary(
+                    totalTests: 5_000, passedTests: 4_999, failedTests: 1, skippedTests: 0,
+                    duration: TimeSpan.FromSeconds(1), exitCode: 2, testModuleCount: 1));
+
+            await processor.ProcessAsync(
+                [
+                    new InputArtifact(firstPath, GitHubSummaryPostProcessor.FragmentArtifactKind, null, null, null, "1"),
+                    new InputArtifact(secondPath, GitHubSummaryPostProcessor.FragmentArtifactKind, null, null, null, "2"),
+                    new InputArtifact(thirdPath, GitHubSummaryPostProcessor.FragmentArtifactKind, null, null, null, "3"),
+                ],
+                directory,
+                context,
+                TestContext.CancellationToken);
+
+            GitHubCiRunSummaryModule module = Assert.ContainsSingle(Assert.ContainsSingle(history.Writes));
+            Assert.DoesNotContain(test => test.TestId == "overflow", module.HistoryTests);
+            Assert.Contains("### Passing tests with previous failures (4999)", File.ReadAllText(stepSummaryPath));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [TestMethod]
     public async Task SummaryPostProcessor_ForRetryAttempts_ReturnsChainableFragmentAndWritesSummary()
     {
         string directory = Path.Combine(Path.GetTempPath(), $"github-summary-retry-{Guid.NewGuid():N}");
@@ -555,6 +1130,7 @@ public sealed class GitHubActionsSummaryReporterTests
                 DurationTicks = TimeSpan.FromMilliseconds(10).Ticks,
             };
             GitHubCiRunSummaryModule first = CreateRetryModule("session-1", attempt: 1, passed: 2, failed: 1);
+            first.ShardGroupId = "group-a";
             first.Failures = [flakyTest];
             first.HistoryTests =
             [
@@ -563,8 +1139,12 @@ public sealed class GitHubActionsSummaryReporterTests
             ];
             first.TestDurationTicks = TimeSpan.FromMilliseconds(100).Ticks;
             GitHubCiRunSummaryModule retry = CreateRetryModule("session-2", attempt: 2, passed: 1, failed: 0);
+            retry.ShardGroupId = "group-a";
             retry.FlakyTests = [flakyTest];
             retry.HistoryTests = [CreateHistoryTest("flaky", "Tests.Flaky", "passed")];
+            retry.HistoryTests[0].HistoricalPassCount = 2;
+            retry.HistoryTests[0].HistoricalFailCount = 1;
+            retry.HistoryTests[0].HistoryWindowInDays = 30;
             retry.TestDurationTicks = TimeSpan.FromMilliseconds(200).Ticks;
             string firstPath = await GitHubCiRunSummaryAggregation.WriteFragmentAsync(
                 directory,
@@ -615,11 +1195,15 @@ public sealed class GitHubActionsSummaryReporterTests
             Assert.AreEqual(3, aggregate.TotalTests);
             Assert.AreEqual(3, aggregate.PassedTests);
             Assert.AreEqual(0, aggregate.FailedTests);
+            Assert.AreEqual("group-a", aggregate.Modules.Single().ShardGroupId);
             Assert.AreEqual("Tests.Flaky", aggregate.FlakyTests.Single().FullyQualifiedName);
             Assert.HasCount(2, aggregate.Modules.Single().HistoryTests);
             GitHubCiRunSummaryHistoryTest flakyHistory =
                 aggregate.Modules.Single().HistoryTests.Single(test => test.FullyQualifiedName == "Tests.Flaky");
             Assert.IsTrue(flakyHistory.IsFlaky);
+            Assert.AreEqual(2, flakyHistory.HistoricalPassCount);
+            Assert.AreEqual(1, flakyHistory.HistoricalFailCount);
+            Assert.AreEqual(30, flakyHistory.HistoryWindowInDays);
             GitHubCiRunSummaryHistoryTest stableHistory =
                 aggregate.Modules.Single().HistoryTests.Single(test => test.FullyQualifiedName == "Tests.Stable");
             Assert.AreEqual("passed", stableHistory.Outcome);
@@ -628,6 +1212,7 @@ public sealed class GitHubActionsSummaryReporterTests
             string summary = File.ReadAllText(stepSummaryPath);
             Assert.Contains("| 3 | 3 | 0 | 0 | 1 |", summary, summary);
             Assert.Contains("### ⚠️ Flaky tests (1)", summary, summary);
+            Assert.Contains("- `Tests.Flaky` — prior attempts: 2 passed, 1 failed", summary, summary);
         }
         finally
         {
@@ -1368,6 +1953,141 @@ public sealed class GitHubActionsSummaryReporterTests
     }
 
     [TestMethod]
+    public void BuildAggregateMarkdown_EmptyPartitionIsAcceptedWhenAggregateContainsTests()
+    {
+        GitHubCiRunSummaryModule emptyPartition = CreateAggregateModule("Empty", null, "Empty.Run");
+        emptyPartition.ExitCode = ZeroTestsExitCode;
+        emptyPartition.TotalTests = 0;
+        emptyPartition.PassedTests = 0;
+        emptyPartition.TestDurationTicks = 0;
+        emptyPartition.SlowestTests = [];
+        emptyPartition.ShardGroupId = "group-a";
+
+        GitHubCiRunSummaryModule passingPartition = CreateAggregateModule("Passing", null, "Passing.Run");
+        passingPartition.ShardGroupId = "group-a";
+        var aggregate = new GitHubCiRunSummaryAggregate(
+            [emptyPartition, passingPartition],
+            new ArtifactPostProcessingContext(ArtifactPostProcessingTruncationReason.None),
+            totalTests: 1,
+            passedTests: 1,
+            failedTests: 0,
+            skippedTests: 0,
+            duration: TimeSpan.FromSeconds(2),
+            exitCode: null,
+            hasAuthoritativeRunSummary: false,
+            isPartial: false);
+
+        string markdown = GitHubActionsSummaryReporter.BuildAggregateMarkdown(aggregate).Markdown;
+
+        Assert.StartsWith("## ⚠️ Overall Test Run Summary", markdown);
+        Assert.Contains("### ✅ Empty", markdown);
+        Assert.DoesNotContain("### ❌ Empty", markdown);
+        Assert.DoesNotContain("ZeroTests", markdown);
+
+        string condensed = GitHubActionsSummaryReporter.BuildAggregateMarkdown(aggregate, condenseAllModules: true).Markdown;
+        Assert.Contains("✅ `Empty`", condensed);
+        Assert.DoesNotContain("❌ `Empty`", condensed);
+        Assert.DoesNotContain("ZeroTests", condensed);
+    }
+
+    [TestMethod]
+    [DataRow(false, DisplayName = "Unsharded empty project remains failed")]
+    [DataRow(true, DisplayName = "Empty shard group remains failed")]
+    public void BuildAggregateMarkdown_EmptyOtherProjectRemainsFailed(bool isShard)
+    {
+        GitHubCiRunSummaryModule empty = CreateAggregateModule("Empty", null, "Empty.Run");
+        empty.ExitCode = ZeroTestsExitCode;
+        empty.TotalTests = 0;
+        empty.PassedTests = 0;
+        empty.TestDurationTicks = 0;
+        empty.SlowestTests = [];
+        empty.ShardGroupId = isShard ? "group-b" : null;
+        GitHubCiRunSummaryModule passing = CreateAggregateModule("Passing", null, "Passing.Run");
+        passing.ShardGroupId = "group-a";
+        var aggregate = new GitHubCiRunSummaryAggregate(
+            [empty, passing],
+            new ArtifactPostProcessingContext(ArtifactPostProcessingTruncationReason.None),
+            totalTests: 1,
+            passedTests: 1,
+            failedTests: 0,
+            skippedTests: 0,
+            duration: null,
+            exitCode: null,
+            hasAuthoritativeRunSummary: false,
+            isPartial: false);
+
+        string markdown = GitHubActionsSummaryReporter.BuildAggregateMarkdown(aggregate).Markdown;
+        Assert.StartsWith("## ❌ Overall Test Run Summary", markdown);
+        Assert.Contains("### ❌ Empty", markdown);
+        Assert.Contains("ZeroTests", markdown);
+        Assert.Contains("### ✅ Passing", markdown);
+
+        string condensed = GitHubActionsSummaryReporter.BuildAggregateMarkdown(aggregate, condenseAllModules: true).Markdown;
+        Assert.Contains("❌ `Empty`", condensed);
+        Assert.Contains("✅ `Passing`", condensed);
+    }
+
+    [TestMethod]
+    public void BuildAggregateMarkdown_EmptyAggregateKeepsZeroTestsFailure()
+    {
+        GitHubCiRunSummaryModule emptyPartition = CreateAggregateModule("Empty", null, "Empty.Run");
+        emptyPartition.ExitCode = ZeroTestsExitCode;
+        emptyPartition.TotalTests = 0;
+        emptyPartition.PassedTests = 0;
+        emptyPartition.TestDurationTicks = 0;
+        emptyPartition.SlowestTests = [];
+        var aggregate = new GitHubCiRunSummaryAggregate(
+            [emptyPartition],
+            new ArtifactPostProcessingContext(ArtifactPostProcessingTruncationReason.None),
+            totalTests: 0,
+            passedTests: 0,
+            failedTests: 0,
+            skippedTests: 0,
+            duration: null,
+            exitCode: null,
+            hasAuthoritativeRunSummary: false,
+            isPartial: false);
+
+        string markdown = GitHubActionsSummaryReporter.BuildAggregateMarkdown(aggregate).Markdown;
+
+        Assert.StartsWith("## ❌ Overall Test Run Summary", markdown);
+        Assert.Contains("### ❌ Empty", markdown);
+        Assert.Contains("ZeroTests", markdown);
+    }
+
+    [TestMethod]
+    public void BuildAggregateMarkdown_EmptyPartitionDoesNotHideMinimumExpectedTestsFailure()
+    {
+        GitHubCiRunSummaryModule emptyPartition = CreateAggregateModule("Empty", null, "Empty.Run");
+        emptyPartition.ExitCode = MinimumExpectedTestsExitCode;
+        emptyPartition.TotalTests = 0;
+        emptyPartition.PassedTests = 0;
+        emptyPartition.TestDurationTicks = 0;
+        emptyPartition.SlowestTests = [];
+        emptyPartition.ShardGroupId = "group-a";
+
+        GitHubCiRunSummaryModule passingPartition = CreateAggregateModule("Passing", null, "Passing.Run");
+        passingPartition.ShardGroupId = "group-a";
+        var aggregate = new GitHubCiRunSummaryAggregate(
+            [emptyPartition, passingPartition],
+            new ArtifactPostProcessingContext(ArtifactPostProcessingTruncationReason.None),
+            totalTests: 1,
+            passedTests: 1,
+            failedTests: 0,
+            skippedTests: 0,
+            duration: TimeSpan.FromSeconds(2),
+            exitCode: MinimumExpectedTestsExitCode,
+            hasAuthoritativeRunSummary: true,
+            isPartial: false);
+
+        string markdown = GitHubActionsSummaryReporter.BuildAggregateMarkdown(aggregate).Markdown;
+
+        Assert.StartsWith("## ❌ Overall Test Run Summary", markdown);
+        Assert.Contains("### ❌ Empty", markdown);
+        Assert.Contains("MinimumExpectedTestsPolicyViolation", markdown);
+    }
+
+    [TestMethod]
     public void BuildMarkdown_WithFailureDetails_RendersCollapsibleSection()
     {
         var failure = new GitHubActionsTestFailureDetails(
@@ -1804,9 +2524,6 @@ public sealed class GitHubActionsSummaryReporterTests
         AssertCarries(new FailedTestNodeStateProperty(exception, "failed explanation"), "failed explanation");
         AssertCarries(new ErrorTestNodeStateProperty(exception, "error explanation"), "error explanation");
         AssertCarries(new TimeoutTestNodeStateProperty(exception, "timeout explanation"), "timeout explanation");
-#pragma warning disable CS0618, MTP0001 // Type or member is obsolete
-        AssertCarries(new CancelledTestNodeStateProperty(exception, "cancelled explanation"), "cancelled explanation");
-#pragma warning restore CS0618, MTP0001 // Type or member is obsolete
 
         // A passing test carries nothing to report.
         Assert.IsNull(GitHubActionsSummaryReporter.TryGetFailureInfo(new PassedTestNodeStateProperty()));
@@ -2181,6 +2898,29 @@ public sealed class GitHubActionsSummaryReporterTests
     }
 
     [TestMethod]
+    public void Clip_ValueExactlyAtLengthOrRowLimit_IsNotMarkedTruncated()
+    {
+        string atLength = new('a', 10);
+        Assert.AreEqual(atLength, GitHubActionsFailureDetails.Clip(atLength, maxLength: 10));
+        Assert.AreEqual("r1\nr2\nr3", GitHubActionsFailureDetails.Clip("r1\nr2\nr3", maxLength: 100, maxRows: 3));
+    }
+
+    [TestMethod]
+    public void BuildMarkdown_FailureLocationWithoutLineNumber_RendersPathOnly()
+    {
+        GitHubActionsTestRecord[] records =
+        [
+            new("Boom", "T.Boom", GitHubActionsTerminalKind.Failed, TimeSpan.FromMilliseconds(1),
+                new GitHubActionsTestFailureDetails("boom", "System.Exception", null, "src/T.cs", 0)),
+        ];
+
+        string markdown = GitHubActionsSummaryReporter.BuildMarkdown(records, "T", "net9.0", AtLeastOneTestFailedExitCode, includeFailureDetails: true, budget: BudgetOf(100_000));
+
+        Assert.Contains("**Location:** `src/T.cs`\n", markdown);
+        Assert.DoesNotContain("src/T.cs:", markdown);
+    }
+
+    [TestMethod]
     public void BuildAggregateMarkdown_DataDrivenTests_DistinguishesRowsInEverySection()
     {
         GitHubActionsTestRecord[] records =
@@ -2246,6 +2986,106 @@ public sealed class GitHubActionsSummaryReporterTests
 
             """.Replace("\r\n", "\n"),
             markdown.Replace("\r\n", "\n"));
+    }
+
+    [TestMethod]
+    public void BuildAggregateMarkdown_PreviousFailuresRemainAssociatedWithTheirModuleAndDataRow()
+    {
+        GitHubCiRunSummaryModule first = CreateRetryModule("first", attempt: 1, passed: 2, failed: 0);
+        first.AssemblyName = "First";
+        first.HistoryTests =
+        [
+            CreateHistoryTest("row-1", "Tests.Case", "passed"),
+            CreateHistoryTest("row-2", "Tests.Case", "passed"),
+            CreateHistoryTest("skipped", "Tests.Skipped", "skipped"),
+        ];
+        first.HistoryTests[0].DisplayName = "Case (1)";
+        first.HistoryTests[0].HistoricalPassCount = 2;
+        first.HistoryTests[0].HistoricalFailCount = 1;
+        first.HistoryTests[1].DisplayName = "Case (2)";
+        first.HistoryTests[1].HistoricalPassCount = 5;
+        first.HistoryTests[2].HistoricalFailCount = 4;
+
+        GitHubCiRunSummaryModule second = CreateRetryModule("second", attempt: 1, passed: 1, failed: 0);
+        second.AssemblyName = "Second";
+        second.HistoryTests = [CreateHistoryTest("row-1", "Tests.Case", "passed")];
+        second.HistoryTests[0].DisplayName = "Case (1)";
+        second.HistoryTests[0].HistoricalPassCount = 0;
+        second.HistoryTests[0].HistoricalFailCount = 3;
+
+        string markdown = GitHubActionsSummaryReporter.BuildAggregateMarkdown(CreateAggregate([first, second])).Markdown.Replace("\r\n", "\n");
+        int firstStart = markdown.IndexOf("<summary>First (", StringComparison.Ordinal);
+        int secondStart = markdown.IndexOf("<summary>Second (", StringComparison.Ordinal);
+        Assert.IsGreaterThanOrEqualTo(0, firstStart);
+        Assert.IsGreaterThan(firstStart, secondStart);
+        string firstSection = markdown.Substring(firstStart, secondStart - firstStart);
+        string secondSection = markdown.Substring(secondStart);
+        Assert.Contains(
+            """
+            #### Passing tests with previous failures (1)
+
+            - `Tests.Case (1)` — prior attempts: 2 passed, 1 failed
+            """.Replace("\r\n", "\n"),
+            firstSection);
+        Assert.DoesNotContain("Tests.Case (2)", firstSection);
+        Assert.DoesNotContain("Tests.Skipped", firstSection);
+        Assert.Contains(
+            """
+            #### Passing tests with previous failures (1)
+
+            - `Tests.Case (1)` — prior attempts: 0 passed, 3 failed
+            """.Replace("\r\n", "\n"),
+            secondSection);
+    }
+
+    [TestMethod]
+    public void BuildAggregateMarkdown_PreviousFailuresAreBoundedAndHonorSectionSelection()
+    {
+        GitHubCiRunSummaryModule module = CreateRetryModule("session", attempt: 1, passed: 21, failed: 0);
+        module.HistoryTests =
+        [
+            .. Enumerable.Range(1, 21).Select(index =>
+            {
+                GitHubCiRunSummaryHistoryTest test = CreateHistoryTest($"id-{index}", $"Tests.Case{index:D2}", "passed");
+                test.HistoricalFailCount = 1;
+                return test;
+            }),
+        ];
+
+        string markdown = GitHubActionsSummaryReporter.BuildAggregateMarkdown(CreateAggregate([module])).Markdown;
+        Assert.Contains("#### Passing tests with previous failures (21)", markdown);
+        Assert.AreSequenceEqual(
+            Enumerable.Range(1, 20).Select(index => $"- `Tests.Case{index:D2}` — prior attempts: 0 passed, 1 failed"),
+            markdown.Replace("\r\n", "\n").Split('\n').Where(line => line.StartsWith("- `Tests.Case", StringComparison.Ordinal)));
+        Assert.Contains("- … and 1 more", markdown);
+
+        module.GitHubActionsStepSummarySections = ["coverage"];
+        string coverageOnly = GitHubActionsSummaryReporter.BuildAggregateMarkdown(CreateAggregate([module])).Markdown;
+        Assert.DoesNotContain("Passing tests with previous failures", coverageOnly);
+    }
+
+    [TestMethod]
+    public void BuildAggregateMarkdown_LongHistoricalNamesDifferingInTheMiddleRemainDistinct()
+    {
+        string prefix = "Tests.Case" + new string('a', 270);
+        string suffix = new('z', 270);
+        GitHubCiRunSummaryModule module = CreateRetryModule("session", attempt: 1, passed: 2, failed: 0);
+        module.HistoryTests =
+        [
+            CreateHistoryTest("first", prefix + "1" + suffix, "passed"),
+            CreateHistoryTest("second", prefix + "2" + suffix, "passed"),
+        ];
+        module.HistoryTests[0].HistoricalFailCount = 1;
+        module.HistoryTests[1].HistoricalFailCount = 1;
+
+        string markdown = GitHubActionsSummaryReporter.BuildAggregateMarkdown(CreateAggregate([module])).Markdown;
+        string[] entries =
+        [
+            .. markdown.Split('\n')
+                .Where(static line => line.StartsWith("- `Tests.Case", StringComparison.Ordinal)),
+        ];
+        Assert.HasCount(2, entries);
+        Assert.AreNotEqual(entries[0], entries[1]);
     }
 
     [TestMethod]
@@ -3501,16 +4341,28 @@ public sealed class GitHubActionsSummaryReporterTests
         return fileSystem;
     }
 
+    private static string FailureDetailsFor(string markdown, string name)
+    {
+        string summary = $"<summary><code>{name}</code>";
+        int start = markdown.IndexOf(summary, StringComparison.Ordinal);
+        Assert.IsGreaterThanOrEqualTo(0, start);
+        Assert.AreEqual(start, markdown.LastIndexOf(summary, StringComparison.Ordinal));
+        int end = markdown.IndexOf("</details>", start, StringComparison.Ordinal);
+        Assert.IsGreaterThan(start, end);
+        return markdown.Substring(start, end - start);
+    }
+
     private static TestNodeUpdateMessage CreateRetryUpdate(
         TestNodeStateProperty state,
         int attempt,
         bool isSuperseded,
-        string displayName = "Tests.Flaky")
+        string displayName = "Tests.Flaky",
+        string uid = "flaky")
         => new(
             new SessionUid("session"),
             new TestNode
             {
-                Uid = "flaky",
+                Uid = uid,
                 DisplayName = displayName,
                 Properties = new PropertyBag(
                     state,
@@ -3542,6 +4394,10 @@ public sealed class GitHubActionsSummaryReporterTests
         }
 
         public bool ExistFile(string path) => _inner.ExistFile(path);
+
+        public bool IsRegularFile(string path) => _inner.IsRegularFile(path);
+
+        public IFileStream? OpenReadRegularFile(string path) => _inner.OpenReadRegularFile(path);
 
         public bool ExistDirectory(string? path) => _inner.ExistDirectory(path);
 
@@ -3665,6 +4521,8 @@ public sealed class GitHubActionsSummaryReporterTests
     {
         public GitHubActionsHistoryStats? Stats { get; set; }
 
+        public Dictionary<string, GitHubActionsHistoryStats> StatsByName { get; } = [];
+
         public Exception? WriteError { get; set; }
 
         public List<IReadOnlyList<GitHubCiRunSummaryModule>> Writes { get; } = [];
@@ -3675,12 +4533,19 @@ public sealed class GitHubActionsSummaryReporterTests
 
         public int HistoryWindowInDays => IsEnabled ? 30 : 0;
 
+        public int? HistoryWindowInRuns { get; set; }
+
         public bool TryGetStats(
             string testId,
             string fullyQualifiedName,
             string displayName,
             out GitHubActionsHistoryStats stats)
         {
+            if (StatsByName.TryGetValue(fullyQualifiedName, out stats))
+            {
+                return true;
+            }
+
             stats = Stats.GetValueOrDefault();
             return Stats.HasValue;
         }

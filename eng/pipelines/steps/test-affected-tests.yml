@@ -4,6 +4,7 @@ parameters:
   values:
   - TestFx.slnx
   - NonWindowsTests.slnf
+  - NonAcceptanceTests.slnf
 - name: affectedTestsMode
   type: string
   values:
@@ -14,6 +15,45 @@ steps:
 # The SDK owns DOTNET_CLI_TEST_AFFECTED_TESTS_MODE; pipelines must not set it.
 - pwsh: |
     $affectedTestsMode = '${{ parameters.affectedTestsMode }}'
+    if ($affectedTestsMode -eq 'collect' -and $IsWindows) {
+      & .\eng\collect-affected-test-maps.ps1 -Configuration '$(_BuildConfig)'
+      exit $LASTEXITCODE
+    }
+    if ($affectedTestsMode -eq 'run') {
+      $PSNativeCommandUseErrorActionPreference = $false
+      Write-Host "##vso[task.setvariable variable=AffectedTestsSucceeded]false"
+      $repository = '$(Build.SourcesDirectory)'
+      $shallow = & git -C $repository rev-parse --is-shallow-repository
+      if ($LASTEXITCODE -ne 0) {
+        Write-Host "##vso[task.logissue type=warning]Cannot inspect affected-test Git history; running the full test suite."
+        exit 0
+      }
+      $fetchArguments = @('-C', $repository, 'fetch', '--no-tags', '--no-recurse-submodules')
+      if ($shallow -eq 'true') {
+        $fetchArguments += '--unshallow'
+      }
+      $fetchArguments += @('origin', '+refs/heads/main:refs/remotes/origin/main')
+      & git @fetchArguments
+      if ($LASTEXITCODE -ne 0) {
+        Write-Host "##vso[task.logissue type=warning]Cannot fetch the affected-test main baseline; running the full test suite."
+        exit 0
+      }
+      $baseline = & git -C $repository merge-base HEAD refs/remotes/origin/main
+      if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($baseline)) {
+        Write-Host "##vso[task.logissue type=warning]No common affected-test main baseline is available; running the full test suite."
+        exit 0
+      }
+      Write-Host "Affected-test Git baseline: $($baseline.Trim())."
+      $seedScript = Join-Path $repository 'eng/seed-affected-tests-cache.ps1'
+      if ($env:TESTFX_AFFECTED_TESTS_SEED -ne '0' -and (Test-Path -LiteralPath $seedScript)) {
+        try {
+          & $seedScript -Repository $repository -CommonCommit $baseline.Trim()
+        }
+        catch {
+          Write-Host "##vso[task.logissue type=warning]Affected-test cache seed failed: $($_.Exception.Message)"
+        }
+      }
+    }
     $binlogName = switch ($affectedTestsMode) {
       'collect' { 'TestCollect' }
       default { 'TestAffected' }
@@ -47,6 +87,7 @@ steps:
       $testArguments += '--affected-tests'
     }
 
+    Write-Host "Test host runtime capacity: ProcessorCount=$([Environment]::ProcessorCount)"
     & dotnet test @testArguments
     if ($affectedTestsMode -eq 'collect') {
       exit $LASTEXITCODE
