@@ -97,9 +97,10 @@ internal sealed class LocalFileTelemetryClient : ITelemetryClient
             FileStream stream;
             try
             {
-                // FileShare.Read denies other writers, so each record is appended whole by one process
-                // at a time instead of interleaving with records written by sibling test hosts.
-                stream = new FileStream(_filePath, FileMode.Append, FileAccess.Write, FileShare.Read);
+                // FileShare.None makes each record be appended whole by one process at a time instead of
+                // interleaving with records written by sibling test hosts. It is required (rather than
+                // FileShare.Read) because on Unix .NET only takes an exclusive flock for FileShare.None.
+                stream = new FileStream(_filePath, FileMode.Append, FileAccess.Write, FileShare.None);
             }
             catch (IOException) when (attempt < MaxAppendAttempts)
             {
