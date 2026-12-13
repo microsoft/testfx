@@ -29,7 +29,6 @@ internal sealed class JUnitSuiteBuilder(
         // back to the module name when even that is missing.
         var orderedKeys = new List<string>();
         var suiteBuckets = new Dictionary<string, List<TestCase>>(StringComparer.Ordinal);
-        var nameCounts = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
 
         foreach (CapturedTestResult result in results)
         {
@@ -40,9 +39,6 @@ internal sealed class JUnitSuiteBuilder(
                 bucket = [];
                 suiteBuckets[suiteName] = bucket;
                 orderedKeys.Add(suiteName);
-#pragma warning disable IDE0028 // Collection initialization cannot be simplified — Dictionary requires StringComparer.Ordinal
-                nameCounts.Add(suiteName, new Dictionary<string, int>(StringComparer.Ordinal));
-#pragma warning restore IDE0028
             }
 
             string baseName = result.MethodName ?? result.DisplayName;
@@ -67,7 +63,12 @@ internal sealed class JUnitSuiteBuilder(
         foreach (string suiteKey in orderedKeys)
         {
             List<TestCase> bucket = suiteBuckets[suiteKey];
-            Dictionary<string, int> counts = nameCounts[suiteKey];
+            if (bucket.Count <= 1)
+            {
+                continue;
+            }
+
+            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (TestCase tc in bucket)
             {
                 counts[tc.OriginalName] = counts.TryGetValue(tc.OriginalName, out int total) ? total + 1 : 1;
