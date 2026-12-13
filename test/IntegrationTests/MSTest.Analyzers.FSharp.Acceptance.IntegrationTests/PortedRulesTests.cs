@@ -874,7 +874,9 @@ type Fixture() =
     [DynamicData(nameof(PortedRuleCases))]
     public async Task PortedRules_ReportOnlyApplicableDiagnostics(string rule, string source, bool shouldReport)
     {
-        JsonElement[] diagnostics = await AnalyzeAsync(source, shouldReport ? FindingsExitCode : 0, rule);
+        // These migration diagnostics target APIs removed in MSTest 5.
+        string? frameworkVersion = shouldReport && rule is "MSTEST0044" or "MSTEST0046" or "MSTEST0068" ? "3.11.1" : null;
+        JsonElement[] diagnostics = await AnalyzeAsync(source, shouldReport ? FindingsExitCode : 0, rule, frameworkVersionOverride: frameworkVersion);
         if (shouldReport)
         {
             Assert.IsNotEmpty(diagnostics);

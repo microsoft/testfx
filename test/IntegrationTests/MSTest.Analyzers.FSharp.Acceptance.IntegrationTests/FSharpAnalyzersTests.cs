@@ -381,13 +381,13 @@ type Tests() =
             host.StandardOutput.Trim());
     }
 
-    private static async Task<TestAsset> GenerateConsumerAsync(string source, bool editorHost = false, bool hosting = false)
+    private static async Task<TestAsset> GenerateConsumerAsync(string source, bool editorHost = false, bool hosting = false, string? frameworkVersionOverride = null)
     {
         string frameworkPackage = Directory.GetFiles(Constants.ArtifactsPackagesShipping, "MSTest.TestFramework.*.nupkg")
             .Concat(Directory.GetFiles(Constants.ArtifactsTmpPackages, "MSTest.TestFramework.*.nupkg")).Single();
         using ZipArchive frameworkArchive = ZipFile.OpenRead(frameworkPackage);
         using Stream frameworkManifest = frameworkArchive.GetEntry("MSTest.TestFramework.nuspec")!.Open();
-        string frameworkVersion = XDocument.Load(frameworkManifest).Descendants().Single(element => element.Name.LocalName == "version").Value;
+        string frameworkVersion = frameworkVersionOverride ?? XDocument.Load(frameworkManifest).Descendants().Single(element => element.Name.LocalName == "version").Value;
         string coreVersion = typeof(FSharpAnalyzersTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(attribute => attribute.Key == "FSharpAnalyzersCoreVersion").Value!;
         string loggingVersion = string.Empty;
         if (editorHost)
@@ -443,9 +443,9 @@ type Tests() =
         return asset;
     }
 
-    private async Task<JsonElement[]> AnalyzeAsync(string source, int expectedExitCode, string? rule = null, IReadOnlyDictionary<string, string>? settings = null, bool useDefaults = false)
+    private async Task<JsonElement[]> AnalyzeAsync(string source, int expectedExitCode, string? rule = null, IReadOnlyDictionary<string, string>? settings = null, bool useDefaults = false, string? frameworkVersionOverride = null)
     {
-        using TestAsset asset = await GenerateConsumerAsync(source);
+        using TestAsset asset = await GenerateConsumerAsync(source, frameworkVersionOverride: frameworkVersionOverride);
         if (rule is not null)
         {
             await WriteRuleConfigurationAsync(asset.TargetAssetPath, [rule], settings);
