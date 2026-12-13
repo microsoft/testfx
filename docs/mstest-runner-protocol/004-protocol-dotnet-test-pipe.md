@@ -78,9 +78,29 @@ the command below; the before run narrows its selector to
 The native Bazel extension-test target also links the same eight BCL-only browser
 helpers and generated resources as its MSBuild project, without referencing the
 Playwright-carrying browser assembly or excluding the new tests. Target queries
-confirm the exact source/resource mapping. Local Bazel compilation/execution
-remains unverified because Java's NuGet downloads fail TLS negotiation, including
-when using the Windows OS trust roots; certificate validation is not disabled.
+confirm the exact source/resource mapping. Native CI for
+`04f443969e92a4aa0a78834deffdc3104c47634b`
+([run 49173760379](https://github.com/microsoft/testfx/actions/runs/49173760379))
+passes the Ubuntu graph, tests, packages, and runtimes. The Windows graph builds,
+but its containment test times out waiting for the file-based startup marker.
+Local Bazel compilation remains unavailable because Java's NuGet downloads fail
+TLS negotiation, including with Windows OS trust roots; certificate validation
+is not disabled.
+
+The containment fixture now follows the existing encoded-PowerShell probe pattern
+in `PackageRegistrationLockTests`, with a redirected-output PID rendezvous instead
+of script/marker files. Its named 60-second startup allowance covers two real
+PowerShell cold starts on loaded agents; job-close verification retains its
+15-second bound. It captures worker errors, retains process handles, and joins
+owned processes during failure/cancellation cleanup without masking the original
+failure. Short and 314-character script-path probes both passed locally, so path
+length is not claimed as the CI root cause. The original focused net10 test passes
+locally; after the fixture repair, the full net10 assembly executes 4,793 cases
+(4,766 passed, 27 platform-conditional skips), and the net11 browser selection
+executes 23 cases (22 passed, one Unix-only skip), both with zero failures under
+method parallelization. This is green/green test-fixture evidence, not a
+production red/green claim; native CI, not local timing, is the acceptance gate
+for the changed fixture.
 
 **Alignment decision (2026-11-02).** The owners of this experiment and
 [dotnet/sdk#56305](https://github.com/dotnet/sdk/pull/56305) compared TestFx `main`

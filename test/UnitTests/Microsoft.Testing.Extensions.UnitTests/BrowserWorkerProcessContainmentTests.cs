@@ -15,35 +15,38 @@ public sealed class BrowserWorkerProcessContainmentTests
     [OSCondition(OperatingSystems.Windows)]
     public async Task WindowsJob_CloseKillsWorkerAndSpawnedChild()
     {
-        string directory = Path.Combine(
-            TestContext.TestRunResultsDirectory ?? Path.GetTempPath(),
-            $"browser-job-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(directory);
-        string marker = Path.Combine(directory, "pids.txt");
-        string script = Path.Combine(directory, "worker.ps1");
-        File.WriteAllText(
-            script,
-            $$"""
+        const string Script = """
+            $ErrorActionPreference = 'Stop'
             $null = [Console]::In.ReadLine()
             $child = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 300' -PassThru
-            "$PID`n$($child.Id)" | Set-Content -LiteralPath '{{marker}}.tmp'
-            Move-Item -LiteralPath '{{marker}}.tmp' -Destination '{{marker}}'
+            [Console]::Out.WriteLine("$PID")
+            [Console]::Out.WriteLine("$($child.Id)")
+            [Console]::Out.Flush()
             Start-Sleep -Seconds 300
-            """);
+            """;
 
         using var containment = WorkerProcessContainment.Create();
-        using Process worker = Process.Start(new ProcessStartInfo
+        var startInfo = new ProcessStartInfo
         {
-            FileName = "powershell.exe",
-            Arguments = $"-NoProfile -ExecutionPolicy Bypass -File \"{script}\"",
+            FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe"),
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true,
-        }) ?? throw new AssertFailedException("The containment worker did not start.");
+        };
+        startInfo.ArgumentList.Add("-NoLogo");
+        startInfo.ArgumentList.Add("-NoProfile");
+        startInfo.ArgumentList.Add("-NonInteractive");
+        startInfo.ArgumentList.Add("-EncodedCommand");
+        startInfo.ArgumentList.Add(Convert.ToBase64String(Encoding.Unicode.GetBytes(Script)));
+        using Process worker = Process.Start(startInfo)
+            ?? throw new AssertFailedException("The containment worker did not start.");
+        using var cleanupCancellation = new CancellationTokenSource();
+        Task<string> error = worker.StandardError.ReadToEndAsync(cleanupCancellation.Token);
 
-        int childProcessId = 0;
+        Process? child = null;
+        Exception? testFailure = null;
         try
         {
             containment.Attach(worker);
@@ -52,77 +55,77 @@ public sealed class BrowserWorkerProcessContainmentTests
                 TestContext.CancellationToken);
             await worker.StandardInput.FlushAsync(TestContext.CancellationToken);
 
-            using var markerTimeout = CancellationTokenSource.CreateLinkedTokenSource(
+            using var startupCancellation = CancellationTokenSource.CreateLinkedTokenSource(
                 TestContext.CancellationToken);
-            markerTimeout.CancelAfter(TimeSpan.FromSeconds(15));
-            while (!File.Exists(marker))
-            {
-                await Task.Delay(50, markerTimeout.Token);
-            }
+            // Allow both PowerShell processes to cold-start on loaded CI agents; startup speed is not under test.
+            var startupTimeout = TimeSpan.FromSeconds(60);
+            startupCancellation.CancelAfter(startupTimeout);
+            string? workerId = await worker.StandardOutput.ReadLineAsync(startupCancellation.Token);
+            string? childId = await worker.StandardOutput.ReadLineAsync(startupCancellation.Token);
+            Assert.IsNotNull(workerId, "The containment worker exited before reporting its process ID.");
+            Assert.IsNotNull(childId, "The containment worker exited before reporting its child process ID.");
+            Assert.AreEqual(worker.Id, int.Parse(workerId, CultureInfo.InvariantCulture));
+            child = Process.GetProcessById(int.Parse(childId, CultureInfo.InvariantCulture));
+            _ = child.SafeHandle;
 
-            string[] processIds = File.ReadAllLines(marker);
-            Assert.HasCount(2, processIds);
-            Assert.AreEqual(worker.Id, int.Parse(processIds[0], CultureInfo.InvariantCulture));
-            childProcessId = int.Parse(processIds[1], CultureInfo.InvariantCulture);
+            Assert.IsFalse(worker.HasExited);
+            Assert.IsFalse(child.HasExited);
 
             containment.Dispose();
 
-            await AssertProcessExitedAsync(worker.Id, TestContext.CancellationToken);
-            await AssertProcessExitedAsync(childProcessId, TestContext.CancellationToken);
+            await worker.WaitForExitAsync(TestContext.CancellationToken).WaitAsync(TimeSpan.FromSeconds(15), TestContext.CancellationToken);
+            await child.WaitForExitAsync(TestContext.CancellationToken).WaitAsync(TimeSpan.FromSeconds(15), TestContext.CancellationToken);
+        }
+        catch (Exception ex)
+        {
+            testFailure = ex;
+            throw;
         }
         finally
         {
-            TryKill(worker.Id);
-            TryKill(childProcessId);
+            try
+            {
+                containment.Dispose();
+                TryKill(worker);
+                TryKill(child);
+                cleanupCancellation.CancelAfter(TimeSpan.FromSeconds(15));
+                await worker.WaitForExitAsync(cleanupCancellation.Token);
+                if (child is not null)
+                {
+                    await child.WaitForExitAsync(cleanupCancellation.Token);
+                }
+
+                TestContext.WriteLine(await error.WaitAsync(cleanupCancellation.Token));
+            }
+            catch (Exception cleanupFailure) when (testFailure is not null)
+            {
+                ReportCleanupFailure(testFailure, cleanupFailure);
+            }
+            finally
+            {
+                child?.Dispose();
+            }
         }
     }
 
-    private static async Task AssertProcessExitedAsync(
-        int processId,
-        CancellationToken cancellationToken)
-    {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(15));
-        while (IsProcessRunning(processId))
-        {
-            await Task.Delay(50, timeout.Token);
-        }
-    }
+    private static void ReportCleanupFailure(Exception testFailure, Exception cleanupFailure)
+        => throw new AggregateException("Containment verification and cleanup both failed.", testFailure, cleanupFailure);
 
-    private static bool IsProcessRunning(int processId)
+    private static void TryKill(Process? process)
     {
-        if (processId == 0)
-        {
-            return false;
-        }
-
-        try
-        {
-            using var process = Process.GetProcessById(processId);
-            return !process.HasExited;
-        }
-        catch (ArgumentException)
-        {
-            return false;
-        }
-    }
-
-    private static void TryKill(int processId)
-    {
-        if (processId == 0)
+        if (process is null)
         {
             return;
         }
 
         try
         {
-            using var process = Process.GetProcessById(processId);
             if (!process.HasExited)
             {
                 process.Kill(entireProcessTree: true);
             }
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        catch (InvalidOperationException) when (process.HasExited)
         {
         }
     }
