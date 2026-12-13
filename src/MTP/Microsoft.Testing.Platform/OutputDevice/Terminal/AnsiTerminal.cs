@@ -577,31 +577,40 @@ internal sealed class AnsiTerminal : ITerminal
 
     private void ReleaseWrittenPinnedRows()
     {
-        // Claim the rows, so that they are released only once when the exit handler and StopUpdate both release them.
-        long state = Interlocked.Exchange(ref _writtenPinnedState, 0);
-        int rows = (int)(state & uint.MaxValue);
-        if (rows == 0)
+        try
         {
-            return;
-        }
+            // Claim the rows, so that they are released only once when the exit handler and the batch that ends
+            // while the process exits both release them.
+            long state = Interlocked.Exchange(ref _writtenPinnedState, 0);
+            int rows = (int)(state & uint.MaxValue);
+            if (rows == 0)
+            {
+                return;
+            }
 
-        int pinnedHeight = (int)(state >> 32);
-        if (OperatingSystem.IsBrowser())
-        {
-            // Threads cannot be started in the browser.
-            WriteReleaseSequence(rows, pinnedHeight);
-            return;
-        }
+            int pinnedHeight = (int)(state >> 32);
+            if (OperatingSystem.IsBrowser())
+            {
+                // Threads cannot be started in the browser.
+                WriteReleaseSequence(rows, pinnedHeight);
+                return;
+            }
 
-        // Write on a background thread and wait for it only a bounded time, so that a console that blocks cannot
-        // keep the process from exiting. A background thread does not keep the process alive.
-        var writer = new Thread(() => WriteReleaseSequence(rows, pinnedHeight))
+            // Write on a background thread and wait for it only a bounded time, so that a console that blocks cannot
+            // keep the process from exiting. A background thread does not keep the process alive.
+            var writer = new Thread(() => WriteReleaseSequence(rows, pinnedHeight))
+            {
+                IsBackground = true,
+                Name = "MTP terminal exit cleanup",
+            };
+            writer.Start();
+            writer.Join(ProcessExitWriteTimeout);
+        }
+        catch
         {
-            IsBackground = true,
-            Name = "MTP terminal exit cleanup",
-        };
-        writer.Start();
-        writer.Join(ProcessExitWriteTimeout);
+            // The process is exiting, and this runs in the exit handler or in the finally block of a batch, so an
+            // exception, for example when the thread cannot be started, must not escape. The rows stay pinned.
+        }
     }
 
     private void WriteReleaseSequence(int rows, int pinnedHeight)
