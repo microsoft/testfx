@@ -75,6 +75,13 @@ the command below; the before run narrows its selector to
 .\.dotnet\dotnet.exe run --project test\UnitTests\Microsoft.Testing.Platform.UnitTests\Microsoft.Testing.Platform.UnitTests.csproj -f net11.0 -c Debug --no-build -- --filter 'FullyQualifiedName~DotnetTestConnectionTests'
 ```
 
+The native Bazel extension-test target also links the same eight BCL-only browser
+helpers and generated resources as its MSBuild project, without referencing the
+Playwright-carrying browser assembly or excluding the new tests. Target queries
+confirm the exact source/resource mapping. Local Bazel compilation/execution
+remains unverified because Java's NuGet downloads fail TLS negotiation, including
+when using the Windows OS trust roots; certificate validation is not disabled.
+
 **Alignment decision (2026-11-02).** The owners of this experiment and
 [dotnet/sdk#56305](https://github.com/dotnet/sdk/pull/56305) compared TestFx `main`
 `6075756d0590f3d1643d4fdf4bc03f79684660fd`, SDK `main`
