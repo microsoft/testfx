@@ -816,6 +816,32 @@ public sealed class DotnetTestConnectionTests
     }
 
     [TestMethod]
+    public async Task IsCompatibleProtocolAsync_HttpDoesNotAcceptInvocationLifetimeCoordination()
+    {
+        using ConnectionFixture fixture = CreateConnection(TestContext.CancellationToken);
+        SetField(fixture.Connection, "_transportKind", DotnetTestTransportKind.Http);
+        HandshakeMessage? sent = null;
+        fixture.Client.Respond(
+            new HandshakeMessage(new()
+            {
+                [HandshakeMessagePropertyNames.SupportedProtocolVersions] = "1.5.0",
+                [HandshakeMessagePropertyNames.ServerControlTransport] = ServerControlTransports.Http,
+                [HandshakeMessagePropertyNames.InvocationLifetimeCoordinationAccepted] = "true",
+            }),
+            TestContext.CancellationToken,
+            message => sent = message);
+
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(
+            HandshakeMessageHostTypes.TestHost,
+            new Dictionary<byte, string> { [HandshakeMessagePropertyNames.InvocationLifetimeHandlers] = """["handler"]""" }));
+        Assert.IsTrue(fixture.Connection.IsServerControlChannelSupported);
+        Assert.IsFalse(fixture.Connection.IsInvocationLifetimeCoordinationAccepted);
+        Assert.IsNotNull(sent?.Properties);
+        Assert.DoesNotContain(HandshakeMessagePropertyNames.InvocationLifetimeHandlers, sent.Properties.Keys);
+        Assert.IsNull(await fixture.Connection.WaitForInvocationCleanupRequestAsync(TestContext.CancellationToken));
+    }
+
+    [TestMethod]
     public async Task IsCompatibleProtocolAsync_InvocationLifetimeRenegotiationClearsAcceptance()
     {
         using ConnectionFixture fixture = CreateConnection(TestContext.CancellationToken);

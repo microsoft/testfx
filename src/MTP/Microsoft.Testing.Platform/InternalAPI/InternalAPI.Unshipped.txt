@@ -1,4 +1,14 @@
 #nullable enable
+const Microsoft.Testing.Platform.IPC.FileArtifactTransferCapabilities.ChunkedV1 = "chunked-v1" -> string!
+const Microsoft.Testing.Platform.IPC.HandshakeMessagePropertyNames.FileArtifactTransfer = 27 -> byte
+const Microsoft.Testing.Platform.IPC.HandshakeMessagePropertyNames.FileArtifactTransferMaxChunkBytes = 28 -> byte
+const Microsoft.Testing.Platform.IPC.HandshakeMessagePropertyNames.FileArtifactTransferMaxFileBytes = 29 -> byte
+const Microsoft.Testing.Platform.IPC.HandshakeMessagePropertyNames.FileArtifactTransferMaxFileCount = 31 -> byte
+const Microsoft.Testing.Platform.IPC.HandshakeMessagePropertyNames.FileArtifactTransferMaxModuleBytes = 30 -> byte
+const Microsoft.Testing.Platform.IPC.HandshakeMessagePropertyNames.ServerControlTransport = 26 -> byte
+const Microsoft.Testing.Platform.IPC.ServerControlTransports.Http = "http" -> string!
+Microsoft.Testing.Platform.IPC.FileArtifactTransferCapabilities
+Microsoft.Testing.Platform.IPC.ServerControlTransports
 Microsoft.Testing.Platform.Helpers.NonFatalExceptionFilter
 static Microsoft.Testing.Platform.Helpers.NonFatalExceptionFilter.IsNonFatal(System.Exception! exception) -> bool
 static Microsoft.Testing.Platform.Helpers.NonFatalExceptionFilter.IsNonFatalForBuilder(System.Exception! exception) -> bool

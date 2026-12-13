@@ -275,6 +275,9 @@ public sealed class BrowserPackageDesktopTests
         using TestAsset generator = await TestAsset.GenerateAssetAsync(
             "BrowserPackageComputeRunArgumentsProject",
             SourceCode
+                .PatchCodeWithReplace(
+                    """<Project Sdk="Microsoft.NET.Sdk.WebAssembly">""",
+                    """<Project Sdk="Microsoft.NET.Sdk.WebAssembly" TreatAsLocalProperty="TestingPlatformRunCommand;TestingPlatformRunArguments;TestingPlatformRunWorkingDirectory">""")
                 .PatchCodeWithReplace("$TargetFramework$", TargetFramework)
                 .PatchCodeWithReplace("$MSTestVersion$", MSTestVersion)
                 .PatchCodeWithReplace("$BrowserPackageVersion$", browserPackageVersion)
@@ -914,12 +917,15 @@ public sealed class BrowserPackageDesktopTests
         TestAsset generator,
         string properties)
     {
-        DotnetMuxerResult evaluation = await DotnetCli.RunAsync(
-            $"msbuild {generator.TargetAssetPath} -getProperty:IsTestingPlatformApplication {properties}",
-            warnAsError: false,
-            failIfReturnValueIsNotZero: false,
-            useMultithreadedMSBuild: false,
-            cancellationToken: TestContext.CancellationToken);
+        string arguments = $"msbuild {generator.TargetAssetPath} -getProperty:IsTestingPlatformApplication {properties}";
+        DotnetMuxerResult evaluation = _browserPackageCache is not null
+            ? await RunBrowserSdkAsync(arguments, failIfReturnValueIsNotZero: false)
+            : await DotnetCli.RunAsync(
+                arguments,
+                warnAsError: false,
+                failIfReturnValueIsNotZero: false,
+                useMultithreadedMSBuild: false,
+                cancellationToken: TestContext.CancellationToken);
 
         Assert.AreEqual(0, evaluation.ExitCode, evaluation.ToString());
         Assert.AreEqual("true", GetLastNonEmptyOutputLine(evaluation.StandardOutput));
@@ -1067,16 +1073,13 @@ public sealed class BrowserPackageDesktopTests
         TestAsset generator,
         string propertyName)
     {
-        DotnetMuxerResult evaluation = await DotnetCli.RunAsync(
+        DotnetMuxerResult evaluation = await RunBrowserSdkAsync(
             $"msbuild {generator.TargetAssetPath} -target:ResolveStaticWebAssetsConfiguration"
             + $" -getProperty:{propertyName}"
             + $" -property:Configuration=Release"
             + $" -property:TargetFramework={TargetFramework}"
             + $" -property:RuntimeIdentifier={WasmRuntime.BrowserRid}",
-            warnAsError: false,
-            failIfReturnValueIsNotZero: false,
-            useMultithreadedMSBuild: false,
-            cancellationToken: TestContext.CancellationToken);
+            failIfReturnValueIsNotZero: false);
         Assert.AreEqual(0, evaluation.ExitCode, evaluation.ToString());
 
         string path = GetLastNonEmptyOutputLine(evaluation.StandardOutput);

@@ -214,6 +214,12 @@ internal sealed partial class DotnetTestConnection : IPushOnlyProtocol, IDisposa
         {
             foreach (KeyValuePair<byte, string> property in additionalHandshakeProperties)
             {
+                if (property.Key == HandshakeMessagePropertyNames.InvocationLifetimeHandlers
+                    && _transportKind != DotnetTestTransportKind.NamedPipe)
+                {
+                    continue;
+                }
+
                 properties[property.Key] = property.Value;
             }
         }
@@ -290,13 +296,14 @@ internal sealed partial class DotnetTestConnection : IPushOnlyProtocol, IDisposa
                 && response.Properties.TryGetValue(HandshakeMessagePropertyNames.TestProgressSupported, out string? testProgressSupported)
                 && bool.TryParse(testProgressSupported, out bool supportsTestProgress)
                 && supportsTestProgress;
-            IsInvocationLifetimeCoordinationAccepted = IsInvocationLifetimeCoordinationAcknowledged(
-                isCompatible,
-                versionParsed,
-                negotiatedVersion,
-                IsServerControlChannelSupported,
-                properties.ContainsKey(HandshakeMessagePropertyNames.InvocationLifetimeHandlers),
-                response.Properties);
+            IsInvocationLifetimeCoordinationAccepted = _transportKind == DotnetTestTransportKind.NamedPipe
+                && IsInvocationLifetimeCoordinationAcknowledged(
+                    isCompatible,
+                    versionParsed,
+                    negotiatedVersion,
+                    IsServerControlChannelSupported,
+                    properties.ContainsKey(HandshakeMessagePropertyNames.InvocationLifetimeHandlers),
+                    response.Properties);
             if (IsInvocationLifetimeCoordinationAccepted && !OperatingSystem.IsBrowser() && !OperatingSystem.IsWasi()
                 && _transportClient is NamedPipeClient ownerClient)
             {

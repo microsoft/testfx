@@ -54,6 +54,27 @@ preparing artifact transfer. These are retained failures, not current green
 composed evidence. The pinned SDK still has artifact IDs 17/18 versus TestFx's
 21/22 and requires a coordinated vendored-source refresh before repinning.
 
+Review follow-up also restores named-pipe-only invocation-lifetime negotiation:
+HTTP retains cancellation support but neither advertises handlers nor accepts
+coordinated ownership until its listener implements readiness and cleanup. The
+focused HTTP handshake regression fails against the preceding implementation
+because ownership is incorrectly accepted; it also asserts absent handler
+advertisement and immediate non-coordinated cleanup. Source-linked API baselines
+are tracked in their actual consuming assemblies. Aligned fixture evaluations
+use the selected SDK, and the dedicated-run fixture marks its three output
+properties local so MSBuild targets can replace their seeded values.
+
+The HTTP regression executes once before the guard and fails at the ownership
+assertion (exit 2). After the guard, the unchanged regression and all existing
+connection tests pass together: 109 executed, zero failed/skipped, exit 0, Debug
+`net11.0`, with the repository SDK and 32 method-level workers. The after run uses
+the command below; the before run narrows its selector to
+`FullyQualifiedName~IsCompatibleProtocolAsync_HttpDoesNotAcceptInvocationLifetimeCoordination`.
+
+```powershell
+.\.dotnet\dotnet.exe run --project test\UnitTests\Microsoft.Testing.Platform.UnitTests\Microsoft.Testing.Platform.UnitTests.csproj -f net11.0 -c Debug --no-build -- --filter 'FullyQualifiedName~DotnetTestConnectionTests'
+```
+
 **Alignment decision (2026-11-02).** The owners of this experiment and
 [dotnet/sdk#56305](https://github.com/dotnet/sdk/pull/56305) compared TestFx `main`
 `6075756d0590f3d1643d4fdf4bc03f79684660fd`, SDK `main`
