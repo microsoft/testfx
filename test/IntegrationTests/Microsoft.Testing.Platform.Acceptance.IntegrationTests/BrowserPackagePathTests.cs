@@ -22,7 +22,7 @@ public sealed class BrowserPackagePathTests
         string browserProject = Path.Combine(
             RootFinder.Find(),
             "src",
-            "Platform",
+            "MTP",
             "Microsoft.Testing.Platform.Browser",
             "Microsoft.Testing.Platform.Browser.csproj");
         XElement satellite = XDocument.Load(browserProject).Descendants("TfmSpecificPackageFile")

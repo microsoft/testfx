@@ -633,7 +633,7 @@ public sealed class BrowserPackageDesktopTests
         Directory.CreateDirectory(packageOutput);
 
         DotnetMuxerResult pack = await DotnetCli.RunAsync(
-            $"pack {Path.Combine(RootFinder.Find(), "src", "Platform", "Microsoft.Testing.Platform.Browser", "Microsoft.Testing.Platform.Browser.csproj")} --configuration {Constants.BuildConfiguration} --no-build --no-restore -property:PackageOutputPath={packageOutput}",
+            $"pack {Path.Combine(RootFinder.Find(), "src", "MTP", "Microsoft.Testing.Platform.Browser", "Microsoft.Testing.Platform.Browser.csproj")} --configuration {Constants.BuildConfiguration} --no-build --no-restore -property:PackageOutputPath={packageOutput}",
             warnAsError: false,
             failIfReturnValueIsNotZero: false,
             useMultithreadedMSBuild: false,
@@ -658,7 +658,7 @@ public sealed class BrowserPackageDesktopTests
         Directory.CreateDirectory(packageOutput);
 
         DotnetMuxerResult pack = await DotnetCli.RunAsync(
-            $"pack {Path.Combine(RootFinder.Find(), "src", "Platform", "Microsoft.Testing.Platform.Browser", "Microsoft.Testing.Platform.Browser.csproj")} --configuration {Constants.BuildConfiguration} --no-build --no-restore -property:TestingPlatformBrowserBundlePlaywrightNode=false -property:PackageOutputPath={packageOutput}",
+            $"pack {Path.Combine(RootFinder.Find(), "src", "MTP", "Microsoft.Testing.Platform.Browser", "Microsoft.Testing.Platform.Browser.csproj")} --configuration {Constants.BuildConfiguration} --no-build --no-restore -property:TestingPlatformBrowserBundlePlaywrightNode=false -property:PackageOutputPath={packageOutput}",
             warnAsError: false,
             failIfReturnValueIsNotZero: false,
             useMultithreadedMSBuild: false,
