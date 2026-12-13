@@ -47,6 +47,13 @@ internal sealed class AnsiTerminal : ITerminal
     /// </summary>
     private static readonly TimeSpan DefaultProcessExitBatchWaitTimeout = TimeSpan.FromMilliseconds(250);
 
+    /// <summary>
+    /// How long the process exit handler waits for the release sequence to be written. Reading the window size and
+    /// writing to the console can block, for example on Unix where both take the lock of <c>Console.Out</c>, which
+    /// another thread can hold while the process exits, so the sequence is written on another thread.
+    /// </summary>
+    private static readonly TimeSpan ProcessExitWriteTimeout = TimeSpan.FromMilliseconds(500);
+
     private readonly TimeSpan _processExitBatchWaitTimeout;
 
     // Rows reserved at the bottom of the window for progress, and the window size they were reserved for, as seen by
@@ -570,23 +577,45 @@ internal sealed class AnsiTerminal : ITerminal
 
     private void ReleaseWrittenPinnedRows()
     {
+        // Claim the rows, so that they are released only once when the exit handler and StopUpdate both release them.
+        long state = Interlocked.Exchange(ref _writtenPinnedState, 0);
+        int rows = (int)(state & uint.MaxValue);
+        if (rows == 0)
+        {
+            return;
+        }
+
+        int pinnedHeight = (int)(state >> 32);
+        if (OperatingSystem.IsBrowser())
+        {
+            // Threads cannot be started in the browser.
+            WriteReleaseSequence(rows, pinnedHeight);
+            return;
+        }
+
+        // Write on a background thread and wait for it only a bounded time, so that a console that blocks cannot
+        // keep the process from exiting. A background thread does not keep the process alive.
+        var writer = new Thread(() => WriteReleaseSequence(rows, pinnedHeight))
+        {
+            IsBackground = true,
+            Name = "MTP terminal exit cleanup",
+        };
+        writer.Start();
+        writer.Join(ProcessExitWriteTimeout);
+    }
+
+    private void WriteReleaseSequence(int rows, int pinnedHeight)
+    {
         try
         {
-            // Claim the rows, so that they are released only once when the exit handler and StopUpdate both release them.
-            long state = Interlocked.Exchange(ref _writtenPinnedState, 0);
-            int rows = (int)(state & uint.MaxValue);
-            if (rows == 0)
-            {
-                return;
-            }
-
             StringBuilder release = new();
-            AppendReleaseSequence(release, rows, pinnedHeight: (int)(state >> 32), TryGetHeight());
+            AppendReleaseSequence(release, rows, pinnedHeight, TryGetHeight());
             _console.WriteAtomically(release);
         }
         catch
         {
-            // The process is exiting, so nothing can be done when the console cannot be written to.
+            // The process is exiting, and an exception escaping this thread would crash it, so nothing can be done
+            // when the console cannot be written to.
         }
     }
 

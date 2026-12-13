@@ -1665,6 +1665,38 @@ public sealed class TerminalTestReporterTests
     }
 
     [TestMethod]
+    public void AnsiTerminal_ScrollRegion_ProcessExitDoesNotWaitForBlockedConsole()
+    {
+        var console = new StringBuilderConsoleWithCustomWidths(bufferWidth: 20, windowWidth: 20, windowHeight: 20);
+        var terminal = new AnsiTerminal(console, useScrollRegion: true);
+        RenderFrame(terminal, new TerminalProgressMessageState(1, 1, "Restoring"));
+
+        // The console blocks, for example because another thread holds the lock of Console.Out while the process exits.
+        using var writeStarted = new ManualResetEventSlim();
+        using var unblock = new ManualResetEventSlim();
+        console.BeforeAtomicWrite = () =>
+        {
+            writeStarted.Set();
+            unblock.Wait(TestContext.CancellationToken);
+        };
+
+        int exitStart = console.Output.Length;
+        var exitThread = new Thread(terminal.ReleasePinnedRowsOnProcessExit) { IsBackground = true };
+        exitThread.Start();
+
+        try
+        {
+            Assert.IsTrue(writeStarted.Wait(TimeSpan.FromSeconds(30), TestContext.CancellationToken));
+            Assert.IsTrue(exitThread.Join(TimeSpan.FromSeconds(30)), "The exit handler must not wait for a blocked console.");
+            Assert.AreEqual(string.Empty, console.Output[exitStart..]);
+        }
+        finally
+        {
+            unblock.Set();
+        }
+    }
+
+    [TestMethod]
     public void AnsiTerminal_ScrollRegion_WindowResizeReservesRowsForNewSize()
     {
         var console = new StringBuilderConsoleWithCustomWidths(bufferWidth: 20, windowWidth: 20, windowHeight: 20);
@@ -2621,7 +2653,7 @@ public sealed class TerminalTestReporterTests
 
         public void Write(StringBuilder value) => _output.Append(value.ToString());
 
-        public void WriteAtomically(StringBuilder value) => _output.Append(value.ToString());
+        public void WriteAtomically(StringBuilder value) => _output.Append(value);
 
         public void Write(char value) => _output.Append(value);
 
@@ -5346,6 +5378,8 @@ public sealed class TerminalTestReporterTests
 
         public int AtomicWriteCount { get; private set; }
 
+        public Action? BeforeAtomicWrite { get; set; }
+
         public event ConsoleCancelEventHandler? CancelKeyPress = (sender, e) => { };
 
         public void Clear() => throw new NotImplementedException();
@@ -5362,8 +5396,9 @@ public sealed class TerminalTestReporterTests
 
         public void WriteAtomically(StringBuilder value)
         {
+            BeforeAtomicWrite?.Invoke();
             AtomicWriteCount++;
-            _output.Append(value.ToString());
+            _output.Append(value);
         }
 
         public void Write(char value) => _output.Append(value);
