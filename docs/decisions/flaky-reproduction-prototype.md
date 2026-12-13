@@ -1,0 +1,281 @@
+# Flaky reproduction and polluter search: research and decisions
+
+## Problem and contract
+
+Explore a single per-process recipe, recorded during ordinary execution and
+written only on failure, followed by explicit replay and on-demand polluter
+search. This is a feasibility prototype, not a shipping CLI or compatibility
+commitment. No existing production settings or public APIs change.
+
+The prototype lives in `samples/public/FlakyRepro`. An MTP data consumer owns
+the in-memory test-node timeline. One completed host invocation writes at most
+one recipe, containing all terminal results and failed UIDs. No environment
+values, test arguments, exception messages, or arbitrary command lines are
+captured; the sample's names are static parameterless method names, not a safe
+general-purpose display-name policy. Monotonic receive timestamps describe observation, not exact framework
+execution timestamps. Module content hash prevents silent replay against new
+tests. Failed/error/timeout results count as failures; incomplete timelines
+cannot be replayed. A successful normal invocation writes no recipe.
+
+Replay accepts data, never an executable or command from the recipe. It launches
+the current sample binary in a fresh process, uses MTP's UID filter, and checks
+the actual observed order, executed identities, outcomes, and exit code.
+The sample deliberately uses one class, assembly-level no-parallelization and
+MSTest alphabetical ordering. Explicit arbitrary-order selection, random-order
+subset replay, partitioning and sharding are unsupported, not approximated.
+The recipe labels these limits. A failed replay returns 2; inconclusive search,
+invalid input, infrastructure errors, and exceeded budgets return 3.
+
+Search first establishes that the target passes alone and fails after its
+recorded prefix. It tests both halves when necessary, retains order, and
+independently confirms a final two-test failure. If neither half fails, report
+multi-test interaction/non-monotonicity or nondeterminism, not a polluter.
+A passing prefix is not evidence of a timing bug: report non-reproduction,
+without asserting a timing cause. A run budget and overall/per-child
+deadline bound the number and duration of fresh host processes.
+
+## Research and experiments
+
+### 2026-12-13: existing contracts
+
+- `TestExecutionManager.Utilities.cs` seeds Fisher-Yates shuffling. Applying the
+  same seed to a smaller selection does not preserve the original order.
+- `TestExecutionManager.SourceExecution.cs` and `.Runner.cs` already support
+  `OrderTestsByNameInClass`. Restricting the sample to one class makes filtered
+  alphabetical replay feasible without adding a production selector.
+- `CustomReportExtension` demonstrates `IDataConsumer` and
+  `ITestSessionLifetimeHandler` registration through a composite factory.
+  This is sufficient to prove platform-level capture without MSTest hooks.
+- [detect-test-pollution](https://github.com/asottile/detect-test-pollution)
+  establishes passes-alone/fails-with-group before bisection and double-checks
+  the pair. Its single-polluter assumptions do not prove arbitrary subset
+  monotonicity.
+- [pytest-randomly](https://github.com/pytest-dev/pytest-randomly) controls both
+  ordering and random state. MSTest's test-order seed alone cannot reproduce
+  arbitrary random data or thread scheduling.
+- Build bootstrap initially rejected duplicate `-restore -build` supplied by
+  `build.cmd`, then rejected ambiguous `-p:`. Use `build.cmd -pack -projects ...`
+  with `/p:` properties. Neither invocation established build evidence.
+
+## Alternatives and decision
+
+No change: the existing seed banner helps only when discovery and scheduling
+stay identical. TRX post-processing would be simpler, but cannot prove
+in-memory capture or framework-independent start notifications.
+
+Chosen: a sample MTP extension plus a same-binary orchestrator. This is
+reversible, consumes shipping packages, and avoids prematurely making new
+schema, replay and scheduler APIs permanent. Capture and replay are separate:
+the production direction should be platform-owned capture with a
+framework-advertised ordered-replay capability and presence-aware support.
+
+Rejected for this experiment: changing the MSTest scheduler or MTP core before
+proving the oracle and search failure modes. The sample does not implement
+`dotnet test --repro`; it implements the proposed switches on its test-host
+executable. Integrating SDK/server-mode transport requires separate contracts.
+
+## Validation and demonstration
+
+| Requirement / risk | Automated E2E evidence | Rendered check / gap |
+| --- | --- | --- |
+| One recipe for multiple failures; none for success | `validate.ps1`: 9 observed records, 8 executed tests, 4 failures, 4 passes, 1 skip; one recipe. Success case writes none. | Actual terminal recipe line |
+| Replay preserves executed identity/order and failure | Fresh-process prefix replay exits 2; unknown UID, layout hash, schema, incomplete and parallel recipes rejected. | Terminal result and replay status |
+| Find one polluter; reject joint dependency and non-reproduction | Both victims find `C_Polluter`; target-alone, full-prefix, both halves and independent pair executed. Joint dependency/always-fail/non-reproduction exit 3. | Actual 80-column terminal |
+| Privacy and malformed/unsupported recipes | JSON excludes assertion messages; ambient runsettings rejected without values; numeric, malformed/error-target and write-error paths executed. | Nonvisual |
+| Retry, shards, process isolation, IDE and SDK pipe | Not implemented | Explicit integration gap |
+
+Experiments and independent review dispositions are updated below as executed.
+
+### 2026-12-13: two independent adversarial reviews
+
+Both agents reviewed the decision record and all executable prototype sources
+read-only; they did not execute or publish reviews. Their evidence was static
+and predated the fixes and executed validation below.
+
+| Reviewer / finding | Disposition |
+| --- | --- |
+| Rubber-duck: invalid-data exceptions and invalid numeric/access input escape exit 3 | Fixed: explicit typed exception mapping and `TryParse`; exercised malformed JSON, schema/hash rejection and numeric overflow. |
+| Code-review: invalid numeric/access input escapes exit 3 | Same fix; independent agreement. |
+| Rubber-duck: skipped prefix prevents replay | Fixed: validate complete skipped records and allow them in prefix observations; target must actually pass/fail. Kept skipped entries for exact selection/order, rather than removing them silently. |
+| Rubber-duck: recipe I/O masks host exit | Fixed: explicit warning preserves host exit; atomic create-new write and cleanup avoid truncated final recipes. Child observation I/O still fails the oracle. |
+| Code-review: ambient runsettings triggers an incompatible controller relaunch | Fixed conservatively: reject ambient MSTest/runsettings inputs without printing values; no relaunch-capable configurations accepted. |
+| Rubber-duck: hash covers only main DLL | Fixed: bind copied dependency DLLs, deps/runtimeconfig, fixed and automatic testconfig files, plus runtime version. TOCTOU and full environment equivalence remain unproven. |
+| Rubber-duck: metadata is hardcoded | Scope decision: fields describe the explicitly restricted sample, not inferred scheduling capabilities. Fixed config and observed order are checked; a shipping producer must derive settings. |
+| Rubber-duck: missing start can look like zero-duration execution; overlap not reported | Fixed missing-start validation. Receive timestamps still do not prove execution overlap; removed any promise of reporting concurrency from this serial sample. |
+| Rubber-duck and code-review: different errors can count as original failure | Distinguish error/timeout states and reject them as search targets. Exact assertion fingerprints remain unimplemented; a confirmed pair means sampled target failure, not the identical defect or unique cause. |
+| Rubber-duck: one observation can be flaky; hidden 30-second child cap | Retain sampled inference with independent final pair confirmation, explicit inconclusive branches and documented cap. Statistical confirmation is deferred, not claimed. |
+| Both: deadline/drain/parent-interruption cleanup incomplete | Bound wait and discarded-output drains; Ctrl+C cancels the owned process tree and joins it with a separate cleanup deadline. Forced parent termination, leaked descendants and externally held files remain unproven. |
+| Rubber-duck: display names can expose row arguments; child errors print output | Child output is drained to `Stream.Null` and never echoed. This sample has only static parameterless test names. Shipping schema needs sanitized identity; parameterized rows are out of scope. |
+| Rubber-duck: crash/abnormal termination incomplete | Explicit limitation: capture finalizes only after the host returns. No crash-resilient journal claimed. |
+| Rubber-duck: quadratic indexing and unreadable oversized outputs | Fixed dictionary indexing and matching 10000-entry / 4-MiB bounds with explicit errors. Large-run performance remains unmeasured. |
+| Both: validation was planned, not executed | First executed stable-package run: 8 reported nodes, 7 executed tests, 3 failed, 4 passed, 1 skipped; one recipe. `validate.ps1` then passed 39 assertions over normal, success, replay, both victims, joint dependency, budgets, invalid input, zero selection and write failure. Later additions are revalidated below. |
+
+### Isolation and lifecycle preflight
+
+The sample uses MSTest on net10.0, `[assembly: DoNotParallelize]` and a single
+class: scheduling is off, one test at a time. `C_Polluter` deliberately writes
+the static Boolean read by `E_Victim` and `F_AnotherVictim`; `B_FirstIngredient`
+and `D_SecondIngredient` write the pair read by `G_JointVictim`. This is the
+intentional order-dependent defect, not a parallel race or a production change.
+Every probe owns a fresh process, so no reset hook hides pollution.
+The extension list/index is protected across bus callbacks. Each search owns
+one uniquely named temporary directory and deletes only that directory after
+joining its process. The validation script alters one environment value and
+restores its exact previous value in `finally`.
+
+### Executed packed-consumer validation
+
+Source base: `af40c0388eecf3f759639f88f30e60be6d0742aa`; new sample and
+decision record added on the dedicated prototype branch. No shipping source
+code was modified. SDK `12.0.100-alpha.1.26571.102`, Debug/net10.0/x64,
+repository-local runtime `10.0.15`.
+
+The first public-package experiment used MSTest 4.5.3 / MTP 2.5.3, matching
+other public samples. The final experiment used locally packed
+MSTest 5.0.0-dev / MTP 3.0.0-dev. `project.assets.json` identified only the
+task-owned `artifacts/flaky-prototype/local-packages` cache for the consumer.
+The adapter/framework/platform consumer DLL hashes exactly matched their
+producer `artifacts/bin/<project>/Debug/net10.0` bytes:
+
+| Binary | SHA-256 |
+| --- | --- |
+| MSTest.TestAdapter.dll | `EB12DB665960F583D59AB0240E3926EE368B0661E7F1B4B9B29C1B0929FFE569` |
+| MSTest.TestFramework.dll | `C6D50FC72A87FDB8AA1C339BD20D49D68BE31321098A5E70356214F7FA5851E1` |
+| Microsoft.Testing.Platform.dll | `EB0A93B17E568424DF4692D8D8B8258BA8EF77C52CF4C1548BA546EFE1308F59` |
+
+Build/pack attempts were kept honest: global `/p:TargetFrameworks=net10.0`
+initially broke the analyzer's netstandard2.0 restore. Restricting
+`SupportedNetFrameworks` instead built and packed the adapter, but the full
+post-pack audit rejected the intentionally partial package set (missing
+net11/UWP and unrelated packages). No package-shape baselines were changed.
+Scoped owning-project packs then succeeded for the seven consumed package IDs.
+Analyzer packing first required building GlobalConfigsGenerator; framework
+packing required building compatibility/WinUI/UWP sidecars. Those prerequisites
+were built, not faked or removed from the package. This proves net10 consumption,
+not full-platform package-shape validation.
+
+An initial sample compile rejected missing cancellation propagation (CA2016);
+drains were made deadline-bound. Concurrent `build.cmd -bl` invocations collided
+on the common Build.binlog; subsequent builds used explicit separate filenames.
+Passing literal `{}` through `build.cmd` was mangled by its wrapper, so explicit
+filenames were used there and quoted unique placeholders only on direct dotnet
+commands. These failures were setup/build failures, never behavioral red proof.
+
+Reproduction commands from the worktree root (each scoped pack additionally
+captured a distinct binlog):
+
+```powershell
+# Initial repository-script pack attempt: produced adapter, audit exit 1.
+.\build.cmd -pack -projects src\MSTest\MSTest.TestAdapter\MSTest.TestAdapter.csproj /p:SupportedNetFrameworks=net10.0 /p:SkipUapTargetFramework=true
+
+# Successful scoped pack, repeated for each consumed owning project:
+# Microsoft.Testing.Platform, Microsoft.Testing.Platform.MSBuild,
+# Microsoft.Testing.Extensions.Telemetry, TrxReport.Abstractions,
+# MSTest.Analyzers.Package, TestFramework, plus the previously packed adapter.
+.\.dotnet\dotnet.exe msbuild <owning-project.csproj> /restore /t:Pack /p:Configuration=Debug /p:SupportedNetFrameworks=net10.0 /p:SkipUapTargetFramework=true '-bl:artifacts\flaky-prototype\pack-{}.binlog'
+
+$config = (Resolve-Path artifacts\flaky-prototype\local.NuGet.config).Path
+$cache = Join-Path (Get-Location) 'artifacts\flaky-prototype\local-packages'
+.\build.cmd -projects samples\public\FlakyRepro\FlakyRepro.csproj /p:MSTestVersion=5.0.0-dev "/p:RestoreConfigFile=$config" "/p:RestorePackagesPath=$cache" /bl:artifacts\flaky-prototype\sample-final.binlog
+# Exit 0, no warnings/errors.
+
+$env:DOTNET_ROOT = Join-Path (Get-Location) '.dotnet'
+.\samples\public\FlakyRepro\validate.ps1 -Executable .\samples\public\FlakyRepro\bin\Debug\net10.0\FlakyRepro.exe -EvidenceDirectory .\artifacts\flaky-prototype\green-final
+# Exit 0: PASS: 49 assertions.
+```
+
+The local NuGet configuration uses `artifacts/packages/Debug/Shipping` with
+exact mappings for those seven package IDs and public feeds for unrelated
+dependencies. It is task-owned evidence, not a repository-wide configuration
+change. `validate.ps1` logs each outer case separately; it checks intentionally
+nonzero child exits rather than treating them as failed outer assertions.
+
+Decisive observed output:
+
+```text
+normal exit=2
+replay exit=2
+search exit=0
+confirmed-pair exit=2
+another-victim exit=0
+joint-dependency exit=3
+fails-alone exit=3
+run-budget exit=3
+time-budget exit=3
+write-failure exit=2
+ambient-runsettings exit=3
+PASS: 49 assertions; real host capture, replay, search and invalid/inconclusive paths.
+```
+
+The first target's search uses 8 fresh host processes. It confirms
+`C_Polluter` (`107ae91e-48d1-8f8b-9134-6c682e01c076`) followed by
+`E_Victim` (`1e4b1673-2f97-8284-ae25-647a9d6d315f`).
+`F_AnotherVictim` independently yields the same polluter. Searching
+`G_JointVictim` reaches two passing-target halves, even though one child exits
+2 for an unrelated failure: the oracle correctly rejects a single-polluter
+verdict. Deadline validation confirms no matching sample process remains.
+
+### Test-value evidence
+
+A task-owned comparison outside the repository copied the final sample sources
+and removed only the two `AddDataConsumer` /
+`AddTestSessionLifetimeHandler` registration lines. API shape, sample tests,
+assertions, selection, SDK and locally packed versions remained unchanged.
+The counterfactual built successfully with a separate binlog and separate
+package cache. The **same** `validate.ps1` then ran the normal host, observing
+9 reported records / 8 executed tests (4 failures, 4 passes, 1 skip), exit 2,
+and failed at the intended assertion:
+
+```text
+normal exit=2
+ASSERTION FAILED: Four failures must share exactly one recipe.
+```
+
+Outer validation exit 1 is behavioral red, not a compilation/discovery failure.
+With registration present, the unchanged validation passes 49 assertions.
+This is a capture-registration behavior-removal check, not a pristine-base
+comparison. Replay/search are exercised end to end but have no separate
+executed algorithm-removal mutation; their specific sensitivity remains
+unproven. Comparison source/resources are task-owned and cleaned after retaining
+the exact mutation patch and logs.
+
+Validation-script SHA-256:
+`4D8F9B4796F024B696D222A58BFA47792281E24C5F2282E37A77BB3BA7BCF600`.
+Retained capture-removal patch SHA-256:
+`359C4A936AB16543B9FB8B8CD986452B68C97194BEA0A3083BBC575A08062BB9`.
+The latter is a local path-bearing evidence file, not a portable apply path;
+the exact two-line mutation is described above. Both red and green use the
+same script bytes and package versions.
+
+### Rendered demonstration and remaining gaps
+
+The actual test-host polluter search was run in the app's terminal canvas at
+80 columns by 24 rows. Probe lines, final verdict and two-test command were
+read from rendered terminal output. Long absolute executable paths and UID
+pairs wrap at this width; the command remains in scrollback and uses a quoted
+PowerShell invocation of the actual host. The transcript is preferable to a
+screenshot for copying the long command. A second viewport, Ctrl+C interaction,
+ANSI variants, large-run overhead, crash journaling and statistically flaky
+samples were not validated.
+
+No SDK/IDE/server-mode, Retry, parallel scheduler or sibling process-isolation
+branch was exercised. The full repository pack audit and release/servicing
+branches remain unproven. Recommended next decision: define a framework-owned
+explicit-order capability before promoting switches into MTP/SDK; then design
+attempt-aware capture, sanitized config/failure fingerprints, statistical
+confirmation, and real packaged SDK/Retry/isolation acceptance cases. Do not
+enable downstream CI search based only on this bounded sample.
+
+## Open questions
+
+Shipping needs exact framework-owned start/end events, repeat/attempt identities,
+process/session cardinality, a bounded timeline overflow policy, artifact
+publication and write-error policy, explicit-order capability and scheduler
+support. Parallel replay cannot promise scheduling equivalence. Normal-run
+overhead and very large failure sets are unmeasured.
+
+Recipe environment/configuration capture needs a value-level allowlist and
+explicit redaction policy; a name allowlist alone is not enough. Retry must
+separate attempts, and sharding/process isolation must preserve process identity.
+Reporter per-result links, the SDK `dotnet test` pipe, IDE sessions, version
+skew, servicing and rollout ownership remain unproven. No PR is requested.
