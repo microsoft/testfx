@@ -81,7 +81,8 @@ if (!$OutputDirectory) {
     $OutputDirectory = Join-Path $repoRoot 'artifacts\msbuild-incremental'
 }
 $runId = [guid]::NewGuid().ToString('N')
-$runRoot = Join-Path ([IO.Path]::GetFullPath($OutputDirectory)) ((Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + $runId.Substring(0, 8))
+$OutputDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
+$runRoot = Join-Path $OutputDirectory ((Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + $runId.Substring(0, 8))
 [IO.Directory]::CreateDirectory($runRoot) | Out-Null
 $rows = [Collections.Generic.List[object]]::new()
 $processHistory = [Collections.Generic.List[object]]::new()
@@ -131,9 +132,35 @@ function Stop-OwnedProcesses {
         if ($entry.Name -eq 'VBCSCompiler.exe' -and !$IncludeCompiler) {
             continue
         }
-        $live = Get-CimInstance Win32_Process -Filter "ProcessId = $($entry.ProcessId)"
-        if ($live -and $live.CreationDate -eq $entry.CreationDate -and $live.ExecutablePath -eq $entry.ExecutablePath) {
-            Stop-Process -Id $entry.ProcessId -Force -ErrorAction Stop
+        try {
+            $process = [Diagnostics.Process]::GetProcessById([int]$entry.ProcessId)
+        }
+        catch [ArgumentException] {
+            continue
+        }
+        try {
+            # Retain the handle before validating identity so the PID cannot be reused before the kill.
+            $null = $process.Handle
+            $live = Get-CimInstance Win32_Process -Filter "ProcessId = $($entry.ProcessId)"
+            if ($process.HasExited -or !$live -or $live.CreationDate -ne $entry.CreationDate -or $live.ExecutablePath -ne $entry.ExecutablePath) {
+                continue
+            }
+            try {
+                $process.Kill()
+            }
+            catch [InvalidOperationException] {
+                if (!$process.HasExited) {
+                    throw
+                }
+            }
+        }
+        catch [InvalidOperationException] {
+            if (!$process.HasExited) {
+                throw
+            }
+        }
+        finally {
+            $process.Dispose()
         }
     }
 }
@@ -158,6 +185,9 @@ function Invoke-Measurement {
     ) -join ';'
     $startInfo.Environment.Remove('DOTNET_GLOBAL_INSTALL_DIR') | Out-Null
     $startInfo.Environment.Remove('DOTNET_INSTALL_DIR') | Out-Null
+    # eng\common\tools.ps1 honors these overrides before -msbuildEngine; clear them so the local SDK is measured.
+    $startInfo.Environment.Remove('_BuildToolPath') | Out-Null
+    $startInfo.Environment.Remove('_BuildToolCommand') | Out-Null
     $startInfo.Environment['DOTNET_ROOT'] = $dotnetRoot
     $startInfo.Environment['MSBUILDUSESERVER'] = '1'
     $startInfo.Environment['MSBUILDNODEHANDSHAKESALT'] = "testfx-incremental-$runId-$($Case.Name)-b$Block"
