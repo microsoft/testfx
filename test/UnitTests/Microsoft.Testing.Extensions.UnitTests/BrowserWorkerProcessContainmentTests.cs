@@ -15,9 +15,18 @@ public sealed class BrowserWorkerProcessContainmentTests
     [OSCondition(OperatingSystems.Windows)]
     public async Task WindowsJob_CloseKillsWorkerAndSpawnedChild()
     {
-        const string Script = """
+        string gateName = $"Local\\mtp-browser-containment-{Guid.NewGuid():N}";
+        using var startupGate = new EventWaitHandle(false, EventResetMode.ManualReset, gateName);
+        string script = $$"""
             $ErrorActionPreference = 'Stop'
-            $null = [Console]::In.ReadLine()
+            [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+            $gate = [System.Threading.EventWaitHandle]::OpenExisting('{{gateName}}')
+            try {
+                $null = $gate.WaitOne()
+            }
+            finally {
+                $gate.Dispose()
+            }
             $child = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 300' -PassThru
             [Console]::Out.WriteLine("$PID")
             [Console]::Out.WriteLine("$($child.Id)")
@@ -29,9 +38,10 @@ public sealed class BrowserWorkerProcessContainmentTests
         var startInfo = new ProcessStartInfo
         {
             FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe"),
-            RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
             UseShellExecute = false,
             CreateNoWindow = true,
         };
@@ -39,7 +49,7 @@ public sealed class BrowserWorkerProcessContainmentTests
         startInfo.ArgumentList.Add("-NoProfile");
         startInfo.ArgumentList.Add("-NonInteractive");
         startInfo.ArgumentList.Add("-EncodedCommand");
-        startInfo.ArgumentList.Add(Convert.ToBase64String(Encoding.Unicode.GetBytes(Script)));
+        startInfo.ArgumentList.Add(Convert.ToBase64String(Encoding.Unicode.GetBytes(script)));
         using Process worker = Process.Start(startInfo)
             ?? throw new AssertFailedException("The containment worker did not start.");
         using var cleanupCancellation = new CancellationTokenSource();
@@ -50,10 +60,7 @@ public sealed class BrowserWorkerProcessContainmentTests
         try
         {
             containment.Attach(worker);
-            await worker.StandardInput.WriteLineAsync(
-                "start".AsMemory(),
-                TestContext.CancellationToken);
-            await worker.StandardInput.FlushAsync(TestContext.CancellationToken);
+            startupGate.Set();
 
             using var startupCancellation = CancellationTokenSource.CreateLinkedTokenSource(
                 TestContext.CancellationToken);

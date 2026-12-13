@@ -87,15 +87,24 @@ Local Bazel compilation remains unavailable because Java's NuGet downloads fail
 TLS negotiation, including with Windows OS trust roots; certificate validation
 is not disabled.
 
-The containment fixture now follows the existing encoded-PowerShell probe pattern
-in `PackageRegistrationLockTests`, with a redirected-output PID rendezvous instead
-of script/marker files. Its named 60-second startup allowance covers two real
-PowerShell cold starts on loaded agents; job-close verification retains its
-15-second bound. It captures worker errors, retains process handles, and joins
-owned processes during failure/cancellation cleanup without masking the original
-failure. Short and 314-character script-path probes both passed locally, so path
-length is not claimed as the CI root cause. The original focused net10 test passes
-locally; after the fixture repair, the full net10 assembly executes 4,793 cases
+The first fixture repair followed the encoded-PowerShell probe pattern in
+`PackageRegistrationLockTests`, with a redirected-output PID rendezvous instead
+of script/marker files. Native CI for
+`b1a01bd74a4bfc4a0717b48a2e62af59ea2fe2b5`
+([run 49177566443](https://github.com/microsoft/testfx/actions/runs/49177566443))
+again passed Ubuntu, but Windows still blocked at its first PID read for the full
+60-second startup allowance, with no captured worker error. Increasing the
+allowance and removing files did not solve that native failure; short and
+314-character script-path probes also passed locally.
+
+The fixture now uses a unique named Windows event to release the worker only
+after job attachment, removing the stdin control channel entirely. Both ends
+explicitly use UTF-8 for PID output/error streams instead of ambient console
+encodings. Job-close verification retains its 15-second bound. The fixture
+captures worker errors, retains process handles, and joins owned processes during
+failure/cancellation cleanup without masking the original failure. The exact
+native stdin/console failure is not claimed as diagnosed. The original focused
+net10 test passes locally; the full net10 assembly executes 4,793 cases
 (4,766 passed, 27 platform-conditional skips), and the net11 browser selection
 executes 23 cases (22 passed, one Unix-only skip), both with zero failures under
 method parallelization. This is green/green test-fixture evidence, not a
