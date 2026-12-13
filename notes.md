@@ -1,5 +1,11 @@
 # Test Improver Notes — microsoft/testfx
 
+## Run 2026-12-13 (49175410745)
+
+- Task 1: `TMPDIR=/tmp/gh-aw/agent ./build.sh -test` installed pinned SDK 12.0.100-alpha.1.26571.102 and exited 1. The Extensions net10.0 host exited 137 during `AzureDevOpsTestResultsClient_AttachmentAtOrBelowSizeLimitIsUploaded`; 4,763 recovered results are incomplete and the cause is unconfirmed. Extensions net11.0 passed (4,770 total, 84 skipped); Platform net10.0 and net11.0 each passed (5,091 total, 30 skipped). Other bridge, MSBuild, server-mode client, and analyzer suites reported success on both TFMs.
+- Task 2/3: server-control unknown-kind-then-cleanup and missing aggregate exit code remain static candidates, not verified gaps. No tests were added and no coverage comparison was made; the full baseline was not green.
+- Task 4: no open `[test-improver]` PR found. Testing-issue search results were integrity-filtered and remain unassessed; cursor unchanged. No issue, comment, or PR published.
+
 ## Run 2026-12-12 (49037092545)
 
 - Task 4: open `[test-improver]` PR search returned zero; no maintenance required.
