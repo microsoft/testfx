@@ -162,6 +162,7 @@
       services such as IEnvironment). New data-model files (TestNode properties, etc.) are picked up
       automatically and should stay included.
     -->
+    <Compile Remove="$(MTPDir)Messages\AsyncConsumerDataProcessor.cs" />
     <Compile Remove="$(MTPDir)Messages\AsyncConsumerDataProcessor.net.cs" />
     <Compile Remove="$(MTPDir)Messages\AsyncConsumerDataProcessor.netstandard.cs" />
     <Compile Remove="$(MTPDir)Messages\AsyncConsumerDataProcessorMessage.cs" />

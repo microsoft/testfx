@@ -1679,6 +1679,8 @@ public sealed class AsynchronousMessageBusTests
 #else
         Assert.AreEqual(0L, processor.ReceivedCount, "The netstandard channel honors cancellation before incrementing.");
 #endif
+        await processor.DrainDataAsync().TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
+        Assert.IsTrue(processor.IsConsumerRunning);
         await processor.CompleteAddingAsync();
         await processor.DrainDataAsync();
         Assert.IsFalse(processor.IsConsumerRunning);

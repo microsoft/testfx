@@ -64,6 +64,7 @@ def server_client_library():
             exclude = [
                 _PLATFORM + "/Messages/" + name + ".cs"
                 for name in [
+                    "AsyncConsumerDataProcessor",
                     "AsyncConsumerDataProcessor.net",
                     "AsyncConsumerDataProcessor.netstandard",
                     "AsyncConsumerDataProcessorMessage",
