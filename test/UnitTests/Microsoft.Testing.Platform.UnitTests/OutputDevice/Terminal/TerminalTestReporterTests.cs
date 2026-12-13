@@ -20,8 +20,357 @@ public sealed class TerminalTestReporterTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    public void WriteModuleMessage_WhenContextualOutputIsDisabled_PreservesStandaloneOutput()
+    {
+        bool displayNameWasSelected = false;
+        var console = new StringBuilderConsole();
+        TerminalTestReporterOptions options = new()
+        {
+            AnsiMode = AnsiMode.SimpleAnsi,
+            ShowProgress = () => false,
+            ModuleDisplayName = (_, _) =>
+            {
+                displayNameWasSelected = true;
+                return "renamed module";
+            },
+        };
+        using var reporter = new TerminalTestReporter(console, options);
+
+        Assert.IsFalse(options.ContextualModuleOutput);
+        reporter.WriteModuleMessage("module.dll", "net9.0", "x64", "standalone output");
+
+        Assert.AreEqual($"standalone output{Environment.NewLine}", console.Output);
+        Assert.IsFalse(displayNameWasSelected);
+    }
+
+    [TestMethod]
+    [DataRow(ConsoleColor.Red, "\u001B[91m", DisplayName = "ErrorSeverity")]
+    [DataRow(ConsoleColor.Yellow, "\u001B[93m", DisplayName = "WarningSeverity")]
+    public void WriteModuleMessage_ContextualOutput_PrefixesOrdinaryLinesAndPreservesCommands(
+        ConsoleColor severityColor,
+        string ansiColor)
+    {
+        const string assembly = "module.dll";
+        const string identity = "\u001B[35m[Module net9.0|x64]\u001B[m ";
+        const string azureDevOpsCommand = "##vso[task.logissue type=error;]azure failure";
+        const string githubCommand = "::error title=workflow::github failure";
+        const string indentedGithubCommand = "  ::warning::github warning";
+        const string legacyGithubCommand = "prefix ##[warning]legacy";
+        const string azureDevOpsGroupCommand = "##[group]build output";
+        string text = $"ordinary before global::Example.Type\r\n{azureDevOpsCommand}\n{githubCommand}\r\n{indentedGithubCommand}\n{legacyGithubCommand}\n{azureDevOpsGroupCommand}\nordinary after";
+        var console = new StringBuilderConsole();
+        using var reporter = new TerminalTestReporter(console, new TerminalTestReporterOptions
+        {
+            AnsiMode = AnsiMode.SimpleAnsi,
+            ContextualModuleOutput = true,
+            ShowProgress = () => false,
+            ModuleDisplayName = (_, _) => "Module",
+        });
+
+        reporter.WriteModuleMessage(
+            assembly,
+            "net9.0",
+            "x64",
+            text,
+            new Microsoft.Testing.Platform.OutputDevice.SystemConsoleColor { ConsoleColor = severityColor });
+
+        string expected =
+            $"{identity}{ansiColor}ordinary before global::Example.Type\u001B[m\r\n\u001B[m{Environment.NewLine}"
+            + $"{azureDevOpsCommand}\n"
+            + $"{githubCommand}\r\n"
+            + $"{indentedGithubCommand}\n"
+            + $"{legacyGithubCommand}\n"
+            + $"{azureDevOpsGroupCommand}\n"
+            + $"{identity}{ansiColor}ordinary after\u001B[m{Environment.NewLine}";
+        Assert.AreEqual(expected, console.Output);
+        string[] outputLines = Regex.Split(console.Output, "\r\n|\n");
+        Assert.Contains(azureDevOpsCommand, outputLines);
+        Assert.Contains(githubCommand, outputLines);
+        Assert.Contains(indentedGithubCommand, outputLines);
+        Assert.Contains(legacyGithubCommand, outputLines);
+        Assert.Contains(azureDevOpsGroupCommand, outputLines);
+    }
+
+    [TestMethod]
+    public void TestCompleted_ContextualOutput_UsesSelectorToDisambiguateDuplicateModuleNames()
+    {
+        const string firstAssembly = "first/Shared.Tests.dll";
+        const string secondAssembly = "second/Shared.Tests.dll";
+        List<(string Assembly, string? TargetFramework)> selectedModules = [];
+        var console = new StringBuilderConsole();
+        using var reporter = new TerminalTestReporter(console, new TerminalTestReporterOptions
+        {
+            AnsiMode = AnsiMode.SimpleAnsi,
+            ContextualModuleOutput = true,
+            ShowProgress = () => false,
+            ModuleDisplayName = (assembly, targetFramework) =>
+            {
+                selectedModules.Add((assembly, targetFramework));
+                return targetFramework == "net8.0" ? "Shared net8" : "Shared net9";
+            },
+        });
+        reporter.TestExecutionStarted(DateTimeOffset.MinValue, workerCount: 2, isDiscovery: false, isHelp: false, isRetry: false);
+        reporter.AssemblyRunStarted(firstAssembly, "net8.0", "x64", "execution-net8", "instance-net8");
+        reporter.AssemblyRunStarted(secondAssembly, "net9.0", "x64", "execution-net9", "instance-net9");
+
+        reporter.TestCompleted(
+            firstAssembly, "net8.0", "x64", "execution-net8", "instance-net8",
+            testNodeUid: "failure-net8", displayName: "first failure", informativeMessage: null, outcome: TestOutcome.Fail,
+            duration: TimeSpan.Zero, exceptions: null, expected: null, actual: null, standardOutput: null, errorOutput: null);
+        reporter.TestCompleted(
+            secondAssembly, "net9.0", "x64", "execution-net9", "instance-net9",
+            testNodeUid: "failure-net9", displayName: "second failure", informativeMessage: null, outcome: TestOutcome.Fail,
+            duration: TimeSpan.Zero, exceptions: null, expected: null, actual: null, standardOutput: null, errorOutput: null);
+
+        Assert.AreEqual(2, reporter.TotalTests);
+        Assert.AreSequenceEqual(
+            [(firstAssembly, (string?)"net8.0"), (secondAssembly, (string?)"net9.0")],
+            selectedModules);
+        string[] outputLines = NormalizeTerminalOutput(console.Output).Split('\n');
+        Assert.Contains("[Shared net8 net8.0|x64] failed first failure (0ms)", outputLines);
+        Assert.Contains("[Shared net9 net9.0|x64] failed second failure (0ms)", outputLines);
+        Assert.IsTrue(Regex.IsMatch(console.Output, @"\x1b\[(35|36|95|96)m\[Shared net8 net8\.0\|x64\]\x1b\[m \x1b\[31mfailed"));
+        Assert.IsTrue(Regex.IsMatch(console.Output, @"\x1b\[(35|36|95|96)m\[Shared net9 net9\.0\|x64\]\x1b\[m \x1b\[31mfailed"));
+    }
+
+    [TestMethod]
+    public void AssemblyRunNotSelected_ContextualOutput_PreservesKnownAndUnknownFrameworkIdentity()
+    {
+        const string knownAssembly = "known/Shared.Tests.dll";
+        const string unknownAssembly = "unknown/Shared.Tests.dll";
+        List<(string Assembly, string? TargetFramework)> selectedModules = [];
+        var console = new StringBuilderConsole();
+        using var reporter = new TerminalTestReporter(console, new TerminalTestReporterOptions
+        {
+            AnsiMode = AnsiMode.SimpleAnsi,
+            ContextualModuleOutput = true,
+            ShowAssembly = true,
+            ShowProgress = () => false,
+            ModuleDisplayName = (assembly, targetFramework) =>
+            {
+                selectedModules.Add((assembly, targetFramework));
+                return assembly == knownAssembly ? "Shared net8" : "Shared unknown";
+            },
+        });
+        reporter.TestExecutionStarted(DateTimeOffset.MinValue, workerCount: 1, isDiscovery: false, isHelp: false, isRetry: false);
+
+        reporter.AssemblyRunNotSelected(knownAssembly, "net8.0", "x64");
+        reporter.AssemblyRunNotSelected(unknownAssembly, targetFramework: null, architecture: "arm64");
+
+        Assert.AreEqual(
+            $"[Shared net8 net8.0|x64] skipped (No affected tests selected){Environment.NewLine}"
+                + $"[Shared unknown arm64] skipped (No affected tests selected){Environment.NewLine}",
+            NormalizeTerminalOutput(console.Output).Replace("\n", Environment.NewLine));
+        Assert.AreSequenceEqual(
+            [(knownAssembly, (string?)"net8.0"), (unknownAssembly, null)],
+            selectedModules);
+    }
+
+    [TestMethod]
+    public void TestExecutionCompleted_ContextualSummary_OrdersExitDescriptionAndSeparatesSelectionSkips()
+    {
+        const int exitCode = 1;
+        const string failedAssembly = "failed.dll";
+        const string passedAssembly = "passed.dll";
+        const string unselectedAssembly = "unselected.dll";
+        const string artifactPath = "summary-artifact.txt";
+        var console = new StringBuilderConsole();
+        using var reporter = new TerminalTestReporter(console, new TerminalTestReporterOptions
+        {
+            AnsiMode = AnsiMode.SimpleAnsi,
+            ContextualModuleOutput = true,
+            ShowAssembly = true,
+            ShowProgress = () => false,
+            ShowTestResults = TestResultVisibility.None,
+        })
+        {
+            CreateStopwatch = () => new StubStopwatch(),
+        };
+        reporter.TestExecutionStarted(DateTimeOffset.MinValue, workerCount: 2, isDiscovery: false, isHelp: false, isRetry: false);
+
+        reporter.AssemblyRunStarted(failedAssembly, "net9.0", "x64", "failed", "failed");
+        ReportOrchestratorTest(reporter, failedAssembly, "failed", "failed", "failed-test", TestOutcome.Fail);
+        ReportOrchestratorTest(reporter, failedAssembly, "failed", "failed", "failed-module-skip", TestOutcome.Skipped);
+        reporter.AssemblyRunCompleted("failed", exitCode, outputData: null, errorData: null);
+
+        reporter.AssemblyRunStarted(passedAssembly, "net9.0", "x64", "passed", "passed");
+        ReportOrchestratorTest(reporter, passedAssembly, "passed", "passed", "passed-test", TestOutcome.Passed);
+        ReportOrchestratorTest(reporter, passedAssembly, "passed", "passed", "passed-module-skip", TestOutcome.Skipped);
+        reporter.AssemblyRunCompleted("passed", exitCode: 0, outputData: null, errorData: null);
+
+        reporter.AssemblyRunNotSelected(unselectedAssembly, "net8.0", "arm64");
+        reporter.ArtifactAdded(
+            outOfProcess: false,
+            assembly: passedAssembly,
+            targetFramework: "net9.0",
+            architecture: "x64",
+            executionId: "passed",
+            testName: null,
+            artifactPath);
+        reporter.ArtifactAdded(
+            outOfProcess: true,
+            assembly: failedAssembly,
+            targetFramework: "net9.0",
+            architecture: "x64",
+            executionId: "failed",
+            testName: "failed-test",
+            "failure-artifact.txt");
+        Assert.AreEqual(4, reporter.TotalTests);
+
+        reporter.TestExecutionCompleted(DateTimeOffset.MinValue, exitCode);
+
+        string output = NormalizeTerminalOutput(console.Output);
+        string exitCodeDescription = string.Format(
+            CultureInfo.CurrentCulture,
+            TerminalResources.TestRunExitCode,
+            exitCode,
+            TerminalTestReporter.GetExitCodeDescription(exitCode));
+        int exitDescriptionIndex = output.IndexOf(exitCodeDescription, StringComparison.Ordinal);
+        Assert.IsGreaterThanOrEqualTo(0, exitDescriptionIndex);
+
+        int groupStart = output.IndexOf("##[group]Test run summary:", StringComparison.Ordinal);
+        Assert.IsGreaterThanOrEqualTo(0, groupStart);
+
+        int groupEnd = output.IndexOf("##[endgroup]", groupStart, StringComparison.Ordinal);
+        Assert.IsGreaterThanOrEqualTo(groupStart, groupEnd);
+
+        int artifactGroupStart = output.IndexOf("##[group]Artifacts: 2", groupEnd, StringComparison.Ordinal);
+        Assert.IsGreaterThan(groupEnd, artifactGroupStart);
+
+        int artifactGroupEnd = output.IndexOf("##[endgroup]", artifactGroupStart, StringComparison.Ordinal);
+        Assert.IsGreaterThan(artifactGroupStart, artifactGroupEnd);
+
+        int totalCountIndex = output.IndexOf("  total: 4", artifactGroupEnd, StringComparison.Ordinal);
+        int failedCountIndex = output.IndexOf("  failed: 1", groupEnd, StringComparison.Ordinal);
+        int passedCountIndex = output.IndexOf("  succeeded: 1", groupEnd, StringComparison.Ordinal);
+        int skippedCountIndex = output.IndexOf("  skipped: 2", groupEnd, StringComparison.Ordinal);
+        int durationIndex = output.IndexOf("  duration: 0ms", groupEnd, StringComparison.Ordinal);
+        int verdictIndex = output.IndexOf("Test run summary: Failed!", groupEnd, StringComparison.Ordinal);
+
+        Assert.IsGreaterThan(exitDescriptionIndex, groupStart);
+        Assert.IsGreaterThan(groupStart, groupEnd);
+        Assert.IsGreaterThanOrEqualTo(groupEnd, totalCountIndex);
+        Assert.IsGreaterThan(totalCountIndex, failedCountIndex);
+        Assert.IsGreaterThan(failedCountIndex, passedCountIndex);
+        Assert.IsGreaterThan(passedCountIndex, skippedCountIndex);
+        Assert.IsGreaterThan(skippedCountIndex, durationIndex);
+        Assert.IsGreaterThan(groupEnd, verdictIndex);
+        Assert.IsGreaterThan(durationIndex, verdictIndex);
+        Assert.AreEqual("Test run summary: Failed!", output.TrimEnd().Split('\n')[^1]);
+
+        string[] groupLines = output.Substring(groupStart, groupEnd - groupStart).Split(['\n'], StringSplitOptions.RemoveEmptyEntries);
+        Assert.AreEqual(
+            "##[group]Test run summary: 1 passed, 1 failed, 1 skipped (No affected tests selected)",
+            groupLines[0]);
+        int failedModuleIndex = Array.FindIndex(groupLines, static line => line.StartsWith("  [failed.dll net9.0|x64]", StringComparison.Ordinal));
+        int unselectedModuleIndex = Array.FindIndex(groupLines, static line => line.StartsWith("  [unselected.dll net8.0|arm64]", StringComparison.Ordinal));
+        int passedModuleIndex = Array.FindIndex(groupLines, static line => line.StartsWith("  [passed.dll net9.0|x64]", StringComparison.Ordinal));
+        Assert.IsGreaterThanOrEqualTo(0, failedModuleIndex);
+        Assert.IsGreaterThan(failedModuleIndex, unselectedModuleIndex);
+        Assert.IsGreaterThan(unselectedModuleIndex, passedModuleIndex);
+        Assert.Contains("0 passed, 1 failed, 1 skipped", groupLines[failedModuleIndex]);
+        Assert.Contains("1 passed, 0 failed, 1 skipped", groupLines[passedModuleIndex]);
+        Assert.DoesNotContain("summary-artifact.txt", output.Substring(groupStart, groupEnd - groupStart));
+        string artifacts = output.Substring(artifactGroupStart, artifactGroupEnd - artifactGroupStart);
+        Assert.Contains("summary-artifact.txt", artifacts);
+        Assert.Contains("failure-artifact.txt", artifacts);
+        Assert.IsGreaterThan(artifactGroupEnd, verdictIndex);
+    }
+
+    [TestMethod]
+    public void TestExecutionCompleted_ContextualSummaryWithoutArtifacts_OmitsArtifactGroup()
+    {
+        var console = new StringBuilderConsole();
+        using var reporter = new TerminalTestReporter(console, new TerminalTestReporterOptions
+        {
+            AnsiMode = AnsiMode.NoAnsi,
+            ContextualModuleOutput = true,
+            ShowAssembly = true,
+            ShowProgress = () => false,
+        });
+        reporter.TestExecutionStarted(DateTimeOffset.MinValue, workerCount: 1, isDiscovery: false, isHelp: false, isRetry: false);
+        reporter.AssemblyRunStarted("module.dll", "net9.0", "x64", "execution", "instance");
+        ReportOrchestratorTest(reporter, "module.dll", "execution", "instance", "test", TestOutcome.Passed);
+        reporter.AssemblyRunCompleted("execution", exitCode: 0, outputData: null, errorData: null);
+
+        reporter.TestExecutionCompleted(DateTimeOffset.MinValue, exitCode: 0);
+
+        Assert.DoesNotContain("##[group]Artifacts:", console.Output);
+        Assert.Contains("##[group]Test run summary: 1 passed, 0 failed", console.Output);
+        Assert.DoesNotContain("No affected tests selected", console.Output);
+    }
+
+    [TestMethod]
+    [DataRow(false, false, DisplayName = "RejectedHost")]
+    [DataRow(true, false, DisplayName = "RejectedRetry")]
+    [DataRow(true, true, DisplayName = "RejectedRetryWithUnselectedModule")]
+    public void TestExecutionCompleted_ContextualSummaryOmitsAmbiguousModuleTotals(bool hasRegisteredModule, bool hasUnselectedModule)
+    {
+        var console = new StringBuilderConsole();
+        using var reporter = new TerminalTestReporter(console, new TerminalTestReporterOptions
+        {
+            AnsiMode = AnsiMode.NoAnsi,
+            ContextualModuleOutput = true,
+            ShowAssembly = true,
+            ShowProgress = () => false,
+        });
+        reporter.TestExecutionStarted(DateTimeOffset.MinValue, workerCount: 2, isDiscovery: false, isHelp: false, isRetry: false);
+        if (hasRegisteredModule)
+        {
+            reporter.AssemblyRunStarted("module.dll", "net9.0", "x64", "execution", "instance");
+            ReportOrchestratorTest(reporter, "module.dll", "execution", "instance", "test", TestOutcome.Passed);
+            reporter.AssemblyRunCompleted("execution", exitCode: 0, outputData: null, errorData: null);
+        }
+
+        if (hasUnselectedModule)
+        {
+            reporter.AssemblyRunNotSelected("unselected.dll", "net9.0", "x64");
+        }
+
+        reporter.HandshakeFailure("module.dll", "net9.0", 1, string.Empty, "rejected host");
+        reporter.TestExecutionCompleted(DateTimeOffset.MinValue, exitCode: 1);
+
+        string output = NormalizeTerminalOutput(console.Output);
+        string groupLine = output.Split('\n').Single(static line => line.StartsWith("##[group]Test run summary:", StringComparison.Ordinal));
+        Assert.AreEqual(
+            hasUnselectedModule
+                ? "##[group]Test run summary: 1 skipped (No affected tests selected)"
+                : "##[group]Test run summary:",
+            groupLine);
+        Assert.Contains(TerminalResources.HandshakeFailuresHeader, output);
+        Assert.Contains("rejected host", output);
+        Assert.Contains("Test run summary: Failed!", output);
+    }
+
+    [TestMethod]
+    public void TestExecutionCompleted_ContextualRetrySuppressesSubsetSummaryButRetainsArtifacts()
+    {
+        var console = new StringBuilderConsole();
+        using var reporter = new TerminalTestReporter(console, new TerminalTestReporterOptions
+        {
+            AnsiMode = AnsiMode.NoAnsi,
+            ContextualModuleOutput = true,
+            ShowAssembly = true,
+            ShowRunSummary = false,
+            ShowProgress = () => false,
+            ShowTestResults = TestResultVisibility.None,
+        });
+        reporter.TestExecutionStarted(DateTimeOffset.MinValue, workerCount: 1, isDiscovery: false, isHelp: false, isRetry: true);
+        reporter.AssemblyRunStarted("retry.dll", "net9.0", "x64", "retry", "retry");
+        ReportOrchestratorTest(reporter, "retry.dll", "retry", "retry", "retried-test", TestOutcome.Passed);
+        reporter.AssemblyRunCompleted("retry", exitCode: 0, outputData: null, errorData: null);
+        reporter.ArtifactAdded(false, "retry.dll", "net9.0", "x64", "retry", null, "retry-artifact.txt");
+
+        reporter.TestExecutionCompleted(DateTimeOffset.MinValue, exitCode: 0);
+
+        Assert.DoesNotContain("Test run summary", console.Output);
+        Assert.DoesNotContain("##[group]", console.Output);
+        Assert.Contains("retry-artifact.txt", console.Output);
+    }
+
+    [TestMethod]
     [DataRow(null, null, "")]
-    [DataRow("net8.0", null, " (net8.0|)")]
+    [DataRow("net8.0", null, " (net8.0)")]
     [DataRow(null, "x64", " (x64)")]
     [DataRow("net8.0", "x64", " (net8.0|x64)")]
     public void ActualSimpleTerminalProgressPinsCountsIdentityAndActiveDetail(string? framework, string? architecture, string identity)
@@ -57,6 +406,126 @@ public sealed class TerminalTestReporterTests
         fixture.Terminal.RenderProgress([null, discovery], []);
         Assert.AreEqual($"[+7] discovery.dll(0s){Environment.NewLine}{Environment.NewLine}", fixture.Text.ToString());
         Assert.AreSequenceEqual([ConsoleColor.DarkMagenta, ConsoleColor.DarkCyan], fixture.Colors);
+    }
+
+    [TestMethod]
+    public void ActualSimpleTerminalProgress_PreservesTargetAndSeparateRuntime()
+    {
+        var fixture = new SimpleTerminalFixture();
+        var state = new TestProgressState(1, "execution.dll", "net472", "x64", new StubStopwatch(), isDiscovery: false, runtimeFramework: "net481");
+
+        fixture.Terminal.RenderProgress([state], []);
+
+        const string expected = """
+            [+0/x0/?0] execution.dll (net472|x64, runtime: net481)(0s)
+
+
+            """;
+        Assert.AreEqual(expected.Replace("\r\n", "\n"), fixture.Text.ToString().Replace("\r\n", "\n"));
+    }
+
+    [TestMethod]
+    [DataRow(null, "net472|x64", DisplayName = "StandaloneCompatibleOverload")]
+    [DataRow("net472", "net472|x64", DisplayName = "MatchingRuntime")]
+    [DataRow("net481", "net472|x64, runtime: net481", DisplayName = "DifferentRuntime")]
+    public void AssemblyRunStarted_RuntimeIdentityPersistsThroughStartCompletionAndSummary(string? runtimeFramework, string identity)
+    {
+        var console = new StringBuilderConsole();
+        using var reporter = new TerminalTestReporter(console, new TerminalTestReporterOptions
+        {
+            AnsiMode = AnsiMode.NoAnsi,
+            ShowAssembly = true,
+            ShowAssemblyStartAndComplete = true,
+            ShowProgress = () => false,
+            ShowTestResults = TestResultVisibility.None,
+        })
+        {
+            CreateStopwatch = () => new StubStopwatch(),
+        };
+        reporter.TestExecutionStarted(DateTimeOffset.MinValue, 1, isDiscovery: false, isHelp: false, isRetry: false);
+        if (runtimeFramework is null)
+        {
+            reporter.AssemblyRunStarted("execution.dll", "net472", "x64", "execution", "execution");
+        }
+        else
+        {
+            reporter.AssemblyRunStarted("execution.dll", "net472", "x64", "execution", "execution", attemptNumber: 1, runtimeFramework);
+        }
+
+        reporter.TestCompleted("execution", "test", "Passing test", TestOutcome.Passed, TimeSpan.Zero,
+            informativeMessage: null, errorMessage: null, exception: null, expected: null, actual: null, standardOutput: null, errorOutput: null);
+        reporter.AssemblyRunCompleted("execution", 0, outputData: null, errorData: null);
+
+        string expected = $"""
+            Running tests from execution.dll ({identity})
+            execution.dll ({identity}) passed [+1/x0/?0] (0ms)
+
+            """;
+        Assert.AreEqual(expected.Replace("\r\n", "\n"), console.Output.Replace("\r\n", "\n"));
+
+        reporter.TestExecutionCompleted(DateTimeOffset.MinValue, 0);
+        string summary = $"""
+            Test run summary: Passed! - execution.dll ({identity})
+              total: 1
+              failed: 0
+              succeeded: 1
+              skipped: 0
+              duration: 0ms
+
+            """;
+        Assert.AreEqual((expected + Environment.NewLine + summary).Replace("\r\n", "\n"), console.Output.Replace("\r\n", "\n"));
+    }
+
+    [TestMethod]
+    public void AssemblyRunCompleted_ProcessFailureRecapKeepsRuntimeWithItsTarget()
+    {
+        var console = new StringBuilderConsole();
+        using var reporter = new TerminalTestReporter(console, new TerminalTestReporterOptions
+        {
+            AnsiMode = AnsiMode.NoAnsi,
+            ShowAssembly = true,
+            ShowAssemblyStartAndComplete = true,
+            ShowProgress = () => false,
+            ShowTestResults = TestResultVisibility.None,
+        })
+        {
+            CreateStopwatch = () => new StubStopwatch(),
+        };
+        reporter.TestExecutionStarted(DateTimeOffset.MinValue, 1, isDiscovery: false, isHelp: false, isRetry: false);
+        reporter.AssemblyRunStarted("crash.dll", "net472", "x64", "execution", "execution", attemptNumber: null, runtimeFramework: "net481");
+        reporter.TestCompleted("execution", "test", "Passing test", TestOutcome.Passed, TimeSpan.Zero,
+            informativeMessage: null, errorMessage: null, exception: null, expected: null, actual: null, standardOutput: null, errorOutput: null);
+        reporter.AssemblyRunCompleted("execution", 42, outputData: "crash output", errorData: null);
+        reporter.TestExecutionCompleted(DateTimeOffset.MinValue, 42);
+
+        string[] identityLines = console.Output.Replace("\r\n", "\n").Split('\n')
+            .Where(line => line.StartsWith("Running tests from", StringComparison.Ordinal)
+                || line.StartsWith("crash.dll", StringComparison.Ordinal)
+                || line.StartsWith("  crash.dll", StringComparison.Ordinal))
+            .ToArray();
+        Assert.AreSequenceEqual(
+            [
+                "Running tests from crash.dll (net472|x64, runtime: net481)",
+                "crash.dll (net472|x64, runtime: net481) failed [+1/x0/?0] (0ms)",
+                "  crash.dll (net472|x64, runtime: net481)",
+            ],
+            identityLines);
+    }
+
+    [TestMethod]
+    public void AssemblyRunStarted_DefaultLiteralStillSelectsExistingAttemptOverload()
+    {
+        using var reporter = new TerminalTestReporter(new StringBuilderConsole(), new TerminalTestReporterOptions
+        {
+            AnsiMode = AnsiMode.NoAnsi,
+            ShowProgress = () => false,
+        });
+        reporter.TestExecutionStarted(DateTimeOffset.MinValue, 1, isDiscovery: false, isHelp: false, isRetry: false);
+
+        ArgumentOutOfRangeException exception = Assert.ThrowsExactly<ArgumentOutOfRangeException>(
+            () => reporter.AssemblyRunStarted("application.dll", "net472", "x64", "execution", "instance", default));
+
+        Assert.AreEqual("attemptNumber", exception.ParamName);
     }
 
     [TestMethod]
@@ -255,8 +724,10 @@ public sealed class TerminalTestReporterTests
         var terminalReporter = new TerminalTestReporter(stringBuilderConsole, static () => false, new TerminalTestReporterOptions
         {
             ShowTestResults = TestResultVisibility.All,
+            ShowStdout = OutputShowMode.All,
+            ShowStderr = OutputShowMode.All,
 
-            // Like --no-ansi in commandline, should disable ANSI altogether.
+            // Like --ansi off in commandline, should disable ANSI altogether.
             AnsiMode = AnsiMode.NoAnsi,
 
             ShowProgress = () => false,
@@ -330,9 +801,9 @@ public sealed class TerminalTestReporterTests
               skipped: 1
               duration: 3652058d 23h 59m 59s 999ms
 
-              Out of process file artifacts produced:
+              Out of process file artifacts produced: 1
                 - {folder}artifact1.txt
-              In process file artifacts produced:
+              In process file artifacts produced: 1
                 - {folder}artifact2.txt
 
             """;
@@ -408,6 +879,8 @@ public sealed class TerminalTestReporterTests
         var terminalReporter = new TerminalTestReporter(stringBuilderConsole, static () => false, new TerminalTestReporterOptions
         {
             ShowTestResults = TestResultVisibility.All,
+            ShowStdout = OutputShowMode.All,
+            ShowStderr = OutputShowMode.All,
 
             // Like if we autodetect that we are in CI (e.g. by looking at TF_BUILD, and we don't disable ANSI.
             AnsiMode = AnsiMode.SimpleAnsi,
@@ -483,9 +956,9 @@ public sealed class TerminalTestReporterTests
             ␛[33m  skipped: 1
             ␛[m  duration: 3652058d 23h 59m 59s 999ms
 
-              Out of process file artifacts produced:
+              Out of process file artifacts produced: 1
                 - {folder}artifact1.txt
-              In process file artifacts produced:
+              In process file artifacts produced: 1
                 - {folder}artifact2.txt
 
             """;
@@ -504,6 +977,9 @@ public sealed class TerminalTestReporterTests
         var terminalReporter = new TerminalTestReporter(stringBuilderConsole, static () => false, new TerminalTestReporterOptions
         {
             ShowTestResults = TestResultVisibility.All,
+            ShowStdout = OutputShowMode.All,
+            ShowStderr = OutputShowMode.All,
+
             // Like if we autodetect that we are in ANSI capable terminal.
             AnsiMode = AnsiMode.ForceAnsi,
 
@@ -573,9 +1049,9 @@ public sealed class TerminalTestReporterTests
               Error output
                 Oh no!
             ␛[m
-              Out of process file artifacts produced:
+              Out of process file artifacts produced: 1
                 - ␛[90m␛]8;;file:///{folderLink}artifact1.txt␛\{folder}artifact1.txt␛]8;;␛\␛[m
-              In process file artifacts produced:
+              In process file artifacts produced: 1
                 - ␛[90m␛]8;;file:///{folderLink}artifact2.txt␛\{folder}artifact2.txt␛]8;;␛\␛[m
 
             ␛[31mTest run summary: Failed!␛[90m - ␛[m␛[90m␛]8;;file:///{folderLinkNoSlash}␛\{folder}assembly.dll␛]8;;␛\␛[m (net8.0|x64)
@@ -633,6 +1109,9 @@ public sealed class TerminalTestReporterTests
         var terminalReporter = new TerminalTestReporter(stringBuilderConsole, static () => false, new TerminalTestReporterOptions
         {
             ShowTestResults = TestResultVisibility.All,
+            ShowStdout = OutputShowMode.All,
+            ShowStderr = OutputShowMode.All,
+
             // Like if we autodetect that we are in ANSI capable terminal.
             AnsiMode = AnsiMode.ForceAnsi,
 
@@ -1025,6 +1504,15 @@ public sealed class TerminalTestReporterTests
         Assert.AreSame(logAttempted.Task, completedTask, "Expected the render failure to be logged.");
         progressAwareTerminal.StopShowingProgress();
         Assert.Contains("EraseProgress", terminal.Events);
+    }
+
+    [TestMethod]
+    public void TerminalTestReporterOptions_Default_ShowsOutputOnlyForFailedTests()
+    {
+        var options = new TerminalTestReporterOptions();
+
+        Assert.AreEqual(OutputShowMode.Failed, options.ShowStdout);
+        Assert.AreEqual(OutputShowMode.Failed, options.ShowStderr);
     }
 
     [TestMethod]
@@ -1497,6 +1985,64 @@ public sealed class TerminalTestReporterTests
     }
 
     [TestMethod]
+    [DataRow((int)AnsiMode.NoAnsi)]
+    [DataRow((int)AnsiMode.ForceAnsi)]
+    public void AppendCoverageSummary_WhenScopeHasMultipleMetrics_RendersOneLinePerScope(int ansiMode)
+    {
+        var console = new StringBuilderConsole();
+        using TerminalTestReporter reporter = CreateCoverageReporter(console, (AnsiMode)ansiMode);
+        var overall = new CoverageScopeSummary(
+            new SessionUid("session"),
+            CoverageScope.Overall,
+            [
+                new CoverageMetricResult(CoverageMetric.Line, coveredCount: 508, coverableCount: 1000, producerId: "producer"),
+                new CoverageMetricResult(CoverageMetric.Block, coveredCount: 516, coverableCount: 1000, producerId: "producer"),
+            ]);
+        var module = new CoverageScopeSummary(
+            new SessionUid("session"),
+            new CoverageScope(CoverageScopeLevel.Module, "MyModule.dll"),
+            [
+                new CoverageMetricResult(CoverageMetric.Line, coveredCount: 3, coverableCount: 4, producerId: "producer"),
+                new CoverageMetricResult(CoverageMetric.Block, coveredCount: 0, coverableCount: 0, producerId: "producer"),
+            ]);
+
+        reporter.AppendCoverageSummary([overall, module], []);
+
+        Assert.AreEqual(
+            """
+
+              Code Coverage Summary:
+                Total - Line: 50.8%, Block: 51.6%
+                MyModule.dll - Line: 75.0%, Block: N/A
+
+            """.Replace("\r\n", "\n"),
+            console.Output.Replace("\r\n", "\n"));
+    }
+
+    [TestMethod]
+    public void AppendCoverageSummary_WhenScopeHasNoMetrics_DoesNotRenderAnEmptyEntry()
+    {
+        var console = new StringBuilderConsole();
+        using TerminalTestReporter reporter = CreateCoverageReporter(console);
+        var empty = new CoverageScopeSummary(new SessionUid("session"), CoverageScope.Overall, []);
+        var module = new CoverageScopeSummary(
+            new SessionUid("session"),
+            new CoverageScope(CoverageScopeLevel.Module, "MyModule.dll"),
+            [new CoverageMetricResult(CoverageMetric.Line, coveredCount: 3, coverableCount: 4, producerId: "producer")]);
+
+        reporter.AppendCoverageSummary([empty, module], []);
+
+        Assert.AreEqual(
+            """
+
+              Code Coverage Summary:
+                MyModule.dll - Line: 75.0%
+
+            """.Replace("\r\n", "\n"),
+            console.Output.Replace("\r\n", "\n"));
+    }
+
+    [TestMethod]
     public void AppendCoverageSummary_WhenOnlyDetailedScopes_WritesNothing()
     {
         var console = new StringBuilderConsole();
@@ -1544,12 +2090,14 @@ public sealed class TerminalTestReporterTests
         var summary = new CoverageScopeSummary(
             new SessionUid("session"),
             new CoverageScope(CoverageScopeLevel.Module, "Module\nName"),
-            [new CoverageMetricResult(
+            [
+                new CoverageMetricResult(
                 CoverageMetric.Custom,
                 coveredCount: 1,
                 coverableCount: 2,
                 producerId: "producer",
-                customMetricName: "MC/DC\tMetric")]);
+                customMetricName: "MC/DC\tMetric"),
+            ]);
 
         reporter.AppendCoverageSummary([summary], []);
 
@@ -1583,9 +2131,7 @@ public sealed class TerminalTestReporterTests
             """
 
               Code Coverage Summary:
-                Total - Line [producer-a]: 80.0%
-                Total - Line [producer␊b]: 70.0%
-                Total - Branch: 60.0%
+                Total - Line [producer-a]: 80.0%, Line [producer␊b]: 70.0%, Branch: 60.0%
 
             """.Replace("\r\n", "\n"),
             console.Output.Replace("\r\n", "\n"));
@@ -2805,7 +3351,7 @@ public sealed class TerminalTestReporterTests
               Standard output: crash stdout
               Error output: crash stderr
 
-              In process file artifacts produced:
+              In process file artifacts produced: 3
                 - passing.trx
                 - failing.trx
                 - crashed.trx
@@ -2879,7 +3425,7 @@ public sealed class TerminalTestReporterTests
             Exit code: 1
               Error output: host error
 
-              Out of process file artifacts produced:
+              Out of process file artifacts produced: 1
                 - retry.log
 
             """;
@@ -2945,13 +3491,14 @@ public sealed class TerminalTestReporterTests
             AnsiMode = AnsiMode.NoAnsi,
             ShowAssembly = showAssembly,
             ShowProgress = () => false,
+            ShowTestResults = TestResultVisibility.None,
         });
         reporter.TestExecutionStarted(DateTimeOffset.MinValue, 1, isDiscovery: false, isHelp: false, isRetry: false);
 
         reporter.AssemblyRunNotSelected("unaffected.dll", "net8.0", "x64");
 
         string identity = showAssembly ? "unaffected.dll (net8.0|x64) " : string.Empty;
-        Assert.AreEqual($"{identity}No affected tests selected{Environment.NewLine}", console.Output);
+        Assert.AreEqual($"{identity}skipped (No affected tests selected){Environment.NewLine}", console.Output);
         Assert.AreEqual(0, reporter.TotalTests);
         Assert.IsFalse(reporter.HasHandshakeFailure);
     }
@@ -2959,7 +3506,7 @@ public sealed class TerminalTestReporterTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public void AssemblyRunNotSelected_UsesNeutralColor(bool simpleAnsi)
+    public void AssemblyRunNotSelected_UsesSkipColorWithDistinctReason(bool simpleAnsi)
     {
         var console = new StringBuilderConsole();
         using var reporter = new TerminalTestReporter(console, new TerminalTestReporterOptions
@@ -2971,7 +3518,7 @@ public sealed class TerminalTestReporterTests
 
         reporter.AssemblyRunNotSelected("unaffected.dll", "net8.0", "x64");
 
-        Assert.AreEqual($"\u001B[39mNo affected tests selected{Environment.NewLine}\u001B[m", console.Output);
+        Assert.AreEqual($"\u001B[39m\u001B[33mskipped\u001B[90m (No affected tests selected){Environment.NewLine}\u001B[m", console.Output);
     }
 
     [TestMethod]
@@ -2996,9 +3543,11 @@ public sealed class TerminalTestReporterTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void AssemblyRunNotSelected_MixedRun_PreservesActualTestCountsAndVerdict(bool failed)
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    public void AssemblyRunNotSelected_MixedRun_PreservesActualTestCountsAndVerdict(bool failed, bool frameworkSkip)
     {
         var console = new StringBuilderConsole();
         using var reporter = new TerminalTestReporter(console, new TerminalTestReporterOptions
@@ -3012,8 +3561,14 @@ public sealed class TerminalTestReporterTests
         reporter.AssemblyRunStarted("selected.dll", "net8.0", "x64", "selected", "selected");
         reporter.TestCompleted("selected", "test", "selected test", failed ? TestOutcome.Fail : TestOutcome.Passed, TimeSpan.Zero,
             informativeMessage: null, errorMessage: null, exception: null, expected: null, actual: null, standardOutput: null, errorOutput: null);
+        if (frameworkSkip)
+        {
+            reporter.TestCompleted("selected", "ignored", "ignored test", TestOutcome.Skipped, TimeSpan.Zero,
+                informativeMessage: "Ignored by the framework", errorMessage: null, exception: null, expected: null, actual: null, standardOutput: null, errorOutput: null);
+        }
+
         reporter.AssemblyRunCompleted("selected", failed ? 2 : 0, outputData: null, errorData: null);
-        Assert.AreEqual(1, reporter.TotalTests);
+        Assert.AreEqual(frameworkSkip ? 2 : 1, reporter.TotalTests);
 
         reporter.TestExecutionCompleted(DateTimeOffset.MinValue, failed ? 2 : 0);
 
@@ -3021,13 +3576,18 @@ public sealed class TerminalTestReporterTests
         Assert.Contains(failed ? "\u001B[31mTest run summary: Failed!" : "\u001B[32mTest run summary: Passed!", output);
         string plainOutput = Regex.Replace(output, @"\x1B\[[0-9;]*m", string.Empty).Replace("\r\n", "\n");
         string counts = $"""
-              total: 1
+              total: {(frameworkSkip ? 2 : 1)}
               failed: {(failed ? 1 : 0)}
               succeeded: {(failed ? 0 : 1)}
-              skipped: 0
+              skipped: {(frameworkSkip ? 1 : 0)}
               duration: 0ms
             """;
         Assert.Contains(counts.Replace("\r\n", "\n"), plainOutput);
+        const string notSelected = """
+            unaffected.dll (net8.0|x64) skipped (No affected tests selected)
+
+            """;
+        Assert.StartsWith(NormalizeTerminalOutput(notSelected), plainOutput);
         Assert.AreEqual(1, plainOutput.Split(["No affected tests selected"], StringSplitOptions.None).Length - 1);
     }
 
@@ -4560,7 +5120,7 @@ public sealed class TerminalTestReporterTests
 
         Assert.AreEqual(
             """
-              Out of process file artifacts produced:
+              Out of process file artifacts produced: 2
                 - first.log
                 - second.log
 

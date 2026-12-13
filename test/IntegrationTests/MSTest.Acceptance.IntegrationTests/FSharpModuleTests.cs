@@ -273,7 +273,14 @@ public sealed class FSharpModuleTests : AcceptanceTestBase<FSharpModuleTests.Tes
 
         XElement attachment = Assert.ContainsSingle(trx.Descendants(TrxNamespace + "ResultFile"));
         Assert.EndsWith("module-result.txt", attachment.Attribute("path")!.Value);
-        string copiedAttachment = Assert.ContainsSingle(Directory.GetFiles(Results(run), "module-result.txt", SearchOption.AllDirectories));
+        XElement testResult = Assert.ContainsSingle(trx.Descendants(TrxNamespace + "UnitTestResult"));
+        string deploymentRoot = trx.Descendants(TrxNamespace + "Deployment").Single().Attribute("runDeploymentRoot")!.Value;
+        string copiedAttachment = Path.Combine(
+            Results(run),
+            deploymentRoot,
+            "In",
+            testResult.Attribute("relativeResultsDirectory")!.Value,
+            attachment.Attribute("path")!.Value.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar));
         Assert.AreEqual("module attachment", File.ReadAllText(copiedAttachment));
     }
 
@@ -357,7 +364,7 @@ public sealed class FSharpModuleTests : AcceptanceTestBase<FSharpModuleTests.Tes
         using TempDirectory run = new("cooperative-timeout");
         TestHostResult result = await ExecuteAsync(tfm, useVstest, run, "Name=CooperativeTimeout");
         XDocument trx = AssertResults(result, useVstest, run, passed: 0, failed: 1);
-        Assert.Contains("Test 'CooperativeTimeout' timed out after 1000ms", trx.ToString());
+        Assert.Contains("Test 'CooperativeTimeout' timed out after 10000ms", trx.ToString());
         Assert.AreEqual(
             """
             global-initialize
@@ -378,7 +385,7 @@ public sealed class FSharpModuleTests : AcceptanceTestBase<FSharpModuleTests.Tes
         using TempDirectory run = new("noncooperative-timeout");
         TestHostResult result = await ExecuteAsync(tfm, useVstest, run, "Name=NonCooperativeTimeout");
         XDocument trx = AssertResults(result, useVstest, run, passed: 0, failed: 1);
-        Assert.Contains("Test 'NonCooperativeTimeout' timed out after 1000ms", trx.ToString());
+        Assert.Contains("Test 'NonCooperativeTimeout' timed out after 10000ms", trx.ToString());
         Assert.AreEqual(
             """
             global-initialize
@@ -926,6 +933,8 @@ module CleanupFailureModule =
     [<TestMethod; TestCategory("failure")>]
     let CleanupFailure () = Marker.current "body"
 
+// These timeouts include global/local initialization, which must finish before the body times out.
+// Allow for initialization on loaded CI agents rather than testing their scheduling speed.
 module CooperativeTimeoutModule =
     [<TestInitialize>]
     let Initialize () = Marker.current "test-initialize"
@@ -934,7 +943,7 @@ module CooperativeTimeoutModule =
         Marker.assertFreshCleanupToken()
         Assert.AreEqual(UnitTestOutcome.Timeout, TestContext.Current.CurrentTestOutcome)
         Marker.current "test-cleanup"
-    [<TestMethod; TestCategory("timeout"); Timeout(1000, CooperativeCancellation = true)>]
+    [<TestMethod; TestCategory("timeout"); Timeout(10000, CooperativeCancellation = true)>]
     let CooperativeTimeout () : Task =
         task {
             Marker.current "body"
@@ -955,7 +964,7 @@ module NonCooperativeTimeoutModule =
         // Release the abandoned invocation only after cleanup has claimed its exactly-once gate.
         // The test task deliberately does not observe the cancellation token.
         release.TrySetResult(()) |> ignore
-    [<TestMethod; TestCategory("timeout"); Timeout(1000, CooperativeCancellation = false)>]
+    [<TestMethod; TestCategory("timeout"); Timeout(10000, CooperativeCancellation = false)>]
     let NonCooperativeTimeout () : Task =
         Marker.current "body"
         release.Task :> Task

@@ -26,7 +26,7 @@ public sealed class AzureDevOpsHistoryServiceTests
     [TestMethod]
     public void QuarantineFile_IgnoresCommentsAndBlanksAndMatchesGlobsCaseSensitively()
     {
-        string quarantineFilePath = Path.Combine(AppContext.BaseDirectory, $"{Guid.NewGuid():N}.quarantine.txt");
+        string quarantineFilePath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.quarantine.txt");
         File.WriteAllText(quarantineFilePath, "# comment\n\nNamespace.Tests.FlakyTest\nNamespace.Tests.Slow*\nNamespace.Tests.Quarantined?\n");
 
         try
@@ -478,7 +478,7 @@ public sealed class AzureDevOpsHistoryServiceTests
     [TestMethod]
     public async Task Reporter_AnnotatesQuarantinedFailuresAndEmitsBuildTagOnceAsync()
     {
-        string quarantineFilePath = Path.Combine(AppContext.BaseDirectory, $"{Guid.NewGuid():N}.quarantine.txt");
+        string quarantineFilePath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.quarantine.txt");
         File.WriteAllText(quarantineFilePath, "Namespace.Tests.Quarantined\n");
 
         try
@@ -592,7 +592,13 @@ public sealed class AzureDevOpsHistoryServiceTests
         TextLogger logger = new();
         Mock<ILoggerFactory> loggerFactoryMock = CreateLoggerFactory(logger);
 
-        return new AzureDevOpsReporter(commandLineOptions, environmentMock.Object, new SystemFileSystem(), outputDevice, loggerFactoryMock.Object, historyService);
+        return new AzureDevOpsReporter(
+            commandLineOptions,
+            environmentMock.Object,
+            new SystemFileSystem(),
+            outputDevice,
+            loggerFactoryMock.Object,
+            historyService);
     }
 
     private static ICommandLineOptions CreateCommandLineOptions(params (string Name, string[] Arguments)[] options)

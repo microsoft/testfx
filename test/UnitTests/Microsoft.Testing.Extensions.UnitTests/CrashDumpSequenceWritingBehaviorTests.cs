@@ -357,6 +357,47 @@ public sealed class CrashDumpSequenceWritingBehaviorTests
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.Windows)]
+    [SupportedOSPlatform("windows")]
+    public async Task Start_PreambleFlushFailureReleasesJournalAndLogsCloseFailure()
+    {
+        using var fixture = new DumpBehaviorFixture();
+        string path = Path.Combine(fixture.RootDirectory, "locked.sequence.log");
+        Directory.CreateDirectory(fixture.RootDirectory);
+        File.WriteAllBytes(path, []);
+        using CrashDumpSequenceLogger logger = CreateEnabledLogger(fixture, path);
+        Assert.IsTrue(await logger.IsEnabledAsync());
+
+        // A read handle that shares writes lets the logger open the journal, but its mandatory
+        // Windows byte-range lock makes the AutoFlush preamble flush and the close-time flush fail.
+        using (var locker = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        {
+            locker.Lock(0, 4096);
+            try
+            {
+                await logger.OnTestSessionStartingAsync(new TestSessionContext(CancellationToken.None));
+            }
+            finally
+            {
+                locker.Unlock(0, 4096);
+            }
+        }
+
+        await logger.ConsumeAsync(null!, DumpBehaviorFixture.Update("ignored", "No writer", InProgressTestNodeStateProperty.CachedInstance), CancellationToken.None);
+
+        Assert.HasCount(1, fixture.Displays);
+        AssertWarningIncludesPathExceptionAndLocalizedContract(
+            ((WarningMessageOutputDeviceData)fixture.Displays[0].Data).Message, path);
+        Assert.HasCount(1, fixture.Logs);
+        Assert.AreEqual(LogLevel.Warning, fixture.Logs[0].Level);
+        Assert.StartsWith($"Failed to close crash sequence file '{path}' after initialization failed: {typeof(IOException).FullName}", fixture.Logs[0].Message);
+
+        // The failed writer must still release its handle so the controller can publish or delete the journal.
+        using var reopened = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        Assert.AreEqual(0, reopened.Length);
+    }
+
+    [TestMethod]
     [DataRow(false, DisplayName = "SequenceDisposal_SynchronousAndRepeatedCalls")]
 #if NETCOREAPP
     [DataRow(true, DisplayName = "SequenceDisposal_AsynchronousAndMixedCalls")]

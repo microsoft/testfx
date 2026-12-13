@@ -57,6 +57,7 @@ parameters:
   displayName: "Skip tests"
   type: boolean
   default: False
+# The pinned public provider has been validated with bounded single-shard reads and this SDK.
 - name: EnableAffectedTests
   displayName: "Enable affected tests"
   type: boolean
@@ -65,9 +66,36 @@ parameters:
   displayName: "Enable Linux/macOS affected tests (requires verified collector support)"
   type: boolean
   default: false
+- name: EnableCTSCollection
+  displayName: "Compare CTS collection on main"
+  type: boolean
+  default: true
+- name: EnableBuildXL
+  displayName: "Build the repository with BuildXL in separate Windows legs"
+  type: boolean
+  default: true
+# The Windows Release leg builds and packs once, then this many WindowsAcceptance agents each run one partition
+# of the acceptance integration tests. 0 or 1 keeps them in the Windows Release leg. The template supports up to 8.
+- name: WindowsAcceptanceShardCount
+  displayName: "Windows acceptance test shards (0 or 1 disables sharding, max 8)"
+  type: number
+  default: 4
+  values:
+  - 0
+  - 1
+  - 2
+  - 3
+  - 4
+  - 5
+  - 6
+  - 7
+  - 8
 
 variables:
   # Cannot use key:value syntax in root defined variables
+  # Include desktop MSBuild and direct dotnet build/test steps, not only Arcade's dotnet builds.
+  - name: MSBUILDENABLEMULTITHREADED
+    value: '1'
   - name: _TeamName
     value: MSTest
   - name: _RunAsInternal
@@ -132,6 +160,12 @@ stages:
       clean: false
     - pwsh: ./eng/validate-affected-tests.ps1 -SelfTest -EnableAffectedTests ${{ parameters.EnableAffectedTests }} -EnableNonWindowsAffectedTests ${{ parameters.EnableNonWindowsAffectedTests }}
       displayName: Validate affected-test rollout
+    - pwsh: ./eng/collect-cts-comparison.ps1 -SelfTest
+      displayName: Validate CTS module selection
+    - pwsh: ./eng/validate-collection-module-pool.ps1
+      displayName: Validate bounded collection scheduling
+    - pwsh: ./eng/test-report-comparison.ps1
+      displayName: Validate report comparison
     - bash: |
         set -euo pipefail
 
@@ -213,6 +247,13 @@ stages:
       name: detect
       displayName: Classify changed files
 
+  # The native BuildXL build is independent of SkipTests and the product test matrix; SkipTests removes only its
+  # unit-test step.
+  - ${{ if eq(parameters.EnableBuildXL, true) }}:
+    - template: /eng/pipelines/jobs/buildxl.yml
+      parameters:
+        SkipTests: ${{ parameters.SkipTests }}
+
   - template: /eng/common/templates/jobs/jobs.yml
     parameters:
       enableMicrobuild: true
@@ -258,6 +299,33 @@ stages:
           parameters:
             SkipTests: ${{ parameters.SkipTests }}
             EnableAffectedTests: ${{ parameters.EnableAffectedTests }}
+            AcceptanceShardCount: ${{ parameters.WindowsAcceptanceShardCount }}
+
+      - ${{ if and(eq(variables['Build.SourceBranch'], 'refs/heads/main'), eq(parameters.SkipTests, False), eq(parameters.EnableCTSCollection, true)) }}:
+        - job: WindowsCTSComparison
+          displayName: Windows CTS comparison
+          dependsOn: DetectChanges
+          condition: and(succeededOrFailed(), ne(dependencies.DetectChanges.outputs['detect.infrastructureOnly'], 'true'))
+          timeoutInMinutes: 360
+          pool:
+            name: NetCore-Public
+            demands: ImageOverride -equals windows.vs2026preview.scout.amd64.open
+          variables:
+            - template: /eng/pipelines/variables/test-env-vars.yml
+            - name: _XmlDocsOnly
+              value: $[ dependencies.DetectChanges.outputs['detect.xmlDocsOnly'] ]
+            - name: _BuildConfig
+              value: Release
+            - name: _CollectAffectedTests
+              value: false
+            - name: _TestArtifactsName
+              value: CTSComparison
+          steps:
+          - template: /eng/pipelines/steps/build-test-windows.yml
+            parameters:
+              SkipTests: ${{ parameters.SkipTests }}
+              EnableAffectedTests: ${{ parameters.EnableAffectedTests }}
+              CollectCTS: true
 
       # Matrix variables aren't available when the service resolves the job timeout. Keep collection
       # in a separate job so its six-hour budget cannot resolve to ordinary validation's four hours.
@@ -377,7 +445,11 @@ stages:
           timeoutInMinutes: 120
         pool:
           name: Azure Pipelines
-          vmImage: macos-latest
+          # Pinned because macos-latest now resolves to macos-26, whose hosted agents are about 2-2.5x slower
+          # for the same build and tests (main builds 1690333-1691751: Test step 77-105 min versus 37-54 min
+          # on macos-15), which exhausts the job timeout. Revisit once
+          # https://github.com/microsoft/azure-pipelines-agent/issues/5682 is resolved.
+          vmImage: macos-15
           os: macOS
         variables:
           - template: /eng/pipelines/variables/test-env-vars.yml
@@ -426,6 +498,40 @@ stages:
           manifests: true
       enableTelemetry: true
       jobs:
+      # The Windows Release leg builds and packs once, then publishes the acceptance test payload. These jobs run the
+      # slow acceptance integration tests as MSTest partitions on separate agents and merge coverage afterwards.
+      - ${{ if and(eq(parameters.SkipTests, False), gt(parameters.WindowsAcceptanceShardCount, 1)) }}:
+        - job: WindowsAcceptance
+          displayName: Windows acceptance tests
+          dependsOn:
+          - DetectChanges
+          - Windows
+          # Run even when the Debug leg failed, as long as the Release leg published the payload.
+          condition: and(succeededOrFailed(), ne(dependencies.DetectChanges.outputs['detect.infrastructureOnly'], 'true'), ne(dependencies.DetectChanges.outputs['detect.xmlDocsOnly'], 'true'), ne(dependencies.Windows.outputs['Release.acceptancePayload.artifactName'], ''))
+          timeoutInMinutes: 120
+          pool:
+            name: NetCore-Public
+            demands: ImageOverride -equals windows.vs2026preview.scout.amd64.open
+          variables:
+            - template: /eng/pipelines/variables/test-env-vars.yml
+            - name: _XmlDocsOnly
+              value: $[ dependencies.DetectChanges.outputs['detect.xmlDocsOnly'] ]
+            - name: _AcceptancePayloadArtifact
+              value: $[ dependencies.Windows.outputs['Release.acceptancePayload.artifactName'] ]
+          strategy:
+            matrix:
+              ${{ each shard in split('1,2,3,4,5,6,7,8', ',') }}:
+                ${{ if ge(parameters.WindowsAcceptanceShardCount, shard) }}:
+                  Shard${{ shard }}:
+                    _BuildConfig: Release
+                    _CollectAffectedTests: false
+                    _ShardIndex: ${{ shard }}
+                    _TestArtifactsName: AcceptanceShard${{ shard }}
+          steps:
+          - template: /eng/pipelines/steps/test-windows-acceptance-shard.yml
+            parameters:
+              shardCount: ${{ parameters.WindowsAcceptanceShardCount }}
+
       - job: WindowsSamples
         dependsOn: DetectChanges
         condition: and(succeededOrFailed(), ne(dependencies.DetectChanges.outputs['detect.hasSamplesChanges'], 'false'))
@@ -466,9 +572,79 @@ stages:
 
         - ${{ if eq(parameters.SkipTests, False) }}:
           - task: PowerShell@2
+            displayName: 'Validate sample output capture (Windows PowerShell 5.1)'
+            inputs:
+              targetType: filePath
+              filePath: './eng/test-samples-output.ps1'
+              pwsh: false
+              failOnStderr: false
+
+          - task: PowerShell@2
+            displayName: 'Validate sample output capture (pwsh)'
+            inputs:
+              targetType: filePath
+              filePath: './eng/test-samples-output.ps1'
+              pwsh: true
+              failOnStderr: false
+
+          - task: PowerShell@2
             displayName: 'Test Samples'
             inputs:
               targetType: filePath
               filePath: './eng/test-samples.ps1'
               arguments: '-Configuration $(_BuildConfig) -BinaryLogDirectory "$(Build.SourcesDirectory)\artifacts\log\$(_BuildConfig)"'
               failOnStderr: false
+
+  # Coverage merging runs no build, so it disables log publishing. Job-level 'artifacts' cannot override the
+  # jobs template parameter (the template forwards both and fails with "'artifacts' is already defined").
+  - ${{ if and(eq(parameters.SkipTests, False), gt(parameters.WindowsAcceptanceShardCount, 1)) }}:
+    - template: /eng/common/templates/jobs/jobs.yml
+      parameters:
+        enableMicrobuild: true
+        artifacts:
+          publish:
+            logs: false
+            manifests: true
+        enableTelemetry: true
+        jobs:
+        - job: WindowsCoverage
+          displayName: Windows coverage
+          dependsOn:
+          - DetectChanges
+          - Windows
+          - WindowsAcceptance
+          condition: and(succeededOrFailed(), ne(dependencies.DetectChanges.outputs['detect.infrastructureOnly'], 'true'), ne(dependencies.DetectChanges.outputs['detect.xmlDocsOnly'], 'true'))
+          timeoutInMinutes: 60
+          pool:
+            name: NetCore-Public
+            demands: ImageOverride -equals windows.vs2026preview.scout.amd64.open
+          variables:
+            - template: /eng/pipelines/variables/test-env-vars.yml
+          strategy:
+            matrix:
+              Release:
+                _BuildConfig: Release
+          steps:
+          - pwsh: |
+              $ci = $true
+              . ./eng/common/tools.ps1
+              $null = InitializeDotNetCli -install:$true
+            displayName: Install .NET SDK
+
+          - task: DownloadBuildArtifacts@1
+            displayName: Download coverage files
+            inputs:
+              buildType: current
+              downloadType: specific
+              itemPattern: |
+                TestResults_Windows_Release_Attempt*/**/*.coverage
+                TestResults_Windows_AcceptanceShard*_Attempt*/**/*.coverage
+              downloadPath: '$(Build.ArtifactStagingDirectory)\coverage-inputs'
+
+          - pwsh: Write-Host "##vso[task.setvariable variable=PublishCoverageReport]true"
+            displayName: Enable coverage publishing
+
+          - template: /eng/pipelines/steps/publish-windows-coverage.yml
+            parameters:
+              coverageDirectory: '$(Build.ArtifactStagingDirectory)\coverage-inputs'
+              recurse: true

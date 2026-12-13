@@ -1,8 +1,6 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Reflection;
-
 using Microsoft.Testing.Platform.Capabilities.TestFramework;
 using Microsoft.Testing.Platform.CommandLine;
 using Microsoft.Testing.Platform.Extensions.Messages;
@@ -36,6 +34,133 @@ public sealed class TerminalOutputDeviceTests
         producer => producer.Uid == "producer");
 
     public TestContext TestContext { get; set; } = null!;
+
+    [TestMethod]
+    [DataRow("on", "on", false, false, true)]
+    [DataRow("on", "off", false, false, false)]
+    [DataRow("off", "on", false, false, false)]
+    [DataRow("auto", "on", false, false, false)]
+    [DataRow("on", "on", true, false, false)]
+    [DataRow("on", "on", false, true, false)]
+    public async Task ProgramStatus_RespectsAnsiProgressAndMachineReadableModes(
+        string ansi, string progress, bool server, bool json, bool expectedEnabled)
+    {
+        Dictionary<string, string[]> options = new()
+        {
+            [TerminalTestReporterCommandLineOptionsProvider.AnsiOption] = [ansi],
+            [TerminalTestReporterCommandLineOptionsProvider.ProgressOption] = [progress],
+        };
+        if (server)
+        {
+            options[PlatformCommandLineProvider.ServerOptionKey] = [PlatformCommandLineProvider.DotnetTestCliProtocolName];
+        }
+
+        if (json)
+        {
+            options[PlatformCommandLineProvider.DiscoverTestsOptionKey] = [PlatformCommandLineProvider.DiscoverTestsJsonArgument];
+        }
+
+        using RecordingDeviceFixture fixture = new(extraOptions: options);
+        await fixture.Device.InitializeAsync();
+        fixture.Device.OwnsProgramStatus = true;
+
+        fixture.Device.WriteProgramStatus("working");
+
+        Assert.AreEqual(expectedEnabled, fixture.Device.CanReportProgramStatus);
+        Assert.AreEqual(
+            expectedEnabled ? "\u001b]7501;state=working:app=mtp\u001b\\" : string.Empty,
+            fixture.Output.ToString());
+    }
+
+    [TestMethod]
+    public async Task ProgramStatus_HotReloadCyclesAlternateWorkingAndIdleWithoutLosingTheRootRecord()
+    {
+        Dictionary<string, string[]> options = new()
+        {
+            [TerminalTestReporterCommandLineOptionsProvider.AnsiOption] = ["on"],
+            [TerminalTestReporterCommandLineOptionsProvider.ProgressOption] = ["on"],
+        };
+        using RecordingDeviceFixture fixture = new(extraOptions: options);
+        await fixture.Device.InitializeAsync();
+        await fixture.Device.HandleProcessRoleAsync(TestProcessRole.TestHost, TestContext.CancellationToken);
+        fixture.Device.OwnsProgramStatus = true;
+
+        fixture.Device.WriteProgramStatus("idle");
+        await fixture.Device.DisplayBeforeHotReloadSessionStartAsync(TestContext.CancellationToken);
+        await fixture.Device.DisplayAfterHotReloadSessionEndAsync(TestContext.CancellationToken);
+        await fixture.Device.DisplayBeforeHotReloadSessionStartAsync(TestContext.CancellationToken);
+        await fixture.Device.DisplayAfterHotReloadSessionEndAsync(TestContext.CancellationToken);
+        fixture.Device.WriteProgramStatus("done");
+
+        string output = fixture.Output.ToString();
+        string[] records = System.Text.RegularExpressions.Regex.Matches(output, """\x1b\]7501;[^\x1b]*\x1b\\""")
+            .Cast<System.Text.RegularExpressions.Match>()
+            .Select(match => match.Value)
+            .ToArray();
+        Assert.AreEqual(records.Length, CountOccurrences(output, "\u001b]7501;"));
+        Assert.AreEqual(
+            string.Concat(
+            [
+                "\u001b]7501;state=idle:app=mtp\u001b\\",
+                "\u001b]7501;state=working:app=mtp\u001b\\",
+                "\u001b]7501;state=idle:app=mtp\u001b\\",
+                "\u001b]7501;state=working:app=mtp\u001b\\",
+                "\u001b]7501;state=idle:app=mtp\u001b\\",
+                "\u001b]7501;state=done:app=mtp\u001b\\",
+            ]),
+            string.Concat(records));
+    }
+
+    [TestMethod]
+    public async Task ProgramStatus_HotReloadTransitionsUseTheHostReporterWhenConfigured()
+    {
+        Dictionary<string, string[]> options = new()
+        {
+            [TerminalTestReporterCommandLineOptionsProvider.AnsiOption] = ["on"],
+            [TerminalTestReporterCommandLineOptionsProvider.ProgressOption] = ["on"],
+        };
+        using RecordingDeviceFixture fixture = new(extraOptions: options);
+        await fixture.Device.InitializeAsync();
+        fixture.Device.OwnsProgramStatus = true;
+        List<string> reportedStatuses = [];
+        fixture.Device.HotReloadProgramStatusReporter = reportedStatuses.Add;
+
+        await fixture.Device.DisplayBeforeHotReloadSessionStartAsync(TestContext.CancellationToken);
+        await fixture.Device.DisplayAfterHotReloadSessionEndAsync(TestContext.CancellationToken);
+
+        Assert.AreEqual("working\nidle", string.Join("\n", reportedStatuses));
+        Assert.AreEqual(0, CountOccurrences(fixture.Output.ToString(), "\u001b]7501;"));
+    }
+
+    [TestMethod]
+    [DataRow(false, true, DisplayName = "Cancellation")]
+    [DataRow(true, false, DisplayName = "Deadline")]
+    public async Task ProgramStatus_HotReloadDoesNotReportIdleWhenTheHostIsStopping(bool deadlineTriggered, bool wasCancelled)
+    {
+        Dictionary<string, string[]> options = new()
+        {
+            [TerminalTestReporterCommandLineOptionsProvider.AnsiOption] = ["on"],
+            [TerminalTestReporterCommandLineOptionsProvider.ProgressOption] = ["on"],
+        };
+        using RecordingDeviceFixture fixture = new(extraOptions: options, wasCancelled: wasCancelled, deadlineTriggered: deadlineTriggered);
+        await fixture.Device.InitializeAsync();
+        await fixture.Device.HandleProcessRoleAsync(TestProcessRole.TestHost, CancellationToken.None);
+        fixture.Device.OwnsProgramStatus = true;
+
+        fixture.Device.WriteProgramStatus("idle");
+        await fixture.Device.DisplayBeforeHotReloadSessionStartAsync(CancellationToken.None);
+        await fixture.Device.DisplayAfterHotReloadSessionEndAsync(CancellationToken.None);
+
+        string output = fixture.Output.ToString();
+        string[] records = System.Text.RegularExpressions.Regex.Matches(output, """\x1b\]7501;[^\x1b]*\x1b\\""")
+            .Cast<System.Text.RegularExpressions.Match>()
+            .Select(match => match.Value)
+            .ToArray();
+        Assert.AreEqual(records.Length, CountOccurrences(output, "\u001b]7501;"));
+        Assert.AreEqual(
+            "\u001b]7501;state=idle:app=mtp\u001b\\\u001b]7501;state=working:app=mtp\u001b\\",
+            string.Concat(records));
+    }
 
     [TestMethod]
     [DataRow(false)]
@@ -76,7 +201,6 @@ public sealed class TerminalOutputDeviceTests
     [DataRow("failed", 1, 0, 0)]
     [DataRow("error", 1, 0, 0)]
     [DataRow("timeout", 1, 0, 0)]
-    [DataRow("cancelled", 1, 0, 0)]
     [DataRow("skipped", 0, 0, 1)]
     public async Task ActualConsume_AllTerminalOutcomePartitionsReachActualReporterAndSummary(string outcome, int failures, int passed, int skipped)
     {
@@ -85,17 +209,15 @@ public sealed class TerminalOutputDeviceTests
         await fixture.Device.HandleProcessRoleAsync(TestProcessRole.TestHost, TestContext.CancellationToken);
         await fixture.Device.DisplayBeforeSessionStartAsync(TestContext.CancellationToken);
         InvalidOperationException exception = new("terminal failure sentinel");
-#pragma warning disable CS0618, MTP0001 // Verify retained canceled-state compatibility output.
         TestNodeStateProperty state = outcome switch
         {
             "passed" => PassedTestNodeStateProperty.CachedInstance,
             "failed" => new FailedTestNodeStateProperty(exception, "explanation sentinel"),
             "error" => new ErrorTestNodeStateProperty(exception, "explanation sentinel"),
             "timeout" => new TimeoutTestNodeStateProperty(exception, "explanation sentinel"),
-            "cancelled" => new CancelledTestNodeStateProperty(exception, "explanation sentinel"),
-            _ => new SkippedTestNodeStateProperty("skip sentinel"),
+            "skipped" => new SkippedTestNodeStateProperty("skip sentinel"),
+            _ => throw new ArgumentOutOfRangeException(nameof(outcome)),
         };
-#pragma warning restore CS0618, MTP0001
         TestNodeUpdateMessage update = new(default, new TestNode
         {
             Uid = "id",
@@ -114,10 +236,15 @@ public sealed class TerminalOutputDeviceTests
         Assert.Contains("observed terminal test", output);
         Assert.Contains("stdout sentinel", output);
         Assert.Contains("stderr sentinel", output);
-        Assert.Contains("total: 1", output);
-        Assert.Contains("failed: " + failures, output);
-        Assert.Contains("succeeded: " + passed, output);
-        Assert.Contains("skipped: " + skipped, output);
+        Assert.Contains(
+            $"""
+              total: 1
+              failed: {failures}
+              succeeded: {passed}
+              skipped: {skipped}
+
+            """.Replace("\r\n", "\n"),
+            output.Replace("\r\n", "\n"));
         if (failures > 0)
         {
             Assert.Contains("explanation sentinel", output);
@@ -513,7 +640,8 @@ public sealed class TerminalOutputDeviceTests
             bool azure = false,
             Dictionary<string, string[]>? extraOptions = null,
             Dictionary<string, string?>? environmentVariables = null,
-            bool wasCancelled = false)
+            bool wasCancelled = false,
+            bool deadlineTriggered = false)
         {
             var console = new Mock<IConsole>();
             console.SetupGet(value => value.IsOutputRedirected).Returns(true);
@@ -533,6 +661,7 @@ public sealed class TerminalOutputDeviceTests
             loggerFactory.Setup(value => value.CreateLogger(It.IsAny<string>())).Returns(new NopLogger());
             var policies = new Mock<IStopPoliciesService>();
             policies.Setup(value => value.RegisterOnAbortCallbackAsync(It.IsAny<Func<Task>>())).Returns(Task.CompletedTask);
+            policies.SetupGet(value => value.IsDeadlineTriggered).Returns(deadlineTriggered);
             var cancellation = new Mock<ITestApplicationCancellationTokenSource>();
             cancellation.SetupGet(value => value.CancellationToken).Returns(new CancellationToken(wasCancelled));
             var clock = new Mock<IClock>();
@@ -685,115 +814,6 @@ public sealed class TerminalOutputDeviceTests
 
     private static int CountOccurrences(string text, string value)
         => (text.Length - text.Replace(value, string.Empty).Length) / value.Length;
-
-    [TestMethod]
-    public async Task InitializeAsync_NoProgressLegacyFlag_WritesDeprecationWarningToStandardError()
-    {
-        string standardError = await InitializeAndCaptureStandardErrorAsync(new Dictionary<string, string[]>
-        {
-            [TerminalTestReporterCommandLineOptionsProvider.NoProgressOption] = [],
-        });
-
-        Assert.Contains("--no-progress is deprecated", standardError);
-    }
-
-    [TestMethod]
-    public async Task InitializeAsync_NoProgressLegacyFlagInCI_DoesNotWriteDeprecationWarning()
-    {
-        // In CI the warning is invisible noise and build infrastructure (e.g. the Arcade SDK test runner) passes
-        // --no-progress unconditionally, so emitting it to stderr would surface as a build error.
-        string standardError = await InitializeAndCaptureStandardErrorAsync(
-            new Dictionary<string, string[]>
-            {
-                [TerminalTestReporterCommandLineOptionsProvider.NoProgressOption] = [],
-            },
-            isCIEnvironment: true);
-
-        Assert.IsFalse(standardError.Contains("--no-progress is deprecated", StringComparison.Ordinal), standardError);
-    }
-
-    [TestMethod]
-    public async Task InitializeAsync_ProgressOff_DoesNotWriteDeprecationWarning()
-    {
-        string standardError = await InitializeAndCaptureStandardErrorAsync(new Dictionary<string, string[]>
-        {
-            [TerminalTestReporterCommandLineOptionsProvider.ProgressOption] = ["off"],
-        });
-
-        Assert.IsFalse(standardError.Contains("--no-progress is deprecated", StringComparison.Ordinal), standardError);
-    }
-
-    [TestMethod]
-    public async Task InitializeAsync_ProgressOption_TakesPrecedenceOverLegacyNoProgress_NoDeprecationWarning()
-    {
-        // When --progress is provided it wins over the legacy --no-progress alias, so no warning is emitted.
-        string standardError = await InitializeAndCaptureStandardErrorAsync(new Dictionary<string, string[]>
-        {
-            [TerminalTestReporterCommandLineOptionsProvider.ProgressOption] = ["off"],
-            [TerminalTestReporterCommandLineOptionsProvider.NoProgressOption] = [],
-        });
-
-        Assert.IsFalse(standardError.Contains("--no-progress is deprecated", StringComparison.Ordinal), standardError);
-    }
-
-    private static async Task<string> InitializeAndCaptureStandardErrorAsync(Dictionary<string, string[]> options, bool isCIEnvironment = false)
-    {
-        TextWriter originalError = Console.Error;
-        using var errorWriter = new StringWriter(CultureInfo.InvariantCulture);
-        Console.SetError(errorWriter);
-        ResetNoProgressDeprecationWarning();
-
-        try
-        {
-            using TerminalOutputDevice outputDevice = CreateOutputDevice(options, isCIEnvironment);
-            await outputDevice.InitializeAsync();
-
-            return errorWriter.ToString();
-        }
-        finally
-        {
-            Console.SetError(originalError);
-            ResetNoProgressDeprecationWarning();
-        }
-    }
-
-    private static void ResetNoProgressDeprecationWarning()
-        => typeof(TerminalOutputDevice)
-            .GetField("s_noProgressDeprecationWarningEmitted", BindingFlags.NonPublic | BindingFlags.Static)!
-            .SetValue(null, 0);
-
-    private static TerminalOutputDevice CreateOutputDevice(Dictionary<string, string[]> options, bool isCIEnvironment = false)
-    {
-        var testApplicationModuleInfo = new Mock<ITestApplicationModuleInfo>();
-        testApplicationModuleInfo.Setup(x => x.GetDisplayName()).Returns("testhost");
-
-        var environment = new Mock<IEnvironment>();
-        environment.Setup(x => x.GetEnvironmentVariable(It.IsAny<string>()))
-            .Returns<string>(name => isCIEnvironment && name == "TF_BUILD" ? "true" : null);
-
-        var stopPoliciesService = new Mock<IStopPoliciesService>();
-        stopPoliciesService.Setup(x => x.RegisterOnAbortCallbackAsync(It.IsAny<Func<Task>>()))
-            .Returns(Task.CompletedTask);
-
-        var testApplicationCancellationTokenSource = new Mock<ITestApplicationCancellationTokenSource>();
-        testApplicationCancellationTokenSource.SetupGet(x => x.CancellationToken).Returns(CancellationToken.None);
-
-        return new TerminalOutputDevice(
-            Mock.Of<IConsole>(),
-            testApplicationModuleInfo.Object,
-            Mock.Of<ITestHostControllerInfo>(),
-            Mock.Of<IAsyncMonitor>(),
-            Mock.Of<IRuntimeFeature>(),
-            environment.Object,
-            Mock.Of<IPlatformInformation>(),
-            new TestCommandLineOptions(options),
-            fileLoggerInformation: null,
-            Mock.Of<ILoggerFactory>(),
-            Mock.Of<IClock>(),
-            stopPoliciesService.Object,
-            testApplicationCancellationTokenSource.Object,
-            new TestCoverageResult());
-    }
 
     private static TerminalOutputDevice CreateListTestsJsonAzureDevOpsOutputDevice(bool isHotReloadEnabled = false)
     {

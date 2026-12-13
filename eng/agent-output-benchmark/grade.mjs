@@ -1,0 +1,11 @@
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const expected = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const actual = JSON.parse(fs.readFileSync('answer.json', 'utf8'));
+assert.deepEqual(Object.keys(actual).sort(), ['exitCode', 'failures', 'status'], 'Exact answer schema');
+const identity = x => JSON.stringify([x.module, x.tfm, x.uid, x.row]);
+const order = x => [...x].sort((a, b) => identity(a).localeCompare(identity(b)));
+assert.equal(actual.status, expected.status, 'Run completeness/status');
+assert.equal(actual.exitCode, expected.exitCode, 'Parent process exit');
+assert.deepEqual(order(actual.failures), order(expected.failures), 'Exact final identities and inner diagnostics');
+console.log('EXACT_DIAGNOSIS_PASS');

@@ -1,7 +1,7 @@
 # 001 - Microsoft.Testing.Platform JSON-RPC Protocol (formerly MSTest Runner Protocol)
 
 > **Current implementation note (2026-10-09):** This protocol remains the JSON-RPC reference.
-> [ServerTestHost](../../src/Platform/Microsoft.Testing.Platform/Hosts/ServerTestHost.RequestExecution.cs)
+> [ServerTestHost](../../src/MTP/Microsoft.Testing.Platform/Hosts/ServerTestHost.RequestExecution.cs)
 > currently advertises `multiRequestSupport: false` and `multiConnectionProvider: false`; the
 > parallel-request/passive-connection possibilities below are not general advertised support.
 > See [MTP-010](../specifications/mtp.md#mtp-010--json-rpc-initialization-and-request-scope).
@@ -122,6 +122,15 @@ An example of an error:
     }
 }
 ```
+
+An error response must include `id`, but its value is `null` when the peer could
+not determine the request ID, such as after a JSON parse error. The receiver
+diagnoses such an uncorrelated error without replying to it or completing an
+unrelated request. The connection remains usable, but this does not recover a
+lost message or identify which pending request failed. A pending request still
+needs a correlated response, cancellation, or connection teardown to complete.
+This does not change the ID rules for normal requests, successful responses, or
+`$/cancelRequest`, and does not promise recovery from malformed framing.
 
 For notifications the `id` is omitted, to signify that the callee does not respond to that message.
 

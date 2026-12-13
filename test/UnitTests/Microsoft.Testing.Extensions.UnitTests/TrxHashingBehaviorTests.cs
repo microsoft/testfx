@@ -35,6 +35,36 @@ public sealed class TrxHashingBehaviorTests
     }
 
     [TestMethod]
+    [DataRow(0, "D9265CC53BB2B9AE6131B78F753823CD", DisplayName = "Hash empty input")]
+    [DataRow(1, "FB39FB176FBE631520B77B9979362F8E", DisplayName = "Hash one byte")]
+    [DataRow(3, "DC730C9EC4E5AFA8C0E524100826C0E4", DisplayName = "Hash three bytes")]
+    [DataRow(4, "8261B3C95E7A99880AA8C5F82592AB81", DisplayName = "Hash four bytes")]
+    [DataRow(8, "BB4E2A0FAEFD106C38A1E9F5CD5387F3", DisplayName = "Hash eight bytes")]
+    [DataRow(16, "2D718E8231035ED7C6DDDB57E2653164", DisplayName = "Hash sixteen bytes")]
+    [DataRow(32, "285F49C3054C54A51F625B5DC8D8339A", DisplayName = "Hash 32 bytes")]
+    [DataRow(64, "BC0F1DD3B95ECA99B2927C750B232BB0", DisplayName = "Hash 64 bytes")]
+    [DataRow(96, "CF9C1C58C8A1738603E171B136DCEBD3", DisplayName = "Hash 96 bytes")]
+    [DataRow(128, "343FCDAAC01731908D253A956233A901", DisplayName = "Hash 128 bytes")]
+    [DataRow(129, "2B513AD0EC6BEA4BE7E641ACC77046CA", DisplayName = "Hash 129 bytes")]
+    [DataRow(160, "D1F4BA820F6E9F268E4C3287FEFED0D1", DisplayName = "Hash 160 bytes")]
+    [DataRow(192, "DC47B57C69A16054020BF0EAD8B8EFBD", DisplayName = "Hash 192 bytes")]
+    [DataRow(240, "E66436B05AE2A87BBCD855D44805F253", DisplayName = "Hash 240 bytes")]
+    public void Hash_ShortAndMidsizeInputsMatchReference(int length, string expectedHex)
+    {
+        byte[] source = CreateInput(length);
+        byte[] expected = ParseHex(expectedHex);
+        const long seed = 1;
+
+        byte[] destination = new byte[16];
+        Assert.AreEqual(16, ProductHash128.Hash(source, destination, seed));
+        Assert.AreSequenceEqual(expected, destination);
+
+        var streaming = new ProductHash128(seed);
+        streaming.Append(source);
+        Assert.AreSequenceEqual(expected, streaming.GetCurrentHash());
+    }
+
+    [TestMethod]
     [DataRow(0)]
     [DataRow(15)]
     public void TryHash_ShortDestinationWritesNothingAndHashReportsExactParameter(int length)
@@ -90,6 +120,70 @@ public sealed class TrxHashingBehaviorTests
         Assert.AreSequenceEqual(expected, hash.GetCurrentHash());
         Assert.AreSequenceEqual(original, source);
     }
+
+    // The 4-to-8-byte path folds the byte-swapped low seed half into the high half; seeds with overlapping high bits
+    // distinguish xor from or. Vectors verified with the official System.IO.Hashing 10.0.15.
+    [TestMethod]
+    [DataRow(4, -1L, "A0363D6F1777E0CB2230B34CBEDC4C9E", DisplayName = "Four bytes negative seed")]
+    [DataRow(8, -1L, "B6F75AF0FFD59841E00A7B8896A30FCC", DisplayName = "Eight bytes negative seed")]
+    [DataRow(4, 1234605616436508552L, "58D2030812F1005A12FA4028AD8C2393", DisplayName = "Four bytes full-width seed")]
+    [DataRow(8, 1234605616436508552L, "ECFD5BD8FD92468C251C3CC27E6B8B99", DisplayName = "Eight bytes full-width seed")]
+    public void Hash_FourToEightByteInputsMixFullWidthSeeds(int length, long seed, string expectedHex)
+    {
+        byte[] source = CreateInput(length);
+        byte[] expected = ParseHex(expectedHex);
+
+        var streaming = new ProductHash128(seed);
+        streaming.Append(source);
+
+        Assert.AreSequenceEqual(expected, ProductHash128.Hash(source, seed));
+        Assert.AreSequenceEqual(expected, streaming.GetCurrentHash());
+    }
+
+    // Each partition drives a distinct internal-buffer or block boundary of the streaming state; every one must
+    // reproduce the independent one-shot vector (verified with the official System.IO.Hashing 10.0.15).
+    [TestMethod]
+    [DataRow(2049, "B8426FE5C52FE94AAFF24B24399F219F", "100,156,1024,769", DisplayName = "Exact buffer fill then exactly one block")]
+    [DataRow(2049, "B8426FE5C52FE94AAFF24B24399F219F", "10,2039", DisplayName = "Block ingestion after a partially filled buffer")]
+    [DataRow(2049, "B8426FE5C52FE94AAFF24B24399F219F", "100,668,1281", DisplayName = "Buffer-sized chunks ending on an exact buffer")]
+    [DataRow(2049, "B8426FE5C52FE94AAFF24B24399F219F", "1024,768,257", DisplayName = "Buffer-sized chunks ending one byte past the buffer")]
+    [DataRow(2112, "0A7154A5395B552F63E5724B4A11B695", "2112", DisplayName = "Stripe-aligned single append")]
+    [DataRow(2112, "0A7154A5395B552F63E5724B4A11B695", "200,1912", DisplayName = "Stripe-aligned block ingestion after a partial buffer")]
+    [DataRow(2112, "0A7154A5395B552F63E5724B4A11B695", "1,511,1600", DisplayName = "Exactly one buffer after completing the buffer")]
+    [DataRow(2200, "70DEA6647C2EFD41DFD4DCE28F8D9374", "1857,343", DisplayName = "Buffer consumption crossing a block boundary")]
+    [DataRow(2200, "70DEA6647C2EFD41DFD4DCE28F8D9374", "300,1900", DisplayName = "Block ingestion with a mid-block stripe offset")]
+    public void StreamingHash_BoundaryPartitionsMatchIndependentOneShotVector(int length, string expectedHex, string partitions)
+    {
+        const long seed = 1;
+        byte[] source = CreateInput(length);
+        byte[] expected = ParseHex(expectedHex);
+        var hash = new ProductHash128(seed);
+
+        int offset = 0;
+        foreach (int partLength in partitions.Split(',').Select(part => int.Parse(part, CultureInfo.InvariantCulture)))
+        {
+            hash.Append(source.Skip(offset).Take(partLength).ToArray());
+            offset += partLength;
+        }
+
+        Assert.AreEqual(length, offset);
+        Assert.AreSequenceEqual(expected, ProductHash128.Hash(source, seed));
+        Assert.AreSequenceEqual(expected, hash.GetCurrentHash());
+    }
+
+#if NET
+    [TestMethod]
+    public void UInt128Accessors_MatchBigEndianHashBytes()
+    {
+        byte[] source = CreateInput(2049);
+        var expected = UInt128.Parse("B8426FE5C52FE94AAFF24B24399F219F", NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        var hash = new ProductHash128(1);
+        hash.Append(source);
+
+        Assert.AreEqual(expected, ProductHash128.HashToUInt128(source, 1));
+        Assert.AreEqual(expected, hash.GetCurrentHashAsUInt128());
+    }
+#endif
 
     private static byte[] CreateInput(int length)
         => [.. Enumerable.Range(0, length).Select(index => unchecked((byte)((index * 131) + 17)))];

@@ -18,8 +18,8 @@ public abstract class AcceptanceTestBase
         var cpmPropFileDoc = XDocument.Load(Path.Combine(RootFinder.Find(), "Directory.Packages.props"));
         MicrosoftNETTestSdkVersion = cpmPropFileDoc.Descendants("MicrosoftNETTestSdkVersion").Single().Value;
         MicrosoftNETCoreUniversalWindowsPlatformVersion = cpmPropFileDoc.Descendants("MicrosoftNETCoreUniversalWindowsPlatformVersion").Single().Value;
-        MicrosoftExtensionsHostingVersion = GetPackageVersion(cpmPropFileDoc, "Microsoft.Extensions.Logging");
-        OpenTelemetryVersion = GetPackageVersion(cpmPropFileDoc, "OpenTelemetry");
+        MicrosoftExtensionsHostingVersion = GetPackageVersion("Microsoft.Extensions.Hosting");
+        OpenTelemetryVersion = GetPackageVersion("OpenTelemetry");
 
         using var globalJson = JsonDocument.Parse(File.ReadAllText(Path.Combine(RootFinder.Find(), "global.json")));
         MSBuildSdkExtrasVersion = globalJson.RootElement
@@ -151,13 +151,15 @@ public abstract class AcceptanceTestBase
             // Microsoft.Testing.Platform.Extensions.1.0.0.nupkg
             // So we need to find a package that contains a number after the prefix.
             // Ideally, we would want to do a full validation to check this is a nuget version number, but that's too much work for now.
-            matches = [.. matches
+            matches = [
+                .. matches
                 // (full path, file name without prefix)
-                .Select(path => (path, fileName: Path.GetFileName(path)[packagePrefixName.Length..]))
+                .Select(path => (Path: path, FileName: Path.GetFileName(path)[packagePrefixName.Length..]))
                 // check if first character of file name without prefix is number
-                .Where(tuple => int.TryParse(tuple.fileName[0].ToString(), CultureInfo.InvariantCulture, out _))
+                .Where(tuple => int.TryParse(tuple.FileName[0].ToString(), CultureInfo.InvariantCulture, out _))
                 // take the full path
-                .Select(tuple => tuple.path)];
+                .Select(tuple => tuple.Path),
+            ];
         }
 
         if (matches.Length != 1)
@@ -169,12 +171,14 @@ public abstract class AcceptanceTestBase
         return packageFullName.Substring(packagePrefixName.Length, packageFullName.Length - packagePrefixName.Length - NuGetPackageExtensionName.Length);
     }
 
-    private static string GetPackageVersion(XDocument centralPackageManagementDocument, string packageName)
-        => centralPackageManagementDocument
-            .Descendants("PackageVersion")
-            .Single(element => string.Equals(element.Attribute("Include")?.Value, packageName, StringComparison.Ordinal))
-            .Attribute("Version")?.Value
-            ?? throw new InvalidOperationException($"Directory.Packages.props does not define a version for '{packageName}'.");
+    private static string GetPackageVersion(string packageName)
+    {
+        string? version = typeof(Constants).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .SingleOrDefault(attribute => string.Equals(attribute.Key, packageName, StringComparison.Ordinal))?.Value;
+        return !string.IsNullOrEmpty(version)
+            ? version
+            : throw new InvalidOperationException($"The test infrastructure does not define an evaluated version for '{packageName}'.");
+    }
 
     internal static IEnumerable<(string Tfm, BuildConfiguration BuildConfiguration)> GetBuildMatrixTfmBuildConfiguration()
     {

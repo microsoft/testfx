@@ -4,8 +4,10 @@
 extern alias serverclient;
 
 using System.Collections.Concurrent;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 
 using Microsoft.Testing.Platform.ServerMode;
 using Microsoft.Testing.Platform.ServerMode.Client;
@@ -23,6 +25,14 @@ namespace Microsoft.Testing.Platform.ServerMode.Client.Sources.UnitTests;
 public sealed class MtpServerClientTests
 {
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan WorkerCleanupTimeout = TimeSpan.FromSeconds(30);
+
+    // Launching this assembly as a real child uses MtpServerProcessTests' bounds. They guard a deadlock or a blocked
+    // stdout pipe, not startup performance: the profiled child has one minute to connect, and the watchdog around a
+    // launch also leaves time for teardown. These launches do not run in parallel because the parent's thread pool must
+    // drain the child's stdout and accept its connection, and this assembly's deliberately blocking tests can starve it.
+    private static readonly TimeSpan ChildConnectionTimeout = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan ChildLaunchWatchdogTimeout = TimeSpan.FromMinutes(2);
 
     // A representative server-initiated request method. The platform has no such constant yet; the client
     // dispatches any server request generically, so a literal is sufficient to exercise the decline/handle path.
@@ -36,9 +46,17 @@ public sealed class MtpServerClientTests
     [DataRow("byte", 7)]
     [DataRow("short", -7)]
     [DataRow("long", 7)]
+    [DataRow("long-min", int.MinValue)]
+    [DataRow("long-max", int.MaxValue)]
     [DataRow("uint", 7)]
+    [DataRow("uint-max", int.MaxValue)]
     [DataRow("ulong", 7)]
+    [DataRow("ulong-max", int.MaxValue)]
     [DataRow("double", 7)]
+    [DataRow("double-min", int.MinValue)]
+    [DataRow("double-max", int.MaxValue)]
+    [DataRow("double-below-min", null)]
+    [DataRow("double-above-max", null)]
     [DataRow("below-min", null)]
     [DataRow("above-max", null)]
     [DataRow("uint-overflow", null)]
@@ -57,9 +75,17 @@ public sealed class MtpServerClientTests
             "byte" => (byte)7,
             "short" => (short)-7,
             "long" => 7L,
+            "long-min" => (long)int.MinValue,
+            "long-max" => (long)int.MaxValue,
             "uint" => 7u,
+            "uint-max" => (uint)int.MaxValue,
             "ulong" => 7ul,
+            "ulong-max" => (ulong)int.MaxValue,
             "double" => 7d,
+            "double-min" => (double)int.MinValue,
+            "double-max" => (double)int.MaxValue,
+            "double-below-min" => (double)int.MinValue - 1,
+            "double-above-max" => (double)int.MaxValue + 1,
             "below-min" => (long)int.MinValue - 1,
             "above-max" => (long)int.MaxValue + 1,
             "uint-overflow" => (uint)int.MaxValue + 1,
@@ -290,18 +316,28 @@ public sealed class MtpServerClientTests
     }
 
     [TestMethod]
+    [DoNotParallelize] // Launches a real child; see ChildConnectionTimeout.
     public async Task Launch_OwnsTheConnectedChildAndSharesShutdown()
     {
         MtpServerClientOptions options = new()
         {
-            ConnectionTimeout = DefaultTimeout,
+            ConnectionTimeout = ChildConnectionTimeout,
             EnvironmentVariables = { [MtpServerProcessTests.StandardOutputFloodEnvironmentVariable] = "1" },
         };
-        using var client = MtpServerClient.Launch(typeof(MtpServerClientTests).Assembly.Location, options);
+        // Exercise the synchronous API without blocking a test-pool worker that the redirected-output
+        // reader and connection callbacks need. Await the original worker, including failed-start cleanup.
+        Task<MtpServerClient> launch = Task.Factory.StartNew(
+            () => MtpServerClient.Launch(typeof(MtpServerClientTests).Assembly.Location, options),
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+        using MtpServerClient client = await launch.ConfigureAwait(false);
 
         Assert.IsGreaterThan(0, client.ProcessId);
         Assert.IsNull(client.ServerExitCode);
-        await WithTimeoutAsync(client.ShutdownAsync()).ConfigureAwait(false);
+        Task shutdown = client.ShutdownAsync();
+        Assert.AreSame(shutdown, client.ShutdownAsync());
+        await WithTimeoutAsync(shutdown).ConfigureAwait(false);
         Assert.AreEqual(0, client.ProcessId);
         Assert.IsNull(client.ServerExitCode);
         client.Dispose();
@@ -317,6 +353,206 @@ public sealed class MtpServerClientTests
 
         Assert.AreEqual("source", synchronous.ParamName);
         Assert.AreEqual("source", asynchronous.ParamName);
+    }
+
+    [TestMethod]
+    public async Task LaunchAsync_CustomOptions_PreserveLoggerAndLaunchDetails()
+    {
+        string directory = TestContext.TestTempDirectory!;
+        string source = Path.Combine(directory, "missing-server.exe");
+        ConcurrentQueue<(MtpClientLogLevel Level, string Message)> entries = new();
+        var options = new MtpServerClientOptions
+        {
+            Logger = new DelegateMtpClientLogger((level, message) => entries.Enqueue((level, message))),
+        };
+
+        await Assert.ThrowsExactlyAsync<Win32Exception>(() => MtpServerClient.LaunchAsync(source, options, TestContext.CancellationToken));
+
+        (MtpClientLogLevel Level, string Message) launch = Assert.ContainsSingle(
+            entry => entry.Message.StartsWith("Launching MTP server", StringComparison.Ordinal),
+            entries);
+        Assert.AreEqual(MtpClientLogLevel.Debug, launch.Level);
+        Assert.Contains(source, launch.Message);
+        Assert.Contains(directory, launch.Message);
+    }
+
+    [TestMethod]
+    [DoNotParallelize] // Launches a real child; see ChildConnectionTimeout.
+    public async Task LaunchAsync_DoesNotCaptureTheCallingSynchronizationContext()
+    {
+        MtpServerClient? client = null;
+        try
+        {
+            await AssertCompletesWithoutPumpingAsync(
+                async () =>
+                {
+                    client = await MtpServerClient.LaunchAsync(
+                        typeof(MtpServerClientTests).Assembly.Location,
+                        new MtpServerClientOptions
+                        {
+                            ConnectionTimeout = ChildConnectionTimeout,
+                            EnvironmentVariables = { [MtpServerProcessTests.StandardOutputFloodEnvironmentVariable] = "1" },
+                        },
+                        TestContext.CancellationToken).ConfigureAwait(false);
+                    return client;
+                },
+                ChildLaunchWatchdogTimeout);
+
+            Assert.IsNotNull(client);
+            Assert.IsGreaterThan(0, client.ProcessId);
+        }
+        finally
+        {
+            client?.Dispose();
+        }
+    }
+
+    [TestMethod]
+    [DataRow("missing")]
+    [DataRow("null")]
+    [DataRow("wrong-type")]
+    public void NotificationDefaults_MissingOrInvalidStrings_AreEmptyWithoutDroppingEvents(string shape)
+    {
+        var parameters = new Dictionary<string, object?>();
+        if (shape != "missing")
+        {
+            parameters[JsonRpcStrings.Level] = shape == "null" ? null : 42;
+            parameters[JsonRpcStrings.Message] = shape == "null" ? null : 42;
+            parameters[JsonRpcStrings.EventName] = shape == "null" ? null : 42;
+        }
+
+        using MtpJsonRpcConnection connection = new(new ControlledMessageHandler());
+        using MtpServerClient client = new(connection);
+        MtpLogEventArgs? log = null;
+        MtpTelemetryEventArgs? telemetry = null;
+        client.LogReceived += (_, args) => log = args;
+        client.TelemetryReceived += (_, args) => telemetry = args;
+
+        InvokeNotificationDecoder(client, "RaiseLog", parameters);
+        InvokeNotificationDecoder(client, "RaiseTelemetry", parameters);
+
+        Assert.IsNotNull(log);
+        Assert.AreEqual(string.Empty, log.Level);
+        Assert.AreEqual(string.Empty, log.Message);
+        Assert.IsNotNull(telemetry);
+        Assert.AreEqual(string.Empty, telemetry.EventName);
+        Assert.IsEmpty(telemetry.Metrics);
+    }
+
+    [TestMethod]
+    public async Task JsonRpcConnection_FailedServerReply_LogsMethodAndCause()
+    {
+        ConcurrentQueue<(MtpClientLogLevel Level, string Message)> entries = new();
+        using ControlledMessageHandler handler = new()
+        {
+            WriteAsyncCallback = (_, _) => Task.FromException(new IOException("response write failed")),
+        };
+        using MtpJsonRpcConnection connection = new(handler, new DelegateMtpClientLogger((level, message) => entries.Enqueue((level, message))));
+
+        await InvokeConnectionTask(connection, "HandleServerRequestAsync", new RequestMessage(42, "server/request", null), TestContext.CancellationToken);
+
+        Assert.AreEqual(1, handler.WriteCount);
+        (MtpClientLogLevel Level, string Message) warning = Assert.ContainsSingle(entries);
+        Assert.AreEqual(MtpClientLogLevel.Warning, warning.Level);
+        Assert.StartsWith("Failed to respond to server request 'server/request': System.IO.IOException: response write failed", warning.Message);
+    }
+
+    [TestMethod]
+    public async Task JsonRpcConnection_FailedCancellationNotification_PreservesCancellationAndLogsCause()
+    {
+        ConcurrentQueue<(MtpClientLogLevel Level, string Message)> entries = new();
+        var logged = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ControlledMessageHandler handler = new()
+        {
+            WriteAsyncCallback = (message, _) => message is NotificationMessage
+                ? Task.FromException(new IOException("cancellation write failed"))
+                : Task.CompletedTask,
+        };
+        using MtpJsonRpcConnection connection = new(handler, new DelegateMtpClientLogger((level, message) =>
+        {
+            entries.Enqueue((level, message));
+            logged.TrySetResult(true);
+        }));
+        using var cancellation = new CancellationTokenSource();
+        Task<ResponseMessage> request = connection.SendRequestAsync("request", null, cancellation.Token);
+        await WithTimeoutAsync(handler.WriteStarted);
+        cancellation.Cancel();
+        OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(() => request);
+        await WithTimeoutAsync(logged.Task);
+
+        Assert.AreEqual(cancellation.Token, exception.CancellationToken);
+        Assert.AreEqual(0, GetPendingRequestCount(connection));
+        Assert.AreEqual(2, handler.WriteCount);
+        (MtpClientLogLevel Level, string Message) diagnostic = Assert.ContainsSingle(entries);
+        Assert.AreEqual(MtpClientLogLevel.Debug, diagnostic.Level);
+        Assert.StartsWith("Failed to send $/cancelRequest for request 1: System.IO.IOException: cancellation write failed", diagnostic.Message);
+    }
+
+    [TestMethod]
+    public void JsonRpcConnection_HandlerDisposalFailure_IsLoggedOnceWithoutEscaping()
+    {
+        ConcurrentQueue<(MtpClientLogLevel Level, string Message)> entries = new();
+        ControlledMessageHandler handler = new() { DisposeCallback = () => throw new IOException("handler dispose failed") };
+        using MtpJsonRpcConnection connection = new(handler, new DelegateMtpClientLogger((level, message) => entries.Enqueue((level, message))));
+
+        connection.Dispose();
+        connection.Dispose();
+
+        Assert.AreEqual(1, handler.DisposeCount);
+        (MtpClientLogLevel Level, string Message) diagnostic = Assert.ContainsSingle(entries);
+        Assert.AreEqual(MtpClientLogLevel.Debug, diagnostic.Level);
+        Assert.StartsWith("Disposing the message handler threw: System.IO.IOException: handler dispose failed", diagnostic.Message);
+        Assert.ThrowsExactly<ObjectDisposedException>(connection.Start);
+    }
+
+    [TestMethod]
+    public async Task JsonRpcConnection_CloseDuringRegistration_RemovesTheRequestWithoutWriting()
+    {
+        using ControlledMessageHandler handler = new()
+        {
+            WriteAsyncCallback = (_, _) => Task.FromException(new IOException("A closed connection attempted to write a request.")),
+        };
+        using MtpJsonRpcConnection connection = new(handler);
+        FieldInfo requests = typeof(MtpJsonRpcConnection).GetField("_pendingRequests", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var comparer = new CallbackRequestComparer(connection.Dispose);
+        object dictionary = Activator.CreateInstance(requests.FieldType, [comparer])!;
+        requests.SetValue(connection, dictionary);
+
+        ObjectDisposedException exception = await Assert.ThrowsExactlyAsync<ObjectDisposedException>(() =>
+            connection.SendRequestAsync("request", null, TestContext.CancellationToken));
+
+        Assert.AreEqual(nameof(MtpJsonRpcConnection), exception.ObjectName);
+        Assert.AreEqual(1, comparer.CallbackCount);
+        Assert.AreEqual(0, GetPendingRequestCount(connection));
+        Assert.AreEqual(0, handler.WriteCount);
+    }
+
+    [TestMethod]
+    public async Task JsonRpcConnection_RequestAfterDisposal_IsRejectedWithoutWriting()
+    {
+        using ControlledMessageHandler handler = new();
+        using MtpJsonRpcConnection connection = new(handler);
+        connection.Dispose();
+
+        ObjectDisposedException exception = await Assert.ThrowsExactlyAsync<ObjectDisposedException>(() =>
+            connection.SendRequestAsync("request", null, TestContext.CancellationToken));
+
+        Assert.AreEqual(nameof(MtpJsonRpcConnection), exception.ObjectName);
+        Assert.AreEqual(0, handler.WriteCount);
+        Assert.AreEqual(0, GetPendingRequestCount(connection));
+    }
+
+    [TestMethod]
+    public void JsonRpcConnection_UnknownCanceledRequest_IsIgnoredWithoutWriting()
+    {
+        using ControlledMessageHandler handler = new();
+        using MtpJsonRpcConnection connection = new(handler);
+        MethodInfo cancel = typeof(MtpJsonRpcConnection).GetMethod("CancelPendingRequest", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        cancel.Invoke(connection, [42, TestContext.CancellationToken]);
+
+        Assert.AreEqual(0, handler.WriteCount);
+        Assert.AreEqual(0, GetPendingRequestCount(connection));
     }
 
     [TestMethod]
@@ -398,25 +634,116 @@ public sealed class MtpServerClientTests
     }
 
     [TestMethod]
+    [DataRow(null)]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task InitializeAsync_TestNodeHierarchy_PreservesRequestCapability(bool? requested)
+    {
+        using FakeMtpServer server = new();
+        using MtpServerClient client = server.ConnectClient(new MtpServerClientOptions
+        {
+            SupportsTestNodeHierarchy = requested,
+        });
+
+        _ = await WithTimeoutAsync(client.InitializeAsync(TestContext.CancellationToken)).ConfigureAwait(false);
+
+        InitializeRequestArgs request = GetSingleRequestParams<InitializeRequestArgs>(server, JsonRpcMethods.Initialize);
+        Assert.AreEqual(requested, request.Capabilities.SupportsTestNodeHierarchy);
+        IDictionary<string, object?> serialized = SerializerUtilities.Serialize(request.Capabilities);
+        var testing = (IDictionary<string, object?>)serialized[JsonRpcStrings.Testing]!;
+        Assert.AreEqual(requested.HasValue, testing.ContainsKey(JsonRpcStrings.SupportsTestNodeHierarchy));
+        if (requested.HasValue)
+        {
+            Assert.AreEqual(requested.Value, testing[JsonRpcStrings.SupportsTestNodeHierarchy]);
+        }
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task InitializeAsync_ShowMessageTopLevelFieldDoesNotAcknowledgeRouting(bool nestedFalse)
     {
-        using FakeMtpServer server = new();
-        IDictionary<string, object?> response = SerializerUtilities.Serialize(server.InitializeResponse);
-        response[JsonRpcStrings.ShowMessage] = true;
+        var testing = new Dictionary<string, object?>();
         if (nestedFalse)
         {
-            var serializedCapabilities = (IDictionary<string, object?>)response[JsonRpcStrings.Capabilities]!;
-            var testing = (IDictionary<string, object?>)serializedCapabilities[JsonRpcStrings.Testing]!;
             testing[JsonRpcStrings.ShowMessage] = false;
         }
 
-        server.InitializeResponseOverride = response;
-        using MtpServerClient client = server.ConnectClient(new MtpServerClientOptions { ShowMessage = true });
+        var response = new Dictionary<string, object?>
+        {
+            [JsonRpcStrings.ShowMessage] = true,
+            [JsonRpcStrings.ProtocolVersion] = JsonRpcProtocolVersions.Current,
+            [JsonRpcStrings.Capabilities] = new Dictionary<string, object?> { [JsonRpcStrings.Testing] = testing },
+        };
+        IMessageFormatter formatter = FormatterUtilities.CreateFormatter();
+        var reply = new TaskCompletionSource<RpcMessage?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        RequestMessage? initializeRequest = null;
+        int reads = 0;
+        using ControlledMessageHandler handler = new()
+        {
+            ReadAsyncCallback = _ => Interlocked.Increment(ref reads) == 1
+                ? reply.Task
+                : Task.FromResult<RpcMessage?>(null),
+            WriteAsyncCallback = async (message, _) =>
+            {
+                if (message is RequestMessage request)
+                {
+                    initializeRequest = request;
+                    string json = await formatter.SerializeAsync(new ResponseMessage(request.Id, response)).ConfigureAwait(false);
+#if NETCOREAPP
+                    reply.TrySetResult(formatter.Deserialize<RpcMessage>(Encoding.UTF8.GetBytes(json)));
+#else
+                    reply.TrySetResult(formatter.Deserialize<RpcMessage>(json));
+#endif
+                }
+            },
+        };
+        using MtpJsonRpcConnection connection = new(handler);
+        using MtpServerClient client = new(connection, new MtpServerClientOptions { ShowMessage = true });
+        connection.Start();
+        Task readLoop = GetReadLoop(connection);
+        Exception? testFailure = null;
+        try
+        {
+            // Keep both shipping JSON formatters in the test without depending on socket scheduling.
+            // Rendezvous with the actual read loop, then return EOF after its one correlated response.
+            await WithTimeoutAsync(handler.ReadStarted).ConfigureAwait(false);
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+            cancellation.CancelAfter(DefaultTimeout);
+            MtpServerCapabilities capabilities = await client.InitializeAsync(cancellation.Token).ConfigureAwait(false);
 
-        MtpServerCapabilities capabilities = await WithTimeoutAsync(client.InitializeAsync(TestContext.CancellationToken)).ConfigureAwait(false);
-        Assert.AreEqual(nestedFalse ? false : null, capabilities.ShowMessage);
+            Assert.AreEqual(nestedFalse ? false : null, capabilities.ShowMessage);
+            Assert.AreSame(capabilities, client.Capabilities);
+            Assert.IsNotNull(initializeRequest);
+            Assert.AreEqual(JsonRpcMethods.Initialize, initializeRequest.Method);
+            var args = (InitializeRequestArgs)initializeRequest.Params!;
+            Assert.IsTrue(args.Capabilities.ShowMessage);
+        }
+        catch (Exception ex)
+        {
+            testFailure = ex;
+        }
+        finally
+        {
+            // Release and join the original worker even if readiness, cancellation, or an assertion fails.
+            // Cleanup has its own budget and must not inherit the request's canceled token.
+            reply.TrySetResult(null);
+            try
+            {
+                await WithTimeoutAsync(readLoop, WorkerCleanupTimeout).ConfigureAwait(false);
+            }
+            catch (Exception cleanupFailure)
+            {
+                testFailure = testFailure is null
+                    ? cleanupFailure
+                    : new AggregateException("Initialization failed and its read loop did not stop cleanly.", testFailure, cleanupFailure);
+            }
+        }
+
+        if (testFailure is not null)
+        {
+            ExceptionDispatchInfo.Capture(testFailure).Throw();
+        }
     }
 
     [TestMethod]
@@ -432,7 +759,10 @@ public sealed class MtpServerClientTests
         server.InitializeResponseOverride = response;
         using MtpServerClient client = server.ConnectClient(new MtpServerClientOptions { ShowMessage = true });
 
-        await Assert.ThrowsExactlyAsync<MtpServerClientException>(() => client.InitializeAsync(TestContext.CancellationToken)).ConfigureAwait(false);
+        MtpServerClientException exception = await Assert.ThrowsExactlyAsync<MtpServerClientException>(
+            () => client.InitializeAsync(TestContext.CancellationToken)).ConfigureAwait(false);
+
+        Assert.AreEqual("Expected 'showMessage' to be a boolean.", exception.Message);
         Assert.IsNull(client.Capabilities);
     }
 
@@ -951,12 +1281,14 @@ public sealed class MtpServerClientTests
     {
         using FakeMtpServer server = new()
         {
-            RunResponse = new RunResponseArgs([new Artifact(
+            RunResponse = new RunResponseArgs([
+                new Artifact(
                 Uri: "file:///c:/artifacts/report.trx",
                 Producer: "TRX",
                 Type: "trx",
                 DisplayName: "Test Report",
-                Description: "The run's TRX report.")]),
+                Description: "The run's TRX report."),
+            ]),
         };
         using MtpServerClient client = await ConnectAndInitializeAsync(server).ConfigureAwait(false);
 
@@ -1275,6 +1607,125 @@ public sealed class MtpServerClientTests
     }
 
     [TestMethod]
+    [DataRow("response", false)]
+    [DataRow("response", true)]
+    [DataRow("cancellation", false)]
+    [DataRow("disconnect", false)]
+    [DataRow("disposal", false)]
+    public async Task RunTestsAsync_NullIdErrors_PreservePendingRequestLifecycle(string completion, bool failingLogger)
+    {
+        using FakeMtpServer server = new() { WithholdRunResponse = true };
+        ConcurrentQueue<string> diagnostics = new();
+        using MtpServerClient client = server.ConnectClient(new MtpServerClientOptions
+        {
+            Logger = new DelegateMtpClientLogger((level, message) =>
+            {
+                if (level == MtpClientLogLevel.Debug && message.StartsWith("Received an uncorrelated JSON-RPC error", StringComparison.Ordinal))
+                {
+                    diagnostics.Enqueue(message);
+                    if (failingLogger)
+                    {
+                        throw new IOException("diagnostic sink failed");
+                    }
+                }
+            }),
+        });
+        _ = await WithTimeoutAsync(client.InitializeAsync(TestContext.CancellationToken)).ConfigureAwait(false);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+        Task<MtpRunResult> run = client.RunTestsAsync(cancellation.Token);
+
+        try
+        {
+            RequestMessage request = await server.WaitForRequestAsync(JsonRpcMethods.TestingRunTests, DefaultTimeout).ConfigureAwait(false);
+            Task<MtpLogEventArgs> barrier = WaitForEventAsync<MtpLogEventArgs>(handler => client.LogReceived += handler);
+            server.SendRawFrame("""{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"JSON parse error"}}""");
+            server.SendRawFrame("""{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"JSON parse error"}}""");
+            await server.SendLogAsync("null-error barrier").ConfigureAwait(false);
+            Assert.AreEqual("null-error barrier", (await WithTimeoutAsync(barrier).ConfigureAwait(false)).Message);
+
+            Assert.IsFalse(run.IsCompleted, "An uncorrelated error must not complete or fail the pending request.");
+            Assert.AreSequenceEqual(
+                Enumerable.Repeat("Received an uncorrelated JSON-RPC error (code -32700): JSON parse error", 2),
+                diagnostics);
+            switch (completion)
+            {
+                case "response":
+                    await server.SendRunResponseAsync(request, useStringId: false).ConfigureAwait(false);
+                    Assert.IsEmpty((await WithTimeoutAsync(run).ConfigureAwait(false)).Artifacts);
+                    break;
+                case "cancellation":
+#pragma warning disable VSTHRD103 // CancelAsync is unavailable on the net462 formatter path.
+                    cancellation.Cancel();
+#pragma warning restore VSTHRD103
+                    await AssertThrowsAsync<OperationCanceledException>(() => run).ConfigureAwait(false);
+                    await server.WaitForNotificationAsync(JsonRpcMethods.CancelRequest, DefaultTimeout).ConfigureAwait(false);
+                    break;
+                case "disconnect":
+                    server.CloseConnection();
+                    await AssertThrowsAsync<MtpServerConnectionClosedException>(() => run).ConfigureAwait(false);
+                    break;
+                case "disposal":
+                    client.Dispose();
+                    await AssertThrowsAsync<ObjectDisposedException>(() => run).ConfigureAwait(false);
+                    break;
+            }
+        }
+        finally
+        {
+            client.Dispose();
+            _ = await WithTimeoutAsync(Task.WhenAny(run)).ConfigureAwait(false);
+        }
+    }
+
+    [TestMethod]
+    public async Task JsonRpcConnection_NullIdError_DoesNotCompleteRequestZero()
+    {
+        TaskCompletionSource<RpcMessage?> error = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<RpcMessage?> response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<RpcMessage?> end = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> barrier = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int reads = 0;
+        using ControlledMessageHandler handler = new()
+        {
+            ReadAsyncCallback = _ => Interlocked.Increment(ref reads) switch
+            {
+                1 => error.Task,
+                2 => Task.FromResult<RpcMessage?>(new NotificationMessage("barrier", null)),
+                3 => response.Task,
+                _ => end.Task,
+            },
+        };
+        using MtpJsonRpcConnection connection = new(handler);
+        typeof(MtpJsonRpcConnection).GetField("_nextRequestId", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(connection, -1);
+        connection.NotificationReceived += _ => barrier.TrySetResult(true);
+        connection.Start();
+        Task<ResponseMessage> request = connection.SendRequestAsync("request-zero", null, TestContext.CancellationToken);
+
+        try
+        {
+            await WithTimeoutAsync(handler.WriteStarted).ConfigureAwait(false);
+            error.SetResult(new ErrorMessage(null, ErrorCodes.ParseError, "JSON parse error", null));
+            await WithTimeoutAsync(barrier.Task).ConfigureAwait(false);
+            Assert.IsFalse(request.IsCompleted);
+            Assert.AreEqual(1, GetPendingRequestCount(connection));
+
+            ResponseMessage expected = new(0, "correlated-result");
+            response.SetResult(expected);
+            Assert.AreSame(expected, await WithTimeoutAsync(request).ConfigureAwait(false));
+            Assert.AreEqual(0, GetPendingRequestCount(connection));
+        }
+        finally
+        {
+            error.TrySetResult(null);
+            response.TrySetResult(null);
+            end.TrySetResult(null);
+            connection.Dispose();
+            await WithTimeoutAsync(GetReadLoop(connection)).ConfigureAwait(false);
+            _ = await WithTimeoutAsync(Task.WhenAny(request)).ConfigureAwait(false);
+        }
+    }
+
+    [TestMethod]
     public async Task RunTestsAsync_DisposedWhilePending_ThrowsObjectDisposedException()
     {
         using FakeMtpServer server = new() { WithholdRunResponse = true };
@@ -1485,8 +1936,7 @@ public sealed class MtpServerClientTests
             out QueueingSynchronizationContext context);
 
         handlerCompletion.TrySetResult(new Dictionary<string, object?> { ["success"] = true });
-        bool completedWithoutPumping = await CompletesQuicklyAsync(invocation).ConfigureAwait(false);
-        DrainContextUntilCompleted(context, invocation);
+        bool completedWithoutPumping = await CompletesWithoutPumpingAsync(invocation, context).ConfigureAwait(false);
         _ = await invocation.ConfigureAwait(false);
 
         Assert.IsTrue(completedWithoutPumping, "Awaiting the public server-request handler must not capture the calling synchronization context.");
@@ -1708,8 +2158,7 @@ public sealed class MtpServerClientTests
         writeCompletion.TrySetResult(true);
         readCompletion.TrySetResult(new ResponseMessage(1, new Dictionary<string, object?>()));
 
-        bool completedWithoutPumping = await CompletesQuicklyAsync(request).ConfigureAwait(false);
-        DrainContextUntilCompleted(context, request);
+        bool completedWithoutPumping = await CompletesWithoutPumpingAsync(request, context).ConfigureAwait(false);
         _ = await request.ConfigureAwait(false);
 
         Assert.IsTrue(completedWithoutPumping, "Request continuations must not be posted to the caller's synchronization context.");
@@ -1736,8 +2185,7 @@ public sealed class MtpServerClientTests
             out QueueingSynchronizationContext context);
         firstWriteCompletion.TrySetResult(true);
 
-        bool completedWithoutPumping = await CompletesQuicklyAsync(second).ConfigureAwait(false);
-        DrainContextUntilCompleted(context, second);
+        bool completedWithoutPumping = await CompletesWithoutPumpingAsync(second, context).ConfigureAwait(false);
         await Task.WhenAll(first, second).ConfigureAwait(false);
 
         Assert.IsTrue(completedWithoutPumping, "Waiting for the write lock must not post to the caller's synchronization context.");
@@ -1764,7 +2212,7 @@ public sealed class MtpServerClientTests
 
         readCompletion.TrySetResult(new NotificationMessage("notification", null));
 
-        bool completedWithoutPumping = await CompletesQuicklyAsync(notificationReceived.Task).ConfigureAwait(false);
+        bool completedWithoutPumping = await CompletesWithoutPumpingAsync(notificationReceived.Task, context).ConfigureAwait(false);
         DrainContextUntilCompleted(context, readLoop);
         await WithTimeoutAsync(readLoop).ConfigureAwait(false);
         Assert.IsTrue(completedWithoutPumping, "The read loop must not post message dispatch to a handler-provided synchronization context.");
@@ -1791,8 +2239,7 @@ public sealed class MtpServerClientTests
             out QueueingSynchronizationContext context);
 
         handlerCompletion.TrySetResult(new Dictionary<string, object?> { ["success"] = true });
-        bool completedWithoutPumping = await CompletesQuicklyAsync(request).ConfigureAwait(false);
-        DrainContextUntilCompleted(context, request);
+        bool completedWithoutPumping = await CompletesWithoutPumpingAsync(request, context).ConfigureAwait(false);
         await request.ConfigureAwait(false);
 
         Assert.IsTrue(completedWithoutPumping, "Awaiting the server-request handler must not capture the calling synchronization context.");
@@ -1820,8 +2267,7 @@ public sealed class MtpServerClientTests
         await WithTimeoutAsync(handler.WriteStarted).ConfigureAwait(false);
 
         writeCompletion.TrySetResult(true);
-        bool completedWithoutPumping = await CompletesQuicklyAsync(request).ConfigureAwait(false);
-        DrainContextUntilCompleted(context, request);
+        bool completedWithoutPumping = await CompletesWithoutPumpingAsync(request, context).ConfigureAwait(false);
         await request.ConfigureAwait(false);
 
         Assert.IsTrue(completedWithoutPumping, "Awaiting the server response write must not capture the calling synchronization context.");
@@ -1842,8 +2288,7 @@ public sealed class MtpServerClientTests
         await WithTimeoutAsync(handler.WriteStarted).ConfigureAwait(false);
 
         cancelWriteCompletion.TrySetResult(true);
-        bool completedWithoutPumping = await CompletesQuicklyAsync(cancel).ConfigureAwait(false);
-        DrainContextUntilCompleted(context, cancel);
+        bool completedWithoutPumping = await CompletesWithoutPumpingAsync(cancel, context).ConfigureAwait(false);
         await cancel.ConfigureAwait(false);
 
         Assert.IsTrue(completedWithoutPumping, "Awaiting the cancel notification write must not capture the calling synchronization context.");
@@ -2127,17 +2572,17 @@ public sealed class MtpServerClientTests
         return tcs.Task;
     }
 
-    private static async Task<T> WithTimeoutAsync<T>(Task<T> task)
+    private static async Task<T> WithTimeoutAsync<T>(Task<T> task, TimeSpan? timeout = null)
     {
-        Task completed = await Task.WhenAny(task, Task.Delay(DefaultTimeout)).ConfigureAwait(false);
+        Task completed = await Task.WhenAny(task, Task.Delay(timeout ?? DefaultTimeout)).ConfigureAwait(false);
         return completed != task
             ? throw new TimeoutException("Timed out waiting for the operation to complete.")
             : await task.ConfigureAwait(false);
     }
 
-    private static async Task WithTimeoutAsync(Task task)
+    private static async Task WithTimeoutAsync(Task task, TimeSpan? timeout = null)
     {
-        Task completed = await Task.WhenAny(task, Task.Delay(DefaultTimeout)).ConfigureAwait(false);
+        Task completed = await Task.WhenAny(task, Task.Delay(timeout ?? DefaultTimeout)).ConfigureAwait(false);
         if (completed != task)
         {
             throw new TimeoutException("Timed out waiting for the operation to complete.");
@@ -2162,11 +2607,10 @@ public sealed class MtpServerClientTests
         throw new InvalidOperationException("Unreachable.");
     }
 
-    private static async Task<T> AssertCompletesWithoutPumpingAsync<T>(Func<Task<T>> action)
+    private static async Task<T> AssertCompletesWithoutPumpingAsync<T>(Func<Task<T>> action, TimeSpan? timeout = null)
     {
         Task<T> task = InvokeWithSynchronizationContext(action, out QueueingSynchronizationContext context);
-        bool completedWithoutPumping = await CompletesQuicklyAsync(task).ConfigureAwait(false);
-        DrainContextUntilCompleted(context, task);
+        bool completedWithoutPumping = await CompletesWithoutPumpingAsync(task, context, timeout).ConfigureAwait(false);
         T result = await task.ConfigureAwait(false);
 
         Assert.IsTrue(
@@ -2178,8 +2622,7 @@ public sealed class MtpServerClientTests
     private static async Task AssertCompletesWithoutPumpingAsync(Func<Task> action)
     {
         Task task = InvokeWithSynchronizationContext(action, out QueueingSynchronizationContext context);
-        bool completedWithoutPumping = await CompletesQuicklyAsync(task).ConfigureAwait(false);
-        DrainContextUntilCompleted(context, task);
+        bool completedWithoutPumping = await CompletesWithoutPumpingAsync(task, context).ConfigureAwait(false);
         await task.ConfigureAwait(false);
 
         Assert.IsTrue(
@@ -2221,13 +2664,26 @@ public sealed class MtpServerClientTests
         }
     }
 
-    private static async Task<bool> CompletesQuicklyAsync(Task task)
-        => await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(1))).ConfigureAwait(false) == task;
-
-    private static void DrainContextUntilCompleted(QueueingSynchronizationContext context, Task task)
+    private static async Task<bool> CompletesWithoutPumpingAsync(Task task, QueueingSynchronizationContext context, TimeSpan? timeout = null)
     {
+        try
+        {
+            Task completed = await WithTimeoutAsync(Task.WhenAny(task, context.ContinuationPosted), timeout).ConfigureAwait(false);
+            return completed == task && context.PostCount == 0;
+        }
+        finally
+        {
+            DrainContextUntilCompleted(context, task, timeout);
+            // Join completion without rethrowing faults that the caller asserts separately.
+            _ = await WithTimeoutAsync(Task.WhenAny(task), timeout).ConfigureAwait(false);
+        }
+    }
+
+    private static void DrainContextUntilCompleted(QueueingSynchronizationContext context, Task task, TimeSpan? timeout = null)
+    {
+        TimeSpan limit = timeout ?? DefaultTimeout;
         var stopwatch = Stopwatch.StartNew();
-        while (!task.IsCompleted && stopwatch.Elapsed < DefaultTimeout)
+        while (!task.IsCompleted && stopwatch.Elapsed < limit)
         {
             if (!context.TryRunOne())
             {
@@ -2293,9 +2749,12 @@ public sealed class MtpServerClientTests
 #else
         private readonly object _lock = new();
 #endif
+        private readonly TaskCompletionSource<bool> _continuationPosted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _postCount;
 
         public int PostCount => Volatile.Read(ref _postCount);
+
+        public Task ContinuationPosted => _continuationPosted.Task;
 
         public override void Post(SendOrPostCallback d, object? state)
         {
@@ -2304,6 +2763,8 @@ public sealed class MtpServerClientTests
             {
                 _callbacks.Enqueue((d, state));
             }
+
+            _continuationPosted.TrySetResult(true);
         }
 
         public bool TryRunOne()
@@ -2334,6 +2795,25 @@ public sealed class MtpServerClientTests
         }
     }
 
+    private sealed class CallbackRequestComparer(Action close) : IEqualityComparer<(int Id, bool IsString)>
+    {
+        private int _callbackCount;
+
+        public int CallbackCount => Volatile.Read(ref _callbackCount);
+
+        public bool Equals((int Id, bool IsString) left, (int Id, bool IsString) right) => left == right;
+
+        public int GetHashCode((int Id, bool IsString) value)
+        {
+            if (Interlocked.CompareExchange(ref _callbackCount, 1, 0) == 0)
+            {
+                close();
+            }
+
+            return value.GetHashCode();
+        }
+    }
+
     private sealed class ControlledMessageHandler : IMessageHandler, IDisposable
     {
         private readonly TaskCompletionSource<bool> _disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -2345,6 +2825,8 @@ public sealed class MtpServerClientTests
         public Func<CancellationToken, Task<RpcMessage?>>? ReadAsyncCallback { get; init; }
 
         public Func<RpcMessage, CancellationToken, Task>? WriteAsyncCallback { get; init; }
+
+        public Action? DisposeCallback { get; init; }
 
         public Task Disposed => _disposed.Task;
 
@@ -2378,6 +2860,7 @@ public sealed class MtpServerClientTests
         {
             _ = Interlocked.Increment(ref _disposeCount);
             _disposed.TrySetResult(true);
+            DisposeCallback?.Invoke();
         }
     }
 }

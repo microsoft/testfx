@@ -8,7 +8,9 @@ using System.Data.Common;
 
 using AwesomeAssertions;
 
+using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices;
+using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Deployment;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Interface;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Resources;
 
@@ -156,24 +158,27 @@ public class TestContextImplementationTests : TestContainer
     {
         _testContextImplementation = CreateTestContextImplementation();
 
-        _testContextImplementation.AddResultFile("C:\\temp.txt");
+        string file = Path.GetFullPath("temp.txt");
+        _testContextImplementation.AddResultFile(file);
 
         IList<string>? resultsFiles = _testContextImplementation.GetResultFiles();
 
-        resultsFiles.Should().Contain("C:\\temp.txt");
+        resultsFiles.Should().Contain(file);
     }
 
     public void AddResultFileShouldAddMultipleFilesToResultsFiles()
     {
         _testContextImplementation = CreateTestContextImplementation();
 
-        _testContextImplementation.AddResultFile("C:\\files\\file1.txt");
-        _testContextImplementation.AddResultFile("C:\\files\\files2.html");
+        string first = Path.GetFullPath(Path.Combine("files", "file1.txt"));
+        string second = Path.GetFullPath(Path.Combine("files", "files2.html"));
+        _testContextImplementation.AddResultFile(first);
+        _testContextImplementation.AddResultFile(second);
 
         IList<string>? resultsFiles = _testContextImplementation.GetResultFiles();
 
-        resultsFiles.Should().Contain("C:\\files\\file1.txt");
-        resultsFiles.Should().Contain("C:\\files\\files2.html");
+        resultsFiles.Should().Contain(first);
+        resultsFiles.Should().Contain(second);
     }
 
     public void WriteShouldWriteToStringWriter()
@@ -333,14 +338,16 @@ public class TestContextImplementationTests : TestContainer
     {
         _testContextImplementation = CreateTestContextImplementation();
 
-        _testContextImplementation.AddResultFile("C:\\files\\myfile.txt");
-        _testContextImplementation.AddResultFile("C:\\files\\myfile2.txt");
+        string first = Path.GetFullPath(Path.Combine("files", "myfile.txt"));
+        string second = Path.GetFullPath(Path.Combine("files", "myfile2.txt"));
+        _testContextImplementation.AddResultFile(first);
+        _testContextImplementation.AddResultFile(second);
 
         IList<string>? resultFiles = _testContextImplementation.GetResultFiles();
 
         resultFiles!.Count.Should().BeGreaterThan(0, "GetResultFiles returned added elements");
-        resultFiles.Should().Contain("C:\\files\\myfile.txt");
-        resultFiles.Should().Contain("C:\\files\\myfile2.txt");
+        resultFiles.Should().Contain(first);
+        resultFiles.Should().Contain(second);
     }
 #endif
 
@@ -776,6 +783,38 @@ public class TestContextImplementationTests : TestContainer
         _testContextImplementation.SetOutcome(UnitTestOutcome.Passed);
         _testContextImplementation.Dispose();
     }
+
+#if !NETFRAMEWORK
+    public void TestTempDirectoryShouldUseResultsDirectoryWhenDeploymentDirectoryIsUnavailable()
+    {
+        TestDeployment.Reset();
+        MSTestSettingsProvider.Reset();
+        using TempDirectoryScope resultsDirectory = new();
+
+        try
+        {
+            UnitTestElement testCase = new(new TestMethod("M", "C", typeof(TestContextImplementationTests).Assembly.Location, displayName: null));
+            new TestDeployment().Deploy(
+                [testCase],
+                new DeploymentContext(resultsDirectory.Path, null),
+                new Mock<IAdapterMessageLogger>().Object).Should().BeFalse();
+
+            TestDeployment.DeploymentDirectoriesCreatedWithoutDeploymentItems.Should().BeTrue();
+
+            _properties[TestContext.TestResultsDirectoryLabel] = resultsDirectory.Path;
+            _testContextImplementation = CreateTestContextImplementation();
+            string? tempDirectory = _testContextImplementation.TestTempDirectory;
+
+            Path.GetDirectoryName(tempDirectory).Should().Be(resultsDirectory.Path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        }
+        finally
+        {
+            _testContextImplementation?.Dispose();
+            TestDeployment.Reset();
+            MSTestSettingsProvider.Reset();
+        }
+    }
+#endif
 
     public void TestTempDirectoryShouldSanitizeAndBoundLongNameWithInvalidCharacters()
     {

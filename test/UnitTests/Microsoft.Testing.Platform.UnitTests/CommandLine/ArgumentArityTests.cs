@@ -15,12 +15,12 @@ public sealed class ArgumentArityTests
 {
     private readonly ICommandLineOptionsProvider[] _systemCommandLineOptionsProviders =
     [
-        new PlatformCommandLineProvider()
+        new PlatformCommandLineProvider(),
     ];
 
     private readonly ICommandLineOptionsProvider[] _extensionCommandLineOptionsProviders =
     [
-        new ExtensionCommandLineProviderMockOptionsWithDifferentArity()
+        new ExtensionCommandLineProviderMockOptionsWithDifferentArity(),
     ];
 
     [TestMethod]
@@ -204,7 +204,7 @@ public sealed class ArgumentArityTests
                 new("zeroOrOneArgumentsOption", "Show command line zeroOrOneArgumentsOption.", ArgumentArity.ZeroOrOne, false),
                 new("zeroOrMoreArgumentsOption", "Show command line zeroOrMoreArgumentsOption.", ArgumentArity.ZeroOrMore, false),
                 new("exactlyOneArgumentsOption", "Show command line exactlyOneArgumentsOption.", ArgumentArity.ExactlyOne, false),
-                new("oneOrMoreArgumentsOption", "Show command line oneOrMoreArgumentsOption.", ArgumentArity.OneOrMore, false)
+                new("oneOrMoreArgumentsOption", "Show command line oneOrMoreArgumentsOption.", ArgumentArity.OneOrMore, false),
             ];
 
         public Task<ValidationResult> ValidateCommandLineOptionsAsync(ICommandLineOptions commandLineOptions) => ValidationResult.ValidTask;
@@ -230,9 +230,9 @@ public sealed class ArgumentArityTests
             [new(3, 5)] = "different minimum",
             [new(2, 6)] = "different maximum",
         };
-        Assert.AreEqual("bounded", values[new(2, 5)]);
-        Assert.AreEqual("different minimum", values[new(3, 5)]);
-        Assert.AreEqual("different maximum", values[new(2, 6)]);
+        Assert.ContainsEntry(new ArgumentArity(2, 5), "bounded", values);
+        Assert.ContainsEntry(new ArgumentArity(3, 5), "different minimum", values);
+        Assert.ContainsEntry(new ArgumentArity(2, 6), "different maximum", values);
         Assert.HasCount(3, values);
     }
 }

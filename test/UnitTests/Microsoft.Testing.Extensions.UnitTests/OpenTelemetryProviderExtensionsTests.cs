@@ -37,7 +37,9 @@ namespace Microsoft.Testing.Extensions.UnitTests;
 /// <see cref="ResourceLockAttribute"/> on <see cref="WellKnownResources.EnvironmentVariables"/> (the same pattern
 /// used by <c>AzureFoundryChatClientProviderTests</c> and <c>TestingPlatformResourceDetectorTests</c> in this
 /// project): they still serialize against every other test in the assembly that mutates environment variables, but
-/// can run in parallel with tests that never touch environment variables at all. The two raw-listener methods carry
+/// can run in parallel with tests that never touch environment variables at all. SDK-building checks that require
+/// enabled providers arrange <c>OTEL_SDK_DISABLED=false</c> inside that scope so inherited configuration or another
+/// test cannot replace either provider with a no-op provider. The raw-listener methods carry
 /// a method-level write <see cref="ResourceLockAttribute"/> on
 /// <see cref="OpenTelemetryPlatformService.ActivitySourceName"/> instead:
 /// <see cref="ActivitySource.AddActivityListener(ActivityListener)"/> registers an unfiltered listener against the
@@ -64,6 +66,7 @@ public sealed class OpenTelemetryProviderExtensionsTests
         "TF_BUILD", "BUILD_DEFINITIONNAME", "BUILD_BUILDID", "SYSTEM_JOBID", "BUILD_SOURCEBRANCHNAME", "BUILD_SOURCEVERSION", "BUILD_REPOSITORY_URI",
         "GITLAB_CI", "CI_PIPELINE_NAME", "CI_PIPELINE_ID", "CI_JOB_ID", "CI_COMMIT_REF_NAME", "CI_COMMIT_SHA", "CI_REPOSITORY_URL",
         "JENKINS_URL", "JOB_NAME", "BUILD_NUMBER", "GIT_BRANCH", "GIT_COMMIT", "GIT_URL",
+        "TRACEPARENT", "TRACESTATE", "TESTINGPLATFORM_TRACEPARENT", "TESTINGPLATFORM_TRACESTATE",
     ];
 
     [TestMethod]
@@ -251,59 +254,73 @@ public sealed class OpenTelemetryProviderExtensionsTests
 
     [TestMethod]
     [DoNotParallelize]
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
     public void AddTestingPlatformInstrumentation_ConfiguresDurationHistogramBoundaries()
-    {
-        CapturingMetricExporter exporter = new();
-        using BaseExportingMetricReader reader = new(exporter);
-
-        using (var provider = new OpenTelemetryProvider(
-            withMetrics: metrics => metrics
-                .AddTestingPlatformInstrumentation()
-                .AddReader(reader)))
-        using (var service = new OpenTelemetryPlatformService())
-        {
-            service.CreateHistogram<double>(TestingPlatformSemanticConventions.Metrics.TestCaseDuration).Record(0.25);
-            service.CreateHistogram<double>(TestingPlatformSemanticConventions.Metrics.TestRunDuration).Record(60);
-        }
-
-        AssertHistogramBounds(
-            exporter,
-            TestingPlatformSemanticConventions.Metrics.TestCaseDuration,
-            [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300]);
-        AssertHistogramBounds(
-            exporter,
-            TestingPlatformSemanticConventions.Metrics.TestRunDuration,
-            [1, 5, 10, 30, 60, 120, 300, 600, 1800, 3600]);
-    }
-
-    [TestMethod]
-    public void OpenTelemetryProvider_InvokesConfigurationDelegatesAndDisposesBothProviders()
-    {
-        CapturingActivityExporter activityExporter = new([], namePrefix: string.Empty);
-        CapturingMetricExporter metricExporter = new();
-        bool tracingConfigured = false;
-        bool metricsConfigured = false;
-        using SimpleActivityExportProcessor activityProcessor = new(activityExporter);
-        using BaseExportingMetricReader metricReader = new(metricExporter);
-        var provider = new OpenTelemetryProvider(
-            tracing =>
+        => WithEnvironment(
+            new()
             {
-                tracingConfigured = true;
-                tracing.AddProcessor(activityProcessor);
+                ["OTEL_SDK_DISABLED"] = "false",
             },
-            metrics =>
+            () =>
             {
-                metricsConfigured = true;
-                metrics.AddReader(metricReader);
+                CapturingMetricExporter exporter = new();
+                using BaseExportingMetricReader reader = new(exporter);
+
+                using (var provider = new OpenTelemetryProvider(
+                    withMetrics: metrics => metrics
+                        .AddTestingPlatformInstrumentation()
+                        .AddReader(reader)))
+                using (var service = new OpenTelemetryPlatformService())
+                {
+                    service.CreateHistogram<double>(TestingPlatformSemanticConventions.Metrics.TestCaseDuration).Record(0.25);
+                    service.CreateHistogram<double>(TestingPlatformSemanticConventions.Metrics.TestRunDuration).Record(60);
+                }
+
+                AssertHistogramBounds(
+                    exporter,
+                    TestingPlatformSemanticConventions.Metrics.TestCaseDuration,
+                    [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300]);
+                AssertHistogramBounds(
+                    exporter,
+                    TestingPlatformSemanticConventions.Metrics.TestRunDuration,
+                    [1, 5, 10, 30, 60, 120, 300, 600, 1800, 3600]);
             });
 
-        provider.Dispose();
+    [TestMethod]
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
+    public void OpenTelemetryProvider_InvokesConfigurationDelegatesAndDisposesBothProviders()
+        => WithEnvironment(
+            new()
+            {
+                ["OTEL_SDK_DISABLED"] = "false",
+            },
+            () =>
+            {
+                CapturingActivityExporter activityExporter = new([], namePrefix: string.Empty);
+                CapturingMetricExporter metricExporter = new();
+                bool tracingConfigured = false;
+                bool metricsConfigured = false;
+                using SimpleActivityExportProcessor activityProcessor = new(activityExporter);
+                using BaseExportingMetricReader metricReader = new(metricExporter);
+                var provider = new OpenTelemetryProvider(
+                    tracing =>
+                    {
+                        tracingConfigured = true;
+                        tracing.AddProcessor(activityProcessor);
+                    },
+                    metrics =>
+                    {
+                        metricsConfigured = true;
+                        metrics.AddReader(metricReader);
+                    });
 
-        Assert.IsTrue(tracingConfigured);
-        Assert.IsTrue(metricsConfigured);
-        Assert.AreEqual(1, activityExporter.ShutdownCount);
-        Assert.AreEqual(1, metricExporter.ShutdownCount);
-    }
+                provider.Dispose();
+
+                Assert.IsTrue(tracingConfigured);
+                Assert.IsTrue(metricsConfigured);
+                Assert.AreEqual(1, activityExporter.ShutdownCount);
+                Assert.AreEqual(1, metricExporter.ShutdownCount);
+            });
 
     [TestMethod]
     [ResourceLock(WellKnownResources.EnvironmentVariables)]
@@ -387,6 +404,21 @@ public sealed class OpenTelemetryProviderExtensionsTests
                 Assert.AreEqual(activityName, activities[0].OperationName);
                 Assert.IsTrue(metricExporter.Contains(TestingPlatformSemanticConventions.Metrics.TestCaseDuration));
             });
+
+    [TestMethod]
+    [DataRow("1", true)]
+    [DataRow("0", false)]
+    [DataRow("true", false)]
+    [DataRow(" 1", false)]
+    public void IsProcessMetricsEnabled_UsesExactOneValue(string? value, bool expected)
+        => Assert.AreEqual(
+            expected,
+            OpenTelemetryProviderExtensions.IsProcessMetricsEnabled(
+                Env(new() { [OpenTelemetryEnvironmentVariables.ProcessMetrics] = value })));
+
+    [TestMethod]
+    public void IsProcessMetricsEnabled_WhenUnset_ReturnsFalse()
+        => Assert.IsFalse(OpenTelemetryProviderExtensions.IsProcessMetricsEnabled(Env([])));
 
     [TestMethod]
     [DoNotParallelize]
@@ -581,6 +613,80 @@ public sealed class OpenTelemetryProviderExtensionsTests
     }
 
     [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
+    [ResourceLock(OpenTelemetryPlatformService.ActivitySourceName)]
+    public async Task BuilderActivity_PrefersAmbientActivityOverEnvironmentTraceContext(bool hasAmbientActivity)
+    {
+        const string EnvironmentTraceId = "0af7651916cd43dd8448eb211c80319c";
+        const string EnvironmentSpanId = "b7ad6b7169203331";
+
+        await WithEnvironmentAsync(
+            new()
+            {
+                ["TRACEPARENT"] = $"00-{EnvironmentTraceId}-{EnvironmentSpanId}-01",
+                ["TRACESTATE"] = "vendor=environment",
+            },
+            async () =>
+            {
+                List<Activity> stoppedActivities = [];
+                using var applicationSource = new ActivitySource($"{nameof(BuilderActivity_PrefersAmbientActivityOverEnvironmentTraceContext)}-{Guid.NewGuid():N}");
+                using var listener = new ActivityListener
+                {
+                    ShouldListenTo = source => source.Name == OpenTelemetryPlatformService.ActivitySourceName || source == applicationSource,
+                    Sample = (ref _) => ActivitySamplingResult.AllDataAndRecorded,
+                    ActivityStopped = activity =>
+                    {
+                        lock (stoppedActivities)
+                        {
+                            stoppedActivities.Add(activity);
+                        }
+                    },
+                };
+                ActivitySource.AddActivityListener(listener);
+
+                Activity? previousActivity = Activity.Current;
+                Activity.Current = null;
+                try
+                {
+                    using Activity? applicationActivity = hasAmbientActivity ? applicationSource.StartActivity("application-test-run") : null;
+                    string expectedTraceId = applicationActivity?.TraceId.ToHexString() ?? EnvironmentTraceId;
+                    string expectedParentSpanId = applicationActivity?.SpanId.ToHexString() ?? EnvironmentSpanId;
+                    string? expectedTraceState = hasAmbientActivity ? null : "vendor=environment";
+
+                    ITestApplicationBuilder builder = await CreateBuilderAsync();
+                    builder.AddTestingPlatformDiagnostics();
+                    var application = (TestApplication)await builder.BuildAsync();
+                    var serviceProvider = (ServiceProvider)application.ServiceProvider;
+                    serviceProvider.GetRequiredService<SystemConsole>().SuppressOutput();
+                    try
+                    {
+                        Activity builderActivity;
+                        lock (stoppedActivities)
+                        {
+                            builderActivity = Assert.ContainsSingle(
+                                activity => activity.OperationName == TestingPlatformSemanticConventions.Activities.TestHostBuilder
+                                    && activity.TraceId.ToHexString() == expectedTraceId,
+                                stoppedActivities);
+                        }
+
+                        Assert.AreEqual(expectedParentSpanId, builderActivity.ParentSpanId.ToHexString());
+                        Assert.AreEqual(expectedTraceState, builderActivity.TraceStateString);
+                    }
+                    finally
+                    {
+                        Assert.AreEqual(0, await application.RunAsync());
+                    }
+                }
+                finally
+                {
+                    Activity.Current = previousActivity;
+                }
+            });
+    }
+
+    [TestMethod]
     public void ResolveEnvironmentConfiguration_WhenSdkDisabled_RegistersNothingEvenWithEndpointAndDelegates()
     {
         // OTEL_SDK_DISABLED must win over an explicit endpoint and over caller-supplied delegates.
@@ -723,62 +829,70 @@ public sealed class OpenTelemetryProviderExtensionsTests
 
     [TestMethod]
     [DoNotParallelize]
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
     public void EndToEnd_InstrumentationAndResource_ExportSpanWithSemanticConventionTagsAndResource()
-    {
-        string namePrefix = $"e2e-{Guid.NewGuid():N}-";
-        List<Activity> exported = [];
-        CapturingActivityExporter exporter = new(exported, namePrefix);
-
-        // The built TracerProvider (disposed by the using below) takes ownership of the processor added through
-        // AddProcessor and disposes it — and the exporter it wraps — on Dispose, so there is no undisposed local.
-        using (TracerProvider tracerProvider = Sdk.CreateTracerProviderBuilder()
-            .AddTestingPlatformInstrumentation()
-            .ConfigureResource(resource => resource.AddTestingPlatformResource())
-            .AddProcessor(new SimpleActivityExportProcessor(exporter))
-            .Build())
-        {
-            using var service = new OpenTelemetryPlatformService();
-            using var handler = new OpenTelemetryResultHandler(service);
-
-            var testNode = new TestNode
+        => WithEnvironment(
+            new()
             {
-                Uid = new TestNodeUid("MyNamespace.MyTests.MyTest"),
-                DisplayName = namePrefix + "MyTest",
-                Properties = new PropertyBag(
-                    new TestMethodIdentifierProperty(
-                        assemblyFullName: "MyAssembly",
-                        @namespace: "MyNamespace",
-                        typeName: "MyTests",
-                        methodName: "MyTest",
-                        methodArity: 0,
-                        parameterTypeFullNames: [],
-                        returnTypeFullName: "System.Void"),
-                    new TestFileLocationProperty("/repo/src/MyTests.cs", new LinePositionSpan(new LinePosition(10, 0), new LinePosition(12, 0))),
-                    new StandardOutputProperty("hello from the test")),
-            };
+                ["OTEL_SDK_DISABLED"] = "false",
+            },
+            () =>
+            {
+                string namePrefix = $"e2e-{Guid.NewGuid():N}-";
+                List<Activity> exported = [];
+                CapturingActivityExporter exporter = new(exported, namePrefix);
 
-            handler.NotifyInProgress(testNode, parentUid: null);
-            handler.NotifyPassed(testNode, PassedTestNodeStateProperty.CachedInstance);
-        }
+                // Also cover provider-construction failures; SDK processor disposal is idempotent.
+                using SimpleActivityExportProcessor activityProcessor = new(exporter);
+                using (TracerProvider tracerProvider = Sdk.CreateTracerProviderBuilder()
+                    .AddTestingPlatformInstrumentation()
+                    .ConfigureResource(resource => resource.AddTestingPlatformResource())
+                    .AddProcessor(activityProcessor)
+                    .Build())
+                {
+                    using var service = new OpenTelemetryPlatformService();
+                    using var handler = new OpenTelemetryResultHandler(service);
 
-        Activity activity = exported.Single();
-        Assert.AreEqual(namePrefix + "MyTest", activity.GetTagItem("test.case.name"));
-        Assert.AreEqual("MyNamespace.MyTests.MyTest", activity.GetTagItem("code.function.name"));
-        Assert.AreEqual("MyTests", activity.GetTagItem("test.suite.name"));
-        Assert.AreEqual("/repo/src/MyTests.cs", activity.GetTagItem("code.file.path"));
-        Assert.AreEqual("pass", activity.GetTagItem("test.case.result.status"));
-        Assert.AreEqual("hello from the test", activity.GetTagItem("test.output.stdout"));
+                    var testNode = new TestNode
+                    {
+                        Uid = new TestNodeUid("MyNamespace.MyTests.MyTest"),
+                        DisplayName = namePrefix + "MyTest",
+                        Properties = new PropertyBag(
+                            new TestMethodIdentifierProperty(
+                                assemblyFullName: "MyAssembly",
+                                @namespace: "MyNamespace",
+                                typeName: "MyTests",
+                                methodName: "MyTest",
+                                methodArity: 0,
+                                parameterTypeFullNames: [],
+                                returnTypeFullName: "System.Void"),
+                            new TestFileLocationProperty("/repo/src/MyTests.cs", new LinePositionSpan(new LinePosition(10, 0), new LinePosition(12, 0))),
+                            new StandardOutputProperty("hello from the test")),
+                    };
 
-        Assert.IsNotNull(exporter.CapturedResource);
-        Dictionary<string, object> resourceAttributes = [];
-        foreach (KeyValuePair<string, object> attribute in exporter.CapturedResource.Attributes)
-        {
-            resourceAttributes[attribute.Key] = attribute.Value;
-        }
+                    handler.NotifyInProgress(testNode, parentUid: null);
+                    handler.NotifyPassed(testNode, PassedTestNodeStateProperty.CachedInstance);
+                }
 
-        Assert.IsTrue(resourceAttributes.ContainsKey("service.name"));
-        Assert.AreEqual(Environment.MachineName, resourceAttributes["host.name"]);
-    }
+                Assert.AreEqual(1, exporter.ShutdownCount);
+                Activity activity = exported.Single();
+                Assert.AreEqual(namePrefix + "MyTest", activity.GetTagItem("test.case.name"));
+                Assert.AreEqual("MyNamespace.MyTests.MyTest", activity.GetTagItem("code.function.name"));
+                Assert.AreEqual("MyTests", activity.GetTagItem("test.suite.name"));
+                Assert.AreEqual("/repo/src/MyTests.cs", activity.GetTagItem("code.file.path"));
+                Assert.AreEqual("pass", activity.GetTagItem("test.case.result.status"));
+                Assert.AreEqual("hello from the test", activity.GetTagItem("test.output.stdout"));
+
+                Assert.IsNotNull(exporter.CapturedResource);
+                Dictionary<string, object> resourceAttributes = [];
+                foreach (KeyValuePair<string, object> attribute in exporter.CapturedResource.Attributes)
+                {
+                    resourceAttributes[attribute.Key] = attribute.Value;
+                }
+
+                Assert.IsTrue(resourceAttributes.ContainsKey("service.name"));
+                Assert.AreEqual(Environment.MachineName, resourceAttributes["host.name"]);
+            });
 
     private static Func<string, string?> Env(Dictionary<string, string?> values)
         => name => values.TryGetValue(name, out string? value) ? value : null;

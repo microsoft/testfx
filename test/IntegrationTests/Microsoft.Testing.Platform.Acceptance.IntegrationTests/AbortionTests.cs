@@ -28,6 +28,40 @@ public class AbortionTests : AcceptanceTestBase<AbortionTests.TestAssetFixture>
         testHostResult.AssertOutputContainsSummary(failed: 0, passed: 0, skipped: 0, aborted: true);
     }
 
+    [TestMethod]
+    [OSCondition(OperatingSystems.Windows)]
+    [ResourceLock(WellKnownResources.Console)]
+    public async Task AbortWithCTRLPlusC_ReportsIdleOnceAfterTestCleanup()
+    {
+        var testHost = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, AssetName, TargetFrameworks.NetCurrent);
+        string cleanupMarker = Path.Combine(testHost.DirectoryName, $"cleanup-{Guid.NewGuid():N}.txt");
+        TestHostResult result = await testHost.ExecuteAsync(
+            "--ansi on",
+            environmentVariables: new Dictionary<string, string?>
+            {
+                ["ABORT_CLEANUP_MARKER"] = cleanupMarker,
+                ["ABORT_STATUS_CLEANUP_MARKER"] = "1",
+            },
+            cancellationToken: TestContext.CancellationToken,
+            useDefaultAnsiOption: false,
+            useDefaultProgressOption: false);
+
+        result.AssertExitCodeIs(ExitCode.TestSessionAborted);
+        Assert.AreEqual("cleanup completed", File.ReadAllText(cleanupMarker));
+        string[] records = System.Text.RegularExpressions.Regex.Matches(result.StandardOutput, """\x1b\]7501;[^\x1b]*\x1b\\""")
+            .Cast<System.Text.RegularExpressions.Match>()
+            .Select(match => match.Value)
+            .ToArray();
+        Assert.HasCount(2, System.Text.RegularExpressions.Regex.Matches(result.StandardOutput, """\x1b\]7501;"""));
+        Assert.HasCount(2, records);
+        Assert.AreEqual(
+            "\u001b]7501;state=working:app=mtp\u001b\\\u001b]7501;state=idle:app=mtp\u001b\\",
+            string.Concat(records));
+        int cleanupIndex = result.StandardOutput.IndexOf("MTP_STATUS_CLEANUP_COMPLETED", StringComparison.Ordinal);
+        Assert.IsGreaterThanOrEqualTo(0, cleanupIndex);
+        Assert.IsLessThan(result.StandardOutput.IndexOf(records[1], StringComparison.Ordinal), cleanupIndex);
+    }
+
     [DynamicData(nameof(TargetFrameworks.AllForDynamicData), typeof(TargetFrameworks))]
     [TestMethod]
     [OSCondition(ConditionMode.Exclude, OperatingSystems.Windows, IgnoreMessage = "The targeted SIGINT test uses the Unix kill API.")]
@@ -273,6 +307,10 @@ internal class DummyTestFramework : ITestFramework, IDataProducer
                 }
 
                 File.WriteAllText(cleanupMarker, "cleanup completed");
+                if (Environment.GetEnvironmentVariable("ABORT_STATUS_CLEANUP_MARKER") == "1")
+                {
+                    Console.WriteLine("MTP_STATUS_CLEANUP_COMPLETED");
+                }
             }
         }
 

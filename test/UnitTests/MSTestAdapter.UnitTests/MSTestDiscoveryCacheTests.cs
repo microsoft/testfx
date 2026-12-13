@@ -23,6 +23,105 @@ namespace Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests;
 
 public sealed class MSTestDiscoveryCacheTests : TestContainer
 {
+    public void InertTypeAndMethodMetadataAllowsCatalogHits()
+    {
+        using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(StaticWithInertMetadata));
+        using var cache = new MSTestDiscoveryCache();
+        TestNodeUid[] selection = [fixture.Uid<StaticWithInertMetadata>(nameof(StaticWithInertMetadata.Inert))];
+
+        fixture.Discover(cache, selection, out int coldTotal)
+            .Select(test => test.TestMethod.Name).Should().Equal("A", "Inert");
+        UnitTestElement hit = fixture.Discover(cache, selection, out int hitTotal).Should().ContainSingle().Which;
+
+        hit.TestMethod.Name.Should().Be(nameof(StaticWithInertMetadata.Inert));
+        hit.GetTestId().ToString().Should().Be(selection[0].Value);
+        fixture.Discover(cache, [], out int emptyTotal).Should().BeEmpty();
+        coldTotal.Should().Be(2);
+        hitTotal.Should().Be(2);
+        emptyTotal.Should().Be(2);
+        fixture.FullScans.Should().Be(1);
+    }
+
+    public void BclNamedAttributeFromAnotherAssemblyKeepsAllTypesLive()
+    {
+        using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(StaticB));
+        var attributeType = new Mock<Type>();
+        attributeType.SetupGet(type => type.FullName).Returns(typeof(DebuggerStepThroughAttribute).FullName);
+        attributeType.SetupGet(type => type.Assembly).Returns(typeof(MSTestDiscoveryCacheTests).Assembly);
+        var attribute = new Mock<CustomAttributeData>();
+        attribute.SetupGet(data => data.AttributeType).Returns(attributeType.Object);
+        fixture.AssemblyAttributes = [attribute.Object];
+        using var cache = new MSTestDiscoveryCache();
+        TestNodeUid[] selection = [fixture.Uid<StaticB>(nameof(StaticB.B))];
+
+        fixture.Discover(cache, selection, out int firstTotal)
+            .Select(test => test.TestMethod.Name).Should().Equal("A", "B");
+        fixture.Discover(cache, selection, out int secondTotal)
+            .Select(test => test.TestMethod.Name).Should().Equal("A", "B");
+        fixture.Discover(cache, [], out int emptyTotal)
+            .Select(test => test.TestMethod.Name).Should().Equal("A", "B");
+
+        firstTotal.Should().Be(2);
+        secondTotal.Should().Be(2);
+        emptyTotal.Should().Be(2);
+        fixture.FullScans.Should().Be(3);
+    }
+
+    public void NonMtpDiscoveryDoesNotReadAnExistingCatalog()
+    {
+        using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(StaticB));
+        using var cache = new MSTestDiscoveryCache();
+        TestNodeUid[] selection = [fixture.Uid<StaticB>(nameof(StaticB.B))];
+        fixture.Discover(cache, selection, out _);
+        fixture.Discover(cache, selection, out _).Select(test => test.TestMethod.Name).Should().Equal("B");
+
+        fixture.Discover(cache, selection, out int total, isMTP: false)
+            .Select(test => test.TestMethod.Name).Should().Equal("A", "B");
+
+        total.Should().Be(2);
+        fixture.FullScans.Should().Be(2);
+        fixture.Discover(cache, selection, out int hitTotal).Select(test => test.TestMethod.Name).Should().Equal("B");
+        hitTotal.Should().Be(2);
+        fixture.FullScans.Should().Be(2);
+    }
+
+    public void NonMtpDiscoveryDoesNotPopulateANewCatalog()
+    {
+        using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(StaticB));
+        using var cache = new MSTestDiscoveryCache();
+        TestNodeUid[] selection = [fixture.Uid<StaticB>(nameof(StaticB.B))];
+
+        fixture.Discover(cache, selection, out int nonMtpTotal, isMTP: false)
+            .Select(test => test.TestMethod.Name).Should().Equal("A", "B");
+        fixture.Discover(cache, selection, out int coldTotal)
+            .Select(test => test.TestMethod.Name).Should().Equal("A", "B");
+        fixture.Discover(cache, selection, out int hitTotal)
+            .Select(test => test.TestMethod.Name).Should().Equal("B");
+
+        nonMtpTotal.Should().Be(2);
+        coldTotal.Should().Be(2);
+        hitTotal.Should().Be(2);
+        fixture.FullScans.Should().Be(2);
+    }
+
+    public void MissingSourceAssemblyFallsBackToCompleteDiscovery()
+    {
+        using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(StaticB));
+        using var cache = new MSTestDiscoveryCache();
+        TestNodeUid[] selection = [fixture.Uid<StaticB>(nameof(StaticB.B))];
+        fixture.Discover(cache, selection, out _);
+        fixture.Discover(cache, selection, out _).Select(test => test.TestMethod.Name).Should().Equal("B");
+
+        fixture.Discover(cache, selection, out int total, includeSourceAssembly: false)
+            .Select(test => test.TestMethod.Name).Should().Equal("A", "B");
+
+        total.Should().Be(2);
+        fixture.FullScans.Should().Be(2);
+        fixture.Discover(cache, selection, out int hitTotal).Select(test => test.TestMethod.Name).Should().Equal("B");
+        hitTotal.Should().Be(2);
+        fixture.FullScans.Should().Be(2);
+    }
+
     public void MetadataFailurePartitionsKeepLiveDiscoveryAndRecoveryWithoutHidingOrdinaryFailures()
     {
         foreach (Exception failure in new Exception[]
@@ -587,6 +686,19 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
     }
 
     [TestClass]
+    [System.Runtime.InteropServices.ComVisible(false)]
+    public class StaticWithInertMetadata
+    {
+        [TestMethod]
+        [DebuggerStepThrough]
+        [DebuggerHidden]
+        [DebuggerNonUserCode]
+        public void Inert()
+        {
+        }
+    }
+
+    [TestClass]
     public class LiveData
     {
         internal static int Value { get; set; } = 10;
@@ -712,9 +824,11 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
             TestNodeUid[] selection,
             out int total,
             string? settingsXml = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            bool isMTP = true,
+            bool includeSourceAssembly = true)
         {
-            UnitTestElement[] tests = DiscoverWithWarnings(cache, selection, out List<string> warnings, out total, settingsXml, cancellationToken);
+            UnitTestElement[] tests = DiscoverWithWarnings(cache, selection, out List<string> warnings, out total, settingsXml, cancellationToken, isMTP, includeSourceAssembly);
             warnings.Should().BeEmpty();
             return tests;
         }
@@ -725,13 +839,15 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
             out List<string> warnings,
             out int total,
             string? settingsXml = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            bool isMTP = true,
+            bool includeSourceAssembly = true)
         {
             MSTestDiscoveryCache.IsSupported(_assembly.Object).Should().BeTrue("these tests must exercise the cache, not its fallback");
             _assembly.Object.Location.Should().Be(Source);
-            UnitTestDiscoverer discoverer = cache.CreateDiscoverer(_sourceHandler.Object, [_assembly.Object], selection, cancellationToken);
+            UnitTestDiscoverer discoverer = cache.CreateDiscoverer(_sourceHandler.Object, includeSourceAssembly ? [_assembly.Object] : [], selection, cancellationToken);
             discoverer.GetType().Name.Should().Be("CachedDiscoverer");
-            ICollection<UnitTestElement>? tests = discoverer.GetTestElements(Source, settingsXml, isMTP: true, out warnings, out total);
+            ICollection<UnitTestElement>? tests = discoverer.GetTestElements(Source, settingsXml, isMTP, out warnings, out total);
             tests.Should().NotBeNull();
             return tests!.ToArray();
         }

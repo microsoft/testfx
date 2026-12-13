@@ -8,6 +8,8 @@ namespace Microsoft.Testing.Extensions.UnitTests;
 [TestClass]
 public sealed class LocalFileTelemetryClientTests
 {
+    public TestContext TestContext { get; set; } = null!;
+
     [TestMethod]
     public void TrackEvent_WritesJsonLine_WithEventPropertiesAndMetrics()
     {
@@ -91,5 +93,80 @@ public sealed class LocalFileTelemetryClientTests
         ITelemetryClient client = factory.Create("session", "os");
 
         Assert.IsInstanceOfType<LocalFileTelemetryClient>(client);
+    }
+
+    [TestMethod]
+    [DoNotParallelize]
+    public void TrackEvent_WithRelativePath_KeepsWritingToOriginalLocationAfterCurrentDirectoryChanges()
+    {
+        string originalDirectory = Environment.CurrentDirectory;
+        string rootDirectory = Path.Combine(Path.GetTempPath(), $"mtp-telemetry-{Guid.NewGuid():N}");
+        string otherDirectory = Path.Combine(rootDirectory, "other");
+        Directory.CreateDirectory(otherDirectory);
+        try
+        {
+            Environment.CurrentDirectory = rootDirectory;
+            var client = new LocalFileTelemetryClient(Path.Combine("logs", "telemetry.jsonl"), "s", "os");
+
+            Environment.CurrentDirectory = otherDirectory;
+            client.TrackEvent("evt", [], []);
+
+            Assert.HasCount(1, File.ReadAllLines(Path.Combine(rootDirectory, "logs", "telemetry.jsonl")));
+            Assert.IsFalse(Directory.Exists(Path.Combine(otherDirectory, "logs")));
+        }
+        finally
+        {
+            Environment.CurrentDirectory = originalDirectory;
+            Directory.Delete(rootDirectory, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task TrackEvent_WhenAnotherWriterHoldsTheFile_WaitsAndAppendsTheEvent()
+    {
+        string filePath = Path.Combine(Path.GetTempPath(), $"mtp-telemetry-{Guid.NewGuid():N}.jsonl");
+        try
+        {
+            var client = new LocalFileTelemetryClient(filePath, "s", "os");
+            Task trackTask;
+            using (new FileStream(filePath, FileMode.Append, FileAccess.Write, FileShare.Read))
+            {
+                trackTask = Task.Run(() => client.TrackEvent("evt", [], []), TestContext.CancellationToken);
+                await Task.Delay(100, TestContext.CancellationToken);
+                Assert.IsFalse(trackTask.IsCompleted);
+            }
+
+            await trackTask;
+
+            string[] lines = File.ReadAllLines(filePath);
+            Assert.HasCount(1, lines);
+            Assert.Contains("\"eventName\":\"evt\"", lines[0]);
+        }
+        finally
+        {
+            File.Delete(filePath);
+        }
+    }
+
+    [TestMethod]
+    [DoNotParallelize]
+    [DataRow("true")]
+    [DataRow(null)]
+    public void AppInsightTelemetryClient_Construction_PreservesOtelSdkDisabled(string? value)
+    {
+        string? original = Environment.GetEnvironmentVariable(AppInsightTelemetryClient.OtelSdkDisabledEnvVar);
+        try
+        {
+            Environment.SetEnvironmentVariable(AppInsightTelemetryClient.OtelSdkDisabledEnvVar, value);
+
+            using (new AppInsightTelemetryClient("session", "os"))
+            {
+                Assert.AreEqual(value, Environment.GetEnvironmentVariable(AppInsightTelemetryClient.OtelSdkDisabledEnvVar));
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(AppInsightTelemetryClient.OtelSdkDisabledEnvVar, original);
+        }
     }
 }

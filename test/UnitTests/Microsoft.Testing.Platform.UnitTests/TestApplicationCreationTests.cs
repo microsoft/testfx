@@ -36,9 +36,12 @@ namespace Microsoft.Testing.Platform.UnitTests;
 public sealed class TestApplicationCreationTests
 {
     [TestMethod]
-    [DataRow("builder-diagnostics-preferred", "preferred")]
-    [DataRow("builder-diagnostics-legacy", "legacy")]
-    public async Task CreateBuilder_DiagnosticsHonorsLayeredOverridesAndLegacyCompatibility(string mode, string expectedPrefix)
+    [DataRow("builder-diagnostics-supported", "preferred", "synchronous")]
+    [DataRow("builder-diagnostics-removed-prefix", "cli", "asynchronous")]
+    [DataRow("builder-diagnostics-removed-sync", "cli", "asynchronous")]
+    [DataRow("builder-diagnostics-cli-sync", "cli", "synchronous")]
+    [DataRow("builder-diagnostics-supported-async", "preferred", "asynchronous")]
+    public async Task CreateBuilder_DiagnosticsIgnoresRemovedAliasesAndHonorsSupportedEnvironmentAndCli(string mode, string expectedPrefix, string expectedLoggingMode)
     {
         SystemWrappersTests.ChildResult child = await SystemWrappersTests.RunChildAsync(mode);
         Assert.AreEqual(0, child.ExitCode, child.Error);
@@ -47,14 +50,13 @@ public sealed class TestApplicationCreationTests
         Assert.StartsWith(
             "log-name:" + expectedPrefix + "_",
             Assert.ContainsSingle(records.Where(record => record.StartsWith("log-name:", StringComparison.Ordinal))));
-        Assert.Contains("log:Logging mode: synchronous", records);
+        Assert.Contains("log:Logging mode: " + expectedLoggingMode, records);
         Assert.Contains("log:Logging level: Debug", records);
         Assert.Contains("log:TESTINGPLATFORM_TESTHOSTCONTROLLER_CORRELATIONID_17 'correlation-value'", records);
         Assert.Contains("log:TESTINGPLATFORM_TESTHOSTCONTROLLER_PARENTPID_17 'parent-value'", records);
         Assert.Contains("log:TESTINGPLATFORM_TESTHOSTCONTROLLER_TESTHOSTPROCESSSTARTTIME_17 'start-value'", records);
         Assert.Contains("log-released:True", records);
-        Assert.Contains("TESTINGPLATFORM_DIAGNOSTIC_OUTPUT_FILEPREFIX", child.Output);
-        Assert.Contains("TESTINGPLATFORM_DIAGNOSTIC_FILELOGGER_SYNCHRONOUSWRITE", child.Output);
+        Assert.DoesNotContain("is deprecated and will be removed in a future major version", child.Output);
     }
 
     [TestMethod]
@@ -64,12 +66,15 @@ public sealed class TestApplicationCreationTests
         Assert.AreEqual(0, child.ExitCode, child.Error);
         string[] records = ReadRecords(child.Output);
         Assert.Contains("failure-type:System.InvalidOperationException", records);
-        Assert.Contains(
-            "invalid.testingplatformextensions.json",
-            Assert.ContainsSingle(records.Where(record => record.StartsWith("failure-message:", StringComparison.Ordinal))));
+        string failureMessage = Assert.ContainsSingle(records.Where(record => record.StartsWith("failure-message:", StringComparison.Ordinal)));
+        Assert.Contains("'extensions' property must be a JSON array.", failureMessage);
+        string logRecord = Assert.ContainsSingle(records.Where(record => record.StartsWith("log:Reading extension manifest '", StringComparison.Ordinal)));
         Assert.EndsWith(
             "invalid.testingplatformextensions.json'.",
-            Assert.ContainsSingle(records.Where(record => record.StartsWith("log:Reading extension manifest '", StringComparison.Ordinal))));
+            logRecord);
+        const string logPrefix = "log:Reading extension manifest '";
+        string manifestPath = logRecord.Substring(logPrefix.Length, logRecord.Length - logPrefix.Length - 2);
+        Assert.Contains(manifestPath, failureMessage);
         Assert.Contains("log-released:True", records);
     }
 
@@ -79,9 +84,8 @@ public sealed class TestApplicationCreationTests
     [DataRow("invalid-json", 5)]
     [DataRow("tool", 43)]
     [DataRow("tool-invalid-json", 43)]
-    [DataRow("server-build", 0)]
-    [DataRow("legacy-long", 0)]
-    [DataRow("legacy-short", 0)]
+    [DataRow("server-help", 0)]
+    [DataRow("server-info", 0)]
     public async Task BuildAsync_InformationalInvalidAndToolModesPreserveExitAndLazyFramework(string mode, int expectedExit)
     {
         SystemWrappersTests.ChildResult child = await SystemWrappersTests.RunChildAsync("builder-mode-" + mode);
@@ -91,6 +95,27 @@ public sealed class TestApplicationCreationTests
         Assert.Contains("framework-created:0", records);
         Assert.Contains("capability-initialized:1", records);
         Assert.Contains(mode.StartsWith("tool", StringComparison.Ordinal) ? "tool-called:1" : "tool-called:0", records);
+    }
+
+    [TestMethod]
+    public async Task CreateBuilder_WithExplicitServerOption_PreservesJsonRpcProtocolAndLazyFramework()
+    {
+        SystemWrappersTests.ChildResult child = await SystemWrappersTests.RunChildAsync("builder-mode-server-build");
+        Assert.AreEqual(0, child.ExitCode, child.Error);
+        string[] records = ReadRecords(child.Output);
+        Assert.Contains("result:0", records);
+        Assert.Contains("server-protocol:jsonrpc", records);
+        Assert.Contains("framework-created:0", records);
+        Assert.Contains("capability-initialized:1", records);
+        Assert.Contains("tool-called:0", records);
+    }
+
+    [TestMethod]
+    public async Task BuildAsync_ProgramStatusHostKeepsServiceProviderAccessibleWithExternalCancellation()
+    {
+        SystemWrappersTests.ChildResult child = await SystemWrappersTests.RunChildAsync("builder-mode-external-cancel-service-provider");
+        Assert.AreEqual(0, child.ExitCode, child.Error);
+        Assert.Contains("service-provider:available", ReadRecords(child.Output));
     }
 
     [TestMethod]
@@ -232,12 +257,18 @@ public sealed class TestApplicationCreationTests
         Environment.SetEnvironmentVariable("TESTINGPLATFORM_DIAGNOSTIC", "1");
         Environment.SetEnvironmentVariable("TESTINGPLATFORM_DIAGNOSTIC_VERBOSITY", "debug");
         Environment.SetEnvironmentVariable("TESTINGPLATFORM_DIAGNOSTIC_OUTPUT_DIRECTORY", Path.Combine(root, "environment"));
-        Environment.SetEnvironmentVariable("TESTINGPLATFORM_DIAGNOSTIC_OUTPUT_FILEPREFIX", "legacy");
-        Environment.SetEnvironmentVariable("TESTINGPLATFORM_DIAGNOSTIC_FILELOGGER_SYNCHRONOUSWRITE", "1");
-        if (mode != "builder-diagnostics-legacy")
+        Environment.SetEnvironmentVariable("TESTINGPLATFORM_DIAGNOSTIC_OUTPUT_FILEPREFIX", mode == "builder-diagnostics-removed-sync" ? null : "legacy");
+        Environment.SetEnvironmentVariable("TESTINGPLATFORM_DIAGNOSTIC_FILELOGGER_SYNCHRONOUSWRITE", mode switch
+        {
+            "builder-diagnostics-removed-prefix" => null,
+            "builder-diagnostics-cli-sync" => "0",
+            _ => "1",
+        });
+        bool supportedOverrides = mode is "builder-diagnostics-supported" or "builder-diagnostics-supported-async" or "builder-dynamic-failure";
+        if (supportedOverrides)
         {
             Environment.SetEnvironmentVariable("TESTINGPLATFORM_DIAGNOSTIC_FILE_PREFIX", "preferred");
-            Environment.SetEnvironmentVariable("TESTINGPLATFORM_DIAGNOSTIC_SYNCHRONOUS_WRITE", "1");
+            Environment.SetEnvironmentVariable("TESTINGPLATFORM_DIAGNOSTIC_SYNCHRONOUS_WRITE", mode == "builder-diagnostics-supported-async" ? "0" : "1");
         }
 
         Environment.SetEnvironmentVariable("TESTINGPLATFORM_TESTHOSTCONTROLLER_CORRELATIONID_17", "correlation-value");
@@ -250,9 +281,14 @@ public sealed class TestApplicationCreationTests
             "--diagnostic-file-prefix", "cli", "--diagnostic-verbosity", "warning",
             "--internal-testhostcontroller-pid", "17",
         ];
-        if (mode != "builder-diagnostics-legacy")
+        if (supportedOverrides)
         {
             args.Add("--diagnostic");
+        }
+
+        if (mode is "builder-diagnostics-cli-sync" or "builder-diagnostics-supported-async")
+        {
+            args.Add("--diagnostic-synchronous-write");
         }
 
         if (mode == "builder-dynamic-failure")
@@ -300,12 +336,14 @@ public sealed class TestApplicationCreationTests
         record("log-released:" + File.Exists(moved));
     }
 
+#pragma warning disable TPEXP // Exercise progress relay and completion artifact metadata through a real controlled host.
     private static async Task RunModeChildAsync(
         string mode,
         string root,
         Action<string> record,
         string[]? extraArguments = null,
-        Action<ITestApplicationBuilder>? configureBuilder = null)
+        Action<ITestApplicationBuilder>? configureBuilder = null,
+        Action? observeCancellation = null)
     {
         string configuration = Path.Combine(root, "testconfig.json");
         bool invalidJson = mode is "invalid-json" or "tool-invalid-json";
@@ -317,39 +355,38 @@ public sealed class TestApplicationCreationTests
         }
 
         args.AddRange(["--no-banner", "--config-file", configuration, "--results-directory", Path.Combine(root, "results")]);
-        if (mode is "help" or "legacy-long" or "legacy-short")
+        if (mode is "help" or "server-help")
         {
             args.Add("--help");
         }
-        else if (mode == "info")
+        else if (mode is "info" or "server-info")
         {
             args.Add("--info");
-        }
-        else if (mode == "server-build")
-        {
-            args.AddRange(["--server", "jsonrpc", "--client-port", "1"]);
         }
         else if (mode == "long-timeout")
         {
             args.AddRange(["--timeout", "1h"]);
         }
 
+        if (mode == "external-cancel-service-provider")
+        {
+            args.AddRange(["--ansi", "on"]);
+        }
+
+        if (mode is "server-build" or "server-help" or "server-info")
+        {
+            args.AddRange(["--server", "jsonrpc", "--client-port", "1"]);
+        }
+
         args.AddRange(extraArguments ?? []);
         using CancellationTokenSource external = new();
-        TestApplicationOptions options = new() { EnableTelemetry = false, CancellationToken = mode == "external-cancel" ? external.Token : default };
+        TestApplicationOptions options = new()
+        {
+            EnableTelemetry = false,
+            CancellationToken = mode is "external-cancel" or "external-cancel-service-provider" ? external.Token : default,
+        };
         options.Configuration.ConfigurationSources.RegisterEnvironmentVariablesConfigurationSource = false;
-        ITestApplicationBuilder builder;
-        if (mode is "legacy-long" or "legacy-short")
-        {
-            args.Add(mode == "legacy-long" ? "--server" : "-server");
-#pragma warning disable CS0618, MTP0002 // Verify the retained legacy public entry point.
-            builder = await TestApplication.CreateServerModeBuilderAsync([.. args], options);
-#pragma warning restore CS0618, MTP0002
-        }
-        else
-        {
-            builder = await TestApplication.CreateBuilderAsync([.. args], options);
-        }
+        ITestApplicationBuilder builder = await TestApplication.CreateBuilderAsync([.. args], options);
 
         int initialized = 0;
         int created = 0;
@@ -359,6 +396,7 @@ public sealed class TestApplicationCreationTests
         int after = 0;
         int cleaned = 0;
         bool canceledBefore = false;
+        TestCoverageResult? coverageResult = null;
         Mock<ITestFrameworkCapabilities> capabilities = new();
         capabilities.SetupGet(c => c.Capabilities).Returns([]);
         capabilities.As<IAsyncInitializableExtension>().Setup(c => c.InitializeAsync()).Callback(() => initialized++).Returns(Task.CompletedTask);
@@ -369,21 +407,58 @@ public sealed class TestApplicationCreationTests
         framework.SetupGet(f => f.Description).Returns("Publishes one passing node");
         framework.Setup(f => f.IsEnabledAsync()).ReturnsAsync(true);
         Mock<IDataProducer> producer = framework.As<IDataProducer>();
-        producer.SetupGet(p => p.DataTypesProduced).Returns([typeof(TestNodeUpdateMessage)]);
+        producer.SetupGet(p => p.DataTypesProduced).Returns(mode == "controlled-progress-cancel"
+            ? [typeof(TestNodeUpdateMessage), typeof(TestProgressMessage)]
+            : [typeof(TestNodeUpdateMessage)]);
         framework.Setup(f => f.CreateTestSessionAsync(It.IsAny<CreateTestSessionContext>())).ReturnsAsync(new CreateTestSessionResult { IsSuccess = true });
         framework.Setup(f => f.CloseTestSessionAsync(It.IsAny<CloseTestSessionContext>())).ReturnsAsync(new CloseTestSessionResult { IsSuccess = true });
         framework.Setup(f => f.ExecuteRequestAsync(It.IsAny<ExecuteRequestContext>())).Returns<ExecuteRequestContext>(async context =>
         {
             TestExecutionRequest request = Assert.IsInstanceOfType<TestExecutionRequest>(context.Request);
+            if (mode == "controlled-progress-cancel")
+            {
+                Assert.IsNotNull(coverageResult);
+                await coverageResult.ConsumeAsync(
+                    producer.Object,
+                    new SessionFileArtifact(
+                        request.Session.SessionUid,
+                        new FileInfo(Path.Combine(root, "progress.trx")),
+                        "Progress report",
+                        "Retained on cancellation",
+                        "microsoft.testing.trx"),
+                    CancellationToken.None);
+                await context.MessageBus.PublishAsync(
+                    producer.Object,
+                    new TestProgressMessage(request.Session.SessionUid, 0, 1, isPlanSealed: true));
+                published++;
+                try
+                {
+                    await Task.Delay(Timeout.Infinite, context.CancellationToken);
+                }
+                catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
+                {
+                    record("framework-canceled:True");
+                    observeCancellation?.Invoke();
+                }
+
+                context.Complete();
+                return;
+            }
+
             await context.MessageBus.PublishAsync(producer.Object, new TestNodeUpdateMessage(
                 request.Session.SessionUid,
                 new TestNode { Uid = "one-passing-node", DisplayName = "One passing node", Properties = new(PassedTestNodeStateProperty.CachedInstance) }));
             published++;
             context.Complete();
         });
-        builder.RegisterTestFramework(_ => capabilities.Object, (_, _) =>
+        builder.RegisterTestFramework(_ => capabilities.Object, (_, services) =>
         {
             created++;
+            if (mode == "controlled-progress-cancel")
+            {
+                coverageResult = services.GetRequiredService<TestCoverageResult>();
+            }
+
             return framework.Object;
         });
         Mock<ITestHostApplicationLifetime> lifetime = new();
@@ -414,7 +489,22 @@ public sealed class TestApplicationCreationTests
         ((TestApplicationBuilder)builder).Tools.AddTool(_ => tool.Object);
         configureBuilder?.Invoke(builder);
         using ITestApplication application = await builder.BuildAsync();
-        int result = mode is "server-build" or "build-only" ? 0 : await application.RunAsync();
+        if (mode == "external-cancel-service-provider")
+        {
+            _ = ((TestApplication)application).ServiceProvider;
+            record("service-provider:available");
+        }
+
+        // Routed hosts also reuse this mode; inspect only the standalone CommonHost-backed probe.
+        if (mode == "server-build" && extraArguments is null && configureBuilder is null)
+        {
+            ICommandLineOptions commandLineOptions = ((TestApplication)application).ServiceProvider.GetCommandLineOptions();
+            Assert.IsTrue(commandLineOptions.TryGetOptionArgumentList(PlatformCommandLineProvider.ServerOptionKey, out string[]? protocols));
+            Assert.IsNotNull(protocols);
+            record("server-protocol:" + Assert.ContainsSingle(protocols));
+        }
+
+        int result = mode is "server-build" or "build-only" or "external-cancel-service-provider" ? 0 : await application.RunAsync();
         record("result:" + result.ToString(CultureInfo.InvariantCulture));
         record("framework-created:" + created.ToString(CultureInfo.InvariantCulture));
         record("capability-initialized:" + initialized.ToString(CultureInfo.InvariantCulture));
@@ -425,6 +515,7 @@ public sealed class TestApplicationCreationTests
         record("lifetime-cleaned:" + cleaned.ToString(CultureInfo.InvariantCulture));
         record("before-token-canceled:" + canceledBefore);
     }
+#pragma warning restore TPEXP
 
     [TestMethod]
     [DataRow("orchestrator", 17)]
@@ -461,6 +552,21 @@ public sealed class TestApplicationCreationTests
         Assert.Contains("result:" + exitCode.ToString(CultureInfo.InvariantCulture), records);
         Assert.Contains("pid-requests:1", records);
         Assert.Contains("completions:" + completions.ToString(CultureInfo.InvariantCulture), records);
+        Assert.Contains("primary-disconnected:True", records);
+    }
+
+    [TestMethod]
+    public async Task BuildAsync_ControlledProgressCancellationPreservesCompletion()
+    {
+        SystemWrappersTests.ChildResult child = await SystemWrappersTests.RunChildAsync("builder-routing-controlled-progress-cancel");
+        Assert.AreEqual(0, child.ExitCode, child.Error);
+        string[] records = ReadRecords(child.Output);
+        Assert.Contains("framework-canceled:True", records);
+        Assert.Contains("result:3", records);
+        Assert.Contains("progress-requests:1", records);
+        Assert.Contains("completion-artifact:progress.trx", records);
+        Assert.Contains("pid-requests:1", records);
+        Assert.Contains("completions:1", records);
         Assert.Contains("primary-disconnected:True", records);
     }
 
@@ -580,15 +686,23 @@ public sealed class TestApplicationCreationTests
         }
     }
 
+#pragma warning disable TPEXP // Verify the artifact metadata retained by the real completion exchange.
     private static async Task RunControlledRoutingChildAsync(string mode, string root, Action<string> record)
     {
         using CancellationTokenSource lifetime = new();
         SystemEnvironment environment = new();
         int pids = 0;
         int completions = 0;
+        int progressRequests = 0;
+        string? progressSession = null;
+        var handshakeTimeout = TimeSpan.FromSeconds(30);
+        TaskCompletionSource<bool> cancellationObserved = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using TestHostControllerCancellationServer control = new(
+            null, environment, new ChildNopLoggerFactory(), new SystemTask());
+        control.Start();
         NamedPipeServer primary = new(
             "routing-" + Guid.NewGuid().ToString("N"),
-            request =>
+            async request =>
             {
                 if (request is TestHostProcessPIDRequest pid)
                 {
@@ -597,29 +711,61 @@ public sealed class TestApplicationCreationTests
                 }
                 else if (request is TestHostCompletedRequest completed)
                 {
-                    Assert.AreEqual(0, completed.ExitCode);
-                    Assert.AreEqual(0, completed.UnfilteredExitCode);
-                    Assert.IsEmpty(completed.SummaryArtifacts);
+                    int expectedExitCode = mode == "controlled-progress-cancel" ? 3 : 0;
+                    Assert.AreEqual(expectedExitCode, completed.ExitCode);
+                    Assert.AreEqual(expectedExitCode, completed.UnfilteredExitCode);
+                    if (mode == "controlled-progress-cancel")
+                    {
+                        SessionFileArtifact artifact = Assert.ContainsSingle(completed.SummaryArtifacts);
+                        Assert.AreEqual(progressSession, artifact.SessionUid.Value);
+                        Assert.AreEqual(Path.Combine(root, "progress.trx"), artifact.FileInfo.FullName);
+                        Assert.AreEqual("Progress report", artifact.DisplayName);
+                        Assert.AreEqual("Retained on cancellation", artifact.Description);
+                        Assert.AreEqual("microsoft.testing.trx", artifact.Kind);
+                        record("completion-artifact:" + artifact.FileInfo.Name);
+                    }
+                    else
+                    {
+                        Assert.IsEmpty(completed.SummaryArtifacts);
+                    }
+
                     Interlocked.Increment(ref completions);
+                }
+                else if (request is TestHostControllerProgressRequest progress)
+                {
+                    Assert.AreEqual(0L, progress.CompletedUnits);
+                    Assert.AreEqual(1L, progress.TotalUnits);
+                    Assert.IsTrue(progress.IsPlanSealed);
+                    progressSession = progress.SessionUid.Value;
+                    Interlocked.Increment(ref progressRequests);
+                    await control.WaitForRequestAsync().TimeoutAfterAsync(handshakeTimeout);
+                    control.RequestCancellation();
+                    await cancellationObserved.Task.TimeoutAfterAsync(handshakeTimeout);
                 }
                 else
                 {
                     Assert.Fail("Unexpected controlled-host request.");
                 }
 
-                return Task.FromResult<IResponse>(VoidResponse.CachedInstance);
+                return VoidResponse.CachedInstance;
             },
             environment, new NopLogger(), new SystemTask(), lifetime.Token);
         primary.RegisterSerializer(new TestHostProcessPIDRequestSerializer(), typeof(TestHostProcessPIDRequest));
         primary.RegisterSerializer(new TestHostCompletedRequestSerializer(), typeof(TestHostCompletedRequest));
+        primary.RegisterSerializer(new TestHostControllerProgressRequestSerializer(), typeof(TestHostControllerProgressRequest));
         primary.RegisterSerializer(new VoidResponseSerializer(), typeof(VoidResponse));
-        using TestHostControllerCancellationServer control = new(
-            null, environment, new ChildNopLoggerFactory(), new SystemTask());
-        control.Start();
         string primaryVariable = EnvironmentVariableConstants.TESTINGPLATFORM_TESTHOSTCONTROLLER_PIPENAME + "_17";
         string controlVariable = EnvironmentVariableConstants.TESTINGPLATFORM_TESTHOSTCONTROLLER_CONTROLPIPENAME + "_17";
+        string progressVariable = EnvironmentVariableConstants.TESTINGPLATFORM_TESTHOSTCONTROLLER_PROGRESSRELAY + "_17";
+        Dictionary<string, string?> previousEnvironment = new()
+        {
+            [primaryVariable] = Environment.GetEnvironmentVariable(primaryVariable),
+            [controlVariable] = Environment.GetEnvironmentVariable(controlVariable),
+            [progressVariable] = Environment.GetEnvironmentVariable(progressVariable),
+        };
         Environment.SetEnvironmentVariable(primaryVariable, primary.PipeName.Name);
         Environment.SetEnvironmentVariable(controlVariable, control.PipeName);
+        Environment.SetEnvironmentVariable(progressVariable, mode == "controlled-progress-cancel" ? "1" : null);
         Task accepted = primary.WaitConnectionAsync(lifetime.Token);
         try
         {
@@ -644,15 +790,23 @@ public sealed class TestApplicationCreationTests
                 string actualMode = mode switch
                 {
                     "controlled-cancel" => "external-cancel",
+                    "controlled-progress-cancel" => "controlled-progress-cancel",
                     "controlled-server" => "server-build",
                     _ => "controlled-console",
                 };
-                await RunModeChildAsync(actualMode, root, record, arguments);
+                await RunModeChildAsync(actualMode, root, record, arguments,
+                    observeCancellation: () => cancellationObserved.TrySetResult(true));
             }
 
-            await accepted.TimeoutAfterAsync(TimeSpan.FromSeconds(30));
+            await accepted.TimeoutAfterAsync(handshakeTimeout);
             Assert.AreEqual(1, pids);
-            Assert.AreEqual(mode == "controlled-console" ? 1 : 0, completions);
+            Assert.AreEqual(mode is "controlled-console" or "controlled-progress-cancel" ? 1 : 0, completions);
+            if (mode == "controlled-progress-cancel")
+            {
+                Assert.AreEqual(1, progressRequests);
+                record("progress-requests:" + progressRequests.ToString(CultureInfo.InvariantCulture));
+            }
+
             bool disconnected = await primary.WaitForDisconnectAsync(TimeSpan.FromSeconds(10));
             Assert.IsTrue(disconnected);
             record("pid-requests:" + pids.ToString(CultureInfo.InvariantCulture));
@@ -661,12 +815,17 @@ public sealed class TestApplicationCreationTests
         }
         finally
         {
-            Environment.SetEnvironmentVariable(primaryVariable, null);
-            Environment.SetEnvironmentVariable(controlVariable, null);
+            foreach ((string key, string? value) in previousEnvironment)
+            {
+                Environment.SetEnvironmentVariable(key, value);
+            }
+
             lifetime.Cancel();
+            cancellationObserved.TrySetCanceled();
             await DisposeHelper.DisposeAsync(primary);
         }
     }
+#pragma warning restore TPEXP
 
     private sealed class ChildNopLoggerFactory : ILoggerFactory
     {

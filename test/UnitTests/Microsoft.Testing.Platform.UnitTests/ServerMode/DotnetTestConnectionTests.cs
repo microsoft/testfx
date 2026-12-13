@@ -27,6 +27,39 @@ public sealed class DotnetTestConnectionTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    [DataRow("TestHost", true)]
+    [DataRow("ServerTestHost", true)]
+    [DataRow("TestHostOrchestrator", true)]
+    [DataRow("TestHostController", false)]
+    [DataRow("ArtifactPostProcessor", false)]
+    public async Task IsCompatibleProtocolAsync_SeparatesDeclaredTargetFromExecutingRuntime(string hostType, bool hasApplicationTarget)
+    {
+        using ConnectionFixture fixture = CreateConnection(TestContext.CancellationToken);
+        HandshakeMessage? sent = null;
+        fixture.Client.Respond(
+            new HandshakeMessage(new() { [HandshakeMessagePropertyNames.SupportedProtocolVersions] = "1.0.0" }),
+            TestContext.CancellationToken,
+            message => sent = message);
+
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(hostType));
+
+        Assert.IsNotNull(sent?.Properties);
+        Assert.AreEqual(RuntimeInformation.FrameworkDescription, sent.Properties[HandshakeMessagePropertyNames.Framework]);
+        Assert.AreEqual(RuntimeInformation.ProcessArchitecture.ToString(), sent.Properties[HandshakeMessagePropertyNames.Architecture]);
+        Assert.AreEqual(hasApplicationTarget, sent.Properties.TryGetValue(21, out string? targetFramework));
+        if (hasApplicationTarget)
+        {
+#if NETFRAMEWORK
+            Assert.AreEqual("net462", targetFramework);
+#elif NET10_0
+            Assert.AreEqual("net10.0", targetFramework);
+#else
+            Assert.AreEqual("net11.0", targetFramework);
+#endif
+        }
+    }
+
+    [TestMethod]
     public async Task AuxiliaryCancellationOnlyOwnsOneCallbackWhileTheOriginalIsStillPending()
     {
         using CancellationTokenSource application = new();
@@ -192,7 +225,7 @@ public sealed class DotnetTestConnectionTests
         Assert.IsNotNull(sent);
         Assert.IsNotNull(sent.Properties);
         Assert.AreEqual("1", sent.Properties[20]);
-        Assert.AreEqual("1.0.0;1.1.0;1.2.0;1.3.0;1.4.0", sent.Properties[4]);
+        Assert.AreEqual("1.0.0;1.1.0;1.2.0;1.3.0;1.4.0;1.5.0", sent.Properties[4]);
         Assert.AreEqual(coverageEnabled, fixture.Connection.IsCoverageSummarySupported);
         Assert.IsFalse(fixture.Connection.IsServerControlChannelSupported);
     }
@@ -215,6 +248,140 @@ public sealed class DotnetTestConnectionTests
 
         Assert.IsFalse(fixture.Connection.IsCoverageSummarySupported);
         Assert.IsFalse(fixture.Connection.IsServerControlChannelSupported);
+    }
+
+    [TestMethod]
+    [DataRow("1.0.0", "true", true, DisplayName = "TestProgressAffirmative")]
+    [DataRow("1.5.0", "True", true, DisplayName = "TestProgressAffirmativeCaseInsensitive")]
+    [DataRow("1.0.0", null, false, DisplayName = "TestProgressAbsent")]
+    [DataRow("1.0.0", "false", false, DisplayName = "TestProgressFalse")]
+    [DataRow("1.0.0", "1", false, DisplayName = "TestProgressMalformed")]
+    [DataRow("2.0.0", "true", false, DisplayName = "TestProgressIncompatibleBase")]
+    public async Task SendTestProgressAsync_RequiresCompatibleBaseAndAffirmativeCapability(string version, string? capability, bool supported)
+    {
+        using ConnectionFixture fixture = CreateConnection(TestContext.CancellationToken);
+        HandshakeMessage? sentHandshake = null;
+        Dictionary<byte, string> reply = new() { [HandshakeMessagePropertyNames.SupportedProtocolVersions] = version };
+        if (capability is not null)
+        {
+            reply[25] = capability;
+        }
+
+        fixture.Client.Respond(new HandshakeMessage(reply), TestContext.CancellationToken, value => sentHandshake = value);
+        Assert.AreEqual(version != "2.0.0", await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost));
+        List<TestProgressSnapshot> sent = [];
+        fixture.Client.RespondVoid<TestProgressSnapshot>(TestContext.CancellationToken, sent.Add, anyToken: true);
+        var snapshot = new TestProgressSnapshot("execution", "instance", "session", 1, 2, true);
+
+        await fixture.Connection.SendTestProgressAsync(snapshot);
+
+        // The capability is reply-only: the host never advertises it.
+        Assert.IsNotNull(sentHandshake?.Properties);
+        Assert.IsFalse(sentHandshake.Properties.ContainsKey(25));
+        Assert.AreEqual(supported, fixture.Connection.IsTestProgressSupported);
+        TestProgressSnapshot[] expected = supported ? [snapshot] : [];
+        Assert.AreSequenceEqual(expected, sent);
+    }
+
+    [TestMethod]
+    public async Task SendTestProgressAsync_RenegotiationWithoutCapabilityClearsSupport()
+    {
+        using ConnectionFixture fixture = CreateConnection(TestContext.CancellationToken);
+        fixture.Client.Respond(new HandshakeMessage(new() { [4] = "1.0.0", [25] = "true" }), TestContext.CancellationToken);
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost));
+        Assert.IsTrue(fixture.Connection.IsTestProgressSupported);
+        fixture.Client.Respond(new HandshakeMessage(new() { [4] = "1.0.0" }), TestContext.CancellationToken);
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost));
+        List<TestProgressSnapshot> sent = [];
+        fixture.Client.RespondVoid<TestProgressSnapshot>(TestContext.CancellationToken, sent.Add, anyToken: true);
+
+        await fixture.Connection.SendTestProgressAsync(new TestProgressSnapshot("execution", "instance", "session", 0, 0, true));
+
+        Assert.IsFalse(fixture.Connection.IsTestProgressSupported);
+        Assert.IsEmpty(sent);
+    }
+
+    [TestMethod]
+    public async Task SendTestProgressAsync_StartedRequestIsNotBoundToTheRunToken()
+    {
+        using var run = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+        var cancellation = new Mock<ITestApplicationCancellationTokenSource>();
+        cancellation.SetupGet(value => value.CancellationToken).Returns(run.Token);
+        using ConnectionFixture fixture = CreateConnection(run.Token, cancellationSource: cancellation.Object);
+        fixture.Client.Respond(new HandshakeMessage(new() { [4] = "1.0.0", [25] = "true" }), run.Token);
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost));
+        List<TestProgressSnapshot> sent = [];
+        CancellationToken requestToken = default;
+        fixture.Client.RespondVoid<TestProgressSnapshot>(
+            run.Token,
+            sent.Add,
+            anyToken: true,
+            beforeReply: token =>
+            {
+                requestToken = token;
+                run.Cancel();
+            });
+        fixture.Client.Mock.Invocations.Clear();
+
+        await fixture.Connection.SendTestProgressAsync(new TestProgressSnapshot("execution", "instance", "session", 1, 1, true));
+
+        // Cancellation during the transport callback must not reach the started request.
+        Assert.IsTrue(run.IsCancellationRequested);
+        Assert.AreEqual(CancellationToken.None, requestToken);
+        Assert.IsFalse(requestToken.IsCancellationRequested);
+        Assert.ContainsSingle(sent);
+
+        // Once the run is canceled, advisory progress is no longer started, so the pipe is never left half-written.
+        fixture.Client.Mock.Invocations.Clear();
+        await fixture.Connection.SendTestProgressAsync(new TestProgressSnapshot("execution", "instance", "session", 1, 1, true));
+        Assert.IsEmpty(fixture.Client.Mock.Invocations);
+        Assert.ContainsSingle(sent);
+    }
+
+    [TestMethod]
+    public async Task SendTestProgressAsync_TransportFailureIsNotSwallowed()
+    {
+        using ConnectionFixture fixture = CreateConnection(TestContext.CancellationToken);
+        fixture.Client.Respond(new HandshakeMessage(new() { [4] = "1.0.0", [25] = "true" }), TestContext.CancellationToken);
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost));
+        var failure = new IOException("pipe broken");
+        fixture.Client.Throw<TestProgressSnapshot>(failure);
+
+        IOException actual = await Assert.ThrowsExactlyAsync<IOException>(
+            () => fixture.Connection.SendTestProgressAsync(new TestProgressSnapshot("execution", "instance", "session", 0, 1, true)));
+
+        Assert.AreSame(failure, actual);
+    }
+
+    [TestMethod]
+    [DataRow("1.0.0", null, DisplayName = "ProgressRenegotiateLegacy")]
+    [DataRow("1.0.0", "false", DisplayName = "ProgressRenegotiateOptOut")]
+    [DataRow("2.0.0", "true", DisplayName = "ProgressRenegotiateIncompatible")]
+    [DataRow(null, "true", DisplayName = "ProgressRenegotiateMissingVersion")]
+    public async Task SendMessageAsync_ProgressRenegotiationClearsSupport(string? version, string? capability)
+    {
+        using ConnectionFixture fixture = CreateConnection(TestContext.CancellationToken);
+        fixture.Client.Respond(new HandshakeMessage(new() { [4] = "1.0.0", [22] = "true" }), TestContext.CancellationToken);
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost));
+        Dictionary<byte, string> reply = [];
+        if (version is not null)
+        {
+            reply[4] = version;
+        }
+
+        if (capability is not null)
+        {
+            reply[22] = capability;
+        }
+
+        fixture.Client.Respond(new HandshakeMessage(reply), TestContext.CancellationToken);
+        Assert.AreEqual(version == "1.0.0", await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost));
+        List<TestInProgressMessages> sent = [];
+        fixture.Client.RespondVoid<TestInProgressMessages>(TestContext.CancellationToken, sent.Add);
+
+        await fixture.Connection.SendMessageAsync(new TestInProgressMessages("execution", "instance", [new("uid", "running test")]));
+
+        Assert.IsEmpty(sent);
     }
 
     [TestMethod]
@@ -542,28 +709,293 @@ public sealed class DotnetTestConnectionTests
     }
 
     [TestMethod]
+    [DataRow("1.5.0", true, true, "true", true, DisplayName = "AcceptedOwner")]
+    [DataRow("1.5.0", true, true, "TRUE", true, DisplayName = "AcceptedOwnerCaseInsensitive")]
+    [DataRow("1.4.0", true, true, "true", false, DisplayName = "OldProtocolVersion")]
+    [DataRow("1.5.0", false, true, "true", false, DisplayName = "NoControlPipe")]
+    [DataRow("1.5.0", true, false, "true", false, DisplayName = "HandlersNotAdvertised")]
+    [DataRow("1.5.0", true, true, null, false, DisplayName = "SdkDidNotAccept")]
+    [DataRow("1.5.0", true, true, "false", false, DisplayName = "SdkRejected")]
+    [DataRow("1.5.0", true, true, "yes", false, DisplayName = "MalformedAcceptance")]
+    public async Task IsCompatibleProtocolAsync_InvocationLifetimeCoordinationRequiresEveryCondition(
+        string version, bool controlPipe, bool advertiseHandlers, string? accepted, bool expected)
+    {
+        using ConnectionFixture fixture = CreateConnection(TestContext.CancellationToken);
+        SetField(fixture.Connection, "_transportKind", DotnetTestTransportKind.NamedPipe);
+        Dictionary<byte, string> reply = new() { [HandshakeMessagePropertyNames.SupportedProtocolVersions] = version };
+        if (controlPipe)
+        {
+            reply[HandshakeMessagePropertyNames.ServerControlPipeName] = "server-control";
+        }
+
+        if (accepted is not null)
+        {
+            reply[HandshakeMessagePropertyNames.InvocationLifetimeCoordinationAccepted] = accepted;
+        }
+
+        HandshakeMessage? sent = null;
+        fixture.Client.Respond(new HandshakeMessage(reply), TestContext.CancellationToken, message => sent = message);
+        Dictionary<byte, string>? additional = advertiseHandlers
+            ? new() { [HandshakeMessagePropertyNames.InvocationLifetimeHandlers] = """["handler"]""" }
+            : null;
+
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost, additional));
+
+        Assert.AreEqual(expected, fixture.Connection.IsInvocationLifetimeCoordinationAccepted);
+        Assert.IsNotNull(sent?.Properties);
+        Assert.AreEqual(advertiseHandlers, sent.Properties.ContainsKey(HandshakeMessagePropertyNames.InvocationLifetimeHandlers));
+    }
+
+    [TestMethod]
+    public async Task IsCompatibleProtocolAsync_InvocationLifetimeRenegotiationClearsAcceptance()
+    {
+        using ConnectionFixture fixture = CreateConnection(TestContext.CancellationToken);
+        SetField(fixture.Connection, "_transportKind", DotnetTestTransportKind.NamedPipe);
+        Dictionary<byte, string> handlers = new() { [HandshakeMessagePropertyNames.InvocationLifetimeHandlers] = """["handler"]""" };
+        fixture.Client.Respond(
+            new HandshakeMessage(new()
+            {
+                [HandshakeMessagePropertyNames.SupportedProtocolVersions] = "1.5.0",
+                [HandshakeMessagePropertyNames.ServerControlPipeName] = "server-control",
+                [HandshakeMessagePropertyNames.InvocationLifetimeCoordinationAccepted] = "true",
+            }),
+            TestContext.CancellationToken);
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost, handlers));
+        Assert.IsTrue(fixture.Connection.IsInvocationLifetimeCoordinationAccepted);
+
+        fixture.Client.Respond(new HandshakeMessage(new() { [HandshakeMessagePropertyNames.SupportedProtocolVersions] = "2.0.0" }), TestContext.CancellationToken);
+        Assert.IsFalse(await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost, handlers));
+
+        Assert.IsFalse(fixture.Connection.IsInvocationLifetimeCoordinationAccepted);
+    }
+
+    [TestMethod]
+    public async Task WaitForInvocationCleanupRequestAsync_ReturnsNullWithoutAcceptedCoordination()
+    {
+        using ConnectionFixture fixture = CreateConnection(TestContext.CancellationToken);
+        await NegotiateServerControlChannelAsync(fixture, TestContext.CancellationToken);
+
+        Assert.IsNull(await fixture.Connection.WaitForInvocationCleanupRequestAsync(TestContext.CancellationToken));
+    }
+
+    [TestMethod]
+    public async Task InvocationLifetimeMessages_AreSentWithIdentityAndWithoutApplicationToken()
+    {
+        using ConnectionFixture fixture = CreateConnection(TestContext.CancellationToken);
+        fixture.Client.SetConnected();
+        List<object> sent = [];
+        fixture.Client.RespondVoid<InvocationSetupCompleted>(CancellationToken.None, sent.Add);
+        fixture.Client.RespondVoid<ModuleTestsCompleted>(CancellationToken.None, sent.Add);
+        fixture.Client.RespondVoid<InvocationCleanupCompleted>(CancellationToken.None, sent.Add);
+        IInvocationLifetimeCoordinationChannel channel = fixture.Connection;
+
+        await channel.SendInvocationSetupCompletedAsync(true, null, [new InvocationLifetimeOutput("NAME", true, "value")]);
+        await channel.SendModuleTestsCompletedAsync(2);
+        await channel.SendInvocationCleanupCompletedAsync(false, "cleanup failed");
+
+        Assert.HasCount(3, sent);
+        var setup = (InvocationSetupCompleted)sent[0];
+        Assert.AreEqual("execution", setup.ExecutionId);
+        Assert.AreEqual(DotnetTestConnection.InstanceId, setup.InstanceId);
+        Assert.IsTrue(setup.Succeeded);
+        Assert.AreSequenceEqual([new InvocationLifetimeOutput("NAME", true, "value")], setup.Outputs);
+        Assert.AreEqual(new ModuleTestsCompleted("execution", DotnetTestConnection.InstanceId, 2), sent[1]);
+        Assert.AreEqual(new InvocationCleanupCompleted("execution", DotnetTestConnection.InstanceId, false, "cleanup failed"), sent[2]);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    [UnsupportedOSPlatform("browser")]
+#if !NETFRAMEWORK
+    [UnsupportedOSPlatform("wasi")]
+#endif
+    public async Task AcceptedOwner_KeepsListeningAfterCancelAndReceivesRunInvocationCleanup(bool callbackThrows)
+    {
+        int waits = 0;
+        using CancellationTokenSource application = new();
+        using OwnedProtocolServerPeer control = new(
+            (id, _) =>
+            {
+                Assert.AreEqual(WaitForServerControlRequestFieldsId.MessagesSerializerId, id);
+                ServerControlMessage reply = Interlocked.Increment(ref waits) == 1
+                    ? new ServerControlMessage(ServerControlKinds.CancelSession)
+                    : new ServerControlMessage(ServerControlKinds.RunInvocationCleanup, aggregateExitCode: 3, isCanceled: true);
+                return (ServerControlMessageFieldsId.MessagesSerializerId, OwnedProtocolServerPeer.Serialize(new ServerControlMessageSerializer(), reply));
+            });
+        using ConnectionFixture fixture = CreateConnection(application.Token);
+        SetField(fixture.Connection, "_transportKind", DotnetTestTransportKind.NamedPipe);
+        fixture.Client.Respond(
+            new HandshakeMessage(new()
+            {
+                [HandshakeMessagePropertyNames.SupportedProtocolVersions] = "1.5.0",
+                [HandshakeMessagePropertyNames.ServerControlPipeName] = control.PipeName,
+                [HandshakeMessagePropertyNames.InvocationLifetimeCoordinationAccepted] = "true",
+            }),
+            application.Token);
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(
+            HandshakeMessageHostTypes.TestHost,
+            new Dictionary<byte, string> { [HandshakeMessagePropertyNames.InvocationLifetimeHandlers] = """["handler"]""" }));
+        int cancellations = 0;
+        await fixture.Connection.StartServerControlChannelAsync(_ =>
+        {
+            Interlocked.Increment(ref cancellations);
+            application.Cancel();
+            return callbackThrows ? Task.FromException(new IOException("stop failed")) : Task.CompletedTask;
+        });
+
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+        limit.CancelAfter(TimeSpan.FromSeconds(30));
+        InvocationCleanupRequest? request = await fixture.Connection.WaitForInvocationCleanupRequestAsync(limit.Token);
+
+        Assert.AreEqual(new InvocationCleanupRequest(3, true), request);
+        Assert.AreEqual(1, cancellations);
+        Assert.AreEqual(2, waits);
+        await fixture.Connection.OnExitAsync();
+    }
+
+    [TestMethod]
+    [UnsupportedOSPlatform("browser")]
+#if !NETFRAMEWORK
+    [UnsupportedOSPlatform("wasi")]
+#endif
+    public async Task AcceptedOwner_ControlConnectionFailurePreventsStartingSetup()
+    {
+        using ConnectionFixture fixture = CreateConnection(TestContext.CancellationToken);
+        SetField(fixture.Connection, "_transportKind", DotnetTestTransportKind.NamedPipe);
+        fixture.Client.Respond(
+            new HandshakeMessage(new()
+            {
+                [HandshakeMessagePropertyNames.SupportedProtocolVersions] = "1.5.0",
+                [HandshakeMessagePropertyNames.ServerControlPipeName] = "missing-" + Guid.NewGuid().ToString("N"),
+                [HandshakeMessagePropertyNames.InvocationLifetimeCoordinationAccepted] = "true",
+            }),
+            TestContext.CancellationToken);
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(
+            HandshakeMessageHostTypes.TestHost,
+            new Dictionary<byte, string> { [HandshakeMessagePropertyNames.InvocationLifetimeHandlers] = """["handler"]""" }));
+
+        Task start = fixture.Connection.StartServerControlChannelAsync(_ => Task.CompletedTask);
+        try
+        {
+            ((CancellationTokenSource)GetField(fixture.Connection, "_serverControlListenerCts")!).Cancel();
+            await Assert.ThrowsAsync<OperationCanceledException>(() => start);
+        }
+        finally
+        {
+            await fixture.Connection.OnExitAsync();
+        }
+    }
+
+    [TestMethod]
+    [UnsupportedOSPlatform("browser")]
+#if !NETFRAMEWORK
+    [UnsupportedOSPlatform("wasi")]
+#endif
+    public async Task AcceptedOwner_ControlChannelFailureAndThrowingStopCallbackCancelApplication()
+    {
+        using CTRLPlusCCancellationTokenSource application = new();
+        using OwnedProtocolServerPeer control = new((_, _) => (255, []));
+        using ConnectionFixture fixture = CreateConnection(application.CancellationToken, cancellationSource: application);
+        SetField(fixture.Connection, "_transportKind", DotnetTestTransportKind.NamedPipe);
+        fixture.Client.Respond(
+            new HandshakeMessage(new()
+            {
+                [HandshakeMessagePropertyNames.SupportedProtocolVersions] = "1.5.0",
+                [HandshakeMessagePropertyNames.ServerControlPipeName] = control.PipeName,
+                [HandshakeMessagePropertyNames.InvocationLifetimeCoordinationAccepted] = "true",
+            }),
+            application.CancellationToken);
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(
+            HandshakeMessageHostTypes.TestHost,
+            new Dictionary<byte, string> { [HandshakeMessagePropertyNames.InvocationLifetimeHandlers] = """["handler"]""" }));
+
+        await fixture.Connection.StartServerControlChannelAsync(_ => Task.FromException(new IOException("stop failed")));
+        using CancellationTokenSource limit = new(TimeSpan.FromSeconds(30));
+        Assert.IsNull(await fixture.Connection.WaitForInvocationCleanupRequestAsync(limit.Token));
+        Assert.IsTrue(application.CancellationToken.IsCancellationRequested);
+        await fixture.Connection.OnExitAsync();
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    [UnsupportedOSPlatform("browser")]
+#if !NETFRAMEWORK
+    [UnsupportedOSPlatform("wasi")]
+#endif
+    public async Task DataPipeDisconnect_ExitsUnlessOwnerCoordinationWasAccepted(bool accepted)
+    {
+        using OwnedProtocolServerPeer primary = new((id, _) =>
+        {
+            Assert.AreEqual(9, id);
+            return (9, OwnedProtocolServerPeer.Serialize(new HandshakeMessageSerializer(), new HandshakeMessage(new()
+            {
+                [HandshakeMessagePropertyNames.SupportedProtocolVersions] = "1.5.0",
+                [HandshakeMessagePropertyNames.ServerControlPipeName] = "control",
+                [HandshakeMessagePropertyNames.InvocationLifetimeCoordinationAccepted] = accepted ? "true" : "false",
+            })));
+        });
+        Mock<IEnvironment> environment = new();
+        environment.SetupGet(e => e.ProcessId).Returns(123);
+        Mock<ITestApplicationModuleInfo> module = new();
+        module.Setup(m => m.GetCurrentTestApplicationFullPath()).Returns("test-module.dll");
+        CommandLineHandler handler = new(
+            CommandLineParser.Parse(["--server", "dotnettestcli", "--dotnet-test-pipe", primary.PipeName], environment.Object),
+            [], [new PlatformCommandLineProvider()], module.Object, Mock.Of<IRuntimeFeature>());
+        Mock<ITestApplicationCancellationTokenSource> cancellation = new();
+        cancellation.SetupGet(c => c.CancellationToken).Returns(TestContext.CancellationToken);
+        using DotnetTestConnection connection = new(handler, environment.Object, module.Object, cancellation.Object);
+        await connection.AfterCommonServiceSetupAsync();
+        Assert.IsTrue(await connection.IsCompatibleProtocolAsync(
+            HandshakeMessageHostTypes.TestHost,
+            new Dictionary<byte, string> { [HandshakeMessagePropertyNames.InvocationLifetimeHandlers] = """["handler"]""" }));
+        Assert.AreEqual(accepted, connection.IsInvocationLifetimeCoordinationAccepted);
+
+        await primary.DisposeAsync();
+        Exception exception = await Assert.ThrowsAsync<Exception>(() => connection.SendInvocationSetupCompletedAsync(true, null, []));
+        if (accepted)
+        {
+            Assert.IsInstanceOfType<IOException>(exception);
+        }
+
+        environment.Verify(e => e.Exit(It.IsAny<int>()), accepted ? Times.Never() : Times.Once());
+    }
+
+    [TestMethod]
     public async Task SendMessageAsync_DispatchesEachTypedRequestWithApplicationToken()
     {
         using ConnectionFixture fixture = CreateConnection(TestContext.CancellationToken);
+        fixture.Client.Respond(
+            new HandshakeMessage(new()
+            {
+                [HandshakeMessagePropertyNames.SupportedProtocolVersions] = "1.0.0",
+                [22] = "true",
+            }), TestContext.CancellationToken);
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost));
+        fixture.Client.Mock.Invocations.Clear();
         fixture.Client.RespondVoid<DiscoveredTestMessages>(TestContext.CancellationToken);
         fixture.Client.RespondVoid<TestResultMessages>(TestContext.CancellationToken);
+        fixture.Client.RespondVoid<TestInProgressMessages>(TestContext.CancellationToken);
         fixture.Client.RespondVoid<FileArtifactMessages>(TestContext.CancellationToken);
         fixture.Client.RespondVoid<TestSessionEvent>(TestContext.CancellationToken);
         fixture.Client.RespondVoid<AzureDevOpsLogMessage>(TestContext.CancellationToken);
         fixture.Client.RespondVoid<DisplayMessage>(TestContext.CancellationToken);
         var discovered = new DiscoveredTestMessages("execution", "instance", []);
         var results = new TestResultMessages("execution", "instance", [], []);
+        var inProgress = new TestInProgressMessages("execution", "instance", [new("uid", "running test")]);
         var artifacts = new FileArtifactMessages("execution", "instance", []);
         var session = new TestSessionEvent(SessionEventTypes.TestSessionEnd, "session", "execution");
         var log = new AzureDevOpsLogMessage("execution", "instance", "##[warning]detail");
         var display = new DisplayMessage("execution", "instance", DisplayMessageLevels.Error, "error detail");
         await fixture.Connection.SendMessageAsync(discovered);
         await fixture.Connection.SendMessageAsync(results);
+        await fixture.Connection.SendMessageAsync(inProgress);
         await fixture.Connection.SendMessageAsync(artifacts);
         await fixture.Connection.SendMessageAsync(session);
         await fixture.Connection.SendMessageAsync(log);
         await fixture.Connection.SendMessageAsync(display);
-        Assert.AreSequenceEqual<object>([discovered, results, artifacts, session, log, display], fixture.Client.Mock.Invocations.Select(invocation => invocation.Arguments[0]));
+        Assert.AreSequenceEqual<object>([discovered, results, inProgress, artifacts, session, log, display], fixture.Client.Mock.Invocations.Select(invocation => invocation.Arguments[0]));
         Assert.IsTrue(fixture.Client.Mock.Invocations.All(invocation => (CancellationToken)invocation.Arguments[1] == TestContext.CancellationToken));
     }
 
@@ -613,7 +1045,7 @@ public sealed class DotnetTestConnectionTests
         Assert.AreEqual(expected, actual);
     }
 
-    internal static ConnectionFixture CreateConnection(CancellationToken token, CommandLineParseOption[]? options = null, string? tool = null, ICommandLineOptionsProvider[]? providers = null, ILogger? logger = null)
+    internal static ConnectionFixture CreateConnection(CancellationToken token, CommandLineParseOption[]? options = null, string? tool = null, ICommandLineOptionsProvider[]? providers = null, ILogger? logger = null, ITestApplicationCancellationTokenSource? cancellationSource = null)
     {
         var environment = new Mock<IEnvironment>();
         environment.SetupGet(value => value.ProcessId).Returns(123);
@@ -626,8 +1058,8 @@ public sealed class DotnetTestConnectionTests
         cancellation.SetupGet(value => value.CancellationToken).Returns(token);
         ConnectionClient client = new();
         DotnetTestConnection connection = logger is null
-            ? new DotnetTestConnection(handler, environment.Object, module.Object, cancellation.Object)
-            : new DotnetTestConnection(handler, environment.Object, module.Object, cancellation.Object, logger);
+            ? new DotnetTestConnection(handler, environment.Object, module.Object, cancellationSource ?? cancellation.Object)
+            : new DotnetTestConnection(handler, environment.Object, module.Object, cancellationSource ?? cancellation.Object, logger);
         SetField(connection, "_transportClient", client.Object);
         return new ConnectionFixture(connection, client, environment);
     }
@@ -687,19 +1119,66 @@ public sealed class DotnetTestConnectionTests
         public void Respond(HandshakeMessage response, CancellationToken token, Action<HandshakeMessage>? capture = null)
             => Configure(typeof(HandshakeMessage), typeof(HandshakeMessage), response, token, value => capture?.Invoke((HandshakeMessage)value));
 
-        public void RespondVoid<TRequest>(CancellationToken token, Action<TRequest>? capture = null)
+        public void RespondVoid<TRequest>(
+            CancellationToken token,
+            Action<TRequest>? capture = null,
+            bool anyToken = false,
+            Action<CancellationToken>? beforeReply = null)
         {
             Type responseType = typeof(DotnetTestConnection).Assembly.GetType("Microsoft.Testing.Platform.IPC.Models.VoidResponse", throwOnError: true)!;
-            Configure(typeof(TRequest), responseType, Activator.CreateInstance(responseType)!, token, value => capture?.Invoke((TRequest)value));
+            Configure(
+                typeof(TRequest),
+                responseType,
+                Activator.CreateInstance(responseType)!,
+                token,
+                value => capture?.Invoke((TRequest)value),
+                anyToken,
+                beforeReply);
+        }
+
+        public void StallDisplayMessage(TaskCompletionSource<bool> entered, TaskCompletionSource<bool> release)
+            => StallRequest<DisplayMessage>(entered, release);
+
+        // Holds the reply asynchronously until released or the request token is canceled.
+        public void StallRequest<TRequest>(TaskCompletionSource<bool> entered, TaskCompletionSource<bool> release)
+        {
+            Type responseType = typeof(DotnetTestConnection).Assembly.GetType("Microsoft.Testing.Platform.IPC.Models.VoidResponse", throwOnError: true)!;
+            typeof(ConnectionClient).GetMethod(nameof(ConfigureStalled), BindingFlags.NonPublic | BindingFlags.Static)!
+                .MakeGenericMethod(_type, typeof(TRequest), responseType).Invoke(null, [Mock, entered, release]);
         }
 
         public void SetConnected()
             => typeof(ConnectionClient).GetMethod(nameof(ConfigureConnected), BindingFlags.NonPublic | BindingFlags.Static)!
                 .MakeGenericMethod(_type).Invoke(null, [Mock]);
 
-        private void Configure(Type request, Type response, object value, CancellationToken token, Action<object> capture)
+        public void Throw<TRequest>(Exception exception)
+        {
+            Type responseType = typeof(DotnetTestConnection).Assembly.GetType("Microsoft.Testing.Platform.IPC.Models.VoidResponse", throwOnError: true)!;
+            typeof(ConnectionClient).GetMethod(nameof(ConfigureThrow), BindingFlags.NonPublic | BindingFlags.Static)!
+                .MakeGenericMethod(_type, typeof(TRequest), responseType).Invoke(null, [Mock, exception]);
+        }
+
+        private static void ConfigureThrow<TClient, TRequest, TResponse>(Mock<TClient> mock, Exception exception)
+            where TClient : class
+        {
+            ParameterExpression client = Expression.Parameter(typeof(TClient), "client");
+            MethodInfo method = typeof(TClient).GetMethod("RequestReplyAsync")!.MakeGenericMethod(typeof(TRequest), typeof(TResponse));
+            MethodInfo any = typeof(It).GetMethod(nameof(It.IsAny))!.MakeGenericMethod(typeof(TRequest));
+            MethodInfo anyToken = typeof(It).GetMethod(nameof(It.IsAny))!.MakeGenericMethod(typeof(CancellationToken));
+            MethodCallExpression call = Expression.Call(client, method, Expression.Call(any), Expression.Call(anyToken));
+            mock.Setup(Expression.Lambda<Func<TClient, Task<TResponse>>>(call, client)).ThrowsAsync(exception);
+        }
+
+        private void Configure(
+            Type request,
+            Type response,
+            object value,
+            CancellationToken token,
+            Action<object> capture,
+            bool anyToken = false,
+            Action<CancellationToken>? beforeReply = null)
             => typeof(ConnectionClient).GetMethod(nameof(ConfigureResponse), BindingFlags.NonPublic | BindingFlags.Static)!
-                .MakeGenericMethod(_type, request, response).Invoke(null, [Mock, value, token, capture]);
+                .MakeGenericMethod(_type, request, response).Invoke(null, [Mock, value, token, capture, anyToken, beforeReply]);
 
         private static void ConfigureConnected<TClient>(Mock<TClient> mock)
             where TClient : class
@@ -708,16 +1187,48 @@ public sealed class DotnetTestConnectionTests
             mock.Setup(Expression.Lambda<Func<TClient, bool>>(Expression.Property(client, "IsConnected"), client)).Returns(true);
         }
 
-        private static void ConfigureResponse<TClient, TRequest, TResponse>(Mock<TClient> mock, object response, CancellationToken token, Action<object> capture)
+        private static void ConfigureResponse<TClient, TRequest, TResponse>(
+            Mock<TClient> mock,
+            object response,
+            CancellationToken token,
+            Action<object> capture,
+            bool anyToken,
+            Action<CancellationToken>? beforeReply)
             where TClient : class
         {
             ParameterExpression client = Expression.Parameter(typeof(TClient), "client");
             MethodInfo method = typeof(TClient).GetMethod("RequestReplyAsync")!.MakeGenericMethod(typeof(TRequest), typeof(TResponse));
             MethodInfo any = typeof(It).GetMethod(nameof(It.IsAny))!.MakeGenericMethod(typeof(TRequest));
-            MethodCallExpression call = Expression.Call(client, method, Expression.Call(any), Expression.Constant(token));
+            Expression tokenArgument = anyToken
+                ? Expression.Call(typeof(It).GetMethod(nameof(It.IsAny))!.MakeGenericMethod(typeof(CancellationToken)))
+                : Expression.Constant(token);
+            MethodCallExpression call = Expression.Call(client, method, Expression.Call(any), tokenArgument);
             mock.Setup(Expression.Lambda<Func<TClient, Task<TResponse>>>(call, client))
-                .Callback<TRequest, CancellationToken>((request, _) => capture(request!))
+                .Callback<TRequest, CancellationToken>((request, requestToken) =>
+                {
+                    beforeReply?.Invoke(requestToken);
+                    capture(request!);
+                })
                 .ReturnsAsync((TResponse)response);
+        }
+
+        private static void ConfigureStalled<TClient, TRequest, TResponse>(
+            Mock<TClient> mock, TaskCompletionSource<bool> entered, TaskCompletionSource<bool> release)
+            where TClient : class
+        {
+            ParameterExpression client = Expression.Parameter(typeof(TClient), "client");
+            MethodInfo method = typeof(TClient).GetMethod("RequestReplyAsync")!.MakeGenericMethod(typeof(TRequest), typeof(TResponse));
+            MethodInfo any = typeof(It).GetMethod(nameof(It.IsAny))!.MakeGenericMethod(typeof(TRequest));
+            MethodInfo anyToken = typeof(It).GetMethod(nameof(It.IsAny))!.MakeGenericMethod(typeof(CancellationToken));
+            MethodCallExpression call = Expression.Call(client, method, Expression.Call(any), Expression.Call(anyToken));
+            mock.Setup(Expression.Lambda<Func<TClient, Task<TResponse>>>(call, client))
+                .Returns<TRequest, CancellationToken>(async (_, token) =>
+                {
+                    entered.TrySetResult(true);
+                    await Task.WhenAny(release.Task, Task.Delay(Timeout.Infinite, token));
+                    token.ThrowIfCancellationRequested();
+                    return (TResponse)Activator.CreateInstance(typeof(TResponse))!;
+                });
         }
     }
 

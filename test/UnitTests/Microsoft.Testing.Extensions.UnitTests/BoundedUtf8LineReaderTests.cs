@@ -1,44 +1,30 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using Microsoft.Testing.Extensions.CtrfReport;
-
 namespace Microsoft.Testing.Extensions.UnitTests;
 
 [TestClass]
 public sealed class BoundedUtf8LineReaderTests
 {
-    // BoundedUtf8LineReader is linked into each report-engine assembly, so resolve the
-    // CtrfReport copy through reflection to avoid an ambiguous type reference.
-    // The type and member names below cannot be expressed with nameof(...) because the
-    // same fully qualified internal type exists in multiple referenced assemblies.
-    private static readonly Type ReaderType =
-        typeof(CtrfReportEngine).Assembly.GetType("Microsoft.Testing.Extensions.BoundedUtf8LineReader")
-        ?? throw new InvalidOperationException("Could not find type BoundedUtf8LineReader in the Ctrf report engine assembly.");
+    private const string LineResultName = "Line";
+    private const string EndResultName = "End";
+    private const string LimitExceededResultName = "LimitExceeded";
 
-    private static readonly Type ResultType =
-        typeof(CtrfReportEngine).Assembly.GetType("Microsoft.Testing.Extensions.BoundedLineReadResult")
-        ?? throw new InvalidOperationException("Could not find type BoundedLineReadResult in the Ctrf report engine assembly.");
-
-    // Constructor signature: BoundedUtf8LineReader(Stream stream, long maxBytes, int maxLineBytes, int maxLineChars).
-    private static readonly ConstructorInfo Constructor =
-        ReaderType.GetConstructor(BindingFlags.Public | BindingFlags.Instance, null, [typeof(Stream), typeof(long), typeof(int), typeof(int)], null)
-        ?? throw new InvalidOperationException("Could not resolve BoundedUtf8LineReader constructor.");
-
-    private static readonly MethodInfo ReadLineMethod =
-        ReaderType.GetMethod("ReadLine", BindingFlags.Public | BindingFlags.Instance)
-        ?? throw new InvalidOperationException("Could not resolve BoundedUtf8LineReader.ReadLine.");
-
-    // Resolved by name (not ordinal) so the tests fail clearly if a member is ever renamed or removed,
-    // instead of silently binding to the wrong enum value if the member order changes.
-    private static readonly string LineResultName = ResolveEnumMemberName("Line");
-    private static readonly string EndResultName = ResolveEnumMemberName("End");
-    private static readonly string LimitExceededResultName = ResolveEnumMemberName("LimitExceeded");
+    // Each engine compiles its own copy of this internal type; test each copy against
+    // the same independent expectations rather than exercising only one assembly.
+    public static IEnumerable<object[]> ReportEngines()
+    {
+        yield return [typeof(CtrfReportExtensions)];
+        yield return [typeof(JUnitReportExtensions)];
+        yield return [typeof(HtmlReportExtensions)];
+    }
 
     [TestMethod]
-    public void ReadLine_EmptyStream_ReturnsEnd()
+    [DynamicData(nameof(ReportEngines))]
+    public void ReadLine_EmptyStream_ReturnsEnd(Type reportEngine)
     {
-        object reader = CreateReader(new MemoryStream(), maxBytes: 1024, maxLineBytes: 1024, maxLineChars: 1024);
+        using var stream = new MemoryStream();
+        object reader = CreateReader(reportEngine, stream, maxBytes: 1024, maxLineBytes: 1024, maxLineChars: 1024);
 
         (string result, string? line) = ReadLine(reader);
 
@@ -47,9 +33,11 @@ public sealed class BoundedUtf8LineReaderTests
     }
 
     [TestMethod]
-    public void ReadLine_EmptyLine_ReturnsLineThenEnd()
+    [DynamicData(nameof(ReportEngines))]
+    public void ReadLine_EmptyLine_ReturnsLineThenEnd(Type reportEngine)
     {
-        object reader = CreateReaderFromText("\n", maxBytes: 1024, maxLineBytes: 1024, maxLineChars: 1024);
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("\n"));
+        object reader = CreateReader(reportEngine, stream, maxBytes: 1024, maxLineBytes: 1024, maxLineChars: 1024);
 
         (string firstResult, string? firstLine) = ReadLine(reader);
         (string secondResult, string? secondLine) = ReadLine(reader);
@@ -61,9 +49,11 @@ public sealed class BoundedUtf8LineReaderTests
     }
 
     [TestMethod]
-    public void ReadLine_SingleLineWithoutTrailingNewline_ReturnsLineAtEndOfStream()
+    [DynamicData(nameof(ReportEngines))]
+    public void ReadLine_SingleLineWithoutTrailingNewline_ReturnsLineAtEndOfStream(Type reportEngine)
     {
-        object reader = CreateReaderFromText("hello world", maxBytes: 1024, maxLineBytes: 1024, maxLineChars: 1024);
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("hello world"));
+        object reader = CreateReader(reportEngine, stream, maxBytes: 1024, maxLineBytes: 1024, maxLineChars: 1024);
 
         (string result, string? line) = ReadLine(reader);
 
@@ -76,9 +66,11 @@ public sealed class BoundedUtf8LineReaderTests
     }
 
     [TestMethod]
-    public void ReadLine_LineFeedTerminator_SplitsLinesCorrectly()
+    [DynamicData(nameof(ReportEngines))]
+    public void ReadLine_LineFeedTerminator_SplitsLinesCorrectly(Type reportEngine)
     {
-        object reader = CreateReaderFromText("first\nsecond\n", maxBytes: 1024, maxLineBytes: 1024, maxLineChars: 1024);
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("first\nsecond\n"));
+        object reader = CreateReader(reportEngine, stream, maxBytes: 1024, maxLineBytes: 1024, maxLineChars: 1024);
 
         (string firstResult, string? firstLine) = ReadLine(reader);
         (string secondResult, string? secondLine) = ReadLine(reader);
@@ -93,9 +85,11 @@ public sealed class BoundedUtf8LineReaderTests
     }
 
     [TestMethod]
-    public void ReadLine_CarriageReturnLineFeedTerminator_StripsCarriageReturn()
+    [DynamicData(nameof(ReportEngines))]
+    public void ReadLine_CarriageReturnLineFeedTerminator_StripsCarriageReturn(Type reportEngine)
     {
-        object reader = CreateReaderFromText("first\r\nsecond\r\n", maxBytes: 1024, maxLineBytes: 1024, maxLineChars: 1024);
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("first\r\nsecond\r\n"));
+        object reader = CreateReader(reportEngine, stream, maxBytes: 1024, maxLineBytes: 1024, maxLineChars: 1024);
 
         (string firstResult, string? firstLine) = ReadLine(reader);
         (string secondResult, string? secondLine) = ReadLine(reader);
@@ -107,9 +101,11 @@ public sealed class BoundedUtf8LineReaderTests
     }
 
     [TestMethod]
-    public void ReadLine_CarriageReturnLineFeedAtExactCharBudget_ReturnsLine()
+    [DynamicData(nameof(ReportEngines))]
+    public void ReadLine_CarriageReturnLineFeedAtExactCharBudget_ReturnsLine(Type reportEngine)
     {
-        object reader = CreateReaderFromText("abcd\r\n", maxBytes: 6, maxLineBytes: 5, maxLineChars: 4);
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("abcd\r\n"));
+        object reader = CreateReader(reportEngine, stream, maxBytes: 6, maxLineBytes: 5, maxLineChars: 4);
 
         (string result, string? line) = ReadLine(reader);
 
@@ -118,9 +114,11 @@ public sealed class BoundedUtf8LineReaderTests
     }
 
     [TestMethod]
-    public void ReadLine_LoneCarriageReturnNotFollowedByLineFeed_IsKeptAsPartOfLine()
+    [DynamicData(nameof(ReportEngines))]
+    public void ReadLine_LoneCarriageReturnNotFollowedByLineFeed_IsKeptAsPartOfLine(Type reportEngine)
     {
-        object reader = CreateReaderFromText("abc\rdef", maxBytes: 1024, maxLineBytes: 1024, maxLineChars: 1024);
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("abc\rdef"));
+        object reader = CreateReader(reportEngine, stream, maxBytes: 1024, maxLineBytes: 1024, maxLineChars: 1024);
 
         (string result, string? line) = ReadLine(reader);
 
@@ -129,13 +127,16 @@ public sealed class BoundedUtf8LineReaderTests
     }
 
     [TestMethod]
-    public void ReadLine_MultiByteUtf8Characters_DecodesCorrectly()
+    [DynamicData(nameof(ReportEngines))]
+    public void ReadLine_MultiByteUtf8Characters_DecodesCorrectly(Type reportEngine)
     {
         // "café" (accented 'é' is 2 UTF-8 bytes) followed by a surrogate-pair emoji (4 UTF-8 bytes).
         string expected = "café\U0001F600";
         int encodedByteCount = Encoding.UTF8.GetByteCount(expected);
-        object reader = CreateReaderFromText(
-            expected + "\n",
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(expected + "\n"));
+        object reader = CreateReader(
+            reportEngine,
+            stream,
             maxBytes: encodedByteCount + 1,
             maxLineBytes: encodedByteCount,
             maxLineChars: expected.Length);
@@ -147,9 +148,11 @@ public sealed class BoundedUtf8LineReaderTests
     }
 
     [TestMethod]
-    public void ReadLine_TotalBytesBudgetExceeded_ReturnsLimitExceeded()
+    [DynamicData(nameof(ReportEngines))]
+    public void ReadLine_TotalBytesBudgetExceeded_ReturnsLimitExceeded(Type reportEngine)
     {
-        object reader = CreateReaderFromText("first\nsecond\n", maxBytes: 8, maxLineBytes: 1024, maxLineChars: 1024);
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("first\nsecond\n"));
+        object reader = CreateReader(reportEngine, stream, maxBytes: 8, maxLineBytes: 1024, maxLineChars: 1024);
 
         (string firstResult, string? firstLine) = ReadLine(reader);
         (string secondResult, string? secondLine) = ReadLine(reader);
@@ -161,9 +164,11 @@ public sealed class BoundedUtf8LineReaderTests
     }
 
     [TestMethod]
-    public void ReadLine_TotalBytesAtExactBudget_ReturnsLine()
+    [DynamicData(nameof(ReportEngines))]
+    public void ReadLine_TotalBytesAtExactBudget_ReturnsLine(Type reportEngine)
     {
-        object reader = CreateReaderFromText("first\n", maxBytes: 6, maxLineBytes: 1024, maxLineChars: 1024);
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("first\n"));
+        object reader = CreateReader(reportEngine, stream, maxBytes: 6, maxLineBytes: 1024, maxLineChars: 1024);
 
         (string result, string? line) = ReadLine(reader);
 
@@ -172,9 +177,11 @@ public sealed class BoundedUtf8LineReaderTests
     }
 
     [TestMethod]
-    public void ReadLine_PerLineBytesBudgetExceeded_ReturnsLimitExceeded()
+    [DynamicData(nameof(ReportEngines))]
+    public void ReadLine_PerLineBytesBudgetExceeded_ReturnsLimitExceeded(Type reportEngine)
     {
-        object reader = CreateReaderFromText("abcde\n", maxBytes: 1024, maxLineBytes: 4, maxLineChars: 1024);
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("abcde\n"));
+        object reader = CreateReader(reportEngine, stream, maxBytes: 1024, maxLineBytes: 4, maxLineChars: 1024);
 
         (string result, string? line) = ReadLine(reader);
 
@@ -183,9 +190,11 @@ public sealed class BoundedUtf8LineReaderTests
     }
 
     [TestMethod]
-    public void ReadLine_DecodedCharBudgetExceeded_ReturnsLimitExceeded()
+    [DynamicData(nameof(ReportEngines))]
+    public void ReadLine_DecodedCharBudgetExceeded_ReturnsLimitExceeded(Type reportEngine)
     {
-        object reader = CreateReaderFromText("abcde\n", maxBytes: 1024, maxLineBytes: 1024, maxLineChars: 4);
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("abcde\n"));
+        object reader = CreateReader(reportEngine, stream, maxBytes: 1024, maxLineBytes: 1024, maxLineChars: 4);
 
         (string result, string? line) = ReadLine(reader);
 
@@ -194,7 +203,8 @@ public sealed class BoundedUtf8LineReaderTests
     }
 
     [TestMethod]
-    public void ReadLine_MultipleLinesAcrossInternalReadBufferBoundary_ReadsAllLinesCorrectly()
+    [DynamicData(nameof(ReportEngines))]
+    public void ReadLine_MultipleLinesAcrossInternalReadBufferBoundary_ReadsAllLinesCorrectly(Type reportEngine)
     {
         // The internal read buffer is 8192 bytes; build enough lines to cross that boundary
         // more than once, then verify every line round-trips correctly and in order.
@@ -207,7 +217,8 @@ public sealed class BoundedUtf8LineReaderTests
             builder.Append(currentLine).Append('\n');
         }
 
-        object reader = CreateReaderFromText(builder.ToString(), maxBytes: long.MaxValue, maxLineBytes: 1024, maxLineChars: 1024);
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(builder.ToString()));
+        object reader = CreateReader(reportEngine, stream, maxBytes: long.MaxValue, maxLineBytes: 1024, maxLineChars: 1024);
 
         foreach (string expectedLine in expectedLines)
         {
@@ -221,20 +232,52 @@ public sealed class BoundedUtf8LineReaderTests
         Assert.IsNull(finalLine);
     }
 
-    private static string ResolveEnumMemberName(string name)
-        => Enum.GetNames(ResultType).SingleOrDefault(candidate => candidate == name)
-        ?? throw new InvalidOperationException($"Could not resolve BoundedLineReadResult.{name}.");
+    [TestMethod]
+    [DynamicData(nameof(ReportEngines))]
+    public void ReadLine_UnterminatedLineAtExactBudgets_ReturnsLineThenEnd(Type reportEngine)
+    {
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes("abcd"));
+        object reader = CreateReader(reportEngine, stream, maxBytes: 4, maxLineBytes: 4, maxLineChars: 4);
 
-    private static object CreateReaderFromText(string text, long maxBytes, int maxLineBytes, int maxLineChars)
-        => CreateReader(new MemoryStream(Encoding.UTF8.GetBytes(text)), maxBytes, maxLineBytes, maxLineChars);
+        Assert.AreEqual((LineResultName, "abcd"), ReadLine(reader));
+        Assert.AreEqual((EndResultName, null), ReadLine(reader));
+    }
 
-    private static object CreateReader(Stream stream, long maxBytes, int maxLineBytes, int maxLineChars)
-        => Constructor.Invoke([stream, maxBytes, maxLineBytes, maxLineChars]);
+    [TestMethod]
+    [DynamicData(nameof(ReportEngines))]
+    public void ReadLine_ShortReadsAcrossUtf8AndCrLfBoundaries_PreservesCompleteLines(Type reportEngine)
+    {
+        string expected = new string('a', 8192) + "\u00e9\U0001F600";
+        using var stream = new ShortReadStream(Encoding.UTF8.GetBytes(expected + "\r\nnext\n"));
+        object reader = CreateReader(reportEngine, stream, maxBytes: long.MaxValue, maxLineBytes: 16384, maxLineChars: 16384);
+
+        Assert.AreEqual((LineResultName, expected), ReadLine(reader));
+        Assert.AreEqual((LineResultName, "next"), ReadLine(reader));
+        Assert.AreEqual((EndResultName, null), ReadLine(reader));
+    }
+
+    private static object CreateReader(Type reportEngine, Stream stream, long maxBytes, int maxLineBytes, int maxLineChars)
+    {
+        Type readerType = reportEngine.Assembly.GetType("Microsoft.Testing.Extensions.BoundedUtf8LineReader")
+            ?? throw new InvalidOperationException($"Could not find BoundedUtf8LineReader in {reportEngine.Assembly.FullName}.");
+        ConstructorInfo constructor = readerType.GetConstructor([typeof(Stream), typeof(long), typeof(int), typeof(int)])
+            ?? throw new InvalidOperationException("Could not resolve BoundedUtf8LineReader constructor.");
+
+        return constructor.Invoke([stream, maxBytes, maxLineBytes, maxLineChars]);
+    }
 
     private static (string Result, string? Line) ReadLine(object reader)
     {
         object?[] parameters = [null];
-        object result = ReadLineMethod.Invoke(reader, parameters)!;
+        MethodInfo readLineMethod = reader.GetType().GetMethod("ReadLine")
+            ?? throw new InvalidOperationException("Could not resolve BoundedUtf8LineReader.ReadLine.");
+        object result = readLineMethod.Invoke(reader, parameters)!;
         return (result.ToString()!, (string?)parameters[0]);
+    }
+
+    private sealed class ShortReadStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public override int Read(byte[] buffer, int offset, int count)
+            => base.Read(buffer, offset, Math.Min(count, 3));
     }
 }
