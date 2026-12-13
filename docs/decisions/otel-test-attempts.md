@@ -60,7 +60,19 @@ last journal timestamp is only a lower bound and is not used as the span end.
 Error status, test identity/name, `test.case.result.status=error`,
 `test.case.incomplete=true`, and dump/sequence file URIs distinguish recovery
 from ordinary completed execution. Only dumps actually published by this
-controller are associated.
+controller are associated. The v1 journal normalizes tabs and newlines in UIDs
+to spaces, so a recovered UID is published as `test.case.id` only when it
+contains no space (and is therefore provably lossless); otherwise it is published
+as `test.host.crash.sequence.test_case.id` so it cannot be mistaken for, or
+correlate with, a different canonical test.
+
+Recovery uses a separate internal capability
+(`IPlatformOpenTelemetryServiceWithLinkedTestExecutionActivities`) rather than a
+new member on the existing test-execution interface, so an older OpenTelemetry
+extension still loads against a newer platform and simply omits recovery spans.
+Because the recovery span's link is also its parent, the span starts from the
+full linked context and keeps the parent's tracestate even when no root
+tracestate is propagated through the environment.
 
 V1 contains no host span context. Consequently recovery spans are siblings of
 the host root under the controller's current `Run` span, with an ActivityLink

@@ -97,14 +97,20 @@ internal sealed partial class CrashDumpProcessLifetimeHandler
                 DateTimeOffset anchor = latestSeen == DateTimeOffset.MinValue ? DateTimeOffset.UtcNow : latestSeen;
                 foreach (KeyValuePair<string, (string DisplayName, DateTimeOffset StartedAt)> entry in inFlight.OrderBy(static x => x.Value.StartedAt))
                 {
-                    if (_owner._openTelemetryService is IPlatformOpenTelemetryServiceWithTestExecutionActivities telemetry
+                    if (_owner._openTelemetryService is IPlatformOpenTelemetryServiceWithLinkedTestExecutionActivities telemetry
                         && _owner._controllerContext is { } controllerContext)
                     {
                         string parentId = $"00-{controllerContext.TraceId}-{controllerContext.SpanId}-{(controllerContext.IsRecorded ? "01" : "00")}";
+
+                        // The v1 journal replaces tabs and newlines in UIDs with spaces, so only a UID without spaces is
+                        // provably lossless and can be published as the canonical test.case.id.
+                        KeyValuePair<string, object?> identity = entry.Key.Contains(' ')
+                            ? new("test.host.crash.sequence.test_case.id", entry.Key)
+                            : new("test.case.id", entry.Key);
                         using IPlatformTestExecutionActivity? activity = telemetry.StartTestExecutionActivity(
                             "TestExecution.Incomplete",
                             [
-                                new("test.case.id", entry.Key),
+                                identity,
                                 new("test.case.name", entry.Value.DisplayName),
                                 new("test.case.result.status", "error"),
                                 new("test.case.incomplete", true),

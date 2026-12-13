@@ -19,17 +19,19 @@ namespace Microsoft.Testing.Extensions.UnitTests;
 public sealed class CrashDumpSequenceRecoveryBehaviorTests
 {
     [TestMethod]
-    public async Task Exit_ExportsOnlyUnmatchedStartWithObservedExitTimeAndNoInventedDump()
+    [DataRow("running", "test.case.id", "test.host.crash.sequence.test_case.id", DisplayName = "SequenceRecovery_LosslessUidIsCanonical")]
+    [DataRow("run ning", "test.host.crash.sequence.test_case.id", "test.case.id", DisplayName = "SequenceRecovery_PossiblyNormalizedUidIsNotCanonical")]
+    public async Task Exit_ExportsOnlyUnmatchedStartWithObservedExitTimeAndNoInventedDump(string uid, string identityTag, string absentTag)
     {
         using var fixture = new DumpBehaviorFixture();
         string path = fixture.WriteJournal(
             DumpBehaviorFixture.JournalHeader,
             "STARTED\t2026-10-30T12:00:00Z\tfinished\tFinished test",
             "ENDED\t2026-10-30T12:00:05Z\tfinished\tPassed",
-            "STARTED\t2026-10-30T12:00:10Z\trunning\tRunning test");
+            $"STARTED\t2026-10-30T12:00:10Z\t{uid}\tRunning test");
         fixture.Options[CrashDumpCommandLineOptions.CrashDumpOptionName] = [];
         var context = new PlatformActivityContext("0af7651916cd43dd8448eb211c80319c", "b7ad6b7169203331", true, null);
-        Mock<IPlatformOpenTelemetryServiceWithTestExecutionActivities> service = new();
+        Mock<IPlatformOpenTelemetryServiceWithLinkedTestExecutionActivities> service = new();
         service.As<IPlatformOpenTelemetryServiceWithActivityLinks>().Setup(s => s.CaptureCurrentActivityContext()).Returns(context);
         Mock<IPlatformTestExecutionActivity> activity = new();
         Dictionary<string, object?>? tags = null;
@@ -57,7 +59,8 @@ public sealed class CrashDumpSequenceRecoveryBehaviorTests
         await handler.OnTestHostProcessExitedAsync(process, CancellationToken.None);
 
         Assert.IsNotNull(tags);
-        Assert.AreEqual("running", tags["test.case.id"]);
+        Assert.AreEqual(uid, tags[identityTag]);
+        Assert.IsFalse(tags.ContainsKey(absentTag));
         Assert.AreEqual("Running test", tags["test.case.name"]);
         Assert.AreEqual("error", tags["test.case.result.status"]);
         Assert.IsTrue(Assert.IsInstanceOfType<bool>(tags["test.case.incomplete"]));
@@ -73,6 +76,33 @@ public sealed class CrashDumpSequenceRecoveryBehaviorTests
             s => s.StartTestExecutionActivity(
                 It.IsAny<string>(), It.IsAny<IEnumerable<KeyValuePair<string, object?>>?>(), It.IsAny<string?>(), It.IsAny<DateTimeOffset>(), It.IsAny<PlatformActivityContext>()),
             Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Exit_ServiceWithoutLinkedActivityCapabilityOmitsRecoveredSpan()
+    {
+        using var fixture = new DumpBehaviorFixture();
+        string path = fixture.WriteJournal(DumpBehaviorFixture.JournalHeader, "STARTED\t2026-10-30T12:00:10Z\trunning\tRunning test");
+        fixture.Options[CrashDumpCommandLineOptions.CrashDumpOptionName] = [];
+        var context = new PlatformActivityContext("0af7651916cd43dd8448eb211c80319c", "b7ad6b7169203331", true, null);
+        Mock<IPlatformOpenTelemetryServiceWithTestExecutionActivities> service = new();
+        service.As<IPlatformOpenTelemetryServiceWithActivityLinks>().Setup(s => s.CaptureCurrentActivityContext()).Returns(context);
+        var handler = new CrashDumpProcessLifetimeHandler(
+            new TestCommandLineOptions(fixture.Options), fixture.MessageBus.Object, fixture.Output.Object,
+            new CrashDumpConfiguration
+            {
+                DumpFileNamePattern = Path.Combine(fixture.RootDirectory, "missing", "host_%p.dmp"),
+                SequenceFileName = path,
+            },
+            service.Object);
+        var process = new TestHostProcessInformation(4321, 1, false);
+        await handler.OnTestHostProcessStartedAsync(process, CancellationToken.None);
+
+        await handler.OnTestHostProcessExitedAsync(process, CancellationToken.None);
+
+        Assert.Contains("[00:00:00] Running test", ErrorMessages(fixture));
+        AssertSequenceArtifact(fixture, handler, path);
+        service.Verify(s => s.StartTestExecutionActivity(It.IsAny<string>(), It.IsAny<IEnumerable<KeyValuePair<string, object?>>?>(), It.IsAny<string?>(), It.IsAny<DateTimeOffset>()), Times.Never);
     }
 
     [TestMethod]

@@ -9,7 +9,7 @@ namespace Microsoft.Testing.Extensions.OpenTelemetry;
 
 internal sealed class OpenTelemetryPlatformService :
     IPlatformOpenTelemetryServiceWithActivityLinks,
-    IPlatformOpenTelemetryServiceWithTestExecutionActivities
+    IPlatformOpenTelemetryServiceWithLinkedTestExecutionActivities
 {
     internal const string ActivitySourceName = "Microsoft.Testing.Platform";
     internal const string MeterName = "Microsoft.Testing.Platform";
@@ -131,7 +131,17 @@ internal sealed class OpenTelemetryPlatformService :
             linkContext.TraceState,
             isRemote: false);
         Activity? ambientBeforeStart = Activity.Current;
-        if (StartActivityCore(name, tags, parentId, [new ActivityLink(context)], startTime) is not Activity activity)
+        ActivityLink[] links = [new ActivityLink(context)];
+
+        // When the link also identifies the parent, start from its full context so the parent's tracestate is kept;
+        // the serialized parent ID alone does not carry it.
+        Activity? started = parentId is not null
+            && ActivityContext.TryParse(parentId, null, out ActivityContext parsedParent)
+            && parsedParent.TraceId == context.TraceId
+            && parsedParent.SpanId == context.SpanId
+                ? _activitySource.StartActivity(name, ActivityKind.Internal, context, tags, links, startTime)
+                : StartActivityCore(name, tags, parentId, links, startTime);
+        if (started is not Activity activity)
         {
             return null;
         }

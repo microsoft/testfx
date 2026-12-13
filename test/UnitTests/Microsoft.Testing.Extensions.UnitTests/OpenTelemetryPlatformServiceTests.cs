@@ -468,6 +468,7 @@ public sealed class OpenTelemetryPlatformServiceTests : IDisposable
         Assert.AreEqual(ambient.SpanId, actualLink.Context.SpanId);
         Assert.AreEqual(ActivityTraceFlags.Recorded, actualLink.Context.TraceFlags);
         Assert.AreEqual("vendor=crash", actualLink.Context.TraceState);
+        Assert.AreEqual("vendor=crash", stopped.TraceStateString, "A link that is also the parent must keep the parent's tracestate on the span.");
         Assert.AreSame(ambient, Activity.Current);
     }
 
