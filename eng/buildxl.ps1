@@ -136,7 +136,7 @@ New-Item -ItemType Directory -Path $tools -Force | Out-Null
 if (-not (Test-Path -LiteralPath $package -PathType Leaf)) {
     $download = "$package.$([Guid]::NewGuid().ToString('N')).download"
     try {
-        $feed = Invoke-RestMethod 'https://pkgs.dev.azure.com/mseng/PipelineTools/_packaging/BuildXL.External/nuget/v3/index.json'
+        $feed = Invoke-RestMethod 'https://pkgs.dev.azure.com/artifacts-public/PublicTools/_packaging/BuildXL.External/nuget/v3/index.json'
         $base = @($feed.resources | Where-Object { $_.'@type' -eq 'PackageBaseAddress/3.0.0' })
         if ($base.Count -ne 1) {
             throw 'The BuildXL feed must expose exactly one NuGet package base address.'
