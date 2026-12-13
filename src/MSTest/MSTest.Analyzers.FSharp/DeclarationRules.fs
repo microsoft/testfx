@@ -171,6 +171,10 @@ module internal DeclarationRules =
         visible discoverInternals entity.Accessibility
         && (entity.DeclaringEntity |> Option.forall (visibleType discoverInternals))
 
+    let rec private isOpenGeneric (entity: FSharpEntity) =
+        entity.GenericParameters.Count > 0
+        || (entity.DeclaringEntity |> Option.exists isOpenGeneric)
+
     let private ordinary (memberInfo: FSharpMemberOrFunctionOrValue) =
         not memberInfo.IsConstructor
         && not memberInfo.IsProperty
@@ -788,6 +792,8 @@ module internal DeclarationRules =
                    && (not (visibleType context.DiscoverInternals entity)
                        || (staticType entity && hasInstanceFixtures)) then
                     report "MSTEST0002" "TestClassShouldBeValid" location [| box entity.DisplayName |]
+                elif directClass && entity.IsClass && not entity.IsAbstractClass && isOpenGeneric entity then
+                    context.Report "MSTEST0002" "TestClassShouldBeValidTitle" "TestClassShouldBeValidMessageFormat_OpenGeneric" location [| box entity.DisplayName |]
                 if entity.IsClass && not (staticType entity) && not entity.IsAbstractClass
                    && visibleType (Some false) entity && not directClass then
                     report "MSTEST0004" "PublicTypeShouldBeTestClass" location [| box entity.DisplayName |]

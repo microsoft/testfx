@@ -553,8 +553,14 @@ module internal DataRules =
                     let mode = integers |> List.tryPick (fun (t, v) -> if t = Some (Symbols.frameworkNamespace + "ConditionMode") then Some v else None) |> Option.defaultValue 0
                     let bits = integers |> List.tryPick (fun (t, v) -> if t = Some (Symbols.frameworkNamespace + "OperatingSystems") then Some v else None) |> Option.defaultValue 0
                     (if mode = 0 then bits else 15 &&& (~~~bits)), mode <> 0
+            // Another assembly condition may OR with the OS guard through its runtime GroupName.
+            let hasUnmodeledAssemblyConditions =
+                context.AssemblyAttributes |> Symbols.attributes "ConditionBaseAttribute"
+                |> List.exists (fun attribute -> not (Symbols.hasTypeName (Symbols.frameworkNamespace + "OSConditionAttribute") attribute.AttributeType))
             let actual =
-                [ Symbols.attribute "OSConditionAttribute" attributes; if isMethod then Symbols.attribute "OSConditionAttribute" entity.Attributes else None ]
+                [ Symbols.attribute "OSConditionAttribute" attributes
+                  if isMethod then Symbols.attribute "OSConditionAttribute" entity.Attributes else None
+                  if not hasUnmodeledAssemblyConditions then Symbols.attribute "OSConditionAttribute" context.AssemblyAttributes else None ]
                 |> List.map conditionMask |> List.fold (fun (mask, unknown) (m, u) -> mask &&& m, unknown && u) (15, true)
             let expected = desired |> List.choose id |> List.fold (fun (mask, unknown) (m, u) -> mask &&& m, unknown && u) (15, true)
             if desired |> List.exists Option.isNone || actual <> expected then
@@ -589,7 +595,13 @@ module internal DataRules =
                 let names = Dictionary<string, string>()
                 let rec setters (e: FSharpExpr) =
                     match e with
-                    | Call(Some (Value target), m, _, _, [ Const((:? string as value), _) ]) when target.Equals(binding) && (m.CompiledName = "set_DisplayName" || m.CompiledName = "set_ArgumentsDisplayName") -> names[m.CompiledName] <- value
+                    // FCS lowers initializers to setters; later assignments are outside the creation's source range.
+                    | Call(Some (Value target), m, _, _, [ Const((:? string as value), _) ]) when
+                        target.Equals(binding)
+                        && (m.CompiledName = "set_DisplayName" || m.CompiledName = "set_ArgumentsDisplayName")
+                        && creation.Range.FileName = e.Range.FileName
+                        && (creation.Range.StartLine, creation.Range.StartColumn) <= (e.Range.StartLine, e.Range.StartColumn)
+                        && (e.Range.EndLine, e.Range.EndColumn) <= (creation.Range.EndLine, creation.Range.EndColumn) -> names[m.CompiledName] <- value
                     | _ -> ()
                     e.ImmediateSubExpressions |> Seq.iter setters
                 setters body

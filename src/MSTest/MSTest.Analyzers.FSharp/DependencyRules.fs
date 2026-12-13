@@ -240,10 +240,10 @@ module internal DependencyRules =
                             else
                                 match targetName with
                                 | Some name when not (String.IsNullOrWhiteSpace(name)) ->
-                                    let candidates = members target |> List.filter (fun m -> m.DisplayName = name || m.CompiledName = name)
+                                    let candidates = members target |> List.filter (fun m -> m.CompiledName = name)
                                     if candidates.IsEmpty then report attribute "MethodNotFound" [| box target.DisplayName; box name |]
                                     elif not (candidates |> List.exists Symbols.isTest) then report attribute "NotATestMethod" [| box target.DisplayName; box name |]
-                                    elif methodInfo |> Option.exists (fun m -> m.DisplayName = name && entity.Equals(target)) then
+                                    elif methodInfo |> Option.exists (fun m -> m.CompiledName = name && entity.Equals(target)) then
                                         selfReferences.Add(attribute.Range) |> ignore
                                         report attribute "SelfReference" [| box name |]
                                 | _ -> ()
@@ -253,7 +253,7 @@ module internal DependencyRules =
             for memberInfo in entity.MembersFunctionsAndValues do validate entity (Some memberInfo) memberInfo.Attributes
         let nodes =
             entities |> List.filter (runnable context)
-            |> List.collect (fun entity -> members entity |> List.filter (methodRunnable context) |> List.map (fun m -> entity, m.DisplayName))
+            |> List.collect (fun entity -> members entity |> List.filter (methodRunnable context) |> List.map (fun m -> entity, m.CompiledName))
             |> List.distinctBy (fun (e, name) -> e.TryGetFullName(), name)
         let key (e: FSharpEntity, name) = (e.TryGetFullName() |> Option.defaultValue e.DisplayName) + "." + name
         let duplicates = Dictionary<FSharpEntity, bool>()
@@ -269,7 +269,7 @@ module internal DependencyRules =
             let applications =
                 [ yield! Symbols.attributes "DependsOnAttribute" entity.Attributes |> List.map (fun a -> a, true)
                   for m in members entity do
-                      if m.DisplayName = methodName && methodRunnable context m then
+                      if m.CompiledName = methodName && methodRunnable context m then
                           yield! Symbols.attributes "DependsOnAttribute" m.Attributes |> List.map (fun a -> a, false) ]
             (if duplicates[entity] then [] else applications) |> List.collect (fun (attribute, classLevel) ->
                 match readTarget attribute with

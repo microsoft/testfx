@@ -538,7 +538,12 @@ module internal ExpressionRules =
                         | Some a, Some b -> Some(Object.Equals(a, b))
                         | _ when same && (comparisonType m typeArguments |> Option.exists reflexive) -> Some true
                         | _ -> None
-                    let defaultEquality = not (customComparer m typeArguments args)
+                    let defaultEquality =
+                        not (customComparer m typeArguments args)
+                        && not (parameters |> List.exists (fun parameter ->
+                            match parameter.Name with
+                            | Some "delta" | Some "ignoreCase" | Some "culture" -> true
+                            | _ -> false))
                     let always =
                         match name with
                         | "IsTrue" -> condition |> Option.bind boolValue
@@ -657,6 +662,7 @@ module internal ExpressionRules =
                             parameters |> List.exists (fun p ->
                                 Symbols.typeName p.Type |> Option.exists (fun n ->
                                     (set [ "System.Collections.IComparer"; "System.Collections.Generic.IComparer`1"; "System.Collections.Generic.IEqualityComparer`1" ]).Contains(n)))
+                        // AllItemsAreInstancesOfType accepts null elements, unlike Assert.AreAllOfType.
                         match name with
                         | "AreEqual" when not comparer -> Some("MSTEST0068", "CollectionAssertToAssert", "AreSequenceEqual")
                         | "AreNotEqual" when not comparer -> Some("MSTEST0068", "CollectionAssertToAssert", "AreNotSequenceEqual")
@@ -664,7 +670,6 @@ module internal ExpressionRules =
                         | "AreNotEquivalent" when not comparer && typeArguments.IsEmpty -> Some("MSTEST0068", "CollectionAssertToAssert", "AreNotSequenceEqual")
                         | "AllItemsAreNotNull" -> Some("MSTEST0068", "CollectionAssertToAssert", "AreAllNotNull")
                         | "AllItemsAreUnique" -> Some("MSTEST0068", "CollectionAssertToAssert", "AreAllDistinct")
-                        | "AllItemsAreInstancesOfType" -> Some("MSTEST0068", "CollectionAssertToAssert", "AreAllOfType")
                         | "Contains" -> Some("MSTEST0068", "CollectionAssertToAssert", "Contains")
                         | "DoesNotContain" -> Some("MSTEST0068", "CollectionAssertToAssert", "DoesNotContain")
                         | _ -> None
@@ -796,19 +801,45 @@ module internal ExpressionRules =
                         if noElse && (inconclusive || pureReturn) && not directives then
                             let conditionCalls = calls |> Array.filter (fun (e, _, _, _, _, _) -> inside condition.Range e.Range)
                             let noConditions = not (Symbols.hasAttribute "ConditionBaseAttribute" methodInfo.Attributes)
-                            let os =
+                            let osPlatform =
                                 match syntaxCall (stripNot condition) with
                                 | Some(m, _) when owner "System.OperatingSystem" m ->
-                                    (set [ "IsWindows"; "IsLinux"; "IsMacOS"; "IsFreeBSD"; "IsAndroid"; "IsIOS"; "IsTvOS"; "IsWatchOS"
-                                           "IsBrowser"; "IsWasi"; "IsMacCatalyst" ]).Contains(m.CompiledName)
+                                    match m.CompiledName with
+                                    | "IsWindows" -> Some "Windows"
+                                    | "IsLinux" -> Some "Linux"
+                                    | "IsMacOS" -> Some "OSX"
+                                    | "IsFreeBSD" -> Some "FreeBSD"
+                                    | _ -> None
                                 | Some(m, osArgument) when owner "System.Runtime.InteropServices.RuntimeInformation" m && m.CompiledName = "IsOSPlatform" ->
-                                    let properties = sourceSymbols osArgument.Range
-                                    (properties |> Array.exists (fun getter -> owner "System.Runtime.InteropServices.OSPlatform" getter && getter.IsProperty))
-                                    || (conditionCalls |> Array.exists (fun (_, _, create, _, _, args) ->
-                                        owner "System.Runtime.InteropServices.OSPlatform" create && create.CompiledName = "Create"
-                                        && args.Length = 1 && (stringValue args.Head).IsSome))
-                                | _ -> false
-                            if os then report "MSTEST0061" "UseOSConditionAttributeInsteadOfRuntimeCheck" first.Range [||]
+                                    match synUnwrap osArgument with
+                                    | SynExpr.LongIdent _ | SynExpr.DotGet _ ->
+                                        sourceSymbols osArgument.Range
+                                        |> Array.tryPick (fun getter ->
+                                            if owner "System.Runtime.InteropServices.OSPlatform" getter && (getter.IsProperty || getter.IsPropertyGetterMethod) then
+                                                match methodName getter with
+                                                | ("Windows" | "Linux" | "OSX" | "FreeBSD") as name -> Some name
+                                                | _ -> None
+                                            else None)
+                                    | _ ->
+                                        match syntaxCall osArgument with
+                                        | Some(create, _) when owner "System.Runtime.InteropServices.OSPlatform" create && create.CompiledName = "Create" ->
+                                            conditionCalls |> Array.tryPick (fun (expression, _, target, _, _, args) ->
+                                                if inside osArgument.Range expression.Range && target.Equals(create) && args.Length = 1 then
+                                                    match stringValue args.Head with
+                                                    | Some "WINDOWS" -> Some "Windows"
+                                                    | Some "LINUX" -> Some "Linux"
+                                                    | Some "OSX" -> Some "OSX"
+                                                    | Some "FREEBSD" -> Some "FreeBSD"
+                                                    | _ -> None
+                                                else None)
+                                        | _ -> None
+                                | _ -> None
+                            let supportedOS =
+                                osPlatform |> Option.exists (fun name ->
+                                    referencedEntities |> Map.tryFind (Symbols.frameworkNamespace + "OperatingSystems")
+                                    |> Option.exists (fun entity -> entity.FSharpFields |> Seq.exists (fun field -> field.Name = name)))
+                            if availableFramework "OSConditionAttribute" && supportedOS then
+                                report "MSTEST0061" "UseOSConditionAttributeInsteadOfRuntimeCheck" first.Range [||]
                             let equality = syntaxBinary condition |> Option.filter (fun (op, _, _) -> op = "op_Equality" || op = "op_Inequality")
                             let architectureProperty (source: SynExpr) =
                                 (sourceSymbols source.Range |> Array.exists (fun m ->
