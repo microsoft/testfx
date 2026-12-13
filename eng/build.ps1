@@ -84,5 +84,9 @@ if ($installWindowsSdk) {
 $null = $PSBoundParameters.Remove("vs")
 $null = $PSBoundParameters.Remove("installWindowsSdk")
 
+if ($env:OS -eq 'Windows_NT' -and $projects -match '(^|[\\/])BrowserTestingPackages\.slnf$') {
+    $PSBoundParameters['projects'] = $projects -replace 'BrowserTestingPackages\.slnf$', 'BrowserTestingPackages.Windows.slnf'
+}
+
 & $PSScriptRoot\common\Build.ps1 @PSBoundParameters
 exit $LASTEXITCODE

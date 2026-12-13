@@ -21,6 +21,11 @@ layout, and its package filter follows `src/MSTest`. The current SDK pin still r
 matching vendored serializer IDs and updated TestFx layout references before composed
 validation can pass; it is deliberately not advanced without that counterpart.
 
+`BrowserTestingPackages.slnf` excludes Windows-only UI build tools. The Windows
+build wrapper selects `BrowserTestingPackages.Windows.slnf`, which also builds
+the UWP and WinUI payloads required by the framework package. The pinned SDK can
+keep requesting the common filter on both operating systems.
+
 The independent wire-contract suite at merge `ce3e5c382f752cf7d51964658969fee95a5c07a1`
 passes 38/38 tests on Windows x64 with SDK `12.0.100-alpha.1.26571.102`, Debug,
 and `net11.0`. It verifies the combined allocation and serializer round trips;
@@ -29,6 +34,25 @@ The browser package's initial localization baseline is 624 unfinished targets
 (52 strings in 12 catalogs), pending OneLoc handoff. Only that project's initial
 count is baselined; structural validation and future untranslated-growth checks
 remain enabled, and generated translations are not changed.
+
+**2026-12-13 follow-up validation.** Build 1726590 exposed stale browser project
+paths in the satellite metadata and package-mode acceptance fixtures, unquoted
+package output paths containing spaces, and Linux attempting to execute WinUI's
+`MakePri.exe`. The fixtures now use `src/MTP`, quote their project/output paths,
+and use the OS-specific package filters above. With unchanged assertions, the
+focused Windows `net12.0` acceptance selection executes 10/10 cases and passes:
+eight satellite metadata variants and both real no-build package modes. Before
+quoting, the same selection executed eight passes and two pack exit-code
+assertion failures; that is fixture evidence, not browser-feature counterfactual
+proof. The protocol/HTTP selection passes 130/130 and launcher unit tests pass
+22 cases with one Unix-only symbolic-link case skipped on Windows.
+
+The build's Windows composed run executes 11 cases (seven pass, four fail).
+Two failures are the corrected package-mode invocations; the gateway and
+build-only host-assets cases also fail with a disconnected HTTP transport while
+preparing artifact transfer. These are retained failures, not current green
+composed evidence. The pinned SDK still has artifact IDs 17/18 versus TestFx's
+21/22 and requires a coordinated vendored-source refresh before repinning.
 
 **Alignment decision (2026-11-02).** The owners of this experiment and
 [dotnet/sdk#56305](https://github.com/dotnet/sdk/pull/56305) compared TestFx `main`
