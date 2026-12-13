@@ -227,11 +227,20 @@ sealed class FileExporter(string path) : BaseExporter<Activity>
                     tags = activity.TagObjects.ToDictionary(pair => pair.Key, pair => pair.Value),
                     links = activity.Links.Select(link => new { traceId = link.Context.TraceId.ToHexString(), spanId = link.Context.SpanId.ToHexString() }),
                 }) + Environment.NewLine);
+                if (activity.GetTagItem("test.case.id") as string == "completed")
+                {
+                    CompletedSpan.Exported.TrySetResult();
+                }
             }
         }
 
         return ExportResult.Success;
     }
+}
+
+static class CompletedSpan
+{
+    public static readonly TaskCompletionSource Exported = new(TaskCreationOptions.RunContinuationsAsynchronously);
 }
 
 sealed class CrashFramework : ITestFramework, IDataProducer
@@ -290,6 +299,14 @@ sealed class CrashFramework : ITestFramework, IDataProducer
             await crashing.CompleteAsync([Update("crashing", "Crashing test", PassedTestNodeStateProperty.CachedInstance)], DateTimeOffset.UtcNow);
             context.Complete();
             return;
+        }
+
+        if (Environment.GetEnvironmentVariable("OTEL_SDK_DISABLED") != "true")
+        {
+            // CompleteAsync only publishes the result; the asynchronous telemetry consumer closes the span later.
+            // Crash only after the completed span reached the exporter so the run deterministically has one
+            // finished test and one interrupted test.
+            await CompletedSpan.Exported.Task.WaitAsync(TimeSpan.FromSeconds(30));
         }
 
         Environment.FailFast("Crash telemetry acceptance test.");
