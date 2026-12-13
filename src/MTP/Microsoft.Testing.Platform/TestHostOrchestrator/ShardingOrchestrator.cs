@@ -295,10 +295,26 @@ internal sealed class ShardingOrchestrator(IServiceProvider serviceProvider)
 #if NET8_0_OR_GREATER
         if (readerStop.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
-            throw new TimeoutException("Timed out while draining shard output.");
+            IOutputDevice outputDevice = serviceProvider.GetOutputDevice();
+            if (RequiresConsoleForwarding(outputDevice))
+            {
+                serviceProvider.GetConsole().WriteLine(PlatformResources.ShardOutputDrainTimedOut);
+            }
+            else
+            {
+                await outputDevice.DisplayAsync(
+                    this, new ErrorMessageOutputDeviceData(PlatformResources.ShardOutputDrainTimedOut), cancellationToken).ConfigureAwait(false);
+            }
+
+            return (int)ExitCode.GenericFailure;
         }
 #endif
         return child.ExitCode;
+
+        // Older SDK protocols relay host console output but cannot receive DisplayMessage.
+        bool RequiresConsoleForwarding(IOutputDevice outputDevice)
+            => outputDevice is ProxyOutputDevice { OriginalOutputDevice: DotnetTestPassthroughOutputDevice }
+                && serviceProvider.GetService<IPushOnlyProtocol>() is DotnetTestConnection { IsDisplayMessageForwardingSupported: false };
 
         async Task ForwardAsync(StreamReader reader)
         {
@@ -315,10 +331,8 @@ internal sealed class ShardingOrchestrator(IServiceProvider serviceProvider)
                     {
                         string text = $"[shard {partition.ToString(CultureInfo.InvariantCulture)}/{count.ToString(CultureInfo.InvariantCulture)}] {line}";
                         IOutputDevice outputDevice = serviceProvider.GetOutputDevice();
-                        if (outputDevice is ProxyOutputDevice { OriginalOutputDevice: DotnetTestPassthroughOutputDevice }
-                            && serviceProvider.GetService<IPushOnlyProtocol>() is DotnetTestConnection { IsDisplayMessageForwardingSupported: false })
+                        if (RequiresConsoleForwarding(outputDevice))
                         {
-                            // Protocol 1.1 and 1.2 SDKs relay host console output but cannot receive DisplayMessage.
                             serviceProvider.GetConsole().WriteLine(text);
                         }
                         else

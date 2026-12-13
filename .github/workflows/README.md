@@ -65,6 +65,17 @@ prompt-command extraction also accepts Markdown list indentation.
 These are local contract checks, not evidence of live GitHub alert access,
 model analysis, or review/PR publication. Live runs require separate authorization.
 
+### Malicious-code scan inputs
+
+The [daily and manually dispatched scan](./malicious-code-scan.md) prepares
+three days of commit patches once from the triggering revision. In
+[#12887](https://github.com/microsoft/testfx/issues/12887), the agent reported
+incomplete coverage after 127 per-file `git show` calls. Preparing bounded patch
+batches avoids repeated Git lookups without shortening the scan window or
+losing changes that were later reverted. Extraction failure stops the agent;
+unreviewed batches remain an incomplete scan, not a clean result. Alert
+publication still goes through the existing safe-output and detection jobs.
+
 ### Test-quality skill contract
 
 The [automatic test reviewer](./test-reviewer-on-pr.agent.md) and
@@ -1067,10 +1078,10 @@ fixtures, not live model output or safe-output publication.
 
 | Workflow | Trigger | Description |
 | --- | --- | --- |
-| [`adhoc-qa.md`](./adhoc-qa.md) | Daily + manual | Performs ad hoc, subjective quality assurance — verifies code builds, tests pass, docs are clear, structure is healthy. Opens discussions and may submit draft PRs. |
+| [`adhoc-qa.md`](./adhoc-qa.md) | Daily + manual | Checks builds, tests, and documentation. Uses earlier QA discussions when readable, but does not require access to them to report actionable current findings. May submit draft PRs. |
 | [`agent-job-health.md`](./agent-job-health.md) | Weekdays + manual | Monitors compiled agentic workflow failures and scheduled-run heartbeats; opens issues only for repeated, novel, actionable signals. |
 | [`agentic-workflow-adoption.md`](./agentic-workflow-adoption.md) | Weekly + manual | Reports lifecycle/adoption proxies for attributed issues, PRs, and discussions; does not claim causal value or maintainer-time savings. |
-| [`code-simplifier.md`](./code-simplifier.md) | Daily + manual + `/code-simplify` | Analyzes recently modified code and opens PRs that simplify it while preserving behavior. |
+| [`code-simplifier.md`](./code-simplifier.md) | Daily + manual | Uses local Git history to find source files changed on the checked-out branch in the last 24 hours and opens behavior-preserving simplification PRs. |
 | [`efficiency-improver.md`](./efficiency-improver.md) | Daily + manual + `/efficiency-assist` | Green-software-focused assistant that identifies and implements energy/compute efficiency improvements. |
 | [`perf-improver.md`](./perf-improver.md) | Daily + manual + `/perf-assist` | Performance-focused assistant that identifies bottlenecks and lands measured improvements. |
 | [`test-improver.md`](./test-improver.md) | Daily + manual + `/test-assist` | Testing-focused assistant that improves test quality and coverage. |

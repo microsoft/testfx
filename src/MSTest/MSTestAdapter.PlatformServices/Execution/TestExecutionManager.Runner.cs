@@ -23,6 +23,9 @@ internal partial class TestExecutionManager
         }
 
         _testRunCancellationToken?.ThrowIfCancellationRequested();
+#if !WINDOWS_UWP
+        MSTestTelemetryDataCollector.Current?.TrackTestResults(unitTestResults);
+#endif
         testResultRecorder.PrepareResults(test, unitTestResults);
         foreach (TestTools.UnitTesting.TestResult unitTestResult in unitTestResults)
         {

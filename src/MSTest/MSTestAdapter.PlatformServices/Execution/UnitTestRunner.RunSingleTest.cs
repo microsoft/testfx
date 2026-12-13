@@ -344,6 +344,9 @@ internal sealed partial class UnitTestRunner
                             testContextForTestExecution,
                             unitTestElement.ExecutionActivityLease);
                         testExecutionCompleted = true;
+#if !WINDOWS_UWP
+                        MSTestTelemetryDataCollector.Current?.TrackTestExecution();
+#endif
                         result = await testMethodRunner.ExecuteAsync(classInitializeResult.LogOutput, classInitializeResult.LogError, classInitializeResult.DebugTrace, classInitializeResult.TestContextMessages).ConfigureAwait(false);
                         if (MSTestSettings.CurrentSettings.RecycleOnUnresponsiveTest && result.Any(static r => r.IsUnresponsive))
                         {

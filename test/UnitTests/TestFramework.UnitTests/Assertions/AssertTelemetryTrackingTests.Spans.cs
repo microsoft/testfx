@@ -266,6 +266,23 @@ public sealed partial class AssertTelemetryTrackingTests
         AssertTracked("Assert.ContainsOnly", () => Assert.ContainsOnly(predicate, array.AsMemory()));
     }
 
+    public void ContainsSingle_ArrayAndSpanOverloads_AreTracked()
+    {
+        using var assertions = new AssertionScope();
+        int suffix = 1;
+        int[] array = [1];
+        AssertTracked("Assert.ContainsSingle", () => Assert.ContainsSingle(array));
+        AssertTracked("Assert.ContainsSingle", () => Assert.ContainsSingle(array, $"message {suffix}"));
+        AssertTracked("Assert.ContainsSingle", () => Assert.ContainsSingle((ReadOnlySpan<int>)array));
+        AssertTracked("Assert.ContainsSingle", () => Assert.ContainsSingle((ReadOnlySpan<int>)array, $"message {suffix}"));
+        AssertTracked("Assert.ContainsSingle", () => Assert.ContainsSingle(array.AsSpan()));
+        AssertTracked("Assert.ContainsSingle", () => Assert.ContainsSingle(array.AsSpan(), $"message {suffix}"));
+        AssertTracked("Assert.ContainsSingle", () => Assert.ContainsSingle((ReadOnlyMemory<int>)array));
+        AssertTracked("Assert.ContainsSingle", () => Assert.ContainsSingle((ReadOnlyMemory<int>)array, $"message {suffix}"));
+        AssertTracked("Assert.ContainsSingle", () => Assert.ContainsSingle(array.AsMemory()));
+        AssertTracked("Assert.ContainsSingle", () => Assert.ContainsSingle(array.AsMemory(), $"message {suffix}"));
+    }
+
     public void ContainsSingle_PredicateArrayAndSpanOverloads_AreTracked()
     {
         using var assertions = new AssertionScope();

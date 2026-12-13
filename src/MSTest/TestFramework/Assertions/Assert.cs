@@ -70,6 +70,7 @@ public sealed partial class Assert
     [StackTraceHidden]
     internal static void ThrowAssertFailed(string assertionName, string? message)
     {
+        TelemetryCollector.TrackAssertionFailure();
         AssertFailedException assertionFailedException = CreateAssertFailedException(assertionName, message);
         AssertionFailureSettings.CaptureDiagnostics(assertionFailedException.Message, expected: null, actual: null);
         LaunchDebuggerIfNeeded();
@@ -91,6 +92,7 @@ public sealed partial class Assert
     [StackTraceHidden]
     internal static void ReportAssertFailed(string assertionName, string? message)
     {
+        TelemetryCollector.TrackAssertionFailure();
         AssertFailedException assertionFailedException = CreateAssertFailedException(assertionName, message);
         AssertionFailureSettings.CaptureDiagnostics(assertionFailedException.Message, expected: null, actual: null);
         LaunchDebuggerIfNeeded();
@@ -175,6 +177,7 @@ public sealed partial class Assert
     [StackTraceHidden]
     internal static void ReportAssertFailed(StructuredAssertionMessage structuredMessage)
     {
+        TelemetryCollector.TrackAssertionFailure();
         AssertFailedException assertionFailedException = CreateAssertFailedException(structuredMessage);
         AssertionFailureSettings.CaptureDiagnostics(assertionFailedException.Message, assertionFailedException.ExpectedText, assertionFailedException.ActualText);
         LaunchDebuggerIfNeeded();
@@ -208,6 +211,7 @@ public sealed partial class Assert
     [StackTraceHidden]
     internal static void ThrowAssertFailed(StructuredAssertionMessage structuredMessage)
     {
+        TelemetryCollector.TrackAssertionFailure();
         AssertFailedException assertionFailedException = CreateAssertFailedException(structuredMessage);
         AssertionFailureSettings.CaptureDiagnostics(assertionFailedException.Message, assertionFailedException.ExpectedText, assertionFailedException.ActualText);
         LaunchDebuggerIfNeeded();

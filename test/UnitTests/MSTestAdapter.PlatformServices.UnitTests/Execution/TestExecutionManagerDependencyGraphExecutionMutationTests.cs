@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Reflection.Emit;
+
 using AwesomeAssertions;
 
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
@@ -68,17 +70,97 @@ public sealed class TestExecutionManagerDependencyGraphExecutionMutationTests : 
         second.Dependencies = [new TestDependencyInfo(typeof(FixtureA).FullName, "A", proceedOnFailure: false)];
 
         var manager = new TestExecutionManager(workerBody => workerBody());
+        MSTestTelemetryDataCollector? previousCollector = MSTestTelemetryDataCollector.Current;
+        var collector = new MSTestTelemetryDataCollector();
+        MSTestTelemetryDataCollector.Current = collector;
 
-        await RunAsync(manager, [first, second], CreateSequentialRunSettings(), new TestRunCancellationToken());
+        try
+        {
+            await RunAsync(manager, [first, second], CreateSequentialRunSettings(), new TestRunCancellationToken());
 
-        string firstName = first.TestMethod.FullyQualifiedName;
-        string secondName = second.TestMethod.FullyQualifiedName;
-        string[] errors = [.. _messageLogger.Messages.Where(message => message.Level == MessageLevel.Error).Select(message => message.Message)];
-        errors.Should().ContainSingle().Which.Should().BeOneOf(DescribeCycle(firstName, secondName), DescribeCycle(secondName, firstName));
+            string firstName = first.TestMethod.FullyQualifiedName;
+            string secondName = second.TestMethod.FullyQualifiedName;
+            string[] errors = [.. _messageLogger.Messages.Where(message => message.Level == MessageLevel.Error).Select(message => message.Message)];
+            errors.Should().ContainSingle().Which.Should().BeOneOf(DescribeCycle(firstName, secondName), DescribeCycle(secondName, firstName));
 
-        _recorder.Events.Should().Equal("start:A", "result:A:Failed", "start:B", "result:B:Failed");
-        _recorder.Starts.Should().OnlyContain(start => start.SupportsExecutionActivityLease, "tests that are reported without running still participate in the execution activity lease");
-        _recorder.Results.Should().OnlyContain(result => result.Failure is InvalidOperationException && result.Failure.Message == errors[0]);
+            _recorder.Events.Should().Equal("start:A", "result:A:Failed", "start:B", "result:B:Failed");
+            _recorder.Starts.Should().OnlyContain(start => start.SupportsExecutionActivityLease, "tests that are reported without running still participate in the execution activity lease");
+            _recorder.Results.Should().OnlyContain(result => result.Failure is InvalidOperationException && result.Failure.Message == errors[0]);
+
+            Dictionary<string, object> metrics = collector.BuildExecutionMetrics([], [], includeDiscoveryPayload: false);
+            metrics["mstest.execution.tests_executed"].Should().Be(0d);
+            metrics["mstest.execution.results"].Should().Be(2d);
+            metrics["mstest.execution.outcomes"].Should().Be("""{"failed":2}""");
+        }
+        finally
+        {
+            MSTestTelemetryDataCollector.Current = previousCollector;
+        }
+    }
+
+    public async Task RunTests_FailedPrerequisiteAndSkippedDependent_AreBothReportedButOnlyOneExecuted()
+    {
+        UnitTestElement prerequisite = CreateElement(typeof(FixtureA), "Fail");
+        UnitTestElement dependent = CreateElement(typeof(FixtureB), "B");
+        dependent.Dependencies = [new TestDependencyInfo(typeof(FixtureA).FullName, "Fail", proceedOnFailure: false)];
+
+        var manager = new TestExecutionManager(workerBody => workerBody());
+        MSTestTelemetryDataCollector? previousCollector = MSTestTelemetryDataCollector.Current;
+        var collector = new MSTestTelemetryDataCollector();
+        MSTestTelemetryDataCollector.Current = collector;
+
+        try
+        {
+            await RunAsync(manager, [prerequisite, dependent], CreateSequentialRunSettings(), new TestRunCancellationToken());
+
+            Dictionary<string, object> metrics = collector.BuildExecutionMetrics([], [], includeDiscoveryPayload: false);
+            metrics["mstest.execution.tests_executed"].Should().Be(1d);
+            metrics["mstest.execution.results"].Should().Be(2d);
+            metrics["mstest.execution.outcomes"].Should().Be("""{"failed":1,"ignored":1}""");
+        }
+        finally
+        {
+            MSTestTelemetryDataCollector.Current = previousCollector;
+        }
+    }
+
+    public async Task RunTests_IgnoredAndFilterSkipped_AreReportedButNotCountedAsExecuted()
+    {
+        const string filteredSource = "TelemetrySkipFilter.dll";
+        var assemblyName = new AssemblyName(Path.GetFileNameWithoutExtension(filteredSource));
+#if NETFRAMEWORK
+        AssemblyBuilder assembly = AppDomain.CurrentDomain.DefineDynamicAssembly(assemblyName, AssemblyBuilderAccess.Run);
+#else
+        var assembly = AssemblyBuilder.DefineDynamicAssembly(assemblyName, AssemblyBuilderAccess.Run);
+#endif
+#pragma warning disable MSTESTEXP // Exercise the experimental filter registration API.
+        ConstructorInfo constructor = typeof(TestFilterProviderAttribute).GetConstructor([typeof(Type)])!;
+        assembly.SetCustomAttribute(new CustomAttributeBuilder(constructor, [typeof(TelemetrySkipFilter)]));
+#pragma warning restore MSTESTEXP
+        _provider.MockFileOperations.Setup(operations => operations.LoadAssembly(filteredSource)).Returns(assembly);
+        UnitTestElement ignored = CreateElement(typeof(FixtureA), nameof(FixtureA.Ignored));
+        UnitTestElement filterSkipped = CreateElement(typeof(FixtureB), nameof(FixtureB.B), filteredSource);
+
+        var manager = new TestExecutionManager(workerBody => workerBody());
+        MSTestTelemetryDataCollector? previousCollector = MSTestTelemetryDataCollector.Current;
+        var collector = new MSTestTelemetryDataCollector();
+        MSTestTelemetryDataCollector.Current = collector;
+
+        try
+        {
+            await RunAsync(manager, [ignored, filterSkipped], CreateSequentialRunSettings(), new TestRunCancellationToken());
+
+            _recorder.Results.Select(result => (result.Test, result.IgnoreReason)).Should().BeEquivalentTo(
+                new[] { (nameof(FixtureA.Ignored), "Ignored before execution"), (nameof(FixtureB.B), "Filtered before execution") });
+            Dictionary<string, object> metrics = collector.BuildExecutionMetrics([], [], includeDiscoveryPayload: false);
+            metrics["mstest.execution.results"].Should().Be(2d);
+            metrics["mstest.execution.outcomes"].Should().Be("""{"ignored":2}""");
+            metrics["mstest.execution.tests_executed"].Should().Be(0d);
+        }
+        finally
+        {
+            MSTestTelemetryDataCollector.Current = previousCollector;
+        }
     }
 
     public async Task RunTests_CancelledRightAfterTheCycleIsReported_DoesNotReportTheBrokenTests()
@@ -318,10 +400,10 @@ public sealed class TestExecutionManagerDependencyGraphExecutionMutationTests : 
             </RunSettings>
             """;
 
-    private static UnitTestElement CreateElement(Type type, string methodName)
+    private static UnitTestElement CreateElement(Type type, string methodName, string? source = null)
     {
         MethodInfo methodInfo = type.GetMethod(methodName)!;
-        return new UnitTestElement(new TestMethod(methodInfo.Name, hierarchyValues: null, methodInfo.Name, type.FullName!, Assembly.GetExecutingAssembly().Location, displayName: null, null));
+        return new UnitTestElement(new TestMethod(methodInfo.Name, hierarchyValues: null, methodInfo.Name, type.FullName!, source ?? Assembly.GetExecutingAssembly().Location, displayName: null, null));
     }
 
     // A, B and C live in different classes; A also declares a dependency on a missing class so that the dependency graph is built.
@@ -481,7 +563,7 @@ public sealed class TestExecutionManagerDependencyGraphExecutionMutationTests : 
     {
         private readonly List<string> _events = [];
         private readonly List<(string Test, bool SupportsExecutionActivityLease)> _starts = [];
-        private readonly List<(string Test, Exception? Failure)> _results = [];
+        private readonly List<(string Test, Exception? Failure, string? IgnoreReason)> _results = [];
 
         public Func<UnitTestElement, Task>? OnStart { get; set; }
 
@@ -507,7 +589,7 @@ public sealed class TestExecutionManagerDependencyGraphExecutionMutationTests : 
             }
         }
 
-        public IReadOnlyList<(string Test, Exception? Failure)> Results
+        public IReadOnlyList<(string Test, Exception? Failure, string? IgnoreReason)> Results
         {
             get
             {
@@ -540,7 +622,7 @@ public sealed class TestExecutionManagerDependencyGraphExecutionMutationTests : 
             lock (_events)
             {
                 _events.Add("result:" + test.TestMethod.Name + ":" + result.Outcome);
-                _results.Add((test.TestMethod.Name, result.TestFailureException));
+                _results.Add((test.TestMethod.Name, result.TestFailureException, result.IgnoreReason));
             }
 
             return Task.FromResult(false);
@@ -549,6 +631,13 @@ public sealed class TestExecutionManagerDependencyGraphExecutionMutationTests : 
 
     private sealed class FixtureTestClassAttribute : TestClassAttribute;
 
+#pragma warning disable MSTESTEXP // Exercise the experimental test-filter API.
+    public sealed class TelemetrySkipFilter : ITestFilter
+    {
+        public TestFilterResult Filter(TestFilterContext context) => TestFilterResult.Skip("Filtered before execution");
+    }
+#pragma warning restore MSTESTEXP
+
     [FixtureTestClass]
     private sealed class FixtureA
     {
@@ -556,6 +645,15 @@ public sealed class TestExecutionManagerDependencyGraphExecutionMutationTests : 
         public void A()
         {
         }
+
+        [TestMethod]
+        public void Fail()
+            => throw new InvalidOperationException("prerequisite failed");
+
+        [TestMethod]
+        [Ignore("Ignored before execution")]
+        public void Ignored()
+            => throw new InvalidOperationException("The ignored test must not run.");
     }
 
     [FixtureTestClass]

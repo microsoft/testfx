@@ -54,6 +54,15 @@
     <AssemblyMetadata Include="MSTest.Extension.Uid" Value="MSTest.Sdk" />
   </ItemGroup>
 
+  <!-- Match the dependency floor used by the MSTest meta-package for coverage's .NET Standard assets. -->
+  <ItemGroup Condition=" '$(IsTestApplication)' == 'true' AND '$(EnableMicrosoftTestingExtensionsCodeCoverage)' == 'true' AND '$(TargetFramework)' != '' AND !$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0')) ">
+    <PackageVersion Include="System.Text.Json" Exclude="@(PackageVersion);@(PackageReference)" Version="$(_MSTestCodeCoverageJsonVersion)"
+                    Condition=" '$(ManagePackageVersionsCentrally)' == 'true' " />
+    <PackageReference Include="System.Text.Json" Exclude="@(PackageReference)" Sdk="MSTest">
+      <Version Condition=" '$(ManagePackageVersionsCentrally)' != 'true' ">$(_MSTestCodeCoverageJsonVersion)</Version>
+    </PackageReference>
+  </ItemGroup>
+
   <ItemGroup Condition=" '$(IsTestApplication)' == 'true' AND '$(EnableMicrosoftTestingExtensionsPackagedApp)' == 'true' ">
     <PackageReference Include="Microsoft.Testing.Extensions.PackagedApp.MSBuild" Sdk="MSTest">
       <Version Condition=" '$(ManagePackageVersionsCentrally)' != 'true' ">$(MicrosoftTestingExtensionsPackagedAppVersion)</Version>

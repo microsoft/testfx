@@ -2,9 +2,16 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.IO.Pipes;
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.Loader;
 using System.Xml.Linq;
+
+using Microsoft.Build.Framework;
+
+using Moq;
+
+using TaskItem = Microsoft.Build.Utilities.TaskItem;
 
 namespace Microsoft.Testing.Platform.MSBuild.UnitTests;
 
@@ -13,6 +20,8 @@ public sealed class CompatibilityPolyfillTests
 {
     // The polyfills are stateless; keep one assembly alive until all parallel cases have finished.
     private static CompatibilityAssembly? s_compatibilityAssembly;
+
+    public TestContext TestContext { get; set; } = null!;
 
     [ClassInitialize]
     public static void InitializeCompatibilityAssembly(TestContext _)
@@ -37,6 +46,226 @@ public sealed class CompatibilityPolyfillTests
         PropertyInfo currentUserOnly = typeof(PipeStream).GetProperty("IsCurrentUserOnly", BindingFlags.Instance | BindingFlags.NonPublic)!;
         Assert.IsTrue((bool)currentUserOnly.GetValue(stream)!, "The netstandard task must enable the hosting runtime's same-user check.");
     }
+
+    [TestMethod]
+    // TimeoutHelper reads its environment setting once per loaded copy. The zero timeout is applied only while this
+    // test's private copy initializes; running alone prevents any other copy from initializing during that window.
+    [DoNotParallelize]
+    public async Task NetstandardTask_BlockedHandlerTimeoutClosesLogAndRejectsLateModuleInfo()
+    {
+        var operationLimit = TimeSpan.FromSeconds(30);
+        using CompatibilityAssembly assembly = new();
+        Type timeoutHelper = assembly.GetRequiredType("Microsoft.Testing.Platform.Helpers.TimeoutHelper");
+        const string HangTimeoutVariable = "TESTINGPLATFORM_DEFAULT_HANG_TIMEOUT";
+        string? previousHangTimeout = Environment.GetEnvironmentVariable(HangTimeoutVariable);
+        Environment.SetEnvironmentVariable(HangTimeoutVariable, "0s");
+        try
+        {
+            RuntimeHelpers.RunClassConstructor(timeoutHelper.TypeHandle);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(HangTimeoutVariable, previousHangTimeout);
+        }
+
+        Assert.AreEqual(TimeSpan.Zero, timeoutHelper.GetProperty("DefaultHangTimeSpanTimeout")!.GetValue(null));
+
+        Type taskType = assembly.GetRequiredType("Microsoft.Testing.Platform.MSBuild.InvokeTestingPlatformTask");
+        using var task = (IDisposable)Activator.CreateInstance(taskType)!;
+        const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        TaskCompletionSource connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool handlerReleased = false;
+        var engine = new Mock<IBuildEngine>();
+        engine.Setup(value => value.LogMessageEvent(It.IsAny<BuildMessageEventArgs>())).Callback<BuildMessageEventArgs>(message =>
+        {
+            // This runs inside the server's request handler, where an exception before shutdown makes NamedPipeServer
+            // call FailFast and terminate the test host. Never throw here: record the outcome and assert it after the
+            // server loop has been joined.
+            if (message.Message?.StartsWith("Client connected to", StringComparison.Ordinal) == true)
+            {
+                connected.TrySetResult();
+            }
+            else if (message.Message?.StartsWith("Passed!", StringComparison.Ordinal) == true)
+            {
+                entered.TrySetResult();
+                Volatile.Write(ref handlerReleased, release.Task.Wait(operationLimit, CancellationToken.None));
+            }
+        });
+        taskType.GetProperty("BuildEngine")!.SetValue(task, engine.Object);
+        taskType.GetProperty("TargetPath")!.SetValue(task, new TaskItem("apphost.exe"));
+        taskType.GetProperty("TargetFramework")!.SetValue(task, new TaskItem("net10.0"));
+        taskType.GetProperty("TestArchitecture")!.SetValue(task, new TaskItem("x64"));
+        string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Task? serverLoop = null;
+        Task? connectionLoop = null;
+        Task? queuedWrite = null;
+        StreamWriter? writer = null;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+        cancellation.CancelAfter(operationLimit);
+        object pipeDescription = taskType.GetField("_pipeNameDescription", PrivateInstance)!.GetValue(task)!;
+        string pipeName = (string)pipeDescription.GetType().GetProperty("Name")!.GetValue(pipeDescription)!;
+        using NamedPipeClientStream client = new(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        try
+        {
+            // Arrange the real fallback log without recording module info, so a queued ModuleInfoRequest
+            // would create a new writer if the server dispatched it after task disposal.
+            Assert.IsTrue((bool)Invoke(taskType.GetMethod("TryInitializeOutputFile", PrivateInstance)!, task, directory)!);
+            writer = (StreamWriter)taskType.GetField("_outputFileStream", PrivateInstance)!.GetValue(task)!;
+            writer.WriteLine("before shutdown");
+            string logPath = Assert.ContainsSingle(Directory.GetFiles(directory));
+            Invoke(taskType.GetMethod("ProcessStarted", PrivateInstance)!, task);
+            connectionLoop = (Task)taskType.GetField("_connectionLoopTask", PrivateInstance)!.GetValue(task)!;
+            await client.ConnectAsync(cancellation.Token);
+            await connected.Task.WaitAsync(operationLimit, cancellation.Token);
+            var connections = (List<IDisposable>)taskType.GetField("_connections", PrivateInstance)!.GetValue(task)!;
+            IDisposable server = Assert.ContainsSingle(connections);
+            serverLoop = (Task)server.GetType().GetField("_loopTask", PrivateInstance)!.GetValue(server)!;
+
+            byte[] summary;
+            using (MemoryStream payload = new())
+            {
+                using BinaryWriter bytes = new(payload, Encoding.UTF8, leaveOpen: true);
+                bytes.Write(3); // RunSummaryInfoRequest serializer ID.
+                foreach (int count in new[] { 1, 0, 1, 0 })
+                {
+                    bytes.Write(count);
+                }
+
+                WriteString(bytes, "1s");
+                bytes.Write(1); // AllowSkipped.
+                summary = payload.ToArray();
+            }
+
+            await WriteFrameAsync(summary);
+            await entered.Task.WaitAsync(operationLimit, cancellation.Token);
+            byte[] lateFrame;
+            using (MemoryStream payload = new())
+            {
+                using BinaryWriter bytes = new(payload, Encoding.UTF8, leaveOpen: true);
+                bytes.Write(0); // Frame length, patched below.
+                bytes.Write(1); // ModuleInfoRequest serializer ID.
+                WriteString(bytes, "framework");
+                WriteString(bytes, "x64");
+                WriteString(bytes, Path.Combine(directory, "late"));
+                lateFrame = payload.ToArray();
+                BitConverter.GetBytes(lateFrame.Length - sizeof(int)).CopyTo(lateFrame, 0);
+            }
+
+            // Issue the whole frame as one write and prove the server can read it before teardown starts. A
+            // zero-buffer Windows pipe keeps the write pending in the server's inbound queue until it is read, while
+            // a Unix socket completes it into the server's receive buffer. Retain the write and join it in finally.
+            queuedWrite = client.WriteAsync(lateFrame, cancellation.Token).AsTask();
+            var serverStream = (PipeStream)server.GetType().GetField("_namedPipeServerStream", PrivateInstance)!.GetValue(server)!;
+            await WaitUntilQueuedAsync(serverStream, lateFrame.Length);
+            Assert.IsFalse(serverLoop.IsCompleted);
+            Assert.IsNull(taskType.GetField("_moduleInfo", PrivateInstance)!.GetValue(task), "The late request must still be queued.");
+
+            InvalidOperationException failure = Assert.ThrowsExactly<InvalidOperationException>(task.Dispose);
+            Assert.AreEqual("Method 'InternalLoopAsync' did not exit successfully", failure.Message);
+            Assert.IsFalse(serverLoop.IsCompleted, "Disposal must time out while the real request handler is blocked.");
+            Assert.IsFalse(writer.BaseStream.CanWrite, "The log must close even when the real server times out.");
+            release.SetResult();
+
+            // Read before joining: a server that kept serving would block writing its reply into the zero-buffer pipe.
+            // End of stream proves the connection was closed without a reply; -1 means it was left open.
+            int responseBytes;
+            try
+            {
+                responseBytes = await client.ReadAsync(new byte[1], TestContext.CancellationToken).AsTask().WaitAsync(operationLimit, TestContext.CancellationToken);
+            }
+            catch (IOException)
+            {
+                responseBytes = 0;
+            }
+            catch (TimeoutException)
+            {
+                // Neither a reply nor end of stream arrived: the server left the connection open.
+                responseBytes = -1;
+            }
+
+            Assert.AreEqual(0, responseBytes, "The timed-out server must close the connection without answering the blocked or the queued request.");
+            await serverLoop.WaitAsync(operationLimit, cancellation.Token);
+            Assert.IsTrue(Volatile.Read(ref handlerReleased), "The blocked handler was not released.");
+            Assert.IsNull(taskType.GetField("_moduleInfo", PrivateInstance)!.GetValue(task), "The queued request must not run after shutdown.");
+            Assert.AreSame(writer, taskType.GetField("_outputFileStream", PrivateInstance)!.GetValue(task));
+            Assert.IsFalse(Directory.Exists(Path.Combine(directory, "late")));
+            Assert.AreEqual("before shutdown" + Environment.NewLine, File.ReadAllText(logPath, Encoding.Unicode));
+        }
+        finally
+        {
+            // Joining is bounded by operationLimit and must not depend on test cancellation, so the server worker is
+            // always released and awaited before the assembly load context goes away.
+            release.TrySetResult();
+            client.Dispose();
+            task.Dispose();
+            if (serverLoop is not null)
+            {
+                await serverLoop.WaitAsync(operationLimit, CancellationToken.None);
+            }
+
+            if (connectionLoop is not null)
+            {
+                await connectionLoop.WaitAsync(operationLimit, CancellationToken.None);
+            }
+
+            if (queuedWrite is not null)
+            {
+                try
+                {
+                    await queuedWrite.WaitAsync(operationLimit, CancellationToken.None);
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+                {
+                    // Closing the server/client interrupts the pending late request.
+                }
+            }
+
+            writer?.Dispose();
+            Directory.Delete(directory, recursive: true);
+        }
+
+        async Task WriteFrameAsync(byte[] payload)
+        {
+            await client.WriteAsync(BitConverter.GetBytes(payload.Length), cancellation.Token);
+            await client.WriteAsync(payload, cancellation.Token);
+            await client.FlushAsync(cancellation.Token);
+        }
+
+        async Task WaitUntilQueuedAsync(PipeStream serverStream, int length)
+        {
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                await queuedWrite!.WaitAsync(operationLimit, cancellation.Token);
+                return;
+            }
+
+            while (true)
+            {
+                Assert.IsTrue(
+                    PeekNamedPipe(serverStream.SafePipeHandle, 0, 0, 0, out uint available, 0),
+                    $"PeekNamedPipe failed with {Marshal.GetLastWin32Error()}.");
+                if (available >= length)
+                {
+                    return;
+                }
+
+                await Task.Delay(10, cancellation.Token);
+            }
+        }
+
+        static void WriteString(BinaryWriter writer, string value)
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(value);
+            writer.Write(bytes.Length);
+            writer.Write(bytes);
+        }
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern bool PeekNamedPipe(SafeHandle pipe, nint buffer, uint bufferSize, nint bytesRead, out uint totalBytesAvailable, nint bytesLeftThisMessage);
 
     [TestMethod]
     [DataRow(0, false, 0, 0, "0")]

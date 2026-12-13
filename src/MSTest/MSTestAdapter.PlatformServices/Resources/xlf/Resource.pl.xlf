@@ -265,7 +265,7 @@ ale odebrano {4} argumenty z typami '{5}'.</target>
       </trans-unit>
       <trans-unit id="Execution_Test_NotRunAfterUnresponsive">
         <source>Test was not run because test '{0}' was unresponsive and RecycleOnUnresponsiveTest is enabled.</source>
-        <target state="new">Test was not run because test '{0}' was unresponsive and RecycleOnUnresponsiveTest is enabled.</target>
+        <target state="translated">Test nie został uruchomiony, ponieważ '{0}' testowy nie odpowiadał, a RecycleOnUnresponsiveTest jest włączony.</target>
         <note>{0} is the name of the unresponsive test. {Locked="RecycleOnUnresponsiveTest"}</note>
       </trans-unit>
       <trans-unit id="Execution_Test_Timeout">

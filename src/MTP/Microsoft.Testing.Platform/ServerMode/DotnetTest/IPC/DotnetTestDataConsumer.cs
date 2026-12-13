@@ -9,6 +9,7 @@ using Microsoft.Testing.Platform.Services;
 
 namespace Microsoft.Testing.Platform.IPC;
 
+[SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "The progress gate's wait handle is never created, so it holds no resource to release.")]
 internal sealed partial class DotnetTestDataConsumer : IPushOnlyProtocolConsumer
 {
     internal const string DeferredTrxRootEnvironmentVariable = "TESTINGPLATFORM_RETRY_DEFERRED_TRX_ROOT";
@@ -19,6 +20,14 @@ internal sealed partial class DotnetTestDataConsumer : IPushOnlyProtocolConsumer
     private readonly string? _executionId;
     private readonly string? _deferredTrxRoot;
     private readonly string? _deferredTrxDirectory;
+
+    // Serializes progress sends with the session start transition. Extension handlers run their
+    // OnTestSessionStartingAsync before this consumer, so a snapshot can be consumed before TestSessionStart was sent;
+    // the latest one is held (counts are cumulative) and flushed right after TestSessionStart.
+    private readonly SemaphoreSlim _progressGate = new(1, 1);
+    private bool _sessionStarted;
+    private TestProgressSnapshot? _pendingProgress;
+    private Task? _startupFlush;
 
     public DotnetTestDataConsumer(DotnetTestConnection dotnetTestConnection, IEnvironment environment)
     {
@@ -34,6 +43,9 @@ internal sealed partial class DotnetTestDataConsumer : IPushOnlyProtocolConsumer
         typeof(SessionFileArtifact),
         typeof(FileArtifact),
         typeof(TestCoverageMessage),
+#pragma warning disable TPEXP // The dotnet test consumer forwards the experimental progress snapshot.
+        typeof(TestProgressMessage),
+#pragma warning restore TPEXP
     ];
 
     public string Uid => nameof(DotnetTestDataConsumer);
@@ -223,6 +235,39 @@ internal sealed partial class DotnetTestDataConsumer : IPushOnlyProtocolConsumer
                             coverage.CoverableCount),
                     ])).ConfigureAwait(false);
                 break;
+
+#pragma warning disable TPEXP // The dotnet test consumer forwards the experimental progress snapshot.
+            case TestProgressMessage progress when _dotnetTestConnection.IsTestProgressSupported:
+                // Forwarded inline, in bus order: the bus already decouples the producer from this IPC, MSTest only
+                // publishes on whole-percent changes, and the platform drains the bus before OnTestSessionFinishingAsync.
+                // The gate holds snapshots consumed before TestSessionStart, so every snapshot reaches the SDK after
+                // TestSessionStart and before TestSessionEnd.
+                TestProgressSnapshot snapshot = new(
+                    _executionId,
+                    DotnetTestConnection.InstanceId,
+                    progress.SessionUid.Value,
+                    progress.CompletedUnits,
+                    progress.TotalUnits,
+                    progress.IsPlanSealed);
+                await _progressGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+                try
+                {
+                    if (!_sessionStarted)
+                    {
+                        _pendingProgress = snapshot;
+                        break;
+                    }
+
+                    _pendingProgress = null;
+                    await _dotnetTestConnection.SendTestProgressAsync(snapshot).ConfigureAwait(false);
+                }
+                finally
+                {
+                    _progressGate.Release();
+                }
+
+                break;
+#pragma warning restore TPEXP
         }
     }
 
@@ -236,15 +281,50 @@ internal sealed partial class DotnetTestDataConsumer : IPushOnlyProtocolConsumer
             _executionId);
 
         await _dotnetTestConnection.SendMessageAsync(sessionStartEvent).ConfigureAwait(false);
+
+        await _progressGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        _sessionStarted = true;
+        if (_pendingProgress is not { } pending)
+        {
+            _progressGate.Release();
+            return;
+        }
+
+        _pendingProgress = null;
+
+        // The started exchange must not be canceled (that would poison the pipe), but the lifecycle must not hang on a
+        // peer that withholds the reply after the run is canceled. The flush therefore owns the gate until its reply
+        // arrives, which keeps later snapshots ordered after it, while this callback only waits for it until cancellation.
+        _startupFlush = FlushAndReleaseGateAsync(pending);
+        await _startupFlush.WaitAsync(testSessionContext.CancellationToken).ConfigureAwait(false);
     }
 
     public async Task OnTestSessionFinishingAsync(ITestSessionContext testSessionContext)
     {
+        // Surface a failure of a startup flush whose wait was abandoned on cancellation; one still pending is left to
+        // the bounded teardown rather than awaited here.
+        if (_startupFlush is { IsCompleted: true } startupFlush)
+        {
+            await startupFlush.ConfigureAwait(false);
+        }
+
         TestSessionEvent sessionEndEvent = new(
             SessionEventTypes.TestSessionEnd,
             testSessionContext.SessionUid.Value,
             _executionId);
 
         await _dotnetTestConnection.SendMessageAsync(sessionEndEvent).ConfigureAwait(false);
+    }
+
+    private async Task FlushAndReleaseGateAsync(TestProgressSnapshot pending)
+    {
+        try
+        {
+            await _dotnetTestConnection.SendTestProgressAsync(pending).ConfigureAwait(false);
+        }
+        finally
+        {
+            _progressGate.Release();
+        }
     }
 }

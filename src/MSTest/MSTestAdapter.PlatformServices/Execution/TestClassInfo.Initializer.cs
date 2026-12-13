@@ -79,6 +79,10 @@ internal sealed partial class TestClassInfo
             return;
         }
 
+#if !WINDOWS_UWP
+        MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(MSTestTelemetryDataCollector.ClassInitializeFixture, ClassInitializationException);
+#endif
+
         // If the exception is already a `TestFailedException` we throw it as-is
         if (ClassInitializationException is TestFailedException)
         {
@@ -88,7 +92,7 @@ internal sealed partial class TestClassInfo
         // Fail the current test if it was a failure.
         Exception realException = ClassInitializationException.GetRealException();
 
-        UnitTestOutcome outcome = realException is AssertInconclusiveException ? UnitTestOutcome.Inconclusive : UnitTestOutcome.Failed;
+        UnitTestOutcome outcome = realException.GetFixtureFailureOutcome();
 
         // Do not use StackTraceHelper.GetFormattedExceptionMessage(realException) as it prefixes the message with the exception type name.
         string exceptionMessage = realException.TryGetMessage();

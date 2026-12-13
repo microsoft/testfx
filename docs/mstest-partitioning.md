@@ -75,7 +75,8 @@ They are not merged across partitions. Retry retains its own attempt directories
 inside each partition. Direct console output is non-ANSI and line-prefixed with
 shard identity (for example `[shard 2/4]`). The native SDK can label additional processes as attempts;
 that does not itself mean Retry was enabled. Cancellation terminates active
-children and stops scheduling.
+children and stops scheduling. If redirected shard output does not drain after a
+child exits, MTP reports a shard failure rather than waiting indefinitely.
 
 The distributor is provided by Microsoft.Testing.Platform, but `--shard-count`
 is shown and accepted only when the test framework declares

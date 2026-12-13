@@ -63,3 +63,15 @@ The `--report-gh` option is provided by `Microsoft.Testing.Extensions.GitHubActi
 ```
 
 Alternatively, select the `AllMicrosoft` profile. After the extension is included, `--help` lists `--report-gh` and its related options.
+
+## ReadyToRun builds
+
+Set `EnableMSTestReadyToRun` to precompile MSTest, Microsoft.Testing.Platform and other NuGet package assemblies with ReadyToRun during a regular build, reducing test host startup time. Your test assembly stays IL-only, so editing tests does not add compilation work. The images are reused until a package, the .NET SDK, the compiler or runtime pack, or the runtime identifier changes. The output becomes specific to the current machine's runtime identifier. Because the first build pays the compilation cost, you can keep it off on CI:
+
+```xml
+<PropertyGroup>
+  <EnableMSTestReadyToRun Condition=" '$(ContinuousIntegrationBuild)' != 'true' ">true</EnableMSTestReadyToRun>
+</PropertyGroup>
+```
+
+This requires a .NET 6 or later test application using the default MSTest runner; it cannot be combined with VSTest or `PublishAot`.

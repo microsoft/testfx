@@ -8,7 +8,9 @@ using Microsoft.Testing.TestInfrastructure;
 #endif
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Discovery;
+using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Helpers;
+using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Resources;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.TestableImplementations;
@@ -26,6 +28,7 @@ public sealed class AssemblyEnumeratorMutationTests : TestContainer
 {
     private const string Source = "discovery-source";
 
+    private readonly IPlatformServiceProvider _previousPlatformServiceProvider = PlatformServiceProvider.Instance;
     private readonly TestablePlatformServiceProvider _testablePlatformServiceProvider = new();
 
     public AssemblyEnumeratorMutationTests()
@@ -33,6 +36,7 @@ public sealed class AssemblyEnumeratorMutationTests : TestContainer
         // The real reflection operations are used on purpose: the fixtures below are real types.
         PlatformServiceProvider.Instance = _testablePlatformServiceProvider;
         _testablePlatformServiceProvider.MockFileOperations.Setup(fileOperations => fileOperations.LoadAssembly(Source)).Returns(typeof(Sample).Assembly);
+        _testablePlatformServiceProvider.MockFileOperations.Setup(fileOperations => fileOperations.LoadAssembly(typeof(Sample).Assembly.Location)).Returns(typeof(Sample).Assembly);
     }
 
     protected override void Dispose(bool disposing)
@@ -41,8 +45,7 @@ public sealed class AssemblyEnumeratorMutationTests : TestContainer
         {
             base.Dispose(disposing);
             ReflectHelper.ClearCache();
-            MSTestSettings.Reset();
-            PlatformServiceProvider.Instance = null;
+            PlatformServiceProvider.Instance = _previousPlatformServiceProvider;
         }
     }
 
@@ -129,6 +132,81 @@ public sealed class AssemblyEnumeratorMutationTests : TestContainer
         test.TestCategory.Should().Equal("row", "method");
     }
 
+    public Task EmptyInconclusiveDataSource_IsCountedOnceAcrossDiscoveryAndExecution()
+        => AssertDataShapeAcrossDiscoveryAndExecutionAsync(
+            nameof(Sample.EmptyDataSource), discoveredRows: 0, [UnitTestOutcome.Inconclusive], """{"Custom":1}""");
+
+    public Task MixedDataSources_AreCountedOnceAcrossDiscoveryAndExecution()
+        => AssertDataShapeAcrossDiscoveryAndExecutionAsync(
+            nameof(Sample.MixedDataSources), discoveredRows: 1, [UnitTestOutcome.Inconclusive, UnitTestOutcome.Passed, UnitTestOutcome.Ignored], """{"Custom":2,"DataRow":1}""");
+
+    private static async Task AssertDataShapeAcrossDiscoveryAndExecutionAsync(
+        string method, int discoveredRows, UnitTestOutcome[] foldedOutcomes, string sourceKinds)
+    {
+        PropertyInfo currentSettings = typeof(MSTestSettings).GetProperty(nameof(MSTestSettings.CurrentSettings))!;
+        MSTestSettings previousSettings = MSTestSettings.CurrentSettings;
+        MSTestSettings settings = MSTestSettings.GetSettings(
+            "<RunSettings><MSTest><ConsiderEmptyDataSourceAsInconclusive>true</ConsiderEmptyDataSourceAsInconclusive></MSTest></RunSettings>",
+            MSTestSettings.SettingsName,
+            logger: null)!;
+        MSTestTelemetryDataCollector? previousCollector = MSTestTelemetryDataCollector.Current;
+        var collector = new MSTestTelemetryDataCollector();
+
+        try
+        {
+            currentSettings.SetValue(null, settings);
+            MSTestTelemetryDataCollector.Current = collector;
+            AssemblyEnumerationResult result = Discover(method);
+            result.Warnings.Should().BeEmpty();
+            UnitTestElement[] placeholders = result.TestElements.Where(test => test.TestMethod.DataType == DynamicDataType.None).ToArray();
+            placeholders.Should().HaveCount(foldedOutcomes.Length - discoveredRows);
+            result.TestElements.Should().HaveCount(foldedOutcomes.Length);
+            AssertDataShape(collector);
+
+            foreach (UnitTestElement element in result.TestElements)
+            {
+                TestResult[] executionResults = await ExecuteAsync(element);
+                UnitTestOutcome[] expectedOutcomes = element.TestMethod.DataType == DynamicDataType.None
+                    ? foldedOutcomes
+                    : [UnitTestOutcome.Passed];
+                executionResults.Select(testResult => testResult.Outcome).Should().BeEquivalentTo(expectedOutcomes);
+            }
+
+            AssertDataShape(collector);
+
+            // The marker is specific to the discovery collector; a run with a fresh collector
+            // still records data shape when it receives the same test element.
+            var executionCollector = new MSTestTelemetryDataCollector();
+            MSTestTelemetryDataCollector.Current = executionCollector;
+            await ExecuteAsync(placeholders[0]);
+            AssertDataShape(executionCollector);
+        }
+        finally
+        {
+            MSTestTelemetryDataCollector.Current = previousCollector;
+            currentSettings.SetValue(null, previousSettings);
+        }
+
+        void AssertDataShape(MSTestTelemetryDataCollector dataCollector)
+        {
+            Dictionary<string, object> metrics = dataCollector.BuildDiscoveryMetrics();
+            metrics["mstest.data_driven.tests"].Should().Be(1d);
+            metrics["mstest.data_driven.rows_total"].Should().Be((double)discoveredRows);
+            metrics["mstest.data_driven.rows_buckets"].Should().Be(discoveredRows == 0 ? """{"0":1}""" : """{"1":1}""");
+            metrics["mstest.data_driven.source_kinds"].Should().Be(sourceKinds);
+        }
+
+        static async Task<TestResult[]> ExecuteAsync(UnitTestElement element)
+        {
+            TestMethod testMethod = element.WithUpdatedSource(typeof(Sample).Assembly.Location).TestMethod;
+            TestMethodInfo? methodInfo = new TypeCache().GetTestMethodInfo(testMethod);
+            methodInfo.Should().NotBeNull();
+            using var context = new TestContextImplementation(testMethod, null, new Dictionary<string, object?>(), null, null);
+            var runner = new TestMethodRunner(methodInfo!, testMethod, context);
+            return await runner.ExecuteAsync(null, null, null, null);
+        }
+    }
+
     private static AssemblyEnumerationResult Discover(string method, bool clearCategories = false)
         => new SampleAssemblyEnumerator(method, clearCategories).EnumerateAssembly(Source, false, false, [typeof(Sample)], null);
 
@@ -169,9 +247,11 @@ public sealed class AssemblyEnumeratorMutationTests : TestContainer
         }
     }
 
-    [AttributeUsage(AttributeTargets.Method)]
-    private sealed class RowsAttribute(string kind) : Attribute, ITestDataSource
+    [AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
+    private sealed class RowsAttribute(string kind) : Attribute, ITestDataSource, ITestDataSourceIgnoreCapability
     {
+        public string? IgnoreMessage { get; set; }
+
         public IEnumerable<object?[]> GetData(MethodInfo methodInfo)
         {
             switch (kind)
@@ -212,6 +292,20 @@ public sealed class AssemblyEnumeratorMutationTests : TestContainer
         [TestCategory("method")]
         [Rows("rowCategories")]
         public void RowCategories(int number)
+        {
+        }
+
+        [TestMethod]
+        [Rows("empty")]
+        public void EmptyDataSource()
+        {
+        }
+
+        [TestMethod]
+        [Rows("empty")]
+        [DataRow(1)]
+        [Rows("empty", IgnoreMessage = "ignored empty source")]
+        public void MixedDataSources(int number)
         {
         }
     }

@@ -29,6 +29,7 @@ namespace Microsoft.Testing.Platform.IPC.Serializers;
  * ModuleTestsCompletedSerializer: 17
  * InvocationCleanupCompletedSerializer: 18
  * TestHostControllerProgressRequestSerializer: 19
+ * TestProgressSnapshotSerializer: 20
 */
 
 [Embedded]
@@ -54,5 +55,6 @@ internal static class RegisterSerializers
         namedPipeBase.RegisterSerializer(new InvocationSetupCompletedSerializer(), typeof(InvocationSetupCompleted));
         namedPipeBase.RegisterSerializer(new ModuleTestsCompletedSerializer(), typeof(ModuleTestsCompleted));
         namedPipeBase.RegisterSerializer(new InvocationCleanupCompletedSerializer(), typeof(InvocationCleanupCompleted));
+        namedPipeBase.RegisterSerializer(new TestProgressSnapshotSerializer(), typeof(TestProgressSnapshot));
     }
 }

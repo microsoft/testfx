@@ -255,7 +255,7 @@ ma ha ricevuto {4} argomento/i, con tipi '{5}'.</target>
       </trans-unit>
       <trans-unit id="Execution_QuiescentPointFailed">
         <source>Quiescent point method '{0}' threw an exception: {1}</source>
-        <target state="new">Quiescent point method '{0}' threw an exception: {1}</target>
+        <target state="translated">Il metodo del punto inattivo '{0}' ha generato un'eccezione: {1}</target>
         <note>{0} is the method name. {1} is the exception details.</note>
       </trans-unit>
       <trans-unit id="Execution_Test_Cancelled">
@@ -275,7 +275,7 @@ ma ha ricevuto {4} argomento/i, con tipi '{5}'.</target>
       </trans-unit>
       <trans-unit id="Execution_Test_Unresponsive">
         <source>Test '{0}' timed out after {1}ms and did not stop within the {2}ms grace period; it is unresponsive and may still be running (attempt '{3}'). Use the hang dump extension to capture evidence.</source>
-        <target state="new">Test '{0}' timed out after {1}ms and did not stop within the {2}ms grace period; it is unresponsive and may still be running (attempt '{3}'). Use the hang dump extension to capture evidence.</target>
+        <target state="translated">Timeout del test '{0}' dopo {1}ms e non si è interrotto entro il periodo di tolleranza di {2}ms; Non risponde e potrebbe essere ancora in esecuzione (tentativo '{3}'). Usare l'estensione del dump di blocco per acquisire prove.</target>
         <note>{0} is the test name. {1} is the timeout in milliseconds. {2} is the grace period in milliseconds. {3} is the test attempt identifier.</note>
       </trans-unit>
       <trans-unit id="FailedToGetCustomAttribute">

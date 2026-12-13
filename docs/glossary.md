@@ -168,6 +168,10 @@ A public enum in the `Microsoft.VisualStudio.TestTools.UnitTesting` namespace th
 
 An MSTest attribute (`[DynamicData]`) for data-driven tests where test data is sourced from a static property, method, or field rather than inline `[DataRow]` values. The data source name is passed as a constructor argument; `DynamicDataSourceType` controls how the source is located (`Property`, `Method`, `Field`, or `AutoDetect`). Unlike `[DataRow]`, a single `[DynamicData]` source can be shared across multiple test methods and can produce any number of test cases at runtime. See `docs/RFCs/006-DynamicData-Attribute.md` for the original design.
 
+### Determinate progress
+
+An experimental, opt-in way for a test framework to report how much of its selected work has finished, so a terminal can show a percentage instead of an indeterminate "working" state. The framework publishes a `TestProgressMessage` (`Microsoft.Testing.Platform.Extensions.Messages.TestProgressMessage`, `[Experimental("TPEXP")]`) carrying cumulative `CompletedUnits`, `TotalUnits`, and `IsPlanSealed`. A unit is one selected scheduled test; a folded or dynamically expanded data-driven test counts as one unit, settled after its last child. Progress is shown only once the plan is sealed. MTP then reports `working:progress=N` through [OSC 7501 program status](#osc-7501-program-status), where `N` is `floor(CompletedUnits × 100 / TotalUnits)` capped at 99, so a percentage never reaches 100 while work continues. The value never decreases within a session, and a sealed `TotalUnits` does not change. Final `done`, `error`, and `idle` records still come from the host. Frameworks that do not publish the message stay indeterminate, and so do cancelled, fail-fast, or unstarted units, which are never counted as completed. MSTest publishes this message from its native MTP execution path. Introduced in [PR #12861](https://github.com/microsoft/testfx/pull/12861). See also [TestRun](#testrun) and [PlannedTest](#plannedtest).
+
 ## E
 
 ### ExecutableConditionAttribute
@@ -398,6 +402,7 @@ Set an individual `Enable*` property to `false` to remove an extension supplied 
 | `EnableAspireTesting` | Off | Off | Off | Build error | Supported |
 | `EnablePlaywright` | Off | Off | Off | Build error | Supported |
 | `EnableWindowsUIAutomation` | Off | Off | Off | Build error | Supported |
+| `EnableMSTestReadyToRun` | Off | Off | Off | Build error | Build error |
 
 Individual extension toggles remain unset and disabled when a profile does not enable them. This differs from explicitly setting a toggle to `false`: VSTest rejects any non-empty MTP extension toggle. NativeAOT warnings and errors are reported during the build. Properties marked "Not available" or "Not added" do not add their package in NativeAOT mode.
 
@@ -498,7 +503,7 @@ An MTP extension (`Microsoft.Testing.Extensions.OpenTelemetry`) that exposes tes
 
 ### OSC 7501 program status
 
-In the MTP 3.0 development version, Microsoft.Testing.Platform writes a terminal progress signal as an OSC 7501 escape sequence (`ESC ] 7501 ; state=<state>:app=mtp ESC \`) so that a terminal can show whether a test run is `working`, `idle`, `done`, or `error` without parsing screen text. The sequence is written only to an ANSI-capable interactive console (or when `--ansi on` is passed explicitly); it is never written in server mode, `--list-tests` JSON output, or when `--progress off` is set. Each record replaces the previous one. A `done` or `error` record is the final result of the run, and an explicit user cancellation reports `idle`. Terminals that do not support the sequence are expected to ignore it.
+In the MTP 3.0 development version, Microsoft.Testing.Platform writes a terminal progress signal as an OSC 7501 escape sequence (`ESC ] 7501 ; state=<state>:app=mtp ESC \`) so that a terminal can show whether a test run is `working`, `idle`, `done`, or `error` without parsing screen text. The sequence is written only to an ANSI-capable interactive console (or when `--ansi on` is passed explicitly); it is never written in server mode, `--list-tests` JSON output, or when `--progress off` is set. Each record replaces the previous one. A `done` or `error` record is the final result of the run, and an explicit user cancellation reports `idle`. When a framework publishes a sealed [determinate progress](#determinate-progress) plan, the `working` record may also carry a `progress=<0-99>` value (for example `ESC ] 7501 ; state=working:progress=42:app=mtp ESC \`). Terminals that do not support the sequence are expected to ignore it.
 
 ### OSConditionAttribute
 
@@ -571,6 +576,10 @@ available in full; cursor-capable interactive output is unchanged.
 An MTP class (`Microsoft.Testing.Platform.Extensions.Messages.PropertyBag`) that holds a typed collection of `IProperty` instances attached to a [TestNode](#testnode). Extension authors populate a `PropertyBag` with properties such as `TimingProperty`, `TestFileLocationProperty`, and `TestMetadataProperty` to communicate rich metadata about a test to the platform and to other extensions. A `PropertyBag` enforces that at most one `TestNodeStateProperty` may be present at a time.
 
 ## R
+
+### ReadyToRun builds
+
+An opt-in [MSTest.Sdk](#mstestsdk) feature that reduces test host startup time. Set `<EnableMSTestReadyToRun>true</EnableMSTestReadyToRun>` to precompile the NuGet package assemblies of a .NET 6+ test application (MSTest, Microsoft.Testing.Platform and other package dependencies) with ReadyToRun during a regular `dotnet build`. The test assembly and project references stay IL-only, so editing tests does not trigger recompilation; package images are reused until a package, the SDK, the ReadyToRun compiler, the runtime pack or the runtime identifier changes. The build output becomes runtime-specific for the current machine (for example `bin/Release/net10.0/win-x64/`), and `dotnet publish` of the project also produces ReadyToRun output. The first build pays the compilation cost, so consider disabling it on CI, for example with `Condition=" '$(ContinuousIntegrationBuild)' != 'true' "`. The feature is only available with the default MSTest runner; VSTest and `PublishAot=true` emit a build error.
 
 ### ResourceLockAttribute
 

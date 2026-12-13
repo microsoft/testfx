@@ -16,13 +16,21 @@ internal static class TelemetryCollector
     private static readonly Lazy<bool> IsEnabled = new(IsTelemetryEnabledFromEnvironment, LazyThreadSafetyMode.ExecutionAndPublication);
 
     private static ConcurrentDictionary<string, StrongBox<long>> s_assertionCallCounts = new();
+    private static ConcurrentDictionary<string, StrongBox<long>> s_assertionFailureCounts = new();
+
+    // Name of the last tracked assertion entered on this thread. Failure reporting happens on the
+    // same thread as the assertion entry (except for async Throws, which re-sets it explicitly),
+    // so this lets us attribute a failure to its public API without threading the name through
+    // every internal failure helper.
+    [ThreadStatic]
+    private static string? s_currentAssertionName;
 
     /// <summary>
     /// Records that an assertion method was called. This is on the hot path of every assertion,
     /// so it is aggressively inlined and short-circuits when the user has opted out of telemetry
     /// via <c>TESTINGPLATFORM_TELEMETRY_OPTOUT</c> or <c>DOTNET_CLI_TELEMETRY_OPTOUT</c>.
-    /// Any unexpected exception (e.g. <see cref="OutOfMemoryException"/>) is swallowed so
-    /// telemetry never alters user-visible test behavior.
+    /// Non-fatal unexpected exceptions are swallowed so telemetry never alters user-visible
+    /// test behavior.
     /// </summary>
     /// <param name="assertionName">The full name of the assertion (e.g. "Assert.AreEqual", "Assert.Contains").</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -39,15 +47,47 @@ internal static class TelemetryCollector
             return;
         }
 
-        try
+        s_currentAssertionName = assertionName;
+        Increment(s_assertionCallCounts, assertionName);
+    }
+
+    /// <summary>
+    /// Sets the assertion that a subsequent <see cref="TrackAssertionFailure()"/> on this thread
+    /// is attributed to, without counting a call. Used when a failure is reported after user code
+    /// (that may itself call assertions) or an async continuation ran.
+    /// </summary>
+    /// <param name="assertionName">The full name of the assertion.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void SetCurrentAssertion(string assertionName) =>
+        SetCurrentAssertion(assertionName, IsEnabled.Value);
+
+#pragma warning disable RS0051 // Internal overload keeps unit tests independent from process-wide telemetry opt-out.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void SetCurrentAssertion(string assertionName, bool isEnabled)
+#pragma warning restore RS0051
+    {
+        if (isEnabled)
         {
-            StrongBox<long> counter = s_assertionCallCounts.GetOrAdd(assertionName, static _ => new StrongBox<long>());
-            Interlocked.Increment(ref counter.Value);
+            s_currentAssertionName = assertionName;
         }
-        catch
+    }
+
+    /// <summary>
+    /// Records that the assertion last entered on this thread failed.
+    /// </summary>
+    internal static void TrackAssertionFailure() =>
+        TrackAssertionFailure(IsEnabled.Value);
+
+#pragma warning disable RS0051 // Internal overload keeps unit tests independent from process-wide telemetry opt-out.
+    internal static void TrackAssertionFailure(bool isEnabled)
+#pragma warning restore RS0051
+    {
+        if (!isEnabled)
         {
-            // Telemetry must never affect test outcomes.
+            return;
         }
+
+        Increment(s_assertionFailureCounts, s_currentAssertionName ?? "Unknown");
     }
 
     /// <summary>
@@ -58,9 +98,40 @@ internal static class TelemetryCollector
     /// </summary>
     /// <returns>A dictionary mapping assertion names to their (best-effort) call counts.</returns>
     internal static Dictionary<string, long> DrainAssertionCallCounts()
+        => Drain(ref s_assertionCallCounts);
+
+    /// <summary>
+    /// Gets a snapshot of all assertion failure counts (keyed by assertion name) and resets the counters.
+    /// Same best-effort semantics as <see cref="DrainAssertionCallCounts"/>.
+    /// </summary>
+    /// <returns>A dictionary mapping assertion names to their (best-effort) failure counts.</returns>
+    internal static Dictionary<string, long> DrainAssertionFailureCounts()
+        => Drain(ref s_assertionFailureCounts);
+
+    private static void Increment(ConcurrentDictionary<string, StrongBox<long>> counts, string key)
+    {
+        try
+        {
+            StrongBox<long> counter = counts.GetOrAdd(key, static _ => new StrongBox<long>());
+            Interlocked.Increment(ref counter.Value);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException
+            and not StackOverflowException
+            and not AccessViolationException
+            and not AppDomainUnloadedException
+            and not BadImageFormatException
+            and not CannotUnloadAppDomainException
+            and not InvalidProgramException
+            and not ThreadAbortException)
+        {
+            // Telemetry must never affect test outcomes.
+        }
+    }
+
+    private static Dictionary<string, long> Drain(ref ConcurrentDictionary<string, StrongBox<long>> counts)
     {
         ConcurrentDictionary<string, StrongBox<long>> old = Interlocked.Exchange(
-            ref s_assertionCallCounts,
+            ref counts,
             new ConcurrentDictionary<string, StrongBox<long>>());
         var snapshot = new Dictionary<string, long>(old.Count);
         foreach ((string assertionName, StrongBox<long> counter) in old)

@@ -1,5 +1,82 @@
 # BuildXL build: research and decisions
 
+## 2026-12-10: restore compatible snapshots across SDK changes
+
+### Problem and contract
+
+`global.json` is part of the BuildXL Cache@2 key. Before this change, it was
+also part of the only restore-key prefix. When the pinned SDK changes, neither
+the exact key nor the restore prefix can select the preceding `main` snapshot,
+so PR builds run cold until a successful `main` build saves a snapshot under
+the new SDK hash. The action cache is an optimization, not the correctness
+boundary: BuildXL still computes and checks each process pip's fingerprints
+against the restored store.
+
+### Research and experiment
+
+On 2026-12-09, dependency PR #12793 changed `global.json` and merged at
+12:56 UTC. The prior batched `main` run (1716303) used source commit
+`4ee92dc0`, queued at 11:52 and finished at 14:26 UTC. The first subsequent
+`main` run (1716624) queued at 14:26; its BuildXL job started at 14:38 and its
+Debug cache snapshot was saved at 14:56 UTC. Six sampled Debug PR builds
+(1716501, 1716545, 1716552, 1716601, 1716628, and 1716633) ran during the
+interval and had no cache snapshot to restore. The resolved key included the
+new `global.json` hash. This shows the key boundary makes the PRs cold while
+the new snapshot is not yet available; it does not prove that the older
+snapshot would have produced a particular hit count.
+
+The dependency update changed the SDK, so those zero-hit PR builds should not
+be treated as evidence that an ordinary `Directory.Packages.props` edit makes
+all actions miss. Separately, PR #12807 changed only the central Hosting
+package version and restored a snapshot but reported 0/226 Debug action hits.
+That is a distinct hypothesis, not addressed by this key change; the package
+change may invalidate the whole workload through its real project inputs.
+
+### Alternatives and decision
+
+- Keeping `global.json` in the restore prefix preserves the current cold-start
+  behavior.
+- Disabling batching at the root pipeline would affect every main-branch push
+  and increase concurrent pipeline demand.
+- Instead, keep `global.json` in each immutable exact snapshot key, after the
+  stable OS, configuration, BuildXL driver, and BuildXL configuration
+  fingerprint. Try a trusted-main restore prefix that stops before
+  `global.json`; this allows a snapshot from another SDK revision only when the
+  BuildXL configuration fingerprint matches. Keep the old exact-SDK restore
+  prefix second so existing snapshots from the previous key layout can still
+  be restored during migration. BuildXL remains responsible for rejecting
+  action fingerprints that changed. Build IDs and attempts still make exact
+  snapshots immutable. PR cache saves remain isolated and discarded.
+
+Reconsider this choice if the hosted run shows a restored cross-SDK snapshot
+cannot be read by the pinned BuildXL engine, fails to improve compatible
+action hits, or introduces cache correctness concerns.
+
+### Validation
+
+Before the pipeline edit, the existing focused contract test passed against the
+old key. After strengthening it to require the SDK hash in the exact key but
+not the first restore prefix, plus a legacy prefix for snapshots from the
+previous key layout, the same test failed against the old YAML at the key
+segment order assertion. The test also failed when the new restore prefix was
+present but the legacy prefix was absent. It passed with both prefixes.
+
+`python .github\scripts\test_buildxl_pipeline.py BuildXLPipelineTests.test_action_cache_uses_qualified_immutable_key_and_compatible_restore_prefix BuildXLPipelineTests.test_action_cache_restores_only_actions_between_checkout_and_native_build BuildXLPipelineTests.test_action_cache_hit_never_skips_native_build BuildXLPipelineTests.test_pull_requests_save_under_a_prefix_no_restore_key_matches BuildXLPipelineTests.test_pull_request_cache_snapshot_is_discarded_last -v`
+passed all five selected tests. YAML parsing separately confirmed the exact
+key retains `global.json` and the restore prefix excludes it while retaining
+the BuildXL configuration hash.
+
+The full `python .github\scripts\test_buildxl_pipeline.py -v` run exited 1:
+54 tests run, six failed subcases in the existing
+`test_pack_overrides_track_the_product_targets_they_replace` test, and one
+test skipped because the repository-local .NET SDK was not restored. The six
+pack-override failures are unrelated to the three changed files and were
+previously observed on the base as well. The focused cache tests all passed.
+Local YAML tests prove the configured key shape; they do not prove Azure
+Cache@2 restore selection or CI hit rates. A hosted cross-SDK restore and
+comparison of resulting hit counts remain necessary to validate the pilot's
+effectiveness.
+
 ## 2026-12-01: measure cache reuse and stop saving unused PR snapshots
 
 ### Measured cache reuse

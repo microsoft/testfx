@@ -3,6 +3,7 @@
 
 extern alias serverclient;
 
+using System.Collections.Concurrent;
 using System.Diagnostics;
 
 using Microsoft.Testing.Platform.Acceptance.IntegrationTests;
@@ -27,6 +28,8 @@ public sealed class MtpServerClientAcceptanceTests : AcceptanceTestBase<MtpServe
     private const string AssetName = "MtpServerClientAsset";
     private const string ExpectedTestDisplayName = "TestMethod1";
     private const string CleanupAssetName = "MtpServerClientCleanupAsset";
+    private const string RunSettingsWarningAssetName = "MtpServerClientRunSettingsWarningAsset";
+    private const string RunSettingsMigrationWarning = "MSTest on Microsoft.Testing.Platform recommends testconfig.json instead of .runsettings. Existing .runsettings files remain supported. See https://learn.microsoft.com/dotnet/core/testing/unit-testing-mstest-configure.";
 
     public TestContext TestContext { get; set; } = null!;
 
@@ -106,6 +109,60 @@ public sealed class MtpServerClientAcceptanceTests : AcceptanceTestBase<MtpServe
             await client.ShutdownAsync();
             Assert.AreEqual(0, client.ServerExitCode, "The launched process must have exited cleanly once shutdown completed.");
         }
+    }
+
+    [TestMethod]
+    public async Task RunSettingsMigrationWarning_IsReportedOnceAcrossDiscoveryAndExecutionRequests()
+    {
+        CancellationToken cancellationToken = TestContext.CancellationToken;
+        using TestAsset testAsset = await TestAsset.GenerateAssetAsync(
+            RunSettingsWarningAssetName,
+            RunSettingsWarningAssetSource
+                .PatchTargetFrameworks([TargetFrameworks.NetCurrent])
+                .PatchCodeWithReplace("$MSTestVersion$", MSTestVersion)
+                .PatchCodeWithReplace("$MicrosoftTestingPlatformVersion$", MicrosoftTestingPlatformVersion));
+
+        DotnetMuxerResult build = await DotnetCli.RunAsync(
+            $"build \"{testAsset.TargetAssetPath}\" -c Release",
+            failIfReturnValueIsNotZero: false,
+            cancellationToken: cancellationToken);
+        Assert.AreEqual(
+            0,
+            build.ExitCode,
+            $"The runsettings warning test app failed to build. Build output:\n{build.StandardOutput}\n{build.StandardError}");
+
+        string source = TestHost.LocateFrom(testAsset.TargetAssetPath, RunSettingsWarningAssetName, TargetFrameworks.NetCurrent).FullName;
+        using var client = MtpServerClient.Launch(source, CreateOptions());
+        ConcurrentQueue<MtpTestNodeUpdate> updates = [];
+        ConcurrentQueue<string> logs = [];
+        client.TestNodesUpdated += (_, e) =>
+        {
+            foreach (MtpTestNodeUpdate change in e.Changes)
+            {
+                updates.Enqueue(change);
+            }
+        };
+        client.LogReceived += (_, e) => logs.Enqueue(e.Message);
+
+        _ = await client.InitializeAsync(cancellationToken);
+        await client.DiscoverTestsAsync(cancellationToken);
+        Assert.ContainsSingle(
+            node => node.DisplayName == "Passes" && node.ExecutionState == "discovered",
+            updates.ToArray());
+
+        _ = await client.RunTestsAsync(cancellationToken);
+        Assert.ContainsSingle(
+            node => node.DisplayName == "Passes" && node.ExecutionState == "passed",
+            updates.ToArray());
+        Assert.AreEqual(
+            1,
+            logs.Count(message => message.Equals(RunSettingsMigrationWarning, StringComparison.Ordinal)),
+            "One JSON-RPC server process should report the migration warning once across discovery and execution requests.");
+
+        await client.ExitAsync(cancellationToken);
+        await WaitForServerExitAsync(client, cancellationToken);
+        await client.ShutdownAsync();
+        Assert.AreEqual(0, client.ServerExitCode, "The launched process must have exited cleanly once shutdown completed.");
     }
 
     [TestMethod]
@@ -295,6 +352,75 @@ public sealed class MtpServerClientAcceptanceTests : AcceptanceTestBase<MtpServe
         => nodes.Count == 0
             ? "<none>"
             : string.Join(", ", nodes.Select(n => $"[uid={n.Uid}, name={n.DisplayName}, type={n.NodeType}, state={n.ExecutionState}]"));
+
+    private const string RunSettingsWarningAssetSource = """
+#file MtpServerClientRunSettingsWarningAsset.csproj
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>$TargetFrameworks$</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <UseAppHost>true</UseAppHost>
+    <Nullable>enable</Nullable>
+    <LangVersion>preview</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Testing.Platform" Version="$MicrosoftTestingPlatformVersion$" />
+    <PackageReference Include="MSTest.TestAdapter" Version="$MSTestVersion$" />
+    <PackageReference Include="MSTest.TestFramework" Version="$MSTestVersion$" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="my.runsettings">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+</Project>
+
+#file Program.cs
+using System;
+using System.Linq;
+using System.Reflection;
+using System.Threading.Tasks;
+
+using Microsoft.Testing.Platform.Builder;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+internal static class Program
+{
+    public static async Task<int> Main(string[] args)
+    {
+        if (args.Contains("--server", StringComparer.OrdinalIgnoreCase)
+            && !args.Contains("--settings", StringComparer.OrdinalIgnoreCase))
+        {
+            args = [.. args, "--settings", "my.runsettings"];
+        }
+
+        ITestApplicationBuilder builder = await TestApplication.CreateBuilderAsync(args);
+        builder.AddMSTest(() => [Assembly.GetEntryAssembly()!]);
+        using ITestApplication app = await builder.BuildAsync();
+        return await app.RunAsync();
+    }
+}
+
+#file my.runsettings
+<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <RunConfiguration>
+    <DisableAppDomain>true</DisableAppDomain>
+  </RunConfiguration>
+</RunSettings>
+
+#file Tests.cs
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+[TestClass]
+public sealed class RunSettingsWarningTests
+{
+    [TestMethod]
+    public void Passes()
+    {
+    }
+}
+""";
 
     private static MtpServerClientOptions CreateOptions(bool? supportsTestNodeHierarchy = null)
     {

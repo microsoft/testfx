@@ -71,6 +71,10 @@ internal partial class TestMethodInfo
             return true;
         }
 
+#if !WINDOWS_UWP
+        MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(MSTestTelemetryDataCollector.TestInitializeFixture, testInitializeException);
+#endif
+
         // If the exception is already a `TestFailedException` we throw it as-is
         if (testInitializeException is TestFailedException tfe)
         {
@@ -93,9 +97,7 @@ internal partial class TestMethodInfo
             exceptionMessage);
         StackTraceInformation? stackTrace = realException.GetStackTraceInformation();
 
-        result.Outcome = realException is AssertInconclusiveException
-            ? UnitTestOutcome.Inconclusive
-            : UnitTestOutcome.Failed;
+        result.Outcome = realException.GetFixtureFailureOutcome();
         result.TestFailureException = new TestFailedException(
             result.Outcome,
             errorMessage,
@@ -139,12 +141,37 @@ internal partial class TestMethodInfo
     }
 
     private async SynchronizationContextPreservingTask<TestFailedException?> InvokeGlobalInitializeMethodAsync(MethodInfo methodInfo, TimeoutInfo? timeoutInfo, CancellationTokenSource? timeoutTokenSource)
-        => await InvokeFixtureMethodAsync(
-            methodInfo,
-            classInstance: null,
-            arguments: [TestContext],
-            timeoutInfo,
-            timeoutTokenSource,
-            Resource.GlobalTestInitializeWasCancelled,
-            Resource.GlobalTestInitializeTimedOut).ConfigureAwait(false);
+    {
+#if !WINDOWS_UWP
+        try
+#endif
+        {
+            TestFailedException? result = await InvokeFixtureMethodAsync(
+                methodInfo,
+                classInstance: null,
+                arguments: [TestContext],
+                timeoutInfo,
+                timeoutTokenSource,
+                Resource.GlobalTestInitializeWasCancelled,
+                Resource.GlobalTestInitializeTimedOut).ConfigureAwait(false);
+
+#if !WINDOWS_UWP
+            if (result is not null)
+            {
+                MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(
+                    MSTestTelemetryDataCollector.TestInitializeFixture,
+                    result.Outcome);
+            }
+#endif
+
+            return result;
+        }
+#if !WINDOWS_UWP
+        catch (Exception ex)
+        {
+            MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(MSTestTelemetryDataCollector.TestInitializeFixture, ex);
+            throw;
+        }
+#endif
+    }
 }

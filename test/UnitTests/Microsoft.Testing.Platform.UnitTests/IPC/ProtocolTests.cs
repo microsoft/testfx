@@ -592,6 +592,7 @@ public sealed class ProtocolTests
             { HandshakeMessagePropertyNames.CoverageSummaryVersion, nameof(HandshakeMessagePropertyNames.CoverageSummaryVersion) },
             { HandshakeMessagePropertyNames.InvocationLifetimeHandlers, nameof(HandshakeMessagePropertyNames.InvocationLifetimeHandlers) },
             { HandshakeMessagePropertyNames.InvocationLifetimeCoordinationAccepted, nameof(HandshakeMessagePropertyNames.InvocationLifetimeCoordinationAccepted) },
+            { HandshakeMessagePropertyNames.TestProgressSupported, nameof(HandshakeMessagePropertyNames.TestProgressSupported) },
         };
 
         Assert.AreEqual(nameof(HandshakeMessagePropertyNames.PID), properties[0]);
@@ -617,6 +618,7 @@ public sealed class ProtocolTests
         Assert.AreEqual(nameof(HandshakeMessagePropertyNames.CoverageSummaryVersion), properties[20]);
         Assert.AreEqual(nameof(HandshakeMessagePropertyNames.InvocationLifetimeHandlers), properties[23]);
         Assert.AreEqual(nameof(HandshakeMessagePropertyNames.InvocationLifetimeCoordinationAccepted), properties[24]);
+        Assert.AreEqual(nameof(HandshakeMessagePropertyNames.TestProgressSupported), properties[25]);
     }
 
     // The HandshakeMessageExecutionModes string values flow over IPC to
@@ -817,6 +819,7 @@ public sealed class ProtocolTests
             [InvocationSetupCompletedFieldsId.MessagesSerializerId] = nameof(InvocationSetupCompletedFieldsId),
             [ModuleTestsCompletedFieldsId.MessagesSerializerId] = nameof(ModuleTestsCompletedFieldsId),
             [InvocationCleanupCompletedFieldsId.MessagesSerializerId] = nameof(InvocationCleanupCompletedFieldsId),
+            [TestProgressSnapshotFieldsId.MessagesSerializerId] = nameof(TestProgressSnapshotFieldsId),
         };
 
         Assert.AreEqual(nameof(VoidResponseFieldsId), serializerIds[0]);
@@ -839,6 +842,9 @@ public sealed class ProtocolTests
         Assert.AreEqual(nameof(InvocationSetupCompletedFieldsId), serializerIds[16]);
         Assert.AreEqual(nameof(ModuleTestsCompletedFieldsId), serializerIds[17]);
         Assert.AreEqual(nameof(InvocationCleanupCompletedFieldsId), serializerIds[18]);
+        // Id 19 is used privately by the test-host controller progress relay and must not be reused on the SDK pipe.
+        Assert.IsFalse(serializerIds.ContainsKey(19), "Serializer id 19 is reserved for the controller progress relay.");
+        Assert.AreEqual(nameof(TestProgressSnapshotFieldsId), serializerIds[20]);
     }
 
     // The SessionEventTypes byte values flow over IPC to dotnet test in the dotnet/sdk repository.
