@@ -21,6 +21,15 @@ layout, and its package filter follows `src/MSTest`. The current SDK pin still r
 matching vendored serializer IDs and updated TestFx layout references before composed
 validation can pass; it is deliberately not advanced without that counterpart.
 
+The independent wire-contract suite at merge `ce3e5c382f752cf7d51964658969fee95a5c07a1`
+passes 38/38 tests on Windows x64 with SDK `12.0.100-alpha.1.26571.102`, Debug,
+and `net11.0`. It verifies the combined allocation and serializer round trips;
+this is source-linked evidence, not current composed-product or counterfactual proof.
+The browser package's initial localization baseline is 624 unfinished targets
+(52 strings in 12 catalogs), pending OneLoc handoff. Only that project's initial
+count is baselined; structural validation and future untranslated-growth checks
+remain enabled, and generated translations are not changed.
+
 **Alignment decision (2026-11-02).** The owners of this experiment and
 [dotnet/sdk#56305](https://github.com/dotnet/sdk/pull/56305) compared TestFx `main`
 `6075756d0590f3d1643d4fdf4bc03f79684660fd`, SDK `main`
