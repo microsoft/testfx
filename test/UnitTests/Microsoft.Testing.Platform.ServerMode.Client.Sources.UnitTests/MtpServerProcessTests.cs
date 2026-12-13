@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Text.RegularExpressions;
 
 #if NET
@@ -106,6 +107,50 @@ public sealed class MtpServerProcessTests
         Assert.AreEqual(0, owner.ProcessId);
         Assert.IsNull(owner.ExitCode);
         Assert.AreEqual("Standard error: startup diagnostic", owner.GetStandardError());
+    }
+
+    [TestMethod]
+    public void ExitCode_WhileServerIsRunning_IsNullWithoutThrowingInternally()
+    {
+        using Process process = StartLongRunningProcess();
+        try
+        {
+            TcpListener listener = new(IPAddress.Loopback, 0);
+            using MtpJsonRpcConnection connection = new(new EmptyMessageHandler());
+            ConstructorInfo constructor = typeof(MtpServerProcess).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic).Single();
+            using var owner = (MtpServerProcess)constructor.Invoke(
+                [listener, process, connection, new StringBuilder(), NullMtpClientLogger.Instance]);
+
+            // Callers poll ExitCode while the server runs. Reading Process.ExitCode at that point throws and is
+            // caught, so this observes first-chance exceptions to require the exception-free HasExited check.
+            int testThread = Environment.CurrentManagedThreadId;
+            var firstChanceExceptions = new List<Exception>();
+            void OnFirstChanceException(object? sender, FirstChanceExceptionEventArgs e)
+            {
+                if (Environment.CurrentManagedThreadId == testThread)
+                {
+                    firstChanceExceptions.Add(e.Exception);
+                }
+            }
+
+            int? exitCode;
+            AppDomain.CurrentDomain.FirstChanceException += OnFirstChanceException;
+            try
+            {
+                exitCode = owner.ExitCode;
+            }
+            finally
+            {
+                AppDomain.CurrentDomain.FirstChanceException -= OnFirstChanceException;
+            }
+
+            Assert.IsNull(exitCode);
+            Assert.IsEmpty(firstChanceExceptions, string.Join(Environment.NewLine, firstChanceExceptions));
+        }
+        finally
+        {
+            KillProcessIfRunning(process);
+        }
     }
 
     [TestMethod]
@@ -509,7 +554,7 @@ public sealed class MtpServerProcessTests
                     TestContext.CancellationToken,
                     useProcessFactory ? processFactory : null));
 
-            Assert.AreEqual(useProcessFactory ? 2 : 0, ownedProcesses.Count, "Both launch attempts must use the caller's process factory.");
+            Assert.HasCount(useProcessFactory ? 2 : 0, ownedProcesses, "Both launch attempts must use the caller's process factory.");
             Assert.Contains(
                 "The sibling apphost could not be executed; retrying through 'dotnet",
                 log.ToString(),

@@ -7,12 +7,16 @@ validation assembly and `Microsoft.Testing.Platform.ServerMode.Client.Sources.Un
 It is not a repository-wide mutation score.
 
 Use mutation results to add missing behavioral assertions, not to change correct
-production code or introduce exclusions just to reach 100%. Keep equivalent,
-platform-specific, and defensive failure-path mutations visible. Test additions
+production code or introduce exclusions just to reach 100%. The one production
+edit removes a dead, race-prone `SetResult` call that mutation testing exposed.
+Keep equivalent, platform-specific, and defensive failure-path mutations
+visible, each with a recorded proof. Test additions
 must exercise the target assembly, including its embedded helpers, rather than a
 different copy of a linked source file in the test assembly.
 
-No shipping behavior, public API, package dependency, or assembly scheduling changes.
+No public API, package dependency, or assembly scheduling changes. The only
+shipping-code change is the `TaskExtensions.WithCancellationAsync<T>` cleanup
+described under the last 28 mutants.
 The native suite retains method-level parallelization with CPU-count workers.
 The server-deserializer tests temporarily replace a process-global registry and
 therefore run in the existing nonparallel phase, restoring the exact saved table
@@ -21,7 +25,8 @@ in `finally`. Other additions use per-test objects and owned resources.
 ## Research and experiments
 
 Initial source: `158bf6e13e0c5ebb648577f93b2b3deaedb0eec1`.
-Final test revision: `6bd38106cade1b272cf7aa25b6fbd1969846c8e2`.
+Final test revision of the first PR iteration: `6bd38106cade1b272cf7aa25b6fbd1969846c8e2`.
+The repair revision that resolves the last 28 mutants follows it.
 The following documentation commit changes no test or production code.
 
 The evaluated tool is `dotnet-mutato` 0.9.3
@@ -188,7 +193,8 @@ hashes and produced identical statuses for all 1,426 fingerprints. All 93
 addressed original non-killed mutants failed through named tests in both final
 campaigns, not timeout-only outcomes.
 
-The final score remains 98.0%, not 100%. The last two reports still classified
+In the first PR revision the score stayed at 98.0%; the next section resolves
+the remainder. The last two reports still classified
 53 and 54 other kills as timeout kills, respectively; only five/six were
 individually re-scored alone before the tool stopped that check after consecutive
 confirmed hangs. Their stable statuses do not prove every kill's cause.
@@ -199,35 +205,60 @@ drop-in CI adoption.
 Native Linux passes establish execution of Unix-only cases, not Linux mutation
 kills.
 
-### Remaining-mutant accounting
+### Resolving the last 28 mutants
 
-No mutation exclusions or production changes were added. The following
-identifiers refer to Mutato 0.9.3 at the source revision above; they are not
-portable mutation identities.
+The first PR revision left 13 survivors and 15 uncovered mutants on Windows.
+Each one now has one of four outcomes: a test kills it, removing dead
+production code removes it, the Linux suite kills it, or a stated proof shows
+no test can tell it apart from the original. No mutation exclusions were added.
 
-| Mutants | Disposition and limit |
-| --- | --- |
-| `204` | For a running process, reading `ExitCode` throws and the existing catch returns null; forcing the preceding `HasExited` branch preserves that result. |
-| `218` | Forcing the Windows apphost branch is indistinguishable on Windows. The opposite path has native Linux coverage, not an executed Linux mutation verdict. |
-| `368`, `372`, `377` | Valid JSON number tokens have at most one exponent marker and one decimal point. First/last occurrence selects the same position; invalid repeated separators are rejected before this parser. |
-| `831`, `832` | Validating an already-valid, quoted round-trip date/time JSON string changes validation work, not the output or accepted typed values. |
-| `1134` | The state-property fast path keeps state properties out of the ordinary property list. The mutated condition can add an empty-list scan, not change the returned properties. |
-| `1373`-`1375` | Empty invariant `DateTimeOffset`/`TimeSpan` formats select the same defaults as the explicit formats. |
-| `1420` | The private completion signal's Boolean value is never read. |
-| `1421` | Removing completion of a private signal after the original task wins does not change the intended result. It may remove an accidental cancellation-race exception; unrestricted equivalence is **not** claimed, and no test requires that exception. |
-| `225`, `226`, `229`, `231`, `232`, `234`, `262`, `263` | Unix executable permissions and apphost retry paths are uncovered in Windows mutation runs. Native Linux runs exercise executable/non-executable apphosts, retry truth-table rows, the warning, and both process-factory variants. Linux mutation sensitivity remains unmeasured. |
-| `142`, `143` | Browser/WASM unsupported-transport diagnostics are outside the desktop socket suite. |
-| `214` | The fallback is unreachable for a managed DLL path: its directory name is a string, possibly empty, rather than null. |
-| `45` | Diagnostic for an abnormally faulted private read-loop task; ordinary transport failures are already handled inside that loop. |
-| `121`, `132` | Listener binding/stop OS-failure cleanup and diagnostics. No OS-resource exhaustion or production-only injection seam was introduced. |
-| `244` | Diagnostic when process termination exceeds its fixed bound. No deliberately unkillable process or timing-sensitive assertion was introduced. |
+| Mutants | Outcome | Evidence |
+| --- | --- | --- |
+| `204` | Killed | `ExitCode_WhileServerIsRunning_IsNullWithoutThrowingInternally` watches first-chance exceptions on the test thread while it reads `ExitCode` on a running server. The mutant forces a read of `Process.ExitCode`, which throws and is then caught. Targeted Windows run: 14/14 killed. |
+| `1420`, `1421` | Removed: dead code | `WithCancellationAsync<T>` called `taskCompletionSource.SetResult(true)` after the original task won `Task.WhenAny`. Nothing reads that source. If cancellation fired between `WhenAny` and `SetResult`, `SetResult` threw `InvalidOperationException` instead of returning the result. The line is gone; the non-generic overload already delegates to `WaitAsync`. A cancellation that wins still throws `OperationCanceledException(cancellationToken)`. The campaign now generates 1,424 mutants instead of 1,426. |
+| `218`, `225`, `226`, `229`, `231`, `232`, `234`, `262`, `263` | Killed on Linux | A Mutato 0.9.3 run in `mcr.microsoft.com/dotnet/sdk:11.0.100`, building with the repo SDK via `build.sh`, over `MtpServerProcess.LaunchCommand.cs` and `MtpServerProcess.Startup.cs` killed all nine. That run left three kinds of mutant alive: the `.exe` branch, the Windows-only candidate result, and five `Startup.cs` mutants whose tests need Windows batch files. The Windows campaigns kill all of them. |
+| `1373`-`1375` | Equivalent | With the invariant culture, an empty format resolves to `DateTimeOffsetPattern`. That pattern is `MM/dd/yyyy HH:mm:ss zzz`: the calendar is Gregorian, so the time-only special case never applies. For `TimeSpan`, an empty format resolves to `c`. Checked by execution on .NET 11.0.1 and .NET Framework 4.8 over 20,006 values each, including the minimum and maximum values and offsets of ±14 hours: 0 differences. |
+| `831`, `832` | Equivalent | `skipInputValidation` only turns validation on or off. The raw value is a quoted round-trip (`o`) timestamp, which contains only digits and `-`, `:`, `.`, `T`, `Z`, `+`, so it is always valid JSON. The bytes written are identical either way. |
+| `368`, `372`, `377` | Equivalent | The only caller (`Json.Deserializers.Errors.cs`) passes `GetRawText()` of a `JsonValueKind.Number` element that System.Text.Json has already validated. Such a number has at most one exponent marker and one decimal point, so `IndexOf` and `LastIndexOf` return the same index. |
+| `1134` | Equivalent | Both constructors and `Add` store a `TestNodeStateProperty` in its dedicated field, never in the linked list. The list walk that the mutant enables therefore finds no match and returns the same empty array. |
+| `214` | Equivalent on net10.0 | `Path.GetDirectoryName` returns null only for a root, such as `\\server\App.dll`. For that path .NET also returns an empty `GetFileNameWithoutExtension`, so both variants probe a nameless `.exe`. To tell them apart, a test would need a file literally named `.exe` in the current directory. It would also encode behavior that differs on .NET Framework, which returns `App`. I tried such a test and removed it. |
+| `45` | Unreachable | The read loop catches every exception, and `Close` cannot throw. `readLoop.Wait` can therefore fault only if an exception's `ToString()` throws inside that catch block. In that case, the logging argument at this site would throw again. A test would lock in that latent behavior, so none was added. |
+| `121` | Unreachable without fault injection | Binding a loopback listener on port 0 fails only under OS resource exhaustion or a sandbox policy. No production seam was introduced. |
+| `132` | Unreachable on .NET | On .NET 10, `TcpListener.Stop` only disposes the socket and clears state ([source](https://github.com/dotnet/runtime/blob/release/10.0/src/libraries/System.Net.Sockets/src/System/Net/Sockets/TCPListener.cs)), so it never throws `SocketException`. The catch remains for .NET Framework consumers, and the net10.0 campaign cannot run it. |
+| `142`, `143` | Unreachable on supported test hosts | `IsBrowser()` is true only on browser-wasm, which cannot host this loopback-socket suite. |
+| `244` | Unreachable without an unkillable process | This branch needs a process that is still running after `Kill(entireProcessTree: true)` and the fixed wait. |
 
-These are explicit limits, not a 100% coverage claim. A new supported consumer
-or reproducible failure should reopen the corresponding disposition.
+The decisive measure is the union across the two operating systems that CI
+runs: every mutant except the 16 proven equivalent or unreachable above is
+killed on Windows or Linux.
+
+| Final campaign | Mutants | Killed | Survived | No coverage | Wall seconds | Audit |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Windows full 1 | 1,424 | 1,399 | 10 | 15 | 294.3 | Not requested |
+| Windows full 2 | 1,424 | 1,399 | 10 | 15 | 361.3 | Clean, 1,406 re-decided |
+| Linux launch/startup 1 | 59 | 50 | 6 | 3 | 277.3 | Not requested |
+| Linux launch/startup 2 | 59 | 50 | 6 | 3 | 132.0 | Clean, 56 re-decided |
+
+Each pair of campaigns produced identical statuses for every mutant
+fingerprint. The Windows survivors and uncovered mutants are exactly the original
+28 minus `204`, `1420` and `1421`. Every Linux non-kill except `214` is killed on
+Windows, and each of the nine Unix mutants listed above failed a named test
+assertion in both Linux campaigns. The Windows campaigns again credit 51 and
+54 kills to timeouts. Mutato re-scored five of them alone and all five hung
+again, so this file treats timeout kills elsewhere as signals, not assertion
+proof. With the build cache warm, a full Windows campaign took about 5-6
+minutes.
+
+Native validation at this revision: Windows net462 533 passed / 8 skipped,
+net10.0 669 / 15, net11.0 669 / 15, all with 0 failures. The Linux unmutated baseline
+inside Mutato ran all 684 cases green twice. The net462 host must use a short
+`--results-directory` in this worktree: its default JUnit temporary path is
+261 characters and exceeds .NET Framework's path limit.
 
 ### Test-value evidence
 
-This is a test-only safety-net change, not a production bug fix. Correct
+Apart from the dead-code removal in `TaskExtensions`, this change adds safety nets
+and is not a production bug fix. Correct
 production passed before and after the additions. Mutato's compiling
 counterfactuals change production behavior while retaining the tests; they are
 not pristine-baseline runs. The third full campaign killed all 93 addressed
@@ -246,6 +277,16 @@ Representative executed counterfactuals:
 | Null-id error validation / `290` | `ClientDecoder_UncorrelatedErrorWithMethod_IsRejectedAsAnErrorEnvelope` | Expected protocol diagnostic differed (expected length 66, actual 25). |
 | Target-assembly guard / `306` | `EnsureNotEmpty_EmptySequences_RejectTheNamedArgument` | Expected exact `ArgumentException`; no exception thrown. |
 | Started stopwatch / `1418` | `SystemStopwatch_StartNew_StartsMeasuringWithoutAnExplicitStart` | `Assert.IsTrue(clock.IsRunning)`: actual false. |
+| Exception-free exit-code poll / `204` | `ExitCode_WhileServerIsRunning_IsNullWithoutThrowingInternally` | Expected no first-chance exceptions; captured `InvalidOperationException: Process must exit before requested information can be determined`. |
+| Unix permission retry / `234` (Linux) | `ShouldRetryApphostThroughDotnetOnUnixRequiresManagedApphostAndPermissionDenied ("App.dll","Apphost",13,True)` | Expected true, actual false. |
+| Retry uses caller's factory / `263` (Linux) | `StartAsyncOnUnixRetriesThroughDotnetWhenApphostInterpreterIsNotExecutable (True)` | Expected 2 owned processes, actual 1. |
+
+The `TaskExtensions` edit removes code rather than adding behavior. The suite
+passes on every target framework both before and after it, and the
+cancellation-wins path still throws `OperationCanceledException` for the caller's
+token. Its only behavioral effect is removing an `InvalidOperationException` that
+could occur when cancellation raced a completed task. That race has no
+deterministic trigger, so no test claims to reproduce it.
 
 Reports, exact commands, source-patch hashes, and TRX files are retained in the
 experiment's task-local artifacts; they are not public URLs. This record includes
@@ -253,9 +294,9 @@ the reviewer-visible results and failure excerpts rather than linking local
 filesystem paths. Timeout-only kills elsewhere in the campaign are not credited
 as assertion proof. No shipping API, protocol, package, or rendered surface
 changed, so package-consuming acceptance and visual demonstrations are
-inapplicable to this test-only change.
+inapplicable here.
 
-These are test-only safety-net additions: correct production code should remain
+These safety nets add tests only: correct production code should remain
 green, and deliberate compiling mutations should fail for the intended
 behavioral reason. Native runs establish scheduling behavior separately from
 Mutato's in-process VSTest lanes. Linux validation uses the same built managed
