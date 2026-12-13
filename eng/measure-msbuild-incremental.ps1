@@ -153,6 +153,10 @@ function Stop-OwnedProcesses {
                     throw
                 }
             }
+            # Kill() is asynchronous; wait so the next case and the final ownership check see a stopped process.
+            if (!$process.WaitForExit(30000)) {
+                throw "Owned process $($entry.ProcessId) ($($entry.Name)) did not exit within 30 seconds of being killed."
+            }
         }
         catch [InvalidOperationException] {
             if (!$process.HasExited) {

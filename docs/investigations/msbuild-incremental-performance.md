@@ -158,17 +158,31 @@ performance measurements:
 ```
 
 Results: passed, respectively ten, six, and three builds; all exited zero. The
-last run revalidated the final PID/creation-time retention refinement. The tested
-Windows working copy (CRLF line endings) has SHA-256
-`F0093972A479993BCA6C0F222D7612969CDF6E6E02D8D9FF1D1452CCD0726503`.
+last run revalidated the final PID/creation-time retention refinement.
+
+After review hardening (handle-retained process kills that wait for exit,
+relative `-OutputDirectory` resolution, and cleared `_BuildToolPath` /
+`_BuildToolCommand` overrides), the final script was revalidated on 2026-12-13
+from a directory outside the repository, with both overrides set to a
+nonexistent tool in the parent environment:
+
+```powershell
+.\eng\measure-msbuild-incremental.ps1 -Cases processes-reuse,threads-reuse -Workers 2 -Blocks 1 -Repetitions 1 -SkipBinaryLogs -OutputDirectory bench-out
+```
+
+Result: six builds exited zero using only the repository-local
+`.dotnet\sdk\12.0.100-alpha.1.26509.101\MSBuild.exe`; the evidence folder was
+created under the caller's current directory; all six retained node PIDs had
+exited after cleanup, no owned processes remained, and the source hash and
+timestamp were restored. The tested Windows working copy (CRLF line endings) has
+SHA-256 `6867D6800F3A78F80E0C550FEEEF0CD53E897595933AFD474082110D765F85F2`.
 Git stores the identical script with LF line endings; its canonical blob SHA-256
-is `A2FF5EA082444956BFC8619648A09A2BE832FCE94F020E018901250A4337F412`.
-Remote readback confirmed that only the line endings differ.
+is `AC205E8AA1F42A9F1AC66E20E686DD20D219907645739201FB0704DBE51D1CAD`.
 
 | Contract / case | Counterfactual | Without behavior | Correct implementation | Evidence / gap |
 |---|---|---|---|---|
 | Benchmark workload / four parallel configurations | Original session harness, preservation comparison | Existing evidence: original 80 builds passed | Executed: 16 broader smoke builds passed | Four new native replays matched one/24 Csc calls, zero warnings/errors; all 60 historical CSV rows match the originals |
-| Timestamp restoration and owned-process cleanup / final thread-reuse sequence | No faulty cleanup injected | Unverified | Executed: three final builds passed, timestamp/hash restored, no owned processes remained | Actual retained PIDs and creation times verified; no paired fault-injection or cancellation claim |
+| Timestamp restoration and owned-process cleanup / final thread-reuse sequence | No faulty cleanup injected | Unverified | Executed: three final builds passed, timestamp/hash restored, no owned processes remained; after review hardening, six process- and thread-reuse builds passed and all six retained nodes exited | Actual retained PIDs and creation times verified; no paired fault-injection or cancellation claim |
 
 Zero workers, empty selections, duplicate selections, and mixed-case duplicates
 were also rejected before building. These are executed preservation/smoke
