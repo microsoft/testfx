@@ -247,6 +247,35 @@ The latter is a local path-bearing evidence file, not a portable apply path;
 the exact two-line mutation is described above. Both red and green use the
 same script bytes and package versions.
 
+### Revision-bound revalidation
+
+The runs above preceded the prototype commit. Both phases were repeated
+against commit `718c238b0585e0eaa9747768e422f73d37105ec5`, which changes only
+this record and `samples/public/FlakyRepro`. The packed producer packages were
+unchanged.
+
+- Green: `samples/public/FlakyRepro/bin` and `obj` were deleted and the sample
+  was rebuilt with a fresh package cache
+  (`artifacts/flaky-prototype/local-packages-head`, binlog
+  `sample-head-718c238b0.binlog`): exit 0, no warnings. `project.assets.json`
+  listed only that cache, at 5.0.0-dev / 3.0.0-dev. The adapter, framework
+  and platform DLL hashes matched the table above.
+  `pwsh -NoLogo -NoProfile -File .\samples\public\FlakyRepro\validate.ps1 -Executable .\samples\public\FlakyRepro\bin\Debug\net10.0\FlakyRepro.exe -EvidenceDirectory .\artifacts\flaky-prototype\green-head-718c238b0-pwsh`
+  ran all 24 cases. Each matched its expected child exit, including those
+  listed above, and the script printed
+  `PASS: 49 assertions`, with script exit 0.
+- Red: `git archive HEAD` extracted the sample, the
+  `samples/public/Directory.*` files and
+  `eng/Net11FrameworkReferences.targets` into `%TEMP%`, outside the repository.
+  The first build failed with MSB4019 because the imported targets file was
+  missing. That was a setup failure, not red evidence, and was fixed by
+  extracting the file. The only other change removed the two capture
+  registration lines in `Program.cs`. The copy built with exit 0 against the
+  same packages and DLL hashes. The same script produced
+  `normal exit=2` with total 9, failed 4 and skipped 1, then
+  `ASSERTION FAILED: Four failures must share exactly one recipe.` and script
+  exit 1. The temporary tree was deleted afterwards.
+
 ### Rendered demonstration and remaining gaps
 
 The actual test-host polluter search was run in the app's terminal canvas at
