@@ -55,9 +55,36 @@ public class TrxTestResultExtractorTests
         Assert.AreEqual(TrxTestOutcome.Timeout, ExtractResult(new TimeoutTestNodeStateProperty()).Outcome);
         Assert.AreEqual(TrxTestOutcome.Failed, ExtractResult(new FailedTestNodeStateProperty()).Outcome);
         Assert.AreEqual(TrxTestOutcome.Failed, ExtractResult(new ErrorTestNodeStateProperty()).Outcome);
-#pragma warning disable CS0618, MTP0001 // CancelledTestNodeStateProperty is obsolete
-        Assert.AreEqual(TrxTestOutcome.Failed, ExtractResult(new CancelledTestNodeStateProperty()).Outcome);
-#pragma warning restore CS0618, MTP0001
+    }
+
+    [TestMethod]
+    public void Extract_FailedFixtureGroup_ProjectsAsIndependentFailedResult()
+    {
+        const string uid = "mstest-class:9:Tests.dll:12:Tests.Sample";
+        const string parentUid = "mstest-assembly:9:Tests.dll";
+        const string displayName = "Tests.Sample ClassCleanup";
+        const string errorMessage = "class cleanup failed";
+        var properties = new PropertyBag(
+            new SerializableKeyValuePairStringProperty("node-type", "group"),
+            new FailedTestNodeStateProperty(errorMessage),
+            new TrxExceptionProperty(errorMessage, "cleanup stack"),
+            new TrxTestDefinitionName(displayName),
+            new TrxFullyQualifiedTypeNameProperty("Tests.Sample"));
+        var message = new TestNodeUpdateMessage(
+            new SessionUid("1"),
+            new TestNode { Uid = uid, DisplayName = displayName, Properties = properties },
+            new TestNodeUid(parentUid));
+
+        (TrxTestResult result, _) = TrxTestResultExtractor.Extract(message);
+
+        Assert.AreEqual(uid, result.Uid);
+        Assert.AreEqual(displayName, result.DisplayName);
+        Assert.AreEqual(TrxTestOutcome.Failed, result.Outcome);
+        Assert.AreEqual(displayName, result.TrxTestDefinitionName);
+        Assert.AreEqual("Tests.Sample", result.TrxFullyQualifiedTypeName);
+        Assert.IsNull(result.TestMethodIdentifier);
+        Assert.AreEqual(errorMessage, result.ExceptionMessage);
+        Assert.AreEqual("cleanup stack", result.ExceptionStackTrace);
     }
 
     [TestMethod]
@@ -222,6 +249,7 @@ public class TrxTestResultExtractorTests
         string truncated = result.ExceptionMessage;
         int suffixStart = truncated.IndexOf("\n... [truncated", StringComparison.Ordinal);
         Assert.IsGreaterThan(0, suffixStart);
+        Assert.AreEqual(MaxCapturedFieldChars - 1, suffixStart, "The entire pair must be dropped rather than exceeding the capture limit.");
         char lastPrefixChar = truncated[suffixStart - 1];
         Assert.IsFalse(char.IsHighSurrogate(lastPrefixChar), "Truncation must not leave a dangling high surrogate.");
     }
@@ -245,6 +273,63 @@ public class TrxTestResultExtractorTests
                 new TestNode { Uid = "u", DisplayName = "d", Properties = bag })));
 
         Assert.Contains(nameof(TimingProperty), ex.Message);
+    }
+
+    [TestMethod]
+    public void ExtractAndValidate_DuplicateSingletonProperties_KeepsOneValueAndReportsSortedCounts()
+    {
+        var bag = new PropertyBag(
+            new PassedTestNodeStateProperty(),
+            new TrxExceptionProperty("first", null),
+            new TimingProperty(new TimingInfo(DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, TimeSpan.Zero)),
+            new TrxExceptionProperty("second", null),
+            new TimingProperty(new TimingInfo(DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, TimeSpan.Zero)),
+            new TrxExceptionProperty("third", null),
+            new TestMetadataProperty("key", "a"),
+            new TestMetadataProperty("key", "b"));
+
+        (TrxTestResult result, _, IReadOnlyList<(string PropertyType, int Count)>? duplicates) = TrxTestResultExtractor.ExtractAndValidate(
+            new TestNodeUpdateMessage(new SessionUid("1"), new TestNode { Uid = "u", DisplayName = "d", Properties = bag }));
+
+        Assert.Contains(result.ExceptionMessage, new[] { "first", "second", "third" });
+        Assert.IsNotNull(duplicates);
+        Assert.AreSequenceEqual(
+            [(typeof(TrxExceptionProperty).FullName!, 3), (typeof(TimingProperty).FullName!, 2)],
+            duplicates);
+    }
+
+    [TestMethod]
+    [DataRow(true, DisplayName = "Duplicate timing first")]
+    [DataRow(false, DisplayName = "Duplicate exception first")]
+    public void Extract_MultipleDuplicateProperties_ReportsFirstOrdinalTypeRegardlessOfInputOrder(bool timingFirst)
+    {
+        var firstTiming = new TimingProperty(new TimingInfo(default, default, TimeSpan.Zero));
+        var secondTiming = new TimingProperty(new TimingInfo(default, default, TimeSpan.FromSeconds(1)));
+        var firstException = new TrxExceptionProperty("first", null);
+        var secondException = new TrxExceptionProperty("second", null);
+        PropertyBag bag = timingFirst
+            ? new PropertyBag(PassedTestNodeStateProperty.CachedInstance, firstTiming, secondTiming, firstException, secondException)
+            : new PropertyBag(PassedTestNodeStateProperty.CachedInstance, firstException, secondException, firstTiming, secondTiming);
+        var message = new TestNodeUpdateMessage(new SessionUid("1"), new TestNode { Uid = "u", DisplayName = "d", Properties = bag });
+
+        InvalidOperationException error = Assert.ThrowsExactly<InvalidOperationException>(() => TrxTestResultExtractor.Extract(message));
+
+        Assert.AreEqual($"Found multiple properties of type '{typeof(TrxExceptionProperty).FullName}'.", error.Message);
+    }
+
+    [TestMethod]
+    public void ExtractAndValidate_RepeatableProperties_ReportsNoDuplicates()
+    {
+        (_, _, IReadOnlyList<(string PropertyType, int Count)>? duplicates) = TrxTestResultExtractor.ExtractAndValidate(new TestNodeUpdateMessage(
+            new SessionUid("1"),
+            new TestNode
+            {
+                Uid = "u",
+                DisplayName = "d",
+                Properties = new PropertyBag(new PassedTestNodeStateProperty(), new TestMetadataProperty("key", "a"), new TestMetadataProperty("key", "b")),
+            }));
+
+        Assert.IsNull(duplicates);
     }
 
     private static TrxTestResult ExtractResult(params IProperty[] properties)

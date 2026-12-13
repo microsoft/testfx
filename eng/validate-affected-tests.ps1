@@ -106,6 +106,206 @@ function Assert-CollectionJobIsolation {
     }
 }
 
+# The CTS comparison job runs only on main, so an unpublished pin would first fail after merge. Update this
+# together with .config/cts/dotnet-tools.json after a newer package is published to and verified on the
+# public test-tools feed.
+$script:PublishedCTSVersion = "2.13.0-alpha.26569.1"
+
+function Assert-CTSComparisonWiring {
+    param(
+        [string]$Pipeline,
+        [string]$WindowsBuildTemplate,
+        [string]$CTSTestTemplate,
+        [string]$CollectorScript,
+        [string]$ManifestText
+    )
+
+    $job = [regex]::Match(
+        $Pipeline,
+        '(?ms)^        - job: WindowsCTSComparison\r?\n(?<job>.*?)(?=^      - (?:job:|\$\{\{)|\z)').Groups["job"].Value
+    if ($job -notmatch '- name: _BuildConfig\s+value: Release' -or
+        $job -notmatch '- name: _CollectAffectedTests\s+value: false' -or
+        $job -notmatch '- name: _TestArtifactsName\s+value: CTSComparison' -or
+        $job -notmatch 'CollectCTS: true') {
+        throw "CTSComparisonUsesIndependentJob: CTS must own a Release job and distinct artifacts, not run in validation or affected-test collection."
+    }
+
+    $gate = '${{ if and(eq(variables[''Build.SourceBranch''], ''refs/heads/main''), eq(parameters.SkipTests, False), eq(parameters.EnableCTSCollection, true)) }}:'
+    if ($Pipeline -notmatch ('(?m)^      - ' + [regex]::Escape($gate) + '\r?\n        - job: WindowsCTSComparison\r?$')) {
+        throw "CTSComparisonHonorsRolloutGates: CTS comparison requires main, enabled tests, and its own explicit opt-in."
+    }
+
+    if ($Pipeline -notmatch '- name: EnableCTSCollection\s+displayName:[^\r\n]+\s+type: boolean\s+default: true') {
+        throw "CTSComparisonIsEnabledByDefault: main must run the CTS comparison by default; a run can still opt out with EnableCTSCollection=false."
+    }
+
+    if ($job -notmatch '(?m)^          timeoutInMinutes: 360\r?$' -or
+        -not $job.Contains("windows.vs2026preview.scout.amd64.open") -or
+        -not $job.Contains("template: /eng/pipelines/steps/build-test-windows.yml")) {
+        throw "CTSComparisonPreservesBuildProvenance: CTS needs the same Windows image/build steps and its own six-hour budget."
+    }
+
+    $ctsBranch = [regex]::Match(
+        $WindowsBuildTemplate,
+        '(?s)\$\{\{ if eq\(parameters\.CollectCTS, true\) \}\}:(?<branch>.*?)(?=\$\{\{ else \}\}:)').Groups["branch"].Value
+    if (-not $WindowsBuildTemplate.Contains('${{ if eq(parameters.SkipTests, False) }}') -or
+        -not $ctsBranch.Contains("template: /eng/pipelines/steps/test-cts-comparison.yml") -or
+        $ctsBranch.Contains("test-windows-configuration-tests.yml") -or
+        $WindowsBuildTemplate -notmatch '- name: CollectCTS\s+type: boolean\s+default: false') {
+        throw "CTSComparisonAndValidationAreExclusive: the shared build must dispatch either CTS or ordinary test steps under SkipTests."
+    }
+
+    if (-not $CTSTestTemplate.Contains('dotnet tool restore --tool-manifest .config\cts\dotnet-tools.json --configfile NuGet.config') -or
+        -not $CTSTestTemplate.Contains('exit $LASTEXITCODE')) {
+        throw "CTSComparisonUsesIsolatedToolManifest: restore the pinned CTS manifest without changing ordinary tool restore."
+    }
+
+    if ($CTSTestTemplate -match 'DOTNET_CLI_ENABLE_AFFECTED_TESTS|--collect-test-map|--affected-tests|continueOnError:\s*true' -or
+        -not $CollectorScript.Contains('& dotnet tool run cts -- @arguments') -or
+        -not $CollectorScript.Contains('exit $exitCode') -or
+        -not $CollectorScript.Contains('"--storage-type", "filesystem"') -or
+        -not $CollectorScript.Contains('@("TestResults", $Configuration, "CTS")') -or
+        -not $CollectorScript.Contains('$runDirectory = Join-Path $resultsRoot ([guid]::NewGuid().ToString("N"))')) {
+        throw "CTSComparisonPreservesNativeCollection: run the actual CTS tool, preserve failures, and store its maps separately."
+    }
+
+    $archiveStep = [regex]::Match($WindowsBuildTemplate,
+        '(?ms)^  - \$\{\{ if eq\(parameters\.CollectCTS, true\) \}\}:\r?\n    - pwsh: \./eng/collect-cts-comparison\.ps1 -PrepareArtifacts -ResultsDirectory "[^"\r\n]+/CTS"\r?\n      displayName: Archive CTS maps for publication\r?\n      condition: and\(always\(\), ne\(variables\._XmlDocsOnly, ''true''\)\)')
+    $publishIndex = $WindowsBuildTemplate.IndexOf("- task: PublishBuildArtifacts@1", [StringComparison]::Ordinal)
+    if (-not $archiveStep.Success -or $publishIndex -lt 0 -or $archiveStep.Index -ge $publishIndex) {
+        throw "CTSComparisonArchivesMapsBeforePublication: archive CTS maps even after failures, before the results artifact is published."
+    }
+
+    $manifest = $ManifestText | ConvertFrom-Json
+    if (-not $manifest.isRoot -or @($manifest.tools.PSObject.Properties).Count -ne 1 -or
+        $manifest.tools.cts.version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$' -or
+        @($manifest.tools.cts.commands).Count -ne 1 -or $manifest.tools.cts.commands[0] -ne "cts" -or
+        $manifest.tools.cts.rollForward -ne $false) {
+        throw "CTSComparisonPinsActualTool: the isolated manifest must pin only the CTS tool without runtime roll-forward."
+    }
+
+    if ($manifest.tools.cts.version -ne $script:PublishedCTSVersion) {
+        throw "CTSComparisonPinsPublishedPackage: the CTS pin must be the version verified on the public test-tools feed ($script:PublishedCTSVersion). Publish and verify a newer package there, then update the manifest and PublishedCTSVersion together."
+    }
+}
+
+function Invoke-CTSComparisonSelfTest {
+    param(
+        [string]$Pipeline,
+        [string]$WindowsBuildTemplate,
+        [string]$CTSTestTemplate,
+        [string]$CollectorScript,
+        [string]$ManifestText
+    )
+
+    Assert-CTSComparisonWiring -Pipeline $Pipeline -WindowsBuildTemplate $WindowsBuildTemplate `
+        -CTSTestTemplate $CTSTestTemplate -CollectorScript $CollectorScript -ManifestText $ManifestText
+    Write-Output "PASS CTSComparisonUsesIndependentJob"
+    $cases = @(
+        @{
+            Name = "CTSComparisonJobRemovedIsRejected"
+            Pipeline = $Pipeline.Replace("        - job: WindowsCTSComparison", "        - job: RemovedCTSComparison")
+            ExpectedFailure = "CTSComparisonUsesIndependentJob"
+        },
+        @{
+            Name = "CTSComparisonNonMainRunIsRejected"
+            Pipeline = $Pipeline.Replace(
+                "eq(variables['Build.SourceBranch'], 'refs/heads/main'), eq(parameters.SkipTests, False), eq(parameters.EnableCTSCollection, true)",
+                "eq(parameters.SkipTests, False), eq(parameters.EnableCTSCollection, true)")
+            ExpectedFailure = "CTSComparisonHonorsRolloutGates"
+        },
+        @{
+            Name = "CTSComparisonSkipTestsBypassIsRejected"
+            Pipeline = $Pipeline.Replace(
+                "eq(parameters.SkipTests, False), eq(parameters.EnableCTSCollection, true)",
+                "eq(parameters.EnableCTSCollection, true)")
+            ExpectedFailure = "CTSComparisonHonorsRolloutGates"
+        },
+        @{
+            Name = "CTSComparisonDisabledByDefaultIsRejected"
+            Pipeline = [regex]::Replace(
+                $Pipeline,
+                '(- name: EnableCTSCollection\s+displayName:[^\r\n]+\s+type: boolean\s+default:) true',
+                '$1 false')
+            ExpectedFailure = "CTSComparisonIsEnabledByDefault"
+        },
+        @{
+            Name = "CTSComparisonSharedTimeoutIsRejected"
+            Pipeline = [regex]::Replace($Pipeline, '(?s)(- job: WindowsCTSComparison.*?timeoutInMinutes:) 360', '$1 240')
+            ExpectedFailure = "CTSComparisonPreservesBuildProvenance"
+        },
+        @{
+            Name = "CTSComparisonArtifactCollisionIsRejected"
+            Pipeline = $Pipeline.Replace("value: CTSComparison", "value: Release")
+            ExpectedFailure = "CTSComparisonUsesIndependentJob"
+        },
+        @{
+            Name = "CTSComparisonSharedToolManifestIsRejected"
+            CTSTestTemplate = $CTSTestTemplate.Replace('.config\cts\dotnet-tools.json', '.config\dotnet-tools.json')
+            ExpectedFailure = "CTSComparisonUsesIsolatedToolManifest"
+        },
+        @{
+            Name = "CTSComparisonAffectedModeIsRejected"
+            CTSTestTemplate = $CTSTestTemplate + "`n  env:`n    DOTNET_CLI_ENABLE_AFFECTED_TESTS: 1"
+            ExpectedFailure = "CTSComparisonPreservesNativeCollection"
+        },
+        @{
+            Name = "CTSComparisonIgnoredFailureIsRejected"
+            CollectorScript = $CollectorScript.Replace('exit $exitCode', 'exit 0')
+            ExpectedFailure = "CTSComparisonPreservesNativeCollection"
+        },
+        @{
+            Name = "CTSComparisonSharedResultDirectoryIsRejected"
+            CollectorScript = $CollectorScript.Replace(
+                '$runDirectory = Join-Path $resultsRoot ([guid]::NewGuid().ToString("N"))',
+                '$runDirectory = $resultsRoot')
+            ExpectedFailure = "CTSComparisonPreservesNativeCollection"
+        },
+        @{
+            Name = "CTSComparisonOrdinaryTestsAreRejected"
+            WindowsBuildTemplate = $WindowsBuildTemplate.Replace(
+                "    - template: /eng/pipelines/steps/test-cts-comparison.yml",
+                "    - template: /eng/pipelines/steps/test-cts-comparison.yml`n    - template: /eng/pipelines/steps/test-windows-configuration-tests.yml")
+            ExpectedFailure = "CTSComparisonAndValidationAreExclusive"
+        },
+        @{
+            Name = "CTSComparisonMissingArchiveStepIsRejected"
+            WindowsBuildTemplate = $WindowsBuildTemplate.Replace("-PrepareArtifacts -ResultsDirectory", "-MissingArchive -ResultsDirectory")
+            ExpectedFailure = "CTSComparisonArchivesMapsBeforePublication"
+        },
+        @{
+            Name = "CTSComparisonArchiveSkippedOnFailureIsRejected"
+            WindowsBuildTemplate = [regex]::Replace(
+                $WindowsBuildTemplate,
+                '(displayName: Archive CTS maps for publication\r?\n      condition: and\()always\(\)',
+                '$1succeeded()')
+            ExpectedFailure = "CTSComparisonArchivesMapsBeforePublication"
+        },
+        @{
+            Name = "CTSComparisonRuntimeRollForwardIsRejected"
+            ManifestText = $ManifestText.Replace('"rollForward": false', '"rollForward": true')
+            ExpectedFailure = "CTSComparisonPinsActualTool"
+        },
+        @{
+            Name = "CTSComparisonUnpublishedPinIsRejected"
+            ManifestText = $ManifestText.Replace($script:PublishedCTSVersion, "2.13.0-alpha.26530.1")
+            ExpectedFailure = "CTSComparisonPinsPublishedPackage"
+        }
+    )
+    Invoke-SelfTestCases -Cases $cases -BaselineConfiguration @{
+        Pipeline = $Pipeline
+        WindowsBuildTemplate = $WindowsBuildTemplate
+        CTSTestTemplate = $CTSTestTemplate
+        CollectorScript = $CollectorScript
+        ManifestText = $ManifestText
+    } -Validator {
+        param($Pipeline, $WindowsBuildTemplate, $CTSTestTemplate, $CollectorScript, $ManifestText)
+        Assert-CTSComparisonWiring -Pipeline $Pipeline -WindowsBuildTemplate $WindowsBuildTemplate `
+            -CTSTestTemplate $CTSTestTemplate -CollectorScript $CollectorScript -ManifestText $ManifestText
+    }
+    Write-Output "CTS comparison self-tests: $($cases.Count + 1) passed."
+}
+
 function Invoke-SelfTestCases {
     param(
         $Cases,
@@ -597,6 +797,80 @@ function Invoke-NonWindowsAffectedTestsSelfTest {
     Write-Output "Non-Windows rollout self-tests: $($cases.Count + 5) passed."
 }
 
+$script:CacheSeedInvocationPattern = '(?s)\$seedScript = Join-Path \$repository ''eng/seed-affected-tests-cache\.ps1''\s*' +
+    'if \(\$env:TESTFX_AFFECTED_TESTS_SEED -ne ''0'' -and \(Test-Path -LiteralPath \$seedScript\)\) \{\s*' +
+    'try \{\s*& \$seedScript -Repository \$repository -CommonCommit \$baseline\.Trim\(\)\s*\}\s*' +
+    'catch \{\s*Write-Host "##vso\[task\.logissue type=warning\]Affected-test cache seed failed'
+
+function Assert-AffectedTestsCacheSeedWiring {
+    param([string]$Template)
+
+    # The run block is the only top-level step block that starts with this condition; it closes at four-space indentation.
+    $runBlock = [regex]::Match($Template, '(?s)if \(\$affectedTestsMode -eq ''run''\) \{(?<body>.*?)\r?\n    \}')
+    if (-not $runBlock.Success) {
+        throw "AffectedTestsCacheSeedWiring: the affected-test run block is missing."
+    }
+
+    $runBody = $runBlock.Groups["body"].Value
+    $seed = [regex]::Match($runBody, $script:CacheSeedInvocationPattern)
+    $baselineIndex = $runBody.IndexOf('$baseline = & git -C $repository merge-base HEAD refs/remotes/origin/main', [System.StringComparison]::Ordinal)
+    if (-not $seed.Success -or $baselineIndex -lt 0 -or $seed.Index -lt $baselineIndex) {
+        throw ("AffectedTestsCacheSeedWiring: pull-request selection must seed the provider cache for the merge base, " +
+            "with the TESTFX_AFFECTED_TESTS_SEED opt-out, before dotnet test, and fail open with a warning.")
+    }
+}
+
+function Invoke-AffectedTestsCacheSeedSelfTest {
+    param([string]$Template, [string]$SeedScriptPath)
+
+    & (Get-Process -Id $PID).Path -NoProfile -File $SeedScriptPath -SelfTest
+    if ($LASTEXITCODE -ne 0) {
+        throw "The affected-test cache seed self-test failed with exit code $LASTEXITCODE."
+    }
+
+    Assert-AffectedTestsCacheSeedWiring $Template
+    Write-Output "PASS AffectedTestsCacheSeedWiring"
+
+    $seedBlock = [regex]::Match($Template, '(?s)      \$seedScript = Join-Path.*?\r?\n      \}\r?\n')
+    if (-not $seedBlock.Success) {
+        throw "Self-test could not locate the affected-test cache seed block."
+    }
+
+    $cases = @(
+        @{
+            Name = "CacheSeedRemovalIsRejected"
+            Template = $Template.Replace($seedBlock.Value, "")
+            ExpectedFailure = "AffectedTestsCacheSeedWiring"
+        },
+        @{
+            Name = "CacheSeedAfterTestsIsRejected"
+            Template = $Template.Replace($seedBlock.Value, "").Replace("& dotnet test @testArguments", "& dotnet test @testArguments`n" + $seedBlock.Value)
+            ExpectedFailure = "AffectedTestsCacheSeedWiring"
+        },
+        @{
+            Name = "CacheSeedWithoutOptOutIsRejected"
+            Template = $Template.Replace("`$env:TESTFX_AFFECTED_TESTS_SEED -ne '0' -and ", "")
+            ExpectedFailure = "AffectedTestsCacheSeedWiring"
+        },
+        @{
+            Name = "CacheSeedWithoutBaselineIsRejected"
+            Template = $Template.Replace(" -CommonCommit `$baseline.Trim()", "")
+            ExpectedFailure = "AffectedTestsCacheSeedWiring"
+        },
+        @{
+            Name = "CacheSeedFailingClosedIsRejected"
+            Template = $Template.Replace("task.logissue type=warning]Affected-test cache seed failed", "task.logissue type=error]Affected-test cache seed failed")
+            ExpectedFailure = "AffectedTestsCacheSeedWiring"
+        }
+    )
+    Invoke-SelfTestCases -Cases $cases -BaselineConfiguration @{ Template = $Template } -Validator {
+        param($Template)
+        Assert-AffectedTestsCacheSeedWiring $Template
+    }
+
+    Write-Output "Affected-test cache seed self-tests: $($cases.Count + 1) passed."
+}
+
 $repoRoot = Split-Path $PSScriptRoot -Parent
 $globalJsonPath = Join-Path $repoRoot "global.json"
 $versionsPropsPath = Join-Path $repoRoot "eng/Versions.props"
@@ -632,13 +906,61 @@ foreach ($path in @(
 }
 
 foreach ($requiredForceAllPattern in @(
-    "Directory.Build.*",
-    "src/**/Directory.Build.*",
-    "test/**/Directory.Build.*"
+    "**/Directory.Build.*",
+    "eng/**/*.props",
+    "eng/**/*.targets"
 )) {
     if ($requiredForceAllPattern -notin $affectedTests.changes.forceAllTests) {
         throw "global.json test.affectedTests.changes.forceAllTests must include '$requiredForceAllPattern'."
     }
+}
+
+$requiredIgnorePatterns = @(
+    ".github/**",
+    "docs/**",
+    "**/*.md",
+    "**/*.xlf",
+    "samples/public/**",
+    "eng/Version.Details.xml",
+    "eng/cgmanifest.json",
+    "eng/collect-cts-comparison.ps1",
+    "eng/pipelines/steps/test-cts-comparison.yml",
+    "eng/common/core-templates/job/onelocbuild.yml",
+    "**/InternalAPI.Shipped.txt",
+    "**/InternalAPI.Unshipped.txt",
+    "**/PublicAPI.Shipped.txt",
+    "**/PublicAPI.Unshipped.txt"
+)
+foreach ($requiredIgnorePattern in $requiredIgnorePatterns) {
+    if ($requiredIgnorePattern -notin $affectedTests.changes.ignore) {
+        throw "global.json test.affectedTests.changes.ignore must include '$requiredIgnorePattern'."
+    }
+}
+
+$requiredAssertBaselinePatterns = @(
+    "src/MSTest/TestFramework/PublicAPI/PublicAPI.Shipped.txt",
+    "src/MSTest/TestFramework/PublicAPI/PublicAPI.Unshipped.txt",
+    "src/MSTest/TestFramework/PublicAPI/net/PublicAPI.Shipped.txt",
+    "src/MSTest/TestFramework/PublicAPI/net/PublicAPI.Unshipped.txt",
+    "src/MSTest/TestFramework/PublicAPI/net10.0/PublicAPI.Shipped.txt",
+    "src/MSTest/TestFramework/PublicAPI/net10.0/PublicAPI.Unshipped.txt"
+)
+foreach ($requiredAssertBaselinePattern in $requiredAssertBaselinePatterns) {
+    if ($requiredAssertBaselinePattern -notin $affectedTests.changes.forceAllTests) {
+        throw "global.json test.affectedTests.changes.forceAllTests must include '$requiredAssertBaselinePattern' so AssertSourceCompatibilityTests runs for every Assert baseline change."
+    }
+}
+
+if ("eng/**" -in $affectedTests.changes.forceAllTests) {
+    throw "global.json test.affectedTests.changes.forceAllTests must not contain the blanket 'eng/**' rule."
+}
+
+$unexpectedTestFrameworkPublicApiOverrides = @(
+    $affectedTests.changes.forceAllTests |
+        Where-Object { $_ -like "*TestFramework/PublicAPI*" -and $_ -notin $requiredAssertBaselinePatterns }
+)
+if ($unexpectedTestFrameworkPublicApiOverrides.Count -gt 0) {
+    throw "global.json must not contain unexpected TestFramework PublicAPI force-all patterns: $($unexpectedTestFrameworkPublicApiOverrides -join ', '). Keep only the six exact Assert baseline overrides."
 }
 
 $globalJsonText = Get-Content -LiteralPath $globalJsonPath -Raw
@@ -1003,11 +1325,25 @@ if ($collectStep.Contains("PublishCoverageReport") -or
 }
 
 if ($SelfTest) {
+    & (Join-Path $repoRoot "eng/validate-affected-test-git.ps1")
     Invoke-CollectionJobIsolationSelfTest $pipeline $windowsCollectBranch.Value $templateWithoutComments $windowsBuildTemplate
     Invoke-NonWindowsAffectedTestsSelfTest $pipeline $nonWindowsTestTemplate $sharedTestTemplate $livePublishingTemplate $finalizePublishingTemplate $affectedTestsPackageVersion
+    Invoke-AffectedTestsCacheSeedSelfTest $templateWithoutComments (Join-Path $repoRoot "eng/seed-affected-tests-cache.ps1")
 } else {
     Assert-CollectionJobIsolation $pipeline $windowsCollectBranch.Value $templateWithoutComments $windowsBuildTemplate
     Assert-NonWindowsAffectedTestsWiring $pipeline $nonWindowsTestTemplate $sharedTestTemplate $livePublishingTemplate $finalizePublishingTemplate
+    Assert-AffectedTestsCacheSeedWiring $templateWithoutComments
+}
+
+$ctsTestTemplate = Get-Content -LiteralPath (Join-Path $repoRoot "eng/pipelines/steps/test-cts-comparison.yml") -Raw
+$ctsCollectorScript = Get-Content -LiteralPath (Join-Path $repoRoot "eng/collect-cts-comparison.ps1") -Raw
+$ctsManifestText = Get-Content -LiteralPath (Join-Path $repoRoot ".config/cts/dotnet-tools.json") -Raw
+if ($SelfTest) {
+    Invoke-CTSComparisonSelfTest -Pipeline $pipeline -WindowsBuildTemplate $windowsBuildTemplate `
+        -CTSTestTemplate $ctsTestTemplate -CollectorScript $ctsCollectorScript -ManifestText $ctsManifestText
+} else {
+    Assert-CTSComparisonWiring -Pipeline $pipeline -WindowsBuildTemplate $windowsBuildTemplate `
+        -CTSTestTemplate $ctsTestTemplate -CollectorScript $ctsCollectorScript -ManifestText $ctsManifestText
 }
 
 if (-not $templateWithoutComments.Contains('$exitCode -in 2, 8') -or

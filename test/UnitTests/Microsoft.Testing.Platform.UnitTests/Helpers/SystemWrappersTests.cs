@@ -21,6 +21,9 @@ public sealed class SystemWrappersTests
 {
     private static readonly TimeSpan ChildLimit = TimeSpan.FromSeconds(30);
 
+    // A whole probe includes CLR startup, JIT, and application execution on a shared CI agent.
+    private static readonly TimeSpan ChildExecutionLimit = TimeSpan.FromMinutes(2);
+
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
@@ -191,8 +194,6 @@ public sealed class SystemWrappersTests
             process.Exited += (sender, _) => exited.TrySetResult(sender);
 
             process.Kill();
-            Func<Task> waitWithoutToken = process.WaitForExitAsync;
-            await waitWithoutToken().TimeoutAfterAsync(ChildLimit);
             await process.WaitForExitAsync(CancellationToken.None).TimeoutAfterAsync(ChildLimit);
             process.WaitForExit();
 
@@ -232,8 +233,7 @@ public sealed class SystemWrappersTests
             if (!child.HasExited)
             {
                 child.Kill();
-                Func<Task> finishTermination = child.WaitForExitAsync;
-                await finishTermination().TimeoutAfterAsync(ChildLimit);
+                await child.WaitForExitAsync(CancellationToken.None).TimeoutAfterAsync(ChildLimit);
             }
         }
 
@@ -331,6 +331,18 @@ public sealed class SystemWrappersTests
 #endif
     }
 
+#if NETFRAMEWORK
+    [TestMethod]
+    public async Task SystemTask_LongRunningAbortAfterCompletionDoesNotThrowUnhandledException()
+    {
+        ChildResult child = await RunChildAsync("long-running-completion-abort");
+
+        Assert.AreEqual(0, child.ExitCode, child.Error);
+        Assert.AreEqual("RanToCompletion", child.Output.Trim());
+        Assert.AreEqual(string.Empty, child.Error);
+    }
+#endif
+
     [TestMethod]
     [DataRow(false, false)]
     [DataRow(false, true)]
@@ -379,10 +391,29 @@ public sealed class SystemWrappersTests
     {
         string module = typeof(SystemWrappersTests).Assembly.Location;
 #if NETCOREAPP
+        // Launch the child on the .NET installation that runs this test host
+        // (<root>/shared/Microsoft.NETCore.App/<version>/) so the helper does
+        // not depend on the MSBuild artifacts layout.
         string host = Path.GetFullPath(Path.Combine(
-            Path.GetDirectoryName(module)!, "..", "..", "..", "..", "..", ".dotnet",
+            RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", "..",
             RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "dotnet.exe" : "dotnet"));
         ProcessStartInfo start = new(host);
+
+        // Hosts whose dependencies resolve through runtimeconfig probing paths (such as
+        // Bazel-built test applications) use paths relative to the launch directory, which
+        // MSTest replaces with the module directory. Forward the host's resolved absolute
+        // probe directories so the child resolves the same dependencies.
+        if (AppContext.GetData("PROBING_DIRECTORIES") is string probingDirectories
+            && probingDirectories.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries) is { Length: > 0 } probes)
+        {
+            start.ArgumentList.Add("exec");
+            foreach (string probe in probes)
+            {
+                start.ArgumentList.Add("--additionalprobingpath");
+                start.ArgumentList.Add(probe);
+            }
+        }
+
         start.ArgumentList.Add(moduleOverride ?? module);
 #else
         ProcessStartInfo start = new(moduleOverride ?? module);
@@ -394,6 +425,11 @@ public sealed class SystemWrappersTests
         start.EnvironmentVariables[SystemWrapperChildProbe.ModeVariable] = mode;
         start.EnvironmentVariables["DOTNET_DbgEnableMiniDump"] = "0";
         start.EnvironmentVariables["COMPlus_DbgEnableMiniDump"] = "0";
+#if NETFRAMEWORK
+        // The desktop CLR's JIT-debugger policy is separate from Windows Error Reporting.
+        // Do not inherit a machine policy that can wait for an interactive debugger.
+        start.EnvironmentVariables["COMPlus_DbgJitDebugLaunchSetting"] = "1";
+#endif
         return start;
     }
 
@@ -403,9 +439,10 @@ public sealed class SystemWrappersTests
         Assert.IsTrue(process.Start());
         Task<string> output = process.StandardOutput.ReadToEndAsync();
         Task<string> error = process.StandardError.ReadToEndAsync();
+        var completion = Task.WhenAll(process.WaitForExitAsync(), output, error);
         try
         {
-            await process.WaitForExitAsync().TimeoutAfterAsync(ChildLimit);
+            await completion.TimeoutAfterAsync(ChildExecutionLimit);
             return new(process.ExitCode, await output, await error);
         }
         finally
@@ -413,8 +450,10 @@ public sealed class SystemWrappersTests
             if (!process.HasExited)
             {
                 process.Kill();
-                await process.WaitForExitAsync().TimeoutAfterAsync(ChildLimit);
             }
+
+            // Join the original wait and readers even when the bounded observation timed out.
+            await completion.TimeoutAfterAsync(ChildLimit);
         }
     }
 
@@ -429,7 +468,11 @@ public sealed class SystemWrappersTests
             {
                 if (Path.GetExtension(file).ToLowerInvariant() is ".dll" or ".exe" or ".json" or ".config" or ".pdb")
                 {
-                    File.Copy(file, Path.Combine(root, Path.GetFileName(file)));
+                    string destination = Path.Combine(root, Path.GetFileName(file));
+                    File.Copy(file, destination);
+
+                    // Build outputs can be read-only (as in Bazel); keep the copy deletable.
+                    File.SetAttributes(destination, FileAttributes.Normal);
                 }
             }
 
@@ -513,6 +556,14 @@ internal static class SystemWrapperChildProbe
         SystemEnvironment environment = new();
         switch (mode)
         {
+#if NETFRAMEWORK
+            case "file-logger-starvation":
+                FileLoggerDisposalTests.RunThreadPoolStarvationProbe(Record);
+                break;
+            case "file-logger-console-failure":
+                FileLoggerDisposalTests.RunConsoleFailureProbe(Record);
+                break;
+#endif
             case "filesystem-case-fallback":
                 {
                     string root = Path.Combine(Path.GetTempPath(), "case-fallback-" + Guid.NewGuid().ToString("N"));
@@ -577,6 +628,57 @@ internal static class SystemWrapperChildProbe
                 _ = new SystemTask().RunLongRunning(() => throw new ProbeException(), "fatal-probe", CancellationToken.None);
                 BlockUntilParentTerminates();
                 break;
+#if NETFRAMEWORK
+            case "long-running-completion-abort":
+                {
+                    using ManualResetEventSlim releaseAction = new();
+                    using ManualResetEventSlim continuationStarted = new();
+                    using ManualResetEventSlim releaseContinuation = new();
+                    Thread? worker = null;
+                    Task task = new SystemTask().RunLongRunning(
+                        () =>
+                        {
+                            worker = Thread.CurrentThread;
+                            releaseAction.Wait();
+                            return Task.CompletedTask;
+                        },
+                        "completion-abort-probe",
+                        CancellationToken.None);
+                    _ = task.ContinueWith(
+                        _ =>
+                        {
+                            continuationStarted.Set();
+                            releaseContinuation.Wait();
+                        },
+                        CancellationToken.None,
+                        TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default);
+                    try
+                    {
+                        releaseAction.Set();
+                        if (!continuationStarted.Wait(TimeSpan.FromSeconds(30)))
+                        {
+                            throw new TimeoutException("The completion continuation did not start.");
+                        }
+
+                        // Model Mono shutdown aborting the worker inside SetResult after the task is complete.
+                        worker!.Abort();
+                        if (!worker.Join(TimeSpan.FromSeconds(30)))
+                        {
+                            throw new TimeoutException("The aborted worker did not terminate.");
+                        }
+                    }
+                    finally
+                    {
+                        releaseAction.Set();
+                        releaseContinuation.Set();
+                        Assert.IsTrue(worker is null || worker.Join(TimeSpan.FromSeconds(30)), "The worker did not terminate during cleanup.");
+                    }
+
+                    Console.WriteLine(task.Status);
+                    break;
+                }
+#endif
             case "server-handler-task":
             case "server-handler-thread":
                 using (ServerTestHost server = ServerTestHostTests.CreateUnhandledEventChild(Record))
@@ -674,7 +776,7 @@ internal static class SystemWrapperChildProbe
         internal static void DisableInteractiveReporting()
         {
             _ = SetErrorMode(0x0001 | 0x0002);
-            _ = WerSetFlags(0x0020);
+            Marshal.ThrowExceptionForHR(WerSetFlags(0x0020));
         }
 
         [DllImport("kernel32.dll")]

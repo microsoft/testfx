@@ -26,7 +26,7 @@ using TestSessionContext = Microsoft.Testing.Platform.Services.TestSessionContex
 
 namespace Microsoft.Testing.Extensions.UnitTests.Helpers;
 
-internal sealed class HangDumpInProcessProtocolFixture
+internal sealed class HangDumpInProcessProtocolFixture : IAsyncDisposable
 {
     private readonly CancellationTokenSource _lifetime;
     private readonly ServiceProvider _controllerServices = new();
@@ -36,6 +36,8 @@ internal sealed class HangDumpInProcessProtocolFixture
     private readonly ConcurrentQueue<Task> _transportTasks = new();
     private readonly ConcurrentQueue<Task> _operations = new();
     private readonly ConcurrentDictionary<Task, bool> _observedOperations = new();
+    private readonly ConcurrentQueue<(TimeSpan Delay, TaskCompletionSource<bool> Wait)> _activitySignalWaits = new();
+    private readonly SemaphoreSlim _activitySignalWaitEntered = new(0);
     private readonly ICompositeExtensionFactory _consumerFactory;
     private readonly ICompositeExtensionFactory _sessionFactory;
     private HangDumpProcessLifetimeHandler? _controller;
@@ -72,7 +74,7 @@ internal sealed class HangDumpInProcessProtocolFixture
             .Returns(ChildLogger.Object);
         Configuration.SetupGet(value => value[PlatformConfigurationConstants.PlatformResultDirectory])
             .Returns("task-owned-virtual-hang-results");
-        ProcessInformation.SetupGet(value => value.HasExitedGracefully).Returns(() => GracefulExit);
+        ProcessInformation.SetupGet(value => value.HasReceivedTestHostCompletedMessage).Returns(() => CompletionMessageReceived);
         ProcessInformation.SetupGet(value => value.ExitCode).Returns(() => ExitCode);
         Scheduler.Setup(value => value.Run(It.IsAny<Func<Task>>(), It.IsAny<CancellationToken>()))
             .Returns((Func<Task> callback, CancellationToken token) =>
@@ -80,6 +82,20 @@ internal sealed class HangDumpInProcessProtocolFixture
                 var task = Task.Run(callback, token);
                 _transportTasks.Enqueue(task);
                 return task;
+            });
+
+        // The activity indicator forwards coalesced activity from a background loop that waits between
+        // flushes. Each wait is held until a test advances it, so signal delivery is deterministic and
+        // never depends on wall-clock time. Cancellation still ends the wait, as Task.Delay does.
+        Scheduler.Setup(value => value.Delay(It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .Returns((TimeSpan delay, CancellationToken token) =>
+            {
+                var wait = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                CancellationTokenRegistration registration = token.Register(() => wait.TrySetCanceled(token));
+                _ = wait.Task.ContinueWith(_ => registration.Dispose(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                _activitySignalWaits.Enqueue((delay, wait));
+                _activitySignalWaitEntered.Release();
+                return wait.Task;
             });
 
         _controllerServices.AddServices(
@@ -118,7 +134,7 @@ internal sealed class HangDumpInProcessProtocolFixture
 
     public DateTimeOffset Now { get; } = new(2026, 10, 30, 12, 34, 56, TimeSpan.Zero);
 
-    public bool GracefulExit { get; set; } = true;
+    public bool CompletionMessageReceived { get; set; } = true;
 
     public int ExitCode { get; set; }
 
@@ -190,6 +206,9 @@ internal sealed class HangDumpInProcessProtocolFixture
         Assert.IsTrue(await Controller.IsEnabledAsync());
         await Controller.BeforeTestHostProcessStartAsync(Token);
 
+        // A canceled handshake only stops its wait, not this delegate. Join it before disposing its pipe.
+        _ = TrackOperation(Assert.ContainsSingle(_transportTasks));
+
         ITestHostEnvironmentVariableProvider provider = Assert.ContainsSingle(configuration.EnvironmentVariableProviders);
         Assert.IsTrue(await provider.IsEnabledAsync());
         var variables = new EnvironmentVariables(_controllerLoggerFactory.Object) { CurrentProvider = provider };
@@ -228,8 +247,11 @@ internal sealed class HangDumpInProcessProtocolFixture
 
     public async Task ConnectAsync()
     {
-        Task controller = StartControllerAsync();
+        // Complete the primary handshake before the controller's synchronous wait can occupy a
+        // .NET Framework I/O completion thread needed to read the child's pipe-name request.
         Task child = StartChildAsync();
+        await AwaitAsync(ChildReverseAccepting.Task);
+        Task controller = StartControllerAsync();
         await AwaitAsync(Task.WhenAll(controller, child));
     }
 
@@ -265,6 +287,25 @@ internal sealed class HangDumpInProcessProtocolFixture
         Assert.HasCount(1, ControllerMessages.Where(message => message.StartsWith("Consumer pipe name received '", StringComparison.Ordinal)));
         Assert.HasCount(1, ChildMessages.Where(message => message == "Test host controller connected"));
         AssertNoDumpWork();
+    }
+
+    /// <summary>
+    /// Ends the activity loop's current wait and returns once the loop has flushed any pending activity
+    /// and started its next wait. A pending signal is therefore acknowledged by the controller on return.
+    /// </summary>
+    public async Task FlushActivityAsync()
+    {
+        await AwaitAsync(_activitySignalWaitEntered.WaitAsync(Token));
+        Assert.IsTrue(_activitySignalWaits.TryDequeue(out (TimeSpan Delay, TaskCompletionSource<bool> Wait) current));
+
+        // A one-hour timeout gives a tenth of the timeout capped at one second.
+        Assert.AreEqual(TimeSpan.FromSeconds(1), current.Delay);
+        Assert.IsTrue(current.Wait.TrySetResult(true), "The loop must still be waiting when the test advances it.");
+
+        // The loop only waits again after the flush's request has been acknowledged. Leave that wait for
+        // the next advance.
+        await AwaitAsync(_activitySignalWaitEntered.WaitAsync(Token));
+        _activitySignalWaitEntered.Release();
     }
 
     public void AssertSignalCount(int count)
@@ -344,6 +385,8 @@ internal sealed class HangDumpInProcessProtocolFixture
         }
     }
 
+    public ValueTask DisposeAsync() => new(CloseAsync());
+
     public async Task CloseAsync()
     {
         if (_closed)
@@ -355,6 +398,7 @@ internal sealed class HangDumpInProcessProtocolFixture
         {
             await ShutdownAsync(useAsyncDisposal: false);
             Assert.IsTrue(AllTrackedTasksCompleted, "No task-owned pipe or lifecycle delegate may survive cleanup.");
+            _activitySignalWaitEntered.Dispose();
             AssertNoDumpWork();
         }
         finally
@@ -472,7 +516,7 @@ internal sealed class HangDumpInProcessProtocolFixture
             // The test already awaited and asserted these original injected lifecycle failures.
         }
 
-        Assert.IsTrue(operations.All(task => task.IsCompleted));
+        Assert.ContainsOnly(task => task.IsCompleted, operations);
     }
 
     private async Task DrainTransportAsync()
@@ -489,7 +533,7 @@ internal sealed class HangDumpInProcessProtocolFixture
                 // A never-connected accept task observes the fixture's canceled lifetime.
             }
 
-            Assert.IsTrue(tasks.All(task => task.IsCompleted));
+            Assert.ContainsOnly(task => task.IsCompleted, tasks);
             if (tasks.Length == _transportTasks.Count)
             {
                 return;

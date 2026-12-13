@@ -1,0 +1,68 @@
+# Merges the Windows Release .coverage files into one Cobertura report, publishes it as the portable
+# Coverage_Windows_Release artifact, and feeds the Azure DevOps Code Coverage tab.
+#
+# Assumes the consuming job declares `_BuildConfig` and sets `PublishCoverageReport=true` when the
+# coverage files are expected to exist.
+parameters:
+# Folder that contains the .coverage files to merge.
+- name: coverageDirectory
+  type: string
+  default: '$(Build.SourcesDirectory)\artifacts\TestResults\$(_BuildConfig)'
+# Search subfolders too, for coverage downloaded from several jobs' artifacts.
+- name: recurse
+  type: boolean
+  default: false
+
+steps:
+# Publish a portable, compact report separately from the large TestResults artifact so external consumers can
+# retrieve it without downloading every test result and binary .coverage file.
+- task: PowerShell@2
+  displayName: 'Merge coverage as Cobertura'
+  inputs:
+    targetType: 'inline'
+    script: |
+      dotnet tool restore
+      if ($LASTEXITCODE -ne 0) {
+        exit $LASTEXITCODE
+      }
+
+      $testResultsDirectory = "${{ parameters.coverageDirectory }}"
+      $coverageFiles = @()
+      if (Test-Path $testResultsDirectory) {
+        $coverageFiles = @(Get-ChildItem $testResultsDirectory -Filter *.coverage -File -Recurse:$${{ parameters.recurse }})
+      }
+      if ($coverageFiles.Count -eq 0) {
+        Write-Host "##vso[task.logissue type=error]No coverage files were produced; every Windows Release run must publish coverage."
+        exit 1
+      }
+
+      Write-Host "Merging $($coverageFiles.Count) coverage files:"
+      $coverageFiles.FullName | ForEach-Object { Write-Host "  $_" }
+
+      $coverageOutputDirectory = "$(Build.ArtifactStagingDirectory)\coverage"
+      New-Item -Path $coverageOutputDirectory -ItemType Directory -Force | Out-Null
+
+      $mergeArguments = @("coverage", "merge") + $coverageFiles.FullName + @("--output", "$coverageOutputDirectory\coverage.cobertura.xml", "--output-format", "cobertura")
+      & dotnet @mergeArguments
+      if ($LASTEXITCODE -ne 0) {
+        exit $LASTEXITCODE
+      }
+
+      Write-Host "##vso[task.setvariable variable=CoverageReportReady]true"
+  condition: and(succeededOrFailed(), eq(variables._BuildConfig, 'Release'), eq(variables['PublishCoverageReport'], 'true'))
+
+- task: PublishBuildArtifacts@1
+  displayName: 'Publish Cobertura coverage report'
+  inputs:
+    PathtoPublish: '$(Build.ArtifactStagingDirectory)/coverage'
+    ArtifactName: Coverage_Windows_Release_Attempt$(System.JobAttempt)
+  condition: and(succeededOrFailed(), eq(variables['CoverageReportReady'], 'true'))
+
+# Use the merged Cobertura report for the Azure DevOps Code Coverage tab and summary. This is the same portable
+# report saved above, avoiding a second merge of the binary .coverage inputs inside the publishing task.
+- task: PublishCodeCoverageResults@2
+  displayName: 'Publish coverage to Azure DevOps'
+  inputs:
+    summaryFileLocation: '$(Build.ArtifactStagingDirectory)/coverage/coverage.cobertura.xml'
+    pathToSources: '$(Build.SourcesDirectory)/src'
+  condition: and(succeededOrFailed(), eq(variables['CoverageReportReady'], 'true'))

@@ -2,6 +2,13 @@
 # Installs the Windows SDK, procdump, and the Access Database Engine.
 steps:
 - task: PowerShell@2
+  displayName: 'Validate Windows SDK installer'
+  inputs:
+    targetType: filePath
+    filePath: ./eng/validate-install-windows-sdk.ps1
+    failOnStderr: true
+
+- task: PowerShell@2
   displayName: 'Install Windows SDK'
   inputs:
     targetType: filePath

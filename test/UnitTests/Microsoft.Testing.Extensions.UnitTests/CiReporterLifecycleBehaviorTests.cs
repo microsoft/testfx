@@ -164,12 +164,30 @@ public sealed class CiReporterLifecycleBehaviorTests
             : string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.QuarantineFileLoadFailedWarning, path, "read denied");
         Assert.HasCount(1, fixture.Logs.Where(entry => entry.Message == expectedWarning));
         Assert.HasCount(1, fixture.Logs.Where(entry => entry.Message.StartsWith("Skipping invalid '--report-azdo-stackframe-filter'", StringComparison.Ordinal)));
-        Assert.HasCount(4, fixture.Displays);
+        Assert.HasCount(3, fixture.Displays);
         string tfm = ghactions::Microsoft.Testing.Extensions.TargetFrameworkMonikerHelper.GetTargetFrameworkMonikerIncludingPlatform();
         Assert.AreSequenceEqual(
-            Enumerable.Repeat($"##vso[task.logissue type=warning]Tests.Final [{tfm}]%0Afinal explanation", 4),
+            Enumerable.Repeat($"##vso[task.logissue type=warning]Tests.Final [{tfm}]%0Afinal explanation", 3),
             fixture.Displays.Select(Command));
         Assert.IsTrue(fixture.DisplayAttempts.All(attempt => ReferenceEquals(reporter, attempt.Owner)));
+    }
+
+    [TestMethod]
+    public async Task Annotation_ContextualModuleModeDistinguishesSameNameAndTfmModules()
+    {
+        const string firstModuleDisplayName = @"C:\tests\first\Shared.Tests.dll";
+        const string secondModuleDisplayName = @"C:\tests\second\Shared.Tests.dll";
+        string firstAnnotation = await GetContextualAnnotation(firstModuleDisplayName);
+        string secondAnnotation = await GetContextualAnnotation(secondModuleDisplayName);
+
+        string tfm = ghactions::Microsoft.Testing.Extensions.TargetFrameworkMonikerHelper.GetTargetFrameworkMonikerIncludingPlatform();
+        Assert.AreEqual(
+            $@"##vso[task.logissue type=error]Tests.Contextual [{tfm}] ({firstModuleDisplayName})%0Afailure",
+            firstAnnotation);
+        Assert.AreEqual(
+            $@"##vso[task.logissue type=error]Tests.Contextual [{tfm}] ({secondModuleDisplayName})%0Afailure",
+            secondAnnotation);
+        Assert.AreNotEqual(firstAnnotation, secondAnnotation);
     }
 
     [TestMethod]
@@ -265,7 +283,14 @@ public sealed class CiReporterLifecycleBehaviorTests
     }
 
     private static AzureDevOpsReporter Annotation(CiReporterFixture fixture)
-        => new(new TestCommandLineOptions(fixture.Options), fixture.Environment.Object, fixture.FileSystem.Object, fixture.Output.Object, fixture.LoggerFactory.Object, Mock.Of<IAzureDevOpsHistoryService>());
+        => new(
+            new TestCommandLineOptions(fixture.Options),
+            fixture.Environment.Object,
+            fixture.FileSystem.Object,
+            fixture.Output.Object,
+            fixture.LoggerFactory.Object,
+            Mock.Of<IAzureDevOpsHistoryService>(),
+            fixture.Module.Object);
 
     private static string Command(IOutputDeviceData data)
         => data switch
@@ -275,15 +300,26 @@ public sealed class CiReporterLifecycleBehaviorTests
             _ => throw new AssertFailedException("Expected a workflow command."),
         };
 
+    private static async Task<string> GetContextualAnnotation(string moduleDisplayName)
+    {
+        using var fixture = new CiReporterFixture();
+        fixture.EnableAzureDevOps();
+        fixture.Variables[AzureDevOpsLogGroupReporter.DisableHostGroupsEnvironmentVariable] = "1";
+        fixture.Module.Setup(value => value.TryGetAssemblyName()).Returns("Shared.Tests");
+        fixture.Module.Setup(value => value.GetDisplayName()).Returns(moduleDisplayName);
+        AzureDevOpsReporter reporter = Annotation(fixture);
+
+        await reporter.ConsumeAsync(null!, CiReporterFixture.Update("Tests.Contextual", new FailedTestNodeStateProperty("failure")), CancellationToken.None);
+
+        return Command(Assert.ContainsSingle(fixture.Displays));
+    }
+
     private static TestNodeStateProperty[] FailureStates()
         =>
         [
             new FailedTestNodeStateProperty("final explanation"),
             new ErrorTestNodeStateProperty("final explanation"),
             new TimeoutTestNodeStateProperty("final explanation"),
-#pragma warning disable CS0618, MTP0001
-            new CancelledTestNodeStateProperty("final explanation"),
-#pragma warning restore CS0618, MTP0001
         ];
 
     private sealed class StackException(string stack) : Exception("stack failure")

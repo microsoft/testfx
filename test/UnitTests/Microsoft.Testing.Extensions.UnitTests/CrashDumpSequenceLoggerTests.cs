@@ -150,17 +150,14 @@ public sealed class CrashDumpSequenceLoggerTests
         {
             Assert.IsTrue(await logger.IsEnabledAsync());
             await logger.OnTestSessionStartingAsync(new Microsoft.Testing.Platform.Services.TestSessionContext(CancellationToken.None));
-#pragma warning disable CS0618, MTP0001 // Cover the same terminal-state set as the production sequence logger.
             (IProperty Property, string ExpectedState)[] terminalStates =
             [
                 (PassedTestNodeStateProperty.CachedInstance, "Passed"),
                 (new FailedTestNodeStateProperty(), "Failed"),
                 (new ErrorTestNodeStateProperty(), "Error"),
                 (SkippedTestNodeStateProperty.CachedInstance, "Skipped"),
-                (new CancelledTestNodeStateProperty(), "Cancelled"),
                 (new TimeoutTestNodeStateProperty(), "Timeout"),
             ];
-#pragma warning restore CS0618, MTP0001
 
             for (int i = 0; i < terminalStates.Length; i++)
             {
@@ -225,6 +222,26 @@ public sealed class CrashDumpSequenceLoggerTests
         Assert.ThrowsExactly<ObjectDisposedException>(() => semaphore.Wait(0, TestContext.CancellationToken));
     }
 #endif
+
+    [TestMethod]
+    public void Dispose_ReleasesAndDisposesSemaphore()
+    {
+        CrashDumpSequenceLogger logger = CreateLogger();
+        var semaphore = (SemaphoreSlim)(typeof(CrashDumpSequenceLogger)
+            .GetField("_writeSemaphore", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(logger)!);
+
+        logger.Dispose();
+
+        Assert.AreEqual(1, semaphore.CurrentCount);
+        Assert.ThrowsExactly<ObjectDisposedException>(() => semaphore.Wait(0, TestContext.CancellationToken));
+    }
+
+    [TestMethod]
+    public void Description_IsExact()
+        => Assert.AreEqual(
+            "Records the start and end of each test to a sequence file that can be used to identify the tests that were running at the time of a crash.",
+            CreateLogger().Description);
 
     [TestMethod]
     [OSCondition(OperatingSystems.Windows)]

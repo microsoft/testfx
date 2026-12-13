@@ -11,6 +11,7 @@ using FailedTestInfoRequest = PlatformMSBuild::Microsoft.Testing.Extensions.MSBu
 namespace Microsoft.Testing.Platform.MSBuild.UnitTests;
 
 [TestClass]
+[ResourceLock(StackTraceHelperTests.RegexCacheResource, Mode = ResourceAccessMode.Read)]
 public sealed class FailedTestHelperTests
 {
     [TestMethod]
@@ -155,6 +156,37 @@ public sealed class FailedTestHelperTests
             out _, out _, out _, out string message, out _);
 
         Assert.AreEqual($"{new string('D', 1000)} {new string('E', 1000)}", message);
+    }
+
+    [TestMethod]
+    public void FromFailedTest_NullErrorMessage_DoesNotAppendSingleLineSeparator()
+    {
+        FailedTestInfoRequest request = CreateRequest(errorMessage: null);
+
+        request.FromFailedTest(outputSupportsMultiline: false, "/repo/Target.dll",
+            out _, out _, out _, out string message, out string? lowPriorityMessage);
+
+        Assert.AreEqual("Test (10ms)", message);
+        Assert.AreEqual($"Test (10ms): {Environment.NewLine}", lowPriorityMessage);
+    }
+
+    [TestMethod]
+    public void FromFailedTest_MissingTargetAndDuration_UsesEmptyFileAndOmitsDuration()
+    {
+        FailedTestInfoRequest request = CreateRequest(duration: null);
+
+        request.FromFailedTest(outputSupportsMultiline: true, null!,
+            out string errorCode, out string file, out int lineNumber, out string message, out string? lowPriorityMessage);
+
+        Assert.AreEqual("test failed", errorCode);
+        Assert.AreEqual(string.Empty, file);
+        Assert.AreEqual(0, lineNumber);
+        Assert.AreEqual(
+            """
+            Test: Failure
+
+            """.ReplaceLineEndings(), message.ReplaceLineEndings());
+        Assert.IsNull(lowPriorityMessage);
     }
 
     private static FailedTestInfoRequest CreateRequest(

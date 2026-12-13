@@ -62,15 +62,8 @@ public sealed class TerminalTestReporterCommandLineOptionsProviderTests
     }
 
     [TestMethod]
-    public void GetCommandLineOptions_StillIncludesNoAnsiOption()
-    {
-        // Validate backward compatibility: --no-ansi is preserved alongside --ansi.
-        CommandLineOption option = GetOption(TerminalTestReporterCommandLineOptionsProvider.NoAnsiOption);
-
-        Assert.AreEqual(ArgumentArity.Zero, option.Arity);
-        Assert.IsFalse(option.IsHidden);
-        Assert.IsTrue(option.IsBuiltIn);
-    }
+    public void GetCommandLineOptions_DoesNotIncludeNoAnsiOption()
+        => Assert.DoesNotContain(static option => option.Name == "no-ansi", _provider.GetCommandLineOptions());
 
     [TestMethod]
     [DataRow("auto")]
@@ -120,15 +113,8 @@ public sealed class TerminalTestReporterCommandLineOptionsProviderTests
     }
 
     [TestMethod]
-    public void GetCommandLineOptions_StillIncludesNoProgressOption()
-    {
-        // Validate backward compatibility: --no-progress is preserved alongside --progress.
-        CommandLineOption option = GetOption(TerminalTestReporterCommandLineOptionsProvider.NoProgressOption);
-
-        Assert.AreEqual(ArgumentArity.Zero, option.Arity);
-        Assert.IsFalse(option.IsHidden);
-        Assert.IsTrue(option.IsBuiltIn);
-    }
+    public void GetCommandLineOptions_DoesNotIncludeNoProgressOption()
+        => Assert.DoesNotContain(static option => option.Name == "no-progress", _provider.GetCommandLineOptions());
 
     [TestMethod]
     [DataRow("minimal")]
@@ -175,32 +161,9 @@ public sealed class TerminalTestReporterCommandLineOptionsProviderTests
     }
 
     [TestMethod]
-    public void IsProgressEnabled_NoProgressOption_ReturnsFalse()
-    {
-        var options = new Helpers.TestCommandLineOptions(new Dictionary<string, string[]>
-        {
-            [TerminalTestReporterCommandLineOptionsProvider.NoProgressOption] = [],
-        });
-
-        Assert.IsFalse(TerminalTestReporterCommandLineOptionsProvider.IsProgressEnabled(options));
-    }
-
-    [TestMethod]
     public void IsProgressEnabled_NoProgressOptions_ReturnsTrue()
     {
         var options = new Helpers.TestCommandLineOptions([]);
-
-        Assert.IsTrue(TerminalTestReporterCommandLineOptionsProvider.IsProgressEnabled(options));
-    }
-
-    [TestMethod]
-    public void IsProgressEnabled_ProgressOption_TakesPrecedenceOverNoProgressOption()
-    {
-        var options = new Helpers.TestCommandLineOptions(new Dictionary<string, string[]>
-        {
-            [TerminalTestReporterCommandLineOptionsProvider.ProgressOption] = ["on"],
-            [TerminalTestReporterCommandLineOptionsProvider.NoProgressOption] = [],
-        });
 
         Assert.IsTrue(TerminalTestReporterCommandLineOptionsProvider.IsProgressEnabled(options));
     }
@@ -617,10 +580,9 @@ public sealed class TerminalTestReporterCommandLineOptionsProviderTests
     }
 
     [TestMethod]
-    public async Task ValidateOutputOptions_NoAnsiCompatibilityAndUnknownOptionRemainDistinct()
-    {
-        Assert.IsTrue((await _provider.ValidateOptionArgumentsAsync(GetOption("no-ansi"), [])).IsValid);
-        await Assert.ThrowsExactlyAsync<UnreachableException>(
-            () => _provider.ValidateOptionArgumentsAsync(new("not-registered", "unknown", ArgumentArity.Zero, isHidden: false), []));
-    }
+    [DataRow("no-ansi", DisplayName = "Removed no-ansi option is unregistered")]
+    [DataRow("not-registered", DisplayName = "Unknown option is unregistered")]
+    public Task ValidateOutputOptions_UnregisteredOptionThrows(string name)
+        => Assert.ThrowsExactlyAsync<UnreachableException>(
+            () => _provider.ValidateOptionArgumentsAsync(new(name, "unregistered", ArgumentArity.Zero, isHidden: false), []));
 }

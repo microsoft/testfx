@@ -66,7 +66,16 @@ public static class DotnetCli
         "CODE_COVERAGE_PIPE_PATH",
         "MicrosoftInstrumentationEngine_LogLevel",
         "MicrosoftInstrumentationEngine_DisableCodeSignatureValidation",
-        "MicrosoftInstrumentationEngine_FileLogPath"
+        "MicrosoftInstrumentationEngine_FileLogPath",
+    ];
+
+    // The repository build enables multithreaded MSBuild through these variables. Generated assets model consumer
+    // builds, so they opt in only through UseMultithreadedMSBuild or explicit test settings: some SDK tasks (for
+    // example the browser-wasm JsonToItemsTaskFactory) cannot run in the out-of-process TaskHost that -mt requires.
+    private static readonly string[] MultithreadedMSBuildEnvironmentVariables =
+    [
+        "MSBUILDENABLEMULTITHREADED",
+        "MSBUILDFORCEMULTITHREADED",
     ];
 
     [SuppressMessage("Style", "IDE0032:Use auto property", Justification = "It's causing some runtime bug")]
@@ -111,7 +120,8 @@ public static class DotnetCli
             {
                 // Skip all unwanted environment variables.
                 string? key = entry.Key.ToString();
-                if (WellKnownEnvironmentVariables.ToSkipEnvironmentVariables.Contains(key, StringComparer.OrdinalIgnoreCase))
+                if (WellKnownEnvironmentVariables.ToSkipEnvironmentVariables.Contains(key, StringComparer.OrdinalIgnoreCase)
+                    || MultithreadedMSBuildEnvironmentVariables.Contains(key, StringComparer.OrdinalIgnoreCase))
                 {
                     continue;
                 }
@@ -323,7 +333,7 @@ public static class DotnetCli
         }
 
         string? binlogFullPath = null;
-        if (!args.Contains("-bl:") && !IsDirectDotNetTestInvocation(args))
+        if (!args.Contains("-bl:") && !IsCommand(args, "exec") && !IsDirectDotNetTestInvocation(args))
         {
             // Collection batches run in separate processes sharing this directory; retries need unique names too.
             binlogFullPath = Path.Combine(TempDirectory.TestSuiteDirectory, $"{binlogBaseFileName}-{Guid.NewGuid():N}.binlog");

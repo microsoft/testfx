@@ -1,0 +1,28 @@
+<Project>
+  <!-- A single build.cmd project argument avoids shell splitting a semicolon list. -->
+  <ItemGroup>
+    <Producer Include="$(MSBuildThisFileDirectory)..\..\src\MSTest\MSTest.TestAdapter\MSTest.TestAdapter.csproj" />
+    <Producer Include="$(MSBuildThisFileDirectory)..\..\src\MSTest\TestFramework\TestFramework.csproj" />
+    <Producer Include="$(MSBuildThisFileDirectory)..\..\src\MSTest\MSTest.Analyzers.Package\MSTest.Analyzers.Package.csproj" />
+    <Producer Include="$(MSBuildThisFileDirectory)..\..\src\MSTest\MSTest.GlobalConfigsGenerator\MSTest.GlobalConfigsGenerator.csproj" />
+    <Producer Include="$(MSBuildThisFileDirectory)..\..\src\MSTest\MSTest.TestFramework.Extensions\MSTest.TestFramework.Extensions.csproj" />
+    <Producer Include="$(MSBuildThisFileDirectory)..\..\src\MSTest\MSTest.WinUI\MSTest.WinUI.csproj" Condition="'$(OS)' == 'Windows_NT'" />
+    <Producer Include="$(MSBuildThisFileDirectory)..\..\src\MSTest\MSTest.Uwp\MSTest.Uwp.csproj" Condition="'$(OS)' == 'Windows_NT'" />
+    <Producer Include="$(MSBuildThisFileDirectory)..\..\src\MTP\Microsoft.Testing.Platform\Microsoft.Testing.Platform.csproj" />
+    <Producer Include="$(MSBuildThisFileDirectory)..\..\src\MTP\Microsoft.Testing.Platform.MSBuild\Microsoft.Testing.Platform.MSBuild.csproj" />
+    <Producer Include="$(MSBuildThisFileDirectory)..\..\src\MTP\Microsoft.Testing.Extensions.TrxReport\Microsoft.Testing.Extensions.TrxReport.csproj" />
+    <Producer Include="$(MSBuildThisFileDirectory)..\..\src\MTP\Microsoft.Testing.Extensions.TrxReport.Abstractions\Microsoft.Testing.Extensions.TrxReport.Abstractions.csproj" />
+    <Producer Include="$(MSBuildThisFileDirectory)..\..\src\MTP\Microsoft.Testing.Extensions.CtrfReport\Microsoft.Testing.Extensions.CtrfReport.csproj" />
+    <Producer Include="$(MSBuildThisFileDirectory)..\..\src\MTP\Microsoft.Testing.Extensions.Retry\Microsoft.Testing.Extensions.Retry.csproj" />
+    <Producer Include="$(MSBuildThisFileDirectory)..\..\src\MTP\Microsoft.Testing.Extensions.Telemetry\Microsoft.Testing.Extensions.Telemetry.csproj" />
+  </ItemGroup>
+  <Target Name="Restore">
+    <MSBuild Projects="@(Producer)" Targets="Restore" BuildInParallel="false" />
+  </Target>
+  <Target Name="Build">
+    <MSBuild Projects="@(Producer)" Targets="Build" BuildInParallel="true" />
+  </Target>
+  <Target Name="Pack">
+    <MSBuild Projects="@(Producer)" Targets="Pack" BuildInParallel="true" />
+  </Target>
+</Project>

@@ -529,7 +529,7 @@ public sealed class ControllerTests
 }
 """;
 
-    private const string SourceCode = """
+    internal const string SourceCode = """
 #file MSBuild Tests.csproj
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
@@ -542,6 +542,7 @@ public sealed class ControllerTests
         <LangVersion>preview</LangVersion>
         <GenerateTestingPlatformEntryPoint>false</GenerateTestingPlatformEntryPoint>
         <RootNamespace>MSBuildTests</RootNamespace>
+        <IsTestingPlatformApplication>true</IsTestingPlatformApplication>
     </PropertyGroup>
     <ItemGroup>
         <PackageReference Include="Microsoft.Testing.Platform.MSBuild" Version="$MicrosoftTestingPlatformVersion$" />

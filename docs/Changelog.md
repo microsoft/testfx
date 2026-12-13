@@ -4,6 +4,79 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
+## <a name="5.0.0" />[5.0.0] - Unreleased
+
+See full log [of v4.5.3...main](https://github.com/microsoft/testfx/compare/v4.5.3...main)
+
+For the Microsoft.Testing.Platform changes included with this release, see [3.0.0](Changelog-Platform.md#3.0.0).
+
+### Breaking changes
+
+* For calls to `Assert.HasCount`, `Assert.IsEmpty`, and `Assert.IsNotEmpty` with a statically typed `IQueryable<T>`, overload resolution now selects provider-side operations instead of enumerable evaluation. The new overloads also make explicit-generic null/default calls such as `Assert.IsEmpty<int>(default!)` ambiguous (`CS0121`) across all three assertion families, even without queryable calls. Cast to `IEnumerable<T>` to retain enumerable behavior or disambiguate these calls, for example `Assert.IsEmpty<int>((IEnumerable<int>)default!)`, in [#12603](https://github.com/microsoft/testfx/pull/12603).
+* Remove `StringAssert` and `CollectionAssert`. Use the corresponding `Assert` APIs; the [complete migration table](decisions/legacy-assertion-removal.md#complete-collection-migration) covers every collection assertion, comparer differences, and custom extension hooks. See [#12354](https://github.com/microsoft/testfx/issues/12354).
+* Remove the obsolete, unused `TestResult.InnerResultsCount`, `DatarowIndex`, and `ReturnValue` properties. Stop reading or assigning these properties; they had no supported effect. See [#12312](https://github.com/microsoft/testfx/issues/12312).
+* Remove the deprecated `mstest:orderTestsByNameInClass` configuration fallback. Move the setting to `mstest:execution:orderTestsByNameInClass`; the flat key is now ignored. See [#12312](https://github.com/microsoft/testfx/issues/12312).
+* Remove the .NET Framework `microsoft.visualstudio.qualitytools` (Beta2) app.config section fallback. Rename its section declaration and element to `microsoft.visualstudio.testtools`; app.config data-source support remains available with the canonical name. See [the configuration-section migration decision](decisions/mstest-appconfig-section-migration.md).
+
+* Seal `DiscoverInternalsAttribute`, `DoNotParallelizeAttribute`, `ParallelizeAttribute`, `TestDataSourceDiscoveryAttribute`, `STATestClassAttribute`, `WinUITestTargetAttribute`, and the UWP/WinUI `UITestMethodAttribute` implementations. Use `TestClassAttribute` or `TestMethodAttribute` for custom execution attributes. `DataRowAttribute` remains extensible, including its `GetDisplayName` override point. See [#7374](https://github.com/microsoft/testfx/issues/7374) and [#12212](https://github.com/microsoft/testfx/pull/12212).
+* Remove `DataTestMethodAttribute`. Replace `[DataTestMethod]` with `[TestMethod]` for data-driven tests. Unlike `DataTestMethodAttribute`, `TestMethodAttribute` is not inherited: explicitly apply `[TestMethod]` to overrides that previously inherited `[DataTestMethod]` from a virtual base method, or those overrides will no longer be discovered. See [#7374](https://github.com/microsoft/testfx/issues/7374) and [#12212](https://github.com/microsoft/testfx/pull/12212).
+* Raise the minimum compiler host for `MSTest.Analyzers` and its code fixes to Roslyn 4.14: Visual Studio 2022 17.14 or .NET SDK 9.0.300 or newer. Roslyn is supplied by the host, not bundled with the package; older hosts can continue using `MSTest.Analyzers` 4.x. See [#10446](https://github.com/microsoft/testfx/issues/10446) and [#12201](https://github.com/microsoft/testfx/pull/12201).
+* Drop .NET 8 and .NET 9 support from MSTest, including the framework, adapter, SDK, hosting and UI Automation packages, and the modern UWP/WinUI assets. The supported modern .NET targets are .NET 10 and .NET 11; .NET Framework, .NET Standard and classic UWP assets remain where previously provided, in [#12185](https://github.com/microsoft/testfx/pull/12185).
+* Remove `DeploymentItemAttribute` from the .NET Standard 2.0 assembly. Projects using `[DeploymentItem]` must target a supported .NET Framework or .NET version; deployment remains unsupported for UWP and WinUI, in [#12223](https://github.com/microsoft/testfx/pull/12223).
+* On modern .NET, create per-run directories when deployment is enabled even if no deployment items are present. `TestRunDirectory`, `ResultsDirectory`, `TestRunResultsDirectory`, and `TestResultsDirectory` no longer fall back to the assembly directory; `DeploymentDirectory` is unchanged. Set `mstest:deployment:createDirectoriesWithoutDeploymentItems` to `false` to restore v4 behavior. See [#12598](https://github.com/microsoft/testfx/issues/12598).
+
+### Added
+
+* Add `Assert.ContainsOnly` for collections whose elements must all match a predicate, report the first offending index and value for it and predicate-based `Assert.DoesNotContain`, and extend MSTEST0037 to guide positive LINQ `All` assertions. See [#12260](https://github.com/microsoft/testfx/issues/12260).
+* Add `IQueryable<T>` overloads for `Assert.HasCount`, `Assert.IsEmpty`, and `Assert.IsNotEmpty` that use provider-side scalar operations. Explicitly viewing the query as `IEnumerable<T>` retains enumerable behavior, in [#12603](https://github.com/microsoft/testfx/pull/12603).
+* Add the `DiscoverReferencedAssemblyFixtureProviders` setting to opt out of discovery through referenced assemblies while retaining explicitly marked providers on the test assembly. Automatic reference discovery remains the default, in [#12589](https://github.com/microsoft/testfx/pull/12589).
+* Add [`--partition index/count`](mstest-partitioning.md) to native MSTest applications on Microsoft.Testing.Platform for deterministic class-preserving CI selections, keeping declared dependency components together and preserving normal filtering, Retry, and zero-test policies. Relates to [#4068](https://github.com/microsoft/testfx/issues/4068).
+* Add method-level `[ExpectedDuration(milliseconds)]` budgets that warn on final passed or failed results exceeding their reported duration budget without changing outcomes, cancellation, or timeout behavior. See [#12245](https://github.com/microsoft/testfx/issues/12245).
+* Support assembly-level `OSCondition` attributes, combining them with class and method conditions and skipping excluded tests before fixture initialization. The framework and adapter must both support the assembly-level condition, in [#12388](https://github.com/microsoft/testfx/pull/12388).
+* Add opt-in `mstest:execution:preloadReferencedAssemblies` / `PreloadReferencedAssemblies` to load direct and transitive references before the first test starts. This moves assembly-loading work rather than guaranteeing a faster run, in [#12624](https://github.com/microsoft/testfx/pull/12624).
+* Add MSTEST0091 to suppress CA1515 for public MSTest test classes, and add MSTEST0092 and MSTEST0093 to detect invalid combinatorial data and test attribute values, in [#12538](https://github.com/microsoft/testfx/pull/12538) and [#12627](https://github.com/microsoft/testfx/pull/12627).
+* Add MSTEST0094 to report test methods that have a timeout, through `[Timeout]` or the `mstest_test_timeout` analyzer configuration, but never observe the test cancellation token.
+* Add MSTEST0037 suggestions for type, identity, regular-expression, sign, range, and element-type assertions, and improve analyzer diagnostics and safe fixes, in [#12610](https://github.com/microsoft/testfx/pull/12610), [#12626](https://github.com/microsoft/testfx/pull/12626), and [#12627](https://github.com/microsoft/testfx/pull/12627).
+* Discover annotated F# module functions without requiring `[<TestClass>]`, with module-level attributes and lifecycle functions for reflection-based execution on both test hosts, by @Evangelink in [#11830](https://github.com/microsoft/testfx/pull/11830)
+* Add opt-in experimental reflection-metadata reuse for eligible repeated MSTest JSON-RPC server-mode selections through `MSTEST_EXPERIMENTAL_DISCOVERY_CACHE=1`, without caching test instances or data-source results, by @Evangelink in [#11853](https://github.com/microsoft/testfx/pull/11853)
+* Add MSTEST0090 to flag assertions that enumerate `IQueryable` instead of keeping count and existence operations on the query provider. The rule is advisory and does not provide an automatic fix; direct calls to the new provider-aware overloads are not flagged, in [#11892](https://github.com/microsoft/testfx/pull/11892) and [#12603](https://github.com/microsoft/testfx/pull/12603).
+* Allow test methods to declare a trailing `CancellationToken` that MSTest supplies from the current `TestContext.CancellationToken` when it is omitted from the test data, including data-driven and source-generated execution while preserving explicitly supplied tokens, by @Evangelink in [#11991](https://github.com/microsoft/testfx/pull/11991)
+
+### Changed
+
+* Ship ordinary `MSTest.TestAdapter` assemblies as NuGet `lib` assets and select the UWP and WinUI payloads through the existing application-model properties. UWP and WinUI libraries can consume framework UI APIs without taking an adapter dependency, in [#12515](https://github.com/microsoft/testfx/pull/12515) and [#12578](https://github.com/microsoft/testfx/pull/12578).
+* Extend MSTEST0032 to warn when `Assert.IsTrue` or `Assert.IsFalse` is guaranteed to pass by its enclosing branch; projects treating warnings as errors may see new diagnostics, in [#12684](https://github.com/microsoft/testfx/pull/12684).
+* Hide the MSTest parallelization banner when Microsoft.Testing.Platform uses `--output minimal`, in [#12530](https://github.com/microsoft/testfx/pull/12530).
+* Report class and assembly cleanup failures as hierarchy nodes on the native Microsoft.Testing.Platform path, preserving test outcomes and canonical test counts. Clients without hierarchy support receive a flat failure projection; VSTest is unchanged, in [#12639](https://github.com/microsoft/testfx/pull/12639).
+
+### Fixed
+
+* Preserve binary references to MSTest APIs relocated into the core framework, including existing Playwright integrations and legacy assembly-qualified configuration names.
+* Preserve the MSTest synchronization context through asynchronous test cleanup, in [#12567](https://github.com/microsoft/testfx/pull/12567).
+* Preserve nullable flow information after successful containment assertions, in [#12500](https://github.com/microsoft/testfx/pull/12500).
+* Allow `UseVSTest=true` for unpackaged WinUI applications in `MSTest.Sdk`, while retaining Microsoft.Testing.Platform as the default host, by @Evangelink in [#12121](https://github.com/microsoft/testfx/pull/12121)
+* Exclude copied MSTest adapter satellite assemblies from PRI resource indexing to avoid WinUI packaging build failures, by @dotMorten in [#12134](https://github.com/microsoft/testfx/pull/12134)
+
+## <a name="4.5.3" />[4.5.3] - 2026-11-11
+
+See full log [of v4.5.2...v4.5.3](https://github.com/microsoft/testfx/compare/v4.5.2...v4.5.3)
+
+For the Microsoft.Testing.Platform changes included with this release, see [2.5.3](Changelog-Platform.md#2.5.3).
+
+### Changed
+
+* Inspect assembly metadata before loading dependencies during assembly-fixture provider discovery, avoiding unnecessary loads of unmarked libraries while preserving transitive providers, runtime binding and diagnosed fallback, by @Evangelink in [#12291](https://github.com/microsoft/testfx/pull/12291)
+* Update the `Microsoft.NET.Test.Sdk` dependency selected by `MSTest.Sdk` to 18.10.2, by @Evangelink in [#12366](https://github.com/microsoft/testfx/pull/12366)
+
+### Fixed
+
+* Allow `UseVSTest=true` for unpackaged WinUI applications in `MSTest.Sdk`, while retaining Microsoft.Testing.Platform as the default host, by @Evangelink in [#12128](https://github.com/microsoft/testfx/pull/12128)
+* Exclude copied MSTest adapter satellite assemblies from PRI resource indexing to avoid WinUI packaging build failures, by @dotMorten in [#12145](https://github.com/microsoft/testfx/pull/12145)
+* Preserve global test cleanup after a locally canceled or timed-out test cleanup, retain original deadlines and cancellation-source ownership, and aggregate independent cleanup failures without losing timeout or inconclusive outcomes, including nested aggregate messages on .NET Framework, by @Evangelink in [#12220](https://github.com/microsoft/testfx/pull/12220) and [#12292](https://github.com/microsoft/testfx/pull/12292)
+* Keep `TestContext.AddResultFile` attachments readable after Microsoft.Testing.Platform host shutdown by retaining copied files in visible `MSTest-<random-id>` result folders, subject to the caller's results-retention policy, by @Evangelink in [#12247](https://github.com/microsoft/testfx/pull/12247)
+* Avoid duplicate Microsoft.Testing.Platform runtime DLLs in the classic UWP adapter payload by restoring dependencies from their owning NuGet packages and including the resolved assemblies in AppX deployment, by @Evangelink in [#12248](https://github.com/microsoft/testfx/pull/12248)
+* Await all scheduled workers when cancellation occurs during ordinary or dependency-ordered parallel execution, preventing canceled runs from returning before their workers finish, by @Evangelink in [#12297](https://github.com/microsoft/testfx/pull/12297)
+
 ## <a name="4.5.2" />[4.5.2] - 2026-10-27
 
 See full log [of v4.5.1...v4.5.2](https://github.com/microsoft/testfx/compare/v4.5.1...v4.5.2)

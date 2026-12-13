@@ -35,13 +35,17 @@ can reference the same integration package explicitly:
   <EnableMicrosoftTestingExtensionsTrxReport>true</EnableMicrosoftTestingExtensionsTrxReport>
 </PropertyGroup>
 <ItemGroup>
-  <PackageReference Include="MSTest" Version="4.5.0" />
-  <PackageReference Include="Microsoft.Testing.Extensions.PackagedApp.MSBuild" Version="2.5.0" />
+  <PackageReference Include="MSTest" Version="5.0.0" />
+  <PackageReference Include="Microsoft.Testing.Extensions.PackagedApp.MSBuild" Version="3.0.0" />
 </ItemGroup>
 ```
 
 The `MSTest` reference can be replaced with explicit `MSTest.TestAdapter` and
-`MSTest.TestFramework` references. Preserve the application's WinUI/UWP build
+`MSTest.TestFramework` references. Both packages select their UWP or WinUI
+assets from the project's `UseWinUI`, `UseUwpTools`, or `UseUwp` settings, or
+from a classic UAP target; there are no separate UWP or WinUI packages. A
+shared helper library references only `MSTest.TestFramework`, which supplies
+`[UITestMethod]` without making the library a test application. Preserve the application's WinUI/UWP build
 settings and `OnLaunched` bootstrap, then execute
 `msbuild MyTests.csproj -t:InvokeTestingPlatform`. Desktop MSBuild and
 `dotnet msbuild` both reuse `InvokeTestingPlatformTask` to launch the controller
@@ -114,7 +118,7 @@ Set `WindowsPackageType` to `None`:
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <UseWinUI>true</UseWinUI>
 
@@ -143,15 +147,29 @@ protected override async void OnLaunched(LaunchActivatedEventArgs args)
     _window.Activate();
     UITestMethodAttribute.DispatcherQueue = _window.DispatcherQueue;
 
-    // The WinUI-generated entry point is 'void', so publish the exit code yourself.
-    Environment.ExitCode = await MicrosoftTestingPlatformApplication.RunAsync(
-        Environment.GetCommandLineArgs()[1..]);
-    _window.Close();
-    Exit();
+    try
+    {
+        // The WinUI-generated entry point is 'void', so publish the exit code yourself.
+        Environment.ExitCode = await Task.Run(() => MicrosoftTestingPlatformApplication.RunAsync(
+            Environment.GetCommandLineArgs()[1..]));
+    }
+    finally
+    {
+        _window.Close();
+        Exit();
+    }
 }
 ```
 
 > [!IMPORTANT]
+> Start the platform on a thread-pool thread with `Task.Run` (`System.Threading.Tasks`).
+> Calling `RunAsync` directly can execute tests synchronously on the STA UI thread before
+> any await yields. MSTest's synchronous STA execution can then block the dispatcher while
+> an asynchronous test or `[AssemblyInitialize]` awaits a continuation queued to it.
+> `ConfigureAwait(false)` on the direct call does not move that initial work off the UI thread.
+> Keep the outer await on the UI context so window shutdown runs on the dispatcher;
+> `[UITestMethod]` still uses the dispatcher published above.
+>
 > Do **not** use `[assembly: WinUITestTarget(...)]` in a self-hosted app. That attribute makes `UITestMethodAttribute` start an application itself, which would be a second `Application.Start` in the same process and fails.
 
 **Separate host.** When the test host is an ordinary executable with no `ApplicationDefinition` and no `Application` has been started yet, `MSTest.Sdk` keeps the generated MTP entry point and the attribute starts the application:
@@ -207,7 +225,7 @@ Set `<EnableMicrosoftTestingExtensionsPackagedApp>false</EnableMicrosoftTestingE
 
 Requirements and limitations:
 
-- Target a Windows TFM at platform version `10.0.19041.0` or higher (for example `net8.0-windows10.0.19041.0`) so NuGet resolves the Windows asset that contains the register-and-activate path. The plain `net8.0`/`net9.0` asset fails fast with an actionable message instead.
+- Target a Windows TFM at platform version `10.0.19041.0` or higher (for example `net10.0-windows10.0.19041.0`) so NuGet resolves the Windows asset that contains the register-and-activate path. The plain `net10.0`/`net11.0` assets fail fast with an actionable message instead.
 - Registering an unsigned build-output layout requires **Developer Mode** (or sideloading) to be enabled on the machine.
 - `packagedClassicApp`/`win32App` hosts receive MTP arguments as normal process `argv`, including classic hosts whose trust level is `appContainer`.
 - `windowsApp`/UWP hosts receive one opaque string through `LaunchActivatedEventArgs.Arguments`. Restore the platform argument array with `PackagedAppExtensions.GetTestApplicationArguments(args.Arguments)` before `TestApplication.CreateBuilderAsync`; see [Launch activation](#launch-activation).
@@ -216,6 +234,7 @@ Requirements and limitations:
 - Native `--help` and `--list-tests` activate the selected host to report its own options and tests, not the sidecar's dummy framework. Both require Developer Mode and register the package. SDK 10 can hide a help launch failure behind its built-in help and exit zero; use `--list-tests` to surface that failure. With `EnableMSTestRunner=true`, MSTest's `--filter` is also accepted for controller-backed execution and evaluated only by the activated host.
 - Native AppContainer execution is explicitly rejected. Use the `InvokeTestingPlatform` MSBuild target for AppContainer-hosted WinUI and UWP projects so the sidecar can recover sandbox-owned result artifacts. Ctrl+C tears down the owned informational host, but externally hard-killing the sidecar can leave an AUMID-activated help/discovery host running.
 - Project-based `dotnet run` uses the same SDK launch properties and therefore also starts the sidecar for packaged applications. Startup metadata lives beside a project-local controller in the intermediate output directory, leaving application arguments empty when needed so SDK launch-profile arguments and explicit-argument precedence are preserved. The staged files are incremental and cleaned by `dotnet clean`. Customized `RunCommand` and `TestingPlatformExecutablePath` values are not replaced. A relative `TestingPlatformPackagedAppTargetPath` is resolved against the project directory; `UseAppHost=false` requires a staged packaged executable override.
+- The controller ships as native `win-x64` and `win-arm64` layouts. The targets choose the layout matching the .NET SDK in use (ARM64 SDK: `win-arm64`; otherwise `win-x64`), so an ARM64 machine runs the controller natively with an ARM64 .NET runtime and never needs x64 emulation. Set `TestingPlatformPackagedAppControllerArchitecture` to `x64` or `arm64` to override the choice. The controller's architecture is independent of the packaged application's, which is activated by AUMID.
 - `dotnet run -- --help` and `dotnet run -- --list-tests` activate the actual full-trust host and relay its options or test names to the caller. An incomplete informational response is an error rather than successful empty output. AppContainer informational launches still require the `InvokeTestingPlatform` path.
 
 See [#9933](https://github.com/microsoft/testfx/issues/9933) for the implementation of this path.
@@ -362,7 +381,7 @@ Note those conditions are evaluated per project, and a **class library** does no
 
 ## Related
 
-- [`Microsoft.Testing.Extensions.PackagedApp` package readme](../src/Platform/Microsoft.Testing.Extensions.PackagedApp/PACKAGE.md)
+- [`Microsoft.Testing.Extensions.PackagedApp` package readme](../src/MTP/Microsoft.Testing.Extensions.PackagedApp/PACKAGE.md)
 - [`UwpMtpApp` sample](../samples/public/UwpMtpApp)
 - [`ClassicUwpMtpApp` sample](../samples/public/ClassicUwpMtpApp)
 - [`WinUIMtpPackagedApp` sample](../samples/public/WinUIMtpPackagedApp)

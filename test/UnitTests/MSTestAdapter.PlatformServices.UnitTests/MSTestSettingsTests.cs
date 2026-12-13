@@ -217,6 +217,71 @@ public class MSTestSettingsTests : TestContainer
         adapterSettings.CaptureAssertionFailureDiagnostics.Should().BeTrue();
     }
 
+    public void PreloadReferencedAssembliesShouldBeFalseByDefault()
+    {
+        string runSettingsXml =
+            """
+            <RunSettings>
+              <MSTestV2>
+              </MSTestV2>
+            </RunSettings>
+            """;
+
+        MSTestSettings adapterSettings = MSTestSettings.GetSettings(runSettingsXml, MSTestSettings.SettingsNameAlias, _mockMessageLogger.Object.ToAdapterMessageLogger())!;
+
+        adapterSettings.PreloadReferencedAssemblies.Should().BeFalse();
+    }
+
+    public void PreloadReferencedAssembliesShouldBeConsumedFromRunSettingsWhenSpecified()
+    {
+        string runSettingsXml =
+            """
+            <RunSettings>
+              <MSTestV2>
+                <PreloadReferencedAssemblies>true</PreloadReferencedAssemblies>
+              </MSTestV2>
+            </RunSettings>
+            """;
+
+        MSTestSettings adapterSettings = MSTestSettings.GetSettings(runSettingsXml, MSTestSettings.SettingsNameAlias, _mockMessageLogger.Object.ToAdapterMessageLogger())!;
+
+        adapterSettings.PreloadReferencedAssemblies.Should().BeTrue();
+    }
+
+    public void PreloadReferencedAssembliesShouldWarnAndStayDisabledForInvalidRunSettingsValue()
+    {
+        string runSettingsXml =
+            """
+            <RunSettings>
+              <MSTestV2>
+                <PreloadReferencedAssemblies>3</PreloadReferencedAssemblies>
+              </MSTestV2>
+            </RunSettings>
+            """;
+
+        MSTestSettings adapterSettings = MSTestSettings.GetSettings(runSettingsXml, MSTestSettings.SettingsNameAlias, _mockMessageLogger.Object.ToAdapterMessageLogger())!;
+
+        adapterSettings.PreloadReferencedAssemblies.Should().BeFalse();
+        _mockMessageLogger.Verify(lm => lm.SendMessage(TestMessageLevel.Warning, "Invalid value '3' for runsettings entry 'PreloadReferencedAssemblies', setting will be ignored."), Times.Once);
+    }
+
+    public void PreloadReferencedAssembliesShouldBeConsumedFromConfigWhenSpecified()
+    {
+        var configDictionary = new Dictionary<string, string>
+        {
+            { "mstest:execution:preloadReferencedAssemblies", "true" },
+        };
+
+        var mockConfig = new Mock<IConfiguration>();
+        mockConfig.Setup(config => config[It.IsAny<string>()])
+                  .Returns((string key) => configDictionary.TryGetValue(key, out string? value) ? value : null);
+
+        var settings = new MSTestSettings();
+        MSTestSettings.SetSettingsFromConfig(mockConfig.Object, _mockMessageLogger.Object.ToAdapterMessageLogger(), settings);
+
+        settings.PreloadReferencedAssemblies.Should().BeTrue();
+    }
+
     public void CaptureDebugTracesShouldBeConsumedFromRunSettingsWhenSpecified()
     {
         string runSettingsXml =
@@ -1367,6 +1432,7 @@ public class MSTestSettingsTests : TestContainer
             { "mstest:execution:randomizeTestOrder", "true" },
             { "mstest:execution:randomTestOrderSeed", "-12345" },
             { "mstest:execution:captureAssertionFailureDiagnostics", "true" },
+            { "mstest:execution:discoverReferencedAssemblyFixtureProviders", "false" },
             { "mstest:output:captureTrace", "true" },
         };
 
@@ -1384,6 +1450,7 @@ public class MSTestSettingsTests : TestContainer
         settings.RandomizeTestOrder.Should().BeTrue();
         settings.RandomTestOrderSeed.Should().Be(-12345);
         settings.CaptureAssertionFailureDiagnostics.Should().BeTrue();
+        settings.DiscoverReferencedAssemblyFixtureProviders.Should().BeFalse();
         settings.CaptureDebugTraces.Should().BeTrue();
         settings.CooperativeCancellationTimeout.Should().BeTrue();
         settings.MapInconclusiveToFailed.Should().BeTrue();
@@ -1490,6 +1557,48 @@ public class MSTestSettingsTests : TestContainer
         adapterSettings.GlobalTestCleanupTimeout.Should().Be(250);
     }
 
+    public void TimeoutGracePeriodAndRecycle_DefaultToDisabled()
+    {
+        var settings = new MSTestSettings();
+
+        settings.TestTimeoutGracePeriod.Should().Be(0);
+        settings.RecycleOnUnresponsiveTest.Should().BeFalse();
+    }
+
+    public void RunSettings_WithTimeoutGracePeriodAndRecycle_ValuesAreSetCorrectly()
+    {
+        string runSettingsXml =
+            """
+            <RunSettings>
+                <MSTestV2>
+                    <TestTimeoutGracePeriod>750</TestTimeoutGracePeriod>
+                    <RecycleOnUnresponsiveTest>true</RecycleOnUnresponsiveTest>
+                </MSTestV2>
+            </RunSettings>
+            """;
+
+        MSTestSettings adapterSettings = MSTestSettings.GetSettings(runSettingsXml, MSTestSettings.SettingsNameAlias, _mockMessageLogger.Object.ToAdapterMessageLogger())!;
+
+        adapterSettings.TestTimeoutGracePeriod.Should().Be(750);
+        adapterSettings.RecycleOnUnresponsiveTest.Should().BeTrue();
+    }
+
+    public void ConfigJson_WithTimeoutGracePeriodAndRecycle_ValuesAreSetCorrectly()
+    {
+        var settings = new MSTestSettings();
+        MSTestSettings.SetSettingsFromConfig(
+            BuildConfig(new()
+            {
+                { "mstest:timeout:gracePeriod", "500" },
+                { "mstest:timeout:recycleOnUnresponsiveTest", "true" },
+            }),
+            _mockMessageLogger.Object.ToAdapterMessageLogger(),
+            settings);
+
+        settings.TestTimeoutGracePeriod.Should().Be(500);
+        settings.RecycleOnUnresponsiveTest.Should().BeTrue();
+    }
+
     public void GlobalFixtureTimeout_WhenDedicatedKeySet_IsUsedInsteadOfSharedTestKey()
     {
         var settings = new MSTestSettings();
@@ -1536,9 +1645,9 @@ public class MSTestSettingsTests : TestContainer
         return mockConfig.Object;
     }
 
-    public void ConfigJson_WithDeprecatedFlatOrderTestsByNameInClassKey_ValueIsSetAndWarningIsEmitted()
+    public void ConfigJson_WithRemovedFlatOrderTestsByNameInClassKey_KeyIsIgnoredWithoutWarning()
     {
-        // Arrange - using the deprecated flat key
+        // The removed key must not enable ordering or emit a deprecation warning.
         var configDictionary = new Dictionary<string, string>
         {
             { "mstest:orderTestsByNameInClass", "true" },
@@ -1554,13 +1663,26 @@ public class MSTestSettingsTests : TestContainer
         MSTestSettings.SetSettingsFromConfig(mockConfig.Object, _mockMessageLogger.Object.ToAdapterMessageLogger(), settings);
 
         // Assert
-        settings.OrderTestsByNameInClass.Should().BeTrue();
-        _mockMessageLogger.Verify(lm => lm.SendMessage(TestMessageLevel.Warning, Resource.DeprecatedFlatOrderTestsByNameInClassKey), Times.Once);
+        settings.OrderTestsByNameInClass.Should().BeFalse();
+        _mockMessageLogger.Verify(lm => lm.SendMessage(TestMessageLevel.Warning, It.IsAny<string>()), Times.Never);
+    }
+
+    public void ConfigJson_WithInvalidRemovedFlatOrderTestsByNameInClassKey_KeyIsIgnoredWithoutWarning()
+    {
+        var settings = new MSTestSettings();
+
+        MSTestSettings.SetSettingsFromConfig(
+            BuildConfig(new() { ["mstest:orderTestsByNameInClass"] = "not-a-boolean" }),
+            _mockMessageLogger.Object.ToAdapterMessageLogger(),
+            settings);
+
+        settings.OrderTestsByNameInClass.Should().BeFalse();
+        _mockMessageLogger.Verify(lm => lm.SendMessage(TestMessageLevel.Warning, It.IsAny<string>()), Times.Never);
     }
 
     public void ConfigJson_WithExecutionOrderTestsByNameInClassKey_ValueIsSetAndNoWarningIsEmitted()
     {
-        // Arrange - using the new grouped key
+        // Arrange - using the supported grouped key
         var configDictionary = new Dictionary<string, string>
         {
             { "mstest:execution:orderTestsByNameInClass", "true" },
@@ -1577,13 +1699,30 @@ public class MSTestSettingsTests : TestContainer
 
         // Assert
         settings.OrderTestsByNameInClass.Should().BeTrue();
-        _mockMessageLogger.Verify(lm => lm.SendMessage(TestMessageLevel.Warning, Resource.DeprecatedFlatOrderTestsByNameInClassKey), Times.Never);
+        _mockMessageLogger.Verify(lm => lm.SendMessage(TestMessageLevel.Warning, It.IsAny<string>()), Times.Never);
     }
 
-    public void ConfigJson_WithBothOrderTestsByNameInClassKeys_NewExecutionKeyTakesPrecedenceAndNoWarningIsEmitted()
+    public void ConfigJson_WithExecutionOrderTestsByNameInClassKeyFalse_UpdatesPreviouslyEnabledSetting()
     {
-        // Arrange - both the new grouped key and the deprecated flat key are present with conflicting values.
-        // The new key must win and, since it is present, the deprecated key is ignored without a warning.
+        var settings = new MSTestSettings();
+        MSTestSettings.SetSettingsFromConfig(
+            BuildConfig(new() { ["mstest:execution:orderTestsByNameInClass"] = "true" }),
+            _mockMessageLogger.Object.ToAdapterMessageLogger(),
+            settings);
+        settings.OrderTestsByNameInClass.Should().BeTrue();
+
+        MSTestSettings.SetSettingsFromConfig(
+            BuildConfig(new() { ["mstest:execution:orderTestsByNameInClass"] = "false" }),
+            _mockMessageLogger.Object.ToAdapterMessageLogger(),
+            settings);
+
+        settings.OrderTestsByNameInClass.Should().BeFalse();
+        _mockMessageLogger.Verify(lm => lm.SendMessage(TestMessageLevel.Warning, It.IsAny<string>()), Times.Never);
+    }
+
+    public void ConfigJson_WithBothOrderTestsByNameInClassKeys_ExecutionTrueIsAppliedWithoutWarning()
+    {
+        // The supported grouped key is applied and the conflicting removed key is ignored.
         var configDictionary = new Dictionary<string, string>
         {
             { "mstest:orderTestsByNameInClass", "false" },
@@ -1601,7 +1740,29 @@ public class MSTestSettingsTests : TestContainer
 
         // Assert
         settings.OrderTestsByNameInClass.Should().BeTrue();
-        _mockMessageLogger.Verify(lm => lm.SendMessage(TestMessageLevel.Warning, Resource.DeprecatedFlatOrderTestsByNameInClassKey), Times.Never);
+        _mockMessageLogger.Verify(lm => lm.SendMessage(TestMessageLevel.Warning, It.IsAny<string>()), Times.Never);
+    }
+
+    public void ConfigJson_WithBothOrderTestsByNameInClassKeys_ExecutionFalseIsAppliedWithoutWarning()
+    {
+        var settings = new MSTestSettings();
+        MSTestSettings.SetSettingsFromConfig(
+            BuildConfig(new() { ["mstest:execution:orderTestsByNameInClass"] = "true" }),
+            _mockMessageLogger.Object.ToAdapterMessageLogger(),
+            settings);
+        settings.OrderTestsByNameInClass.Should().BeTrue();
+
+        MSTestSettings.SetSettingsFromConfig(
+            BuildConfig(new()
+            {
+                ["mstest:orderTestsByNameInClass"] = "true",
+                ["mstest:execution:orderTestsByNameInClass"] = "false",
+            }),
+            _mockMessageLogger.Object.ToAdapterMessageLogger(),
+            settings);
+
+        settings.OrderTestsByNameInClass.Should().BeFalse();
+        _mockMessageLogger.Verify(lm => lm.SendMessage(TestMessageLevel.Warning, It.IsAny<string>()), Times.Never);
     }
 
     public void ConfigJson_Parllelism_Enabled_True() => ConfigJson_Parllelism_Enabled_Core(true);

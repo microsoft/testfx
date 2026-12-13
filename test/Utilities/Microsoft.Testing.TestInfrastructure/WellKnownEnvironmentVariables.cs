@@ -36,7 +36,7 @@ public static class WellKnownEnvironmentVariables
         "AMP_HOME",
         "QWEN_CODE",
         "DROID_CLI",
-        "OPENCODE_AI",
+        "OPENCODE",
         "ZED_ENVIRONMENT",
         "ZED_TERM",
         "KIMI_CLI",
@@ -86,6 +86,7 @@ public static class WellKnownEnvironmentVariables
         "TESTINGPLATFORM_TELEMETRY_OPTOUT",
         "DOTNET_NOLOGO",
         "TESTINGPLATFORM_NOBANNER",
+        "COPILOT_AGENT_SESSION_ID",
 
         // Azure DevOps output device opt-out. Tests inject this explicitly when needed, so we
         // keep the parent process value from bleeding into child test hosts.
@@ -96,7 +97,14 @@ public static class WellKnownEnvironmentVariables
 
         // dotnet test
         "TESTINGPLATFORM_DOTNETTEST_EXECUTIONID",
+        // The retry attempt belongs to the outer test host, not independently launched test applications.
+        "TESTINGPLATFORM_DOTNETTEST_ATTEMPTNUMBER",
         "DOTNET_CLI_TEST_COMMAND_WORKING_DIRECTORY",
+
+        // Per-attempt state injected by the retry orchestrator of the outer repository test run
+        // (--retry-failed-tests). Nested test applications must not observe the outer attempt.
+        "TESTINGPLATFORM_DOTNETTEST_ATTEMPTNUMBER",
+        "TESTINGPLATFORM_RETRY_RECOVERED_ARTIFACT_MANIFEST",
 
         // Affected-test selection and its per-module exit-code normalization are scoped to the outer repository
         // test invocation. Acceptance tests launch nested test applications that must run the selected scenarios
@@ -104,6 +112,7 @@ public static class WellKnownEnvironmentVariables
         "DOTNET_CLI_ENABLE_AFFECTED_TESTS",
         "DOTNET_CLI_TEST_AFFECTED_TESTS_MODE",
         "TESTINGPLATFORM_EXITCODE_IGNORE",
+        "TESTFX_COLLECTION_NUGET_CACHE",
 
         // Logical run correlation. A CI job may set this to tie several modules or machines into one
         // logical run, so it must not bleed into child test hosts and make a test observe an id it did
@@ -120,7 +129,7 @@ public static class WellKnownEnvironmentVariables
         "NO_COLOR",
 
         // LLM / AI agent CLI environment variables - keep in sync with
-        // src/Platform/Microsoft.Testing.Platform/Helpers/LLMEnvironmentDetector.cs.
+        // src/MTP/Microsoft.Testing.Platform/Helpers/LLMEnvironmentDetector.cs.
         // We filter these out so acceptance tests are not affected by the ambient
         // shell the developer (or CI) happens to be running them from. Tests that
         // need to exercise LLM-aware behavior must set the relevant variable explicitly.

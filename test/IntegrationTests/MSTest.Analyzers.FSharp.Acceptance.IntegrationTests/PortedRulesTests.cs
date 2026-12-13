@@ -745,10 +745,13 @@ type Tests() =
     [TestMethod]
     public void RuleInventory_AccountsForEveryDiagnosticThroughMSTEST0089()
     {
-        string source = File.ReadAllText(Path.Combine(Constants.Root, "src", "Analyzers", "MSTest.Analyzers", "Helpers", "DiagnosticIds.cs"));
-        string[] current = [.. Regex.Matches(source, @"(?m)^\s*public const string \w+ = ""(MSTEST\d+)"";")
+        string source = File.ReadAllText(Path.Combine(Constants.Root, "src", "MSTest", "MSTest.Analyzers", "Helpers", "DiagnosticIds.cs"));
+        string[] current =
+        [
+            .. Regex.Matches(source, @"(?m)^\s*public const string \w+ = ""(MSTEST\d+)"";")
             .Select(match => match.Groups[1].Value)
-            .Where(rule => string.CompareOrdinal(rule, "MSTEST0089") <= 0)];
+            .Where(rule => string.CompareOrdinal(rule, "MSTEST0089") <= 0),
+        ];
         string[] excluded = ["MSTEST0026", "MSTEST0027", "MSTEST0028", "MSTEST0033", "MSTEST0040", "MSTEST0047", "MSTEST0055"];
         (string Rule, string Source, bool ShouldReport)[] cases = [.. DataRuleCases.Cases, .. DeclarationRuleCases.Cases, .. ExpressionRuleCases.Cases];
         string[] pilotAndCrossAssembly = ["MSTEST0003", "MSTEST0017", "MSTEST0066", "MSTEST0082"];

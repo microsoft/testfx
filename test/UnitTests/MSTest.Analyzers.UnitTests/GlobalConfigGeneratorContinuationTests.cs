@@ -15,6 +15,9 @@ namespace MSTest.Analyzers.Test;
 [TestClass]
 public sealed class GlobalConfigGeneratorContinuationTests
 {
+    // Bazel has no MSBuild artifacts layout: it supplies its published generator and runs it with its DOTNET_ROOT.
+    private const string BazelToolPathVariable = "TESTFX_BAZEL_GLOBAL_CONFIGS_GENERATOR";
+
     [TestMethod]
     public async Task MissingOutputPathFailsBeforeProducingFiles()
     {
@@ -23,8 +26,34 @@ public sealed class GlobalConfigGeneratorContinuationTests
         ToolResult result = await RunToolAsync(directory.Path, provideOutputPath: false);
 
         Assert.AreNotEqual(0, result.ExitCode, result.StandardOutput);
-        StringAssert.Contains(result.StandardError, "System.InvalidOperationException: OUTPUT_PATH environment variable is not set.");
+        Assert.Contains("System.InvalidOperationException: OUTPUT_PATH environment variable is not set.", result.StandardError);
         Assert.IsEmpty(Directory.GetFiles(directory.Path, "*", SearchOption.AllDirectories));
+    }
+
+    [TestMethod]
+    [OSCondition(ConditionMode.Exclude, OperatingSystems.Windows, IgnoreMessage = "Environment-driven crash dumps are supported on Unix.")]
+    public async Task MissingOutputPathWithInheritedCrashDumpSettingsDoesNotProduceDump()
+    {
+        using var directory = new OwnedDirectory();
+        string dumpPath = System.IO.Path.Combine(directory.Path, "unexpected_%p.dmp");
+
+        // Keep any unexpected dump small while exercising the CI inheritance.
+        ToolResult result = await RunToolAsync(
+            directory.Path,
+            provideOutputPath: false,
+            environmentVariables: new Dictionary<string, string>
+            {
+                ["DOTNET_DbgEnableMiniDump"] = "1",
+                ["COMPlus_DbgEnableMiniDump"] = "1",
+                ["DOTNET_DbgMiniDumpName"] = dumpPath,
+                ["COMPlus_DbgMiniDumpName"] = dumpPath,
+                ["DOTNET_DbgMiniDumpType"] = "1",
+                ["COMPlus_DbgMiniDumpType"] = "1",
+            });
+
+        Assert.AreNotEqual(0, result.ExitCode, result.StandardOutput);
+        Assert.Contains("System.InvalidOperationException: OUTPUT_PATH environment variable is not set.", result.StandardError);
+        Assert.IsEmpty(Directory.GetFiles(directory.Path, "*", SearchOption.AllDirectories), result.StandardOutput);
     }
 
     [TestMethod]
@@ -35,9 +64,17 @@ public sealed class GlobalConfigGeneratorContinuationTests
 #else
         const string expectedConfiguration = "Release";
 #endif
-        Assert.AreEqual(expectedConfiguration, Directory.GetParent(System.IO.Path.GetDirectoryName(GetToolPath())!)!.Name);
+        if (GetBazelToolPath() is null)
+        {
+            Assert.AreEqual(expectedConfiguration, Directory.GetParent(System.IO.Path.GetDirectoryName(GetToolPath())!)!.Name);
+        }
+
         using var directory = new OwnedDirectory();
-        File.Copy(typeof(UseParallelizeAttributeAnalyzer).Assembly.Location, System.IO.Path.Combine(directory.Path, "MSTest.Analyzers.dll"));
+        string analyzer = System.IO.Path.Combine(directory.Path, "MSTest.Analyzers.dll");
+        File.Copy(typeof(UseParallelizeAttributeAnalyzer).Assembly.Location, analyzer);
+
+        // Build outputs can be read-only (as under Bazel); the copy must remain deletable.
+        File.SetAttributes(analyzer, FileAttributes.Normal);
 
         ToolResult result = await RunToolAsync(directory.Path);
 
@@ -52,13 +89,13 @@ public sealed class GlobalConfigGeneratorContinuationTests
         })
         {
             string text = ReadMode(directory.Path, mode);
-            StringAssert.Contains(text, $"dotnet_diagnostic.MSTEST0001.severity = {severity}{Environment.NewLine}");
-            StringAssert.Contains(text, $"dotnet_diagnostic.MSTEST0059.severity = {(mode == "none" ? "none" : "warning")}{Environment.NewLine}");
+            Assert.Contains($"dotnet_diagnostic.MSTEST0001.severity = {severity}{Environment.NewLine}", text);
+            Assert.Contains($"dotnet_diagnostic.MSTEST0059.severity = {(mode == "none" ? "none" : "warning")}{Environment.NewLine}", text);
             string[] identifiers = text.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries)
                 .Where(line => line.StartsWith("dotnet_diagnostic.", StringComparison.Ordinal))
                 .Select(line => line.Substring("dotnet_diagnostic.".Length, "MSTEST0001".Length))
                 .ToArray();
-            CollectionAssert.AreEqual(identifiers.OrderBy(id => id, StringComparer.Ordinal).ToArray(), identifiers);
+            Assert.AreSequenceEqual(identifiers.OrderBy(id => id, StringComparer.Ordinal).ToArray(), identifiers);
             Assert.AreEqual(identifiers.Length, identifiers.Distinct(StringComparer.Ordinal).Count());
         }
     }
@@ -115,7 +152,7 @@ public sealed class GlobalConfigGeneratorContinuationTests
         ToolResult result = await RunToolAsync(directory.Path);
 
         Assert.AreNotEqual(0, result.ExitCode, result.StandardOutput);
-        StringAssert.Contains(result.StandardError, $"System.InvalidOperationException: {expectedMessage}");
+        Assert.Contains($"System.InvalidOperationException: {expectedMessage}", result.StandardError);
         Assert.IsFalse(Directory.Exists(System.IO.Path.Combine(directory.Path, "globalconfigs")));
     }
 
@@ -131,7 +168,7 @@ public sealed class GlobalConfigGeneratorContinuationTests
         ToolResult result = await RunToolAsync(directory.Path);
 
         Assert.AreNotEqual(0, result.ExitCode, result.StandardOutput);
-        StringAssert.Contains(result.StandardError, "System.InvalidOperationException: Rule 'COV0001' has conflicting severities 'Warning' and 'Info'.");
+        Assert.Contains("System.InvalidOperationException: Rule 'COV0001' has conflicting severities 'Warning' and 'Info'.", result.StandardError);
         Assert.IsFalse(Directory.Exists(System.IO.Path.Combine(directory.Path, "globalconfigs")));
     }
 
@@ -143,8 +180,8 @@ public sealed class GlobalConfigGeneratorContinuationTests
         ToolResult result = await RunToolAsync(directory.Path);
 
         Assert.AreNotEqual(0, result.ExitCode, result.StandardOutput);
-        StringAssert.Contains(result.StandardError, "System.IO.FileNotFoundException");
-        StringAssert.Contains(result.StandardError, "MSTest.Analyzers.dll");
+        Assert.Contains("System.IO.FileNotFoundException", result.StandardError);
+        Assert.Contains("MSTest.Analyzers.dll", result.StandardError);
         Assert.IsEmpty(Directory.GetFiles(directory.Path, "*", SearchOption.AllDirectories));
     }
 
@@ -167,7 +204,7 @@ public sealed class GlobalConfigGeneratorContinuationTests
     }
 
     private static void AssertModeFiles(string directory)
-        => CollectionAssert.AreEquivalent(
+        => Assert.AreSequenceEqual(
             new[]
             {
                 "mstest-none.globalconfig",
@@ -177,7 +214,8 @@ public sealed class GlobalConfigGeneratorContinuationTests
             },
             Directory.GetFiles(System.IO.Path.Combine(directory, "globalconfigs"))
                 .Select(System.IO.Path.GetFileName)
-                .ToArray());
+                .ToArray(),
+            SequenceOrder.InAnyOrder);
 
     private static void AssertMode(string directory, string mode, string[] severities)
     {
@@ -218,7 +256,8 @@ public sealed class GlobalConfigGeneratorContinuationTests
 
     private static async Task EmitAssemblyAsync(string directory, string source)
     {
-        ImmutableArray<MetadataReference> references = await AnalyzerTestReferenceAssemblies.Default.ResolveAsync(LanguageNames.CSharp, CancellationToken.None);
+        // Fixtures run in the modern generator process, even when the test host targets .NET Framework.
+        ImmutableArray<MetadataReference> references = await AnalyzerTestReferenceAssemblies.Net100OrLater.ResolveAsync(LanguageNames.CSharp, CancellationToken.None);
         references = references.Add(MetadataReference.CreateFromFile(
             System.IO.Path.Combine(System.IO.Path.GetDirectoryName(GetToolPath())!, "Microsoft.CodeAnalysis.dll")));
         if (!references.Any(reference => System.IO.Path.GetFileName(reference.Display) == "System.Collections.Immutable.dll"))
@@ -235,12 +274,17 @@ public sealed class GlobalConfigGeneratorContinuationTests
         Assert.IsTrue(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
     }
 
-    private static async Task<ToolResult> RunToolAsync(string directory, bool provideOutputPath = true)
+    private static async Task<ToolResult> RunToolAsync(
+        string directory,
+        bool provideOutputPath = true,
+        IReadOnlyDictionary<string, string>? environmentVariables = null)
     {
-        string root = RootFinder.Find();
         string tool = GetToolPath();
         Assert.IsTrue(File.Exists(tool), $"The unchanged tool output is required; this test must not build production references: {tool}");
-        string host = System.IO.Path.Combine(root, ".dotnet", Environment.OSVersion.Platform == PlatformID.Win32NT ? "dotnet.exe" : "dotnet");
+        string dotnetRoot = GetBazelToolPath() is null
+            ? System.IO.Path.Combine(RootFinder.Find(), ".dotnet")
+            : Environment.GetEnvironmentVariable("DOTNET_ROOT") ?? throw new InvalidOperationException($"DOTNET_ROOT must accompany {BazelToolPathVariable}.");
+        string host = System.IO.Path.Combine(dotnetRoot, Environment.OSVersion.Platform == PlatformID.Win32NT ? "dotnet.exe" : "dotnet");
         var startInfo = new ProcessStartInfo(host, $"\"{tool}\"")
         {
             WorkingDirectory = directory,
@@ -249,6 +293,18 @@ public sealed class GlobalConfigGeneratorContinuationTests
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
+        if (environmentVariables is not null)
+        {
+            foreach (KeyValuePair<string, string> variable in environmentVariables)
+            {
+                startInfo.EnvironmentVariables[variable.Key] = variable.Value;
+            }
+        }
+
+        // Expected tool failures must not inherit the test host's full crash-dump settings.
+        startInfo.EnvironmentVariables["DOTNET_DbgEnableMiniDump"] = "0";
+        startInfo.EnvironmentVariables["COMPlus_DbgEnableMiniDump"] = "0";
+
         if (provideOutputPath)
         {
             startInfo.EnvironmentVariables["OUTPUT_PATH"] = directory;
@@ -279,8 +335,16 @@ public sealed class GlobalConfigGeneratorContinuationTests
 
     private sealed record ToolResult(int ExitCode, string StandardOutput, string StandardError);
 
+    private static string? GetBazelToolPath()
+        => Environment.GetEnvironmentVariable(BazelToolPathVariable) is { Length: > 0 } path ? path : null;
+
     private static string GetToolPath()
     {
+        if (GetBazelToolPath() is { } bazelTool)
+        {
+            return bazelTool;
+        }
+
         string configuration = typeof(GlobalConfigGeneratorContinuationTests).Assembly
             .GetCustomAttribute<AssemblyConfigurationAttribute>()!.Configuration;
         return System.IO.Path.Combine(RootFinder.Find(), "artifacts", "bin", "MSTest.GlobalConfigsGenerator", configuration, "net12.0", "MSTest.GlobalConfigsGenerator.dll");

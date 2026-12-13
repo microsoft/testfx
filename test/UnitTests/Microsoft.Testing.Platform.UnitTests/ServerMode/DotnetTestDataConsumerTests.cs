@@ -4,6 +4,7 @@
 using System.Reflection;
 
 using Microsoft.Testing.Platform.Extensions.Messages;
+using Microsoft.Testing.Platform.Helpers;
 using Microsoft.Testing.Platform.IPC;
 using Microsoft.Testing.Platform.IPC.Models;
 using Microsoft.Testing.Platform.Services;
@@ -79,7 +80,7 @@ public sealed class DotnetTestDataConsumerTests
                 new CoverageSummaryMessage("s1", "p1", 0, null, 255, "paths", 0, 0),
             ],
             sent.Select(batch => Assert.ContainsSingle(batch.Summaries)));
-        Assert.IsTrue(sent.All(batch => batch.ExecutionId == "execution" && batch.InstanceId == DotnetTestConnection.InstanceId));
+        Assert.ContainsOnly(batch => batch.ExecutionId == "execution" && batch.InstanceId == DotnetTestConnection.InstanceId, sent);
     }
 
     [TestMethod]
@@ -186,6 +187,47 @@ public sealed class DotnetTestDataConsumerTests
     }
 
     [TestMethod]
+    [DataRow("1.0.0", "true", true, DisplayName = "ProgressSupported")]
+    [DataRow("1.0.0", null, false, DisplayName = "LegacyPeer")]
+    [DataRow("1.0.0", "false", false, DisplayName = "ProgressDisabled")]
+    [DataRow("1.0.0", "invalid", false, DisplayName = "InvalidCapability")]
+    [DataRow("2.0.0", "true", false, DisplayName = "IncompatiblePeer")]
+    public async Task ConsumeAsync_InProgressForNonIdeRequiresCapability(string version, string? capability, bool supported)
+    {
+        using DotnetTestConnectionTests.ConnectionFixture fixture = DotnetTestConnectionTests.CreateConnection(TestContext.CancellationToken);
+        Dictionary<byte, string> reply = new()
+        {
+            [HandshakeMessagePropertyNames.SupportedProtocolVersions] = version,
+            [HandshakeMessagePropertyNames.IsIDE] = "false",
+        };
+        if (capability is not null)
+        {
+            reply[22] = capability;
+        }
+
+        fixture.Client.Respond(new HandshakeMessage(reply), TestContext.CancellationToken);
+        Assert.AreEqual(version == "1.0.0", await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost));
+        List<TestInProgressMessages> sent = [];
+        fixture.Client.RespondVoid<TestInProgressMessages>(TestContext.CancellationToken, sent.Add);
+        var consumer = new DotnetTestDataConsumer(fixture.Connection, fixture.Environment.Object);
+
+        await consumer.ConsumeAsync(Mock.Of<IDataProducer>(), CreateUpdate(InProgressTestNodeStateProperty.CachedInstance), TestContext.CancellationToken);
+
+        if (!supported)
+        {
+            Assert.IsEmpty(sent);
+            return;
+        }
+
+        TestInProgressMessages batch = Assert.ContainsSingle(sent);
+        Assert.AreEqual("execution", batch.ExecutionId);
+        Assert.AreEqual(DotnetTestConnection.InstanceId, batch.InstanceId);
+        TestInProgressMessage runningTest = Assert.ContainsSingle(batch.InProgressMessages);
+        Assert.AreEqual("uid", runningTest.Uid);
+        Assert.AreEqual("DisplayName", runningTest.DisplayName);
+    }
+
+    [TestMethod]
     [DataRow("passed", TestStates.Passed, true)]
     [DataRow("skipped", TestStates.Skipped, false)]
     [DataRow("progress", TestStates.InProgress, false)]
@@ -233,22 +275,19 @@ public sealed class DotnetTestDataConsumerTests
     [DataRow("failed", TestStates.Failed)]
     [DataRow("error", TestStates.Error)]
     [DataRow("timeout", TestStates.Timeout)]
-    [DataRow("cancelled", TestStates.Cancelled)]
     public async Task ConsumeAsync_UnsuccessfulStatesForwardExceptionChainAndOnlyFailuresCarryDiff(string outcome, byte expectedState)
     {
         using DotnetTestConnectionTests.ConnectionFixture fixture = DotnetTestConnectionTests.CreateConnection(TestContext.CancellationToken);
         List<TestResultMessages> sent = [];
         fixture.Client.RespondVoid<TestResultMessages>(TestContext.CancellationToken, sent.Add);
         var exception = new InvalidOperationException("outer", new ArgumentException("inner"));
-#pragma warning disable CS0618, MTP0001 // Exercise the still-supported cancelled wire outcome.
         TestNodeStateProperty state = outcome switch
         {
             "failed" => new FailedTestNodeStateProperty(exception, "reason"),
             "error" => new ErrorTestNodeStateProperty(exception, "reason"),
             "timeout" => new TimeoutTestNodeStateProperty(exception, "reason"),
-            _ => new CancelledTestNodeStateProperty(exception, "reason"),
+            _ => throw new ArgumentOutOfRangeException(nameof(outcome)),
         };
-#pragma warning restore CS0618, MTP0001
         var consumer = new DotnetTestDataConsumer(fixture.Connection, fixture.Environment.Object);
 
         await consumer.ConsumeAsync(Mock.Of<IDataProducer>(), CreateUpdate(
@@ -344,6 +383,147 @@ public sealed class DotnetTestDataConsumerTests
     }
 
     [TestMethod]
+    [DataRow("report.trx", true, true, DisplayName = "RetryArtifactManifest_Trx")]
+    [DataRow("report.TRX", true, true, DisplayName = "RetryArtifactManifest_UppercaseTrx")]
+    [DataRow("nested/report.trx", true, true, DisplayName = "RetryArtifactManifest_NestedTrx")]
+    [DataRow("report.txt", true, false, DisplayName = "RetryArtifactManifest_OtherArtifact")]
+    [DataRow("../attempt-sibling/report.trx", true, false, DisplayName = "RetryArtifactManifest_SiblingDirectory")]
+    [DataRow("report.trx", false, false, DisplayName = "RetryArtifactManifest_NoOptIn")]
+    public void TryDeferTrxArtifacts_OnlyDefersOwnedTrxAndPreservesWireIdentity(string relativePath, bool enabled, bool expectedDeferred)
+    {
+        string directory = Path.Combine(Path.GetTempPath(), $"deferred-trx-{Guid.NewGuid():N}");
+        string attempt = Path.Combine(directory, "attempt");
+        string manifests = Path.Combine(directory, "manifests");
+        Directory.CreateDirectory(attempt);
+        try
+        {
+            string path = Path.GetFullPath(Path.Combine(attempt, relativePath.Replace('/', Path.DirectorySeparatorChar)));
+            var artifact = new FileArtifactMessage(path, "quoted \"report\"", "description", "test-uid", "test-name", "session", "microsoft.testing.trx");
+            var message = new FileArtifactMessages("execution", "instance", [artifact]);
+
+            bool deferred = DotnetTestDataConsumer.TryDeferTrxArtifacts(message, enabled ? attempt : null, manifests);
+
+            Assert.AreEqual(expectedDeferred, deferred);
+            if (!expectedDeferred)
+            {
+                Assert.IsFalse(Directory.Exists(manifests));
+                return;
+            }
+
+            string manifest = Assert.ContainsSingle(Directory.GetFiles(manifests, "*.bin"));
+            Assert.IsEmpty(Directory.GetFiles(manifests, "*.tmp"));
+            FileArtifactMessages restored = DotnetTestDataConsumer.ReadDeferredTrxArtifacts(manifest);
+            Assert.AreEqual("execution", restored.ExecutionId);
+            Assert.AreEqual("instance", restored.InstanceId);
+            Assert.AreEqual(artifact, Assert.ContainsSingle(restored.FileArtifacts));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false, DisplayName = "RetryArtifactManifest_ControllerArtifact")]
+    [DataRow(true, DisplayName = "RetryArtifactManifest_SessionArtifact")]
+    public async Task ConsumeAsync_DeferredTrxIsRecordedInsteadOfSent(bool sessionScoped)
+    {
+        using DotnetTestConnectionTests.ConnectionFixture fixture = DotnetTestConnectionTests.CreateConnection(TestContext.CancellationToken);
+        string directory = Path.Combine(Path.GetTempPath(), $"deferred-trx-{Guid.NewGuid():N}");
+        string attempt = Path.Combine(directory, "attempt");
+        string manifests = Path.Combine(directory, "manifests");
+        Directory.CreateDirectory(attempt);
+        try
+        {
+            fixture.Environment.Setup(value => value.GetEnvironmentVariable(DotnetTestDataConsumer.DeferredTrxRootEnvironmentVariable)).Returns(attempt);
+            fixture.Environment.Setup(value => value.GetEnvironmentVariable(DotnetTestDataConsumer.DeferredTrxDirectoryEnvironmentVariable)).Returns(manifests);
+            List<FileArtifactMessages> sent = [];
+            fixture.Client.RespondVoid<FileArtifactMessages>(TestContext.CancellationToken, sent.Add);
+            var consumer = new DotnetTestDataConsumer(fixture.Connection, fixture.Environment.Object);
+            var file = new FileInfo(Path.Combine(attempt, "report.trx"));
+            IData artifact = sessionScoped
+                ? new SessionFileArtifact(new SessionUid("session"), file, "report", "description", "microsoft.testing.trx")
+                : new FileArtifact(file, "report", "description", "microsoft.testing.trx");
+
+            await consumer.ConsumeAsync(Mock.Of<IDataProducer>(), artifact, TestContext.CancellationToken);
+
+            Assert.IsEmpty(sent);
+            FileArtifactMessages recorded = DotnetTestDataConsumer.ReadDeferredTrxArtifacts(Assert.ContainsSingle(Directory.GetFiles(manifests, "*.bin")));
+            Assert.AreEqual("execution", recorded.ExecutionId);
+            Assert.AreEqual(DotnetTestConnection.InstanceId, recorded.InstanceId);
+            FileArtifactMessage result = Assert.ContainsSingle(recorded.FileArtifacts);
+            Assert.AreEqual(file.FullName, result.FullPath);
+            Assert.AreEqual(sessionScoped ? "session" : string.Empty, result.SessionUid);
+            Assert.AreEqual("report", result.DisplayName);
+            Assert.AreEqual("description", result.Description);
+            Assert.AreEqual("microsoft.testing.trx", result.Kind);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task ConsumeAsync_DeferredTestAttachmentStillStreamsTheTestResult()
+    {
+        using DotnetTestConnectionTests.ConnectionFixture fixture = DotnetTestConnectionTests.CreateConnection(TestContext.CancellationToken);
+        string directory = Path.Combine(Path.GetTempPath(), $"deferred-trx-{Guid.NewGuid():N}");
+        string attempt = Path.Combine(directory, "attempt");
+        string manifests = Path.Combine(directory, "manifests");
+        Directory.CreateDirectory(attempt);
+        try
+        {
+            fixture.Environment.Setup(value => value.GetEnvironmentVariable(DotnetTestDataConsumer.DeferredTrxRootEnvironmentVariable)).Returns(attempt);
+            fixture.Environment.Setup(value => value.GetEnvironmentVariable(DotnetTestDataConsumer.DeferredTrxDirectoryEnvironmentVariable)).Returns(manifests);
+            List<TestResultMessages> results = [];
+            List<FileArtifactMessages> artifacts = [];
+            fixture.Client.RespondVoid<TestResultMessages>(TestContext.CancellationToken, results.Add);
+            fixture.Client.RespondVoid<FileArtifactMessages>(TestContext.CancellationToken, artifacts.Add);
+            var consumer = new DotnetTestDataConsumer(fixture.Connection, fixture.Environment.Object);
+            var file = new FileInfo(Path.Combine(attempt, "attachment.trx"));
+
+            await consumer.ConsumeAsync(
+                Mock.Of<IDataProducer>(),
+                CreateUpdate(PassedTestNodeStateProperty.CachedInstance, new FileArtifactProperty(file, "attachment")),
+                TestContext.CancellationToken);
+
+            Assert.AreEqual("uid", Assert.ContainsSingle(Assert.ContainsSingle(results).SuccessfulTestMessages).Uid);
+            Assert.IsEmpty(artifacts);
+            FileArtifactMessage recorded = Assert.ContainsSingle(DotnetTestDataConsumer.ReadDeferredTrxArtifacts(
+                Assert.ContainsSingle(Directory.GetFiles(manifests, "*.bin"))).FileArtifacts);
+            Assert.AreEqual(file.FullName, recorded.FullPath);
+            Assert.AreEqual("uid", recorded.TestUid);
+            Assert.AreEqual("DisplayName", recorded.TestDisplayName);
+            Assert.AreEqual("session", recorded.SessionUid);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public void TryDeferTrxArtifacts_WriteFailureIsNotReportedAsSuccess()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), $"deferred-trx-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            string blocked = Path.Combine(directory, "blocked");
+            File.WriteAllText(blocked, "not a directory");
+            var message = new FileArtifactMessages("execution", "instance",
+                [new FileArtifactMessage(Path.Combine(directory, "report.trx"), "report", null, null, null, null, null)]);
+
+            Assert.ThrowsExactly<IOException>(() => DotnetTestDataConsumer.TryDeferTrxArtifacts(message, directory, blocked));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [TestMethod]
     public async Task SessionCallbacks_SendStartAndEndWithOriginalApplicationToken()
     {
         using DotnetTestConnectionTests.ConnectionFixture fixture = DotnetTestConnectionTests.CreateConnection(TestContext.CancellationToken);
@@ -360,8 +540,132 @@ public sealed class DotnetTestDataConsumerTests
             [new TestSessionEvent(SessionEventTypes.TestSessionStart, "actual-session", "execution"), new TestSessionEvent(SessionEventTypes.TestSessionEnd, "actual-session", "execution")],
             sent);
         Assert.IsTrue(await consumer.IsEnabledAsync());
-        Assert.AreSequenceEqual([typeof(TestNodeUpdateMessage), typeof(SessionFileArtifact), typeof(FileArtifact), typeof(TestCoverageMessage)], consumer.DataTypesConsumed);
+#pragma warning disable TPEXP // The consumer forwards the experimental progress snapshot.
+        Assert.AreSequenceEqual([typeof(TestNodeUpdateMessage), typeof(SessionFileArtifact), typeof(FileArtifact), typeof(TestCoverageMessage), typeof(TestProgressMessage)], consumer.DataTypesConsumed);
+#pragma warning restore TPEXP
     }
+
+#pragma warning disable TPEXP // The consumer forwards the experimental progress snapshot.
+    [TestMethod]
+    [DataRow(null, DisplayName = "ProgressCapabilityAbsent")]
+    [DataRow("false", DisplayName = "ProgressCapabilityFalse")]
+    public async Task ConsumeAsync_ProgressIsNotForwardedWithoutCapability(string? capability)
+    {
+        using DotnetTestConnectionTests.ConnectionFixture fixture = DotnetTestConnectionTests.CreateConnection(TestContext.CancellationToken);
+        Dictionary<byte, string> reply = new() { [HandshakeMessagePropertyNames.SupportedProtocolVersions] = "1.5.0" };
+        if (capability is not null)
+        {
+            reply[25] = capability;
+        }
+
+        fixture.Client.Respond(new HandshakeMessage(reply), TestContext.CancellationToken);
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost));
+        fixture.Client.Mock.Invocations.Clear();
+        var consumer = new DotnetTestDataConsumer(fixture.Connection, fixture.Environment.Object);
+
+        await consumer.ConsumeAsync(Mock.Of<IDataProducer>(), new TestProgressMessage(new SessionUid("session"), 0, 0, isPlanSealed: true), TestContext.CancellationToken);
+
+        Assert.IsEmpty(fixture.Client.Mock.Invocations);
+    }
+
+    [TestMethod]
+    public async Task SessionWithProgress_SendsSnapshotsBetweenSessionEventsInBusOrder()
+    {
+        using DotnetTestConnectionTests.ConnectionFixture fixture = DotnetTestConnectionTests.CreateConnection(TestContext.CancellationToken);
+        fixture.Client.Respond(
+            new HandshakeMessage(new() { [HandshakeMessagePropertyNames.SupportedProtocolVersions] = "1.5.0", [25] = "true" }),
+            TestContext.CancellationToken);
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost));
+        List<object> sent = [];
+        fixture.Client.RespondVoid<TestSessionEvent>(TestContext.CancellationToken, sent.Add);
+        fixture.Client.RespondVoid<TestResultMessages>(TestContext.CancellationToken, sent.Add);
+        fixture.Client.RespondVoid<TestProgressSnapshot>(TestContext.CancellationToken, sent.Add, anyToken: true);
+        var consumer = new DotnetTestDataConsumer(fixture.Connection, fixture.Environment.Object);
+        var context = new Mock<ITestSessionContext>();
+        context.SetupGet(value => value.SessionUid).Returns(new SessionUid("session"));
+
+        await consumer.OnTestSessionStartingAsync(context.Object);
+        await consumer.ConsumeAsync(Mock.Of<IDataProducer>(), new TestProgressMessage(new SessionUid("session"), 0, 1, isPlanSealed: true), TestContext.CancellationToken);
+        await consumer.ConsumeAsync(Mock.Of<IDataProducer>(), CreateUpdate(PassedTestNodeStateProperty.CachedInstance), TestContext.CancellationToken);
+        await consumer.ConsumeAsync(Mock.Of<IDataProducer>(), new TestProgressMessage(new SessionUid("session"), 1, 1, isPlanSealed: true), TestContext.CancellationToken);
+        await consumer.OnTestSessionFinishingAsync(context.Object);
+
+        Assert.HasCount(5, sent);
+        Assert.AreEqual(new TestSessionEvent(SessionEventTypes.TestSessionStart, "session", "execution"), sent[0]);
+        Assert.AreEqual(new TestProgressSnapshot("execution", DotnetTestConnection.InstanceId, "session", 0, 1, true), sent[1]);
+        Assert.AreEqual("uid", Assert.ContainsSingle(((TestResultMessages)sent[2]).SuccessfulTestMessages).Uid);
+        Assert.AreEqual(new TestProgressSnapshot("execution", DotnetTestConnection.InstanceId, "session", 1, 1, true), sent[3]);
+        Assert.AreEqual(new TestSessionEvent(SessionEventTypes.TestSessionEnd, "session", "execution"), sent[4]);
+    }
+
+    [TestMethod]
+    public async Task ProgressConsumedBeforeSessionStart_IsHeldAndFlushedAfterTestSessionStart()
+    {
+        using DotnetTestConnectionTests.ConnectionFixture fixture = DotnetTestConnectionTests.CreateConnection(TestContext.CancellationToken);
+        fixture.Client.Respond(
+            new HandshakeMessage(new() { [HandshakeMessagePropertyNames.SupportedProtocolVersions] = "1.5.0", [25] = "true" }),
+            TestContext.CancellationToken);
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost));
+        List<object> sent = [];
+        fixture.Client.RespondVoid<TestSessionEvent>(TestContext.CancellationToken, sent.Add);
+        fixture.Client.RespondVoid<TestProgressSnapshot>(TestContext.CancellationToken, sent.Add, anyToken: true);
+        var consumer = new DotnetTestDataConsumer(fixture.Connection, fixture.Environment.Object);
+        var context = new Mock<ITestSessionContext>();
+        context.SetupGet(value => value.SessionUid).Returns(new SessionUid("session"));
+
+        // Extension handlers run OnTestSessionStartingAsync before this consumer, and the bus pumps what they publish
+        // meanwhile, so progress can be consumed before the consumer has sent TestSessionStart.
+        await consumer.ConsumeAsync(Mock.Of<IDataProducer>(), new TestProgressMessage(new SessionUid("session"), 0, 0, isPlanSealed: false), TestContext.CancellationToken);
+        await consumer.ConsumeAsync(Mock.Of<IDataProducer>(), new TestProgressMessage(new SessionUid("session"), 0, 0, isPlanSealed: true), TestContext.CancellationToken);
+        Assert.IsEmpty(sent);
+
+        await consumer.OnTestSessionStartingAsync(context.Object);
+        await consumer.ConsumeAsync(Mock.Of<IDataProducer>(), new TestProgressMessage(new SessionUid("session"), 0, 0, isPlanSealed: true), TestContext.CancellationToken);
+        await consumer.OnTestSessionFinishingAsync(context.Object);
+
+        Assert.AreSequenceEqual(
+            [
+                new TestSessionEvent(SessionEventTypes.TestSessionStart, "session", "execution"),
+                new TestProgressSnapshot("execution", DotnetTestConnection.InstanceId, "session", 0, 0, true),
+                new TestProgressSnapshot("execution", DotnetTestConnection.InstanceId, "session", 0, 0, true),
+                new TestSessionEvent(SessionEventTypes.TestSessionEnd, "session", "execution"),
+            ],
+            sent);
+    }
+
+    [TestMethod]
+    public async Task StartupProgressFlushWithWithheldReply_DoesNotBlockSessionStartAfterCancellation()
+    {
+        using DotnetTestConnectionTests.ConnectionFixture fixture = DotnetTestConnectionTests.CreateConnection(TestContext.CancellationToken);
+        fixture.Client.Respond(
+            new HandshakeMessage(new() { [HandshakeMessagePropertyNames.SupportedProtocolVersions] = "1.5.0", [25] = "true" }),
+            TestContext.CancellationToken);
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost));
+        List<object> sent = [];
+        fixture.Client.RespondVoid<TestSessionEvent>(TestContext.CancellationToken, sent.Add);
+        TaskCompletionSource<bool> flushEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> releaseFlush = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Client.StallRequest<TestProgressSnapshot>(flushEntered, releaseFlush);
+        var consumer = new DotnetTestDataConsumer(fixture.Connection, fixture.Environment.Object);
+        using CancellationTokenSource sessionCancellation = new();
+        var context = new Mock<ITestSessionContext>();
+        context.SetupGet(value => value.SessionUid).Returns(new SessionUid("session"));
+        context.SetupGet(value => value.CancellationToken).Returns(sessionCancellation.Token);
+
+        await consumer.ConsumeAsync(Mock.Of<IDataProducer>(), new TestProgressMessage(new SessionUid("session"), 0, 0, isPlanSealed: true), TestContext.CancellationToken);
+        Task startTask = consumer.OnTestSessionStartingAsync(context.Object);
+        await flushEntered.Task.TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
+        Assert.IsFalse(startTask.IsCompleted);
+
+        sessionCancellation.Cancel();
+
+        // The lifecycle stops waiting, while the started exchange itself is left uncanceled so the pipe stays usable.
+        await Assert.ThrowsAsync<OperationCanceledException>(() => startTask.TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout));
+        Assert.AreSequenceEqual([new TestSessionEvent(SessionEventTypes.TestSessionStart, "session", "execution")], sent);
+
+        releaseFlush.SetResult(true);
+    }
+#pragma warning restore TPEXP
 
     [TestMethod]
     public async Task ConsumeAsync_OutcomeLessUpdateAndUnrelatedDataDoNotSendRequests()

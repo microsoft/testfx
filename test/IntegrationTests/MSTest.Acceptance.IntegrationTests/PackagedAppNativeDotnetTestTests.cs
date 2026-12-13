@@ -46,8 +46,8 @@ public sealed class PackagedAppNativeDotnetTestTests : AcceptanceTestBase<NopAss
     }
 
     [TestMethod]
-    [DataRow("net8.0", false, false, "Passed")]
-    [DataRow("net8.0", true, true, "Passed")]
+    [DataRow("net10.0", false, false, "Passed")]
+    [DataRow("net10.0", true, true, "Passed")]
     [DataRow("net10.0", false, true, "Passed")]
     [DataRow("net10.0", true, false, "Failed")]
     [DataRow("net10.0", true, true, "Retry")]
@@ -103,13 +103,27 @@ public sealed class PackagedAppNativeDotnetTestTests : AcceptanceTestBase<NopAss
                 {
                     string[] attempts = Directory.GetFiles(Path.Combine(results, "Retries"), "native_report.trx", SearchOption.AllDirectories)
                         .Order(StringComparer.Ordinal).ToArray();
-                    Assert.HasCount(2, attempts);
+                    string firstAttemptPath = Assert.ContainsSingle(attempts);
+                    Assert.AreEqual("1", Path.GetFileName(Path.GetDirectoryName(firstAttemptPath)));
                     XElement[] firstAttempt = XDocument.Load(attempts[0]).Descendants(ns + "UnitTestResult").ToArray();
-                    XElement[] secondAttempt = XDocument.Load(attempts[1]).Descendants(ns + "UnitTestResult").ToArray();
                     Assert.HasCount(2, firstAttempt);
                     Assert.HasCount(1, firstAttempt.Where(test => (string?)test.Attribute("outcome") == "Failed"));
-                    Assert.HasCount(1, secondAttempt);
-                    Assert.AreEqual("Passed", (string?)secondAttempt[0].Attribute("outcome"));
+                    string retryRoot = Path.GetDirectoryName(Path.GetDirectoryName(firstAttemptPath)!)!;
+                    Assert.IsFalse(File.Exists(Path.Combine(retryRoot, "2", "native_report.trx")));
+                    Assert.AreEqual("Outcome", (string?)Assert.ContainsSingle(tests).Attribute("testName"));
+                    Assert.AreEqual("Passed", (string?)tests[0].Attribute("outcome"));
+                    string[] reports = Directory.GetFiles(results, "*.trx", SearchOption.AllDirectories);
+                    Assert.HasCount(2, reports);
+                    string[] advertised =
+                    [
+                        .. Regex.Matches(NormalizeConsoleOutput(result.StandardOutput), @"(?m)^\s*-\s+(?<path>[^\r\n]+\.trx)\s*$")
+                            .Select(match => match.Groups["path"].Value.Trim()),
+                    ];
+                    Assert.AreSequenceEqual(
+                        reports.Order(StringComparer.Ordinal),
+                        advertised.Order(StringComparer.Ordinal),
+                        "The native packaged SDK must advertise only the retained and final published report paths.");
+                    Assert.IsTrue(advertised.All(File.Exists), result.StandardOutput + result.ErrorOutput);
                 }
             });
     }
@@ -144,7 +158,7 @@ public sealed class PackagedAppNativeDotnetTestTests : AcceptanceTestBase<NopAss
             "--results-directory \"$(MSBuildProjectDirectory)\\filtered results\" " +
             "--diagnostic --diagnostic-output-directory \"$(MSBuildProjectDirectory)\\diagnostics\" " + arguments;
         TestAsset asset = await GenerateAssetAsync(
-            native ? "net10.0" : "net8.0", identity, executionId, outcome,
+            "net10.0", identity, executionId, outcome,
             commandLineArguments: native ? string.Empty : platformArguments);
         Dictionary<string, string?> environment = GetNativeEnvironment(dotnet, executionId);
         await WindowsApplicationModelTestTools.ExecuteWithPackageCleanupAsync(
@@ -233,7 +247,7 @@ public sealed class PackagedAppNativeDotnetTestTests : AcceptanceTestBase<NopAss
     {
         string dotnet = GetDotnet10();
         string identity = $"MSTest.Native.{Guid.NewGuid():N}";
-        TestAsset asset = await GenerateAssetAsync("net8.0", identity, Guid.NewGuid().ToString("N"), "Passed");
+        TestAsset asset = await GenerateAssetAsync("net10.0", identity, Guid.NewGuid().ToString("N"), "Passed");
         Dictionary<string, string?> environment = GetNativeEnvironment(dotnet, Guid.NewGuid().ToString("N"));
         await WindowsApplicationModelTestTools.ExecuteWithPackageCleanupAsync(
             asset,
@@ -287,7 +301,7 @@ public sealed class PackagedAppNativeDotnetTestTests : AcceptanceTestBase<NopAss
     {
         string dotnet = GetDotnet10();
         string identity = $"MSTest.Native.{Guid.NewGuid():N}";
-        TestAsset asset = await GenerateAssetAsync("net8.0", identity, Guid.NewGuid().ToString("N"), "Passed", appContainer);
+        TestAsset asset = await GenerateAssetAsync("net10.0", identity, Guid.NewGuid().ToString("N"), "Passed", appContainer);
         Dictionary<string, string?> environment = GetNativeEnvironment(dotnet, Guid.NewGuid().ToString("N"));
         if (!appContainer)
         {
@@ -316,7 +330,7 @@ public sealed class PackagedAppNativeDotnetTestTests : AcceptanceTestBase<NopAss
     {
         string dotnet = GetDotnet10();
         string identity = $"MSTest.Native.{Guid.NewGuid():N}";
-        TestAsset asset = await GenerateAssetAsync("net8.0", identity, Guid.NewGuid().ToString("N"), "Passed");
+        TestAsset asset = await GenerateAssetAsync("net10.0", identity, Guid.NewGuid().ToString("N"), "Passed");
         Dictionary<string, string?> environment = GetNativeEnvironment(dotnet, Guid.NewGuid().ToString("N"));
         await WindowsApplicationModelTestTools.ExecuteWithPackageCleanupAsync(
             asset,
@@ -342,7 +356,7 @@ public sealed class PackagedAppNativeDotnetTestTests : AcceptanceTestBase<NopAss
         string dotnet = GetDotnet10();
         string identity = $"MSTest.Native.{Guid.NewGuid():N}";
         string executionId = Guid.NewGuid().ToString("N");
-        TestAsset asset = await GenerateAssetAsync("net8.0", identity, executionId, "Passed");
+        TestAsset asset = await GenerateAssetAsync("net10.0", identity, executionId, "Passed");
         Dictionary<string, string?> environment = GetNativeEnvironment(dotnet, executionId);
         await WindowsApplicationModelTestTools.ExecuteWithPackageCleanupAsync(
             asset,
@@ -373,7 +387,7 @@ public sealed class PackagedAppNativeDotnetTestTests : AcceptanceTestBase<NopAss
         string dotnet = GetDotnet10();
         string identity = $"MSTest.Native.{Guid.NewGuid():N}";
         string executionId = Guid.NewGuid().ToString("N");
-        TestAsset asset = await GenerateAssetAsync("net8.0", identity, executionId, "Passed");
+        TestAsset asset = await GenerateAssetAsync("net10.0", identity, executionId, "Passed");
         Dictionary<string, string?> environment = GetNativeEnvironment(dotnet, executionId);
         string profileResults = Path.Combine(asset.TargetAssetPath, "profile results");
         string explicitResults = Path.Combine(asset.TargetAssetPath, "explicit results");
@@ -438,7 +452,7 @@ public sealed class PackagedAppNativeDotnetTestTests : AcceptanceTestBase<NopAss
     {
         string dotnet = GetDotnet10();
         string identity = $"MSTest.Native.{Guid.NewGuid():N}";
-        TestAsset asset = await GenerateAssetAsync("net8.0", identity, Guid.NewGuid().ToString("N"), "Passed");
+        TestAsset asset = await GenerateAssetAsync("net10.0", identity, Guid.NewGuid().ToString("N"), "Passed");
         Dictionary<string, string?> environment = GetNativeEnvironment(dotnet, Guid.NewGuid().ToString("N"));
         await File.WriteAllTextAsync(Path.Combine(asset.TargetAssetPath, "informational.rsp"), "--list-tests", TestContext.CancellationToken);
         await WindowsApplicationModelTestTools.ExecuteWithPackageCleanupAsync(
@@ -498,7 +512,7 @@ public sealed class PackagedAppNativeDotnetTestTests : AcceptanceTestBase<NopAss
     {
         string dotnet = GetDotnet10();
         string identity = $"MSTest.Native.{Guid.NewGuid():N}";
-        TestAsset asset = await GenerateAssetAsync("net8.0", identity, Guid.NewGuid().ToString("N"), "EarlyExit");
+        TestAsset asset = await GenerateAssetAsync("net10.0", identity, Guid.NewGuid().ToString("N"), "EarlyExit");
         Dictionary<string, string?> environment = GetNativeEnvironment(dotnet, Guid.NewGuid().ToString("N"));
         await WindowsApplicationModelTestTools.ExecuteWithPackageCleanupAsync(
             asset,

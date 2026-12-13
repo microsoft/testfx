@@ -59,13 +59,13 @@ public class TestDeploymentTests : TestContainer
         [
             new KeyValuePair<string, string>(
                 DefaultDeploymentItemPath,
-                DefaultDeploymentItemOutputDirectory)
+                DefaultDeploymentItemOutputDirectory),
         ];
         KeyValuePair<string, string>[] classLevelDeploymentItems =
         [
             new KeyValuePair<string, string>(
                 DefaultDeploymentItemPath + "\\temp2",
-                DefaultDeploymentItemOutputDirectory)
+                DefaultDeploymentItemOutputDirectory),
         ];
         MethodInfo memberInfo = typeof(TestDeploymentTests).GetMethod("GetDeploymentItemsReturnsDeploymentItems")!;
         SetupDeploymentItems(memberInfo, methodLevelDeploymentItems);
@@ -167,7 +167,7 @@ public class TestDeploymentTests : TestContainer
         [
             new KeyValuePair<string, string>(
                 DefaultDeploymentItemPath,
-                DefaultDeploymentItemOutputDirectory)
+                DefaultDeploymentItemOutputDirectory),
         ];
         testCase.DeploymentItems = kvpArray;
 
@@ -221,62 +221,170 @@ public class TestDeploymentTests : TestContainer
     {
         UnitTestElement testCase = CreateTestElement("path/to/asm.dll");
         testCase.DeploymentItems = null;
-        var testDeployment = new TestDeployment(
-            new DeploymentItemUtility(_mockReflectionOperations.Object),
-            new DeploymentUtility(),
-            _mockFileUtility.Object);
+        TestDeployment testDeployment = CreateAndSetupDeploymentRelatedUtilities(out TestRunDirectories testRunDirectories);
 
-        string runSettingsXml =
-            "<DeploymentEnabled>True</DeploymentEnabled>";
-        StringReader stringReader = new(runSettingsXml);
-        var reader = XmlReader.Create(stringReader, XmlRunSettingsUtilities.ReaderSettings);
+        const string runSettingsXml = "<DeploymentEnabled>True</DeploymentEnabled>";
+        using StringReader stringReader = new(runSettingsXml);
+        using var reader = XmlReader.Create(stringReader, XmlRunSettingsUtilities.ReaderSettings);
         MSTestSettingsProvider mstestSettingsProvider = new();
         mstestSettingsProvider.Load(reader);
 
-        // Deployment should not happen
-        testDeployment.Deploy(new List<UnitTestElement> { testCase }, new DeploymentContext(null, null), new Mock<IAdapterMessageLogger>().Object).Should().BeFalse();
+        try
+        {
+            // Deployment should not happen.
+            testDeployment.Deploy(
+                new List<UnitTestElement> { testCase },
+                new DeploymentContext(testRunDirectories.RootDeploymentDirectory, null),
+                new Mock<IAdapterMessageLogger>().Object).Should().BeFalse();
 
-        // Deployment directories should get created on .NET Framework for compat, but not on .NET Core
-#if NETFRAMEWORK
-        testDeployment.GetDeploymentDirectory().Should().NotBeNull();
-#else
-        testDeployment.GetDeploymentDirectory().Should().BeNull();
-#endif
+            // Deployment is not performed, but run directories are created by default.
+            testDeployment.GetDeploymentDirectory().Should().NotBeNull();
+        }
+        finally
+        {
+            TestDeployment.Reset();
+            MSTestSettingsProvider.Reset();
+        }
     }
 
-    // TODO: This test has to have mocks (tracked by https://github.com/microsoft/testfx/issues/8086). It actually deploys stuff and we cannot assume that all the dependencies get copied over to bin\debug.
-    internal void DeployShouldReturnTrueWhenDeploymentEnabledSetToTrueAndHasDeploymentItems()
+    public void DeployShouldNotCreateDirectoriesWhenConfiguredOffForNoDeploymentItems()
     {
-        UnitTestElement testCase = CreateTestElement(typeof(TestDeploymentTests).Assembly.Location);
-        KeyValuePair<string, string>[] kvpArray =
-        [
-            new KeyValuePair<string, string>(
-                        DefaultDeploymentItemPath,
-                        DefaultDeploymentItemOutputDirectory)
-        ];
-        testCase.DeploymentItems = kvpArray;
+        UnitTestElement testCase = CreateTestElement("path/to/asm.dll");
+        testCase.DeploymentItems = null;
         var testDeployment = new TestDeployment(
             new DeploymentItemUtility(_mockReflectionOperations.Object),
             new DeploymentUtility(),
             _mockFileUtility.Object);
 
         string runSettingsXml =
-            "<DeploymentEnabled>True</DeploymentEnabled>";
-        StringReader stringReader = new(runSettingsXml);
-        var reader = XmlReader.Create(stringReader, XmlRunSettingsUtilities.ReaderSettings);
+            "<CreateDeploymentDirectoriesWithoutDeploymentItems>False</CreateDeploymentDirectoriesWithoutDeploymentItems>";
+        using StringReader stringReader = new(runSettingsXml);
+        using var reader = XmlReader.Create(stringReader, XmlRunSettingsUtilities.ReaderSettings);
         MSTestSettingsProvider mstestSettingsProvider = new();
         mstestSettingsProvider.Load(reader);
 
-        // Deployment should happen
-        testDeployment.Deploy(new List<UnitTestElement> { testCase }, new DeploymentContext(null, null), new Mock<IAdapterMessageLogger>().Object).Should().BeTrue();
+        string testResultsDirectory = Path.Combine(Path.GetTempPath(), $"MSTest-{Guid.NewGuid():N}");
+        try
+        {
+            // Deployment should not happen.
+            testDeployment.Deploy(
+                new List<UnitTestElement> { testCase },
+                new DeploymentContext(testResultsDirectory, null),
+                new Mock<IAdapterMessageLogger>().Object).Should().BeFalse();
 
-        // Deployment directories should get created
-        testDeployment.GetDeploymentDirectory().Should().NotBeNull();
+#if NETFRAMEWORK
+            // .NET Framework keeps creating run directories regardless of the opt-out.
+            testDeployment.GetDeploymentDirectory().Should().NotBeNull();
+#else
+            testDeployment.GetDeploymentDirectory().Should().BeNull();
+#endif
+        }
+        finally
+        {
+            TestDeployment.Reset();
+            MSTestSettingsProvider.Reset();
+            if (Directory.Exists(testResultsDirectory))
+            {
+                Directory.Delete(testResultsDirectory, recursive: true);
+            }
+        }
+    }
+
+    public void DeployShouldReturnTrueWhenDeploymentEnabledSetToTrueAndHasDeploymentItems()
+    {
+        string source = typeof(TestDeploymentTests).Assembly.Location;
+        string deploymentItem = Path.Combine(Path.GetDirectoryName(source)!, "deployment.txt");
+        UnitTestElement testCase = CreateTestElement(source);
+        testCase.DeploymentItems =
+        [
+            new KeyValuePair<string, string>(deploymentItem, DefaultDeploymentItemOutputDirectory),
+        ];
+
+        TestDeployment testDeployment = CreateAndSetupDeploymentRelatedUtilities(out TestRunDirectories testRunDirectories);
+        string destination = Path.Combine(testRunDirectories.OutDirectory, DefaultDeploymentItemOutputDirectory, Path.GetFileName(deploymentItem));
+        _mockFileUtility.Setup(fu => fu.DoesDirectoryExist(deploymentItem)).Returns(false);
+        _mockFileUtility.Setup(fu => fu.CopyFileOverwrite(deploymentItem, destination, out It.Ref<string?>.IsAny)).Returns(destination);
+
+        const string runSettingsXml =
+            "<DeploymentEnabled>True</DeploymentEnabled>";
+        using StringReader stringReader = new(runSettingsXml);
+        using var reader = XmlReader.Create(stringReader, XmlRunSettingsUtilities.ReaderSettings);
+        MSTestSettingsProvider mstestSettingsProvider = new();
+        mstestSettingsProvider.Load(reader);
+
+        try
+        {
+            testDeployment.Deploy(new List<UnitTestElement> { testCase }, new DeploymentContext(testRunDirectories.RootDeploymentDirectory, null), new Mock<IAdapterMessageLogger>().Object).Should().BeTrue();
+
+            testDeployment.GetDeploymentDirectory().Should().Be(testRunDirectories.OutDirectory);
+            _mockFileUtility.Verify(fu => fu.CopyFileOverwrite(deploymentItem, destination, out It.Ref<string?>.IsAny), Times.Once);
+        }
+        finally
+        {
+            TestDeployment.Reset();
+            MSTestSettingsProvider.Reset();
+        }
     }
 
     #endregion
 
     #region GetDeploymentInformation tests
+
+#if !NETFRAMEWORK
+    public void GetDeploymentInformationWithoutDeploymentItemsUsesEachSourceDirectory()
+    {
+        string firstDirectory = Path.Combine(Path.GetTempPath(), "first-source");
+        string secondDirectory = Path.Combine(Path.GetTempPath(), "second-source");
+        string firstSource = Path.Combine(firstDirectory, "first.dll");
+        string secondSource = Path.Combine(secondDirectory, "second.dll");
+        UnitTestElement firstTest = CreateTestElement(firstSource);
+        UnitTestElement secondTest = CreateTestElement(secondSource);
+        TestDeployment testDeployment = CreateAndSetupDeploymentRelatedUtilities(out TestRunDirectories testRunDirectories);
+
+        try
+        {
+            testDeployment.Deploy(
+                [firstTest, secondTest],
+                new DeploymentContext(testRunDirectories.RootDeploymentDirectory, null),
+                new Mock<IAdapterMessageLogger>().Object).Should().BeFalse();
+
+            IDictionary<string, object> firstProperties = TestDeployment.GetDeploymentInformation(firstSource);
+            IDictionary<string, object> secondProperties = TestDeployment.GetDeploymentInformation(secondSource);
+            firstProperties[TestContext.DeploymentDirectoryLabel].Should().Be(firstDirectory);
+            secondProperties[TestContext.DeploymentDirectoryLabel].Should().Be(secondDirectory);
+            firstProperties[TestContext.TestResultsDirectoryLabel].Should().Be(testRunDirectories.InDirectory);
+            secondProperties[TestContext.TestResultsDirectoryLabel].Should().Be(testRunDirectories.InDirectory);
+        }
+        finally
+        {
+            TestDeployment.Reset();
+            MSTestSettingsProvider.Reset();
+        }
+    }
+
+    public void GetDeploymentInformationAfterDeploymentItemsUsesDeploymentDirectory()
+    {
+        string firstSource = Path.Combine(Path.GetTempPath(), "first-source", "first.dll");
+        string secondSource = Path.Combine(Path.GetTempPath(), "second-source", "second.dll");
+        TestDeployment testDeployment = CreateAndSetupDeploymentRelatedUtilities(out TestRunDirectories testRunDirectories);
+        var deploymentContext = new DeploymentContext(testRunDirectories.RootDeploymentDirectory, null);
+        IAdapterMessageLogger logger = new Mock<IAdapterMessageLogger>().Object;
+
+        try
+        {
+            testDeployment.Deploy([CreateTestElement(firstSource)], deploymentContext, logger).Should().BeFalse();
+            testDeployment.Deploy([GetTestCase(firstSource)], deploymentContext, logger).Should().BeTrue();
+
+            IDictionary<string, object> properties = TestDeployment.GetDeploymentInformation(secondSource);
+            properties[TestContext.DeploymentDirectoryLabel].Should().Be(Path.GetDirectoryName(firstSource));
+        }
+        finally
+        {
+            TestDeployment.Reset();
+            MSTestSettingsProvider.Reset();
+        }
+    }
+#endif
 
     public void GetDeploymentInformationShouldReturnAppBaseDirectoryIfRunDirectoryIsNull()
     {
@@ -374,7 +482,7 @@ public class TestDeploymentTests : TestContainer
         [
             new KeyValuePair<string, string>(
                 DefaultDeploymentItemPath,
-                DefaultDeploymentItemOutputDirectory)
+                DefaultDeploymentItemOutputDirectory),
         ];
         testCase.DeploymentItems = kvpArray;
 

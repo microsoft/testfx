@@ -24,7 +24,7 @@ if (-not (Test-Path -LiteralPath $DotnetPath -PathType Leaf) -or -not (Test-Path
 $ResultsDirectory = [IO.Path]::GetFullPath($ResultsDirectory)
 $null = New-Item -ItemType Directory -Path $ResultsDirectory -Force
 $project = Join-Path $PSScriptRoot 'WinUIMtpPackagedApp.csproj'
-$dependenciesPath = Join-Path $PSScriptRoot "bin\x64\$Configuration\net8.0-windows10.0.19041.0\win-x64\WinUIMtpPackagedApp.deps.json"
+$dependenciesPath = Join-Path $PSScriptRoot "bin\x64\$Configuration\net10.0-windows10.0.19041.0\win-x64\WinUIMtpPackagedApp.deps.json"
 $dependencies = Get-Content -LiteralPath $dependenciesPath -Raw | ConvertFrom-Json
 $packages = @($dependencies.libraries.PSObject.Properties.Name | ForEach-Object { $_.Split('/')[0] })
 foreach ($extension in @(
@@ -161,13 +161,18 @@ try {
                 }
 
                 if ($probe.Name -eq 'retry') {
-                    $attempts = @(Get-ChildItem -LiteralPath (Join-Path $directory 'Retries') -Filter retry.trx -Recurse | Sort-Object FullName)
-                    if ($attempts.Count -ne 2) {
-                        throw 'Expected exactly two retry attempts.'
+                    $attempts = @(Get-ChildItem -LiteralPath (Join-Path $directory 'Retries') -Filter retry.trx -File -Recurse)
+                    if ($attempts.Count -ne 1 -or $attempts[0].Directory.Name -cne '1') {
+                        throw 'Expected exactly one retained first-attempt TRX under Retries.'
+                    }
+
+                    $finalAttemptTrx = Join-Path $attempts[0].Directory.Parent.FullName '2\retry.trx'
+                    $reports = @(Get-ChildItem -LiteralPath $directory -Filter '*.trx' -File -Recurse)
+                    if ($reports.Count -ne 2 -or (Test-Path -LiteralPath $finalAttemptTrx -PathType Leaf)) {
+                        throw 'Expected exactly two TRX reports with no duplicate final-attempt report under Retries.'
                     }
 
                     Assert-SelectedTrx -Path $attempts[0].FullName -TestName $testName -Outcome 'Failed'
-                    Assert-SelectedTrx -Path $attempts[1].FullName -TestName $testName
                 }
 
                 $status = 'Verified'

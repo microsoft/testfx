@@ -59,6 +59,7 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         (await harness.Framework.CloseTestSessionAsync(new(harness.Session, CancellationToken.None))).IsSuccess.Should().BeTrue();
     }
 
+#pragma warning disable TPEXP // Exercise the native framework's experimental progress producer.
     public async Task DiscoveryAndRunPublishExactSelectedNodes()
     {
         using var harness = new NativeHarness();
@@ -80,55 +81,140 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         nodes[1].TestNode.Properties.Any<PassedTestNodeStateProperty>().Should().BeTrue();
         nodes[1].TestNode.DisplayName.Should().Be("Succeeds");
         harness.Notifier.Verify(value => value.Complete(), Times.Exactly(2));
-        harness.Framework.DataTypesProduced.Should().Equal(typeof(TestNodeUpdateMessage), typeof(SessionFileArtifact));
+        harness.Framework.DataTypesProduced.Should().Equal(typeof(TestNodeUpdateMessage), typeof(TestProgressMessage), typeof(SessionFileArtifact));
+        Mock.Get(harness.Services.GetOutputDevice()).Verify(
+            output => output.DisplayAsync(
+                It.IsAny<IOutputDeviceDataProducer>(),
+                It.Is<WarningMessageOutputDeviceData>(data => data.Message == "MSTest on Microsoft.Testing.Platform recommends testconfig.json instead of .runsettings. Existing .runsettings files remain supported. See https://learn.microsoft.com/dotnet/core/testing/unit-testing-mstest-configure."),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
         await harness.CloseAsync();
     }
 
-    public async Task AttachmentStagingPreservesBytesAndCleansUpDurableCopies()
+    public async Task RunPublishesSealedProgressForSelectedTests()
     {
         using var harness = new NativeHarness();
-        string source = Path.Combine(harness.Directory, "original.bin");
-        string missing = Path.Combine(harness.Directory, "missing.bin");
-        byte[] bytes = [0, 17, 128, 255, 42];
-        File.WriteAllBytes(source, bytes);
-        harness.SetRunSettings(new XDocument(
-            new XElement(
-                "RunSettings",
-                new XElement("MSTest", new XElement("DeploymentEnabled", false)),
-                new XElement("RunConfiguration", new XElement("DisableAppDomain", true)),
-                new XElement(
-                    "TestRunParameters",
-                    new XElement("Parameter", new XAttribute("name", "attachment"), new XAttribute("value", source)),
-                    new XElement("Parameter", new XAttribute("name", "missing"), new XAttribute("value", missing))))).ToString());
         await harness.OpenAsync();
 
-        await harness.RunAsync(harness.Filter(nameof(NativeCoverageFixture.AttachesFiles)));
+        await harness.RunAsync(harness.Filter(nameof(NativeCoverageFixture.Succeeds), nameof(NativeCoverageFixture.Fails)));
 
-        TestNodeUpdateMessage result = harness.Messages.OfType<TestNodeUpdateMessage>()
-            .Single(message => !message.TestNode.Properties.Any<InProgressTestNodeStateProperty>());
-        result.TestNode.Properties.Any<PassedTestNodeStateProperty>().Should().BeTrue();
-        FileArtifactProperty[] artifacts = result.TestNode.Properties.OfType<FileArtifactProperty>().ToArray();
-        artifacts.Should().HaveCount(2);
-        string staged = artifacts.Single(artifact => artifact.FileInfo.Name == "original.bin").FileInfo.FullName;
-        staged.Should().NotBe(source);
-        Path.GetFileName(staged).Should().Be("original.bin");
-        File.ReadAllBytes(staged).Should().Equal(bytes);
-        FileArtifactProperty missingArtifact = artifacts.Single(artifact => artifact.FileInfo.Name == "missing.bin");
-        missingArtifact.FileInfo.FullName.Should().Be(missing);
-        missingArtifact.FileInfo.Exists.Should().BeFalse();
-
+        harness.Messages.OfType<TestProgressMessage>()
+            .Select(progress => (progress.SessionUid, progress.CompletedUnits, progress.TotalUnits, progress.IsPlanSealed))
+            .Should().Equal((harness.Session, 0L, 2L, true), (harness.Session, 1L, 2L, true), (harness.Session, 2L, 2L, true));
+        TestNodeUpdateMessage[] completed = harness.Messages.OfType<TestNodeUpdateMessage>()
+            .Where(message => !message.TestNode.Properties.Any<InProgressTestNodeStateProperty>()).ToArray();
+        completed.Should().HaveCount(2);
+        completed.Single(message => message.TestNode.DisplayName == nameof(NativeCoverageFixture.Succeeds))
+            .TestNode.Properties.Any<PassedTestNodeStateProperty>().Should().BeTrue();
+        completed.Single(message => message.TestNode.DisplayName == nameof(NativeCoverageFixture.Fails))
+            .TestNode.Properties.Any<FailedTestNodeStateProperty>().Should().BeTrue();
         await harness.CloseAsync();
-        harness.Framework.Dispose();
-        harness.Framework.Dispose();
-        File.Exists(staged).Should().BeFalse();
-        File.ReadAllBytes(source).Should().Equal(bytes);
-        foreach (IDisposable cleanup in harness.Services.Services.OfType<IDisposable>())
-        {
-            cleanup.Dispose();
-            cleanup.Dispose();
-        }
+    }
 
-        Directory.GetDirectories(harness.Directory, ".mstest-*").Should().BeEmpty();
+    public async Task RunPublishesOneProgressIncrementForFoldedResults()
+    {
+        using var harness = new NativeHarness();
+        await harness.OpenAsync();
+
+        await harness.RunAsync(harness.Filter(nameof(NativeCoverageFixture.FoldedRows), nameof(NativeCoverageFixture.Succeeds)));
+
+        TestProgressMessage[] progress = harness.Messages.OfType<TestProgressMessage>().ToArray();
+        progress.Select(message => (message.SessionUid, message.CompletedUnits, message.TotalUnits, message.IsPlanSealed))
+            .Should().Equal(
+                (harness.Session, 0L, 2L, true),
+                (harness.Session, 1L, 2L, true),
+                (harness.Session, 2L, 2L, true));
+
+        TestNodeUpdateMessage[] results = harness.Messages.OfType<TestNodeUpdateMessage>()
+            .Where(message =>
+                message.TestNode.Properties.Any<PassedTestNodeStateProperty>()
+                || message.TestNode.Properties.Any<FailedTestNodeStateProperty>())
+            .ToArray();
+        results.Should().HaveCount(3);
+        results.Single(message => message.TestNode.DisplayName == nameof(NativeCoverageFixture.Succeeds))
+            .TestNode.Properties.Any<PassedTestNodeStateProperty>().Should().BeTrue();
+
+        TestNodeUpdateMessage[] foldedResults = results
+            .Where(message => message.TestNode.DisplayName.StartsWith(nameof(NativeCoverageFixture.FoldedRows), StringComparison.Ordinal))
+            .ToArray();
+        foldedResults.Should().HaveCount(2);
+        foldedResults.Select(message => message.TestNode.DisplayName).Distinct().Should().HaveCount(2);
+        foldedResults.Should().OnlyContain(message => message.TestNode.Properties.Any<PassedTestNodeStateProperty>());
+
+        int foldedBatchLastResultIndex = foldedResults.Max(message => harness.Messages.IndexOf(message));
+        int foldedBatchProgressIndex = harness.Messages.FindIndex(message =>
+            message is TestProgressMessage progressMessage && progressMessage.CompletedUnits == 2);
+        foldedBatchProgressIndex.Should().BeGreaterThan(foldedBatchLastResultIndex);
+        await harness.CloseAsync();
+    }
+
+    public async Task RunWithNoSelectedTestsPublishesSealedEmptyPlan()
+    {
+        using var harness = new NativeHarness();
+        await harness.OpenAsync();
+
+        await harness.RunAsync(harness.Filter("NoSuchMethod"));
+
+        harness.Messages.OfType<TestProgressMessage>()
+            .Select(progress => (progress.SessionUid, progress.CompletedUnits, progress.TotalUnits, progress.IsPlanSealed))
+            .Should().Equal((harness.Session, 0L, 0L, true));
+        harness.Messages.OfType<TestNodeUpdateMessage>().Should().BeEmpty();
+        harness.Notifier.Verify(value => value.Complete(), Times.Once);
+        await harness.CloseAsync();
+    }
+#pragma warning restore TPEXP
+
+    public async Task PublishedResultFilesSurviveFrameworkAndServiceDisposal()
+    {
+        foreach (bool missingFirst in new[] { false, true })
+        {
+            using var harness = new NativeHarness();
+            string source = Path.Combine(harness.Directory, "original.bin");
+            string missing = Path.Combine(harness.Directory, "missing.bin");
+            byte[] bytes = [0, 17, 128, 255, 42];
+            File.WriteAllBytes(source, bytes);
+            harness.SetRunSettings(new XDocument(
+                new XElement(
+                    "RunSettings",
+                    new XElement("MSTest", new XElement("DeploymentEnabled", false)),
+                    new XElement("RunConfiguration", new XElement("DisableAppDomain", true)),
+                    new XElement(
+                        "TestRunParameters",
+                        new XElement("Parameter", new XAttribute("name", "attachment"), new XAttribute("value", missingFirst ? missing : source)),
+                        new XElement("Parameter", new XAttribute("name", "missing"), new XAttribute("value", missingFirst ? source : missing))))).ToString());
+            await harness.OpenAsync();
+
+            await harness.RunAsync(harness.Filter(nameof(NativeCoverageFixture.AttachesFiles)));
+
+            TestNodeUpdateMessage result = harness.Messages.OfType<TestNodeUpdateMessage>()
+                .Single(message => !message.TestNode.Properties.Any<InProgressTestNodeStateProperty>());
+            result.TestNode.Properties.Any<PassedTestNodeStateProperty>().Should().BeTrue();
+            FileArtifactProperty[] artifacts = result.TestNode.Properties.OfType<FileArtifactProperty>().ToArray();
+            artifacts.Should().HaveCount(2);
+            string staged = artifacts.Single(artifact => artifact.FileInfo.Name == "original.bin").FileInfo.FullName;
+            staged.Should().NotBe(source);
+            Path.GetFileName(staged).Should().Be("original.bin");
+            File.ReadAllBytes(staged).Should().Equal(bytes);
+            FileArtifactProperty missingArtifact = artifacts.Single(artifact => artifact.FileInfo.Name == "missing.bin");
+            missingArtifact.FileInfo.FullName.Should().Be(missing);
+            missingArtifact.FileInfo.Exists.Should().BeFalse();
+
+            await harness.CloseAsync();
+            harness.Framework.Dispose();
+            harness.Framework.Dispose();
+            File.Exists(staged).Should().BeTrue("published result files outlive framework disposal");
+            File.ReadAllBytes(source).Should().Equal(bytes);
+            foreach (IDisposable cleanup in harness.Services.Services.OfType<IDisposable>())
+            {
+                cleanup.Dispose();
+                cleanup.Dispose();
+            }
+
+            File.Exists(staged).Should().BeTrue("published result files outlive service disposal");
+            File.ReadAllBytes(staged).Should().Equal(bytes);
+            string resultDirectory = Directory.GetDirectories(harness.Directory, "MSTest-*").Single();
+            Path.GetFileName(resultDirectory).Should().MatchRegex(@"^MSTest-[0-9a-f]{20}$");
+        }
     }
 
     public async Task ClosingSessionWaitsForTheOutstandingRequest()
@@ -179,7 +265,7 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         unnamed.Notifier.Verify(value => value.Complete(), Times.Once);
     }
 
-    public async Task RootCleanupRecoversFromTheHostSpecificOpenAttachmentContract()
+    public async Task DisposalPreservesOpenPublishedAttachmentsWithoutWarnings()
     {
         using var harness = new NativeHarness();
         string source = Path.Combine(harness.Directory, "locked-source.bin");
@@ -205,31 +291,84 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         string staged = harness.Messages.OfType<TestNodeUpdateMessage>()
             .SelectMany(message => message.TestNode.Properties.OfType<FileArtifactProperty>())
             .Single(artifact => artifact.FileInfo.Name == "locked-source.bin").FileInfo.FullName;
+        await harness.CloseAsync();
 
         using (var held = new FileStream(staged, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             harness.Framework.Dispose();
+            File.Exists(staged).Should().BeTrue();
+            warnings.Should().BeEmpty();
+
+            foreach (IDisposable cleanup in harness.Services.Services.OfType<IDisposable>())
+            {
+                cleanup.Dispose();
+                cleanup.Dispose();
+            }
+
+            File.Exists(staged).Should().BeTrue();
+            warnings.Should().BeEmpty();
+        }
+
+        File.ReadAllBytes(staged).Should().Equal(17, 23, 42);
+        File.ReadAllBytes(source).Should().Equal(17, 23, 42);
+    }
+
+    public async Task FailedResultFileCopiesRemainEligibleForCleanup()
+    {
+        using var harness = new NativeHarness();
+        string missing = Path.Combine(harness.Directory, "missing.bin");
+        harness.SetRunSettings(new XDocument(
+            new XElement(
+                "RunSettings",
+                new XElement("MSTest", new XElement("DeploymentEnabled", false)),
+                new XElement("RunConfiguration", new XElement("DisableAppDomain", true)),
+                new XElement(
+                    "TestRunParameters",
+                    new XElement("Parameter", new XAttribute("name", "attachment"), new XAttribute("value", missing)),
+                    new XElement("Parameter", new XAttribute("name", "missing"), new XAttribute("value", missing))))).ToString());
+        var logger = Mock.Get(harness.Services.Services.OfType<ILoggerFactory>().Single().CreateLogger("mstest-trace"));
+        List<string> warnings = [];
+        logger.Setup(value => value.Log(
+            LogLevel.Warning, It.IsAny<string>(), It.IsAny<Exception?>(), It.IsAny<Func<string, Exception?, string>>()))
+            .Callback<LogLevel, string, Exception?, Func<string, Exception?, string>>(
+                (_, state, exception, formatter) => warnings.Add(formatter(state, exception)));
+        await harness.OpenAsync();
+        await harness.RunAsync(harness.Filter(nameof(NativeCoverageFixture.AttachesFiles)));
+        await harness.CloseAsync();
+        FileArtifactProperty[] artifacts = harness.Messages.OfType<TestNodeUpdateMessage>()
+            .SelectMany(message => message.TestNode.Properties.OfType<FileArtifactProperty>())
+            .ToArray();
+        artifacts.Should().HaveCount(2);
+        artifacts.Should().OnlyContain(artifact => artifact.FileInfo.FullName == missing && !artifact.FileInfo.Exists);
+        string resultDirectory = Directory.GetDirectories(harness.Directory, "MSTest-*").Single();
+        string heldPath = Path.Combine(resultDirectory, "cleanup-lock.bin");
+        File.WriteAllBytes(heldPath, [17, 23, 42]);
+
+        using (var held = new FileStream(heldPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            foreach (IDisposable cleanup in harness.Services.Services.OfType<IDisposable>())
+            {
+                cleanup.Dispose();
+                cleanup.Dispose();
+            }
+
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
-                File.Exists(staged).Should().BeTrue();
+                File.Exists(heldPath).Should().BeTrue();
                 warnings.Should().ContainSingle();
                 warnings[0].Should().StartWith("Failed to delete result-file staging directory '").And.Contain("IOException");
             }
             else
             {
-                File.Exists(staged).Should().BeFalse();
+                File.Exists(heldPath).Should().BeFalse();
                 warnings.Should().BeEmpty();
             }
         }
 
-        foreach (IDisposable cleanup in harness.Services.Services.OfType<IDisposable>())
-        {
-            cleanup.Dispose();
-            cleanup.Dispose();
-        }
-
-        File.Exists(staged).Should().BeFalse();
-        File.ReadAllBytes(source).Should().Equal(17, 23, 42);
+        harness.Framework.Dispose();
+        harness.Framework.Dispose();
+        Directory.GetDirectories(harness.Directory, "MSTest-*").Should().BeEmpty();
+        File.Exists(missing).Should().BeFalse();
     }
 
     internal static NativeServiceProvider CreateServices(string resultsDirectory, ICommandLineOptions options, IFileSystem fileSystem)
@@ -299,8 +438,8 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         internal async Task CloseAsync()
             => (await Framework.CloseTestSessionAsync(new(Session, CancellationToken.None))).IsSuccess.Should().BeTrue();
 
-        internal TestNodeUidListFilter Filter(string method)
-            => new([new TestNodeUid(typeof(NativeCoverageFixture).FullName + "." + method)]);
+        internal TestNodeUidListFilter Filter(params string[] methods)
+            => new([.. methods.Select(method => new TestNodeUid(typeof(NativeCoverageFixture).FullName + "." + method))]);
 
         internal Task DiscoverAsync(string method)
             => Framework.ExecuteRequestAsync(new(
@@ -346,6 +485,14 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
 
         [TestMethod]
         public void Succeeds() => TestContext.WriteLine("native fixture completed");
+
+        [TestMethod]
+        public void Fails() => throw new InvalidOperationException("Expected progress fixture failure.");
+
+        [TestMethod(UnfoldingStrategy = TestDataSourceUnfoldingStrategy.Fold)]
+        [DataRow("first")]
+        [DataRow("second")]
+        public void FoldedRows(string row) => TestContext.WriteLine(row);
 
         [TestMethod]
         public void AttachesFiles()

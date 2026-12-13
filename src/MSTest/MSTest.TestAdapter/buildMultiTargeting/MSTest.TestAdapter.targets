@@ -1,0 +1,5 @@
+<Project>
+  <PropertyGroup Condition=" '$(EnableMSTestRunner)' == 'true' ">
+    <IsTestingPlatformApplication>true</IsTestingPlatformApplication>
+  </PropertyGroup>
+</Project>

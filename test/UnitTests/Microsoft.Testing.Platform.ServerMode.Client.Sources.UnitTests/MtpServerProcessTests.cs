@@ -8,6 +8,10 @@ using System.Net.Sockets;
 using System.Reflection;
 using System.Text.RegularExpressions;
 
+#if NET
+using Microsoft.Win32.SafeHandles;
+#endif
+
 namespace Microsoft.Testing.Platform.ServerMode.Client.Sources.UnitTests;
 
 /// <summary>
@@ -20,12 +24,11 @@ namespace Microsoft.Testing.Platform.ServerMode.Client.Sources.UnitTests;
 /// can arrive without its execute bit. Launching either one aborts the run with <c>Permission denied</c>, so
 /// the launcher has to reject both and fall back to <c>dotnet &lt;dll&gt;</c>.
 /// <para>
-/// Only <see cref="FailedLaunchDisposesProcessHandles"/> carries a method-level
-/// <see cref="DoNotParallelizeAttribute"/>: it measures this ambient, process-wide
-/// <see cref="Process.HandleCount"/> delta on the current test-host process, a resource no other test in this
-/// class or project reads or writes, so no shared <see cref="ResourceLockAttribute"/> key can coordinate it with
-/// another declared observer. Isolating only that method keeps the remaining tests in the parallel set instead of
-/// deferring the whole class to the serial tail.
+/// <see cref="FailedLaunchDisposesProcessHandles"/> retains its method-level
+/// <see cref="DoNotParallelizeAttribute"/> for the repeated real-process teardown scenario. It observes each
+/// failed launch's own process and handle rather than an ambient handle-count delta on the test host.
+/// Isolating only that method keeps the remaining tests in the parallel set instead of deferring the whole class
+/// to the serial tail.
 /// </para>
 /// </remarks>
 [TestClass]
@@ -40,6 +43,40 @@ public sealed class MtpServerProcessTests
     private const int Port = 12345;
 
     public TestContext TestContext { get; set; } = null!;
+
+    [TestMethod]
+    [DataRow(StandardOutputFloodEnvironmentVariable)]
+    [DataRow(StartupStandardErrorEnvironmentVariable)]
+    [DataRow(NaturalExitReleaseFileEnvironmentVariable)]
+    public async Task ProcessFixture_MissingServerArguments_ExitsWithoutRecursivelyRunningTests(string fixtureVariable)
+    {
+        using Process process = CreateFixtureProcess();
+        process.StartInfo.EnvironmentVariables[fixtureVariable] = "1";
+        process.Start();
+#if NETCOREAPP
+        Task<string> output = process.StandardOutput.ReadToEndAsync(TestContext.CancellationToken);
+        Task<string> error = process.StandardError.ReadToEndAsync(TestContext.CancellationToken);
+#else
+        Task<string> output = process.StandardOutput.ReadToEndAsync();
+        Task<string> error = process.StandardError.ReadToEndAsync();
+#endif
+        try
+        {
+            // This bounds profiled child startup, not the product's connection timeout.
+            const int FixtureExitLimitMilliseconds = 60_000;
+            Assert.IsTrue(
+                await Task.Run(() => process.WaitForExit(FixtureExitLimitMilliseconds), TestContext.CancellationToken),
+                "A fixture without server arguments must terminate instead of launching another test suite.");
+            Assert.AreEqual(17, process.ExitCode);
+            Assert.AreEqual(string.Empty, await output);
+            Assert.AreEqual($"The process fixture requires the complete server-mode arguments.{Environment.NewLine}", await error);
+        }
+        finally
+        {
+            KillProcessIfRunning(process);
+            await Task.WhenAll(output, error);
+        }
+    }
 
     [TestMethod]
     public async Task StartAsync_NullSource_RejectsBeforeLaunching()
@@ -67,6 +104,25 @@ public sealed class MtpServerProcessTests
         owner.Dispose();
         Assert.AreEqual(0, owner.ProcessId);
         Assert.IsNull(owner.ExitCode);
+    }
+
+    [TestMethod]
+    public async Task ShutdownAsync_UnexpectedProcessDisposalFailure_IsLoggedOnceWithoutEscaping()
+    {
+        var process = new ThrowingDisposeProcess();
+        var entries = new List<(MtpClientLogLevel Level, string Message)>();
+        var logger = new DelegateMtpClientLogger((level, message) => entries.Add((level, message)));
+        TcpListener listener = new(IPAddress.Loopback, 0);
+        using MtpJsonRpcConnection connection = new(new EmptyMessageHandler());
+        ConstructorInfo constructor = typeof(MtpServerProcess).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic).Single();
+        using var owner = (MtpServerProcess)constructor.Invoke([listener, process, connection, new StringBuilder(), logger]);
+
+        await owner.ShutdownAsync();
+        owner.Dispose();
+
+        Assert.AreEqual(1, process.DisposeCount);
+        (MtpClientLogLevel Level, string Message) diagnostic = Assert.ContainsSingle(entry => entry.Level == MtpClientLogLevel.Error, entries);
+        Assert.StartsWith("Tearing down the MTP server process threw: System.IO.IOException: process dispose failure", diagnostic.Message);
     }
 
     [TestMethod]
@@ -107,11 +163,11 @@ public sealed class MtpServerProcessTests
             "@echo off\r\n"
             // Keep the launched batch process alive until the test releases it. This avoids racing a delayed
             // timeout probe with natural process exit, while the marker verifies that teardown killed the process.
-            + ":wait\r\n"
-            + $"if exist \"{releaseFile}\" echo survived>\"{survivedFile}\"\r\n"
-            + $"if exist \"{releaseFile}\" exit /b 0\r\n"
-            + "ping 127.0.0.1 -n 2 > nul\r\n"
-            + "goto wait\r\n");
+            + "for /l %%i in (1,1,120) do (\r\n"
+            + $"  if exist \"{releaseFile}\" echo survived>\"{survivedFile}\"\r\n"
+            + $"  if exist \"{releaseFile}\" exit /b 0\r\n"
+            + "  ping 127.0.0.1 -n 2 > nul\r\n"
+            + ")\r\n");
         var log = new List<string>();
         var options = new MtpServerClientOptions
         {
@@ -206,23 +262,19 @@ public sealed class MtpServerProcessTests
     {
         using var temp = TempDirectory.Create();
         string source = Path.Combine(temp.Path, "Missing.dll");
-        var connectionTimeout = TimeSpan.FromSeconds(30);
-        // Allow process startup and stderr-drain delays on loaded agents while retaining a ten-second gap that
-        // distinguishes early-exit detection from waiting for the full connection timeout.
-        var maximumExpectedDuration = TimeSpan.FromSeconds(20);
-        var options = new MtpServerClientOptions { ConnectionTimeout = connectionTimeout };
-        var stopwatch = Stopwatch.StartNew();
+        var options = new MtpServerClientOptions { ConnectionTimeout = TimeSpan.FromMinutes(5) };
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+        // Bound a missing exit probe, not startup performance: allow a minute for muxer startup and stderr
+        // draining on loaded agents, well below the five-minute connection timeout.
+        var startupHangTimeout = TimeSpan.FromMinutes(1);
+        cancellation.CancelAfter(startupHangTimeout);
 
         MtpServerConnectionClosedException exception = await Assert.ThrowsExactlyAsync<MtpServerConnectionClosedException>(
-            () => MtpServerProcess.StartAsync(source, options, TestContext.CancellationToken));
-        stopwatch.Stop();
+            () => MtpServerProcess.StartAsync(source, options, cancellation.Token));
 
         Assert.Contains("exited with code", exception.Message);
         Assert.Contains("before connecting back", exception.Message);
-        Assert.IsLessThan(
-            maximumExpectedDuration,
-            stopwatch.Elapsed,
-            "A process that exits during startup must be reported immediately instead of waiting for the connection timeout.");
+        Assert.DoesNotContain("did not connect back within", exception.Message);
     }
 
     [TestMethod]
@@ -419,11 +471,12 @@ public sealed class MtpServerProcessTests
     {
         using var temp = TempDirectory.Create();
         string dll = temp.CreateFile("App.dll");
-        string interpreter = temp.CreateFile("interpreter");
+        string interpreter = Path.Combine(temp.Path, "interpreter");
+        File.Copy("/bin/sh", interpreter);
         string apphost = temp.CreateFile("App", "#" + $"!{interpreter}\n");
 
-        // A non-executable interpreter produces EACCES on both Linux and macOS, even for a privileged process.
-        // A group-only execute bit on the apphost does not reliably deny execution on those systems.
+        // CodeQL runs text interpreters through a shell, bypassing their execute bits. A native interpreter
+        // without execute permission still produces EACCES, including for a privileged process.
         File.SetUnixFileMode(interpreter, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         MakeExecutable(apphost);
 
@@ -806,10 +859,10 @@ public sealed class MtpServerProcessTests
         string source = temp.CreateFile(
             "ProcessTree.cmd",
             "@echo off\r\n"
-            + $"start \"\" /min powershell.exe -NoProfile -NonInteractive -Command \"[IO.File]::WriteAllText('{escapedChildIdFile}', $PID.ToString()); $ready = [Threading.EventWaitHandle]::OpenExisting('{readyEventName}'); $release = [Threading.EventWaitHandle]::OpenExisting('{releaseEventName}'); $null = $ready.Set(); $null = $release.WaitOne(); [IO.File]::WriteAllText('{escapedSurvivedFile}', 'survived')\"\r\n"
-            + ":wait\r\n"
-            + "ping 127.0.0.1 -n 2 > nul\r\n"
-            + "goto wait\r\n");
+            // Mutation runners can terminate the test host before finally executes. Bound both fixtures
+            // independently so a broken product kill cannot leave an orphaned process tree indefinitely.
+            + $"start \"\" /min powershell.exe -NoProfile -NonInteractive -Command \"[IO.File]::WriteAllText('{escapedChildIdFile}', $PID.ToString()); $ready = [Threading.EventWaitHandle]::OpenExisting('{readyEventName}'); $release = [Threading.EventWaitHandle]::OpenExisting('{releaseEventName}'); $null = $ready.Set(); if ($release.WaitOne([TimeSpan]::FromMinutes(2))) {{ [IO.File]::WriteAllText('{escapedSurvivedFile}', 'survived') }}\"\r\n"
+            + "for /l %%i in (1,1,120) do ping 127.0.0.1 -n 2 > nul\r\n");
         using Process process = Process.Start(new ProcessStartInfo
         {
             FileName = source,
@@ -883,11 +936,8 @@ public sealed class MtpServerProcessTests
 
 #if NET
     [TestMethod]
-    [OSCondition(ConditionMode.Include, OperatingSystems.Windows, IgnoreMessage = "Uses repeated Windows process launches and handle counts.")]
-    // Measures the ambient, process-wide Process.HandleCount delta on the current test-host process. No other
-    // test in this project opens/reads that same OS handle count, so isolation (not a shared ResourceLock key)
-    // is the correct declaration: concurrent handle-opening activity from any other test could otherwise widen
-    // the observed delta and make this assertion flaky.
+    [OSCondition(ConditionMode.Include, OperatingSystems.Windows, IgnoreMessage = "Uses repeated Windows batch-file process launches.")]
+    // Retain the existing scheduling exclusion, but observe only resources owned by each failed launch.
     [DoNotParallelize]
     public async Task FailedLaunchDisposesProcessHandles()
     {
@@ -898,26 +948,26 @@ public sealed class MtpServerProcessTests
             + "ping 127.0.0.1 -n 31 > nul\r\n");
         var options = new MtpServerClientOptions { ConnectionTimeout = TimeSpan.FromMilliseconds(50) };
 
-        _ = await Assert.ThrowsExactlyAsync<MtpServerConnectionClosedException>(
-            () => MtpServerProcess.StartAsync(source, options, TestContext.CancellationToken));
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-        GC.Collect();
-
-        using var currentProcess = Process.GetCurrentProcess();
-        int baselineHandleCount = currentProcess.HandleCount;
         for (int i = 0; i < 12; i++)
         {
-            _ = await Assert.ThrowsExactlyAsync<MtpServerConnectionClosedException>(
-                () => MtpServerProcess.StartAsync(source, options, TestContext.CancellationToken));
-        }
+            var process = new DisposalTrackingProcess();
+            try
+            {
+                _ = await Assert.ThrowsExactlyAsync<MtpServerConnectionClosedException>(
+                    () => MtpServerProcess.StartAsync(source, options, TestContext.CancellationToken, () => process));
 
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-        GC.Collect();
-        currentProcess.Refresh();
-        int leakedHandleCount = currentProcess.HandleCount - baselineHandleCount;
-        Assert.IsLessThan(12, leakedHandleCount, $"Failed launches leaked {leakedHandleCount} process handles.");
+                Assert.AreEqual(1, process.DisposeCount, "Each failed launch must dispose its process exactly once before returning.");
+                SafeProcessHandle handle = Assert.IsInstanceOfType<SafeProcessHandle>(process.HandleAtDisposal);
+                Assert.IsFalse(handle.IsInvalid, "The failed launch must own a valid native process handle.");
+                Assert.IsTrue(handle.IsClosed, "The failed launch must close its own process handle before returning.");
+            }
+            finally
+            {
+                // Keep fixture cleanup independent of the product path, including when disposal regresses.
+                KillProcessIfRunning(process);
+                process.Dispose();
+            }
+        }
     }
 #endif
 
@@ -1017,7 +1067,65 @@ public sealed class MtpServerProcessTests
         }
     }
 
-    private static void KillProcessIfRunning(Process process)
+    private sealed class ThrowingDisposeProcess : Process
+    {
+        public int DisposeCount { get; private set; }
+
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            if (disposing)
+            {
+                DisposeCount++;
+                throw new IOException("process dispose failure");
+            }
+        }
+    }
+
+#if NET
+    private sealed class DisposalTrackingProcess : Process
+    {
+        public int DisposeCount { get; private set; }
+
+        public SafeProcessHandle? HandleAtDisposal { get; private set; }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                DisposeCount++;
+                HandleAtDisposal ??= SafeHandle;
+            }
+
+            base.Dispose(disposing);
+        }
+    }
+#endif
+
+    internal static Process CreateFixtureProcess()
+    {
+        var process = new Process
+        {
+            StartInfo = new ProcessStartInfo
+            {
+#if NETCOREAPP
+                FileName = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet",
+#else
+                FileName = typeof(MtpServerProcessTests).Assembly.Location,
+#endif
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            },
+        };
+#if NETCOREAPP
+        process.StartInfo.ArgumentList.Add(typeof(MtpServerProcessTests).Assembly.Location);
+#endif
+        return process;
+    }
+
+    internal static void KillProcessIfRunning(Process process)
     {
         try
         {
@@ -1028,7 +1136,7 @@ public sealed class MtpServerProcessTests
 #else
                 process.Kill();
 #endif
-                process.WaitForExit();
+                Assert.IsTrue(process.WaitForExit(30_000), "The test-owned process did not terminate after fixture cleanup killed it.");
             }
         }
         catch (InvalidOperationException)
