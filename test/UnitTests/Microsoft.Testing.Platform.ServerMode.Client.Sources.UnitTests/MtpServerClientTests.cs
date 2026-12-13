@@ -1949,10 +1949,12 @@ public sealed class MtpServerClientTests
         using var connection = new MtpJsonRpcConnection(handler);
         using var client = new MtpServerClient(connection);
         int raised = 0;
+        client.TestNodesUpdated += (_, _) => raised++;
         client.LogReceived += (_, _) => raised++;
         client.TelemetryReceived += (_, _) => raised++;
         client.AttachmentsReceived += (_, _) => raised++;
 
+        InvokeNotificationDecoder(client, "RaiseTestNodesUpdated");
         InvokeNotificationDecoder(client, "RaiseLog");
         InvokeNotificationDecoder(client, "RaiseTelemetry");
         InvokeNotificationDecoder(client, "RaiseAttachments");
@@ -2038,6 +2040,7 @@ public sealed class MtpServerClientTests
         };
         using var connection = new MtpJsonRpcConnection(handler);
         var client = new MtpServerClient(connection);
+        Assert.IsNotNull(connection.ServerRequestHandler, "The client installs its server-request dispatcher before starting the connection.");
         int notifications = 0;
         client.LogReceived += (_, _) => notifications++;
 
@@ -2072,6 +2075,7 @@ public sealed class MtpServerClientTests
         };
         using var connection = new MtpJsonRpcConnection(handler);
         var client = new MtpServerClient(connection);
+        Assert.IsNotNull(connection.ServerRequestHandler, "The client installs its server-request dispatcher before starting the connection.");
         int notifications = 0;
         client.LogReceived += (_, _) => notifications++;
 
@@ -2345,6 +2349,38 @@ public sealed class MtpServerClientTests
                 && entry.Message.Contains("MTP client read loop failed:", StringComparison.Ordinal)
                 && entry.Message.Contains("broken frame", StringComparison.Ordinal),
             log);
+    }
+
+    [TestMethod]
+    public async Task JsonRpcConnection_ReadLoopIdentity_FlowsAcrossAwaitWithoutLeakingToCaller()
+    {
+        var notification = new TaskCompletionSource<RpcMessage?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var observedFlow = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int reads = 0;
+        using var handler = new ControlledMessageHandler
+        {
+            ReadAsyncCallback = _ => Interlocked.Increment(ref reads) == 1
+                ? notification.Task
+                : Task.FromResult<RpcMessage?>(null),
+        };
+        using var connection = new MtpJsonRpcConnection(handler);
+        connection.NotificationReceived += _ => observedFlow.TrySetResult(connection.IsOnReadLoopFlow);
+
+        Assert.IsFalse(connection.IsOnReadLoopFlow);
+        connection.Start();
+        try
+        {
+            await WithTimeoutAsync(handler.ReadStarted).ConfigureAwait(false);
+            notification.TrySetResult(new NotificationMessage("identity", null));
+            Assert.IsTrue(await WithTimeoutAsync(observedFlow.Task).ConfigureAwait(false));
+            Assert.IsFalse(connection.IsOnReadLoopFlow, "Only the dispatch flow may skip joining its own read loop during teardown.");
+        }
+        finally
+        {
+            notification.TrySetResult(null);
+            connection.Dispose();
+            await WithTimeoutAsync(GetReadLoop(connection)).ConfigureAwait(false);
+        }
     }
 
     [TestMethod]
