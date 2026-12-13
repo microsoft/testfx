@@ -37,7 +37,167 @@ change to test selection, scheduling, retries, or process exit codes.
   analysis of overlapping intervals are separate increments: scheduler lanes
   are not managed threads, and overlap is not causation.
 
-### Spans that start but never end (crash) — investigated, not implemented
+### Spans that start but never end (crash)
+
+#### Phase 1 implementation contract (2026-12-11)
+
+The controller and host consume aligned `Microsoft.Testing.Platform`,
+`Microsoft.Testing.Extensions.CrashDump`, and
+`Microsoft.Testing.Extensions.OpenTelemetry` 3.0 development packages. The
+controller owns recovery and exporter disposal; the host owns the unchanged
+v1 journal. No new handshake or public API is required. Older or disabled OTel
+services simply omit recovery telemetry. Crash handling, cancellation, exit
+codes, sequence-off behavior, and graceful-exit cleanup remain unchanged.
+
+The controller forwards its current W3C context through
+`TESTINGPLATFORM_TRACEPARENT` and `TESTINGPLATFORM_TRACESTATE`, also replacing
+the child's standard variables because those take precedence in existing hosts.
+This only modifies the child environment, not the controller's environment.
+Each unmatched v1 start produces a distinct `TestExecution.Incomplete` span,
+with the journal timestamp as its start and the controller's observed exit time
+as its end. The latter is an **upper bound**, not the test's actual end; the
+last journal timestamp is only a lower bound and is not used as the span end.
+Error status, test identity/name, `test.case.result.status=error`,
+`test.case.incomplete=true`, and dump/sequence file URIs distinguish recovery
+from ordinary completed execution. Only dumps actually published by this
+controller are associated.
+
+V1 contains no host span context. Consequently recovery spans are siblings of
+the host root under the controller's current `Run` span, with an ActivityLink
+to that launch context; **no link to the unknown canonical test span is fabricated**. A new
+span ID is always allocated, even if a completed host span was flushed before
+its journal end record. This prevents ID reuse, not two distinct records for
+that uncertain boundary. Sampling and lost completed exports remain limitations.
+Phase 2's per-attempt journal/context is explicitly deferred.
+
+| Requirement / risk | Planned automated E2E evidence | Surface |
+| --- | --- | --- |
+| Real crash recovery, trace propagation with inherited parent, identity, upper-bound end, fresh IDs and dump association | Packed CrashDump + OTel consumer: journal two starts and one end, FailFast, parse exported controller and host spans, verify one incomplete span, dump and parent exit 7 | Export payload and files; nonvisual |
+| Opt-in and lifecycle | Same consumer with OTel disabled, sequence disabled, and graceful completion; no synthetic records or false success | Existing crash summary unchanged |
+
+Validation targets Windows x64 and the current .NET target first; existing
+multi-target builds guard the internal abstraction. Each launch has its own
+results directory and exporter file, and environment overrides belong only to
+that child. Assembly scheduling remains method-parallel. No external collector,
+reporter UI, or downstream SDK rollout changes are involved. This session owns
+the increment through validation; release-branch/backport decisions remain with
+the feature owner before rollout. No servicing branch is enabled here.
+
+#### Phase 1 executed evidence
+
+The Windows x64 Release pack (`.\build.cmd -pack -c Release -bl`) succeeded
+with no warnings or errors using SDK `12.0.100-alpha.1.26571.102`.
+The source state was base `efe3076900b9922b23d8b9f7c19772856a383cf4`
+plus this increment. The retained `src`/`test` patch SHA-256 is
+`BC9C3C43C64BA87B539CA6FCAF0E589B349B84B2A85378697423E90D77496120`.
+
+The four source-declared names were independently discovered and then executed
+by `CrashDumpOpenTelemetryTests.CrashRecovery_ExportsOnlyUnmatchedStartsWhenOptedIn`:
+`CrashTelemetry_Crash`, `CrashTelemetry_OtelDisabled`,
+`CrashTelemetry_SequenceDisabled`, and `CrashTelemetry_Graceful`.
+All four passed, none failed or skipped, outer exit 0. The execution gate
+independently reconciled planned/selected/executed/passed counts of 4 and a fresh
+TRX. The outer runner targeted `net12.0`; its generated consumer actually ran
+the `net11.0` reflection apphost, with OpenTelemetry `1.21.0`.
+The fixture also built, but did not execute, its source-generated variant.
+
+The consumer completed UID `completed`, started UID `crashing`, waited for the
+real flushed journal, then called `Environment.FailFast`. The controller
+returned 7 and published exactly one Mini dump and one journal. Exactly one
+`TestExecution.Incomplete` represented `crashing`, alongside one completed
+`completed` span with canonical status `pass`. Assertions checked trace and
+tracestate inheritance despite an incoming standard traceparent, exact start,
+bounded observed end, Error/incomplete attributes, unique span IDs, link and
+parent identity, dump/journal URIs, and the absence of an attempt ID.
+The opted-out crash cases still returned 7; graceful completion returned 0
+without a dump, surviving journal, or recovery span.
+
+Both processes reported the loaded Platform, CrashDump and OpenTelemetry DLL
+paths and SHA-256 hashes. The test compared each DLL with its selected
+`lib/net11.0` entry and compared the resolved cached package with the current
+shipping `.nupkg`. All three package versions were `3.0.0-dev`:
+
+| Shipping package | Green SHA-256 |
+| --- | --- |
+| `Microsoft.Testing.Platform.3.0.0-dev.nupkg` | `F2C026E2E017674E3C9BBE8DF98D9653A5BC8F19817AE0644D69E831924BCB36` |
+| `Microsoft.Testing.Extensions.CrashDump.3.0.0-dev.nupkg` | `088CCD5C641DAD281766B1B89857B023D58581F565DE4BA071A8DD7D15A79DE6` |
+| `Microsoft.Testing.Extensions.OpenTelemetry.3.0.0-dev.nupkg` | `56FB722DA4F25DCEDEB1475E235A8E3EF8175C8D4C3A8357C7CCD9BE18ADBF1F` |
+
+After packing, the exact focused commands were:
+
+```powershell
+$project = 'test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests.csproj'
+$filter = 'FullyQualifiedName~CrashDumpOpenTelemetryTests'
+$results = Join-Path (Get-Location) 'artifacts\TestResults\Release\crash-green'
+& .\.dotnet\dotnet.exe test --project $project -c Release --no-build --filter $filter --list-tests text -p:UsingDotNetTest=true -p:TestingPlatformCommandLineArguments= -p:TestRunnerAdditionalArguments= "-bl:$results\discovery.binlog"
+& .\.dotnet\dotnet.exe test --project $project -c Release --no-build --filter $filter -p:UsingDotNetTest=true -p:TestRunnerAdditionalArguments= "-p:ArtifactsTestResultsDir=$results" "-bl:$results\test.binlog" --show-test-results all
+```
+
+The behavior-removal comparison used a separate worktree at the same base,
+retaining this code patch and all tests, but passing `null` instead of
+`serviceProvider.GetPlatformOTelService()` to the CrashDump lifetime handler
+registration. This disables only recovery telemetry, leaving the APIs,
+controller trace propagation, dump collection and journal replay intact.
+Its full Release pack succeeded with no warnings or errors. The same test
+command and selector, with comparison-local outputs and a new consumer cache,
+executed all four rows: three passed, `CrashTelemetry_Crash` failed,
+none skipped, outer exit 2. The intended failure was
+`Assert.ContainsSingle(recovered)`: expected 1, actual 0, after the dump,
+journal, parent exit, completed test and binary-provenance assertions passed.
+This is a compiling behavior-removal experiment, not a pristine-base run.
+The comparison's CrashDump package SHA-256 was
+`35B645FDA42C4E8DEDB52152E05618CDADA70147EBB15D031DA826DE01F51603`.
+The acceptance source SHA-256 was identical in both states:
+`44091EED2336FD943569704EEA0AC5788A9109280548507F084B8557BF4CD424`.
+
+The original enabled state was then executed again using the same command,
+with `$results` ending in `crash-green-final`: all four rows passed, none
+failed or skipped, outer exit 0. The execution gate again verified all four
+planned cases. The green package hashes above were unchanged. Trace propagation
+has executed topology assertions, but was not separately disabled in a mutation.
+Logs, TRXs, restore manifests, package hashes, exported payloads and available
+build binlogs were retained locally; no external evidence publication was
+authorized.
+
+The generated project was built by the fixture with `dotnet build <asset>
+-c Release -p:MSBuildTreatWarningsAsErrors=true -p:TreatWarningsAsErrors=true`
+and a binlog, then launched with `--crashdump --crashdump-type Mini
+--crash-sequence on|off --results-directory <row-directory>`.
+Initial test authoring runs caught a multiple-folder NuGet restore manifest,
+the existing canonical status spelling `pass`, and the intermediate controller
+`Run` activity. The fixture and assertions were corrected against those actual
+contracts; those setup failures are not regression-sensitivity evidence.
+
+Focused extension unit tests used the unchanged method-parallel assembly
+scheduling (32 workers here). The selector was
+`FullyQualifiedName~OpenTelemetryPlatformServiceTests|FullyQualifiedName~CrashDumpSequenceRecoveryBehaviorTests|FullyQualifiedName~CrashDumpTests`.
+For each of `net10.0`, `net11.0`, `net462`, and `net472`, 138 passed,
+none failed, and four existing crash-report cases were skipped because crash
+reports are unsupported on Windows; both new tests passed on every target.
+The command was `.\.dotnet\dotnet.exe
+artifacts\bin\Microsoft.Testing.Extensions.UnitTests\Release\<TFM>\Microsoft.Testing.Extensions.UnitTests.dll
+--filter <selector> --report-trx --results-directory <per-TFM-results>` for
+modern .NET, or the corresponding `.exe` directly for .NET Framework.
+
+**Compatibility:** Kept
+`CrashDumpProcessLifetimeHandler(ICommandLineOptions, IMessageBus, IOutputDevice, CrashDumpConfiguration)`
+and the four-argument `StartTestExecutionActivity(string, IEnumerable<KeyValuePair<string, object?>>?, string?, DateTimeOffset)`
+unchanged because already-compiled friend callers bind to those signatures and
+would otherwise encounter `MissingMethodException`. New overloads provide the
+OTel service and linked timing contract; only InternalAPI unshipped records
+were added. Existing focused tests exercised the old entry points alongside
+the new service/recovery tests. No shipped API baseline changed.
+
+The changed surface is an export payload, not a rendered UI; the existing
+terminal crash summary is unchanged. The retained payload has Error status,
+UID `crashing`, one dump URI, and a link to the controller `Run` span.
+No external collector or hosted UI was published to. Linux/macOS crash
+collection, live CI execution, and servicing/release-branch validation remain
+unproven. The Windows Release acceptance shard selects this assembly with
+`FastAcceptanceTest=true` and a class partition; these four rows have no opt-in
+category or conditional gate.
+
+#### Original investigation
 
 - OTel SDK processors and exporters only receive spans when they end, and
   OTLP has no "started" record. When the host dies abruptly, in-flight spans

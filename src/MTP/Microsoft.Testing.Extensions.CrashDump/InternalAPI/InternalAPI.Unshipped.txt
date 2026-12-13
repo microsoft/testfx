@@ -1,2 +1,3 @@
 #nullable enable
+Microsoft.Testing.Extensions.Diagnostics.CrashDumpProcessLifetimeHandler.CrashDumpProcessLifetimeHandler(Microsoft.Testing.Platform.CommandLine.ICommandLineOptions! commandLineOptions, Microsoft.Testing.Platform.Messages.IMessageBus! messageBus, Microsoft.Testing.Platform.OutputDevice.IOutputDevice! outputDisplay, Microsoft.Testing.Extensions.Diagnostics.CrashDumpConfiguration! netCoreCrashDumpGeneratorConfiguration, Microsoft.Testing.Platform.Telemetry.IPlatformOpenTelemetryService? openTelemetryService) -> void
 static Microsoft.Testing.Platform.OutputDevice.TargetFrameworkParser.GetTargetFrameworkFromAssembly(System.Reflection.Assembly? entryAssembly) -> string?

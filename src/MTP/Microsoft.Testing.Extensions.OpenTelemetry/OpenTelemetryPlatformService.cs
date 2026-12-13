@@ -117,6 +117,29 @@ internal sealed class OpenTelemetryPlatformService :
                     activity.TraceStateString);
     }
 
+    public IPlatformTestExecutionActivity? StartTestExecutionActivity(
+        string name,
+        IEnumerable<KeyValuePair<string, object?>>? tags,
+        string? parentId,
+        DateTimeOffset startTime,
+        PlatformActivityContext linkContext)
+    {
+        ActivityContext context = new(
+            ActivityTraceId.CreateFromString(linkContext.TraceId.AsSpan()),
+            ActivitySpanId.CreateFromString(linkContext.SpanId.AsSpan()),
+            linkContext.IsRecorded ? ActivityTraceFlags.Recorded : ActivityTraceFlags.None,
+            linkContext.TraceState,
+            isRemote: false);
+        Activity? ambientBeforeStart = Activity.Current;
+        if (StartActivityCore(name, tags, parentId, [new ActivityLink(context)], startTime) is not Activity activity)
+        {
+            return null;
+        }
+
+        Activity.Current = ambientBeforeStart;
+        return new ActivityWrapper(Stamp(activity), isAmbient: false);
+    }
+
     public IPlatformActivity? StartActivityWithLink(
         string name,
         IEnumerable<KeyValuePair<string, object?>>? tags,
