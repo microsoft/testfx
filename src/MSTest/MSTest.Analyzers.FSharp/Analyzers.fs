@@ -169,7 +169,7 @@ module private Analysis =
         let walker =
             { new TypedTreeCollectorBase() with
                 override _.WalkEntity entity _ =
-                    if hasAttribute "TestClassAttribute" entity.Attributes then
+                    if Symbols.isTestClass entity then
                         checkIgnore entity.DisplayName entity.DeclarationLocation entity.Attributes
 
                     for methodInfo in entity.MembersFunctionsAndValues do

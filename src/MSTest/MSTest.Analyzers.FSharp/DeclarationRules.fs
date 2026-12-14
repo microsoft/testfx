@@ -720,9 +720,9 @@ module internal DeclarationRules =
                            || (id = "MSTEST0050" && entity.IsFSharpModule
                                && (entity.DeclaringEntity |> Option.exists (fun parent -> not parent.IsNamespace))) then
                             report id prefix location [| box memberInfo.DisplayName |])
-                if (exactAttribute "TestInitializeAttribute" attributes).IsSome && unitReturn memberInfo then
+                if not entity.IsFSharpModule && (exactAttribute "TestInitializeAttribute" attributes).IsSome && unitReturn memberInfo then
                     report "MSTEST0020" "PreferConstructorOverTestInitialize" location [||]
-                if (exactAttribute "TestCleanupAttribute" attributes).IsSome then
+                if not entity.IsFSharpModule && (exactAttribute "TestCleanupAttribute" attributes).IsSome then
                     report "MSTEST0021" "PreferDisposeOverTestCleanup" location [||]
                 if Symbols.isTestClass entity
                    && (memberInfo.ImplementedAbstractSignatures
@@ -819,7 +819,7 @@ module internal DeclarationRules =
                    && not entity.IsAbstractClass && not isClass
                    && (inheritedMembers |> List.exists Symbols.isTest) then
                     report "MSTEST0030" "TypeContainingTestMethodShouldBeATestClass" location [| box entity.DisplayName |]
-                checkAttributes directClass entity.IsAbstractClass location entity.Attributes
+                checkAttributes isClass entity.IsAbstractClass location entity.Attributes
                 if directClass then
                     let baseMembers = hierarchy entity |> Seq.skip 1 |> Seq.collect Symbols.members |> Seq.toList
                     for memberInfo in members |> List.filter (fun value -> not value.IsPropertyAccessor && not value.IsConstructor && not value.IsOverrideOrExplicitInterfaceImplementation && not value.IsCompilerGenerated) do

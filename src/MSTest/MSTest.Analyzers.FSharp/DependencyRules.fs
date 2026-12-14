@@ -140,17 +140,15 @@ module internal DependencyRules =
             m.DeclaringEntity
             |> Option.forall (fun owner -> owner.GenericParameters |> Seq.forall (fun parent -> not (parent.Equals(parameter)))))
 
-    let private sameRuntimeSignature (left: FSharpMemberOrFunctionOrValue) (right: FSharpMemberOrFunctionOrValue) =
-        let returnType (m: FSharpMemberOrFunctionOrValue) =
-            match Symbols.typeName m.ReturnParameter.Type with
-            | Some "Microsoft.FSharp.Core.Unit" | Some "System.Void" -> "System.Void"
-            | _ -> m.ReturnParameter.Type.Format(FSharpDisplayContext.Empty)
-        left.CompiledName = right.CompiledName
-        && left.IsInstanceMemberInCompiledCode = right.IsInstanceMemberInCompiledCode
-        && left.GenericParameters.Count = right.GenericParameters.Count
-        && returnType left = returnType right
-        && (Symbols.compiledParameters left |> List.map (fun p -> p.Type.Format(FSharpDisplayContext.Empty)))
-           = (Symbols.compiledParameters right |> List.map (fun p -> p.Type.Format(FSharpDisplayContext.Empty)))
+    let private sameRuntimeSignature leftSubstitutions (left: FSharpMemberOrFunctionOrValue) rightSubstitutions (right: FSharpMemberOrFunctionOrValue) =
+        let returnType substitutions (m: FSharpMemberOrFunctionOrValue) =
+            let typeInfo = m.ReturnParameter.Type.Instantiate(substitutions)
+            match Symbols.typeName typeInfo with
+            | Some "Microsoft.FSharp.Core.Unit" | Some "System.Void" -> None
+            | _ -> Some (signatureType (methodTypeParameters m) typeInfo)
+        left.IsInstanceMemberInCompiledCode = right.IsInstanceMemberInCompiledCode
+        && signature leftSubstitutions left = signature rightSubstitutions right
+        && returnType leftSubstitutions left = returnType rightSubstitutions right
 
     let rec private inheritableAttribute (entity: FSharpEntity) =
         match entity.Attributes |> Seq.tryFind (fun attribute ->
@@ -161,7 +159,7 @@ module internal DependencyRules =
             | _ -> true
         | None -> entity.BaseType |> Option.exists (fun t -> t.HasTypeDefinition && inheritableAttribute t.TypeDefinition)
 
-    let private wouldRun context (testClass: FSharpEntity) (parent: FSharpEntity) framework name (attribute: FSharpAttribute) (m: FSharpMemberOrFunctionOrValue) =
+    let private wouldRun context (testClass: FSharpEntity) (parent: FSharpEntity) parentSubstitutions framework name (attribute: FSharpAttribute) (m: FSharpMemberOrFunctionOrValue) =
         let parameters = Symbols.compiledParameters m
         let instanceFixture = name = "TestInitializeAttribute" || name = "TestCleanupAttribute"
         let classFixture = name = "ClassInitializeAttribute" || name = "ClassCleanupAttribute"
@@ -187,24 +185,26 @@ module internal DependencyRules =
                 not attribute.IsUnresolved
                 && (canonicalAttribute attribute.AttributeType |> Option.exists (fun canonical ->
                     canonical.DisplayName = name && canonical.Assembly.SimpleName = framework)))
-        let rec hidden (entity: FSharpEntity) =
+        let rec hidden substitutions (entity: FSharpEntity) =
             if entity.Equals(parent) then false
             else
                 let decision =
                     entity.MembersFunctionsAndValues |> Seq.tryPick (fun candidate ->
                         if candidate.CompiledName <> m.CompiledName || candidate.IsProperty || candidate.IsPropertyAccessor then None
-                        elif candidate.IsOverrideOrExplicitInterfaceImplementation && sameRuntimeSignature candidate m then
+                        elif candidate.IsOverrideOrExplicitInterfaceImplementation && sameRuntimeSignature substitutions candidate parentSubstitutions m then
                             Some (not (inheritableAttribute attribute.AttributeType) || currentAttribute candidate)
                         elif instanceFixture
                              && candidate.Accessibility.IsPublic && candidate.IsInstanceMemberInCompiledCode
                              && (Symbols.compiledParameters candidate).IsEmpty && validReturn candidate && hasBody candidate then Some true
                         elif not instanceFixture
                              && methodRunnable context candidate && validReturn candidate && currentAttribute candidate
-                             && sameRuntimeSignature candidate m then Some true
+                             && sameRuntimeSignature substitutions candidate parentSubstitutions m then Some true
                         else None)
                 decision
-                |> Option.defaultWith (fun () -> entity.BaseType |> Option.exists (fun t -> t.HasTypeDefinition && hidden t.TypeDefinition))
-        signatureValid && (classFixture || not (hidden testClass))
+                |> Option.defaultWith (fun () ->
+                    instantiatedBase substitutions entity
+                    |> Option.exists (fun (parent, substitutions) -> hidden substitutions parent))
+        signatureValid && (classFixture || not (hidden [] testClass))
 
     type private DependencyDiagnostic =
         {
@@ -330,15 +330,15 @@ module internal DependencyRules =
                         Symbols.attribute "TestClassAttribute" entity.Attributes
                         |> Option.bind (fun attribute -> canonicalAttribute attribute.AttributeType)
                         |> Option.map (fun attribute -> attribute.Assembly.SimpleName)
-                    let rec bases (entity: FSharpEntity) =
+                    let rec bases substitutions (entity: FSharpEntity) =
                         seq {
-                            match entity.BaseType with
-                            | Some t when t.HasTypeDefinition ->
-                                yield t.TypeDefinition
-                                yield! bases t.TypeDefinition
+                            match instantiatedBase substitutions entity with
+                            | Some (parent, substitutions) ->
+                                yield parent, substitutions
+                                yield! bases substitutions parent
                             | _ -> ()
                         }
-                    for parent in bases entity do
+                    for parent, substitutions in bases [] entity do
                         if parent.Assembly.SimpleName <> entity.Assembly.SimpleName then
                             for methodInfo in parent.MembersFunctionsAndValues do
                                 if methodInfo.Accessibility.IsPublic then
@@ -349,7 +349,7 @@ module internal DependencyRules =
                                         let knownAssembly = attributeAssembly |> Option.exists (fun name -> [ "MSTest.TestFramework"; "MSTest.TestFramework.Extensions"; "Microsoft.VisualStudio.TestPlatform.TestFramework"; "Microsoft.VisualStudio.TestPlatform.TestFramework.Extensions" ] |> List.contains name)
                                         if knownAssembly && framework.IsSome && attributeAssembly <> framework
                                            && name <> "TestClassAttribute"
-                                           && wouldRun context entity parent framework.Value name attribute methodInfo then
+                                           && wouldRun context entity parent substitutions framework.Value name attribute methodInfo then
                                             let appliedName = attribute.AttributeType.DisplayName
                                             let appliedName = if appliedName.EndsWith("Attribute", StringComparison.Ordinal) then appliedName.Substring(0, appliedName.Length - 9) else appliedName
                                             context.Report "MSTEST0082" "InheritedMemberFromDifferentMSTestVersionTitle" "InheritedMemberFromDifferentMSTestVersionMessageFormat" entity.DeclarationLocation

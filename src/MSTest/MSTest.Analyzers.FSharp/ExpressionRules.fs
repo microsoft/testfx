@@ -494,6 +494,7 @@ module internal ExpressionRules =
                         sameType left.Type right.Type
                         && Symbols.typeName left.Type <> Some "System.Single"
                         && Symbols.typeName left.Type <> Some "System.Double"
+                        && Symbols.typeName left.Type <> Some "System.String"
                         && (typesAndConstraints left.Type
                             |> Seq.exists (fun t ->
                                 Symbols.typeName t = Some "System.IComparable`1"
@@ -872,8 +873,8 @@ module internal ExpressionRules =
                         let noElse = elseBranch.IsNone
                         let thenFirst = firstExpression thenBranch
                         let inconclusive =
-                            calls |> Array.exists (fun (expression, _, m, _, _, _) ->
-                                framework "Assert" m && m.CompiledName = "Inconclusive" && inside thenFirst.Range expression.Range)
+                            syntaxCall thenFirst
+                            |> Option.exists (fun (m, _) -> framework "Assert" m && m.CompiledName = "Inconclusive")
                         let pureReturn =
                             match thenFirst with
                             | SynExpr.YieldOrReturn(flags = (_, true); expr = SynExpr.Const(constant = SynConst.Unit)) -> true

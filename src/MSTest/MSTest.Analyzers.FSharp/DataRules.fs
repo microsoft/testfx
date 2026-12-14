@@ -477,6 +477,21 @@ module internal DataRules =
                 | _ -> report "TooManyMembers" args
             | None -> ()
 
+    let private conditionMemberType (ownerType: FSharpType) memberInfo =
+        let declaringEntity = match memberInfo with Method m -> m.DeclaringEntity | Field field -> field.DeclaringEntity
+        let rec instantiate (t: FSharpType) =
+            let t = Symbols.normalizeType t
+            match entityOfType t with
+            | Some entity when declaringEntity |> Option.exists (fun declaring -> declaring.Equals(entity)) ->
+                let substitutions = Seq.zip entity.GenericParameters t.GenericArguments |> Seq.toList
+                (memberType memberInfo).Instantiate(substitutions)
+            | _ ->
+                // FSharpType.BaseType retains substitutions at every inheritance step.
+                match t.BaseType with
+                | Some parent -> instantiate parent
+                | None -> memberType memberInfo
+        instantiate ownerType
+
     let private condition (context: RuleContext) fallback attributes =
         for attribute in Symbols.attributes "MemberConditionAttribute" attributes do
             let report suffix args = context.Report "MSTEST0070" "MemberConditionShouldBeValidTitle" ("MemberConditionShouldBeValidMessageFormat_" + suffix) (location context fallback attribute) args
@@ -487,7 +502,9 @@ module internal DataRules =
                     let owner = entityOfType t
                     let typeName = owner |> Option.map (fun e -> e.DisplayName) |> Option.defaultValue (displayType t)
                     let args = [| box typeName; box name |]
-                    let candidates = owner |> Option.map (fun entity -> findMembers true entity name) |> Option.defaultValue []
+                    let candidates =
+                        owner |> Option.map (fun entity -> findMembers true entity name) |> Option.defaultValue []
+                        |> List.sortBy (function Method m when m.IsProperty -> 0 | Field _ -> 1 | Method _ -> 2)
                     let runtimeCandidate = candidates |> List.tryFind (fun memberInfo ->
                         memberPublic memberInfo && memberStatic memberInfo && (memberParameters memberInfo).IsEmpty)
                     match runtimeCandidate |> Option.orElse (candidates |> List.tryHead) with
@@ -497,7 +514,7 @@ module internal DataRules =
                         elif not (memberStatic memberInfo) then report "MemberNotStatic" args
                         elif not (memberParameters memberInfo).IsEmpty then report "MethodHasParameters" args
                         elif (match memberInfo with Method m -> m.IsProperty && not m.HasGetterMethod | _ -> false) then report "PropertyNotReadable" args
-                        elif Symbols.typeName (memberType memberInfo) <> Some "System.Boolean" then report "MemberWrongReturnType" args
+                        elif Symbols.typeName (conditionMemberType t memberInfo) <> Some "System.Boolean" then report "MemberWrongReturnType" args
             | None -> ()
 
     let private testFilters (context: RuleContext) =
