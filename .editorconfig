@@ -351,6 +351,10 @@ dotnet_diagnostic.IDE0280.severity = warning
 # IDE0305: Simplify collection initialization
 dotnet_diagnostic.IDE0305.severity = none
 
+# IDE0320: Make anonymous function static
+# Suggestion until the existing findings are cleaned up; see docs/decisions/analyzer-rule-policy.md.
+dotnet_diagnostic.IDE0320.severity = suggestion
+
 # IDE0370: Remove unnecessary suppression
 dotnet_diagnostic.IDE0370.severity = none
 

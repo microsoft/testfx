@@ -1259,7 +1259,7 @@ Valid values are 'allow-skipped' (the default) which counts skipped tests as run
       </trans-unit>
       <trans-unit id="ShardOutputDrainTimedOut">
         <source>Timed out while draining shard output.</source>
-        <target state="new">Timed out while draining shard output.</target>
+        <target state="translated">Время ожидания истекло во время получения данных из сегмента.</target>
         <note />
       </trans-unit>
       <trans-unit id="ShutdownProgressStillWaitingPrefix">

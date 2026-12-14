@@ -6,6 +6,7 @@ using Microsoft.Testing.Platform;
 using Microsoft.Testing.Platform.Extensions.Messages;
 using Microsoft.Testing.Platform.Messages;
 using Microsoft.Testing.Platform.OutputDevice;
+using Microsoft.Testing.Platform.Telemetry;
 
 namespace Microsoft.Testing.Extensions.Diagnostics;
 
@@ -30,7 +31,7 @@ internal sealed partial class CrashDumpProcessLifetimeHandler
             _configuration = configuration;
         }
 
-        public async Task TryPublishAsync(CancellationToken cancellationToken)
+        public async Task TryPublishAsync(DateTimeOffset observedExitTime, CancellationToken cancellationToken)
         {
             string? sequenceFilePath = _configuration.SequenceFileName;
             if (RoslynString.IsNullOrEmpty(sequenceFilePath) || !File.Exists(sequenceFilePath))
@@ -96,6 +97,34 @@ internal sealed partial class CrashDumpProcessLifetimeHandler
                 DateTimeOffset anchor = latestSeen == DateTimeOffset.MinValue ? DateTimeOffset.UtcNow : latestSeen;
                 foreach (KeyValuePair<string, (string DisplayName, DateTimeOffset StartedAt)> entry in inFlight.OrderBy(static x => x.Value.StartedAt))
                 {
+                    if (_owner._openTelemetryService is IPlatformOpenTelemetryServiceWithLinkedTestExecutionActivities telemetry
+                        && _owner._controllerContext is { } controllerContext)
+                    {
+                        string parentId = $"00-{controllerContext.TraceId}-{controllerContext.SpanId}-{(controllerContext.IsRecorded ? "01" : "00")}";
+
+                        // The v1 journal replaces tabs and newlines in UIDs with spaces, so only a UID without spaces is
+                        // provably lossless and can be published as the canonical test.case.id.
+                        KeyValuePair<string, object?> identity = entry.Key.Contains(' ')
+                            ? new("test.host.crash.sequence.test_case.id", entry.Key)
+                            : new("test.case.id", entry.Key);
+                        using IPlatformTestExecutionActivity? activity = telemetry.StartTestExecutionActivity(
+                            "TestExecution.Incomplete",
+                            [
+                                identity,
+                                new("test.case.name", entry.Value.DisplayName),
+                                new("test.case.result.status", "error"),
+                                new("test.case.incomplete", true),
+                                new("test.case.incomplete.end_time_is_upper_bound", true),
+                                new("test.host.crash.dump.uris", _owner._artifactPublisher.PublishedDumpUris.ToArray()),
+                                new("test.host.crash.sequence.uri", new Uri(Path.GetFullPath(sequenceFilePath)).AbsoluteUri),
+                            ],
+                            parentId,
+                            entry.Value.StartedAt,
+                            controllerContext);
+                        activity?.SetStatus(PlatformActivityStatusCode.Error);
+                        activity?.Stop(observedExitTime);
+                    }
+
                     TimeSpan elapsed = anchor - entry.Value.StartedAt;
                     if (elapsed < TimeSpan.Zero)
                     {

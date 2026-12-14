@@ -143,6 +143,37 @@ public sealed class MtpServerConnectorTests
     }
 
     [TestMethod]
+    public async Task AcceptAsyncWhenAlreadyCanceledDoesNotProbeServerState()
+    {
+        TcpListener listener = MtpServerConnector.StartLoopbackListener(out _);
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        int probes = 0;
+        try
+        {
+            OperationCanceledException exception = await Assert.ThrowsExactlyAsync<OperationCanceledException>(
+                () => MtpServerConnector.AcceptAsync(
+                    listener,
+                    _ =>
+                    {
+                        probes++;
+                        return Task.FromResult<Exception?>(new InvalidOperationException("server stopped"));
+                    },
+                    _ => Task.FromResult<Exception>(new TimeoutException()),
+                    TimeSpan.FromSeconds(30),
+                    serverCompletion: null,
+                    cancellation.Token));
+
+            Assert.AreEqual(cancellation.Token, exception.CancellationToken);
+            Assert.AreEqual(0, probes, "Cancellation must win before a stopped-server diagnostic can replace it.");
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
+    [TestMethod]
     public async Task AcceptAsyncChecksCancellationAfterAcceptBeforeReturningClient()
     {
         TcpListener listener = MtpServerConnector.StartLoopbackListener(out int port);

@@ -68,6 +68,7 @@ internal static class MSTestInstrumentation
         internal const string ClassCleanup = "MSTest.ClassCleanup";
         internal const string TestInitialize = "MSTest.TestInitialize";
         internal const string TestCleanup = "MSTest.TestCleanup";
+        internal const string TestAttempt = "MSTest.TestAttempt";
         internal const string TestMethod = "MSTest.TestMethod";
         internal const string Discovery = "MSTest.Discovery";
     }
@@ -81,6 +82,8 @@ internal static class MSTestInstrumentation
         internal const string TestClass = "test.suite.name";
         internal const string TestMethod = "test.case.name";
         internal const string TestAssembly = "test.assembly.name";
+        internal const string AttemptId = "test.case.attempt.id";
+        internal const string AttemptOutcome = "test.case.attempt.outcome";
         internal const string RetryAttempt = "test.case.retry.attempt";
         internal const string DataRowIndex = "test.case.data_row.index";
         internal const string TimeoutMilliseconds = "test.case.timeout";

@@ -39,7 +39,7 @@
       </trans-unit>
       <trans-unit id="RunSettingsMigrationWarning">
         <source>MSTest on Microsoft.Testing.Platform recommends testconfig.json instead of .runsettings. Existing .runsettings files remain supported. See https://learn.microsoft.com/dotnet/core/testing/unit-testing-mstest-configure.</source>
-        <target state="new">MSTest on Microsoft.Testing.Platform recommends testconfig.json instead of .runsettings. Existing .runsettings files remain supported. See https://learn.microsoft.com/dotnet/core/testing/unit-testing-mstest-configure.</target>
+        <target state="translated">Microsoft.Testing.Platform 上的 MSTest 建议使用 testconfig.json 而不是 .runsettings。现有 .runsettings 文件仍受支持。请参阅 https://learn.microsoft.com/dotnet/core/testing/unit-testing-mstest-configure。</target>
         <note>Do not localize {Locked="MSTest"}, {Locked="Microsoft.Testing.Platform"}, {Locked="testconfig.json"}, {Locked=".runsettings"}, or {Locked="https://learn.microsoft.com/dotnet/core/testing/unit-testing-mstest-configure"}.</note>
       </trans-unit>
       <trans-unit id="RunSettingsOptionDescription">
