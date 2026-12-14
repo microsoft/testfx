@@ -34,6 +34,40 @@ public sealed class ServerModePerCallOutputDeviceTests
     }
 
     [TestMethod]
+    [DataRow("")]
+    [DataRow("single line")]
+    public async Task DisplayAsync_IndentedSingleLine_DoesNotAppendNewline(string text)
+    {
+        using var device = new ServerModePerCallOutputDevice(fileLoggerProvider: null, Mock.Of<IStopPoliciesService>());
+
+        await device.DisplayAsync(Producer, new FormattedTextOutputDeviceData(text) { Padding = 2 }, CancellationToken.None);
+
+        ServerLogMessage message = Assert.ContainsSingle(GetMessages(device));
+        Assert.AreEqual(LogLevel.Information, message.Level);
+        Assert.AreEqual($"  {text}", message.Message);
+    }
+
+    [TestMethod]
+    [DataRow("\n")]
+    [DataRow("\r\n")]
+    public async Task DisplayAsync_IndentedMessageStartingWithNewline_IndentsBlankFirstLine(string newline)
+    {
+        using var device = new ServerModePerCallOutputDevice(fileLoggerProvider: null, Mock.Of<IStopPoliciesService>());
+
+        await device.DisplayAsync(Producer, new FormattedTextOutputDeviceData($"{newline}second") { Padding = 2 }, CancellationToken.None);
+
+        string expected = $"""
+            {"  "}
+              second
+
+            """;
+        expected = expected.Replace("\r\n", "\n").Replace("\n", Environment.NewLine);
+        ServerLogMessage message = Assert.ContainsSingle(GetMessages(device));
+        Assert.AreEqual(LogLevel.Information, message.Level);
+        Assert.AreEqual(expected, message.Message);
+    }
+
+    [TestMethod]
     public async Task DisplayAsync_ProgressMessage_QueuesOnlyChangedValues()
     {
         using var device = new ServerModePerCallOutputDevice(fileLoggerProvider: null, Mock.Of<IStopPoliciesService>());
