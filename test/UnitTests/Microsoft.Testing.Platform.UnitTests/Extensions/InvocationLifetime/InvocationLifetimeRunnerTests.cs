@@ -401,6 +401,24 @@ public sealed class InvocationLifetimeRunnerTests
     }
 
     [TestMethod]
+    public async Task Coordinated_CanceledSetupNotificationFails_PreservesAbortedVerdict()
+    {
+        using CancellationTokenSource cts = new();
+        FakeCoordinationChannel channel = new(_calls) { SetupCompletedException = new IOException("pipe broken") };
+        InvocationLifetimeRunner runner = CreateRunner([new RecordingHandler("a", _calls) { OnSetup = cts.Cancel }]);
+        runner.EnableCoordination(channel);
+
+        int? setupExitCode = await runner.RunSetupAsync(cts.Token);
+
+        Assert.AreEqual((int)ExitCode.TestSessionAborted, setupExitCode);
+        Assert.AreEqual((int)ExitCode.TestSessionAborted, await runner.RunCleanupAsync(setupExitCode!.Value, isCanceled: true));
+        Assert.AreSequenceEqual(["setup:a", "setupCompleted:False:", "cleanup:a(3,True)", "dispose:a"], _calls);
+        _outputDevice.Verify(
+            d => d.DisplayAsync(runner, It.Is<ErrorMessageOutputDeviceData>(m => m.Message.Contains("pipe broken")), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [TestMethod]
     public async Task Coordinated_CleanupNotRequested_CleansUpLocallyAndFails()
     {
         FakeCoordinationChannel channel = new(_calls) { CleanupRequest = null };
@@ -412,6 +430,27 @@ public sealed class InvocationLifetimeRunnerTests
 
         Assert.AreEqual((int)ExitCode.GenericFailure, exitCode);
         Assert.AreSequenceEqual(["setup:a", "setupCompleted:True:", "moduleCompleted:0", "waitCleanup", "cleanup:a(1,False)", "dispose:a"], _calls);
+        _outputDevice.Verify(
+            d => d.DisplayAsync(runner, It.IsAny<ErrorMessageOutputDeviceData>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [TestMethod]
+    [DataRow((int)ExitCode.AtLeastOneTestFailed)]
+    [DataRow((int)ExitCode.TestSessionAborted)]
+    public async Task Coordinated_CleanupNotRequested_PreservesModuleFailure(int moduleExitCode)
+    {
+        FakeCoordinationChannel channel = new(_calls) { CleanupRequest = null };
+        InvocationLifetimeRunner runner = CreateRunner([new RecordingHandler("a", _calls)]);
+        runner.EnableCoordination(channel);
+
+        Assert.IsNull(await runner.RunSetupAsync(CancellationToken.None));
+        int exitCode = await runner.RunCleanupAsync(moduleExitCode, isCanceled: false);
+
+        Assert.AreEqual(moduleExitCode, exitCode);
+        Assert.AreSequenceEqual(
+            ["setup:a", "setupCompleted:True:", $"moduleCompleted:{moduleExitCode}", "waitCleanup", $"cleanup:a({moduleExitCode},{moduleExitCode == (int)ExitCode.TestSessionAborted})", "dispose:a"],
+            _calls);
         _outputDevice.Verify(
             d => d.DisplayAsync(runner, It.IsAny<ErrorMessageOutputDeviceData>(), It.IsAny<CancellationToken>()),
             Times.Once);
@@ -445,6 +484,41 @@ public sealed class InvocationLifetimeRunnerTests
         Assert.AreEqual((int)ExitCode.GenericFailure, exitCode);
         Assert.StartsWith("cleanupCompleted:False:", _calls[^1]);
         Assert.Contains("cleanup boom", _calls[^1]);
+    }
+
+    [TestMethod]
+    public async Task Coordinated_MultipleCleanupFailures_ReportsFirstFailureAndCleansUpEveryHandler()
+    {
+        List<string> errors = [];
+        _outputDevice.Setup(d => d.DisplayAsync(It.IsAny<IOutputDeviceDataProducer>(), It.IsAny<IOutputDeviceData>(), It.IsAny<CancellationToken>()))
+            .Callback((IOutputDeviceDataProducer _, IOutputDeviceData data, CancellationToken _) =>
+            {
+                if (data is ErrorMessageOutputDeviceData error)
+                {
+                    errors.Add(error.Message);
+                }
+            })
+            .Returns(Task.CompletedTask);
+        FakeCoordinationChannel channel = new(_calls);
+        InvocationLifetimeRunner runner = CreateRunner(
+        [
+            new RecordingHandler("a", _calls) { CleanupException = new InvalidOperationException("second failure") },
+            new RecordingHandler("b", _calls) { CleanupException = new InvalidOperationException("first failure") },
+        ]);
+        runner.EnableCoordination(channel);
+
+        Assert.IsNull(await runner.RunSetupAsync(CancellationToken.None));
+        int exitCode = await runner.RunCleanupAsync((int)ExitCode.Success, isCanceled: false);
+
+        Assert.AreEqual((int)ExitCode.GenericFailure, exitCode);
+        Assert.HasCount(2, errors);
+        Assert.Contains("'b'", errors[0]);
+        Assert.Contains("first failure", errors[0]);
+        Assert.Contains("'a'", errors[1]);
+        Assert.Contains("second failure", errors[1]);
+        Assert.AreSequenceEqual(
+            ["setup:a", "setup:b", "setupCompleted:True:", "moduleCompleted:0", "waitCleanup", "cleanup:b(0,False)", "cleanup:a(0,False)", "dispose:a", "dispose:b", $"cleanupCompleted:False:{errors[0]}"],
+            _calls);
     }
 
     [TestMethod]
