@@ -28,10 +28,12 @@ internal sealed partial class AsyncConsumerDataProcessor
         IData data,
         PlatformActivityContext? executionActivityContext)
     {
-        Interlocked.Increment(ref _receivedCount);
         await _channel.Writer.WriteAsync(
             AsyncConsumerDataProcessorMessage.CreateData(dataProducer, data, executionActivityContext),
             _cancellationToken).ConfigureAwait(false);
+
+        // A drain must not snapshot a payload's count before that payload is visible to its marker.
+        Interlocked.Increment(ref _receivedCount);
     }
 
     private void CompleteWriter() => _channel.Writer.TryComplete();
