@@ -209,7 +209,8 @@ module internal ExpressionRules =
         |> List.exists (fun a ->
             match key, Symbols.positional a with
             | None, _ -> true
-            | Some key, (:? string as value) :: _ -> value = key
+            | Some key, (:? string as value) :: _ ->
+                value = key && Symbols.named "Mode" a <> Some(box 1)
             | _ -> false)
 
     let private optedOut m = Symbols.hasAttribute "DoNotParallelizeAttribute" (coordinationAttributes m)
@@ -471,6 +472,7 @@ module internal ExpressionRules =
                         |> Seq.tryFind (fun t -> Symbols.typeName t = Some "System.Collections.Generic.IEnumerable`1")
                     if declaring.StartsWith("System.Collections.", StringComparison.Ordinal)
                        && (enumerable |> Option.exists (fun t -> sameType t.GenericArguments[0] item.Type))
+                       && not (owner "System.Collections.ObjectModel.KeyedCollection`2" m)
                        && not (implements "System.Collections.IDictionary" instance.Type)
                     then choose "Contains" "DoesNotContain" else None
                 | _ -> None
@@ -612,6 +614,7 @@ module internal ExpressionRules =
                     let proper =
                         match name, expected, actual, condition with
                         | ("IsTrue" | "IsFalse"), _, _, Some condition -> properBoolean (name = "IsTrue") condition
+                        | ("AreEqual" | "AreNotEqual"), _, _, _ when customComparer m typeArguments args -> None
                         | "AreEqual", Some expected, Some actual, _ when intValue expected = Some 1 && linqPredicate "Count" actual -> Some "ContainsSingle"
                         | ("AreEqual" | "AreNotEqual"), Some expected, Some actual, _ ->
                             match bclCount actual with
