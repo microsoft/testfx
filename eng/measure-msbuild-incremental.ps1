@@ -74,7 +74,7 @@ if (!$Cases.Count -or @($Cases | Select-Object -Unique).Count -ne $Cases.Count) 
 $selectedCases = @($Cases | ForEach-Object { $casesByName[$_] })
 $git = (Get-Command git.exe -ErrorAction Stop).Source
 $pwsh = Join-Path $PSHOME 'pwsh.exe'
-$source = Join-Path $repoRoot 'src\Platform\Microsoft.Testing.Extensions.Configuration\MicrosoftExtensionsConfigurationSnapshotSource.cs'
+$source = Join-Path $repoRoot 'src\MTP\Microsoft.Testing.Extensions.Configuration\MicrosoftExtensionsConfigurationSnapshotSource.cs'
 $sourceTimestamp = [IO.File]::GetLastWriteTimeUtc($source)
 $sourceHash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
 if (!$OutputDirectory) {

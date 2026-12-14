@@ -1,8 +1,9 @@
 # MSBuild incremental-performance investigation
 
 This branch preserves a reproduction for the MSBuild team, not a proposed change
-to TestFx's build defaults. The product source is based on measured revision
-`bacb2826dbf20a0192a6753a61a98743faf5d4f8`.
+to TestFx's build defaults. The historical measurements below were taken at
+revision `bacb2826dbf20a0192a6753a61a98743faf5d4f8`; the branch has since merged
+newer `main`, so the current tree is not the measured product source.
 
 **Finding:** parallel worker processes and node reuse helped substantially;
 experimental multithreading (`-mt`) did not improve on process-mode reuse.
@@ -56,8 +57,11 @@ Each case/block starts a new salted node pool and receives one unmeasured warmup
 The timed sequence alternates unchanged builds with a timestamp-only touch of:
 
 ```text
-src\Platform\Microsoft.Testing.Extensions.Configuration\MicrosoftExtensionsConfigurationSnapshotSource.cs
+src\MTP\Microsoft.Testing.Extensions.Configuration\MicrosoftExtensionsConfigurationSnapshotSource.cs
 ```
+
+The historical measurements at the base revision touched the same file at its
+earlier location, `src\Platform\...`; it has since moved to `src\MTP\...`.
 
 There is no source-content edit, API change, `Rebuild`, graph build, analyzer
 disabling, shared cache purge, or change to global environment settings.
@@ -147,9 +151,9 @@ Keep these engine paths distinct when investigating.
 
 ## Test-value evidence
 
-The product source is unchanged from the measured base revision above. The
-reproduction package was validated on 2026-11-09, separately from the historical
-performance measurements:
+The current tree differs from the measured base revision above because `main`
+was merged later. The reproduction package was first validated on 2026-11-09,
+separately from the historical performance measurements:
 
 ```powershell
 .\eng\measure-msbuild-incremental.ps1 -Cases processes-reuse,threads-reuse -Blocks 1 -Repetitions 1
@@ -174,10 +178,19 @@ Result: six builds exited zero using only the repository-local
 `.dotnet\sdk\12.0.100-alpha.1.26509.101\MSBuild.exe`; the evidence folder was
 created under the caller's current directory; all six retained node PIDs had
 exited after cleanup, no owned processes remained, and the source hash and
-timestamp were restored. The tested Windows working copy (CRLF line endings) has
-SHA-256 `6867D6800F3A78F80E0C550FEEEF0CD53E897595933AFD474082110D765F85F2`.
+timestamp were restored.
+
+After merging `main`, which moved the touched source from `src\Platform` to
+`src\MTP`, the harness path was updated and the same command was rerun on
+2026-12-14 against the merged tree, after the documented setup build. Six
+builds exited zero with the pinned
+`12.0.100-alpha.1.26571.102` SDK, touching the `src\MTP` file; all four retained
+node PIDs had exited after cleanup, no owned processes remained, and the source
+hash and timestamp were restored. The tested Windows working copy (CRLF line
+endings) has SHA-256
+`297FB060AF1191C27E066DF7ED7C0CA143869A05A62ADB8545849B5C44F43E6D`.
 Git stores the identical script with LF line endings; its canonical blob SHA-256
-is `AC205E8AA1F42A9F1AC66E20E686DD20D219907645739201FB0704DBE51D1CAD`.
+is `5B512FAAB08391F388A345CF0F9041D76B16E4968AD1FC22018667A7C36F9B79`.
 
 | Contract / case | Counterfactual | Without behavior | Correct implementation | Evidence / gap |
 |---|---|---|---|---|
