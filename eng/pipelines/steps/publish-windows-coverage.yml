@@ -42,7 +42,13 @@ steps:
       $coverageOutputDirectory = "$(Build.ArtifactStagingDirectory)\coverage"
       New-Item -Path $coverageOutputDirectory -ItemType Directory -Force | Out-Null
 
-      $mergeArguments = @("coverage", "merge") + $coverageFiles.FullName + @("--output", "$coverageOutputDirectory\coverage.cobertura.xml", "--output-format", "cobertura")
+      # Let the tool expand the glob, rather than exceeding Windows' command-line limit with every path.
+      # Merging repeated reports from retry artifacts is idempotent.
+      $coveragePattern = Join-Path $testResultsDirectory "*.coverage"
+      if ($${{ parameters.recurse }}) {
+        $coveragePattern = Join-Path $testResultsDirectory "**\*.coverage"
+      }
+      $mergeArguments = @("coverage", "merge", $coveragePattern, "--output", "$coverageOutputDirectory\coverage.cobertura.xml", "--output-format", "cobertura")
       & dotnet @mergeArguments
       if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
