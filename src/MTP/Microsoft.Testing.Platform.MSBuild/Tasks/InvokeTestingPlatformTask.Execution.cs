@@ -3,11 +3,8 @@
 
 using Microsoft.Build.Framework;
 using Microsoft.Testing.Extensions.MSBuild.Serializers;
-using Microsoft.Testing.Platform.Helpers;
 using Microsoft.Testing.Platform.IPC;
 using Microsoft.Testing.Platform.IPC.Models;
-using Microsoft.Testing.Platform.IPC.Serializers;
-using Microsoft.Testing.Platform.Logging;
 using Microsoft.Testing.Platform.OutputDevice;
 
 using Task = System.Threading.Tasks.Task;
@@ -16,100 +13,6 @@ namespace Microsoft.Testing.Platform.MSBuild;
 
 public partial class InvokeTestingPlatformTask
 {
-    /// <inheritdoc />
-    protected override MessageImportance StandardOutputLoggingImportance
-        => MessageImportance.Low;
-
-    /// <inheritdoc />
-    protected override MessageImportance StandardErrorLoggingImportance
-        => MessageImportance.Low;
-
-    /// <inheritdoc />
-    protected override void LogEventsFromTextOutput(string singleLine, MessageImportance messageImportance)
-    {
-        if (!_captureOutput)
-        {
-            // Azure DevOps logging commands (##[group], ##[endgroup], ##vso[...]) emitted by the
-            // Microsoft.Testing.Extensions.AzureDevOpsReport extension are only honored by the Azure Pipelines
-            // agent when they start at column 0. Routing them through Log.LogMessage lets the MSBuild console
-            // logger indent them (by at least two spaces), so the agent stops recognizing them: the log group no
-            // longer collapses and the raw '##[group]...' marker is rendered as garbled text. Write those command
-            // lines straight to stdout to preserve column 0; everything else keeps flowing through MSBuild logging.
-            if (IsAzureDevOpsLoggingCommand(singleLine))
-            {
-                Console.Out.WriteLine(singleLine);
-            }
-            else
-            {
-                Log.LogMessage(MessageImportance.High, singleLine);
-            }
-        }
-
-        // Collect the output to be written to the file.
-        _output.AppendLine(singleLine);
-    }
-
-    /// <summary>
-    /// Returns whether <paramref name="singleLine"/> is an Azure DevOps logging command that must reach the
-    /// pipeline log at column 0 to be processed by the agent (a format command such as <c>##[group]</c> /
-    /// <c>##[endgroup]</c>, or a <c>##vso[...]</c> command).
-    /// </summary>
-    internal static bool IsAzureDevOpsLoggingCommand(string singleLine)
-        => singleLine.StartsWith("##[", StringComparison.Ordinal)
-        || singleLine.StartsWith("##vso[", StringComparison.Ordinal);
-
-    /// <inheritdoc />
-    protected override void ProcessStarted()
-        => _connectionLoopTask = new SystemTask().Run(
-            async () =>
-            {
-                try
-                {
-                    while (!_waitForConnections.IsCancellationRequested)
-                    {
-                        // Pass the connection loop's token (rather than CancellationToken.None) so connected servers stop
-                        // their read loops when the task completes, and Dispose() on .NET Framework can close the pipe
-                        // right away instead of waiting for the in-flight read.
-                        NamedPipeServer pipeServer = new(_pipeNameDescription, HandleRequestAsync, new SystemEnvironment(), new MSBuildLogger(), new SystemTask(), maxNumberOfServerInstances: 100, _waitForConnections.Token);
-                        try
-                        {
-                            pipeServer.RegisterSerializer(new ModuleInfoRequestSerializer(), typeof(ModuleInfoRequest));
-                            pipeServer.RegisterSerializer(new VoidResponseSerializer(), typeof(VoidResponse));
-                            pipeServer.RegisterSerializer(new FailedTestInfoRequestSerializer(), typeof(FailedTestInfoRequest));
-                            pipeServer.RegisterSerializer(new RunSummaryInfoRequestSerializer(), typeof(RunSummaryInfoRequest));
-                            await pipeServer.WaitConnectionAsync(_waitForConnections.Token).ConfigureAwait(false);
-                            _connections.Add(pipeServer);
-                            Log.LogMessage(MessageImportance.Low, $"Client connected to '{_pipeNameDescription.Name}'");
-                        }
-                        finally
-                        {
-                            // Connected servers are tracked in _connections and disposed by Dispose(). A server that
-                            // never got a client (cancelled at the end of the run or failed while waiting) is not, so
-                            // dispose it here instead of leaking its pipe instance until finalization.
-                            if (!pipeServer.WasConnected)
-                            {
-#if NET
-                                await pipeServer.DisposeAsync().ConfigureAwait(false);
-#else
-                                pipeServer.Dispose();
-#endif
-                            }
-                        }
-                    }
-                }
-                catch (OperationCanceledException) when (_waitForConnections.IsCancellationRequested)
-                {
-                    // Do nothing we're canceling
-                }
-                catch (Exception ex)
-                {
-                    // Losing the connection loop means module info, failure details and the run summary may never
-                    // arrive; Execute() turns this into a failed task instead of trusting the child's exit code.
-                    ReportInfrastructureError(ex, includeStackTrace: true);
-                }
-            },
-            CancellationToken.None);
-
     /// <inheritdoc />
     public override bool Execute()
     {
@@ -419,35 +322,6 @@ public partial class InvokeTestingPlatformTask
     }
 
     /// <summary>
-    /// Records a failure of the task's own infrastructure (IPC or output log) and marks the task as failed.
-    /// </summary>
-    /// <remarks>
-    /// The error is logged later, on the task thread, by <see cref="LogPendingInfrastructureErrors"/>. When errors are
-    /// logged while the test application runs, <c>ToolTask</c> turns its successful exit code into -1, which would
-    /// make a real -1 exit of the test application indistinguishable from that rewrite.
-    /// </remarks>
-    private void ReportInfrastructureError(Exception exception, bool includeStackTrace)
-    {
-        _hasInfrastructureError = true;
-        _pendingInfrastructureErrors.Enqueue((exception, includeStackTrace));
-    }
-
-    private void LogPendingInfrastructureErrors()
-    {
-        while (_pendingInfrastructureErrors.TryDequeue(out (Exception Exception, bool IncludeStackTrace) error))
-        {
-            if (error.IncludeStackTrace)
-            {
-                Log.LogError(error.Exception.ToString());
-            }
-            else
-            {
-                Log.LogErrorFromException(error.Exception, showStackTrace: false);
-            }
-        }
-    }
-
-    /// <summary>
     /// Gets a unique log file name for <paramref name="baseName"/>. The base name is shortened when needed, so that
     /// the suffix does not push a name that fits the file-name limit over it. On Windows, it is also shortened to keep
     /// the full path within MAX_PATH when the directory leaves room for it: tools that still use legacy path APIs,
@@ -486,16 +360,5 @@ public partial class InvokeTestingPlatformTask
         }
 
         return baseName.Substring(0, length) + suffix;
-    }
-
-    private sealed class MSBuildLogger : Logging.ILogger
-    {
-        public bool IsEnabled(LogLevel logLevel) => false;
-
-        public void Log<TState>(LogLevel logLevel, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-        {
-        }
-
-        public Task LogAsync<TState>(LogLevel logLevel, TState state, Exception? exception, Func<TState, Exception?, string> formatter) => Task.CompletedTask;
     }
 }
