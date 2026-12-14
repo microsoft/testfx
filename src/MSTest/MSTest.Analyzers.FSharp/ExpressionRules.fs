@@ -77,6 +77,13 @@ module internal ExpressionRules =
               "System.Int32"; "System.UInt32"; "System.Int64"; "System.UInt64"; "System.Single"; "System.Double"
               "System.Decimal"; "System.IntPtr"; "System.UIntPtr"; "System.String" ]
 
+    let private scalarEquality (t: FSharpType) =
+        let t = Symbols.normalizeType t
+        // Structural equality and floating-point NaN differ from EqualityComparer<T>.Default.
+        (t.HasTypeDefinition && t.TypeDefinition.IsEnum)
+        || (Symbols.typeName t
+            |> Option.exists (fun name -> primitiveNames.Contains(name) && name <> "System.Single" && name <> "System.Double"))
+
     let rec private typesAndConstraints (t: FSharpType) =
         seq {
             let t = Symbols.normalizeType t
@@ -445,8 +452,8 @@ module internal ExpressionRules =
                                 Symbols.typeName t = Some "System.IComparable`1"
                                 && t.GenericArguments.Count = 1 && sameType t.GenericArguments[0] left.Type))
                     match op with
-                    | "op_Equality" when not (Symbols.normalizeType left.Type).IsArrayType && not (Symbols.normalizeType right.Type).IsArrayType -> choose "AreEqual" "AreNotEqual"
-                    | "op_Inequality" when not (Symbols.normalizeType left.Type).IsArrayType && not (Symbols.normalizeType right.Type).IsArrayType -> choose "AreNotEqual" "AreEqual"
+                    | "op_Equality" when sameType left.Type right.Type && scalarEquality left.Type -> choose "AreEqual" "AreNotEqual"
+                    | "op_Inequality" when sameType left.Type right.Type && scalarEquality left.Type -> choose "AreNotEqual" "AreEqual"
                     | "op_GreaterThan" when comparable -> choose "IsGreaterThan" "IsLessThanOrEqualTo"
                     | "op_GreaterThanOrEqual" when comparable -> choose "IsGreaterThanOrEqualTo" "IsLessThan"
                     | "op_LessThan" when comparable -> choose "IsLessThan" "IsGreaterThanOrEqualTo"
