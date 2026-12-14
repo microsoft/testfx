@@ -2162,8 +2162,15 @@ The former `mseng/PipelineTools` public `BuildXL.External` feed now returns
 uses `https://pkgs.dev.azure.com/artifacts-public/PublicTools/_packaging/BuildXL.External/nuget/v3/index.json`.
 That feed still contains our pinned `Microsoft.BuildXL.win-x64`
 `0.1.0-20261030.6`. Change only the feed URL: retain the version and SHA-256
-verification, and keep the BuildXL CI legs blocking. Upgrading the engine or
-disabling CI is unnecessary. The nuget.org package page returns HTTP 404.
+verification, and keep the BuildXL CI legs blocking. Disabling CI is
+unnecessary. The nuget.org package page returns HTTP 404.
+
+The same upstream bootstrap now pins `0.1.0-20261208.5`, which the new feed
+also hosts. Upgrading to it was considered and deferred: the outage was caused
+by the feed location, not the engine, and an engine upgrade would change the
+executed tool, its SHA-256 pin, and every Cache@2 restore key while the BuildXL
+legs block every open PR. Upgrade separately, with its own local and CI
+validation, when a newer engine is needed.
 
 On Windows, the actual bootstrap command below downloaded, verified, extracted,
 and prepared the pinned package successfully (exit 0), including project restore

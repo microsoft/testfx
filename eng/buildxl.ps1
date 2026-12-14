@@ -124,7 +124,8 @@ if ($AdditionalTargets) {
     }
 }
 
-# This is the public LKG pinned by BuildXL's BuildXLLkgVersionPublic.cmd.
+# Intentionally retained with its SHA-256 pin; BuildXL's public bootstrap (BuildXLLkgVersionPublic.cmd) has since
+# moved to 0.1.0-20261208.5. See docs/decisions/buildxl-build.md for why the upgrade is deferred.
 $version = '0.1.0-20261030.6'
 $packageHash = '460832AD3CB34CB9D6B7DF3B5CF6059E172045206C48E6D48B9A3A401B0C5802'
 $tools = Join-Path $repo "artifacts\buildxl-tools\$version"
