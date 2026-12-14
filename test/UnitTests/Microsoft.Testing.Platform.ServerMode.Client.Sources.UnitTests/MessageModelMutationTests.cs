@@ -18,6 +18,56 @@ public sealed class MessageModelMutationTests
     private const string TimingText = "TimingInfo { StartTime = 02/03/2025 04:05:06 +02:00, EndTime = 02/03/2025 04:05:09 +02:00, Duration = 00:00:02.5000000 }";
 
     [TestMethod]
+    [DataRow("node", "node", true)]
+    [DataRow("node", "Node", false)]
+    [DataRow("node", "other", false)]
+    public void TestNodeUid_StringConversionAndEqualityOperators_PreserveOrdinalIdentity(string leftValue, string rightValue, bool expectedEqual)
+    {
+        var left = new ClientMessages.TestNodeUid(leftValue);
+        var right = new ClientMessages.TestNodeUid(rightValue);
+
+        string converted = left;
+        bool equal = left == right;
+        bool unequal = left != right;
+
+        Assert.AreEqual(leftValue, converted);
+        Assert.AreEqual(expectedEqual, equal);
+        Assert.AreEqual(!expectedEqual, unequal);
+    }
+
+    [TestMethod]
+    [DataRow(0L, 0L, false)]
+    [DataRow(0L, 7L, false)]
+    [DataRow(3L, 7L, true)]
+    [DataRow(7L, 7L, true)]
+    [DataRow(long.MaxValue, long.MaxValue, true)]
+    public void ProgressMessage_ValidSnapshot_PreservesProgressAndMetadata(long completed, long total, bool isPlanSealed)
+    {
+        var session = new SessionUid("progress-session");
+        var message = new ClientMessages.TestProgressMessage(session, completed, total, isPlanSealed);
+
+        Assert.AreEqual(completed, message.CompletedUnits);
+        Assert.AreEqual(total, message.TotalUnits);
+        Assert.AreEqual(isPlanSealed, message.IsPlanSealed);
+        Assert.AreEqual(session, message.SessionUid);
+        Assert.AreEqual("Test progress", message.DisplayName);
+        Assert.AreEqual("This data reports a cumulative test execution progress snapshot.", message.Description);
+    }
+
+    [TestMethod]
+    [DataRow(-1L, 0L, "completedUnits")]
+    [DataRow(0L, -1L, "totalUnits")]
+    [DataRow(-2L, -1L, "completedUnits")]
+    [DataRow(8L, 7L, "completedUnits")]
+    public void ProgressMessage_InvalidSnapshot_RejectsTheOffendingCount(long completed, long total, string parameter)
+    {
+        ArgumentOutOfRangeException exception = Assert.ThrowsExactly<ArgumentOutOfRangeException>(() =>
+            new ClientMessages.TestProgressMessage(new SessionUid("progress-session"), completed, total, false));
+
+        Assert.AreEqual(parameter, exception.ParamName);
+    }
+
+    [TestMethod]
     [DataRow("output")]
     [DataRow("error")]
     [DataRow("metadata")]

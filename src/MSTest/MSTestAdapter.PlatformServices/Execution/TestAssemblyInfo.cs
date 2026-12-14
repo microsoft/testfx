@@ -329,7 +329,7 @@ internal sealed class TestAssemblyInfo
     {
         Exception realException = ex.GetRealException();
 
-        UnitTestOutcome outcome = realException is AssertInconclusiveException ? UnitTestOutcome.Inconclusive : UnitTestOutcome.Failed;
+        UnitTestOutcome outcome = realException.GetFixtureFailureOutcome();
 
         // Do not use StackTraceHelper.GetFormattedExceptionMessage(realException) as it prefixes the message with the exception type name.
         string exceptionMessage = realException.TryGetMessage();
@@ -409,9 +409,7 @@ internal sealed class TestAssemblyInfo
         }
 
 #if !WINDOWS_UWP
-        MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(
-            MSTestTelemetryDataCollector.AssemblyCleanupFixture,
-            AssemblyCleanupException is TestFailedException { Outcome: var assemblyCleanupOutcome } ? assemblyCleanupOutcome : UnitTestOutcome.Failed);
+        MSTestTelemetryDataCollector.Current?.TrackFixtureFailure(MSTestTelemetryDataCollector.AssemblyCleanupFixture, AssemblyCleanupException);
 #endif
 
         // If the exception is already a `TestFailedException` we throw it as-is
@@ -422,10 +420,7 @@ internal sealed class TestAssemblyInfo
 
         Exception realException = AssemblyCleanupException.GetRealException();
 
-        // special case AssertFailedException to trim off part of the stack trace
-        string errorMessage = realException is AssertFailedException or AssertInconclusiveException
-            ? realException.Message
-            : realException.GetFormattedExceptionMessage();
+        string errorMessage = realException.GetFixtureFailureMessage();
 
         StackTraceInformation? exceptionStackTraceInfo = realException.GetStackTraceInformation();
         DebugEx.Assert(AssemblyCleanupMethod.DeclaringType?.Name is not null, "AssemblyCleanupMethod.DeclaringType.Name is null");

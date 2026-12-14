@@ -148,8 +148,6 @@ internal sealed class HtmlReportEngine : ReportEngineBase
 
             CountOutcome(r.Outcome, ref passed, ref failed, ref skipped, ref timedout, ref errored);
             int attemptOf = countByUid[r.Uid];
-            int attemptIndex = emittedByUid.TryGetValue(r.Uid, out int alreadyEmitted) ? alreadyEmitted + 1 : 1;
-            emittedByUid[r.Uid] = attemptIndex;
 
             sb.Append('{');
             AppendNumberPair(sb, "rowKey", i.ToString(CultureInfo.InvariantCulture));
@@ -172,6 +170,9 @@ internal sealed class HtmlReportEngine : ReportEngineBase
 
             if (attemptOf > 1)
             {
+                int attemptIndex = emittedByUid.TryGetValue(r.Uid, out int alreadyEmitted) ? alreadyEmitted + 1 : 1;
+                emittedByUid[r.Uid] = attemptIndex;
+
                 sb.Append(',');
                 AppendNumberPair(sb, "attemptIndex", attemptIndex.ToString(CultureInfo.InvariantCulture));
                 sb.Append(',');

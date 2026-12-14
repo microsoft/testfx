@@ -109,7 +109,8 @@ public sealed class UnpackagedWinUITests : AcceptanceTestBase<NopAssetFixture>
         const string AssetName = "NativeAotWinUITests";
         using TestAsset testAsset = await GenerateAssetAsync(AssetName, SelfHostedSourceCode, sourceGenMode);
         DotnetMuxerResult publish = await DotnetCli.RunAsync(
-            "publish -c Release -bl:{}",
+            // The SDK's optimized Native AOT publish skips Build, so Windows App SDK never generates the app's PRI.
+            "publish -c Release -p:UseOptimizedPublish=false -bl:{}",
             workingDirectory: testAsset.TargetAssetPath,
             // WinUI currently emits trim warnings; this regression checks runtime discovery, not warning-free publishing.
             warnAsError: false,

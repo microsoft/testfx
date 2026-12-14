@@ -157,6 +157,10 @@
     <value>Invalid .runsettings file, '&lt;RunSettings&gt;' attribute is missing</value>
     <comment>Do not localize file extension {Locked=".runsettings"} or element {Locked="&lt;RunSettings&gt;"}.</comment>
   </data>
+  <data name="RunSettingsMigrationWarning" xml:space="preserve">
+    <value>MSTest on Microsoft.Testing.Platform recommends testconfig.json instead of .runsettings. Existing .runsettings files remain supported. See https://learn.microsoft.com/dotnet/core/testing/unit-testing-mstest-configure.</value>
+    <comment>Do not localize {Locked="MSTest"}, {Locked="Microsoft.Testing.Platform"}, {Locked="testconfig.json"}, {Locked=".runsettings"}, or {Locked="https://learn.microsoft.com/dotnet/core/testing/unit-testing-mstest-configure"}.</comment>
+  </data>
   <data name="UnsupportedRunsettingsLoggers" xml:space="preserve">
     <value>Runsettings loggers are not supported by Microsoft.Testing.Platform and will be ignored</value>
     <comment>Do not localize {Locked="Runsettings"} or {Locked="Microsoft.Testing.Platform"}.</comment>

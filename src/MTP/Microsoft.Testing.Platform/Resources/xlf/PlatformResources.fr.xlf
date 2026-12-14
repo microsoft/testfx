@@ -1259,7 +1259,7 @@ Les valeurs valides sont « allow-skipped » (la valeur par défaut), qui comp
       </trans-unit>
       <trans-unit id="ShardOutputDrainTimedOut">
         <source>Timed out while draining shard output.</source>
-        <target state="new">Timed out while draining shard output.</target>
+        <target state="translated">Le délai d’attente a expiré pendant le vidage de la sortie de la partition.</target>
         <note />
       </trans-unit>
       <trans-unit id="ShutdownProgressStillWaitingPrefix">

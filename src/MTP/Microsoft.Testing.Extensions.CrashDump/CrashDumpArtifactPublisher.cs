@@ -31,6 +31,8 @@ internal sealed partial class CrashDumpProcessLifetimeHandler
         private readonly CrashDumpConfiguration _configuration;
         private readonly HashSet<string> _preExistingDumpFiles;
 
+        public List<string> PublishedDumpUris { get; } = [];
+
         public CrashDumpArtifactPublisher(
             CrashDumpProcessLifetimeHandler owner,
             ICommandLineOptions commandLineOptions,
@@ -234,8 +236,11 @@ internal sealed partial class CrashDumpProcessLifetimeHandler
                 // Stryker disable once Linq: The '*.crashreport.json' search pattern already restricts enumeration to files with this suffix.
                 .Where(static f => f.EndsWith(CrashReportFileExtension, StringComparison.OrdinalIgnoreCase));
 
-        private Task PublishDumpArtifactAsync(string path)
-            => PublishArtifactAsync(path, CrashDumpResources.CrashDumpArtifactDisplayName, CrashDumpResources.CrashDumpArtifactDescription);
+        private async Task PublishDumpArtifactAsync(string path)
+        {
+            await PublishArtifactAsync(path, CrashDumpResources.CrashDumpArtifactDisplayName, CrashDumpResources.CrashDumpArtifactDescription).ConfigureAwait(false);
+            PublishedDumpUris.Add(new Uri(Path.GetFullPath(path)).AbsoluteUri);
+        }
 
         private Task PublishCrashReportArtifactAsync(string path)
             => PublishArtifactAsync(path, CrashDumpResources.CrashReportArtifactDisplayName, CrashDumpResources.CrashReportArtifactDescription);

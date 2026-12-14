@@ -22,6 +22,20 @@ It covers:
 
 The schema is the source for IDE auto-completion and validation when authoring `testconfig.json`.
 
+## Migrating from runsettings
+
+For MSTest on Microsoft.Testing.Platform, prefer `testconfig.json` (or
+`<AssemblyName>.testconfig.json`) for new configuration. Passing `--settings`
+produces an advisory warning once per test host, during discovery or execution.
+Existing runsettings support and configuration precedence are unchanged; the
+warning does not make the run fail. JSON-only runs do not produce this warning.
+
+See [MSTest configuration](https://learn.microsoft.com/dotnet/core/testing/unit-testing-mstest-configure)
+for the supported settings. Translate the settings rather than merely renaming
+the XML file. This recommendation does not apply to VSTest, which continues to
+use `.runsettings`, or imply that another framework's custom runsettings sections
+have JSON equivalents.
+
 For modern .NET runs with deployment enabled but no deployment items, MSTest creates per-run result
 directories by default. To restore the v4 behavior and use the test assembly directory for these
 properties, set `mstest:deployment:createDirectoriesWithoutDeploymentItems` to `false`:

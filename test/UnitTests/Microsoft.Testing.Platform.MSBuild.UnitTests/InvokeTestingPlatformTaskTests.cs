@@ -14,6 +14,7 @@ using ModuleInfoRequest = PlatformMSBuild::Microsoft.Testing.Extensions.MSBuild.
 using ModuleInfoRequestSerializer = PlatformMSBuild::Microsoft.Testing.Extensions.MSBuild.Serializers.ModuleInfoRequestSerializer;
 using RunSummaryInfoRequest = PlatformMSBuild::Microsoft.Testing.Extensions.MSBuild.Serializers.RunSummaryInfoRequest;
 using RunSummaryInfoRequestSerializer = PlatformMSBuild::Microsoft.Testing.Extensions.MSBuild.Serializers.RunSummaryInfoRequestSerializer;
+using Task = System.Threading.Tasks.Task;
 using TaskSystemEnvironment = PlatformMSBuild::Microsoft.Testing.Platform.Helpers.SystemEnvironment;
 
 namespace Microsoft.Testing.Platform.MSBuild.UnitTests;
@@ -518,11 +519,11 @@ public sealed class InvokeTestingPlatformTaskTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public void ModuleInfo_LogCreationFailurePropagatesWithoutUnboundedRetries(bool accessDenied)
+    public void Execute_ModuleInfoLogCreationFailureFailsWithoutUnboundedRetries(bool accessDenied)
     {
         using AppHostTaskFixture fixture = new();
         StubFileSystem fileSystem = new();
-        using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, fileSystem);
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedLogTask(fixture, fileSystem, out List<BuildErrorEventArgs> errors);
         Exception? failure = null;
         List<string> attempts = [];
         fileSystem.OnCreateNew = path =>
@@ -532,16 +533,18 @@ public sealed class InvokeTestingPlatformTaskTests
             throw failure;
         };
         string resultsDirectory = Path.Combine(fixture.DotnetRoot, "results");
+        task.OnSimulatedLaunch = current =>
+        {
+            current.DeliverRequest(new ModuleInfoRequest("framework", "x64", resultsDirectory));
+            current.DeliverRequest(new RunSummaryInfoRequest(1, 0, 1, 0, "1s", AllowSkipped: true));
+        };
 
-        TargetInvocationException exception = Assert.ThrowsExactly<TargetInvocationException>(
-            () => task.DeliverRequest(new ModuleInfoRequest("framework", "x64", resultsDirectory)));
-
-        Assert.AreSame(failure, exception.InnerException);
+        Assert.IsFalse(task.Execute());
         Assert.HasCount(2, attempts);
         Assert.AreEqual(Path.Combine(resultsDirectory, "apphost_net9.0_x64.log"), attempts[0]);
         Assert.AreEqual(resultsDirectory, Path.GetDirectoryName(attempts[1]));
         Assert.MatchesRegex("^apphost_net9\\.0_x64_[0-9a-f]{32}\\.log$", Path.GetFileName(attempts[1]));
-
+        Assert.ContainsSingle(error => error.Message!.Contains(failure!.Message!, StringComparison.Ordinal), errors);
         Assert.IsEmpty(fileSystem.CreatedFiles);
     }
 
@@ -628,6 +631,242 @@ public sealed class InvokeTestingPlatformTaskTests
         {
             Assert.IsFalse(File.Exists(target));
         }
+    }
+
+    [TestMethod]
+    [DataRow(false, false, 5, 1)]
+    [DataRow(false, true, 5, 1)]
+    [DataRow(true, false, 0, 0)]
+    [DataRow(true, true, 0, 0)]
+    [DataRow(true, false, -1, 1)]
+    public void Execute_OutputFileCreationFailureFailsTask(bool hasModule, bool accessDenied, int exitCode, int expectedRunFailedErrors)
+    {
+        using AppHostTaskFixture fixture = new();
+        const string message = "Cannot create the task-owned output log.";
+        StubFileSystem fileSystem = new()
+        {
+            CreateFailure = accessDenied ? new UnauthorizedAccessException(message) : new IOException(message),
+        };
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, fileSystem);
+        task.TestingPlatformUseDirectExecutable = true;
+        task.SimulatedExitCode = exitCode;
+        task.MirrorLoggedErrorExitCode = true;
+        List<BuildErrorEventArgs> errors = [];
+        var engine = new Mock<IBuildEngine>();
+        engine.Setup(value => value.LogErrorEvent(It.IsAny<BuildErrorEventArgs>())).Callback<BuildErrorEventArgs>(errors.Add);
+        task.BuildEngine = engine.Object;
+        task.OnSimulatedLaunch = hasModule ? current => current.DeliverRequest(new ModuleInfoRequest("framework", "x64", "results")) : null;
+
+        Assert.IsFalse(task.Execute());
+
+        // The log-creation error is reported once. A run that passed (exit code 0) gets no "run failed" error. A
+        // failed run without a log (invalid command line, or a real -1 exit) reports its captured output instead.
+        Assert.ContainsSingle(error => error.Message!.Contains(message, StringComparison.Ordinal), errors);
+        Assert.HasCount(1 + expectedRunFailedErrors, errors);
+        Assert.AreEqual(expectedRunFailedErrors, errors.Count(error => error.Code == "run failed" && error.Message!.Contains("simulated output", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public void Execute_ServerDisposalFailureStillReleasesOtherServersAndLog()
+    {
+        using AppHostTaskFixture fixture = new();
+        StubFileSystem fileSystem = new();
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, fileSystem);
+        task.TestingPlatformUseDirectExecutable = true;
+        List<BuildErrorEventArgs> errors = [];
+        var engine = new Mock<IBuildEngine>();
+        engine.Setup(value => value.LogErrorEvent(It.IsAny<BuildErrorEventArgs>())).Callback<BuildErrorEventArgs>(errors.Add);
+        task.BuildEngine = engine.Object;
+        RecordingDisposable failingServer = new(new InvalidOperationException("Cannot stop the pipe server."));
+        RecordingDisposable otherServer = new(failure: null);
+        task.OnSimulatedLaunch = current =>
+        {
+            current.DeliverRequest(new ModuleInfoRequest("framework", "x64", "results"));
+            current.DeliverRequest(new RunSummaryInfoRequest(1, 0, 1, 0, "1s", AllowSkipped: true));
+            current.AddConnection(failingServer);
+            current.AddConnection(otherServer);
+        };
+
+        // The failure is reported as an error instead of escaping from Execute().
+        Assert.IsFalse(task.Execute());
+
+        Assert.IsTrue(failingServer.Disposed);
+        Assert.IsTrue(otherServer.Disposed);
+        Assert.IsFalse(Assert.ContainsSingle(fileSystem.CreatedFiles.Values).CanWrite);
+        Assert.Contains("Cannot stop the pipe server.", Assert.ContainsSingle(errors).Message!);
+    }
+
+    [TestMethod]
+    public async Task Execute_LogCreationFinishingAfterConnectionTimeoutReleasesStreamAsync()
+    {
+        using AppHostTaskFixture fixture = new();
+        using ManualResetEventSlim creatingLog = new();
+        using ManualResetEventSlim releaseCreation = new();
+        var rendezvousTimeout = TimeSpan.FromSeconds(30);
+        StubFileSystem fileSystem = new()
+        {
+            OnCreateNew = _ =>
+            {
+                creatingLog.Set();
+#pragma warning disable MSTEST0049 // The worker is released by the test's finally block, even on cancellation.
+                Assert.IsTrue(releaseCreation.Wait(rendezvousTimeout + rendezvousTimeout), "The test did not release log creation.");
+#pragma warning restore MSTEST0049
+            },
+        };
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedLogTask(fixture, fileSystem, out List<BuildErrorEventArgs> errors);
+        const string TimeoutMessage = "The pipe server request loop did not stop before its deadline.";
+        Task? request = null;
+        task.OnSimulatedLaunch = current =>
+        {
+            current.AddConnection(new RecordingDisposable(new InvalidOperationException(TimeoutMessage)));
+            request = Task.Run(() => current.DeliverRequest(new ModuleInfoRequest("framework", "x64", "results")), TestContext.CancellationToken);
+            Assert.IsTrue(creatingLog.Wait(rendezvousTimeout, TestContext.CancellationToken), "The request did not reach log creation.");
+        };
+
+        try
+        {
+            Assert.IsFalse(task.Execute());
+            Assert.Contains(TimeoutMessage, Assert.ContainsSingle(errors).Message!);
+        }
+        finally
+        {
+            releaseCreation.Set();
+            if (request is not null)
+            {
+#pragma warning disable MSTEST0049 // Join the worker even if the test was canceled.
+                await request.WaitAsync(rendezvousTimeout);
+#pragma warning restore MSTEST0049
+            }
+        }
+
+        using MemoryStream output = Assert.ContainsSingle(fileSystem.CreatedFiles.Values);
+        Assert.IsFalse(output.CanWrite, "A log stream created after task teardown must be closed.");
+    }
+
+    [TestMethod]
+    public void Dispose_ServerDisposalFailureRethrowsOriginalExceptionAfterReleasingEverything()
+    {
+        using AppHostTaskFixture fixture = new();
+        StubFileSystem fileSystem = new();
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, fileSystem);
+        task.DeliverRequest(new ModuleInfoRequest("framework", "x64", "results"));
+        InvalidOperationException failure = new("Cannot stop the pipe server.");
+        RecordingDisposable failingServer = new(failure);
+        RecordingDisposable otherServer = new(failure: null);
+        task.AddConnection(failingServer);
+        task.AddConnection(otherServer);
+
+        Assert.AreSame(failure, Assert.ThrowsExactly<InvalidOperationException>(task.Dispose));
+
+        Assert.IsTrue(otherServer.Disposed);
+        Assert.IsFalse(Assert.ContainsSingle(fileSystem.CreatedFiles.Values).CanWrite);
+    }
+
+    [TestMethod]
+    public void Dispose_SeveralServerDisposalFailuresAreAllReportedAfterReleasingEverything()
+    {
+        using AppHostTaskFixture fixture = new();
+        StubFileSystem fileSystem = new();
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, fileSystem);
+        task.DeliverRequest(new ModuleInfoRequest("framework", "x64", "results"));
+        InvalidOperationException firstFailure = new("Cannot stop the first pipe server.");
+        IOException secondFailure = new("Cannot stop the second pipe server.");
+        RecordingDisposable otherServer = new(failure: null);
+        task.AddConnection(new RecordingDisposable(firstFailure));
+        task.AddConnection(otherServer);
+        task.AddConnection(new RecordingDisposable(secondFailure));
+
+        AggregateException failure = Assert.ThrowsExactly<AggregateException>(task.Dispose);
+
+        Assert.AreSequenceEqual(new Exception[] { firstFailure, secondFailure }, failure.InnerExceptions);
+        Assert.IsTrue(otherServer.Disposed);
+        Assert.IsFalse(Assert.ContainsSingle(fileSystem.CreatedFiles.Values).CanWrite);
+    }
+
+    [TestMethod]
+    public void Execute_UniqueLogCreationFailureFailsTask()
+    {
+        using AppHostTaskFixture fixture = new();
+        const string message = "Cannot create the unique output log.";
+        string stableLog = Path.Combine("results", "apphost_net9.0_x64.log");
+        StubFileSystem fileSystem = new()
+        {
+            CreateFailureForPath = path => path == stableLog ? null : new IOException(message),
+        };
+        fileSystem.ExistingPaths.Add(stableLog);
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedLogTask(fixture, fileSystem, out List<BuildErrorEventArgs> errors);
+        task.OnSimulatedLaunch = current =>
+        {
+            current.DeliverRequest(new ModuleInfoRequest("framework", "x64", "results"));
+            current.DeliverRequest(new RunSummaryInfoRequest(1, 0, 1, 0, "1s", AllowSkipped: true));
+        };
+
+        Assert.IsFalse(task.Execute());
+
+        // The fallback name already failed; the task reports that failure instead of letting it escape.
+        Assert.Contains(message, Assert.ContainsSingle(errors).Message!);
+        Assert.IsEmpty(fileSystem.CreatedFiles);
+    }
+
+    [TestMethod]
+    public void Execute_ModuleInfoRetryCreatesLogAfterFailedFirstAttempt()
+    {
+        using AppHostTaskFixture fixture = new();
+        const string message = "Cannot create the first output log.";
+        StubFileSystem fileSystem = new() { CreateFailure = new IOException(message) };
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedLogTask(fixture, fileSystem, out List<BuildErrorEventArgs> errors);
+        task.OnSimulatedLaunch = current =>
+        {
+            current.DeliverRequest(new ModuleInfoRequest("framework", "x64", "first"));
+            fileSystem.CreateFailure = null;
+            current.DeliverRequest(new ModuleInfoRequest("framework", "x64", "retry"));
+            current.DeliverRequest(new RunSummaryInfoRequest(1, 0, 1, 0, "1s", AllowSkipped: true));
+        };
+
+        Assert.IsFalse(task.Execute());
+
+        // A failed first attempt must not claim the module, so a later request (e.g. from Retry) creates the log.
+        Assert.Contains(message, Assert.ContainsSingle(errors).Message!);
+        Assert.AreEqual(Path.Combine("retry", "apphost_net9.0_x64.log"), Assert.ContainsSingle(fileSystem.CreatedFiles.Keys));
+    }
+
+    private static TestableInvokeTestingPlatformTask CreateSimulatedLogTask(AppHostTaskFixture fixture, StubFileSystem fileSystem, out List<BuildErrorEventArgs> errors)
+    {
+        TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, fileSystem);
+        task.TargetFramework = new TaskItem("net9.0");
+        task.TestArchitecture = new TaskItem("x64");
+        task.TestingPlatformUseDirectExecutable = true;
+        task.SimulatedExitCode = 0;
+        task.MirrorLoggedErrorExitCode = true;
+        List<BuildErrorEventArgs> loggedErrors = [];
+        var engine = new Mock<IBuildEngine>();
+        engine.Setup(value => value.LogErrorEvent(It.IsAny<BuildErrorEventArgs>())).Callback<BuildErrorEventArgs>(loggedErrors.Add);
+        task.BuildEngine = engine.Object;
+        errors = loggedErrors;
+        return task;
+    }
+
+    [TestMethod]
+    public void Execute_OutputWriterInitializationFailureDisposesStreamAndFailsTask()
+    {
+        using AppHostTaskFixture fixture = new();
+
+        // Setting StreamWriter.AutoFlush to true flushes immediately, so the writer's initialization in
+        // TryInitializeOutputFile fails before the writer owns the stream.
+        using FailingFlushStream stream = new();
+        StubFileSystem fileSystem = new() { OutputStream = stream };
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, fileSystem);
+        task.TestingPlatformUseDirectExecutable = true;
+        task.OnSimulatedLaunch = current => current.DeliverRequest(new ModuleInfoRequest("framework", "x64", "results"));
+        List<BuildErrorEventArgs> errors = [];
+        var engine = new Mock<IBuildEngine>();
+        engine.Setup(value => value.LogErrorEvent(It.IsAny<BuildErrorEventArgs>())).Callback<BuildErrorEventArgs>(errors.Add);
+        task.BuildEngine = engine.Object;
+
+        Assert.IsFalse(task.Execute());
+
+        Assert.IsFalse(stream.CanWrite);
+        Assert.Contains(error => error.Message!.Contains("Cannot flush the output log.", StringComparison.Ordinal), errors);
     }
 
     [TestMethod]
@@ -1228,6 +1467,8 @@ public sealed class InvokeTestingPlatformTaskTests
 
         public int? SimulatedExitCode { get; set; }
 
+        public bool MirrorLoggedErrorExitCode { get; set; }
+
         public int SimulatedLaunches { get; private set; }
 
         public Action<TestableInvokeTestingPlatformTask>? OnSimulatedLaunch { get; set; }
@@ -1249,13 +1490,21 @@ public sealed class InvokeTestingPlatformTaskTests
             LogToolCommand("simulated command");
             LogEventsFromTextOutput("simulated output", MessageImportance.High);
             OnSimulatedLaunch?.Invoke(this);
-            return exitCode;
+
+            // ToolTask.ExecuteTool reports a clean exit with logged errors as -1.
+            return MirrorLoggedErrorExitCode && exitCode == 0 && HasLoggedErrors ? -1 : exitCode;
         }
 
         public void DeliverRequest(object request)
             => ((System.Threading.Tasks.Task)typeof(InvokeTestingPlatformTask)
                 .GetMethod("HandleRequestAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(this, [request])!).GetAwaiter().GetResult();
+
+        // Adds a connection that Dispose() must release, as the connection loop does for each connected client.
+        public void AddConnection(IDisposable connection)
+            => ((List<IDisposable>)typeof(InvokeTestingPlatformTask)
+                .GetField("_connections", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(this)!).Add(connection);
 
         public void InvokeAddAppHostDotnetRootEnvironmentVariable()
             => AddAppHostDotnetRootEnvironmentVariable();
@@ -1309,6 +1558,20 @@ public sealed class InvokeTestingPlatformTaskTests
         public void Dispose() => Directory.Delete(DotnetRoot, recursive: true);
     }
 
+    private sealed class RecordingDisposable(Exception? failure) : IDisposable
+    {
+        public bool Disposed { get; private set; }
+
+        public void Dispose()
+        {
+            Disposed = true;
+            if (failure is not null)
+            {
+                throw failure;
+            }
+        }
+    }
+
     private sealed class StubFileSystem : IFileSystem
     {
         public HashSet<string> ExistingPaths { get; } = [];
@@ -1316,6 +1579,12 @@ public sealed class InvokeTestingPlatformTaskTests
         public Dictionary<string, MemoryStream> CreatedFiles { get; } = [];
 
         public List<string> CreatedDirectories { get; } = [];
+
+        public Exception? CreateFailure { get; set; }
+
+        public Func<string, Exception?>? CreateFailureForPath { get; set; }
+
+        public MemoryStream? OutputStream { get; set; }
 
         public Action<string>? OnCreateNew { get; set; }
 
@@ -1326,12 +1595,23 @@ public sealed class InvokeTestingPlatformTaskTests
         public Stream CreateNew(string path)
         {
             OnCreateNew?.Invoke(path);
+
+            if (CreateFailure is not null)
+            {
+                throw CreateFailure;
+            }
+
+            if (CreateFailureForPath?.Invoke(path) is Exception pathFailure)
+            {
+                throw pathFailure;
+            }
+
             if (Exist(path))
             {
                 throw new IOException($"The file '{path}' already exists.");
             }
 
-            MemoryStream stream = new();
+            MemoryStream stream = OutputStream ?? new();
             CreatedFiles.Add(path, stream);
             return stream;
         }
@@ -1667,5 +1947,10 @@ public sealed class InvokeTestingPlatformTaskTests
         protected override string ToolName => "mono";
 
         public string? GetFullToolPath() => GenerateFullPathToTool();
+    }
+
+    private sealed class FailingFlushStream : MemoryStream
+    {
+        public override void Flush() => throw new IOException("Cannot flush the output log.");
     }
 }

@@ -304,7 +304,7 @@ In all comments and PR descriptions, identify yourself as "Test Improver".
 ### Task 5: Comment on Testing Issues
 
 1. List open issues mentioning tests, coverage, or with `testing` label. Resume from memory's backlog cursor.
-2. For each issue (save cursor in memory): prioritize issues that have never received a Test Improver comment.
+2. Assess only readable issues and prioritize those that have never received a Test Improver comment. An integrity-filtered or unavailable issue is not assessed: record the lookup limitation, do not advance the cursor as if that issue was reviewed, and continue with other readable issues or an independent round-robin task. Do not retry through a different tool or credential. This gap alone does not make completed independent work incomplete.
 3. If you have something insightful and actionable to say:
    - Suggest testing approaches or strategies
    - Point to related tests or testing patterns in the repo

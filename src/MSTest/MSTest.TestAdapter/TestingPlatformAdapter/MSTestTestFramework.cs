@@ -18,6 +18,7 @@ using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Resources;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.TestingPlatformAdapter;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices;
+using Microsoft.VisualStudio.TestPlatform.ObjectModel.Logging;
 
 using CreateTestSessionContext = Microsoft.Testing.Platform.Extensions.TestFramework.CreateTestSessionContext;
 
@@ -35,9 +36,14 @@ namespace Microsoft.VisualStudio.TestTools.UnitTesting;
 [StackTraceHidden]
 internal sealed class MSTestTestFramework : ITestFramework, IDataProducer, IDisposable
 {
+#pragma warning disable IDE0028 // ConditionalWeakTable does not support collection expressions for the net462 target.
+    private static readonly ConditionalWeakTable<MSTestExtension, RunSettingsWarningState> RunSettingsWarningStates = new();
+#pragma warning restore IDE0028
+
     private readonly MSTestExtension _extension;
     private readonly Func<IEnumerable<Assembly>> _getTestAssemblies;
     private readonly IServiceProvider _serviceProvider;
+    private readonly RunSettingsWarningState _runSettingsWarningState;
     private readonly ITrxReportCapability? _trxReportCapability;
     private readonly PlatformServicesConfigurationAdapter _configuration;
     private readonly ILoggerFactory _loggerFactory;
@@ -55,6 +61,7 @@ internal sealed class MSTestTestFramework : ITestFramework, IDataProducer, IDisp
         IServiceProvider serviceProvider, ITestFrameworkCapabilities capabilities)
     {
         _extension = extension;
+        _runSettingsWarningState = RunSettingsWarningStates.GetValue(extension, static _ => new());
         _getTestAssemblies = getTestAssemblies;
         _serviceProvider = serviceProvider;
         _trxReportCapability = capabilities.GetCapability<ITrxReportCapability>();
@@ -283,12 +290,22 @@ internal sealed class MSTestTestFramework : ITestFramework, IDataProducer, IDisp
     }
 
     private MSTestRunSettings CreateRunSettings(MSTestFrameworkHandle handle)
-        => new(
+    {
+        var runSettings = new MSTestRunSettings(
             _serviceProvider.GetCommandLineOptions(),
             _serviceProvider.GetFileSystem(),
             _serviceProvider.GetConfiguration(),
             _serviceProvider.GetClientInfo(),
             handle);
+
+        if (_serviceProvider.GetCommandLineOptions().TryGetOptionArgumentList(MSTestRunSettingsCommandLineOptionsProvider.RunSettingsOptionName, out _)
+            && _runSettingsWarningState.TryReport())
+        {
+            handle.SendMessage(TestMessageLevel.Warning, PlatformAdapterResources.RunSettingsMigrationWarning);
+        }
+
+        return runSettings;
+    }
 
     private string[] GetAssemblyPaths()
         => [.. _getTestAssemblies().Select(GetAssemblyPath)];
@@ -306,6 +323,13 @@ internal sealed class MSTestTestFramework : ITestFramework, IDataProducer, IDisp
             ?? throw new InvalidOperationException($"Cannot determine the name of assembly '{assembly}'.");
 
         return name + ".dll";
+    }
+
+    private sealed class RunSettingsWarningState
+    {
+        private int _reported;
+
+        public bool TryReport() => Interlocked.Exchange(ref _reported, 1) == 0;
     }
 
     private Func<string, IDictionary<string, object>, Task>? CreateTelemetrySender()

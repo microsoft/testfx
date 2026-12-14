@@ -1259,7 +1259,7 @@ Os valores válidos são ‘allow-skipped’ (o padrão), que conta os testes ig
       </trans-unit>
       <trans-unit id="ShardOutputDrainTimedOut">
         <source>Timed out while draining shard output.</source>
-        <target state="new">Timed out while draining shard output.</target>
+        <target state="translated">O tempo limite foi excedido ao consumir a saída restante do shard.</target>
         <note />
       </trans-unit>
       <trans-unit id="ShutdownProgressStillWaitingPrefix">
