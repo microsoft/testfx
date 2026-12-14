@@ -9,7 +9,60 @@ namespace Microsoft.Testing.Extensions.UnitTests;
 [TestClass]
 public sealed class BrowserWorkerProcessContainmentTests
 {
+    internal const string ProcessFixtureArgument = "--browser-containment-fixture";
+
     public TestContext TestContext { get; set; } = null!;
+
+    internal static int RunProcessFixture(string[] args)
+    {
+        Console.Error.WriteLine($"Containment fixture started: {Environment.ProcessId}.");
+        if (OperatingSystem.IsWindows() && args is [ProcessFixtureArgument, "worker", var gateName])
+        {
+            using var gate = EventWaitHandle.OpenExisting(gateName);
+            if (!gate.WaitOne(TimeSpan.FromSeconds(60)))
+            {
+                throw new TimeoutException("The containment worker was not released after job attachment.");
+            }
+
+            using Process child = Process.Start(CreateProcessFixtureStartInfo("child"))
+                ?? throw new InvalidOperationException("The containment child did not start.");
+            Console.Out.WriteLine(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
+            Console.Out.WriteLine(child.Id.ToString(CultureInfo.InvariantCulture));
+            Console.Out.Flush();
+            Thread.Sleep(Timeout.Infinite);
+            return 0;
+        }
+
+        if (args is [ProcessFixtureArgument, "child"])
+        {
+            Thread.Sleep(Timeout.Infinite);
+            return 0;
+        }
+
+        throw new ArgumentException("Unexpected containment fixture arguments.", nameof(args));
+    }
+
+    private static ProcessStartInfo CreateProcessFixtureStartInfo(params string[] arguments)
+    {
+        var startInfo = new ProcessStartInfo(Environment.ProcessPath!)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        // The Bazel runner uses 'dotnet <dll>'; local builds may use the apphost.
+        if (string.Equals(Path.GetFileNameWithoutExtension(Environment.ProcessPath), "dotnet", StringComparison.OrdinalIgnoreCase))
+        {
+            startInfo.ArgumentList.Add(typeof(BrowserWorkerProcessContainmentTests).Assembly.Location);
+        }
+
+        startInfo.ArgumentList.Add(ProcessFixtureArgument);
+        foreach (string argument in arguments)
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        return startInfo;
+    }
 
     [TestMethod]
     [OSCondition(OperatingSystems.Windows)]
@@ -17,44 +70,12 @@ public sealed class BrowserWorkerProcessContainmentTests
     {
         string gateName = $"Local\\mtp-browser-containment-{Guid.NewGuid():N}";
         using var startupGate = new EventWaitHandle(false, EventResetMode.ManualReset, gateName);
-        string script = $$"""
-            $ErrorActionPreference = 'Stop'
-            [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-            $gate = [System.Threading.EventWaitHandle]::OpenExisting('{{gateName}}')
-            try {
-                $null = $gate.WaitOne()
-            }
-            finally {
-                $gate.Dispose()
-            }
-            $childStartInfo = [System.Diagnostics.ProcessStartInfo]::new()
-            $childStartInfo.FileName = (Get-Process -Id $PID).Path
-            $childStartInfo.Arguments = '-NoLogo -NoProfile -NonInteractive -Command "Start-Sleep -Seconds 300"'
-            $childStartInfo.UseShellExecute = $false
-            $childStartInfo.CreateNoWindow = $true
-            $child = [System.Diagnostics.Process]::Start($childStartInfo)
-            [Console]::Out.WriteLine("$PID")
-            [Console]::Out.WriteLine("$($child.Id)")
-            [Console]::Out.Flush()
-            Start-Sleep -Seconds 300
-            """;
-
         using var containment = WorkerProcessContainment.Create();
-        var startInfo = new ProcessStartInfo
-        {
-            FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe"),
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        startInfo.ArgumentList.Add("-NoLogo");
-        startInfo.ArgumentList.Add("-NoProfile");
-        startInfo.ArgumentList.Add("-NonInteractive");
-        startInfo.ArgumentList.Add("-EncodedCommand");
-        startInfo.ArgumentList.Add(Convert.ToBase64String(Encoding.Unicode.GetBytes(script)));
+        ProcessStartInfo startInfo = CreateProcessFixtureStartInfo("worker", gateName);
+        startInfo.RedirectStandardOutput = true;
+        startInfo.RedirectStandardError = true;
+        startInfo.StandardOutputEncoding = Encoding.UTF8;
+        startInfo.StandardErrorEncoding = Encoding.UTF8;
         using Process worker = Process.Start(startInfo)
             ?? throw new AssertFailedException("The containment worker did not start.");
         using var cleanupCancellation = new CancellationTokenSource();
@@ -69,7 +90,7 @@ public sealed class BrowserWorkerProcessContainmentTests
 
             using var startupCancellation = CancellationTokenSource.CreateLinkedTokenSource(
                 TestContext.CancellationToken);
-            // Allow both PowerShell processes to cold-start on loaded CI agents; startup speed is not under test.
+            // Startup speed is not under test; the fixture bypasses test-platform initialization and scripting hosts.
             var startupTimeout = TimeSpan.FromSeconds(60);
             startupCancellation.CancelAfter(startupTimeout);
             string? workerId = await worker.StandardOutput.ReadLineAsync(startupCancellation.Token);

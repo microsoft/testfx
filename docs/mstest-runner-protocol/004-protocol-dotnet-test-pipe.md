@@ -372,6 +372,41 @@ exact OR-filter of `BrowserPackage_PackNoBuildPreservesRuntimePayload` and
 Unique binlogs/TRX and source/payload hashes are retained; scheduling is unchanged.
 This is executed local clean-consumer evidence, not new-head pipeline proof.
 
+**Main reconciliation and Windows fixture follow-up (2026-12-14).** Merge
+`1654cc26066e0102e5268701ee3a62f3f401e7cd` incorporates main
+`7cc6aae152ef68f9709ccce6217a17b471dce687`, retaining main's localization counts
+plus the browser baseline of 624 and both sets of internal API declarations.
+The pinned-toolchain protocol build passes with zero warnings/errors; all 38
+protocol contract tests, 49 localization guard tests and 377 catalogs pass.
+
+Native Ubuntu passes on that merge, but Windows run
+[49273938990](https://github.com/microsoft/testfx/actions/runs/49273938990)
+again times out before the job fixture's first PID report (60 seconds, no
+stdout/stderr). The earlier PowerShell adjustment did not eliminate this
+intermittent dependency; the specific internal scripting-host cause remains
+unproven. The test now launches an early, BCL-only mode of its own managed
+executable instead, bypassing test-platform initialization and scripting hosts.
+It preserves the unique event, attach-before-spawn ordering, actual inherited
+job, original handles and assertions that job closure terminates both processes
+before fallback cleanup. Both workers idle indefinitely rather than exiting
+voluntarily. Startup/cleanup limits and assembly method-level scheduling remain
+unchanged; no retry or serialization is added.
+
+With the same production containment, the original local fixture passes and
+the replacement passes both DLL and apphost launch paths. The final Debug net10
+extension suite passes 4,772 tests with 27 existing skips, zero failures, under
+32 method-level workers. The normal Release build also passes all declared
+targets (net10, net11, net462 and net472), zero warnings/errors; its net10 suite
+passes 4,758 with 27 skips (4,785 total), also at 32 method-level workers. These
+Debug and Release selections are not identical. Validation uses
+`.\build.cmd -projects test\UnitTests\Microsoft.Testing.Extensions.UnitTests\Microsoft.Testing.Extensions.UnitTests.csproj -c Debug -msbuildEngine dotnet -bl -bln browser-containment-final-20261214-1308.binlog /p:TargetFrameworks=net10.0 /p:EnableCodeCoverage=false /p:SkipUapTargetFramework=true /p:RestoreEnablePackagePruning=false`,
+then the built host with
+`--filter-uid Microsoft.Testing.Extensions.UnitTests.BrowserWorkerProcessContainmentTests.WindowsJob_CloseKillsWorkerAndSpawnedChild`
+and without a filter for the full suite. This is green-before/green-after
+containment-contract evidence plus a real CI startup failure, not a local
+red/green reproduction of the intermittent PowerShell hang. New-head native CI
+is still required. The incompatible SDK pin remains unchanged.
+
 **Alignment decision (2026-11-02).** The owners of this experiment and
 [dotnet/sdk#56305](https://github.com/dotnet/sdk/pull/56305) compared TestFx `main`
 `6075756d0590f3d1643d4fdf4bc03f79684660fd`, SDK `main`
