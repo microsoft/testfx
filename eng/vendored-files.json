@@ -154,7 +154,7 @@
     {
       "id": "platform-response-file-helper",
       "local_path": "src/MTP/Microsoft.Testing.Platform/CommandLine/ResponseFileHelper.cs",
-      "notes": "Core logic taken from command-line-api's CommandLineParser (formerly CliParser) and StringExtensions response-file parsing. Local copy intentionally omits recursive @file expansion.",
+      "notes": "Core logic taken from command-line-api's CommandLineParser (formerly CliParser) and StringExtensions response-file parsing. The local helper expands nested @files with cycle detection and does not include upstream command tokenization.",
       "sources": [
         {
           "repo": "dotnet/command-line-api",
@@ -168,8 +168,8 @@
           "repo": "dotnet/command-line-api",
           "ref": "main",
           "path": "src/System.CommandLine/Parsing/StringExtensions.cs",
-          "baseline_ref_sha": "bc16495bebe4b70aa2a0f76167544597ddd8b330",
-          "baseline_blob_sha": "f134a449869929238e44c9ad079dbd1532efbd8a",
+          "baseline_ref_sha": "3e1964c8b12ec3b8ea1fd103a0dc1dd64aa8e240",
+          "baseline_blob_sha": "041a69a6315170d83315743208fc6ea9f26b0a4e",
           "scope": "ExpandResponseFile/SplitLine helpers (around line 316)"
         }
       ]

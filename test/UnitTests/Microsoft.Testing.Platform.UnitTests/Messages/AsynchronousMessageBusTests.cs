@@ -1693,6 +1693,8 @@ public sealed class AsynchronousMessageBusTests
 
         Assert.AreEqual(token, exception.CancellationToken);
         Assert.AreEqual(0L, processor.ReceivedCount, "Canceled publications must not count as enqueued payloads.");
+        await processor.DrainDataAsync().TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
+        Assert.IsTrue(processor.IsConsumerRunning);
         await processor.CompleteAddingAsync();
         await processor.DrainDataAsync();
         Assert.IsFalse(processor.IsConsumerRunning);
