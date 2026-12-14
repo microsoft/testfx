@@ -414,6 +414,12 @@ input files. Verify `git rev-parse HEAD` matches `head_sha`. Missing or malforme
 required inputs are incomplete analysis, never an empty scope or an all-clear.
 An existing empty input file is valid when its corresponding count is zero.
 
+After validating the manifest and checked-out SHA, handle Step 4B immediately,
+before grading methods or drafting any review. If parallel safety applies,
+invoke the foreground specialist now and retain its result for reconciliation.
+Do not defer the invocation until after the per-test scorecard or replace it
+with a coordinator-only review.
+
 - **Complete changed-file inventory**, including deletions and both sides of
   renames, at the manifest's `changed_files_path`. Use this for
   contract coverage beyond C# files or `src/` (build/package/configuration and
@@ -537,7 +543,7 @@ For each row in the TSV:
    keep the source body (including attributes) for grading.
 
 If after filtering no test methods remain, record an empty grading result and
-skip Steps 2–4. Continue to Step 4B so configuration-only changes and modified
+skip Steps 2–4. Retain the Step 4B result so configuration-only changes and modified
 lifecycle/helpers still receive the parallel-safety analysis.
 Keep the Step 0 evidence result even when grading is empty.
 
@@ -832,8 +838,8 @@ Rules:
 
 ### Step 4B — Run the parallel-safety specialist
 
-Run this analysis even when no changed test method was identified. Lifecycle
-methods, fixture helpers, assembly attributes, `.runsettings`,
+Run this analysis immediately after input validation, even when no changed test
+method was identified. Lifecycle methods, fixture helpers, assembly attributes, `.runsettings`,
 `testconfig.json`, and imported MSBuild properties can change parallel safety
 without producing a gradable method.
 

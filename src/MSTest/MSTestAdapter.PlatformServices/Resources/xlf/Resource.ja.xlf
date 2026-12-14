@@ -250,7 +250,7 @@ but received {4} argument(s), with types '{5}'.</source>
       </trans-unit>
       <trans-unit id="Execution_FixtureScopeHookFailed">
         <source>Fixture scope hook '{0}' threw an exception: {1}</source>
-        <target state="new">Fixture scope hook '{0}' threw an exception: {1}</target>
+        <target state="translated">フィクスチャ スコープ フック '{0}' が例外をスローしました: {1}</target>
         <note>{0} is the method name. {1} is the exception details.</note>
       </trans-unit>
       <trans-unit id="Execution_QuiescentPointFailed">
@@ -275,7 +275,7 @@ but received {4} argument(s), with types '{5}'.</source>
       </trans-unit>
       <trans-unit id="Execution_Test_Unresponsive">
         <source>Test '{0}' timed out after {1}ms and did not stop within the {2}ms grace period; it is unresponsive and may still be running (attempt '{3}'). Use the hang dump extension to capture evidence.</source>
-        <target state="new">Test '{0}' timed out after {1}ms and did not stop within the {2}ms grace period; it is unresponsive and may still be running (attempt '{3}'). Use the hang dump extension to capture evidence.</target>
+        <target state="translated">テスト '{0}' は {1} ミリ秒後にタイムアウトし、{2} ミリ秒の猶予期間内に停止しませんでした。応答がなく、まだ実行中の可能性があります (試行 '{3}')。ハング ダンプ拡張機能を使用して証拠を収集してください。</target>
         <note>{0} is the test name. {1} is the timeout in milliseconds. {2} is the grace period in milliseconds. {3} is the test attempt identifier.</note>
       </trans-unit>
       <trans-unit id="FailedToGetCustomAttribute">

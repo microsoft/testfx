@@ -234,9 +234,7 @@ internal partial class TestMethodInfo
             Exception realException = exception.GetRealException();
             UnitTestOutcome outcome = realException is TestFailedException testFailedException
                 ? testFailedException.Outcome
-                : realException is AssertInconclusiveException
-                    ? UnitTestOutcome.Inconclusive
-                    : UnitTestOutcome.Failed;
+                : realException.GetFixtureFailureOutcome();
             string cleanupClassName = method is not null && method == globalTestCleanupFailingMethod
                 ? method.DeclaringType!.FullName!
                 : TestClassName;

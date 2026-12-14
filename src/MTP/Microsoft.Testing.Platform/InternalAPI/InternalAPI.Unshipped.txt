@@ -398,3 +398,31 @@ const Microsoft.Testing.Platform.OutputDevice.ProgressReportingConfiguration.Def
 static Microsoft.Testing.Platform.OutputDevice.ProgressReportingConfiguration.GetSlowTestThreshold(Microsoft.Testing.Platform.Helpers.IEnvironment! environment, Microsoft.Testing.Platform.Configurations.IConfiguration? configuration) -> System.TimeSpan
 Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.Configuration.get -> Microsoft.Testing.Platform.Configurations.IConfiguration?
 Microsoft.Testing.Platform.OutputDevice.TerminalOutputDevice.Configuration.init -> void
+const Microsoft.Testing.Platform.IPC.HandshakeMessagePropertyNames.TestProgressSupported = 25 -> byte
+Microsoft.Testing.Platform.DotnetTestConnection.IsTestProgressSupported.get -> bool
+Microsoft.Testing.Platform.DotnetTestConnection.SendTestProgressAsync(Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot! snapshot) -> System.Threading.Tasks.Task!
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.<Clone>$() -> Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot!
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.CompletedUnits.get -> long?
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.CompletedUnits.init -> void
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.Deconstruct(out string? ExecutionId, out string? InstanceId, out string? SessionUid, out long? CompletedUnits, out long? TotalUnits, out bool? IsPlanSealed) -> void
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.Equals(Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot? other) -> bool
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.ExecutionId.get -> string?
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.ExecutionId.init -> void
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.InstanceId.get -> string?
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.InstanceId.init -> void
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.IsPlanSealed.get -> bool?
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.IsPlanSealed.init -> void
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.SessionUid.get -> string?
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.SessionUid.init -> void
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.TestProgressSnapshot(string? ExecutionId, string? InstanceId, string? SessionUid, long? CompletedUnits, long? TotalUnits, bool? IsPlanSealed) -> void
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.TotalUnits.get -> long?
+Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.TotalUnits.init -> void
+Microsoft.Testing.Platform.IPC.Serializers.TestProgressSnapshotSerializer
+Microsoft.Testing.Platform.IPC.Serializers.TestProgressSnapshotSerializer.TestProgressSnapshotSerializer() -> void
+override Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.Equals(object? obj) -> bool
+override Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.GetHashCode() -> int
+override Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.ToString() -> string!
+override Microsoft.Testing.Platform.IPC.Serializers.TestProgressSnapshotSerializer.Id.get -> int
+static Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.operator !=(Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot? left, Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot? right) -> bool
+static Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.operator ==(Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot? left, Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot? right) -> bool
