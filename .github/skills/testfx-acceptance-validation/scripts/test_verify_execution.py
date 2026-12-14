@@ -176,6 +176,25 @@ class VerifyExecutionTests(unittest.TestCase):
         self.times.set("start", self.started.isoformat().replace("+00:00", "Z"))
         self.assertEqual(1, self.verify()["passed"])
 
+    def test_dotnet_roundtrip_timestamps_are_accepted_by_the_execution_gate(self):
+        start = self.started.isoformat(timespec="microseconds").replace("+00:00", "7+00:00")
+        finish = (self.started + timedelta(seconds=1)).isoformat(
+            timespec="microseconds").replace("+00:00", "9+00:00")
+        self.times.attrib.update(start=start, finish=finish)
+        self.write_trx()
+        report = verify_execution(self.trx, self.expected, start, 0)
+        self.assertEqual(self.started.isoformat(), report["runStart"])
+        self.assertEqual(1, report["passed"])
+
+    def test_dotnet_roundtrip_timestamps_do_not_hide_stale_runs(self):
+        self.times.set(
+            "start",
+            (self.started - timedelta(seconds=1)).isoformat(
+                timespec="microseconds").replace("+00:00", "7+00:00"),
+        )
+        with self.assertRaisesRegex(ValueError, "stale or inconsistent"):
+            self.verify()
+
     def test_wrong_namespace_is_rejected(self):
         self.root.tag = "TestRun"
         with self.assertRaisesRegex(ValueError, "namespace"):

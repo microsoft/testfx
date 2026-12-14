@@ -27,13 +27,18 @@ including process startup:
 | 10,000 passed cases | 222 | 3,882 |
 | 10,000 failed cases | 305 | 3,983 |
 
-Retain the existing gate and all 16 regression scenarios rather than accepting
+Retain the existing gate and its regression scenarios rather than accepting
 that slowdown or weakening validation. This feasibility assessment does not
 establish complete feature/security parity, compare a warmed persistent host,
 or prove that every PowerShell implementation or other OS is slower.
 A future port must preserve the same input-validation and failure contracts,
 demonstrate feature/security parity, and avoid a performance regression on the
 supported invocation paths, including startup where applicable.
+
+The gate accepts .NET round-trip timestamps with seven fractional digits on
+Python 3.10 as well as newer Python versions. Extra fractional digits are
+truncated to Python's microsecond precision; UTC offsets remain required and
+stale or inconsistent run timestamps remain rejected.
 
 ## 1. Choose the smallest shipping contract
 

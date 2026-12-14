@@ -8,6 +8,7 @@ from collections import Counter
 from datetime import datetime
 import json
 from pathlib import Path
+import re
 import sys
 import xml.etree.ElementTree as ET
 
@@ -17,6 +18,8 @@ NS = {"t": TRX_NAMESPACE}
 
 
 def parse_timestamp(value):
+    # .NET emits seven fractional digits; Python 3.10 accepts at most six.
+    value = re.sub(r"(\.\d{6})\d+", r"\1", value)
     timestamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
     if timestamp.tzinfo is None:
         raise ValueError("Timestamps must include a UTC offset.")

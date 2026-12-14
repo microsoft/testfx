@@ -253,10 +253,36 @@ are suppressed with `EnforceCodeStyleInBuild=false` and
 acceptance/helper builds pass without those overrides, with zero warnings/errors.
 Forcing every referenced project to net12 was rejected after it requested an
 unavailable SDK-12 ILLink package; building the actual default CI graph succeeds
-and keeps the MTP references on their declared frameworks. The Linux CI commands
-are validated locally, but live execution remains to be checked on the pushed
-revision. Release-branch compatibility/backports are not established while the
+and keeps the MTP references on their declared frameworks. Release-branch
+compatibility/backports are not established while the
 paired SDK remains incompatible.
+
+**Live CI checkpoint (2026-12-14).** Azure build
+[1726858](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1726858)
+on `79603a854d4d01689a7e144696962068ed2083ec` executes all four Linux containment
+rows successfully, with zero failures/skips and the original method-level
+scheduling (four workers). Test run
+[48498976](https://dev.azure.com/dnceng-public/public/_TestManagement/Runs?runId=48498976&_a=runCharts)
+publishes those four passing results. The verification step then fails because
+Python 3.10 rejects .NET's seven-digit fractional timestamps, not because a
+containment assertion failed. The gate now truncates additional fractional
+digits to Python's microsecond precision, retaining required offsets and stale-run
+rejection. Two retained regressions fail against the original Python 3.10 parser;
+all 18 execution-gate tests pass with the correction on Python 3.10.20 and the
+current local Python. The real four-case local net12 TRX also passes that corrected
+Python 3.10 gate with planned/selected/executed/passed counts all four and exit 0.
+
+The same head's native Ubuntu full graph and package/runtime checks pass.
+Native Windows builds the full graph but its Windows job fixture times out
+waiting for the second startup output line. The fixture now starts its child
+directly without shell execution or an interactive console, rather than using
+PowerShell's `Start-Process`, and records the first line for future diagnostics;
+the 60-second startup bound is unchanged. Its focused local net10 test passes;
+the full Release net10 extension suite passes 4,752 tests with 27 conditional
+skips under the unchanged 32-worker, method-level scheduling.
+Fresh native Windows CI is still required to establish the full result.
+Both composed SDK legs execute 11 cases (nine passes, two artifact failures),
+so this checkpoint does not establish aligned-SDK compatibility.
 
 **Alignment decision (2026-11-02).** The owners of this experiment and
 [dotnet/sdk#56305](https://github.com/dotnet/sdk/pull/56305) compared TestFx `main`

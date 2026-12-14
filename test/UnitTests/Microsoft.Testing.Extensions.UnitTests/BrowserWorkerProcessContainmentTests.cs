@@ -27,7 +27,12 @@ public sealed class BrowserWorkerProcessContainmentTests
             finally {
                 $gate.Dispose()
             }
-            $child = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 300' -PassThru
+            $childStartInfo = [System.Diagnostics.ProcessStartInfo]::new()
+            $childStartInfo.FileName = (Get-Process -Id $PID).Path
+            $childStartInfo.Arguments = '-NoLogo -NoProfile -NonInteractive -Command "Start-Sleep -Seconds 300"'
+            $childStartInfo.UseShellExecute = $false
+            $childStartInfo.CreateNoWindow = $true
+            $child = [System.Diagnostics.Process]::Start($childStartInfo)
             [Console]::Out.WriteLine("$PID")
             [Console]::Out.WriteLine("$($child.Id)")
             [Console]::Out.Flush()
@@ -68,6 +73,7 @@ public sealed class BrowserWorkerProcessContainmentTests
             var startupTimeout = TimeSpan.FromSeconds(60);
             startupCancellation.CancelAfter(startupTimeout);
             string? workerId = await worker.StandardOutput.ReadLineAsync(startupCancellation.Token);
+            TestContext.WriteLine($"Containment startup worker report: {workerId ?? "<end of stream>"}");
             string? childId = await worker.StandardOutput.ReadLineAsync(startupCancellation.Token);
             Assert.IsNotNull(workerId, "The containment worker exited before reporting its process ID.");
             Assert.IsNotNull(childId, "The containment worker exited before reporting its child process ID.");
