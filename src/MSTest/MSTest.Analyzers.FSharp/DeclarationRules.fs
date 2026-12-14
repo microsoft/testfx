@@ -227,12 +227,12 @@ module internal DeclarationRules =
             | 2, [ parameter ] -> testContextType parameter.Type
             | 2, [] -> true
             | _ -> false
-        entity.IsClass
+        (entity.IsClass || entity.IsFSharpModule)
         && ordinary memberInfo
         && (allowGeneric || entity.GenericParameters.Count = 0)
-        && ((not requireClass && not (sealedType entity)) || Symbols.hasAttribute "TestClassAttribute" entity.Attributes)
+        && (entity.IsFSharpModule || (not requireClass && not (sealedType entity)) || Symbols.hasAttribute "TestClassAttribute" entity.Attributes)
         && (methodGenericParameters entity memberInfo).IsEmpty
-        && memberInfo.IsInstanceMemberInCompiledCode <> isStatic
+        && memberInfo.IsInstanceMemberInCompiledCode <> (isStatic || entity.IsFSharpModule)
         && hasDefaultImplementation entity memberInfo
         && memberInfo.Accessibility.IsPublic
         && visibleType discoverInternals entity
@@ -716,7 +716,9 @@ module internal DeclarationRules =
                                     && (number value |> Option.exists ((<>) 0))))
                         let discoverInternals = if id = "MSTEST0050" then Some false else context.DiscoverInternals
                         if not (validFixture discoverInternals entity memberInfo isStatic (allowGeneric || inheritance) requireClass mode)
-                           || (classFixture && ((entity.IsAbstractClass && not inheritance) || (sealedType entity && inheritance))) then
+                           || (classFixture && ((entity.IsAbstractClass && not entity.IsFSharpModule && not inheritance) || (sealedType entity && inheritance)))
+                           || (id = "MSTEST0050" && entity.IsFSharpModule
+                               && (entity.DeclaringEntity |> Option.exists (fun parent -> not parent.IsNamespace))) then
                             report id prefix location [| box memberInfo.DisplayName |])
                 if (exactAttribute "TestInitializeAttribute" attributes).IsSome && unitReturn memberInfo then
                     report "MSTEST0020" "PreferConstructorOverTestInitialize" location [||]
@@ -790,7 +792,7 @@ module internal DeclarationRules =
                             |> List.exists (fun name -> Symbols.hasAttribute name memberInfo.Attributes)))
                 if directClass && (entity.IsClass || entity.IsFSharpModule)
                    && (not (visibleType context.DiscoverInternals entity)
-                       || (staticType entity && hasInstanceFixtures)) then
+                       || (staticType entity && not entity.IsFSharpModule && hasInstanceFixtures)) then
                     report "MSTEST0002" "TestClassShouldBeValid" location [| box entity.DisplayName |]
                 elif directClass && entity.IsClass && not entity.IsAbstractClass && isOpenGeneric entity then
                     context.Report "MSTEST0002" "TestClassShouldBeValidTitle" "TestClassShouldBeValidMessageFormat_OpenGeneric" location [| box entity.DisplayName |]

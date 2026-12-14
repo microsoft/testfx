@@ -492,6 +492,8 @@ module internal ExpressionRules =
                 | _ ->
                     let comparable =
                         sameType left.Type right.Type
+                        && Symbols.typeName left.Type <> Some "System.Single"
+                        && Symbols.typeName left.Type <> Some "System.Double"
                         && (typesAndConstraints left.Type
                             |> Seq.exists (fun t ->
                                 Symbols.typeName t = Some "System.IComparable`1"

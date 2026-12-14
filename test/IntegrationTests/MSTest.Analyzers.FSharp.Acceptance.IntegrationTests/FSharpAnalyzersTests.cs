@@ -75,7 +75,7 @@ module ModuleTests =
     let ModuleTest() = ()
 """;
         JsonElement[] diagnostics = await AnalyzeAsync(source, expectedExitCode: FindingsExitCode);
-        string[] names = ["StaticTest", "PrivateTest", "IntegerTest", "AsyncTest", "GenericTaskTest", "GenericValueTaskTest", "UninferableTest", "AbstractTest", "ModuleTest"];
+        string[] names = ["StaticTest", "PrivateTest", "IntegerTest", "AsyncTest", "GenericTaskTest", "GenericValueTaskTest", "UninferableTest", "AbstractTest"];
         Assert.HasCount(names.Length, diagnostics);
         foreach (string name in names)
         {

@@ -89,8 +89,8 @@ module private Analysis =
             memberInfo.IsOverrideOrExplicitInterfaceImplementation
             && (memberInfo.ImplementedAbstractSignatures |> Seq.exists matchesSlot))
 
-    let private validMethod discoverInternals entity (methodInfo: FSharpMemberOrFunctionOrValue) =
-        methodInfo.IsInstanceMemberInCompiledCode
+    let private validMethod discoverInternals (entity: FSharpEntity) (methodInfo: FSharpMemberOrFunctionOrValue) =
+        methodInfo.IsInstanceMemberInCompiledCode <> entity.IsFSharpModule
         // F# dispatch slots also represent virtual methods with a default implementation.
         && (not methodInfo.IsDispatchSlot || hasDefaultImplementation entity methodInfo)
         && not methodInfo.IsProperty

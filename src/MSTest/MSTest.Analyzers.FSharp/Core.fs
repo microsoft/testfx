@@ -46,6 +46,7 @@ module internal Symbols =
     let isTest (m: FSharpMemberOrFunctionOrValue) = hasAttribute "TestMethodAttribute" m.Attributes
     let isTestClass (entity: FSharpEntity) =
         hasAttribute "TestClassAttribute" entity.Attributes
+        || (entity.IsFSharpModule && (entity.MembersFunctionsAndValues |> Seq.exists isTest))
     let positional (attribute: FSharpAttribute) = attribute.ConstructorArguments |> Seq.map snd |> Seq.toList
     let named name (attribute: FSharpAttribute) =
         attribute.NamedArguments |> Seq.tryPick (fun (_, key, _, value) -> if key = name then Some value else None)

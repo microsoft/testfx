@@ -19,7 +19,7 @@ module internal DependencyRules =
         loop entity
 
     let private runnable context (entity: FSharpEntity) =
-        Symbols.isTestClass entity && visible context entity && not entity.IsAbstractClass && not entity.IsFSharpModule
+        Symbols.isTestClass entity && visible context entity && (not entity.IsAbstractClass || entity.IsFSharpModule)
 
     let private hasBody (m: FSharpMemberOrFunctionOrValue) =
         not m.IsDispatchSlot
@@ -34,7 +34,9 @@ module internal DependencyRules =
                        = (Symbols.parameters m |> List.map (fun p -> p.Type.Format(FSharpDisplayContext.Empty))))))))
 
     let private methodRunnable context (m: FSharpMemberOrFunctionOrValue) =
-        Symbols.isTest m && m.IsInstanceMemberInCompiledCode && hasBody m
+        Symbols.isTest m
+        && (m.DeclaringEntity |> Option.exists (fun owner -> m.IsInstanceMemberInCompiledCode <> owner.IsFSharpModule))
+        && hasBody m
         && (m.Accessibility.IsPublic || (context.DiscoverInternals <> Some false && m.Accessibility.IsInternal))
 
     type private SignatureType =
