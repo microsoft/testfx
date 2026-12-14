@@ -87,6 +87,8 @@ In addition to the rules enforced by `.editorconfig`, you SHOULD:
   - SA1316: Tuple element names should use correct casing
   - SA1518: File is required to end with a single newline character
 
+Preserve trailing whitespace that is part of a string literal, including raw-string test fixtures; `pwsh -File .github/scripts/check-csharp-whitespace.ps1` checks tracked C# code without changing fixture data.
+
 You MUST minimize adding public API surface area but any newly added public API MUST be declared in the related `PublicAPI.Unshipped.txt` file.
 
 ## NuGet package metadata guidelines
