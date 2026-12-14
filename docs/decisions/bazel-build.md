@@ -2163,11 +2163,13 @@ An engineering input must be explicit rather than pretending that discovery
 produced a released SDK.
 
 On 2026-11-03, the exact SDK's Windows x64, Linux x64, and macOS arm64 archives
-on the `ci.dot.net` public feed returned HTTP 200.
+on the `ci.dot.net` public feed returned HTTP 200. The Windows x64 archive path
+was `/public/Sdk/12.0.100-alpha.1.26509.101/dotnet-sdk-12.0.100-alpha.1.26509.101-win-x64.zip`.
 Both [`sdk-productVersion.txt`](https://ci.dot.net/public/Sdk/12.0.100-alpha.1.26509.101/sdk-productVersion.txt)
-and `productVersion.txt` returned the exact engineering version. The same
-Windows archive on `builds.dotnet.microsoft.com`
-and the published `release-metadata/12.0/releases.json` returned HTTP 404.
+and [`productVersion.txt`](https://ci.dot.net/public/Sdk/12.0.100-alpha.1.26509.101/productVersion.txt)
+returned the exact engineering version. The same Windows archive on
+`builds.dotnet.microsoft.com` and the published
+`release-metadata/12.0/releases.json` returned HTTP 404.
 The conventional `.sha512`, `.sha512.txt`, `.sha256`, and version-level
 checksum names probed there also returned 404. These are availability
 observations, not archive verification or proof of installed contents.
@@ -2181,11 +2183,13 @@ The checksum search resolved the official daily alias once, only to discover
 the separate `public-checksums` container. The implementation will not consume
 that mutable alias. All six host archives have version-specific SHA-512 files
 (for example, the [Windows x64 manifest](https://ci.dot.net/public-checksums/Sdk/12.0.100-alpha.1.26509.101/dotnet-sdk-12.0.100-alpha.1.26509.101-win-x64.zip.sha512)).
-The feed serves individual files, not browsable version directories.
 The downloaded Windows x64, Linux x64, and macOS arm64 archives match those
 published hashes. `productCommit-win-x64.txt`, the SDK's `.version`, and
 the bundled runtime identify VMR commit
 `907535df2f7eb8e1845571867684244ad04b031b`.
+
+On 2026-12-14, the link checker received HTTP 404 for the version directory
+URLs in both feeds. The links here point to individual files instead.
 
 The verified Windows installation executes Roslyn
 `5.13.0-1.26509.101 (907535df2f7eb8e1845571867684244ad04b031b)`,
