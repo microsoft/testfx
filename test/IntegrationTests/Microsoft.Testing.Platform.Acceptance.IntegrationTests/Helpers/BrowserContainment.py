@@ -37,7 +37,8 @@ def process_table():
                 "command": (directory / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace"),
             }
         except (FileNotFoundError, ProcessLookupError, PermissionError):
-            pass
+            # A process may disappear or belong to another user during enumeration.
+            continue
     return table
 
 
@@ -169,7 +170,8 @@ def run(args):
                         else:
                             os.close(descriptor)
                     except ProcessLookupError:
-                        pass
+                        # A descendant can exit between the snapshot and pidfd acquisition.
+                        continue
                 if args.monitor_parent:
                     wait_for(parent_ready.is_set, 70, "The parent did not authorize the scenario.")
                 adopted_parent = None
@@ -209,6 +211,7 @@ def run(args):
                 try:
                     wait_for(lambda: not survivors(), 5, "Owned processes survived worker shutdown.")
                 except AssertionError:
+                    # Preserve survivor details before the assertions below fail the test.
                     pass
                 remaining = survivors()
                 result = {
@@ -247,13 +250,15 @@ def run(args):
                         else:
                             os.close(descriptor)
                     except ProcessLookupError:
-                        pass
+                        # Cleanup can discover a descendant that has already exited.
+                        continue
                 try:
                     for descriptor in reversed(descriptors):
                         try:
                             signal.pidfd_send_signal(descriptor, signal.SIGKILL)
                         except ProcessLookupError:
-                            pass
+                            # An exited process needs no signal; its pidfd still joins cleanup.
+                            continue
 
                     pending = set(descriptors)
                     poller = select.poll()
