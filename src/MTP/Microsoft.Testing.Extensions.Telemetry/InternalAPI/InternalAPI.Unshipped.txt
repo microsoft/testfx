@@ -9,3 +9,5 @@ Microsoft.Testing.Extensions.Telemetry.LocalFileTelemetryClient.TrackEvent(strin
 const Microsoft.Testing.Extensions.Telemetry.AppInsightTelemetryClient.MeasurementsInDimensionsPropertyName = "measurements in dimensions" -> string!
 const Microsoft.Testing.Extensions.Telemetry.AppInsightTelemetryClient.OtelSdkDisabledEnvVar = "OTEL_SDK_DISABLED" -> string!
 static readonly Microsoft.Testing.Extensions.Telemetry.AppInsightsProvider.LocalExportPathEnvVar -> string!
+Microsoft.Testing.Extensions.Telemetry.LocalFileTelemetryClient.LocalFileTelemetryClient(string! filePath, string? currentSessionId, string! osVersion, int maxAppendAttempts, System.TimeSpan appendRetryDelay, System.Action? onAppendContention) -> void
+static Microsoft.Testing.Extensions.Telemetry.AppInsightTelemetryClient.CreateEventProperties(System.Collections.Generic.Dictionary<string!, string!>! properties, System.Collections.Generic.Dictionary<string!, double>! metrics) -> System.Collections.Generic.Dictionary<string!, string!>!

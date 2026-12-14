@@ -17,15 +17,27 @@ internal sealed class LocalFileTelemetryClient : ITelemetryClient
     // Parallel test hosts inherit the same export path, so appends from several processes can
     // contend for the file. Bound the wait so a genuinely locked file surfaces as an error to the
     // provider's best-effort logging instead of hanging the telemetry loop.
-    private const int MaxAppendAttempts = 50;
-    private static readonly TimeSpan AppendRetryDelay = TimeSpan.FromMilliseconds(20);
+    private const int DefaultMaxAppendAttempts = 50;
+    private static readonly TimeSpan DefaultAppendRetryDelay = TimeSpan.FromMilliseconds(20);
 
+    private readonly int _maxAppendAttempts;
+    private readonly TimeSpan _appendRetryDelay;
+    private readonly Action? _onAppendContention;
     private readonly string _filePath;
     private readonly string? _sessionId;
     private readonly string _osVersion;
 
     public LocalFileTelemetryClient(string filePath, string? currentSessionId, string osVersion)
+        : this(filePath, currentSessionId, osVersion, DefaultMaxAppendAttempts, DefaultAppendRetryDelay, onAppendContention: null)
     {
+    }
+
+    // onAppendContention is invoked each time acquiring the append handle fails because another writer holds the file.
+    internal LocalFileTelemetryClient(string filePath, string? currentSessionId, string osVersion, int maxAppendAttempts, TimeSpan appendRetryDelay, Action? onAppendContention)
+    {
+        _maxAppendAttempts = maxAppendAttempts;
+        _appendRetryDelay = appendRetryDelay;
+        _onAppendContention = onAppendContention;
         // Resolve once so a later change of the process's current directory cannot redirect events.
         _filePath = Path.GetFullPath(filePath);
         _sessionId = currentSessionId;
@@ -102,9 +114,10 @@ internal sealed class LocalFileTelemetryClient : ITelemetryClient
                 // FileShare.Read) because on Unix .NET only takes an exclusive flock for FileShare.None.
                 stream = new FileStream(_filePath, FileMode.Append, FileAccess.Write, FileShare.None);
             }
-            catch (IOException) when (attempt < MaxAppendAttempts)
+            catch (IOException) when (attempt < _maxAppendAttempts)
             {
-                Thread.Sleep(AppendRetryDelay);
+                _onAppendContention?.Invoke();
+                Thread.Sleep(_appendRetryDelay);
                 continue;
             }
 

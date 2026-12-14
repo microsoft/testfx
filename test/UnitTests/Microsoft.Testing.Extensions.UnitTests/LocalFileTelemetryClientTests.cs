@@ -1,6 +1,9 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Globalization;
+using System.Text.Json;
+
 using Microsoft.Testing.Extensions.Telemetry;
 
 namespace Microsoft.Testing.Extensions.UnitTests;
@@ -25,12 +28,23 @@ public sealed class LocalFileTelemetryClientTests
             string[] lines = File.ReadAllLines(filePath);
             Assert.HasCount(1, lines);
 
-            string line = lines[0];
-            Assert.Contains("\"eventName\":\"dotnet/testingplatform/host/consoletesthostexit\"", line);
-            Assert.Contains("\"sessionId\":\"session-42\"", line);
-            Assert.Contains("\"osVersion\":\"Windows 11\"", line);
-            Assert.Contains("\"is ci\":\"true\"", line);
-            Assert.Contains("\"run start\":1234.5", line);
+            using JsonDocument document = JsonDocument.Parse(lines[0]);
+            JsonElement root = document.RootElement;
+            Assert.AreSequenceEqual(
+                new[] { "eventName", "sessionId", "osVersion", "properties", "metrics" },
+                root.EnumerateObject().Select(p => p.Name));
+            Assert.AreEqual("dotnet/testingplatform/host/consoletesthostexit", root.GetProperty("eventName").GetString());
+            Assert.AreEqual("session-42", root.GetProperty("sessionId").GetString());
+            Assert.AreEqual("Windows 11", root.GetProperty("osVersion").GetString());
+
+            JsonProperty property = root.GetProperty("properties").EnumerateObject().Single();
+            Assert.AreEqual("is ci", property.Name);
+            Assert.AreEqual("true", property.Value.GetString());
+
+            JsonProperty metric = root.GetProperty("metrics").EnumerateObject().Single();
+            Assert.AreEqual("run start", metric.Name);
+            Assert.AreEqual(JsonValueKind.Number, metric.Value.ValueKind);
+            Assert.AreEqual(1234.5, metric.Value.GetDouble());
         }
         finally
         {
@@ -71,12 +85,14 @@ public sealed class LocalFileTelemetryClientTests
                 new Dictionary<string, string> { ["quote\"backslash\\"] = "line\nbreak" },
                 []);
 
-            string content = File.ReadAllText(filePath);
-            Assert.Contains("quote\\\"backslash\\\\", content);
-            Assert.Contains("line\\nbreak", content);
-
             // The raw newline must be escaped so the record stays on a single line.
-            Assert.HasCount(1, File.ReadAllLines(filePath));
+            string[] lines = File.ReadAllLines(filePath);
+            Assert.HasCount(1, lines);
+
+            using JsonDocument document = JsonDocument.Parse(lines[0]);
+            JsonProperty property = document.RootElement.GetProperty("properties").EnumerateObject().Single();
+            Assert.AreEqual("quote\"backslash\\", property.Name);
+            Assert.AreEqual("line\nbreak", property.Value.GetString());
         }
         finally
         {
@@ -127,25 +143,81 @@ public sealed class LocalFileTelemetryClientTests
         string filePath = Path.Combine(Path.GetTempPath(), $"mtp-telemetry-{Guid.NewGuid():N}.jsonl");
         try
         {
-            var client = new LocalFileTelemetryClient(filePath, "s", "os");
-            Task trackTask;
-            using (new FileStream(filePath, FileMode.Append, FileAccess.Write, FileShare.Read))
+            var contended = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            // The retry budget is effectively unbounded so a slow-starting worker cannot exhaust it before
+            // the holder is released; the handle is only released after contention has been observed.
+            var client = new LocalFileTelemetryClient(
+                filePath,
+                "s",
+                "os",
+                maxAppendAttempts: int.MaxValue,
+                appendRetryDelay: TimeSpan.FromMilliseconds(10),
+                onAppendContention: () => contended.TrySetResult(true));
+
+            Task trackTask = Task.CompletedTask;
+            var holder = new FileStream(filePath, FileMode.Append, FileAccess.Write, FileShare.Read);
+            try
             {
                 trackTask = Task.Run(() => client.TrackEvent("evt", [], []), TestContext.CancellationToken);
-                await Task.Delay(100, TestContext.CancellationToken);
-                Assert.IsFalse(trackTask.IsCompleted);
+
+                Task completed = await Task.WhenAny(contended.Task, trackTask, Task.Delay(TimeSpan.FromMinutes(1), TestContext.CancellationToken));
+                Assert.AreSame(contended.Task, completed, "The append should have retried while another writer held the file.");
+            }
+            finally
+            {
+                holder.Dispose();
+                await Task.WhenAny(trackTask);
             }
 
             await trackTask;
 
             string[] lines = File.ReadAllLines(filePath);
             Assert.HasCount(1, lines);
-            Assert.Contains("\"eventName\":\"evt\"", lines[0]);
+            using JsonDocument document = JsonDocument.Parse(lines[0]);
+            Assert.AreEqual("evt", document.RootElement.GetProperty("eventName").GetString());
         }
         finally
         {
             File.Delete(filePath);
         }
+    }
+
+    [TestMethod]
+    public void AppInsightTelemetryClient_CreateEventProperties_FoldsMetricsAsInvariantStringsWithFormatMarker()
+    {
+        CultureInfo originalCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            // A comma-decimal culture proves the measurements are formatted with the invariant culture.
+            CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+            var properties = new Dictionary<string, string> { ["is ci"] = "true" };
+
+            Dictionary<string, string> result = AppInsightTelemetryClient.CreateEventProperties(
+                properties,
+                new Dictionary<string, double> { ["run start"] = 1234.5, ["count"] = 3 });
+
+            Assert.AreSequenceEqual(
+                new[] { "count=3", "is ci=true", "measurements in dimensions=true", "run start=1234.5" },
+                result.Select(kvp => $"{kvp.Key}={kvp.Value}").OrderBy(x => x, StringComparer.Ordinal));
+            Assert.HasCount(1, properties);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
+    }
+
+    [TestMethod]
+    public void AppInsightTelemetryClient_CreateEventProperties_WithoutMetrics_StillStampsFormatMarker()
+    {
+        Dictionary<string, string> result = AppInsightTelemetryClient.CreateEventProperties(
+            new Dictionary<string, string> { ["is ci"] = "false" },
+            []);
+
+        Assert.AreSequenceEqual(
+            new[] { "is ci=false", "measurements in dimensions=true" },
+            result.Select(kvp => $"{kvp.Key}={kvp.Value}").OrderBy(x => x, StringComparer.Ordinal));
     }
 
     [TestMethod]

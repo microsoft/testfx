@@ -61,16 +61,19 @@ internal sealed class AppInsightTelemetryClient : ITelemetryClient, IDisposable
     }
 
     public void TrackEvent(string eventName, Dictionary<string, string> properties, Dictionary<string, double> metrics)
+        => _telemetryClient.TrackEvent(eventName, CreateEventProperties(properties, metrics));
+
+    // Microsoft.ApplicationInsights 3.x (an OpenTelemetry shim) removed the metrics parameter
+    // from TrackEvent. Tracking metrics separately via TrackMetric() would emit uncorrelated
+    // metric instruments that are neither enriched with this client's context (session/OS) nor
+    // tied back to the event, and would additionally require every metric key to satisfy the
+    // OpenTelemetry instrument-name syntax (no spaces, must start with a letter).
+    //
+    // Instead we fold the numeric measurements into the event's properties as invariant-culture
+    // strings. This keeps a single correlated, context-enriched customEvent and imposes no naming
+    // restrictions on the keys. Consumers read these values back with todouble(customDimensions[...]).
+    internal static Dictionary<string, string> CreateEventProperties(Dictionary<string, string> properties, Dictionary<string, double> metrics)
     {
-        // Microsoft.ApplicationInsights 3.x (an OpenTelemetry shim) removed the metrics parameter
-        // from TrackEvent. Tracking metrics separately via TrackMetric() would emit uncorrelated
-        // metric instruments that are neither enriched with this client's context (session/OS) nor
-        // tied back to the event, and would additionally require every metric key to satisfy the
-        // OpenTelemetry instrument-name syntax (no spaces, must start with a letter).
-        //
-        // Instead we fold the numeric measurements into the event's properties as invariant-culture
-        // strings. This keeps a single correlated, context-enriched customEvent and imposes no naming
-        // restrictions on the keys. Consumers read these values back with todouble(customDimensions[...]).
         var combinedProperties = new Dictionary<string, string>(properties)
         {
             [MeasurementsInDimensionsPropertyName] = "true",
@@ -80,7 +83,7 @@ internal sealed class AppInsightTelemetryClient : ITelemetryClient, IDisposable
             combinedProperties[metric.Key] = metric.Value.ToString("R", CultureInfo.InvariantCulture);
         }
 
-        _telemetryClient.TrackEvent(eventName, combinedProperties);
+        return combinedProperties;
     }
 
     public void Flush()
