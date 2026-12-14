@@ -38,10 +38,14 @@ config({
         fileNameEntryPoints: [
             RelativePath.create(Environment.getStringValue("TESTFX_BUILDXL_PROJECT"))
         ],
-        msBuildRuntime: "DotNetCore",
+        msBuildRuntime: Environment.getStringValue("TESTFX_BUILDXL_RUNTIME") === "FullFramework" ? "FullFramework" : "DotNetCore",
         msBuildSearchLocations: [Environment.getDirectoryValue("TESTFX_BUILDXL_MSBUILD")],
         dotNetSearchLocations: [Environment.getDirectoryValue("DOTNET_ROOT")],
-        initialTargets: Environment.getStringValue("TESTFX_BUILDXL_PACK") === "true" ? ["Build", "Pack"] : ["Build"],
+        // Pack mode enters through the generated TestFx.BuildXL.Pack.proj, whose Build target packs after the graph.
+        initialTargets: ["Build"],
+        // The pack entry rebuilds the per-RID packaged-app controller and its references inline; those rewrite
+        // graph outputs with identical bytes. Different content still fails the build.
+        doubleWritePolicy: "allowSameContentDoubleWrites",
         environment: Map.empty<string, string>().addRange(
             ["PATH", Environment.getStringValue("PATH")],
             ["SystemRoot", Environment.getStringValue("SystemRoot")],
@@ -69,7 +73,7 @@ config({
             ["ArtifactsBinDir", Environment.getStringValue("TESTFX_BUILDXL_BIN")],
             ["ArtifactsObjDir", Environment.getStringValue("TESTFX_BUILDXL_OBJ")],
             ["CustomBeforeDirectoryBuildTargets", Environment.getStringValue("TESTFX_BUILDXL_ROOT") + "/eng/buildxl/msbuild.targets"],
-            ["SkipUapTargetFramework", "true"],
+            ["SkipUapTargetFramework", Environment.getStringValue("TESTFX_BUILDXL_SKIP_UAP")],
             // BuildXL omits CurrentSolutionConfigurationContents from project command lines.
             ["ShouldUnsetParentConfigurationAndPlatform", "false"],
             ["EnableProjectDataOnBuild", "false"],
@@ -81,6 +85,10 @@ config({
                 ["ArtifactsPackagesDir", Environment.getStringValue("TESTFX_BUILDXL_PACKAGES")],
                 // Outer builds of multi-targeting projects do not import CustomBeforeDirectoryBuildTargets.
                 ["CustomAfterMicrosoftCommonCrossTargetingTargets", Environment.getStringValue("TESTFX_BUILDXL_ROOT") + "/eng/buildxl/msbuild.targets"]),
+            ...addIf<[string, string]>(Environment.getStringValue("TESTFX_BUILDXL_FAST_ACCEPTANCE") === "true",
+                ["FastAcceptanceTest", "true"]),
+            ...addIf<[string, string]>(Environment.getStringValue("TESTFX_BUILDXL_CI") === "true",
+                ["ContinuousIntegrationBuild", "true"]),
             ...addIf<[string, string]>(Environment.getStringValue("TESTFX_BUILDXL_ADDITIONAL_TARGETS") !== "*",
                 ["CustomAfterMicrosoftCommonTargets", Environment.getStringValue("TESTFX_BUILDXL_ADDITIONAL_TARGETS")]),
             ...addIf<[string, string]>(Environment.getStringValue("TESTFX_BUILDXL_TFM") !== "*",

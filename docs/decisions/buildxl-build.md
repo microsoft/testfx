@@ -1,5 +1,515 @@
 # BuildXL build: research and decisions
 
+## 2026-12-14: opt-in Windows hosted pilot
+
+The Linux sandbox issue does not block Windows. Trial the new producer in the
+existing Windows Debug and Release matrix, not in another job. Select the pilot
+only on a manually queued `dev/*` branch run with `EnableWindowsBuildXLPilot`
+set to `true`. Keep automatic PR validation,
+main, release branches, the official pipeline, and non-Windows jobs unchanged
+until the hosted trial passes. Suppress the supplementary Windows BuildXL
+matrix for that run only; it would repeat the work and cannot prove that the
+existing Windows jobs can consume BuildXL outputs.
+
+The Windows job owns tool and runtime preparation, then BuildXL owns restore,
+build and pack for `TestFx.slnx` using desktop MSBuild (including classic UWP),
+the SDK and runtimes in `global.json`, and the checksum-pinned Windows BuildXL
+deployment. Its outputs are the configuration-matched `-ci` Shipping and
+NonShipping packages, test binaries and generated settings under the existing
+`artifacts` layout, and the auxiliary acceptance package feed. Keep the
+existing no-build test, acceptance payload, shard, and coverage steps. A failed
+bootstrap, restore, build, pack, or package verification fails the job rather
+than falling back to Arcade. Cancellation remains owned by the pipeline task;
+there is no new background producer, shared output directory across jobs, or
+cache snapshot reuse in this pilot.
+
+The existing Release experiment below establishes local producer feasibility
+with BuildXL `0.1.0-20261030.6` and the repo-pinned SDK, not hosted parity.
+Before cutover, require both Windows configurations on the hosted image, the
+existing Windows tests and Release acceptance shards, and their published
+results and coverage. In particular, verify the `MSTest.TestAdapter` classic
+UWP entries, the x64 and arm64 controller assets, and the three acceptance
+package feeds with the existing package verifier and packed consumers. A missing
+package or unsuccessful producer must not result in a successful consumer run.
+This pilot is non-shipping: Arcade signing is not performed by the BuildXL
+producer, and the dedicated Windows app-activation job stays on Arcade. The
+TestFx pipeline owner owns the pilot and removal of the temporary flag once the
+default cutover is qualified; no servicing or downstream rollout is proposed.
+
+The first isolated Windows run bootstrapped the pinned SDK and runtimes, then
+failed before the graph ran: the old `mseng/PipelineTools` package feed returned
+`TF1600012` (disabled). The
+[upstream public bootstrap](https://github.com/microsoft/BuildXL/blob/b1a8c9f5c98d8a8938ac942615bea5bd63506984/Shared/Scripts/BuildXLLkgVersionPublic.cmd)
+now uses `artifacts-public/PublicTools`. An anonymous download from that feed
+of `Microsoft.BuildXL.win-x64` `0.1.0-20261030.6` matched the existing SHA-256
+pin. The driver switches feeds without changing the engine version or hash.
+The updated driver also downloaded and extracted the pinned executable from
+an empty BuildXL tool cache (`-PrepareOnly -SkipRestore`, exit 0).
+
+On the same source revision and pack changes as the pilot, a separate local
+Windows Release build used that checksum-matched tool. The Arcade
+`InstallDotNetCore` bootstrap exited 0, and
+`.\eng\buildxl.ps1 -Configuration Release -MSBuildRuntime FullFramework -Pack -ConventionalLayout -FastAcceptanceTest -CI -OutputId windows-pr-pilot`
+exited 0 with SDK `12.0.100-alpha.1.26571.102` and desktop Visual Studio Insiders
+MSBuild. Restore took 132 seconds; the cold graph ran 210 pips in 695 seconds
+with no hits. `.\eng\verify-nupkgs.ps1 -configuration Release` exited 0:
+the build produced 32 Shipping and 1 NonShipping package, plus both auxiliary
+feed packages.
+
+The pipeline's staging script copied all six payload directories into a
+separate Windows checkout; all 33 package hashes matched across the transfer.
+After restoring with `FastAcceptanceTest=true`, `dotnet test --no-build` ran
+three selected `net12.0` x64 cases: the classic UWP builder hook and complete
+x64/arm64 controller payload in MSTest acceptance (2/2), and generated
+PackagedApp builder registration in MTP acceptance (1/1). Both hosts exited 0.
+The generated consumer's assets file matched the SHA-512 hashes of the staged
+`Microsoft.Testing.Platform.MSBuild` and
+`Microsoft.Testing.Extensions.PackagedApp` `3.0.0-ci` packages. Local commands,
+hashes, binlogs and TRX are in `artifacts/buildxl-pr-trial/windows-pilot-*`.
+This does not exercise hosted template expansion, full sharding, result
+publication, Debug execution, or packaged-app activation.
+
+Local pipeline contract evidence on `6a05f18b37ec03f3a7f220cf98520ead87b1e848`
+plus the working-tree changes: `python .github\scripts\test_buildxl_pipeline.py`
+passed all 60 tests. In isolated copies, removing the manual-trigger check and
+making BuildXL failures non-blocking each failed its corresponding new contract
+test (exit 1, one assertion failure); the same selections passed with the pilot
+intact (exit 0). The default Windows steps match the baseline exactly after
+excluding the pilot branch. These are local YAML and script checks, not Azure
+Pipelines template expansion or hosted job execution.
+
+## 2026-12-12: PR build and pack replacement results
+
+This section supersedes the open conclusions of the 2026-12-11 entry below.
+The goal is unchanged: replace the normal Windows and Linux PR build and pack
+(instead of adding more legs), keep every existing consumer, and treat any
+failure as a failure, with no silent Arcade fallback.
+
+### Design
+
+- **Build, then pack from the same graph.** `-Pack` generates
+  `TestFx.BuildXL.Pack.proj`, an aggregator entry project that references every
+  solution project. The graph builds each project as its own cached pip; one
+  final aggregator pip runs `Pack` with `NoBuild=true` over those outputs.
+  Separate per-project `Build;Pack` nodes dropped satellite assemblies, hit
+  MSB4057 errors on non-packable projects, and caused double writes. A separate
+  Pack-only invocation (2026-12-11) did not share ownership of the build outputs.
+- `eng\buildxl\pack.targets` (imported only in pack mode):
+  - disables the RAR state-file rewrite during the `NoBuild` pack;
+  - points the per-TFM inner builds at the graph's existing nodes;
+  - strips the controller-only global properties from reference queries.
+  - The `MSTest.Sdk` and `PackagedApp.MSBuild` projects honor `NoBuild` for
+    their pack-time payload builds.
+- `-ConventionalLayout` writes `artifacts\bin|obj|packages\<Configuration>`, so
+  `dotnet test --no-build`, `eng\verify-nupkgs.ps1`, and the acceptance tests
+  consume BuildXL output without any path changes.
+- `-FastAcceptanceTest` and `-CI` mirror the PR command line
+  (`/p:FastAcceptanceTest=true` and Arcade's `-ci`, which sets
+  `ContinuousIntegrationBuild=true`). Without `-CI`, packages get the `-dev`
+  suffix instead of `-ci`.
+- **Windows CI SymStore fix.** With `ContinuousIntegrationBuild=true` on Windows,
+  Arcade imports `SymStore.targets`, whose output path has no RID. Both per-RID
+  controller pack builds then wrote different PDBs to the same path (BuildXL
+  DX0500 double write). Only the `win-x64` build deploys that PDB now. Under
+  Arcade the last writer silently wins; PR builds do not publish symbols.
+- Classic UWP builds with `-MSBuildRuntime FullFramework` (desktop MSBuild).
+  The .NET Core MSBuild cannot build classic UWP.
+
+### Windows results (Release, `FullFramework`)
+
+Command, in a clean separate clone:
+`.\eng\buildxl.ps1 -MSBuildRuntime FullFramework -Configuration Release -Pack -ConventionalLayout -FastAcceptanceTest -CI`.
+
+| Check | Result |
+| --- | --- |
+| Cold build and pack (no change journal on that volume) | Exit 0, 210/210 pips, 9:07–11:41 wall time. |
+| Package parity with Arcade `-pack -c Release` | Same 33 packages (32 Shipping and 1 NonShipping) and identical entry lists, including both controller RIDs and the UWP resources. |
+| `eng\verify-nupkgs.ps1 -configuration Release` | Exit 0. An earlier exit 1 was the partial output of the DX0500 run. |
+| Cache | Unchanged rerun: 210/210 hits. Changed input: 68% hits. Editing `pack.targets` correctly invalidates every pip. |
+| Non-acceptance `--no-build` tests | 0 failures. PlatformServices net48/net462 crash at exit with 0xC0000005; Arcade-built output does the same. |
+| Acceptance shards on BuildXL packages | MSTest.Acceptance 16/16 and MTP.Acceptance 10/10 passed. |
+
+### Linux results (`NonWindowsTests.slnf`, Release)
+
+Trials ran on a native WSL2 Debian 13 filesystem with the pinned
+`Microsoft.BuildXL.linux-x64 0.1.0-20261030.6` package, the Detours sandbox, and
+`UseSharedCompilation=false`. Debian 13 is not a supported BuildXL OS; it only
+triggers warning DX15010.
+
+- **Strict mode is blocked by a BuildXL bug.** 108 pips succeeded and 14 failed,
+  all with MSB4018 from `CreateAppHost`.
+  - .NET `HostWriter` always creates an anonymous memory-mapped file (memfd)
+    and has no opt-out. BuildXL's native Detours interposer checks `ftruncate`
+    against the fd path `/memfd:... (deleted)` and denies it as an undeclared
+    write, which surfaces as EPERM.
+  - BuildXL's managed sandbox layers already ignore `/memfd:` paths. Its own
+    test of this case only runs with unexpected accesses not treated as errors.
+  - This reproduces on the small `MSTest.GlobalConfigsGenerator` project.
+- **Rejected workarounds:**
+  - Disabling the ptrace sandbox has no effect.
+  - An untracked scope cannot cover the memfd path, whose parent is `/`.
+  - `UseAppHost=false` breaks graph construction (DX11415) when passed as a
+    global property. The packaged-app controller ships its own apphost, so
+    disabling it would drop payload anyway.
+  - The eBPF sandbox cannot load on WSL kernels (`do_readlink_entry: -ENOENT`),
+    so it remains untested on a real Ubuntu agent.
+- **Non-blocking mode works.** `/unsafe_UnexpectedFileAccessesAreErrors-` gives:
+  - Exit 0, 153 pips, 33 packages in 603 s cold. Arcade's cold
+    `cibuild.sh --pack` baseline took 363 s on the same machine.
+  - **Zero** unexpected-file-access warnings across the whole graph;
+    `BuildXL.wrn` contains only DX0902 and DX15010.
+- **Package parity.**
+  - Against the Arcade Linux baseline: the same 33 packages, 0 entry-list
+    differences, and nuspecs that differ only in version and repository commit.
+  - With both producers at the same checkout path and commit, 2,243 of 2,254
+    package files are byte-identical. One DLL differs only in deterministic IDs.
+  - The other 10 DLLs embed an older commit SHA in their SourceLink data, and
+    that cascades into MVIDs. BuildXL's MSBuild resolver deliberately untracks
+    `.git`, so after a commit-only change a cache hit can replay the previous
+    commit's SourceLink and informational-version data. That is acceptable for
+    unpublished PR validation, but disqualifying for shipping builds.
+- **Consumers.**
+  - `dotnet test --solution NonWindowsTests.slnf --no-build -c Release`
+    including acceptance: 30,882 total, 30,250 passed, 631 skipped, **1 failed**.
+  - The one failure,
+    `PackagedNet6Consumer_WhenSiblingApphostCannotExecute_RetriesThroughDotnet`,
+    comes from the environment: the trial ran as root. The test sets mode
+    `u=rw,g=x` and expects EACCES, but root may execute a file with any execute
+    bit. A mode-0610 script runs as root (exit 0) and fails as `nobody` (exit 126).
+  - An earlier run, before packages existed, failed only acceptance tests
+    ("expecting to find a single NuGet package"); every non-acceptance test passed.
+- A run that reused a local cache damaged by WSL restarts failed with DX2703
+  ("could not locate the CasHash entry"). That is a cache-store integrity issue
+  outside the sandbox: a corrupted cache must fail the build, as it did, rather
+  than produce outputs.
+
+### Test-value evidence
+
+Every fault below is caught by an executed red/green check:
+
+| Fault | Red (without the change) | Green |
+| --- | --- | --- |
+| Per-project `Build;Pack` nodes | Satellite assemblies missing from packages; MSB4057; DX0500 | Aggregator pack: 33 packages with Arcade-identical entry lists |
+| No CI parity switch | Package versions with `-dev` instead of `-ci` | `-CI`: `MSTest.TestFramework.5.0.0-ci.nupkg` |
+| Controller SymStore with `-CI` | DX0500 on `SymStore\...\mstest-appmodel-controller.pdb`, exit 1 | 210/210 pips, one x64 PDB per TFM, `verify-nupkgs` exit 0 |
+| Linux Detours memfd | 14 `CreateAppHost` EPERM failures, exit 1 | No green in strict mode yet; non-blocking mode reports zero violations |
+| Pack-targets contract | `test_pack_targets_load_only_in_pack_mode_and_address_graph_nodes` fails on the second controller group until the SymStore guard is asserted | `python .github\scripts\test_buildxl_pipeline.py`: 58 tests pass |
+
+### Decision and cutover plan
+
+- **Windows is ready for a CI trial** of the PR job. In
+  `eng\pipelines\steps\build-test-windows.yml`, replace `CIBuild.cmd ... -pack`
+  with:
+  1. Arcade toolset and runtime restore only, so the `global.json` runtimes the
+     tests need are installed;
+  2. `eng\buildxl.ps1 -MSBuildRuntime FullFramework -Configuration
+     $(_BuildConfig) -Pack -ConventionalLayout -FastAcceptanceTest -CI`;
+  3. an explicit `eng\verify-nupkgs.ps1`, because Arcade's
+     `_VerifyNuGetPackages` no longer runs;
+  4. the unchanged test and acceptance steps.
+
+  Then remove the separate BuildXL legs.
+  - The PR job loses Arcade's signing validation; the official build keeps it.
+  - The cache must use the GitHub remote identity.
+- **Linux is not ready.** The driver needs a Linux path (`linux-trial.ps1`
+  shows what it must do). Strict sandboxing needs either:
+  - the eBPF sandbox validated on the real `build.ubuntu.2204.amd64.open` agent
+    (bpffs, libelf1, libnuma1, and the required capabilities); or
+  - a fixed BuildXL release (memfd paths ignored by the native interposer).
+
+  The fallback option is non-blocking mode plus a gate that fails the job when
+  `BuildXL.wrn` contains any unexpected-access warning. That keeps the observed
+  zero-violation property enforced, but it relaxes the sandbox's guarantee from
+  "blocked" to "detected", which is a team decision rather than an
+  implementation detail.
+- PR YAML is unchanged until a CI run proves the hosted agents. The official
+  build stays on Arcade.
+
+## 2026-12-11: qualify BuildXL as the PR build and pack producer
+
+### Problem and contract
+
+The requested end state replaces normal **Windows and Linux PR build/pack
+steps**, rather than keeping extra BuildXL legs. The official shipping build
+and release branches are not part of this rollout. Existing PR tests, package
+checks, application-model coverage, and acceptance sharding must not disappear.
+The existing pipeline stays authoritative until the replacement passes the
+same consumers. This session owns the experiment and any resulting integration.
+
+The producer is the checksum-pinned BuildXL deployment, the repository-pinned
+.NET SDK, and (for classic UWP) an explicitly selected Visual Studio desktop
+MSBuild. Consumers are the existing no-build unit/integration commands, generated
+acceptance assets restoring the current MSTest/MTP packages, package-shape
+verification, and Windows acceptance payload shards. Restore and graph execution
+must agree on toolset, configuration, target frameworks, and global properties.
+Build, restore, graph, pack, and verification failures remain failures; there is
+no silent Arcade fallback. The invoking task owns cancellation and child teardown.
+Test execution remains uncached. Build-only, build/pack, and different toolsets
+must not share unqualified output or cache identities.
+
+| Requirement / risk | Trial and acceptance criterion | Surface / gap |
+| --- | --- | --- |
+| Classic UWP survives Windows replacement | Desktop resolver builds `MSTest.Uwp` and adapter, followed by full-solution `Build;Pack`; package shapes and `WindowsApplicationModelPackageTests` require the classic assets. | Nonvisual package contract; real activation remains separately required. |
+| Linux does native scheduled work | Run the pinned Linux engine on a native Linux filesystem, first a small project and then `NonWindowsTests.slnf` build/pack. Verify real no-build consumers. | Local WSL is not proof of hosted Ubuntu compatibility. |
+| Existing consumers find the new outputs | Preserve or explicitly configure bin/obj/package locations, coverage settings, auxiliary acceptance feeds, and shard payloads. | No stale Arcade output may satisfy a BuildXL trial. |
+| Cache is correct, not merely fast | Cold, unchanged, changed-input, missing-output, and deliberate-failure trials with distinct output IDs; preserve engine statistics and binlogs. | Compare equal workloads before reporting speedups. |
+| Complete package payload | Compare normalized archive entry sets and relevant contents, including both controller RIDs and UWP resources; run the existing package verifier. | Package counts alone are insufficient. |
+| No loss of CI validation | Replace existing PR build steps only after consumer parity; retain main/nightly/shipping authority and fail-closed errors. | Hosted execution is not established by YAML tests. |
+
+### Research and experiments
+
+- Source baseline: `6a05f18b37ec03f3a7f220cf98520ead87b1e848`.
+- The existing driver selects `DotNetCore` and skips classic UWP. Upstream
+  supports `FullFramework`, and the exact pinned Windows package contains
+  `tools/MsBuildGraphBuilder/net472/ProjectGraphBuilder.exe`. This establishes
+  an available route, not a successful UWP build.
+- Debian 13 under WSL2 is available, with PowerShell 7.5.4 and kernel BTF.
+  The pinned `Microsoft.BuildXL.linux-x64` package exists on the same public
+  feed. Trials must not change host kernel settings or shared installations.
+- Baseline `python .github\scripts\test_buildxl_pipeline.py`: exit 1, 54
+  tests, six failed subcases in the existing controller-pack override parity
+  test and one SDK-dependent skip. The production package now includes
+  win-arm64 as well as win-x64, but BuildXL's override still packs only x64.
+  This is directly in scope for build/pack replacement.
+- Initial Windows Arcade Release build/pack
+  (`.\build.cmd -pack -c Release -bl /p:UpdateXlfOnBuild=false`) overlapped
+  the isolated-output BuildXL experiment in the same checkout. It exited 1
+  with missing `artifacts\obj\...\ref`/`refint` directories. BuildXL's
+  shared-opaque scrubbing can touch default obj directories despite an
+  `OutputId`; concurrent producers in one checkout are not an isolation
+  boundary. This attempt is invalid baseline evidence. Subsequent Arcade
+  baseline work uses a separate task-owned clone.
+- The first desktop-UWP attempt exited 1 before scheduling: DScript requires
+  the literal `DotNetCore | FullFramework` union, not an arbitrary environment
+  string (DX9234). A literal-valued ternary fixed configuration evaluation.
+- The next desktop-UWP graph scheduled 13 process pips: 11 succeeded, one
+  failed, one skipped. Classic UWP reached the Windows resource targets but
+  failed MSB4252 on `GetPackagingOutputs` for its `TestFramework` reference.
+  The existing WinUI graph-target declaration must cover classic UWP too;
+  neither disabling isolation nor dropping that framework is acceptable.
+- Linux SDK/workload bootstrap completed, but its first restore/build command
+  passed `--projects` a relative path, which Arcade resolved under its toolset
+  project (MSB3202). Subsequent probes use an absolute entry-point path. The
+  Linux engine starts after granting execute permission to task-owned extracted
+  binaries; NuGet ZIP attributes alone did not mark `bxl` executable.
+- The negotiated-framework fix subsequently built classic and modern UWP with
+  desktop x64 MSBuild: `-MSBuildRuntime FullFramework -Project
+  src\MSTest\MSTest.Uwp\MSTest.Uwp.csproj -Configuration Release -OutputId uwp
+  -Jobs 8 -NoJournal -SkipRestore`, exit 0, 13 process pips and two cache hits.
+  Both assemblies were verified in the redirected output. This proves native
+  graph compilation, not app activation.
+- The separate baseline clone at the baseline commit completed
+  `.\build.cmd -pack -c Release -bl /p:UpdateXlfOnBuild=false`, exit 0:
+  32 Shipping packages, one NonShipping package, and the existing package
+  verifier passed. This is a local Release baseline, not PR signing parity.
+- The x64 desktop toolset cannot parse the full `.slnx` through the pinned
+  graph builder: its directory lacks `Microsoft.VisualStudio.SolutionPersistence`.
+  The primary VS `Bin` toolset resolves that dependency, but its executable is
+  **32-bit**. With that toolset the full native `Build;Pack` graph ran 233
+  processes: 151 succeeded, six failed, 76 skipped, exit 1. Four failures
+  collect compatibility facades before they build; two are arm64 controller
+  transitive-reference queries inheriting its private RID selector.
+- A subsequent Windows experiment made the framework **outer pack**
+  node depend on its companion projects and collect their payloads. Inner
+  framework compilation cannot depend on the facade/UI projects, which
+  themselves depend on the inner framework. Moving collection to the outer
+  node was intended to preserve the dependency DAG; merely adding inner
+  references would cycle. It did **not** solve ordering: the outer pack still
+  collected before the facade existed. The run exited 1, with 155 processes
+  succeeding, three failing, and 75 skipped. The failed collection override
+  was removed, not left as a purported fix. Its source is retained locally as
+  `pack-companions-failed.targets`. A distinct pack-stage graph/target
+  protocol needs investigation; collecting companions in framework inner
+  builds cannot introduce a cyclic dependency.
+- Removing the private controller RID from late-added transitive-reference
+  queries fixed the first controller failure. Compilation then reached
+  `Microsoft.Testing.Extensions.CodeCoverage`'s
+  `MsCoverageExtensionReferencedPathMaps`, whose nested MSBuild query
+  transforms `AnnotatedProjects` to bare paths and forwards the private RID.
+  It does not honor reference removal metadata or
+  `_GlobalPropertiesToRemoveFromProjectReferences`. That package boundary
+  remains an MSB4252 blocker; suppressing coverage mapping is not parity.
+- The complete Windows **Build-only** graph passed with the primary desktop
+  toolset: `.\eng\buildxl.ps1 -MSBuildRuntime FullFramework -Configuration
+  Release -OutputId wbuild -Jobs 8 -NoJournal`, exit 0, all 230 process pips
+  succeeded with zero cache hits. Repeating that command with `-SkipRestore`
+  passed with **230/230 process cache hits** and zero executed processes.
+  The reported elapsed times were 4:32 and 0:28. These are not controlled
+  comparisons with Arcade and do not establish a speedup or changed-input
+  invalidation correctness. Logs are `windows-complete-build.log` and
+  `windows-complete-warm.log`; their statistics/toolchain records were
+  preserved under `complete-build` and `warm-build` before subsequent runs.
+- The existing no-build consumer
+  `.\eng\buildxl\run-unit-tests.ps1 -Configuration Release -OutputId wbuild
+  -TestJobs 4 -TestTimeoutSeconds 600` passed, exit 0. Its 13 outer TRX files
+  independently total **Passed: 19357, Failed: 0, Skipped: 45**
+  (19402 selected, 19357 executed). Every retained TRX SHA-256 matches
+  `artifacts\buildxl-runs\wbuild\logs\unit-tests\unit-test-timings.json`.
+  The nested `eqt-child-...\child.trx` is an intentional child test artifact,
+  not a fourteenth suite. The assemblies target net10.0, but this runner's
+  SDK runtime policy uses runtime `12.0.0-alpha.1.26571.102` with
+  `LatestMajor` roll-forward; it does not prove the full PR TFM/runtime matrix.
+  The combined 13-suite results were opened in the local results canvas.
+- Native Debian execution passed restore but lacked `libnuma`. A task-local
+  library lets the engine start, not its sanitized-environment eBPF daemon:
+  three initialization timeouts, then exit 255 with DX14311/DX0059.
+- A disposable Ubuntu 26.04.1 container, a distribution supported by the
+  pinned engine, was run on its native writable layer, not a Windows source
+  bind mount. `libnuma1`, `libelf1t64`, `binutils`, `libcap2-bin`, and `sudo`
+  were installed only inside the owned container. BPF/PERFMON/SYS_RESOURCE
+  capabilities were insufficient: the daemon executable's file capabilities
+  require DAC_OVERRIDE/SYS_ADMIN/SYS_NICE. Adding SYS_ADMIN/SYS_NICE allowed
+  launch; mounting bpffs **inside the private container namespace** allowed
+  loading to proceed. The final eBPF attempt still exited 255:
+  `libbpf: prog 'do_readlink_entry': BPF program load failed: -ENOENT`,
+  followed by DX14311/DX0059. The host kernel is
+  `6.18.58.1-microsoft-standard-WSL2`. This is a BuildXL eBPF/kernel-boundary
+  failure, not a command-sandbox restriction or proof that native Ubuntu CI
+  cannot work. No shared kernel, sysctl, WSL setting, or service was changed.
+- The exact engine's verbose help also advertises its alternate Linux
+  Detours backend and static-binary ptrace fallback. A separate trial keeps
+  `/sandboxKind:Default` enforcement, selects `/enableLinuxEBPFSandbox-`
+  and `/enableLinuxPTraceSandbox+`, and does **not** disable sandboxing.
+  It reaches native project execution and rejects an undeclared NuGet mutex
+  write. Redirecting `NUGET_SCRATCH` into owned outputs and excluding only
+  its `lock` subdirectory gets past that failure. Tracked shared compilation
+  then fails augmented-access reporting and leaves a compiler-server child;
+  disabling shared compilation explicitly in both the resolver and MSBuild
+  properties passes the small graph: six executed processes, exit 0.
+  These are scratch-driver experiments, not delivered Linux support.
+- Repeating the small Linux trial after applying the recorded implementation
+  patch passed with six executed processes; its immediate `-SkipRestore` run
+  passed with **6/6 cache hits**. The Linux clone subsequently needed its empty
+  `.git/refs` directory restored to be recognized by Git. Moving its metadata
+  with `git init --separate-git-dir` outside the shared output root and mounting
+  that directory read-only preserved the source revision for further trials.
+  Preservation of an ordinary checkout's Git directories is an additional
+  rollout gate, not something to hide by disabling Git metadata.
+- The patched Linux `NonWindowsTests.slnf` graph restored successfully and
+  scheduled 164 processes: **108 succeeded, 14 failed, 42 skipped**, exit 1.
+  Executable projects failed `CreateAppHost` with `UnauthorizedAccessException`
+  / `Operation not permitted` in
+  `MemoryMappedFile.CreateSharedBackingObjectUsingMemoryMemfdCreate`.
+  This includes the global-config generator, controller apphosts, and test
+  hosts. The same pinned SDK, source, restored packages, and redirected outputs
+  built `MSTest.GlobalConfigsGenerator` **outside BuildXL** in that same
+  container, exit 0, and produced its executable under `Release/net12.0`.
+  Thus this is a remaining Detours/.NET 12 compatibility boundary, not a
+  general inability of that container to create apphosts. Disabling apphosts
+  would remove required package/test assets and is not an acceptable workaround.
+- The aggregate Windows Pack-only trial scheduled one sandboxed MSBuild pip
+  in documented legacy isolation mode, using the previously built native
+  outputs and ordinary product pack targets. It exited 1 when the analyzer
+  global-config generator could not find
+  `wbuild\bin\MSTest.Analyzers.Package\Release\netstandard2.0\MSTest.Analyzers.dll`.
+  Expected MSTest output directories were absent afterwards. This separate
+  invocation has no declared graph dependencies on the prior Build outputs;
+  a sequential shell barrier alone does not establish output preservation or
+  ownership. It is not a working alternative, and any partial conventional
+  package outputs from this attempt are **not** a qualified feed. Its scripts
+  remain task-local; the production driver is unchanged by the experiment.
+- Rerunning the original Windows Build-only command after that failed pack
+  experiment restored the complete native outputs: exit 0, 230 successful
+  pips, 56 cache hits and 174 executions. The 13 no-build consumer suites were
+  then rerun successfully. This confirms usable final build outputs, not
+  cross-phase cache isolation; the much lower hit count is another reason not
+  to adopt the aggregate prototype without ownership/invalidation analysis.
+
+### Test-value evidence
+
+The implementation is uncommitted on baseline
+`6a05f18b37ec03f3a7f220cf98520ead87b1e848`. The five implementation/test files
+are captured in `artifacts\buildxl-pr-trial\implementation.patch`, SHA-256
+`CF5CAD24E95DCA73D659392B3293AB4379EBAB643D60508540603A314F253E12`.
+Documentation changes are outside that executable patch identity.
+
+`python .github\scripts\test_buildxl_pipeline.py` passed all 57 tests, with
+no skips. `python artifacts\buildxl-pr-trial\counterfactual.py` exited 0
+only after checking the following **executed targeted counterfactuals**.
+The same tests/assertions are retained in isolated temporary comparisons;
+neither the source checkout nor shared SDK/cache contents are mutated.
+
+| Contract / test | Without the behavior | Correct implementation | Boundary / gap |
+| --- | --- | --- | --- |
+| `test_desktop_runtime_retains_classic_uwp_in_restore_and_graph` | Forcing UAP suppression fails both FullFramework build/pack subcases; default SDK subcases pass. | Passed. | Checks actual driver settings and resolver contract; real UWP compilation also passed. |
+| `test_classic_uwp_packaging_queries_the_negotiated_reference_framework` | Removing the helper executes both queries; classic UWP fails with `uap10.0.16299` instead of `netstandard2.0`. | Both queries passed, preserving Release/AnyCPU. | Real MSBuild task execution, not a string-only fixture. |
+| `test_controller_rid_does_not_leak_into_late_project_reference_queries` | Removing the late-reference property strip fails with `selector=win-arm64`; the direct reference remains correct. | Both reference queries passed. | Does not fix CodeCoverage's separate metadata-dropping query. |
+| Two-RID package override | Existing product/override metadata parity assertions pass. | Complete native package unverified. | A passing XML contract test is not a successful Pack graph or package-consumer result. |
+
+These are three executed test methods and four intended failing subcases,
+with zero setup errors or skips. Counterfactual harness exit 0 means the faults
+were detected, not that the mutated tests passed. Logs and scripts are retained
+in the task-owned trial directory; they have not been published.
+After the isolated comparisons, the same three methods were rerun together
+with `python .github\scripts\test_buildxl_pipeline.py
+BuildXLPipelineTests.test_desktop_runtime_retains_classic_uwp_in_restore_and_graph
+BuildXLPipelineTests.test_classic_uwp_packaging_queries_the_negotiated_reference_framework
+BuildXLPipelineTests.test_controller_rid_does_not_leak_into_late_project_reference_queries -v`:
+exit 0, three passed, zero skips. This completes the focused green/red/green
+sequence; `green-after-counterfactuals.log` retains the final green.
+
+Parallel-safety scope is Python `unittest` with per-test temporary projects
+and bounded child processes. No MSTest assembly scheduling or process-global
+test environment is changed. SDK files are borrowed read-only; comparison
+junctions and temporary directories are removed by their owning harness.
+
+### Alternatives and decision
+
+Keep the current authoritative jobs while qualifying native BuildXL scheduling.
+Wrapping an entire Arcade invocation in one cached process would not establish
+project-level scheduling or reliable dependency tracking. First try desktop
+MSBuild for the Windows graph and SDK MSBuild for Linux. A split Windows graph
+is a fallback design to investigate only if the desktop full graph cannot build
+modern projects; the successful complete Build-only run did not require a split
+compilation graph. The aggregate pack trial kept that native Build and
+ran a subsequent aggregate solution Pack-only pip under BuildXL's documented
+legacy MSBuild isolation mode, scoped to that aggregate node. This lets Pack
+perform ordinary nested metadata/controller queries without pretending they
+are independent project-level Pack nodes. It is not a wrapper around the whole
+Arcade build. The tradeoffs are coarse pack caching, a sequential phase barrier,
+and possible output-ownership/cache interactions. It must prove tracked inputs
+and outputs, both controller RIDs, solution package verification, consumer
+provenance, warm reuse, and failure propagation before adoption. It is not
+implemented in the production driver or equivalent to a qualified `Build;Pack`
+resolver graph. No production pipeline cutover is justified by tool availability
+or compilation success alone.
+
+### Validation and open questions
+
+Trial logs are task-owned under `artifacts\buildxl-pr-trial`; outputs remain
+redirected and are not safe for concurrent Arcade work in the same checkout.
+Complete Windows compilation, one warm-cache run, the existing 13-suite smoke
+consumer, and the focused counterfactuals have passed. Full native Pack,
+normalized package contents and package verification, package-consuming
+acceptance tests, full PR test/runtime matrix, signing flags, conventional
+payload layout and acceptance shards, application activation, and supported-host
+Linux build/pack and cache-correctness qualification remain outstanding.
+The experimental driver is still Windows-only. Current normal producer jobs
+and supplementary BuildXL jobs remain unchanged. No PR or remote publication
+is requested.
+
+The Linux scratch command is
+`pwsh -File /trial/linux-trial.ps1 -RepositoryRoot /trial/repo -DetoursSandbox`,
+followed by `-SkipRestore` for the small warm run, and
+`-Project NonWindowsTests.slnf -OutputId linuxfull` for the full graph.
+`linux-detours-evidence` contains the small cold/warm logs and statistics;
+`linux-detours-full-failure` contains the full graph diagnostics.
+`container-direct-apphost.sh` and `linux-direct-apphost.log` retain the
+ordinary-MSBuild comparison. `windows-pack-pip.ps1` and
+`windows-pack-aggregate.log` retain the failed aggregate pack experiment.
+These scratch scripts are local reproduction evidence, not shipped entry points.
+The final Linux scratch driver has SHA-256
+`AB7F74CB5130E5858C292ECAB41BA74B13A852CFCCBF6AAC404467ED2A2932AA`;
+it differs from the Windows-only driver and is outside the implementation patch.
+
+Both owned Docker containers and the owned local snapshot image were removed
+after copying their logs and the direct-apphost comparison binlog. The borrowed
+SDK image was untouched. The owned 2.56 GB transfer tar was deleted. Local trial
+evidence, the conventional Windows baseline clone/packages, the native WSL clone,
+and its task-local PowerShell/native-dependency bootstrap remain for diagnosis.
+The baseline clone is `Q:\bxl-pr-base-3aee6476`; the WSL clone location is retained
+in `artifacts\buildxl-pr-trial\linux-root.txt`. No shared package cache was cleared.
+
 ## 2026-12-10: restore compatible snapshots across SDK changes
 
 ### Problem and contract

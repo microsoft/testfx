@@ -110,7 +110,7 @@ class BuildXLPipelineTests(unittest.TestCase):
         build_stage = next(
             stage for stage in self.pipeline["stages"] if stage.get("stage") == "build"
         )
-        gate = "${{ if eq(parameters.EnableBuildXL, true) }}"
+        gate = "${{ if and(eq(parameters.EnableBuildXL, true), ne(variables._UseWindowsBuildXLPilot, 'true')) }}"
         imports = [
             entry[gate] for entry in build_stage["jobs"] if gate in entry
         ]
@@ -133,6 +133,72 @@ class BuildXLPipelineTests(unittest.TestCase):
         ]
         self.assertEqual(["/eng/pipelines/jobs/buildxl.yml"], all_imports)
         self.assertNotIn("SkipTests", self.job.get("condition", ""))
+
+    def test_windows_pilot_only_replaces_the_existing_windows_matrix(self) -> None:
+        pilot = next(
+            item for item in self.pipeline["parameters"]
+            if item["name"] == "EnableWindowsBuildXLPilot"
+        )
+        self.assertIs(False, pilot["default"])
+        activation = next(
+            item["value"] for item in self.pipeline["variables"]
+            if item.get("name") == "_UseWindowsBuildXLPilot"
+        )
+        self.assertEqual(
+            "${{ and(parameters.EnableWindowsBuildXLPilot, eq(variables['Build.Reason'], 'Manual'), "
+            "startsWith(variables['Build.SourceBranch'], 'refs/heads/dev/')) }}",
+            activation,
+        )
+        gate = "${{ if eq(variables._UseWindowsBuildXLPilot, 'true') }}"
+        windows = next(node for node in mappings(self.pipeline) if node.get("job") == "Windows")
+        for node in mappings(self.pipeline):
+            if node.get("template") == "/eng/pipelines/steps/build-test-windows.yml":
+                parameters = node["parameters"]
+                expected = {"UseBuildXLPilot": True} if node in windows["steps"] else None
+                self.assertEqual(expected, parameters.get(gate))
+                self.assertEqual(
+                    [expected] if expected is not None else [],
+                    [item for item in mappings(parameters) if "UseBuildXLPilot" in item],
+                )
+        self.assertIn({gate: [{"checkout": "self", "clean": True}]}, windows["steps"])
+        self.assertCountEqual(["Debug", "Release"], windows["strategy"]["matrix"])
+
+    def test_windows_pilot_keeps_package_and_test_consumers_after_one_producer(self) -> None:
+        template = yaml.safe_load(
+            (ROOT / "eng" / "pipelines" / "steps" / "build-test-windows.yml").read_text(
+                encoding="utf-8"
+            )
+        )
+        pilot = next(item for item in template["parameters"] if item["name"] == "UseBuildXLPilot")
+        self.assertIs(False, pilot["default"])
+        steps = template["steps"]
+        gate = "${{ if eq(parameters.UseBuildXLPilot, true) }}"
+        index = next(i for i, step in enumerate(steps) if gate in step)
+        prepare, build, verify, collect = steps[index][gate]
+        self.assertIn("/t:InstallDotNetCore", prepare["pwsh"])
+        self.assertIn("-disablePipelineSetResult", prepare["pwsh"])
+        self.assertTrue(prepare["pwsh"].rstrip().endswith("exit $LASTEXITCODE"))
+        for argument in (
+            "-MSBuildRuntime FullFramework", "-Pack", "-ConventionalLayout",
+            "-FastAcceptanceTest", "-CI",
+        ):
+            self.assertIn(argument, build["pwsh"])
+        self.assertTrue(build["pwsh"].rstrip().endswith("exit $LASTEXITCODE"))
+        self.assertIn(r".\eng\verify-nupkgs.ps1", verify["pwsh"])
+        for step in (prepare, build, verify):
+            self.assertEqual("succeeded()", step.get("condition", "succeeded()"))
+            self.assertIs(False, step.get("continueOnError", False))
+        self.assertEqual("always()", collect["condition"])
+        arcade, = steps[index + 1]["${{ else }}"]
+        self.assertIn(r"eng\common\CIBuild.cmd", arcade["script"])
+        self.assertEqual("Build", arcade["name"])
+        self.assertEqual("Build", build["name"])
+        remaining_steps = list(mappings(steps[index + 2:]))
+        self.assertTrue(any(step.get("name") == "acceptancePayload" for step in remaining_steps))
+        self.assertTrue(
+            any(step.get("template") == "/eng/pipelines/steps/test-windows-configuration-tests.yml"
+                for step in remaining_steps)
+        )
 
     def test_skip_tests_removes_only_the_unit_test_step(self) -> None:
         self.assertEqual(
@@ -1190,7 +1256,7 @@ Write-Output ('BUILDXL_FILE_SYSTEM_RESULT=' + ($result | ConvertTo-Json -Compres
         self.assertLess(msbuild_engine, calls[0])
         self.assertLess(calls[0], native_build[0])
 
-    def driver_settings(self, pack: bool) -> dict:
+    def driver_settings(self, pack: bool, runtime: str = "DotNetCore") -> dict:
         script = r"""
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2.0
@@ -1227,6 +1293,11 @@ $packages = 'PACKAGES\'
 $TargetFramework = ''
 $AdditionalTargets = ''
 $Pack = [switch]::new('__PACK__' -eq 'true')
+$FastAcceptanceTest = [switch]::new($false)
+$ConventionalLayout = [switch]::new($false)
+$CI = [switch]::new($false)
+$MSBuildRuntime = '__RUNTIME__'
+$skipUap = Get-AssignedValue '$skipUap'
 . ([scriptblock]::Create($initial[0].Extent.Text))
 foreach ($update in $updates) {
     . ([scriptblock]::Create($update.Extent.Text))
@@ -1244,6 +1315,8 @@ $result = [ordered]@{
     Properties = @($properties)
     PackEnvironment = Get-AssignedValue '$env:TESTFX_BUILDXL_PACK'
     PackagesEnvironment = Get-AssignedValue '$env:TESTFX_BUILDXL_PACKAGES'
+    RuntimeEnvironment = Get-AssignedValue '$env:TESTFX_BUILDXL_RUNTIME'
+    SkipUapEnvironment = Get-AssignedValue '$env:TESTFX_BUILDXL_SKIP_UAP'
     Targets = $targets
     MSBuildTargets = $msbuildTargetArguments
 }
@@ -1251,7 +1324,7 @@ Write-Output ('BUILDXL_DRIVER_SETTINGS=' + ($result | ConvertTo-Json -Compress))
 """
         script = script.replace(
             "__DRIVER__", str(ROOT / "eng" / "buildxl.ps1").replace("'", "''")
-        ).replace("__PACK__", "true" if pack else "false")
+        ).replace("__PACK__", "true" if pack else "false").replace("__RUNTIME__", runtime)
         command = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
         process = subprocess.run(
             [
@@ -1302,20 +1375,11 @@ Write-Output ('BUILDXL_DRIVER_SETTINGS=' + ($result | ConvertTo-Json -Compress))
 
     def test_native_config_mirrors_the_driver_build_and_pack_settings(self) -> None:
         config = (ROOT / "eng" / "buildxl" / "config.dsc").read_text(encoding="utf-8")
-        initial_targets = re.search(
-            r'initialTargets: Environment\.getStringValue\("TESTFX_BUILDXL_PACK"\) === "true"'
-            r" \? \[([^\]]*)\] : \[([^\]]*)\],",
-            config,
-        )
-        self.assertIsNotNone(initial_targets, "initialTargets must be selected by TESTFX_BUILDXL_PACK.")
+        # Pack mode changes the entry project, not the targets: the generated entry's Build target packs.
+        self.assertIn('initialTargets: ["Build"],', config)
+        self.assertIn('doubleWritePolicy: "allowSameContentDoubleWrites",', config)
         build = self.driver_settings(pack=False)
         pack = self.driver_settings(pack=True)
-        self.assertEqual(
-            pack["Targets"][0].split(";"), re.findall(r'"(\w+)"', initial_targets.group(1))
-        )
-        self.assertEqual(
-            build["Targets"][0].split(";"), re.findall(r'"(\w+)"', initial_targets.group(2))
-        )
 
         block = config.split("globalProperties: Map.empty<string, string>().addRange(", 1)[1]
         block = block.split("logVerbosity:", 1)[0]
@@ -1344,6 +1408,34 @@ Write-Output ('BUILDXL_DRIVER_SETTINGS=' + ($result | ConvertTo-Json -Compress))
             '["ArtifactsPackagesDir", Environment.getStringValue("TESTFX_BUILDXL_PACKAGES")]',
             pack_group,
         )
+        # PR switches map to the same global properties as the Arcade command they replace.
+        driver = (ROOT / "eng" / "buildxl.ps1").read_text(encoding="utf-8")
+        for variable, switch, prop in (
+            ("TESTFX_BUILDXL_FAST_ACCEPTANCE", "FastAcceptanceTest", "FastAcceptanceTest"),
+            ("TESTFX_BUILDXL_CI", "CI", "ContinuousIntegrationBuild"),
+        ):
+            with self.subTest(switch=switch):
+                self.assertEqual({prop: "true"}, literals(groups[(variable, "===", "true")]))
+                self.assertIn(f"$properties += '/p:{prop}=true'", driver)
+                self.assertRegex(driver, re.escape(f"$env:{variable} = ") + rf"(\${switch}\.IsPresent|\(\[bool\] \${switch}\))\.ToString\(\)\.ToLowerInvariant\(\)")
+
+    def test_desktop_runtime_retains_classic_uwp_in_restore_and_graph(self) -> None:
+        for runtime, skip in (("DotNetCore", "true"), ("FullFramework", "false")):
+            for pack in (False, True):
+                with self.subTest(runtime=runtime, pack=pack):
+                    settings = self.driver_settings(pack=pack, runtime=runtime)
+                    self.assertEqual(runtime, settings["RuntimeEnvironment"])
+                    self.assertEqual(skip, settings["Properties"]["SkipUapTargetFramework"])
+                    self.assertEqual(skip, settings["SkipUapEnvironment"])
+        config = (ROOT / "eng" / "buildxl" / "config.dsc").read_text(encoding="utf-8")
+        self.assertIn(
+            'msBuildRuntime: Environment.getStringValue("TESTFX_BUILDXL_RUNTIME") === "FullFramework" ? "FullFramework" : "DotNetCore",',
+            config,
+        )
+        self.assertIn(
+            '["SkipUapTargetFramework", Environment.getStringValue("TESTFX_BUILDXL_SKIP_UAP")]',
+            config,
+        )
 
     def test_pack_targets_load_only_in_pack_mode_and_address_graph_nodes(self) -> None:
         buildxl = ROOT / "eng" / "buildxl"
@@ -1354,11 +1446,42 @@ Write-Output ('BUILDXL_DRIVER_SETTINGS=' + ($result | ConvertTo-Json -Compress))
         )
 
         pack = ET.parse(buildxl / "pack.targets").getroot()
-        # A packing node exempted from isolation against itself re-runs its inner builds and double-writes obj files.
-        self.assertIn(
-            "$(MSBuildProjectFullPath)",
-            [item.get("Remove") for item in pack.iter("GraphIsolationExemptReference")],
-        )
+        no_build = [
+            group for group in pack.findall("PropertyGroup")
+            if " ".join(group.get("Condition", "").split()) == "'$(NoBuild)' == 'true'"
+        ]
+        self.assertEqual(1, len(no_build))
+        # The pack stage must not rewrite the RAR state file that the graph's build node owns.
+        self.assertEqual("true", no_build[0].findtext("DisableRarCache"))
+        self.assertIsNotNone(no_build[0].find("ResolveAssemblyReferencesStateFile"))
+        self.assertFalse((no_build[0].findtext("ResolveAssemblyReferencesStateFile") or "").strip())
+        controller = [
+            group for group in pack.findall("PropertyGroup")
+            if "Microsoft.Testing.Extensions.PackagedApp.Controller" in group.get("Condition", "")
+            and group.find("_GlobalPropertiesToRemoveFromProjectReferences") is not None
+        ]
+        self.assertEqual(1, len(controller))
+        # Arcade's CI SymStore path omits the RID, so only the default RID may deploy the controller PDB.
+        symstore = [
+            group for group in pack.findall("PropertyGroup")
+            if group.find("PublishWindowsPdb") is not None
+        ]
+        self.assertEqual(1, len(symstore))
+        self.assertEqual("false", symstore[0].findtext("PublishWindowsPdb"))
+        symstore_condition = " ".join(symstore[0].get("Condition", "").split())
+        self.assertIn("'$(_PackagedAppControllerRuntimeIdentifier)' != ''", symstore_condition)
+        self.assertIn("'$(_PackagedAppControllerRuntimeIdentifier)' != 'win-x64'", symstore_condition)
+        removed = controller[0].findtext("_GlobalPropertiesToRemoveFromProjectReferences").split(";")
+        self.assertEqual("$(_GlobalPropertiesToRemoveFromProjectReferences)", removed[0])
+        product = ET.parse(
+            ROOT / "src" / "MTP" / "Microsoft.Testing.Extensions.PackagedApp.MSBuild"
+            / "Microsoft.Testing.Extensions.PackagedApp.MSBuild.csproj"
+        ).getroot().find("Target[@Name='_AddPackagedAppControllerToPackage']/MSBuild")
+        extra = {
+            item.split("=", 1)[0] for item in product.get("Properties").split(";")
+        } - {"Configuration", "TargetFramework"}
+        # Every controller-only global must be stripped so its references hit the graph's cached configurations.
+        self.assertEqual(extra, set(removed[1:]))
         address = pack.find("Target[@Name='_TestFxBuildXLAddressGraphInnerBuilds']")
         self.assertIsNotNone(address)
         self.assertEqual("_SdkPrepareProjectFlavorMatrix", address.get("AfterTargets"))
@@ -1366,6 +1489,130 @@ Write-Output ('BUILDXL_DRIVER_SETTINGS=' + ($result | ConvertTo-Json -Compress))
             ["%(_SdkProjectFlavorMatrixItem.UndefineProperties);BuildProjectReferences"],
             [item.text for item in address.iter("UndefineProperties")],
         )
+
+    def test_classic_uwp_packaging_queries_the_negotiated_reference_framework(self) -> None:
+        dotnet = ROOT / ".dotnet" / ("dotnet.exe" if sys.platform == "win32" else "dotnet")
+        if not dotnet.is_file():
+            self.skipTest("The repository-local .NET SDK is not restored.")
+        with tempfile.TemporaryDirectory(prefix="testfx-buildxl-uwp-") as directory:
+            fixture = Path(directory)
+            targets = ROOT / "eng" / "buildxl" / "msbuild.targets"
+            child = fixture / "dependency.proj"
+            child.write_text(
+                """<Project>
+  <Target Name="GetPackagingOutputs">
+    <WriteLinesToFile File="$(MSBuildProjectDirectory)/observed.txt"
+                      Lines="$(TargetFramework)|$(Configuration)|$(Platform)" Overwrite="true" />
+  </Target>
+</Project>
+""",
+                encoding="utf-8",
+            )
+            parent = fixture / "parent.proj"
+            project = ET.Element("Project")
+            properties = ET.SubElement(project, "PropertyGroup")
+            ET.SubElement(properties, "UwpMinimum").text = "uap10.0.16299"
+            items = ET.SubElement(project, "ItemGroup")
+            metadata = {
+                "Include": str(child),
+                "SetConfiguration": "Configuration=Release",
+                "SetPlatform": "Platform=AnyCPU",
+                "BuildReference": "true",
+                "ReferenceOutputAssembly": "true",
+            }
+            ET.SubElement(items, "ProjectReferenceWithConfiguration", metadata)
+            ET.SubElement(project, "Import", Project=str(targets))
+            negotiate = ET.SubElement(
+                project, "Target", Name="_GetProjectReferenceTargetFrameworkProperties"
+            )
+            negotiated = ET.SubElement(negotiate, "ItemGroup")
+            ET.SubElement(
+                negotiated, "_MSBuildProjectReferenceExistent",
+                {**metadata, "SetTargetFramework": "TargetFramework=netstandard2.0"},
+            )
+            query = ET.SubElement(project, "Target", Name="GetPackagingOutputs")
+            ET.SubElement(
+                query, "MSBuild",
+                Projects="@(ProjectReferenceWithConfiguration)",
+                Targets="GetPackagingOutputs",
+                Properties=(
+                    "%(ProjectReferenceWithConfiguration.SetConfiguration);"
+                    "%(ProjectReferenceWithConfiguration.SetPlatform)"
+                ),
+            )
+            ET.ElementTree(project).write(parent, encoding="utf-8", xml_declaration=True)
+            for framework, expected in (
+                ("uap10.0.16299", "netstandard2.0"),
+                ("net10.0", "net10.0"),
+            ):
+                with self.subTest(framework=framework):
+                    process = subprocess.run(
+                        [
+                            str(dotnet), "msbuild", str(parent), "/t:GetPackagingOutputs",
+                            f"/p:TargetFramework={framework}", "/nr:false", "/nologo",
+                            f"/bl:{fixture / (framework + '.binlog')}",
+                        ],
+                        cwd=ROOT, capture_output=True, text=True, timeout=60, check=False,
+                    )
+                    self.assertEqual(0, process.returncode, process.stdout + process.stderr)
+                    self.assertEqual(
+                        f"{expected}|Release|AnyCPU\n",
+                        (fixture / "observed.txt").read_text(encoding="utf-8-sig"),
+                    )
+
+    def test_controller_rid_does_not_leak_into_late_project_reference_queries(self) -> None:
+        dotnet = ROOT / ".dotnet" / ("dotnet.exe" if sys.platform == "win32" else "dotnet")
+        if not dotnet.is_file():
+            self.skipTest("The repository-local .NET SDK is not restored.")
+        with tempfile.TemporaryDirectory(prefix="testfx-buildxl-controller-") as directory:
+            fixture = Path(directory)
+            for name in ("direct", "transitive"):
+                (fixture / f"{name}.proj").write_text(
+                    """<Project>
+  <Target Name="GetTargetFrameworks">
+    <WriteLinesToFile File="$(MSBuildProjectFullPath).observed"
+                      Lines="selector=$(_PackagedAppControllerRuntimeIdentifier)" Overwrite="true" />
+  </Target>
+</Project>
+""",
+                    encoding="utf-8",
+                )
+            parent = fixture / "Microsoft.Testing.Extensions.PackagedApp.Controller.proj"
+            project = ET.Element("Project")
+            items = ET.SubElement(project, "ItemGroup")
+            ET.SubElement(items, "ProjectReference", Include=str(fixture / "direct.proj"))
+            ET.SubElement(
+                project, "Import", Project=str(ROOT / "eng" / "buildxl" / "pack.targets")
+            )
+            resolve = ET.SubElement(project, "Target", Name="ResolvePackageAssets")
+            late = ET.SubElement(resolve, "ItemGroup")
+            ET.SubElement(late, "ProjectReference", Include=str(fixture / "transitive.proj"))
+            query = ET.SubElement(
+                project, "Target", Name="Query", DependsOnTargets="ResolvePackageAssets"
+            )
+            ET.SubElement(
+                query, "MSBuild", Projects="@(ProjectReference)", Targets="GetTargetFrameworks",
+                RemoveProperties=(
+                    "%(ProjectReference.GlobalPropertiesToRemove);"
+                    "$(_GlobalPropertiesToRemoveFromProjectReferences)"
+                ),
+            )
+            ET.ElementTree(project).write(parent, encoding="utf-8", xml_declaration=True)
+            process = subprocess.run(
+                [
+                    str(dotnet), "msbuild", str(parent), "/t:Query", "/nr:false", "/nologo",
+                    "/p:_PackagedAppControllerRuntimeIdentifier=win-arm64",
+                    f"/bl:{fixture / 'queries.binlog'}",
+                ],
+                cwd=ROOT, capture_output=True, text=True, timeout=60, check=False,
+            )
+            self.assertEqual(0, process.returncode, process.stdout + process.stderr)
+            for name in ("direct", "transitive"):
+                with self.subTest(reference=name):
+                    self.assertEqual(
+                        "selector=\n",
+                        (fixture / f"{name}.proj.observed").read_text(encoding="utf-8-sig"),
+                    )
 
     def test_pack_overrides_track_the_product_targets_they_replace(self) -> None:
         def normalized(element: ET.Element | None, attribute: str) -> str:
@@ -1410,30 +1657,89 @@ Write-Output ('BUILDXL_DRIVER_SETTINGS=' + ($result | ConvertTo-Json -Compress))
             ROOT / "src" / "MTP" / "Microsoft.Testing.Extensions.PackagedApp.MSBuild"
             / "Microsoft.Testing.Extensions.PackagedApp.MSBuild.csproj"
         ).getroot()
-        product = packaged_app.find("Target[@Name='_AddPackagedAppControllerToPackage']")
-        override = overrides.find("Target[@Name='_AddPackagedAppControllerToPackage']")
-        self.assertEqual(normalized(product, "Condition"), normalized(override, "Condition"))
-        self.assertIsNotNone(product.find("MSBuild"))
-        self.assertIsNone(override.find("MSBuild"))
-        for path, attribute in (
-            ("ItemGroup/_PackagedAppControllerFramework", "Include"),
-            ("Error", "Condition"),
-            ("Error", "Text"),
-            ("ItemGroup/_PackagedAppControllerPackageFile", "Include"),
-            ("ItemGroup/_PackagedAppControllerPackageFile", "Exclude"),
-            ("ItemGroup/TfmSpecificPackageFile", "Include"),
+        self.assertIsNone(overrides.find("Target[@Name='_AddPackagedAppControllerToPackage']"))
+        controller_build = packaged_app.find("Target[@Name='_AddPackagedAppControllerToPackage']/MSBuild")
+        # The pack stage runs with NoBuild=true; the per-RID controller layouts still have to be built.
+        self.assertIn("NoBuild", controller_build.get("RemoveProperties").split(";"))
+        sdk = ET.parse(ROOT / "src" / "MSTest" / "MSTest.Sdk" / "MSTest.Sdk.csproj").getroot()
+        for owner, reference in (
+            (sdk, "Microsoft.Testing.Extensions.PackagedApp.MSBuild.csproj"),
+            (packaged_app, "Microsoft.Testing.Extensions.PackagedApp.Controller.csproj"),
         ):
-            with self.subTest(element=path, attribute=attribute):
+            with self.subTest(reference=reference):
+                matches = [
+                    item for item in owner.iter("ProjectReference")
+                    if item.get("Include", "").endswith(reference)
+                ]
+                self.assertEqual(1, len(matches))
+                # Ordering-only references to multi-targeting projects would send GetTargetPath to an outer build.
+                self.assertEqual("true", matches[0].get("SkipGetTargetFrameworkProperties"))
+                self.assertEqual("false", matches[0].get("ReferenceOutputAssembly"))
                 self.assertEqual(
-                    normalized(product.find(path), attribute),
-                    normalized(override.find(path), attribute),
+                    "'$(NoBuild)' != 'true'", " ".join(matches[0].get("Condition", "").split())
                 )
-        for path in (
-            "ItemGroup/_PackagedAppControllerPackageFile/ControllerTargetFramework",
-            "ItemGroup/TfmSpecificPackageFile/PackagePath",
-        ):
-            with self.subTest(element=path):
-                self.assertEqual(product.findtext(path), override.findtext(path))
+
+    def test_pack_entry_project_packs_every_solution_project_after_the_graph(self) -> None:
+        script = r"""
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version 2.0
+$ast = [System.Management.Automation.Language.Parser]::ParseFile('__DRIVER__', [ref] $null, [ref] $null)
+foreach ($name in 'Get-SolutionProjects', 'New-BuildXLPackEntryProject') {
+    $function = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
+    . ([scriptblock]::Create($function.Extent.Text))
+}
+$path = New-BuildXLPackEntryProject -Repo '__ROOT__' -ProjectPath '__SOLUTION__' -Output '__OUTPUT__'
+Write-Output "ENTRY=$path"
+"""
+        with tempfile.TemporaryDirectory(prefix="testfx-buildxl-pack-entry-") as directory:
+            script = (
+                script.replace("__DRIVER__", str(ROOT / "eng" / "buildxl.ps1").replace("'", "''"))
+                .replace("__ROOT__", str(ROOT).replace("'", "''"))
+                .replace("__SOLUTION__", str(ROOT / "TestFx.slnx").replace("'", "''"))
+                .replace("__OUTPUT__", directory.replace("'", "''"))
+            )
+            process = subprocess.run(
+                [
+                    "pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand",
+                    base64.b64encode(script.encode("utf-16-le")).decode("ascii"),
+                ],
+                cwd=ROOT, capture_output=True, text=True, timeout=60, check=False,
+            )
+            self.assertEqual(0, process.returncode, process.stdout + process.stderr)
+            entry = ET.parse(Path(directory) / "TestFx.BuildXL.Pack.proj").getroot()
+
+        solution = ET.parse(ROOT / "TestFx.slnx").getroot()
+        expected = {
+            str((ROOT / item.get("Path")).resolve()).lower()
+            for item in solution.iter("Project") if item.get("Build") != "false"
+        }
+        excluded = {
+            str((ROOT / item.get("Path")).resolve()).lower()
+            for item in solution.iter("Project") if item.get("Build") == "false"
+        }
+        references = [item.get("Include") for item in entry.findall("ItemGroup/ProjectReference")]
+        self.assertEqual(len(references), len(set(references)))
+        self.assertEqual(expected, {reference.lower() for reference in references})
+        self.assertTrue(excluded)
+        self.assertFalse(excluded & {reference.lower() for reference in references})
+        self.assertEqual(
+            [{"Include": "Build", "Targets": "Build"}],
+            [item.attrib for item in entry.findall("ItemGroup/ProjectReferenceTargets")],
+        )
+        self.assertEqual(
+            ["@(ProjectReference->'%(FullPath)')"],
+            [item.get("Include") for item in entry.findall("ItemGroup/GraphIsolationExemptReference")],
+        )
+        calls = [item.attrib for item in entry.findall("Target[@Name='Build']/MSBuild")]
+        # Build is served from the graph caches; Pack needs its own NoBuild configuration so items computed by
+        # cached build targets (satellites, TFM-specific content) are recomputed instead of silently dropped.
+        self.assertEqual(
+            [
+                {"Projects": "@(ProjectReference)", "Targets": "Build"},
+                {"Projects": "@(ProjectReference)", "Targets": "Pack", "Properties": "NoBuild=true"},
+            ],
+            calls,
+        )
 
     def telemetry_mac_cache(
         self, initial: dict | None, getmac: dict
