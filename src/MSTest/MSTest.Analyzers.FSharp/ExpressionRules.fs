@@ -187,17 +187,62 @@ module internal ExpressionRules =
             | _ -> ()
         }
 
+    type private InheritedSignatureType =
+        | MethodParameter of int
+        | OtherParameter of FSharpGenericParameter
+        | Definition of FSharpEntity * InheritedSignatureType list
+        | Array of int * InheritedSignatureType
+        | Tuple of bool * InheritedSignatureType list
+        | Function of InheritedSignatureType list
+        | OtherType of string
+
+    let rec private inheritedSignatureType parameters (t: FSharpType) =
+        let t = Symbols.normalizeType t
+        if t.IsGenericParameter then
+            match parameters |> List.tryFindIndex (fun (parameter: FSharpGenericParameter) -> parameter.Equals(t.GenericParameter)) with
+            | Some ordinal -> MethodParameter ordinal
+            | None -> OtherParameter t.GenericParameter
+        else
+            let arguments = t.GenericArguments |> Seq.map (inheritedSignatureType parameters) |> Seq.toList
+            if t.HasTypeDefinition && t.TypeDefinition.IsArrayType then Array(t.TypeDefinition.ArrayRank, arguments.Head)
+            elif t.IsTupleType then Tuple(t.IsStructTupleType, arguments)
+            elif t.IsFunctionType then Function arguments
+            elif t.HasTypeDefinition then Definition(t.TypeDefinition, arguments)
+            else OtherType(t.Format(FSharpDisplayContext.Empty))
+
+    let private methodTypeParameters (m: FSharpMemberOrFunctionOrValue) =
+        m.GenericParameters
+        |> Seq.filter (fun parameter ->
+            m.DeclaringEntity |> Option.forall (fun owner ->
+                owner.GenericParameters |> Seq.forall (fun parent -> not (parent.Equals(parameter)))))
+        |> Seq.toList
+
     let private inheritedMethodAttributes (m: FSharpMemberOrFunctionOrValue) =
+        let rec parents (parentType: FSharpType) =
+            seq {
+                let parentType = Symbols.normalizeType parentType
+                if parentType.HasTypeDefinition then
+                    let parent = parentType.TypeDefinition
+                    let substitutions = Seq.zip parent.GenericParameters parentType.GenericArguments |> Seq.toList
+                    yield parent, substitutions
+                    match parent.BaseType with
+                    | Some ancestor -> yield! parents (ancestor.Instantiate(substitutions))
+                    | None -> ()
+            }
+        let methodParameters = methodTypeParameters m
+        let arguments = Symbols.parameters m |> List.map (fun p -> inheritedSignatureType methodParameters p.Type)
         seq {
             yield! m.Attributes
             if m.IsOverrideOrExplicitInterfaceImplementation then
                 for signature in m.ImplementedAbstractSignatures do
                     if signature.DeclaringType.HasTypeDefinition then
-                        for parent in containingTypes signature.DeclaringType.TypeDefinition do
+                        for parent, substitutions in parents signature.DeclaringType do
                             for candidate in parent.MembersFunctionsAndValues do
+                                let candidateParameters = methodTypeParameters candidate
                                 if candidate.IsDispatchSlot && candidate.LogicalName = signature.Name
-                                   && (Symbols.parameters candidate).Length = (Symbols.parameters m).Length
-                                   && Seq.forall2 (fun (a: FSharpParameter) (b: FSharpParameter) -> a.Type.Equals(b.Type)) (Symbols.parameters candidate) (Symbols.parameters m) then
+                                   && candidateParameters.Length = methodParameters.Length
+                                   && (Symbols.parameters candidate
+                                       |> List.map (fun p -> inheritedSignatureType candidateParameters (p.Type.Instantiate(substitutions)))) = arguments then
                                     yield! candidate.Attributes
         }
 
