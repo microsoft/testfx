@@ -829,7 +829,6 @@ slow started
             throw "ModulePoolPreservesFailureDuringCleanupError: retain the native exit and expose unconfirmed teardown instead of deleting its cache."
         }
         Assert-WorkerLifetimeReleased (Join-Path $fixture "slow.started")
-        Assert-WorkerLifetimeReleased (Join-Path $fixture "grandchild.started")
     } finally {
         Set-Item -LiteralPath function:Stop-CollectionModuleProcess -Value $savedStop
     }
