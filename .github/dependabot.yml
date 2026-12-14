@@ -55,6 +55,15 @@ updates:
         update-types:
           - "version-update:semver-major"
           - "version-update:semver-minor"
+      # MSBuild 18.10+ requires .NET 11, but Microsoft.Testing.Platform.MSBuild still
+      # targets net10.0 (see $(MicrosoftBuildVersion) in Directory.Packages.props).
+      # Remove these when the supported target baseline moves to .NET 11.
+      - dependency-name: "Microsoft.Build.Framework"
+        versions:
+          - ">= 18.10"
+      - dependency-name: "Microsoft.Build.Utilities.Core"
+        versions:
+          - ">= 18.10"
       # handled by Darc/Maestro flows
       - dependency-name: "Microsoft.DotNet.Arcade.Sdk"
       - dependency-name: "Microsoft.CodeCoverage.MSBuild"
