@@ -332,6 +332,46 @@ header/source evidence, not arm64 runtime validation. Arm64/macOS runtime and
 new-head CI remain unverified; the original 11-case SDK selector and incompatible
 SDK pin are unchanged.
 
+**Fresh-shard packaging follow-up (2026-12-14).** Azure
+[1726933](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1726933)
+tests merge `3dbcbfee9ae58da511a9ec4560038a5819fc7c1d`, whose parents are main
+`30d4a28749c54927a39259d5a7e6f3d2fa708599` and browser head
+`f17529540ca60a1eb878c8442d6a3432f4550b77`. Both BuildXL legs pass. The separate
+Linux containment step executes and passes all five rows and its strict gate,
+with zero skips and four method-level workers. Native Windows and Ubuntu also
+pass on that browser head. Both composed SDK legs still execute nine passing
+and two failing cases out of 11, consistent with the preserved SDK blocker.
+
+A distinct Windows acceptance Shard2 failure exposes missing packaging inputs:
+the downloaded payload lacks the browser output tree, and restoring only the
+acceptance projects does not produce the browser project's assets file.
+Both existing no-build pack tests therefore fail with `NETSDK1004`. The payload
+now includes the complete browser `artifacts/bin` tree; shard preparation restores
+the browser project alongside the acceptance projects without compiling it.
+This keeps the no-build contract rather than changing the tests to build.
+
+An isolated Windows producer/consumer comparison uses exact
+`f17529540ca60a1eb878c8442d6a3432f4550b77` source,
+normal Release/net8.0 browser packs, a Release/net12.0 acceptance host, the pinned
+SDK and private dependency caches. With the original payload, the two unchanged
+tests execute/fail at their pack-exit assertion with the missing-assets diagnostic
+(outer exit 2, zero skips). Adding only the browser bin payload and restore-only
+assets makes the same two tests pass (outer exit 0, zero skips), including their
+private-driver, satellite, licensing and node-exclusion assertions. The consumer
+does not compile the browser; its staged launcher hash matches the producer:
+`1DDBB945F4BF6698127EC61ECE8896E30DCCC4A8DDAC0DD4537A1365507948F5`.
+The producer package hash is
+`63B05926A4F888B5F461E6023F90257D88BA1AD58D13F1C33E4A8F12DA4B0D89`.
+The consumer uses the same restore command as shard preparation:
+`.\eng\common\build.ps1 -ci -restore -configuration Release -projects src\MTP\Microsoft.Testing.Platform.Browser\Microsoft.Testing.Platform.Browser.csproj /p:FastAcceptanceTest=true`.
+Both states run `dotnet test --project
+test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests.csproj
+-c Release --no-build -p:UsingDotNetTest=true -p:FastAcceptanceTest=true` with the
+exact OR-filter of `BrowserPackage_PackNoBuildPreservesRuntimePayload` and
+`BrowserPackage_PackWithoutBundledNodePreservesPrivateDriverAndLicenses`.
+Unique binlogs/TRX and source/payload hashes are retained; scheduling is unchanged.
+This is executed local clean-consumer evidence, not new-head pipeline proof.
+
 **Alignment decision (2026-11-02).** The owners of this experiment and
 [dotnet/sdk#56305](https://github.com/dotnet/sdk/pull/56305) compared TestFx `main`
 `6075756d0590f3d1643d4fdf4bc03f79684660fd`, SDK `main`

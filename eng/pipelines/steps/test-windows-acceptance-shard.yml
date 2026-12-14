@@ -32,11 +32,13 @@ steps:
     targetPath: '$(Build.SourcesDirectory)'
 
 # Installs the pinned SDK and runtimes into .dotnet and restores the acceptance projects into .packages so that
-# `dotnet test --no-build` can evaluate them. Nothing is compiled; the binaries come from the payload.
+# `dotnet test --no-build` can evaluate them. Browser packaging tests also need the launcher's
+# restored assets for `pack --no-build --no-restore`. Nothing is compiled; binaries come from the payload.
 - pwsh: |
     $projects = @(
       'test\IntegrationTests\MSTest.Acceptance.IntegrationTests\MSTest.Acceptance.IntegrationTests.csproj',
-      'test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests.csproj'
+      'test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests.csproj',
+      'src\MTP\Microsoft.Testing.Platform.Browser\Microsoft.Testing.Platform.Browser.csproj'
     )
     $prepareMachine = $true
     foreach ($project in $projects) {
