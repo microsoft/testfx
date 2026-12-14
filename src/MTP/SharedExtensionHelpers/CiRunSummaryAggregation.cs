@@ -148,6 +148,8 @@ internal static partial class CiRunSummaryAggregation
             test.ErrorMessage = failure.Message;
             test.ErrorType = failure.ExceptionType;
             test.StackTrace = failure.StackTrace;
+            test.StandardOutput = failure.StandardOutput;
+            test.StandardError = failure.StandardError;
             test.FilePath = failure.FilePath;
             test.LineNumber = failure.LineNumber > 0 ? failure.LineNumber : null;
             test.Attachments = failure.Attachments;

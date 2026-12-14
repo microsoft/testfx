@@ -8,6 +8,12 @@ namespace Microsoft.Testing.Extensions.GitHubActionsReport;
 
 internal sealed partial class GitHubActionsSummaryReporter
 {
+    private const int MaxCapturedOutputLength = 4000;
+    private const int MaxCapturedOutputRows = 30;
+
+    private static string? ClipCapturedOutput(string? value)
+        => GitHubActionsFailureDetails.Clip(value, MaxCapturedOutputLength, MaxCapturedOutputRows);
+
     private void ClearFlakyRecords(string uid)
     {
         if (!_flakyRecordIndicesByUid.TryGetValue(uid, out List<int>? indices))
@@ -55,6 +61,10 @@ internal sealed partial class GitHubActionsSummaryReporter
         internal string? DeclaredFilePath { get; }
 
         internal int DeclaredLine { get; }
+
+        internal string? StandardOutput { get; init; }
+
+        internal string? StandardError { get; init; }
     }
 
     /// <summary>
@@ -187,7 +197,11 @@ internal sealed partial class GitHubActionsSummaryReporter
             exception?.GetType().FullName,
             GitHubActionsFailureDetails.Clip(exception?.StackTrace, GitHubActionsFailureDetails.MaxStackTraceLength, GitHubActionsFailureDetails.MaxStackTraceRows),
             location?.RelativeNormalizedPath,
-            location?.LineNumber ?? 0);
+            location?.LineNumber ?? 0)
+        {
+            StandardOutput = failure.StandardOutput,
+            StandardError = failure.StandardError,
+        };
     }
 
     /// <summary>
