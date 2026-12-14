@@ -60,7 +60,9 @@ module internal DataRules =
         |> Seq.map (fun owner ->
             [
                 for m in owner.MembersFunctionsAndValues do
-                    if (m.DisplayName = name || m.CompiledName = name)
+                    // FCS can expose a property's accessor name as CompiledName.
+                    let runtimeName = if m.IsProperty then m.LogicalName else m.CompiledName
+                    if runtimeName = name
                        && not m.IsPropertyAccessor
                        && (owner.Equals(entity) || not m.Accessibility.IsPrivate) then yield Method m
                 for field in owner.FSharpFields do
@@ -528,7 +530,9 @@ module internal DataRules =
             scopes |> List.collect id |> List.exists (fun a ->
                 a.AttributeType.TryGetFullName() = Some "System.Runtime.Versioning.UnsupportedOSPlatformAttribute"
                 && (Symbols.positional a |> List.tryPick stringValue |> Option.exists (Seq.exists Char.IsDigit)))
-        if not versionedUnsupported && (not local.IsEmpty || (not isMethod && scopes |> List.exists (not << List.isEmpty))) then
+        if context.CheckProjectResults.IsSome
+           && not versionedUnsupported
+           && (not local.IsEmpty || (not isMethod && scopes |> List.exists (not << List.isEmpty))) then
             let mask scope =
                 if List.isEmpty scope then Some (15, true)
                 else

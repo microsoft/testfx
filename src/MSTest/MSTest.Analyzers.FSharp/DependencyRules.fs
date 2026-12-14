@@ -67,42 +67,54 @@ module internal DependencyRules =
                 owner.GenericParameters |> Seq.forall (fun parent -> not (parent.Equals(parameter)))))
         |> Seq.toList
 
-    let private signature (m: FSharpMemberOrFunctionOrValue) =
+    let private signature substitutions (m: FSharpMemberOrFunctionOrValue) =
         let parameters = methodTypeParameters m
-        m.CompiledName, parameters.Length, (Symbols.compiledParameters m |> List.map (fun p -> signatureType parameters p.Type))
+        m.CompiledName, parameters.Length, (Symbols.compiledParameters m |> List.map (fun p -> signatureType parameters (p.Type.Instantiate(substitutions))))
 
-    let private implementedSlots (m: FSharpMemberOrFunctionOrValue) =
-        m.ImplementedAbstractSignatures
-        |> Seq.choose (fun slot ->
-            if not slot.DeclaringType.HasTypeDefinition then None
-            else
-                let parameters = slot.MethodGenericParameters |> Seq.toList
-                let arguments =
-                    slot.AbstractArguments |> Seq.collect id |> Seq.map (fun p -> p.Type) |> Seq.toList
-                    |> function
-                        | [ argument ] when Symbols.typeName argument = Some "Microsoft.FSharp.Core.Unit" -> []
-                        | arguments -> arguments
-                Some (slot.DeclaringType.TypeDefinition, (slot.Name, parameters.Length, arguments |> List.map (signatureType parameters))))
-        |> Seq.toList
+    let private implementedSlots substitutions (m: FSharpMemberOrFunctionOrValue) =
+        if not m.IsOverrideOrExplicitInterfaceImplementation then []
+        else
+            m.ImplementedAbstractSignatures
+            |> Seq.choose (fun slot ->
+                if not slot.DeclaringType.HasTypeDefinition then None
+                else
+                    let parameters = slot.MethodGenericParameters |> Seq.toList
+                    let declaringType = slot.DeclaringType.Instantiate(substitutions)
+                    let slotSubstitutions = Seq.zip slot.DeclaringTypeGenericParameters declaringType.GenericArguments |> Seq.toList
+                    let arguments =
+                        slot.AbstractArguments |> Seq.collect id |> Seq.map (fun p -> p.Type) |> Seq.toList
+                        |> function
+                            | [ argument ] when Symbols.typeName argument = Some "Microsoft.FSharp.Core.Unit" -> []
+                            | arguments -> arguments
+                    let arguments = arguments |> List.map (fun t -> signatureType parameters (t.Instantiate(slotSubstitutions @ substitutions)))
+                    Some (declaringType.TypeDefinition, (slot.Name, parameters.Length, arguments)))
+            |> Seq.toList
+
+    let private instantiatedBase substitutions (entity: FSharpEntity) =
+        entity.BaseType |> Option.bind (fun parent ->
+            let parent = Symbols.normalizeType (parent.Instantiate(substitutions))
+            if not parent.HasTypeDefinition then None
+            else Some (parent.TypeDefinition, Seq.zip parent.TypeDefinition.GenericParameters parent.GenericArguments |> Seq.toList))
 
     let private effectiveMembers context (entity: FSharpEntity) =
         let seen = HashSet<_>()
         let overridden = HashSet<_>()
-        let rec collect (entity: FSharpEntity) =
+        let rec collect substitutions (entity: FSharpEntity) =
             seq {
                 for memberInfo in entity.MembersFunctionsAndValues do
                     if not memberInfo.IsPropertyAccessor && not memberInfo.IsConstructor then
-                        let slots = implementedSlots memberInfo
-                        if not (overridden.Contains(entity, signature memberInfo))
+                        let memberSignature = signature substitutions memberInfo
+                        let slots = implementedSlots substitutions memberInfo
+                        if not (overridden.Contains(entity, memberSignature))
                            && not (slots |> List.exists overridden.Contains)
-                           && (not (methodRunnable context memberInfo) || seen.Add(signature memberInfo)) then
+                           && (not (methodRunnable context memberInfo) || seen.Add(memberSignature)) then
                             for slot in slots do overridden.Add(slot) |> ignore
                             yield memberInfo
-                match entity.BaseType with
-                | Some parent when parent.HasTypeDefinition -> yield! collect parent.TypeDefinition
+                match instantiatedBase substitutions entity with
+                | Some (parent, substitutions) -> yield! collect substitutions parent
                 | _ -> ()
             }
-        collect entity |> Seq.toList
+        collect [] entity |> Seq.toList
 
     let private readTarget (attribute: FSharpAttribute) =
         if Symbols.positional attribute |> List.exists (fun value -> value = null) then None
@@ -259,11 +271,11 @@ module internal DependencyRules =
         let duplicates = Dictionary<FSharpEntity, bool>()
         for entity in nodes |> List.map fst |> List.distinct do
             let seen = HashSet<_>()
-            let rec check (entity: FSharpEntity) =
+            let rec check substitutions (entity: FSharpEntity) =
                 (entity.MembersFunctionsAndValues
-                 |> Seq.exists (fun m -> methodRunnable context m && not m.IsOverrideOrExplicitInterfaceImplementation && not (seen.Add(signature m))))
-                || (entity.BaseType |> Option.exists (fun t -> t.HasTypeDefinition && check t.TypeDefinition))
-            duplicates[entity] <- check entity
+                 |> Seq.exists (fun m -> methodRunnable context m && not m.IsOverrideOrExplicitInterfaceImplementation && not (seen.Add(signature substitutions m))))
+                || (instantiatedBase substitutions entity |> Option.exists (fun (parent, substitutions) -> check substitutions parent))
+            duplicates[entity] <- check [] entity
         let nodesByOwner = nodes |> List.groupBy fst |> dict
         let edges (entity: FSharpEntity, methodName) =
             let applications =

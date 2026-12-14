@@ -127,6 +127,10 @@ module internal ExpressionRules =
         || (t.IsGenericParameter
             && (t.GenericParameter.Constraints |> Seq.exists (fun c -> c.IsNonNullableValueTypeConstraint || c.IsUnmanagedConstraint)))
 
+    let private referenceValue (expression: FSharpExpr) =
+        let t = Symbols.normalizeType (unwrap expression).Type
+        t.IsArrayType || (not t.IsGenericParameter && t.HasTypeDefinition && not t.TypeDefinition.IsValueType)
+
     let private nonnullableValue expression =
         let expression = unwrap expression
         let referenced =
@@ -421,7 +425,12 @@ module internal ExpressionRules =
                 let countSide =
                     if intValue right = Some 0 && (bclCount left).IsSome then Some(op, (bclCount left).Value)
                     elif intValue left = Some 0 && (bclCount right).IsSome then
-                        Some((if op = "op_LessThan" then "op_GreaterThan" else op), (bclCount right).Value)
+                        let reversed =
+                            match op with
+                            | "op_LessThan" -> "op_GreaterThan"
+                            | "op_GreaterThan" -> "op_LessThan"
+                            | _ -> op
+                        Some(reversed, (bclCount right).Value)
                     else None
                 match countSide with
                 | Some("op_Equality", false) -> choose "IsEmpty" "IsNotEmpty"
@@ -533,8 +542,22 @@ module internal ExpressionRules =
                     if (name = "IsTrue" || name = "IsFalse") && (condition |> Option.exists (fun value -> (negation value).IsSome)) then
                         emit "MSTEST0023" "DoNotNegateBooleanAssertion" [||]
                     let same = match expected, actual with Some a, Some b -> sameReference a b | _ -> false
+                    let sameObject =
+                        same
+                        && (expected |> Option.exists referenceValue)
+                        && (actual |> Option.exists referenceValue)
+                    let distinctEnumTypes =
+                        match expected, actual with
+                        | Some a, Some b ->
+                            let left = Symbols.normalizeType (unwrap a).Type
+                            let right = Symbols.normalizeType (unwrap b).Type
+                            ((left.HasTypeDefinition && left.TypeDefinition.IsEnum)
+                             || (right.HasTypeDefinition && right.TypeDefinition.IsEnum))
+                            && not (sameType left right)
+                        | _ -> false
                     let equals =
                         match expected |> Option.bind constant, actual |> Option.bind constant with
+                        | Some _, Some _ when distinctEnumTypes -> None
                         | Some a, Some b -> Some(Object.Equals(a, b))
                         | _ when same && (comparisonType m typeArguments |> Option.exists reflexive) -> Some true
                         | _ -> None
@@ -550,8 +573,8 @@ module internal ExpressionRules =
                         | "IsFalse" -> condition |> Option.bind boolValue |> Option.map not
                         | "AreEqual" when defaultEquality -> equals
                         | "AreNotEqual" when defaultEquality -> equals |> Option.map not
-                        | "AreSame" when same -> Some true
-                        | "AreNotSame" when same -> Some false
+                        | "AreSame" when sameObject -> Some true
+                        | "AreNotSame" when sameObject -> Some false
                         | "IsNull" when value |> Option.exists nullValue -> Some true
                         | "IsNotNull" when value |> Option.exists nullValue -> Some false
                         | "IsNull" when value |> Option.exists nonnullableValue -> Some false
