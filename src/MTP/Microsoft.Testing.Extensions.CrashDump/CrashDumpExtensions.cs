@@ -42,7 +42,8 @@ public static class CrashDumpExtensions
                 serviceProvider.GetCommandLineOptions(),
                 serviceProvider.GetMessageBus(),
                 serviceProvider.GetOutputDevice(),
-                crashDumpGeneratorConfiguration));
+                crashDumpGeneratorConfiguration,
+                serviceProvider.GetPlatformOTelService()));
 
         builder.CommandLine.AddProvider(() => new CrashDumpCommandLineProvider());
 
