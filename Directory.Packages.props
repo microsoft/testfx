@@ -21,7 +21,7 @@
     <DotNetRuntimePackagesVersion>10.0.16</DotNetRuntimePackagesVersion>
     <DotNetExtensionsPackagesVersion>10.11.1</DotNetExtensionsPackagesVersion>
     <!-- MSBuild 18.10+ requires .NET 11; keep the latest version that supports our .NET 10 targets. -->
-    <MicrosoftBuildVersion>18.9.6</MicrosoftBuildVersion>
+    <MicrosoftBuildVersion>18.13.1</MicrosoftBuildVersion>
     <!-- Roslyn is supplied by the analyzer host: Visual Studio 2022 17.14 / .NET SDK 9.0.300 or newer.
          Automatic minor/major updates are disabled: changing this baseline also requires updating the
          native producer/test declarations and regenerating their lockfiles in eng/bazel. -->
