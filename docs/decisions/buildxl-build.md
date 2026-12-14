@@ -2154,6 +2154,35 @@ Their exact paths and sizes are recorded in the local
 `artifacts/buildxl-experiment/cleanup.json`; the installed SDK, tool deployment,
 cache, and evidence are intentionally retained for repeat experiments.
 
+## Public feed migration (December 2026)
+
+The former `mseng/PipelineTools` public `BuildXL.External` feed now returns
+`TF1600012` because the feed is disabled. BuildXL's
+[public bootstrap at revision b1a8c9f5c98d8a8938ac942615bea5bd63506984](https://github.com/microsoft/BuildXL/blob/b1a8c9f5c98d8a8938ac942615bea5bd63506984/Shared/Scripts/BuildXLLkgVersionPublic.cmd)
+uses `https://pkgs.dev.azure.com/artifacts-public/PublicTools/_packaging/BuildXL.External/nuget/v3/index.json`.
+That feed still contains our pinned `Microsoft.BuildXL.win-x64`
+`0.1.0-20261030.6`. Change only the feed URL: retain the version and SHA-256
+verification, and keep the BuildXL CI legs blocking. Disabling CI is
+unnecessary. The nuget.org package page returns HTTP 404.
+
+The same upstream bootstrap now pins `0.1.0-20261208.5`, which the new feed
+also hosts. Upgrading to it was considered and deferred: the outage was caused
+by the feed location, not the engine, and an engine upgrade would change the
+executed tool, its SHA-256 pin, and every Cache@2 restore key while the BuildXL
+legs block every open PR. Upgrade separately, with its own local and CI
+validation, when a newer engine is needed.
+
+On Windows, the actual bootstrap command below downloaded, verified, extracted,
+and prepared the pinned package successfully (exit 0), including project restore
+with the repository-pinned SDK:
+
+```powershell
+pwsh -NoLogo -NoProfile -File .\eng\buildxl.ps1 -Project src\MTP\Microsoft.Testing.Platform\Microsoft.Testing.Platform.csproj -TargetFramework net10.0 -PrepareOnly -OutputId feed-validation -NoJournal
+```
+
+This proves the replacement-feed bootstrap, not full-solution CI. No product
+behavior or package version changed.
+
 ## Open questions
 
 - The default journal-enabled NTFS profile has not been exercised on this ReFS
