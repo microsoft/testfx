@@ -28,7 +28,7 @@ public sealed class LocalFileTelemetryClientTests
             string[] lines = File.ReadAllLines(filePath);
             Assert.HasCount(1, lines);
 
-            using JsonDocument document = JsonDocument.Parse(lines[0]);
+            using var document = JsonDocument.Parse(lines[0]);
             JsonElement root = document.RootElement;
             Assert.AreSequenceEqual(
                 new[] { "eventName", "sessionId", "osVersion", "properties", "metrics" },
@@ -89,7 +89,7 @@ public sealed class LocalFileTelemetryClientTests
             string[] lines = File.ReadAllLines(filePath);
             Assert.HasCount(1, lines);
 
-            using JsonDocument document = JsonDocument.Parse(lines[0]);
+            using var document = JsonDocument.Parse(lines[0]);
             JsonProperty property = document.RootElement.GetProperty("properties").EnumerateObject().Single();
             Assert.AreEqual("quote\"backslash\\", property.Name);
             Assert.AreEqual("line\nbreak", property.Value.GetString());
@@ -174,7 +174,7 @@ public sealed class LocalFileTelemetryClientTests
 
             string[] lines = File.ReadAllLines(filePath);
             Assert.HasCount(1, lines);
-            using JsonDocument document = JsonDocument.Parse(lines[0]);
+            using var document = JsonDocument.Parse(lines[0]);
             Assert.AreEqual("evt", document.RootElement.GetProperty("eventName").GetString());
         }
         finally
