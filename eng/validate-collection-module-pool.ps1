@@ -9,6 +9,12 @@ function Write-PassedCheck([string]$Name) {
     Write-Output "PASS $Name"
 }
 
+function Assert-WorkerLifetimeReleased([string]$StartedMarker) {
+    # A terminated Linux process can retain its PID until init reaps it. Its file locks are already released.
+    $lifetime = [IO.File]::Open("$StartedMarker.running", [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    $lifetime.Dispose()
+}
+
 $fixture = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ("testfx-module-pool-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $fixture | Out-Null
 try {
@@ -468,10 +474,12 @@ try {
     $workerBody = @'
 $ErrorActionPreference = "Stop"
 function Write-StartedMarker([string]$Path) {
+    $lifetime = [IO.File]::Open("$Path.running", [IO.FileMode]::Create, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
     # Publish the PID and the ready signal together, before the parent can terminate the writer.
     $pending = "$Path.$PID.tmp"
     [IO.File]::WriteAllText($pending, [string]$PID)
     [IO.File]::Move($pending, $Path, $true)
+    return $lifetime
 }
 if ($args.Count -gt 0 -and $args[0] -eq "orphan-middle") {
     $child = Start-Process -FilePath (Get-Process -Id $PID).Path `
@@ -493,7 +501,7 @@ if ($args.Count -gt 0 -and $args[0] -eq "orphan-middle") {
     exit 0
 }
 if ($args.Count -gt 0 -and $args[0] -eq "grandchild") {
-    Write-StartedMarker (Join-Path $args[1] "grandchild.started")
+    $lifetime = Write-StartedMarker (Join-Path $args[1] "grandchild.started")
     while ($true) {
         Start-Sleep -Seconds 1
     }
@@ -581,7 +589,7 @@ if ($module -eq "slow") {
     }
 }
 Write-Output "$module started"
-Write-StartedMarker (Join-Path $root "$module.started")
+$lifetime = Write-StartedMarker (Join-Path $root "$module.started")
 if ($module -eq "failure") {
     if (Test-Path -LiteralPath (Join-Path $root "cancel-peer-mode")) {
         $deadline = [datetimeoffset]::UtcNow.AddSeconds($workerStartupSeconds)
@@ -791,25 +799,25 @@ error stream second
     New-Item -ItemType File -Path (Join-Path $fixture "cancel-peer-mode") | Out-Null
     $result = Invoke-CollectionModulePool -Modules $modules -Repository $fixture -ResultsDirectory (Join-Path $fixture "cancel") `
         -DotnetPath $powershellPath -MaximumParallelModules 2 -CommandPrefix $prefix
-    $pidText = Get-Content -LiteralPath (Join-Path $fixture "slow.started") -Raw
-    $grandchildPid = [int](Get-Content -LiteralPath (Join-Path $fixture "grandchild.started") -Raw)
     $expectedCanceledLog = @'
 slow started
 
 '@
     if ($result.ExitCode -ne 37 -or -not $result.TeardownConfirmed -or $result.CanceledModules.Count -ne 1 -or
         -not $result.CanceledModules[0].Canceled -or
-        (Get-Process -Id ([int]$pidText) -ErrorAction SilentlyContinue) -or
-        (Get-Process -Id $grandchildPid -ErrorAction SilentlyContinue) -or
         (Get-Content -LiteralPath $result.CanceledModules[0].LogPath -Raw).Replace("`r`n", "`n") -ne $expectedCanceledLog.Replace("`r`n", "`n")) {
         throw "ModulePoolDrainsFailedPeers: the still-running child must terminate and retain its log before pool ownership is released."
     }
+    Assert-WorkerLifetimeReleased (Join-Path $fixture "slow.started")
+    Assert-WorkerLifetimeReleased (Join-Path $fixture "grandchild.started")
 
     Write-PassedCheck "ModulePoolDrainsFailedPeers"
 
     $savedStop = (Get-Command Stop-CollectionModuleProcess).ScriptBlock
     try {
-        Remove-Item -LiteralPath (Join-Path $fixture "slow.started"), (Join-Path $fixture "grandchild.started")
+        foreach ($marker in @("slow.started", "grandchild.started")) {
+            Remove-Item -LiteralPath (Join-Path $fixture $marker), (Join-Path $fixture "$marker.running")
+        }
         function Stop-CollectionModuleProcess {
             param($State)
             & $savedStop -State $State
@@ -817,11 +825,11 @@ slow started
         }
         $result = Invoke-CollectionModulePool -Modules $modules -Repository $fixture -ResultsDirectory (Join-Path $fixture "cleanup") `
             -DotnetPath $powershellPath -MaximumParallelModules 2 -CommandPrefix $prefix
-        $pidText = Get-Content -LiteralPath (Join-Path $fixture "slow.started") -Raw
-        if ($result.ExitCode -ne 37 -or $result.TeardownConfirmed -or $result.CleanupErrors.Count -ne 1 -or
-            (Get-Process -Id ([int]$pidText) -ErrorAction SilentlyContinue)) {
+        if ($result.ExitCode -ne 37 -or $result.TeardownConfirmed -or $result.CleanupErrors.Count -ne 1) {
             throw "ModulePoolPreservesFailureDuringCleanupError: retain the native exit and expose unconfirmed teardown instead of deleting its cache."
         }
+        Assert-WorkerLifetimeReleased (Join-Path $fixture "slow.started")
+        Assert-WorkerLifetimeReleased (Join-Path $fixture "grandchild.started")
     } finally {
         Set-Item -LiteralPath function:Stop-CollectionModuleProcess -Value $savedStop
     }
