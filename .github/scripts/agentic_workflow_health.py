@@ -234,7 +234,13 @@ def fetch_incomplete_reason(gh: GhRunner, repository: str, run: dict[str, Any]) 
     ]
     if len(reasons) != 1 or not isinstance(reasons[0], str) or not reasons[0].strip():
         raise GitHubError("no unambiguous report_incomplete reason")
-    return " ".join(reasons[0].split())[:300]
+    reason = reasons[0]
+    try:
+        # Validate the full reason so truncation cannot hide malformed text.
+        reason.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise GitHubError("report_incomplete reason is not valid UTF-8") from error
+    return " ".join(reason.split())[:300]
 
 
 def search_issues(gh: GhRunner, query: str) -> tuple[list[dict[str, Any]], int]:

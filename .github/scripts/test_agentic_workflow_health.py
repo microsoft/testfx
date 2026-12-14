@@ -400,13 +400,17 @@ class AgenticWorkflowHealthTests(unittest.TestCase):
         self.assertFalse(any("/artifacts" in argument for call in calls for argument in call))
 
     def test_completion_reason_is_bound_to_the_failed_run_and_optional(self) -> None:
-        payload = io.BytesIO()
-        with zipfile.ZipFile(payload, mode="w") as archive:
-            archive.writestr("agent_output.json", json.dumps({
-                "items": [{"type": "report_incomplete", "reason": "Required input was unavailable.",
-                           "details": "Do not forward these details."}],
-            }))
-        body = payload.getvalue()
+        def make_archive(reason: str) -> bytes:
+            payload = io.BytesIO()
+            with zipfile.ZipFile(payload, mode="w") as archive:
+                archive.writestr("agent_output.json", json.dumps({
+                    "items": [{"type": "report_incomplete", "reason": reason,
+                               "details": "Do not forward these details."}],
+                }))
+            return payload.getvalue()
+
+        valid_reason = "Required input was unavailable. Caf\u00e9 \U0001f680."
+        body = make_archive(f"  {valid_reason}\n")
         sha = "a" * 40
         run = {
             "id": 123, "created_at": "2026-12-01T11:00:00Z", "conclusion": "failure",
@@ -422,7 +426,7 @@ class AgenticWorkflowHealthTests(unittest.TestCase):
             "workflow_run": {"id": 123, "head_sha": sha},
         }
         for label, attempt, candidate, content, expected in (
-            ("valid", 1, artifact, body, "Required input was unavailable."),
+            ("valid Unicode", 1, artifact, body, valid_reason),
             ("missing", 1, None, None, None),
             ("wrong run", 1, {**artifact, "workflow_run": {"id": 124, "head_sha": sha}}, None, None),
             ("wrong SHA", 1, {**artifact, "workflow_run": {"id": 123, "head_sha": "b" * 40}}, None, None),
@@ -430,6 +434,8 @@ class AgenticWorkflowHealthTests(unittest.TestCase):
             ("expired", 1, {**artifact, "expired": True}, None, None),
             ("invalid ZIP", 1, artifact, b"not a ZIP", None),
             ("download error", 1, artifact, HEALTH.GitHubError("Do not forward the signed URL."), None),
+            ("unpaired high surrogate", 1, artifact, make_archive("Invalid \ud800."), None),
+            ("unpaired low surrogate after limit", 1, artifact, make_archive("x" * 300 + "\udc00"), None),
         ):
             with self.subTest(label=label):
                 result, calls = self._collect(
@@ -439,11 +445,15 @@ class AgenticWorkflowHealthTests(unittest.TestCase):
                 self.assertEqual(expected, result["failed_runs"][0].get("reported_incomplete_reason"))
                 self.assertEqual([], result["failure_clusters"])
                 self.assertEqual("degraded", result["overall"]["health_status"])
-                self.assertNotIn("Do not forward these details.", json.dumps(result))
-                self.assertNotIn("Do not forward the signed URL.", json.dumps(result))
+                report = json.dumps(result, ensure_ascii=False).encode("utf-8")
+                self.assertNotIn(b"Do not forward these details.", report)
+                self.assertNotIn(b"Do not forward the signed URL.", report)
                 self.assertEqual(content is not None, any(argument.endswith("/zip") for call in calls for argument in call))
                 self.assertEqual(attempt == 1, any("/runs/123/artifacts?" in argument for call in calls for argument in call))
-                self.assertEqual(expected is None, any("Incomplete reason" in note for note in result["data_notes"]))
+                self.assertEqual(
+                    expected is None,
+                    any(note.startswith("Incomplete reason for run 123 is unknown:") for note in result["data_notes"]),
+                )
 
     def test_failure_annotations_are_scoped_to_job_cluster_and_runs_count_once_per_key(self) -> None:
         run = {
