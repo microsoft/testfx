@@ -1569,6 +1569,35 @@ public sealed class TerminalTestReporterTests
     }
 
     [TestMethod]
+    public void AnsiTerminal_ScrollRegion_EraseProgressAfterWidthOnlyResizeDoesNotClearRows()
+    {
+        var console = new StringBuilderConsoleWithCustomWidths(bufferWidth: 20, windowWidth: 20, windowHeight: 20);
+        var terminal = new AnsiTerminal(console, useScrollRegion: true);
+        RenderFrame(terminal, new TerminalProgressMessageState(1, 1, "Restoring"));
+
+        // A terminal can reset the scroll region on any resize, after which output can scroll into the pinned rows.
+        console.WindowWidth = 30;
+        int eraseStart = console.Output.Length;
+        terminal.EraseProgress();
+
+        Assert.AreEqual("␛7␛[r␛8", ShowEscape(console.Output[eraseStart..]));
+    }
+
+    [TestMethod]
+    public void AnsiTerminal_ScrollRegion_ProcessExitAfterWidthOnlyResizeDoesNotClearRows()
+    {
+        var console = new StringBuilderConsoleWithCustomWidths(bufferWidth: 20, windowWidth: 20, windowHeight: 20);
+        var terminal = new AnsiTerminal(console, useScrollRegion: true);
+        RenderFrame(terminal, new TerminalProgressMessageState(1, 1, "Restoring"));
+
+        console.WindowWidth = 30;
+        int exitStart = console.Output.Length;
+        terminal.ReleasePinnedRowsOnProcessExit();
+
+        Assert.AreEqual("␛7␛[r␛8", ShowEscape(console.Output[exitStart..]));
+    }
+
+    [TestMethod]
     public void AnsiTerminal_ScrollRegion_ProcessExitReleasesPinnedRowsAtomically()
     {
         var console = new StringBuilderConsoleWithCustomWidths(bufferWidth: 20, windowWidth: 20, windowHeight: 20);
@@ -5374,7 +5403,7 @@ public sealed class TerminalTestReporterTests
 
         public int WindowHeight { get; set; }
 
-        public int WindowWidth { get; }
+        public int WindowWidth { get; set; }
 
         public bool IsOutputRedirected => false;
 

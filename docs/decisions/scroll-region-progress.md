@@ -93,8 +93,9 @@ Design of the chosen option:
   origin mode, draws in the reserved rows, and restores the cursor. Releasing resets
   the region (`CSI r`) and clears the reserved rows. The reserved height follows the
   frame and is recomputed on resize; a window too small for the frame falls back to
-  not pinning. After a resize, or when the window height is unknown, the old rows'
-  position is unknown, so releasing only resets the region and erases nothing:
+  not pinning. After a resize in either direction, or when the window size is unknown,
+  the old rows' position is unknown and a terminal (for example xterm.js) can already
+  have reset the margins, so releasing only resets the region and erases nothing:
   erasing from the cursor would also remove user output to its right (for example
   after `\r`).
 - Each batch (`StartUpdate`/`StopUpdate`) is written with one `IConsole.WriteAtomically`

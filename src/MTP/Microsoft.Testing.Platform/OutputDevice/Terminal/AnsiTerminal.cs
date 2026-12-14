@@ -25,6 +25,11 @@ internal sealed class AnsiTerminal : ITerminal
     private const string ResetScrollRegionKeepingCursor = AnsiCodes.SaveCursor + AnsiCodes.ResetScrollRegion + AnsiCodes.RestoreCursor;
 
     /// <summary>
+    /// The largest window width or height that the published pinned state records, see PackPinnedState.
+    /// </summary>
+    private const int DimensionMask = 0xFFFF;
+
+    /// <summary>
     /// File extensions that we will link to directly, all other files
     /// are linked to their directory, to avoid opening dlls, or executables.
     /// </summary>
@@ -63,7 +68,7 @@ internal sealed class AnsiTerminal : ITerminal
     private int _pinnedHeight;
     private bool _processExitHandlerSubscribed;
 
-    // The pinned rows and window height that the terminal has after the last written batch, packed by PackPinnedState.
+    // The pinned rows and window size that the terminal has after the last written batch, packed by PackPinnedState.
     // The process exit handler releases them, so a batch changes them only once it is written.
     private long _writtenPinnedState;
     private long _batchPinnedState;
@@ -374,7 +379,7 @@ internal sealed class AnsiTerminal : ITerminal
     {
         if (_useScrollRegion)
         {
-            ReleasePinnedRows(TryGetHeight());
+            ReleasePinnedRows(TryGetWidth(), TryGetHeight());
             return;
         }
 
@@ -433,7 +438,7 @@ internal sealed class AnsiTerminal : ITerminal
         if (_pinnedRows > 0 && (width != _pinnedWidth || height != _pinnedHeight))
         {
             // The rows were reserved for another window size, release them and reserve them again below.
-            ReleasePinnedRows(height);
+            ReleasePinnedRows(width, height);
         }
 
         // Without a known window height (redirected output) or with a tiny window, there is no room to pin
@@ -500,11 +505,11 @@ internal sealed class AnsiTerminal : ITerminal
         _pinnedRows = rows;
         _pinnedWidth = width;
         _pinnedHeight = height;
-        _batchPinnedState = PackPinnedState(rows, height);
+        _batchPinnedState = PackPinnedState(rows, width, height);
         _batchChangesPinnedState = true;
     }
 
-    private void ReleasePinnedRows(int currentHeight)
+    private void ReleasePinnedRows(int currentWidth, int currentHeight)
     {
         if (_pinnedRows == 0)
         {
@@ -517,7 +522,7 @@ internal sealed class AnsiTerminal : ITerminal
             StartUpdate();
             try
             {
-                ReleasePinnedRows(currentHeight);
+                ReleasePinnedRows(currentWidth, currentHeight);
             }
             finally
             {
@@ -531,7 +536,7 @@ internal sealed class AnsiTerminal : ITerminal
         // handler stopped waiting for this batch, so nothing is written after them.
         if (Volatile.Read(ref _processExiting) == 0)
         {
-            AppendReleaseSequence(_stringBuilder, _pinnedRows, _pinnedHeight, currentHeight);
+            AppendReleaseSequence(_stringBuilder, _pinnedRows, ClampDimension(_pinnedWidth), ClampDimension(_pinnedHeight), currentWidth, currentHeight);
             _batchPinnedState = 0;
             _batchChangesPinnedState = true;
         }
@@ -588,17 +593,18 @@ internal sealed class AnsiTerminal : ITerminal
                 return;
             }
 
-            int pinnedHeight = (int)(state >> 32);
+            int pinnedWidth = (int)((state >> 32) & DimensionMask);
+            int pinnedHeight = (int)((state >> 48) & DimensionMask);
             if (OperatingSystem.IsBrowser())
             {
                 // Threads cannot be started in the browser.
-                WriteReleaseSequence(rows, pinnedHeight);
+                WriteReleaseSequence(rows, pinnedWidth, pinnedHeight);
                 return;
             }
 
             // Write on a background thread and wait for it only a bounded time, so that a console that blocks cannot
             // keep the process from exiting. A background thread does not keep the process alive.
-            var writer = new Thread(() => WriteReleaseSequence(rows, pinnedHeight))
+            var writer = new Thread(() => WriteReleaseSequence(rows, pinnedWidth, pinnedHeight))
             {
                 IsBackground = true,
                 Name = "MTP terminal exit cleanup",
@@ -613,12 +619,12 @@ internal sealed class AnsiTerminal : ITerminal
         }
     }
 
-    private void WriteReleaseSequence(int rows, int pinnedHeight)
+    private void WriteReleaseSequence(int rows, int pinnedWidth, int pinnedHeight)
     {
         try
         {
             StringBuilder release = new();
-            AppendReleaseSequence(release, rows, pinnedHeight, TryGetHeight());
+            AppendReleaseSequence(release, rows, pinnedWidth, pinnedHeight, TryGetWidth(), TryGetHeight());
             _console.WriteAtomically(release);
         }
         catch
@@ -633,15 +639,22 @@ internal sealed class AnsiTerminal : ITerminal
     private static int CurrentThreadId => Environment.CurrentManagedThreadId;
 #pragma warning restore RS0030 // Do not use banned APIs
 
-    private static long PackPinnedState(int rows, int height)
-        => ((long)height << 32) | (uint)rows;
+    // The rows are in the low 32 bits, the width and the height in the next 16 bits each, so that the exit handler can
+    // claim all of them with a single interlocked operation. Larger sizes are clamped, see ClampDimension.
+    private static long PackPinnedState(int rows, int width, int height)
+        => ((long)ClampDimension(height) << 48) | ((long)ClampDimension(width) << 32) | (uint)rows;
+
+    private static int ClampDimension(int value)
+        => Math.Min(value, DimensionMask);
 
     private void OnProcessExit(object? sender, EventArgs e)
         => ReleasePinnedRowsOnProcessExit();
 
-    private static void AppendReleaseSequence(StringBuilder builder, int rows, int pinnedHeight, int currentHeight)
+    private static void AppendReleaseSequence(StringBuilder builder, int rows, int pinnedWidth, int pinnedHeight, int currentWidth, int currentHeight)
     {
-        if (currentHeight == pinnedHeight)
+        // A terminal can reset the scroll region when the window is resized in any direction (xterm.js does), after
+        // which output can scroll into the rows that were pinned, so they are cleared only when the size is unchanged.
+        if (ClampDimension(currentHeight) == pinnedHeight && ClampDimension(currentWidth) == pinnedWidth && currentHeight != int.MaxValue)
         {
             // Let output scroll the whole window again, and clear only the pinned rows, so that output on the
             // screen is kept wherever the cursor is. Origin mode is disabled so that the rows are addressed
@@ -660,6 +673,19 @@ internal sealed class AnsiTerminal : ITerminal
             // example the end of a line that was overwritten after a carriage return, while stale progress rows are
             // overwritten by later output.
             builder.Append(ResetScrollRegionKeepingCursor);
+        }
+    }
+
+    private int TryGetWidth()
+    {
+        try
+        {
+            return Width;
+        }
+        catch
+        {
+            // Treat a window whose size cannot be read as a window of unknown size.
+            return int.MaxValue;
         }
     }
 
