@@ -8,6 +8,10 @@ This glossary defines key terms and concepts used throughout the MSTest and Micr
 
 An experimental, Microsoft.Testing.Platform-only CI workflow (from [dotnet/sdk#55574](https://github.com/dotnet/sdk/pull/55574), building on the composable filter-provider support added in [testfx#10235](https://github.com/microsoft/testfx/pull/10235)) that narrows a test run to only the tests affected by a given change, using the `Microsoft.Testing.Extensions.AffectedTests` package and a provider-specific storage package (this repository uses `Microsoft.Testing.Extensions.AffectedTests.Storage.AzureDevOps`). A trusted main-branch build runs `--collect-test-map` to publish a per-module test-to-source mapping shard to build-artifact storage; a PR build runs `--affected-tests` to select and execute only the tests whose mapped sources changed since the newest compatible baseline shard. A missing, stale, incompatible, or inaccessible map artifact is treated as an expected fallback state — the extension conservatively runs the full test suite rather than under-selecting — and `eng/validate-affected-tests.ps1` validates the package versions, hook registration, and fallback wiring. See [docs/affected-test-selection.md](affected-test-selection.md). Introduced in [PR #11364](https://github.com/microsoft/testfx/pull/11364).
 
+### agent-trx tool
+
+An opt-in subcommand of the TRX extension (`Microsoft.Testing.Extensions.TrxReport`), available in the development version, that writes a UTF-8 JSONL index from one final TRX report so an agent can retrieve failure details selectively instead of loading the whole report. Run it on the **test application** that registered the extension, not on `dotnet test`: `dotnet Tests.dll agent-trx --input-trx <report.trx> --output-jsonl <index.jsonl>`. The index starts with a header, followed by one record per failure with a bounded excerpt, followed by detail records that each failure can seek to by byte `offset` and `length`. The tool does not change the test run or its exit code, and a successfully created index does not prove the run was complete. Added in [PR #12671](https://github.com/microsoft/testfx/pull/12671). See [MTP for agents and CI tools](mtp-for-agents.md#index-a-trx-report-for-selective-retrieval).
+
 ### AOT reflection source generator
 
 The `MSTest.SourceGeneration` generator emits test metadata and invokers for trimming and Native AOT scenarios. Its `AOTSG0001`–`AOTSG0005` warnings describe test class or member shapes that cannot be included in the generated registry. See [AOT source-generator diagnostics](source-generator/diagnostics.md).
@@ -25,7 +29,7 @@ Introduced in [PR #9233](https://github.com/microsoft/testfx/pull/9233). Inherit
 
 ### AwesomeAssertions
 
-A .NET fluent-assertion library ([NuGet: AwesomeAssertions](https://www.nuget.org/packages/AwesomeAssertions)) used in some unit and integration test suites in this repository. It provides a human-readable, chainable assertion API (e.g., `result.Should().Be(42)`). AwesomeAssertions is the community-maintained fork of `FluentAssertions` created after FluentAssertions changed its license from Apache 2.0 to a commercial model; the two libraries share the same API surface. Assertion policy in this repository varies by project: some `BannedSymbols.txt` files require `AwesomeAssertions` instead of the built-in MSTest `Assert`, `CollectionAssert`, and `StringAssert` types, while others ban `AwesomeAssertions`.
+A .NET fluent-assertion library ([NuGet: AwesomeAssertions](https://www.nuget.org/packages/AwesomeAssertions)) used in some unit and integration test suites in this repository. It provides a human-readable, chainable assertion API (e.g., `result.Should().Be(42)`). AwesomeAssertions is the community-maintained fork of `FluentAssertions` created after FluentAssertions changed its license from Apache 2.0 to a commercial model; the two libraries share the same API surface. Assertion policy in this repository varies by project: some `BannedSymbols.txt` files require `AwesomeAssertions` instead of the built-in MSTest `Assert` type, while others ban `AwesomeAssertions`.
 
 ### ArgumentArity
 
@@ -33,11 +37,21 @@ An MTP struct (`ArgumentArity.cs`) that defines the minimum and maximum number o
 
 ### ArtifactNamingHelper
 
-A shared static helper compiled into MTP extensions via file linking (no NuGet service registration or InternalsVisibleTo required) that provides template-based naming for test artifact files (dump files, report files, etc.). Templates are strings containing `{placeholder}` tokens (case-sensitive, lowercase): `{pname}` (process name), `{pid}` (process ID), `{asm}` (entry-assembly name), `{tfm}` (target framework moniker, best-effort runtime detection), `{arch}` (process architecture), and `{time}` (high-precision UTC timestamp). Custom per-call overrides can replace default placeholder values via a `Dictionary<string, string>`. Used directly by the [HangDump](#hangdump) and [CrashDump](#crashdump) extensions, and indirectly by the report extensions ([HtmlReport](#htmlreport), [JUnitReport](#junitreport), and [TrxReport](#trxreport)) via the shared `ReportFileNameHelper`. The legacy `%p` pattern is not handled here; it is substituted by the [HangDump](#hangdump) extension as a separate post-processing step for backward compatibility. The [CrashDump](#crashdump) consumer passes the .NET runtime's `%e` and `%p` placeholders as the `processName` and `processId` arguments so `{pname}` and `{pid}` resolve to `%e` and `%p` respectively — those are then expanded by the runtime's `createdump` at crash-write time (the testhost PID is not yet known when the environment variables are configured).
+A shared static helper compiled into MTP extensions via file linking (no NuGet service registration or InternalsVisibleTo required) that provides template-based naming for test artifact files (dump files, report files, etc.). Templates are strings containing `{placeholder}` tokens (case-sensitive, lowercase): `{pname}` (process name), `{pid}` (process ID), `{asm}` (entry-assembly name), `{tfm}` (target framework moniker, best-effort runtime detection), `{arch}` (process architecture), and `{time}` (high-precision UTC timestamp). Custom per-call overrides can replace default placeholder values via a `Dictionary<string, string>`. Used directly by the [HangDump](#hangdump) and [CrashDump](#crashdump) extensions, and indirectly by the report extensions ([HtmlReport](#htmlreport), [JUnitReport](#junitreport), and [TrxReport](#trxreport)) via the shared `ReportFileNameHelper`. HangDump uses `{pid}` in MTP 3 and no longer substitutes the legacy `%p` pattern. The [CrashDump](#crashdump) consumer passes the .NET runtime's `%e` and `%p` placeholders as the `processName` and `processId` arguments so `{pname}` and `{pid}` resolve to `%e` and `%p` respectively — those are then expanded by the runtime's `createdump` at crash-write time (the testhost PID is not yet known when the environment variables are configured).
 
 ### AssemblyFixtureProviderAttribute
 
-An MSTest assembly-level attribute (`[assembly: AssemblyFixtureProvider(typeof(T))]`) in `Microsoft.VisualStudio.TestTools.UnitTesting` that enables cross-assembly assembly fixtures. When applied to a library assembly, it causes any `[AssemblyInitialize]` and `[AssemblyCleanup]` methods on the specified `FixtureType` to be discovered and executed once per consuming test assembly that loads the library at runtime. This allows shared test infrastructure (e.g., database setup, container lifecycle) to be co-located in a test-helper library rather than repeated across every test project. Local `[AssemblyInitialize]`/`[AssemblyCleanup]` declarations always take precedence over provider-contributed ones; the attribute may be applied multiple times on the same assembly to expose multiple fixture types; and it can also be applied on the consuming test assembly to opt into fixtures from a third-party library. Introduced in [PR #8677](https://github.com/microsoft/testfx/pull/8677).
+An MSTest assembly-level attribute (`[assembly: AssemblyFixtureProvider(typeof(T))]`) in `Microsoft.VisualStudio.TestTools.UnitTesting` that enables cross-assembly assembly fixtures. Introduced in MSTest 4.3.0 by [PR #8677](https://github.com/microsoft/testfx/pull/8677), it exposes `[AssemblyInitialize]` and `[AssemblyCleanup]` methods on `FixtureType` once per consuming test assembly with a direct or transitive compiled reference to the marked library. The consumer need not execute a call into that library; an otherwise-unused project/package reference omitted by the compiler is insufficient. The attribute opts into **supplying** fixtures, not into **discovering** them.
+
+Local hooks take precedence independently, and providers fill only missing slots. Both local hooks bypass provider discovery; one local hook does not. Multiple markers are supported, but multiple eligible methods for the same unfilled slot produce the existing duplicate-fixture diagnostic rather than a pipeline. The consumer can also apply the marker to expose fixtures from an unmodifiable library. Shared providers are unsupported when dynamic code is unavailable; the AOT guard and MSTEST0072 were added in 4.4.
+
+Discovery can load and lock otherwise-unused DLLs on .NET Framework: MSTest reads metadata where the binding is unambiguous, but strong-named references are resolved by the CLR. If you do not need automatic discovery in referenced assemblies, set `<DiscoverReferencedAssemblyFixtureProviders>false</DiscoverReferencedAssemblyFixtureProviders>` under `<RunSettings><MSTest>` in `.runsettings`, or set `mstest.execution.discoverReferencedAssemblyFixtureProviders` to `false` in `testconfig.json`. This skips both direct and transitive reference searches. Local hooks and markers declared on the test assembly itself still work; fixtures supplied only by markers on dependencies will not run. The default is `true`. See the [discovery decision and validation record](decisions/assembly-fixture-provider-discovery.md) for binding and servicing details.
+
+### PreloadReferencedAssemblies
+
+An opt-in MSTest setting (default `false`) that loads referenced libraries before MSTest announces the first test in a source. Enable it with `<PreloadReferencedAssemblies>true</PreloadReferencedAssemblies>` under `<RunSettings><MSTest>` in `.runsettings` (VSTest), or `mstest.execution.preloadReferencedAssemblies` in `testconfig.json` (Microsoft.Testing.Platform).
+
+MSTest follows direct and transitive references by name, skipping framework and test-platform libraries. This can move loading cost out of a test, but can also increase startup time and lock otherwise-unused DLLs. It does not precompile test methods or change timeout accounting. See the [configuration examples and runtime limits](testconfig.schema.md#preloading-referenced-assemblies).
 
 ### Assert.Scope (soft assertions)
 
@@ -61,6 +75,10 @@ An opt-in MSTest capture feature, enabled by setting `mstest:execution:captureAs
 ### AzureDevOpsReport
 
 An MTP extension (`Microsoft.Testing.Extensions.AzureDevOpsReport`) that formats and reports test results to Azure DevOps pipelines. It generates pipeline-compatible output including TFM and test name details for richer CI reporting. Its optional Extensions-tab Markdown summary is aggregated across modules through artifact post-processing when the SDK advertises the required capability; live publishing to the Azure DevOps Tests tab remains a separate path. When using [MSTest.Sdk](#mstestsdk), opt in with `<EnableMicrosoftTestingExtensionsAzureDevOpsReport>true</EnableMicrosoftTestingExtensionsAzureDevOpsReport>`; the extension is enabled automatically by the `AllMicrosoft` profile. It is not supported in NativeAOT mode (MSTest.Sdk emits a build warning) or VSTest mode.
+
+### Azure DevOps Test Plan publishing
+
+An MTP feature of the `Microsoft.Testing.Extensions.AzureDevOpsReport` extension that selects Azure Test Plan points matching the test module and publishes results to a plan-linked run. Enable it with `--publish-azdo-test-results --publish-azdo-test-plan <planId> --publish-azdo-test-configuration <configurationId>`. The configuration is required because a plan point is specific to a test case, suite, and configuration. The optional, repeatable `--publish-azdo-test-suite <suiteId>` restricts selection; when omitted, all suites in the plan are selected. The extension creates one plan-linked run per test module, binds the pre-created result rows, and publishes observed outcomes. Points without a final result are published as `NotExecuted`. Data-driven rows that share an automated test name aggregate to the worst outcome and the sum of their durations. Added in [PR #12686](https://github.com/microsoft/testfx/pull/12686). See [AzureDevOpsReport](#azuredevopsreport).
 
 ### Aspire testing
 
@@ -138,7 +156,7 @@ An MTP extension (`Microsoft.Testing.Extensions.CrashDump`) that automatically c
 
 ### CtrfReport
 
-An MTP extension (`Microsoft.Testing.Extensions.CtrfReport`) that generates a [CTRF](https://github.com/ctrf-io/ctrf) (Common Test Report Format) JSON report at the end of a test run. CTRF is a vendor-neutral open standard for structured test results, consumed by GitHub Actions test-summary tools, Slack/Teams notifiers, dashboards, and other CI tooling. The reporter emits `specVersion: 0.2.0`, including native final-attempt identities in `tests[].attemptId`, and preserves legacy attempt identities when merging older reports. Enable via `--report-ctrf`; override the output filename with `--report-ctrf-filename`. When using [MSTest.Sdk](#mstestsdk), opt in with `<EnableMicrosoftTestingExtensionsCtrfReport>true</EnableMicrosoftTestingExtensionsCtrfReport>`. The stable producer uses the same package version as MTP and preserves its API, CLI, and documented 0.2.0 semantics within that major version; this does not guarantee framework UID stability or make producer-specific diagnostic metadata a stable protocol. See the [package compatibility policy](../src/Platform/Microsoft.Testing.Extensions.CtrfReport/PACKAGE.md#compatibility).
+An MTP extension (`Microsoft.Testing.Extensions.CtrfReport`) that generates a [CTRF](https://github.com/ctrf-io/ctrf) (Common Test Report Format) JSON report at the end of a test run. CTRF is a vendor-neutral open standard for structured test results, consumed by GitHub Actions test-summary tools, Slack/Teams notifiers, dashboards, and other CI tooling. The next-major reporter emits `specVersion: 0.3.0`, including attempt-local `assertionFailures` with available formatted expected/actual comparisons. It retains native final-attempt identities in `tests[].attemptId` and preserves legacy attempt identities when merging older reports. Enable via `--report-ctrf`; override the output filename with `--report-ctrf-filename`. When using [MSTest.Sdk](#mstestsdk), opt in with `<EnableMicrosoftTestingExtensionsCtrfReport>true</EnableMicrosoftTestingExtensionsCtrfReport>`. The producer uses the same package version as MTP; the stable 2.x line retains its documented 0.2.0 semantics. This does not guarantee framework UID stability or make producer-specific diagnostic metadata a stable protocol. See the [package compatibility policy](../src/MTP/Microsoft.Testing.Extensions.CtrfReport/PACKAGE.md#compatibility).
 
 ## D
 
@@ -149,6 +167,10 @@ A public enum in the `Microsoft.VisualStudio.TestTools.UnitTesting` namespace th
 ### DynamicData
 
 An MSTest attribute (`[DynamicData]`) for data-driven tests where test data is sourced from a static property, method, or field rather than inline `[DataRow]` values. The data source name is passed as a constructor argument; `DynamicDataSourceType` controls how the source is located (`Property`, `Method`, `Field`, or `AutoDetect`). Unlike `[DataRow]`, a single `[DynamicData]` source can be shared across multiple test methods and can produce any number of test cases at runtime. See `docs/RFCs/006-DynamicData-Attribute.md` for the original design.
+
+### Determinate progress
+
+An experimental, opt-in way for a test framework to report how much of its selected work has finished, so a terminal can show a percentage instead of an indeterminate "working" state. The framework publishes a `TestProgressMessage` (`Microsoft.Testing.Platform.Extensions.Messages.TestProgressMessage`, `[Experimental("TPEXP")]`) carrying cumulative `CompletedUnits`, `TotalUnits`, and `IsPlanSealed`. A unit is one selected scheduled test; a folded or dynamically expanded data-driven test counts as one unit, settled after its last child. Progress is shown only once the plan is sealed. MTP then reports `working:progress=N` through [OSC 7501 program status](#osc-7501-program-status), where `N` is `floor(CompletedUnits × 100 / TotalUnits)` capped at 99, so a percentage never reaches 100 while work continues. The value never decreases within a session, and a sealed `TotalUnits` does not change. Final `done`, `error`, and `idle` records still come from the host. Frameworks that do not publish the message stay indeterminate, and so do cancelled, fail-fast, or unstarted units, which are never counted as completed. MSTest publishes this message from its native MTP execution path. Introduced in [PR #12861](https://github.com/microsoft/testfx/pull/12861). See also [TestRun](#testrun) and [PlannedTest](#plannedtest).
 
 ## E
 
@@ -212,6 +234,10 @@ An MTP interface (`Microsoft.Testing.Platform.AI.IChatClientProvider`) that defi
 
 An experimental MTP service (`Microsoft.Testing.Platform.Logging.IDiagnosticLoggingInformation`) that exposes the current built-in diagnostic log file, its minimum log level, and whether writes are synchronous. Extensions retrieve it with `IServiceProvider.GetDiagnosticLoggingInformation()`; a `null` result means diagnostic logging is disabled. The service is live because MTP can relocate the log to the effective results directory while the test application is being built, so early extension factories should retain the service and read `LogFile` when the path is needed rather than caching the returned `FileInfo`. Its `Directory` or `DirectoryName` gives the current diagnostic output directory.
 
+### IInvocationLifetimeHandler
+
+An experimental MTP extension interface (`Microsoft.Testing.Platform.Extensions.InvocationLifetime`, `[Experimental("TPEXP")]`) with `OnInvocationStartingAsync` and `OnInvocationCompletedAsync` hooks that run once before and once after all tests of one invocation, rather than once per test host process. The hooks run in the outermost process of the invocation: the [orchestrator](#orchestrator) when one is active, otherwise the test host controller when one is active, otherwise the test host. Processes launched by that owner do not run the hooks again. The hooks never run for `--help`, `--info`, tools, test discovery, or `--list-tests`. In server mode they run around each `testing/runTests` request. Coordination across the modules of a `dotnet test` invocation requires a supporting SDK; older SDKs keep per-module behavior. Added in [PR #12602](https://github.com/microsoft/testfx/pull/12602) and [PR #12633](https://github.com/microsoft/testfx/pull/12633).
+
 ### Informal Spec (FV)
 
 An intermediate artifact in the [Formal Verification (FV)](#formal-verification-fv) workflow that documents the behavioural properties of an [FV Target](#fv-target) in plain English (or structured natural language), before writing formal [Lean 4](#lean-4) proofs. An informal spec lists preconditions, postconditions, edge-case expectations, and any confirmed bugs discovered during analysis. It corresponds to Phase 2 of the FV target lifecycle and lives in the `formal-verification/specs/` directory.
@@ -248,7 +274,7 @@ The communication protocol used between a test runner executable (server) and a 
 
 ### JUnitReport
 
-An MTP extension (`Microsoft.Testing.Extensions.JUnitReport`) that emits a JUnit-style XML test report at the end of a test run. The report conforms to the Jenkins/Surefire `<testsuites><testsuite><testcase>` schema and is accepted by Jenkins (`junit` step), GitLab CI (`junit:` artifact reports), Azure DevOps (`PublishTestResults@2` with `testResultsFormat: 'JUnit'`), CircleCI, GitHub Actions test reporters, and most other CI tooling. MTP's hierarchical [TestNode](#testnode) tree is preserved as a `<property name="testpath" value="…"/>` element inside each `<testcase>`, allowing tools to reconstruct hierarchy. Auto-registers via the `TestingPlatformBuilderHook` MSBuild item declared in the package's `buildMultiTargeting` props (imported by the `build` and `buildTransitive` props), so adding a `<PackageReference>` to the package is sufficient — no opt-in property is required at the package level. When using [MSTest.Sdk](#mstestsdk), the package is not added by default (the extension is still experimental); opt in with `<EnableMicrosoftTestingExtensionsJUnitReport>true</EnableMicrosoftTestingExtensionsJUnitReport>` to have MSTest.Sdk add the `<PackageReference>` for you. It is not supported in NativeAOT mode (MSTest.Sdk emits a build warning) or VSTest mode. Currently **experimental** — the API, CLI options, and on-disk format may change without notice. Enable via `--report-junit`; override filename with `--report-junit-filename`.
+An MTP extension (`Microsoft.Testing.Extensions.JUnitReport`) that emits a JUnit-style XML test report at the end of a test run. The report conforms to the Jenkins/Surefire `<testsuites><testsuite><testcase>` schema and is accepted by Jenkins (`junit` step), GitLab CI (`junit:` artifact reports), Azure DevOps (`PublishTestResults@2` with `testResultsFormat: 'JUnit'`), CircleCI, GitHub Actions test reporters, and most other CI tooling. MTP's hierarchical [TestNode](#testnode) tree is preserved as a `<property name="testpath" value="…"/>` element inside each `<testcase>`, allowing tools to reconstruct hierarchy. Auto-registers via the `TestingPlatformBuilderHook` MSBuild item declared in the package's `buildMultiTargeting` props (imported by the `build` and `buildTransitive` props), so adding a `<PackageReference>` to the package is sufficient — no opt-in property is required at the package level. When using [MSTest.Sdk](#mstestsdk), the package is not added by default; opt in with `<EnableMicrosoftTestingExtensionsJUnitReport>true</EnableMicrosoftTestingExtensionsJUnitReport>` to have MSTest.Sdk add the `<PackageReference>` for you. The stable extension follows the platform package version and preserves its API, CLI and documented XML semantics within that major version. See the [package compatibility policy](../src/MTP/Microsoft.Testing.Extensions.JUnitReport/PACKAGE.md#compatibility). It is not supported in NativeAOT mode (MSTest.Sdk emits a build warning) or VSTest mode. Enable via `--report-junit`; override filename with `--report-junit-filename`.
 
 ## L
 
@@ -294,9 +320,13 @@ An MSTest analyzer (`DuplicateDataRowDisplayNameAnalyzer`, warning severity, ena
 
 An MSTest analyzer (`ConflictingDataRowDisplayNamesAnalyzer`, warning severity, enabled by default) that reports constant `DisplayName` and `ArgumentsDisplayName` values supplied together on `[DataRow]`, `new DataRowAttribute(...)`, or `new TestDataRow<T>(...)` when the full name makes the non-blank argument label ineffective. A blank full name is unset on `DataRowAttribute`, but any non-null full name takes precedence on `TestDataRow<T>`. Null or blank argument labels, values not known at compile time, generated code, and custom derived attributes are not reported. Remove `ArgumentsDisplayName` to preserve the existing full name, or remove `DisplayName` to retain the method name with the argument label. The analyzer does not change runtime precedence.
 
+### MSTEST0094 (timed test should observe cancellation token)
+
+An MSTest analyzer (`TestWithTimeoutShouldObserveCancellationTokenAnalyzer`, informational severity, enabled by default) that reports a test method with a positive timeout that never reads the test cancellation token (`TestContext.CancellationToken`, a trailing `CancellationToken` parameter, or a `TestContext` passed to a helper). MSTest cancels that token when the timeout elapses, so a test that ignores it can keep running after the timeout. Configure the global timeout for tests without `[Timeout]` by mirroring it in `.editorconfig` or `.globalconfig` as `mstest_test_timeout`, because the analyzer cannot read runsettings or `testconfig.json`.
+
 ### MSTest
 
-Microsoft's unit testing framework for .NET. Provides attributes (`[TestClass]`, `[TestMethod]`, `[DataRow]`, etc.), assertions (`Assert`, `CollectionAssert`), and lifecycle hooks for writing and organizing tests. Packaged as `MSTest.TestFramework`, `MSTest.TestAdapter`, `MSTest.Analyzers`, and `MSTest.Sdk`.
+Microsoft's unit testing framework for .NET. Provides attributes (`[TestClass]`, `[TestMethod]`, `[DataRow]`, etc.), assertions (`Assert`), and lifecycle hooks for writing and organizing tests. Packaged as `MSTest.TestFramework`, `MSTest.TestAdapter`, `MSTest.Analyzers`, and `MSTest.Sdk`.
 
 ### MSTest Runner
 
@@ -351,7 +381,7 @@ In ClassicEngine and VSTest modes, test libraries receive `MSTest.TestFramework`
 | `AllMicrosoft` | Everything in `Default`, plus CrashDump, HangDump, HotReload, Retry, AzureDevOpsReport, GitHubActionsReport, HtmlReport, and Fakes |
 | `None` | No extensions |
 
-Set an individual `Enable*` property to `false` to remove an extension supplied by a ClassicEngine profile, or to `true` to opt into an extension independently. CtrfReport and OpenTelemetry are opt-in; JUnitReport remains an experimental opt-in. None are enabled by any profile. `EnableMicrosoftTestingExtensionsPackagedApp` is independent of profiles and defaults to `true` for packaged WinUI and UWP test applications because it is required to register and activate the test host; set it to `false` only when a custom launcher owns activation. In NativeAOT mode, profiles enable only TrxReport and CodeCoverage.
+Set an individual `Enable*` property to `false` to remove an extension supplied by a ClassicEngine profile, or to `true` to opt into an extension independently. CtrfReport, JUnitReport and OpenTelemetry are opt-in; none are enabled by any profile. `EnableMicrosoftTestingExtensionsPackagedApp` is independent of profiles and defaults to `true` for packaged WinUI and UWP test applications because it is required to register and activate the test host; set it to `false` only when a custom launcher owns activation. In NativeAOT mode, profiles enable only TrxReport and CodeCoverage.
 
 | Property | `Default` | `AllMicrosoft` | `None` | NativeAOT | VSTest |
 | --- | --- | --- | --- | --- | --- |
@@ -372,6 +402,7 @@ Set an individual `Enable*` property to `false` to remove an extension supplied 
 | `EnableAspireTesting` | Off | Off | Off | Build error | Supported |
 | `EnablePlaywright` | Off | Off | Off | Build error | Supported |
 | `EnableWindowsUIAutomation` | Off | Off | Off | Build error | Supported |
+| `EnableMSTestReadyToRun` | Off | Off | Off | Build error | Build error |
 
 Individual extension toggles remain unset and disabled when a profile does not enable them. This differs from explicitly setting a toggle to `false`: VSTest rejects any non-empty MTP extension toggle. NativeAOT warnings and errors are reported during the build. Properties marked "Not available" or "Not added" do not add their package in NativeAOT mode.
 
@@ -464,15 +495,27 @@ A built-in MTP test filter that matches no tests. Used primarily in scenarios wh
 
 ### Orchestrator
 
-A component in MTP that coordinates multi-process test execution. The orchestrator manages the lifecycle of one or more test host processes, aggregates results, and handles communication between the outer process (e.g., `dotnet test`) and the inner test runner processes.
+A component in MTP that coordinates multi-process test execution. One orchestrator runs per process. Multiple enabled orchestrators can participate in the same invocation if they opt into distinct stages: Selection, Distribution, Repetition, then Recovery. Each outer stage launches the next as a child; Retry runs in Recovery. See the [composition contract](decisions/multiple-test-orchestrators.md#phase-2-process-nesting-ordered-by-stage).
 
 ### OpenTelemetry extension
 
-An MTP extension (`Microsoft.Testing.Extensions.OpenTelemetry`) that exposes test-session activities and metrics using the [OpenTelemetry](https://opentelemetry.io/) standard. `AddTestingPlatformDiagnostics()` activates the MTP diagnostics producer; application-owned providers configured through `HostApplicationBuilder`, Aspire ServiceDefaults, or another composition root subscribe with `AddTestingPlatformInstrumentation()`. For generated hosting, `<TestingPlatformOpenTelemetryMode>HostOwned</TestingPlatformOpenTelemetryMode>` contributes a builder hook that calls only `AddTestingPlatformDiagnostics()` and never creates a second provider, exporter, resource identity, or container. The focused `AddTestingPlatformTestResource()` and `AddTestingPlatformCIResource()` helpers add test and CI metadata without replacing application-owned `service.*`, host, OS, or process identity. See the [`HostApplicationBuilder` sample](../samples/public/MTPOTel).
+An MTP extension (`Microsoft.Testing.Extensions.OpenTelemetry`) that exposes test-session activities and metrics using the [OpenTelemetry](https://opentelemetry.io/) standard. `AddTestingPlatformDiagnostics()` activates the MTP diagnostics producer; application-owned providers configured through `HostApplicationBuilder`, Aspire ServiceDefaults, or another composition root subscribe with `AddTestingPlatformInstrumentation()`. For generated hosting, `<TestingPlatformOpenTelemetryMode>HostOwned</TestingPlatformOpenTelemetryMode>` contributes a builder hook that calls only `AddTestingPlatformDiagnostics()` and never creates a second provider, exporter, resource identity, or container. Setting the `TESTINGPLATFORM_OTEL_PROCESS_METRICS` environment variable opts in to test-host process resource metrics (`test.host.process.cpu.time`, `test.host.process.memory.working_set`, `test.host.process.memory.private`, `test.host.process.cpu.logical_count`), which cover only the test host process and exclude child processes. The focused `AddTestingPlatformTestResource()` and `AddTestingPlatformCIResource()` helpers add test and CI metadata without replacing application-owned `service.*`, host, OS, or process identity. See the [`HostApplicationBuilder` sample](../samples/public/MTPOTel).
+
+### OSC 7501 program status
+
+In the MTP 3.0 development version, Microsoft.Testing.Platform writes a terminal progress signal as an OSC 7501 escape sequence (`ESC ] 7501 ; state=<state>:app=mtp ESC \`) so that a terminal can show whether a test run is `working`, `idle`, `done`, or `error` without parsing screen text. The sequence is written only to an ANSI-capable interactive console (or when `--ansi on` is passed explicitly); it is never written in server mode, `--list-tests` JSON output, or when `--progress off` is set. Each record replaces the previous one. A `done` or `error` record is the final result of the run, and an explicit user cancellation reports `idle`. When a framework publishes a sealed [determinate progress](#determinate-progress) plan, the `working` record may also carry a `progress=<0-99>` value (for example `ESC ] 7501 ; state=working:progress=42:app=mtp ESC \`). Terminals that do not support the sequence are expected to ignore it.
 
 ### OSConditionAttribute
 
-An MSTest attribute (`[OSConditionAttribute]`) in `Microsoft.VisualStudio.TestTools.UnitTesting` that conditionally controls whether a test class or test method runs based on the current operating system. Accepts a [ConditionMode](#conditionmode) argument and an `OperatingSystems` flags enum value (combinable values: `Linux`, `OSX`, `Windows`, `FreeBSD`). The single-argument overload defaults to `ConditionMode.Include`. The attribute is not inherited — applying it to a base class does not affect derived classes. Inherits from [ConditionBaseAttribute](#conditionbaseattribute).
+An MSTest attribute (`[OSConditionAttribute]`) in `Microsoft.VisualStudio.TestTools.UnitTesting` that conditionally controls whether a test assembly, test class, or test method runs based on the current operating system. Accepts a [ConditionMode](#conditionmode) argument and an `OperatingSystems` flags enum value (combinable values: `Linux`, `OSX`, `Windows`, `FreeBSD`). The single-argument overload defaults to `ConditionMode.Include`. The attribute is not inherited — applying it to a base class does not affect derived classes. Inherits from [ConditionBaseAttribute](#conditionbaseattribute).
+
+Use an assembly guard to restrict every test in an assembly without repeating the attribute on each class:
+
+```csharp
+[assembly: OSCondition(OperatingSystems.Windows)]
+```
+
+Assembly, class, and method conditions are combined with AND, so a class or method cannot re-enable a test excluded by its assembly. Existing condition grouping applies independently within each scope. An excluded assembly produces skipped results with the condition's `IgnoreMessage` (or its default reason), without running assembly, class, or test initialization or cleanup. MSTEST0084 recognizes an assembly guard when checking consistency with `SupportedOSPlatform` and `UnsupportedOSPlatform` metadata. Use compatible framework and adapter packages containing this support; older adapters do not enforce assembly conditions.
 
 ### OutputCaptureMode
 
@@ -487,6 +530,10 @@ An internal MSTest output-capture mode selected through the RunSettings setting 
 The `CaptureTraceOutput` setting accepts the mode names as well as the legacy boolean form, with `true` mapped to `Result` and `false` mapped to `None`. The modes were introduced in [PR #10013](https://github.com/microsoft/testfx/pull/10013), and live streaming for `TestContext.Write` and `TestContext.WriteLine` was added in [PR #10040](https://github.com/microsoft/testfx/pull/10040).
 
 ## P
+
+### --partition index/count
+
+A native MSTest option (for example, `--partition 2/4`) that selects one numbered part of a test assembly. `index` and `count` are positive decimal integers; partitions are numbered from `1` through `count`, so `1/1` selects the same work as an ordinary run. The option does not start extra processes or enable in-process parallelism. To spread work across machines, run each index in a separate CI job with the same count, test binaries, and selection inputs. It requires an MSTest build that includes partition selection and is not a VSTest option. See [MSTest partitioning](mstest-partitioning.md).
 
 ### Playwright
 
@@ -506,7 +553,7 @@ An MTP terminal-reporter command-line option that controls progress output durin
 | `on` | Same as `auto` |
 | `off` | Suppress all progress output |
 
-Introduced in [PR #9145](https://github.com/microsoft/testfx/pull/9145) as a replacement for the former `--no-progress` flag. `--no-progress` continues to work as a deprecated alias that routes to `--progress off`; outside of CI it emits a one-per-process deprecation warning on stderr. The warning is suppressed in CI environments, where it would be invisible noise and where build infrastructure (such as the Arcade SDK test runner) passes `--no-progress` unconditionally. `--progress` always wins when both are supplied.
+Introduced in [PR #9145](https://github.com/microsoft/testfx/pull/9145) as a replacement for the former `--no-progress` flag. MTP 2.x accepts `--no-progress` as a deprecated alias; MTP 3 removes that application option, so use `--progress off`. This does not remove the native SDK's separately parsed `dotnet test --no-progress` option.
 
 On CI, piped, and redirected non-cursor terminals, a progress line is emitted after
 60 seconds without visible reporter output. Hidden passing results do not postpone
@@ -514,7 +561,10 @@ it. The line reports cumulative completed/failed counts, active modules, and the
 age of the last test completion (or that no test has completed yet); a heartbeat
 does not imply that work completed. `MTP_PROGRESS_SILENCE_SECONDS` overrides this
 interval and `0` disables it. Slow-test notices retain their independent
-`MTP_PROGRESS_SLOW_TEST_SECONDS` threshold and exponential backoff.
+`MTP_PROGRESS_SLOW_TEST_SECONDS` threshold and exponential backoff. The threshold
+can also be set with `platformOptions:slowTestThresholdSeconds` in
+`testconfig.json`; the environment variable takes precedence and `0` disables
+slow-test notices.
 
 Non-cursor run summaries place the verdict, aggregate counts, and failures before
 artifact paths. Successful module results already printed at completion are not
@@ -525,7 +575,17 @@ available in full; cursor-capable interactive output is unchanged.
 
 An MTP class (`Microsoft.Testing.Platform.Extensions.Messages.PropertyBag`) that holds a typed collection of `IProperty` instances attached to a [TestNode](#testnode). Extension authors populate a `PropertyBag` with properties such as `TimingProperty`, `TestFileLocationProperty`, and `TestMetadataProperty` to communicate rich metadata about a test to the platform and to other extensions. A `PropertyBag` enforces that at most one `TestNodeStateProperty` may be present at a time.
 
+## Q
+
+### QuiescentPointAttribute
+
+An experimental MSTest attribute (`Microsoft.VisualStudio.TestTools.UnitTesting.QuiescentPointAttribute`, `[Experimental("MSTESTEXP")]`) that marks a public static method for invocation at a quiescent point. After every `testInterval` completed tests, MSTest stops admitting new tests, waits until every admitted test and its class or assembly fixture work has finished, runs the method, and then resumes scheduling. The method must take a single `TestContext` parameter and return `void`, `Task`, or `ValueTask`. Use it to sample or reset shared process state, such as static caches or environment variables, without racing concurrently running tests. Exceptions thrown by the method are reported as warnings and do not fail any test. A non-positive `testInterval` disables the quiescent point.
+
 ## R
+
+### ReadyToRun builds
+
+An opt-in [MSTest.Sdk](#mstestsdk) feature that reduces test host startup time. Set `<EnableMSTestReadyToRun>true</EnableMSTestReadyToRun>` to precompile the NuGet package assemblies of a .NET 6+ test application (MSTest, Microsoft.Testing.Platform and other package dependencies) with ReadyToRun during a regular `dotnet build`. The test assembly and project references stay IL-only, so editing tests does not trigger recompilation; package images are reused until a package, the SDK, the ReadyToRun compiler, the runtime pack or the runtime identifier changes. The build output becomes runtime-specific for the current machine (for example `bin/Release/net10.0/win-x64/`), and `dotnet publish` of the project also produces ReadyToRun output. The first build pays the compilation cost, so consider disabling it on CI, for example with `Condition=" '$(ContinuousIntegrationBuild)' != 'true' "`. The feature is only available with the default MSTest runner; VSTest and `PublishAot=true` emit a build error.
 
 ### ResourceLockAttribute
 
@@ -565,6 +625,10 @@ A public enum in `Microsoft.VisualStudio.TestTools.UnitTesting` that controls wh
 
 An MTP execution mode in which the test host process runs as a server and communicates with a client (such as an IDE, CLI, or CI tool) over the [JSON-RPC Protocol](#json-rpc-protocol). The client can initialize the server, request test discovery or execution, receive test updates, and stop the server when finished.
 
+### --shard-count N
+
+A Microsoft.Testing.Platform option that distributes one test module across N local child processes. Each shard runs one MSTest [partition](mstest-partitioning.md) (`i/N`) exactly once, with at most N child processes running concurrently, bounded by the logical CPU count. MTP owns scheduling, cancellation, and the aggregate exit code; the framework owns partitioning. The option is exposed only when the test framework declares support through `ITestPartitioningCapability`, and local process distribution requires .NET 10 or later. Use relative report filenames under the results directory for per-shard isolation; explicitly configured absolute report filenames or external output paths are not rewritten and may collide. Reports are not merged across shards, and Retry runs independently inside each shard. Passing `--shard-count` and `--partition` together on the command line is invalid. This is the Distribution stage of the [orchestrator](#orchestrator). Added in [PR #12625](https://github.com/microsoft/testfx/pull/12625). See [MSTest partitioning](mstest-partitioning.md#shard-one-invocation-across-local-processes).
+
 ### showMessage negotiation
 
 An optional [Server Mode](#server-mode) capability (`capabilities.testing.showMessage`) that lets a client request the `client/showMessage` JSON-RPC method instead of the legacy `client/log` for user-facing output. The server only switches methods after the client requests support and the server acknowledges it in the initialization response; missing or `false` support retains `client/log`. Both methods carry the same `{level, message}` payload, so acknowledgment selects the transport method only — it is not exclusive rendering, and a client displaying both console and RPC output may see duplicates. Introduced in [PR #11712](https://github.com/microsoft/testfx/pull/11712).
@@ -574,6 +638,10 @@ An optional [Server Mode](#server-mode) capability (`capabilities.testing.showMe
 ### TestArchitectures
 
 A `[Flags]` public enum in `Microsoft.VisualStudio.TestTools.UnitTesting` that specifies one or more processor architectures used with [ArchitectureConditionAttribute](#architectureconditionattribute). Available only on .NET (not .NET Framework). Flag values: `X86`, `X64`, `Arm`, `Arm64`, `Wasm`, `S390x`, `LoongArch64`, `Armv6`, `Ppc64le`, and (on .NET 9+) `RiscV64`. Values may be combined with bitwise OR to target multiple architectures (e.g. `TestArchitectures.X64 | TestArchitectures.Arm64`). The enum is named `TestArchitectures` rather than `Architecture` to avoid clashing with `System.Runtime.InteropServices.Architecture`, following the same pluralised `[Flags]`-enum pattern as `OperatingSystems`. Introduced in [PR #9233](https://github.com/microsoft/testfx/pull/9233).
+
+### TestAttemptId
+
+An experimental MSTest property (`Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.TestAttemptId`, `[Experimental("MSTESTEXP")]`, type `Guid?`) that identifies one framework invocation of a test. MSTest assigns a new value before global test initialization and keeps the same value through the constructor, initialization, test body, disposal, and global cleanup of that invocation. Each data row and each in-process retry receives its own value. Fixture contexts and runs executed by older adapters have no attempt ID and report `null`. The value is execution-context-local, so an asynchronous continuation from an earlier attempt does not observe a later attempt's identity. Having an attempt ID does not mean the attempt is still running. `TestContext.TestRunCount` remains the one-based in-process retry number and is not a substitute for this identifier.
 
 ### testconfig.json
 
@@ -633,6 +701,10 @@ A static ambient class (`Microsoft.VisualStudio.TestTools.UnitTesting.TestRun`, 
 
 A short string that identifies a specific .NET target framework (e.g., `net9.0`, `net48`, `netstandard2.0`). Used to distinguish test runs across multiple frameworks in multi-targeted projects.
 
+### Timeout grace period
+
+An opt-in, experimental MSTest setting that gives a cooperatively canceled test method a bounded window to finish after its `[Timeout]` deadline. Set it with `TestTimeoutGracePeriod` in RunSettings or `mstest:timeout:gracePeriod` in [`testconfig.json`](#testconfigjson), in milliseconds. The default `0` disables it. When the deadline passes, the test's cancellation token is canceled as usual. If the test then completes within the grace period, MSTest reports the ordinary timeout failure. If it does not, MSTest reports the attempt immediately as an unresponsive timeout failure, naming the test and its attempt ID, and stops waiting for it. The still-running body is not terminated. Process restart and dump collection remain the host's responsibility, so use the [HangDump](#hangdump) extension for evidence.
+
 ### TrxReport
 
 An MTP extension (`Microsoft.Testing.Extensions.TrxReport`) that generates a `.trx` (Test Results XML) file upon test session completion. TRX files are the standard Visual Studio and Azure DevOps test result format.
@@ -640,6 +712,10 @@ An MTP extension (`Microsoft.Testing.Extensions.TrxReport`) that generates a `.t
 ### TRX (Test Results XML)
 
 The XML-based test result file format used by Visual Studio, Azure DevOps, and `vstest.console`. Contains test run metadata, individual test outcomes, error messages, and stack traces. Generated by the **TrxReport** extension.
+
+### --trx-mode
+
+A TRX extension option (`--trx-mode in-process` or `--trx-mode out-of-process`, requires `--report-trx`) that selects how a [TRX](#trx-test-results-xml) report is produced. `out-of-process` uses a TRX controller, which is the default on supported platforms and can recover a report after the test host crashes, hangs, or is terminated. `in-process` generates the report without a controller, so it cannot recover a report in those cases. Added in [PR #12318](https://github.com/microsoft/testfx/pull/12318).
 
 ### TreeNodeFilter
 
@@ -666,7 +742,7 @@ An experimental MTP extension (`Microsoft.Testing.Extensions.VideoRecorder`, `[E
 | `--capture-video-chapters` | `on` (default), `off` | Chapter bookmarks in the per-session video. |
 | `--capture-video-args` | any string | Extra arguments forwarded to ffmpeg. |
 
-Register via `builder.AddVideoRecorderProvider()`. See `src/Platform/Microsoft.Testing.Extensions.VideoRecorder/DESIGN.md` for format and licensing notes. Introduced in [PR #9377](https://github.com/microsoft/testfx/pull/9377).
+Register via `builder.AddVideoRecorderProvider()`. See `src/MTP/Microsoft.Testing.Extensions.VideoRecorder/DESIGN.md` for format and licensing notes. Introduced in [PR #9377](https://github.com/microsoft/testfx/pull/9377).
 
 ### VSTest
 

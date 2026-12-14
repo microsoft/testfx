@@ -1,9 +1,9 @@
 # RFC 018 - Artifact post-processing for `dotnet test` (MTP)
 
 > **Current implementation note (2026-10-09):** The local processor/dispatcher and TRX merge paths
-> exist; [`ITool`](../../src/Platform/Microsoft.Testing.Platform/Tools/ITool.cs) is now public/experimental,
+> exist; [`ITool`](../../src/MTP/Microsoft.Testing.Platform/Tools/ITool.cs) is now public/experimental,
 > rather than the internal-only starting state described below.
-> [The parser](../../src/Platform/Microsoft.Testing.Platform/CommandLine/Parser.cs) selects a tool by
+> [The parser](../../src/MTP/Microsoft.Testing.Platform/CommandLine/Parser.cs) selects a tool by
 > its first positional name (`<testapp> internal-merge-artifacts ...`), not the historical `--tool` syntax.
 > [MTP-012](../specifications/mtp.md#mtp-012--report-artifacts-and-post-processing) records local dispatch;
 > [MTP-016](../specifications/mtp.md#mtp-016--no-handshake-and-undeclared-capability-fallback) records explicit capability/fallback ownership.
@@ -447,7 +447,8 @@ The relaunched host runs a **platform-owned dispatcher `ITool`** (`internal-merg
 
 1. Skips discovery and test execution (it is a tool host, not a test host).
 2. Resolves all registered `IArtifactPostProcessor` instances exactly as any extension.
-3. Reads the manifest and filters out processors that did not opt into its truncation state.
+3. Reads the manifest, creates its output directory without creating the normal test-run results
+   directory, and filters out processors that did not opt into the manifest's truncation state.
 4. Routes inputs to eligible processors **by Kind first, then by file-extension fallback** for untagged inputs. An input is never routed to more than one processor.
 5. Calls each matched processor's `ProcessAsync` once with the run context.
 6. Reports each merged `ProcessedArtifact` back over the connected `dotnet-test` pipe as a

@@ -595,12 +595,11 @@ public sealed class AzureDevOpsSummaryReporterTests
 
         Assert.Contains("⚠ **1 flaky**", markdown);
         Assert.Contains("### Flakiness history", markdown);
-        Assert.Contains("30.0% (14d)", markdown);
+        Assert.Contains("| Tests.Suite.Unstable | passed | 10 | 7 | 3 | 30.0% (14d) |", markdown);
         Assert.Contains("### Duration history", markdown);
-        Assert.Contains("2.00×", markdown);
+        Assert.Contains("| Tests.Suite.Unstable | 1.00s | 500ms | 750ms | 10 | 2.00× |", markdown);
         Assert.Contains("### Test dependencies", markdown);
-        Assert.Contains("Tests.Suite.Setup", markdown);
-        Assert.Contains("| Continue |", markdown);
+        Assert.Contains("| Tests.Suite.Dependent | Tests.Suite.Setup | Continue |", markdown);
         Assert.Contains("#### Failure details", markdown);
         Assert.Contains("System.InvalidOperationException", markdown);
         Assert.Contains("Expected &lt;safe&gt;, got \\|unsafe\\|", markdown);
@@ -1100,8 +1099,10 @@ public sealed class AzureDevOpsSummaryReporterTests
     [TestMethod]
     public void BuildAggregateMarkdown_RendersOneGlobalTopTenWithOutcomesAndElapsedTime()
     {
-        TestRecord[] alphaRecords = [.. Enumerable.Range(1, 6).Select(index =>
-            new TestRecord($"Alpha{index}", $"Alpha.Test{index}", TerminalKind.Passed, TimeSpan.FromSeconds(index)))];
+        TestRecord[] alphaRecords = [
+            .. Enumerable.Range(1, 6).Select(index =>
+            new TestRecord($"Alpha{index}", $"Alpha.Test{index}", TerminalKind.Passed, TimeSpan.FromSeconds(index))),
+        ];
         TestRecord[] betaRecords =
         [
             new("BetaTie", "Beta.Suite.Tie", TerminalKind.Passed, TimeSpan.FromSeconds(6)),
@@ -1447,8 +1448,10 @@ public sealed class AzureDevOpsSummaryReporterTests
             OperatingSystem = "Windows",
             TotalTests = 25,
             SkippedTests = 25,
-            SkipReasons = [.. Enumerable.Range(0, 10).Reverse().Select(index =>
-                new CiRunSummarySkipReason { Reason = index == 9 ? "alpha" : $"Reason{index}", Count = 2 })],
+            SkipReasons = [
+                .. Enumerable.Range(0, 10).Reverse().Select(index =>
+                new CiRunSummarySkipReason { Reason = index == 9 ? "alpha" : $"Reason{index}", Count = 2 }),
+            ],
         };
         var beta = new CiRunSummaryModule
         {

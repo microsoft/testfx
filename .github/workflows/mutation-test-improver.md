@@ -1,6 +1,6 @@
 ---
 description: |
-  Reacts to the weekly "Mutation testing" (Stryker.NET) workflow finishing.
+  Reacts to "Mutation testing" (Stryker.NET) finishing its ServerMode client group.
   Downloads its report, tracks the mutation score trend, and maintains a
   rolling "[mutation-test-improver] Monthly Report" issue summarizing the
   score, the highest-value survived mutants, and suggested actions for
@@ -133,7 +133,7 @@ Always be:
 
 ## Scope
 
-The weekly [Mutation testing workflow](../workflows/mutation-testing.yml) runs multiple isolated modules and publishes an aggregate report. This improver intentionally remains scoped to the backward-compatible `mutation-testing-report` artifact for the server-mode client sources exercised by their unit-test project in `MutationTesting.slnx`, selected by the root `stryker-config.json`. **Do not** widen this improver's module, mutate scope, or thresholds — those are maintainer decisions. If you believe the scope should grow, say so in the "Suggested Actions" section of the monthly report rather than doing it yourself.
+The daily [Mutation testing workflow](../workflows/mutation-testing.yml) rotates project groups over the week and publishes an aggregate for the selected group. This improver intentionally remains scoped to the backward-compatible `mutation-testing-report` artifact, combining all successful ServerMode client shards at one source revision, for the sources exercised by their unit-test project in `MutationTesting.slnx`. **Do not** widen this improver's module, mutate scope, or thresholds — those are maintainer decisions. If you believe the scope should grow, say so in the "Suggested Actions" section of the monthly report rather than doing it yourself.
 
 ## Persistent state
 
@@ -150,7 +150,8 @@ Treat the monthly report issue as the only durable source of truth for maintaine
 
 ### Step 1: Identify the triggering run
 
-- Read `/tmp/gh-aw/mutation-input/input.json`, prepared before the sandbox starts. It resolves the triggering run (or the latest completed `main` run for manual dispatch), verifies the repository/workflow/branch identity, and records `runId`, `runAttempt`, `sourceCommit`, `conclusion`, `artifactId`, `artifactStatus`, `reportPath`, and `error`.
+- Read `/tmp/gh-aw/mutation-input/input.json`, prepared before the sandbox starts. It resolves the triggering run (or the latest ServerMode-eligible completed `main` run among the last 30 runs for manual dispatch), verifies the repository/workflow/branch identity, and records `runId`, `runAttempt`, `sourceCommit`, `conclusion`, `artifactId`, `artifactStatus`, `reportPath`, and `error`.
+- If `artifactStatus` is `not-scheduled`, call `noop` and stop before checking out source or updating any issue. This daily group intentionally did not select ServerMode; it is not a missing measurement or failed mutation run.
 - Preserve `runId` and `sourceCommit` in local variables (`upstream_run_id` and `upstream_head_sha`) and use them consistently for source links, report history links, and duplicate-run detection. Do not resolve a different run or redownload artifacts through the CLI proxy.
 - Before inspecting source, verifying mutants, or preparing a PR, fetch and check out the upstream head SHA (`git fetch --no-tags --depth=1 origin <upstream_head_sha>` then `git checkout --detach <upstream_head_sha>`) so the workspace source exactly matches the downloaded mutation report.
 - If the current monthly report issue's Run History already contains the upstream run id, call `noop` with an explanation and stop.

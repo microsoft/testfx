@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Diagnostics;
+
 namespace Microsoft.Testing.Platform.Acceptance.IntegrationTests;
 
 /// <summary>
@@ -21,10 +23,17 @@ public sealed class HangDumpPlusTrxTests : AcceptanceTestBase<HangDumpPlusTrxTes
     [TestMethod]
     public async Task HangDumpPlusTrx_WhenTestHostHangs_RecoversCompletedResultsAndFailedResultSummary()
     {
+        var elapsed = Stopwatch.StartNew();
+        string phase = "preparing test host";
+        List<string> phaseTimeline = [$"{elapsed.Elapsed}: {phase}"];
+        string[] dumpFiles = [];
+        string[] trxFiles = [];
+        string trxContent = string.Empty;
         string resultDirectory = Path.Combine(AssetFixture.TargetAssetPath, Guid.NewGuid().ToString("N"));
         string fileName = $"{Guid.NewGuid():N}.trx";
         var testHost = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, TestAssetFixture.AssetName, TargetFrameworks.NetCurrent);
 
+        RecordPhase("running test host");
         TestHostResult testHostResult = await testHost.ExecuteAsync(
             $"--hangdump --hangdump-timeout 8s --report-trx --report-trx-filename {fileName} --results-directory \"{resultDirectory}\"",
             new Dictionary<string, string?>
@@ -37,31 +46,64 @@ public sealed class HangDumpPlusTrxTests : AcceptanceTestBase<HangDumpPlusTrxTes
             },
             cancellationToken: TestContext.CancellationToken);
 
-        testHostResult.AssertExitCodeIs(ExitCode.TestHostProcessExitedNonGracefully);
+        RecordPhase("checking test host exit code");
+        Assert.AreEqual((int)ExitCode.TestHostProcessExitedNonGracefully, testHostResult.ExitCode, GetDiagnostics());
 
         // Two copies of the dump are expected: the original HangDump wrote, plus TRX's own copy of it
         // into the deployment "In" attachment folder (the same attachment-copying behavior asserted in
         // Trx_WhenReportTrxAndResultsDirectoryAreSpecifiedWithArtifact_ArtifactIsCopiedUnderRelativeResultsDirectory).
-        string[] dumpFiles = Directory.GetFiles(resultDirectory, "*.dmp", SearchOption.AllDirectories);
-        Assert.IsGreaterThan(0, dumpFiles.Length, $"Expected at least one dump file. Found: {Environment.NewLine}{string.Join(Environment.NewLine, dumpFiles)}{Environment.NewLine}{testHostResult}");
+        RecordPhase("checking dump artifacts");
+        dumpFiles = Directory.GetFiles(resultDirectory, "*.dmp", SearchOption.AllDirectories);
+        Assert.IsGreaterThan(0, dumpFiles.Length, GetDiagnostics());
 
-        string[] trxFiles = Directory.GetFiles(resultDirectory, fileName, SearchOption.AllDirectories);
-        Assert.HasCount(1, trxFiles, $"Expected exactly one trx file but found {trxFiles.Length}: {string.Join(", ", trxFiles)}");
+        RecordPhase("checking TRX artifacts");
+        trxFiles = Directory.GetFiles(resultDirectory, fileName, SearchOption.AllDirectories);
+        Assert.HasCount(1, trxFiles, GetDiagnostics());
 
-        string trxContent = File.ReadAllText(trxFiles[0]);
+        RecordPhase("reading TRX");
+        trxContent = File.ReadAllText(trxFiles[0]);
 
         // The controller's crash-recovery path (OnTestHostProcessExitedAsync, taken whenever the host
         // exits before it can report its own TRX file name) always reports a failed run, regardless of
         // whether HangDump or an actual crash caused the termination.
-        Assert.Contains("""<ResultSummary outcome="Failed">""", trxContent, trxContent);
+        RecordPhase("checking recovered TRX summary");
+        Assert.Contains("""<ResultSummary outcome="Failed">""", trxContent, GetDiagnostics());
 
         // Direct proof of recovery: Test1 completed and was streamed to the sidecar before the hang, so
         // it must appear in the TRX even though the process was killed mid-run.
-        Assert.Contains("Test1", trxContent, trxContent);
+        RecordPhase("checking completed test recovery");
+        Assert.Contains("Test1", trxContent, GetDiagnostics());
 
         // Test2 never completed (the sleep that trips the hangdump timeout runs after it, before the
         // update publishes), so it must be absent from the recovered results.
-        Assert.DoesNotContain("Test2", trxContent, trxContent);
+        RecordPhase("checking incomplete test exclusion");
+        Assert.DoesNotContain("Test2", trxContent, GetDiagnostics());
+
+        void RecordPhase(string nextPhase)
+        {
+            phase = nextPhase;
+            phaseTimeline.Add($"{elapsed.Elapsed}: {phase}");
+        }
+
+        string GetDiagnostics()
+            => $"""
+            Phase: {phase}
+            Elapsed: {elapsed.Elapsed}
+            Phase timeline:
+            {string.Join(Environment.NewLine, phaseTimeline)}
+            Result directory: {resultDirectory}
+            Dump files: {string.Join(Environment.NewLine, dumpFiles)}
+            TRX files: {string.Join(Environment.NewLine, trxFiles)}
+            Test host result:
+            {LimitForDiagnostics(testHostResult.ToString())}
+            TRX content:
+            {LimitForDiagnostics(trxContent)}
+            """;
+
+        static string LimitForDiagnostics(string output)
+            => output.Length <= 32_000
+                ? output
+                : $"{output[..16_000]}{Environment.NewLine}[... output truncated ...]{Environment.NewLine}{output[^16_000..]}";
     }
 
     public sealed class TestAssetFixture() : TestAssetFixtureBase()
@@ -147,6 +189,7 @@ public class DummyTestFramework : ITestFramework, IDataProducer
 
     public async Task ExecuteRequestAsync(ExecuteRequestContext context)
     {
+        Console.Error.WriteLine($"diagnostic: ExecuteRequestAsync started at {DateTimeOffset.UtcNow:O}; pid={Environment.ProcessId}");
         Thread.Sleep(int.Parse(Environment.GetEnvironmentVariable("SLEEPTIMEMS1")!, CultureInfo.InvariantCulture));
 
         var test1Identifier = new TestMethodIdentifierProperty(string.Empty, string.Empty, "DummyClassName", "Test1", 0, Array.Empty<string>(), string.Empty);
@@ -157,7 +200,10 @@ public class DummyTestFramework : ITestFramework, IDataProducer
             Properties = new PropertyBag(PassedTestNodeStateProperty.CachedInstance, test1Identifier),
         }));
 
-        Thread.Sleep(int.Parse(Environment.GetEnvironmentVariable("SLEEPTIMEMS2")!, CultureInfo.InvariantCulture));
+        int sleepTimeMs = int.Parse(Environment.GetEnvironmentVariable("SLEEPTIMEMS2")!, CultureInfo.InvariantCulture);
+        Console.Error.WriteLine($"diagnostic: Test1 published; entering {sleepTimeMs}ms delay at {DateTimeOffset.UtcNow:O}; pid={Environment.ProcessId}");
+        Thread.Sleep(sleepTimeMs);
+        Console.Error.WriteLine($"diagnostic: delay ended; publishing Test2 at {DateTimeOffset.UtcNow:O}; pid={Environment.ProcessId}");
 
         var test2Identifier = new TestMethodIdentifierProperty(string.Empty, string.Empty, "DummyClassName", "Test2", 0, Array.Empty<string>(), string.Empty);
         await context.MessageBus.PublishAsync(this, new TestNodeUpdateMessage(context.Request.Session.SessionUid, new TestNode()

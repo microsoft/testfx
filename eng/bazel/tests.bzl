@@ -5,14 +5,13 @@ load(":defs.bzl", "PORTABLE_FRAMEWORKS", "testfx_analyzer", "testfx_binary", "te
 load(":test-assets.bzl", "testfx_published_test")
 load(":platform.bzl", "ipc_sources")
 
-_PLATFORM = "src/Platform/Microsoft.Testing.Platform"
+_PLATFORM = "src/MTP/Microsoft.Testing.Platform"
 
 def native_unit_test_deps():
     return [
         ":platform",
         ":adapter",
         ":framework",
-        ":framework_extensions",
         ":trx",
         ":junit",
         ":ctrf",
@@ -90,7 +89,7 @@ def unit_tests():
         ],
         linked_srcs = _terminal_contract_sources(standalone = True, include_reporter = False),
         assembly_name = "TerminalReporterContract.Standalone",
-        target_frameworks = ["net8.0"],
+        target_frameworks = ["net10.0"],
         resources = terminal_resources,
         usings = ["Polyfills", "Microsoft.Testing.Platform.Helpers"],
         generate_documentation_file = False,
@@ -185,7 +184,7 @@ def unit_tests():
             defines = ["TESTFX_FOUR_WORKERS" if four_workers else "TESTFX_METHOD_PARALLEL"],
             usings = ["Microsoft.Testing.Platform.Extensions"] if name == "vstest_bridge_tests" else [],
             generate_documentation_file = False,
-            deps = [":platform", ":adapter", ":framework", ":framework_extensions", ":trx", ":mstest_analyzer_plugin"] + dependencies,
+            deps = [":platform", ":adapter", ":framework", ":trx", ":mstest_analyzer_plugin"] + dependencies,
         )
         testfx_test(
             name = name,
@@ -203,7 +202,7 @@ def unit_tests():
         generate_documentation_file = False,
         data = ["//eng/bazel:build_tools"],
         envs = {"TESTFX_BAZEL_BUILD_TOOLS": "$(rlocationpath //eng/bazel:build_tools)"},
-        deps = [":adapter", ":framework", ":framework_extensions", ":trx", ":mstest_analyzer_plugin", "//eng/bazel:runfiles"],
+        deps = [":adapter", ":framework", ":trx", ":mstest_analyzer_plugin", "//eng/bazel:runfiles"],
     )
     testfx_test(
         name = "build_tools_tests",
@@ -231,7 +230,6 @@ def unit_tests():
             generate_documentation_file = False,
             deps = [
                 ":framework",
-                ":framework_extensions",
                 ":adapter",
                 ":platform_services",
                 ":platform",
@@ -251,12 +249,15 @@ def unit_tests():
                 name = configuration,
                 flag_values = {"@rules_dotnet//dotnet:target_framework": framework},
             )
+            # The layout alias reaches the publish for the active TFM; the
+            # others cannot be analyzed in that configuration.
             publish_binary(
                 name = application,
                 binary = ":" + name + "_app",
                 target_framework = framework,
                 self_contained = False,
                 roll_forward_behavior = "LatestMajor",
+                tags = ["manual"],
             )
             applications[":" + configuration] = ":" + application
         native.alias(name = name + "_layout", actual = select(applications))
@@ -276,7 +277,7 @@ def unit_tests():
         name = "test_infrastructure",
         project = "test/Utilities/Microsoft.Testing.TestInfrastructure",
         version_property = "TestingPlatformVersionPrefix",
-        build_info = "src/Platform/SharedExtensionHelpers/BuildInfo.cs.template",
+        build_info = "src/MTP/SharedExtensionHelpers/BuildInfo.cs.template",
         usings = ["Polyfills"],
         deps = [":platform", ":vstest_bridge", "@paket.source//microsoft.extensions.resilience"],
     )
@@ -286,13 +287,18 @@ def unit_tests():
         exclude = ["test/UnitTests/Microsoft.Testing.Platform.UnitTests/Program.cs"],
         linked_srcs = [
             "//eng/bazel:TestMain.cs",
+            "//eng/bazel:PortableTestFrameworkMetadata.cs",
             "test/Utilities/DiagnosticAssertionObserver.cs",
+            "test/Utilities/TestAssertExtensions.cs",
+            "test/Utilities/ValidationResultExtensions.cs",
         ] + ipc_sources() + [
             _PLATFORM + "/ServerMode/DotnetTest/Transport/DotnetTestHttpClient.cs",
             _PLATFORM + "/IPC/Models/TestHostCompletedRequest.cs",
             _PLATFORM + "/IPC/Serializers/TestHostCompletedRequestSerializer.cs",
             _PLATFORM + "/IPC/Models/TestHostProcessPIDRequest.cs",
             _PLATFORM + "/IPC/Serializers/TestHostProcessPIDRequestSerializer.cs",
+            _PLATFORM + "/Hosts/TestHostControllerProgressRequest.cs",
+            _PLATFORM + "/Hosts/TestHostControllerProgressRequestSerializer.cs",
             _PLATFORM + "/ServerMode/DotnetTest/IPC/Constants.cs",
             _PLATFORM + "/Helpers/RoslynString.cs",
             _PLATFORM + "/Helpers/ApplicationStateGuard.cs",
@@ -307,9 +313,13 @@ def unit_tests():
             _PLATFORM + "/ServerMode/JsonRpc/RpcIdParser.cs",
             _PLATFORM + "/Services/ArtifactNamingHelper.cs",
             "test/Utilities/Microsoft.Testing.TestInfrastructure/SlowestTestsConsumer.cs",
+            "test/Utilities/Microsoft.Testing.TestInfrastructure/AcceptanceDiagnostics.cs",
+            "test/IntegrationTests/Microsoft.Testing.Platform.Acceptance.IntegrationTests/Helpers/CollectionPackageCache.cs",
         ] + native.glob([_PLATFORM + "/OutputDevice/Terminal/*.cs"]),
+        # Like the csproj, embed the platform version rather than MSTest's.
+        version_property = "TestingPlatformVersionPrefix",
         build_info = _PLATFORM + "/BuildInfo.cs.template",
-        defines = ["IS_MTP_UNIT_TESTS", "TESTFX_METHOD_PARALLEL"],
+        defines = ["IS_MTP_UNIT_TESTS", "TESTFX_METHOD_PARALLEL", "TESTFX_MTP_CHILD_PROBES"],
         usings = ["Polyfills", "Microsoft.Testing.Platform.Extensions", "Microsoft.Testing.TestInfrastructure"],
         internals_visible_to = ["DynamicProxyGenAssembly2"],
         generate_documentation_file = False,

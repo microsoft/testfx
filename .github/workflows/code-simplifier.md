@@ -19,6 +19,9 @@ permissions:
   security-events: read
   statuses: read
   vulnerability-alerts: read
+checkout:
+  # A fixed depth cannot guarantee coverage of the entire 24-hour window.
+  fetch-depth: 0
 env:
   DOTNET_CLI_TELEMETRY_OPTOUT: "1"
 network:
@@ -96,39 +99,28 @@ Analyze recently modified code from the last 24 hours and apply refinements that
 
 ### 1.1 Find Recent Changes
 
-Search for merged pull requests and commits from the last 24 hours:
+Use local Git history from the checked-out `HEAD` to list files changed on this branch in the last 24 hours. Include merge commits and compare each merge to its first parent so the window reflects when changes reached the branch, not when they were authored.
 
 ```bash
-# Get yesterday's date in ISO format
-YESTERDAY=$(date -d '1 day ago' '+%Y-%m-%d' 2>/dev/null || date -v-1d '+%Y-%m-%d')
-
-# List recent commits
-git log --since="24 hours ago" --pretty=format:"%H %s" --no-merges
+test "$(git rev-parse --is-shallow-repository)" = false &&
+  git log HEAD --first-parent --diff-merges=first-parent --since-as-filter="24 hours ago" \
+    --format= --name-only --diff-filter=ACMRT
 ```
 
-Use GitHub tools to:
-- Search for pull requests merged in the last 24 hours: `repo:${{ github.repository }} is:pr is:merged merged:>=${YESTERDAY}`
-- Get details of merged PRs to understand what files were changed
-- List commits from the last 24 hours to identify modified files
+If the checkout is shallow or the command fails, call `report_incomplete` with the reason and stop. Do not fetch more history from inside the sandbox or use GitHub PR file responses to determine scope.
 
 ### 1.2 Extract Changed Files
 
-For each merged PR or recent commit:
-- Use `pull_request_read` with `method: get_files` to list changed files
-- Use `get_commit` to see file changes in recent commits
+From the local Git result:
+- Deduplicate paths and keep only files still present at `HEAD`
 - Focus on source code files (common extensions: `.go`, `.js`, `.ts`, `.tsx`, `.jsx`, `.py`, `.rb`, `.java`, `.cs`, `.php`, `.cpp`, `.c`, `.rs`, etc.)
 - Exclude test files, lock files, generated files, and vendored dependencies
 
 ### 1.3 Determine Scope
 
-If **no files were changed in the last 24 hours**, exit gracefully without creating a PR:
+If the command succeeded but **no eligible source files remain**, call `noop` and stop without creating a PR.
 
-```
-✅ No code changes detected in the last 24 hours.
-Code simplifier has nothing to process today.
-```
-
-If **files were changed**, proceed to Phase 2.
+Otherwise, proceed to Phase 2 with only the eligible files.
 
 ## Phase 2: Analyze and Simplify Code
 

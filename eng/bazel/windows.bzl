@@ -1,37 +1,19 @@
 """Native Windows library inputs; no XAML compiler or MSBuild invocation."""
 
 load("@rules_dotnet//dotnet:defs.bzl", "csharp_binary", "import_library", "publish_binary")
-load(":defs.bzl", "PORTABLE_FRAMEWORKS", "testfx_library", "testfx_matrix")
+load(":defs.bzl", "PORTABLE_FRAMEWORKS", "testfx_library", "testfx_matrix", "testfx_package_files")
 
-_PLATFORM = "src/Platform/Microsoft.Testing.Platform"
-_SHARED = "src/Platform/SharedExtensionHelpers"
-_PACKAGED_APP = "src/Platform/Microsoft.Testing.Extensions.PackagedApp"
-_UI_AUTOMATION = "src/TestFramework/TestFramework.Windows.UIAutomation"
+_PLATFORM = "src/MTP/Microsoft.Testing.Platform"
+_SHARED = "src/MTP/SharedExtensionHelpers"
+_PACKAGED_APP = "src/MTP/Microsoft.Testing.Extensions.PackagedApp"
+_UI_AUTOMATION = "src/MSTest/TestFramework.Windows.UIAutomation"
 _PACKAGED_FRAMEWORKS = [tfm + "-windows10.0.19041.0" for tfm in PORTABLE_FRAMEWORKS]
 _DESKTOP_FRAMEWORKS = [tfm + "-windows7.0" for tfm in PORTABLE_FRAMEWORKS]
 _CODE_COVERAGE_VERSION = "18.13.0-preview.26527.4"
 
-def _package_files_impl(ctx):
-    selected = []
-    files = ctx.files.package
-    for suffix in ctx.attr.suffixes:
-        matches = [file for file in files if file.path.endswith("/" + suffix)]
-        if len(matches) != 1:
-            fail("Expected exactly one '{}' in {}, found {}".format(suffix, ctx.attr.package.label, matches))
-        selected.extend(matches)
-    return [DefaultInfo(files = depset(selected))]
-
-_package_files = rule(
-    implementation = _package_files_impl,
-    attrs = {
-        "package": attr.label(mandatory = True),
-        "suffixes": attr.string_list(mandatory = True),
-    },
-)
-
 def _projection(name, group, version, framework):
     package = "@windows." + group + "//microsoft.windows.sdk.net.ref:files"
-    _package_files(
+    testfx_package_files(
         name = name + "_dlls",
         package = package,
         suffixes = [
@@ -39,12 +21,12 @@ def _projection(name, group, version, framework):
             "lib/" + framework + "/WinRT.Runtime.dll",
         ],
     )
-    _package_files(
+    testfx_package_files(
         name = name + "_analyzer",
         package = package,
         suffixes = ["analyzers/dotnet/cs/WinRT.SourceGenerator.dll"],
     )
-    _package_files(
+    testfx_package_files(
         name = name + "_nupkg",
         package = package,
         suffixes = ["microsoft.windows.sdk.net.ref." + version + ".nupkg"],
@@ -91,43 +73,49 @@ def _windows_library(name, target_frameworks, linked_srcs = [], minimum_version 
         minimum_version = minimum_version,
         emit_supported_os = emit_supported_os,
     )
+
+    # Windows TFMs cannot be analyzed in the portable default configuration, so
+    # `//...` reaches these assemblies only through their testfx_matrix wrappers.
     testfx_library(
         name = name,
         target_frameworks = target_frameworks,
         linked_srcs = linked_srcs + [":" + name + "_windows_metadata"],
+        tags = ["manual"],
         **kwargs
     )
 
-def _mstest_flavor(flavor, framework, symbol, projection_deps):
-    extensions = "framework_extensions_" + flavor
-    services = "platform_services_" + flavor
-    adapter = "adapter_" + flavor
-    framework_project = "src/TestFramework/TestFramework.Extensions"
-    services_project = "src/Adapter/MSTestAdapter.PlatformServices"
-    adapter_project = "src/Adapter/MSTest.TestAdapter"
+def _mstest_flavor(flavor, framework, symbol, projection_deps, adapter_flavor = None):
+    attributes = "mstest_" + flavor
+    assembly_name = "MSTest.Uwp" if flavor == "uwp" else "MSTest.WinUI"
+
+    # Modern UWP reuses the WinUI adapter build instead of compiling its own.
+    adapter_flavor = adapter_flavor or flavor
+    services = "platform_services_" + adapter_flavor
+    adapter = "adapter_" + adapter_flavor
+    framework_project = "src/MSTest/" + assembly_name
     _windows_library(
-        name = extensions,
+        name = attributes,
         project = framework_project,
-        assembly_name = "MSTest.TestFramework.Extensions",
+        assembly_name = assembly_name,
         target_frameworks = [framework],
         # The WinUI source already carries its supported-OS annotation.
         emit_supported_os = flavor != "winui",
         defines = ["EXCLUDE_RANGE_INDEX_POLYFILL", "EXCLUDE_OS_POLYFILL", symbol],
         usings = ["Polyfills", "Microsoft.VisualStudio.TestTools.UnitTesting.Resources"],
-        resources = {framework_project + "/Resources/FrameworkExtensionsMessages.resx": "Microsoft.VisualStudio.TestTools.UnitTesting.Resources.FrameworkExtensionsMessages"},
+        resources = {framework_project + "/Resources/FrameworkExtensionsMessages.resx": "Microsoft.VisualStudio.TestTools.UnitTesting.Resources.FrameworkExtensionsMessages"} if flavor == "winui" else {},
         analyzer_configs = ["//eng/bazel/windows:winrt.globalconfig"],
-        embedded_resources = {
-            framework_project + "/Properties/Extension.UWP.rd.xml": "Microsoft.VisualStudio.TestTools.UnitTesting.Properties.Extension.UWP.rd.xml",
-        } if flavor == "uwp" else {},
-        internals_visible_to = [
-            "MSTestAdapter.PlatformServices",
-            "MSTestAdapter.PlatformServices.UnitTests",
-            "MSTest.TestAdapter",
-            "MSTest.Extensions.Hosting",
-            "Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests",
-        ],
         deps = [":framework"] + projection_deps,
     )
+    if adapter_flavor == flavor:
+        _mstest_adapter(flavor, framework, symbol, projection_deps)
+    native.filegroup(name = "_windows_" + flavor, srcs = [":framework", ":" + attributes, ":" + services, ":" + adapter], tags = ["manual"])
+    testfx_matrix(name = "windows_" + flavor, target = ":_windows_" + flavor, frameworks = [framework])
+
+def _mstest_adapter(flavor, framework, symbol, projection_deps):
+    services = "platform_services_" + flavor
+    adapter = "adapter_" + flavor
+    services_project = "src/MSTest/MSTestAdapter.PlatformServices"
+    adapter_project = "src/MSTest/MSTest.TestAdapter"
     _windows_library(
         name = services,
         project = services_project,
@@ -136,7 +124,7 @@ def _mstest_flavor(flavor, framework, symbol, projection_deps):
         allow_unsafe_blocks = True,
         defines = ["EXCLUDE_OS_POLYFILL", symbol],
         usings = ["Polyfills", "Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Resources"],
-        linked_srcs = native.glob(["src/Platform/Microsoft.Testing.Extensions.TrxReport/Hashing/**/*.cs"]),
+        linked_srcs = native.glob(["src/MTP/Microsoft.Testing.Extensions.TrxReport/Hashing/**/*.cs"]),
         resources = {services_project + "/Resources/Resource.resx": "Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Resources.Resource"},
         analyzer_configs = ["//eng/bazel/windows:winrt.globalconfig"],
         internals_visible_to = [
@@ -147,7 +135,7 @@ def _mstest_flavor(flavor, framework, symbol, projection_deps):
             "MSTest.Acceptance.IntegrationTests",
             "MSTest.Performance.Benchmarks",
         ],
-        deps = [":framework", ":" + extensions] + projection_deps,
+        deps = [":framework"] + projection_deps,
     )
     _windows_library(
         name = adapter,
@@ -156,7 +144,7 @@ def _mstest_flavor(flavor, framework, symbol, projection_deps):
         defines = ["MSTEST_TESTADAPTER", symbol],
         usings = ["Polyfills", "ExecutionScope=Microsoft.VisualStudio.TestTools.UnitTesting.ExecutionScope"],
         linked_srcs = [
-            "src/Adapter/Shared/BannerMessageHelper.cs",
+            "src/MSTest/Shared/BannerMessageHelper.cs",
             _SHARED + "/RunSettingsProviderHelper.cs",
             _SHARED + "/RunSettingsCommandLineOptionsProviderBase.cs",
             _SHARED + "/RunSettingsConfigurationProviderBase.cs",
@@ -164,7 +152,7 @@ def _mstest_flavor(flavor, framework, symbol, projection_deps):
             _SHARED + "/TestRunParametersCommandLineOptionsProviderBase.cs",
             _SHARED + "/TestCaseFilterCommandLineOptionsProviderBase.cs",
             "@paket.source//microsoft.testplatform.filter.source:content_files",
-        ] + ([_PACKAGED_APP + "/CommandLineOptionParser.cs"] if flavor == "uwp" else []),
+        ],
         resources = {adapter_project + "/Resources/PlatformAdapterResources.resx": "Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Resources.PlatformAdapterResources"},
         build_info = adapter_project + "/BuildInfo.cs.template",
         internals_visible_to = [
@@ -180,7 +168,6 @@ def _mstest_flavor(flavor, framework, symbol, projection_deps):
             ":platform",
             ":" + services,
             ":framework",
-            ":" + extensions,
             ":trx_abstractions",
             ":trx",
             ":telemetry",
@@ -190,8 +177,6 @@ def _mstest_flavor(flavor, framework, symbol, projection_deps):
             "@paket.source//microsoft.testplatform.objectmodel",
         ],
     )
-    native.filegroup(name = "_windows_" + flavor, srcs = [":" + extensions, ":" + services, ":" + adapter])
-    testfx_matrix(name = "windows_" + flavor, target = ":_windows_" + flavor, frameworks = [framework])
 
 def _library_probe(name, framework, scenario, deps, project_sdk = "default"):
     _windows_metadata(name = name + "_metadata", frameworks = [framework])
@@ -213,6 +198,7 @@ def _library_probe(name, framework, scenario, deps, project_sdk = "default"):
         nowarn = ["CS1701", "CS1702", "TPEXP", "TPINTERNAL", "MSTESTOBS"],
         project_sdk = project_sdk,
         deps = deps,
+        tags = ["manual"],
     )
     publish_binary(
         name = name + "_publish",
@@ -220,6 +206,7 @@ def _library_probe(name, framework, scenario, deps, project_sdk = "default"):
         target_framework = framework,
         runtime_identifier = "win-x64",
         self_contained = True,
+        tags = ["manual"],
     )
     testfx_matrix(name = name, target = ":" + name + "_publish", frameworks = [framework])
 
@@ -262,7 +249,7 @@ def _controller():
         "nupkg": ["microsoft.testing.extensions.codecoverage." + _CODE_COVERAGE_VERSION + ".nupkg"],
     }
     for group, files in groups.items():
-        _package_files(name = "windows_coverage_" + group, package = package, suffixes = files)
+        testfx_package_files(name = "windows_coverage_" + group, package = package, suffixes = files)
     import_library(
         name = "windows_code_coverage",
         library_name = "Microsoft.Testing.Extensions.CodeCoverage",
@@ -292,7 +279,7 @@ def _controller():
     )
     _windows_library(
         name = "windows_controller_app",
-        project = "src/Platform/Microsoft.Testing.Extensions.PackagedApp.Controller",
+        project = "src/MTP/Microsoft.Testing.Extensions.PackagedApp.Controller",
         assembly_name = "mstest-appmodel-controller",
         target_frameworks = _PACKAGED_FRAMEWORKS[:2],
         binary = True,
@@ -309,29 +296,20 @@ def _controller():
             runtime_identifier = "win-x64",
             self_contained = False,
             roll_forward_behavior = "LatestMajor",
+            tags = ["manual"],
         )
         testfx_matrix(name = name, target = ":" + name + "_publish", frameworks = [framework])
         controllers.append(":" + name)
     native.filegroup(name = "windows_controllers", srcs = controllers)
 
 def windows_libraries():
-    _projection("windows_sdk_19041", "sdk19041", "10.0.19041.57", "net8.0")
+    # The last argument is the package's lib folder, not a product TFM.
     _projection("windows_sdk_19041_net10", "sdk19041net10", "10.0.19041.87", "net9.0")
     _projection("windows_sdk_17763", "sdk17763", "10.0.17763.57", "net8.0")
     _projection("windows_sdk_18362", "sdk18362", "10.0.18362.57", "net8.0")
 
-    for framework in _PACKAGED_FRAMEWORKS:
-        native.config_setting(
-            name = "windows_tfm_" + framework,
-            flag_values = {"@rules_dotnet//dotnet:target_framework": framework},
-        )
-    native.alias(
-        name = "windows_sdk_packaged",
-        actual = select({
-            ":windows_tfm_" + framework: ":windows_sdk_19041" if framework.split("-")[0] in ["net8.0", "net9.0"] else ":windows_sdk_19041_net10"
-            for framework in _PACKAGED_FRAMEWORKS
-        }),
-    )
+    # Every packaged product TFM (net10.0+) uses the .NET 10 projection.
+    native.alias(name = "windows_sdk_packaged", actual = ":windows_sdk_19041_net10")
 
     _windows_library(
         name = "packaged_app_windows",
@@ -362,7 +340,7 @@ def windows_libraries():
         target_frameworks = _DESKTOP_FRAMEWORKS,
         project_sdk = "windowsdesktop",
         resources = {_UI_AUTOMATION + "/Resources/WindowsUIAutomationResources.resx": "Microsoft.VisualStudio.TestTools.UnitTesting.Windows.UIAutomation.Resources.WindowsUIAutomationResources"},
-        deps = [":framework", ":framework_extensions"],
+        deps = [":framework"],
     )
     testfx_matrix(
         name = "windows_ui_automation_all",
@@ -370,8 +348,9 @@ def windows_libraries():
         frameworks = _DESKTOP_FRAMEWORKS,
     )
 
-    _mstest_flavor("uwp", "net9.0-windows10.0.17763.0", "WINDOWS_UWP", [":windows_sdk_17763"])
-    _mstest_flavor("winui", "net8.0-windows10.0.18362.0", "WIN_UI", [":windows_sdk_18362", "@windows.main//microsoft.windowsappsdk"])
+    # Modern UWP and WinUI share one adapter build at Windows 18362, matching MSBuild.
+    _mstest_flavor("winui", "net10.0-windows10.0.18362.0", "WIN_UI", [":windows_sdk_18362", "@windows.main//microsoft.windowsappsdk"])
+    _mstest_flavor("uwp", "net10.0-windows10.0.18362.0", "WINDOWS_UWP", [":windows_sdk_18362"], adapter_flavor = "winui")
     _controller()
 
     native.filegroup(
@@ -391,22 +370,22 @@ def windows_libraries():
         probes.append(":" + name)
     _library_probe(
         "windows_probe_desktop",
-        "net8.0-windows7.0",
+        _DESKTOP_FRAMEWORKS[0],
         "desktop",
-        [":windows_ui_automation", ":framework", ":framework_extensions"],
+        [":windows_ui_automation", ":framework", ":framework_compatibility"],
         project_sdk = "windowsdesktop",
     )
     _library_probe(
         "windows_probe_uwp",
-        "net9.0-windows10.0.17763.0",
+        "net10.0-windows10.0.18362.0",
         "uwp",
-        [":adapter_uwp", ":platform_services_uwp", ":framework_extensions_uwp", ":framework"],
+        [":adapter_winui", ":platform_services_winui", ":mstest_uwp", ":framework", ":framework_compatibility"],
     )
     _library_probe(
         "windows_probe_winui",
-        "net8.0-windows10.0.18362.0",
+        "net10.0-windows10.0.18362.0",
         "winui",
-        [":adapter_winui", ":platform_services_winui", ":framework_extensions_winui", ":framework"],
+        [":adapter_winui", ":platform_services_winui", ":mstest_winui", ":framework", ":framework_compatibility"],
     )
     native.filegroup(
         name = "windows_probes",
@@ -428,6 +407,7 @@ def windows_libraries():
         nullable = "enable",
         generate_documentation_file = False,
         deps = [":platform", ":packaged_app_windows", ":trx", ":trx_abstractions", ":retry", ":windows_sdk_packaged"],
+        tags = ["manual"],
     )
     publish_binary(
         name = "windows_app_model_publish",
@@ -435,5 +415,6 @@ def windows_libraries():
         target_framework = _PACKAGED_FRAMEWORKS[0],
         runtime_identifier = "win-x64",
         self_contained = True,
+        tags = ["manual"],
     )
     testfx_matrix(name = "windows_app_model", target = ":windows_app_model_publish", frameworks = [_PACKAGED_FRAMEWORKS[0]])

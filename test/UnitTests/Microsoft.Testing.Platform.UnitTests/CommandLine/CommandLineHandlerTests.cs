@@ -23,7 +23,7 @@ public sealed class CommandLineHandlerTests
     private readonly Mock<IRuntimeFeature> _runtimeFeatureMock = new();
     private readonly ICommandLineOptionsProvider[] _systemCommandLineOptionsProviders =
     [
-        new PlatformCommandLineProvider()
+        new PlatformCommandLineProvider(),
     ];
 
     private readonly ICommandLineOptionsProvider[] _extensionCommandLineOptionsProviders = [];
@@ -39,15 +39,19 @@ public sealed class CommandLineHandlerTests
 
         await handler.PrintInfoAsync(device, null, TestContext.CancellationToken);
 
+        Assert.AreSequenceEqual(
+            [
+                "Built-in command line providers:",
+                "  There are no built-in command line providers.",
+                "Registered command line providers:",
+                "  There are no registered command line providers.",
+                "Registered tools:",
+                "  There are no registered tools.",
+            ],
+            output.Skip(output.IndexOf("Built-in command line providers:")).Where(text => text.Length > 0));
         Assert.AreEqual("Microsoft Testing Platform:", output[0]);
         Assert.Contains("  Dynamic Code Supported: False", output);
         Assert.Contains("  Test module: sample-module", output);
-        Assert.Contains("Built-in command line providers:", output);
-        Assert.Contains("  There are no built-in command line providers.", output);
-        Assert.Contains("Registered command line providers:", output);
-        Assert.Contains("  There are no registered command line providers.", output);
-        Assert.Contains("Registered tools:", output);
-        Assert.Contains("  There are no registered tools.", output);
         Assert.IsFalse(await handler.IsEnabledAsync());
         Assert.AreEqual(string.Empty, handler.DisplayName);
         Assert.AreEqual(string.Empty, handler.Description);
@@ -69,9 +73,11 @@ public sealed class CommandLineHandlerTests
         Assert.IsGreaterThanOrEqualTo(0, heading);
         Assert.IsGreaterThan(heading, registered);
         Assert.AreSequenceEqual(
-            ["Built-in command line providers:", "  system-provider", "    Name: system-provider display",
+            [
+                "Built-in command line providers:", "  system-provider", "    Name: system-provider display",
                 "    Version: 1.2.3", "    Description: system-provider description", "    Options:",
-                "      --system-option", "        Arity: 0", "        Hidden: False", "        Description: system description"],
+                "      --system-option", "        Arity: 0", "        Hidden: False", "        Description: system description",
+            ],
             output.Skip(heading).Take(registered - heading).Where(text => text.Length > 0));
         Assert.DoesNotContain("  There are no built-in command line providers.", output);
         Assert.Contains("  There are no registered command line providers.", output);
@@ -82,9 +88,11 @@ public sealed class CommandLineHandlerTests
     {
         ICommandLineOptionsProvider first = CreatePresentationProvider("provider", [
             new("z-hidden", "hidden description", ArgumentArity.ExactlyOne, true),
-            new("A-first", "first description", ArgumentArity.ZeroOrMore, false)]);
+            new("A-first", "first description", ArgumentArity.ZeroOrMore, false),
+        ]);
         ICommandLineOptionsProvider second = CreatePresentationProvider("provider", [
-            new("middle", "middle description", new ArgumentArity(1, 2), false)]);
+            new("middle", "middle description", new ArgumentArity(1, 2), false),
+        ]);
         List<string> output = [];
         CommandLineHandler handler = CreatePresentationHandler([], [first, second]);
 
@@ -95,13 +103,15 @@ public sealed class CommandLineHandlerTests
         Assert.Contains("    Version: 1.2.3", output);
         Assert.Contains("    Description: provider description", output);
         Assert.AreSequenceEqual(
-            ["      --A-first", "      --z-hidden", "      --middle"],
-            output.Where(text => text.StartsWith("      --", StringComparison.Ordinal)));
-        Assert.Contains("        Arity: 0..N", output);
-        Assert.Contains("        Arity: 1", output);
-        Assert.Contains("        Arity: 1..2", output);
-        Assert.Contains("        Hidden: True", output);
-        Assert.Contains("        Description: hidden description", output);
+            [
+                "      --A-first", "        Arity: 0..N", "        Hidden: False", "        Description: first description",
+                "      --z-hidden", "        Arity: 1", "        Hidden: True", "        Description: hidden description",
+                "      --middle", "        Arity: 1..2", "        Hidden: False", "        Description: middle description",
+            ],
+            output.Where(text => text.StartsWith("      --", StringComparison.Ordinal)
+                || text.StartsWith("        Arity:", StringComparison.Ordinal)
+                || text.StartsWith("        Hidden:", StringComparison.Ordinal)
+                || text.StartsWith("        Description:", StringComparison.Ordinal)));
     }
 
     [TestMethod]
@@ -145,11 +155,13 @@ public sealed class CommandLineHandlerTests
         ICommandLineOptionsProvider system = CreatePresentationProvider("system", [
             new("z-system", "z system", ArgumentArity.Zero, false, isBuiltIn: true),
             new("A-system", "a system", ArgumentArity.Zero, false, isBuiltIn: true),
-            new("hidden-system", "hidden", ArgumentArity.Zero, true, isBuiltIn: true)]);
+            new("hidden-system", "hidden", ArgumentArity.Zero, true, isBuiltIn: true),
+        ]);
         ICommandLineOptionsProvider extension = CreatePresentationProvider("extension", [
             new("z-extension", "z extension", ArgumentArity.Zero, false),
             new("a-extension", "a extension", ArgumentArity.Zero, false),
-            new("hidden-extension", "hidden", ArgumentArity.Zero, true)]);
+            new("hidden-extension", "hidden", ArgumentArity.Zero, true),
+        ]);
         var toolProvider = new Mock<IToolCommandLineOptionsProvider>();
         toolProvider.Setup(value => value.GetCommandLineOptions()).Returns([new("tool-only", "tool", ArgumentArity.Zero, false)]);
         var handler = new CommandLineHandler(new CommandLineParseResult(null, [], []), [extension, toolProvider.Object], [system], module.Object, Mock.Of<IRuntimeFeature>());
@@ -479,7 +491,7 @@ public sealed class CommandLineHandlerTests
         ICommandLineOptionsProvider[] extensionCommandLineOptionsProviders =
         [
             new ExtensionCommandLineProviderMockInvalidConfiguration("userOption"),
-            new ExtensionCommandLineProviderMockInvalidConfiguration("userOption")
+            new ExtensionCommandLineProviderMockInvalidConfiguration("userOption"),
         ];
 
         // Act
@@ -553,6 +565,65 @@ public sealed class CommandLineHandlerTests
 
         Assert.IsFalse(result.IsValid);
         Assert.Contains("Unknown option '--typo'", result.ErrorMessage);
+    }
+
+    [TestMethod]
+    [DataRow("trx-mode", true)]
+    [DataRow("TRX-MODE", true)]
+    [DataRow("trx-mode-typo", false)]
+    public async Task ParseAndValidateAsync_ToolAcceptsOnlyRegisteredPassiveRunDefaults(string defaultOption, bool isValid)
+    {
+        CommandLineParseResult parseResult = CommandLineParser.Parse(["tool"], new SystemEnvironment());
+        ICommandLineOptionsProvider[] providers =
+        [
+            new ExtensionCommandLineProviderMockValidConfiguration("trx-mode"),
+            new ToolCommandLineProviderMock("input"),
+        ];
+
+        ValidationResult result = await CommandLineOptionsValidator.ValidateAsync(
+            parseResult, _systemCommandLineOptionsProviders, providers, Mock.Of<ICommandLineOptions>(),
+            jsonCommandLineOptionDefaults: [new(defaultOption, ["in-process"], isDisabled: false)]);
+
+        Assert.AreEqual(isValid, result.IsValid, result.ErrorMessage);
+        if (!result.IsValid)
+        {
+            Assert.Contains("Unknown option '--trx-mode-typo'", result.ErrorMessage);
+        }
+    }
+
+    [TestMethod]
+    public async Task ParseAndValidateAsync_ToolRejectsUnregisteredPassiveDefault()
+    {
+        CommandLineParseResult parseResult = CommandLineParser.Parse(["tool"], new SystemEnvironment());
+
+        ValidationResult result = await CommandLineOptionsValidator.ValidateAsync(
+            parseResult, _systemCommandLineOptionsProviders, [new ToolCommandLineProviderMock("input")], Mock.Of<ICommandLineOptions>(),
+            jsonCommandLineOptionDefaults: [new("trx-mode", ["in-process"], isDisabled: false)]);
+
+        Assert.IsFalse(result.IsValid);
+        Assert.Contains("Unknown option '--trx-mode'", result.ErrorMessage);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ParseAndValidateAsync_ToolStillRejectsActiveRunOptions(bool fromJson)
+    {
+        CommandLineParseResult parseResult = CommandLineParser.Parse(
+            fromJson ? ["tool"] : ["tool", "--trx-mode", "in-process"], new SystemEnvironment());
+        ICommandLineOptionsProvider[] providers =
+        [
+            new ExtensionCommandLineProviderMockValidConfiguration("trx-mode"),
+            new ToolCommandLineProviderMock("input"),
+        ];
+
+        ValidationResult result = await CommandLineOptionsValidator.ValidateAsync(
+            parseResult, _systemCommandLineOptionsProviders, providers, Mock.Of<ICommandLineOptions>(),
+            jsonCommandLineOptions: fromJson ? [new("trx-mode", ["in-process"], isDisabled: false)] : null,
+            jsonCommandLineOptionDefaults: [new("trx-mode", ["in-process"], isDisabled: false)]);
+
+        Assert.IsFalse(result.IsValid);
+        Assert.Contains("Unknown option '--trx-mode'", result.ErrorMessage);
     }
 
     [TestMethod]
@@ -654,7 +725,7 @@ public sealed class CommandLineHandlerTests
         CommandLineParseResult parseResult = CommandLineParser.Parse(args, new SystemEnvironment());
         ICommandLineOptionsProvider[] extensionCommandLineProvider =
         [
-            new ExtensionCommandLineProviderMockReservedOptions()
+            new ExtensionCommandLineProviderMockReservedOptions(),
         ];
 
         // Act
@@ -674,7 +745,7 @@ public sealed class CommandLineHandlerTests
         CommandLineParseResult parseResult = CommandLineParser.Parse(args, new SystemEnvironment());
         ICommandLineOptionsProvider[] extensionCommandLineProvider =
         [
-            new ExtensionCommandLineProviderMockInvalidConfiguration("--internal-customextension")
+            new ExtensionCommandLineProviderMockInvalidConfiguration("--internal-customextension"),
         ];
 
         // Act
@@ -695,7 +766,7 @@ public sealed class CommandLineHandlerTests
 
         ICommandLineOptionsProvider[] extensionCommandLineProvider =
         [
-            new ExtensionCommandLineProviderMockUnknownOption()
+            new ExtensionCommandLineProviderMockUnknownOption(),
         ];
 
         // Act
@@ -818,6 +889,9 @@ public sealed class CommandLineHandlerTests
     [DataRow("logger", "custom", "MTP uses reporter-specific options")]
     [DataRow("collect", "Code Coverage", "Use '--coverage' instead.")]
     [DataRow("collect", "Code Coverage;Format=cobertura", "Use '--coverage', '--coverage-output-format cobertura' instead.")]
+    [DataRow("collect", "Code Coverage;Format=;Format=cobertura", "Use '--coverage', '--coverage-output-format cobertura' instead.")]
+    [DataRow("collect", "Code Coverage;Format=opencover;Format=cobertura", "Use '--coverage', '--coverage-output-format opencover' instead.")]
+    [DataRow("collect", "Code Coverage;Format=", "Use '--coverage' instead.")]
     [DataRow("collect", "XPlat Code Coverage", "This is not a transparent replacement for Coverlet's 'XPlat Code Coverage' collector.")]
     [DataRow("collect", "XPlat Code Coverage;Format=cobertura", "This is not a transparent replacement for Coverlet's 'XPlat Code Coverage' collector.")]
     [DataRow("collect", "blame", "there is no one-to-one replacement for the VSTest blame collector.")]
@@ -1074,7 +1148,7 @@ public sealed class CommandLineHandlerTests
 
         ICommandLineOptionsProvider[] extensionCommandLineProvider =
         [
-            new ExtensionCommandLineProviderMockUnknownOption()
+            new ExtensionCommandLineProviderMockUnknownOption(),
         ];
 
         // Act
@@ -1096,7 +1170,7 @@ public sealed class CommandLineHandlerTests
         ICommandLineOptionsProvider[] extensionCommandLineProvider =
         [
             new ExtensionCommandLineProviderMockReservedOptions(),
-            new ExtensionCommandLineProviderMockWithNamedOption("help", "Provider2")
+            new ExtensionCommandLineProviderMockWithNamedOption("help", "Provider2"),
         ];
 
         // Act
@@ -1118,7 +1192,7 @@ public sealed class CommandLineHandlerTests
         [
             new ExtensionCommandLineProviderMockWithNamedOption("userOption", "ProviderOne"),
             new ExtensionCommandLineProviderMockWithNamedOption("userOption", "ProviderTwo"),
-            new ExtensionCommandLineProviderMockWithNamedOption("userOption", "ProviderThree")
+            new ExtensionCommandLineProviderMockWithNamedOption("userOption", "ProviderThree"),
         ];
 
         // Act
@@ -1139,7 +1213,7 @@ public sealed class CommandLineHandlerTests
         ICommandLineOptionsProvider[] systemCommandLineOptionsProviders =
         [
             new ExtensionCommandLineProviderMockWithNamedOption("userOption", "ProviderOne"),
-            new ExtensionCommandLineProviderMockWithNamedOption("userOption", "ProviderTwo")
+            new ExtensionCommandLineProviderMockWithNamedOption("userOption", "ProviderTwo"),
         ];
 
         // Act
@@ -1161,7 +1235,7 @@ public sealed class CommandLineHandlerTests
         [
             new ExtensionCommandLineProviderMockWithNamedOption("option1", "Provider1"),
             new ExtensionCommandLineProviderMockWithNamedOption("option2", "Provider2"),
-            new ExtensionCommandLineProviderMockWithNamedOption("option3", "Provider3")
+            new ExtensionCommandLineProviderMockWithNamedOption("option3", "Provider3"),
         ];
 
         // Act
@@ -1180,7 +1254,7 @@ public sealed class CommandLineHandlerTests
         CommandLineParseResult parseResult = CommandLineParser.Parse(args, new SystemEnvironment());
         ICommandLineOptionsProvider[] extensionCommandLineProvider =
         [
-            new ExtensionCommandLineProviderMockInvalidConfiguration()
+            new ExtensionCommandLineProviderMockInvalidConfiguration(),
         ];
 
         // Act
@@ -1364,7 +1438,7 @@ public sealed class CommandLineHandlerTests
 
         public IReadOnlyCollection<CommandLineOption> GetCommandLineOptions() =>
         [
-            new(HelpOption, "Show command line help.", ArgumentArity.ZeroOrOne, false)
+            new(HelpOption, "Show command line help.", ArgumentArity.ZeroOrOne, false),
         ];
 
         public Task<ValidationResult> ValidateCommandLineOptionsAsync(ICommandLineOptions commandLineOptions) => throw new NotImplementedException();
@@ -1392,7 +1466,7 @@ public sealed class CommandLineHandlerTests
 
         public IReadOnlyCollection<CommandLineOption> GetCommandLineOptions() =>
         [
-            new(Option, "Show command line option.", ArgumentArity.ZeroOrOne, false)
+            new(Option, "Show command line option.", ArgumentArity.ZeroOrOne, false),
         ];
 
         public Task<ValidationResult> ValidateCommandLineOptionsAsync(ICommandLineOptions commandLineOptions) => throw new NotImplementedException();
@@ -1517,7 +1591,7 @@ public sealed class CommandLineHandlerTests
 
         public IReadOnlyCollection<CommandLineOption> GetCommandLineOptions() =>
         [
-            new(_option, "Show command line option.", ArgumentArity.ZeroOrOne, false)
+            new(_option, "Show command line option.", ArgumentArity.ZeroOrOne, false),
         ];
 
         public Task<ValidationResult> ValidateCommandLineOptionsAsync(ICommandLineOptions commandLineOptions) => ValidationResult.InvalidTask("Invalid configuration errorMessage");
@@ -1552,7 +1626,7 @@ public sealed class CommandLineHandlerTests
 
         public IReadOnlyCollection<CommandLineOption> GetCommandLineOptions() =>
         [
-            new(_option, "Show command line option.", ArgumentArity.ZeroOrOne, false)
+            new(_option, "Show command line option.", ArgumentArity.ZeroOrOne, false),
         ];
 
         public Task<ValidationResult> ValidateCommandLineOptionsAsync(ICommandLineOptions commandLineOptions) => ValidationResult.ValidTask;

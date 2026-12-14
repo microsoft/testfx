@@ -106,10 +106,10 @@ public sealed class GeneratedMicrosoftExtensionsHostingTests : AcceptanceTestBas
         <PackageReference Include="Microsoft.Testing.Extensions.Hosting" Version="$MicrosoftTestingExtensionsHostingVersion$" />
         <PackageReference Include="Microsoft.Testing.Extensions.OpenTelemetry" Version="$MicrosoftTestingExtensionsOpenTelemetryVersion$" />
         <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.0" Condition="'$(TargetFramework)' == 'net462'" />
-        <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.12" Condition="'$(TargetFramework)' != 'net462'" />
+        <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.16" Condition="'$(TargetFramework)' != 'net462'" />
         <PackageReference Include="OpenTelemetry" Version="$OpenTelemetryVersion$" />
         <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="$OpenTelemetryVersion$" />
-        <PackageReference Include="System.Text.Json" Version="10.0.12" Condition="'$(TargetFramework)' == 'net462'" />
+        <PackageReference Include="System.Text.Json" Version="10.0.16" Condition="'$(TargetFramework)' == 'net462'" />
     </ItemGroup>
 </Project>
 

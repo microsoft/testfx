@@ -4,6 +4,7 @@
 using AwesomeAssertions;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial;
+using Microsoft.VisualStudio.TestTools.UnitTesting.Resources;
 
 using TestFramework.ForTestingMSTest;
 
@@ -43,6 +44,83 @@ public class CombinatorialValueAttributeTests : TestContainer
         unsignedCount.Should().Throw<ArgumentOutOfRangeException>();
         unsignedOverflow.Should().Throw<ArgumentOutOfRangeException>();
         unsignedStep.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    public void SignedCountRangeIncludesSingleValueAndUpperBound()
+    {
+        new CombinatorialRangeAttribute(5, 1).GetValues(null!).Should().Equal([5]);
+        new CombinatorialRangeAttribute(int.MaxValue, 1).GetValues(null!).Should().Equal([int.MaxValue]);
+        new CombinatorialRangeAttribute(int.MaxValue - 1, 2).GetValues(null!).Should().Equal([int.MaxValue - 1, int.MaxValue]);
+    }
+
+    public void SignedStepRangeIncludesEqualBoundsInBothDirections()
+    {
+        new CombinatorialRangeAttribute(5, 5, 1).GetValues(null!).Should().Equal([5]);
+        new CombinatorialRangeAttribute(5, 5, -1).GetValues(null!).Should().Equal([5]);
+    }
+
+    public void SignedStepRangeRejectsBoundsOppositeToStepDirection()
+    {
+        Action ascending = () => _ = new CombinatorialRangeAttribute(5, 4, 1);
+        Action descending = () => _ = new CombinatorialRangeAttribute(4, 5, -1);
+
+        ascending.Should().Throw<ArgumentOutOfRangeException>().Which.ParamName.Should().Be("to");
+        descending.Should().Throw<ArgumentOutOfRangeException>().Which.ParamName.Should().Be("to");
+    }
+
+    public void SignedStepRangeRejectsZeroStepRegardlessOfBounds()
+    {
+        Action increasingBounds = () => _ = new CombinatorialRangeAttribute(0, 1, 0);
+        Action equalBounds = () => _ = new CombinatorialRangeAttribute(0, 0, 0);
+
+        increasingBounds.Should().Throw<ArgumentOutOfRangeException>().Which.ParamName.Should().Be("step");
+        equalBounds.Should().Throw<ArgumentOutOfRangeException>().Which.ParamName.Should().Be("step");
+    }
+
+    public void SignedStepRangeRejectsMoreValuesThanAnArrayCanHold()
+    {
+        Action fullRange = () => _ = new CombinatorialRangeAttribute(int.MinValue, int.MaxValue, 1);
+
+        ArgumentOutOfRangeException exception = fullRange.Should().Throw<ArgumentOutOfRangeException>().Which;
+        exception.ParamName.Should().Be("to");
+        exception.Message.Should().StartWith(FrameworkMessages.CombinatorialRangeTooManyValues);
+    }
+
+    public void UnsignedCountRangeIncludesSingleValueAndUpperBound()
+    {
+        new CombinatorialRangeAttribute(0u, 1u).GetValues(null!).Should().Equal([0u]);
+        new CombinatorialRangeAttribute(uint.MaxValue, 1u).GetValues(null!).Should().Equal([uint.MaxValue]);
+        new CombinatorialRangeAttribute(uint.MaxValue - 1, 2u).GetValues(null!).Should().Equal([uint.MaxValue - 1, uint.MaxValue]);
+    }
+
+    public void UnsignedCountRangeRejectsZeroCountWithoutOverflowMessage()
+    {
+        Action zeroCount = () => _ = new CombinatorialRangeAttribute(0u, 0u);
+
+        ArgumentOutOfRangeException exception = zeroCount.Should().Throw<ArgumentOutOfRangeException>().Which;
+        exception.ParamName.Should().Be("count");
+        exception.Message.Should().Be(new ArgumentOutOfRangeException("count").Message);
+    }
+
+    public void UnsignedCountRangeRejectsMoreValuesThanAnArrayCanHold()
+    {
+        Action tooMany = () => _ = new CombinatorialRangeAttribute(0u, (uint)int.MaxValue + 1);
+
+        ArgumentOutOfRangeException exception = tooMany.Should().Throw<ArgumentOutOfRangeException>().Which;
+        exception.ParamName.Should().Be("count");
+        exception.Message.Should().StartWith(FrameworkMessages.CombinatorialRangeTooManyValues);
+    }
+
+    public void UnsignedStepRangeUsesDistanceBetweenBounds()
+        => new CombinatorialRangeAttribute(2u, 6u, 2u).GetValues(null!).Should().Equal([2u, 4u, 6u]);
+
+    public void UnsignedStepRangeRejectsMoreValuesThanAnArrayCanHold()
+    {
+        Action fullRange = () => _ = new CombinatorialRangeAttribute(0u, uint.MaxValue, 1u);
+
+        ArgumentOutOfRangeException exception = fullRange.Should().Throw<ArgumentOutOfRangeException>().Which;
+        exception.ParamName.Should().Be("to");
+        exception.Message.Should().StartWith(FrameworkMessages.CombinatorialRangeTooManyValues);
     }
 
     public void RangeHandlesBoundaryArithmeticWithoutWrapping()

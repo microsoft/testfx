@@ -4,15 +4,55 @@
 using VerifyCS = MSTest.Analyzers.Test.CSharpCodeFixVerifier<
     MSTest.Analyzers.AvoidThreadSleepAndTaskWaitInTestsAnalyzer,
     Microsoft.CodeAnalysis.Testing.EmptyCodeFixProvider>;
-using VerifyVB = MSTest.Analyzers.Test.VisualBasicCodeFixVerifier<
-    MSTest.Analyzers.AvoidThreadSleepAndTaskWaitInTestsAnalyzer,
-    Microsoft.CodeAnalysis.Testing.EmptyCodeFixProvider>;
 
 namespace MSTest.Analyzers.UnitTests;
 
 [TestClass]
 public sealed class AvoidThreadSleepAndTaskWaitInTestsAnalyzerTests
 {
+    [TestMethod]
+    public async Task LocalFunctionsAndLambdas_InheritTheTestMethodScope()
+    {
+        const string source = """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            public class Tests
+            {
+                [TestMethod]
+                public void Check()
+                {
+                    void Local() { {|#0:Thread.Sleep(17)|}; }
+                    Action nested = () => { {|#1:Task.CompletedTask.Wait()|}; };
+                    Local();
+                    nested();
+                }
+            }
+            """;
+        await VerifyCS.VerifyAnalyzerAsync(
+            source,
+            VerifyCS.Diagnostic().WithLocation(0).WithArguments("Thread.Sleep"),
+            VerifyCS.Diagnostic().WithLocation(1).WithArguments("Task.Wait"));
+    }
+
+    [TestMethod]
+    public async Task FieldInitializer_IsNotMistakenForATestMethod()
+    {
+        const string source = """
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            [TestClass]
+            public class Tests
+            {
+                private readonly int value = Task.FromResult(17).Result;
+                [TestMethod]
+                public void Check() { }
+            }
+            """;
+        await VerifyCS.VerifyAnalyzerAsync(source);
+    }
+
     [TestMethod]
     public async Task ThreadSleepInTestMethod_Diagnostic()
     {
@@ -770,106 +810,5 @@ public sealed class AvoidThreadSleepAndTaskWaitInTestsAnalyzerTests
             """;
 
         await VerifyCS.VerifyAnalyzerAsync(code);
-    }
-
-    [TestMethod]
-    public async Task TaskWaitInVisualBasicTestMethod_Diagnostic()
-    {
-        string code = """
-            Imports System.Threading.Tasks
-            Imports Microsoft.VisualStudio.TestTools.UnitTesting
-
-            <TestClass>
-            Public Class MyTestClass
-                <TestMethod>
-                Public Sub TestMethod()
-                    Dim t As Task = Task.CompletedTask
-                    [|t.Wait()|]
-                End Sub
-            End Class
-            """;
-
-        await VerifyVB.VerifyAnalyzerAsync(code);
-    }
-
-    [TestMethod]
-    public async Task TaskWaitAllInVisualBasicTestMethod_Diagnostic()
-    {
-        string code = """
-            Imports System.Threading.Tasks
-            Imports Microsoft.VisualStudio.TestTools.UnitTesting
-
-            <TestClass>
-            Public Class MyTestClass
-                <TestMethod>
-                Public Sub TestMethod()
-                    Dim t1 As Task = Task.CompletedTask
-                    Dim t2 As Task = Task.CompletedTask
-                    [|Task.WaitAll(t1, t2)|]
-                End Sub
-            End Class
-            """;
-
-        await VerifyVB.VerifyAnalyzerAsync(code);
-    }
-
-    [TestMethod]
-    public async Task TaskWaitAnyInVisualBasicTestMethod_Diagnostic()
-    {
-        string code = """
-            Imports System.Threading.Tasks
-            Imports Microsoft.VisualStudio.TestTools.UnitTesting
-
-            <TestClass>
-            Public Class MyTestClass
-                <TestMethod>
-                Public Sub TestMethod()
-                    Dim t1 As Task = Task.CompletedTask
-                    Dim t2 As Task = Task.CompletedTask
-                    [|Task.WaitAny(t1, t2)|]
-                End Sub
-            End Class
-            """;
-
-        await VerifyVB.VerifyAnalyzerAsync(code);
-    }
-
-    [TestMethod]
-    public async Task ThreadSleepInVisualBasicTestMethod_Diagnostic()
-    {
-        string code = """
-            Imports System.Threading
-            Imports Microsoft.VisualStudio.TestTools.UnitTesting
-
-            <TestClass>
-            Public Class MyTestClass
-                <TestMethod>
-                Public Sub TestMethod()
-                    [|Thread.Sleep(100)|]
-                End Sub
-            End Class
-            """;
-
-        await VerifyVB.VerifyAnalyzerAsync(code);
-    }
-
-    [TestMethod]
-    public async Task TaskOfTResultInVisualBasicTestMethod_Diagnostic()
-    {
-        string code = """
-            Imports System.Threading.Tasks
-            Imports Microsoft.VisualStudio.TestTools.UnitTesting
-
-            <TestClass>
-            Public Class MyTestClass
-                <TestMethod>
-                Public Sub TestMethod()
-                    Dim t As Task(Of Integer) = Task.FromResult(42)
-                    Dim value As Integer = [|t.Result|]
-                End Sub
-            End Class
-            """;
-
-        await VerifyVB.VerifyAnalyzerAsync(code);
     }
 }

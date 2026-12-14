@@ -69,6 +69,8 @@ public sealed class MtpServerClientSourcePackageConsumerTests : AcceptanceTestBa
             <Nullable>enable</Nullable>
             <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
             <CheckEolTargetFramework>false</CheckEolTargetFramework>
+            <!-- Microsoft.Testing.Platform warns for net5.0-net9.0; this consumer deliberately covers them. -->
+            <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>
             <!-- C# 12 is the documented minimum. Pinning it proves the package does not accidentally
                  require a newer compiler feature. -->
             <LangVersion>12.0</LangVersion>
@@ -264,10 +266,10 @@ public sealed class MtpServerClientSourcePackageConsumerTests : AcceptanceTestBa
         string[] matches = Directory
             .GetFiles(Constants.ArtifactsPackagesShipping, prefix + "*" + extension, SearchOption.TopDirectoryOnly)
             .Where(path => !path.EndsWith(".symbols.nupkg", StringComparison.OrdinalIgnoreCase))
-            .Select(path => (path, name: Path.GetFileName(path)))
+            .Select(path => (Path: path, Name: Path.GetFileName(path)))
             // The prefix is unique to this package, but keep the digit check to be robust to future siblings.
-            .Where(tuple => tuple.name.Length > prefix.Length && char.IsDigit(tuple.name[prefix.Length]))
-            .Select(tuple => tuple.path)
+            .Where(tuple => tuple.Name.Length > prefix.Length && char.IsDigit(tuple.Name[prefix.Length]))
+            .Select(tuple => tuple.Path)
             .ToArray();
 
         if (matches.Length != 1)

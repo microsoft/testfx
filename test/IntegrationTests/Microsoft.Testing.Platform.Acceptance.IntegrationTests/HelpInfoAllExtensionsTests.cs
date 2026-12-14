@@ -36,7 +36,6 @@ Options:
         Control whether ANSI escape characters are emitted.
         Valid values are 'auto' (default), 'on' (also accepts 'true', 'enable', '1') or 'off' (also accepts 'false', 'disable', '0').
         'on' forces ANSI escape codes (including cursor movement) even when stdout is redirected; pair it with --progress off if you only want colors.
-        When both --ansi and --no-ansi are provided, --ansi wins.
     --config-file
         Specifies a testconfig.json file.
     --coverage-threshold-branch
@@ -79,18 +78,13 @@ Options:
         Optionally accepts 'text' (the default human-readable output) or 'json' to print the discovered tests as a JSON document on standard output.
     --minimum-expected-tests
         Specifies the minimum number of tests that are expected to run.
-    --no-ansi
-        Disable outputting ANSI escape characters to screen.
-    --no-progress
-        [Deprecated, use '--progress off' instead] Disable reporting progress to screen.
     --output
         Preset the per-test result blocks shown in the terminal.
         Valid values are 'Minimal', 'Normal', 'Detailed'. Default is 'Normal'. Use '--show-test-results' for precise outcome selection.
     --progress
         Control whether progress is reported to screen.
         Valid values are 'auto' (default), 'on' (also accepts 'true', 'enable', '1') or 'off' (also accepts 'false', 'disable', '0').
-        'auto' shows progress unless the terminal cannot update in place (for example with --no-ansi or in CI).
-        This option takes precedence over the deprecated --no-progress flag.
+        'auto' shows progress unless the terminal cannot update in place (for example with --ansi off or in CI).
     --results-directory
         The directory where the test results are going to be placed.
         If the specified directory doesn't exist, it's created.
@@ -151,7 +145,7 @@ Extension options:
         Generate a dump file if the test process hangs.
     --hangdump-filename
         Specify the name of the dump file.
-        Supports the following placeholders: {pname} (test application name), {pid} (process ID), {asm} (entry assembly name), {tfm} (target framework moniker), {arch} (process architecture), {time} (timestamp). The legacy %p token (process ID) is also supported for backward compatibility.
+        Supports the following placeholders: {pname} (test application name), {pid} (process ID), {asm} (entry assembly name), {tfm} (target framework moniker), {arch} (process architecture), {time} (timestamp).
     --hangdump-timeout
         Specify the timeout after which the dump will be generated.
         The timeout value is specified in one of the following formats:
@@ -170,8 +164,14 @@ Extension options:
         Same as '--hangdump-type' but silently falls back (with an informational message) to the closest supported dump type when the requested type is not available on the current runtime (e.g. 'Triage' is only supported on .NET Core and falls back to 'Mini' on .NET Framework). Use this option to keep the same command line across CI matrices that mix .NET Framework and .NET. Valid values are 'Mini', 'Heap', 'Full', 'Triage', 'None'. Mutually exclusive with '--hangdump-type'.
     --publish-azdo-run-name
         Custom Azure DevOps test run name for live test-result publishing.
+    --publish-azdo-test-configuration
+        The required Azure Test Plans configuration identifier whose test points are run and published.
+    --publish-azdo-test-plan
+        Run only the automated test cases of the given Azure Test Plans plan identifier and publish their outcomes to the plan's test points. Requires '--publish-azdo-test-results' and '--publish-azdo-test-configuration'.
     --publish-azdo-test-results
         Publish test results to an Azure DevOps test run as tests complete. The run is listed in the build's Tests tab once the test session finishes.
+    --publish-azdo-test-suite
+        One or more Azure Test Plans suite identifiers that restrict which suites of the plan are used. By default, all suites of the plan are used.
     --report-azdo
         Enable Azure DevOps report generator to write errors to the output in a way that Azure DevOps understands.
     --report-azdo-annotations
@@ -224,6 +224,8 @@ Extension options:
         Read and update a bounded GitHub Actions test history snapshot at the specified path. The workflow is responsible for downloading the prior snapshot before the test run and uploading the updated file afterward. Requires '--report-gh'.
     --report-gh-history-window
         Number of days of test history to retain and use for flaky-test context (1-90). Defaults to 30. Requires '--report-gh-history'.
+    --report-gh-history-window-runs
+        Limit flaky-test context to the most recent 1-1000 run attempts within the day-based history window. By default, use all retained attempts. Requires '--report-gh-history'.
     --report-gh-slow-test-notices
         Enable or disable GitHub Actions slow-test notices. Valid values are 'on' (also accepts 'true', 'enable', '1') or 'off' (also accepts 'false', 'disable', '0'). Defaults to 'on' when running on GitHub Actions.
     --report-gh-slow-test-threshold
@@ -258,6 +260,8 @@ Extension options:
         Disable retry mechanism if the percentage of failed tests is greater than the specified value.
     --retry-failed-tests-max-tests
         Disable retry mechanism if the number of failed tests is greater than the specified value.
+    --trx-mode
+        TRX generation mode: 'in-process' disables controller-backed recovery; 'out-of-process' enables it (the default on supported platforms). Requires '--report-trx'.
 """;
 
         testHostResult.AssertOutputMatchesLines(wildcardPattern);
@@ -456,15 +460,6 @@ Built-in command line providers:
         Description: Control whether ANSI escape characters are emitted.
         Valid values are 'auto' (default), 'on' (also accepts 'true', 'enable', '1') or 'off' (also accepts 'false', 'disable', '0').
         'on' forces ANSI escape codes (including cursor movement) even when stdout is redirected; pair it with --progress off if you only want colors.
-        When both --ansi and --no-ansi are provided, --ansi wins.
-      --no-ansi
-        Arity: 0
-        Hidden: False
-        Description: Disable outputting ANSI escape characters to screen.
-      --no-progress
-        Arity: 0
-        Hidden: False
-        Description: [Deprecated, use '--progress off' instead] Disable reporting progress to screen.
       --output
         Arity: 1
         Hidden: False
@@ -475,8 +470,7 @@ Built-in command line providers:
         Hidden: False
         Description: Control whether progress is reported to screen.
         Valid values are 'auto' (default), 'on' (also accepts 'true', 'enable', '1') or 'off' (also accepts 'false', 'disable', '0').
-        'auto' shows progress unless the terminal cannot update in place (for example with --no-ansi or in CI).
-        This option takes precedence over the deprecated --no-progress flag.
+        'auto' shows progress unless the terminal cannot update in place (for example with --ansi off or in CI).
       --show-flaky-tests
         Arity: 0..1
         Hidden: False
@@ -513,10 +507,22 @@ Registered command line providers:
         Arity: 1
         Hidden: False
         Description: Custom Azure DevOps test run name for live test-result publishing.
+      --publish-azdo-test-configuration
+        Arity: 1
+        Hidden: False
+        Description: The required Azure Test Plans configuration identifier whose test points are run and published.
+      --publish-azdo-test-plan
+        Arity: 1
+        Hidden: False
+        Description: Run only the automated test cases of the given Azure Test Plans plan identifier and publish their outcomes to the plan's test points. Requires '--publish-azdo-test-results' and '--publish-azdo-test-configuration'.
       --publish-azdo-test-results
         Arity: 0
         Hidden: False
         Description: Publish test results to an Azure DevOps test run as tests complete. The run is listed in the build's Tests tab once the test session finishes.
+      --publish-azdo-test-suite
+        Arity: 1..N
+        Hidden: False
+        Description: One or more Azure Test Plans suite identifiers that restrict which suites of the plan are used. By default, all suites of the plan are used.
       --report-azdo
         Arity: 0
         Hidden: False
@@ -663,6 +669,10 @@ Registered command line providers:
         Arity: 1
         Hidden: False
         Description: Number of days of test history to retain and use for flaky-test context (1-90). Defaults to 30. Requires '--report-gh-history'.
+      --report-gh-history-window-runs
+        Arity: 1
+        Hidden: False
+        Description: Limit flaky-test context to the most recent 1-1000 run attempts within the day-based history window. By default, use all retained attempts. Requires '--report-gh-history'.
       --report-gh-slow-test-notices
         Arity: 1
         Hidden: False
@@ -692,7 +702,7 @@ Registered command line providers:
         Arity: 1
         Hidden: False
         Description: Specify the name of the dump file.
-        Supports the following placeholders: {pname} (test application name), {pid} (process ID), {asm} (entry assembly name), {tfm} (target framework moniker), {arch} (process architecture), {time} (timestamp). The legacy %p token (process ID) is also supported for backward compatibility.
+        Supports the following placeholders: {pname} (test application name), {pid} (process ID), {asm} (entry assembly name), {tfm} (target framework moniker), {arch} (process architecture), {time} (timestamp).
       --hangdump-timeout
         Arity: 1
         Hidden: False
@@ -794,6 +804,10 @@ Registered command line providers:
         Description: The name of the generated TRX report. May include a relative or absolute path; relative paths are resolved against the test results directory and missing directories are created.
         Supports the following placeholders: {pname} (test application name), {pid} (process ID), {asm} (entry assembly name), {tfm} (target framework moniker), {arch} (process architecture), {time} (timestamp).
         Example: 'MyReport_{tfm}.trx'.
+      --trx-mode
+        Arity: 1
+        Hidden: False
+        Description: TRX generation mode: 'in-process' disables controller-backed recovery; 'out-of-process' enables it (the default on supported platforms). Requires '--report-trx'.
   VideoRecorderCommandLineProvider
     Name: Video recorder
     Version: *
@@ -824,6 +838,25 @@ Registered command line providers:
         Hidden: False
         Description: What to capture: 'screen' (default, the full screen) or 'window' (only the current process window; Windows only, falls back to full screen elsewhere). Requires --capture-video.
 Registered tools:
+  Microsoft.Testing.Extensions.TrxReport.AgentTool
+    Command: agent-trx
+    Name: TRX agent index tool
+    Version: *
+    Description: Creates an indexed diagnostic view of one TRX report.
+    Tool command line providers:
+      Microsoft.Testing.Extensions.TrxReport.AgentTool
+        Name: TRX agent index tool
+        Version: *
+        Description: Creates an indexed diagnostic view of one TRX report.
+        Options:
+          --input-trx
+            Arity: 1
+            Hidden: False
+            Description: The input TRX report path.
+          --output-jsonl
+            Arity: 1
+            Hidden: False
+            Description: The new JSONL output file path.
   Microsoft.Testing.Extensions.TrxReport.MergeTool
     Command: merge-trx
     Name: TRX report merge tool
@@ -886,6 +919,7 @@ Registered tools:
         <OutputType>Exe</OutputType>
         <LangVersion>preview</LangVersion>
         <GenerateTestingPlatformEntryPoint>false</GenerateTestingPlatformEntryPoint>
+        <IsTestingPlatformApplication>true</IsTestingPlatformApplication>
     </PropertyGroup>
     <ItemGroup>
         <PackageReference Include="Microsoft.Testing.Platform.MSBuild" Version="$MicrosoftTestingPlatformVersion$" />

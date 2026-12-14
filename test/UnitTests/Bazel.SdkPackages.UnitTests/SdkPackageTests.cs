@@ -23,7 +23,6 @@ public sealed class SdkPackageTests(TestContext context)
                 <MSTest>7.8.9-preview.bazel</MSTest>
                 <Windows>7.8.9-preview.bazel</Windows>
                 <Platform>2.3.4-preview.bazel</Platform>
-                <JUnit>1.2.3-preview.bazel</JUnit>
                 <Coverage>18.13.0-preview.42</Coverage>
                 <TestSdk>18.10.1</TestSdk>
                 <Fakes>18.1.1</Fakes>
@@ -47,12 +46,13 @@ public sealed class SdkPackageTests(TestContext context)
         Assert.AreEqual("PACKAGE.md", metadata.GetProperty("readme").GetString());
         Assert.AreEqual("MIT", metadata.GetProperty("license").GetProperty("value").GetString());
         Assert.IsTrue(metadata.GetProperty("requireLicenseAcceptance").GetBoolean());
-        CollectionAssert.AreEqual(new[] { "Microsoft", "testing", "SDK" }, metadata.GetProperty("tags").EnumerateArray().Select(item => item.GetString()).ToArray());
+        Assert.AreSequenceEqual(new[] { "Microsoft", "testing", "SDK" }, metadata.GetProperty("tags").EnumerateArray().Select(item => item.GetString()).ToArray());
         Assert.StartsWith("Notes for 7.8.9.", metadata.GetProperty("releaseNotes").GetString());
         Assert.HasCount(0, request.RootElement.GetProperty("dependencyGroups").EnumerateArray().ToArray());
-        CollectionAssert.AreEquivalent(
+        Assert.AreSequenceEqual(
             new[] { "PACKAGE.md", "Sdk/Sdk.props", "Sdk/Runner/Runner.targets" },
-            request.RootElement.GetProperty("files").EnumerateArray().Select(item => item.GetProperty("target").GetString()).ToArray());
+            request.RootElement.GetProperty("files").EnumerateArray().Select(item => item.GetProperty("target").GetString()).ToArray(),
+            SequenceOrder.InAnyOrder);
     }
 
     [TestMethod]
@@ -67,13 +67,14 @@ public sealed class SdkPackageTests(TestContext context)
         using JsonDocument request = JsonDocument.Parse(File.ReadAllText(PathFor("pack.json")));
         Assert.AreEqual("MSTest", request.RootElement.GetProperty("metadata").GetProperty("id").GetString());
         JsonElement[] groups = request.RootElement.GetProperty("dependencyGroups").EnumerateArray().ToArray();
-        CollectionAssert.AreEqual(new[] { "net8.0", "net9.0", "net10.0", "net11.0" }, groups.Select(group => group.GetProperty("targetFramework").GetString()).ToArray());
+        Assert.AreSequenceEqual(new[] { "net10.0", "net11.0" }, groups.Select(group => group.GetProperty("targetFramework").GetString()).ToArray());
         foreach (JsonElement group in groups)
         {
             Dictionary<string, JsonElement> dependencies = group.GetProperty("dependencies").EnumerateArray().ToDictionary(item => item.GetProperty("id").GetString()!);
-            CollectionAssert.AreEquivalent(
+            Assert.AreSequenceEqual(
                 new[] { "MSTest.TestFramework", "MSTest.TestAdapter", "Microsoft.Testing.Extensions.TrxReport", "Microsoft.NET.Test.Sdk", "Microsoft.Testing.Extensions.CodeCoverage" },
-                dependencies.Keys.ToArray());
+                dependencies.Keys.ToArray(),
+                SequenceOrder.InAnyOrder);
             Assert.AreEqual("7.8.9-preview.bazel", dependencies["MSTest.TestFramework"].GetProperty("version").GetString());
             Assert.AreEqual("7.8.9-preview.bazel", dependencies["MSTest.TestAdapter"].GetProperty("version").GetString());
             Assert.AreEqual("2.3.4-preview.bazel", dependencies["Microsoft.Testing.Extensions.TrxReport"].GetProperty("version").GetString());
@@ -82,13 +83,14 @@ public sealed class SdkPackageTests(TestContext context)
             foreach ((string id, JsonElement dependency) in dependencies)
             {
                 string[] expected = id == "Microsoft.NET.Test.Sdk" ? [] : ["Build", "Analyzers"];
-                CollectionAssert.AreEqual(expected, dependency.GetProperty("exclude").EnumerateArray().Select(item => item.GetString()).ToArray(), id);
+                Assert.AreSequenceEqual(expected, dependency.GetProperty("exclude").EnumerateArray().Select(item => item.GetString()).ToArray(), id);
             }
         }
 
-        CollectionAssert.AreEquivalent(
-            new[] { "PACKAGE.md", "lib/net8.0/_._", "lib/net9.0/_._", "lib/net10.0/_._", "lib/net11.0/_._" },
-            request.RootElement.GetProperty("files").EnumerateArray().Select(item => item.GetProperty("target").GetString()).ToArray());
+        Assert.AreSequenceEqual(
+            new[] { "PACKAGE.md", "lib/net10.0/_._", "lib/net11.0/_._" },
+            request.RootElement.GetProperty("files").EnumerateArray().Select(item => item.GetProperty("target").GetString()).ToArray(),
+            SequenceOrder.InAnyOrder);
         Assert.IsFalse(File.Exists(PathFor("generated.props")));
     }
 
@@ -103,6 +105,8 @@ public sealed class SdkPackageTests(TestContext context)
     [DataRow("framework-drift", "differs from SupportedNetFrameworks")]
     [DataRow("meta-private-assets", "test SDK build-asset flow changed")]
     [DataRow("meta-reference", "Unsupported meta-package project reference")]
+    [DataRow("meta-retired-framework", "Unsupported meta-package project reference")]
+    [DataRow("meta-adapter-condition", "Unsupported meta-package project reference")]
     public async Task Generate_RejectsContractDriftBeforeWritingOutputs(string scenario, string expectedError)
     {
         JsonObject input = CreateInput(sdk: !scenario.StartsWith("meta-", StringComparison.Ordinal));
@@ -138,6 +142,12 @@ public sealed class SdkPackageTests(TestContext context)
             case "meta-reference":
                 ReplaceInFile(PathFor("Package.csproj"), "MSTest.TestAdapter.csproj", "Unknown.csproj");
                 break;
+            case "meta-retired-framework":
+                ReplaceInFile(PathFor("Package.csproj"), @"MSTest\TestFramework\TestFramework.csproj", @"MSTest\TestFramework.Extensions\TestFramework.Extensions.csproj");
+                break;
+            case "meta-adapter-condition":
+                ReplaceInFile(PathFor("Package.csproj"), @"MSTest.TestAdapter.csproj"" />", @"MSTest.TestAdapter.csproj"" Condition=""'$(TargetFramework)' != '$(UwpMinimum)'"" />");
+                break;
             default:
                 Assert.Fail($"Unknown scenario: {scenario}");
                 break;
@@ -163,8 +173,7 @@ public sealed class SdkPackageTests(TestContext context)
             """);
         string repositoryProperties = Write("Directory.Build.props", """
             <Project><PropertyGroup>
-              <SupportedNetFrameworks>net8.0;net9.0;net10.0;net11.0</SupportedNetFrameworks>
-              <MicrosoftTestingExtensionsJUnitReportVersionPrefix>1.2.3</MicrosoftTestingExtensionsJUnitReportVersionPrefix>
+              <SupportedNetFrameworks>net10.0;net11.0</SupportedNetFrameworks>
               <PackageLicenseExpression>MIT</PackageLicenseExpression>
             </PropertyGroup></Project>
             """);
@@ -178,6 +187,7 @@ public sealed class SdkPackageTests(TestContext context)
         string centralPackages = Write("Directory.Packages.props", """
             <Project><PropertyGroup>
               <MicrosoftNETTestSdkVersion>18.10.1</MicrosoftNETTestSdkVersion>
+              <DotNetRuntimePackagesVersion>10.0.16</DotNetRuntimePackagesVersion>
               <MicrosoftTestingExtensionsFakesVersion>18.1.1</MicrosoftTestingExtensionsFakesVersion>
               <MicrosoftPlaywrightVersion>1.64.1</MicrosoftPlaywrightVersion>
               <AspireHostingTestingVersion>13.5.3</AspireHostingTestingVersion>
@@ -190,11 +200,12 @@ public sealed class SdkPackageTests(TestContext context)
             <None Pack="true" PackagePath="Sdk\Sdk.props" />
             <None Pack="true" PackagePath="Sdk\Runner\Runner.targets" />
             """ : """
-            <ProjectReference Include="$(RepoRoot)src\Adapter\MSTest.TestAdapter\MSTest.TestAdapter.csproj" />
-            <ProjectReference Include="$(RepoRoot)src\TestFramework\TestFramework.Extensions\TestFramework.Extensions.csproj" />
-            <ProjectReference Include="$(RepoRoot)src\Platform\Microsoft.Testing.Extensions.TrxReport\Microsoft.Testing.Extensions.TrxReport.csproj" Condition="'$(TargetFramework)' != '$(UwpMinimum)'" />
+            <ProjectReference Include="$(RepoRoot)src\MSTest\MSTest.TestAdapter\MSTest.TestAdapter.csproj" />
+            <ProjectReference Include="$(RepoRoot)src\MSTest\TestFramework\TestFramework.csproj" />
+            <ProjectReference Include="$(RepoRoot)src\MTP\Microsoft.Testing.Extensions.TrxReport\Microsoft.Testing.Extensions.TrxReport.csproj" Condition="'$(TargetFramework)' != '$(UwpMinimum)'" />
             <PackageReference Include="Microsoft.NET.Test.Sdk" VersionOverride="$(MicrosoftNETTestSdkVersion)" Condition="'$(TargetFramework)' != '$(UwpMinimum)'" PrivateAssets="none" />
             <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
+            <PackageReference Include="System.Text.Json" Condition=" '$(TargetFramework)' == '$(NetFrameworkMinimum)' OR '$(TargetFramework)' == '$(UwpMinimum)' " />
             """;
         string id = sdk ? "MSTest.Sdk" : "MSTest";
         string project = Write("Package.csproj", $"""
@@ -218,7 +229,6 @@ public sealed class SdkPackageTests(TestContext context)
                     <MSTest>${MSTestVersion}</MSTest>
                     <Windows>${MSTestWindowsUIAutomationVersion}</Windows>
                     <Platform>${MicrosoftTestingPlatformVersion}</Platform>
-                    <JUnit>${MicrosoftTestingExtensionsJUnitReportVersion}</JUnit>
                     <Coverage>${MicrosoftTestingExtensionsCodeCoverageVersion}</Coverage>
                     <TestSdk>${MicrosoftNETTestSdkVersion}</TestSdk>
                     <Fakes>${MicrosoftTestingExtensionsFakesVersion}</Fakes>
@@ -238,7 +248,7 @@ public sealed class SdkPackageTests(TestContext context)
         else
         {
             string placeholder = Write("_._", "");
-            files.AddRange(new[] { "net8.0", "net9.0", "net10.0", "net11.0" }.Select(framework => new { source = placeholder, target = $"lib/{framework}/_._" }));
+            files.AddRange(new[] { "net10.0", "net11.0" }.Select(framework => new { source = placeholder, target = $"lib/{framework}/_._" }));
         }
 
         return JsonSerializer.SerializeToNode(new
@@ -249,7 +259,7 @@ public sealed class SdkPackageTests(TestContext context)
             repositoryProperties,
             sourceProperties,
             centralPackages,
-            frameworks = new[] { "net8.0", "net9.0", "net10.0", "net11.0" },
+            frameworks = new[] { "net10.0", "net11.0" },
             templates,
             files,
             output = PathFor("package.nupkg"),

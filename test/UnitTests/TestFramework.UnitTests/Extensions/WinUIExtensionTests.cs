@@ -20,7 +20,9 @@ namespace Microsoft.VisualStudio.TestPlatform.TestFramework.UnitTests.Extensions
 
 public sealed class WinUIExtensionTests : TestContainer
 {
+#if !MUTATION_TESTING
     private const string ChildModeVariable = "TESTFX_EXTENSIONS_NATIVE_STARTUP_CHILD";
+#endif
     private static readonly TimeSpan RendezvousLimit = TimeSpan.FromSeconds(30);
 
     public void TargetAttributeValidatesAndPreservesApplicationType()
@@ -35,7 +37,7 @@ public sealed class WinUIExtensionTests : TestContainer
 
     public void UnpackagedProcessHasNoPackageIdentityOrPath()
     {
-        Type model = typeof(UITestMethodAttribute).Assembly.GetType("Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.AppContainer.AppModel", true)!;
+        Type model = Assembly.Load("MSTestAdapter.PlatformServices").GetType("Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.AppContainer.AppModel", true)!;
         model.GetMethod("IsPackagedProcess")!.Invoke(null, null).Should().Be(false);
         model.GetMethod("GetCurrentPackagePath")!.Invoke(null, null).Should().BeNull();
     }
@@ -82,6 +84,9 @@ public sealed class WinUIExtensionTests : TestContainer
         duringPoll.Task.GetAwaiter().GetResult().Should().Be(29);
     }
 
+#if !MUTATION_TESTING
+    // Stryker launches the test host through 'dotnet <dll>', which bypasses the apphost manifest that
+    // registers the self-contained Windows App SDK WinRT classes, so activation-dependent tests cannot run.
     public async Task DispatcherLookupPreservesExplicitPrecedenceAndCachedFailure()
     {
         const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
@@ -207,6 +212,19 @@ public sealed class WinUIExtensionTests : TestContainer
             start.ArgumentList.Add("--filter-uid");
             start.ArgumentList.Add(typeof(WinUIExtensionTests).FullName + "." + nameof(NativeApplicationStartupInIsolatedProcesses));
             start.Environment[ChildModeVariable] = childMode;
+            // This helper is not a collection batch and must not overwrite its parent's timing feedback.
+            foreach (string variable in new[]
+            {
+                "DOTNET_CLI_ENABLE_AFFECTED_TESTS",
+                "DOTNET_CLI_TEST_AFFECTED_TESTS_MODE",
+                "MTP_AFFECTED_TESTS_CHILD_PROCESS",
+                "MTP_AFFECTED_TESTS_BATCH_FEEDBACK_ID",
+                "MTP_AFFECTED_TESTS_BATCH_FEEDBACK_PATH",
+            })
+            {
+                start.Environment.Remove(variable);
+            }
+
             using Process process = Process.Start(start)!;
             Task<string> output = process.StandardOutput.ReadToEndAsync();
             Task<string> error = process.StandardError.ReadToEndAsync();
@@ -345,5 +363,6 @@ public sealed class WinUIExtensionTests : TestContainer
     {
         public ThrowingApplication() => throw new InvalidOperationException("application constructor failure");
     }
+#endif
 }
 #endif

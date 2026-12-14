@@ -163,7 +163,8 @@ public sealed class RetryTrxRegistrationBehaviorTests
         Assert.AreEqual(string.Empty, controller.Description);
         Assert.AreSequenceEqual(new[] { typeof(FileArtifact) }, controller.DataTypesConsumed);
         Assert.AreSequenceEqual(new[] { typeof(FileArtifact) }, controller.DataTypesProduced);
-        ITestHostEnvironmentVariableProvider environment = Assert.ContainsSingle(configuration.EnvironmentVariableProviders);
+        Assert.HasCount(2, configuration.EnvironmentVariableProviders);
+        ITestHostEnvironmentVariableProvider environment = Assert.ContainsSingle(configuration.EnvironmentVariableProviders.OfType<TrxEnvironmentVariableProvider>());
         Assert.IsInstanceOfType<TrxEnvironmentVariableProvider>(environment);
         Assert.IsTrue(await environment.IsEnabledAsync());
         var variables = new EnvironmentVariables(fixture.LoggerFactory.Object) { CurrentProvider = environment };
@@ -175,12 +176,19 @@ public sealed class RetryTrxRegistrationBehaviorTests
         Assert.IsTrue(pipe.IsLocked);
         Assert.IsFalse(pipe.IsSecret);
         Assert.IsTrue((await environment.ValidateTestHostEnvironmentVariablesAsync(variables)).IsValid);
+        ITestHostEnvironmentVariableProvider modeProvider = Assert.ContainsSingle(configuration.EnvironmentVariableProviders.Where(provider => provider is not TrxEnvironmentVariableProvider));
+        variables.CurrentProvider = modeProvider;
+        await modeProvider.UpdateAsync(variables);
+        Assert.IsTrue((await modeProvider.ValidateTestHostEnvironmentVariablesAsync(variables)).IsValid);
+        Assert.IsTrue(variables.TryGetVariable(TrxReport.TrxModeHelpers.GetControllerModeEnvironmentVariableName("42"), out OwnedEnvironmentVariable? mode));
+        Assert.AreEqual("out-of-process", mode.Value);
+        Assert.IsTrue(mode.IsLocked);
 
         ICommandLineOptionsProvider[] providers = [.. commands.Select(factory => factory())];
-        Assert.HasCount(3, providers);
-        Assert.AreSequenceEqual(["report-trx", "report-trx-filename"], providers[0].GetCommandLineOptions().Select(value => value.Name));
+        Assert.HasCount(4, providers);
+        Assert.AreSequenceEqual(["report-trx", "report-trx-filename", "trx-mode"], providers[0].GetCommandLineOptions().Select(value => value.Name));
         ITool[] registeredTools = [.. toolFactories.Select(factory => factory(fixture.Services))];
-        Assert.AreSequenceEqual([TrxCompareTool.ToolName, TrxMergeTool.ToolName], registeredTools.Select(value => value.Name));
+        Assert.AreSequenceEqual([TrxCompareTool.ToolName, TrxMergeTool.ToolName, AgentTrxTool.ToolName], registeredTools.Select(value => value.Name));
         Assert.AreSequenceEqual(registeredTools.Select(value => value.Uid), providers.Skip(1).Select(value => value.Uid));
         Assert.AreSequenceEqual(registeredTools.Select(value => value.Name), providers.Skip(1).Cast<IToolCommandLineOptionsProvider>().Select(value => value.ToolName));
         // Use the platform's real informational consumer. A wrong ToolName would otherwise leave
@@ -188,14 +196,24 @@ public sealed class RetryTrxRegistrationBehaviorTests
         var handler = new CommandLineHandler(
             new CommandLineParseResult(null, [], []), providers, [], fixture.Module.Object, Mock.Of<IRuntimeFeature>());
         await handler.PrintInfoAsync(fixture.Output.Object, registeredTools, CancellationToken.None);
-        string[] rendered = [.. fixture.Displays.Select(value => value.Data is FormattedTextOutputDeviceData formatted
+        string[] rendered = [
+            .. fixture.Displays.Select(value => value.Data is FormattedTextOutputDeviceData formatted
             ? new string(' ', formatted.Padding ?? 0) + formatted.Text
-            : Assert.IsInstanceOfType<TextOutputDeviceData>(value.Data).Text)];
+            : Assert.IsInstanceOfType<TextOutputDeviceData>(value.Data).Text),
+        ];
         int toolSection = Array.IndexOf(rendered, "Registered tools:");
         Assert.IsGreaterThanOrEqualTo(0, toolSection);
         Assert.AreSequenceEqual(
             [
                 "Registered tools:",
+                .. ExpectedToolInfo(
+                    "Microsoft.Testing.Extensions.TrxReport.AgentTool", "agent-trx",
+                    TrxReport.Resources.ExtensionResources.AgentTrxToolDisplayName, registeredTools[2].Version,
+                    TrxReport.Resources.ExtensionResources.AgentTrxToolDescription,
+                    [
+                        .. ExpectedOptionInfo("input-trx", "1", TrxReport.Resources.ExtensionResources.AgentTrxToolInputDescription),
+                        .. ExpectedOptionInfo("output-jsonl", "1", TrxReport.Resources.ExtensionResources.AgentTrxToolOutputDescription),
+                    ]),
                 .. ExpectedToolInfo(
                     "Microsoft.Testing.Extensions.TrxReport.MergeTool", "merge-trx",
                     TrxReport.Resources.ExtensionResources.TrxMergeToolDisplayName, registeredTools[1].Version,
@@ -219,9 +237,9 @@ public sealed class RetryTrxRegistrationBehaviorTests
         Assert.IsInstanceOfType<TrxArtifactPostProcessor>(processor);
         Assert.IsNull(await processor.ProcessAsync([], fixture.Root,
             new ArtifactPostProcessingContext(ArtifactPostProcessingTruncationReason.None), CancellationToken.None));
-        tools.Verify(value => value.AddTool(It.IsAny<Func<IServiceProvider, ITool>>()), Times.Exactly(2));
+        tools.Verify(value => value.AddTool(It.IsAny<Func<IServiceProvider, ITool>>()), Times.Exactly(3));
         postProcessing.Verify(value => value.AddArtifactPostProcessor(It.IsAny<Func<IServiceProvider, IArtifactPostProcessor>>()), Times.Once);
-        commandLine.Verify(value => value.AddProvider(It.IsAny<Func<ICommandLineOptionsProvider>>()), Times.Exactly(3));
+        commandLine.Verify(value => value.AddProvider(It.IsAny<Func<ICommandLineOptionsProvider>>()), Times.Exactly(4));
         host.Verify(value => value.AddTestHostApplicationLifetime(It.IsAny<Func<IServiceProvider, ITestHostApplicationLifetime>>()), Times.Once);
         host.Verify(value => value.AddDataConsumer(It.IsAny<CompositeExtensionFactory<TrxReportGenerator>>()), Times.Once);
         host.Verify(value => value.AddTestSessionLifetimeHandler(It.IsAny<CompositeExtensionFactory<TrxReportGenerator>>()), Times.Once);
@@ -240,6 +258,50 @@ public sealed class RetryTrxRegistrationBehaviorTests
 
         Assert.AreEqual(TrxReport.Resources.ExtensionResources.InvalidTestApplicationBuilderType, exception.Message);
         builder.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public async Task Trx_InProcessControllerArtifactsObserveOnlyExistingController(bool report, bool otherController)
+    {
+        using var fixture = new TrxBehaviorFixture();
+        fixture.Options[TrxReportGeneratorCommandLine.TrxModeOptionName] = ["in-process"];
+        if (!report)
+        {
+            fixture.Options.Remove(TrxReportGeneratorCommandLine.TrxReportOptionName);
+        }
+
+        var controllers = new TestHostControllersManager();
+        var builder = new Mock<IArtifactPostProcessingApplicationBuilder>();
+        builder.SetupGet(value => value.TestHost).Returns(Mock.Of<ITestHostManager>());
+        builder.SetupGet(value => value.TestHostControllers).Returns(controllers);
+        builder.SetupGet(value => value.CommandLine).Returns(Mock.Of<ICommandLineManager>());
+        builder.SetupGet(value => value.Tools).Returns(Mock.Of<IToolsManager>());
+        builder.SetupGet(value => value.ArtifactPostProcessing).Returns(Mock.Of<IArtifactPostProcessingManager>());
+        builder.Object.AddTrxReportProvider();
+        if (otherController)
+        {
+            var otherHandler = new Mock<ITestHostProcessLifetimeHandler>();
+            otherHandler.SetupGet(value => value.Uid).Returns("OtherController");
+            otherHandler.Setup(value => value.IsEnabledAsync()).ReturnsAsync(true);
+            controllers.AddProcessLifetimeHandler(_ => otherHandler.Object);
+        }
+
+        TestHostControllerConfiguration configuration = await controllers.BuildAsync(fixture.Services);
+
+        Assert.AreEqual(otherController, configuration.RequireProcessRestart);
+        Assert.HasCount(otherController ? 1 : 0, configuration.LifetimeHandlers);
+        Assert.IsEmpty(configuration.EnvironmentVariableProviders.OfType<TrxEnvironmentVariableProvider>());
+        int observerCount = report && otherController ? 1 : 0;
+        Assert.HasCount(observerCount, configuration.DataConsumer);
+        Assert.HasCount(observerCount, configuration.RunCompletionHandlers);
+        if (observerCount == 1)
+        {
+            Assert.AreSame<IExtension>(configuration.DataConsumer[0], configuration.RunCompletionHandlers[0]);
+        }
     }
 
     [TestMethod]
@@ -294,6 +356,8 @@ public sealed class RetryTrxRegistrationBehaviorTests
         }
 
         var environment = new Mock<Microsoft.Testing.Platform.Helpers.IEnvironment>(MockBehavior.Strict);
+        environment.Setup(value => value.GetEnvironmentVariable(TrxReport.TrxModeHelpers.GetControllerModeEnvironmentVariableName("42")))
+            .Returns((string?)null);
         using var lifecycle = new TrxTestApplicationLifecycleCallbacks(fixture.CommandLine, environment.Object);
         using var cancellation = new CancellationTokenSource();
         Assert.AreEqual(report && controller, await lifecycle.IsEnabledAsync());
@@ -311,6 +375,9 @@ public sealed class RetryTrxRegistrationBehaviorTests
 
         await lifecycle.AfterRunAsync(17, cancellation.Token);
         Assert.IsNull(lifecycle.NamedPipeClient);
+        environment.Verify(
+            value => value.GetEnvironmentVariable(TrxReport.TrxModeHelpers.GetControllerModeEnvironmentVariableName("42")),
+            report && controller ? Times.Once() : Times.Never());
         environment.VerifyNoOtherCalls();
     }
 

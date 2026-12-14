@@ -4,9 +4,6 @@
 using VerifyCS = MSTest.Analyzers.Test.CSharpCodeFixVerifier<
     MSTest.Analyzers.PreferAssertFailOverAlwaysFalseConditionsAnalyzer,
     MSTest.Analyzers.PreferAssertFailOverAlwaysFalseConditionsFixer>;
-using VerifyVB = MSTest.Analyzers.Test.VisualBasicCodeFixVerifier<
-    MSTest.Analyzers.PreferAssertFailOverAlwaysFalseConditionsAnalyzer,
-    Microsoft.CodeAnalysis.Testing.EmptyCodeFixProvider>;
 
 namespace MSTest.Analyzers.Test;
 
@@ -665,7 +662,7 @@ public sealed class PreferAssertFailOverAlwaysFalseConditionsAnalyzerTests
                 [TestMethod]
                 public void TestMethod()
                 {
-                    [|Assert.IsNotNull<object>(null)|];
+                    [|Assert.IsNotNull(null)|];
                 }
             }
             """;
@@ -698,7 +695,7 @@ public sealed class PreferAssertFailOverAlwaysFalseConditionsAnalyzerTests
                 [TestMethod]
                 public void TestMethod()
                 {
-                    [|Assert.IsNotNull<object>(null, "message")|];
+                    [|Assert.IsNotNull(null, "message")|];
                 }
             }
             """;
@@ -731,7 +728,7 @@ public sealed class PreferAssertFailOverAlwaysFalseConditionsAnalyzerTests
                 [TestMethod]
                 public void TestMethod()
                 {
-                    [|Assert.IsNotNull<object>(message: "message", value: null)|];
+                    [|Assert.IsNotNull(message: "message", value: null)|];
                 }
             }
             """;
@@ -750,28 +747,6 @@ public sealed class PreferAssertFailOverAlwaysFalseConditionsAnalyzerTests
             """;
 
         await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
-    }
-
-    [TestMethod]
-    [DataRow("public void Test() { _ = [|Assert.IsNotNull<object>(null)|]; }", DisplayName = "IsNotNull discarded result")]
-    [DataRow("public void Test() { var result = [|Assert.IsNotNull<object>(null)|]; }", DisplayName = "IsNotNull assigned result")]
-    [DataRow("public object Test() => [|Assert.IsNotNull<object>(null)|];", DisplayName = "IsNotNull expression-bodied return")]
-    [DataRow("public object Test() { return [|Assert.IsNotNull<object>(null)|]; }", DisplayName = "IsNotNull returned result")]
-    [DataRow("public void Test() { Consume([|Assert.IsNotNull<object>(null)|]); }", DisplayName = "IsNotNull argument result")]
-    public async Task WhenAssertIsNotNullResultIsUsed_DiagnosticWithoutCodeFix(string member)
-    {
-        string code = $$"""
-            using Microsoft.VisualStudio.TestTools.UnitTesting;
-
-            public class MyTestClass
-            {
-                {{member}}
-
-                private static void Consume(object value) { }
-            }
-            """;
-
-        await VerifyCS.VerifyCodeFixAsync(code, code);
     }
 
     [TestMethod]
@@ -2439,62 +2414,5 @@ public sealed class PreferAssertFailOverAlwaysFalseConditionsAnalyzerTests
             """;
 
         await VerifyCS.VerifyCodeFixAsync(code, code);
-    }
-
-    [TestMethod]
-    [DataRow("Assert.IsExactInstanceOfType(Of AbstractBase)(value)")]
-    [DataRow("Assert.IsExactInstanceOfType(value, GetType(AbstractBase))")]
-    [DataRow("Assert.IsExactInstanceOfType(expectedType:=GetType(AbstractBase), value:=value)")]
-    [DataRow("Assert.IsExactInstanceOfType(value, (GetType(AbstractBase)))")]
-    [DataRow("Assert.IsExactInstanceOfType(value, DirectCast(DirectCast(GetType(AbstractBase), Object), System.Type))")]
-    public async Task WhenAssertIsExactInstanceOfTypeExpectsAbstractTypeInVisualBasic_Diagnostic(string assertion)
-    {
-        string code = $$"""
-            Imports Microsoft.VisualStudio.TestTools.UnitTesting
-
-            Public Class MyTestClass
-                Public Sub TestMethod(value As Object)
-                    [|{{assertion}}|]
-                End Sub
-
-                Private MustInherit Class AbstractBase
-                End Class
-            End Class
-            """;
-
-        await VerifyVB.VerifyAnalyzerAsync(code);
-    }
-
-    [TestMethod]
-    [DataRow("Assert.IsExactInstanceOfType(Of Derived)(value)")]
-    [DataRow("Assert.IsExactInstanceOfType(value, GetType(Derived))")]
-    [DataRow("Assert.IsExactInstanceOfType(Of T)(value)")]
-    [DataRow("Assert.IsExactInstanceOfType(value, GetType(T))")]
-    [DataRow("Assert.IsExactInstanceOfType(value, expectedType)")]
-    [DataRow("Assert.IsInstanceOfType(Of AbstractBase)(value)")]
-    [DataRow("Assert.IsInstanceOfType(value, GetType(AbstractBase))")]
-    [DataRow("Assert.IsNotExactInstanceOfType(Of AbstractBase)(value)")]
-    [DataRow("Assert.IsNotExactInstanceOfType(value, GetType(AbstractBase))")]
-    public async Task WhenAssertIsExactInstanceOfTypeIsNotKnownToFailInVisualBasic_NoDiagnostic(string assertion)
-    {
-        string code = $$"""
-            Imports System
-            Imports Microsoft.VisualStudio.TestTools.UnitTesting
-
-            Public Class MyTestClass
-                Private Sub TestMethod(Of T As AbstractBase)(value As AbstractBase, expectedType As Type)
-                    {{assertion}}
-                End Sub
-
-                Private MustInherit Class AbstractBase
-                End Class
-
-                Private NotInheritable Class Derived
-                    Inherits AbstractBase
-                End Class
-            End Class
-            """;
-
-        await VerifyVB.VerifyAnalyzerAsync(code);
     }
 }

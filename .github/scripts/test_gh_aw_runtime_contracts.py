@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline contracts for the unchanged gh-aw-actions v1.0.1 setup/js runtime.
+"""Offline contracts for the pinned gh-aw-actions v1.2.2 setup/js runtime.
 
 Run after security review:
   python .github/scripts/test_gh_aw_runtime_contracts.py --actions-dir PATH -v
@@ -13,6 +13,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -76,7 +77,11 @@ globalThis.fetch = () => forbidden("fetch");
 function closed(values, name) {
   return new Proxy(values, {
     get(target, key) {
-      if (!Object.hasOwn(target, key)) return forbidden(`${name}.${String(key)}`);
+      if (!Object.hasOwn(target, key)) {
+        // Promise resolution probes "then" when async handlers return this fake.
+        if (key === "then") return undefined;
+        return forbidden(`${name}.${String(key)}`);
+      }
       return target[key];
     },
   });
@@ -136,7 +141,7 @@ const repos = closed({
     record("repos.get", params); return { data: { private: false, visibility: "public" } };
   },
 }, "repos");
-const github = closed({ rest: closed({ pulls, repos }, "rest") }, "github");
+let github = closed({ rest: closed({ pulls, repos }, "rest") }, "github");
 const context = { repo: { owner: "fixture", repo: "workflows" } };
 Object.assign(globalThis, { core, github, context });
 const load = name => require(path.join(input.actionsDir, name + ".cjs"));
@@ -149,6 +154,115 @@ async function main() {
     });
   } else if (input.action === "guard") {
     await load("determine_automatic_lockdown")(github, context, core);
+  } else if (input.action === "triage-issue") {
+    let issue = null;
+    const record = (operation, params) => calls.push({ operation, params: structuredClone(params) });
+    const issues = closed({
+      async create(params) {
+        record("issues.create", params);
+        assert.equal(params.owner, "fixture"); assert.equal(params.repo, "workflows");
+        if (input.rejectIssue) throw Object.assign(new Error("Fixture issue rejected"), { status: 422 });
+        issue = {
+          ...params, number: 91, id: 9001, node_id: "I_fixture91", state: "open", type: null,
+          html_url: "https://github.com/fixture/workflows/issues/91",
+          labels: params.labels.map(name => ({ name })),
+        };
+        return { data: issue };
+      },
+      async get(params) {
+        record("issues.get", params);
+        assert.deepEqual(params, { owner: "fixture", repo: "workflows", issue_number: 91 });
+        assert.ok(issue);
+        return { data: issue };
+      },
+      async update(params) {
+        record("issues.update", params);
+        assert.deepEqual(params, { owner: "fixture", repo: "workflows", issue_number: 91, type: "Bug" });
+        assert.ok(issue);
+        issue.type = { name: "Bug" };
+        return { data: issue };
+      },
+    }, "issues");
+    github = closed({
+      rest: closed({
+        issues, repos,
+        search: closed({
+          async issuesAndPullRequests(params) {
+            record("search.issuesAndPullRequests", params);
+            assert.match(params.q, /^repo:fixture\/workflows /);
+            const items = input.duplicateIssue ? [{ title: "[pipeline-test-triage] Repeated test failure" }] : [];
+            return { data: { total_count: items.length, items } };
+          },
+        }, "search"),
+        rateLimit: closed({
+          async get() {
+            record("rateLimit.get", {});
+            return { data: { resources: { search: { remaining: 30, limit: 30 } } } };
+          },
+        }, "rateLimit"),
+      }, "rest"),
+      async graphql(query, variables) {
+        if (query.includes("issueFields(")) {
+          record("graphql.issueFields", variables);
+          assert.deepEqual(variables, { owner: "fixture", repo: "workflows" });
+          return { repository: { issueFields: { nodes: [
+            { id: "F_priority", name: "Priority", dataType: "SINGLE_SELECT" },
+            { id: "F_start", name: "Start date", dataType: "DATE" },
+          ] } } };
+        }
+        return forbidden("graphql:unknown");
+      },
+    }, "github");
+    globalThis.github = github;
+    context.runId = 420;
+    context.payload = {};
+    process.env.GH_AW_WORKFLOW_ID = "pipeline-test-triage";
+    process.env.GH_AW_WORKFLOW_NAME = "Pipeline Test Triage";
+    const setType = input.config.set_issue_type && input.setMessage
+      ? await load("set_issue_type").main(input.config.set_issue_type) : null;
+    const deferred = input.deferFirst && setType ? await setType(input.setMessage, {}) : null;
+    const create = await load("create_issue").main(input.config.create_issue);
+    const created = await create(input.message, {});
+    const resolved = {};
+    if (created.success && created.temporaryId && Number.isInteger(created.number)) {
+      resolved[created.temporaryId] = { repo: created.repo, number: created.number };
+    }
+    if (issue && input.removeLabel) issue.labels = issue.labels.filter(label => label.name !== input.removeLabel);
+    if (issue && input.replaceTitle) issue.title = input.replaceTitle;
+    let typed = null, repeated = null;
+    if (setType) {
+      typed = await setType(input.setMessage, resolved);
+      if (input.repeatType) repeated = await setType(input.setMessage, resolved);
+    }
+    result = { created, deferred, typed, repeated, issue };
+  } else if (input.action === "cli-arguments") {
+    const tools = JSON.parse(fs.readFileSync(path.join(input.actionsDir, "safe_outputs_tools.json"), "utf8"));
+    const tool = tools.find(item => item.name === input.tool);
+    assert.ok(tool, `Missing shipped tool schema: ${input.tool}`);
+    const parsed = load("mcp_cli_bridge").parseToolArgs(
+      input.arguments, tool.inputSchema.properties, null,
+      { rejectPositionalArguments: true, omitBlankOptionalFields: true, requiredFields: tool.inputSchema.required },
+    );
+    result = {
+      args: parsed.args,
+      missingFields: load("schema-validation").validateRequiredFields(parsed.args, tool.inputSchema),
+      unexpectedFields: Object.keys(parsed.args).filter(key => !Object.hasOwn(tool.inputSchema.properties, key)),
+    };
+  } else if (input.action === "review-comment") {
+    context.eventName = "pull_request";
+    context.payload = { pull_request: { number: 73 } };
+    const registry = load("pr_review_buffer").createPrReviewBufferRegistry();
+    const handlers = await load("safe_output_handler_manager").loadHandlers(input.config, registry);
+    const handler = handlers.get("create_pull_request_review_comment");
+    assert.ok(handler, "The compiled inline handler must load");
+    const buffered = await handler({
+      path: "src/Fixture.cs", line: 41, body: input.body,
+    }, {});
+    assert.equal(buffered.success, true, buffered.error);
+    const buffer = registry.getOrCreate("fixture/workflows", 73);
+    buffer.setReviewMetadata("Test quality follow-up.", "COMMENT");
+    buffer.setFooterMode("none");
+    result = await buffer.submitReview();
   } else if (input.action === "review") {
     const buffer = load("pr_review_buffer").createReviewBuffer();
     buffer.setReviewContext({ repo: "fixture/workflows", repoParts: context.repo, pullRequestNumber: 73, pullRequest });
@@ -223,6 +337,11 @@ class GhAwRuntimeContractTests(unittest.TestCase):
                 "GITHUB_REPOSITORY": "fixture/workflows", "GITHUB_SERVER_URL": "https://github.com",
                 "GH_AW_AIC": "2.25", "GH_AW_HEAD_SHA": REVIEWED_SHA,
             })
+            if action == "triage-issue":
+                env.update({
+                    "GITHUB_REPOSITORY_ID": "123", "GITHUB_RUN_ID": "420", "GITHUB_RUN_ATTEMPT": "1",
+                    "GITHUB_JOB": "safe_outputs", "GH_AW_JOB_CHECK_RUN_ID": "9000",
+                })
             if policy:
                 self.assertLessEqual(set(policy), {
                     "GH_AW_GITHUB_MIN_INTEGRITY", "GH_AW_GITHUB_REPOS", "GH_AW_PRIVATE_TO_PUBLIC_FLOWS",
@@ -238,10 +357,120 @@ class GhAwRuntimeContractTests(unittest.TestCase):
             self.assertEqual(0, process.returncode, process.stderr)
             result = json.loads(process.stdout)
             self.assertEqual([], result["unexpected"])
-            if action == "footer":
+            if action in ("footer", "cli-arguments"):
                 self.assertEqual([], result["calls"])
                 self.assertEqual([], result["errors"])
             return result
+
+    def triage_issue_recipe(self) -> dict:
+        document = compiled("pipeline-test-triage")
+        configs = [item["env"]["GH_AW_SAFE_OUTPUTS_HANDLER_CONFIG"]
+                   for item in document["jobs"]["safe_outputs"]["steps"]
+                   if "GH_AW_SAFE_OUTPUTS_HANDLER_CONFIG" in item.get("env", {})]
+        self.assertEqual(1, len(configs))
+        playbook = (WORKFLOW_ROOT.parent / "agents/pipeline-test-triage-analyst.agent.md").read_text(encoding="utf-8")
+        message = {
+            "title": "Repeated test failure",
+            "body": "Fixture analysis: a repeatable failure across two distinct builds.",
+            "temporary_id": "aw_triage123",
+            "labels": ["type/regression"],
+        }
+        # Replay the authored recipe, including the original invalid custom-field
+        # request in retained-test baselines. No model or GitHub API is invoked.
+        legacy = re.search(r'(?m)^  `fields: (\[[^\n]+\])`', playbook)
+        if legacy:
+            message["fields"] = json.loads(legacy[1])
+        native = re.search(r'`set_issue_type\((\{[^\n]+\})\)`', playbook)
+        return dict(config=json.loads(configs[0]), message=message,
+                    setMessage=json.loads(native[1]) if native else None)
+
+    def test_pipeline_triage_issue_recipe_creates_native_bug(self) -> None:
+        output = self.run_runtime("triage-issue", **self.triage_issue_recipe(), deferFirst=True, repeatType=True)
+        result = output["result"]
+        self.assertIs(True, result["created"]["success"], result["created"])
+        self.assertIsNotNone(result["typed"], "Native Issue Type needs its own queued handler")
+        self.assertIs(True, result["typed"]["success"], result["typed"])
+        self.assertEqual(("fixture/workflows", 91, "Bug"), (
+            result["typed"]["repo"], result["typed"]["issue_number"], result["typed"]["issue_type"]))
+        self.assertEqual({"name": "Bug"}, result["issue"]["type"])
+        self.assertEqual("[pipeline-test-triage] Repeated test failure", result["issue"]["title"])
+        self.assertIn("repeatable failure across two distinct builds", result["issue"]["body"])
+        self.assertEqual(["type/automation", "type/ai-inspected", "type/regression"],
+                         [label["name"] for label in result["issue"]["labels"]])
+        self.assertIs(True, result["deferred"]["deferred"])
+        self.assertIs(False, result["repeated"]["success"])
+        self.assertIn("Max count of 2 reached", result["repeated"]["error"])
+        self.assertEqual(1, sum(call["operation"] == "issues.create" for call in output["calls"]))
+        self.assertEqual(1, sum(call["operation"] == "issues.update" for call in output["calls"]))
+        self.assertNotIn("graphql.issueFields", [call["operation"] for call in output["calls"]])
+        self.assertEqual([], output["errors"])
+
+    def test_pipeline_triage_failed_or_duplicate_creation_cannot_type_another_issue(self) -> None:
+        for option in ("rejectIssue", "duplicateIssue"):
+            with self.subTest(case=option):
+                output = self.run_runtime("triage-issue", **self.triage_issue_recipe(),
+                                          repeatType=True, **{option: True})
+                result = output["result"]
+                if option == "rejectIssue":
+                    self.assertIs(False, result["created"]["success"])
+                    self.assertIn("Fixture issue rejected", result["created"]["error"])
+                else:
+                    self.assertIs(True, result["created"]["dropped_duplicate"])
+                self.assertIsNone(result["issue"])
+                self.assertIsNotNone(result["typed"])
+                self.assertIs(False, result["typed"]["success"])
+                self.assertIs(True, result["typed"]["deferred"])
+                self.assertIs(True, result["repeated"]["deferred"],
+                              "An unresolved duplicate must not become a max-count failure on retry")
+                self.assertFalse(any(call["operation"] in ("issues.get", "issues.update")
+                                     for call in output["calls"]))
+
+    def test_pipeline_triage_type_assignment_respects_scope_and_allowed_type(self) -> None:
+        cases = (
+            {"removeLabel": "type/automation"},
+            {"removeLabel": "type/ai-inspected"},
+            {"replaceTitle": "Unrelated issue"},
+            {"setMessage": {"issue_number": "#aw_triage123", "issue_type": "Feature"}},
+            {"setMessage": {"issue_number": 91, "issue_type": "Bug", "repo": "other/repository"}},
+        )
+        for overrides in cases:
+            with self.subTest(case=overrides):
+                recipe = self.triage_issue_recipe()
+                recipe.update(overrides)
+                output = self.run_runtime("triage-issue", **recipe)
+                result = output["result"]
+                self.assertIs(True, result["created"]["success"], result["created"])
+                self.assertIsNotNone(result["typed"])
+                self.assertIs(False, result["typed"]["success"], result["typed"])
+                self.assertIsNone(result["issue"]["type"])
+                self.assertFalse(any(call["operation"] == "issues.update" for call in output["calls"]))
+
+    def test_resource_lock_terminal_examples_use_pinned_cli_argument_parser(self) -> None:
+        prompt = authored("resource-lock-refactoring.md")[1]
+        commands = re.findall(r"(?m)^safeoutputs (noop|report_incomplete|create_pull_request) ('[^\n]*')$", prompt)
+        expected = {
+            "noop": {"message": "No high-confidence bounded ResourceLock refactoring was found.\nNo files were changed."},
+            "report_incomplete": {
+                "reason": "The intended safe output could not be queued.",
+                "details": "<failed command and concrete error>",
+            },
+            "create_pull_request": {
+                "branch": "resource-lock/<short-project-slug>",
+                "title": "<final refactoring title>",
+                "body": "## Summary\n<complete final Markdown body>",
+            },
+        }
+        self.assertCountEqual(expected, [name for name, _ in commands],
+                              "Every terminal path needs a standalone CLI example, not a native-tool call or helper prefix")
+        execution = step(compiled("resource-lock-refactoring"), "agent", "id", "agentic_execution")["run"]
+        self.assertIn("shell(safeoutputs:*)", execution)
+        for name, payload in commands:
+            with self.subTest(case=name):
+                arguments = shlex.split("safeoutputs " + name + " " + payload)
+                self.assertEqual(["safeoutputs", name], arguments[:2])
+                self.assertEqual(3, len(arguments), "The complete JSON payload must remain one shell argument")
+                result = self.run_runtime("cli-arguments", tool=name, arguments=arguments[2:])["result"]
+                self.assertEqual({"args": expected[name], "missingFields": [], "unexpectedFields": []}, result)
 
     def footer_inventory(self) -> list[tuple[str, str]]:
         inventory = []
@@ -273,7 +502,7 @@ class GhAwRuntimeContractTests(unittest.TestCase):
                                "> 🤖 **Automated content by GitHub Copilot.** Generated by the ")
                 expected = attribution + f"[{WORKFLOW_NAME}]({RUN_URL}/agentic_workflow) workflow. · \\~3 AIC"
                 has_history = history and name != "pipeline-test-triage.md"
-                link = f"[◷]({HISTORY_URL})"
+                link = f"[history]({HISTORY_URL})"
                 self.assertEqual(expected + (" · " + link if has_history else ""), rendered)
                 self.assertEqual(int(has_history), rendered.count(link))
                 self.assertNotRegex(rendered, r"\{[a-z_]+\}")
@@ -336,7 +565,7 @@ class GhAwRuntimeContractTests(unittest.TestCase):
                          [call["operation"] for call in output["calls"]])
         self.assertIs(True, output["result"]["success"])
         self.assertEqual([], output["errors"])
-        self.assertNotIn("[◷]", requests[0]["body"])
+        self.assertNotIn("[history]", requests[0]["body"])
         self.assertNotRegex(requests[0]["body"], r"\{[a-z_]+\}")
         self.assertEqual({
             "/tmp/gh-aw/sandbox/firewall/logs", "/tmp/gh-aw/sandbox/firewall/logs/access.log",
@@ -349,11 +578,11 @@ class GhAwRuntimeContractTests(unittest.TestCase):
         source, prompt = authored("shared/test-reviewer-shared.md")
         table = prompt.split("Do not emit an empty table. Otherwise emit the table below. -->", 1)[1]
         table = table.split("<!-- When it explains a finding", 1)[0].strip()
-        expected_table = """| Result | Quality | Test | Notes | How to improve |
+        expected_table = """| Result | Quality | Test | Notes | Follow-up |
 | --- | --- | --- | --- | --- |
-| Pass | B (80–89) | new `ClassName.Method_WhenSomething_ReturnsValue` | One exact assertion protects the claimed result. | None |
-| Failed | C (70–79) | mod `ClassName.OtherMethod` | The test only checks non-null, not the claimed order total. | Assert Total is 10 for the arranged 50-unit order. |
-| Uncertain | — | mod `ClassName.MissingMethod` | The requested method body could not be resolved. | Supply the method body and its referenced fixture. |"""
+| Pass | B (80–89) | new `ClassName.Method_WhenSomething_ReturnsValue` | One exact assertion protects the claimed result. | No change justified: the single exact assertion covers the whole contract. |
+| Failed | C (70–79) | mod `ClassName.OtherMethod` | The test only checks non-null, not the claimed order total. | Assert Total is 10 for the arranged 50-unit order; see inline improvement request. |
+| Uncertain | — | mod `ClassName.MissingMethod` | The requested method body could not be resolved. | `@copilot` resolve the body and fixture, then reassess the claimed outcome; see inline request or blocked-inline reason. |"""
         expected_body = (
             expected_table + "\n\n> 🤖 **Automated content by GitHub Copilot.** Generated by the "
             f"[{WORKFLOW_NAME}]({RUN_URL}/agentic_workflow) workflow. · \\~3 AIC\n\n"
@@ -371,6 +600,43 @@ class GhAwRuntimeContractTests(unittest.TestCase):
                 requests = [call["params"] for call in output["calls"] if call["operation"] == "pulls.createReview"]
                 self.assertEqual([dict(owner="fixture", repo="workflows", pull_number=73,
                                        commit_id=REVIEWED_SHA, event="COMMENT", body=expected_body)], requests)
+                self.assertIs(True, output["result"]["success"])
+                self.assertEqual([], output["errors"])
+
+    def test_inline_investigation_preserves_only_the_copilot_work_request(self) -> None:
+        body = (
+            "<!-- test-reviewer-suggestion -->\n"
+            "Test review: Investigation, Result Uncertain.\n\n"
+            "@copilot run FixtureTests.ConsumerCompiles using the packed package; "
+            "report the executed count and compiler outcome before changing expectations. "
+            "Do not notify @unrelated-user."
+        )
+        for consumer in ("test-reviewer-on-pr.agent", "test-reviewer.agent"):
+            with self.subTest(consumer=consumer):
+                document = compiled(consumer)
+                configs = [
+                    json.loads(item["env"]["GH_AW_SAFE_OUTPUTS_HANDLER_CONFIG"])
+                    for item in document["jobs"]["safe_outputs"]["steps"]
+                    if "GH_AW_SAFE_OUTPUTS_HANDLER_CONFIG" in item.get("env", {})
+                ]
+                self.assertEqual(1, len(configs))
+                config = configs[0]
+                output = self.run_runtime("review-comment", config=config, body=body)
+                requests = [call["params"] for call in output["calls"]
+                            if call["operation"] == "pulls.createReview"]
+                self.assertEqual(1, len(requests))
+                self.assertEqual(REVIEWED_SHA, requests[0]["commit_id"])
+                self.assertEqual("COMMENT", requests[0]["event"])
+                self.assertEqual(
+                    [dict(path="src/Fixture.cs", line=41, side="RIGHT",
+                          body=body.split("\n", 1)[1].replace("@unrelated-user", "`@unrelated-user`"))],
+                    requests[0]["comments"],
+                )
+                self.assertEqual(
+                    {"allowed": ["copilot"], "allowedCollaborators": False,
+                     "allowContext": False, "max": 1},
+                    config["mentions"],
+                )
                 self.assertIs(True, output["result"]["success"])
                 self.assertEqual([], output["errors"])
 
@@ -489,7 +755,7 @@ class GhAwRuntimeContractTests(unittest.TestCase):
         shared, prompt = authored("shared/review-shared.md")
         self.assertEqual(PR_EXPRESSION, shared["env"]["REVIEW_PR_NUMBER"])
         self.assertIn("Review pull request #${{ env.REVIEW_PR_NUMBER }}", prompt)
-        self.assertNotIn("fromJSON(", prompt)  # Not allowed in v1.0.1 runtime-imported prompt text.
+        self.assertNotIn("fromJSON(", prompt)  # runtime_import.cjs isSafeExpression rejects it in imported prompt text.
         for index, name in enumerate(CONSUMERS):
             with self.subTest(case=f"consumer_{index}"):
                 document = compiled(name)
@@ -501,21 +767,31 @@ class GhAwRuntimeContractTests(unittest.TestCase):
                 for title in ("Create prompt with built-in context", "Interpolate variables and render templates",
                               "Substitute placeholders"):
                     binding = step(document, "activation", "name", title)
-                    effective = {**activation_env, **binding.get("env", {})}
-                    self.assertEqual(PR_EXPRESSION, effective["REVIEW_PR_NUMBER"])
+                    # Actions evaluates a step's whole env map against the workflow/job env before
+                    # merging it, so this binding reads the workflow value even when gh-aw blanks the
+                    # raw REVIEW_PR_NUMBER name in the same map to isolate prompt rendering.
+                    self.assertEqual(PR_EXPRESSION, activation_env["REVIEW_PR_NUMBER"])
                     self.assertEqual("${{ env.REVIEW_PR_NUMBER }}", binding["env"]["GH_AW_ENV_REVIEW_PR_NUMBER"])
+                    script = binding["with"]["script"]
+                    if "promptEnvironment" in script:
+                        allowlist = re.search(r"const promptEnvironment = new Set\((\[.*?\])\);", script)
+                        self.assertIsNotNone(allowlist, "unrecognized gh-aw prompt environment allowlist")
+                        self.assertIn("GH_AW_ENV_REVIEW_PR_NUMBER", json.loads(allowlist.group(1)))
                     if title == "Substitute placeholders":
                         self.assertIn("GH_AW_ENV_REVIEW_PR_NUMBER: process.env.GH_AW_ENV_REVIEW_PR_NUMBER",
                                       binding["with"]["script"])
                 creator = step(document, "activation", "name", "Create prompt with built-in context")
                 interpolator = step(document, "activation", "name", "Interpolate variables and render templates")
-                self.assertIn("'interpolate_prompt.cjs'", interpolator["with"]["script"])
+                self.assertRegex(interpolator["with"]["script"], r"require\([^)]*['/]interpolate_prompt\.cjs'\)")
                 self.assertEqual(creator["env"]["GH_AW_PROMPT"], interpolator["env"]["GH_AW_PROMPT"])
 
     def test_required_diff_failure_has_terminal_incomplete_prompt_delivery(self) -> None:
         prompt = " ".join(authored("shared/review-shared.md")[1].split())
-        self.assertIn("If the required diff cannot be read, call `report_missing_data` with the concrete reason, "
-                      "then `report_incomplete`, and stop without claiming that the review was delegated or completed.", prompt)
+        self.assertIn("If `get_diff` fails only because the response exceeds the MCP size limit", prompt)
+        self.assertIn("call `pull_request_read` with `method: \"get_files\"` and a small `perPage`", prompt)
+        self.assertIn("Only if the changed-file list or the patches of hand-authored files cannot be read, "
+                      "call `report_missing_data` with the concrete reason, then `report_incomplete`, "
+                      "and stop without claiming that the review was delegated or completed.", prompt)
         for index, name in enumerate(CONSUMERS):
             with self.subTest(case=f"consumer_{index}"):
                 document = compiled(name)

@@ -4,6 +4,7 @@
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 using Microsoft.Testing.Extensions.CtrfReport;
 using Microsoft.Testing.Platform.CommandLine;
@@ -66,7 +67,7 @@ public class CtrfReportEngineTests
         JsonElement root = document.RootElement;
 
         Assert.AreEqual("CTRF", root.GetProperty("reportFormat").GetString());
-        Assert.AreEqual("0.2.0", root.GetProperty("specVersion").GetString());
+        Assert.AreEqual("0.3.0", root.GetProperty("specVersion").GetString());
         Assert.IsGreaterThan(0, root.GetProperty("reportId").GetString()!.Length);
         Assert.IsGreaterThan(0, root.GetProperty("timestamp").GetString()!.Length);
         Assert.IsTrue(root.GetProperty("generatedBy").GetString()!.StartsWith("Microsoft.Testing.Extensions.CtrfReport", StringComparison.Ordinal));
@@ -130,6 +131,278 @@ public class CtrfReportEngineTests
 
         Assert.AreEqual(expectedStatus, result.Status);
         Assert.IsNull(result.RawStatus, "Pure CTRF outcomes should not carry rawStatus.");
+    }
+
+    [TestMethod]
+    [DataRow("left", "right", DisplayName = "ExplicitComparison_BothSides")]
+    [DataRow("left", null, DisplayName = "ExplicitComparison_ExpectedOnly")]
+    [DataRow(null, "right", DisplayName = "ExplicitComparison_ActualOnly")]
+    [DataRow("", "right", DisplayName = "ExplicitComparison_EmptyExpected")]
+    [DataRow("left", "", DisplayName = "ExplicitComparison_EmptyActual")]
+    [DataRow("", "", DisplayName = "ExplicitComparison_BothEmpty")]
+    public async Task TestResultCapture_ExplicitComparison_RoundTripsOnlyKnownSides(string? expected, string? actual)
+    {
+        TestNode node = new()
+        {
+            Uid = "comparison",
+            DisplayName = "Comparison failure",
+            Properties = new(
+                new FailedTestNodeStateProperty("Overall failure explanation"),
+                new AssertionFailureProperty(expected, actual)),
+        };
+        using var stream = new MemoryFileStream();
+
+        await CreateEngine(stream).GenerateReportAsync([TestResultCapture.TryCapture(node)!]);
+
+        using var document = JsonDocument.Parse(stream.GetUtf8Content());
+        JsonElement test = Assert.ContainsSingle(document.RootElement.GetProperty("results").GetProperty("tests").EnumerateArray());
+        Assert.AreEqual("comparison", test.GetProperty("testId").GetString());
+        Assert.AreEqual("Comparison failure", test.GetProperty("name").GetString());
+        Assert.AreEqual("failed", test.GetProperty("status").GetString());
+        Assert.AreEqual("Overall failure explanation", test.GetProperty("message").GetString());
+        Assert.IsFalse(test.TryGetProperty("trace", out _));
+        AssertComparison(test, expected, actual);
+    }
+
+    [TestMethod]
+    [DataRow("explicit expected", "explicit actual", DisplayName = "ComparisonPrecedence_BothSides")]
+    [DataRow(null, "", DisplayName = "ComparisonPrecedence_MissingExpectedEmptyActual")]
+    [DataRow("", null, DisplayName = "ComparisonPrecedence_EmptyExpectedMissingActual")]
+    public async Task TestResultCapture_ExplicitComparison_TakesPrecedenceOverLegacyData(string? expected, string? actual)
+    {
+        var exception = new InvalidOperationException("Outer diagnostic", new ArgumentException("Inner diagnostic"));
+        exception.Data["assert.expected"] = "legacy expected";
+        exception.Data["assert.actual"] = "legacy actual";
+        TestNode node = new()
+        {
+            Uid = "precedence",
+            DisplayName = "Explicit comparison",
+            Properties = new(
+                new FailedTestNodeStateProperty(exception, "Overall diagnostics"),
+                new AssertionFailureProperty(expected, actual)),
+        };
+        using var stream = new MemoryFileStream();
+
+        await CreateEngine(stream).GenerateReportAsync([TestResultCapture.TryCapture(node)!]);
+
+        using var document = JsonDocument.Parse(stream.GetUtf8Content());
+        JsonElement test = Assert.ContainsSingle(document.RootElement.GetProperty("results").GetProperty("tests").EnumerateArray());
+        Assert.AreEqual("Overall diagnostics", test.GetProperty("message").GetString());
+        Assert.AreEqual(exception.ToString(), test.GetProperty("trace").GetString());
+        AssertComparison(test, expected, actual);
+    }
+
+    [TestMethod]
+    [DataRow("legacy expected", "legacy actual", "legacy expected", "legacy actual", DisplayName = "LegacyComparison_StringPair")]
+    [DataRow(null, null, null, null, DisplayName = "LegacyComparison_NoDataDoesNotParseMessage")]
+    [DataRow("", 12, "", null, DisplayName = "LegacyComparison_EmptyExpectedNonStringActual")]
+    [DataRow(12, "", null, "", DisplayName = "LegacyComparison_NonStringExpectedEmptyActual")]
+    [DataRow(1, 2, null, null, DisplayName = "LegacyComparison_NonStringPair")]
+    public async Task TestResultCapture_LegacyComparison_UsesOnlyStringValues(
+        object? expectedData, object? actualData, string? expected, string? actual)
+    {
+        var exception = new InvalidOperationException("Expected 1 but got 2");
+        if (expectedData is not null)
+        {
+            exception.Data["assert.expected"] = expectedData;
+        }
+
+        if (actualData is not null)
+        {
+            exception.Data["assert.actual"] = actualData;
+        }
+
+        TestNode node = new()
+        {
+            Uid = "legacy",
+            DisplayName = "Legacy comparison",
+            Properties = new(new FailedTestNodeStateProperty(exception)),
+        };
+        using var stream = new MemoryFileStream();
+
+        await CreateEngine(stream).GenerateReportAsync([TestResultCapture.TryCapture(node)!]);
+
+        using var document = JsonDocument.Parse(stream.GetUtf8Content());
+        JsonElement test = Assert.ContainsSingle(document.RootElement.GetProperty("results").GetProperty("tests").EnumerateArray());
+        Assert.AreEqual("Expected 1 but got 2", test.GetProperty("message").GetString());
+        AssertComparison(test, expected, actual);
+    }
+
+    [TestMethod]
+    [DataRow("passed")]
+    [DataRow("skipped")]
+    [DataRow("errored")]
+    [DataRow("timedOut")]
+    public async Task TestResultCapture_NonFailedStates_OmitComparisonMetadata(string stateName)
+    {
+        var exception = new InvalidOperationException("Not a comparison failure");
+        exception.Data["assert.expected"] = "legacy expected";
+        exception.Data["assert.actual"] = "legacy actual";
+        TestNodeStateProperty state = stateName switch
+        {
+            "passed" => PassedTestNodeStateProperty.CachedInstance,
+            "skipped" => SkippedTestNodeStateProperty.CachedInstance,
+            "errored" => new ErrorTestNodeStateProperty(exception),
+            "timedOut" => new TimeoutTestNodeStateProperty(exception),
+            _ => throw new InvalidOperationException(),
+        };
+        TestNode node = new()
+        {
+            Uid = "non-comparison",
+            DisplayName = stateName,
+            Properties = new(state, new AssertionFailureProperty("explicit expected", "explicit actual")),
+        };
+        using var stream = new MemoryFileStream();
+
+        await CreateEngine(stream).GenerateReportAsync([TestResultCapture.TryCapture(node)!]);
+
+        using var document = JsonDocument.Parse(stream.GetUtf8Content());
+        JsonElement test = Assert.ContainsSingle(document.RootElement.GetProperty("results").GetProperty("tests").EnumerateArray());
+        Assert.AreEqual(stateName is "errored" or "timedOut" ? "failed" : stateName, test.GetProperty("status").GetString());
+        AssertComparison(test, null, null);
+    }
+
+    [TestMethod]
+    public async Task TestResultCapture_ComparisonText_PreservesEscapedMultilineValues()
+    {
+        const string expected = """
+            first "quoted" line
+            C:\expected\path <tag> café
+            last line
+            """;
+        const string actual = """
+            actual "quoted" line
+            C:\actual\path </tag> 🙂
+            different last line
+            """;
+        TestNode node = new()
+        {
+            Uid = "escaped",
+            DisplayName = "Escaped comparison",
+            Properties = new(
+                new FailedTestNodeStateProperty("Multiline comparison"),
+                new AssertionFailureProperty(expected + "\t\0", actual + "\t\0")),
+        };
+        using var stream = new MemoryFileStream();
+
+        await CreateEngine(stream).GenerateReportAsync([TestResultCapture.TryCapture(node)!]);
+
+        using var document = JsonDocument.Parse(stream.GetUtf8Content());
+        JsonElement test = Assert.ContainsSingle(document.RootElement.GetProperty("results").GetProperty("tests").EnumerateArray());
+        AssertComparison(test, expected + "\t\0", actual + "\t\0");
+    }
+
+    [TestMethod]
+    [DataRow(-1, false, false, DisplayName = "ComparisonLimit_Explicit_ExpectedBelowActualAbove")]
+    [DataRow(0, false, false, DisplayName = "ComparisonLimit_Explicit_At")]
+    [DataRow(1, false, false, DisplayName = "ComparisonLimit_Explicit_ExpectedAboveActualBelow")]
+    [DataRow(1, true, false, DisplayName = "ComparisonLimit_Explicit_SurrogateBoundary")]
+    [DataRow(-1, false, true, DisplayName = "ComparisonLimit_Legacy_ExpectedBelowActualAbove")]
+    [DataRow(0, false, true, DisplayName = "ComparisonLimit_Legacy_At")]
+    [DataRow(1, false, true, DisplayName = "ComparisonLimit_Legacy_ExpectedAboveActualBelow")]
+    [DataRow(1, true, true, DisplayName = "ComparisonLimit_Legacy_SurrogateBoundary")]
+    public async Task TestResultCapture_ComparisonLimits_PreserveBoundaryAndSurrogates(int boundaryOffset, bool crossesSurrogatePair, bool useLegacy)
+    {
+        int expectedPrefixLength = crossesSurrogatePair ? MaxMessageLength - 1 : MaxMessageLength + boundaryOffset;
+        int actualPrefixLength = crossesSurrogatePair ? MaxMessageLength - 1 : MaxMessageLength - boundaryOffset;
+        string expected = new string('e', expectedPrefixLength) + (crossesSurrogatePair ? "\U0001F642e" : string.Empty);
+        string actual = new string('a', actualPrefixLength) + (crossesSurrogatePair ? "\U0001F642a" : string.Empty);
+        var exception = new InvalidOperationException("Bounded comparison");
+        exception.Data["assert.expected"] = expected;
+        exception.Data["assert.actual"] = actual;
+        var properties = new PropertyBag(new FailedTestNodeStateProperty(exception));
+        if (!useLegacy)
+        {
+            properties.Add(new AssertionFailureProperty(expected, actual));
+        }
+
+        TestNode node = new() { Uid = "bounded", DisplayName = "Bounded comparison", Properties = properties };
+        using var stream = new MemoryFileStream();
+
+        await CreateEngine(stream).GenerateReportAsync([TestResultCapture.TryCapture(node)!]);
+
+        using var document = JsonDocument.Parse(stream.GetUtf8Content());
+        JsonElement test = Assert.ContainsSingle(document.RootElement.GetProperty("results").GetProperty("tests").EnumerateArray());
+        int expectedRetainedLength = crossesSurrogatePair ? MaxMessageLength - 1 : Math.Min(expectedPrefixLength, MaxMessageLength);
+        int actualRetainedLength = crossesSurrogatePair ? MaxMessageLength - 1 : Math.Min(actualPrefixLength, MaxMessageLength);
+        string expectedSuffix = expected.Length > MaxMessageLength
+            ? $"\n…[truncated, original length: {expected.Length.ToString(CultureInfo.InvariantCulture)}]"
+            : string.Empty;
+        string actualSuffix = actual.Length > MaxMessageLength
+            ? $"\n…[truncated, original length: {actual.Length.ToString(CultureInfo.InvariantCulture)}]"
+            : string.Empty;
+        AssertComparison(test, new string('e', expectedRetainedLength) + expectedSuffix, new string('a', actualRetainedLength) + actualSuffix);
+    }
+
+    [TestMethod]
+    [DataRow(false, DisplayName = "ComparisonRetries_FinalFailure")]
+    [DataRow(true, DisplayName = "ComparisonRetries_FinalPass")]
+    public async Task TestResultCapture_InProcessRetries_KeepComparisonsWithOwningAttempt(bool finalPass)
+    {
+        CapturedTestResult[] attempts =
+        [
+            CaptureAttempt(1, true, new FailedTestNodeStateProperty("first diagnostic"), "first expected", "first actual"),
+            CaptureAttempt(2, true, new FailedTestNodeStateProperty("second diagnostic"), null, string.Empty),
+            CaptureAttempt(
+                3, false,
+                finalPass ? PassedTestNodeStateProperty.CachedInstance : new FailedTestNodeStateProperty("final diagnostic"),
+                "final expected", "final actual"),
+        ];
+        using var stream = new MemoryFileStream();
+
+        await CreateEngine(stream).GenerateReportAsync(attempts);
+
+        using var document = JsonDocument.Parse(stream.GetUtf8Content());
+        JsonElement results = document.RootElement.GetProperty("results");
+        Assert.AreEqual(1, results.GetProperty("summary").GetProperty("tests").GetInt32());
+        Assert.AreEqual(finalPass ? 1 : 0, results.GetProperty("summary").GetProperty("passed").GetInt32());
+        Assert.AreEqual(finalPass ? 0 : 1, results.GetProperty("summary").GetProperty("failed").GetInt32());
+        JsonElement final = Assert.ContainsSingle(results.GetProperty("tests").EnumerateArray());
+        Assert.AreEqual("retry", final.GetProperty("testId").GetString());
+        Assert.AreEqual(finalPass ? "passed" : "failed", final.GetProperty("status").GetString());
+        Assert.AreEqual(2, final.GetProperty("retries").GetInt32());
+        AssertComparison(final, finalPass ? null : "final expected", finalPass ? null : "final actual");
+        JsonElement[] previous = [.. final.GetProperty("retryAttempts").EnumerateArray()];
+        Assert.HasCount(2, previous);
+        Assert.AreSequenceEqual([1, 2], previous.Select(attempt => attempt.GetProperty("attempt").GetInt32()).ToArray());
+        Assert.AreSequenceEqual(["first diagnostic", "second diagnostic"], previous.Select(attempt => attempt.GetProperty("message").GetString()!).ToArray());
+        AssertComparison(previous[0], "first expected", "first actual");
+        AssertComparison(previous[1], null, string.Empty);
+        if (!finalPass)
+        {
+            Assert.AreEqual("final diagnostic", final.GetProperty("message").GetString());
+        }
+
+        static CapturedTestResult CaptureAttempt(int number, bool isSuperseded, TestNodeStateProperty state, string? expected, string? actual)
+            => TestResultCapture.TryCapture(new TestNode
+            {
+                Uid = "retry",
+                DisplayName = "Comparison retry",
+                Properties = new(state, new RetryAttemptProperty(number, isSuperseded), new AssertionFailureProperty(expected, actual)),
+            })!;
+    }
+
+    private static void AssertComparison(JsonElement test, string? expected, string? expectedActual)
+    {
+        if (expected is null && expectedActual is null)
+        {
+            Assert.IsFalse(test.TryGetProperty("assertionFailures", out _));
+            return;
+        }
+
+        Assert.IsTrue(test.TryGetProperty("assertionFailures", out JsonElement failures), "The failed comparison must retain assertionFailures.");
+        JsonElement failure = Assert.ContainsSingle(failures.EnumerateArray());
+        string[] fields = expected is null ? ["actual"] : expectedActual is null ? ["expected"] : ["expected", "actual"];
+        Assert.AreSequenceEqual(fields, failure.EnumerateObject().Select(property => property.Name).ToArray());
+        if (expected is not null)
+        {
+            Assert.AreEqual(expected, failure.GetProperty("expected").GetString());
+        }
+
+        if (expectedActual is not null)
+        {
+            Assert.AreEqual(expectedActual, failure.GetProperty("actual").GetString());
+        }
     }
 
     [TestMethod]
@@ -252,7 +525,7 @@ public class CtrfReportEngineTests
         JsonElement[] reportedTests = [.. document.RootElement.GetProperty("results").GetProperty("tests").EnumerateArray()];
         Assert.HasCount(2, reportedTests);
         Assert.AreSequenceEqual(["First", "Second"], reportedTests.Select(test => test.GetProperty("name").GetString()).ToArray());
-        Assert.IsTrue(reportedTests.All(test => test.GetProperty("retries").GetInt32() == 1));
+        Assert.ContainsOnly(test => test.GetProperty("retries").GetInt32() == 1, reportedTests);
         Assert.AreNotEqual(reportedTests[0].GetProperty("testId").GetString(), reportedTests[1].GetProperty("testId").GetString());
     }
 
@@ -360,7 +633,7 @@ public class CtrfReportEngineTests
     }
 
     [TestMethod]
-    public void TestResultCapture_TruncatesAttachmentFieldsWithoutSplittingSurrogatePairs()
+    public void TestResultCapture_TruncatesAttachmentMetadataWithoutSplittingSurrogatePairs()
     {
         string name = new string('n', MaxIdentityFieldLength - 1) + "\U0001F642-name";
         string path = new string('p', MaxIdentityFieldLength - 1) + "\U0001F642-path.json";
@@ -374,7 +647,7 @@ public class CtrfReportEngineTests
         Assert.IsNotNull(attachments);
         Assert.HasCount(1, attachments);
         AssertTruncated(attachments[0].Name, MaxIdentityFieldLength - 1);
-        AssertTruncated(attachments[0].Path, MaxIdentityFieldLength - 1);
+        Assert.AreEqual(path, attachments[0].Path);
         Assert.IsNotNull(attachments[0].Description);
         AssertTruncated(attachments[0].Description!, MaxMessageLength - 1);
 
@@ -385,6 +658,38 @@ public class CtrfReportEngineTests
             Assert.DoesNotContain("\uFFFD", value);
             Assert.Contains("[truncated, original length:", value);
         }
+    }
+
+    [TestMethod]
+    [DataRow(-1)]
+    [DataRow(0)]
+    [DataRow(1)]
+    public async Task TestResultCapture_PreservesAttachmentPathInFinalAndRetryReports(int lengthOffset)
+    {
+        string path = new string('p', MaxIdentityFieldLength + lengthOffset - ".json".Length) + ".json";
+        var properties = new PropertyBag(new FileArtifactProperty(new FileInfo("artifact.json"), "Evidence"));
+        IReadOnlyList<CapturedAttachment>? attachments = CaptureAttachmentsForTest(properties, _ => path);
+
+        Assert.IsNotNull(attachments);
+        Assert.AreEqual(path, Assert.ContainsSingle(attachments).Path);
+
+        using var memoryStream = new MemoryFileStream();
+        await CreateEngine(memoryStream).GenerateReportAsync(
+        [
+            Captured("retry", "Retrying", "failed", retryAttemptNumber: 1, isSupersededRetryAttempt: true, attachments: attachments),
+            Captured("retry", "Retrying", "passed", retryAttemptNumber: 2, attachments: attachments),
+        ]);
+
+        using var document = JsonDocument.Parse(memoryStream.GetUtf8Content());
+        JsonElement test = Assert.ContainsSingle(document.RootElement.GetProperty("results").GetProperty("tests").EnumerateArray());
+        Assert.AreEqual("passed", test.GetProperty("status").GetString());
+        Assert.AreEqual(1, test.GetProperty("retries").GetInt32());
+        JsonElement finalAttachment = Assert.ContainsSingle(test.GetProperty("attachments").EnumerateArray());
+        Assert.AreEqual(path, finalAttachment.GetProperty("path").GetString());
+        JsonElement priorAttempt = Assert.ContainsSingle(test.GetProperty("retryAttempts").EnumerateArray());
+        Assert.AreEqual("failed", priorAttempt.GetProperty("status").GetString());
+        JsonElement priorAttachment = Assert.ContainsSingle(priorAttempt.GetProperty("attachments").EnumerateArray());
+        Assert.AreEqual(path, priorAttachment.GetProperty("path").GetString());
     }
 
     [DataRow("artifact.BMP", "image/bmp")]
@@ -443,16 +748,100 @@ public class CtrfReportEngineTests
             Captured("s1", "Skipped", "skipped"),
             CapturedRaw("e1", "Errored", "failed", "errored"),
             CapturedRaw("t1", "Timed out", "failed", "timedOut"),
+            Captured("n1", "Pending", "pending"),
+            Captured("n2", "Pending too", "pending"),
+            Captured("o1", "Other", "other"),
+            Captured("o2", "Other 2", "other"),
+            Captured("o3", "Other 3", "other"),
+            Captured("o4", "Other 4", "other"),
         ];
 
         await engine.GenerateReportAsync(tests);
 
         using var document = JsonDocument.Parse(memoryStream.GetUtf8Content());
         JsonElement summary = document.RootElement.GetProperty("results").GetProperty("summary");
-        Assert.AreEqual(5, summary.GetProperty("tests").GetInt32());
+        Assert.AreEqual(11, summary.GetProperty("tests").GetInt32());
         Assert.AreEqual(1, summary.GetProperty("passed").GetInt32());
         Assert.AreEqual(3, summary.GetProperty("failed").GetInt32(), "errored + timedOut + failed all map to CTRF 'failed'.");
         Assert.AreEqual(1, summary.GetProperty("skipped").GetInt32());
+        Assert.AreEqual(2, summary.GetProperty("pending").GetInt32());
+        Assert.AreEqual(4, summary.GetProperty("other").GetInt32());
+        Assert.AreEqual(0, summary.GetProperty("flaky").GetInt32());
+    }
+
+    [TestMethod]
+    public async Task GenerateReportAsync_SummaryTiming_UsesStartTimeAndClock()
+    {
+        var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        using var memoryStream = new MemoryFileStream();
+        CtrfReportEngine engine = CreateEngine(memoryStream, startTime: start);
+        _ = _clockMock.SetupGet(_ => _.UtcNow).Returns(start.AddMilliseconds(1500));
+
+        await engine.GenerateReportAsync([Captured("p1", "Passed", "passed")]);
+
+        using var document = JsonDocument.Parse(memoryStream.GetUtf8Content());
+        JsonElement summary = document.RootElement.GetProperty("results").GetProperty("summary");
+        Assert.AreEqual(start.ToUnixTimeMilliseconds(), summary.GetProperty("start").GetInt64());
+        Assert.AreEqual(start.ToUnixTimeMilliseconds() + 1500, summary.GetProperty("stop").GetInt64());
+        Assert.AreEqual(1500, summary.GetProperty("duration").GetInt64());
+        Assert.AreEqual("2026-01-01T00:00:01.5000000+00:00", document.RootElement.GetProperty("timestamp").GetString());
+    }
+
+    [TestMethod]
+    public async Task GenerateReportAsync_SummaryDuration_IsZeroWhenClockPrecedesStart()
+    {
+        var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        using var memoryStream = new MemoryFileStream();
+        CtrfReportEngine engine = CreateEngine(memoryStream, startTime: start);
+        _ = _clockMock.SetupGet(_ => _.UtcNow).Returns(start.AddMilliseconds(-250));
+
+        await engine.GenerateReportAsync([Captured("p1", "Passed", "passed")]);
+
+        using var document = JsonDocument.Parse(memoryStream.GetUtf8Content());
+        JsonElement summary = document.RootElement.GetProperty("results").GetProperty("summary");
+        Assert.AreEqual(start.ToUnixTimeMilliseconds(), summary.GetProperty("start").GetInt64());
+        Assert.AreEqual(start.ToUnixTimeMilliseconds() - 250, summary.GetProperty("stop").GetInt64());
+        Assert.AreEqual(0, summary.GetProperty("duration").GetInt64());
+    }
+
+    [TestMethod]
+    [DataRow(null, null, """{ "name": "unknown", "extra": { "uid": "fake-uid" } }""")]
+    [DataRow("", "", """{ "name": "unknown", "extra": { "uid": "fake-uid" } }""")]
+    [DataRow("Fake", null, """{ "name": "Fake", "extra": { "uid": "fake-uid" } }""")]
+    [DataRow(null, "1.2.3", """{ "name": "unknown", "version": "1.2.3", "extra": { "uid": "fake-uid" } }""")]
+    [DataRow("", "1.2.3", """{ "name": "unknown", "version": "1.2.3", "extra": { "uid": "fake-uid" } }""")]
+    [DataRow("Fake", "", """{ "name": "Fake", "extra": { "uid": "fake-uid" } }""")]
+    public async Task GenerateReportAsync_Tool_AppliesNameAndVersionFallbacksIndependently(string? displayName, string? version, string expectedToolJson)
+    {
+        using var memoryStream = new MemoryFileStream();
+        CtrfReportEngine engine = CreateEngine(memoryStream);
+        _ = _testFrameworkMock.SetupGet(_ => _.DisplayName).Returns(displayName!);
+        _ = _testFrameworkMock.SetupGet(_ => _.Version).Returns(version!);
+
+        await engine.GenerateReportAsync([Captured("p1", "Passed", "passed")]);
+
+        JsonNode? tool = JsonNode.Parse(memoryStream.GetUtf8Content())!["results"]!["tool"];
+        Assert.IsTrue(
+            JsonNode.DeepEquals(JsonNode.Parse(expectedToolJson), tool),
+            $"Unexpected tool: {tool?.ToJsonString()}");
+    }
+
+    [TestMethod]
+    [DataRow("windows-user", "posix-user", "windows-user")]
+    [DataRow(null, "posix-user", "posix-user")]
+    [DataRow(null, null, "")]
+    public async Task GenerateReportAsync_EnvironmentUser_FallsBackFromUserNameToUser(string? userName, string? user, string expected)
+    {
+        using var memoryStream = new MemoryFileStream();
+        CtrfReportEngine engine = CreateEngine(memoryStream);
+        _ = _environmentMock.Setup(x => x.GetEnvironmentVariable("UserName")).Returns(userName);
+        _ = _environmentMock.Setup(x => x.GetEnvironmentVariable("USER")).Returns(user);
+
+        await engine.GenerateReportAsync([Captured("p1", "Passed", "passed")]);
+
+        JsonNode extra = JsonNode.Parse(memoryStream.GetUtf8Content())!["results"]!["environment"]!["extra"]!;
+        Assert.AreEqual(expected, (string?)extra["user"]);
+        Assert.AreEqual("MachineName", (string?)extra["machine"]);
     }
 
     [TestMethod]
@@ -522,7 +911,7 @@ public class CtrfReportEngineTests
         Assert.AreSequenceEqual(["First", "Second", "First"], tests.Select(test => test.GetProperty("name").GetString()!).ToArray());
         Assert.AreSequenceEqual(["failed", "passed", "passed"], tests.Select(test => test.GetProperty("status").GetString()!).ToArray());
         Assert.HasCount(3, tests.Select(test => test.GetProperty("executionId").GetString()).Distinct(StringComparer.Ordinal));
-        Assert.IsTrue(tests.All(test => !test.TryGetProperty("retryAttempts", out _)));
+        Assert.ContainsOnly(test => !test.TryGetProperty("retryAttempts", out _), tests);
     }
 
     [TestMethod]
@@ -585,7 +974,7 @@ public class CtrfReportEngineTests
             priorAttempts.Select(attempt => attempt.GetProperty("message").GetString()!).ToArray());
         Assert.IsTrue(retry.TryGetProperty("attemptId", out JsonElement finalAttemptId), "The final attempt must have a native CTRF identity.");
         string[] attemptIds = [finalAttemptId.GetString()!, .. priorAttempts.Select(attempt => attempt.GetProperty("attemptId").GetString()!)];
-        Assert.IsTrue(attemptIds.All(attemptId => Guid.TryParse(attemptId, out _)));
+        Assert.ContainsOnly(attemptId => Guid.TryParse(attemptId, out _), attemptIds);
         Assert.HasCount(3, attemptIds.Distinct());
         Assert.DoesNotContain(executionId, attemptIds);
 
@@ -751,6 +1140,7 @@ public class CtrfReportEngineTests
         JsonElement test = document.RootElement.GetProperty("results").GetProperty("tests")[0];
         Assert.AreEqual("expected 1 got 2", test.GetProperty("message").GetString());
         Assert.AreEqual("at MyAssembly.MyType.MyMethod()", test.GetProperty("trace").GetString());
+        AssertComparison(test, null, null);
     }
 
     [TestMethod]
@@ -815,6 +1205,44 @@ public class CtrfReportEngineTests
         Assert.IsFalse(
             test.GetProperty("extra").TryGetProperty("traits", out _),
             "Traits are now emitted under top-level labels, not extra.traits.");
+    }
+
+    [TestMethod]
+    public async Task GenerateReportAsync_PromotesEmptyValuedMetadataToTagsAndPreservesLabels()
+    {
+        using var memoryStream = new MemoryFileStream();
+        CtrfReportEngine engine = CreateEngine(memoryStream);
+        CapturedTestResult[] tests =
+        [
+            new CapturedTestResult
+            {
+                Uid = "id",
+                DisplayName = "T",
+                Status = "passed",
+                Duration = TimeSpan.Zero,
+                Traits =
+                [
+                    new KeyValuePair<string, string>("Fast", string.Empty),
+                    new KeyValuePair<string, string>("Smoke", string.Empty),
+                    new KeyValuePair<string, string>("TestCategory", string.Empty),
+                    new KeyValuePair<string, string>("Owner", "alice"),
+                ],
+            },
+        ];
+
+        await engine.GenerateReportAsync(tests);
+
+        using var document = JsonDocument.Parse(memoryStream.GetUtf8Content());
+        JsonElement test = document.RootElement.GetProperty("results").GetProperty("tests")[0];
+        Assert.AreSequenceEqual(
+            ["Fast", "Smoke", "TestCategory"],
+            test.GetProperty("tags").EnumerateArray().Select(tag => tag.GetString()!).ToArray());
+
+        JsonElement labels = test.GetProperty("labels");
+        Assert.AreEqual(string.Empty, labels.GetProperty("Fast").GetString());
+        Assert.AreEqual(string.Empty, labels.GetProperty("Smoke").GetString());
+        Assert.AreEqual(string.Empty, labels.GetProperty("TestCategory").GetString());
+        Assert.AreEqual("alice", labels.GetProperty("Owner").GetString());
     }
 
     [TestMethod]
@@ -1108,9 +1536,9 @@ public class CtrfReportEngineTests
         // No `labels` is emitted when there are no traits at all (spec 9.15).
         Assert.IsFalse(test.TryGetProperty("labels", out _), "labels is only emitted when traits exist.");
 
-        // No `tags` is emitted when there is no TestCategory trait, and no `traits` is
-        // emitted under `extra` (we no longer write `extra.traits` — see labels above).
-        Assert.IsFalse(test.TryGetProperty("tags", out _), "tags is only emitted when TestCategory traits exist.");
+        // No `tags` is emitted when there are no tag-producing traits, and no `traits`
+        // is emitted under `extra` (we no longer write `extra.traits` — see labels above).
+        Assert.IsFalse(test.TryGetProperty("tags", out _), "tags is only emitted when tag-producing traits exist.");
         Assert.IsFalse(extra.TryGetProperty("traits", out _), "extra.traits is no longer emitted; traits go to top-level labels.");
     }
 
@@ -1408,15 +1836,15 @@ public class CtrfReportEngineTests
         Assert.HasCount(2, executionIds.Distinct(StringComparer.Ordinal));
     }
 
-    private CtrfReportEngine CreateEngine(MemoryFileStream stream, bool isIncomplete = false)
+    private CtrfReportEngine CreateEngine(MemoryFileStream stream, bool isIncomplete = false, DateTimeOffset? startTime = null)
     {
         _ = _fileSystem.Setup(x => x.ExistFile(It.IsAny<string>())).Returns(false);
         _ = _fileSystem.Setup(x => x.NewFileStream(It.IsAny<string>(), It.IsAny<FileMode>())).Returns(stream);
 
-        return CreateEngine(isIncomplete);
+        return CreateEngine(isIncomplete, startTime);
     }
 
-    private CtrfReportEngine CreateEngine(bool isIncomplete = false)
+    private CtrfReportEngine CreateEngine(bool isIncomplete = false, DateTimeOffset? startTime = null)
     {
         _ = _configurationMock.SetupGet(_ => _[It.IsAny<string>()]).Returns(string.Empty);
         _ = _environmentMock.SetupGet(_ => _.MachineName).Returns("MachineName");
@@ -1434,7 +1862,7 @@ public class CtrfReportEngineTests
             _configurationMock.Object,
             _clockMock.Object,
             _testFrameworkMock.Object,
-            DateTimeOffset.UtcNow,
+            startTime ?? DateTimeOffset.UtcNow,
             0,
             CancellationToken.None,
             IsIncomplete: isIncomplete));

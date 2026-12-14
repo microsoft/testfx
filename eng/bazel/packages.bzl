@@ -50,7 +50,7 @@ def native_packages():
         ("trx_abstractions", "Microsoft.Testing.Extensions.TrxReport.Abstractions", ["platform"], "Provides the test-result abstractions used by Microsoft Testing Platform TRX reporters."),
         ("trx", "Microsoft.Testing.Extensions.TrxReport", ["platform", "trx_abstractions"], "Generates TRX test reports from Microsoft Testing Platform test runs."),
     ]:
-        project = "src/Platform/" + product
+        project = "src/MTP/" + product
         package = name + "_package"
         nuget_pack(
             name = package,
@@ -94,9 +94,12 @@ def native_packages():
             binary = ":runtime_explorer",
             target_framework = framework,
             self_contained = True,
+            tags = ["manual"],
         )
         published.append(":" + name)
-    native.filegroup(name = "_published_samples", srcs = published)
+
+    # Only the newest-TFM wrapper can analyze every publish; `//...` reaches them through it.
+    native.filegroup(name = "_published_samples", srcs = published, tags = ["manual"])
     testfx_matrix(
         name = "published_samples",
         target = ":_published_samples",

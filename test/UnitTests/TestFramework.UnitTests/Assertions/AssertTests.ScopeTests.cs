@@ -71,13 +71,14 @@ public partial class AssertTests
             """);
     }
 
-    public void Scope_CollectionAssertAreEquivalent_ExpectedNull_CollectsFollowingFailure()
+    public void Scope_AreSequenceEqual_ExpectedNull_CollectsFollowingFailure()
     {
         Action action = () =>
         {
             using (Assert.Scope())
             {
-                CollectionAssert.AreEquivalent<int>(null, [1], EqualityComparer<int>.Default, "collection mismatch");
+                IEnumerable<int>? expected = null;
+                Assert.AreSequenceEqual(expected, [1], SequenceOrder.InAnyOrder, "collection mismatch");
                 Assert.AreEqual(1, 2);
             }
         };
@@ -88,7 +89,17 @@ public partial class AssertTests
             .Which;
 
         innerException.InnerExceptions.Should().HaveCount(2);
-        innerException.InnerExceptions[0].Message.Should().Be("CollectionAssert.AreEquivalent failed. collection mismatch");
+        innerException.InnerExceptions[0].Message.Should().Be(
+            """
+            Assertion failed. Expected sequences to be equal (in any order).
+            one side is null, the other is not.
+            collection mismatch
+
+            expected: null
+            actual:   [1]
+
+            Assert.AreSequenceEqual(expected, [1], <order>)
+            """);
         innerException.InnerExceptions[1].Message.Should().Be(AreEqual1And2StructuredMessage);
     }
 
@@ -165,12 +176,11 @@ public partial class AssertTests
     public void Scope_AssertIsNotNull_IsSoftFailure()
     {
         object? value = null;
-        object? result = new();
         Action action = () =>
         {
             using (Assert.Scope())
             {
-                result = Assert.IsNotNull(value);
+                Assert.IsNotNull(value);
                 Assert.AreEqual(1, 2);
             }
         };
@@ -191,41 +201,6 @@ public partial class AssertTests
             Assert.IsNotNull(value)
             """);
         innerException.InnerExceptions[1].Message.Should().Be(AreEqual1And2StructuredMessage);
-        result.Should().BeNull();
-    }
-
-    public void Scope_AssertIsNotNull_InterpolatedString_IsSoftFailure()
-    {
-        object? value = null;
-        object? result = new();
-        DummyClassTrackingToStringCalls messageValue = new();
-        Action action = () =>
-        {
-            using (Assert.Scope())
-            {
-                result = Assert.IsNotNull(value, $"scope message {messageValue}");
-                Assert.AreEqual(1, 2);
-            }
-        };
-
-        AggregateException innerException = action.Should().Throw<AssertFailedException>()
-            .WithMessage("2 assertion(s) failed within the assert scope.")
-            .WithInnerException<AggregateException>()
-            .Which;
-
-        innerException.InnerExceptions.Should().HaveCount(2);
-        innerException.InnerExceptions[0].Message.Should().Be(
-            """
-            Assertion failed. Expected value to not be null.
-            scope message DummyClassTrackingToStringCalls
-
-            actual: null
-
-            Assert.IsNotNull(value)
-            """);
-        innerException.InnerExceptions[1].Message.Should().Be(AreEqual1And2StructuredMessage);
-        result.Should().BeNull();
-        messageValue.WasToStringCalled.Should().BeTrue();
     }
 
     public void Scope_AssertIsInstanceOfType_IsSoftFailure()

@@ -59,6 +59,51 @@ public sealed class JsonTests
     }
 
     [TestMethod]
+    public async Task Serialize_StatefulGroup_PreservesGroupNodeType()
+    {
+        TestNode testNode = new()
+        {
+            DisplayName = "Class cleanup",
+            Properties = new PropertyBag(
+                new SerializableKeyValuePairStringProperty("node-type", "group"),
+                new FailedTestNodeStateProperty("cleanup failed")),
+            Uid = new TestNodeUid("class"),
+        };
+
+        string actual = await _json.SerializeAsync(testNode);
+
+        AssertStatefulGroupJson(actual);
+    }
+
+    [TestMethod]
+    public async Task Serialize_StatefulGroup_WithJsonRuntime_PreservesGroupNodeType()
+    {
+        Json json = new();
+        TestNode testNode = new()
+        {
+            DisplayName = "Class cleanup",
+            Properties = new PropertyBag(
+                new SerializableKeyValuePairStringProperty("node-type", "group"),
+                new FailedTestNodeStateProperty("cleanup failed")),
+            Uid = new TestNodeUid("class"),
+        };
+
+        string actual = await json.SerializeAsync(testNode);
+
+        AssertStatefulGroupJson(actual);
+    }
+
+    private static void AssertStatefulGroupJson(string actual)
+    {
+        using var document = JsonDocument.Parse(actual);
+        JsonElement serializedNode = document.RootElement;
+        Assert.AreEqual("class", serializedNode.GetProperty("uid").GetString());
+        Assert.AreEqual("group", serializedNode.GetProperty("node-type").GetString());
+        Assert.AreEqual("failed", serializedNode.GetProperty("execution-state").GetString());
+        Assert.AreEqual("cleanup failed", serializedNode.GetProperty("error.message").GetString());
+    }
+
+    [TestMethod]
     [DynamicData(
         nameof(TestNodeTimingData.Cases),
         typeof(TestNodeTimingData),
@@ -119,7 +164,7 @@ public sealed class JsonTests
                 n =>
                 [
                     ("name", n.Name),
-                    ("children", n.Children)
+                    ("children", n.Children),
                 ]),
         };
 
@@ -472,6 +517,18 @@ public sealed class JsonTests
         Assert.AreEqual(decimal.MaxValue, actual["huge"]);
         Assert.IsInstanceOfType<double>(actual["duration"]);
         Assert.AreEqual(40.5d, actual["duration"]);
+    }
+
+    [TestMethod]
+    public void Deserialize_UntypedDictionary_WithDuplicateKeys_UsesLastValue()
+    {
+        Json json = new();
+        const string payload = """{"duplicate": 1, "duplicate": 2}""";
+
+        IDictionary<string, object?> actual = json.Deserialize<IDictionary<string, object?>>(Encoding.UTF8.GetBytes(payload).AsMemory());
+
+        Assert.HasCount(1, actual);
+        Assert.AreEqual(2, actual["duplicate"]);
     }
 
     [TestMethod]

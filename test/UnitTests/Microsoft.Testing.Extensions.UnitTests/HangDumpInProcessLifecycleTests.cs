@@ -25,7 +25,7 @@ public sealed class HangDumpInProcessLifecycleTests
     {
         var fixture = new HangDumpInProcessProtocolFixture(TestContext.CancellationToken, traceEnabled)
         {
-            GracefulExit = graceful,
+            CompletionMessageReceived = graceful,
             ExitCode = exitCode,
         };
         try
@@ -75,7 +75,7 @@ public sealed class HangDumpInProcessLifecycleTests
             Assert.HasCount(logCount, fixture.Logs);
             fixture.AssertSignalCount(1);
             await fixture.AwaitAsync(fixture.Controller.OnTestHostProcessExitedAsync(fixture.ProcessInformation.Object, fixture.Token));
-            fixture.ProcessInformation.VerifyGet(value => value.HasExitedGracefully, Times.Once);
+            fixture.ProcessInformation.VerifyGet(value => value.HasReceivedTestHostCompletedMessage, Times.Once);
             fixture.ProcessInformation.VerifyGet(value => value.ExitCode, graceful ? Times.Never() : Times.Once());
             Assert.AreSequenceEqual(
                 graceful ? [] : new[] { "Testhost didn't exit gracefully '27')" },
@@ -368,7 +368,7 @@ public sealed class HangDumpInProcessLifecycleTests
             await fixture.FlushActivityAsync();
             fixture.AssertSignalCount(1);
             await fixture.AwaitAsync(fixture.Controller.OnTestHostProcessExitedAsync(fixture.ProcessInformation.Object, fixture.Token));
-            fixture.ProcessInformation.VerifyGet(value => value.HasExitedGracefully, Times.Once);
+            fixture.ProcessInformation.VerifyGet(value => value.HasReceivedTestHostCompletedMessage, Times.Once);
             fixture.ProcessInformation.VerifyGet(value => value.ExitCode, Times.Never);
             fixture.AssertNoDumpWork();
         }
@@ -437,7 +437,7 @@ public sealed class HangDumpInProcessLifecycleTests
             await fixture.FlushActivityAsync();
             fixture.AssertSignalCount(1);
             await fixture.AwaitAsync(fixture.Controller.OnTestHostProcessExitedAsync(fixture.ProcessInformation.Object, fixture.Token));
-            fixture.ProcessInformation.VerifyGet(value => value.HasExitedGracefully, Times.Once);
+            fixture.ProcessInformation.VerifyGet(value => value.HasReceivedTestHostCompletedMessage, Times.Once);
             fixture.ProcessInformation.VerifyGet(value => value.ExitCode, Times.Never);
             fixture.AssertNoDumpWork();
         }
@@ -452,7 +452,7 @@ public sealed class HangDumpInProcessLifecycleTests
     {
         var fixture = new HangDumpInProcessProtocolFixture(TestContext.CancellationToken)
         {
-            GracefulExit = false,
+            CompletionMessageReceived = false,
             ExitCode = 27,
         };
         var failure = new IOException("The nongraceful-exit diagnostic failed.");
@@ -466,12 +466,12 @@ public sealed class HangDumpInProcessLifecycleTests
             IOException actual = await Assert.ThrowsExactlyAsync<IOException>(
                 () => fixture.Controller.OnTestHostProcessExitedAsync(fixture.ProcessInformation.Object, fixture.Token));
             Assert.AreSame(failure, actual);
-            fixture.ProcessInformation.VerifyGet(value => value.HasExitedGracefully, Times.Once);
+            fixture.ProcessInformation.VerifyGet(value => value.HasReceivedTestHostCompletedMessage, Times.Once);
             fixture.ProcessInformation.VerifyGet(value => value.ExitCode, Times.Once);
             fixture.AssertNoDumpWork();
             fixture.ControllerLogAsync = null;
             await fixture.AwaitAsync(fixture.Controller.OnTestHostProcessExitedAsync(fixture.ProcessInformation.Object, fixture.Token));
-            fixture.ProcessInformation.VerifyGet(value => value.HasExitedGracefully, Times.Exactly(2));
+            fixture.ProcessInformation.VerifyGet(value => value.HasReceivedTestHostCompletedMessage, Times.Exactly(2));
             fixture.ProcessInformation.VerifyGet(value => value.ExitCode, Times.Exactly(2));
             Assert.AreSequenceEqual(
                 new[] { "Testhost didn't exit gracefully '27')", "Testhost didn't exit gracefully '27')" },
@@ -526,12 +526,24 @@ public sealed class HangDumpInProcessLifecycleTests
         const string RecoveryPrefix = "Test host handshake failed after the dump started; continuing so the dump can be published. ";
         var fixture = new HangDumpInProcessProtocolFixture(TestContext.CancellationToken);
         var diagnosticFailure = new IOException("The exit-gate recovery diagnostic failed.");
-        fixture.ControllerLogAsync = message => diagnosticFails && message.StartsWith(RecoveryPrefix, StringComparison.Ordinal)
-            ? Task.FromException(diagnosticFailure)
-            : Task.CompletedTask;
+        var acceptEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseAccept = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.ControllerLogAsync = message =>
+        {
+            if (message.StartsWith("Waiting for connection to ", StringComparison.Ordinal))
+            {
+                acceptEntered.TrySetResult(true);
+                return releaseAccept.Task;
+            }
+
+            return diagnosticFails && message.StartsWith(RecoveryPrefix, StringComparison.Ordinal)
+                ? Task.FromException(diagnosticFailure)
+                : Task.CompletedTask;
+        };
         try
         {
             await fixture.BindAsync();
+            await fixture.AwaitAsync(acceptEntered.Task);
             using var caller = CancellationTokenSource.CreateLinkedTokenSource(fixture.Token);
             Task pendingStart = fixture.StartControllerAsync(caller.Token);
             await fixture.AwaitAsync(fixture.ControllerWaitEntered.Task);
@@ -550,7 +562,7 @@ public sealed class HangDumpInProcessLifecycleTests
             Assert.IsEmpty(fixture.ChildMessages);
             Assert.IsEmpty(fixture.ControllerMessages.Where(message => message.StartsWith("Consumer pipe name received '", StringComparison.Ordinal)
                 || message.StartsWith("Connected to the test host server pipe '", StringComparison.Ordinal)));
-            fixture.ProcessInformation.VerifyGet(value => value.HasExitedGracefully, Times.Once);
+            fixture.ProcessInformation.VerifyGet(value => value.HasReceivedTestHostCompletedMessage, Times.Once);
             fixture.ProcessInformation.VerifyGet(value => value.ExitCode, Times.Never);
             fixture.ControllerClock.VerifyGet(value => value.UtcNow, Times.Never);
             fixture.ChildClock.VerifyGet(value => value.UtcNow, Times.Never);
@@ -559,7 +571,10 @@ public sealed class HangDumpInProcessLifecycleTests
         }
         finally
         {
-            await fixture.CloseAsync();
+            // Start cleanup while the original accept is still blocked, then let it observe cancellation.
+            Task close = fixture.CloseAsync();
+            releaseAccept.TrySetResult(true);
+            await close;
         }
     }
 

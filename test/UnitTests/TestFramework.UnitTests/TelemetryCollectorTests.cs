@@ -169,4 +169,46 @@ public sealed class TelemetryCollectorTests : TestContainer
         snapshot[Name].Should().Be(3);
         TelemetryCollector.DrainAssertionCallCounts().Should().NotContainKey(Name);
     }
+
+    public void TrackAssertionFailure_IsAttributedToLastTrackedAssertionOnThread()
+    {
+        TelemetryCollector.DrainAssertionFailureCounts();
+
+        TelemetryCollector.TrackAssertionCall("TelemetryCollectorTests.FailFirst", isEnabled: true);
+        TelemetryCollector.TrackAssertionFailure(isEnabled: true);
+        TelemetryCollector.TrackAssertionCall("TelemetryCollectorTests.FailSecond", isEnabled: true);
+        TelemetryCollector.TrackAssertionFailure(isEnabled: true);
+        TelemetryCollector.TrackAssertionFailure(isEnabled: true);
+
+        Dictionary<string, long> failures = TelemetryCollector.DrainAssertionFailureCounts();
+        failures["TelemetryCollectorTests.FailFirst"].Should().Be(1);
+        failures["TelemetryCollectorTests.FailSecond"].Should().Be(2);
+        TelemetryCollector.DrainAssertionFailureCounts().Should().NotContainKey("TelemetryCollectorTests.FailSecond");
+    }
+
+    public void SetCurrentAssertion_RedirectsFailureWithoutCountingCall()
+    {
+        TelemetryCollector.DrainAssertionCallCounts();
+        TelemetryCollector.DrainAssertionFailureCounts();
+
+        TelemetryCollector.TrackAssertionCall("TelemetryCollectorTests.Outer", isEnabled: true);
+        TelemetryCollector.TrackAssertionCall("TelemetryCollectorTests.Inner", isEnabled: true);
+        TelemetryCollector.SetCurrentAssertion("TelemetryCollectorTests.Outer", isEnabled: true);
+        TelemetryCollector.TrackAssertionFailure(isEnabled: true);
+
+        TelemetryCollector.DrainAssertionCallCounts()["TelemetryCollectorTests.Outer"].Should().Be(1);
+        Dictionary<string, long> failures = TelemetryCollector.DrainAssertionFailureCounts();
+        failures["TelemetryCollectorTests.Outer"].Should().Be(1);
+        failures.Should().NotContainKey("TelemetryCollectorTests.Inner");
+    }
+
+    public void TrackAssertionFailure_WhenDisabled_DoesNotRecordFailure()
+    {
+        TelemetryCollector.DrainAssertionFailureCounts();
+
+        TelemetryCollector.TrackAssertionCall("TelemetryCollectorTests.DisabledFailure", isEnabled: true);
+        TelemetryCollector.TrackAssertionFailure(isEnabled: false);
+
+        TelemetryCollector.DrainAssertionFailureCounts().Should().BeEmpty();
+    }
 }

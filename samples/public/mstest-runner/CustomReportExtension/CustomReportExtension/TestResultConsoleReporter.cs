@@ -31,16 +31,13 @@ internal sealed class TestResultConsoleReporter :
     public Task ConsumeAsync(IDataProducer dataProducer, IData value, CancellationToken cancellationToken)
     {
         var testNodeUpdate = (TestNodeUpdateMessage)value;
-        string? resultMessage = testNodeUpdate.TestNode.Properties.Single<TestNodeStateProperty>() switch
+        string? resultMessage = testNodeUpdate.TestNode.Properties.SingleOrDefault<TestNodeStateProperty>() switch
         {
             PassedTestNodeStateProperty => "passed",
             FailedTestNodeStateProperty => "failed",
             SkippedTestNodeStateProperty => "was skipped",
             ErrorTestNodeStateProperty => "errored",
             TimeoutTestNodeStateProperty => "timed out",
-#pragma warning disable CS0618, MTP0001 // Type or member is obsolete
-            CancelledTestNodeStateProperty => "was cancelled",
-#pragma warning restore CS0618, MTP0001 // Type or member is obsolete
             _ => null,
         };
 

@@ -7,8 +7,14 @@ load(
     "NuGetPackInfo",
 )
 load("@rules_dotnet//dotnet/private/rules/nuget_pack:layout.bzl", "extra_files_layout")
-load(":defs.bzl", "PORTABLE_FRAMEWORKS")
+load(":defs.bzl", "PORTABLE_FRAMEWORKS", "STANDARD_FRAMEWORKS")
 load(":packages.bzl", "package_build_assets", "package_version")
+
+def mstest_package_tfm(framework):
+    """Match NuGet's Windows folder normalization without shortening classic UAP."""
+    if "-windows" in framework and len(framework.split("-windows")[1].split(".")) == 4:
+        return framework.removesuffix(".0")
+    return framework
 
 def _frameworks_impl(_settings, attr):
     return {
@@ -76,12 +82,13 @@ def _package_impl(ctx):
         if len(targets) != len(ctx.attr.directories):
             fail("{} is missing native assembly outputs for {}".format(ctx.label, framework))
         for index, target in enumerate(targets):
-            directory = ctx.attr.directories[index].replace("{tfm}", framework)
+            package_tfm = mstest_package_tfm(framework)
+            directory = ctx.attr.directories[index].replace("{tfm}", package_tfm)
             resource_directory = ctx.attr.resource_directories[index]
-            # Adapter satellites are shared once, using the lowest portable TFM.
+            # TFM-independent satellite directories are emitted once, using the lowest portable TFM.
             if "{tfm}" not in resource_directory and framework != ctx.attr.target_frameworks[0]:
                 resource_directory = ""
-            name = _add_assembly(entries, target, framework, directory, resource_directory.replace("{tfm}", framework))
+            name = _add_assembly(entries, target, framework, directory, resource_directory.replace("{tfm}", package_tfm))
             names[name] = True
 
         external_dependencies = []
@@ -92,7 +99,7 @@ def _package_impl(ctx):
             if info.nuget_info == None:
                 fail("{} is not an external NuGet dependency".format(target.label))
             external_dependencies.append(struct(id = info.name, version = info.version, exclude = ["Build", "Analyzers"]))
-        groups.append(struct(targetFramework = framework, dependencies = dependencies + external_dependencies))
+        groups.append(struct(targetFramework = mstest_package_tfm(framework), dependencies = dependencies + external_dependencies))
 
     for target in ctx.attr.task_libraries:
         _add_assembly(entries, target, "netstandard2.0", "_MSBuildTasks/netstandard2.0", "_MSBuildTasks/netstandard2.0")
@@ -191,20 +198,19 @@ def _asset(files, name, source, destination):
     files[":" + name] = destination
 
 def native_mstest_packages():
-    """Declare portable packages using the explicit compatibility task wrappers."""
+    """Declare portable packages; the UWP/WinUI buildTransitive payloads are MSBuild-only."""
     package_version(name = "mstest_package_version", property_name = "VersionPrefix")
-    framework_project = "src/TestFramework/TestFramework.Extensions"
-    adapter_project = "src/Adapter/MSTest.TestAdapter"
-    framework_files = {}
+    framework_project = "src/MSTest/TestFramework"
+    adapter_project = "src/MSTest/MSTest.TestAdapter"
+    framework_files = {framework_project + "/MSTest.TestFramework.targets": "buildTransitive/MSTest.TestFramework.targets"}
     adapter_files = {}
     for framework in PORTABLE_FRAMEWORKS:
         suffix = framework.replace(".", "_")
-        _asset(framework_files, "framework_build_" + suffix, framework_project + "/build/" + framework + "/MSTest.TestFramework.targets", "build/" + framework + "/MSTest.TestFramework.targets")
-        _asset(framework_files, "framework_transitive_" + suffix, framework_project + "/buildTransitive/net8.0AndLater/MSTest.TestFramework.targets", "buildTransitive/" + framework + "/MSTest.TestFramework.targets")
         for extension in ["props", "targets"]:
             filename = "MSTest.TestAdapter." + extension
             _asset(adapter_files, "adapter_build_" + suffix + "_" + extension, adapter_project + "/build/" + framework + "/" + filename, "build/" + framework + "/" + filename)
             _asset(adapter_files, "adapter_transitive_" + suffix + "_" + extension, adapter_project + "/buildTransitive/common/" + filename, "buildTransitive/" + framework + "/" + filename)
+        _asset(adapter_files, "adapter_asset_policy_" + suffix, adapter_project + "/buildTransitive/MSTest.TestAdapter.AssetPolicy.targets", "buildTransitive/" + framework + "/MSTest.TestAdapter.AssetPolicy.targets")
         _asset(adapter_files, "adapter_parallelize_" + suffix, adapter_project + "/buildTransitive/Parallelize.targets", "buildTransitive/" + framework + "/Parallelize.targets")
 
     _package(
@@ -213,8 +219,9 @@ def native_mstest_packages():
         version_file = ":mstest_package_version",
         description = "Provides the libraries for writing tests with MSTest. MSTest is Microsoft supported Test Framework.",
         readme = framework_project + "/PACKAGE.md",
-        libraries = [":framework", ":framework_extensions"],
-        directories = ["lib/{tfm}", "buildTransitive/{tfm}"],
+        libraries = [":framework", ":framework_compatibility"],
+        target_frameworks = STANDARD_FRAMEWORKS + ["net462"],
+        directories = ["lib/{tfm}", "lib/{tfm}"],
         resource_directories = ["lib/{tfm}", ""],
         files = framework_files,
         deps = [":analyzers_package"],
@@ -225,17 +232,17 @@ def native_mstest_packages():
         package_id = "Microsoft.Testing.Extensions.Telemetry",
         version_file = ":platform_package_version",
         description = "Provides telemetry for Microsoft Testing Platform.",
-        readme = "src/Platform/Microsoft.Testing.Extensions.Telemetry/PACKAGE.md",
+        readme = "src/MTP/Microsoft.Testing.Extensions.Telemetry/PACKAGE.md",
         libraries = [":telemetry"],
         directories = ["lib/{tfm}"],
         resource_directories = ["lib/{tfm}"],
-        files = package_build_assets("telemetry_package", "src/Platform/Microsoft.Testing.Extensions.Telemetry"),
+        files = package_build_assets("telemetry_package", "src/MTP/Microsoft.Testing.Extensions.Telemetry"),
         deps = [":platform_package"],
         dependency_excludes = {"Microsoft.Testing.Platform": ["Build", "Analyzers"]},
         bound_platform = True,
         nuget_deps = ["@paket.source//microsoft.applicationinsights", "@paket.source//system.diagnostics.diagnosticsource"],
     )
-    msbuild_project = "src/Platform/Microsoft.Testing.Platform.MSBuild"
+    msbuild_project = "src/MTP/Microsoft.Testing.Platform.MSBuild"
     _package(
         name = "platform_msbuild_package",
         package_id = "Microsoft.Testing.Platform.MSBuild",
@@ -258,8 +265,9 @@ def native_mstest_packages():
         description = "Discovers and runs MSTest tests using VSTest or Microsoft Testing Platform. MSTest is Microsoft supported Test Framework.",
         readme = adapter_project + "/PACKAGE.md",
         libraries = [":adapter", ":platform_services"],
-        directories = ["buildTransitive/{tfm}", "buildTransitive/{tfm}"],
-        resource_directories = ["buildTransitive/_localization", "buildTransitive/_localization"],
+        target_frameworks = PORTABLE_FRAMEWORKS,
+        directories = ["lib/{tfm}", "lib/{tfm}"],
+        resource_directories = ["lib/{tfm}", "lib/{tfm}"],
         files = adapter_files,
         deps = [":trx_abstractions_package", ":telemetry_package", ":platform_msbuild_package"] + select({
             "@platforms//os:windows": [":framework_package"],

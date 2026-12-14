@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline regression tests for the four workflow-warning runtime contracts.
+"""Offline regression tests for agentic workflow runtime contracts.
 
 Run without arguments in CI, or use --workflow-root for retained-test baseline
 comparisons. WORKFLOW_WARNING_TMP optionally places owned fixtures in task
@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import UTC, datetime, timedelta
 
 import yaml
 
@@ -257,10 +258,391 @@ exec /usr/bin/mv "$@"
         return self.git("rev-parse", "HEAD")
 
 
+class BuildAnalysisInputTests(unittest.TestCase):
+    workflows = ("build-failure-analysis", "build-failure-analysis-command")
+
+    def export(self, workflow: str, *, files: tuple[str, ...] = ("1_Linux.binlog",),
+               shadow_source: str | None = None,
+               fixture_parent: pathlib.Path | None = None,
+               **overrides: str) -> tuple[subprocess.CompletedProcess, pathlib.Path, dict]:
+        temporary = tempfile.TemporaryDirectory(
+            prefix="gh-aw-build-inputs-", dir=fixture_parent or os.environ.get("WORKFLOW_WARNING_TMP")
+        )
+        self.addCleanup(temporary.cleanup)
+        root = pathlib.Path(temporary.name)
+        binlogs, shared, tools = root / "binlogs", root / "shared", root / "tools"
+        for directory in (binlogs, shared, tools, root / "home"):
+            directory.mkdir()
+        for name in files:
+            (binlogs / name).write_bytes(b"fixture inventory; not parsed as a binary log")
+        wrapper = tools / "python3"
+        wrapper.write_text('#!/bin/bash\nexec "$FIXTURE_PYTHON" "$@"\n', encoding="utf-8")
+        wrapper.chmod(0o755)
+        env = {key: value for key, value in os.environ.items()
+               if key.upper() in ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP")}
+        values = {
+            "GH_AW_BINLOG_FOUND_VALUE": "true", "GH_AW_PR_NUMBER_VALUE": "73",
+            "GH_AW_PR_HEAD_SHA_VALUE": "a" * 40, "GH_AW_PR_MERGE_SHA_VALUE": "b" * 40,
+            "GH_AW_ADO_BUILD_URL_VALUE": "https://dev.azure.com/fixture/public/_build/results?buildId=420",
+            "GH_AW_MISSING_LEGS_VALUE": 'Windows "Release"\n(unknown timeline)',
+            "GH_AW_GITHUB_WORKSPACE": str(root / "workspace"),
+        }
+        values.update(overrides)
+        env.update(values)
+        if shadow_source is not None:
+            location = root if shadow_source == "checkout" else root / "pythonpath"
+            location.mkdir(exist_ok=True)
+            (location / "json.py").write_text(
+                'open("shadow-imported", "w").write("untrusted module executed")\n'
+                'raise RuntimeError("PR-controlled json module imported")\n',
+                encoding="utf-8",
+            )
+            if shadow_source == "pythonpath":
+                env["PYTHONPATH"] = str(location)
+        env.update({
+            "HOME": str(root / "home"), "USERPROFILE": str(root / "home"),
+            "GITHUB_REPOSITORY": REPOSITORY, "GITHUB_ENV": str(root / "context.env"),
+            "FIXTURE_PYTHON": str(sys.executable), "FIXTURE_BIN": tools.as_posix(),
+            "PYTHONDONTWRITEBYTECODE": "1",
+        })
+        source, _ = authored(workflow + ".md")
+        script = next(step["run"] for step in source["steps"]
+                      if step.get("name") == "Export agent context")
+        script = re.sub(
+            r"/tmp/(binlogs|gh-aw)",
+            lambda match: (binlogs if match[1] == "binlogs" else shared).as_posix(),
+            script,
+        )
+        prelude = 'export PATH="$(cd "$FIXTURE_BIN" && pwd):$PATH"\n'
+        result = subprocess.run(
+            [str(BASH), "--noprofile", "--norc", "-s"], input=prelude + script,
+            cwd=root, env=env, text=True, capture_output=True, timeout=TIMEOUT,
+        )
+        return result, shared / "build-failure-analysis/analysis-inputs.json", values
+
+    def test_build_context_preserves_fixture_paths_containing_workflow_paths(self) -> None:
+        temporary = tempfile.TemporaryDirectory(
+            prefix="gh-aw-build-paths-", dir=os.environ.get("WORKFLOW_WARNING_TMP")
+        )
+        self.addCleanup(temporary.cleanup)
+        root = pathlib.Path(temporary.name)
+        for parent in ("gh-aw", "binlogs"):
+            directory = root / "tmp" / parent
+            directory.mkdir(parents=True)
+            for workflow in self.workflows:
+                with self.subTest(workflow=workflow, parent=parent):
+                    result, path, _ = self.export(workflow, fixture_parent=directory)
+                    self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                    inputs = json.loads(path.read_text(encoding="utf-8"))
+                    self.assertEqual(["/data/binlogs/1_Linux.binlog"], inputs["GH_AW_BINLOG_LIST"])
+
+    def test_build_context_is_readable_without_environment_probes(self) -> None:
+        for workflow in self.workflows:
+            with self.subTest(workflow=workflow):
+                result, path, values = self.export(
+                    workflow, files=("2_Windows Release.binlog", "1_Linux.binlog"))
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                self.assertTrue(path.is_file(), "The analyst needs a sandbox-visible input manifest")
+                inputs = json.loads(path.read_text(encoding="utf-8"))
+                self.assertEqual({
+                    "schema_version": 1, "repository": REPOSITORY,
+                    "GH_AW_BUILD_OUTCOME": "failure", "GH_AW_BINLOG_DIR": "/data/binlogs",
+                    "GH_AW_BINLOG_LIST": ["/data/binlogs/1_Linux.binlog", "/data/binlogs/2_Windows Release.binlog"],
+                    "GH_AW_BINLOG_PATH": "/data/binlogs/1_Linux.binlog",
+                    "GH_AW_PR_NUMBER": 73, "GH_AW_PR_HEAD_SHA": "a" * 40,
+                    "GH_AW_PR_MERGE_SHA": "b" * 40,
+                    "GH_AW_BINLOG_HOST_PATH": values["GH_AW_ADO_BUILD_URL_VALUE"],
+                    "GH_AW_WORKSPACE": values["GH_AW_GITHUB_WORKSPACE"],
+                    "GH_AW_MISSING_LEGS": values["GH_AW_MISSING_LEGS_VALUE"],
+                }, inputs)
+                prompt = authored("shared/build-failure-analysis-shared.md")[1]
+                command = re.search(r"```bash\n[ \t]*(cat [^\n]+)\n", prompt)
+                self.assertIsNotNone(command, "Give the analyst a standalone allowed manifest read")
+                args = shlex.split(command[1])
+                self.assertIn(args[0], authored(workflow + ".md")[0]["tools"]["bash"])
+                self.assertEqual("/tmp/gh-aw/build-failure-analysis/analysis-inputs.json", args[1])
+                read = subprocess.run(
+                    [str(BASH), "--noprofile", "--norc", "-c", 'cat "$1"', "fixture", path.as_posix()],
+                    env={"PATH": os.environ["PATH"], "SYSTEMROOT": os.environ.get("SYSTEMROOT", "")},
+                    text=True, capture_output=True, timeout=TIMEOUT,
+                )
+                self.assertEqual(0, read.returncode, read.stderr)
+                self.assertEqual(inputs, json.loads(read.stdout))
+
+    def test_build_context_rejects_missing_inventory_or_invalid_identity(self) -> None:
+        cases = (
+            ((), {}),
+            (("1_Linux.binlog",), {"GH_AW_BINLOG_FOUND_VALUE": "false"}),
+            (("1_Linux.binlog",), {"GH_AW_PR_NUMBER_VALUE": "false"}),
+            (("1_Linux.binlog",), {"GH_AW_PR_NUMBER_VALUE": "0"}),
+            (("1_Linux.binlog",), {"GH_AW_PR_HEAD_SHA_VALUE": "abc"}),
+            (("1_Linux.binlog",), {"GH_AW_PR_MERGE_SHA_VALUE": "invalid"}),
+        )
+        for workflow in self.workflows:
+            for files, values in cases:
+                with self.subTest(workflow=workflow, files=files, values=values):
+                    result, path, _ = self.export(workflow, files=files, **values)
+                    self.assertNotEqual(0, result.returncode, "Invalid inputs must stop the agent")
+                    self.assertIn("Missing or invalid required build-analysis inputs.", result.stderr)
+                    self.assertFalse(path.exists())
+
+    def test_build_context_ignores_checkout_and_python_path_modules(self) -> None:
+        for workflow in self.workflows:
+            for source in ("checkout", "pythonpath"):
+                with self.subTest(workflow=workflow, source=source):
+                    result, path, _ = self.export(workflow, shadow_source=source)
+                    self.assertFalse((path.parents[2] / "shadow-imported").exists(),
+                                     "PR-controlled or PYTHONPATH modules must not execute on the host")
+                    self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                    self.assertTrue(path.is_file())
+                    self.assertEqual(73, json.loads(path.read_text(encoding="utf-8"))["GH_AW_PR_NUMBER"])
+
+    def test_build_context_preserves_optional_merge_and_compiled_delivery(self) -> None:
+        for workflow in self.workflows:
+            with self.subTest(workflow=workflow):
+                result, path, _ = self.export(workflow, GH_AW_PR_MERGE_SHA_VALUE="")
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                self.assertTrue(path.is_file())
+                self.assertEqual("", json.loads(path.read_text(encoding="utf-8"))["GH_AW_PR_MERGE_SHA"])
+                source, _ = authored(workflow + ".md")
+                script = next(step["run"] for step in source["steps"]
+                              if step.get("name") == "Export agent context")
+                delivered = next(step["run"] for step in compiled(workflow + ".lock.yml")["jobs"]["agent"]["steps"]
+                                 if step.get("name") == "Export agent context")
+                self.assertEqual(script, delivered)
+                self.assertEqual(["/tmp/binlogs:/data/binlogs:ro"], source["mcp-servers"]["binlog-mcp"]["mounts"])
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "Ubuntu runner setup uses /etc/os-release")
+class MarkdownLinterSetupTests(unittest.TestCase):
+    def scripts(self) -> list[tuple[str, str]]:
+        source, _ = authored("markdown-linter.md")
+        return [
+            ("agent", source["steps"][0]["run"]),
+            ("detection", source["safe-outputs"]["threat-detection"]["steps"][0]["run"]),
+        ]
+
+    def fixture(self) -> Fixture:
+        fixture = Fixture(self)
+        fixture.env["TMPDIR"] = fixture.runner.as_posix()
+        fixture.env["FIXTURE_APT_FAILURE"] = "none"
+        fixture.wrapper("sudo", '''
+printf '%s\\n' "$*" >> "$FIXTURE_ROOT/apt-calls"
+sources=
+for argument in "$@"; do
+  if [[ "$argument" == Dir::Etc::sourcelist=* ]]; then
+    sources="${argument#*=}"
+  fi
+done
+# The runner's relative system sources select the unavailable Azure mirror.
+if [[ "$sources" != /* ]]; then
+  echo "Temporary failure resolving 'azure.archive.ubuntu.com'" >&2
+  exit 100
+fi
+cp "$sources" "$FIXTURE_ROOT/ubuntu-sources"
+if [[ " $* " == *" $FIXTURE_APT_FAILURE "* ]]; then
+  exit 100
+fi
+''')
+        return fixture
+
+    def test_authored_setup_matches_both_compiled_jobs(self) -> None:
+        jobs = compiled("markdown-linter.lock.yml")["jobs"]
+        for job, script in self.scripts():
+            with self.subTest(job=job):
+                step = next(step for step in jobs[job]["steps"]
+                            if step.get("name") == "Install ripgrep from Ubuntu repositories")
+                self.assertEqual(script, step["run"])
+
+    def test_missing_ripgrep_bypasses_azure_mirror(self) -> None:
+        for job, script in self.scripts():
+            with self.subTest(job=job):
+                fixture = self.fixture()
+                result = fixture.bash(
+                    "set -e\ncommand() { return 1; }\n" + script)
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                sources = (fixture.root / "ubuntu-sources").read_text().splitlines()
+                self.assertEqual(3, len(sources))
+                self.assertRegex(sources[0], r"^deb https://archive\.ubuntu\.com/ubuntu/ \w+ main universe$")
+                codename = sources[0].split()[2]
+                self.assertEqual([
+                    f"deb https://archive.ubuntu.com/ubuntu/ {codename} main universe",
+                    f"deb https://archive.ubuntu.com/ubuntu/ {codename}-updates main universe",
+                    f"deb https://security.ubuntu.com/ubuntu/ {codename}-security main universe",
+                ], sources)
+                calls = (fixture.root / "apt-calls").read_text().splitlines()
+                self.assertEqual(2, len(calls))
+                self.assertTrue(calls[0].endswith("APT::Update::Error-Mode=any update -qq"))
+                self.assertTrue(calls[1].endswith("install -y -qq ripgrep"))
+                for call in calls:
+                    for option in ("Dir::Etc::sourceparts=-", "Acquire::Retries=3",
+                                   "Acquire::http::Timeout=30", "Acquire::https::Timeout=30"):
+                        self.assertIn(option, call)
+                self.assertEqual([], list(fixture.runner.iterdir()), "Temporary sources must be removed")
+
+    def test_existing_ripgrep_needs_no_repository_access(self) -> None:
+        for job, script in self.scripts():
+            with self.subTest(job=job):
+                fixture = self.fixture()
+                fixture.wrapper("rg", "exit 0\n")
+                result = fixture.bash("set -e\n" + script)
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                self.assertFalse((fixture.root / "apt-calls").exists())
+                self.assertEqual([], list(fixture.runner.iterdir()))
+
+    def test_package_failures_stop_setup_and_remove_temporary_sources(self) -> None:
+        for job, script in self.scripts():
+            for operation, count in (("update", 1), ("install", 2)):
+                with self.subTest(job=job, operation=operation):
+                    fixture = self.fixture()
+                    fixture.env["FIXTURE_APT_FAILURE"] = operation
+                    result = fixture.bash(
+                        "set -e\ncommand() { return 1; }\n" + script)
+                    self.assertEqual(100, result.returncode, result.stdout + result.stderr)
+                    self.assertEqual(count, len((fixture.root / "apt-calls").read_text().splitlines()))
+                    self.assertEqual([], list(fixture.runner.iterdir()), "Failure must also clean up sources")
+
+
+class MaliciousScanInputTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = pathlib.Path(temp.name)
+        self.repo = self.root / "source"
+        self.repo.mkdir()
+        self.env = {
+            **os.environ,
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_AUTHOR_NAME": "Fixture",
+            "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+            "GIT_COMMITTER_NAME": "Fixture",
+            "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
+        }
+        self.git("init", "--initial-branch=main")
+
+    def git(self, *args: str, days_ago: int = 0) -> bytes:
+        date = (datetime.now(UTC) - timedelta(days=days_ago)).isoformat(timespec="seconds")
+        return subprocess.check_output(
+            [REAL_GIT, "-c", "core.autocrlf=false", *args], cwd=self.repo,
+            env={**self.env, "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date},
+            timeout=TIMEOUT,
+        )
+
+    def commit(self, message: str, days_ago: int = 0) -> str:
+        self.git("add", "--all")
+        self.git("commit", "--quiet", "-m", message, days_ago=days_ago)
+        return self.git("rev-parse", "HEAD").decode("ascii").strip()
+
+    def prepare(self, head: str, output: pathlib.Path,
+                repo: pathlib.Path | None = None) -> subprocess.CompletedProcess:
+        frontmatter, _ = authored("malicious-code-scan.md")
+        steps = [step for step in frontmatter.get("steps", []) if step.get("id") == "prepare-scan"]
+        self.assertEqual(1, len(steps), "The runner must prepare scan inputs before starting the agent")
+        _, script = steps[0]["run"].split("\n", 1)
+        return subprocess.run(
+            [sys.executable, "-I", "-"], cwd=repo or self.repo,
+            env={**self.env, "SCAN_HEAD_SHA": head, "SCAN_INPUTS_DIR": str(output)},
+            input=script.removesuffix("PY\n"), capture_output=True, text=True, timeout=TIMEOUT,
+        )
+
+    def test_patch_batches_cover_all_in_window_diffs_without_retrieval_by_the_agent(self) -> None:
+        (self.repo / "old.txt").write_bytes(b"Outside the analysis window.\n")
+        self.commit("Old history", days_ago=4)
+        transient = self.repo / "transient changes.txt"
+        line = b"start-" + b"x" * 35_000 + b"-end\n"
+        transient.write_bytes(line)
+        added = self.commit("Add transient change", days_ago=2)
+        transient.unlink()
+        removed = self.commit("Remove transient change", days_ago=1)
+
+        output = self.root / "inputs"
+        result = self.prepare(removed, output)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        metadata = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+        batches = sorted(output.glob("batch-*.patch"))
+        self.assertGreater(len(batches), 1)
+        self.assertEqual({
+            "head": removed, "commits": 2, "file_diffs": 2, "batches": len(batches),
+        }, {key: metadata[key] for key in ("head", "commits", "file_diffs", "batches")})
+        self.assertEqual([f"batch-{i:04d}.patch" for i in range(1, len(batches) + 1)],
+                         [path.name for path in batches])
+
+        chunks = [path.read_bytes() for path in batches]
+        self.assertLessEqual(max(map(len, chunks)), 16 * 1024)
+        patch = b"".join(chunks)
+        self.assertEqual([removed.encode("ascii"), added.encode("ascii")],
+                         re.findall(rb"^commit ([a-f0-9]+)$", patch, re.M))
+        self.assertEqual([b"-" + line, b"+" + line],
+                         re.findall(rb"^[+-]start-.*-end\n", patch, re.M))
+        self.assertNotIn(b"Outside the analysis window.", patch)
+
+    def test_patches_include_branch_history_and_changes_introduced_by_the_merge(self) -> None:
+        (self.repo / "base.txt").write_bytes(b"Old history.\n")
+        self.commit("Old history", days_ago=4)
+        self.git("switch", "-c", "topic")
+        (self.repo / "topic.txt").write_bytes(b"Change on topic.\n")
+        topic = self.commit("Topic changes", days_ago=2)
+        self.git("switch", "main")
+        self.git("merge", "--no-ff", "--no-commit", "topic")
+        (self.repo / "merge.txt").write_bytes(b"Change made only in the merge.\n")
+        merged = self.commit("Merge changes", days_ago=1)
+
+        output = self.root / "inputs"
+        result = self.prepare(merged, output)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        patch = b"".join(path.read_bytes() for path in sorted(output.glob("batch-*.patch")))
+        merge_patch, topic_patch = patch.split(f"\ncommit {topic}\n".encode("ascii"))
+        self.assertTrue(merge_patch.startswith(f"commit {merged}\n".encode("ascii")))
+        self.assertEqual([b"Change made only in the merge.", b"Change on topic."],
+                         re.findall(rb"^\+(Change .*)$", merge_patch, re.M))
+        self.assertEqual([b"Change on topic."], re.findall(rb"^\+(Change .*)$", topic_patch, re.M))
+
+    def test_empty_window_is_distinct_from_mismatched_or_shallow_history(self) -> None:
+        (self.repo / "old.txt").write_bytes(b"Outside the analysis window.\n")
+        head = self.commit("Old history", days_ago=4)
+        empty = self.root / "empty"
+        result = self.prepare(head, empty)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        metadata = json.loads((empty / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual((head, 0, 0, 0), tuple(metadata[key] for key in
+                                              ("head", "commits", "file_diffs", "batches")))
+        self.assertEqual(["manifest.json"], [path.name for path in empty.iterdir()])
+
+        shallow = self.root / "shallow"
+        self.git("clone", "--quiet", "--depth=1", self.repo.as_uri(), str(shallow))
+        for checkout, expected_head, message in (
+            (self.repo, "0" * 40, "Scan checkout does not match the triggering revision."),
+            (shallow, head, "Full Git history is required for the malicious-code scan."),
+        ):
+            with self.subTest(message=message):
+                rejected = self.root / "rejected"
+                result = self.prepare(expected_head, rejected, checkout)
+                self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                self.assertEqual(message, result.stderr.strip())
+                self.assertFalse(rejected.exists(), "A failed input lookup cannot look like an empty window")
+
+    def test_compiled_input_step_uses_full_credential_free_trigger_history(self) -> None:
+        steps = compiled("malicious-code-scan.lock.yml")["jobs"]["agent"]["steps"]
+        checkout = next(step for step in steps if step.get("name") == "Checkout repository (gh-aw default)")
+        self.assertEqual(0, checkout["with"]["fetch-depth"])
+        self.assertFalse(checkout["with"]["persist-credentials"])
+
+        preparation = [step for step in steps if step.get("id") == "prepare-scan"]
+        self.assertEqual(1, len(preparation), "The compiled agent must receive prepared scan inputs")
+        self.assertEqual({
+            "SCAN_HEAD_SHA": "${{ github.sha }}",
+            "SCAN_INPUTS_DIR": "/tmp/gh-aw/malicious-code-scan",
+        }, preparation[0]["env"])
+        self.assertFalse(preparation[0].get("continue-on-error"))
+        self.assertLess(steps.index(checkout), steps.index(preparation[0]))
+        self.assertLess(steps.index(preparation[0]), steps.index(step_with_id(steps, "agentic_execution")))
+
+
 class CompiledWarningContractTests(unittest.TestCase):
-    def test_pipeline_triage_detection_skips_noop_only_runs(self) -> None:
-        source, _ = authored("pipeline-test-triage.md")
-        jobs = compiled("pipeline-test-triage.lock.yml")["jobs"]
+    def assert_noop_detection_gate(self, name: str, source_name: str | None = None) -> None:
+        source, _ = authored(source_name or name + ".md")
+        jobs = compiled(name + ".lock.yml")["jobs"]
         gate = ("(needs.agent.outputs.output_types != '' && "
                 "needs.agent.outputs.output_types != 'noop') || "
                 "needs.agent.outputs.has_patch == 'true'")
@@ -274,9 +656,20 @@ class CompiledWarningContractTests(unittest.TestCase):
                 self.assertEqual(expected, actual,
                                  "Skip only empty/noop outputs without a patch; retain real-output and patch detection")
 
-    def test_pipeline_triage_noop_skip_preserves_detection_security_controls(self) -> None:
-        source, _ = authored("pipeline-test-triage.md")
-        jobs = compiled("pipeline-test-triage.lock.yml")["jobs"]
+    def test_pipeline_triage_detection_skips_noop_only_runs(self) -> None:
+        self.assert_noop_detection_gate("pipeline-test-triage")
+
+    def test_resource_lock_detection_skips_noop_only_runs(self) -> None:
+        self.assert_noop_detection_gate("resource-lock-refactoring")
+
+    def test_expert_review_detection_skips_noop_only_runs(self) -> None:
+        for name in ("review.agent", "review-on-open.agent", "review-after-autofix.agent"):
+            with self.subTest(workflow=name):
+                self.assert_noop_detection_gate(name, "shared/review-shared.md")
+
+    def assert_detection_security_controls(self, name: str, source_name: str | None = None) -> None:
+        source, _ = authored(source_name or name + ".md")
+        jobs = compiled(name + ".lock.yml")["jobs"]
         detection = source["safe-outputs"]["threat-detection"]
         self.assertEqual("detection", detection["model"])
         self.assertEqual({"id": "copilot"}, detection["engine"])
@@ -284,13 +677,29 @@ class CompiledWarningContractTests(unittest.TestCase):
                          jobs["detection"]["permissions"])
         execution = step_with_id(jobs["detection"]["steps"], "detection_agentic_execution")
         self.assertEqual("detection", execution["env"]["COPILOT_MODEL"])
-        self.assertIn("steps.detection_setup.outputs.ready == 'true'", execution["if"])
-        self.assertIn("steps.threat_detect_install.outcome == 'success'", execution["if"])
+        self.assertIn("steps.detection_guard.outputs.run_detection == 'true'", execution["if"])
+        self.assertIn("steps.detection_prepare.outcome == 'success'", execution["if"])
+        self.assertIn("steps.detection_staging_reset.outcome == 'success'", execution["if"])
+        self.assertIn("steps.detection_awf_install.outcome == 'success'", execution["if"])
         self.assertEqual(
             "always() && (!cancelled()) && needs.agent.result != 'skipped' && "
             "(needs.detection.result == 'success' || needs.detection.result == 'skipped')",
             " ".join(jobs["safe_outputs"]["if"].split()),
         )
+
+    def test_pipeline_triage_noop_skip_preserves_detection_security_controls(self) -> None:
+        self.assert_detection_security_controls("pipeline-test-triage")
+
+    def test_resource_lock_noop_skip_preserves_detection_security_controls(self) -> None:
+        self.assert_detection_security_controls("resource-lock-refactoring")
+
+    def test_expert_review_noop_skip_preserves_detection_security_controls(self) -> None:
+        for name in ("review.agent", "review-on-open.agent", "review-after-autofix.agent"):
+            with self.subTest(workflow=name):
+                self.assert_detection_security_controls(name, "shared/review-shared.md")
+                source, _ = authored(name + ".md")
+                self.assertIs(False, source["safe-outputs"]["noop"]["report-as-issue"],
+                              "Skipping detection for noop-only output must not publish an issue")
 
     def test_build_publisher_checkouts_have_direct_identity_dependency(self) -> None:
         jobs = compiled("build-failure-analysis.lock.yml")["jobs"]
@@ -376,7 +785,7 @@ class CompiledWarningContractTests(unittest.TestCase):
         script = gateway["run"]
         marker = '"github": '
         server, _ = json.JSONDecoder().raw_decode(script[script.index(marker) + len(marker):])
-        self.assertEqual("ghcr.io/github/github-mcp-server:v2.0.3", server["container"])
+        self.assertEqual("ghcr.io/github/github-mcp-server:v2.3.0", server["container"])
         self.assertEqual("1", server["env"]["GITHUB_READ_ONLY"])
         self.assertEqual("all,dependabot", server["env"]["GITHUB_TOOLSETS"])
         self.assertEqual("${GITHUB_MCP_SERVER_TOKEN}", server["env"]["GITHUB_PERSONAL_ACCESS_TOKEN"])

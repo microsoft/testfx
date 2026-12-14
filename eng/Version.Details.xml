@@ -1,33 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Dependencies>
   <ToolsetDependencies>
-    <Dependency Name="Microsoft.DotNet.Arcade.Sdk" Version="12.0.0-beta.26553.8">
+    <Dependency Name="Microsoft.DotNet.Arcade.Sdk" Version="12.0.0-beta.26610.2">
       <Uri>https://github.com/dotnet/arcade</Uri>
-      <Sha>85bfd17305322c5e82908b990c75495ef07ccf88</Sha>
+      <Sha>3fb7dd19405900464a6a5a622b02229bb45a78e1</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.Build.Tasks.Templating" Version="12.0.0-beta.26553.8">
+    <Dependency Name="Microsoft.DotNet.Build.Tasks.Templating" Version="12.0.0-beta.26610.2">
       <Uri>https://github.com/dotnet/arcade</Uri>
-      <Sha>85bfd17305322c5e82908b990c75495ef07ccf88</Sha>
+      <Sha>3fb7dd19405900464a6a5a622b02229bb45a78e1</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.XliffTasks" Version="12.0.0-beta.26553.8">
+    <Dependency Name="Microsoft.DotNet.XliffTasks" Version="12.0.0-beta.26610.2">
       <Uri>https://github.com/dotnet/arcade</Uri>
-      <Sha>85bfd17305322c5e82908b990c75495ef07ccf88</Sha>
+      <Sha>3fb7dd19405900464a6a5a622b02229bb45a78e1</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.Testing.Extensions.CodeCoverage" Version="18.13.0-preview.26554.4">
+    <Dependency Name="Microsoft.Testing.Extensions.CodeCoverage" Version="18.14.0-preview.26610.2">
       <Uri>https://dev.azure.com/devdiv/DevDiv/_git/vs-code-coverage</Uri>
-      <Sha>33f227e79edd6d8146e79ab5a5611ae2662465ce</Sha>
+      <Sha>cda48d2bf1b4cc234cf182daef98474b632705d3</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.Testing.Extensions.AffectedTests" Version="18.13.0-preview.26554.4">
+    <Dependency Name="Microsoft.Testing.Extensions.AffectedTests" Version="18.14.0-preview.26610.2">
       <Uri>https://dev.azure.com/devdiv/DevDiv/_git/vs-code-coverage</Uri>
-      <Sha>33f227e79edd6d8146e79ab5a5611ae2662465ce</Sha>
+      <Sha>cda48d2bf1b4cc234cf182daef98474b632705d3</Sha>
     </Dependency>
-    <Dependency Name="MSTest" Version="5.0.0-preview.26555.7">
+    <Dependency Name="MSTest" Version="5.0.0-preview.26610.7">
       <Uri>https://github.com/microsoft/testfx</Uri>
-      <Sha>88a31ec394abe9f5c5dcf596f0a150ff998d3a0e</Sha>
+      <Sha>11ff5c58904d7c706a0ba193f89befe452e5e69a</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.Testing.Platform" Version="3.0.0-preview.26555.7">
+    <Dependency Name="Microsoft.Testing.Platform" Version="3.0.0-preview.26610.7">
       <Uri>https://github.com/microsoft/testfx</Uri>
-      <Sha>88a31ec394abe9f5c5dcf596f0a150ff998d3a0e</Sha>
+      <Sha>11ff5c58904d7c706a0ba193f89befe452e5e69a</Sha>
     </Dependency>
   </ToolsetDependencies>
 </Dependencies>

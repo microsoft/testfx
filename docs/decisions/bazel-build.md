@@ -38,7 +38,7 @@ This lane starts at `6bc33c48b9dae0e89486862f46af3c876fd7cf5d` and owns
 `//:packages` aggregate and validator remain unchanged. The coordinator owns
 the combined guide, CI, dependency integration, and eventual rollout.
 
-**Contract and sources.** `src/Package/MSTest.Sdk/MSTest.Sdk.csproj` explicitly
+**Contract and sources.** `src/MSTest/MSTest.Sdk/MSTest.Sdk.csproj` explicitly
 packs ten SDK props/targets, generates `Sdk.props` and `Runner.targets` from
 their real templates, and suppresses both build output and package dependencies.
 Its packaged-app project reference orders the shipping build; it does not embed
@@ -47,7 +47,7 @@ the actual conditional targets for classic execution, NativeAOT, VSTest, central
 package management, test libraries, optional features, and Windows application
 models without claiming that all those consumers have been validated.
 
-`src/Package/MSTest/MSTest.csproj` packs empty `_._` files and dependencies, not
+`src/MSTest/MSTest/MSTest.csproj` packs empty `_._` files and dependencies, not
 an assembly. For each portable framework its dependencies are the framework,
 adapter, TRX reporter, Microsoft.NET.Test.Sdk, and CodeCoverage. The test SDK's
 build assets must flow transitively (`PrivateAssets="none"`); other dependencies
@@ -1575,6 +1575,9 @@ existing consumer targets:
   `buildTransitive/_localization/<culture>`. The existing common hooks select
   binaries, copy requested cultures, generate parallelization attributes, and
   register MSTest's builder hook. PlatformServices is not a package.
+  *Update (2026-11-18):* the ordinary adapter now ships both binaries under
+  `lib/<tfm>` with their satellites under `lib/<tfm>/<culture>`; see
+  [MSTest adapter library assets](mstest-adapter-lib-assets.md#shipping-implementation-ordinary-adapter-lib-assets).
 - The portable adapter closure needs the existing TRX abstractions package,
   native Telemetry, and native Platform.MSBuild. Extensions.MSBuild is private
   payload of Platform.MSBuild, not a separately published package. The adapter's
@@ -1730,7 +1733,7 @@ no shipping leg, servicing branch, or package publication is enabled here.
 | Target | Package / result | Native payload contract |
 | --- | --- | --- |
 | `//:framework_package` | `MSTest.TestFramework`, MSTest version family | Core DLL/docs/PDBs/satellites in `lib/<tfm>`; Extensions DLL/docs/PDBs and existing hooks in `buildTransitive/<tfm>`. |
-| `//:adapter_package` | `MSTest.TestAdapter`, MSTest version family | Adapter and PlatformServices in `buildTransitive/<tfm>`, shared localized satellites, and unchanged registration/resource/parallelization hooks. |
+| `//:adapter_package` | `MSTest.TestAdapter`, MSTest version family | Adapter and PlatformServices with their localized satellites in `lib/<tfm>` (no assemblies under `buildTransitive`), and unchanged registration/resource/parallelization hooks. |
 | `//:telemetry_package` | `Microsoft.Testing.Extensions.Telemetry`, MTP version family | Four portable assemblies/resources, existing build hooks, native platform bound and locked external dependencies. |
 | `//:platform_msbuild_package` | `Microsoft.Testing.Platform.MSBuild`, MTP version family | Portable Extensions.MSBuild in `lib/<tfm>`; genuine netstandard task/platform binaries and selected runtime companions in `_MSBuildTasks/netstandard2.0`; unchanged root-relative build assets. |
 | `//:mstest_packages` | Four packages above | Does not change the existing MTP-only `//:packages` aggregate. |
@@ -2197,6 +2200,137 @@ and 10.0.12. The engineering packs are absent on nuget.org and the configured
 dotnet11/dotnet-public feeds, but exact package manifests are available on
 the public dotnet12 feed. Azure Artifacts rejected HEAD with HTTP 405;
 the publication check therefore used GET, not a false missing-package claim.
+
+### SDK pin refresh (2026-11-09)
+
+The repository SDK refresh also updates the opt-in engineering registration to
+`12.0.100-alpha.1.26556.115` and runtime `12.0.0-alpha.1.26556.115`. Leaving the
+old engineering pin would reject both the module extension's `global.json`
+guard and the Windows dogfood preflight before compilation. All six archive
+SHA-512 values were checked against the version-specific
+`https://ci.dot.net/public-checksums/Sdk/12.0.100-alpha.1.26556.115/` manifests.
+
+The SDK's `.version` identifies commit `6e6f978fd9ca19b62796a13ff5230b21af0c42fa`;
+the executed compiler is
+`5.14.0-1.26556.115 (6e6f978fd9ca19b62796a13ff5230b21af0c42fa)`.
+Its runtimeconfig requests the matching .NET 12 runtime, and the bundled
+maximum/default target now names `net12.0`, rather than the transitional
+`net11.0` metadata of the earlier SDK. C# 15.0 and F# 11.2 remain the verified
+language versions. The default published SDK 11, SDK 10 bootstrap, and
+independently pinned .NET 8/9/10/11 target-pack graph are unchanged.
+
+All 12 existing verifier fixtures pass with the new SDK. Keeping the same valid
+four-framework fixture and real compiler while using the old verifier
+(blob `4f2c7796c14cc8ca7282b6eaa46e7f8248ed10af`, with only its isolated
+repository-root binding adapted) produces the intended
+`Unexpected compiler identity: 5.14.0-1.26556.115` rejection after compiler exit 0.
+The corrected verifier accepts that identical input. This is executed metadata
+validation sensitivity, not a compiler/setup failure counted as red-phase proof.
+
+The opt-in Windows `//:platform` build succeeds with 79 native actions in
+task-owned output/cache roots. Batch-mode startup exceeded Windows' command-line
+length limit before analysis; normal server mode succeeded without removing
+environment settings or weakening validation.
+
+Native `//:protocol_contract_tests` and `//:simple1_test` also pass: 27 exact
+protocol cases and one `TestMethod1` consumer case, with fresh TRX execution
+verification. The native action-graph audit executes the selected compiler and
+verifies all 16 declared source actions use the new engineering SDK, the two
+bootstrap actions retain SDK 10.0.401, and the actual `net10.0` reference pack
+remains 10.0.14. Other host archives have verified published checksums, but their
+native execution was not repeated by this refresh.
+
+### SDK pin refresh (2026-11-13)
+
+Both `global.json` pins and the opt-in engineering registration advance to
+`12.0.100-alpha.1.26562.108` and runtime `12.0.0-alpha.1.26562.108`, the build
+selected for every host by the public .NET 12 daily `productCommit-<rid>.txt`
+links. All six archive SHA-512 values were checked against the version-specific
+`https://ci.dot.net/public-checksums/Sdk/12.0.100-alpha.1.26562.108/` manifests.
+
+The SDK's `.version` identifies commit `8b22ce04ad5fa175ef5cd8f96c38fcba40e173dc`;
+the executed compiler is
+`5.14.0-1.26562.108 (8b22ce04ad5fa175ef5cd8f96c38fcba40e173dc)`.
+Its runtimeconfig requests the matching runtime. The bundled maximum/default
+target remains `net12.0`, and C# 15.0 and F# 11.2 remain the verified language
+versions. The default published SDK 11, SDK 10 bootstrap, and independently
+pinned .NET 8/9/10/11 target-pack graph are unchanged.
+
+All 12 verifier fixtures pass. With the same valid four-framework fixture and
+real compiler, the previous verifier (blob
+`1d6497f20cd2d11ac088a4b516c1bd54a1ec6548`, run from an isolated copy) rejects
+the new SDK with `Unexpected compiler identity: 5.14.0-1.26562.108` after
+compiler exit 0, while the updated verifier accepts the identical input.
+
+The opt-in Windows `//:platform` build succeeds with 79 native actions in
+task-owned output/cache roots. Native `//:protocol_contract_tests` (28 cases)
+and `//:simple1_test` (one case) pass on the .NET 12 host with fresh TRX
+results. The `//:simple1_test` closure now includes the source-built MSTest
+graph, so the action-graph audit covers 215 declared source actions instead of
+16; all use the new engineering SDK, the two bootstrap actions retain SDK
+10.0.401, and the actual `net10.0` reference pack remains 10.0.14. That audit
+must pass `-TargetFrameworks net10.0` because these targets compile only that
+framework. The repository build also succeeds with the new SDK. Other host
+archives were checked only against published checksums, and CI was not run.
+
+### SDK pin refresh (2026-11-21)
+
+Both `global.json` pins and the opt-in engineering registration advance to
+`12.0.100-alpha.1.26570.125` and runtime `12.0.0-alpha.1.26570.125`, the build
+selected for every host by the public .NET 12 daily `productCommit-<rid>.txt`
+links. All six archive SHA-512 values were read from the version-specific
+`https://ci.dot.net/public-checksums/Sdk/12.0.100-alpha.1.26570.125/` manifests;
+the downloaded Windows x64 archive matches its published value. The `global.json`
+runtimes (10.0.15 and 11.0.0) are already the latest releases and are unchanged.
+
+The SDK's `.version` identifies commit `3654b1a3c5e56a83b7160a2d9282cd093322b8c8`;
+the executed compiler is
+`5.14.0-1.26570.125 (3654b1a3c5e56a83b7160a2d9282cd093322b8c8)`.
+Its runtimeconfig requests the matching runtime. The bundled maximum/default
+target remains `net12.0`, and C# 15.0 and F# 11.2 remain the verified language
+versions. The default published SDK 11, SDK 10 bootstrap, and independently
+pinned .NET 8/9/10/11 target-pack graph are unchanged.
+
+All 12 verifier fixtures pass. With the same valid four-framework fixture and
+real compiler, the previous verifier (blob
+`61e1ac5cda55434ee95ffac065e8c065d722b143`, run from an isolated copy) rejects
+the new SDK with `Unexpected compiler identity: 5.14.0-1.26570.125` after
+compiler exit 0, while the updated verifier accepts the identical input.
+
+The opt-in Windows `//:platform` build succeeds with 79 native actions in
+task-owned output/cache roots. Native `//:protocol_contract_tests` (28 cases)
+and `//:simple1_test` (one case) pass on the .NET 12 host with fresh TRX
+results. The action-graph audit of the same three targets, with
+`-TargetFrameworks net10.0`, covers 200 declared source actions; all use the new
+engineering SDK, the two bootstrap actions retain SDK 10.0.401, and the actual
+`net10.0` reference pack remains 10.0.14. The repository build also succeeds
+with the new SDK (0 warnings, 0 errors). Other host archives were checked only
+against published checksums, and CI was not run.
+
+### SDK pin refresh (2026-12-09)
+
+The Arcade update in [#12793](https://github.com/microsoft/testfx/pull/12793)
+moves both `global.json` SDK pins to `12.0.100-alpha.1.26571.102`. Keep the
+opt-in Bazel toolchain aligned rather than weakening the pin check or changing
+the default SDK 11, bootstrap SDK, or target-pack policy.
+
+Microsoft's [version-specific SHA-512 manifests](https://ci.dot.net/public-checksums/Sdk/12.0.100-alpha.1.26571.102/)
+provide the six archive hashes. All six platform manifests identify SDK commit
+`8ec277fa3b0baf902dae79a70a3ff6493dcce2e0` and runtime `12.0.0-alpha.1.26571.102`.
+The checksum-verified Windows x64 archive confirms that commit in `.version`,
+reports C# compiler `5.14.0-1.26571.102` with default C# 15.0 and F# 11.2, and
+retains `net12.0` as its maximum target. The C# compiler's runtime configuration
+requests the matching runtime.
+
+Before the refresh, the native Bazel action query and MSBuild dogfood preparation
+both reject the SDK pin mismatch. After the refresh, dogfood preparation records
+the new SDK/runtime pair, and all 12 verifier fixtures pass against real Windows
+SDKs. The prior verifier rejects the same positive fixture after executing the
+new compiler, with `Unexpected compiler identity`. A direct Bazel query
+successfully fetches and verifies the Windows x64 engineering SDK repository.
+The native `//:platform` build gets past the pin guard but is blocked by a
+NuGet.org TLS handshake failure while restoring the unchanged bootstrap
+reference pack.
 
 ### Narrow, reversible registration decision
 
@@ -3768,3 +3902,766 @@ The checked bootstrap SHA-256 is
 `5CDA88211A9E8FC506E86C1D85347D20C5E391745BC36D158B9DA7D198A16705`;
 the comparison response SHA-256 is
 `A95ED4BA29C31F70FCC0F9D6BECE474262F73CDF81915FD485A7DA6667C13ABA`.
+
+## 2026-11-06: persist caches in the active GitHub workflow
+
+### Problem and approved contract
+
+The user approved persistent download and build-action caching in the existing
+experimental GitHub workflow, with successful `main` runs seeding the cache and
+PRs retaining forced test execution. This does not enable test-result reuse,
+change the required MSBuild pipeline, introduce a remote cache service, or
+authorize publication of this change.
+
+Hosted run `42217949361` spent 310.421 seconds on the Windows source matrix and
+219.899 seconds on its test command. The ten test-target runtimes sum to only
+72.7 seconds. An immediate source-matrix repeat took 2.623 seconds, but that
+in-process reuse is not a prediction of cross-agent savings. The workflow
+uploaded evidence without restoring reusable Bazel state. The preceding run
+`42216582861` executed the same build-action counts substantially faster; neither
+run retained profiles that could separate compilation, analysis, I/O and network.
+
+The producer is the successful `main` GitHub job on Windows x64 or Linux x64.
+The consumer is a fresh same-platform job using the pinned Bazel/rules/.NET
+toolchain in this branch. Persist only Bazel's downloaded archives and disk
+action store. Keep extracted repositories, execution/output/server trees,
+consumer NuGet restore caches and published result artifacts outside that store.
+No shipping package, product protocol, release branch or servicing behavior is
+changed; this remains a non-required development-build optimization.
+
+GitHub owns immutable archive snapshots and their branch/repository scope.
+Only successful non-PR runs on `refs/heads/main` may save through this workflow;
+PRs restore compatible snapshots without a save step. Per-run keys accumulate
+new entries, while compatibility prefixes allow reuse across source revisions.
+OS/architecture and Bazel/toolchain configuration partition action snapshots.
+Bazel's content/action keys, not the snapshot key alone, validate individual
+outputs. A missing or evicted snapshot falls back to the same full commands,
+and failures/cancellation must never publish a successful seed.
+
+### Research and alternatives
+
+- [GitHub cache contract](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching):
+  caches are immutable, default-branch caches are available to PRs, and PR
+  merge-ref caches cannot populate the base branch. Cache paths/compression
+  contribute to archive compatibility. Never store credentials.
+- [Pinned cache action](https://github.com/actions/cache/tree/55cc8345863c7cc4c66a329aec7e433d2d1c52a9):
+  separate restore/save actions expose the requested and matched keys. Reuse
+  the repository's existing v6.1.0 SHA rather than introducing a different pin.
+- [Bazel cache contract](https://bazel.build/remote/caching):
+  repository downloads and action outputs are different stores. Reusing the
+  disk action cache does not require persisting the output base.
+- No-change leaves every hosted runner cold. Caching the entire output base
+  would retain machine-specific paths and mutable server state. A remote
+  action/CAS service may reduce whole-archive transfer, but adds operations and
+  authorization; defer it until measured transfer overhead warrants it.
+
+### Planned validation and isolation
+
+Focused launcher/configuration tests will assert opt-in cache paths, distinct
+profile/BEP files, compatible snapshots, main-only saves and unconditional
+validation. Retain the same tests while disabling cache configuration in an
+isolated counterfactual, then restore it and demonstrate the intended assertion.
+Real Bazel checks will use task-owned fresh output roots and dedicated cache
+directories to cover a miss, a fresh-output hit, forced test execution, changed
+inputs and a nonzero test result. Existing test scheduling stays unchanged.
+
+Each invocation owns its temporary rc file and evidence names. Test processes
+receive environment overrides only in their child process; no user/global cache
+is cleared or redirected. The actual workflow will retain per-command profiles
+and BEP records; separately named restore/save steps expose transfer durations
+and compressed byte counts in GitHub's logs. Actual hosted transfer costs and
+Linux execution of the changed workflow remain unverified until authorized
+publication and CI execution.
+
+The first real Bazel 9.1.1 bootstrap rejected the cache path: setting
+`--repository_cache` also defaults the extracted repository-content cache to
+its `contents` subdirectory, which is forbidden inside the source checkout.
+The launcher now explicitly places `--repo_contents_cache` under the fresh
+output root instead. This preserves the intended archive-only persistence and
+avoids transferring machine-specific extracted repositories. The focused
+path contract also asserts this separation. The failed bootstrap is retained
+as setup evidence, not a behavioral red-phase or successful cache sample.
+
+### Executed cache and regression evidence
+
+The tested base is `df9b675dd7b49b6bbd18775d013e05bc5af8a89a` plus this local
+implementation. Its executable source bindings are:
+
+| File | SHA-256 |
+| --- | --- |
+| `eng/bazel.ps1` | `C598E8B0D9BB29F269E0B3E69EBE78B88926373E00DA9C2C922E6A542A82B304` |
+| `.github/scripts/test_bazel_cache.py` | `F48BA568207D2B14551385C92BCDF14AB1018DAF5508A9FC6868C0099E0EFEBA` |
+| `.github/workflows/bazel.yml` | `E29523ABDAEF0752E483B3402C1DFF19304831A547254657204FA40A336138E6` |
+
+`python .github\scripts\test_bazel_cache.py` exited 0 with eight executed tests.
+The same unchanged suite in an isolated copy, with only the `--disk_cache`
+setting removed, exited 1: seven passed and
+`test_only_downloads_and_actions_are_persistent_in_paths_with_spaces` failed
+on the missing setting. Restoring the correct wrapper returned eight passes,
+exit 0. The mutated wrapper SHA-256 was
+`68E802BA0D0756100A00569BFC9453E9EB06F33FA168C7C3487F5AF0D446A6B9`.
+This is executed feature-removal sensitivity, not a pristine-base comparison.
+
+The other contracts directly cover successful-main-only saves, compatible
+cross-revision snapshot prefixes, unconditional validation/forced test execution,
+server termination before save, and unique profile/BEP paths. An existing
+PowerShell 7.4.6 Ubuntu container, with network disabled and source read-only,
+also passed `LinuxCacheAndProfilePathsWithSpaces`. This tests Linux path/config
+generation, not full Linux Bazel execution.
+
+Real producer/consumer validation used the pinned Bazel 9.1.1 and SDK
+11.0.100-rc.3.26522.148, four build workers and unchanged test scheduling.
+The cold run used a new dedicated compiled/download store. After its server
+stopped, only `downloads` and `actions` were archived and restored elsewhere:
+5,788 files, no reparse points, 1,396,807,811 uncompressed bytes. The local gzip
+archive was 1,163,643,734 bytes; compression took 70.58 seconds and extraction
+13.38 seconds. Those local gzip timings are **not** GitHub's zstd/network costs.
+
+The second run used a separate checkout outside the repository and a new short
+Bazel output root. Selected source bytes and launcher hashes matched; extracted
+SDK/repository trees and prior server/output state were not copied.
+Let `$e` be the run-owned evidence root ending in `bazel-cache-4461d332`.
+The effective commands were:
+
+| Working directory and command | Result |
+| --- | --- |
+| Original worktree: `.\eng\bazel\validate.ps1 -Jobs 4 -EvidenceRoot (Join-Path $e 'cold-native')` | Exit 0; all ten targets passed, with 3,784 passing cases in eight TRXs plus two explorer smoke targets. Discovery/report checks and expected exits 2/9/3 passed. |
+| Original worktree: `.\eng\bazel\validate-packages.ps1 -Jobs 4 -EvidenceRoot (Join-Path $e 'cold-packages')` | Exit 0; all 22 steps, three packages and net8/net9/net10/net11 copied runtime layouts passed. |
+| Separate checkout: `.\eng\bazel\validate.ps1 -Jobs 4 -EvidenceRoot (Join-Path $e 'warm-native')` | Exit 0; the exact same TRX identities/outcomes and ten targets passed. BEP confirms all ten targets executed, zero cached test results. |
+| Separate checkout: `.\eng\bazel\validate-packages.ps1 -Jobs 4 -EvidenceRoot (Join-Path $e 'warm-packages')` | Exit 0; all 22 steps passed. Loaded net11 MTP/TRX implementation hashes match the cold run exactly. |
+
+Both runs set `TESTFX_BAZEL_CACHE_ROOT` to their dedicated original/restored
+store, `TESTFX_BAZEL_OUTPUT_ROOT` to distinct `Q:\tfbc\cache-4461d332-{cold,warm}`
+roots and `TESTFX_BAZEL_PROFILE_ROOT` to separate evidence directories.
+`ownership.json` records the exact paths. The verified bootstrap executable
+was already available in both checkouts. Local validation timings were:
+
+| Measurement | Cold | Restored |
+| --- | ---: | ---: |
+| Source-matrix Bazel command | 216.414 s | 167.793 s; 235 disk-cache hits, one local action |
+| Test-prerequisite/execution Bazel command | 228.277 s | 60.206 s; 634 disk-cache hits, 20 local actions |
+| Both validators, including harness and final shutdown | 630.55 s | 388.33 s, excluding the separately measured archive operations |
+
+This single sequential local pair proves cross-checkout cache reuse, not a
+representative CI percentage. Initial analysis/materialization still costs
+time, and whole-cache transfer is significant. The retained profiles/BEP now
+allow the remaining cost to be investigated instead of inferred from no-ops.
+
+Input invalidation was then exercised only in the comparison checkout.
+Changing `TestingPlatformExplorer.UnitTests.SomeTests.TestMethod1` from its
+passing body to a distinctive exception, while retaining the restored store,
+made this exact command rebuild and report the sentinel with Bazel exit 3
+(host exit 2, one executed failure):
+
+```powershell
+.\eng\bazel.ps1 test //:explorer_test --jobs=4 --nocache_test_results --test_output=all --noshow_progress --show_result=0
+```
+
+Restoring the original source bytes and rerunning the same command executed
+one pass, exit 0. Neither run reused a test result. Mutation-patch SHA-256:
+`46480C98EDE095FD153062F169E07BD7D664C7CD743453DBE53AAB0B43E8BCB6`.
+The original/restored source hashes match, and its UTF-8 BOM was preserved.
+No mutation is included in the delivered change.
+
+**Test-value evidence:** the missing-cache-setting fault is detected by the
+unchanged contract assertion; real restored-cache commands preserve selected
+test identities/outcomes, rebuild a changed test rather than reuse a stale
+pass, and retain negative exits. The regression and composed-product evidence
+is local. GitHub cache-service authorization, first-main-seed behavior, actual
+transfer costs and full Linux workflow execution remain explicit hosted gates.
+No cache-service percentage saving or shipping/servicing certification is
+claimed. Raw commands, logs, paired identities, profiles/BEP and patch/hash
+records are retained in the session's `bazel-cache-4461d332` evidence; they
+have not been uploaded or represented as publicly accessible CI artifacts.
+After verification, both owned Bazel servers were stopped and the dedicated
+output/cache roots, snapshot archive, comparison checkout and bulk generated
+consumer/runtime trees were removed. Runtime TRXs were copied out before
+cleanup; the small result, command, package, profile and provenance artifacts
+remain available in session storage.
+
+### Review follow-up: bounded snapshots and validator-trigger coverage
+
+Review of `6009d9c8a955d168f4e04b46d2718c9e122dd7ad` identified an unbounded
+accumulation path: every main snapshot inherits obsolete content-addressed
+files from prior revisions. The recorded 1.4 GB uncompressed / 1.16 GB archive
+measurement is for both stores combined, not for each store.
+
+The bounded correction will trim oldest files by modification time only in the two
+dedicated stores, after the owning server has stopped and before main saves.
+Keep download payloads at most 1,536 MiB and action payloads at most 512 MiB:
+at most 2 GiB uncompressed per platform for each new snapshot pair. These
+ceilings accommodate the measured initial workload while preventing monotonic
+growth across revisions. Missing entries remain ordinary Bazel cache misses,
+not reasons to skip builds or tests. Archive metadata/compression overhead and
+multiple immutable snapshot generations still consume GitHub quota; this is
+not repository-wide quota isolation or a new cache-retention service.
+
+The pinned Bazel 9.1.1 collector uses per-file modification times for LRU and
+can evict AC/CAS files independently, breaking equal-time ties by path.
+Its `--experimental_disk_cache_gc_*` options run only as idle tasks, with a
+five-minute default delay. Relying on that background task immediately before
+our explicit shutdown does not establish a deterministic pre-save bound.
+Use the same file-eviction principle in the existing workflow lifecycle,
+without introducing a service, new permissions or waiting for idle work.
+
+The exact workflow path expressions were executed in a network-disabled
+Ubuntu PowerShell 7.4.6 container. `Join-Path` normalized the backslashes to
+`/tmp/checkout with spaces!/artifacts/bazel-cache` and the corresponding profile
+directory before any launcher rewrite; native directory checks passed. The
+separator finding is therefore inapplicable, and no path rewrite is needed.
+The earlier named Linux check was an ad-hoc session fixture, not a checked-in
+repository test.
+
+A separate concrete guard gap exists: `check-action-pins.yml` already covers
+`bazel.yml` through `.github/workflows/**`, but does not trigger on the validator
+read by the new forced-execution contract. Add that exact input to both path
+filters and test the complete inspected-input mapping.
+
+Planned proof is bounded to these corrections: filesystem fixtures for no-op,
+LRU and oversized-entry eviction; a retained-test counterfactual for missing
+eviction/trigger behavior; and a real pinned-Bazel partial-cache rebuild.
+Do not change original test bodies, suppress cleanup errors, alter test-result
+caching, or claim hosted authorization/transfer evidence from these local runs.
+
+The correction was executed on the parent revision above plus these local
+source bindings:
+
+| File | SHA-256 |
+| --- | --- |
+| `.github/workflows/bazel.yml` | `6064087E765B54CBA725662F81651A39A670C9625FFEB48A44D7B9000AD8D5F5` |
+| `.github/workflows/check-action-pins.yml` | `D0DF9CF81ACFD5677169671A25EB8A5261BD495F11DD65D9A42C24B2FE0835F3` |
+| `.github/scripts/test_bazel_cache.py` | `28D3AF7E4A55ABD742FC9B414D122B13F1D6FD847C8B26F600E0BF950DD1DAA7` |
+
+`python .github\scripts\test_bazel_cache.py` exited 0 with all 13 methods passing.
+`SnapshotPruningTests.test_snapshot_limit_keeps_newest_files_and_bounds_payload`
+covers an already-fitting store, older-object eviction, equal-time AC-before-CAS
+ordering, an oversized single entry and an empty store. Missing stores, invalid
+budgets and linked roots/entries fail explicitly without touching link targets.
+The workflow contracts assert the fixed budgets and stop/prune/save ordering.
+`test_guard_runs_when_each_inspected_input_changes` covers both event filters
+and every source read by the cache suite.
+
+With the same 13-method suite retained in isolated copies, deleting only the
+eviction call produced the three intended `lru`, `tie` and `oversized`
+assertion failures (exit 1). Restoring it returned 13 passes, exit 0.
+Separately, removing only the two validator path-filter entries produced the
+two intended push/PR subcase failures; restoring them returned 13 passes.
+These are executed targeted counterfactuals, not compilation/setup failures.
+
+The real pinned-Bazel check used two independently asserted output payloads
+in a task-owned minimal native-action workspace, not a mock cache. After the
+first build and server shutdown, the production limiter reduced 25,925 bytes
+to the configured 9,541-byte fixture budget by removing exactly one old
+16,384-byte CAS blob. A second build in a new output root exited 0 with
+**one disk-cache hit and one local rebuild**; both final payload hashes matched
+the independent expected bytes. The local harness command was
+`& (Join-Path $e 'cache-probe.ps1')`, with `$e` the retained
+`bazel-review-d9e8c1dc` evidence directory and `BAZEL_PRUNE_SCRIPT` bound to the
+actual workflow step. Its first `cmd.exe` copy fixture failed before cache
+population; the successful direct PowerShell output actions replaced that
+fixture. That setup failure is not counted as behavioral red evidence.
+
+The action-pin audit and whitespace checks passed. No product source, public
+API, original test scheduling or forced-execution option changed, so the
+previous complete native/package runs remain historical evidence for their
+recorded source, not a new full-product rerun of this lifecycle correction.
+Hosted cache authorization, transfer costs and main-seed behavior still require
+CI. Local logs, BEP, policy/source hashes and counterfactual records are retained
+under the session's `bazel-review-d9e8c1dc` evidence.
+
+## Windows CI parity expansion (2026-11-13)
+
+### Problem and contract
+
+The user asked to extend Bazel as close as possible to normal CI's build and test
+coverage. Keep the GitHub Bazel workflow optional and non-required; do not change
+the shipping Arcade pipeline or claim full parity until the remaining execution,
+packaging, and application-model gaps are closed. Native targets must continue
+to compile TestFx directly and execute selected tests without test-result cache
+reuse. Failed tests remain visible; known host failures must not be excluded or
+reported as passes.
+
+### Research and decision
+
+The existing Windows validator already builds the Windows-qualified libraries
+and seven real library consumers, and checks their TFM/runtime/hash provenance.
+`//:managed_compatibility` already compiles 26 `netstandard2.0` and five
+`net462` source variants. The existing native test targets cover all 13 original
+unit-test projects, but the complete `//:all_unit_tests` aggregate includes the
+full MTP suite, which has two confirmed host-dependent impersonation failures
+(Win32 1346). Its assertions and test selection must remain unchanged.
+
+The Windows workflow now runs the existing compatibility and Windows-native
+validation on the GitHub Windows runner, plus four existing unit suites
+(`msbuild_tests`, `server_client_tests`, `terminal_contract_tests`, and
+`self_real_tests`) beyond the portable baseline. This adds useful native
+coverage without creating a new test harness, hiding failures, or invoking
+MSBuild for producer builds. The step uses the existing Bazel output/cache and
+retains its logs, inventories, test reports, and provenance under the
+workflow's existing artifact directory.
+
+This is not a full test-TFM matrix: these existing native executable targets
+still select modern TFMs, and `net462` currently cannot be launched through
+`rules_dotnet`'s normal apphost path. The current windows validator does not
+compile XAML; native WinUI application, classic UWP/AppContainer, and full
+package-consuming acceptance validation remain separate gates. The 30-minute
+matrix-job timeout is raised to 60 minutes for the expanded Windows workload.
+No XAML compiler bridge or test suppression is included.
+
+The first local run of the expanded validator failed while compiling the exact
+`net462` `platform_services` variant: `TypeCache.ProviderDiscovery.Metadata.cs`
+uses `System.Reflection.Metadata`, but the Bazel compatibility target omitted
+that package reference. The normal project declares the package for `net462`;
+the compatibility Paket lock already resolves it transitively through
+`Microsoft.TestPlatform.ObjectModel`. Add that locked package only to the
+`net462` Bazel variant, rather than broadening the `netstandard2.0` or modern
+dependency graphs. This failure is a real compatibility build gap, not a
+toolchain/setup failure.
+
+After that build fix, the second local run passed the compatibility build,
+Windows library build, and Windows-targeting tests, then exposed a separate
+existing Bazel test-target gap: recent extension tests use the `ctrf` extern
+alias declared by their project file, but `extension_tests_binary` had not
+configured the CTRF reference's aliases. The native `:ctrf` dependency was
+already present through the shared test dependency list; its Bazel alias
+configuration now matches the project file's `global,ctrf` pair. No test source
+or assertions changed. The next local compilation then showed that MSBuild
+links `test/Utilities/TestFxOpenTelemetry.cs` through `test/Directory.Build.targets`,
+while the native Bazel target had omitted that shared test helper. Link the same
+source into the Bazel test binary; this aligns its test inputs with MSBuild and
+does not alter test assertions.
+
+### Validation plan and matrix
+
+| Requirement / risk | Automated E2E evidence | Rendered check / gap |
+| --- | --- | --- |
+| Legacy source builds are included | `//:managed_compatibility` inventory asserts 26 exact `netstandard2.0` and five exact `net462` outputs. | Nonvisual compiler/metadata evidence. |
+| Windows TFMs use native compiler actions and run in their target layout | `eng/bazel/windows/validate.ps1` builds `//:windows_libraries` and `//:windows_probes`; its seven consumers check runtime, loaded assembly hash, TFM and platform metadata. | No XAML UI is compiled or rendered. |
+| Additional existing unit suites execute rather than reuse cached results | Explicitly run `msbuild_tests`, `server_client_tests`, `terminal_contract_tests`, and `self_real_tests` with `--nocache_test_results`; require a complete TRX with no failed or unknown outcomes and at least one pass for each target. | Nonvisual test-result evidence. The analyzer and extensions suites currently have native-test-fixture mismatches; full MTP remains blocked by two known runner failures. |
+| Existing portable behavior remains covered | `.github/workflows/bazel.yml` retains `validate.ps1` and `validate-packages.ps1` on both OSes. | Linux remains on its current supported portable matrix. |
+
+Exploratory local runs attempted all six additional suites. The analyzer suite
+had 16 failures: ten `GlobalConfigGeneratorContinuationTests` threw a
+`NullReferenceException` in `GetToolPath()` because Bazel's test assembly lacks
+the expected `AssemblyConfigurationAttribute`; six process tests received the
+native runner's parallelization banner where they expect a ready marker. The
+extensions suite had seven failures: its build-configuration metadata assertion
+failed, and six child test-host launches could not resolve `Azure.AI.OpenAI`
+from the Bazel runfiles. Keep these suites out of the workflow rather than
+waiving those failures. The four selected suites passed in the same run.
+
+### Local validation
+
+The final local source state was based on `9d93a40e7fd3c5c43bbbb9dea07f699655a4d456`;
+the expanded validator retained its tracked diff as `source.patch` alongside
+the logs and test reports in
+`Q:\tfb\6bc82916c23e\windows-validation\20261113-111234-f16993fa`. Under Bazel
+9.1.1 and the rules_dotnet .NET SDK `11.0.100-rc.3.26522.148`:
+
+| Command | Result |
+| --- | --- |
+| `.\eng\bazel\windows\validate.ps1` | Exit 0: exact 26 `netstandard2.0` and five `net462` variants built; both Windows-targeting tests passed; all seven packaged/desktop/UWP/WinUI consumers passed with staged-layout assembly hashes verified. |
+| `.\eng\bazel.ps1 test //:msbuild_tests //:server_client_tests //:terminal_contract_tests //:self_real_tests --jobs=2 --nocache_test_results --noshow_progress --show_result=0` | Exit 0: 1,109 results, 1,096 passed, 13 skipped, zero failures. |
+| `.\eng\bazel\validate.ps1 -EvidenceRoot 'Q:\tfb\6bc82916c23e\windows-validation\portable-baseline'` | Exit 0: portable build/test matrix, report, failure, empty-selection, mixed-result, and toolchain-provenance checks passed. |
+| `.\eng\bazel\validate-packages.ps1 -EvidenceRoot 'Q:\tfb\6bc82916c23e\windows-validation\package-validation'` | Exit 0: package archives, four TFM consumers, and runtime pass/failure/zero-result paths passed. |
+
+| Suite | Total | Passed | Skipped |
+| --- | ---: | ---: | ---: |
+| `msbuild_tests` | 466 | 461 | 5 |
+| `server_client_tests` | 603 | 595 | 8 |
+| `terminal_contract_tests` | 16 | 16 | 0 |
+| `self_real_tests` | 24 | 24 | 0 |
+| **Total** | **1,109** | **1,096** | **13** |
+
+The original `net462` compilation failure with the package absent, followed by
+the same compatibility build succeeding with the locked reference, provides
+build-graph regression evidence; this is not a product-behavior red/green test.
+PowerShell parsing, workflow YAML parsing, and `git diff --check` also passed.
+This change is local and is not yet verified by a GitHub-hosted workflow. XAML
+compilation, AppContainer activation, and rendered UI checks do not apply to
+the changed build-validation behavior.
+
+## Build and test the full Bazel graph in CI (2026-11-13)
+
+### Problem and contract
+
+The user asked: "Let's make sure our bazel pipelines are building and testing
+everything". Before this change, the GitHub Bazel workflow built and tested
+named aggregates such as `//:portable_tests`. Every target outside them went
+unexercised, including the analyzer, extension and full Microsoft.Testing.Platform
+suites that the Windows CI parity expansion above deliberately left out because
+they failed. A new test target also needed a workflow edit before CI ran it.
+
+The contract for both GitHub workflow jobs (Windows and Linux) is:
+
+- Build `//...` and run every automatic test target in `//...` with
+  `--nocache_test_results`. A failing test fails the job; no failure is waived.
+- Every test target must report `PASSED`, except an explicit per-host list of
+  targets that Bazel itself reports `SKIPPED` because the host cannot build them.
+  Any other outcome, an unlisted skip, a missing target or an unexpected target
+  fails validation.
+- Adding a test target needs no workflow change. Deleting tests, or hiding a
+  target from `//...` by tagging it `manual` without a dependent wrapper, fails
+  validation through a test-count floor and an exact allowlist of manual targets
+  unreachable from `//...`.
+- Intentionally failing targets stay outside `//...`, and the validator asserts
+  that each one fails with its expected exit code and message.
+- The shipping Arcade pipeline is unchanged. The Bazel workflow remains optional
+  and non-required.
+
+### Research and decisions
+
+A red baseline of `bazel build //...` and `bazel test //...` on Windows and
+Linux exposed three classes of failure: analysis failures, compile failures and
+test failures.
+
+**Frameworks.** Bazel still built `net8.0` and `net9.0` variants that MSBuild no
+longer ships. `SupportedNetFrameworks` in `Directory.Build.props` is
+`net10.0;net11.0`, and the sample projects target `net10.0`. `PORTABLE_FRAMEWORKS`
+now matches MSBuild. Single-framework helpers (compatibility, reference-alias,
+server-client validation, terminal-contract standalone and sample targets) move
+from `net8.0`/`net9.0` to `net10.0`, and the Windows packaged projection uses its
+.NET 10 package for every packaged TFM. The remaining `net8.0` strings in
+`windows.bzl` name package `lib` folders, not product TFMs. Keeping the old
+frameworks would have doubled the matrix to validate TFMs the product no longer
+supports.
+
+**Analysis.** A per-TFM `publish_binary` or Windows-TFM target cannot be analyzed
+in another framework's configuration, so `//...` failed analysis on them. These
+targets are now tagged `manual` and stay reachable through their existing
+`testfx_matrix` and `select` wrappers. `//...` therefore still builds them as
+dependencies. Satellite assemblies inherit their main assembly's tags. The
+validator queries the manual targets that no automatic target depends on and
+requires that set to equal six known negatives: three intentionally failing
+sample probes and three reference-alias analysis failures. A newly unreachable
+manual target fails validation instead of silently dropping out of CI.
+
+**Native host parity.** The previously excluded suites failed because Bazel's
+native hosts did not mirror their MSBuild project hosts:
+
+- Native test assemblies lacked the `AssemblyConfigurationAttribute` that MSBuild
+  stamps. The shared `PortableTestFrameworkMetadata.cs` now stamps it from the
+  `DEBUG` define, and the MTP unit tests link that file too.
+- The analyzer and MTP `Program.cs` files run controlled child probes. The
+  Bazel entry points now run the same probes under `TESTFX_ANALYZER_CHILD_PROBES`
+  and `TESTFX_MTP_CHILD_PROBES`.
+- The extension host links `TestFxOpenTelemetry.cs`, like
+  `test/Directory.Build.targets`, and stamps `TestFx.NETCoreSdkVersion` from the
+  resolved toolchain.
+- The MTP unit tests embed the platform version, as the project does, and link
+  the two shared helpers that their project file links.
+- The global-config generator tests receive a framework-dependent Bazel publish
+  of the generator through `TESTFX_BAZEL_GLOBAL_CONFIGS_GENERATOR`, because
+  Bazel has no MSBuild `artifacts` layout. MSBuild runs keep the original path,
+  including its configuration-directory assertion.
+- Child-process tests now start the child on the runtime that runs the test
+  host (`RuntimeEnvironment.GetRuntimeDirectory()`), not on a path relative to
+  the MSBuild `artifacts` layout. Bazel-built hosts resolve dependencies through
+  runtimeconfig probing paths, which are relative to the launch directory that
+  MSTest replaces, so these tests forward the absolute probing directories or
+  launch from the runfiles root.
+- Tests that copy read-only build outputs now clear the read-only attribute.
+  Tests that wrote under the read-only application directory now use the
+  temporary directory.
+
+None of these change test selection or assertions.
+
+**Linux sandbox.** Bazel's Linux sandbox exposed three more host differences:
+
+- MTP defaults its working and results directories to the read-only
+  application directory. The test launchers now set
+  `DOTNET_CLI_TEST_COMMAND_WORKING_DIRECTORY` to `TEST_TMPDIR`.
+- MTP pipes on Unix are domain sockets limited to about 104 bytes, and Bazel's
+  nested sandbox `TMPDIR` exceeds that. The launchers create a short private
+  `TESTINGPLATFORM_PIPE_DIRECTORY` and remove it on exit. They no longer `exec`,
+  so the cleanup trap runs; `errexit` preserves the exit code.
+- Analysis-only Windows targeting tests pin their RID to `win-x64`, so they
+  analyze without Windows apphost or runtime packs on Linux.
+
+**Product fix.** `TelemetryManager` created the telemetry sentinel directory
+with `Directory.CreateDirectory`, bypassing its injected `IFileSystem`, while
+writing the sentinel file through that abstraction. It now calls
+`fileSystem.CreateDirectory`. `TelemetryManagerTests` verifies that call.
+
+**Impersonation.** Two named-pipe security tests failed on Windows hosts without
+`SeImpersonatePrivilege`. There, `ImpersonateNamedPipeClient` yields an
+identification-level token and the probe fails with Win32 1346. Those tests now
+detect the downgrade and report Inconclusive with an explanation. Assertions are
+unchanged, and elevated hosts still run them.
+
+**Sample source.** `CustomReportExtension` matched the obsolete
+`CancelledTestNodeStateProperty`, which #12322 removed from source. Bazel
+compiles the samples against source, so the arm is removed. The sample's MSBuild
+build against MSTest 4.5.3 still compiles, and cancelled nodes now fall through
+to the existing default arm.
+
+**Host-incompatible targets.** The pinned rules_dotnet links NativeAOT only for
+Linux and macOS and fails analysis for Windows. `aot_publish` and the new
+`aot_publish_test` therefore use `target_compatible_with`. Bazel builds and runs
+them on Linux, skips them on Windows, and the Windows validator lists that skip.
+`platform_services_tests` is a Windows filesystem contract that the MSBuild
+`NonWindowsTests.slnf` also excludes, so it is the Linux/macOS host skip. macOS is
+not in the workflow matrix, so the macOS NativeAOT path remains unvalidated.
+
+**Workflow.** Both jobs keep using `eng/bazel/validate.ps1`, now scoped to the
+full graph:
+
+- `build-all` and `cached-build` on `//...`.
+- The unreachable-manual and test-count guards.
+- `all-tests` with `--keep_going --nocache_test_results`.
+- The outcome guard, and strict TRX checks that require a complete report with no
+  failed or unknown outcomes for every target that ran.
+- The existing failure, empty-selection and mixed-result checks.
+- New assertions that each reference-alias negative fails analysis with its
+  expected message.
+
+The workflow path filters now include `samples/**`, and the job timeout rises to
+90 minutes. `eng/bazel/windows/validate.ps1` keeps its stricter four-suite
+re-execution, so the Windows gate stays self-contained, even though `//...`
+already runs those suites.
+
+The Azure DevOps definition `azure-pipelines-bazel.yml` is still not registered
+in dnceng-public. Registering it needs an Azure DevOps administrator and is
+outside this change. Only the GitHub workflow enforces this contract.
+
+### Validation plan and matrix
+
+| Requirement / risk | Automated evidence | Gap |
+| --- | --- | --- |
+| Every target builds | `build-all` and `cached-build` on `//...`. | None for the two CI hosts. |
+| Every automatic test runs uncached and passes | `all-tests` on `//...`; the outcome guard requires `PASSED` for every queried test except the listed host skips; strict TRX checks for every target that ran. | macOS is not in the matrix. |
+| Tests cannot silently drop out of CI | A test-count floor of 35 and an exact allowlist of six unreachable manual targets. | A target replaced one-for-one stays within the floor; review still applies. |
+| Intentional failures still fail | The mixed-result step expects exit 3; each reference-alias negative expects exit 1 and its message. | None. |
+| NativeAOT consumer works | `aot_publish_test` runs the AOT sample and requires its single test to pass. | Windows is unsupported upstream, and macOS is not in CI. |
+| Workflow contract | `.github/scripts/test_bazel_cache.py` asserts the step name, the full-graph build and test, and the guards. | Not run on a hosted runner from this branch. |
+
+### Local validation
+
+All runs used Bazel 9.1.1 and rules_dotnet .NET SDK `11.0.100-rc.3.26522.148`,
+from a working tree based on `bb99b2c77543888679b8db19ae926d9f7962a0e8`.
+
+| Run | Command | Result |
+| --- | --- | --- |
+| Windows 11 x64 | `pwsh -NoProfile -File eng/bazel/validate.ps1 -Jobs 4 -EvidenceRoot <dir>` | Exit 0: "Bazel built //..., ran 35 automatic tests (1 host-incompatible), and passed composed-product validation." 34 test targets `PASSED`; `//:aot_publish_test` `SKIPPED`. `all-tests` took 128.2 s. The 22 TRX reports hold 127,026 cases: 126,984 passed, 42 not executed, none failed. |
+| Debian 13 x64 (WSL 2) | The same command with `-EvidenceRoot /root/val-evidence` | Exit 0 with the same message. 34 test targets `PASSED`, including `//:aot_publish_test`; `//:platform_services_tests` `SKIPPED`. `all-tests` took 91.6 s. The 22 TRX reports hold 125,553 cases: 125,417 passed, 136 not executed, none failed. |
+| MSBuild, Windows | `.dotnet\dotnet.exe build` of `Microsoft.Testing.Platform.UnitTests` (`net10.0`, `net11.0`, `net462`), `Microsoft.Testing.Extensions.UnitTests`, `MSTest.Analyzers.UnitTests` and `MSTest.GlobalConfigsGenerator` | Every build exited 0. On the `net10.0` MSBuild outputs, the changed test classes ran with `--filter`: platform 114 passed and 2 Inconclusive; extensions 74 passed; `GlobalConfigGeneratorContinuationTests` 10 passed and 1 conditional skip, through the MSBuild generator path and its configuration-directory assertion. The `CustomReportExtension` sample also built against the MSTest 4.5.3 and Microsoft.Testing.Platform 2.5.3 packages. |
+| `TelemetryManager` red/green | The `net10.0` test assembly with `--filter FullyQualifiedName~TelemetryManagerTests`, rebuilt with and without the fix | With `Directory.CreateDirectory` restored: exit 2, 14 of 15 passed; `TelemetryManager_SentinelIsWrittenPerUserAndAvoidsShowingNoticeOnSubsequentRuns` failed with "Expected invocation on the mock once, but was 0 times: f => f.CreateDirectory(...)". With the fix: exit 0, 15 of 15 passed. |
+| Workflow contract red/green | `python .github/scripts/test_bazel_cache.py`, first in a scratch copy holding the base revision's `validate.ps1` | Base: exit 1; `test_validation_builds_and_tests_the_full_graph` failed both its full-graph build and full-graph test subtests. With this change: 14 tests OK. |
+
+Both `validate.ps1` runs returned the expected exit code from all 14 steps:
+
+- 0 from `build-all`, `cached-build`, both queries, `all-tests`, `discovery`,
+  `reports` and `toolchain-provenance`.
+- 2 from `failed-test`, 9 from `empty-selection` and 3 from `mixed-results`.
+- 1 from each reference-alias negative.
+
+Both runs declared 775 compiler actions in the managed graph.
+
+The two Windows Inconclusive results are the named-pipe impersonation tests;
+this shell lacks `SeImpersonatePrivilege`. The Linux run used a copy whose 47
+changed files matched the Windows worktree by content hash when the run started.
+
+The Windows MSBuild acquisition in `eng\build.ps1` could not complete:
+`global.json` pins runtime `11.0.100`, which the public feeds do not serve. That
+pin predates this change. The projects were therefore built with the SDK that
+`eng\build.ps1` had already restored into `.dotnet`.
+
+The initial local validation preceded the first hosted run. The follow-up below
+tracks the hosted failures and their repairs.
+
+### Hosted validation follow-up (2026-11-13)
+
+The first hosted run,
+[43494273125](https://github.com/microsoft/testfx/actions/runs/43494273125),
+exposed two gaps that local full-graph validation did not cover:
+
+- The Linux full-graph step passed, but `validate-packages.ps1` still required
+  four self-contained publishers after the portable matrix changed to
+  net10.0/net11.0. Its native query returns exactly those two publishers. Keep
+  the cardinality guard, but derive its expected count from the validator's
+  framework list; the existing per-publisher check already rejects unexpected
+  or duplicate frameworks. Removing the guard would conceal missing outputs.
+- Windows analyzer tests could not initialize NuGet's machine-wide settings.
+  Bazel inherits environment names case-sensitively, whereas Windows resolves
+  them case-insensitively. The rule requested uppercase `PROGRAMFILES` names,
+  which match the local shell, but not the hosted runner's `ProgramFiles` and
+  `ProgramFiles(x86)` spelling. Reproducing those spellings in a child process
+  at `bf07eed116fa73aace608716c59a54059e19a7b8` made all 11
+  `AssertionArgsShouldAvoidConditionalAccessAnalyzerTests` cases fail with the
+  same `ConfigurationDefaults` / null `path1` error (Bazel exit 3).
+  Preserve both established spellings in the rule rather than modifying
+  machine settings or weakening the analyzer tests.
+
+These are launcher/validation repairs, not changes to product behavior or test
+scheduling. The existing analyzer tests and the real package consumer validator
+remain the oracles. Validation must cover both Windows environment spellings,
+the net10.0/net11.0 self-contained layouts and their pass/failure/empty exits,
+and the complete Windows/Linux hosted jobs before claiming hosted success.
+
+Local repair validation used Bazel 9.1.1 and SDK
+`11.0.100-rc.3.26522.148`, with the two rule/validator changes above applied to
+`bf07eed116fa73aace608716c59a54059e19a7b8`:
+
+| Contract | Command / source state | Observed result |
+| --- | --- | --- |
+| Analyzer runner inherits Windows installation paths | `pwsh -NoLogo -NoProfile -File eng/bazel.ps1 test //:analyzer_tests --nocache_test_results --test_arg=--filter --test_arg=FullyQualifiedName~AssertionArgsShouldAvoidConditionalAccessAnalyzerTests --jobs=4 --noshow_progress`, launched with only mixed-case `ProgramFiles` / `ProgramFiles(x86)` names | Before the rule fix: Bazel exit 3, 11 failed at NuGet initialization. After: exit 0, the same 11 cases executed and passed. Repeating with uppercase names also passed all 11. TRX counters were checked. This proves launcher initialization, not new analyzer behavior. |
+| Package validation matches the supported runtime matrix | `pwsh -NoLogo -NoProfile -File eng/bazel/validate-packages.ps1 -Jobs 4 -EvidenceRoot <dir>` | Exit 0. Three aligned `3.0.0-preview.bazel` packages were restored into an isolated consumer cache; net10.0/net11.0 builds passed. The package consumer and both staged self-contained hosts returned 0/2/9 for pass/failure/empty selections. Each passing TRX contained one passing test, and each host loaded CoreLib from its own staged layout. |
+| Complete Windows graph with hosted environment spelling | `pwsh -NoLogo -NoProfile -File eng/bazel/validate.ps1 -Jobs 4 -EvidenceRoot <dir>`, launched with mixed-case installation-path names | Exit 0: all 35 automatic targets accounted for, 34 passed and only the documented Windows NativeAOT target skipped. All 14 validation steps had their expected exits. The analyzer suite executed 3,050 passing cases with one conditional skip; the strict fresh-TRX gate accepted all 22 reporting targets. |
+| Workflow contracts and action pins | `python .github/scripts/test_bazel_cache.py`; `python .github/scripts/check_action_pins.py` | Exit 0 for both: 14 contract tests passed; the action-pin audit checked 2,769 references in 60 files. |
+
+The package validator's pre-fix failure is preserved in the hosted run above:
+native publishing succeeded, then the obsolete four-publisher assertion failed.
+The fix retains the count and unique-framework checks rather than accepting a
+partial matrix. Local logs and TRX are retained under
+`artifacts/bazel-ci-repair`; hosted results will be linked in the PR at the
+tested source revision.
+
+## Equal-work comparison scope (2026-11-17)
+
+### Problem and contract
+
+The Bazel-versus-BuildXL comparison was unequal. BuildXL builds all of
+`TestFx.slnx` (66 projects, 161 per-framework builds). The dogfood workload
+builds only what the 13 unit suites need, at net10.0. The request was to
+"make bazel do all tfms + projects" while BuildXL also builds satellites from
+XLF and packs, and to name everything one engine does that the other does not.
+The BuildXL side, the measured results and the full asymmetry lists are in the
+[BuildXL record](buildxl-build.md#equal-work-measurement).
+
+Contract:
+
+- Tests are unchanged. There are still 35 automatic test targets, the new
+  targets are build-only, and the unit suites still run on net10.0 only.
+- The default dogfood workload is unchanged. Its scope hash is identical with
+  and without this change (see validation). The full graph is opt-in through
+  `dogfood.ps1 -FullGraph`.
+- The hosted workflow is affected. `.github/workflows/bazel.yml` runs
+  `eng/bazel/validate.ps1`, which builds and tests `//...` on
+  `windows-latest` and `ubuntu-latest`. The new targets therefore add build
+  work to both hosted jobs. That cost was not measured, so hosted job times
+  recorded before this change (median about 17 minutes) are not comparable
+  with later ones.
+
+### Added to the graph
+
+| Target | Project | Frameworks | Notes |
+| --- | --- | --- | --- |
+| `unit_test_apps_all` | The 13 unit-test apps and `test_infrastructure` | net10.0, net11.0 | A `testfx_matrix` over the new `unit_test_apps` filegroup. The projects target both frameworks in MSBuild, and Bazel now builds both; tests still run on net10.0. |
+| `xunit_mtp_playground` | `samples/CtrfPlayground/XunitMtp` | net10.0 | Hand-written `eng/bazel/XunitMtpMain.cs` replaces the entry point the package targets generate. The package's `_content` sources are compiled in. |
+| `nunit_playground` | `samples/NUnitPlayground` | net10.0 | `eng/bazel/NUnitPlaygroundMain.cs` replaces `Program.cs`, without the preview AffectedTests extension. NUnit3TestAdapter is imported from `build/net8.0`, with its MTP dependencies resolved to the repository projects. |
+| `ctrf_playground` | `samples/CtrfPlayground/Mtp` | net10.0 | The shared `TestMain.cs` replaces `Program.cs`, again without AffectedTests. |
+| `fx_extensibility_net462` | `samples/FxExtensibility` | net462 | A compatibility variant of the `manual` library. |
+| `packaged_app_msbuild` | `Microsoft.Testing.Extensions.PackagedApp.MSBuild` | netstandard2.0, net10.0 | No compiled sources (`allow_empty_sources`); `buildTransitive` is excluded. |
+
+The samples are build-only because their tests fail on purpose. Supporting
+changes:
+
+- `packaged_app_msbuild` joins the netstandard2.0 compatibility list, so
+  `//:managed_netstandard2_0` now has 27 exact-framework assemblies instead of
+  26. `eng/bazel/windows/validate.ps1` asserts the new count. The 26 recorded
+  in earlier sections describes the graph before this change. The first hosted
+  Windows run on `955273520a07423985e9fe3fd9091f8c07601e2a` failed on the old
+  count. A local `//:managed_netstandard2_0` build then produced 27 entries,
+  all with `target_framework` `netstandard2.0`, one of them
+  `Microsoft.Testing.Extensions.PackagedApp.MSBuild`.
+
+- A Paket `samples` group (NUnit 5.0.0, NUnit3TestAdapter 6.3.1,
+  xunit.v3.mtp-v2 4.0.3), exposed as `testsupport.samples` in `MODULE.bazel`.
+- `testfx_package_files` moved from `windows.bzl` to `defs.bzl` so samples can
+  reuse it.
+- `testfx_library` and its variants accept `allow_empty_sources`.
+
+### Not modeled
+
+Each gap below is something only BuildXL builds:
+
+- F# `FSharpPlayground`: needs rules_dotnet's F# rules plus FSharp.Core,
+  StreamJsonRpc, MessagePack and Nerdbank.MessagePack. Not tried.
+- `Playground`: net10.0 and net462 with many extra packages, such as the
+  OpenTelemetry exporter and `Microsoft.Extensions.Logging.Console`. Not tried.
+- net12.0 projects, including `Performance.Runner`: the default Bazel SDK,
+  11.0.100-rc.3, cannot target net12.0. They were not tried under the dogfood
+  engineering toolchain (SDK 12).
+- net4x and WinUI unit-test hosts, and the Windows-TFM test projects. One net4x
+  host was probed and failed (below).
+- The pack-time controller layout of `PackagedApp.MSBuild`.
+- The acceptance-test projects, and `Dependabot.Dependencies`, which is
+  restore-only.
+
+net462 probe: a net462 `DotnetTestProtocolContract.UnitTests` app was
+appended to `BUILD.bazel` temporarily, then removed.
+
+- As a `testfx_binary`, analysis failed in rules_dotnet's net462
+  `apphost_pack` transition.
+- As a `testfx_library`, compilation failed:
+  - linked platform IPC sources were missing (`INamedPipeSerializer`,
+    `NamedPipeSerializer<>`, `NamedPipeBase`);
+  - `ExecutionScope` was ambiguous;
+  - `CommandLineOptionMessages` was inaccessible.
+- Only five libraries have net462 variants. The test-support Paket groups
+  also target `>= net8.0`, so net4x hosts would need compatible test packages
+  too.
+
+### `-FullGraph` and the concurrent-change guard
+
+`dogfood.ps1 -FullGraph` builds `//...` instead of only the selected unit
+targets, then runs the same unit suites. It applies to the native modes only;
+`-Mode MSBuild -FullGraph` throws before any work starts. It adds
+`BuildTargets = //...` to the scope, so it gets its own scope hash and its
+results are never pooled with the default workload's. The Azure pipeline does
+not pass it.
+
+The first cold full-graph run took much longer than expected. Profiling showed
+the cause was `--guard_against_concurrent_changes`, which makes Bazel recheck
+each action's inputs:
+
+| Run | Guard | Build (s) | Dogfood total (s) |
+| --- | --- | ---: | ---: |
+| `prof02`, profiled | Yes | 521.1 (critical path 84.5) | Not measured |
+| `prof01`, profiled | No | 331.3 (critical path 78.5) | Not measured |
+| `fg-run` | Yes | 533.4 | 710.3 |
+| `fg-noguard` | No | 337.4 | 503.9 |
+
+With the guard, `TestFxMetadata` actions went from about 1.3 s to 3.7 s.
+
+Decision: pass the guard only in `BuildCache` and `Cached`, which upload to the
+persistent shared action cache. `Cold` uses a per-run cache, and the harness
+already fails a run whose source changed while it ran. Alternatives:
+
+- Keeping the guard everywhere was rejected: it added about 190 s, or 58%, to a
+  cold full-graph build.
+- Dropping it everywhere was rejected: the shared cache could then store
+  outputs built from source that changed mid-action.
+
+The hosted Bazel workflow never passed the guard. Scoped Bazel timings taken
+earlier with the guard should be read as upper bounds.
+
+In Azure, history trends group runs by `CacheKey`, which hashes `MODULE.bazel`
+and `MODULE.bazel.lock`. This change edits both, so Azure trends do not mix
+Cold samples taken with and without the guard.
+
+### Validation
+
+All runs were local, on Windows x64, at
+`172f4e9dcdeb2de086df30d813d2fe4d1f2db869` plus this change.
+
+| Contract | Command | Result |
+| --- | --- | --- |
+| The expanded graph builds | `eng\bazel.ps1 build //... //:unit_test_apps_all --compilation_mode=opt --keep_going` | Exit 0. 192.1 s, critical path 49.2 s, 4,636 actions (1,191 action-cache hits). The cache was warm, so this is not a timing. |
+| The new samples discover tests | The `nunit_playground` and `xunit_mtp_playground` binaries | They discover 2 and 7 tests. |
+| Validator invariants hold | The unreachable-manual-targets and automatic-test queries from `eng\bazel\validate.ps1` | Exactly the 6 allowlisted manual targets and 35 automatic tests. |
+| The default scope is unchanged; `-FullGraph` is separate | `dogfood.ps1 -Mode Cold -Prepare`, with and without `-FullGraph`, plus the HEAD copy of the script | The default hash is identical before and after (`EBD2B6A4...`). `-FullGraph` gets a different hash. `-Mode MSBuild -FullGraph` exits 1 before creating `RunRoot`. |
+| Harness and workflow contracts | `test-dogfood-results.ps1`, `test-dogfood-runner.ps1`, `test-dogfood-comparison.ps1`; `python .github/scripts/test_bazel_cache.py` | All exit 0; 14 Python contract tests passed. |
+| Equal-work run | `eng\bazel\dogfood.ps1 -Mode Cold -FullGraph -Jobs 32 -TestJobs 2` | The build succeeded: 2,224 targets, 5,835 actions. TRX counters matched BuildXL for all 12 suites that ran. 12 of 13 suites passed. The harness reports failure only because `adapter_tests` cannot start under the local output root (`MAX_PATH`), so it writes no TRX. |
+
+Not run locally: the full `validate.ps1`, `windows\validate.ps1`,
+`validate-packages.ps1`, and any Linux build. No new target sets
+`target_compatible_with`. The existing net462 compatibility variants are
+equally unconstrained and are already part of the hosted `ubuntu-latest`
+`//...` build, so the new targets are expected to build on Linux. The first
+proof will be that hosted job.
+
+The guard selection has no automated test: it is inline in `dogfood.ps1`,
+and the dogfood contract tests cover only the extracted process helpers. The
+recorded invocations confirm it. `fg-run`'s build command line contains
+`--guard_against_concurrent_changes`; no `fg-noguard` evidence file does.

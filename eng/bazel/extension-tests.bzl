@@ -9,7 +9,7 @@ def extension_unit_tests():
         path: path
         for path in native.glob([
             "test/UnitTests/Microsoft.Testing.Extensions.UnitTests/**/*.cs",
-            "src/TestFramework/TestFramework/Assertions/*.cs",
+            "src/MSTest/TestFramework/Assertions/*.cs",
         ])
     }
     extension_files["test/Shared/WindowsAppModel/appx-manifest-conformance-vectors.json"] = "AppxManifestConformanceVectors.json"
@@ -24,11 +24,21 @@ def extension_unit_tests():
         name = "extension_tests_binary",
         project = directory,
         exclude = [directory + "/Program.cs"],
-        linked_srcs = ["//eng/bazel:NativeUnitTestMain.cs", "//eng/bazel:PortableTestFrameworkMetadata.cs"],
-        defines = ["TESTFX_TELEMETRY", "TESTFX_CRASHDUMP_IGNORE_UNSUPPORTED"],
+        linked_srcs = [
+            "//eng/bazel:NativeUnitTestMain.cs",
+            "//eng/bazel:PortableTestFrameworkMetadata.cs",
+            "test/Utilities/TestAssertExtensions.cs",
+            "test/Utilities/TestFxOpenTelemetry.cs",
+            "test/Utilities/ValidationResultExtensions.cs",
+        ],
+        defines = ["TESTFX_TELEMETRY", "TESTFX_CRASHDUMP_IGNORE_UNSUPPORTED", "TESTFX_REPOSITORY_OPENTELEMETRY"],
+        sdk_version_metadata = True,
         usings = ["Microsoft.Testing.TestInfrastructure", "Polyfills"],
         generate_documentation_file = False,
-        reference_aliases = {"Microsoft.Testing.Extensions.GitHubActionsReport": ["ghactions"]},
+        reference_aliases = {
+            "Microsoft.Testing.Extensions.CtrfReport": ["global", "ctrf"],
+            "Microsoft.Testing.Extensions.GitHubActionsReport": ["ghactions"],
+        },
         deps = native_unit_test_deps() + [
             ":telemetry",
             ":hotreload",

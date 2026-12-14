@@ -38,8 +38,8 @@ var substitutions = new Dictionary<string, string>(StringComparer.Ordinal)
     ["MSTestVersion"] = ExperimentalVersion(versions, "VersionPrefix"),
     ["MSTestWindowsUIAutomationVersion"] = ExperimentalVersion(versions, "VersionPrefix"),
     ["MicrosoftTestingPlatformVersion"] = ExperimentalVersion(versions, "TestingPlatformVersionPrefix"),
-    ["MicrosoftTestingExtensionsJUnitReportVersion"] = ExperimentalVersion(repositoryProperties, "MicrosoftTestingExtensionsJUnitReportVersionPrefix"),
     ["MicrosoftTestingExtensionsCodeCoverageVersion"] = Property(versions, "MicrosoftTestingExtensionsCodeCoverageVersion"),
+    ["DotNetRuntimePackagesVersion"] = Property(centralPackages, "DotNetRuntimePackagesVersion"),
     ["MicrosoftNETTestSdkVersion"] = Property(centralPackages, "MicrosoftNETTestSdkVersion"),
     ["MicrosoftTestingExtensionsFakesVersion"] = Property(centralPackages, "MicrosoftTestingExtensionsFakesVersion"),
     ["MicrosoftPlaywrightVersion"] = Property(centralPackages, "MicrosoftPlaywrightVersion"),
@@ -136,7 +136,7 @@ var request = new
         ProjectUrl = "https://github.com/microsoft/testfx",
         Repository = new { Type = "git", Url = "https://github.com/microsoft/testfx" },
         ReleaseNotes = ExpandMetadata(Property(sourceProperties, "PackageReleaseNotes"))
-            + "\nExperimental native Bazel build, not an official release. Portable .NET 8/9/10/11 package scope; Windows, .NET Framework, UWP and NativeAOT execution are not validated.",
+            + "\nExperimental native Bazel build, not an official release. Portable .NET 10/11 package scope; Windows, .NET Framework, UWP and NativeAOT execution are not validated.",
     },
     PackageTypes = Array.Empty<string>(),
     DependencyGroups = input.PackageId == "MSTest"
@@ -194,9 +194,9 @@ static Dependency[] MetaPackageDependencies(XElement project, Dictionary<string,
 {
     var projectDependencies = new Dictionary<string, (string id, string version, string condition)>(StringComparer.Ordinal)
     {
-        ["$(RepoRoot)src/Adapter/MSTest.TestAdapter/MSTest.TestAdapter.csproj"] = ("MSTest.TestAdapter", versions["MSTestVersion"], ""),
-        ["$(RepoRoot)src/TestFramework/TestFramework.Extensions/TestFramework.Extensions.csproj"] = ("MSTest.TestFramework", versions["MSTestVersion"], ""),
-        ["$(RepoRoot)src/Platform/Microsoft.Testing.Extensions.TrxReport/Microsoft.Testing.Extensions.TrxReport.csproj"] = ("Microsoft.Testing.Extensions.TrxReport", versions["MicrosoftTestingPlatformVersion"], "'$(TargetFramework)'!='$(UwpMinimum)'"),
+        ["$(RepoRoot)src/MSTest/MSTest.TestAdapter/MSTest.TestAdapter.csproj"] = ("MSTest.TestAdapter", versions["MSTestVersion"], ""),
+        ["$(RepoRoot)src/MSTest/TestFramework/TestFramework.csproj"] = ("MSTest.TestFramework", versions["MSTestVersion"], ""),
+        ["$(RepoRoot)src/MTP/Microsoft.Testing.Extensions.TrxReport/Microsoft.Testing.Extensions.TrxReport.csproj"] = ("Microsoft.Testing.Extensions.TrxReport", versions["MicrosoftTestingPlatformVersion"], "'$(TargetFramework)'!='$(UwpMinimum)'"),
     };
     var dependencies = new List<Dependency>();
     foreach (XElement reference in project.Descendants("ProjectReference"))
@@ -218,7 +218,10 @@ static Dependency[] MetaPackageDependencies(XElement project, Dictionary<string,
 
     XElement[] references = project.Descendants("PackageReference").ToArray();
     XElement testSdk = references.Single(item => (string?)item.Attribute("Include") == "Microsoft.NET.Test.Sdk");
-    if (references.Length != 2
+    XElement json = references.Single(item => (string?)item.Attribute("Include") == "System.Text.Json");
+    // This reference only applies to Windows frameworks, which the portable native package does not target.
+    if (references.Length != 3
+        || Regex.Replace((string?)json.Attribute("Condition") ?? "", @"\s", "") != "'$(TargetFramework)'=='$(NetFrameworkMinimum)'OR'$(TargetFramework)'=='$(UwpMinimum)'"
         || !references.Any(item => (string?)item.Attribute("Include") == "Microsoft.Testing.Extensions.CodeCoverage")
         || (string?)testSdk.Attribute("PrivateAssets") != "none"
         || (string?)testSdk.Attribute("VersionOverride") != "$(MicrosoftNETTestSdkVersion)")

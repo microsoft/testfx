@@ -68,3 +68,27 @@ the latter is intended only to validate that a benchmark builds and executes.
 Add a microbenchmark only for a stable, isolated hot path. Use the process
 runner when the behavior includes process startup, assembly loading, test-host
 protocols, NativeAOT, or publishing.
+
+### Ordered sequence comparisons
+
+`SequenceEqualBenchmarks` measures successful ordered `Assert.AreSequenceEqual`
+calls with distinct, prebuilt arrays and Lists containing 0, 5, or 1000 integers.
+Setup is outside the measured operation, and the empty inputs are distinct so
+they cannot take the reference-equality shortcut.
+
+The implementation materializes arrays but reuses Lists. These benchmarks make
+that allocation cost visible without changing enumeration, comparer, or failure
+diagnostic behavior. Compare each case with the same case in an earlier revision;
+the array and List cases are different caller workloads, not before/after proof
+of an optimization. No timing threshold or new dependency is introduced.
+
+Run only these cases with the normal BenchmarkDotNet job:
+
+```powershell
+.\build.cmd -c Release -projects "$PWD\test\Performance\MSTest.Performance.Benchmarks\MSTest.Performance.Benchmarks.csproj"
+.\.dotnet\dotnet.exe run --project test\Performance\MSTest.Performance.Benchmarks -c Release --no-build -- --filter "*SequenceEqualBenchmarks*" --exporters JSON --buildTimeout 600
+```
+
+On Linux/macOS, use `./build.sh` with an absolute `--projects` path and
+`./.dotnet/dotnet` with forward-slash paths. The scheduled wildcard collection
+also includes these cases automatically.

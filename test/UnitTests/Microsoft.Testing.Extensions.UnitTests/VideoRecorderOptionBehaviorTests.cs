@@ -15,6 +15,81 @@ namespace Microsoft.Testing.Extensions.UnitTests;
 public sealed class VideoRecorderOptionBehaviorTests
 {
     [TestMethod]
+    public void Constructor_EmptyOverrideLists_PreserveEveryConfiguredOption()
+    {
+        var options = new VideoRecorderOptions
+        {
+            PersistMode = VideoRecorderPersistenceMode.Always,
+            Source = VideoCaptureSource.Window,
+            Granularity = VideoCaptureGranularity.PerSession,
+            ExtraRecorderArguments = "-configured",
+            MaxRetainedDuration = TimeSpan.FromSeconds(37),
+            IncludeChapters = false,
+        };
+        var context = new VideoRecorderBehaviorContext(options, new()
+        {
+            [VideoRecorderCommandLineProvider.EnableOptionName] = [],
+            [VideoRecorderCommandLineProvider.SourceOptionName] = [],
+            [VideoRecorderCommandLineProvider.GranularityOptionName] = [],
+            [VideoRecorderCommandLineProvider.ArgsOptionName] = [],
+            [VideoRecorderCommandLineProvider.MaxDurationOptionName] = [],
+            [VideoRecorderCommandLineProvider.ChaptersOptionName] = [],
+        });
+
+        Assert.AreEqual(VideoRecorderPersistenceMode.Always, options.PersistMode);
+        Assert.AreEqual(VideoCaptureSource.Window, options.Source);
+        Assert.AreEqual(VideoCaptureGranularity.PerSession, options.Granularity);
+        Assert.AreEqual("-configured", options.ExtraRecorderArguments);
+        Assert.AreEqual(TimeSpan.FromSeconds(37), options.MaxRetainedDuration);
+        Assert.IsFalse(options.IncludeChapters);
+        context.Recorder.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
+    public async Task Constructor_ReverseOverrides_RestoreDefaultModesAndClearExtraArguments()
+    {
+        var options = new VideoRecorderOptions
+        {
+            PersistMode = VideoRecorderPersistenceMode.Always,
+            Source = VideoCaptureSource.Window,
+            Granularity = VideoCaptureGranularity.PerSession,
+            ExtraRecorderArguments = "-configured",
+            IncludeChapters = false,
+        };
+        var context = new VideoRecorderBehaviorContext(options, new()
+        {
+            [VideoRecorderCommandLineProvider.EnableOptionName] = ["On-FaIlUrE"],
+            [VideoRecorderCommandLineProvider.SourceOptionName] = ["ScReEn"],
+            [VideoRecorderCommandLineProvider.GranularityOptionName] = ["TeSt"],
+            [VideoRecorderCommandLineProvider.ArgsOptionName] = [string.Empty],
+            [VideoRecorderCommandLineProvider.ChaptersOptionName] = ["On"],
+        })
+        {
+            Segments = [new VideoSegment("passed.mp4", 0, 4), new VideoSegment("failed.mp4", 4, 8)],
+            ConcatResult = ArtifactPath("failed.mp4"),
+        };
+
+        await context.Handler.OnTestSessionStartingAsync(context.Session.Object);
+        await context.ConsumeAsync("passed", "Passed clip", PassedTestNodeStateProperty.CachedInstance, Timing(0, 3));
+        await context.ConsumeAsync("failed", "Failed clip", new FailedTestNodeStateProperty("failed"), Timing(4, 7));
+        await context.Handler.OnTestSessionFinishingAsync(context.Session.Object);
+
+        Assert.AreEqual(VideoRecorderPersistenceMode.OnFailure, options.PersistMode);
+        Assert.AreEqual(VideoCaptureSource.Screen, options.Source);
+        Assert.AreEqual(VideoCaptureGranularity.PerTest, options.Granularity);
+        Assert.AreEqual(string.Empty, options.ExtraRecorderArguments);
+        Assert.IsTrue(options.IncludeChapters);
+        ConcatCall call = Assert.ContainsSingle(context.Concats);
+        Assert.AreSequenceEqual([context.Segments[1]], call.Segments);
+        Assert.IsNull(call.MetadataPath);
+        SessionFileArtifact artifact = Assert.ContainsSingle(context.Published).Artifact;
+        Assert.AreEqual(ArtifactPath("failed.mp4"), artifact.FileInfo.FullName);
+        Assert.AreEqual(
+            string.Format(CultureInfo.CurrentCulture, VideoRecorderResources.ArtifactPerTestDisplayName, "Failed clip"),
+            artifact.DisplayName);
+    }
+
+    [TestMethod]
     public async Task Constructor_MixedCaseOverrides_ChangePersistenceGranularityAndReadyHint()
     {
         var options = new VideoRecorderOptions

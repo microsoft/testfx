@@ -17,14 +17,16 @@ if (-not $OutputRoot) { $OutputRoot = Join-Path $root 'artifacts\bazel-mstest-va
 $directory = Join-Path ([System.IO.Path]::GetFullPath($OutputRoot)) ([DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 $feed = Join-Path $directory 'feed'
 New-Item -ItemType Directory -Path $feed -Force | Out-Null
-$frameworks = @('net8.0', 'net9.0', 'net10.0', 'net11.0')
-$expectedIds = @(
+$frameworks = @('net10.0', 'net11.0')
+$coreFrameworks = @('netstandard2.0', 'net462') + $frameworks
+$portableIds = @(
     'MSTest.TestFramework', 'MSTest.TestAdapter', 'MSTest.Analyzers',
     'Microsoft.Testing.Platform', 'Microsoft.Testing.Platform.MSBuild',
     'Microsoft.Testing.Extensions.Telemetry', 'Microsoft.Testing.Extensions.TrxReport',
     'Microsoft.Testing.Extensions.TrxReport.Abstractions'
 )
-$passingTests = @('NativeAssembliesAreLoadedFromConsumer', 'KoreanSatellitesAreCopiedAndLoadable', 'PackagedTargetsProvideExtensionsAndParallelization')
+$expectedIds = $portableIds
+$passingTests = @('NativeAssembliesAreLoadedFromConsumer', 'KoreanSatellitesAreCopiedAndLoadable', 'PackagedTargetsProvideCoreAndParallelization')
 $packages = @{}
 $steps = [System.Collections.Generic.List[object]]::new()
 $runs = [System.Collections.Generic.List[object]]::new()
@@ -89,8 +91,13 @@ function Assert-Trx([string] $Path, [string[]] $Expected, [int] $Failed = 0, [st
 
 function Assert-PackageLayout($Archive, $Metadata, [string] $Id) {
     $groups = @($Metadata.SelectNodes('./*[local-name()="dependencies"]/*[local-name()="group"]'))
+    $packageFrameworks = switch ($Id) {
+        'MSTest.TestFramework' { $coreFrameworks }
+        'MSTest.TestAdapter' { $frameworks }
+        default { $frameworks }
+    }
     if ($Id -in @('MSTest.TestFramework', 'MSTest.TestAdapter', 'Microsoft.Testing.Platform.MSBuild', 'Microsoft.Testing.Extensions.Telemetry')) {
-        Assert-Names $frameworks @($groups | ForEach-Object targetFramework) "$Id framework groups"
+        Assert-Names $packageFrameworks @($groups | ForEach-Object targetFramework) "$Id framework groups"
     }
     $allDependencies = @($Metadata.SelectNodes('.//*[local-name()="dependency"]'))
     foreach ($dependency in $allDependencies) {
@@ -98,27 +105,32 @@ function Assert-PackageLayout($Archive, $Metadata, [string] $Id) {
             throw "$Id declares a private bundled assembly as package dependency: $($dependency.id)"
         }
     }
-    foreach ($framework in $frameworks) {
+    if ($Id -ne 'MSTest.TestFramework' -and @($Archive.Entries | Where-Object Name -Like 'MSTest.TestFramework.Extensions.*').Count) {
+        throw "$Id must obtain the compatibility facade from the shared core package."
+    }
+    foreach ($framework in $packageFrameworks) {
         switch ($Id) {
             'MSTest.TestFramework' {
-                foreach ($extension in @('dll', 'xml', 'pdb')) {
-                    $null = Get-ZipHash $Archive "lib/$framework/MSTest.TestFramework.$extension"
-                    $null = Get-ZipHash $Archive "buildTransitive/$framework/MSTest.TestFramework.Extensions.$extension"
+                foreach ($name in @('MSTest.TestFramework', 'MSTest.TestFramework.Extensions')) {
+                    foreach ($extension in @('dll', 'xml', 'pdb')) {
+                        $null = Get-ZipHash $Archive "lib/$framework/$name.$extension"
+                    }
                 }
-                if ($Archive.GetEntry("lib/$framework/MSTest.TestFramework.Extensions.dll")) { throw 'Framework.Extensions must not be an implicit lib asset for modern .NET.' }
-                $null = Get-ZipHash $Archive "build/$framework/MSTest.TestFramework.targets"
-                $null = Get-ZipHash $Archive "buildTransitive/$framework/MSTest.TestFramework.targets"
+                $null = Get-ZipHash $Archive 'buildTransitive/MSTest.TestFramework.targets'
             }
             'MSTest.TestAdapter' {
                 foreach ($name in @('MSTest.TestAdapter', 'MSTestAdapter.PlatformServices')) {
-                    $null = Get-ZipHash $Archive "buildTransitive/$framework/$name.dll"
+                    $null = Get-ZipHash $Archive "lib/$framework/$name.dll"
                 }
                 foreach ($extension in @('props', 'targets')) {
                     $null = Get-ZipHash $Archive "build/$framework/MSTest.TestAdapter.$extension"
                     $null = Get-ZipHash $Archive "buildTransitive/$framework/MSTest.TestAdapter.$extension"
                 }
+                $null = Get-ZipHash $Archive "buildTransitive/$framework/MSTest.TestAdapter.AssetPolicy.targets"
                 $null = Get-ZipHash $Archive "buildTransitive/$framework/Parallelize.targets"
-                if (@($Archive.Entries | Where-Object FullName -Like 'lib/*').Count) { throw 'The adapter must not expose a lib folder.' }
+                if (@($Archive.Entries | Where-Object { $_.FullName -like 'buildTransitive/*.dll' -or $_.FullName -like '*/_localization/*' }).Count) {
+                    throw 'The adapter must ship its assemblies and satellites as lib assets, not build payloads.'
+                }
             }
             'Microsoft.Testing.Platform.MSBuild' {
                 $null = Get-ZipHash $Archive "lib/$framework/Microsoft.Testing.Extensions.MSBuild.dll"
@@ -146,11 +158,11 @@ function Assert-PackageLayout($Archive, $Metadata, [string] $Id) {
     }
     $catalogs = switch ($Id) {
         'MSTest.TestFramework' {
-            @{ Directory = 'src\TestFramework\TestFramework\Resources\xlf'; Stem = 'FrameworkMessages'; Assembly = 'MSTest.TestFramework'; Folders = @($frameworks | ForEach-Object { "lib/$_" }) }
+            @{ Directory = 'src\MSTest\TestFramework\Resources\xlf'; Stem = 'FrameworkMessages'; Assembly = 'MSTest.TestFramework'; Folders = @($coreFrameworks | ForEach-Object { "lib/$_" }) }
         }
         'MSTest.TestAdapter' {
-            @{ Directory = 'src\Adapter\MSTest.TestAdapter\Resources\xlf'; Stem = 'PlatformAdapterResources'; Assembly = 'MSTest.TestAdapter'; Folders = @('buildTransitive/_localization') }
-            @{ Directory = 'src\Adapter\MSTestAdapter.PlatformServices\Resources\xlf'; Stem = 'Resource'; Assembly = 'MSTestAdapter.PlatformServices'; Folders = @('buildTransitive/_localization') }
+            @{ Directory = 'src\MSTest\MSTest.TestAdapter\Resources\xlf'; Stem = 'PlatformAdapterResources'; Assembly = 'MSTest.TestAdapter'; Folders = @($frameworks | ForEach-Object { "lib/$_" }) }
+            @{ Directory = 'src\MSTest\MSTestAdapter.PlatformServices\Resources\xlf'; Stem = 'Resource'; Assembly = 'MSTestAdapter.PlatformServices'; Folders = @($frameworks | ForEach-Object { "lib/$_" }) }
         }
     }
     foreach ($catalog in $catalogs) {
@@ -159,8 +171,8 @@ function Assert-PackageLayout($Archive, $Metadata, [string] $Id) {
             foreach ($folder in $catalog.Folders) { $null = Get-ZipHash $Archive "$folder/$culture/$($catalog.Assembly).resources.dll" }
         }
     }
-    if ($Id -eq 'MSTest.TestFramework' -and @($Archive.Entries | Where-Object FullName -Like '*MSTest.TestFramework.Extensions.resources.dll').Count) {
-        throw 'The shipping framework layout bundles only the core satellite resources.'
+    if ($Id -eq 'MSTest.TestAdapter' -and @($Archive.Entries | Where-Object FullName -Match '(^|/)(net4\d+|winui|uwp|uap[^/]*|net\d+\.\d+-windows[^/]*)(/|$)').Count) {
+        throw 'The ordinary adapter must not ship legacy or UI flavor payloads or build assets.'
     }
     foreach ($group in $groups) {
         $dependencies = @($group.SelectNodes('./*[local-name()="dependency"]'))
@@ -192,12 +204,12 @@ function Assert-PackageLayout($Archive, $Metadata, [string] $Id) {
 
 function New-Expectations([string] $Framework, [string] $Path) {
     $assemblies = [ordered]@{}
-    foreach ($id in $expectedIds | Where-Object { $_ -ne 'MSTest.Analyzers' }) {
+    foreach ($id in $portableIds | Where-Object { $_ -ne 'MSTest.Analyzers' }) {
         $archive = [System.IO.Compression.ZipFile]::OpenRead($packages[$id].Path)
         try {
             $names = switch ($id) {
-                'MSTest.TestFramework' { @("lib/$Framework/MSTest.TestFramework.dll", "buildTransitive/$Framework/MSTest.TestFramework.Extensions.dll") }
-                'MSTest.TestAdapter' { @("buildTransitive/$Framework/MSTest.TestAdapter.dll", "buildTransitive/$Framework/MSTestAdapter.PlatformServices.dll") }
+                'MSTest.TestFramework' { @("lib/$Framework/MSTest.TestFramework.dll", "lib/$Framework/MSTest.TestFramework.Extensions.dll") }
+                'MSTest.TestAdapter' { @("lib/$Framework/MSTest.TestAdapter.dll", "lib/$Framework/MSTestAdapter.PlatformServices.dll") }
                 'Microsoft.Testing.Platform.MSBuild' { @("lib/$Framework/Microsoft.Testing.Extensions.MSBuild.dll") }
                 default { @("lib/$Framework/$id.dll") }
             }
@@ -206,9 +218,9 @@ function New-Expectations([string] $Framework, [string] $Path) {
         finally { $archive.Dispose() }
     }
     $resources = @(
-        @{ Assembly = 'MSTest.TestFramework'; Package = 'MSTest.TestFramework'; Folder = "lib/$Framework"; Source = 'src\TestFramework\TestFramework\Resources'; Stem = 'FrameworkMessages'; BaseName = 'Microsoft.VisualStudio.TestTools.UnitTesting.Resources.FrameworkMessages'; Key = 'AccessStringInvalidSyntax' },
-        @{ Assembly = 'MSTestAdapter.PlatformServices'; Package = 'MSTest.TestAdapter'; Folder = 'buildTransitive/_localization'; Source = 'src\Adapter\MSTestAdapter.PlatformServices\Resources'; Stem = 'Resource'; BaseName = 'Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Resources.Resource'; Key = 'CannotFindFile' },
-        @{ Assembly = 'MSTest.TestAdapter'; Package = 'MSTest.TestAdapter'; Folder = 'buildTransitive/_localization'; Source = 'src\Adapter\MSTest.TestAdapter\Resources'; Stem = 'PlatformAdapterResources'; BaseName = 'Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Resources.PlatformAdapterResources'; Key = 'MSTestExtensionDescription' }
+        @{ Assembly = 'MSTest.TestFramework'; Package = 'MSTest.TestFramework'; Folder = "lib/$Framework"; Source = 'src\MSTest\TestFramework\Resources'; Stem = 'FrameworkMessages'; BaseName = 'Microsoft.VisualStudio.TestTools.UnitTesting.Resources.FrameworkMessages'; Key = 'AccessStringInvalidSyntax' },
+        @{ Assembly = 'MSTestAdapter.PlatformServices'; Package = 'MSTest.TestAdapter'; Folder = "lib/$Framework"; Source = 'src\MSTest\MSTestAdapter.PlatformServices\Resources'; Stem = 'Resource'; BaseName = 'Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Resources.Resource'; Key = 'CannotFindFile' },
+        @{ Assembly = 'MSTest.TestAdapter'; Package = 'MSTest.TestAdapter'; Folder = "lib/$Framework"; Source = 'src\MSTest\MSTest.TestAdapter\Resources'; Stem = 'PlatformAdapterResources'; BaseName = 'Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Resources.PlatformAdapterResources'; Key = 'MSTestExtensionDescription' }
     )
     foreach ($resource in $resources) {
         [xml]$catalog = Get-Content -LiteralPath (Join-Path $root "$($resource.Source)\xlf\$($resource.Stem).ko.xlf") -Raw
@@ -270,8 +282,8 @@ function Build-Consumer([string] $Name, [string] $Framework, [string] $PackageFe
     $assets = Get-Content -LiteralPath $assetsPath -Raw | ConvertFrom-Json -AsHashtable
     Assert-Names @([System.IO.Path]::TrimEndingDirectorySeparator($Cache)) @($assets.packageFolders.Keys | ForEach-Object { [System.IO.Path]::TrimEndingDirectorySeparator($_) }) "$Name restore folders"
     $resolved = @($assets.libraries.Keys | Where-Object { $_ -match '^(MSTest\.|Microsoft\.Testing\.)' })
-    Assert-Names @($packages.Values | ForEach-Object { "$($_.Id)/$($_.Version)" }) $resolved "$Name native package closure"
-    foreach ($id in $expectedIds) {
+    Assert-Names @($portableIds | ForEach-Object { "$_/$($packages[$_].Version)" }) $resolved "$Name native package closure"
+    foreach ($id in $portableIds) {
         $package = $packages[$id]
         $cached = Join-Path $Cache ($id.ToLowerInvariant() + '\' + $package.Version + '\' + $id.ToLowerInvariant() + '.' + $package.Version + '.nupkg')
         $staged = Join-Path $PackageFeed "$id.$($package.Version).nupkg"
@@ -290,7 +302,8 @@ function Run-Consumer($Consumer) {
     $expectations = Join-Path $Consumer.Directory 'expectations.json'
     New-Expectations $Consumer.Framework $expectations
     $env:TESTFX_BAZEL_MSTEST_EXPECTATIONS = $expectations
-    $env:TESTFX_BAZEL_CONSUMER_EVIDENCE = Join-Path $Consumer.Directory 'loaded-assemblies.json'
+    $env:TESTFX_BAZEL_CONSUMER_EVIDENCE = Join-Path $Consumer.Directory 'loaded-assemblies.paths'
+    $previousEvidence = if (Test-Path -LiteralPath $env:TESTFX_BAZEL_CONSUMER_EVIDENCE) { @(Get-Content -LiteralPath $env:TESTFX_BAZEL_CONSUMER_EVIDENCE).Count } else { 0 }
     $env:DOTNET_ROOT = Join-Path $directory 'missing-runtime'
     $env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
     $discovery = Invoke-Step "$name-discovery" $Consumer.Executable @('--list-tests')
@@ -305,7 +318,10 @@ function Run-Consumer($Consumer) {
         '--report-trx', '--report-trx-filename', 'pass.trx', '--results-directory', $results
     )
     Assert-Trx (Join-Path $results 'pass.trx') $passingTests
-    $provenance = Get-Content -LiteralPath $env:TESTFX_BAZEL_CONSUMER_EVIDENCE -Raw | ConvertFrom-Json
+    $evidencePaths = @(Get-Content -LiteralPath $env:TESTFX_BAZEL_CONSUMER_EVIDENCE)
+    if ($evidencePaths.Count -ne $previousEvidence + 1) { throw "$name did not append exactly one consumer provenance path." }
+    $provenancePath = $evidencePaths[-1]
+    $provenance = Get-Content -LiteralPath $provenancePath -Raw | ConvertFrom-Json
     $major = $Consumer.Framework.Substring(3).Split('.')[0]
     if ($provenance.Runtime -notlike ".NET $major.*" -or [System.IO.Path]::GetRelativePath($Consumer.Published, $provenance.CoreLib) -cne 'System.Private.CoreLib.dll') {
         throw "$name did not execute on its self-contained $($Consumer.Framework) runtime."
@@ -317,7 +333,7 @@ function Run-Consumer($Consumer) {
     Assert-Trx (Join-Path $results 'failure.trx') @('IntentionalFailure') 1 'BAZEL_INTENTIONAL_FAILURE'
     $empty = Invoke-Step "$name-empty" $Consumer.Executable @('--filter', 'FullyQualifiedName~NoSuchPackageCase', '--minimum-expected-tests', '1') 9
     if ($empty -notmatch 'tests ran 0, minimum expected 1') { throw "$name did not execute the zero-result policy." }
-    $runs.Add([pscustomobject]@{ Consumer = $Consumer; Runtime = $provenance.Runtime; Provenance = $env:TESTFX_BAZEL_CONSUMER_EVIDENCE; Results = $results; Passed = $true })
+    $runs.Add([pscustomobject]@{ Consumer = $Consumer; Runtime = $provenance.Runtime; Provenance = $provenancePath; ProvenanceIndex = $env:TESTFX_BAZEL_CONSUMER_EVIDENCE; Results = $results; Passed = $true })
 }
 
 function Run-MSBuildConsumer($Consumer) {
@@ -329,6 +345,7 @@ function Run-MSBuildConsumer($Consumer) {
         @{ Name = 'failure'; Filter = 'FullyQualifiedName~IntentionalFailure'; Exit = 1; Tests = @('IntentionalFailure'); Failed = 1; Message = 'BAZEL_INTENTIONAL_FAILURE' }
     )) {
         $name = "msbuild-$($scenario.Name)"
+        $previousEvidence = if (Test-Path -LiteralPath $env:TESTFX_BAZEL_CONSUMER_EVIDENCE) { @(Get-Content -LiteralPath $env:TESTFX_BAZEL_CONSUMER_EVIDENCE).Count } else { 0 }
         $arguments = "--filter $($scenario.Filter) --report-trx --report-trx-filename $name.trx --results-directory `"$results`""
         Push-Location $Consumer.Directory
         try {
@@ -341,8 +358,11 @@ function Run-MSBuildConsumer($Consumer) {
         }
         finally { Pop-Location }
         Assert-Trx (Join-Path $results "$name.trx") $scenario.Tests $scenario.Failed $scenario.Message
+        $evidencePaths = @(Get-Content -LiteralPath $env:TESTFX_BAZEL_CONSUMER_EVIDENCE)
+        $expectedEvidence = $previousEvidence + $(if ($scenario.Name -eq 'pass') { 1 } else { 0 })
+        if ($evidencePaths.Count -ne $expectedEvidence) { throw "$name did not preserve append-only consumer provenance." }
     }
-    $runs.Add([pscustomobject]@{ Consumer = $Consumer; Driver = 'Native Platform.MSBuild InvokeTestingPlatform'; ParentExits = @(0, 1); Results = $results; Passed = $true })
+    $runs.Add([pscustomobject]@{ Consumer = $Consumer; Driver = 'Native Platform.MSBuild InvokeTestingPlatform'; ParentExits = @(0, 1); ProvenanceIndex = $env:TESTFX_BAZEL_CONSUMER_EVIDENCE; Provenance = $evidencePaths; Results = $results; Passed = $true })
 }
 
 $environmentNames = @(
@@ -370,7 +390,7 @@ try {
     $executionRoot = & $bazel info execution_root
     if ($LASTEXITCODE -ne 0) { throw 'Could not locate the native execution root.' }
     $paths = @(& $bazel cquery //:mstest_package_closure --output=files --noshow_progress)
-    if ($LASTEXITCODE -ne 0 -or $paths.Count -ne $expectedIds.Count) { throw 'Expected exactly eight native packages in the MSTest validation closure.' }
+    if ($LASTEXITCODE -ne 0 -or $paths.Count -ne $expectedIds.Count) { throw "Expected $($expectedIds.Count) native packages in the MSTest validation closure." }
     foreach ($path in $paths) {
         $packagePath = Join-Path $executionRoot $path
         $archive = [System.IO.Compression.ZipFile]::OpenRead($packagePath)
@@ -437,7 +457,7 @@ try {
             Where-Object Name -NE "MSTest.TestAdapter.$mstestVersion.nupkg" |
             Copy-Item -Destination $mutationFeed
         $request = Get-Content -LiteralPath $packages['MSTest.TestAdapter'].Request -Raw | ConvertFrom-Json
-        $removed = 'buildTransitive/_localization/ko/MSTest.TestAdapter.resources.dll'
+        $removed = 'lib/net11.0/ko/MSTest.TestAdapter.resources.dll'
         if (@($request.files | Where-Object target -EQ $removed).Count -ne 1) { throw 'The counterfactual must remove exactly one adapter satellite.' }
         $request.files = @($request.files | Where-Object target -NE $removed)
         foreach ($file in $request.files) { $file.source = Join-Path $executionRoot $file.source }
@@ -458,7 +478,7 @@ try {
         $expectations = Join-Path $counterfactual.Directory 'expectations.json'
         New-Expectations 'net11.0' $expectations
         $env:TESTFX_BAZEL_MSTEST_EXPECTATIONS = $expectations
-        $env:TESTFX_BAZEL_CONSUMER_EVIDENCE = Join-Path $counterfactual.Directory 'loaded-assemblies.json'
+        $env:TESTFX_BAZEL_CONSUMER_EVIDENCE = Join-Path $counterfactual.Directory 'loaded-assemblies.paths'
         $results = Join-Path $counterfactual.Directory 'results'
         $null = Invoke-Step 'counterfactual-execution' $counterfactual.Executable @(
             '--filter', 'FullyQualifiedName!~IntentionalFailure', '--minimum-expected-tests', '3',
@@ -472,7 +492,7 @@ try {
         Run-Consumer $restored
     }
     $succeeded = $true
-    Write-Host "Native MSTest package consumers passed. Evidence: $directory"
+    Write-Host "Native MSTest package consumers passed. Native packages omit the MSBuild-only UWP/WinUI buildTransitive payloads. Evidence: $directory"
 }
 finally {
     foreach ($name in $environmentNames) {

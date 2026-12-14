@@ -52,6 +52,43 @@ public class RetryTests
     }
 
     [TestMethod]
+    public async Task OrchestrateTestHostExecutionAsync_FixtureFailureAloneDoesNotRelaunch()
+    {
+        using RetryOrchestrationFixture fixture = CreateOrchestrationFixture(
+            new() { [RetryCommandLineOptionsProvider.RetryFailedTestsOptionName] = ["1"] },
+            [
+                new(2, [RetryUpdate("passed", PassedTestNodeStateProperty.CachedInstance), RetryFixtureFailure("cleanup")]),
+                new(0, [RetryUpdate("passed", PassedTestNodeStateProperty.CachedInstance)]),
+            ]);
+
+        Assert.AreEqual(2, await fixture.Orchestrator.OrchestrateTestHostExecutionAsync(TestContext.CancellationToken));
+        Assert.ContainsSingle(fixture.Launcher.Contexts);
+        Assert.Contains("  total: 1", fixture.Output);
+        Assert.Contains("  failed: 0", fixture.Output);
+        Assert.Contains(value => value.StartsWith("Retry summary: Failed!", StringComparison.Ordinal), fixture.Output);
+        Assert.DoesNotContain(value => value.StartsWith("Retry: attempt", StringComparison.Ordinal), fixture.Output);
+    }
+
+    [TestMethod]
+    public async Task OrchestrateTestHostExecutionAsync_FixtureFailureSurvivesSuccessfulTestRetry()
+    {
+        using RetryOrchestrationFixture fixture = CreateOrchestrationFixture(
+            new() { [RetryCommandLineOptionsProvider.RetryFailedTestsOptionName] = ["1"] },
+            [
+                new(2, [RetryUpdate("failed", new FailedTestNodeStateProperty("first")), RetryFixtureFailure("cleanup")]),
+                new(0, [RetryUpdate("failed", PassedTestNodeStateProperty.CachedInstance)]),
+            ]);
+
+        Assert.AreEqual(2, await fixture.Orchestrator.OrchestrateTestHostExecutionAsync(TestContext.CancellationToken));
+        Assert.HasCount(2, fixture.Launcher.Contexts);
+        Assert.AreSequenceEqual(["failed"], fixture.Launcher.RetryFilters[1]);
+        Assert.Contains("  total: 1", fixture.Output);
+        Assert.Contains("  failed: 0", fixture.Output);
+        Assert.Contains("  flaky: 1 (passed after retry)", fixture.Output);
+        Assert.Contains(value => value.StartsWith("Retry summary: Failed!", StringComparison.Ordinal), fixture.Output);
+    }
+
+    [TestMethod]
     public async Task OrchestrateTestHostExecutionAsync_ProgressiveRecoveryCountsEachObservedExtraExecution()
     {
         using RetryOrchestrationFixture fixture = CreateOrchestrationFixture(
@@ -244,9 +281,11 @@ public class RetryTests
     {
         string[] values = [.. Enumerable.Range(0, 32).Select(_ => RandomId.Next())];
 
-        Assert.IsTrue(values.All(value => value.Length == 5));
-        Assert.IsTrue(values.All(value => value.All(character =>
-            "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".IndexOf(character) >= 0)));
+        Assert.ContainsOnly(value => value.Length == 5, values);
+        Assert.ContainsOnly(
+            value => value.All(character =>
+                "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".IndexOf(character) >= 0),
+            values);
         Assert.IsGreaterThan(1, values.Distinct(StringComparer.Ordinal).Count());
     }
 
@@ -305,7 +344,7 @@ public class RetryTests
         initialize.Invoke(new RetryOrchestrator(serviceProvider), []);
 
         Assert.HasCount(2, executionIds);
-        Assert.IsTrue(executionIds.All(value => Guid.TryParse(value, out _)));
+        Assert.ContainsOnly(value => Guid.TryParse(value, out _), executionIds);
         Assert.HasCount(2, executionIds.Distinct(StringComparer.Ordinal));
         environment.Verify(value => value.SetEnvironmentVariable("TESTINGPLATFORM_LOGICAL_RUN_ID", It.IsAny<string>()), Times.Never);
     }
@@ -590,14 +629,16 @@ public class RetryTests
         fileSystem.Verify(value => value.DeleteFile(result.RecoveredArtifactManifestPath), Times.Never);
     }
 
-    [DataRow(0, 1, true, 0)]
-    [DataRow(1, 0, true, 2)]
-    [DataRow(0, 0, false, 1)]
+    [DataRow(0, 1, true, false, 0)]
+    [DataRow(1, 0, true, false, 2)]
+    [DataRow(0, 1, true, true, 2)]
+    [DataRow(0, 0, false, false, 1)]
     [TestMethod]
     public async Task RunAttemptAsync_NonAuthoritativeHandle_DerivesExitCodeFromReportedCounts(
         int failedTestResults,
         int passedTestResults,
         bool countsReported,
+        bool fixtureFailed,
         int expectedExitCode)
     {
         ServiceProvider serviceProvider = new();
@@ -630,6 +671,9 @@ public class RetryTests
                 typeof(RetryFailedTestsPipeServer)
                     .GetProperty(nameof(RetryFailedTestsPipeServer.TotalTestRan))!
                     .SetValue(server, failedTestResults + passedTestResults);
+                typeof(RetryFailedTestsPipeServer)
+                    .GetProperty(nameof(RetryFailedTestsPipeServer.FixtureFailed))!
+                    .SetValue(server, fixtureFailed);
                 typeof(RetryFailedTestsPipeServer)
                     .GetProperty(nameof(RetryFailedTestsPipeServer.CountsReported))!
                     .SetValue(server, true);
@@ -869,10 +913,15 @@ public class RetryTests
         Task completedExit = Task.FromResult(0);
         Task completedConnection = Task.CompletedTask;
         var pendingConnection = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var graceTimeout = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Mock<ITask> task = new(MockBehavior.Strict);
+        task.Setup(value => value.Delay(TimeSpan.FromSeconds(1), CancellationToken.None))
+            .Returns(graceTimeout.Task);
 
         Task<Task> gracePeriod = InvokeRetryTestHostRunnerGracePeriodAsync(
             completedExit,
             pendingConnection.Task,
+            task.Object,
             CancellationToken.None);
         Assert.IsFalse(gracePeriod.IsCompleted);
 
@@ -882,17 +931,135 @@ public class RetryTests
         Task<Task> noGracePeriod = InvokeRetryTestHostRunnerGracePeriodAsync(
             completedExit,
             completedConnection,
+            task.Object,
             CancellationToken.None);
         Assert.AreSame(completedExit, await noGracePeriod);
+        task.Verify(value => value.Delay(TimeSpan.FromSeconds(1), CancellationToken.None), Times.Once);
+
+        var timedOutConnection = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<Task> timedOutGracePeriod = InvokeRetryTestHostRunnerGracePeriodAsync(
+            completedExit,
+            timedOutConnection.Task,
+            task.Object,
+            CancellationToken.None);
+        Assert.IsFalse(timedOutGracePeriod.IsCompleted);
+        graceTimeout.SetResult(true);
+        Assert.AreSame(graceTimeout.Task, await timedOutGracePeriod);
 
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
+        task.Setup(value => value.Delay(TimeSpan.FromSeconds(1), cancellation.Token))
+            .Returns(Task.FromCanceled(cancellation.Token));
         var neverConnects = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        await Assert.ThrowsExactlyAsync<OperationCanceledException>(
+        OperationCanceledException exception = await Assert.ThrowsExactlyAsync<OperationCanceledException>(
             () => InvokeRetryTestHostRunnerGracePeriodAsync(
                 completedExit,
                 neverConnects.Task,
+                task.Object,
                 cancellation.Token));
+        Assert.AreEqual(cancellation.Token, exception.CancellationToken);
+    }
+
+    [TestMethod]
+    [DataRow(true, false, DisplayName = "RetryRecovery_ConnectionBeforeExit")]
+    [DataRow(false, false, DisplayName = "RetryRecovery_ExitBeforeConnection")]
+    [DataRow(false, true, DisplayName = "RetryRecovery_GraceExpires")]
+    public async Task RetryConnectionGracePeriod_ProtocolFixtureOwnsOrderingAndCleanup(bool connectedBeforeExit, bool expireGrace)
+    {
+        var fixture = new RetryRecoveryProtocolFixture(TestContext.CancellationToken);
+        var connection = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task completedExit = Task.FromResult(0);
+        Task? delay = null;
+        try
+        {
+            if (connectedBeforeExit)
+            {
+                connection.SetResult(true);
+            }
+
+            Task<Task> grace = InvokeRetryTestHostRunnerGracePeriodAsync(
+                completedExit, connection.Task, fixture.Tasks, fixture.Token);
+            if (connectedBeforeExit)
+            {
+                Assert.AreSame(completedExit, await grace);
+                Assert.IsNull(fixture.ConnectionGraceDelay);
+            }
+            else
+            {
+                Assert.IsFalse(grace.IsCompleted, grace.Exception?.ToString());
+                delay = Assert.IsInstanceOfType<Task>(fixture.ConnectionGraceDelay);
+                Assert.IsFalse(delay.IsCompleted);
+                if (expireGrace)
+                {
+                    fixture.ExpireConnectionGracePeriod();
+                }
+                else
+                {
+                    connection.SetResult(true);
+                }
+
+                Assert.AreSame(expireGrace ? delay : connection.Task, await grace);
+                if (!expireGrace)
+                {
+                    Assert.IsFalse(delay.IsCompleted, "Connection completion must not abandon its owned grace task.");
+                }
+            }
+        }
+        finally
+        {
+            connection.TrySetCanceled(TestContext.CancellationToken);
+            await fixture.CloseAsync();
+        }
+
+        if (delay is not null)
+        {
+            Assert.IsTrue(delay.IsCompleted, "Fixture cleanup must settle and observe the losing grace task.");
+        }
+    }
+
+    [TestMethod]
+    public async Task RetryConnectionGracePeriod_ProtocolFixtureCancellationIsObserved()
+    {
+        var fixture = new RetryRecoveryProtocolFixture(TestContext.CancellationToken);
+        using var cancellation = new CancellationTokenSource();
+        var connection = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? delay = null;
+        try
+        {
+            Task<Task> grace = InvokeRetryTestHostRunnerGracePeriodAsync(
+                Task.FromResult(0), connection.Task, fixture.Tasks, cancellation.Token);
+            Assert.IsFalse(grace.IsCompleted, grace.Exception?.ToString());
+            delay = Assert.IsInstanceOfType<Task>(fixture.ConnectionGraceDelay);
+            cancellation.Cancel();
+            OperationCanceledException exception = await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => grace);
+            Assert.AreEqual(cancellation.Token, exception.CancellationToken);
+            Assert.IsTrue(delay.IsCanceled);
+        }
+        finally
+        {
+            cancellation.Cancel();
+            connection.TrySetCanceled(TestContext.CancellationToken);
+            await fixture.CloseAsync();
+        }
+
+        Assert.IsNotNull(delay);
+        Assert.IsTrue(delay.IsCompleted);
+    }
+
+    [TestMethod]
+    public async Task RetryConnectionGracePeriod_ProtocolFixtureRejectsUnexpectedDelays()
+    {
+        var fixture = new RetryRecoveryProtocolFixture(TestContext.CancellationToken);
+        try
+        {
+            Assert.ThrowsExactly<AssertFailedException>(() => fixture.Tasks.Delay(1));
+            Assert.ThrowsExactly<AssertFailedException>(
+                () => fixture.Tasks.Delay(TimeSpan.FromSeconds(2), fixture.Token));
+        }
+        finally
+        {
+            await fixture.CloseAsync();
+        }
     }
 
     [TestMethod]
@@ -911,7 +1078,8 @@ public class RetryTests
         applicationCancellation.SetupGet(x => x.CancellationToken).Returns(CancellationToken.None);
         serviceProvider.AddService(applicationCancellation.Object);
         serviceProvider.AddService(new Mock<IProcessHandler>(MockBehavior.Strict).Object);
-        var launcher = new TerminatedTestHostLauncher();
+        using var handle = new TerminatedTestHostHandle();
+        var launcher = new TerminatedTestHostLauncher(handle);
         serviceProvider.AddService(launcher);
         using var server = new RetryFailedTestsPipeServer(serviceProvider, [], new Mock<ILogger>().Object);
         using var cancellation = new CancellationTokenSource();
@@ -1379,9 +1547,11 @@ public class RetryTests
         InvokeRemoveArtifactsOutsideControllerRoots(environment.Object, artifacts);
 
         Assert.HasCount(2, artifacts);
-        Assert.IsTrue(artifacts.All(artifact =>
-            artifact.Path.StartsWith(artifactRoot, StringComparison.Ordinal)
-            || artifact.Path.StartsWith(diagnosticArtifactRoot, StringComparison.Ordinal)));
+        Assert.ContainsOnly(
+            artifact =>
+                artifact.Path.StartsWith(artifactRoot, StringComparison.Ordinal)
+                || artifact.Path.StartsWith(diagnosticArtifactRoot, StringComparison.Ordinal),
+            artifacts);
     }
 
     [TestMethod]
@@ -1690,10 +1860,12 @@ public class RetryTests
             Assert.AreSequenceEqual([firstPath, finalPath], capturedInputs.Select(input => input.Path));
             Assert.AreSequenceEqual(["report", "report"], capturedInputs.Select(input => input.Kind));
             Assert.AreSequenceEqual(["1", "2"], capturedInputs.Select(input => input.ExecutionId));
-            Assert.IsTrue(capturedInputs.All(input =>
-                input.ProducingTestModule is null
-                && input.TargetFramework is null
-                && input.Architecture is null));
+            Assert.ContainsOnly(
+                input =>
+                    input.ProducingTestModule is null
+                    && input.TargetFramework is null
+                    && input.Architecture is null,
+                capturedInputs);
             Assert.AreEqual(outputDirectory, capturedOutputDirectory);
             Assert.IsNotNull(capturedContext);
             Assert.AreEqual(ArtifactPostProcessingMode.RetryAttempts, capturedContext.Mode);
@@ -2192,8 +2364,7 @@ public class RetryTests
         CommandLineOption option = provider.GetCommandLineOptions().First(x => x.Name == optionName);
 
         ValidationResult validateOptionsResult = await provider.ValidateOptionArgumentsAsync(option, [retries]).ConfigureAwait(false);
-        Assert.IsTrue(validateOptionsResult.IsValid);
-        Assert.IsTrue(string.IsNullOrEmpty(validateOptionsResult.ErrorMessage));
+        validateOptionsResult.AssertIsValid();
     }
 
     [DataRow(RetryCommandLineOptionsProvider.RetryFailedTestsOptionName, "invalid")]
@@ -2292,8 +2463,7 @@ public class RetryTests
         }
 
         ValidationResult validateOptionsResult = await provider.ValidateCommandLineOptionsAsync(new TestCommandLineOptions(options)).ConfigureAwait(false);
-        Assert.IsTrue(validateOptionsResult.IsValid);
-        Assert.IsTrue(string.IsNullOrEmpty(validateOptionsResult.ErrorMessage));
+        validateOptionsResult.AssertIsValid();
     }
 
     [DataRow("0")]
@@ -2310,8 +2480,7 @@ public class RetryTests
         CommandLineOption option = provider.GetCommandLineOptions().First(x => x.Name == RetryCommandLineOptionsProvider.RetryFailedTestsDelayOptionName);
 
         ValidationResult validateOptionsResult = await provider.ValidateOptionArgumentsAsync(option, [delay]).ConfigureAwait(false);
-        Assert.IsTrue(validateOptionsResult.IsValid);
-        Assert.IsTrue(string.IsNullOrEmpty(validateOptionsResult.ErrorMessage));
+        validateOptionsResult.AssertIsValid();
     }
 
     [DataRow("invalid")]
@@ -2354,8 +2523,7 @@ public class RetryTests
         };
 
         ValidationResult validateOptionsResult = await provider.ValidateCommandLineOptionsAsync(new TestCommandLineOptions(options)).ConfigureAwait(false);
-        Assert.IsTrue(validateOptionsResult.IsValid);
-        Assert.IsTrue(string.IsNullOrEmpty(validateOptionsResult.ErrorMessage));
+        validateOptionsResult.AssertIsValid();
     }
 
     private static ServiceProvider CreateServiceProvider(params IArtifactPostProcessor[] processors)
@@ -2426,6 +2594,14 @@ public class RetryTests
     private static TestNodeUpdateMessage RetryUpdate(string uid, TestNodeStateProperty state)
         => new(new SessionUid("retry-session"), new TestNode { Uid = uid, DisplayName = uid, Properties = new PropertyBag(state) });
 
+    private static TestNodeUpdateMessage RetryFixtureFailure(string uid)
+        => new(new SessionUid("retry-session"), new TestNode
+        {
+            Uid = uid,
+            DisplayName = uid,
+            Properties = new PropertyBag(new SerializableKeyValuePairStringProperty("node-type", "group"), new FailedTestNodeStateProperty("cleanup failed")),
+        });
+
     private sealed record ScriptedRetryAttempt(int ExitCode, TestNodeUpdateMessage[] Results, bool ReportCounts = true);
 
     private sealed class RetryOrchestrationFixture(
@@ -2456,6 +2632,8 @@ public class RetryTests
         private readonly List<ScriptedRetryHandle> _handles = [];
 
         public List<TestHostLaunchContext> Contexts { get; } = [];
+
+        public IReadOnlyList<string[]> RetryFilters => [.. _handles.Select(handle => handle.RetryFilter)];
 
         public string Uid => nameof(ScriptedRetryLauncher);
 
@@ -2507,6 +2685,8 @@ public class RetryTests
 
         public int ExitCode { get; }
 
+        public string[] RetryFilter { get; private set; } = [];
+
         public bool HasExited => _completion.IsCompleted;
 
         public Task WaitForExitAsync(CancellationToken cancellationToken) => _completion.WithCancellationAsync(cancellationToken);
@@ -2522,6 +2702,7 @@ public class RetryTests
             var consumer = new RetryDataConsumer(child);
             await consumer.InitializeAsync();
             await _lifecycle.BeforeRunAsync(token);
+            RetryFilter = _lifecycle.FailedTestsIDToRetry ?? [];
             var session = new Mock<ITestSessionContext>();
             session.SetupGet(value => value.SessionUid).Returns(new SessionUid("retry-session"));
             session.SetupGet(value => value.CancellationToken).Returns(token);
@@ -2645,12 +2826,13 @@ public class RetryTests
     private static Task<Task> InvokeRetryTestHostRunnerGracePeriodAsync(
         Task completedTask,
         Task waitForConnectionTask,
+        ITask task,
         CancellationToken cancellationToken)
         => (Task<Task>)typeof(RetryTestHostRunner)
             .GetMethod(
                 "WaitForConnectionGracePeriodAsync",
                 BindingFlags.Static | BindingFlags.NonPublic)!
-            .Invoke(null, [completedTask, waitForConnectionTask, cancellationToken])!;
+            .Invoke(null, [completedTask, waitForConnectionTask, task, cancellationToken])!;
 
     private static void AssertReadLine(MethodInfo readLine, object reader, string expectedResult, string expectedLine)
     {
@@ -2724,8 +2906,6 @@ public class RetryTests
         public IMainModule? MainModule => null;
 
         public DateTime StartTime => default;
-
-        public Task WaitForExitAsync() => Task.CompletedTask;
 
         public Task WaitForExitAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
@@ -2950,9 +3130,9 @@ public class RetryTests
         }
     }
 
-    private sealed class TerminatedTestHostLauncher : ITestHostLauncher
+    private sealed class TerminatedTestHostLauncher(TerminatedTestHostHandle handle) : ITestHostLauncher
     {
-        public TerminatedTestHostHandle Handle { get; } = new();
+        public TerminatedTestHostHandle Handle { get; } = handle;
 
         public string Uid => nameof(TerminatedTestHostLauncher);
 

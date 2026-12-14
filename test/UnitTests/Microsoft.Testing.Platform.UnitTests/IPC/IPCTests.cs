@@ -358,6 +358,11 @@ public sealed class IPCTests
             await requestReceived.Task.TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
             Assert.AreEqual(new IntMessage(42), await requestReceived.Task);
             client.Dispose();
+
+            // Observe transport EOF while the reply is gated, rather than racing the peer's handle closure.
+            Task<int> disconnectTask = server.GetServerStream().ReadAsync(new byte[1], 0, 1, _testContext.CancellationToken);
+            await disconnectTask.TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
+            Assert.AreEqual(0, await disconnectTask);
             releaseResponse.TrySetResult(true);
 
             await loggedMessage.Task.TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
@@ -447,6 +452,181 @@ public sealed class IPCTests
 #pragma warning restore VSTHRD103 // Call async methods when in an async method
     }
 
+#if NETCOREAPP
+    [TestMethod]
+    [OSCondition(OperatingSystems.Linux)]
+    [SupportedOSPlatform("linux")]
+    public async Task NamedPipeServer_OnUnix_KeepsWaitingAfterRejectingAnotherUser()
+    {
+        PipeNameDescription pipeNameDescription = NamedPipeServer.GetPipeName(Guid.NewGuid().ToString("N"));
+        RecordingLogger logger = new();
+        await using NamedPipeServer server = new(
+            pipeNameDescription,
+            _ => Task.FromResult<IResponse>(VoidResponse.CachedInstance),
+            new SystemEnvironment(),
+            logger,
+            new SystemTask(),
+            _testContext.CancellationToken);
+        server.RegisterSerializer(new VoidResponseSerializer(), typeof(VoidResponse));
+        server.RegisterSerializer(new IntMessageSerializer(), typeof(IntMessage));
+        Task waitConnection = server.WaitConnectionAsync(_testContext.CancellationToken);
+
+        // The peer must run as another user. As root, connect as 'nobody', which also needs access to the socket
+        // file (recent runtimes create it as owner-only); otherwise, connect as root through passwordless sudo.
+        string[] runAsOtherUser;
+        if (Environment.IsPrivilegedProcess)
+        {
+            File.SetUnixFileMode(
+                pipeNameDescription.Name,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.OtherRead | UnixFileMode.OtherWrite);
+            runAsOtherUser = ["runuser", "-u", "nobody", "--"];
+        }
+        else
+        {
+            runAsOtherUser = ["sudo", "-n"];
+        }
+
+        // Two rejected peers: the first is logged as a warning, the second at debug level.
+        for (int attempt = 1; attempt <= 2; attempt++)
+        {
+            (PeerOutcome outcome, string details) = await ConnectAsOtherUserAsync(runAsOtherUser, pipeNameDescription.Name, _testContext.CancellationToken);
+
+            // Only the first attempt can show that the environment cannot run a peer as another user; after that, a
+            // peer that cannot connect is a failure of the server.
+            if (outcome == PeerOutcome.Unavailable && attempt == 1)
+            {
+                Assert.Inconclusive($"Cannot connect as another user with '{string.Join(' ', runAsOtherUser)}': {details}");
+            }
+
+            Assert.AreEqual(PeerOutcome.Rejected, outcome, $"The server did not close the connection of another user: {details}");
+            await WaitUntilAsync(() => logger.Entries.Count(entry => entry.Message.StartsWith("Rejected a connection", StringComparison.Ordinal)) == attempt || waitConnection.IsCompleted);
+            Assert.IsFalse(waitConnection.IsCompleted, "The server stopped waiting after rejecting a peer.");
+        }
+
+        using NamedPipeClient client = new(pipeNameDescription.Name);
+        client.RegisterSerializer(new VoidResponseSerializer(), typeof(VoidResponse));
+        client.RegisterSerializer(new IntMessageSerializer(), typeof(IntMessage));
+        await client.ConnectAsync(_testContext.CancellationToken);
+        await waitConnection;
+        await client.RequestReplyAsync<IntMessage, VoidResponse>(new IntMessage(42), _testContext.CancellationToken);
+
+        LogLevel[] rejectionLevels = [.. logger.Entries.Where(entry => entry.Message.StartsWith("Rejected a connection", StringComparison.Ordinal)).Select(entry => entry.Level)];
+        Assert.AreSequenceEqual(new[] { LogLevel.Warning, LogLevel.Debug }, rejectionLevels);
+    }
+
+    private static async Task<(PeerOutcome Outcome, string Details)> ConnectAsOtherUserAsync(string[] runAsOtherUser, string socketPath, CancellationToken cancellationToken)
+    {
+        const string ConnectedMarker = "PEER_CONNECTED";
+        const string TimedOutMarker = "PEER_TIMED_OUT";
+        ProcessStartInfo startInfo = new(runAsOtherUser[0])
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        foreach (string argument in runAsOtherUser.Skip(1))
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        // The peer runs as another user, so this process may not be allowed to kill it: it bounds itself. 'timeout'
+        // kills it after 20 seconds, and the socket timeout limits both connecting and waiting. The peer waits until
+        // the server closes the socket, which it does right after rejecting the peer.
+        startInfo.ArgumentList.Add("timeout");
+        startInfo.ArgumentList.Add("-s");
+        startInfo.ArgumentList.Add("KILL");
+        startInfo.ArgumentList.Add("20");
+        startInfo.ArgumentList.Add("python3");
+        startInfo.ArgumentList.Add("-c");
+        startInfo.ArgumentList.Add(
+            "import socket, sys\n"
+            + "s = socket.socket(socket.AF_UNIX)\n"
+            + "s.settimeout(10)\n"
+            + "try:\n"
+            + "    s.connect(sys.argv[1])\n"
+            + "    print('" + ConnectedMarker + "', flush=True)\n"
+            + "    s.recv(1)\n"
+            + "except socket.timeout:\n"
+            + "    print('" + TimedOutMarker + "')\n"
+            + "    sys.exit(3)\n"
+            + "except ConnectionResetError:\n"
+            + "    pass\n");
+        startInfo.ArgumentList.Add(socketPath);
+
+        Process process;
+        try
+        {
+            process = Process.Start(startInfo)!;
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            return (PeerOutcome.Unavailable, ex.Message);
+        }
+
+        using (process)
+        {
+            // Bound every wait, so a peer that does not exit can neither hang the test nor be left running.
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(30));
+            Task<string> output = process.StandardOutput.ReadToEndAsync(timeout.Token);
+            Task<string> error = process.StandardError.ReadToEndAsync(timeout.Token);
+            try
+            {
+                await process.WaitForExitAsync(timeout.Token);
+                string standardOutput = await output;
+                string details = $"exit code {process.ExitCode}: {standardOutput}{await error}";
+                return standardOutput.Contains(TimedOutMarker, StringComparison.Ordinal) ? (PeerOutcome.KeptOpen, details)
+                    : !standardOutput.Contains(ConnectedMarker, StringComparison.Ordinal) ? (PeerOutcome.Unavailable, details)
+                    : process.ExitCode == 0 ? (PeerOutcome.Rejected, details)
+                    : (PeerOutcome.Failed, details);
+            }
+            catch (OperationCanceledException)
+            {
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+                catch (Exception ex) when (ex is AggregateException or InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                    // The peer exited meanwhile, or part of it runs as another user that this process cannot signal;
+                    // 'timeout' still ends it.
+                }
+
+                // Reap the peer, bounded in case it cannot be signaled.
+                using var reapTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                try
+                {
+                    await process.WaitForExitAsync(reapTimeout.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                return (PeerOutcome.KeptOpen, "The peer did not exit within 30 seconds and was killed.");
+            }
+        }
+    }
+
+    private enum PeerOutcome
+    {
+        Rejected,
+        KeptOpen,
+        Unavailable,
+        Failed,
+    }
+
+    private async Task WaitUntilAsync(Func<bool> condition)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_testContext.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        while (!condition())
+        {
+            await Task.Delay(50, timeout.Token);
+        }
+    }
+#endif
+
     private static string RandomString(int length, Random random)
     {
         const string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -522,6 +702,183 @@ public sealed class IPCTests
         Assert.AreSame(expected, actual);
         environment.Verify(e => e.Exit(1), primary ? Times.Once() : Times.Never());
     }
+
+#if NETCOREAPP
+    [TestMethod]
+    public async Task Client_CancelledWaitingRequestDoesNotPreventLaterRequests()
+    {
+        PipeNameDescription name = NamedPipeServer.GetPipeName("queued-request-" + Guid.NewGuid().ToString("N"));
+        TaskCompletionSource<bool> received = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<int> values = [];
+        NamedPipeServer server = new(
+            name,
+            async request =>
+            {
+                int value = ((IntMessage)request).Integer;
+                values.Add(value);
+                if (value == 42)
+                {
+                    received.TrySetResult(true);
+                    await release.Task;
+                }
+
+                return VoidResponse.CachedInstance;
+            },
+            new SystemEnvironment(),
+            Mock.Of<ILogger>(),
+            new SystemTask(),
+            _testContext.CancellationToken);
+        server.RegisterSerializer(new IntMessageSerializer(), typeof(IntMessage));
+        server.RegisterSerializer(new VoidResponseSerializer(), typeof(VoidResponse));
+        using NamedPipeClient client = new(name.Name, Mock.Of<IEnvironment>(), exitProcessOnConnectionLoss: false);
+        client.RegisterSerializer(new IntMessageSerializer(), typeof(IntMessage));
+        client.RegisterSerializer(new VoidResponseSerializer(), typeof(VoidResponse));
+        using CancellationTokenSource queuedCancellation = new();
+        Task<VoidResponse>? first = null;
+        try
+        {
+            Task accepted = server.WaitConnectionAsync(_testContext.CancellationToken);
+            await client.ConnectAsync(_testContext.CancellationToken);
+            await accepted;
+            first = client.RequestReplyAsync<IntMessage, VoidResponse>(new(42), _testContext.CancellationToken);
+            await received.Task.TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
+            Task<VoidResponse> queued = client.RequestReplyAsync<IntMessage, VoidResponse>(new(43), queuedCancellation.Token);
+            queuedCancellation.Cancel();
+            await Assert.ThrowsAsync<OperationCanceledException>(() => queued.TimeoutAfterAsync(TimeSpan.FromSeconds(5)));
+            release.TrySetResult(true);
+            await first.TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
+            await client.RequestReplyAsync<IntMessage, VoidResponse>(new(44), _testContext.CancellationToken)
+                .TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
+            Assert.AreSequenceEqual(new[] { 42, 44 }, values);
+        }
+        finally
+        {
+            release.TrySetResult(true);
+            try
+            {
+                if (first is not null)
+                {
+                    await first.TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
+                }
+            }
+            finally
+            {
+                client.Dispose();
+                await server.DisposeAsync();
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task Client_CancelledInFlightRequestDoesNotReusePipeForAnotherRequest()
+    {
+        string name = NamedPipeServer.GetPipeName("cancelled-request-" + Guid.NewGuid().ToString("N")).Name;
+        using System.IO.Pipes.NamedPipeServerStream peer = new(
+            name, System.IO.Pipes.PipeDirection.InOut, 1, System.IO.Pipes.PipeTransmissionMode.Byte, System.IO.Pipes.PipeOptions.Asynchronous);
+        using NamedPipeClient client = new(name, Mock.Of<IEnvironment>(), exitProcessOnConnectionLoss: false);
+        client.RegisterSerializer(new IntMessageSerializer(), typeof(IntMessage));
+        VoidResponseSerializer responseSerializer = new();
+        client.RegisterSerializer(responseSerializer, typeof(VoidResponse));
+        using CancellationTokenSource requestCancellation = new();
+        Task accepted = peer.WaitForConnectionAsync(_testContext.CancellationToken);
+        await client.ConnectAsync(_testContext.CancellationToken);
+        await accepted;
+        Task<VoidResponse> first = Task.Run(
+            () => client.RequestReplyAsync<IntMessage, VoidResponse>(new(42), requestCancellation.Token),
+            CancellationToken.None);
+        Task<VoidResponse>? second = null;
+        Task? lateReplyWrite = null;
+        using CancellationTokenSource replyCancellation = new();
+        try
+        {
+            byte[] frame = new byte[12];
+            int offset = 0;
+            while (offset < frame.Length)
+            {
+                int read = await peer.ReadAsync(frame, offset, frame.Length - offset, _testContext.CancellationToken);
+                Assert.IsGreaterThan(0, read);
+                offset += read;
+            }
+
+            byte[] expectedFrame = [.. BitConverter.GetBytes(8), .. BitConverter.GetBytes(3), .. BitConverter.GetBytes(42)];
+            Assert.AreSequenceEqual(expectedFrame, frame);
+            requestCancellation.Cancel();
+            await Assert.ThrowsAsync<OperationCanceledException>(() => first.TimeoutAfterAsync(TimeSpan.FromSeconds(5)));
+            byte[] lateReply = [.. BitConverter.GetBytes(sizeof(int)), .. BitConverter.GetBytes(responseSerializer.Id)];
+            lateReplyWrite = Task.Run(() => peer.WriteAsync(lateReply, 0, lateReply.Length, replyCancellation.Token), CancellationToken.None);
+            second = Task.Run(
+                () => client.RequestReplyAsync<IntMessage, VoidResponse>(new(43), _testContext.CancellationToken),
+                CancellationToken.None);
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => second.TimeoutAfterAsync(TimeSpan.FromSeconds(5)));
+        }
+        finally
+        {
+            requestCancellation.Cancel();
+            replyCancellation.Cancel();
+            peer.Dispose();
+            if (lateReplyWrite is not null)
+            {
+                try
+                {
+                    await lateReplyWrite.TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+                {
+                }
+            }
+
+            if (second is not null)
+            {
+                try
+                {
+                    await second.TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
+                }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException)
+                {
+                }
+            }
+
+            if (!first.IsCompleted)
+            {
+                await Assert.ThrowsAsync<Exception>(() => first.TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout));
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task Client_CancellationDoesNotWaitForPeerToDrainRequest()
+    {
+        string name = NamedPipeServer.GetPipeName("undrained-request-" + Guid.NewGuid().ToString("N")).Name;
+        using System.IO.Pipes.NamedPipeServerStream peer = new(
+            name, System.IO.Pipes.PipeDirection.InOut, 1, System.IO.Pipes.PipeTransmissionMode.Byte, System.IO.Pipes.PipeOptions.Asynchronous);
+        using NamedPipeClient client = new(name, Mock.Of<IEnvironment>(), exitProcessOnConnectionLoss: false);
+        client.RegisterSerializer(new IntMessageSerializer(), typeof(IntMessage));
+        using CancellationTokenSource requestCancellation = new();
+        Task accepted = peer.WaitForConnectionAsync(_testContext.CancellationToken);
+        await client.ConnectAsync(_testContext.CancellationToken);
+        await accepted;
+        Task<VoidResponse> request = Task.Run(
+            () => client.RequestReplyAsync<IntMessage, VoidResponse>(new(42), requestCancellation.Token),
+            CancellationToken.None);
+        try
+        {
+            byte[] firstByte = new byte[1];
+            Assert.AreEqual(1, await peer.ReadAsync(firstByte, 0, 1, _testContext.CancellationToken));
+            requestCancellation.Cancel();
+            await Assert.ThrowsAsync<OperationCanceledException>(() => request.TimeoutAfterAsync(TimeSpan.FromSeconds(5)));
+        }
+        finally
+        {
+            requestCancellation.Cancel();
+            peer.Dispose();
+            if (!request.IsCompleted)
+            {
+                await Assert.ThrowsAsync<Exception>(() => request.TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout));
+            }
+        }
+    }
+#endif
 
     [TestMethod]
     [DataRow("primary")]
@@ -712,6 +1069,22 @@ public sealed class IPCTests
                 errors.Add(formatter(state, exception));
             }
         }
+
+        public Task LogAsync<TState>(LogLevel logLevel, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            Log(logLevel, state, exception, formatter);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class RecordingLogger : ILogger
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<(LogLevel Level, string Message)> Entries { get; } = new();
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Entries.Enqueue((logLevel, formatter(state, exception)));
 
         public Task LogAsync<TState>(LogLevel logLevel, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {

@@ -10,6 +10,8 @@ namespace MSTest.Acceptance.IntegrationTests;
 [TestClass]
 public sealed class ConfigurationSettingsTests : AcceptanceTestBase<ConfigurationSettingsTests.TestAssetFixture>
 {
+    private const string MigrationWarning = "MSTest on Microsoft.Testing.Platform recommends testconfig.json instead of .runsettings. Existing .runsettings files remain supported. See https://learn.microsoft.com/dotnet/core/testing/unit-testing-mstest-configure.";
+
     [TestMethod]
     [DynamicData(nameof(TargetFrameworks.AllForDynamicData), typeof(TargetFrameworks))]
     public async Task TestConfigJson_AndRunSettingsWithoutMstest_OverrideRunConfigration(string tfm)
@@ -19,6 +21,8 @@ public sealed class ConfigurationSettingsTests : AcceptanceTestBase<Configuratio
 
         // Assert
         testHostResult.AssertExitCodeIs(ExitCode.Success);
+        testHostResult.AssertOutputContainsSummary(failed: 0, passed: 2, skipped: 0);
+        Assert.HasCount(1, testHostResult.StandardOutputLines.Where(line => line.Contains(MigrationWarning, StringComparison.Ordinal)));
     }
 
     [TestMethod]
@@ -30,6 +34,40 @@ public sealed class ConfigurationSettingsTests : AcceptanceTestBase<Configuratio
 
         // Assert
         testHostResult.AssertExitCodeIs(ExitCode.Success);
+        testHostResult.AssertOutputContainsSummary(failed: 0, passed: 2, skipped: 0);
+        Assert.DoesNotContain(MigrationWarning, testHostResult.StandardOutput);
+    }
+
+    [TestMethod]
+    public async Task RunSettingsDiscoveryShowsMigrationWarning()
+    {
+        var testHost = TestHost.LocateFrom(AssetFixture.ProjectPath, TestAssetFixture.ProjectName, TargetFrameworks.NetCurrent);
+        TestHostResult result = await testHost.ExecuteAsync("--settings my.runsettings --list-tests", cancellationToken: TestContext.CancellationToken);
+
+        result.AssertExitCodeIs(ExitCode.Success);
+        Assert.HasCount(1, result.StandardOutputLines.Where(line => line.Contains(MigrationWarning, StringComparison.Ordinal)));
+        result.AssertOutputContains("TestMethod");
+        result.AssertOutputContains("TestWithConfigFromCommandLine");
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task EnvironmentOnlyRunSettingsDoNotShowMigrationWarning(bool inlineXml)
+    {
+        var testHost = TestHost.LocateFrom(AssetFixture.ProjectPath, TestAssetFixture.ProjectName, TargetFrameworks.NetCurrent);
+        string settingsPath = Path.Combine(AssetFixture.ProjectPath, "my.runsettings");
+        TestHostResult result = await testHost.ExecuteAsync(
+            environmentVariables: new()
+            {
+                ["TESTINGPLATFORM_EXPERIMENTAL_VSTEST_RUNSETTINGS"] = inlineXml ? await File.ReadAllTextAsync(settingsPath, TestContext.CancellationToken) : string.Empty,
+                ["TESTINGPLATFORM_VSTESTBRIDGE_RUNSETTINGS_FILE"] = inlineXml ? string.Empty : settingsPath,
+            },
+            cancellationToken: TestContext.CancellationToken);
+
+        result.AssertExitCodeIs(ExitCode.Success);
+        result.AssertOutputContainsSummary(failed: 0, passed: 2, skipped: 0);
+        Assert.DoesNotContain(MigrationWarning, result.StandardOutput);
     }
 
     [TestMethod]
