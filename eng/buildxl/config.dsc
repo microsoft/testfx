@@ -66,7 +66,11 @@ config({
             ["DOTNET_NOLOGO", "1"],
             ["DOTNET_CLI_TELEMETRY_OPTOUT", "1"],
             ["TESTFX_BUILDXL_BUILD", "1"],
-            ["NUGET_PACKAGES", Environment.getStringValue("NUGET_PACKAGES")]
+            ["NUGET_PACKAGES", Environment.getStringValue("NUGET_PACKAGES")],
+            // Roslyn's .NET Framework Csc task disables tiered JIT for the compiler server unless this is set. That
+            // favors Visual Studio startup but roughly doubles analyzer-heavy compiles on 4-core CI agents.
+            ...addIf<[string, string]>(Environment.getStringValue("TESTFX_BUILDXL_RUNTIME") === "FullFramework",
+                ["DOTNET_TieredCompilation", "1"])
         ),
         globalProperties: Map.empty<string, string>().addRange(
             ["Configuration", Environment.getStringValue("TESTFX_BUILDXL_CONFIGURATION")],
