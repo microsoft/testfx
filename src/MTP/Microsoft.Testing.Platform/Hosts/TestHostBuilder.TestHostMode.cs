@@ -125,10 +125,10 @@ internal sealed partial class TestHostBuilder
         IHost actualTestHost = serverTestHost;
         if (testControllerConnection is not null)
         {
-            var controlledHost = new TestHostControlledHost(
+            var controlledHost = TestHostControlledHost.Create(
                 testControllerConnection,
                 serverTestHost,
-                context.TestApplicationCancellationTokenSource.CancellationToken,
+                context.TestApplicationCancellationTokenSource,
                 context.ServiceProvider.GetRequiredService<TestApplicationResult>());
             controlledHost.SetCoverageResult(context.ServiceProvider.GetRequiredService<TestCoverageResult>());
             controlledHost.SetCancellationListener(testHostControllerCancellationListener);
@@ -195,10 +195,10 @@ internal sealed partial class TestHostBuilder
         IHost actualTestHost = consoleHost;
         if (testControllerConnection is not null)
         {
-            var controlledHost = new TestHostControlledHost(
+            var controlledHost = TestHostControlledHost.Create(
                 testControllerConnection,
                 consoleHost,
-                context.TestApplicationCancellationTokenSource.CancellationToken,
+                context.TestApplicationCancellationTokenSource,
                 context.ServiceProvider.GetRequiredService<TestApplicationResult>());
             controlledHost.SetCoverageResult(context.ServiceProvider.GetRequiredService<TestCoverageResult>());
             controlledHost.SetCancellationListener(testHostControllerCancellationListener);
