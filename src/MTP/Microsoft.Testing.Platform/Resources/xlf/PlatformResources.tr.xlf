@@ -1259,7 +1259,7 @@ Geçerli değerler atlanan testleri çalıştırma sayımında hesaba katan, dol
       </trans-unit>
       <trans-unit id="ShardOutputDrainTimedOut">
         <source>Timed out while draining shard output.</source>
-        <target state="new">Timed out while draining shard output.</target>
+        <target state="translated">Parça çıktısı boşaltılırken zaman aşımına uğradı.</target>
         <note />
       </trans-unit>
       <trans-unit id="ShutdownProgressStillWaitingPrefix">
