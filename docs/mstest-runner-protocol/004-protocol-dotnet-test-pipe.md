@@ -111,6 +111,42 @@ method parallelization. This is green/green test-fixture evidence, not a
 production red/green claim; native CI, not local timing, is the acceptance gate
 for the changed fixture.
 
+Native Windows and Ubuntu CI both pass for
+`c6ca2cf0ccf8d7516668c0a93b09a65303406196`
+([run 49180408879](https://github.com/microsoft/testfx/actions/runs/49180408879)),
+including their full graph/tests, packages, and runtimes; Windows also passes its
+expanded compatibility matrix. Azure
+[build 1726720](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1726720)
+builds both Windows and Linux composed products, but each executes nine passing
+and two failing browser-package cases out of 11, with zero skips. Both failures
+are artifact-consuming cases that disconnect during `ExportArtifactPathCoreAsync`.
+The preserved SDK pin still requires its counterpart protocol refresh and
+capability alignment; native CI success does not establish composed compatibility.
+
+**Windows build-driver quoting (2026-12-14).** The root wrapper is already
+tracked as `Build.cmd`; Windows resolves the SDK's lowercase `build.cmd` path.
+The two existing `BuildDriverTests` nevertheless expose a real argument-forwarding
+defect on the same `c6ca2cf0ccf8d7516668c0a93b09a65303406196` source:
+the nested PowerShell command loses quotes around the generated project path
+containing spaces and fails in `Resolve-Path`, before reaching either project's
+Build target. Escaping embedded quotes for the native command line preserves the
+existing restore/build defaults, `-mt 0` argument binding, and exit propagation.
+Doubling embedded quotes was tried and rejected because it produced a PowerShell
+unterminated-string error. With native quote escaping, the unchanged two cases
+both pass: the success case executes its distinctive Build message, and the
+failure case executes its intentional MSBuild error with a nonzero wrapper exit;
+both also verify their binlogs exist. No shipping C# sources or package inputs
+change for this wrapper check. The exact fixed-state command is below; the
+original-state command differs only in its `browser-build-driver-c6.trx` filename:
+
+```powershell
+.\.dotnet\dotnet.exe run --project test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests.csproj -f net12.0 -c Debug --no-build -- --filter 'FullyQualifiedName~BuildDriverTests' --report-trx --report-trx-filename browser-build-driver-escaped-quotes.trx --results-directory artifacts\TestResults\BrowserReview
+```
+
+The original `browser-build-driver-c6.trx` records two executed failures, exit 2;
+`browser-build-driver-escaped-quotes.trx` records two passes, zero failures/skips,
+exit 0. This verifies the build-driver boundary, not browser artifact transfer.
+
 **Alignment decision (2026-11-02).** The owners of this experiment and
 [dotnet/sdk#56305](https://github.com/dotnet/sdk/pull/56305) compared TestFx `main`
 `6075756d0590f3d1643d4fdf4bc03f79684660fd`, SDK `main`
