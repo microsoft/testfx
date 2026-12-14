@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 
 import importlib.util
+import io
+import json
 import pathlib
 import re
 import sys
 import unittest
+import zipfile
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
@@ -63,6 +66,8 @@ class AgenticWorkflowHealthTests(unittest.TestCase):
         days: int = 56,
         job_runs: list[dict] | None = None,
         job_rows: list[dict] | None = None,
+        completion_artifacts: list[dict] | None = None,
+        completion_archive: bytes | Exception | None = None,
     ) -> tuple[dict, list[list[str]]]:
         calls: list[list[str]] = []
         workflows_dir = SCRIPT_PATH.parent.parent / "workflows"
@@ -139,10 +144,23 @@ class AgenticWorkflowHealthTests(unittest.TestCase):
                     "annotation_level": "failure",
                     "message": "Agent invocation failed",
                 }]
+            if any("/actions/runs/123/artifacts" in argument for argument in args):
+                return {"artifacts": completion_artifacts or []}
             raise AssertionError(f"Unexpected GitHub request: {args}")
 
+        def download(args: list[str]) -> bytes:
+            calls.append(args)
+            self.assertEqual(["api", "repos/owner/repo/actions/artifacts/567/zip"], args)
+            if isinstance(completion_archive, Exception):
+                raise completion_archive
+            assert completion_archive is not None
+            return completion_archive
+
         lock = HEALTH.LockWorkflow("sample", "sample.lock.yml", "Sample workflow", workflow_crons or [])
-        with patch.object(HEALTH, "discover_lock_workflows", return_value=[lock]):
+        with (
+            patch.object(HEALTH, "discover_lock_workflows", return_value=[lock]),
+            patch.object(HEALTH, "run_gh_bytes", side_effect=download, create=True),
+        ):
             if job_health:
                 now = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
                 result = HEALTH.collect_job_health(gh, "owner/repo", workflows_dir, now)
@@ -354,12 +372,78 @@ class AgenticWorkflowHealthTests(unittest.TestCase):
         self.assertEqual([], failed_runs[123]["failed_jobs"])
         self.assertIsNone(failed_runs[124]["failed_jobs"])
         self.assertEqual("agent", failed_runs[125]["failed_jobs"][0]["phase"])
-        self.assertEqual("unknown", result["failure_clusters"][0]["phase"])
+        self.assertEqual(3, result["workflows"][0]["current_7d"]["failed_runs"])
+        self.assertEqual(
+            [("agent", "Run agent", 1)],
+            [(cluster["phase"], cluster["signature"], cluster["count"]) for cluster in result["failure_clusters"]],
+        )
         self.assertIn(
-            "2 failed run(s) have no failed-job details. Their causes are unknown; an unknown-phase "
-            "cluster does not establish a common cause. Inspect Actions run pages for workflow-level annotations.",
+            "2 failed run(s) have no failed-job details and are excluded from failure clusters. "
+            "Inspect Actions run pages for workflow-level annotations such as expired approvals.",
             result["data_notes"],
         )
+
+    def test_completion_wrapper_does_not_duplicate_a_primary_job_failure(self) -> None:
+        rows = [
+            {"id": 7, "name": "agent", "conclusion": "failure",
+             "steps": [{"name": "Start MCP Gateway", "conclusion": "failure"}]},
+            {"id": 8, "name": "conclusion", "conclusion": "failure",
+             "steps": [{"name": "Handle agent failure", "conclusion": "failure"}]},
+        ]
+        result, calls = self._collect([], {}, job_health=True, job_rows=rows)
+
+        self.assertEqual(2, len(result["failed_runs"][0]["failed_jobs"]))
+        self.assertEqual(
+            [("agent", "Start MCP Gateway")],
+            [(cluster["phase"], cluster["signature"]) for cluster in result["failure_clusters"]],
+        )
+        self.assertFalse(any("/artifacts" in argument for call in calls for argument in call))
+
+    def test_completion_reason_is_bound_to_the_failed_run_and_optional(self) -> None:
+        payload = io.BytesIO()
+        with zipfile.ZipFile(payload, mode="w") as archive:
+            archive.writestr("agent_output.json", json.dumps({
+                "items": [{"type": "report_incomplete", "reason": "Required input was unavailable.",
+                           "details": "Do not forward these details."}],
+            }))
+        body = payload.getvalue()
+        sha = "a" * 40
+        run = {
+            "id": 123, "created_at": "2026-12-01T11:00:00Z", "conclusion": "failure",
+            "html_url": "https://github.test/owner/repo/actions/runs/123",
+            "head_sha": sha, "run_attempt": 1,
+        }
+        rows = [
+            {"id": 8, "name": "conclusion", "conclusion": "failure",
+             "steps": [{"name": "Handle agent failure", "conclusion": "failure"}]},
+        ]
+        artifact = {
+            "id": 567, "name": "agent-output-fallback", "expired": False, "size_in_bytes": len(body),
+            "workflow_run": {"id": 123, "head_sha": sha},
+        }
+        for label, attempt, candidate, content, expected in (
+            ("valid", 1, artifact, body, "Required input was unavailable."),
+            ("missing", 1, None, None, None),
+            ("wrong run", 1, {**artifact, "workflow_run": {"id": 124, "head_sha": sha}}, None, None),
+            ("wrong SHA", 1, {**artifact, "workflow_run": {"id": 123, "head_sha": "b" * 40}}, None, None),
+            ("rerun", 2, artifact, None, None),
+            ("expired", 1, {**artifact, "expired": True}, None, None),
+            ("invalid ZIP", 1, artifact, b"not a ZIP", None),
+            ("download error", 1, artifact, HEALTH.GitHubError("Do not forward the signed URL."), None),
+        ):
+            with self.subTest(label=label):
+                result, calls = self._collect(
+                    [], {}, job_health=True, job_runs=[{**run, "run_attempt": attempt}], job_rows=rows,
+                    completion_artifacts=[candidate] if candidate else [], completion_archive=content,
+                )
+                self.assertEqual(expected, result["failed_runs"][0].get("reported_incomplete_reason"))
+                self.assertEqual([], result["failure_clusters"])
+                self.assertEqual("degraded", result["overall"]["health_status"])
+                self.assertNotIn("Do not forward these details.", json.dumps(result))
+                self.assertNotIn("Do not forward the signed URL.", json.dumps(result))
+                self.assertEqual(content is not None, any(argument.endswith("/zip") for call in calls for argument in call))
+                self.assertEqual(attempt == 1, any("/runs/123/artifacts?" in argument for call in calls for argument in call))
+                self.assertEqual(expected is None, any("Incomplete reason" in note for note in result["data_notes"]))
 
     def test_failure_annotations_are_scoped_to_job_cluster_and_runs_count_once_per_key(self) -> None:
         run = {

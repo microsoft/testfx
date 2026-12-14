@@ -276,7 +276,7 @@ In all comments and PR descriptions, identify yourself as "Perf Improver".
 ### Task 5: Comment on Performance Issues
 
 1. List open issues with `performance` label or mentioning performance. Resume from memory's backlog cursor.
-2. For each issue (save cursor in memory): prioritize issues that have never received a Perf Improver comment.
+2. Assess only readable issues and prioritize those that have never received a Perf Improver comment. If some or all search results are integrity-filtered, leave their evaluation and cursor pending, record the visibility gap, and continue with readable issues or another independent round-robin task. Do not retry through a different tool or credential. This gap alone does not make completed independent work incomplete.
 3. If you have something insightful and actionable to say:
    - Suggest profiling approaches or measurement strategies
    - Point to related code or potential bottlenecks

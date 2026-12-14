@@ -91,6 +91,11 @@ gh-aw v1.4.5 otherwise routes the reviewer by cost. Routed runs submitted
 partial reviews, ended while waiting on background tasks, or stopped without a
 terminal safe output ([#12786](https://github.com/microsoft/testfx/issues/12786)).
 Re-evaluate the pin against failure rate before switching back to `router`.
+Pinned-model runs also submitted partial reviews ([#12955](https://github.com/microsoft/testfx/issues/12955)).
+The reviewer reads the evidence and grading guidance from the PR base before
+delegating parallel safety, then reconciles evidence, every changed-test range,
+and every kept method before deduplication and publication. A specialist result
+cannot substitute for either assessment.
 
 The primary per-test result is `Pass`, `Failed`, or `Uncertain`; a valid empty
 scope is `Not applicable`. Quality bands are secondary: a focused `B / Pass`
@@ -1079,7 +1084,7 @@ fixtures, not live model output or safe-output publication.
 | Workflow | Trigger | Description |
 | --- | --- | --- |
 | [`adhoc-qa.md`](./adhoc-qa.md) | Daily + manual | Checks builds, tests, and documentation. Uses earlier QA discussions when readable, but does not require access to them to report actionable current findings. May submit draft PRs. |
-| [`agent-job-health.md`](./agent-job-health.md) | Weekdays + manual | Monitors compiled agentic workflow failures and scheduled-run heartbeats; opens issues only for repeated, novel, actionable signals. |
+| [`agent-job-health.md`](./agent-job-health.md) | Weekdays + manual | Monitors compiled agentic workflow failures and scheduled-run heartbeats. Retains raw failure counts without clustering no-job runs. For conclusion-only failures, uses the bounded, run-bound `report_incomplete` reason when available; the conclusion wrapper alone is not actionable. |
 | [`agentic-workflow-adoption.md`](./agentic-workflow-adoption.md) | Weekly + manual | Reports lifecycle/adoption proxies for attributed issues, PRs, and discussions; does not claim causal value or maintainer-time savings. |
 | [`code-simplifier.md`](./code-simplifier.md) | Daily + manual | Uses local Git history to find source files changed on the checked-out branch in the last 24 hours and opens behavior-preserving simplification PRs. |
 | [`efficiency-improver.md`](./efficiency-improver.md) | Daily + manual + `/efficiency-assist` | Green-software-focused assistant that identifies and implements energy/compute efficiency improvements. |
