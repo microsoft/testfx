@@ -29,6 +29,13 @@ if (MSTest.Analyzers.Test.AnalyzerProcessCompatibilityTests.TryRunControlledChil
 }
 #endif
 
+#if TESTFX_BROWSER_CHILD_PROBES
+if (args.Length > 0 && args[0] == Microsoft.Testing.Extensions.UnitTests.BrowserWorkerProcessContainmentTests.ProcessFixtureArgument)
+{
+    return Microsoft.Testing.Extensions.UnitTests.BrowserWorkerProcessContainmentTests.RunProcessFixture(args);
+}
+#endif
+
 string? resultsDirectory = Environment.GetEnvironmentVariable("TEST_UNDECLARED_OUTPUTS_DIR");
 if (resultsDirectory is not null && !args.Contains("--results-directory", StringComparer.Ordinal))
 {

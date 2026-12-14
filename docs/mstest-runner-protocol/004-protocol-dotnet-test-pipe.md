@@ -407,6 +407,23 @@ containment-contract evidence plus a real CI startup failure, not a local
 red/green reproduction of the intermittent PowerShell hang. New-head native CI
 is still required. The incompatible SDK pin remains unchanged.
 
+The first managed-fixture native run,
+[49280967168](https://github.com/microsoft/testfx/actions/runs/49280967168),
+passes Ubuntu but immediately fails the Windows child before managed entry:
+the dependency manifest cannot find `Azure.AI.OpenAI` in Bazel's external package
+layout. The relaunch now forwards the host's resolved `PROBING_DIRECTORIES`
+through `dotnet exec --additionalprobingpath`, following `SystemWrappersTests`,
+instead of resolving relative probes from MSTest's changed working directory.
+Bazel also replaces `Program.cs`; its extension-specific native entry point now
+dispatches the same fixture mode before platform setup. No other native host
+enables that conditional dispatcher.
+
+The normal Release target matrix builds with zero warnings/errors and its full
+net10 suite passes 4,758 with 27 skips when launched with an explicit additional
+probe directory. Local `.\eng\bazel.ps1 test //:extension_tests --test_output=errors --jobs=8`
+is blocked before compilation by Java's NuGet TLS handshake failure, not a test
+failure; native CI is the remaining exact-layout validation gate.
+
 **Alignment decision (2026-11-02).** The owners of this experiment and
 [dotnet/sdk#56305](https://github.com/dotnet/sdk/pull/56305) compared TestFx `main`
 `6075756d0590f3d1643d4fdf4bc03f79684660fd`, SDK `main`

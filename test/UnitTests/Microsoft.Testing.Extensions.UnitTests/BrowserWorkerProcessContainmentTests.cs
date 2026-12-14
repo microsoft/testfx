@@ -52,6 +52,18 @@ public sealed class BrowserWorkerProcessContainmentTests
         // The Bazel runner uses 'dotnet <dll>'; local builds may use the apphost.
         if (string.Equals(Path.GetFileNameWithoutExtension(Environment.ProcessPath), "dotnet", StringComparison.OrdinalIgnoreCase))
         {
+            // MSTest changes the working directory; preserve the host's resolved Bazel dependency probes.
+            if (AppContext.GetData("PROBING_DIRECTORIES") is string probingDirectories
+                && probingDirectories.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries) is { Length: > 0 } probes)
+            {
+                startInfo.ArgumentList.Add("exec");
+                foreach (string probe in probes)
+                {
+                    startInfo.ArgumentList.Add("--additionalprobingpath");
+                    startInfo.ArgumentList.Add(probe);
+                }
+            }
+
             startInfo.ArgumentList.Add(typeof(BrowserWorkerProcessContainmentTests).Assembly.Location);
         }
 

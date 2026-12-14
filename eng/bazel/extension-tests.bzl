@@ -43,7 +43,7 @@ def extension_unit_tests():
             "src/MTP/Microsoft.Testing.Platform.Browser/Resources/ExtensionResources.resx": "Microsoft.Testing.Platform.Browser.Resources.ExtensionResources",
         },
         allow_unsafe_blocks = True,
-        defines = ["TESTFX_TELEMETRY", "TESTFX_CRASHDUMP_IGNORE_UNSUPPORTED", "TESTFX_REPOSITORY_OPENTELEMETRY"],
+        defines = ["TESTFX_TELEMETRY", "TESTFX_CRASHDUMP_IGNORE_UNSUPPORTED", "TESTFX_REPOSITORY_OPENTELEMETRY", "TESTFX_BROWSER_CHILD_PROBES"],
         sdk_version_metadata = True,
         usings = ["Microsoft.Testing.TestInfrastructure", "Polyfills"],
         generate_documentation_file = False,
