@@ -2363,13 +2363,13 @@ public sealed class MtpServerClientTests
                 ? notification.Task
                 : Task.FromResult<RpcMessage?>(null),
         };
-        using var connection = new MtpJsonRpcConnection(handler);
-        connection.NotificationReceived += _ => observedFlow.TrySetResult(connection.IsOnReadLoopFlow);
-
-        Assert.IsFalse(connection.IsOnReadLoopFlow);
-        connection.Start();
+        var connection = new MtpJsonRpcConnection(handler);
         try
         {
+            connection.NotificationReceived += _ => observedFlow.TrySetResult(connection.IsOnReadLoopFlow);
+
+            Assert.IsFalse(connection.IsOnReadLoopFlow);
+            connection.Start();
             await WithTimeoutAsync(handler.ReadStarted).ConfigureAwait(false);
             notification.TrySetResult(new NotificationMessage("identity", null));
             Assert.IsTrue(await WithTimeoutAsync(observedFlow.Task).ConfigureAwait(false));
