@@ -13,9 +13,9 @@ public sealed class InvocationLifetimeJsonTests
     {
         StringBuilder builder = new();
 
-        InvocationLifetimeJson.AppendString(builder, "a\"b\\c\n\u0001");
+        InvocationLifetimeJson.AppendString(builder, "a \"b\\c\n\u0001");
 
-        Assert.AreEqual("\"a\\\"b\\\\c\\n\\u0001\"", builder.ToString());
+        Assert.AreEqual("\"a \\\"b\\\\c\\n\\u0001\"", builder.ToString());
     }
 
     [TestMethod]
@@ -35,6 +35,10 @@ public sealed class InvocationLifetimeJsonTests
         => Assert.AreSequenceEqual(["a/b", "\u00e9", string.Empty], InvocationLifetimeJson.TryParseStringArray(""" [ "a\/b" , "\u00E9", "" ] """)!);
 
     [TestMethod]
+    public void TryParseStringArray_PreservesSpacesInsideValues()
+        => Assert.AreSequenceEqual([" a b "], InvocationLifetimeJson.TryParseStringArray("""[" a b "]""")!);
+
+    [TestMethod]
     public void TryParseStringArray_AcceptsEmptyArray()
         => Assert.IsEmpty(InvocationLifetimeJson.TryParseStringArray("[]")!);
 
@@ -48,6 +52,14 @@ public sealed class InvocationLifetimeJsonTests
     [DataRow("[1]")]
     [DataRow("[\"\\x\"]")]
     [DataRow("[\"\\u12\"]")]
+    [DataRow("[")]
+    [DataRow("[\"")]
+    [DataRow("[\"unterminated")]
+    [DataRow("[\"trailing\\")]
+    [DataRow("[\"\\u")]
+    [DataRow("[\"\\u1234")]
+    [DataRow("[\"a\u001fb\"]")]
+    [DataRow("[x\"]")]
     public void TryParseStringArray_ReturnsNullForInvalidInput(string? json)
         => Assert.IsNull(InvocationLifetimeJson.TryParseStringArray(json));
 }
