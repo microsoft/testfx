@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Text.RegularExpressions;
 
 #if NET
@@ -97,13 +98,59 @@ public sealed class MtpServerProcessTests
         using MtpJsonRpcConnection connection = new(new EmptyMessageHandler());
         ConstructorInfo constructor = typeof(MtpServerProcess).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic).Single();
         using var owner = (MtpServerProcess)constructor.Invoke(
-            [listener, process, connection, new StringBuilder(), NullMtpClientLogger.Instance]);
+            [listener, process, connection, new StringBuilder("  startup diagnostic  "), NullMtpClientLogger.Instance]);
 
         Assert.AreEqual(0, owner.ProcessId);
         Assert.IsNull(owner.ExitCode);
+        Assert.AreEqual("Standard error: startup diagnostic", owner.GetStandardError());
         owner.Dispose();
         Assert.AreEqual(0, owner.ProcessId);
         Assert.IsNull(owner.ExitCode);
+        Assert.AreEqual("Standard error: startup diagnostic", owner.GetStandardError());
+    }
+
+    [TestMethod]
+    public void ExitCode_WhileServerIsRunning_IsNullWithoutThrowingInternally()
+    {
+        using Process process = StartLongRunningProcess();
+        try
+        {
+            TcpListener listener = new(IPAddress.Loopback, 0);
+            using MtpJsonRpcConnection connection = new(new EmptyMessageHandler());
+            ConstructorInfo constructor = typeof(MtpServerProcess).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic).Single();
+            using var owner = (MtpServerProcess)constructor.Invoke(
+                [listener, process, connection, new StringBuilder(), NullMtpClientLogger.Instance]);
+
+            // Callers poll ExitCode while the server runs. Reading Process.ExitCode at that point throws and is
+            // caught, so this observes first-chance exceptions to require the exception-free HasExited check.
+            int testThread = Environment.CurrentManagedThreadId;
+            var firstChanceExceptions = new List<Exception>();
+            void OnFirstChanceException(object? sender, FirstChanceExceptionEventArgs e)
+            {
+                if (Environment.CurrentManagedThreadId == testThread)
+                {
+                    firstChanceExceptions.Add(e.Exception);
+                }
+            }
+
+            int? exitCode;
+            AppDomain.CurrentDomain.FirstChanceException += OnFirstChanceException;
+            try
+            {
+                exitCode = owner.ExitCode;
+            }
+            finally
+            {
+                AppDomain.CurrentDomain.FirstChanceException -= OnFirstChanceException;
+            }
+
+            Assert.IsNull(exitCode);
+            Assert.IsEmpty(firstChanceExceptions, string.Join(Environment.NewLine, firstChanceExceptions));
+        }
+        finally
+        {
+            KillProcessIfRunning(process);
+        }
     }
 
     [TestMethod]
@@ -147,7 +194,9 @@ public sealed class MtpServerProcessTests
         Assert.Contains(source, launch.Message);
         Assert.Contains("--server --client-port", launch.Message);
         Assert.Contains("--no-banner", launch.Message);
-        Assert.Contains(temp.Path, launch.Message);
+        Assert.MatchesRegex(
+            $@"\(cwd '{Regex.Escape(temp.Path)}'\) listening on port \d+\.$",
+            launch.Message);
     }
 
 #if NET
@@ -467,7 +516,9 @@ public sealed class MtpServerProcessTests
         OperatingSystems.Windows,
         IgnoreMessage = "Unix script interpreter permissions do not apply on Windows.")]
     [UnsupportedOSPlatform("windows")]
-    public async Task StartAsyncOnUnixRetriesThroughDotnetWhenApphostInterpreterIsNotExecutable()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task StartAsyncOnUnixRetriesThroughDotnetWhenApphostInterpreterIsNotExecutable(bool useProcessFactory)
     {
         using var temp = TempDirectory.Create();
         string dll = temp.CreateFile("App.dll");
@@ -487,13 +538,35 @@ public sealed class MtpServerProcessTests
             Logger = new DelegateMtpClientLogger((_, message) => log.AppendLine(message)),
         };
 
-        _ = await Assert.ThrowsExactlyAsync<MtpServerConnectionClosedException>(
-            () => MtpServerProcess.StartAsync(dll, options, TestContext.CancellationToken));
+        var ownedProcesses = new List<Process>();
+        Func<Process> processFactory = () =>
+        {
+            var process = new Process();
+            ownedProcesses.Add(process);
+            return process;
+        };
+        try
+        {
+            _ = await Assert.ThrowsExactlyAsync<MtpServerConnectionClosedException>(
+                () => MtpServerProcess.StartAsync(
+                    dll,
+                    options,
+                    TestContext.CancellationToken,
+                    useProcessFactory ? processFactory : null));
 
-        Assert.Contains(
-            "The sibling apphost could not be executed; retrying through 'dotnet",
-            log.ToString(),
-            "The EACCES failure should be recovered by retrying the managed assembly through dotnet.");
+            Assert.HasCount(useProcessFactory ? 2 : 0, ownedProcesses, "Both launch attempts must use the caller's process factory.");
+            Assert.Contains(
+                "The sibling apphost could not be executed; retrying through 'dotnet",
+                log.ToString(),
+                "The EACCES failure should be recovered by retrying the managed assembly through dotnet.");
+        }
+        finally
+        {
+            foreach (Process process in ownedProcesses)
+            {
+                process.Dispose();
+            }
+        }
     }
 #endif
 
@@ -522,6 +595,28 @@ public sealed class MtpServerProcessTests
         bool result = InvokePrivateStatic<bool>("ShouldRetryApphostThroughDotnet", source, launch, exception);
 
         Assert.IsFalse(result);
+    }
+
+    [TestMethod]
+    [OSCondition(ConditionMode.Exclude, OperatingSystems.Windows, IgnoreMessage = "Apphost permission retries apply only on Unix.")]
+    [DataRow("App.exe", "Apphost", 13, false)]
+    [DataRow("App.dll", "Apphost", 1, false)]
+    [DataRow("App.dll", "Apphost", 13, true)]
+    [DataRow("App.DLL", "Apphost", 13, true)]
+    [DataRow("App.dll", "dotnet", 13, false)]
+    [DataRow("App.dll", "DOTNET", 13, false)]
+    public void ShouldRetryApphostThroughDotnetOnUnixRequiresManagedApphostAndPermissionDenied(
+        string source,
+        string fileName,
+        int nativeErrorCode,
+        bool expected)
+    {
+        var launch = new MtpServerProcess.LaunchCommand(fileName, string.Empty, string.Empty);
+        var exception = new Win32Exception(nativeErrorCode);
+
+        bool result = InvokePrivateStatic<bool>("ShouldRetryApphostThroughDotnet", source, launch, exception);
+
+        Assert.AreEqual(expected, result);
     }
 
     [TestMethod]
