@@ -78,6 +78,141 @@ intact (exit 0). The default Windows steps match the baseline exactly after
 excluding the pilot branch. These are local YAML and script checks, not Azure
 Pipelines template expansion or hosted job execution.
 
+### First hosted comparison
+
+The existing [TestFx pipeline](https://dev.azure.com/dnceng-public/public/_build?definitionId=209)
+ran [BuildXL](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1728094)
+and [Arcade](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1728098)
+on source `8f25adc5fcfa4d99346a5e841c32e621b1a06d5d`. Both runs were manual,
+kept tests enabled and four Release acceptance shards, and used the same
+`windows.vs2026preview.scout.amd64.open` image version `2026.1112.023519`.
+Only `EnableWindowsBuildXLPilot` differed; `EnableBuildXL=false` in both runs
+prevented a supplemental BuildXL leg.
+
+| Windows configuration | Arcade producer | BuildXL producer | BuildXL delta |
+|---|---:|---:|---:|
+| Debug | 1,016.8 s | 1,352.8 s | +336.0 s (+33.0%) |
+| Release | 1,009.4 s | 1,430.3 s | +420.9 s (+41.7%) |
+
+These are elapsed Azure task boundaries: the Arcade `Build` step versus
+BuildXL SDK setup through package verification, including the BuildXL
+restore, build, and pack task. They exclude queue time, shared prerequisites,
+payload publishing, and tests. Both BuildXL graphs finished all 210 processes
+with zero cache hits and passed package verification; both Release jobs
+published `AcceptancePayload_Windows_Attempt1`. The Debug and Release jobs
+passed and published Windows test-result artifacts in both runs. Their complete
+job times were 2,640.1 s and 2,759.2 s for BuildXL versus 2,177.3 s and
+2,275.9 s for Arcade.
+
+At the 16:30 UTC readback, the first BuildXL shard and all four Arcade shards
+had downloaded their run's payload. Acceptance completion and merged coverage
+were not yet verified. This is one cold BuildXL sample per configuration,
+not a warm-cache measurement. It does not support making BuildXL the default
+on Windows.
+
+### Why the pilot is slower than the supplemental BuildXL leg
+
+The supplemental `buildxl.yml` leg (about 820–910 s for its BuildXL step,
+versus 985–1,175 s for the Arcade `Build` step across seven recent runs) is
+also cold, uses `/maxProc:4` on the same 4-core agents and produced 0–8
+cache hits out of 226 processes. Cache reuse and scheduling concurrency are
+therefore not the difference. Comparing side run 1727984 with pilot 1728094
+(Release), BuildXL execution rose from 755.9 s to 1,221.5 s and summed
+process time from 2,940.7 s to 4,511.0 s (+53%). Nearly every project took
+1.5–3× longer; for example the `Microsoft.Testing.Extensions.UnitTests`
+`net472` compile went from 40.3 s to 137.1 s and its analyzer time from
+56.1 s to 237.1 s, uniformly across analyzers.
+
+The pilot runs desktop Visual Studio MSBuild (`-MSBuildRuntime
+FullFramework`, needed for the classic UWP projects); the side leg runs the
+SDK's .NET MSBuild. That choice has two measured costs:
+
+1. **Compiler server without tiered JIT.** Roslyn's .NET Framework `Csc` task
+   sets `DOTNET_TieredCompilation=0` when the variable is unset
+   (`RuntimeHostInfo.ShouldDisableTieredCompilation`, intended for Visual
+   Studio startup), so the shared `bincore` compiler server it starts never
+   promotes ReadyToRun code to tier 1. The pilot binlog shows this setting; the
+   side binlog does not.
+2. **A fresh .NET task host in every process.** Arcade's XliffTasks and
+   Templating tasks are .NET-only, so desktop MSBuild starts the SDK task host
+   (`MSBuild.exe /nodemode:2 /nodereuse:False`) in each BuildXL process
+   (`NumProcesses` 3 instead of 1). A single Arcade MSBuild invocation can
+   reuse it; BuildXL's per-project processes cannot. On .NET MSBuild these
+   tasks load in-process.
+
+A local experiment built the 90-process
+`Microsoft.Testing.Extensions.UnitTests` closure cold with `-Configuration
+Release -Jobs 4 -NoJournal`, pinned to four cores (affinity `0xF`, inherited by
+BuildXL, MSBuild, and the compiler server), with a temporary pass-through of
+`DOTNET_TieredCompilation` that was then removed:
+
+| Variant | Wall | Execute | Summed process time | `Extensions.UnitTests` per TFM |
+|---|---:|---:|---:|---:|
+| .NET MSBuild | 403.1 s | 380.6 s | 1,412.9 s | 86.7–92.2 s |
+| Desktop MSBuild | 490.0 s | 454.9 s | 1,743.7 s | 174.9–176.3 s |
+| Desktop MSBuild, `DOTNET_TieredCompilation=1` | 442.5 s | 407.1 s | 1,520.7 s | 84.3–87.5 s |
+
+Re-enabling tiered compilation removes the compile penalty: processes that
+take 10 s or more summed 1,160 s, 1,419 s and 1,155 s respectively. The
+remaining gap comes from processes under 10 s (218 s on .NET versus 293–331 s
+on desktop MSBuild), which is the per-process desktop MSBuild and task-host
+startup. A separate build tracked the compiler-server process ID and confirmed
+that a single server lives for the whole build. Without CPU pinning, on 32
+cores, the same variants took 123.1 s, 170.7 s and 168.6 s, so the
+tiered-compilation cost only shows under CPU contention like the 4-core agents.
+
+The Arcade build also uses desktop MSBuild (`MSBuildRuntimeType=Full`) and also
+logs `Setting DOTNET_TieredCompilation to '0'`. That penalty therefore explains
+why the supplemental .NET leg beats Arcade. It does not by itself explain why
+the pilot is slower than Arcade; the per-process task host and desktop MSBuild
+startup, which Arcade amortizes in one invocation, do. Smaller, pilot-only
+costs are the `Pack` aggregator (88 s), the UWP target frameworks (about 80 s
+in total), and a 100 s restore versus 40 s. FullHashing is not a material
+cost: the BuildXL engine itself averaged 2–3% CPU in both runs, while the
+machine averaged 95–99%.
+
+The candidate follow-ups are:
+
+- Pass `DOTNET_TieredCompilation=1` through the BuildXL environment for the
+  desktop-MSBuild pilot. This is a one-line `config.dsc` change and removes the
+  compile penalty measured above.
+- Build everything except the classic UWP projects with .NET MSBuild and only
+  those projects with desktop MSBuild. This also removes the per-process task
+  host.
+
+The first change is measured on hosted agents below; the second has not been tried.
+
+### Hosted run with tiered JIT re-enabled
+
+Commit `da0ca3695f19be1526f791eed571a06c02a72277` makes `config.dsc` pass
+`DOTNET_TieredCompilation=1` to BuildXL processes only when
+`TESTFX_BUILDXL_RUNTIME` is `FullFramework`, so the supplemental .NET MSBuild
+legs keep their environment and cache keys. A local desktop-MSBuild build
+confirmed that the `Csc` task no longer logs `Setting DOTNET_TieredCompilation
+to '0'`. A fresh pair of manual runs used the same parameters as the first
+comparison:
+[BuildXL 1728684](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1728684)
+and [Arcade 1728685](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1728685).
+
+| Windows configuration | Arcade producer | BuildXL producer | BuildXL delta | Previous delta |
+|---|---:|---:|---:|---:|
+| Debug | 1,185.9 s | 1,281.2 s | +95.3 s (+8.0%) | +33.0% |
+| Release | 997.6 s | 1,133.9 s | +136.3 s (+13.7%) | +41.7% |
+
+BuildXL pip execution, which does not depend on the Arcade control's agent,
+fell from 1,153.2 s to 1,047.0 s in Debug and from 1,221.5 s to 937.5 s in
+Release. Both graphs again ran all 210 processes with zero cache hits, and
+package verification passed. All four Windows Debug and Release jobs succeeded
+in both runs. The Arcade Debug producer itself varied from 1,016.8 s to
+1,185.9 s between the two control runs, so single-run deltas carry roughly
+±15% agent noise.
+
+The remaining gap comes from the per-process .NET task host, the serialized
+`Pack` aggregator at the end of the graph (the last process ran alone for about
+70 s), and the separate restore. A cold BuildXL build therefore still does not
+beat Arcade. BuildXL can only pay off on PRs through cache reuse, which the
+supplemental legs show is currently near zero.
+
 ## 2026-12-12: PR build and pack replacement results
 
 This section supersedes the open conclusions of the 2026-12-11 entry below.
