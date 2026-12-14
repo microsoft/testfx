@@ -67,10 +67,12 @@ internal sealed class AsyncConsumerDataProcessor : IAsyncConsumerDataProcessorWi
         IData data,
         PlatformActivityContext? executionActivityContext)
     {
-        Interlocked.Increment(ref _receivedCount);
         await _channel.Writer.WriteAsync(
             AsyncConsumerDataProcessorMessage.CreateData(dataProducer, data, executionActivityContext),
             _cancellationToken).ConfigureAwait(false);
+
+        // A drain must not snapshot a payload's count before that payload is visible to its marker.
+        Interlocked.Increment(ref _receivedCount);
     }
 
     private async Task ConsumeAsync()
