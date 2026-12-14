@@ -82,6 +82,12 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         nodes[1].TestNode.DisplayName.Should().Be("Succeeds");
         harness.Notifier.Verify(value => value.Complete(), Times.Exactly(2));
         harness.Framework.DataTypesProduced.Should().Equal(typeof(TestNodeUpdateMessage), typeof(TestProgressMessage), typeof(SessionFileArtifact));
+        Mock.Get(harness.Services.GetOutputDevice()).Verify(
+            output => output.DisplayAsync(
+                It.IsAny<IOutputDeviceDataProducer>(),
+                It.Is<WarningMessageOutputDeviceData>(data => data.Message == "MSTest on Microsoft.Testing.Platform recommends testconfig.json instead of .runsettings. Existing .runsettings files remain supported. See https://learn.microsoft.com/dotnet/core/testing/unit-testing-mstest-configure."),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
         await harness.CloseAsync();
     }
 
@@ -142,14 +148,16 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         await harness.CloseAsync();
     }
 
-    public async Task RunWithNoSelectedTestsDoesNotPublishProgress()
+    public async Task RunWithNoSelectedTestsPublishesSealedEmptyPlan()
     {
         using var harness = new NativeHarness();
         await harness.OpenAsync();
 
         await harness.RunAsync(harness.Filter("NoSuchMethod"));
 
-        harness.Messages.OfType<TestProgressMessage>().Should().BeEmpty();
+        harness.Messages.OfType<TestProgressMessage>()
+            .Select(progress => (progress.SessionUid, progress.CompletedUnits, progress.TotalUnits, progress.IsPlanSealed))
+            .Should().Equal((harness.Session, 0L, 0L, true));
         harness.Messages.OfType<TestNodeUpdateMessage>().Should().BeEmpty();
         harness.Notifier.Verify(value => value.Complete(), Times.Once);
         await harness.CloseAsync();

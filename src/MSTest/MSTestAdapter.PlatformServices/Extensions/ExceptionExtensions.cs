@@ -1,6 +1,7 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -77,6 +78,28 @@ internal static class ExceptionExtensions
         => !StringEx.IsNullOrEmpty(exception.StackTrace)
             ? new StackTraceInformation(exception.StackTrace, null, 0, 0)
             : null;
+
+    /// <summary>
+    /// Gets the outcome of a fixture method that threw <paramref name="realException"/>, which must already be
+    /// unwrapped with <see cref="GetRealException(Exception)"/>.
+    /// </summary>
+    /// <param name="realException">The unwrapped exception thrown by the fixture method.</param>
+    /// <returns><see cref="UnitTestOutcome.Inconclusive"/> for <see cref="AssertInconclusiveException"/>; otherwise <see cref="UnitTestOutcome.Failed"/>.</returns>
+    internal static UnitTestOutcome GetFixtureFailureOutcome(this Exception realException)
+        => realException is AssertInconclusiveException
+            ? UnitTestOutcome.Inconclusive
+            : UnitTestOutcome.Failed;
+
+    /// <summary>
+    /// Gets the message describing a cleanup fixture failure. Assertion failures use their message as-is to trim off
+    /// part of the stack trace, while other exceptions are prefixed with their type name.
+    /// </summary>
+    /// <param name="realException">The unwrapped exception thrown by the fixture method.</param>
+    /// <returns>The failure message.</returns>
+    internal static string GetFixtureFailureMessage(this Exception realException)
+        => realException is AssertFailedException or AssertInconclusiveException
+            ? realException.Message
+            : realException.GetFormattedExceptionMessage();
 
     /// <summary>
     /// Checks whether exception is an Assert exception.

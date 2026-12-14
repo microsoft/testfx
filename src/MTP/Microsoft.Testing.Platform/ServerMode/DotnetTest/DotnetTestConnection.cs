@@ -155,6 +155,10 @@ internal sealed partial class DotnetTestConnection : IPushOnlyProtocol, IDisposa
 
     public bool IsCoverageSummarySupported { get; private set; }
 
+    // True once the SDK replied with TestProgressSupported=true over a compatible base protocol. Only then does the
+    // host send TestProgressSnapshot, so a peer that does not know serializer id 20 never receives it.
+    public bool IsTestProgressSupported { get; private set; }
+
     public async Task<bool> IsCompatibleProtocolAsync(string hostType, IReadOnlyDictionary<byte, string>? additionalHandshakeProperties = null)
     {
         IClient transportClient = _transportClient
@@ -199,6 +203,7 @@ internal sealed partial class DotnetTestConnection : IPushOnlyProtocol, IDisposa
 
         IsCoverageSummarySupported = false;
         _isTestInProgressSupported = false;
+        IsTestProgressSupported = false;
         IsInvocationLifetimeCoordinationAccepted = false;
         HandshakeMessage response = await transportClient.RequestReplyAsync<HandshakeMessage, HandshakeMessage>(handshakeMessage, _cancellationTokenSource.CancellationToken).ConfigureAwait(false);
 
@@ -233,6 +238,10 @@ internal sealed partial class DotnetTestConnection : IPushOnlyProtocol, IDisposa
                 && response.Properties.TryGetValue(HandshakeMessagePropertyNames.TestInProgressSupported, out string? progressSupported)
                 && bool.TryParse(progressSupported, out bool supportsProgress)
                 && supportsProgress;
+            IsTestProgressSupported = isCompatible
+                && response.Properties.TryGetValue(HandshakeMessagePropertyNames.TestProgressSupported, out string? testProgressSupported)
+                && bool.TryParse(testProgressSupported, out bool supportsTestProgress)
+                && supportsTestProgress;
             IsInvocationLifetimeCoordinationAccepted = IsInvocationLifetimeCoordinationAcknowledged(
                 isCompatible,
                 versionParsed,
