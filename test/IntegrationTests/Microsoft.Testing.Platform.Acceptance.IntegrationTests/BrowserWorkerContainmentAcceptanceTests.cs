@@ -14,6 +14,7 @@ public sealed class BrowserWorkerContainmentAcceptanceTests : AcceptanceTestBase
     [DataRow("parent-loss")]
     [DataRow("prior-driver-loss")]
     [DataRow("normal-completion")]
+    [DataRow("worker-loss")]
     public async Task BrowserPackage_LinuxWorkerContainmentTerminatesOwnedChromium(string scenario)
     {
         string browser = BrowserPackageExecutionTests.RequireBrowser();

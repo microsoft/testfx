@@ -22,7 +22,7 @@ internal static class BrowserSupervisor
         bool containmentAttached = false;
         try
         {
-            containment = WorkerProcessContainment.Create();
+            containment = WorkerProcessContainment.CreateForDisposableSupervisor();
             worker = StartWorker(args);
             stderr = CopyAsync(worker.StandardError, Console.Error);
             string? ready = await worker.StandardOutput.ReadLineAsync()
@@ -76,6 +76,12 @@ internal static class BrowserSupervisor
                 }
 
                 await workerExit.ConfigureAwait(false);
+                if (OperatingSystem.IsLinux())
+                {
+                    // Adopted children may keep diagnostic pipes open after abrupt worker loss.
+                    await containment.TerminateAsync(worker, WorkerShutdownTimeout).ConfigureAwait(false);
+                }
+
                 await Task.WhenAll(stdout, stderr!).WaitAsync(WorkerShutdownTimeout).ConfigureAwait(false);
                 return worker.ExitCode;
             }

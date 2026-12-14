@@ -23,7 +23,29 @@ internal abstract partial class WorkerProcessContainment : IDisposable
             ? new WindowsJobProcessContainment()
             : new UnixProcessGroupContainment();
 
+    public static WorkerProcessContainment CreateForDisposableSupervisor()
+    {
+        InitializeLinuxChildSubreaper();
+        return OperatingSystem.IsWindows()
+            ? new WindowsJobProcessContainment()
+            : new UnixProcessGroupContainment(ownsCurrentDescendants: true);
+    }
+
     public static void InitializeWorkerProcessGroup()
+    {
+        InitializeLinuxChildSubreaper();
+        if (!OperatingSystem.IsWindows()
+            && Interop.SetProcessGroup(processId: 0, processGroupId: 0) != 0)
+        {
+            throw new BrowserLauncherException(
+                string.Format(
+                    CultureInfo.CurrentCulture,
+                    ExtensionResources.WorkerProcessGroupCreationFailed,
+                    Marshal.GetLastWin32Error()));
+        }
+    }
+
+    private static void InitializeLinuxChildSubreaper()
     {
         if (OperatingSystem.IsLinux())
         {
@@ -38,16 +60,6 @@ internal abstract partial class WorkerProcessContainment : IDisposable
             {
                 throw new Win32Exception(Marshal.GetLastWin32Error());
             }
-        }
-
-        if (!OperatingSystem.IsWindows()
-            && Interop.SetProcessGroup(processId: 0, processGroupId: 0) != 0)
-        {
-            throw new BrowserLauncherException(
-                string.Format(
-                    CultureInfo.CurrentCulture,
-                    ExtensionResources.WorkerProcessGroupCreationFailed,
-                    Marshal.GetLastWin32Error()));
         }
     }
 
@@ -78,7 +90,11 @@ internal abstract partial class WorkerProcessContainment : IDisposable
     private static SafeFileHandle OpenLinuxProcess(int processId)
     {
         int descriptor = Interop.OpenProcessDirectory(
-            $"/proc/{processId}", Interop.OpenDirectory | Interop.OpenCloseOnExec);
+            $"/proc/{processId}",
+            (RuntimeInformation.ProcessArchitecture == Architecture.Arm64
+                ? Interop.OpenDirectoryArm64
+                : Interop.OpenDirectoryX64)
+                | Interop.OpenCloseOnExec);
         return descriptor >= 0
             ? new SafeFileHandle(descriptor, ownsHandle: true)
             : throw new Win32Exception(Marshal.GetLastWin32Error());
@@ -360,9 +376,13 @@ internal abstract partial class WorkerProcessContainment : IDisposable
 
     private sealed class UnixProcessGroupContainment : WorkerProcessContainment
     {
+        private readonly bool _ownsCurrentDescendants;
         private readonly TerminationLock _terminationLock = new();
         private int _processGroupId;
         private SafeFileHandle? _worker;
+
+        public UnixProcessGroupContainment(bool ownsCurrentDescendants = false)
+            => _ownsCurrentDescendants = ownsCurrentDescendants;
 
         public override void Attach(Process worker)
         {
@@ -454,6 +474,14 @@ internal abstract partial class WorkerProcessContainment : IDisposable
         {
             lock (_terminationLock)
             {
+                if (_ownsCurrentDescendants)
+                {
+                    // Only the disposable launcher adopts worker orphans. Shared callers of
+                    // Create neither become subreapers nor own unrelated current children.
+                    TerminateCurrentDescendants();
+                    return;
+                }
+
                 if (_worker is null || ReadLinuxProcessStat(_worker) is null)
                 {
                     return;
@@ -499,7 +527,8 @@ internal abstract partial class WorkerProcessContainment : IDisposable
         public const int NoSuchProcess = 3;
         public const int NoSuchFile = 2;
         public const int SetChildSubreaperOption = 36;
-        public const int OpenDirectory = 0x10000;
+        public const int OpenDirectoryArm64 = 0x4000;
+        public const int OpenDirectoryX64 = 0x10000;
         public const int OpenCloseOnExec = 0x80000;
         // Linux x64 and arm64 use the same syscall number.
         public const long SignalProcessDescriptorSystemCall = 424;

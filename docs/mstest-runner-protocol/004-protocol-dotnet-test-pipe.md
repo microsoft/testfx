@@ -284,6 +284,54 @@ Fresh native Windows CI is still required to establish the full result.
 Both composed SDK legs execute 11 cases (nine passes, two artifact failures),
 so this checkpoint does not establish aligned-SDK compatibility.
 
+**Worker-loss follow-up (2026-12-14).** Both native matrices in
+[49206318004](https://github.com/microsoft/testfx/actions/runs/49206318004)
+pass on `effa6db40f19600dd1c65c945dd7df22680f7481`, establishing the corrected
+Windows fixture in the native CI graph. That head merges main's BuildXL feed
+repair. Its newer review identifies a separate Linux ownership gap: killing the
+worker prevents its finally from running, and worker-only subreaping cannot
+retain descendants for the surviving supervisor.
+
+The disposable browser supervisor now explicitly becomes a Linux subreaper
+before starting the worker, cleans its adopted descendants even when the worker
+has disappeared, and does so before draining inherited diagnostic pipes.
+Generic containment creation does not change the SDK, MSBuild or unit-test
+host's process-wide ownership. The fifth `worker-loss` case stops Chromium,
+removes its driver and kills the worker, preventing voluntary browser cleanup
+from concealing the defect. The surviving supervisor must return 137, remove
+all owned descendants and leave an unrelated detached sentinel alive. The
+original four cases and method-level scheduling remain unchanged.
+
+An isolated fresh net12 comparison retains all five tests and their assertions,
+restoring the two exact containment/supervisor production files from `effa6db4`
+for red and the follow-up sources for green. Each state is separately packed
+with the pinned toolchain and consumed from a private package/dependency cache.
+Red executes five: four pass and `worker-loss` fails at
+`Owned Chromium survived worker shutdown`, with 12 owned survivors and parent
+exit 137 (outer exit 2). Green executes and passes all five, no skips, outer
+exit 0, and the exact-name/freshness execution gate passes. Worker-loss parent
+exit remains 137; no owned survivors remain and every sentinel survives.
+The red browser package SHA-256 is
+`90850ff11100464cb6dab7de2f037c1377cdaea6fd7a6ec019f084c8d7dc1d2f`;
+green is `788bdeef820f4df13d3f448af128c10bbf32ae8f58e72d0c18383d290f3f9062`.
+The pack command is
+`./build.sh --projects "$PWD/src/MTP/Microsoft.Testing.Platform.Browser/Microsoft.Testing.Platform.Browser.csproj" -c Release -pack "-bl:$evidence/$phase-pack.binlog" /p:RepositoryUrl=https://github.com/microsoft/testfx /p:PackageProjectUrl=https://github.com/microsoft/testfx /p:RepositoryCommit=effa6db40f19600dd1c65c945dd7df22680f7481`;
+the discovery, execution and verifier commands above use the same class selector
+with the updated five-name JSON. Acceptance builds
+retain the isolated formatting/pruning overrides described above; both packs
+finish with zero warnings/errors without those overrides. Final source hashes
+match the retained comparison. The final Windows Release net10 extension suite
+also passes 4,752 tests with 27 existing skips (4,779 total), unchanged
+32-worker method-level scheduling.
+
+The directory-open flag now follows the process architecture: Linux arm64 uses
+`O_DIRECTORY=0x4000`, whereas x64 uses `0x10000`. The
+[arm64 kernel header](https://kernel.googlesource.com/pub/scm/linux/kernel/git/next/linux-next/+/master/arch/arm64/include/uapi/asm/fcntl.h)
+overrides the generic value; its `0x10000` is `O_DIRECT`. This is authoritative
+header/source evidence, not arm64 runtime validation. Arm64/macOS runtime and
+new-head CI remain unverified; the original 11-case SDK selector and incompatible
+SDK pin are unchanged.
+
 **Alignment decision (2026-11-02).** The owners of this experiment and
 [dotnet/sdk#56305](https://github.com/dotnet/sdk/pull/56305) compared TestFx `main`
 `6075756d0590f3d1643d4fdf4bc03f79684660fd`, SDK `main`

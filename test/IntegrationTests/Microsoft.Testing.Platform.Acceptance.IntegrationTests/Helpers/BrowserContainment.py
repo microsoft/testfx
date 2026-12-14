@@ -184,7 +184,7 @@ def run(args):
                 if args.scenario == "forced-cleanup":
                     os.kill(worker, signal.SIGSTOP)
                     wait_for(lambda: process_table().get(worker, {}).get("state") == "T", 5, "Worker did not stop.")
-                elif args.scenario == "prior-driver-loss":
+                elif args.scenario in ("prior-driver-loss", "worker-loss"):
                     # Prevent voluntary cleanup from racing driver loss. Parent loss then
                     # exercises the kernel's orphan-group SIGHUP/SIGCONT path as well.
                     os.kill(worker, signal.SIGSTOP)
@@ -194,7 +194,10 @@ def run(args):
                     wait_for(lambda: process_table().get(browser, {}).get("parent") != driver,
                              5, "Browser was not reparented after driver loss.")
                     adopted_parent = process_table()[browser]["parent"]
-                if args.scenario != "normal-completion":
+                if args.scenario == "worker-loss":
+                    # The supervisor must retain ownership when worker cleanup cannot execute.
+                    os.kill(worker, signal.SIGKILL)
+                elif args.scenario != "normal-completion":
                     os.kill(supervisor.pid, signal.SIGTERM if args.scenario == "forced-cleanup" else signal.SIGKILL)
                 def worker_exit():
                     info = process_table().get(worker, {"state": "Z", "exit_status": None})
@@ -225,11 +228,13 @@ def run(args):
                 }
                 print(json.dumps(result), flush=True)
                 expected_exit = 0 if args.scenario == "normal-completion" else (
-                    137 if args.scenario == "forced-cleanup" else -9)
-                assert exit_code == expected_exit, result
+                    137 if args.scenario in ("forced-cleanup", "worker-loss") else -9)
+                if args.scenario == "worker-loss":
+                    assert exit_code != 0, "Worker loss was incorrectly reported as success."
                 assert result["unrelated_survived"], "An unrelated process was terminated."
                 assert not result["browser_survived"], "Owned Chromium survived worker shutdown."
                 assert not remaining, "Owned descendants survived worker shutdown."
+                assert exit_code == expected_exit, result
             finally:
                 table = process_table()
                 owned = {supervisor.pid} if supervisor.poll() is None else set()
@@ -285,7 +290,7 @@ if __name__ == "__main__":
         parser.add_argument("--dotnet", required=True)
         parser.add_argument("--browser", required=True)
         parser.add_argument("--scenario", choices=(
-            "forced-cleanup", "parent-loss", "prior-driver-loss", "normal-completion"), required=True)
+            "forced-cleanup", "parent-loss", "prior-driver-loss", "normal-completion", "worker-loss"), required=True)
         parser.add_argument("--monitor-parent", action="store_true")
         args = parser.parse_args()
         if args.monitor_parent:
