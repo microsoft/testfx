@@ -757,6 +757,41 @@ a workflow needs elevated access (then use the GitHub App above).
 > For an `Install GitHub Copilot CLI` download failure, see
 > [Known transient failures](#known-transient-failures) below.
 
+## Investigating a token audit with missing usage
+
+When the central token auditor reports `discovery-unavailable`, distinguish a missing
+Activity snapshot from missing usage on the TestFx runs. An empty snapshot or a
+failed restore is not evidence that TestFx emitted no usage or spent zero credits.
+
+1. For a reported run, confirm its workflow and attempt in Actions. Audit the existing
+   run (do not rerun it to collect evidence):
+
+   ```bash
+   gh aw audit 'https://github.com/microsoft/testfx/actions/runs/48548472864' \
+     --no-baseline --timeout 2m --artifacts usage,info --output 'local-audit-dir' --json
+   ```
+
+   In the downloaded `usage` artifact, match `aw_info.json` to the repository,
+   workflow, run ID and attempt before reading `agent_usage.json`. Do not assume a
+   run-level artifact listing identifies the attempt. If the artifact is missing,
+   unreadable, or for another attempt, leave that attempt's usage unknown.
+2. To check Actions run coverage independently, query the workflow's runs with the REST
+   `created` filter and paginate within the audit window. Compare the number of unique
+   runs retrieved with the server count; split large windows into smaller, non-overlapping
+   intervals to stay below the filtered endpoint's 1,000-result limit. Count runs and
+   attempts separately. Actions metadata does not replace the Activity usage records.
+3. If the producer artifact is readable but the central snapshot is missing, give the
+   central Activity maintainer the audit run URL, the TestFx workflow/run/attempt, and
+   the snapshot restore result. The maintainer must restore or rebuild the snapshot and
+   validate its run/attempt coverage before reporting totals or comparing costs.
+
+For example, in [microsoft/central-agentic-ops#2091](https://github.com/microsoft/central-agentic-ops/issues/2091),
+the [central audit run](https://github.com/microsoft/central-agentic-ops/actions/runs/48878326000)
+missed its `cao-activity-v5-` cache. The TestFx run above had a readable `usage` artifact
+for attempt 1 reporting **20.01448 agent AI credits** despite its failed conclusion
+(the reviewer reported incomplete grading and parallel-safety analysis). This verifies
+usage for one attempt, not the audit window's coverage, total cost, or savings.
+
 ## Known transient failures
 
 ### `detection` job fails at `Install GitHub Copilot CLI`
