@@ -2163,10 +2163,13 @@ An engineering input must be explicit rather than pretending that discovery
 produced a released SDK.
 
 On 2026-11-03, the exact SDK's Windows x64, Linux x64, and macOS arm64 archives
-on `https://ci.dot.net/public/Sdk/12.0.100-alpha.1.26509.101/` returned HTTP 200.
-Both `sdk-productVersion.txt` and `productVersion.txt` returned the exact
-engineering version. The same Windows archive on `builds.dotnet.microsoft.com`
-and the published `release-metadata/12.0/releases.json` returned HTTP 404.
+on the `ci.dot.net` public feed returned HTTP 200. The Windows x64 archive path
+was `/public/Sdk/12.0.100-alpha.1.26509.101/dotnet-sdk-12.0.100-alpha.1.26509.101-win-x64.zip`.
+Both [`sdk-productVersion.txt`](https://ci.dot.net/public/Sdk/12.0.100-alpha.1.26509.101/sdk-productVersion.txt)
+and [`productVersion.txt`](https://ci.dot.net/public/Sdk/12.0.100-alpha.1.26509.101/productVersion.txt)
+returned the exact engineering version. The same Windows archive on
+`builds.dotnet.microsoft.com` and the published
+`release-metadata/12.0/releases.json` returned HTTP 404.
 The conventional `.sha512`, `.sha512.txt`, `.sha256`, and version-level
 checksum names probed there also returned 404. These are availability
 observations, not archive verification or proof of installed contents.
@@ -2179,11 +2182,14 @@ cache was modified. Logs remain in `artifacts/bazel-sdk12`.
 The checksum search resolved the official daily alias once, only to discover
 the separate `public-checksums` container. The implementation will not consume
 that mutable alias. All six host archives have version-specific SHA-512 files
-under `https://ci.dot.net/public-checksums/Sdk/12.0.100-alpha.1.26509.101/`.
+(for example, the [Windows x64 manifest](https://ci.dot.net/public-checksums/Sdk/12.0.100-alpha.1.26509.101/dotnet-sdk-12.0.100-alpha.1.26509.101-win-x64.zip.sha512)).
 The downloaded Windows x64, Linux x64, and macOS arm64 archives match those
 published hashes. `productCommit-win-x64.txt`, the SDK's `.version`, and
 the bundled runtime identify VMR commit
 `907535df2f7eb8e1845571867684244ad04b031b`.
+
+On 2026-12-14, the link checker received HTTP 404 for the version directory
+URLs in both feeds. The links here point to individual files instead.
 
 The verified Windows installation executes Roslyn
 `5.13.0-1.26509.101 (907535df2f7eb8e1845571867684244ad04b031b)`,
@@ -2207,8 +2213,8 @@ The repository SDK refresh also updates the opt-in engineering registration to
 `12.0.100-alpha.1.26556.115` and runtime `12.0.0-alpha.1.26556.115`. Leaving the
 old engineering pin would reject both the module extension's `global.json`
 guard and the Windows dogfood preflight before compilation. All six archive
-SHA-512 values were checked against the version-specific
-`https://ci.dot.net/public-checksums/Sdk/12.0.100-alpha.1.26556.115/` manifests.
+SHA-512 values were checked against the version-specific manifests
+(for example, [Windows x64](https://ci.dot.net/public-checksums/Sdk/12.0.100-alpha.1.26556.115/dotnet-sdk-12.0.100-alpha.1.26556.115-win-x64.zip.sha512)).
 
 The SDK's `.version` identifies commit `6e6f978fd9ca19b62796a13ff5230b21af0c42fa`;
 the executed compiler is
@@ -2246,7 +2252,7 @@ Both `global.json` pins and the opt-in engineering registration advance to
 `12.0.100-alpha.1.26562.108` and runtime `12.0.0-alpha.1.26562.108`, the build
 selected for every host by the public .NET 12 daily `productCommit-<rid>.txt`
 links. All six archive SHA-512 values were checked against the version-specific
-`https://ci.dot.net/public-checksums/Sdk/12.0.100-alpha.1.26562.108/` manifests.
+manifests (for example, [Windows x64](https://ci.dot.net/public-checksums/Sdk/12.0.100-alpha.1.26562.108/dotnet-sdk-12.0.100-alpha.1.26562.108-win-x64.zip.sha512)).
 
 The SDK's `.version` identifies commit `8b22ce04ad5fa175ef5cd8f96c38fcba40e173dc`;
 the executed compiler is
@@ -2279,7 +2285,7 @@ Both `global.json` pins and the opt-in engineering registration advance to
 `12.0.100-alpha.1.26570.125` and runtime `12.0.0-alpha.1.26570.125`, the build
 selected for every host by the public .NET 12 daily `productCommit-<rid>.txt`
 links. All six archive SHA-512 values were read from the version-specific
-`https://ci.dot.net/public-checksums/Sdk/12.0.100-alpha.1.26570.125/` manifests;
+manifests (for example, [Windows x64](https://ci.dot.net/public-checksums/Sdk/12.0.100-alpha.1.26570.125/dotnet-sdk-12.0.100-alpha.1.26570.125-win-x64.zip.sha512));
 the downloaded Windows x64 archive matches its published value. The `global.json`
 runtimes (10.0.15 and 11.0.0) are already the latest releases and are unchanged.
 
@@ -2314,7 +2320,8 @@ moves both `global.json` SDK pins to `12.0.100-alpha.1.26571.102`. Keep the
 opt-in Bazel toolchain aligned rather than weakening the pin check or changing
 the default SDK 11, bootstrap SDK, or target-pack policy.
 
-Microsoft's [version-specific SHA-512 manifests](https://ci.dot.net/public-checksums/Sdk/12.0.100-alpha.1.26571.102/)
+Microsoft's version-specific SHA-512 manifests
+(for example, [Windows x64](https://ci.dot.net/public-checksums/Sdk/12.0.100-alpha.1.26571.102/dotnet-sdk-12.0.100-alpha.1.26571.102-win-x64.zip.sha512))
 provide the six archive hashes. All six platform manifests identify SDK commit
 `8ec277fa3b0baf902dae79a70a3ff6493dcce2e0` and runtime `12.0.0-alpha.1.26571.102`.
 The checksum-verified Windows x64 archive confirms that commit in `.version`,
@@ -2339,7 +2346,8 @@ moves both `global.json` SDK pins to `12.0.100-alpha.1.26609.104`. As in the
 previous refresh, keep the opt-in Bazel toolchain aligned without changing the
 default SDK 11, bootstrap SDK, or target-pack policy.
 
-Microsoft's [version-specific SHA-512 manifests](https://ci.dot.net/public-checksums/Sdk/12.0.100-alpha.1.26609.104/)
+Microsoft's version-specific SHA-512 manifests
+(for example, [Windows x64](https://ci.dot.net/public-checksums/Sdk/12.0.100-alpha.1.26609.104/dotnet-sdk-12.0.100-alpha.1.26609.104-win-x64.zip.sha512))
 provide the six archive hashes. The downloaded Windows x64 archive matches its
 manifest, identifies SDK commit `a63f0c07b4b1868c6e730ded85b4eb96f5227fc8` in
 `.version`, reports C# compiler `5.15.0-1.26609.104` with default C# 15.0 and
