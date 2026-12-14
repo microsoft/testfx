@@ -1,4 +1,7 @@
 #nullable enable
+const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestInstrumentation.ActivityNames.TestAttempt = "MSTest.TestAttempt" -> string!
+const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestInstrumentation.Attributes.AttemptId = "test.case.attempt.id" -> string!
+const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestInstrumentation.Attributes.AttemptOutcome = "test.case.attempt.outcome" -> string!
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestSettings.DiscoverReferencedAssemblyFixtureProviders.get -> bool
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestSettings.PreloadReferencedAssemblies.get -> bool
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AssemblyPreloader

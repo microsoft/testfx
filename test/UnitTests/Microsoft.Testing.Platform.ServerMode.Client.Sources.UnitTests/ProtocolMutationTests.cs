@@ -461,8 +461,10 @@ public sealed class ProtocolMutationTests
     }
 
     [TestMethod]
-    public async Task TcpRead_ConnectionReset_LogsDiagnosticBeforeReturning()
+    public async Task TcpRead_ConnectionReset_LogsDiagnostic()
     {
+        // Logging is best-effort and may still be scheduled after the transport's bounded wait completes.
+        var diagnosticTimeout = TimeSpan.FromSeconds(30);
         var stream = new ConnectionResetStream();
         var logger = new CapturingLogger();
         using var handler = new TcpMessageHandler(
@@ -473,11 +475,12 @@ public sealed class ProtocolMutationTests
             logger);
 
         RpcMessage? message = await handler.ReadAsync(CancellationToken.None);
+        string diagnostic = await logger.Message.Task.WaitAsync(diagnosticTimeout, TestContext.CancellationToken);
 
         Assert.IsNull(message);
         Assert.AreEqual(
             $"TCP connection reset while reading; treating as client disconnect: {stream.Exception}",
-            logger.Message);
+            diagnostic);
     }
 
     [TestMethod]
@@ -1185,7 +1188,8 @@ public sealed class ProtocolMutationTests
 
     private sealed class CapturingLogger : ClientLogger
     {
-        public string? Message { get; private set; }
+        public TaskCompletionSource<string> Message { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public bool IsEnabled(ClientLogLevel logLevel) => true;
 
@@ -1194,7 +1198,7 @@ public sealed class ProtocolMutationTests
             TState state,
             Exception? exception,
             Func<TState, Exception?, string> formatter)
-            => Message = formatter(state, exception);
+            => Message.TrySetResult(formatter(state, exception));
 
         public Task LogAsync<TState>(
             ClientLogLevel logLevel,
@@ -1202,7 +1206,7 @@ public sealed class ProtocolMutationTests
             Exception? exception,
             Func<TState, Exception?, string> formatter)
         {
-            Message = formatter(state, exception);
+            Message.TrySetResult(formatter(state, exception));
             return Task.CompletedTask;
         }
     }

@@ -177,6 +177,16 @@
         <target state="translated">位置</target>
         <note>Label preceding the source file and line of a failed test in the job summary.</note>
       </trans-unit>
+      <trans-unit id="FailureDetailStandardErrorLabel">
+        <source>Standard Error</source>
+        <target state="new">Standard Error</target>
+        <note>Label preceding captured standard error of a failed test in the job summary.</note>
+      </trans-unit>
+      <trans-unit id="FailureDetailStandardOutputLabel">
+        <source>Standard Output</source>
+        <target state="new">Standard Output</target>
+        <note>Label preceding captured standard output of a failed test in the job summary.</note>
+      </trans-unit>
       <trans-unit id="FailureDetailTruncated">
         <source>[... truncated]</source>
         <target state="translated">[...已截断]</target>

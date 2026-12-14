@@ -9,7 +9,7 @@ namespace Microsoft.Testing.Extensions.OpenTelemetry;
 
 internal sealed class OpenTelemetryPlatformService :
     IPlatformOpenTelemetryServiceWithActivityLinks,
-    IPlatformOpenTelemetryServiceWithTestExecutionActivities
+    IPlatformOpenTelemetryServiceWithLinkedTestExecutionActivities
 {
     internal const string ActivitySourceName = "Microsoft.Testing.Platform";
     internal const string MeterName = "Microsoft.Testing.Platform";
@@ -115,6 +115,39 @@ internal sealed class OpenTelemetryPlatformService :
                     activity.SpanId.ToHexString(),
                     activity.ActivityTraceFlags.HasFlag(ActivityTraceFlags.Recorded),
                     activity.TraceStateString);
+    }
+
+    public IPlatformTestExecutionActivity? StartTestExecutionActivity(
+        string name,
+        IEnumerable<KeyValuePair<string, object?>>? tags,
+        string? parentId,
+        DateTimeOffset startTime,
+        PlatformActivityContext linkContext)
+    {
+        ActivityContext context = new(
+            ActivityTraceId.CreateFromString(linkContext.TraceId.AsSpan()),
+            ActivitySpanId.CreateFromString(linkContext.SpanId.AsSpan()),
+            linkContext.IsRecorded ? ActivityTraceFlags.Recorded : ActivityTraceFlags.None,
+            linkContext.TraceState,
+            isRemote: false);
+        Activity? ambientBeforeStart = Activity.Current;
+        ActivityLink[] links = [new ActivityLink(context)];
+
+        // When the link also identifies the parent, start from its full context so the parent's tracestate is kept;
+        // the serialized parent ID alone does not carry it.
+        Activity? started = parentId is not null
+            && ActivityContext.TryParse(parentId, null, out ActivityContext parsedParent)
+            && parsedParent.TraceId == context.TraceId
+            && parsedParent.SpanId == context.SpanId
+                ? _activitySource.StartActivity(name, ActivityKind.Internal, context, tags, links, startTime)
+                : StartActivityCore(name, tags, parentId, links, startTime);
+        if (started is not Activity activity)
+        {
+            return null;
+        }
+
+        Activity.Current = ambientBeforeStart;
+        return new ActivityWrapper(Stamp(activity), isAmbient: false);
     }
 
     public IPlatformActivity? StartActivityWithLink(

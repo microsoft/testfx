@@ -2400,6 +2400,25 @@ public sealed partial class GitHubActionsSummaryReporterTests
     }
 
     [TestMethod]
+    public void BuildMarkdown_CapturedOutputExceedsByteBudget_KeepsTheCompactFailure()
+    {
+        string output = new('\u754C', 300);
+        GitHubActionsTestRecord[] records =
+        [
+            new("Boom", "T.Boom", GitHubActionsTerminalKind.Failed, TimeSpan.Zero,
+                new GitHubActionsTestFailureDetails(null, null, null, null, 0) { StandardOutput = output }),
+        ];
+
+        string expanded = GitHubActionsSummaryReporter.BuildMarkdown(records, "T", "net9.0", AtLeastOneTestFailedExitCode, includeFailureDetails: true, budget: BudgetOf(2000));
+        string compact = GitHubActionsSummaryReporter.BuildMarkdown(records, "T", "net9.0", AtLeastOneTestFailedExitCode, includeFailureDetails: true, budget: BudgetOf(700));
+
+        Assert.Contains(output, expanded);
+        Assert.Contains("`T.Boom`", compact);
+        Assert.DoesNotContain("**Standard Output:**", compact);
+        Assert.Contains("Failure details for 1 listed test(s) were omitted", compact);
+    }
+
+    [TestMethod]
     public void BuildMarkdown_SharesTheBudgetAcrossFailures_SoASmallerBudgetExpandsFewer()
     {
         string stackTrace = string.Join("\n", Enumerable.Repeat(new string('x', 100), 20));
@@ -2902,8 +2921,29 @@ public sealed partial class GitHubActionsSummaryReporterTests
     {
         string atLength = new('a', 10);
         Assert.AreEqual(atLength, GitHubActionsFailureDetails.Clip(atLength, maxLength: 10));
-        Assert.AreEqual("r1\nr2\nr3", GitHubActionsFailureDetails.Clip("r1\nr2\nr3", maxLength: 100, maxRows: 3));
+        Assert.AreEqual("r1\nr2\nr3", GitHubActionsFailureDetails.Clip("r1\r\nr2\r\nr3 \r\n", maxLength: 8, maxRows: 3));
     }
+
+#if !NETFRAMEWORK
+    [TestMethod]
+    public void Clip_LargeCrLfOutput_OnlyAllocatesForTheRetainedPrefix()
+    {
+        string output = "first line\r\nsecond line\r\n" + string.Concat(Enumerable.Repeat("omitted text\r\n", 65_536));
+
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        string? clipped = GitHubActionsFailureDetails.Clip(output, maxLength: 64, maxRows: 2);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+
+        Assert.AreEqual(
+            """
+            first line
+            second line
+            [... truncated]
+            """.Replace("\r\n", "\n"),
+            clipped);
+        Assert.IsLessThan(16_384L, allocated, "Clipping should not allocate a normalized copy of the input log.");
+    }
+#endif
 
     [TestMethod]
     public void BuildMarkdown_FailureLocationWithoutLineNumber_RendersPathOnly()
@@ -3115,6 +3155,7 @@ public sealed partial class GitHubActionsSummaryReporterTests
                     StackTrace = "at T.Boom()",
                     FilePath = "src/T.cs",
                     LineNumber = 7,
+                    StandardOutput = "from the failing module",
                 },
             ],
         };
@@ -3136,6 +3177,18 @@ public sealed partial class GitHubActionsSummaryReporterTests
         Assert.Contains("**Exception:** `System.Exception`", markdown);
         Assert.Contains("**Location:** `src/T.cs:7`", markdown);
         Assert.Contains("assertion failed", markdown);
+        Assert.Contains(
+            """
+            **Standard Output:**
+
+            ```text
+            from the failing module
+            ```
+
+            </details>
+            """.Replace("\r\n", "\n"),
+            markdown);
+        Assert.DoesNotContain("**Standard Error:**", markdown);
     }
 
     [TestMethod]

@@ -1556,6 +1556,63 @@ public sealed class SerializationMutationTests
     }
 #endif
 
+    [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(false, true)]
+#if NETCOREAPP
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+#endif
+    public async Task TestNodeWireExplicitNodeType_PreservesTypeRegardlessOfPropertyOrder(bool modern, bool explicitTypeFirst)
+    {
+        IProperty explicitType = new ClientMessages.SerializableKeyValuePairStringProperty("node-type", "group");
+        TestNode node = explicitTypeFirst
+            ? CreateNode(explicitType, PassedTestNodeStateProperty.CachedInstance)
+            : CreateNode(PassedTestNodeStateProperty.CachedInstance, explicitType);
+
+        IDictionary<string, object?> fields = await SerializeNodeFieldsAsync(node, modern);
+
+        Assert.AreEqual("node", fields["uid"]);
+        Assert.AreEqual("group", fields["node-type"]);
+        Assert.AreEqual("passed", fields["execution-state"]);
+    }
+
+#if NETCOREAPP
+    [TestMethod]
+    [DataRow("method")]
+    [DataRow("result")]
+    public void Json_UncorrelatedError_RejectsEachConflictingEnvelopeField(string conflictingField)
+    {
+        var json = new PlatformJson();
+        string field = conflictingField == "method" ? "\"method\":\"custom/method\"" : "\"result\":{}";
+        string payload = """{"jsonrpc":"2.0","id":null,"error":{"code":-42,"message":"failure"},""" + field + "}";
+
+        Assert.AreEqual(
+            "An uncorrelated error response cannot contain 'method' or 'result'",
+            Assert.ThrowsExactly<MessageFormatException>(() => json.Deserialize<ErrorMessage>(Encoding.UTF8.GetBytes(payload))).Message);
+        Assert.AreEqual(
+            "An uncorrelated error response cannot contain 'method' or 'result'",
+            Assert.ThrowsExactly<MessageFormatException>(() => json.Deserialize<RpcMessage>(Encoding.UTF8.GetBytes(payload))).Message);
+    }
+#endif
+
+    [TestMethod]
+    public void ClientDecoder_UncorrelatedErrorWithMethod_IsRejectedAsAnErrorEnvelope()
+    {
+        SerializerUtilities.RegisterClientSerializers();
+        var fields = new Dictionary<string, object?>
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = null,
+            ["method"] = "custom/method",
+            ["error"] = new Dictionary<string, object?> { ["code"] = -42, ["message"] = "failure" },
+        };
+
+        Assert.AreEqual(
+            "An uncorrelated error response cannot contain 'method' or 'result'",
+            Assert.ThrowsExactly<MessageFormatException>(() => SerializerUtilities.Deserialize<RpcMessage>(fields)).Message);
+    }
+
     private sealed class UnsupportedState() : TestNodeStateProperty("unsupported");
 
     private static void AssertAttachmentFields(IDictionary<string, object?> fields, string uri, string producer, string type, string name, string description)

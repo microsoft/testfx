@@ -184,6 +184,10 @@ A sealed MTP class (`Microsoft.Testing.Platform.Extensions.TestFramework.Execute
 
 ## F
 
+### FixtureScopeContext
+
+The experimental context passed to `[GlobalFixtureScopeStarting]` and `[GlobalFixtureScopeCompleted]` methods. It exposes the `Kind` (a `FixtureScopeKind`: `AssemblyInitialize`, `AssemblyCleanup`, `ClassInitialize`, or `ClassCleanup`), the test `AssemblyName`, the `ClassName` for class-level scopes (`null` for assembly-level scopes), a `ScopeId` shared by the starting and completed notifications of the same scope, and the fixture `Exception` that made the scope fail (reported only to the completed notification).
+
 ### FQN (Fully Qualified Name)
 
 A unique string that identifies a test by its complete namespace, class, and method path (e.g., `MyNamespace.MyClass.MyTestMethod`). Used in IDE integration and JSON-RPC protocol messages to unambiguously reference individual tests.
@@ -201,6 +205,10 @@ A specific code component (function, struct, or class) selected for formal verif
 Support for discovering `[<TestMethod>]` functions declared directly in F# modules, without requiring the module to carry `[<TestClass>]` (previously mandatory, which conflicted with F#'s idiomatic module-based style). The shared MSTest adapter recognizes F# compiler-generated module metadata without taking an `FSharp.Core` dependency, and runs the static test and lifecycle functions through the existing execution pipeline. Module declarations honor existing class-level attributes (categories, properties, ignore, retry, parallelization controls); nested modules are independent containers, and module-level mutable state is shared across tests and retries within that module. Supported return types are `void`, `Task`, and non-generic `ValueTask`; F# `Async<unit>` and source-generator/AOT support are not covered. C#, VB, and ordinary F# classes keep their existing attribute and instance-method requirements. Introduced in [PR #11830](https://github.com/microsoft/testfx/pull/11830).
 
 ## G
+
+### GlobalFixtureScopeStarting / GlobalFixtureScopeCompleted
+
+Experimental MSTest attributes (`[GlobalFixtureScopeStarting]` and `[GlobalFixtureScopeCompleted]` in `Microsoft.VisualStudio.TestTools.UnitTesting`, `[Experimental("MSTESTEXP")]`) that mark public static methods to observe assembly and class initialization and cleanup scopes. The starting method runs immediately before a scope that has a user fixture method, and the completed method runs immediately after the scope. Each method takes a single [`FixtureScopeContext`](#fixturescopecontext) parameter and returns `void`, `Task`, or `ValueTask`. Exceptions thrown by these methods are reported as warnings and never change a fixture or test outcome. The hooks observe only; they do not isolate process-global state.
 
 ### GitHubActionsReport
 
@@ -703,7 +711,7 @@ A short string that identifies a specific .NET target framework (e.g., `net9.0`,
 
 ### Timeout grace period
 
-An opt-in, experimental MSTest setting that gives a cooperatively canceled test method a bounded window to finish after its `[Timeout]` deadline. Set it with `TestTimeoutGracePeriod` in RunSettings or `mstest:timeout:gracePeriod` in [`testconfig.json`](#testconfigjson), in milliseconds. The default `0` disables it. When the deadline passes, the test's cancellation token is canceled as usual. If the test then completes within the grace period, MSTest reports the ordinary timeout failure. If it does not, MSTest reports the attempt immediately as an unresponsive timeout failure, naming the test and its attempt ID, and stops waiting for it. The still-running body is not terminated. Process restart and dump collection remain the host's responsibility, so use the [HangDump](#hangdump) extension for evidence.
+An opt-in, experimental MSTest setting that gives a cooperatively canceled test method a bounded window to finish after its `[Timeout]` deadline. Set it with `TestTimeoutGracePeriod` in RunSettings or `mstest:timeout:gracePeriod` in [`testconfig.json`](#testconfigjson), in milliseconds. The default `0` disables it. When the deadline passes, the test's cancellation token is canceled as usual. If the test then completes within the grace period, MSTest reports the ordinary timeout failure. If it does not, MSTest reports the attempt immediately as an unresponsive timeout failure, naming the test and its attempt ID, and stops waiting for it. The still-running body is not terminated. Process restart and dump collection remain the host's responsibility, so use the [HangDump](#hangdump) extension for evidence. Set `RecycleOnUnresponsiveTest` in RunSettings or `mstest:timeout:recycleOnUnresponsiveTest` in `testconfig.json` (default `false`) to stop starting new tests in that process after an unresponsive attempt; tests that have not started are reported as not run and name the unresponsive test.
 
 ### TrxReport
 

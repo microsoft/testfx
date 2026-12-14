@@ -250,7 +250,7 @@ ma ha ricevuto {4} argomento/i, con tipi '{5}'.</target>
       </trans-unit>
       <trans-unit id="Execution_FixtureScopeHookFailed">
         <source>Fixture scope hook '{0}' threw an exception: {1}</source>
-        <target state="new">Fixture scope hook '{0}' threw an exception: {1}</target>
+        <target state="translated">L'hook dell'ambito della fixture ''{0}'' ha generato un'eccezione: {1}</target>
         <note>{0} is the method name. {1} is the exception details.</note>
       </trans-unit>
       <trans-unit id="Execution_QuiescentPointFailed">
@@ -265,7 +265,7 @@ ma ha ricevuto {4} argomento/i, con tipi '{5}'.</target>
       </trans-unit>
       <trans-unit id="Execution_Test_NotRunAfterUnresponsive">
         <source>Test was not run because test '{0}' was unresponsive and RecycleOnUnresponsiveTest is enabled.</source>
-        <target state="new">Test was not run because test '{0}' was unresponsive and RecycleOnUnresponsiveTest is enabled.</target>
+        <target state="translated">Il test non è stato eseguito perché il test ''{0}'' non rispondeva e RecycleOnUnresponsiveTest è abilitato.</target>
         <note>{0} is the name of the unresponsive test. {Locked="RecycleOnUnresponsiveTest"}</note>
       </trans-unit>
       <trans-unit id="Execution_Test_Timeout">

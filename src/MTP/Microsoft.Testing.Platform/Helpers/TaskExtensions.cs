@@ -125,15 +125,9 @@ internal static class TaskExtensions
 
         TaskCompletionSource<bool> taskCompletionSource = new();
         using CancellationTokenRegistration tokenRegistration = cancellationToken.Register(() => taskCompletionSource.TrySetCanceled());
-        if (task == await Task.WhenAny(task, taskCompletionSource.Task).ConfigureAwait(false))
-        {
-            taskCompletionSource.SetResult(true);
-            return await task.ConfigureAwait(false);
-        }
-        else
-        {
-            throw new OperationCanceledException(cancellationToken);
-        }
+        return task == await Task.WhenAny(task, taskCompletionSource.Task).ConfigureAwait(false)
+            ? await task.ConfigureAwait(false)
+            : throw new OperationCanceledException(cancellationToken);
     }
 
     // We observe by default because usually we're no more interested in the result of the task.
