@@ -107,8 +107,11 @@ Design of the chosen option:
   is written. The handler marks the process as exiting, waits up to 250 ms for another
   thread's in-flight batch, then claims the state with `Interlocked.Exchange`. The
   batch's `StopUpdate` re-checks the exiting flag and releases rows it wrote itself.
-  Exactly one path writes each release. On the batching thread, the handler does not
-  wait. The 250 ms bound keeps .NET Framework's total `ProcessExit` budget (about 2 s)
+  Exactly one path writes each release. A release is counted as in progress from
+  before it claims the state until its sequence is written, so when the handler finds
+  the state already claimed, it waits for that release within the same 250 ms budget
+  instead of returning while the process can still stop the writer. On the batching
+  thread, the handler does not wait. The 250 ms bound keeps .NET Framework's total `ProcessExit` budget (about 2 s)
   available for other handlers.
 - Default-mode change: once teardown has erased progress, later writes no longer draw
   it again (`_progressErased` gate). The teardown erase now runs under the progress

@@ -80,6 +80,10 @@ internal sealed class AnsiTerminal : ITerminal
     private int _batchThreadId;
     private int _processExiting;
 
+    // The number of releases of written pinned rows that are in progress, from claiming the rows until the release
+    // sequence is written. Only accessed with interlocked operations.
+    private int _releasesInProgress;
+
     public AnsiTerminal(IConsole console)
         : this(console, useScrollRegion: false)
     {
@@ -105,8 +109,8 @@ internal sealed class AnsiTerminal : ITerminal
     /// <param name="console">The console to write to.</param>
     /// <param name="useScrollRegion">See <see cref="AnsiTerminal(IConsole, bool)"/>.</param>
     /// <param name="processExitBatchWaitTimeout">
-    /// How long the process exit handler waits for a batch that another thread is writing, before releasing the
-    /// rows pinned by the last written batch.
+    /// How long the process exit handler waits in total for a batch that another thread is writing, and for the
+    /// release of the rows that such a batch claimed, before returning.
     /// </param>
     public AnsiTerminal(IConsole console, bool useScrollRegion, TimeSpan processExitBatchWaitTimeout)
     {
@@ -272,7 +276,7 @@ internal sealed class AnsiTerminal : ITerminal
             {
                 // The process started exiting while this batch was built, and the exit handler may have stopped
                 // waiting for it. Release the rows that are pinned now, unless the exit handler already did.
-                ReleaseWrittenPinnedRows();
+                _ = ReleaseWrittenPinnedRows();
             }
             else if (_processExitHandlerSubscribed && _pinnedRows == 0 && Interlocked.Read(ref _writtenPinnedState) == 0)
             {
@@ -548,15 +552,22 @@ internal sealed class AnsiTerminal : ITerminal
     /// <summary>
     /// Lets output scroll the whole window again when the process exits while rows are pinned. Takes no lock, because
     /// the thread that owns the terminal can hold it while the process exits, and never throws. When another thread is
-    /// writing a batch, waits a short time for it, so that the rows it pins or releases are known.
+    /// writing a batch, or releasing the rows it pinned, waits a short time for it, so that the rows are released
+    /// before the process exits.
     /// </summary>
     public void ReleasePinnedRowsOnProcessExit()
     {
         try
         {
             Interlocked.Exchange(ref _processExiting, 1);
-            WaitForBatchOfAnotherThread();
-            ReleaseWrittenPinnedRows();
+            var stopwatch = Stopwatch.StartNew();
+            WaitForBatchOfAnotherThread(stopwatch);
+            if (!ReleaseWrittenPinnedRows())
+            {
+                // A batch that ended while the process exits may have claimed the rows first, its release must be
+                // written before the process exits and stops the thread that writes it.
+                WaitForReleaseOfAnotherThread(stopwatch);
+            }
         }
         catch
         {
@@ -564,7 +575,7 @@ internal sealed class AnsiTerminal : ITerminal
         }
     }
 
-    private void WaitForBatchOfAnotherThread()
+    private void WaitForBatchOfAnotherThread(Stopwatch stopwatch)
     {
         int batchThreadId = Volatile.Read(ref _batchThreadId);
         if (batchThreadId == 0 || batchThreadId == CurrentThreadId)
@@ -572,7 +583,6 @@ internal sealed class AnsiTerminal : ITerminal
             return;
         }
 
-        var stopwatch = Stopwatch.StartNew();
         SpinWait spinWait = default;
         while (Volatile.Read(ref _batchThreadId) == batchThreadId && stopwatch.Elapsed < _processExitBatchWaitTimeout)
         {
@@ -580,8 +590,25 @@ internal sealed class AnsiTerminal : ITerminal
         }
     }
 
-    private void ReleaseWrittenPinnedRows()
+    private void WaitForReleaseOfAnotherThread(Stopwatch stopwatch)
     {
+        SpinWait spinWait = default;
+        while (Volatile.Read(ref _releasesInProgress) != 0 && stopwatch.Elapsed < _processExitBatchWaitTimeout)
+        {
+            spinWait.SpinOnce();
+        }
+    }
+
+    /// <summary>
+    /// Releases the rows pinned by the last written batch, unless another release claimed them.
+    /// </summary>
+    /// <returns>Whether this call claimed the rows to release.</returns>
+    private bool ReleaseWrittenPinnedRows()
+    {
+        // Counted before the rows are claimed, so that the exit handler, when it finds them already claimed, sees that
+        // their release is in progress. The count is decremented once the release sequence is written.
+        Interlocked.Increment(ref _releasesInProgress);
+        bool writerStarted = false;
         try
         {
             // Claim the rows, so that they are released only once when the exit handler and the batch that ends
@@ -590,7 +617,7 @@ internal sealed class AnsiTerminal : ITerminal
             int rows = (int)(state & uint.MaxValue);
             if (rows == 0)
             {
-                return;
+                return false;
             }
 
             int pinnedWidth = (int)((state >> 32) & DimensionMask);
@@ -598,8 +625,9 @@ internal sealed class AnsiTerminal : ITerminal
             if (OperatingSystem.IsBrowser())
             {
                 // Threads cannot be started in the browser.
+                writerStarted = true;
                 WriteReleaseSequence(rows, pinnedWidth, pinnedHeight);
-                return;
+                return true;
             }
 
             // Write on a background thread and wait for it only a bounded time, so that a console that blocks cannot
@@ -610,12 +638,22 @@ internal sealed class AnsiTerminal : ITerminal
                 Name = "MTP terminal exit cleanup",
             };
             writer.Start();
+            writerStarted = true;
             writer.Join(ProcessExitWriteTimeout);
+            return true;
         }
         catch
         {
             // The process is exiting, and this runs in the exit handler or in the finally block of a batch, so an
             // exception, for example when the thread cannot be started, must not escape. The rows stay pinned.
+            return true;
+        }
+        finally
+        {
+            if (!writerStarted)
+            {
+                Interlocked.Decrement(ref _releasesInProgress);
+            }
         }
     }
 
@@ -631,6 +669,10 @@ internal sealed class AnsiTerminal : ITerminal
         {
             // The process is exiting, and an exception escaping this thread would crash it, so nothing can be done
             // when the console cannot be written to.
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _releasesInProgress);
         }
     }
 

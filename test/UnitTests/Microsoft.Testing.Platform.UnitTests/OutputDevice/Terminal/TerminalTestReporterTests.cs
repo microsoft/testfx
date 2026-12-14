@@ -1729,6 +1729,60 @@ public sealed class TerminalTestReporterTests
     }
 
     [TestMethod]
+    public void AnsiTerminal_ScrollRegion_ProcessExitWaitsForReleaseClaimedByEndingBatch()
+    {
+        var console = new StringBuilderConsoleWithCustomWidths(bufferWidth: 20, windowWidth: 20, windowHeight: 20);
+        var terminal = new AnsiTerminal(console, useScrollRegion: true, processExitBatchWaitTimeout: TimeSpan.FromSeconds(30));
+
+        // Block only the release sequence, which is written on the cleanup thread.
+        using var releaseStarted = new ManualResetEventSlim();
+        using var unblock = new ManualResetEventSlim();
+        console.BeforeAtomicWrite = () =>
+        {
+            if (Thread.CurrentThread.Name == "MTP terminal exit cleanup")
+            {
+                releaseStarted.Set();
+                unblock.Wait(TestContext.CancellationToken);
+            }
+        };
+
+        // The process starts exiting while the batch thread builds a frame that reserves rows, so the batch claims
+        // and releases those rows itself once the frame is written, see FrameThatReservesRowsWhileProcessExits.
+        var batchThread = new Thread(() =>
+        {
+            terminal.StartUpdate();
+            terminal.RenderProgress([], [new TerminalProgressMessageState(1, 1, "Restoring")]);
+            terminal.ReleasePinnedRowsOnProcessExit();
+            terminal.StopUpdate();
+        })
+        { IsBackground = true };
+        batchThread.Start();
+        var exitThread = new Thread(terminal.ReleasePinnedRowsOnProcessExit) { IsBackground = true };
+
+        try
+        {
+            Assert.IsTrue(releaseStarted.Wait(TimeSpan.FromSeconds(30), TestContext.CancellationToken));
+
+            // The rows are already claimed by the batch, whose release is not written yet. The exit handler must not
+            // return before it is, because the process would then stop the thread that writes it.
+            exitThread.Start();
+            Assert.IsFalse(exitThread.Join(TimeSpan.FromMilliseconds(200)), "The exit handler must wait for the release in progress.");
+        }
+        finally
+        {
+            unblock.Set();
+        }
+
+        Assert.IsTrue(exitThread.Join(TimeSpan.FromSeconds(30)));
+        Assert.IsTrue(batchThread.Join(TimeSpan.FromSeconds(30)));
+        Assert.AreEqual(
+            "␛7␛[r␛8␛D␛D␛[2A␛7␛[1;18r␛8"
+            + "␛7␛[?6l␛[19;1H␛[2K␛[20;1H␛[2KRestoring␛8"
+            + "␛7␛[?6l␛[r␛[19;1H␛[J␛8",
+            ShowEscape(console.Output));
+    }
+
+    [TestMethod]
     public void AnsiTerminal_ScrollRegion_WindowResizeReservesRowsForNewSize()
     {
         var console = new StringBuilderConsoleWithCustomWidths(bufferWidth: 20, windowWidth: 20, windowHeight: 20);
