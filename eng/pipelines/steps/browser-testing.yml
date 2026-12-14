@@ -62,6 +62,47 @@ steps:
         -ResultsDirectory '$(BrowserResultsDirectory)'
       if ($LASTEXITCODE -ne 0) { throw 'The composed browser validation failed.' }
 
+- task: PowerShell@2
+  displayName: Verify Linux browser worker containment
+  condition: and(succeededOrFailed(), eq(variables['Agent.OS'], 'Linux'))
+  inputs:
+    pwsh: true
+    targetType: inline
+    script: |
+      $ErrorActionPreference = 'Stop'
+      $root = '$(Build.SourcesDirectory)'
+      $env:TESTINGPLATFORM_BROWSER_REQUIRED = '1'
+      $env:TESTINGPLATFORM_BROWSER_EXECUTABLE = '$(browserExecutable)'
+      $env:TESTINGPLATFORM_BROWSER_PACKAGE_FEED = Join-Path $root 'artifacts/packages/Release/Shipping'
+      $results = Join-Path '$(BrowserResultsDirectory)' 'containment'
+      New-Item -ItemType Directory -Path $results -Force | Out-Null
+      $assembly = Join-Path $root 'artifacts/bin/Microsoft.Testing.Platform.Acceptance.IntegrationTests/Release/net12.0/Microsoft.Testing.Platform.Acceptance.IntegrationTests.dll'
+      if (-not (Test-Path -LiteralPath $assembly -PathType Leaf)) {
+        throw 'The browser containment acceptance assembly was not built.'
+      }
+
+      $started = [DateTimeOffset]::UtcNow.ToString('o')
+      & (Join-Path $root '.dotnet/dotnet') $assembly `
+        --filter 'FullyQualifiedName~BrowserWorkerContainmentAcceptanceTests' `
+        --report-trx --report-trx-filename containment.trx --results-directory $results `
+        2>&1 | Tee-Object -FilePath (Join-Path $results 'execution.log')
+      $testExit = $LASTEXITCODE
+      & python3 (Join-Path $root '.github/skills/testfx-acceptance-validation/scripts/verify_execution.py') `
+        --trx (Join-Path $results 'containment.trx') `
+        --expected-tests (Join-Path $root 'eng/browser-testing/required-containment-tests.json') `
+        --started-after $started --process-exit-code $testExit
+      if ($LASTEXITCODE -ne 0) { throw 'Linux browser containment execution verification failed.' }
+
+- task: PublishTestResults@2
+  displayName: Publish Linux browser containment results
+  condition: and(always(), eq(variables['Agent.OS'], 'Linux'))
+  inputs:
+    testResultsFormat: VSTest
+    testResultsFiles: '$(BrowserResultsDirectory)/containment/containment.trx'
+    testRunTitle: 'Browser worker containment ($(image))'
+    failTaskOnFailedTests: true
+    failTaskOnMissingResultsFile: true
+
 - task: PublishTestResults@2
   displayName: Publish mandatory browser acceptance results
   condition: always()

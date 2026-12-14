@@ -938,7 +938,7 @@ public sealed class BrowserPackageDesktopTests
         return fileName[packagePrefix.Length..^".nupkg".Length];
     }
 
-    private static string GetBrowserPackagePath()
+    internal static string GetBrowserPackagePath()
     {
         const string packagePrefix = "Microsoft.Testing.Platform.Browser.";
         string packageFeed = GetBrowserPackageFeed(requireExplicit: false);
@@ -981,7 +981,7 @@ public sealed class BrowserPackageDesktopTests
             "1",
             StringComparison.Ordinal);
 
-    private static string RequireBrowser()
+    internal static string RequireBrowser()
     {
         string? browser = LocateBrowser();
         if (browser is not null)

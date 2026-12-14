@@ -13,6 +13,11 @@ internal static class BrowserWorker
     {
         BrowserLauncherOptions? options = null;
         DiagnosticBuffer? diagnostics = null;
+        // Parent loss sends SIGHUP to an orphaned worker group containing stopped children.
+        // Keep the worker alive through descendant cleanup; its stdin monitor owns parent loss.
+        using PosixSignalRegistration? hangupHandler = OperatingSystem.IsLinux()
+            ? PosixSignalRegistration.Create(PosixSignal.SIGHUP, static context => context.Cancel = true)
+            : null;
 
         try
         {
@@ -103,6 +108,10 @@ internal static class BrowserWorker
             }
 
             return 1;
+        }
+        finally
+        {
+            WorkerProcessContainment.TerminateCurrentDescendants();
         }
     }
 }

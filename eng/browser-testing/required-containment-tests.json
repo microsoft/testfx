@@ -1,0 +1,6 @@
+[
+  "BrowserPackage_LinuxWorkerContainmentTerminatesOwnedChromium (\"forced-cleanup\")",
+  "BrowserPackage_LinuxWorkerContainmentTerminatesOwnedChromium (\"parent-loss\")",
+  "BrowserPackage_LinuxWorkerContainmentTerminatesOwnedChromium (\"prior-driver-loss\")",
+  "BrowserPackage_LinuxWorkerContainmentTerminatesOwnedChromium (\"normal-completion\")"
+]

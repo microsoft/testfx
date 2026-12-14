@@ -147,6 +147,117 @@ The original `browser-build-driver-c6.trx` records two executed failures, exit 2
 `browser-build-driver-escaped-quotes.trx` records two passes, zero failures/skips,
 exit 0. This verifies the build-driver boundary, not browser artifact transfer.
 
+The pushed wrapper revision
+`78473fd030b90646608851f948ac1cb6fbacd150` passes both native Bazel matrices
+([run 49184237623](https://github.com/microsoft/testfx/actions/runs/49184237623))
+and Windows build-entry-point CI
+([run 49184237599](https://github.com/microsoft/testfx/actions/runs/49184237599)).
+Azure [build 1726755](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1726755)
+again builds both composed products and records nine passes, two artifact-case
+failures, and zero skips on each OS. The wrapper repair does not resolve the
+separate SDK-alignment blocker.
+
+**Linux browser-containment investigation (2026-12-14).** Real WSL Debian
+Linux x64 execution of the packed
+`c6ca2cf0ccf8d7516668c0a93b09a65303406196` launcher confirms that Chromium
+survives worker-group termination. The Release `net8.0` browser package is
+`Microsoft.Testing.Platform.Browser/0.1.0-dev`, SHA-256
+`7dbfe9f7d403e920f21581ae76dbba19848a3fa86ae2b382b04925186a516adb`.
+The pinned build SDK is `12.0.100-alpha.1.26571.102`; the loaded runtime is the
+isolated bootstrap's `Microsoft.NETCore.App/10.0.15`. Chromium
+`154.0.8037.92` runs through the package's Playwright `1.65.2` and Node
+`v26.14.0`, with a fake loopback host controlling the real shipping launcher and
+worker lifecycle. This is not SDK HTTP compatibility or real wasm-test evidence.
+
+Three completed baseline probes leave Chromium running after worker termination:
+forced cleanup (supervisor exit 137), parent loss (exit -9), and driver loss
+before parent loss (exit -9). The bundled Playwright launcher starts Chromium
+detached and kills its negative PID, confirming its separate process group.
+Running `python3 /root/mtp-containment-37724af5/probe.py --expect-cleanup`
+on the original package fails at `Owned Chromium group survived hard stop`;
+one probe executes before the assertion stops the selection.
+The isolated `pack.sh`, probe scripts, package provenance, and observations are
+retained with `/root/mtp-containment-37724af5/summary.json`.
+
+An inherited ownership-marker candidate built successfully but failed the same
+behavioral assertion. The marker is observable on the worker and Node, but not on
+actual Chromium, so that candidate and its test edits were discarded. Late
+ancestry scanning also cannot identify Chromium after its Node parent has exited;
+stale PID/group snapshots do not provide a safe ownership contract.
+A worker-local Linux subreaper with owned-descendant termination was selected
+after the real packaged-launcher comparison executed all four retained regression
+rows: the pristine `78473fd030b90646608851f948ac1cb6fbacd150` production files
+fail the three shutdown assertions and pass normal completion (outer exit 2);
+the fixed package passes all four, with zero skips (outer exit 0). The assertions
+verify parent exits 137/-9/0, absence of every recorded live owned descendant,
+and survival of an unrelated detached sentinel, not just worker-group exit.
+
+Only the disposable Linux worker becomes a child subreaper, before launching
+Node. Orphaned Chromium therefore retains an observable ownership chain even
+after driver loss. `/proc` directory descriptors bind signaling to the original
+process rather than a recycled numeric PID. Cleanup stops all threads, traverses
+their children until stable, and terminates descendants before the worker.
+The worker's SIGHUP handler preserves stdin-driven parent-loss cleanup when an
+orphaned stopped group receives SIGHUP/SIGCONT. Descriptor termination/disposal
+is serialized because bounded asynchronous cleanup can outlive its wait; unknown
+I/O and Linux disposal failures propagate instead of becoming silent success.
+Linux x64 and arm64 require `/proc` and Linux 5.1 or newer; runtime proof here
+is Linux x64 only. Other POSIX hosts retain their previous group-only behavior,
+so macOS containment remains an explicit gap.
+
+`BrowserWorkerContainmentAcceptanceTests` contains the four independent rows,
+each with a private extraction/TMPDIR, loopback server, and original-process
+handles. Ready/release signals govern execution, and failure cleanup separately
+joins the Python fixture and its owned processes. The acceptance assembly retains
+method-level parallelization (32 local workers); the new class uses per-test
+isolation rather than adding an unnecessary scheduling exclusion. Assembly
+scheduling and existing exclusions are unchanged.
+No process-global test environment is changed outside assembly setup.
+
+The pinned SDK selects `FullyQualifiedName~BrowserPackageExecutionTests`, whose
+original 11-case discovery remains unchanged. Keeping Linux-only cases in that
+class would introduce Windows skips into the strict composed gate. A separate
+Linux step instead selects `FullyQualifiedName~BrowserWorkerContainmentAcceptanceTests`,
+uses the freshly packed Release Shipping feed, verifies exactly the four
+source-declared names in `eng/browser-testing/required-containment-tests.json`,
+and publishes a separate TRX even when the composed SDK step fails. The original
+SDK step and mandatory result gate are unchanged. Local packaged containment
+proof does not resolve the SDK artifact-transfer allocation/capability blocker,
+establish macOS/arm64 runtime proof, or prove the new CI step executed.
+
+The final isolated comparison retains the test/support changes while restoring
+only the three original browser production files. Its red package SHA-256 is
+`F3DAB3CF0BF7CEA7B8F36C0B58A8A524EC1B8B3FE452C8C053396BA23CCED110`;
+the final green package is
+`a63be40f7e22568a4252a93d7086897cf17fc9ff47f8d2303edde1225ab9bd9b`.
+Both are freshly packed Release `net8.0` packages with the same `0.1.0-dev`
+identity, built against the recorded 784 source plus the retained patch.
+The net11 comparison executes four rows in each state (red: three intended
+`Owned Chromium survived worker shutdown` failures; green: four passes).
+The final net12 CI-class selector independently discovers and executes four
+passing rows, with execution-gate planned/selected/executed/passed counts all
+four, zero failed/skipped, and outer exit 0.
+
+Executed in the task-owned Linux checkout, after its configuration-matched pack:
+
+```bash
+.dotnet/dotnet artifacts/bin/Microsoft.Testing.Platform.Acceptance.IntegrationTests/Release/net12.0/Microsoft.Testing.Platform.Acceptance.IntegrationTests.dll --list-tests --filter 'FullyQualifiedName~BrowserWorkerContainmentAcceptanceTests'
+.dotnet/dotnet artifacts/bin/Microsoft.Testing.Platform.Acceptance.IntegrationTests/Release/net12.0/Microsoft.Testing.Platform.Acceptance.IntegrationTests.dll --filter 'FullyQualifiedName~BrowserWorkerContainmentAcceptanceTests' --report-trx --report-trx-filename containment.trx --results-directory "$results"
+python3 .github/skills/testfx-acceptance-validation/scripts/verify_execution.py --trx "$results/containment.trx" --expected-tests eng/browser-testing/required-containment-tests.json --started-after "$started" --process-exit-code "$exit_code"
+```
+
+The isolated acceptance builds use the repository-pinned SDK and default
+project graph; only their existing unrelated formatting/pruning diagnostics
+are suppressed with `EnforceCodeStyleInBuild=false` and
+`RestoreEnablePackagePruning=false`. The browser packs and final Windows
+acceptance/helper builds pass without those overrides, with zero warnings/errors.
+Forcing every referenced project to net12 was rejected after it requested an
+unavailable SDK-12 ILLink package; building the actual default CI graph succeeds
+and keeps the MTP references on their declared frameworks. The Linux CI commands
+are validated locally, but live execution remains to be checked on the pushed
+revision. Release-branch compatibility/backports are not established while the
+paired SDK remains incompatible.
+
 **Alignment decision (2026-11-02).** The owners of this experiment and
 [dotnet/sdk#56305](https://github.com/dotnet/sdk/pull/56305) compared TestFx `main`
 `6075756d0590f3d1643d4fdf4bc03f79684660fd`, SDK `main`

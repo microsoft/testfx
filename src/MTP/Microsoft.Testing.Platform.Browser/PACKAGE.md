@@ -61,7 +61,8 @@ The package:
   browser, and launcher diagnostics;
 - launches Playwright in a package-private worker behind a startup barrier and
   owns that worker plus its host, Node driver, and Chromium descendants through
-  a Windows kill-on-close job or a POSIX process group;
+  a Windows kill-on-close job or Linux worker-local subreaping, with process-group
+  containment on other POSIX hosts;
 - owns bounded cleanup on completion, failure, timeout, cancellation, or parent
   process loss.
 
@@ -149,6 +150,15 @@ only; this experiment does not claim runtime support for those hosts.
 - The supervisor owns the worker's process tree, but no user-mode implementation
   can guarantee cleanup if external tooling simultaneously sends an
   uncatchable kill to every supervisor and worker process.
+- Linux workers additionally act as child subreapers, keeping orphaned browser
+  processes within the worker's ownership after the Node driver exits. Hard
+  stops freeze and terminate owned descendants before the worker; normal worker
+  exit also cleans up surviving descendants. The worker ignores orphan-group
+  hangup signals so its parent-loss monitor can finish this cleanup.
+  This requires `/proc` and Linux
+  5.1 or later (PID-descriptor signaling), and applies only to Linux x64/arm64.
+  Other POSIX hosts retain the process-group-only fallback; detached-browser
+  hard-stop cleanup on macOS is not established by this Linux validation.
 - Preview or stable release still requires official signing and publishing
   approval, third-party license/SBOM and source-build approval, dependency flow
   of the matching SDK protocol/launcher contract, runtime validation for every
