@@ -71,8 +71,8 @@ steps:
   name: Build
   displayName: Build and pack with BuildXL
 
-- pwsh: ./eng/verify-nupkgs.ps1 -configuration '$(_BuildConfig)'
-  displayName: Verify BuildXL NuGet packages
+# eng/verify-nupkgs.ps1 encodes the Windows package shapes (UAP, WinUI and .NET Framework payloads), so the Arcade Linux
+# leg does not run it either; Linux package parity is established by comparing archives with an Arcade Linux build.
 
 - task: CopyFiles@2
   displayName: Collect Linux BuildXL pilot logs

@@ -205,7 +205,7 @@ class BuildXLPipelineTests(unittest.TestCase):
         self.assertIn(
             f"'linux-x64' = '{defaults['BuildXLLinuxPackageSha256'].upper()}'", driver
         )
-        preflight, provision, prepare, build, verify, collect = template["steps"]
+        preflight, provision, prepare, build, collect = template["steps"]
         self.assertIn("6.6", preflight["bash"])
         self.assertIn("sha256sum -c -", provision["bash"])
         self.assertLess(
@@ -221,8 +221,8 @@ class BuildXLPipelineTests(unittest.TestCase):
         ):
             self.assertIn(argument, build["pwsh"])
         self.assertTrue(build["pwsh"].rstrip().endswith("exit $LASTEXITCODE"))
-        self.assertIn("verify-nupkgs.ps1", verify["pwsh"])
-        for step in (preflight, provision, prepare, build, verify):
+        self.assertNotIn("verify-nupkgs.ps1", yaml.safe_dump(template["steps"]))
+        for step in (preflight, provision, prepare, build):
             self.assertEqual("succeeded()", step.get("condition", "succeeded()"))
             self.assertIs(False, step.get("continueOnError", False))
         self.assertEqual("always()", collect["condition"])
