@@ -258,11 +258,8 @@ internal sealed class TrxProcessLifetimeHandler :
             return;
         }
 
-        // Tracked by https://github.com/microsoft/testfx/issues/8086:
-        // If the current TRX file is indicating a success status while
-        // testHostProcessInformation.ExitCode indicates non-success, then that must be
-        // a crash after TRX was written.
-        // In that case, we should update the TRX file to indicate non-success.
+        // The existing TRX was written before the test host exited. Adding attachments
+        // does not change the recorded outcome if the host later exits with an error.
         var trxFile = new FileInfo(_fileNameRequest.FileName);
 
         // Add attachments to the trx.

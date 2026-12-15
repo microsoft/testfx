@@ -30,3 +30,9 @@ jobs:
       - name: Check tracked C# sources
         shell: pwsh
         run: ./.github/scripts/check-csharp-whitespace.ps1
+      - name: Test the TODO checker
+        shell: pwsh
+        run: ./.github/scripts/check-csharp-todos.ps1 -SelfTest
+      - name: Check tracked C# TODO comments
+        shell: pwsh
+        run: ./.github/scripts/check-csharp-todos.ps1

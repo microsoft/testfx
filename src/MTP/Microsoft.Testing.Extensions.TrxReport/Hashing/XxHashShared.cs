@@ -111,7 +111,7 @@ internal static unsafe partial class XxHashShared
         0xaf, 0xd7, 0xfb, 0xca, 0xbb, 0x4b, 0x40, 0x7e, // DefaultSecretUInt64_23
     ];
 
-#if DEBUG && NET // TODO
+#if DEBUG && NET
     static XxHashShared()
     {
         // Make sure DefaultSecret is the custom secret derived from a seed of 0.

@@ -218,7 +218,6 @@ public class MSBuildTests_Test : AcceptanceTestBase<NopAssetFixture>
     [TestMethod]
     public async Task Invoke_TestTarget_With_Incompatible_Arch()
     {
-        // TODO: Test with both old and new dotnet test experience.
         Architecture currentArchitecture = RuntimeInformation.ProcessArchitecture;
         string incompatibleArchitecture = currentArchitecture switch
         {

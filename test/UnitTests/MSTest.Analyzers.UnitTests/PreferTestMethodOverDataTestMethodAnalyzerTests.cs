@@ -128,7 +128,7 @@ public sealed class PreferTestMethodOverDataTestMethodAnalyzerTests
     [TestMethod]
     public async Task WhenInheritingDataTestMethod_Diagnostic()
     {
-        // TODO: Codefix doesn't handle this yet. So no codefix is offered.
+        // The analyzer reports inheritance, but the code fix only handles attribute usages.
         string code = """
             using Microsoft.VisualStudio.TestTools.UnitTesting;
 
