@@ -413,7 +413,7 @@ class BuildAnalysisInputTests(unittest.TestCase):
                 self.assertEqual(["/tmp/binlogs:/data/binlogs:ro"], source["mcp-servers"]["binlog-mcp"]["mounts"])
 
 
-@unittest.skipUnless(sys.platform.startswith("linux"), "Ubuntu runner setup uses /etc/os-release")
+@unittest.skipUnless(sys.platform.startswith("linux"), "Ubuntu package setup fixtures use Linux paths")
 class MarkdownLinterSetupTests(unittest.TestCase):
     def scripts(self) -> list[tuple[str, str]]:
         source, _ = authored("markdown-linter.md")
@@ -446,6 +446,18 @@ fi
 ''')
         return fixture
 
+    def run_setup(self, fixture: Fixture, script: str, *, ripgrep_missing: bool) -> subprocess.CompletedProcess:
+        os_release = fixture.root / "os-release"
+        os_release.write_text("VERSION_CODENAME=fixture-codename\n", encoding="utf-8")
+        # Redirect only the metadata read; the parity test compares the original scripts.
+        script, replacements = re.subn(
+            r"(?m)^\. /etc/os-release$", lambda _: f". {shlex.quote(os_release.as_posix())}", script)
+        self.assertEqual(1, replacements, "Expected exactly one OS metadata read in the setup step")
+        prelude = "set -e\n"
+        if ripgrep_missing:
+            prelude += "command() { return 1; }\n"
+        return fixture.bash(prelude + script)
+
     def test_authored_setup_matches_both_compiled_jobs(self) -> None:
         jobs = compiled("markdown-linter.lock.yml")["jobs"]
         for job, script in self.scripts():
@@ -458,17 +470,13 @@ fi
         for job, script in self.scripts():
             with self.subTest(job=job):
                 fixture = self.fixture()
-                result = fixture.bash(
-                    "set -e\ncommand() { return 1; }\n" + script)
+                result = self.run_setup(fixture, script, ripgrep_missing=True)
                 self.assertEqual(0, result.returncode, result.stdout + result.stderr)
                 sources = (fixture.root / "ubuntu-sources").read_text().splitlines()
-                self.assertEqual(3, len(sources))
-                self.assertRegex(sources[0], r"^deb https://archive\.ubuntu\.com/ubuntu/ \w+ main universe$")
-                codename = sources[0].split()[2]
                 self.assertEqual([
-                    f"deb https://archive.ubuntu.com/ubuntu/ {codename} main universe",
-                    f"deb https://archive.ubuntu.com/ubuntu/ {codename}-updates main universe",
-                    f"deb https://security.ubuntu.com/ubuntu/ {codename}-security main universe",
+                    "deb https://archive.ubuntu.com/ubuntu/ fixture-codename main universe",
+                    "deb https://archive.ubuntu.com/ubuntu/ fixture-codename-updates main universe",
+                    "deb https://security.ubuntu.com/ubuntu/ fixture-codename-security main universe",
                 ], sources)
                 calls = (fixture.root / "apt-calls").read_text().splitlines()
                 self.assertEqual(2, len(calls))
@@ -485,7 +493,7 @@ fi
             with self.subTest(job=job):
                 fixture = self.fixture()
                 fixture.wrapper("rg", "exit 0\n")
-                result = fixture.bash("set -e\n" + script)
+                result = self.run_setup(fixture, script, ripgrep_missing=False)
                 self.assertEqual(0, result.returncode, result.stdout + result.stderr)
                 self.assertFalse((fixture.root / "apt-calls").exists())
                 self.assertEqual([], list(fixture.runner.iterdir()))
@@ -496,8 +504,7 @@ fi
                 with self.subTest(job=job, operation=operation):
                     fixture = self.fixture()
                     fixture.env["FIXTURE_APT_FAILURE"] = operation
-                    result = fixture.bash(
-                        "set -e\ncommand() { return 1; }\n" + script)
+                    result = self.run_setup(fixture, script, ripgrep_missing=True)
                     self.assertEqual(100, result.returncode, result.stdout + result.stderr)
                     self.assertEqual(count, len((fixture.root / "apt-calls").read_text().splitlines()))
                     self.assertEqual([], list(fixture.runner.iterdir()), "Failure must also clean up sources")

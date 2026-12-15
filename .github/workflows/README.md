@@ -61,6 +61,9 @@ python .github/scripts/check_action_pins.py
 Build-context fixtures substitute authored paths in one pass so temporary
 directories containing `/tmp/gh-aw` or `/tmp/binlogs` remain intact. Their
 prompt-command extraction also accepts Markdown list indentation.
+The Markdown linter setup tests use a fixed `os-release` fixture and mock
+package operations; the separate parity check compares both unmodified setup
+scripts to their compiled steps.
 
 These are local contract checks, not evidence of live GitHub alert access,
 model analysis, or review/PR publication. Live runs require separate authorization.
