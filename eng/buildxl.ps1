@@ -30,7 +30,10 @@ param(
     [switch] $CI,
     [switch] $PrepareOnly,
     [switch] $SkipRestore,
-    [switch] $NoJournal
+    [switch] $NoJournal,
+    # Where the verified BuildXL package is downloaded and extracted. CI on Linux points this outside the checkout so the
+    # eBPF runner can receive capabilities without trusting files that the build itself can rewrite.
+    [string] $ToolsDirectory = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -38,6 +41,12 @@ $PSNativeCommandUseErrorActionPreference = $false
 Set-StrictMode -Version 2.0
 
 function Get-BuildXLFileSystemMode([string[]] $Paths, [switch] $NoJournal) {
+    if (-not $IsWindows) {
+        # BuildXL tracks inputs by content on Linux; there is no change journal to probe.
+        Write-Host 'BuildXL filesystem mode: Linux content tracking.'
+        return 'Linux'
+    }
+
     if ($NoJournal) {
         Write-Host 'BuildXL filesystem mode: full input hashing without hardlinks (-NoJournal).'
         return 'FullHashing'
@@ -254,8 +263,13 @@ $(Get-BuildXLProjectItems (@($projects) + @($shardPaths)))
     return $path
 }
 
-if ($env:OS -ne 'Windows_NT' -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
-    throw 'The experimental BuildXL build requires Windows x64 and PowerShell 7.'
+$architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+if (-not (($IsWindows -or $IsLinux) -and $architecture -eq [Runtime.InteropServices.Architecture]::X64)) {
+    throw 'The experimental BuildXL build requires Windows or Linux x64 and PowerShell 7.'
+}
+
+if (-not $IsWindows -and $MSBuildRuntime -eq 'FullFramework') {
+    throw 'FullFramework requires Windows desktop MSBuild.'
 }
 
 $repo = Split-Path $PSScriptRoot -Parent
@@ -269,7 +283,7 @@ if ($relativeProject.StartsWith('..', [StringComparison]::Ordinal) -or
 
 if ($AdditionalTargets) {
     $AdditionalTargets = [IO.Path]::GetFullPath($AdditionalTargets, $repo)
-    if (-not $AdditionalTargets.StartsWith($repo + '\', [StringComparison]::OrdinalIgnoreCase) -or
+    if (-not $AdditionalTargets.StartsWith($repo + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or
         [IO.Path]::GetExtension($AdditionalTargets) -ne '.targets' -or
         -not (Test-Path -LiteralPath $AdditionalTargets -PathType Leaf)) {
         throw 'AdditionalTargets must name an existing .targets file inside this checkout.'
@@ -279,11 +293,17 @@ if ($AdditionalTargets) {
 # Newer than the public LKG (0.1.0-20261208.5): it includes BuildXL PR 983815, which fixes the Linux eBPF sandbox failing
 # to load on kernels that inline do_readlinkat.
 $version = '0.1.0-20261211.9'
-$packageHash = 'EB1C11B82416D56091C03BE9EDD14E2E93C15E48B3DFD43DA502B8C581209EEA'
-$tools = Join-Path $repo "artifacts\buildxl-tools\$version"
-$package = Join-Path $tools "microsoft.buildxl.win-x64.$version.nupkg"
+$rid = if ($IsWindows) { 'win-x64' } else { 'linux-x64' }
+$packageHash = @{
+    'win-x64' = 'EB1C11B82416D56091C03BE9EDD14E2E93C15E48B3DFD43DA502B8C581209EEA'
+    'linux-x64' = 'C71C52E5926D9EB459914C13B84B3231286C9B24C163C81151A82DDA293A5048'
+}[$rid]
+$bxlName = if ($IsWindows) { 'bxl.exe' } else { 'bxl' }
+$toolsRoot = if ($ToolsDirectory) { [IO.Path]::GetFullPath($ToolsDirectory) } else { Join-Path $repo 'artifacts' 'buildxl-tools' }
+$tools = Join-Path $toolsRoot $version
+$package = Join-Path $tools "microsoft.buildxl.$rid.$version.nupkg"
 $deployment = Join-Path $tools 'deployment'
-$bxl = Join-Path $deployment 'bxl.exe'
+$bxl = Join-Path $deployment $bxlName
 New-Item -ItemType Directory -Path $tools -Force | Out-Null
 
 if (-not (Test-Path -LiteralPath $package -PathType Leaf)) {
@@ -295,7 +315,7 @@ if (-not (Test-Path -LiteralPath $package -PathType Leaf)) {
             throw 'The BuildXL feed must expose exactly one NuGet package base address.'
         }
 
-        $uri = "$($base[0].'@id')microsoft.buildxl.win-x64/$version/microsoft.buildxl.win-x64.$version.nupkg"
+        $uri = "$($base[0].'@id')microsoft.buildxl.$rid/$version/microsoft.buildxl.$rid.$version.nupkg"
         Write-Host "Downloading BuildXL $version."
         Invoke-WebRequest $uri -OutFile $download
         if ((Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash -ne $packageHash) {
@@ -319,8 +339,16 @@ if (-not (Test-Path -LiteralPath $bxl -PathType Leaf)) {
     $staging = Join-Path $tools "deployment-$([Guid]::NewGuid().ToString('N'))"
     try {
         [IO.Compression.ZipFile]::ExtractToDirectory($package, $staging)
-        if (-not (Test-Path -LiteralPath (Join-Path $staging 'bxl.exe') -PathType Leaf)) {
-            throw 'The BuildXL package does not contain bxl.exe.'
+        if (-not (Test-Path -LiteralPath (Join-Path $staging $bxlName) -PathType Leaf)) {
+            throw "The BuildXL package does not contain $bxlName."
+        }
+
+        if (-not $IsWindows) {
+            # NuGet packages carry no Unix modes. Mark only BuildXL's own entry points and sandbox helpers executable.
+            $executableNames = @('bxl', 'bxl-env', 'bxl-ebpf-runner', 'ptracerunner', 'SandboxedProcessExecutor', 'AdoBuildRunner')
+            Get-ChildItem -LiteralPath $staging -Recurse -File |
+                Where-Object { $_.Name -in $executableNames } |
+                ForEach-Object { [IO.File]::SetUnixFileMode($_.FullName, [IO.File]::GetUnixFileMode($_.FullName) -bor [IO.UnixFileMode]'UserExecute, GroupExecute, OtherExecute') }
         }
 
         [IO.Directory]::Move($staging, $deployment)
@@ -338,7 +366,7 @@ $environmentNames = @(
     'TESTFX_BUILDXL_ROOT', 'TESTFX_BUILDXL_PROJECT', 'TESTFX_BUILDXL_CONFIGURATION', 'TESTFX_BUILDXL_TFM',
     'TESTFX_BUILDXL_MSBUILD', 'TESTFX_BUILDXL_BIN', 'TESTFX_BUILDXL_OBJ', 'TESTFX_BUILDXL_ADDITIONAL_TARGETS',
     'TESTFX_BUILDXL_PACK', 'TESTFX_BUILDXL_PACKAGES', 'TESTFX_BUILDXL_RUNTIME', 'TESTFX_BUILDXL_SKIP_UAP',
-    'TESTFX_BUILDXL_FAST_ACCEPTANCE', 'TESTFX_BUILDXL_CI'
+    'TESTFX_BUILDXL_FAST_ACCEPTANCE', 'TESTFX_BUILDXL_CI', 'TESTFX_BUILDXL_OS', 'TESTFX_BUILDXL_HOME'
 )
 $originalEnvironment = @{}
 foreach ($name in $environmentNames) {
@@ -349,15 +377,15 @@ $cachedSdk = Get-Variable -Name _DotNetInstallDir -Scope Global -ErrorAction Sil
 $cachedSdkValue = if ($null -ne $cachedSdk) { $cachedSdk.Value } else { $null }
 try {
     Remove-Variable -Name _DotNetInstallDir -Scope Global -ErrorAction SilentlyContinue
-    . (Join-Path $PSScriptRoot 'common\tools.ps1')
+    . (Join-Path $PSScriptRoot 'common' 'tools.ps1')
     $sdk = InitializeDotNetCli -install:$true -createSdkLocationFile:$false
-    $dotnet = Join-Path $sdk 'dotnet.exe'
+    $dotnet = Join-Path $sdk $(if ($IsWindows) { 'dotnet.exe' } else { 'dotnet' })
     $sdkVersion = & $dotnet --version
     if ($LASTEXITCODE -ne 0 -or $sdkVersion -ne $GlobalJson.tools.dotnet) {
         throw 'BuildXL must use the exact SDK pinned by global.json.'
     }
 
-    $msbuildDirectory = Join-Path $sdk "sdk\$sdkVersion"
+    $msbuildDirectory = Join-Path $sdk 'sdk' $sdkVersion
     $msbuildExecutable = $dotnet
     $msbuildArguments = @('msbuild')
     $msbuildPath = Join-Path $msbuildDirectory 'MSBuild.dll'
@@ -382,16 +410,17 @@ try {
         $env:MSBUILDENABLEMULTITHREADED = $null
     }
 
-    $output = if ($OutputId) { Join-Path $repo "artifacts\buildxl-runs\$OutputId" } else { Join-Path $repo 'artifacts\buildxl' }
+    $separator = [IO.Path]::DirectorySeparatorChar
+    $output = if ($OutputId) { Join-Path $repo 'artifacts' 'buildxl-runs' $OutputId } else { Join-Path $repo 'artifacts' 'buildxl' }
     if ($ConventionalLayout) {
-        $bin = Join-Path $repo 'artifacts\bin\'
-        $obj = Join-Path $repo 'artifacts\obj\'
-        $packages = Join-Path $repo "artifacts\packages\$Configuration\"
+        $bin = (Join-Path $repo 'artifacts' 'bin') + $separator
+        $obj = (Join-Path $repo 'artifacts' 'obj') + $separator
+        $packages = (Join-Path $repo 'artifacts' 'packages' $Configuration) + $separator
     }
     else {
-        $bin = Join-Path $output 'bin\'
-        $obj = if ($OutputId) { Join-Path $repo "artifacts\obj\buildxl-runs\$OutputId\" } else { Join-Path $repo 'artifacts\obj\buildxl\' }
-        $packages = Join-Path $output "packages\$Configuration\"
+        $bin = (Join-Path $output 'bin') + $separator
+        $obj = ($(if ($OutputId) { Join-Path $repo 'artifacts' 'obj' 'buildxl-runs' $OutputId } else { Join-Path $repo 'artifacts' 'obj' 'buildxl' })) + $separator
+        $packages = (Join-Path $output 'packages' $Configuration) + $separator
     }
 
     $logs = Join-Path $output 'logs'
@@ -401,7 +430,7 @@ try {
         $graphEntryProject = [IO.Path]::GetRelativePath($repo, (New-BuildXLPackEntryProject -Repo $repo -ProjectPath $projectPath -Output $output))
     }
 
-    $msbuildTargets = Join-Path $PSScriptRoot 'buildxl\msbuild.targets'
+    $msbuildTargets = Join-Path $PSScriptRoot 'buildxl' 'msbuild.targets'
     $properties = @(
         "/p:Configuration=$Configuration",
         "/p:ArtifactsBinDir=$bin",
@@ -456,6 +485,18 @@ try {
     $env:TESTFX_BUILDXL_PACKAGES = $packages
     $env:TESTFX_BUILDXL_FAST_ACCEPTANCE = $FastAcceptanceTest.IsPresent.ToString().ToLowerInvariant()
     $env:TESTFX_BUILDXL_CI = ([bool] $CI).ToString().ToLowerInvariant()
+    $env:TESTFX_BUILDXL_OS = if ($IsWindows) { 'Windows' } else { 'Linux' }
+    $env:TESTFX_BUILDXL_HOME = $null
+    if (-not $IsWindows) {
+        # A fixed per-output path keeps fingerprints stable across runs; it is emptied so runs never share NuGet state.
+        $buildHome = Join-Path ([IO.Path]::GetTempPath()) 'testfx-buildxl-home' ([IO.Path]::GetFileName($output))
+        if (Test-Path -LiteralPath $buildHome) {
+            Remove-Item -LiteralPath $buildHome -Recurse -Force
+        }
+
+        New-Item -ItemType Directory -Path $buildHome -Force | Out-Null
+        $env:TESTFX_BUILDXL_HOME = $buildHome
+    }
 
     $revision = & git -C $repo rev-parse HEAD
     if ($LASTEXITCODE -ne 0) {
@@ -484,7 +525,7 @@ try {
         UseSharedCompilation = $true
         MSBuildRuntime = $MSBuildRuntime
         MSBuildPath = $msbuildPath
-        CompilerDirectory = Join-Path $sdk "sdk\$sdkVersion\Roslyn\$(if ($MSBuildRuntime -eq 'FullFramework') { 'binfx' } else { 'bincore' })"
+        CompilerDirectory = Join-Path $sdk 'sdk' $sdkVersion 'Roslyn' $(if ($MSBuildRuntime -eq 'FullFramework') { 'binfx' } else { 'bincore' })
         FileSystemMode = $fileSystemMode
         NoJournal = $fileSystemMode -eq 'FullHashing'
         NoJournalRequested = $NoJournal.IsPresent
@@ -510,7 +551,7 @@ try {
     try {
         if (-not $SkipRestore) {
             $phaseWatch = [Diagnostics.Stopwatch]::StartNew()
-            & $msbuildExecutable @msbuildArguments $projectPath /t:Restore @properties "/m:$Jobs" /nr:false /nologo /v:minimal "/bl:$logs\restore.binlog"
+            & $msbuildExecutable @msbuildArguments $projectPath /t:Restore @properties "/m:$Jobs" /nr:false /nologo /v:minimal "/bl:$(Join-Path $logs 'restore.binlog')"
             $phases.RestoreExitCode = $LASTEXITCODE
             $phases.RestoreSeconds = [math]::Round($phaseWatch.Elapsed.TotalSeconds, 3)
             if ($LASTEXITCODE -ne 0) {
@@ -524,14 +565,14 @@ try {
 
         if ($Engine -eq 'MSBuild') {
             $phaseWatch = [Diagnostics.Stopwatch]::StartNew()
-            & $msbuildExecutable @msbuildArguments $projectPath "/t:$(if ($Pack) { 'Build;Pack' } else { 'Build' })" @properties "/m:$Jobs" /nr:false /nologo /v:minimal "/bl:$logs\build.binlog"
+            & $msbuildExecutable @msbuildArguments $projectPath "/t:$(if ($Pack) { 'Build;Pack' } else { 'Build' })" @properties "/m:$Jobs" /nr:false /nologo /v:minimal "/bl:$(Join-Path $logs 'build.binlog')"
             $phases.BuildExitCode = $LASTEXITCODE
             $phases.BuildSeconds = [math]::Round($phaseWatch.Elapsed.TotalSeconds, 3)
             exit $LASTEXITCODE
         }
 
         $config = Join-Path $output 'config.dsc'
-        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'buildxl\config.dsc') -Destination $config -Force
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'buildxl' 'config.dsc') -Destination $config -Force
         $journalArguments = @()
         if ($fileSystemMode -eq 'FullHashing') {
             # Rehash inputs instead of relying on journal-backed file identities.
@@ -546,14 +587,16 @@ try {
             Move-Item -LiteralPath $summary -Destination (Join-Path $history "BuildXL.Summary.$([Guid]::NewGuid().ToString('N')).md")
         }
 
-        Initialize-VisualStudioTelemetryMacCache
+        if ($IsWindows) {
+            Initialize-VisualStudioTelemetryMacCache
+        }
         $frameworkDescription = if ($TargetFramework) { $TargetFramework } elseif ($skipUap) { 'project target frameworks; classic UAP excluded' } else { 'project target frameworks; classic UAP included' }
         Write-Host "BuildXL: $relativeProject ($Configuration, $frameworkDescription). Outputs: $output"
         $phaseWatch = [Diagnostics.Stopwatch]::StartNew()
         # /cacheMiss+ explains each process miss in logs\BuildXL.CacheMiss.log by diffing against the FingerprintStore
         # under cache\EngineCache, which CI restores from the latest compatible snapshot together with the action cache.
-        & $bxl "/config:$config" "/objectDirectory:$output\engine" `
-            "/cacheDirectory:$output\cache" "/logsDirectory:$logs" "/maxProc:$Jobs" /server- /remoteTelemetry- /trackBuildsInUserFolder- `
+        & $bxl "/config:$config" "/objectDirectory:$(Join-Path $output 'engine')" `
+            "/cacheDirectory:$(Join-Path $output 'cache')" "/logsDirectory:$logs" "/maxProc:$Jobs" /server- /remoteTelemetry- /trackBuildsInUserFolder- `
             /cacheMiss+ @journalArguments
         $phases.BuildExitCode = $LASTEXITCODE
         $phases.BuildSeconds = [math]::Round($phaseWatch.Elapsed.TotalSeconds, 3)

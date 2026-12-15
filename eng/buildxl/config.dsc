@@ -51,16 +51,21 @@ config({
             ["SystemRoot", Environment.getStringValue("SystemRoot")],
             ["SystemDrive", Environment.getStringValue("SystemDrive")],
             ["ComSpec", Environment.getStringValue("ComSpec")],
-            ["OS", "Windows_NT"],
+            ...addIf<[string, string]>(Environment.getStringValue("TESTFX_BUILDXL_OS") === "Windows",
+                ["OS", "Windows_NT"]),
             ["TEMP", Environment.getStringValue("TEMP")],
             ["TMP", Environment.getStringValue("TMP")],
+            // NuGet writes lock and scratch files under HOME on Linux. eng\buildxl.ps1 points it at a per-run directory
+            // outside the checkout (untracked below); inside the shared-opaque checkout pips race on those files.
+            ...addIf<[string, string]>(Environment.getStringValue("TESTFX_BUILDXL_OS") === "Linux",
+                ["HOME", Environment.getStringValue("TESTFX_BUILDXL_HOME")]),
             ["USERPROFILE", Environment.getStringValue("USERPROFILE")],
             ["APPDATA", Environment.getStringValue("APPDATA")],
             ["LOCALAPPDATA", Environment.getStringValue("LOCALAPPDATA")],
             ["ProgramFiles", Environment.getStringValue("ProgramFiles")],
             ["ProgramFiles(x86)", Environment.getStringValue("ProgramFiles(x86)")],
             ["DOTNET_ROOT", Environment.getStringValue("DOTNET_ROOT")],
-            ["DOTNET_HOST_PATH", Environment.getStringValue("DOTNET_ROOT") + "/dotnet.exe"],
+            ["DOTNET_HOST_PATH", Environment.getStringValue("DOTNET_ROOT") + (Environment.getStringValue("TESTFX_BUILDXL_OS") === "Windows" ? "/dotnet.exe" : "/dotnet")],
             ["DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR", Environment.getStringValue("DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR")],
             ["DOTNET_MULTILEVEL_LOOKUP", "0"],
             ["DOTNET_NOLOGO", "1"],
@@ -81,7 +86,8 @@ config({
             // BuildXL omits CurrentSolutionConfigurationContents from project command lines.
             ["ShouldUnsetParentConfigurationAndPlatform", "false"],
             ["EnableProjectDataOnBuild", "false"],
-            ["UseSharedCompilation", "true"],
+            // The Linux compiler server outlives the pip that started it, which BuildXL reports as DX0041.
+            ["UseSharedCompilation", Environment.getStringValue("TESTFX_BUILDXL_OS") === "Windows" ? "true" : "false"],
             // Bazel reads the checked-in XLF files; do not rewrite them from the resx files during the build.
             ["UpdateXlfOnBuild", "false"],
             ...addIf<[string, string]>(Environment.getStringValue("TESTFX_BUILDXL_PACK") === "true",
@@ -101,6 +107,9 @@ config({
         logVerbosity: "minimal",
         enableBinLogTracing: true,
         keepProjectGraphFile: true,
-        useManagedSharedCompilation: true
+        useManagedSharedCompilation: Environment.getStringValue("TESTFX_BUILDXL_OS") === "Windows",
+        untrackedDirectoryScopes: Environment.getStringValue("TESTFX_BUILDXL_OS") === "Linux"
+            ? [Environment.getDirectoryValue("TESTFX_BUILDXL_HOME")]
+            : []
     }]
 });
