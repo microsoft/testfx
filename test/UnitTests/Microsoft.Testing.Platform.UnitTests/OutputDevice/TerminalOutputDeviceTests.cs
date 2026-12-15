@@ -395,7 +395,37 @@ public sealed class TerminalOutputDeviceTests
     }
 
     [TestMethod]
-    public async Task ActualConsume_EmptyCompletionDoesNotInventPassAndArtifactsKeepActualPaths()
+    public async Task ActualConsume_TextDiscoveryListsNamesAndCount()
+    {
+        using RecordingDeviceFixture fixture = new(extraOptions: new() { [PlatformCommandLineProvider.DiscoverTestsOptionKey] = [] });
+        await fixture.Device.InitializeAsync();
+        await fixture.Device.HandleProcessRoleAsync(TestProcessRole.TestHost, TestContext.CancellationToken);
+        await fixture.Device.DisplayBeforeSessionStartAsync(TestContext.CancellationToken);
+        IDataProducer producer = Mock.Of<IDataProducer>();
+        foreach (string name in new[] { "Discovered.First", "Discovered.Second" })
+        {
+            await fixture.Device.ConsumeAsync(producer, new TestNodeUpdateMessage(default, new TestNode
+            {
+                Uid = name,
+                DisplayName = name,
+                Properties = new PropertyBag(DiscoveredTestNodeStateProperty.CachedInstance),
+            }), TestContext.CancellationToken);
+        }
+
+        await fixture.Device.DisplayAfterSessionEndRunAsync(TestContext.CancellationToken);
+
+        Assert.Contains(
+            """
+              Discovered.First
+              Discovered.Second
+
+            Test discovery summary: found 2 test(s)
+            """.Replace("\r\n", "\n"),
+            fixture.Output.ToString().Replace("\r\n", "\n"));
+    }
+
+    [TestMethod]
+    public async Task ActualConsume_EmptyCompletionDoesNotInventPassAndArtifactsAreGroupedByProcess()
     {
         using RecordingDeviceFixture fixture = new();
         await fixture.Device.InitializeAsync();
@@ -417,9 +447,16 @@ public sealed class TerminalOutputDeviceTests
         await fixture.Device.DisplayAfterSessionEndRunAsync(TestContext.CancellationToken);
 
         string output = fixture.Output.ToString();
-        Assert.Contains(nodeArtifact, output);
-        Assert.Contains(sessionArtifact, output);
-        Assert.Contains(runArtifact, output);
+        Assert.Contains(
+            $"""
+              In process file artifacts produced: 3
+                - For test 'empty result': {nodeArtifact}
+                - {sessionArtifact}
+                - {runArtifact}
+
+            """.Replace("\r\n", "\n"),
+            output.Replace("\r\n", "\n"));
+        Assert.DoesNotContain("Out of process file artifacts produced:", output);
         Assert.Contains("Zero tests ran", output);
         Assert.Contains("total: 0", output);
         Assert.DoesNotContain("passed empty result", output);
@@ -718,6 +755,27 @@ public sealed class TerminalOutputDeviceTests
             Device.Dispose();
             ApplicationResult.Dispose();
         }
+    }
+
+    [TestMethod]
+    public async Task ActualDisplay_ProgressMessagesPrintChangesAndCanBeReportedAgainAfterRemoval()
+    {
+        using RecordingDeviceFixture fixture = new();
+        await fixture.Device.InitializeAsync();
+        await fixture.Device.DisplayAsync(Producer, new ProgressMessageOutputDeviceData("restore", "Restoring"), TestContext.CancellationToken);
+        await fixture.Device.DisplayAsync(Producer, new ProgressMessageOutputDeviceData("restore", "Restoring"), TestContext.CancellationToken);
+        await fixture.Device.DisplayAsync(Producer, new ProgressMessageOutputDeviceData("restore", "Restored"), TestContext.CancellationToken);
+        await fixture.Device.DisplayAsync(Producer, new ProgressMessageOutputDeviceData("restore", null), TestContext.CancellationToken);
+        await fixture.Device.DisplayAsync(Producer, new ProgressMessageOutputDeviceData("restore", "Restored"), TestContext.CancellationToken);
+
+        Assert.AreEqual(
+            """
+            Restoring
+            Restored
+            Restored
+
+            """.Replace("\r\n", "\n"),
+            fixture.Output.ToString().Replace("\r\n", "\n"));
     }
 
     [TestMethod]

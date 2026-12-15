@@ -62,7 +62,8 @@ public sealed class TelemetryManagerBuildTests
         ITelemetryCollector result = await manager.BuildTelemetryAsync(serviceProvider, loggerFactory, new TestApplicationOptions { EnableTelemetry = true });
 
         Assert.AreSame(collector, result);
-        Assert.Contains(m => m.Contains("Telemetry collector provider:", StringComparison.Ordinal), logger.Messages);
+        Assert.Contains(entry => entry.Level == LogLevel.Debug && entry.Message == "Telemetry is 'ENABLED'", logger.Entries);
+        Assert.Contains(entry => entry.Message.Contains("Telemetry collector provider:", StringComparison.Ordinal), logger.Entries);
     }
 
     [TestMethod]
@@ -74,7 +75,7 @@ public sealed class TelemetryManagerBuildTests
 
         Assert.IsInstanceOfType<NopTelemetryService>(result);
         await result.LogEventAsync("event", new Dictionary<string, object>(), TestContext.CancellationToken);
-        Assert.Contains(m => m.Contains("Telemetry collector provider:", StringComparison.Ordinal), logger.Messages);
+        Assert.Contains(entry => entry.Message.Contains("Telemetry collector provider:", StringComparison.Ordinal), logger.Entries);
     }
 
     [TestMethod]
@@ -94,7 +95,7 @@ public sealed class TelemetryManagerBuildTests
         Assert.IsFalse(factoryCalled);
         Assert.IsInstanceOfType<NopTelemetryService>(result);
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => result.LogEventAsync("event", new Dictionary<string, object>(), TestContext.CancellationToken));
-        Assert.DoesNotContain(m => m.Contains("Telemetry collector provider:", StringComparison.Ordinal), logger.Messages);
+        Assert.DoesNotContain(entry => entry.Message.Contains("Telemetry collector provider:", StringComparison.Ordinal), logger.Entries);
     }
 
     [TestMethod]
@@ -114,23 +115,37 @@ public sealed class TelemetryManagerBuildTests
     }
 
     [TestMethod]
-    public async Task BuildTelemetryAsync_SentinelWriteFailsWithIOOrOtherSystemException_LogsErrorAndContinues()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task BuildTelemetryAsync_SentinelWriteFails_LogsPathAndExceptionAndContinues(bool pathKnown)
     {
-        foreach (Exception failure in new Exception[] { new IOException("io"), new UnauthorizedAccessException("denied") })
+        (ServiceProvider serviceProvider, RecordingLogger logger, ILoggerFactory loggerFactory) = CreateContext(noBanner: false);
+        string sentinelPath = Path.Combine("sentinelDir", "Microsoft", "TestingPlatform", "testingPlatformFirstTimeUseSentinel");
+        Mock<IFileSystem> fileSystem = new();
+        Exception failure;
+        if (pathKnown)
         {
-            (ServiceProvider serviceProvider, RecordingLogger logger, ILoggerFactory loggerFactory) = CreateContext(noBanner: false);
-            Mock<IFileSystem> fileSystem = new();
-            fileSystem.Setup(f => f.CreateDirectory(It.IsAny<string>())).Throws(failure);
-            serviceProvider.AddService(fileSystem.Object);
-            ITelemetryCollector collector = new Mock<ITelemetryCollector>().Object;
-            TelemetryManager manager = new();
-            manager.AddTelemetryCollectorProvider(_ => collector);
-
-            ITelemetryCollector result = await manager.BuildTelemetryAsync(serviceProvider, loggerFactory, new TestApplicationOptions { EnableTelemetry = true });
-
-            Assert.AreSame(collector, result);
-            Assert.Contains(LogLevel.Error, logger.Levels, failure.GetType().Name);
+            failure = new IOException("io");
+            fileSystem.Setup(f => f.NewFileStream(sentinelPath, FileMode.Create, FileAccess.Write)).Throws(failure);
         }
+        else
+        {
+            failure = new UnauthorizedAccessException("denied");
+            fileSystem.Setup(f => f.CreateDirectory(It.IsAny<string>())).Throws(failure);
+        }
+
+        serviceProvider.AddService(fileSystem.Object);
+        ITelemetryCollector collector = new Mock<ITelemetryCollector>().Object;
+        TelemetryManager manager = new();
+        manager.AddTelemetryCollectorProvider(_ => collector);
+
+        ITelemetryCollector result = await manager.BuildTelemetryAsync(serviceProvider, loggerFactory, new TestApplicationOptions { EnableTelemetry = true });
+
+        Assert.AreSame(collector, result);
+        (_, string message, Exception? exception) = Assert.ContainsSingle(logger.Entries.Where(entry => entry.Level == LogLevel.Error));
+        using StringReader reader = new(message);
+        Assert.AreEqual($"Could not write sentinel file for telemetry to path,'{(pathKnown ? sentinelPath : "<unknown>")}'.", reader.ReadLine());
+        Assert.AreSame(failure, exception);
     }
 
     [TestMethod]
@@ -167,17 +182,12 @@ public sealed class TelemetryManagerBuildTests
 
     private sealed class RecordingLogger : ILogger
     {
-        public List<string> Messages { get; } = [];
-
-        public List<LogLevel> Levels { get; } = [];
+        public List<(LogLevel Level, string Message, Exception? Exception)> Entries { get; } = [];
 
         public bool IsEnabled(LogLevel logLevel) => true;
 
         public void Log<TState>(LogLevel logLevel, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-        {
-            Levels.Add(logLevel);
-            Messages.Add(formatter(state, exception));
-        }
+            => Entries.Add((logLevel, formatter(state, exception), exception));
 
         public Task LogAsync<TState>(LogLevel logLevel, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
