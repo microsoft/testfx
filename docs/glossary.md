@@ -164,6 +164,10 @@ An MTP extension (`Microsoft.Testing.Extensions.CtrfReport`) that generates a [C
 
 A public enum in the `Microsoft.VisualStudio.TestTools.UnitTesting` namespace that specifies the delay strategy used between retries by the `[Retry]` attribute. Values: `Constant` (fixed delay between each attempt) and `Exponential` (delay doubles with each attempt: base × 2^(n−1)).
 
+### DependsOnAttribute
+
+An MSTest attribute (`Microsoft.VisualStudio.TestTools.UnitTesting.DependsOnAttribute`, applicable to classes and methods, `AllowMultiple = true`) that declares that a test must run after one or more other tests. Dependencies form a directed acyclic graph: tests that share a prerequisite can run concurrently under the in-assembly parallel scheduler. If a prerequisite does not pass, its dependents are skipped rather than failed, and the skip propagates; set `ProceedOnFailure = true` to run a dependent anyway. Equivalent declarations can be made in `testconfig.json`, which is supported only on the Microsoft.Testing.Platform path. See [RFC 022 - Test Dependencies](RFCs/022-Test-Dependencies.md).
+
 ### DynamicData
 
 An MSTest attribute (`[DynamicData]`) for data-driven tests where test data is sourced from a static property, method, or field rather than inline `[DataRow]` values. The data source name is passed as a constructor argument; `DynamicDataSourceType` controls how the source is located (`Property`, `Method`, `Field`, or `AutoDetect`). Unlike `[DataRow]`, a single `[DynamicData]` source can be shared across multiple test methods and can produce any number of test cases at runtime. See `docs/RFCs/006-DynamicData-Attribute.md` for the original design.
@@ -173,6 +177,10 @@ An MSTest attribute (`[DynamicData]`) for data-driven tests where test data is s
 An experimental, opt-in way for a test framework to report how much of its selected work has finished, so a terminal can show a percentage instead of an indeterminate "working" state. The framework publishes a `TestProgressMessage` (`Microsoft.Testing.Platform.Extensions.Messages.TestProgressMessage`, `[Experimental("TPEXP")]`) carrying cumulative `CompletedUnits`, `TotalUnits`, and `IsPlanSealed`. A unit is one selected scheduled test; a folded or dynamically expanded data-driven test counts as one unit, settled after its last child. Progress is shown only once the plan is sealed. MTP then reports `working:progress=N` through [OSC 7501 program status](#osc-7501-program-status), where `N` is `floor(CompletedUnits × 100 / TotalUnits)` capped at 99, so a percentage never reaches 100 while work continues. The value never decreases within a session, and a sealed `TotalUnits` does not change. Final `done`, `error`, and `idle` records still come from the host. Frameworks that do not publish the message stay indeterminate, and so do cancelled, fail-fast, or unstarted units, which are never counted as completed. MSTest publishes this message from its native MTP execution path. Introduced in [PR #12861](https://github.com/microsoft/testfx/pull/12861). See also [TestRun](#testrun) and [PlannedTest](#plannedtest).
 
 ## E
+
+### --enable-dynamic-extensions
+
+An MTP command-line option (`--enable-dynamic-extensions`, no arguments) that turns on dynamically resolved extensions for a single run. The feature is off by default. When enabled, the platform reads JSON extension manifests (files ending in `.testingplatformextensions.json`) from the test application's own directory, loads each declared assembly into an isolated load context, and invokes its static `AddExtensions(ITestApplicationBuilder, string[])` hook. Setting `enabled: false` in a manifest disables one extension without deleting the file. See [RFC 023 - Dynamically resolved extensions](RFCs/023-Dynamic-Extension-Loading.md).
 
 ### ExecutableConditionAttribute
 
@@ -704,6 +712,10 @@ A core MTP class (`Microsoft.Testing.Platform.Extensions.Messages.TestNode`) tha
 ### TestRun
 
 A static ambient class (`Microsoft.VisualStudio.TestTools.UnitTesting.TestRun`, currently `[Experimental("MSTESTEXP")]`) that exposes run-wide information about the currently executing test session via `TestRun.Current` (type `ITestRunInfo`). `Current` is never `null`: before discovery is complete for an assembly it returns an empty `ITestRunInfo`; once the adapter has finished filtering, `Current.PlannedTests` contains one [PlannedTest](#plannedtest) per test that will run. Unlike `TestContext.Current` (which is `null` outside test execution), `TestRun.Current` is accessible from `[AssemblyInitialize]`, helper classes, fixtures, and extension code. Scoped per process and per AppDomain (on .NET Framework). See also [PlannedTest](#plannedtest) and RFC 014 (`docs/RFCs/014-TestRun-Current-PlannedTests.md`).
+
+### TestTempDirectory
+
+A `TestContext` property (`Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.TestTempDirectory`, `string?`) that returns a scratch directory unique to the currently executing test. The directory is created lazily on first access, and each test, including each `[DataRow]` case, gets its own. Its contents are deleted when the test passes and retained when it fails, or when a passing test registers a file in it as a result attachment via `AddResultFile`. Setting the `MSTEST_TEST_TEMP_DIRECTORY_RETAIN` environment variable to `1` or `true` retains it regardless of outcome. Use it instead of a shared path, so parallel tests do not race on the same files. See [RFC 021 - Per-test temporary directory](RFCs/021-Per-Test-Temporary-Directory.md).
 
 ### TFM (Target Framework Moniker)
 
