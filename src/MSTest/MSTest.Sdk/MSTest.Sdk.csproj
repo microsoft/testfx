@@ -45,8 +45,10 @@ $(CommonProductDescription)]]></PackageDescription>
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Build the separately shipped integration without adding a dependency to the MSBuild SDK itself. -->
+    <!-- Build the separately shipped integration without adding a dependency to the MSBuild SDK itself. The reference
+         only orders the build, so a no-build pack (which would query GetTargetPath on its outer build) omits it. -->
     <ProjectReference Include="$(RepoRoot)src\MTP\Microsoft.Testing.Extensions.PackagedApp.MSBuild\Microsoft.Testing.Extensions.PackagedApp.MSBuild.csproj"
+                      Condition=" '$(NoBuild)' != 'true' "
                       ReferenceOutputAssembly="false"
                       PrivateAssets="all"
                       SkipGetTargetFrameworkProperties="true"

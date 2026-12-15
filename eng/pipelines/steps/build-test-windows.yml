@@ -6,6 +6,9 @@ parameters:
 - name: CollectCTS
   type: boolean
   default: false
+- name: UseBuildXLPilot
+  type: boolean
+  default: false
 # When greater than 1, the Release leg publishes an acceptance test payload and skips the acceptance
 # integration tests, which the WindowsAcceptance jobs then run as this many partitions.
 - name: AcceptanceShardCount
@@ -29,14 +32,41 @@ steps:
   parameters:
     enabled: false
 
-- script: eng\common\CIBuild.cmd
-    -configuration $(_BuildConfig)
-    -prepareMachine
-    /p:Publish=false
-    /p:Test=false
-    /p:FastAcceptanceTest=true
-  name: Build
-  displayName: Build
+- ${{ if eq(parameters.UseBuildXLPilot, true) }}:
+  - pwsh: |
+      & .\eng\common\build.ps1 -ci -restore -configuration '$(_BuildConfig)' -disablePipelineSetResult /t:InstallDotNetCore
+      exit $LASTEXITCODE
+    displayName: Prepare BuildXL pilot SDK, runtimes and workloads
+
+  - pwsh: |
+      & .\eng\buildxl.ps1 -Configuration '$(_BuildConfig)' -MSBuildRuntime FullFramework -Pack -ConventionalLayout -FastAcceptanceTest -CI -OutputId windows-pr-pilot
+      exit $LASTEXITCODE
+    name: Build
+    displayName: Build and pack with BuildXL
+
+  - pwsh: .\eng\verify-nupkgs.ps1 -configuration '$(_BuildConfig)'
+    displayName: Verify BuildXL NuGet packages
+
+  - task: CopyFiles@2
+    displayName: Collect Windows BuildXL pilot logs
+    inputs:
+      SourceFolder: '$(Build.SourcesDirectory)'
+      Contents: |
+        artifacts\buildxl-runs\windows-pr-pilot\toolchain.json
+        artifacts\buildxl-runs\windows-pr-pilot\config.dsc
+        artifacts\buildxl-runs\windows-pr-pilot\logs\**
+        artifacts\buildxl-runs\windows-pr-pilot\Out\Logs\MSBuild\**
+      TargetFolder: '$(Build.SourcesDirectory)\artifacts\log\$(_BuildConfig)\BuildXL'
+    condition: always()
+- ${{ else }}:
+  - script: eng\common\CIBuild.cmd
+      -configuration $(_BuildConfig)
+      -prepareMachine
+      /p:Publish=false
+      /p:Test=false
+      /p:FastAcceptanceTest=true
+    name: Build
+    displayName: Build
 
 - ${{ if and(eq(parameters.SkipTests, False), eq(parameters.CollectCTS, false), gt(parameters.AcceptanceShardCount, 1)) }}:
   # The Debug leg only runs unit tests, so only the Release leg needs the filter and the payload.
