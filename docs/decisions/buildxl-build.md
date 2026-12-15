@@ -270,7 +270,7 @@ passed in matched Arcade run 1730920 (30,260 passed, 622 skipped). The
 BuildXL run had 30,259 passed, 622 skipped, and one failed. The failure is
 addressed by [#12965](https://github.com/microsoft/testfx/pull/12965), merged
 as `9e9ee162fc1ccaba7d797acceaf76d5d8af2c294`; the pilot branch is based on
-`6a05f18b37ec03f3a7f220cf98520ead87b1e848` and does not contain that fix.
+`743f53ce628ef70ff0f83cbe256e9c5af63c09ed` and does not contain that fix.
 A separate complete strict-eBPF no-build consumer run on the BuildXL output layout at source
 `3b54af7624578b387a45adb6aa6a159b9326e142` passed all 14 modules: 30,251
 passed, 631 skipped, zero failed. The hosted failure is not yet resolved by a
@@ -293,6 +293,17 @@ fails. This does not change the consumer test gate or its failure semantics.
 The refreshed branch merges `origin/main` at
 `67020a351915692a974723d0002b3ab96a90f4d2`, so the next Linux pair will also
 contain the #12965 drain-race fix absent from source `743f53ce`.
+
+The refreshed BuildXL pilot run 1731161 then failed before build/pack with
+`BuildXL Linux pilot preflight: missing libz.so.1`. Follow-up review found the
+preflight's `ldconfig -p | grep -q` check runs under `pipefail`; an early grep
+exit can SIGPIPE `ldconfig` when the cache output is large and falsely report
+a missing library. The failed agent's linker cache was not captured, so actual
+absence of `libz.so.1` is unconfirmed. The corrected preflight captures the
+cache once, searches exact library-name tokens with `awk`, logs matching
+entries, and still fails closed when a dependency is missing. A new matched
+pair is required to verify the corrected check and collect the fixed-source
+package and consumer evidence.
 
 The BuildXL producer step (1,377.7 s) was 2.84x the matched Arcade producer
 step (485.0 s); these are producer-step times, not total job durations. The
@@ -323,6 +334,7 @@ owns the Linux template, package/consumer parity, and eventual cutover decision.
 | Contract / test case | Counterfactual | Without behavior | Correct implementation | Evidence / gap |
 |---|---|---|---|---|
 | Linux pilot remains manual `dev/*`-only, pins the driver/tool package consistently, and fails closed before invoking tests | Set `EnableLinuxBuildXLPilot` default to true in an isolated copy; YAML SHA-256 `5961FCFB9A3A35E0726D68858738D021501C0B2F0D419337B84DE3F999979C80` | Executed: same test failed at `self.assertIs(False, pilot["default"])`; one test failed, not setup | Executed: `python -m unittest -k test_linux_pilot test_buildxl_pipeline` passed; `python -m unittest test_buildxl_pipeline` passed all 61 tests | The copied subset included the pipeline test's `buildxl.yml` setup dependency. Hosted YAML/template expansion is established only for the executed runs, not by unit tests. |
+| Linux preflight recognizes present linker-cache entries without `grep -q`/`pipefail` false negatives and rejects genuinely missing libraries | Restore `ldconfig -p | grep -q` while retaining the new pipeline contract test; red comparison at base `4d5e0db44285c3295a781f6ebbaec373b528157a`, test-only patch `e4e2a8464e4af721805139f8101539ea353a99e0` | Executed: `python -m unittest test_buildxl_pipeline.BuildXLPipelineTests.test_linux_pilot_replaces_only_the_linux_arcade_build_and_fails_closed` exited 1; one test failed at the missing captured-cache assertion | Executed: the identical command exited 0 in an isolated worktree with corrected YAML; one test passed. A synthetic large-cache Bash fixture reproduced exit 141 for the old `pipefail` pipeline; the corrected preflight exited 0 with all entries and exited 1 with the explicit `missing libz.so.1` diagnostic when that entry was removed. | The original failed host's linker cache was not captured, so its actual library presence remains unknown. Azure pilot 1731161 failed at the old preflight before BuildXL; its matched Arcade control 1731162 was still running at the last status read. A new matched pair must verify hosted preflight, package artifact and consumers. |
 | Linux BuildXL packages are consumed by existing no-build tests | The initial run stopped at the Windows-only `verify-nupkgs` step before tests | Executed: hosted 1730918 had 30,259 passed / 622 skipped / 1 failed on the known `DrainDataAsync_Loop_ShouldFail [net11.0]` defect; matched Arcade run 1730920 passed 30,260 / 622 / 0 | Executed: same-source local strict-eBPF no-build run passed 30,251/30,251 executed tests across 14 modules; 631 skipped | TestFx fix #12965 is merged but absent from pilot source 743f53ce. Next matched Linux trial must run both producers with the fix. Local run used source 3b54af76 and matched local package hashes. |
 | Hosted Linux BuildXL package artifact is available for parity analysis | Remove the new stage/publish steps from an isolated template copy and rerun `python -m unittest test_buildxl_pipeline.BuildXLPipelineTests.test_linux_pilot_replaces_only_the_linux_arcade_build_and_fails_closed` | Executed: test failed at the expected producer-to-package-evidence step-order assertion; hosted 1730918 artifact had zero `.nupkg` files because post-test gathering was skipped | Executed: `python -m unittest test_buildxl_pipeline` passed all 61 tests; the extracted Bash staging step copied two fixture packages with valid hashes and failed closed on an empty package folder | Actual Azure artifact publication remains to be verified on a Linux pilot run of the refreshed source. The consumer test gate is unchanged. |
 | Linux BuildXL package payload matches Arcade | Same-source, same-URL Arcade producer | Executed locally: package identities, normalized entry sets and all 2,287 stable entry payload hashes matched | Executed locally: same results from BuildXL outputs | WSL Debian 13 is unsupported locally; hosted Linux did not preserve the BuildXL packages for comparison. |

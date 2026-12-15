@@ -227,6 +227,16 @@ class BuildXLPipelineTests(unittest.TestCase):
             collect,
         ) = template["steps"]
         self.assertIn("6.6", preflight["bash"])
+        self.assertIn(
+            "linker_cache=$(ldconfig -p) || fail 'could not query the dynamic linker cache.'",
+            preflight["bash"],
+        )
+        self.assertIn(
+            "matches=$(awk -v library=\"$library\" '$1 == library { print }' <<< \"$linker_cache\")",
+            preflight["bash"],
+        )
+        self.assertIn("Found %s in linker cache", preflight["bash"])
+        self.assertNotIn("ldconfig -p | grep -q", preflight["bash"])
         self.assertIn("sha256sum -c -", provision["bash"])
         self.assertLess(
             provision["bash"].index("sha256sum -c -"), provision["bash"].index("extractall")

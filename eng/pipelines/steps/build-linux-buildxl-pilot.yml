@@ -19,8 +19,11 @@ steps:
     echo "Kernel: $kernel"
     major=${kernel%%.*}; rest=${kernel#*.}; minor=${rest%%[!0-9]*}
     if (( major < 6 || (major == 6 && minor < 6) )); then fail "the eBPF sandbox needs kernel 6.6 or later, found $kernel."; fi
+    linker_cache=$(ldconfig -p) || fail 'could not query the dynamic linker cache.'
     for library in libelf.so.1 libz.so.1 libnuma.so.1; do
-      ldconfig -p | grep -q "$library" || fail "missing $library (libelf1, zlib1g and libnuma1 are required)."
+      matches=$(awk -v library="$library" '$1 == library { print }' <<< "$linker_cache")
+      if [[ -z "$matches" ]]; then fail "missing $library (libelf1, zlib1g and libnuma1 are required)."; fi
+      printf 'Found %s in linker cache:\n%s\n' "$library" "$matches"
     done
     command -v setcap >/dev/null || fail 'setcap is not available.'
     command -v python3 >/dev/null || fail 'python3 is required to extract the BuildXL package.'
