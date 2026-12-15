@@ -188,37 +188,15 @@ public partial class InvokeTestingPlatformTask : Build.Utilities.ToolTask, IDisp
         // file locked. The log is closed last, after the connection loop has stopped and disposal of every server has
         // been attempted: until then, a ModuleInfoRequest handled on a connection can still create the log.
         List<Exception>? failures = null;
-        try
-        {
-            _waitForConnections.Cancel();
-        }
-        catch (Exception ex)
-        {
-            (failures ??= []).Add(ex);
-        }
-
-        try
-        {
-            _connectionLoopTask?.Wait();
-        }
-        catch (Exception ex)
-        {
-            (failures ??= []).Add(ex);
-        }
+        Attempt(() => _waitForConnections.Cancel());
+        Attempt(() => _connectionLoopTask?.Wait());
 
         foreach (IDisposable serverInstance in _connections)
         {
-            try
-            {
-                serverInstance.Dispose();
-            }
-            catch (Exception ex)
-            {
-                (failures ??= []).Add(ex);
-            }
+            Attempt(() => serverInstance.Dispose());
         }
 
-        try
+        Attempt(() =>
         {
             // A request can outlive a timed-out connection. Close publication without waiting for its file I/O.
             lock (_outputLogLock)
@@ -227,11 +205,7 @@ public partial class InvokeTestingPlatformTask : Build.Utilities.ToolTask, IDisp
             }
 
             _outputFileStream?.Dispose();
-        }
-        catch (Exception ex)
-        {
-            (failures ??= []).Add(ex);
-        }
+        });
 
         GC.SuppressFinalize(this);
         if (failures is [Exception failure])
@@ -241,6 +215,18 @@ public partial class InvokeTestingPlatformTask : Build.Utilities.ToolTask, IDisp
         else if (failures is not null)
         {
             throw new AggregateException(failures);
+        }
+
+        void Attempt(Action step)
+        {
+            try
+            {
+                step();
+            }
+            catch (Exception ex)
+            {
+                (failures ??= []).Add(ex);
+            }
         }
     }
 }

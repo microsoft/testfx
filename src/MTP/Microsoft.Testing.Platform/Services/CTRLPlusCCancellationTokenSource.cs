@@ -12,13 +12,18 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
     private const int StateCancelling = 1;
     private const int StateForcing = 2;
 
+    private const int CancellationRequestedByTimeout = 1;
+    private const int CancellationRequestedByOtherSource = 2;
+
     private readonly CancellationTokenSource _cancellationTokenSource = new();
     private readonly IEnvironment _environment;
     private readonly ILogger? _logger;
     private readonly IConsole? _subscribedConsole;
+    private CancellationTokenSource? _timeoutCancellationTokenSource;
     private Action? _forceExitAction;
     private Action? _forceExitStatusAction;
     private int _state = StateIdle;
+    private int _firstCancellationRequest;
     private int _disposed;
 
     public CTRLPlusCCancellationTokenSource(IConsole? console = null, ILogger? logger = null, IEnvironment? environment = null)
@@ -47,13 +52,44 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
             OperatingSystem.IsWasi() ||
             OperatingSystem.IsBrowser();
 
-    public void CancelAfter(TimeSpan timeout) => _cancellationTokenSource.CancelAfter(timeout);
+    public void CancelAfter(TimeSpan timeout)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            throw new ObjectDisposedException(nameof(CTRLPlusCCancellationTokenSource));
+        }
+
+        if (_timeoutCancellationTokenSource is null)
+        {
+            _timeoutCancellationTokenSource = new();
+            _ = _timeoutCancellationTokenSource.Token.Register(
+                static state => ((CTRLPlusCCancellationTokenSource)state!).CancelFromTimeout(), this);
+        }
+
+        _timeoutCancellationTokenSource.CancelAfter(timeout);
+    }
+
+    private void CancelFromTimeout()
+    {
+        Interlocked.CompareExchange(ref _firstCancellationRequest, CancellationRequestedByTimeout, 0);
+        try
+        {
+            _cancellationTokenSource.Cancel();
+        }
+        catch (ObjectDisposedException) when (Volatile.Read(ref _disposed) != 0)
+        {
+            // The timeout can race application disposal.
+        }
+    }
 
     public CancellationToken CancellationToken
         => _cancellationTokenSource.Token;
 
     public bool WasCancellationRequestedByConsole
         => Volatile.Read(ref _state) != StateIdle;
+
+    internal bool WasCancellationRequestedByTimeout
+        => Volatile.Read(ref _firstCancellationRequest) == CancellationRequestedByTimeout;
 
     public IDisposable RegisterForceExitAction(Action forceExitAction)
     {
@@ -149,11 +185,15 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
             _subscribedConsole.CancelKeyPress -= OnConsoleCancelKeyPressed;
         }
 
+        // The timer source owns its registration. Disposing that registration separately would
+        // wait for in-flight application cancellation callbacks and could hang teardown.
+        _timeoutCancellationTokenSource?.Dispose();
         _cancellationTokenSource.Dispose();
     }
 
     public void Cancel()
     {
+        Interlocked.CompareExchange(ref _firstCancellationRequest, CancellationRequestedByOtherSource, 0);
         try
         {
             _cancellationTokenSource.Cancel();

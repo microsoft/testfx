@@ -29,9 +29,9 @@ $directory = Split-Path $output -Parent
 New-Item -ItemType Directory -Path $directory -Force | Out-Null
 
 # These expectations come from the checksum-verified SDK, not the selected toolchain.
-$sdkCommit = '8ec277fa3b0baf902dae79a70a3ff6493dcce2e0'
-$compilerVersion = "5.14.0-1.26571.102 ($sdkCommit)"
-$runtimeVersion = '12.0.0-alpha.1.26571.102'
+$sdkCommit = 'a63f0c07b4b1868c6e730ded85b4eb96f5227fc8'
+$compilerVersion = "5.15.0-1.26609.104 ($sdkCommit)"
+$runtimeVersion = '12.0.0-alpha.1.26609.104'
 $bootstrapVersion = '10.0.401'
 $packVersions = [ordered]@{
     'net10.0' = '10.0.14'

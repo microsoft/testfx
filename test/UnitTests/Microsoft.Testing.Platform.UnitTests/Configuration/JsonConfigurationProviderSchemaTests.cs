@@ -170,6 +170,8 @@ public sealed class JsonConfigurationProviderSchemaTests
         // A property literally named "foo:0" lands on the same flattened key as the array form of "foo".
         JsonConfigurationSource.JsonConfigurationProvider provider = await LoadAsync("{\"commandLineOptions\": {\"foo\": \"a\", \"foo:0\": \"b\"}}");
 
+        provider.NormalizeCommandLineOptionScalars(Options(new CommandLineOption("foo", "d", ArgumentArity.ExactlyOne, isHidden: false)));
+
         _ = Assert.ThrowsExactly<FormatException>(() => provider.EnumerateCommandLineOptions());
     }
 

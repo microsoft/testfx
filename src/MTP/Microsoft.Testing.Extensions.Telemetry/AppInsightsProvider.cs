@@ -261,7 +261,7 @@ internal sealed partial class AppInsightsProvider :
                             // Properties:
 #if DEBUG
                             case string value:
-                                properties.Add(pair.Key, AssertHashed(pair.Key, value));
+                                properties.Add(pair.Key, AssertHashed(pair.Key, value, static (condition, message) => RoslynDebug.Assert(condition, message)));
                                 break;
 #endif
                             case bool value:
@@ -374,7 +374,7 @@ internal sealed partial class AppInsightsProvider :
 #endif
 
 #if DEBUG
-    private static string AssertHashed(string key, string value)
+    private static string AssertHashed(string key, string value, Action<bool, string> assert)
     {
         if (value is TelemetryProperties.True or TelemetryProperties.False)
         {
@@ -391,7 +391,7 @@ internal sealed partial class AppInsightsProvider :
             return value;
         }
 
-        RoslynDebug.Assert(false, $"Telemetry entry '{key}' contains an unhashed string value '{value}'. Strings need to be hashed using {nameof(Sha256Hasher)}.{nameof(Sha256Hasher.HashWithNormalizedCasing)}(), or white-listed.");
+        assert(false, $"Telemetry entry '{key}' contains an unhashed string value '{value}'. Strings need to be hashed using {nameof(Sha256Hasher)}.{nameof(Sha256Hasher.HashWithNormalizedCasing)}(), or white-listed.");
         return value;
     }
 
@@ -410,16 +410,19 @@ internal sealed partial class AppInsightsProvider :
 #endif
 #endif
 
-    public
+    public Task LogEventAsync(string eventName, IDictionary<string, object> paramsMap, CancellationToken cancellationToken)
+        => LogEventCoreAsync(eventName, paramsMap, RuntimeFeatureHelper.IsMultiThreaded, cancellationToken);
+
+    internal
 #if NETCOREAPP
         async
 #endif
-        Task LogEventAsync(string eventName, IDictionary<string, object> paramsMap, CancellationToken cancellationToken)
+        Task LogEventCoreAsync(string eventName, IDictionary<string, object> paramsMap, bool isMultiThreaded, CancellationToken cancellationToken)
     {
         // On single-threaded wasm runtimes there is no background ingest loop draining the channel
         // (see the constructor). Short-circuit here so events aren't queued into the unbounded channel
         // and telemetry is a true no-op instead of growing memory for the lifetime of the process.
-        if (!RuntimeFeatureHelper.IsMultiThreaded)
+        if (!isMultiThreaded)
         {
 #if NETCOREAPP
             return;

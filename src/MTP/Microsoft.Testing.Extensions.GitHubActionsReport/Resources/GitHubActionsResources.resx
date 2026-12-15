@@ -321,6 +321,14 @@
     <value>Location</value>
     <comment>Label preceding the source file and line of a failed test in the job summary.</comment>
   </data>
+  <data name="FailureDetailStandardOutputLabel" xml:space="preserve">
+    <value>Standard Output</value>
+    <comment>Label preceding captured standard output of a failed test in the job summary.</comment>
+  </data>
+  <data name="FailureDetailStandardErrorLabel" xml:space="preserve">
+    <value>Standard Error</value>
+    <comment>Label preceding captured standard error of a failed test in the job summary.</comment>
+  </data>
   <data name="FailureDetailTruncated" xml:space="preserve">
     <value>[... truncated]</value>
     <comment>Marker appended to a failure message or stack trace that was clipped to fit the job summary size limit.</comment>

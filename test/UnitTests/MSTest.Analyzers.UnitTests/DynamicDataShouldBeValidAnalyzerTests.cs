@@ -1800,7 +1800,7 @@ public sealed class DynamicDataShouldBeValidAnalyzerTests
     [TestMethod]
     public async Task WhenDataIsString_Diagnostic()
         => await VerifyCS.VerifyAnalyzerAsync(
-            """            
+            """
             using System.Collections.Generic;
             using Microsoft.VisualStudio.TestTools.UnitTesting;
             [TestClass]
@@ -1821,7 +1821,7 @@ public sealed class DynamicDataShouldBeValidAnalyzerTests
     [TestMethod]
     public async Task WhenDataIsObjectButCollectionsAreCasted_Diagnostic()
         => await VerifyCS.VerifyAnalyzerAsync(
-            """            
+            """
             using System.Collections.Generic;
             using Microsoft.VisualStudio.TestTools.UnitTesting;
             [TestClass]
@@ -1842,7 +1842,7 @@ public sealed class DynamicDataShouldBeValidAnalyzerTests
     [TestMethod]
     public async Task WhenDataIsPointer_Diagnostic()
         => await VerifyCS.VerifyAnalyzerAsync(
-            """            
+            """
             using System;
             using Microsoft.VisualStudio.TestTools.UnitTesting;
             [TestClass]
@@ -1863,7 +1863,7 @@ public sealed class DynamicDataShouldBeValidAnalyzerTests
     [TestMethod]
     public async Task WhenDataWithArgument_NoDiagnostic()
         => await VerifyCS.VerifyAnalyzerAsync(
-            """            
+            """
             using System;
             using System.Collections.Generic;
             using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -1888,7 +1888,7 @@ public sealed class DynamicDataShouldBeValidAnalyzerTests
     [TestMethod]
     public async Task WhenDataWithArgument_ParameterCountMismatch_Diagnostic()
         => await VerifyCS.VerifyAnalyzerAsync(
-            """            
+            """
             using System;
             using System.Collections.Generic;
             using Microsoft.VisualStudio.TestTools.UnitTesting;

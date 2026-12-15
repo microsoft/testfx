@@ -164,6 +164,10 @@ An MTP extension (`Microsoft.Testing.Extensions.CtrfReport`) that generates a [C
 
 A public enum in the `Microsoft.VisualStudio.TestTools.UnitTesting` namespace that specifies the delay strategy used between retries by the `[Retry]` attribute. Values: `Constant` (fixed delay between each attempt) and `Exponential` (delay doubles with each attempt: base × 2^(n−1)).
 
+### DependsOnAttribute
+
+An MSTest attribute (`Microsoft.VisualStudio.TestTools.UnitTesting.DependsOnAttribute`, applicable to classes and methods, `AllowMultiple = true`) that declares that a test must run after one or more other tests. Dependencies form a directed acyclic graph: tests that share a prerequisite can run concurrently under the in-assembly parallel scheduler. If a prerequisite does not pass, its dependents are skipped rather than failed, and the skip propagates; set `ProceedOnFailure = true` to run a dependent anyway. Equivalent declarations can be made in `testconfig.json`, which is supported only on the Microsoft.Testing.Platform path. See [RFC 022 - Test Dependencies](RFCs/022-Test-Dependencies.md).
+
 ### DynamicData
 
 An MSTest attribute (`[DynamicData]`) for data-driven tests where test data is sourced from a static property, method, or field rather than inline `[DataRow]` values. The data source name is passed as a constructor argument; `DynamicDataSourceType` controls how the source is located (`Property`, `Method`, `Field`, or `AutoDetect`). Unlike `[DataRow]`, a single `[DynamicData]` source can be shared across multiple test methods and can produce any number of test cases at runtime. See `docs/RFCs/006-DynamicData-Attribute.md` for the original design.
@@ -174,6 +178,10 @@ An experimental, opt-in way for a test framework to report how much of its selec
 
 ## E
 
+### --enable-dynamic-extensions
+
+An MTP command-line option (`--enable-dynamic-extensions`, no arguments) that turns on dynamically resolved extensions for a single run. The feature is off by default. When enabled, the platform reads JSON extension manifests (files ending in `.testingplatformextensions.json`) from the test application's own directory, loads each declared assembly into an isolated load context, and invokes its static `AddExtensions(ITestApplicationBuilder, string[])` hook. Setting `enabled: false` in a manifest disables one extension without deleting the file. See [RFC 023 - Dynamically resolved extensions](RFCs/023-Dynamic-Extension-Loading.md).
+
 ### ExecutableConditionAttribute
 
 An MSTest attribute (`[ExecutableConditionAttribute]`) in `Microsoft.VisualStudio.TestTools.UnitTesting` that conditionally controls whether a test class or test method runs based on executable availability. The presence-only overload (`[ExecutableCondition("dotnet")]`) resolves a command through `PATH` and, on Windows, `PATHEXT`; the command overload (`[ExecutableCondition("dotnet", "--info")]`) runs the executable with the supplied arguments and requires exit code 0. `TimeoutSeconds` controls how long command execution may take and defaults to 30 seconds. Each distinct executable, arguments, and `ConditionMode` combination has its own `GroupName`, so different commands or opposite modes compose with logical AND while repeated attributes for the same command and mode compose with logical OR. Presence checks and command executions use distinct group and cache keys, and command cache keys also include the timeout. The attribute is not inherited, and executable availability is evaluated immediately before test execution rather than validated statically. Introduced in [PR #9369](https://github.com/microsoft/testfx/pull/9369). Inherits from [ConditionBaseAttribute](#conditionbaseattribute).
@@ -183,6 +191,10 @@ An MSTest attribute (`[ExecutableConditionAttribute]`) in `Microsoft.VisualStudi
 A sealed MTP class (`Microsoft.Testing.Platform.Extensions.TestFramework.ExecuteRequestContext`) passed to `ITestFramework.ExecuteRequestAsync(ExecuteRequestContext)`. Exposes the `Request`, `MessageBus`, and `CancellationToken` for the execution, a `Complete()` method that signals the request has finished, and the experimental `StartTestExecutionAsync(dataProducer, inProgressMessage)` method (`[Experimental("TPEXP")]`) that starts a canonical [TestExecution](#testexecution) and publishes its in-progress message. The class predates [PR #11630](https://github.com/microsoft/testfx/pull/11630), which introduced `StartTestExecutionAsync` alongside `TestExecution`.
 
 ## F
+
+### FixtureScopeContext
+
+The experimental context passed to `[GlobalFixtureScopeStarting]` and `[GlobalFixtureScopeCompleted]` methods. It exposes the `Kind` (a `FixtureScopeKind`: `AssemblyInitialize`, `AssemblyCleanup`, `ClassInitialize`, or `ClassCleanup`), the test `AssemblyName`, the `ClassName` for class-level scopes (`null` for assembly-level scopes), a `ScopeId` shared by the starting and completed notifications of the same scope, and the fixture `Exception` that made the scope fail (reported only to the completed notification).
 
 ### FQN (Fully Qualified Name)
 
@@ -201,6 +213,10 @@ A specific code component (function, struct, or class) selected for formal verif
 Support for discovering `[<TestMethod>]` functions declared directly in F# modules, without requiring the module to carry `[<TestClass>]` (previously mandatory, which conflicted with F#'s idiomatic module-based style). The shared MSTest adapter recognizes F# compiler-generated module metadata without taking an `FSharp.Core` dependency, and runs the static test and lifecycle functions through the existing execution pipeline. Module declarations honor existing class-level attributes (categories, properties, ignore, retry, parallelization controls); nested modules are independent containers, and module-level mutable state is shared across tests and retries within that module. Supported return types are `void`, `Task`, and non-generic `ValueTask`; F# `Async<unit>` and source-generator/AOT support are not covered. C#, VB, and ordinary F# classes keep their existing attribute and instance-method requirements. Introduced in [PR #11830](https://github.com/microsoft/testfx/pull/11830).
 
 ## G
+
+### GlobalFixtureScopeStarting / GlobalFixtureScopeCompleted
+
+Experimental MSTest attributes (`[GlobalFixtureScopeStarting]` and `[GlobalFixtureScopeCompleted]` in `Microsoft.VisualStudio.TestTools.UnitTesting`, `[Experimental("MSTESTEXP")]`) that mark public static methods to observe assembly and class initialization and cleanup scopes. The starting method runs immediately before a scope that has a user fixture method, and the completed method runs immediately after the scope. Each method takes a single [`FixtureScopeContext`](#fixturescopecontext) parameter and returns `void`, `Task`, or `ValueTask`. Exceptions thrown by these methods are reported as warnings and never change a fixture or test outcome. The hooks observe only; they do not isolate process-global state.
 
 ### GitHubActionsReport
 
@@ -697,13 +713,17 @@ A core MTP class (`Microsoft.Testing.Platform.Extensions.Messages.TestNode`) tha
 
 A static ambient class (`Microsoft.VisualStudio.TestTools.UnitTesting.TestRun`, currently `[Experimental("MSTESTEXP")]`) that exposes run-wide information about the currently executing test session via `TestRun.Current` (type `ITestRunInfo`). `Current` is never `null`: before discovery is complete for an assembly it returns an empty `ITestRunInfo`; once the adapter has finished filtering, `Current.PlannedTests` contains one [PlannedTest](#plannedtest) per test that will run. Unlike `TestContext.Current` (which is `null` outside test execution), `TestRun.Current` is accessible from `[AssemblyInitialize]`, helper classes, fixtures, and extension code. Scoped per process and per AppDomain (on .NET Framework). See also [PlannedTest](#plannedtest) and RFC 014 (`docs/RFCs/014-TestRun-Current-PlannedTests.md`).
 
+### TestTempDirectory
+
+A `TestContext` property (`Microsoft.VisualStudio.TestTools.UnitTesting.TestContext.TestTempDirectory`, `string?`) that returns a scratch directory unique to the currently executing test. The directory is created lazily on first access, and each test, including each `[DataRow]` case, gets its own. Its contents are deleted when the test passes and retained when it fails, or when a passing test registers a file in it as a result attachment via `AddResultFile`. Setting the `MSTEST_TEST_TEMP_DIRECTORY_RETAIN` environment variable to `1` or `true` retains it regardless of outcome. Use it instead of a shared path, so parallel tests do not race on the same files. See [RFC 021 - Per-test temporary directory](RFCs/021-Per-Test-Temporary-Directory.md).
+
 ### TFM (Target Framework Moniker)
 
 A short string that identifies a specific .NET target framework (e.g., `net9.0`, `net48`, `netstandard2.0`). Used to distinguish test runs across multiple frameworks in multi-targeted projects.
 
 ### Timeout grace period
 
-An opt-in, experimental MSTest setting that gives a cooperatively canceled test method a bounded window to finish after its `[Timeout]` deadline. Set it with `TestTimeoutGracePeriod` in RunSettings or `mstest:timeout:gracePeriod` in [`testconfig.json`](#testconfigjson), in milliseconds. The default `0` disables it. When the deadline passes, the test's cancellation token is canceled as usual. If the test then completes within the grace period, MSTest reports the ordinary timeout failure. If it does not, MSTest reports the attempt immediately as an unresponsive timeout failure, naming the test and its attempt ID, and stops waiting for it. The still-running body is not terminated. Process restart and dump collection remain the host's responsibility, so use the [HangDump](#hangdump) extension for evidence.
+An opt-in, experimental MSTest setting that gives a cooperatively canceled test method a bounded window to finish after its `[Timeout]` deadline. Set it with `TestTimeoutGracePeriod` in RunSettings or `mstest:timeout:gracePeriod` in [`testconfig.json`](#testconfigjson), in milliseconds. The default `0` disables it. When the deadline passes, the test's cancellation token is canceled as usual. If the test then completes within the grace period, MSTest reports the ordinary timeout failure. If it does not, MSTest reports the attempt immediately as an unresponsive timeout failure, naming the test and its attempt ID, and stops waiting for it. The still-running body is not terminated. Process restart and dump collection remain the host's responsibility, so use the [HangDump](#hangdump) extension for evidence. Set `RecycleOnUnresponsiveTest` in RunSettings or `mstest:timeout:recycleOnUnresponsiveTest` in `testconfig.json` (default `false`) to stop starting new tests in that process after an unresponsive attempt; tests that have not started are reported as not run and name the unresponsive test.
 
 ### TrxReport
 

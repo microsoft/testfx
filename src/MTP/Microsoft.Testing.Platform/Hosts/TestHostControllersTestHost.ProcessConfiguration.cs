@@ -14,6 +14,7 @@ using Microsoft.Testing.Platform.OutputDevice;
 using Microsoft.Testing.Platform.Resources;
 using Microsoft.Testing.Platform.ServerMode;
 using Microsoft.Testing.Platform.Services;
+using Microsoft.Testing.Platform.Telemetry;
 using Microsoft.Testing.Platform.TestHostControllers;
 
 namespace Microsoft.Testing.Platform.Hosts;
@@ -194,6 +195,17 @@ internal sealed partial class TestHostControllersTestHost
         }
 
         TestHostCooperativeShutdownTimeout = GetTestHostCooperativeShutdownTimeout(environmentVariables);
+
+        if (ServiceProvider.GetPlatformOTelService() is IPlatformOpenTelemetryServiceWithActivityLinks traceService
+            && traceService.CaptureCurrentActivityContext() is { } traceContext)
+        {
+            string traceParent = $"00-{traceContext.TraceId}-{traceContext.SpanId}-{(traceContext.IsRecorded ? "01" : "00")}";
+            processStartInfo.EnvironmentVariables[EnvironmentVariableConstants.TESTINGPLATFORM_TRACEPARENT] = traceParent;
+            processStartInfo.EnvironmentVariables[EnvironmentVariableConstants.TESTINGPLATFORM_TRACESTATE] = traceContext.TraceState;
+            // Existing hosts prefer the standard variables over the platform-specific fallback.
+            processStartInfo.EnvironmentVariables[EnvironmentVariableConstants.TRACEPARENT] = traceParent;
+            processStartInfo.EnvironmentVariables[EnvironmentVariableConstants.TRACESTATE] = traceContext.TraceState;
+        }
 
         if (OrchestratorChain is not null)
         {

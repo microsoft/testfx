@@ -15,6 +15,7 @@ using Microsoft.Testing.Platform.Services;
 using Microsoft.Testing.Platform.Telemetry;
 
 using OpenTelemetry;
+using OpenTelemetry.Exporter;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
@@ -62,6 +63,7 @@ public sealed class OpenTelemetryProviderExtensionsTests
         "OTEL_METRICS_EXPORTER",
         "OTEL_EXPORTER_OTLP_ENDPOINT",
         "OTEL_SERVICE_NAME",
+        OpenTelemetryEnvironmentVariables.ProcessMetrics,
         "GITHUB_ACTIONS", "GITHUB_WORKFLOW", "GITHUB_RUN_ID", "GITHUB_JOB", "GITHUB_REF_NAME", "GITHUB_SHA", "GITHUB_REPOSITORY",
         "TF_BUILD", "BUILD_DEFINITIONNAME", "BUILD_BUILDID", "SYSTEM_JOBID", "BUILD_SOURCEBRANCHNAME", "BUILD_SOURCEVERSION", "BUILD_REPOSITORY_URI",
         "GITLAB_CI", "CI_PIPELINE_NAME", "CI_PIPELINE_ID", "CI_JOB_ID", "CI_COMMIT_REF_NAME", "CI_COMMIT_SHA", "CI_REPOSITORY_URL",
@@ -458,6 +460,33 @@ public sealed class OpenTelemetryProviderExtensionsTests
 
                 Assert.IsNotNull(provider);
                 Assert.IsTrue(foundOtlpRegistration);
+            });
+
+    [TestMethod]
+    [DataRow("otlp", true)]
+    [DataRow("none", false)]
+    [DoNotParallelize]
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
+    public async Task AddOpenTelemetryProviderFromEnvironment_RegistersMetricsExporterBeforeDelegate(string exporter, bool expected)
+        => await WithEnvironmentAsync(
+            new()
+            {
+                ["OTEL_TRACES_EXPORTER"] = "none",
+                ["OTEL_METRICS_EXPORTER"] = exporter,
+            },
+            async () =>
+            {
+                bool? registered = null;
+                ITestApplicationBuilder builder = await TestApplication.CreateBuilderAsync([]);
+                builder.AddOpenTelemetryProviderFromEnvironment(
+                    configureMetrics: metrics => metrics.ConfigureServices(services =>
+                        registered = services.Any(service => service.ServiceType.GenericTypeArguments.Contains(typeof(OtlpExporterOptions)))));
+
+                var telemetryManager = (TelemetryManager)((TestApplicationBuilder)builder).Telemetry;
+                using IOpenTelemetryProvider? provider = telemetryManager.BuildOTelProvider(new ServiceProvider());
+
+                Assert.IsNotNull(provider);
+                Assert.AreEqual(expected, registered);
             });
 
     [TestMethod]

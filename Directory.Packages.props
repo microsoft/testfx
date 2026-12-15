@@ -50,7 +50,7 @@
          PackageVersion declared near the bottom of this file (the one Dependabot updates). The
          _ValidateBundledSdkFeatureVersions target (in Directory.Build.targets) fails the build if
          the two drift apart. -->
-    <MicrosoftPlaywrightVersion>1.65.2</MicrosoftPlaywrightVersion>
+    <MicrosoftPlaywrightVersion>1.66.0</MicrosoftPlaywrightVersion>
     <MicrosoftTestingExtensionsFakesVersion>18.1.1</MicrosoftTestingExtensionsFakesVersion>
     <!-- OpenTelemetry and OpenTelemetry.Exporter.OpenTelemetryProtocol ship in lockstep: the exporter
          requires the matching OpenTelemetry version, so bumping only one fails restore with NU1605. -->
@@ -161,7 +161,7 @@
     <PackageVersion Include="StrongNamer" Version="0.2.5" />    
     <PackageVersion Include="System.CommandLine" Version="3.0.1" />
     <PackageVersion Include="System.Management" Version="$(DotNetRuntimePackagesVersion)" />
-    <PackageVersion Include="xunit.v3.mtp-v2" Version="4.0.3" />
+    <PackageVersion Include="xunit.v3.mtp-v2" Version="4.0.4" />
   </ItemGroup>
   <!--
     Declare below packages that are bundled through MSTest.Sdk (baked into the shipped SDK
@@ -203,6 +203,6 @@
     -->
   <ItemGroup Label="Declared by MSTest.Sdk but not used directly">
     <PackageVersion Include="Aspire.Hosting.Testing" Version="13.6.5" />
-    <PackageVersion Include="Microsoft.Playwright.MSTest.v4" Version="1.65.2" />
+    <PackageVersion Include="Microsoft.Playwright.MSTest.v4" Version="1.66.0" />
   </ItemGroup>
 </Project>

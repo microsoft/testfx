@@ -250,7 +250,7 @@ ancak '{5}' türünde {4} bağımsız değişken alındı.</target>
       </trans-unit>
       <trans-unit id="Execution_FixtureScopeHookFailed">
         <source>Fixture scope hook '{0}' threw an exception: {1}</source>
-        <target state="new">Fixture scope hook '{0}' threw an exception: {1}</target>
+        <target state="translated">Düzen kapsamı '{0}' kancası bir özel durum oluşturdu: {1}</target>
         <note>{0} is the method name. {1} is the exception details.</note>
       </trans-unit>
       <trans-unit id="Execution_QuiescentPointFailed">

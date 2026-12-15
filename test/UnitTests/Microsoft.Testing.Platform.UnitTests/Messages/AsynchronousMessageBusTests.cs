@@ -181,6 +181,22 @@ public sealed class AsynchronousMessageBusTests
         Assert.AreSame(firstContext, consumer.ExecutionActivityContexts[1]);
     }
 
+    [TestMethod]
+    public async Task PublishAsync_WhenProcessorIsCompleted_ShouldNotCountRejectedPayload()
+    {
+        TestNodeConsumer consumer = new();
+        using var processor = new AsyncConsumerDataProcessor(
+            consumer,
+            new SystemTask(),
+            CancellationToken.None);
+        await processor.CompleteAddingAsync().TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => processor.PublishAsync(new DummyProducer("producer", typeof(Data)), new Data()));
+
+        Assert.AreEqual(0L, processor.ReceivedCount);
+    }
+
     // Publishing only enqueues the first message; wait until the consumers have completed one
     // ping-pong cycle before draining so the background tasks cannot lose the race to the drain.
     [TestMethod]
@@ -211,6 +227,8 @@ public sealed class AsynchronousMessageBusTests
         {
             consumerA.StopConsume();
             consumerB.StopConsume();
+            await asynchronousMessageBus.DrainDataAsync().TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
+            await asynchronousMessageBus.DisableAsync().TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
         }
     }
 
@@ -1224,7 +1242,7 @@ public sealed class AsynchronousMessageBusTests
     {
         private readonly IMessageBus _messageBus;
         private readonly TaskCompletionSource<bool> _loopEstablished = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private bool _stopConsume;
+        private volatile bool _stopConsume;
 
         public LoopConsumerA(IMessageBus messageBus) => _messageBus = messageBus;
 
@@ -1278,7 +1296,7 @@ public sealed class AsynchronousMessageBusTests
     private sealed class ConsumerB : IDataConsumer, IDataProducer
     {
         private readonly IMessageBus _messageBus;
-        private bool _stopConsume;
+        private volatile bool _stopConsume;
 
         public ConsumerB(IMessageBus messageBus) => _messageBus = messageBus;
 
@@ -1674,11 +1692,9 @@ public sealed class AsynchronousMessageBusTests
             () => processor.PublishAsync(new DummyProducer("producer"), new GatedData()));
 
         Assert.AreEqual(token, exception.CancellationToken);
-#if NETCOREAPP
-        Assert.AreEqual(1L, processor.ReceivedCount, "Modern channels increment before honoring cancellation.");
-#else
-        Assert.AreEqual(0L, processor.ReceivedCount, "The netstandard channel honors cancellation before incrementing.");
-#endif
+        Assert.AreEqual(0L, processor.ReceivedCount, "Canceled publications must not count as enqueued payloads.");
+        await processor.DrainDataAsync().TimeoutAfterAsync(TimeoutHelper.DefaultHangTimeSpanTimeout);
+        Assert.IsTrue(processor.IsConsumerRunning);
         await processor.CompleteAddingAsync();
         await processor.DrainDataAsync();
         Assert.IsFalse(processor.IsConsumerRunning);

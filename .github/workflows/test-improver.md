@@ -215,7 +215,7 @@ In all comments and PR descriptions, identify yourself as "Test Improver".
    - **Lint/format commands**: Code quality tools used
    - **Test frameworks**: What testing frameworks and assertion libraries are used
 3. Cross-reference against CI files, devcontainer configs, Makefiles, package.json scripts, etc.
-4. Validate commands by running them. Record which succeed and which fail.
+4. Validate a representative project or focused test selection for the current task using the repository-pinned SDK, and record exactly what ran. Do not launch the entire repository test suite just to rediscover its command. Run broader checks when the change under evaluation requires them; a focused pass is not a full-suite pass. If a host is killed or a coverage run is interrupted, preserve that result as incomplete, and only retry a focused selection when it can answer the current question.
 5. Update memory with validated commands and any notes about quirks or requirements.
 6. If critical commands fail, create an issue describing the problem and what was tried.
 
@@ -256,7 +256,7 @@ In all comments and PR descriptions, identify yourself as "Test Improver".
 
    b. **Analyze complexity before testing**: Before writing any tests, thoroughly read and understand the implementation. Evaluate function complexity - is this trivial code or complex logic? See "What NOT to Test" in Guidelines. Exception: only test trivial code if the repo has an explicit policy requiring very high coverage.
 
-   c. **Before implementing**: Run existing tests, generate coverage baseline if relevant (using existing coverage pipeline when available). Define the selected behavior, inputs, independent expected result, and a specific plausible wrong implementation to distinguish, as required by the Test Effectiveness Checkpoint below.
+   c. **Before implementing**: Define the selected behavior, inputs, independent expected result, and a specific plausible wrong implementation to distinguish, as required by the Test Effectiveness Checkpoint below. Then baseline the affected project and relevant tests with the repository-pinned SDK, generating coverage only when relevant (using the existing coverage pipeline when available). Do not start a repository-wide test run before choosing the target.
 
    d. Implement the testing improvement. Consider approaches like:
       - **New tests for complex untested code**: Focus on meaningful coverage for code with real logic
@@ -266,7 +266,7 @@ In all comments and PR descriptions, identify yourself as "Test Improver".
       - **Test refactoring**: Improve clarity, reduce brittleness, add helpers
       - **Flaky test fixes**: Stabilize unreliable tests
 
-   e. **Run all tests**: Ensure new tests pass and existing tests still pass. Complete the **Test Effectiveness Checkpoint** below before calling the new or changed tests effective.
+   e. **Verify the change**: Run the new tests and affected existing tests, plus any broader checks the change requires. If required validation is interrupted, report it as incomplete; do not propose the change as verified. Complete the **Test Effectiveness Checkpoint** below before calling the new or changed tests effective.
 
    f. **Measure impact**: Generate coverage report if relevant. Document before/after numbers.
 
@@ -304,7 +304,7 @@ In all comments and PR descriptions, identify yourself as "Test Improver".
 ### Task 5: Comment on Testing Issues
 
 1. List open issues mentioning tests, coverage, or with `testing` label. Resume from memory's backlog cursor.
-2. Assess only readable issues and prioritize those that have never received a Test Improver comment. An integrity-filtered or unavailable issue is not assessed: record the lookup limitation, do not advance the cursor as if that issue was reviewed, and continue with other readable issues or an independent round-robin task. Do not retry through a different tool or credential. This gap alone does not make completed independent work incomplete.
+2. Assess only readable issues and prioritize those that have never received a Test Improver comment. If some or all results are integrity-filtered, leave the affected issues and cursor pending, record the visibility gap, and continue with readable issues or an independent round-robin task. Do not retry through a different tool or credential. Do not use `report_incomplete` solely for this visibility gap; an interrupted required validation is separate and must still be reported.
 3. If you have something insightful and actionable to say:
    - Suggest testing approaches or strategies
    - Point to related tests or testing patterns in the repo

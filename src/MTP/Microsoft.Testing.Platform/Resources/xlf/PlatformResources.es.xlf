@@ -1259,7 +1259,7 @@ Los valores válidos son "allow-skipped" (valor predeterminado) que cuenta las p
       </trans-unit>
       <trans-unit id="ShardOutputDrainTimedOut">
         <source>Timed out while draining shard output.</source>
-        <target state="new">Timed out while draining shard output.</target>
+        <target state="translated">Se agotó el tiempo de espera mientras se vaciaba la salida del fragmento.</target>
         <note />
       </trans-unit>
       <trans-unit id="ShutdownProgressStillWaitingPrefix">

@@ -82,7 +82,7 @@ namespace Jsonite
                 {typeof (decimal), static (w, value) => { w.writer.Write(((decimal) value).ToString(CultureInfo.InvariantCulture)); }},
                 {typeof (Type), static (w, value) => { w.WriteString(value.ToString()); }},
                 {typeof (Guid), static (w, value) => { w.WriteString(((Guid)value).ToString("D")); }},
-                {typeof (StringBuilder), static (w, value) => w.WriteString(((StringBuilder) value).ToString())}, // TODO: Could be optimized but it is a very uncommon case, so...
+                {typeof (StringBuilder), static (w, value) => w.WriteString(((StringBuilder) value).ToString())},
                 {typeof (DateTime), static (w, value) => { w.WriteString(((DateTime)value).ToString("o")); }},
                 {typeof (DateTimeOffset), static (w, value) => { w.WriteString(((DateTimeOffset)value).ToString("o")); }},
             };

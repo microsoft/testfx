@@ -169,6 +169,25 @@ public sealed class TestNodePropertiesTests
             new TestMethodIdentifierProperty("assembly", "namespace", "type", "method", 0, ["string"], "bool").ToString());
 
     [TestMethod]
+    public void TestMethodIdentifierProperty_WithMultipleParameters_ToStringPreservesOrderAndSeparator()
+        => Assert.AreEqual(
+            "TestMethodIdentifierProperty { AssemblyFullName = assembly, Namespace = namespace, TypeName = type, MethodName = method, MethodArity = 1, ParameterTypeFullNames = [string, int], ReturnTypeFullName = bool }",
+            new TestMethodIdentifierProperty("assembly", "namespace", "type", "method", 1, ["string", "int"], "bool").ToString());
+
+    [TestMethod]
+    public void TestMethodIdentifierProperty_Equality_UsesEveryMetadataComponent()
+        => AssertReferenceValueEquality(
+            new TestMethodIdentifierProperty("assembly", "namespace", "type", "method", 1, ["string", "int"], "bool"),
+            new TestMethodIdentifierProperty("assembly", "namespace", "type", "method", 1, ["string", "int"], "bool"),
+            new TestMethodIdentifierProperty("other", "namespace", "type", "method", 1, ["string", "int"], "bool"),
+            new TestMethodIdentifierProperty("assembly", "other", "type", "method", 1, ["string", "int"], "bool"),
+            new TestMethodIdentifierProperty("assembly", "namespace", "other", "method", 1, ["string", "int"], "bool"),
+            new TestMethodIdentifierProperty("assembly", "namespace", "type", "other", 1, ["string", "int"], "bool"),
+            new TestMethodIdentifierProperty("assembly", "namespace", "type", "method", 0, ["string", "int"], "bool"),
+            new TestMethodIdentifierProperty("assembly", "namespace", "type", "method", 1, ["int", "string"], "bool"),
+            new TestMethodIdentifierProperty("assembly", "namespace", "type", "method", 1, ["string", "int"], "void"));
+
+    [TestMethod]
     public void TestMetadataProperty_ToStringIsCorrect()
         => Assert.AreEqual(
             "TestMetadataProperty { Key = some name, Value = some value }",

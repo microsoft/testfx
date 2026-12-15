@@ -338,7 +338,9 @@ namespace MSTestSdkTest
                 $"{AssetName}.{(isNetFramework ? "exe" : "dll")}");
             // The SDK reports the installed .NET Framework runtime separately from the net462 target.
             string runtimePattern = isNetFramework ? @", runtime: net4\d+" : string.Empty;
-            compilationResult.AssertOutputMatchesRegex($@"{Regex.Escape(modulePath)} \({Regex.Escape(targetFramework)}\|x64{runtimePattern}\) passed");
+            string tfmPattern = $@"{Regex.Escape(targetFramework)}\|x64{runtimePattern}";
+            // On Azure DevOps agents the SDK identifies the module by assembly name rather than by path.
+            compilationResult.AssertOutputMatchesRegex($@"{Regex.Escape(modulePath)} \({tfmPattern}\) passed|(?m)^\[{Regex.Escape(AssetName)} {tfmPattern}\] passed");
         }
     }
 
