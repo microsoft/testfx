@@ -321,6 +321,9 @@ unlocked cleanup, or constant provenance each failed its corresponding test.
 The Bash preflight test also failed when the early-exit pipeline was restored,
 the required `libz.so.1` check was omitted, or either failure guard was removed.
 These checks do not replace the hosted package and consumer evidence below.
+At PR head `1cbddc936d65e39cbc222efa9a5c353701d77946`, running
+`python -m unittest test_buildxl_pipeline` from `.github/scripts` passed all 64
+tests.
 
 The pilot BuildXL build/pack and Linux no-build consumer test succeeded. Pilot
 test log 214 reports 30,485 passed, 622 skipped, and 0 failed (31,107 total);
