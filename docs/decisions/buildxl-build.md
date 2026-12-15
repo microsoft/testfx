@@ -226,10 +226,15 @@ This is one matched pair and not enough to establish a stable speedup.
 On hosted pair 2, the same producer boundary measured 1,141.0 s Debug and
 1,083.6 s Release for BuildXL, against 983.2 s and 964.0 s for Arcade (+16.1%
 and +12.4%). The Windows Debug and Release jobs succeeded in both runs. Two
-additional matched pairs (BuildXL/Arcade run IDs 1730919/1730920 and
-1730921/1730923) are queued on source `743f53ce628ef70ff0f83cbe256e9c5af63c09ed`
-to separate agent noise from a repeatable gap. The present evidence does not
-justify enabling the Windows pilot by default.
+additional matched pairs on source `743f53ce628ef70ff0f83cbe256e9c5af63c09ed`
+completed their producer tasks successfully. Pair 3 (BuildXL/Arcade runs
+1730919/1730920) measured 1,146/1,006 s Debug and 1,125/998 s Release
+(+13.9%/+12.7%). Pair 4 (1730921/1730923) measured 1,123/1,014 s Debug and
+1,148/1,031 s Release (+10.7%/+11.3%). These two additional pairs both favor
+Arcade; their overall pipeline runs were still processing downstream test and
+coverage jobs when recorded. Across four pairs, only the first showed BuildXL
+slightly faster. The present evidence does not justify enabling the Windows
+pilot by default.
 
 The Linux path is opt-in via `EnableLinuxBuildXLPilot`, only for manual
 `dev/*` runs, and replaces the existing Linux Arcade build step rather than
@@ -273,6 +278,19 @@ same-source test of the fixed product. Do not infer a candidate-only defect or
 a clean hosted replacement from the local result; the next Linux pair must
 include the merged fix in both producers.
 
+The downloaded BuildXL artifact for 1730918 contains zero `.nupkg` files;
+the Arcade artifact for 1730920 contains 33 packages and 2,287 stable entries.
+The existing package-gathering `CopyFiles` step runs only on `succeeded()`, so
+the test failure prevented package staging after the successful producer.
+Hosted package parity was therefore not measured by this pair. For the next
+Linux pair, preserve the normal test gate and capture the `Shipping` packages
+or a manifest immediately after the producer succeeds, before consumer tests.
+The chosen evidence path is to publish the actual `Shipping` `.nupkg` files
+with a SHA-256 manifest at that point: a manifest alone is insufficient to
+compare package entries and payloads, while the existing post-test gather
+cannot preserve packages when a consumer test fails. This does not change the
+consumer test gate or its failure semantics.
+
 The BuildXL producer step (1,377.7 s) was 2.84x the matched Arcade producer
 step (485.0 s); these are producer-step times, not total job durations. The
 hosted machine had four CPUs and BuildXL ran `/maxProc:4`. Across the 162
@@ -302,10 +320,11 @@ owns the Linux template, package/consumer parity, and eventual cutover decision.
 | Contract / test case | Counterfactual | Without behavior | Correct implementation | Evidence / gap |
 |---|---|---|---|---|
 | Linux pilot remains manual `dev/*`-only, pins the driver/tool package consistently, and fails closed before invoking tests | Set `EnableLinuxBuildXLPilot` default to true in an isolated copy; YAML SHA-256 `5961FCFB9A3A35E0726D68858738D021501C0B2F0D419337B84DE3F999979C80` | Executed: same test failed at `self.assertIs(False, pilot["default"])`; one test failed, not setup | Executed: `python -m unittest -k test_linux_pilot test_buildxl_pipeline` passed; `python -m unittest test_buildxl_pipeline` passed all 61 tests | The copied subset included the pipeline test's `buildxl.yml` setup dependency. Hosted YAML/template expansion is established only for the executed runs, not by unit tests. |
-| Linux BuildXL packages are consumed by existing no-build tests | The initial run stopped at the Windows-only `verify-nupkgs` step before tests | Executed: hosted 1730918 had 30,259 passed / 622 skipped / 1 failed on the known `DrainDataAsync_Loop_ShouldFail [net11.0]` defect; matched Arcade run 1730920 passed 30,260 / 622 / 0 | Executed: same-source local strict-eBPF no-build run passed 30,251/30,251 executed tests across 14 modules; 631 skipped | TestFx fix #12965 is merged but absent from pilot source 743f53ce. Next matched Linux trial must run both producers with the fix. Local run used source 3b54af76 and matched staged package hashes. |
-| Linux BuildXL package payload matches Arcade | Same-source, same-URL Arcade producer | Executed: package identities, normalized entry sets and all 2,287 stable entry payload hashes matched | Executed: same results from BuildXL outputs | WSL Debian 13 is unsupported locally; hosted Linux has completed the producer but this run's verifier prevented downstream consumption. |
+| Linux BuildXL packages are consumed by existing no-build tests | The initial run stopped at the Windows-only `verify-nupkgs` step before tests | Executed: hosted 1730918 had 30,259 passed / 622 skipped / 1 failed on the known `DrainDataAsync_Loop_ShouldFail [net11.0]` defect; matched Arcade run 1730920 passed 30,260 / 622 / 0 | Executed: same-source local strict-eBPF no-build run passed 30,251/30,251 executed tests across 14 modules; 631 skipped | TestFx fix #12965 is merged but absent from pilot source 743f53ce. Next matched Linux trial must run both producers with the fix. Local run used source 3b54af76 and matched local package hashes. |
+| Hosted Linux BuildXL package artifact is available for parity analysis | Existing package gathering after the consumer test | Missing: downloaded 1730918 artifact has zero `.nupkg` files because the test failure skipped the `succeeded()`-conditioned gather step | Executed: 1730920 Arcade artifact contains 33 packages and 2,287 stable entries | Hosted package parity was not measured. Next pilot should capture packages or a manifest after successful production and before consumer tests, without weakening the test gate. |
+| Linux BuildXL package payload matches Arcade | Same-source, same-URL Arcade producer | Executed locally: package identities, normalized entry sets and all 2,287 stable entry payload hashes matched | Executed locally: same results from BuildXL outputs | WSL Debian 13 is unsupported locally; hosted Linux did not preserve the BuildXL packages for comparison. |
 | Hosted Linux replacement improves or matches Arcade | Same-source Arcade build step | Executed: Arcade producer step 485.0 s | Executed: BuildXL producer step 1,377.7 s | BuildXL is 2.84x slower in this sample; this is producer-step timing, not whole-job timing. Shared compilation is disabled pending an engine fix. |
-| Windows producer parity | Matched Arcade build step | Executed: one pair near parity; pair 2 Arcade 983.2 s Debug / 964.0 s Release | Executed: pair 1 -1.3%/-0.6%; pair 2 +16.1%/+12.4% | Two more matched pairs are queued; current samples do not establish parity or a stable speedup. |
+| Windows producer parity | Matched Arcade build step | Executed: pair 3 1,006 s Debug / 998 s Release; pair 4 1,014 s / 1,031 s | Executed: pair 1 -1.3%/-0.6%; pair 2 +16.1%/+12.4%; pair 3 +13.9%/+12.7%; pair 4 +10.7%/+11.3% | Both recent pairs favor Arcade. Only producer tasks are complete; the overall pipeline runs still had downstream work in progress when recorded. |
 
 ## 2026-12-12: PR build and pack replacement results
 
