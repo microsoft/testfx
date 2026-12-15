@@ -63,7 +63,10 @@ internal static class RuntimeFeatureHelper
     /// </remarks>
     public static bool IsMultiThreaded { get; } =
 #if NETCOREAPP
-        (OperatingSystem.IsBrowser(), OperatingSystem.IsWasi()) switch
+        SupportsMultithreading(OperatingSystem.IsBrowser(), OperatingSystem.IsWasi());
+
+    private static bool SupportsMultithreading(bool isBrowser, bool isWasi)
+        => (isBrowser, isWasi) switch
         {
             (false, false) => true,
             _ => false,

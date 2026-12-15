@@ -57,11 +57,11 @@ internal static class TestingPlatformResourceDetector
     private static IEnumerable<KeyValuePair<string, object>> GetHostOsAndProcessAttributes()
     {
         yield return new("host.name", Environment.MachineName);
-        yield return new("host.arch", GetHostArchitecture());
+        yield return new("host.arch", GetHostArchitecture(RuntimeInformation.OSArchitecture));
 
         // os.type has no defined catch-all value upstream, so an unrecognised platform omits the attribute rather
         // than inventing one.
-        if (GetOsType() is { } osType)
+        if (GetOsType(RuntimeInformation.IsOSPlatform) is { } osType)
         {
             yield return new("os.type", osType);
         }
@@ -90,11 +90,11 @@ internal static class TestingPlatformResourceDetector
     }
 #endif
 
-    private static string? GetOsType()
+    internal static string? GetOsType(Func<OSPlatform, bool> isOSPlatform)
         => (
-            RuntimeInformation.IsOSPlatform(OSPlatform.Windows),
-            RuntimeInformation.IsOSPlatform(OSPlatform.OSX),
-            RuntimeInformation.IsOSPlatform(OSPlatform.Linux)) switch
+            isOSPlatform(OSPlatform.Windows),
+            isOSPlatform(OSPlatform.OSX),
+            isOSPlatform(OSPlatform.Linux)) switch
         {
             (true, _, _) => "windows",
             (_, true, _) => "darwin",
@@ -106,14 +106,14 @@ internal static class TestingPlatformResourceDetector
     /// Maps <see cref="Architecture"/> onto the values allowed by the OpenTelemetry <c>host.arch</c> enum, which
     /// does not use the .NET spellings (for example it says <c>amd64</c>, not <c>x64</c>).
     /// </summary>
-    private static string GetHostArchitecture()
-        => RuntimeInformation.OSArchitecture switch
+    internal static string GetHostArchitecture(Architecture architecture)
+        => architecture switch
         {
             Architecture.X64 => "amd64",
             Architecture.X86 => "x86",
             Architecture.Arm => "arm32",
             Architecture.Arm64 => "arm64",
-            _ => RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant(),
+            _ => architecture.ToString().ToLowerInvariant(),
         };
 
     /// <summary>

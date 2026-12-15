@@ -84,14 +84,20 @@ internal sealed class ActivityWrapper(Activity activity, bool isAmbient = true) 
     public IDisposable Enter()
         => new ActivityScope(activity);
 
-    public void Stop(DateTimeOffset endTime)
+    internal static DateTime NormalizeEndTimeUtc(DateTime startUtc, DateTimeOffset endTime)
     {
         DateTime endUtc = endTime.UtcDateTime;
-        if (endUtc <= activity.StartTimeUtc)
+        if (endUtc <= startUtc)
         {
-            endUtc = activity.StartTimeUtc.AddTicks(1);
+            endUtc = startUtc.AddTicks(1);
         }
 
+        return endUtc;
+    }
+
+    public void Stop(DateTimeOffset endTime)
+    {
+        DateTime endUtc = NormalizeEndTimeUtc(activity.StartTimeUtc, endTime);
         Activity? current = Activity.Current;
         activity.SetEndTime(endUtc);
         activity.Stop();

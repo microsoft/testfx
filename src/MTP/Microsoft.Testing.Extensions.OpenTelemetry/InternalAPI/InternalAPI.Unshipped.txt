@@ -1,4 +1,7 @@
 #nullable enable
+static Microsoft.Testing.Extensions.OpenTelemetry.ActivityWrapper.NormalizeEndTimeUtc(System.DateTime startUtc, System.DateTimeOffset endTime) -> System.DateTime
+static Microsoft.Testing.Extensions.OpenTelemetry.TestingPlatformResourceDetector.GetHostArchitecture(System.Runtime.InteropServices.Architecture architecture) -> string!
+static Microsoft.Testing.Extensions.OpenTelemetry.TestingPlatformResourceDetector.GetOsType(System.Func<System.Runtime.InteropServices.OSPlatform, bool>! isOSPlatform) -> string?
 Microsoft.Testing.Extensions.OpenTelemetry.OpenTelemetryPlatformService.StartTestExecutionActivity(string! name, System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, object?>>? tags, string? parentId, System.DateTimeOffset startTime, Microsoft.Testing.Platform.Telemetry.PlatformActivityContext! linkContext) -> Microsoft.Testing.Platform.Telemetry.IPlatformTestExecutionActivity?
 Microsoft.Testing.Extensions.OpenTelemetry.ActivityWrapper.W3CContext.get -> System.Diagnostics.ActivityContext?
 const Microsoft.Testing.Extensions.OpenTelemetry.OpenTelemetryEnvironmentVariables.ProcessMetrics = "TESTINGPLATFORM_OTEL_PROCESS_METRICS" -> string!
