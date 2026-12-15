@@ -1,0 +1,87 @@
+# Opt-in BuildXL replacement for the Linux job's Arcade build and pack (EnableLinuxBuildXLPilot, manual dev/* runs).
+# The build runs as the agent user. Before any repository script runs, the pinned BuildXL package is downloaded,
+# verified against the hash below, and extracted into a root-owned directory outside the checkout; only its eBPF
+# sandbox runner receives capabilities. eng/buildxl.ps1 then uses that directory and re-checks the same pin.
+# A host that cannot provide the sandbox fails the preflight; the pilot never falls back to a weaker sandbox or Arcade.
+parameters:
+- name: BuildXLVersion
+  type: string
+  default: 0.1.0-20261211.9
+- name: BuildXLLinuxPackageSha256
+  type: string
+  default: c71c52e5926d9eb459914c13b84b3231286c9b24c163c81151a82dda293a5048
+
+steps:
+- bash: |
+    set -euo pipefail
+    fail() { echo "##vso[task.logissue type=error]BuildXL Linux pilot preflight: $1"; exit 1; }
+    kernel=$(uname -r)
+    echo "Kernel: $kernel"
+    major=${kernel%%.*}; rest=${kernel#*.}; minor=${rest%%[!0-9]*}
+    if (( major < 6 || (major == 6 && minor < 6) )); then fail "the eBPF sandbox needs kernel 6.6 or later, found $kernel."; fi
+    for library in libelf.so.1 libz.so.1 libnuma.so.1; do
+      ldconfig -p | grep -q "$library" || fail "missing $library (libelf1, zlib1g and libnuma1 are required)."
+    done
+    command -v setcap >/dev/null || fail 'setcap is not available.'
+    command -v python3 >/dev/null || fail 'python3 is required to extract the BuildXL package.'
+    sudo -n true 2>/dev/null || fail 'non-interactive sudo is required to provision the sandbox runner.'
+    if ! mountpoint -q /sys/fs/bpf; then
+      sudo -n mount -t bpf bpf /sys/fs/bpf || fail 'cannot mount bpffs at /sys/fs/bpf.'
+    fi
+    echo "bpffs: $(mount | grep ' /sys/fs/bpf ')"
+  displayName: Check BuildXL Linux sandbox prerequisites
+
+- bash: |
+    set -euo pipefail
+    version='${{ parameters.BuildXLVersion }}'
+    tools="$(Agent.ToolsDirectory)/testfx-buildxl/$version"
+    package="$tools/microsoft.buildxl.linux-x64.$version.nupkg"
+    download=$(mktemp)
+    trap 'rm -f "$download"' EXIT
+    base=$(curl -fsSL https://pkgs.dev.azure.com/artifacts-public/PublicTools/_packaging/BuildXL.External/nuget/v3/index.json |
+      python3 -c 'import json,sys; r=[x["@id"] for x in json.load(sys.stdin)["resources"] if x["@type"]=="PackageBaseAddress/3.0.0"]; assert len(r)==1; print(r[0])')
+    curl -fsSL -o "$download" "${base}microsoft.buildxl.linux-x64/$version/microsoft.buildxl.linux-x64.$version.nupkg"
+    echo "${{ parameters.BuildXLLinuxPackageSha256 }}  $download" | sha256sum -c -
+    sudo -n rm -rf "$tools"
+    sudo -n install -d -o root -g root -m 755 "$tools"
+    sudo -n install -o root -g root -m 644 "$download" "$package"
+    # Extract as root from the verified copy. NuGet packages carry no Unix modes, so only BuildXL's own entry points
+    # and sandbox helpers become executable.
+    sudo -n python3 - "$package" "$tools/deployment" <<'PY'
+    import os, sys, zipfile
+    package, target = sys.argv[1], sys.argv[2]
+    executables = {'bxl', 'bxl-env', 'bxl-ebpf-runner', 'ptracerunner', 'SandboxedProcessExecutor', 'AdoBuildRunner'}
+    with zipfile.ZipFile(package) as archive:
+        archive.extractall(target)
+    for root, _, files in os.walk(target):
+        for name in files:
+            os.chmod(os.path.join(root, name), 0o755 if name in executables else 0o644)
+        os.chmod(root, 0o755)
+    PY
+    sudo -n setcap cap_sys_admin,cap_bpf,cap_sys_ptrace+ep "$tools/deployment/bxl-ebpf-runner"
+    getcap "$tools/deployment/bxl-ebpf-runner"
+  displayName: Provision verified BuildXL eBPF runner
+
+- script: eng/common/build.sh --ci --restore --configuration $(_BuildConfig) /t:InstallDotNetCore
+  displayName: Prepare BuildXL pilot SDK and runtimes
+
+- pwsh: |
+    & ./eng/buildxl.ps1 -Project NonWindowsTests.slnf -Configuration '$(_BuildConfig)' -Pack -ConventionalLayout -FastAcceptanceTest -CI -OutputId linux-pr-pilot -ToolsDirectory '$(Agent.ToolsDirectory)/testfx-buildxl'
+    exit $LASTEXITCODE
+  name: Build
+  displayName: Build and pack with BuildXL
+
+- pwsh: ./eng/verify-nupkgs.ps1 -configuration '$(_BuildConfig)'
+  displayName: Verify BuildXL NuGet packages
+
+- task: CopyFiles@2
+  displayName: Collect Linux BuildXL pilot logs
+  inputs:
+    SourceFolder: '$(Build.SourcesDirectory)'
+    Contents: |
+      artifacts/buildxl-runs/linux-pr-pilot/toolchain.json
+      artifacts/buildxl-runs/linux-pr-pilot/config.dsc
+      artifacts/buildxl-runs/linux-pr-pilot/logs/**
+      artifacts/buildxl-runs/linux-pr-pilot/Out/Logs/MSBuild/**
+    TargetFolder: '$(Build.SourcesDirectory)/artifacts/log/$(_BuildConfig)/BuildXL'
+  condition: always()

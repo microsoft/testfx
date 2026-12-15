@@ -163,6 +163,70 @@ class BuildXLPipelineTests(unittest.TestCase):
         self.assertIn({gate: [{"checkout": "self", "clean": True}]}, windows["steps"])
         self.assertCountEqual(["Debug", "Release"], windows["strategy"]["matrix"])
 
+    def test_linux_pilot_replaces_only_the_linux_arcade_build_and_fails_closed(self) -> None:
+        pilot = next(
+            item for item in self.pipeline["parameters"]
+            if item["name"] == "EnableLinuxBuildXLPilot"
+        )
+        self.assertIs(False, pilot["default"])
+        activation = next(
+            item["value"] for item in self.pipeline["variables"]
+            if item.get("name") == "_UseLinuxBuildXLPilot"
+        )
+        self.assertEqual(
+            "${{ and(parameters.EnableLinuxBuildXLPilot, eq(variables['Build.Reason'], 'Manual'), "
+            "startsWith(variables['Build.SourceBranch'], 'refs/heads/dev/')) }}",
+            activation,
+        )
+        gate = "${{ if eq(variables._UseLinuxBuildXLPilot, 'true') }}"
+        linux = next(node for node in mappings(self.pipeline) if node.get("job") == "Linux")
+        steps = linux["steps"]
+        self.assertIn({gate: [{"checkout": "self", "clean": True}]}, steps)
+        index = next(
+            i for i, step in enumerate(steps)
+            if step.get(gate) == [{"template": "/eng/pipelines/steps/build-linux-buildxl-pilot.yml"}]
+        )
+        arcade, = steps[index + 1]["${{ else }}"]
+        self.assertTrue(arcade["script"].startswith("eng/common/cibuild.sh"))
+        self.assertEqual("Build", arcade["displayName"])
+        self.assertTrue(
+            any(step.get("template") == "/eng/pipelines/steps/test-non-windows.yml"
+                for step in mappings(steps[index + 2:]))
+        )
+
+        template = yaml.safe_load(
+            (ROOT / "eng" / "pipelines" / "steps" / "build-linux-buildxl-pilot.yml").read_text(
+                encoding="utf-8"
+            )
+        )
+        defaults = {item["name"]: item["default"] for item in template["parameters"]}
+        driver = (ROOT / "eng" / "buildxl.ps1").read_text(encoding="utf-8")
+        self.assertIn(f"$version = '{defaults['BuildXLVersion']}'", driver)
+        self.assertIn(
+            f"'linux-x64' = '{defaults['BuildXLLinuxPackageSha256'].upper()}'", driver
+        )
+        preflight, provision, prepare, build, verify, collect = template["steps"]
+        self.assertIn("6.6", preflight["bash"])
+        self.assertIn("sha256sum -c -", provision["bash"])
+        self.assertLess(
+            provision["bash"].index("sha256sum -c -"), provision["bash"].index("extractall")
+        )
+        self.assertIn("setcap cap_sys_admin,cap_bpf,cap_sys_ptrace+ep", provision["bash"])
+        self.assertIn('"$tools/deployment/bxl-ebpf-runner"', provision["bash"])
+        self.assertIn("/t:InstallDotNetCore", prepare["script"])
+        self.assertEqual("Build", build["name"])
+        for argument in (
+            "-Project NonWindowsTests.slnf", "-Pack", "-ConventionalLayout",
+            "-FastAcceptanceTest", "-CI", "-ToolsDirectory '$(Agent.ToolsDirectory)/testfx-buildxl'",
+        ):
+            self.assertIn(argument, build["pwsh"])
+        self.assertTrue(build["pwsh"].rstrip().endswith("exit $LASTEXITCODE"))
+        self.assertIn("verify-nupkgs.ps1", verify["pwsh"])
+        for step in (preflight, provision, prepare, build, verify):
+            self.assertEqual("succeeded()", step.get("condition", "succeeded()"))
+            self.assertIs(False, step.get("continueOnError", False))
+        self.assertEqual("always()", collect["condition"])
+
     def test_windows_pilot_keeps_package_and_test_consumers_after_one_producer(self) -> None:
         template = yaml.safe_load(
             (ROOT / "eng" / "pipelines" / "steps" / "build-test-windows.yml").read_text(
@@ -458,7 +522,7 @@ Per-pip miss reasons: `logs/BuildXL.CacheMiss.log` in artifact `buildxl-Release-
         invocation = re.search(r"& \$bxl (?:.*`\r?\n)*.*", driver)
         self.assertIsNotNone(invocation)
         self.assertIn("/cacheMiss+", invocation.group(0).split())
-        self.assertIn('"/cacheDirectory:$output\\cache"', invocation.group(0))
+        self.assertIn("\"/cacheDirectory:$(Join-Path $output 'cache')\"", invocation.group(0))
 
     def test_action_cache_restores_only_actions_between_checkout_and_native_build(self) -> None:
         cache = self.step(CACHE_STEP)
