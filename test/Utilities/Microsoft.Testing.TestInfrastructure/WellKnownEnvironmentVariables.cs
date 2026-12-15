@@ -101,6 +101,10 @@ public static class WellKnownEnvironmentVariables
         "TESTINGPLATFORM_DOTNETTEST_ATTEMPTNUMBER",
         "DOTNET_CLI_TEST_COMMAND_WORKING_DIRECTORY",
 
+        // dotnet test renders its own Azure DevOps groups and sets this for the outer test host; nested test
+        // applications must keep their own grouping behavior. Tests that exercise the opt-out inject it explicitly.
+        "TESTINGPLATFORM_DOTNETTEST_DISABLE_AZDO_HOST_GROUPS",
+
         // Per-attempt state injected by the retry orchestrator of the outer repository test run
         // (--retry-failed-tests). Nested test applications must not observe the outer attempt.
         "TESTINGPLATFORM_DOTNETTEST_ATTEMPTNUMBER",

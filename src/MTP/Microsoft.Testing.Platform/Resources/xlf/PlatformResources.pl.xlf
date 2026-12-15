@@ -1259,7 +1259,7 @@ Prawidłowe wartości to „allow-skipped” (wartość domyślna), która zlicz
       </trans-unit>
       <trans-unit id="ShardOutputDrainTimedOut">
         <source>Timed out while draining shard output.</source>
-        <target state="new">Timed out while draining shard output.</target>
+        <target state="translated">Upłynął limit czasu podczas opróżniania danych wyjściowych ekstentu.</target>
         <note />
       </trans-unit>
       <trans-unit id="ShutdownProgressStillWaitingPrefix">

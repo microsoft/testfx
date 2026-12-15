@@ -285,11 +285,14 @@ the test failure prevented package staging after the successful producer.
 Hosted package parity was therefore not measured by this pair. For the next
 Linux pair, preserve the normal test gate and capture the `Shipping` packages
 or a manifest immediately after the producer succeeds, before consumer tests.
-The chosen evidence path is to publish the actual `Shipping` `.nupkg` files
-with a SHA-256 manifest at that point: a manifest alone is insufficient to
-compare package entries and payloads, while the existing post-test gather
-cannot preserve packages when a consumer test fails. This does not change the
-consumer test gate or its failure semantics.
+The pilot now copies the actual `Shipping` `.nupkg` files into a dedicated
+pre-test pipeline artifact and writes a SHA-256 manifest beside them. A
+manifest alone is insufficient to compare package entries and payloads, while
+the existing post-test gather cannot preserve packages when a consumer test
+fails. This does not change the consumer test gate or its failure semantics.
+The refreshed branch merges `origin/main` at
+`67020a351915692a974723d0002b3ab96a90f4d2`, so the next Linux pair will also
+contain the #12965 drain-race fix absent from source `743f53ce`.
 
 The BuildXL producer step (1,377.7 s) was 2.84x the matched Arcade producer
 step (485.0 s); these are producer-step times, not total job durations. The
@@ -321,7 +324,7 @@ owns the Linux template, package/consumer parity, and eventual cutover decision.
 |---|---|---|---|---|
 | Linux pilot remains manual `dev/*`-only, pins the driver/tool package consistently, and fails closed before invoking tests | Set `EnableLinuxBuildXLPilot` default to true in an isolated copy; YAML SHA-256 `5961FCFB9A3A35E0726D68858738D021501C0B2F0D419337B84DE3F999979C80` | Executed: same test failed at `self.assertIs(False, pilot["default"])`; one test failed, not setup | Executed: `python -m unittest -k test_linux_pilot test_buildxl_pipeline` passed; `python -m unittest test_buildxl_pipeline` passed all 61 tests | The copied subset included the pipeline test's `buildxl.yml` setup dependency. Hosted YAML/template expansion is established only for the executed runs, not by unit tests. |
 | Linux BuildXL packages are consumed by existing no-build tests | The initial run stopped at the Windows-only `verify-nupkgs` step before tests | Executed: hosted 1730918 had 30,259 passed / 622 skipped / 1 failed on the known `DrainDataAsync_Loop_ShouldFail [net11.0]` defect; matched Arcade run 1730920 passed 30,260 / 622 / 0 | Executed: same-source local strict-eBPF no-build run passed 30,251/30,251 executed tests across 14 modules; 631 skipped | TestFx fix #12965 is merged but absent from pilot source 743f53ce. Next matched Linux trial must run both producers with the fix. Local run used source 3b54af76 and matched local package hashes. |
-| Hosted Linux BuildXL package artifact is available for parity analysis | Existing package gathering after the consumer test | Missing: downloaded 1730918 artifact has zero `.nupkg` files because the test failure skipped the `succeeded()`-conditioned gather step | Executed: 1730920 Arcade artifact contains 33 packages and 2,287 stable entries | Hosted package parity was not measured. Next pilot should capture packages or a manifest after successful production and before consumer tests, without weakening the test gate. |
+| Hosted Linux BuildXL package artifact is available for parity analysis | Remove the new stage/publish steps from an isolated template copy and rerun `python -m unittest test_buildxl_pipeline.BuildXLPipelineTests.test_linux_pilot_replaces_only_the_linux_arcade_build_and_fails_closed` | Executed: test failed at the expected producer-to-package-evidence step-order assertion; hosted 1730918 artifact had zero `.nupkg` files because post-test gathering was skipped | Executed: `python -m unittest test_buildxl_pipeline` passed all 61 tests; the extracted Bash staging step copied two fixture packages with valid hashes and failed closed on an empty package folder | Actual Azure artifact publication remains to be verified on a Linux pilot run of the refreshed source. The consumer test gate is unchanged. |
 | Linux BuildXL package payload matches Arcade | Same-source, same-URL Arcade producer | Executed locally: package identities, normalized entry sets and all 2,287 stable entry payload hashes matched | Executed locally: same results from BuildXL outputs | WSL Debian 13 is unsupported locally; hosted Linux did not preserve the BuildXL packages for comparison. |
 | Hosted Linux replacement improves or matches Arcade | Same-source Arcade build step | Executed: Arcade producer step 485.0 s | Executed: BuildXL producer step 1,377.7 s | BuildXL is 2.84x slower in this sample; this is producer-step timing, not whole-job timing. Shared compilation is disabled pending an engine fix. |
 | Windows producer parity | Matched Arcade build step | Executed: pair 3 1,006 s Debug / 998 s Release; pair 4 1,014 s / 1,031 s | Executed: pair 1 -1.3%/-0.6%; pair 2 +16.1%/+12.4%; pair 3 +13.9%/+12.7%; pair 4 +10.7%/+11.3% | Both recent pairs favor Arcade. Only producer tasks are complete; the overall pipeline runs still had downstream work in progress when recorded. |
@@ -2911,6 +2914,35 @@ download archives. No permissions were changed or shared processes terminated.
 Their exact paths and sizes are recorded in the local
 `artifacts/buildxl-experiment/cleanup.json`; the installed SDK, tool deployment,
 cache, and evidence are intentionally retained for repeat experiments.
+
+## Public feed migration (December 2026)
+
+The former `mseng/PipelineTools` public `BuildXL.External` feed now returns
+`TF1600012` because the feed is disabled. BuildXL's
+[public bootstrap at revision b1a8c9f5c98d8a8938ac942615bea5bd63506984](https://github.com/microsoft/BuildXL/blob/b1a8c9f5c98d8a8938ac942615bea5bd63506984/Shared/Scripts/BuildXLLkgVersionPublic.cmd)
+uses `https://pkgs.dev.azure.com/artifacts-public/PublicTools/_packaging/BuildXL.External/nuget/v3/index.json`.
+That feed still contains our pinned `Microsoft.BuildXL.win-x64`
+`0.1.0-20261030.6`. Change only the feed URL: retain the version and SHA-256
+verification, and keep the BuildXL CI legs blocking. Disabling CI is
+unnecessary. The nuget.org package page returns HTTP 404.
+
+The same upstream bootstrap now pins `0.1.0-20261208.5`, which the new feed
+also hosts. Upgrading to it was considered and deferred: the outage was caused
+by the feed location, not the engine, and an engine upgrade would change the
+executed tool, its SHA-256 pin, and every Cache@2 restore key while the BuildXL
+legs block every open PR. Upgrade separately, with its own local and CI
+validation, when a newer engine is needed.
+
+On Windows, the actual bootstrap command below downloaded, verified, extracted,
+and prepared the pinned package successfully (exit 0), including project restore
+with the repository-pinned SDK:
+
+```powershell
+pwsh -NoLogo -NoProfile -File .\eng\buildxl.ps1 -Project src\MTP\Microsoft.Testing.Platform\Microsoft.Testing.Platform.csproj -TargetFramework net10.0 -PrepareOnly -OutputId feed-validation -NoJournal
+```
+
+This proves the replacement-feed bootstrap, not full-solution CI. No product
+behavior or package version changed.
 
 ## Open questions
 

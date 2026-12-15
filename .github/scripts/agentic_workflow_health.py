@@ -19,11 +19,14 @@ is reported as unknown in `data_notes`, never as zero.
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import re
 import statistics
 import subprocess
 import sys
+import zipfile
+import zlib
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -48,6 +51,9 @@ MAX_DISCUSSION_PAGES = 10
 MAX_ANNOTATED_JOBS = 30
 MAX_INSPECTED_RUNS_PER_WORKFLOW = 5
 MAX_INSPECTED_RUNS = 60
+MAX_COMPLETION_ARTIFACTS = 24
+MAX_COMPLETION_ARTIFACT_BYTES = 128 * 1024
+HANDLE_AGENT_FAILURE = "Handle agent failure"
 
 
 class GitHubError(RuntimeError):
@@ -63,20 +69,25 @@ class GitHubAuthError(GitHubError):
 # ---------------------------------------------------------------------------
 
 
-def run_gh(args: list[str]) -> Any:
-    """Runs `gh` and returns parsed JSON, raising on any failure.
-
-    gh exits 4 when authentication is required; that is never an empty result.
-    """
-    completed = subprocess.run(["gh", *args], capture_output=True, text=True, encoding="utf-8")
-    stderr = completed.stderr.strip()
+def run_gh_bytes(args: list[str]) -> bytes:
+    try:
+        completed = subprocess.run(["gh", *args], capture_output=True, timeout=30)
+    except subprocess.TimeoutExpired as error:
+        raise GitHubError(f"gh {' '.join(args[:2])} timed out") from error
+    stderr = completed.stderr.decode("utf-8", errors="replace").strip()
+    # Exit 4 means authentication is required, not an empty result.
     if completed.returncode == 4 or re.search(r"HTTP 401|Bad credentials|SAML", stderr, re.IGNORECASE):
         raise GitHubAuthError(f"gh {' '.join(args[:2])} failed with an authentication error: {stderr}")
     if completed.returncode != 0:
         raise GitHubError(f"gh {' '.join(args[:2])} exited {completed.returncode}: {stderr}")
+    return completed.stdout
+
+
+def run_gh(args: list[str]) -> Any:
+    stdout = run_gh_bytes(args)
     try:
-        return json.loads(completed.stdout) if completed.stdout.strip() else None
-    except json.JSONDecodeError as error:
+        return json.loads(stdout) if stdout.strip() else None
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise GitHubError(f"gh {' '.join(args[:2])} returned invalid JSON: {error}") from error
 
 
@@ -136,6 +147,7 @@ def fetch_failed_jobs(gh: GhRunner, repository: str, run_id: int) -> list[dict[s
             "failed_steps": [
                 step["name"] for step in job.get("steps") or [] if step.get("conclusion") in FAILED_CONCLUSIONS
             ],
+            "annotations": None,
         })
     return failed
 
@@ -154,6 +166,81 @@ def fetch_annotations(gh: GhRunner, repository: str, check_run_url: str) -> list
         if annotation.get("annotation_level") == "failure":
             messages.append(" ".join(str(annotation.get("message", "")).split())[:300])
     return messages[:3]
+
+
+def is_conclusion_wrapper(job: dict[str, Any]) -> bool:
+    return job["phase"] == "conclusion" and job["failed_steps"] == [HANDLE_AGENT_FAILURE]
+
+
+def fetch_incomplete_reason(gh: GhRunner, repository: str, run: dict[str, Any]) -> str:
+    # GitHub's artifact metadata identifies the run, but not its attempt.
+    if run["run_attempt"] != 1 or not run["head_sha"]:
+        raise GitHubError("the artifact cannot be bound to this run attempt and head")
+    response = gh([
+        "api", f"repos/{repository}/actions/runs/{run['run_id']}/artifacts?name=agent-output-fallback",
+    ])
+    require(isinstance(response, dict) and isinstance(response.get("artifacts"), list), "completion artifact list")
+    matches = [
+        item for item in response["artifacts"]
+        if isinstance(item, dict) and item.get("name") == "agent-output-fallback"
+    ]
+    if len(matches) != 1:
+        raise GitHubError("no unique agent-output-fallback artifact")
+    artifact = matches[0]
+    workflow_run = artifact.get("workflow_run")
+    require(
+        isinstance(workflow_run, dict) and workflow_run.get("id") == run["run_id"]
+        and workflow_run.get("head_sha") == run["head_sha"],
+        "completion artifact does not match the failed run and head",
+    )
+    size = artifact.get("size_in_bytes")
+    if (artifact.get("expired") is not False or type(size) is not int
+            or not 0 < size <= MAX_COMPLETION_ARTIFACT_BYTES):
+        raise GitHubError("completion artifact is expired or outside the size limit")
+    artifact_id = artifact.get("id")
+    require(type(artifact_id) is int and artifact_id > 0, "completion artifact ID")
+    try:
+        data = run_gh_bytes(["api", f"repos/{repository}/actions/artifacts/{artifact_id}/zip"])
+    except GitHubAuthError as error:
+        raise GitHubAuthError("GitHub authentication failed during the completion artifact download") from error
+    except GitHubError as error:
+        # A failed redirect can put the signed storage URL in gh's diagnostics.
+        raise GitHubError(f"completion artifact {artifact_id} download failed") from error
+    if len(data) > MAX_COMPLETION_ARTIFACT_BYTES:
+        raise GitHubError("completion artifact exceeded the download size limit")
+    try:
+        # Read one bounded entry as data. Never extract or execute archive content.
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            entries = [entry for entry in archive.infolist() if entry.filename == "agent_output.json"]
+            require(len(entries) == 1 and entries[0].file_size <= MAX_COMPLETION_ARTIFACT_BYTES
+                    and entries[0].compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED),
+                    "completion artifact must have one bounded agent_output.json")
+            with archive.open(entries[0]) as source:
+                body = source.read(MAX_COMPLETION_ARTIFACT_BYTES + 1)
+            require(len(body) <= MAX_COMPLETION_ARTIFACT_BYTES, "agent_output.json exceeded the size limit")
+        payload = json.loads(body)
+    except GitHubError:
+        raise
+    except (RuntimeError, OSError, ValueError, zipfile.BadZipFile, zlib.error) as error:
+        raise GitHubError(f"completion artifact could not be read ({type(error).__name__})") from error
+    require(
+        isinstance(payload, dict) and isinstance(payload.get("items"), list)
+        and all(isinstance(item, dict) for item in payload["items"]),
+        "agent output items",
+    )
+    reasons = [
+        item.get("reason") for item in payload["items"]
+        if item.get("type") == "report_incomplete"
+    ]
+    if len(reasons) != 1 or not isinstance(reasons[0], str) or not reasons[0].strip():
+        raise GitHubError("no unambiguous report_incomplete reason")
+    reason = reasons[0]
+    try:
+        # Validate the full reason so truncation cannot hide malformed text.
+        reason.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise GitHubError("report_incomplete reason is not valid UTF-8") from error
+    return " ".join(reason.split())[:300]
 
 
 def search_issues(gh: GhRunner, query: str) -> tuple[list[dict[str, Any]], int]:
@@ -460,9 +547,13 @@ def collect_job_health(gh: GhRunner, repository: str, workflows_dir: Path, now: 
                     "created_at": run["created_at"],
                     "conclusion": run["conclusion"],
                     "head_branch": run.get("head_branch"),
+                    "head_sha": run.get("head_sha"),
+                    "run_attempt": run.get("run_attempt"),
                 })
 
     annotated = 0
+    completion_lookups = 0
+    completion_lookups_skipped = 0
     inspected_per_workflow: Counter[str] = Counter()
     skipped_inspection = 0
     for failed_run in failed_runs:
@@ -480,13 +571,24 @@ def collect_job_health(gh: GhRunner, repository: str, workflows_dir: Path, now: 
             failed_run["failed_jobs"] = None
             notes.append(f"Jobs for run {failed_run['run_id']} are unknown: {error}")
             continue
-        for job in failed_run["failed_jobs"]:
+        primary_jobs = primary_failed_jobs(failed_run["failed_jobs"])
+        if failed_run["failed_jobs"] and not primary_jobs:
+            failed_run["reported_incomplete_reason"] = None
+            if completion_lookups < MAX_COMPLETION_ARTIFACTS:
+                completion_lookups += 1
+                try:
+                    failed_run["reported_incomplete_reason"] = fetch_incomplete_reason(gh, repository, failed_run)
+                except GitHubAuthError:
+                    raise
+                except GitHubError as error:
+                    notes.append(f"Incomplete reason for run {failed_run['run_id']} is unknown: {error}")
+            else:
+                completion_lookups_skipped += 1
+        for job in primary_jobs:
             if annotated >= MAX_ANNOTATED_JOBS:
-                job["annotations"] = None
                 continue
             check_run_url = job.get("check_run_url")
             if not check_run_url:
-                job["annotations"] = None
                 notes.append(f"Annotations for job {job['id']} are unknown: job response lacks check_run_url.")
                 continue
             try:
@@ -495,7 +597,6 @@ def collect_job_health(gh: GhRunner, repository: str, workflows_dir: Path, now: 
             except GitHubAuthError:
                 raise
             except GitHubError as error:
-                job["annotations"] = None
                 notes.append(f"Annotations for job {job['id']} are unknown: {error}")
     if skipped_inspection:
         notes.append(
@@ -504,11 +605,14 @@ def collect_job_health(gh: GhRunner, repository: str, workflows_dir: Path, now: 
         )
     if annotated >= MAX_ANNOTATED_JOBS:
         notes.append(f"Failure annotations were fetched for the first {MAX_ANNOTATED_JOBS} failed jobs only.")
+    if completion_lookups_skipped:
+        notes.append(f"Incomplete reason lookups were capped at {MAX_COMPLETION_ARTIFACTS}; "
+                     f"{completion_lookups_skipped} run(s) were not enriched.")
     unclassified = sum(not run.get("failed_jobs") for run in failed_runs)
     if unclassified:
         notes.append(
-            f"{unclassified} failed run(s) have no failed-job details. Their causes are unknown; an unknown-phase "
-            "cluster does not establish a common cause. Inspect Actions run pages for workflow-level annotations."
+            f"{unclassified} failed run(s) have no failed-job details and are excluded from failure clusters. "
+            "Inspect Actions run pages for workflow-level annotations such as expired approvals."
         )
 
     clusters = cluster_failures(failed_runs)
@@ -563,18 +667,18 @@ def collect_job_health(gh: GhRunner, repository: str, workflows_dir: Path, now: 
     }
 
 
+def primary_failed_jobs(jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [job for job in jobs if not is_conclusion_wrapper(job)]
+
+
 def cluster_failures(failed_runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Groups failed runs by workflow, failing phase, and first failing step."""
     clusters: dict[tuple[str, str, str], dict[str, Any]] = {}
     for run in failed_runs:
-        jobs = run.get("failed_jobs")
-        if not jobs:
-            messages_by_key = {(run["workflow_id"], "unknown", run["conclusion"]): []}
-        else:
-            messages_by_key: dict[tuple[str, str, str], list[str]] = defaultdict(list)
-            for job in jobs:
-                key = (run["workflow_id"], job["phase"], (job["failed_steps"] or [job["name"]])[0])
-                messages_by_key[key].extend(job.get("annotations") or [])
+        messages_by_key: dict[tuple[str, str, str], list[str]] = defaultdict(list)
+        for job in primary_failed_jobs(run.get("failed_jobs") or []):
+            key = (run["workflow_id"], job["phase"], (job["failed_steps"] or [job["name"]])[0])
+            messages_by_key[key].extend(job.get("annotations") or [])
         for key, messages in messages_by_key.items():
             cluster = clusters.setdefault(key, {
                 "workflow_id": key[0], "phase": key[1], "signature": key[2],

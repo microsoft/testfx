@@ -71,6 +71,27 @@ steps:
   name: Build
   displayName: Build and pack with BuildXL
 
+- bash: |
+    set -euo pipefail
+    source="$(Build.SourcesDirectory)/artifacts/packages/$(_BuildConfig)/Shipping"
+    target="$(Build.ArtifactStagingDirectory)/buildxl-linux-pilot-packages"
+    shopt -s nullglob
+    packages=("$source"/*.nupkg)
+    if ((${#packages[@]} == 0)); then
+      echo "##vso[task.logissue type=error]BuildXL Linux pilot produced no Shipping NuGet packages."
+      exit 1
+    fi
+    mkdir -p "$target"
+    cp -- "${packages[@]}" "$target/"
+    (cd "$target" && sha256sum -- *.nupkg > SHA256SUMS)
+  displayName: Stage Linux BuildXL shipping packages
+
+- task: PublishPipelineArtifact@1
+  displayName: Publish Linux BuildXL package evidence
+  inputs:
+    targetPath: '$(Build.ArtifactStagingDirectory)/buildxl-linux-pilot-packages'
+    artifact: linux-buildxl-package-evidence
+
 # eng/verify-nupkgs.ps1 encodes the Windows package shapes (UAP, WinUI and .NET Framework payloads), so the Arcade Linux
 # leg does not run it either; Linux package parity is established by comparing archives with an Arcade Linux build.
 

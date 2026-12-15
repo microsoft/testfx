@@ -87,6 +87,8 @@ In addition to the rules enforced by `.editorconfig`, you SHOULD:
   - SA1316: Tuple element names should use correct casing
   - SA1518: File is required to end with a single newline character
 
+Preserve trailing whitespace that is part of a string literal, including raw-string test fixtures; `pwsh -File .github/scripts/check-csharp-whitespace.ps1` checks tracked C# code without changing fixture data.
+
 You MUST minimize adding public API surface area but any newly added public API MUST be declared in the related `PublicAPI.Unshipped.txt` file.
 
 ## NuGet package metadata guidelines
@@ -177,6 +179,8 @@ Agentic workflows live in `.github/workflows/*.md` and `*.agent.md` and are comp
 ## TODO comment policy
 
 `TODO` comments without a tracked issue are rejected during review. Every `TODO` MUST reference a GitHub issue, e.g. `// TODO(#1234): Refactor this once the new API is available`. If the note doesn't warrant an issue, rewrite it as a plain comment explaining the rationale.
+
+Run `pwsh -File .github/scripts/check-csharp-todos.ps1` to check the format of `// TODO` comments in tracked C# source and test files. The check ignores string contents (including embedded test sources) and runs offline; reviewers still need to verify that the cited issue tracks the work.
 
 ## GitHub issue creation guidelines
 

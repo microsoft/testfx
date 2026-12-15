@@ -205,7 +205,27 @@ class BuildXLPipelineTests(unittest.TestCase):
         self.assertIn(
             f"'linux-x64' = '{defaults['BuildXLLinuxPackageSha256'].upper()}'", driver
         )
-        preflight, provision, prepare, build, collect = template["steps"]
+        self.assertEqual(
+            [
+                "Check BuildXL Linux sandbox prerequisites",
+                "Provision verified BuildXL eBPF runner",
+                "Prepare BuildXL pilot SDK and runtimes",
+                "Build and pack with BuildXL",
+                "Stage Linux BuildXL shipping packages",
+                "Publish Linux BuildXL package evidence",
+                "Collect Linux BuildXL pilot logs",
+            ],
+            [step["displayName"] for step in template["steps"]],
+        )
+        (
+            preflight,
+            provision,
+            prepare,
+            build,
+            stage_packages,
+            publish_packages,
+            collect,
+        ) = template["steps"]
         self.assertIn("6.6", preflight["bash"])
         self.assertIn("sha256sum -c -", provision["bash"])
         self.assertLess(
@@ -221,8 +241,21 @@ class BuildXLPipelineTests(unittest.TestCase):
         ):
             self.assertIn(argument, build["pwsh"])
         self.assertTrue(build["pwsh"].rstrip().endswith("exit $LASTEXITCODE"))
+        self.assertIn("Shipping", stage_packages["bash"])
+        self.assertIn("*.nupkg", stage_packages["bash"])
+        self.assertIn("sha256sum", stage_packages["bash"])
+        self.assertIn("produced no Shipping NuGet packages", stage_packages["bash"])
+        self.assertEqual("PublishPipelineArtifact@1", publish_packages["task"])
+        self.assertEqual(
+            "linux-buildxl-package-evidence", publish_packages["inputs"]["artifact"]
+        )
+        self.assertIn(
+            "buildxl-linux-pilot-packages", publish_packages["inputs"]["targetPath"]
+        )
         self.assertNotIn("verify-nupkgs.ps1", yaml.safe_dump(template["steps"]))
-        for step in (preflight, provision, prepare, build):
+        for step in (
+            preflight, provision, prepare, build, stage_packages, publish_packages
+        ):
             self.assertEqual("succeeded()", step.get("condition", "succeeded()"))
             self.assertIs(False, step.get("continueOnError", False))
         self.assertEqual("always()", collect["condition"])

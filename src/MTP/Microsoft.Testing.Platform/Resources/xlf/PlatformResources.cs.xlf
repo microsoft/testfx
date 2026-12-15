@@ -1259,7 +1259,7 @@ Platné hodnoty jsou allow-skipped a strict. Výchozí hodnota allow-skipped zap
       </trans-unit>
       <trans-unit id="ShardOutputDrainTimedOut">
         <source>Timed out while draining shard output.</source>
-        <target state="new">Timed out while draining shard output.</target>
+        <target state="translated">Při vyprazdňování výstupu shardu vypršel časový limit.</target>
         <note />
       </trans-unit>
       <trans-unit id="ShutdownProgressStillWaitingPrefix">

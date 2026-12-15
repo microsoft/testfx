@@ -1,0 +1,38 @@
+name: Check C# whitespace
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - 'rel/*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-csharp-whitespace-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check C# trailing whitespace
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the whitespace checker
+        shell: pwsh
+        run: ./.github/scripts/check-csharp-whitespace.ps1 -SelfTest
+      - name: Check tracked C# sources
+        shell: pwsh
+        run: ./.github/scripts/check-csharp-whitespace.ps1
+      - name: Test the TODO checker
+        shell: pwsh
+        run: ./.github/scripts/check-csharp-todos.ps1 -SelfTest
+      - name: Check tracked C# TODO comments
+        shell: pwsh
+        run: ./.github/scripts/check-csharp-todos.ps1

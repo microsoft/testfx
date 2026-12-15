@@ -48,11 +48,8 @@ public class RetryWithMaxFailedTestsTests : AcceptanceTestBase<RetryWithMaxFaile
         testHostResult.AssertOutputDoesNotContain("  retried:");
         testHostResult.AssertOutputDoesNotContain("  flaky:");
 
-        // TODO(https://github.com/microsoft/testfx/issues/6914): the retry orchestrator
-        // emits "Test suite failed with and exit code different that 2 (failed tests)..."
-        // when the child stops via max-failed-tests. The orchestrator could detect exit
-        // code 13 specifically and print a clearer message (or stay silent). Asserting the
-        // current text here so a future fix is forced to update this test.
+        // The retry orchestrator currently reports exit code 13 from --maximum-failed-tests
+        // using the unexpected-exit diagnostic.
         testHostResult.AssertOutputContains("Test suite failed with and exit code different that 2 (failed tests). Failure related to an unexpected condition. Exit code '13'");
     }
 

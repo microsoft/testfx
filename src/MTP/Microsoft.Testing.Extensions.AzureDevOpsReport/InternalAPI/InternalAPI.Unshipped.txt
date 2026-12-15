@@ -9,6 +9,10 @@ static Microsoft.Testing.Extensions.AzureDevOpsReport.SinglePropertyHelper.GetSi
 Microsoft.Testing.Extensions.AzureDevOpsReport.SinglePropertyHelper
 Microsoft.Testing.Extensions.TestFailureDetails.Attachments.get -> Microsoft.Testing.Extensions.CiRunSummaryAttachment![]?
 Microsoft.Testing.Extensions.TestFailureDetails.Attachments.set -> void
+Microsoft.Testing.Extensions.TestFailureDetails.StandardOutput.get -> string?
+Microsoft.Testing.Extensions.TestFailureDetails.StandardOutput.init -> void
+Microsoft.Testing.Extensions.TestFailureDetails.StandardError.get -> string?
+Microsoft.Testing.Extensions.TestFailureDetails.StandardError.init -> void
 const Microsoft.Testing.Extensions.Reporting.AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestConfigurationOptionName = "publish-azdo-test-configuration" -> string!
 const Microsoft.Testing.Extensions.Reporting.AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestPlanOptionName = "publish-azdo-test-plan" -> string!
 const Microsoft.Testing.Extensions.Reporting.AzureDevOpsCommandLineOptions.PublishAzureDevOpsTestSuiteOptionName = "publish-azdo-test-suite" -> string!

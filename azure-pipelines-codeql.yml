@@ -39,7 +39,7 @@ schedules:
     branches:
       include:
       - main
-      - rel/4.2
+      - rel/4.5
     always: true
 
 jobs:

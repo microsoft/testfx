@@ -172,7 +172,7 @@ internal static unsafe partial class XxHashShared
         var sourceVec = Vector256.Load((uint*)source);
         Vector256<uint> sourceKey = sourceVec ^ secret;
 
-        // TODO: Figure out how to unwind this shuffle and just use Vector256.Multiply
+        // Move odd source-key lanes into the even positions consumed by the widening multiply.
         var sourceKeyLow = Vector256.Shuffle(sourceKey, Vector256.Create(1u, 0, 3, 0, 5, 0, 7, 0));
         var sourceSwap = Vector256.Shuffle(sourceVec, Vector256.Create(2u, 3, 0, 1, 6, 7, 4, 5));
         Vector256<ulong> sum = accVec + sourceSwap.AsUInt64();
@@ -190,7 +190,7 @@ internal static unsafe partial class XxHashShared
         var sourceVec = Vector128.Load((uint*)source);
         Vector128<uint> sourceKey = sourceVec ^ secret;
 
-        // TODO: Figure out how to unwind this shuffle and just use Vector128.Multiply
+        // Swap adjacent 64-bit source lanes before accumulating them.
         var sourceSwap = Vector128.Shuffle(sourceVec, Vector128.Create(2u, 3, 0, 1));
         Vector128<ulong> sum = accVec + sourceSwap.AsUInt64();
 
