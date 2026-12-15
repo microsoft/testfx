@@ -94,6 +94,26 @@ public sealed class OpenTelemetryPlatformServiceTests : IDisposable
     }
 
     [TestMethod]
+    public void StartActivity_WithExplicitFrameworkParent_InheritsItsTraceStateInsteadOfTheAmbientState()
+    {
+        using Activity framework = new Activity(Name("framework")).SetIdFormat(ActivityIdFormat.W3C).Start();
+        framework.TraceStateString = "vendor=framework";
+        using IPlatformActivity parent = new ActivityWrapper(framework);
+        _service.TestFrameworkActivity = parent;
+        using Activity ambient = new Activity(Name("ambient")).Start();
+        ambient.TraceStateString = "vendor=ambient";
+
+        using (IPlatformActivity? child = _service.StartActivity(Name("child"), parentId: parent.Id))
+        {
+            Assert.IsNotNull(child);
+        }
+
+        Activity stopped = Single();
+        Assert.AreEqual(framework.SpanId, stopped.ParentSpanId);
+        Assert.AreEqual("vendor=framework", stopped.TraceStateString);
+    }
+
+    [TestMethod]
     public void CaptureCurrentActivityContext_WithDistinctW3CActivity_CapturesLinkData()
     {
         using IPlatformActivity? frameworkActivity = _service.StartActivity(Name("framework"));
@@ -349,13 +369,14 @@ public sealed class OpenTelemetryPlatformServiceTests : IDisposable
     }
 
     [TestMethod]
-    public void TraceIdAndSpanId_WhenActivityIsNotW3CFormat_AreNull()
+    public void W3CContextAndIds_WhenActivityIsNotW3CFormat_AreNull()
     {
         using Activity activity = new Activity(Name("hierarchical"))
             .SetIdFormat(ActivityIdFormat.Hierarchical)
             .Start();
-        using IPlatformActivity wrapper = new ActivityWrapper(activity);
+        using ActivityWrapper wrapper = new(activity);
 
+        Assert.IsNull(wrapper.W3CContext);
         Assert.IsNull(wrapper.TraceId);
         Assert.IsNull(wrapper.SpanId);
     }
@@ -400,17 +421,64 @@ public sealed class OpenTelemetryPlatformServiceTests : IDisposable
     }
 
     [TestMethod]
+    public void Dispose_ForAnAmbientActivity_DisposesTheUnderlyingActivityOnce()
+    {
+        CountingActivity activity = new(Name("ambient"));
+        activity.Start();
+        ActivityWrapper wrapper = new(activity);
+
+        wrapper.Dispose();
+
+        Assert.AreEqual(1, activity.DisposeCount);
+        Assert.AreSame(_ambientAtStart, Activity.Current);
+    }
+
+    [TestMethod]
     public void Dispose_ForANonAmbientActivity_RestoresThePreviousAmbientActivity()
     {
-        Activity nonAmbientActivity = new Activity(Name("non-ambient")).Start();
-        Activity.Current = nonAmbientActivity.Parent;
-        using Activity ambientActivity = new Activity(Name("ambient")).Start();
+        IPlatformActivity? activity = _service.StartNonAmbientActivity(Name("non-ambient"));
+        Assert.IsNotNull(activity);
+        using Activity ambient = new Activity(Name("later")).Start();
 
-        IPlatformActivity wrapper = WrapNonAmbient(nonAmbientActivity);
-        wrapper.Dispose();
-        nonAmbientActivity.Dispose();
+        activity.Dispose();
 
-        Assert.AreSame(ambientActivity, Activity.Current);
+        Assert.AreSame(ambient, Activity.Current);
+        Assert.AreEqual(Name("non-ambient"), Single().OperationName);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Dispose_TestExecutionActivityWithoutStop_PreservesAnActivityStartedAfterIt(bool linked)
+    {
+        using Activity parent = new Activity(Name("parent")).SetIdFormat(ActivityIdFormat.W3C).Start();
+        string name = Name("execution");
+        var link = new PlatformActivityContext(parent.TraceId.ToHexString(), parent.SpanId.ToHexString(), isRecorded: false, traceState: null);
+        IPlatformTestExecutionActivity? activity = linked
+            ? _service.StartTestExecutionActivity(name, null, parent.Id, DateTimeOffset.UtcNow, link)
+            : _service.StartTestExecutionActivity(name, null, parent.Id, DateTimeOffset.UtcNow);
+        Assert.IsNotNull(activity);
+        using Activity ambient = new Activity(Name("later")).Start();
+
+        activity.Dispose();
+
+        Assert.AreSame(ambient, Activity.Current);
+        Assert.AreEqual(name, Single().OperationName);
+    }
+
+    [TestMethod]
+    public void Enter_DisposingScopeAgain_DoesNotReplaceANewerAmbientActivity()
+    {
+        using IPlatformTestExecutionActivity? activity = _service.StartTestExecutionActivity(Name("execution"), null, null, DateTimeOffset.UtcNow);
+        Assert.IsNotNull(activity);
+        IDisposable scope = activity.Enter();
+        scope.Dispose();
+        Assert.AreSame(_ambientAtStart, Activity.Current);
+        using Activity ambient = new Activity(Name("later")).Start();
+
+        scope.Dispose();
+
+        Assert.AreSame(ambient, Activity.Current);
     }
 
     [TestMethod]
@@ -435,13 +503,15 @@ public sealed class OpenTelemetryPlatformServiceTests : IDisposable
     }
 
     [TestMethod]
-    public void StartTestExecutionActivity_WithLink_PreservesTimingContextAndAmbientActivity()
+    [DataRow(true)]
+    [DataRow(false)]
+    public void StartTestExecutionActivity_WithLink_PreservesTimingContextAndAmbientActivity(bool isRecorded)
     {
         using Activity ambient = new Activity(Name("parent")).SetIdFormat(ActivityIdFormat.W3C).Start();
         var link = new PlatformActivityContext(
             ambient.TraceId.ToHexString(),
             ambient.SpanId.ToHexString(),
-            isRecorded: true,
+            isRecorded,
             traceState: "vendor=crash");
         DateTimeOffset start = DateTimeOffset.UtcNow.AddSeconds(-5);
         DateTimeOffset end = start.AddSeconds(3);
@@ -466,10 +536,26 @@ public sealed class OpenTelemetryPlatformServiceTests : IDisposable
         ActivityLink actualLink = Assert.ContainsSingle(stopped.Links);
         Assert.AreEqual(ambient.TraceId, actualLink.Context.TraceId);
         Assert.AreEqual(ambient.SpanId, actualLink.Context.SpanId);
-        Assert.AreEqual(ActivityTraceFlags.Recorded, actualLink.Context.TraceFlags);
+        Assert.AreEqual(isRecorded ? ActivityTraceFlags.Recorded : ActivityTraceFlags.None, actualLink.Context.TraceFlags);
+        Assert.IsFalse(actualLink.Context.IsRemote);
         Assert.AreEqual("vendor=crash", actualLink.Context.TraceState);
         Assert.AreEqual("vendor=crash", stopped.TraceStateString, "A link that is also the parent must keep the parent's tracestate on the span.");
         Assert.AreSame(ambient, Activity.Current);
+    }
+
+    [TestMethod]
+    [DataRow(-1, 1)]
+    [DataRow(0, 1)]
+    [DataRow(12, 12)]
+    public void NormalizeEndTimeUtc_EnsuresPositiveDurationAcrossOffsets(int elapsedTicks, int expectedTicks)
+    {
+        DateTimeOffset start = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+        DateTimeOffset end = start.ToOffset(TimeSpan.FromHours(2)).AddTicks(elapsedTicks);
+
+        DateTime endUtc = ActivityWrapper.NormalizeEndTimeUtc(start.UtcDateTime, end);
+
+        Assert.AreEqual(DateTimeKind.Utc, endUtc.Kind);
+        Assert.AreEqual(TimeSpan.FromTicks(expectedTicks), endUtc - start.UtcDateTime);
     }
 
     [TestMethod]
@@ -551,6 +637,10 @@ public sealed class OpenTelemetryPlatformServiceTests : IDisposable
         Assert.AreEqual("By", instruments["test.host.process.memory.working_set"].Unit);
         Assert.AreEqual("By", instruments["test.host.process.memory.private"].Unit);
         Assert.AreEqual("{cpu}", instruments["test.host.process.cpu.logical_count"].Unit);
+        Assert.AreEqual("Cumulative CPU time of the test host process, excluding child processes.", instruments["test.host.process.cpu.time"].Description);
+        Assert.AreEqual("Current test host process working set, excluding child processes.", instruments["test.host.process.memory.working_set"].Description);
+        Assert.AreEqual("Current private memory size of the test host process, excluding child processes.", instruments["test.host.process.memory.private"].Description);
+        Assert.AreEqual("Logical processor count available to the test host as reported by .NET.", instruments["test.host.process.cpu.logical_count"].Description);
         Assert.AreEqual(Environment.ProcessorCount, measurements["test.host.process.cpu.logical_count"]);
         Assert.IsGreaterThanOrEqualTo(0, measurements["test.host.process.cpu.time"]);
         Assert.IsGreaterThan(0, measurements["test.host.process.memory.working_set"]);
@@ -579,6 +669,28 @@ public sealed class OpenTelemetryPlatformServiceTests : IDisposable
         listener.RecordObservableInstruments();
         Assert.HasCount(4, measurements);
         Assert.IsGreaterThanOrEqualTo(previousCpuTime, measurements["test.host.process.cpu.time"]);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void CreateCounter_OmittedAndEmptyTags_PublishOneInstrument(bool upDown)
+    {
+        string name = Name("untagged");
+        using MetricCapture capture = new(name);
+
+        if (upDown)
+        {
+            _service.CreateUpDownCounter<long>(name);
+            _service.CreateUpDownCounter<long>(name, tags: []);
+        }
+        else
+        {
+            _service.CreateCounter<long>(name);
+            _service.CreateCounter<long>(name, tags: []);
+        }
+
+        Assert.IsEmpty(capture.SingleInstrument().Tags);
     }
 
     [TestMethod]
@@ -805,8 +917,6 @@ public sealed class OpenTelemetryPlatformServiceTests : IDisposable
 
     private string Name(string name) => _namePrefix + name;
 
-    private static IPlatformActivity WrapNonAmbient(Activity activity) => new ActivityWrapper(activity, isAmbient: false);
-
     private Activity Single()
     {
         lock (_stoppedActivities)
@@ -826,6 +936,21 @@ public sealed class OpenTelemetryPlatformServiceTests : IDisposable
         string InstrumentName,
         double Value,
         KeyValuePair<string, object?>[] Tags);
+
+    private sealed class CountingActivity(string name) : Activity(name)
+    {
+        public int DisposeCount { get; private set; }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                DisposeCount++;
+            }
+
+            base.Dispose(disposing);
+        }
+    }
 
     private sealed class MetricCapture : IDisposable
     {

@@ -1,1 +1,2 @@
 #nullable enable
+Microsoft.Testing.Extensions.Telemetry.AppInsightsProvider.LogEventCoreAsync(string! eventName, System.Collections.Generic.IDictionary<string!, object!>! paramsMap, bool isMultiThreaded, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!

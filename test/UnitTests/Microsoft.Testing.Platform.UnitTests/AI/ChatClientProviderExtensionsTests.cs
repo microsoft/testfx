@@ -102,6 +102,36 @@ public sealed class ChatClientProviderExtensionsTests
         Assert.AreEqual(0, provider.CreateChatClientAsyncCallCount);
     }
 
+    [TestMethod]
+    public async Task GetChatClientAsync_AvailableProvider_CompletesWithoutPostingToCallerContext()
+    {
+        using CancellationTokenSource cancellation = new();
+        using IChatClient client = Mock.Of<IChatClient>();
+        TaskCompletionSource<IChatClient> pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Mock<IChatClientProvider> provider = new();
+        provider.SetupGet(p => p.IsAvailable).Returns(true);
+        provider.Setup(p => p.CreateChatClientAsync(cancellation.Token)).Returns(pending.Task);
+        ServiceProvider services = new();
+        services.AddService(provider.Object);
+
+        Mock<SynchronizationContext> context = new() { CallBase = true };
+        SynchronizationContext? previous = SynchronizationContext.Current;
+        Task<IChatClient?> result;
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(context.Object);
+            result = services.GetChatClientAsync(cancellation.Token);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        pending.SetResult(client);
+        Assert.AreSame(client, await result.ConfigureAwait(false));
+        Assert.DoesNotContain(nameof(SynchronizationContext.Post), context.Invocations.Select(call => call.Method.Name));
+    }
+
     private sealed class UnavailableChatClientProvider : IChatClientProvider
     {
         public int IsAvailableCallCount { get; private set; }
