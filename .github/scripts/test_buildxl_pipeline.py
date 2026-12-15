@@ -227,9 +227,12 @@ class BuildXLPipelineTests(unittest.TestCase):
             collect,
         ) = template["steps"]
         self.assertIn("6.6", preflight["bash"])
-        self.assertIn("sha256sum -c -", provision["bash"])
+        self.assertIn('tools="/opt/testfx-buildxl/$version"', provision["bash"])
+        copy_package = 'sudo -n install -o root -g root -m 644 "$download" "$package"'
+        verify_package = '  $package" | sha256sum -c -'
+        self.assertLess(provision["bash"].index(copy_package), provision["bash"].index(verify_package))
         self.assertLess(
-            provision["bash"].index("sha256sum -c -"), provision["bash"].index("extractall")
+            provision["bash"].index(verify_package), provision["bash"].index("extractall")
         )
         self.assertIn("setcap cap_sys_admin,cap_bpf,cap_sys_ptrace+ep", provision["bash"])
         self.assertIn('"$tools/deployment/bxl-ebpf-runner"', provision["bash"])
@@ -237,7 +240,7 @@ class BuildXLPipelineTests(unittest.TestCase):
         self.assertEqual("Build", build["name"])
         for argument in (
             "-Project NonWindowsTests.slnf", "-Pack", "-ConventionalLayout",
-            "-FastAcceptanceTest", "-CI", "-ToolsDirectory '$(Agent.ToolsDirectory)/testfx-buildxl'",
+            "-FastAcceptanceTest", "-CI", "-ToolsDirectory '/opt/testfx-buildxl'",
         ):
             self.assertIn(argument, build["pwsh"])
         self.assertTrue(build["pwsh"].rstrip().endswith("exit $LASTEXITCODE"))
@@ -1553,6 +1556,33 @@ Write-Output ('BUILDXL_DRIVER_SETTINGS=' + ($result | ConvertTo-Json -Compress))
                 self.assertEqual(str(expected).lower(), settings["SharedCompilationEnvironment"])
                 self.assertEqual("true", settings["Properties"]["UseSharedCompilation"])
 
+    def test_driver_preserves_path_after_sdk_bootstrap(self) -> None:
+        driver = (ROOT / "eng" / "buildxl.ps1").read_text(encoding="utf-8-sig")
+        start = driver.index("    $sdk = InitializeDotNetCli ")
+        end = driver.index("    $dotnet = ", start)
+        script = r"""
+$ErrorActionPreference = 'Stop'
+function InitializeDotNetCli([switch] $install, [switch] $createSdkLocationFile) {
+    $env:PATH = "$env:FIXTURE_SDK;$env:PATH"
+    return $env:FIXTURE_SDK
+}
+$originalEnvironment = @{ PATH = $env:FIXTURE_PATH }
+$env:PATH = $originalEnvironment['PATH']
+""" + driver[start:end] + """
+ConvertTo-Json -Compress -InputObject $env:PATH
+"""
+        command = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+        sdk = str(ROOT / ".dotnet")
+        for entries in ([], [str(ROOT / "eng"), str(ROOT / "artifacts")]):
+            with self.subTest(entries=entries):
+                result = subprocess.run(
+                    ["pwsh", "-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand", command],
+                    env={**os.environ, "FIXTURE_SDK": sdk, "FIXTURE_PATH": os.pathsep.join(entries)},
+                    capture_output=True, text=True, timeout=30, check=False,
+                )
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                self.assertEqual([sdk, *entries], json.loads(result.stdout).split(os.pathsep))
+
     def test_linux_buildxl_home_is_stable_and_isolated(self) -> None:
         script = r"""
 $ErrorActionPreference = 'Stop'
@@ -1562,7 +1592,12 @@ $init = $ast.Find({
     $node -is [System.Management.Automation.Language.IfStatementAst] -and
         $node.Clauses[0].Item2.Extent.Text.Contains('$env:TESTFX_BUILDXL_HOME = $buildHome')
 }, $true)
-$initializeHome = [scriptblock]::Create($init.Extent.Text.Replace('$IsWindows', '$fixtureIsWindows'))
+$homeSource = $init.Extent.Text.Replace('$IsWindows', '$fixtureIsWindows').Replace('$HOME', '$env:FIXTURE_PROFILE')
+if ($IsWindows) {
+    $homeSource = $homeSource.Replace('CreateDirectory($homeRoot, $privateMode)', 'CreateDirectory($homeRoot)')
+    $homeSource = $homeSource.Replace('[IO.File]::GetUnixFileMode($homeRoot)', '$privateMode')
+}
+$initializeHome = [scriptblock]::Create($homeSource)
 $fixtureIsWindows = $false
 $Engine = 'BuildXL'
 $output = Join-Path $env:FIXTURE_ROOT 'checkout-a' 'artifacts' 'buildxl'
@@ -1619,16 +1654,19 @@ finally {
 """
         command = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
         with tempfile.TemporaryDirectory() as root:
+            profile = Path(root).resolve() / "profile"
             result = subprocess.run(
                 ["pwsh", "-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand", command],
                 env={
                     **os.environ, "TEMP": root, "TMP": root, "TMPDIR": root,
-                    "FIXTURE_ROOT": root, "FIXTURE_DRIVER": str(ROOT / "eng" / "buildxl.ps1"),
+                    "FIXTURE_ROOT": root, "FIXTURE_PROFILE": str(profile),
+                    "FIXTURE_DRIVER": str(ROOT / "eng" / "buildxl.ps1"),
                 },
                 capture_output=True, text=True, timeout=30, check=False,
             )
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         settings = json.loads(result.stdout)
+        self.assertEqual(profile / ".testfx-buildxl-home", Path(settings["FirstHome"]).parent)
         self.assertNotEqual(settings["FirstHome"], settings["SecondHome"])
         self.assertTrue(settings["Preserved"])
         self.assertIn("Use a distinct -OutputId", settings["Diagnostic"] or "")

@@ -381,6 +381,12 @@ try {
     Remove-Variable -Name _DotNetInstallDir -Scope Global -ErrorAction SilentlyContinue
     . (Join-Path $PSScriptRoot 'common' 'tools.ps1')
     $sdk = InitializeDotNetCli -install:$true -createSdkLocationFile:$false
+    # Arcade's bootstrap prepends PATH using the Windows separator on every platform.
+    $env:PATH = if ($originalEnvironment['PATH']) {
+        "$sdk$([IO.Path]::PathSeparator)$($originalEnvironment['PATH'])"
+    } else {
+        $sdk
+    }
     $dotnet = Join-Path $sdk $(if ($IsWindows) { 'dotnet.exe' } else { 'dotnet' })
     $sdkVersion = & $dotnet --version
     if ($LASTEXITCODE -ne 0 -or $sdkVersion -ne $GlobalJson.tools.dotnet) {
@@ -419,8 +425,13 @@ try {
         # Keep the HOME path stable for cache hits, but isolate checkouts with the same OutputId.
         $outputPathHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData(
                 [Text.Encoding]::UTF8.GetBytes([IO.Path]::GetFullPath($output))))
-        $homeRoot = Join-Path ([IO.Path]::GetTempPath()) 'testfx-buildxl-home'
-        [IO.Directory]::CreateDirectory($homeRoot) | Out-Null
+        $homeRoot = Join-Path $HOME '.testfx-buildxl-home'
+        $privateMode = [IO.UnixFileMode]'UserRead, UserWrite, UserExecute'
+        $homeDirectory = [IO.Directory]::CreateDirectory($homeRoot, $privateMode)
+        if (($homeDirectory.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            [IO.File]::GetUnixFileMode($homeRoot) -ne $privateMode) {
+            throw "BuildXL requires a private Linux home directory at '$homeRoot' (mode 0700, not a symlink)."
+        }
         $buildHome = Join-Path $homeRoot $outputPathHash
         # Lock outside HOME so a concurrent run cannot clear its contents, even for the same output path.
         try {
