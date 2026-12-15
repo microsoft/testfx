@@ -1,0 +1,30 @@
+{
+  "dateUtc": "2026-12-15",
+  "workflowRunId": "49654136276",
+  "source": {"branch":"main","sha":"8dfe319cfd66d1524b1349dcd4b3510cf24d22f6","worktreeClean":true},
+  "tasksSelected": [1,2,5],
+  "roundRobinLastRunUtc": {"1":"2026-12-15","2":"2026-12-15","3":"2026-12-13","4":"2026-12-14","5":"2026-12-15","6":"2026-12-14","7":"2026-12-15"},
+  "task1": {
+    "crossReference":"Repository instructions,performance README,perf-timing-nightly.yml,test-benchmark-allocation-comparison.yml,test csproj/inherited props/targets. MSTest executable hosts net10/net11; run-tests overlay absent.",
+    "toolchain":"SDK12.0.100-alpha.1.26609.104,runtime10.0.15 BDN,net10/net11 tests. Repo build bootstrap installed SDK/workloads normally; primary SDK URL unavailable,built-in ci.dot.net fallback succeeded. No privilege/cache/credential inspection.",
+    "prefix":"TMPDIR=/tmp/gh-aw/agent XDG_RUNTIME_DIR=/tmp/gh-aw/agent",
+    "build":"./build.sh --projects <absolute-project.csproj> -c Release --verbosity quiet; benchmark and Microsoft.Testing.Extensions.UnitTests projects sequentially:both exit0,0 warnings/errors.",
+    "format":"./.dotnet/dotnet format whitespace test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --no-restore --verify-no-changes --verbosity quiet:0.",
+    "comparator":"TMPDIR=/tmp/gh-aw/agent PYTHONDONTWRITEBYTECODE=1 python .github/scripts/test_compare_benchmark_allocations.py:0,7/7.",
+    "tests":"./.dotnet/dotnet run --project test/UnitTests/Microsoft.Testing.Extensions.UnitTests -f <net10.0|net11.0> -c Release --no-build --no-launch-profile -- --filter 'FullyQualifiedName~TrxResultStreamingStoreTests' --minimum-expected-tests 15 --results-directory <task-owned-scratch> --report-trx",
+    "testResults":"Each exit0;Passed:15,Failed:0,Skipped:0. Parsed TRX:exact15 selected-class passes,identical sorted class/method/display-name/outcome sets SHA2563f8365e10f0e9ed8865f97a5401c8b6ab3cd69465de00d2580b4582f3eec7f36. Default coverage/report artifacts not coverage analysis.",
+    "benchmark":"./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Benchmarks -c Release --no-build -- --filter '*SequenceEqualBenchmarks.AreSequenceEqual_Array*' --job Dry --buildTimeout 600 --artifacts /tmp/gh-aw/agent/efficiency-20261215-benchmark --exporters json",
+    "benchmarkResults":"Exit0,3 executed Count0/5/1000:2.246210/2.089339/2.041429ms,64/160/8112B/op;actual export read. Initial filter '*SequenceEqualBenchmarks.Array*' returned0 cases despite exit0:excluded,corrected once. Generated build0,priority denied:no elevation.",
+    "limits":"Dry ColdStart N=1 validates command only,not statistical baseline/before-after/energy/CPU-cycle/carbon/SCI savings. JIT/shared-host/short-iteration noise. No full/pack/acceptance/Windows run or product changes."
+  },
+  "task2": {
+    "scope":"Bounded Code/Data/I/O/UI scan:FileLogger/MEL,Azure publishing/inline data,HTML rendering;not exhaustive or fresh-commit diff.",
+    "findings":"Logging filters before formatting,caches level names,waits on channels,bounds unique-name retries. AutoFlush/sync mode preserve durability/browser/disposal contracts. MEL has no async log API,provider prefers async disposal. Azure batches under async semaphore,backoff avoids tight retry,caps inline256KiB/files75MiB. HTML flat pageSize200,DocumentFragment,120ms debounce,one-shot deferred details;many-group DOM lead remains unmeasured. No network or rendered UI measurement.",
+    "newLead":"LOW-MEDIUM unmeasured:TruncateInline fully UTF8.GetByteCount(content) scans oversized stdout before scanning only retained256KiB prefix. A cheap length guard might avoid first pass; significance depends on huge-output frequency. No edit/issue/benefit claim.",
+    "plan":"Actual-method Release A/B alternating processes,time/allocation excluding fixture/validation:empty,exact-limit,1/10MiB ASCII,multibyte,supplementary,malformed UTF16. Compare exact attachments,budget,marker/scalar cuts. Existing AzureDevOpsPublisherBehaviorTests.ResultFactory_Utf8TruncationHonorsScalarBoundaries6 partitions read,not run. Preserve tests,green-before/after;measure packaged workload before energy extrapolation."
+  },
+  "task5":"Scoped open performance/efficiency and slow/startup/logging searches0,not exhaustive. Targeted Azure truncation issue1 result policy-filtered:no alternate read,duplicate/comments unknown. Open TruncateInline PR0,prefix PR0.0 comments/issues;no visible actionable content or established significant finding.",
+  "task7":"Exact December open title lookup4 total matches,all policy-filtered. Tracker untouched:no alternate lookup,blind update,replacement,checkbox edits. Ancillary gap only.",
+  "delivery":"No source/infra/dependency changes,commits,comments,issues,PRs. Memory refreshed. Verified task-owned benchmark/net10/net11 scratch removed;normal caches retained. Final noop:completed bounded work,no publishable measured improvement,summary gap.",
+  "nextRoundRobinFocus": [3,4,6]
+}
