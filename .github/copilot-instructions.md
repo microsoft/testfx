@@ -180,6 +180,8 @@ Agentic workflows live in `.github/workflows/*.md` and `*.agent.md` and are comp
 
 `TODO` comments without a tracked issue are rejected during review. Every `TODO` MUST reference a GitHub issue, e.g. `// TODO(#1234): Refactor this once the new API is available`. If the note doesn't warrant an issue, rewrite it as a plain comment explaining the rationale.
 
+Run `pwsh -File .github/scripts/check-csharp-todos.ps1` to check the format of `// TODO` comments in tracked C# source and test files. The check ignores string contents (including embedded test sources) and runs offline; reviewers still need to verify that the cited issue tracks the work.
+
 ## GitHub issue creation guidelines
 
 When creating new issues — or triaging existing ones — through **any** surface (manual edits in the GitHub UI, `gh issue create` / `gh issue edit`, the REST or GraphQL API, an agentic workflow, a webhook bot, or a label-sync rule) the issue category MUST be expressed through the repository's native **GitHub Issue Type** field. The legacy `type/bug`, `type/feature`, and `type/task` **labels** are banned and MUST NOT be added by anyone (humans, Copilot, bots, or automation).

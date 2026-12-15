@@ -13,7 +13,6 @@ public sealed record TestNodeUpdate(
     [property: JsonProperty("parent")]
     string ParentUid);
 
-// TODO: complete the object model
 public sealed record TestNode(
     [property: JsonProperty("uid")]
     string Uid,
