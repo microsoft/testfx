@@ -290,6 +290,8 @@ pre-test pipeline artifact and writes a SHA-256 manifest beside them. A
 manifest alone is insufficient to compare package entries and payloads, while
 the existing post-test gather cannot preserve packages when a consumer test
 fails. This does not change the consumer test gate or its failure semantics.
+The artifact name includes `System.JobAttempt` so retrying the job after a
+consumer failure can publish evidence without colliding with the prior attempt.
 The refreshed branch merges `origin/main` at
 `67020a351915692a974723d0002b3ab96a90f4d2`, so the next Linux pair will also
 contain the #12965 drain-race fix absent from source `743f53ce`.
@@ -308,6 +310,19 @@ passed on kernel `6.8.0-1077-azure` and logged exact matches for `libelf.so.1`,
 `libz.so.1`, and `libnuma.so.1`; BuildXL build/pack and consumer tests are
 still running. The same-source Arcade control is 1731220. This verifies the
 new host's prerequisites, not the unlogged cache on failed run 1731161.
+
+The Linux BuildXL NuGet home stays outside the checkout and is keyed by the
+full output path to preserve fingerprints without sharing scratch state across
+checkouts. The driver locks that home before clearing it and holds the lock
+through the build; overlapping invocations for the same output fail rather than
+delete active state. `toolchain.json` records shared compilation as disabled for
+Linux BuildXL builds and enabled for Windows BuildXL and direct MSBuild builds.
+The focused driver and pipeline tests passed locally. With the tests retained
+in isolated copies, restoring the old artifact name, leaf-only home identity,
+unlocked cleanup, or constant provenance each failed its corresponding test.
+The Bash preflight test also failed when the early-exit pipeline was restored,
+the required `libz.so.1` check was omitted, or either failure guard was removed.
+These checks do not publish an artifact or run the hosted Linux BuildXL job.
 
 The BuildXL producer step (1,377.7 s) was 2.84x the matched Arcade producer
 step (485.0 s); these are producer-step times, not total job durations. The

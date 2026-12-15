@@ -86,8 +86,7 @@ config({
             // BuildXL omits CurrentSolutionConfigurationContents from project command lines.
             ["ShouldUnsetParentConfigurationAndPlatform", "false"],
             ["EnableProjectDataOnBuild", "false"],
-            // The Linux compiler server outlives the pip that started it, which BuildXL reports as DX0041.
-            ["UseSharedCompilation", Environment.getStringValue("TESTFX_BUILDXL_OS") === "Windows" ? "true" : "false"],
+            ["UseSharedCompilation", Environment.getStringValue("TESTFX_BUILDXL_SHARED_COMPILATION")],
             // Bazel reads the checked-in XLF files; do not rewrite them from the resx files during the build.
             ["UpdateXlfOnBuild", "false"],
             ...addIf<[string, string]>(Environment.getStringValue("TESTFX_BUILDXL_PACK") === "true",
@@ -107,7 +106,7 @@ config({
         logVerbosity: "minimal",
         enableBinLogTracing: true,
         keepProjectGraphFile: true,
-        useManagedSharedCompilation: Environment.getStringValue("TESTFX_BUILDXL_OS") === "Windows",
+        useManagedSharedCompilation: Environment.getStringValue("TESTFX_BUILDXL_SHARED_COMPILATION") === "true",
         untrackedDirectoryScopes: Environment.getStringValue("TESTFX_BUILDXL_OS") === "Linux"
             ? [Environment.getDirectoryValue("TESTFX_BUILDXL_HOME")]
             : []

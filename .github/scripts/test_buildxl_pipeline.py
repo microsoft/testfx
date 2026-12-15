@@ -227,16 +227,6 @@ class BuildXLPipelineTests(unittest.TestCase):
             collect,
         ) = template["steps"]
         self.assertIn("6.6", preflight["bash"])
-        self.assertIn(
-            "linker_cache=$(ldconfig -p) || fail 'could not query the dynamic linker cache.'",
-            preflight["bash"],
-        )
-        self.assertIn(
-            "matches=$(awk -v library=\"$library\" '$1 == library { print }' <<< \"$linker_cache\")",
-            preflight["bash"],
-        )
-        self.assertIn("Found %s in linker cache", preflight["bash"])
-        self.assertNotIn("ldconfig -p | grep -q", preflight["bash"])
         self.assertIn("sha256sum -c -", provision["bash"])
         self.assertLess(
             provision["bash"].index("sha256sum -c -"), provision["bash"].index("extractall")
@@ -257,7 +247,8 @@ class BuildXLPipelineTests(unittest.TestCase):
         self.assertIn("produced no Shipping NuGet packages", stage_packages["bash"])
         self.assertEqual("PublishPipelineArtifact@1", publish_packages["task"])
         self.assertEqual(
-            "linux-buildxl-package-evidence", publish_packages["inputs"]["artifact"]
+            "linux-buildxl-package-evidence-Attempt$(System.JobAttempt)",
+            publish_packages["inputs"]["artifact"],
         )
         self.assertIn(
             "buildxl-linux-pilot-packages", publish_packages["inputs"]["targetPath"]
@@ -269,6 +260,71 @@ class BuildXLPipelineTests(unittest.TestCase):
             self.assertEqual("succeeded()", step.get("condition", "succeeded()"))
             self.assertIs(False, step.get("continueOnError", False))
         self.assertEqual("always()", collect["condition"])
+
+    def test_linux_pilot_preflight_checks_linker_cache(self) -> None:
+        bash = shutil.which("bash")
+        if bash is None:
+            self.skipTest("Bash is required to exercise the Linux preflight.")
+        template = yaml.safe_load(
+            (ROOT / "eng" / "pipelines" / "steps" / "build-linux-buildxl-pilot.yml").read_text(
+                encoding="utf-8"
+            )
+        )
+        preflight = next(
+            step["bash"] for step in template["steps"]
+            if step["displayName"] == "Check BuildXL Linux sandbox prerequisites"
+        )
+        fixture = r"""
+PATH="/usr/bin:/bin:$PATH"
+uname() { echo 6.8.0-test; }
+setcap() { return 0; }
+python3() { return 0; }
+sudo() { [[ "$*" == "-n true" ]]; }
+mountpoint() { [[ "$*" == "-q /sys/fs/bpf" ]]; }
+mount() { echo 'bpf on /sys/fs/bpf type bpf (rw)'; }
+ldconfig() {
+    [[ "$*" == "-p" ]] || return 2
+    [[ "$fixture" != query-failure ]] || return 42
+    printf 'libelf.so.1 (libc6) => /fixture/libelf.so.1\n'
+    if [[ "$fixture" == complete ]]; then
+        printf 'libz.so.1 (libc6) => /fixture/libz.so.1\n'
+    fi
+    printf 'libz.so.1.2 (libc6) => /fixture/libz.so.1.2\n'
+    printf 'libnuma.so.1 (libc6) => /fixture/libnuma.so.1\n'
+    # Put the matches before far more data than fits in a pipe buffer.
+    printf 'libfixture%s.so.1 (libc6) => /fixture/libfixture.so.1\n' {1..8192}
+}
+"""
+        env = os.environ.copy()
+        env.pop("BASH_ENV", None)
+        for scenario, diagnostic in (
+            ("complete", None),
+            ("missing-library", "missing libz.so.1 (libelf1, zlib1g and libnuma1 are required)."),
+            ("query-failure", "could not query the dynamic linker cache."),
+        ):
+            with self.subTest(scenario=scenario):
+                result = subprocess.run(
+                    [bash, "--noprofile", "--norc", "-s"],
+                    input=f"fixture={scenario}\n{fixture}{preflight}",
+                    env=env, capture_output=True, text=True, timeout=30, check=False,
+                )
+                output = result.stdout.splitlines()
+                reached_mount = "bpffs: bpf on /sys/fs/bpf type bpf (rw)"
+                if diagnostic is None:
+                    self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                    self.assertEqual(
+                        ["Found libelf.so.1 in linker cache:", "Found libz.so.1 in linker cache:",
+                         "Found libnuma.so.1 in linker cache:"],
+                        [line for line in output if line.startswith("Found ")],
+                    )
+                    self.assertIn(reached_mount, output)
+                else:
+                    self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                    self.assertIn(
+                        f"##vso[task.logissue type=error]BuildXL Linux pilot preflight: {diagnostic}",
+                        output,
+                    )
+                    self.assertNotIn(reached_mount, output)
 
     def test_windows_pilot_keeps_package_and_test_consumers_after_one_producer(self) -> None:
         template = yaml.safe_load(
@@ -1363,7 +1419,9 @@ Write-Output ('BUILDXL_FILE_SYSTEM_RESULT=' + ($result | ConvertTo-Json -Compres
         self.assertLess(msbuild_engine, calls[0])
         self.assertLess(calls[0], native_build[0])
 
-    def driver_settings(self, pack: bool, runtime: str = "DotNetCore") -> dict:
+    def driver_settings(
+        self, pack: bool, runtime: str = "DotNetCore", engine: str = "BuildXL", windows: bool = True
+    ) -> dict:
         script = r"""
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2.0
@@ -1390,7 +1448,7 @@ $updates = @($ast.FindAll({
 function Get-AssignedValue([string] $Target) {
     $found = @($assignments | Where-Object { $_.Left.Extent.Text -eq $Target })
     if ($found.Count -ne 1) { throw "Expected exactly one assignment to $Target." }
-    return & ([scriptblock]::Create($found[0].Right.Extent.Text))
+    return & ([scriptblock]::Create($found[0].Right.Extent.Text.Replace('$IsWindows', '$fixtureIsWindows')))
 }
 $Configuration = 'Release'
 $bin = 'BIN\'
@@ -1404,6 +1462,8 @@ $FastAcceptanceTest = [switch]::new($false)
 $ConventionalLayout = [switch]::new($false)
 $CI = [switch]::new($false)
 $MSBuildRuntime = '__RUNTIME__'
+$Engine = '__ENGINE__'
+$fixtureIsWindows = '__WINDOWS__' -eq 'true'
 $skipUap = Get-AssignedValue '$skipUap'
 . ([scriptblock]::Create($initial[0].Extent.Text))
 foreach ($update in $updates) {
@@ -1418,12 +1478,20 @@ $msbuildTargetArguments = @($ast.FindAll({
     param($node)
     $node -is [System.Management.Automation.Language.ExpandableStringExpressionAst] -and $node.Value.StartsWith('/t:')
 }, $true) | ForEach-Object { & ([scriptblock]::Create($_.Extent.Text)) })
+$useSharedCompilation = Get-AssignedValue '$useSharedCompilation'
+$recordedSharedCompilation = $ast.FindAll({
+    param($node)
+    $node -is [System.Management.Automation.Language.HashtableAst]
+}, $true) | ForEach-Object { $_.KeyValuePairs } | Where-Object { $_.Item1.Extent.Text -eq 'UseSharedCompilation' } |
+    ForEach-Object { & ([scriptblock]::Create($_.Item2.Extent.Text)) }
 $result = [ordered]@{
     Properties = @($properties)
     PackEnvironment = Get-AssignedValue '$env:TESTFX_BUILDXL_PACK'
     PackagesEnvironment = Get-AssignedValue '$env:TESTFX_BUILDXL_PACKAGES'
     RuntimeEnvironment = Get-AssignedValue '$env:TESTFX_BUILDXL_RUNTIME'
     SkipUapEnvironment = Get-AssignedValue '$env:TESTFX_BUILDXL_SKIP_UAP'
+    SharedCompilationEnvironment = Get-AssignedValue '$env:TESTFX_BUILDXL_SHARED_COMPILATION'
+    RecordedSharedCompilation = $recordedSharedCompilation
     Targets = $targets
     MSBuildTargets = $msbuildTargetArguments
 }
@@ -1432,6 +1500,7 @@ Write-Output ('BUILDXL_DRIVER_SETTINGS=' + ($result | ConvertTo-Json -Compress))
         script = script.replace(
             "__DRIVER__", str(ROOT / "eng" / "buildxl.ps1").replace("'", "''")
         ).replace("__PACK__", "true" if pack else "false").replace("__RUNTIME__", runtime)
+        script = script.replace("__ENGINE__", engine).replace("__WINDOWS__", str(windows).lower())
         command = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
         process = subprocess.run(
             [
@@ -1461,6 +1530,110 @@ Write-Output ('BUILDXL_DRIVER_SETTINGS=' + ($result | ConvertTo-Json -Compress))
             item.removeprefix("/p:").split("=", 1) for item in settings["Properties"]
         )
         return settings
+
+    def test_shared_compilation_provenance_matches_os_and_engine(self) -> None:
+        config = (ROOT / "eng" / "buildxl" / "config.dsc").read_text(encoding="utf-8")
+        self.assertIn(
+            '["UseSharedCompilation", Environment.getStringValue("TESTFX_BUILDXL_SHARED_COMPILATION")]',
+            config,
+        )
+        self.assertIn(
+            'useManagedSharedCompilation: Environment.getStringValue("TESTFX_BUILDXL_SHARED_COMPILATION") === "true"',
+            config,
+        )
+        for windows, engine, expected in (
+            (False, "BuildXL", False),
+            (True, "BuildXL", True),
+            (False, "MSBuild", True),
+            (True, "MSBuild", True),
+        ):
+            with self.subTest(windows=windows, engine=engine):
+                settings = self.driver_settings(pack=False, engine=engine, windows=windows)
+                self.assertIs(expected, settings["RecordedSharedCompilation"])
+                self.assertEqual(str(expected).lower(), settings["SharedCompilationEnvironment"])
+                self.assertEqual("true", settings["Properties"]["UseSharedCompilation"])
+
+    def test_linux_buildxl_home_is_stable_and_isolated(self) -> None:
+        script = r"""
+$ErrorActionPreference = 'Stop'
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($env:FIXTURE_DRIVER, [ref] $null, [ref] $null)
+$init = $ast.Find({
+    param($node)
+    $node -is [System.Management.Automation.Language.IfStatementAst] -and
+        $node.Clauses[0].Item2.Extent.Text.Contains('$env:TESTFX_BUILDXL_HOME = $buildHome')
+}, $true)
+$initializeHome = [scriptblock]::Create($init.Extent.Text.Replace('$IsWindows', '$fixtureIsWindows'))
+$fixtureIsWindows = $false
+$Engine = 'BuildXL'
+$output = Join-Path $env:FIXTURE_ROOT 'checkout-a' 'artifacts' 'buildxl'
+. $initializeHome
+$firstHome = $env:TESTFX_BUILDXL_HOME
+$firstLock = $buildHomeLock
+$marker = Join-Path $firstHome 'nuget.lock'
+Set-Content -LiteralPath $marker 'active NuGet state'
+try {
+    $output = Join-Path $env:FIXTURE_ROOT 'checkout-b' 'artifacts' 'buildxl'
+    . $initializeHome
+    $secondHome = $env:TESTFX_BUILDXL_HOME
+    if ($null -ne $buildHomeLock -and $buildHomeLock -ne $firstLock) {
+        $buildHomeLock.Dispose()
+    }
+
+    $output = Join-Path $env:FIXTURE_ROOT 'checkout-a' 'artifacts' 'buildxl'
+    $buildHomeLock = $null
+    $diagnostic = $null
+    try {
+        . $initializeHome
+    }
+    catch [IO.IOException] {
+        $diagnostic = $_.Exception.Message
+    }
+    finally {
+        if ($null -ne $buildHomeLock) {
+            $buildHomeLock.Dispose()
+        }
+    }
+    $preserved = Test-Path -LiteralPath $marker
+}
+finally {
+    if ($null -ne $firstLock) {
+        $firstLock.Dispose()
+    }
+}
+. $initializeHome
+try {
+    @{
+        FirstHome = $firstHome
+        SecondHome = $secondHome
+        Preserved = $preserved
+        Diagnostic = $diagnostic
+        RetryHome = $env:TESTFX_BUILDXL_HOME
+        RetryCleared = -not (Test-Path -LiteralPath $marker)
+    } | ConvertTo-Json -Compress
+}
+finally {
+    if ($null -ne $buildHomeLock) {
+        $buildHomeLock.Dispose()
+    }
+}
+"""
+        command = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+        with tempfile.TemporaryDirectory() as root:
+            result = subprocess.run(
+                ["pwsh", "-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand", command],
+                env={
+                    **os.environ, "TEMP": root, "TMP": root, "TMPDIR": root,
+                    "FIXTURE_ROOT": root, "FIXTURE_DRIVER": str(ROOT / "eng" / "buildxl.ps1"),
+                },
+                capture_output=True, text=True, timeout=30, check=False,
+            )
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        settings = json.loads(result.stdout)
+        self.assertNotEqual(settings["FirstHome"], settings["SecondHome"])
+        self.assertTrue(settings["Preserved"])
+        self.assertIn("Use a distinct -OutputId", settings["Diagnostic"] or "")
+        self.assertEqual(settings["FirstHome"], settings["RetryHome"])
+        self.assertTrue(settings["RetryCleared"])
 
     def test_pack_is_opt_in_and_every_driver_path_agrees_on_targets(self) -> None:
         build = self.driver_settings(pack=False)

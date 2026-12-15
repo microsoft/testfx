@@ -93,7 +93,7 @@ steps:
   displayName: Publish Linux BuildXL package evidence
   inputs:
     targetPath: '$(Build.ArtifactStagingDirectory)/buildxl-linux-pilot-packages'
-    artifact: linux-buildxl-package-evidence
+    artifact: linux-buildxl-package-evidence-Attempt$(System.JobAttempt)
 
 # eng/verify-nupkgs.ps1 encodes the Windows package shapes (UAP, WinUI and .NET Framework payloads), so the Arcade Linux
 # leg does not run it either; Linux package parity is established by comparing archives with an Arcade Linux build.

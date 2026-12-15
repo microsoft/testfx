@@ -366,7 +366,8 @@ $environmentNames = @(
     'TESTFX_BUILDXL_ROOT', 'TESTFX_BUILDXL_PROJECT', 'TESTFX_BUILDXL_CONFIGURATION', 'TESTFX_BUILDXL_TFM',
     'TESTFX_BUILDXL_MSBUILD', 'TESTFX_BUILDXL_BIN', 'TESTFX_BUILDXL_OBJ', 'TESTFX_BUILDXL_ADDITIONAL_TARGETS',
     'TESTFX_BUILDXL_PACK', 'TESTFX_BUILDXL_PACKAGES', 'TESTFX_BUILDXL_RUNTIME', 'TESTFX_BUILDXL_SKIP_UAP',
-    'TESTFX_BUILDXL_FAST_ACCEPTANCE', 'TESTFX_BUILDXL_CI', 'TESTFX_BUILDXL_OS', 'TESTFX_BUILDXL_HOME'
+    'TESTFX_BUILDXL_FAST_ACCEPTANCE', 'TESTFX_BUILDXL_CI', 'TESTFX_BUILDXL_OS', 'TESTFX_BUILDXL_HOME',
+    'TESTFX_BUILDXL_SHARED_COMPILATION'
 )
 $originalEnvironment = @{}
 foreach ($name in $environmentNames) {
@@ -375,6 +376,7 @@ foreach ($name in $environmentNames) {
 
 $cachedSdk = Get-Variable -Name _DotNetInstallDir -Scope Global -ErrorAction SilentlyContinue
 $cachedSdkValue = if ($null -ne $cachedSdk) { $cachedSdk.Value } else { $null }
+$buildHomeLock = $null
 try {
     Remove-Variable -Name _DotNetInstallDir -Scope Global -ErrorAction SilentlyContinue
     . (Join-Path $PSScriptRoot 'common' 'tools.ps1')
@@ -412,6 +414,29 @@ try {
 
     $separator = [IO.Path]::DirectorySeparatorChar
     $output = if ($OutputId) { Join-Path $repo 'artifacts' 'buildxl-runs' $OutputId } else { Join-Path $repo 'artifacts' 'buildxl' }
+    $env:TESTFX_BUILDXL_HOME = $null
+    if (-not $IsWindows -and $Engine -eq 'BuildXL') {
+        # Keep the HOME path stable for cache hits, but isolate checkouts with the same OutputId.
+        $outputPathHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData(
+                [Text.Encoding]::UTF8.GetBytes([IO.Path]::GetFullPath($output))))
+        $homeRoot = Join-Path ([IO.Path]::GetTempPath()) 'testfx-buildxl-home'
+        [IO.Directory]::CreateDirectory($homeRoot) | Out-Null
+        $buildHome = Join-Path $homeRoot $outputPathHash
+        # Lock outside HOME so a concurrent run cannot clear its contents, even for the same output path.
+        try {
+            $buildHomeLock = [IO.File]::Open("$buildHome.lock", 'OpenOrCreate', 'ReadWrite', 'None')
+        }
+        catch [IO.IOException] {
+            throw [IO.IOException]::new("Cannot lock the Linux BuildXL home for output '$output'. Use a distinct -OutputId for concurrent builds.", $_.Exception)
+        }
+        if (Test-Path -LiteralPath $buildHome) {
+            Remove-Item -LiteralPath $buildHome -Recurse -Force
+        }
+
+        [IO.Directory]::CreateDirectory($buildHome) | Out-Null
+        $env:TESTFX_BUILDXL_HOME = $buildHome
+    }
+
     if ($ConventionalLayout) {
         $bin = (Join-Path $repo 'artifacts' 'bin') + $separator
         $obj = (Join-Path $repo 'artifacts' 'obj') + $separator
@@ -486,17 +511,9 @@ try {
     $env:TESTFX_BUILDXL_FAST_ACCEPTANCE = $FastAcceptanceTest.IsPresent.ToString().ToLowerInvariant()
     $env:TESTFX_BUILDXL_CI = ([bool] $CI).ToString().ToLowerInvariant()
     $env:TESTFX_BUILDXL_OS = if ($IsWindows) { 'Windows' } else { 'Linux' }
-    $env:TESTFX_BUILDXL_HOME = $null
-    if (-not $IsWindows) {
-        # A fixed per-output path keeps fingerprints stable across runs; it is emptied so runs never share NuGet state.
-        $buildHome = Join-Path ([IO.Path]::GetTempPath()) 'testfx-buildxl-home' ([IO.Path]::GetFileName($output))
-        if (Test-Path -LiteralPath $buildHome) {
-            Remove-Item -LiteralPath $buildHome -Recurse -Force
-        }
-
-        New-Item -ItemType Directory -Path $buildHome -Force | Out-Null
-        $env:TESTFX_BUILDXL_HOME = $buildHome
-    }
+    # The Linux compiler server outlives the BuildXL pip that started it, which BuildXL reports as DX0041.
+    $useSharedCompilation = $IsWindows -or $Engine -eq 'MSBuild'
+    $env:TESTFX_BUILDXL_SHARED_COMPILATION = $useSharedCompilation.ToString().ToLowerInvariant()
 
     $revision = & git -C $repo rev-parse HEAD
     if ($LASTEXITCODE -ne 0) {
@@ -522,7 +539,7 @@ try {
         GraphEntryProject = $graphEntryProject
         Jobs = $Jobs
         ProcessorCount = [Environment]::ProcessorCount
-        UseSharedCompilation = $true
+        UseSharedCompilation = $useSharedCompilation
         MSBuildRuntime = $MSBuildRuntime
         MSBuildPath = $msbuildPath
         CompilerDirectory = Join-Path $sdk 'sdk' $sdkVersion 'Roslyn' $(if ($MSBuildRuntime -eq 'FullFramework') { 'binfx' } else { 'bincore' })
@@ -608,6 +625,10 @@ try {
     }
 }
 finally {
+    if ($null -ne $buildHomeLock) {
+        $buildHomeLock.Dispose()
+    }
+
     foreach ($name in $environmentNames) {
         # An untyped null is converted to an empty string by PowerShell's method binder.
         $value = if ($null -eq $originalEnvironment[$name]) { [NullString]::Value } else { $originalEnvironment[$name] }
