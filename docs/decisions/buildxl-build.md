@@ -331,6 +331,9 @@ Arcade Shipping artifact 53925468 was compared by package basename and
 uncompressed archive-entry SHA-256: all 32 package names and all 2,270 stable
 entry payloads match. The comparison excludes only `_rels/.rels` and NuGet
 generated `package/services/metadata/core-properties/*.psmdcp` entries.
+An independent follow-up download of Arcade artifact 53925468 had outer ZIP
+SHA-256 `F5017398E1FADBAEED45BCDF6C56DBE804F972B044CB940C86902E70C61D364B`
+and reproduced the 32-package, 2,270-entry comparison with no differences.
 The original failed run's linker cache was not captured, so this verifies the
 new host's prerequisites, not the actual `libz.so.1` presence on 1731161.
 The full pipeline runs remain in progress while Windows acceptance partitions
