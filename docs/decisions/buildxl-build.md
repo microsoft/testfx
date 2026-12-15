@@ -303,13 +303,11 @@ exit can SIGPIPE `ldconfig` when the cache output is large and falsely report
 a missing library. The failed agent's linker cache was not captured, so actual
 absence of `libz.so.1` is unconfirmed. The corrected preflight captures the
 cache once, searches exact library-name tokens with `awk`, logs matching
-entries, and still fails closed when a dependency is missing. A new matched
-pair is required to verify the corrected check and collect the fixed-source
-package and consumer evidence. In pilot 1731216, the corrected preflight
-passed on kernel `6.8.0-1077-azure` and logged exact matches for `libelf.so.1`,
-`libz.so.1`, and `libnuma.so.1`; BuildXL build/pack and consumer tests are
-still running. The same-source Arcade control is 1731220. This verifies the
-new host's prerequisites, not the unlogged cache on failed run 1731161.
+entries, and still fails closed when a dependency is missing. In pilot
+1731216, it passed on kernel
+`6.8.0-1077-azure` and logged exact matches for `libelf.so.1`, `libz.so.1`,
+and `libnuma.so.1`. The same-source Arcade control is 1731220; both builds
+used source `043af95d21a3664c320565c90c6eca8ca1ea2104`.
 
 The Linux BuildXL NuGet home stays outside the checkout and is keyed by the
 full output path to preserve fingerprints without sharing scratch state across
@@ -322,17 +320,36 @@ in isolated copies, restoring the old artifact name, leaf-only home identity,
 unlocked cleanup, or constant provenance each failed its corresponding test.
 The Bash preflight test also failed when the early-exit pipeline was restored,
 the required `libz.so.1` check was omitted, or either failure guard was removed.
-These checks do not publish an artifact or run the hosted Linux BuildXL job.
+These checks do not replace the hosted package and consumer evidence below.
 
-The BuildXL producer step (1,377.7 s) was 2.84x the matched Arcade producer
-step (485.0 s); these are producer-step times, not total job durations. The
-hosted machine had four CPUs and BuildXL ran `/maxProc:4`. Across the 162
-per-pip MSBuild performance summaries, `Csc` accounts for 4,188 of 4,957
-summed pip-seconds. Linux shared compilation is currently disabled because
-its compiler server previously survived the pip boundary (DX0041). The pinned
-BuildXL Linux breakaway rule only matches `dotnet VBCSCompiler.dll`, while
-Roslyn launches the `VBCSCompiler` apphost when present. The BuildXL owner is
-investigating this rule separately. A focused WSL run with both
+The pilot BuildXL build/pack and Linux no-build consumer test succeeded. Pilot
+test log 214 reports 30,485 passed, 622 skipped, and 0 failed (31,107 total);
+the control's identical consumer test in log 164 reports the same counts.
+Pilot artifact 53922998 (`linux-buildxl-package-evidence`) contains 32
+Shipping packages, all matching its producer `SHA256SUMS`. The same-source
+Arcade Shipping artifact 53925468 was compared by package basename and
+uncompressed archive-entry SHA-256: all 32 package names and all 2,270 stable
+entry payloads match. The comparison excludes only `_rels/.rels` and NuGet
+generated `package/services/metadata/core-properties/*.psmdcp` entries.
+The original failed run's linker cache was not captured, so this verifies the
+new host's prerequisites, not the actual `libz.so.1` presence on 1731161.
+The full pipeline runs remain in progress while Windows acceptance partitions
+and test-result publication finish.
+
+The new Linux BuildXL producer step took 1,321 s (22m 01s), versus 483 s
+(8m 03s) for Arcade: 2.74x slower. This is producer-step timing, not total job
+duration. Windows was near parity in the same pair: BuildXL took 1,027 s
+(17m 07s) Debug versus Arcade's 992 s (16m 32s), and 1,061 s (17m 41s)
+Release versus Arcade's 1,046 s (17m 26s). The earlier Linux sample was also
+2.84x slower (1,377.7 s versus 485.0 s). Across the 162 per-pip MSBuild
+performance summaries from that sample, `Csc` accounts for 4,188 of 4,957
+summed pip-seconds. The hosted machine had four CPUs and BuildXL ran
+`/maxProc:4`.
+
+Linux shared compilation is currently disabled because its compiler server
+previously survived the pip boundary (DX0041). The pinned BuildXL Linux
+breakaway rule only matches `dotnet VBCSCompiler.dll`, while Roslyn launches
+the `VBCSCompiler` apphost when present. A focused WSL run with both
 `UseSharedCompilation=true` and `useManagedSharedCompilation=true` confirmed
 the gap: the 8-process `Microsoft.Testing.Platform` project trial failed 3
 pips, with DX0041 naming
@@ -342,23 +359,24 @@ experiment used a disposable local clone and changed no BuildXL engine source.
 Do not retry eBPF locally while another WSL consumer run is active; contention
 previously caused DX14311 before graph construction and invalidated timings.
 
-**Decision:** keep both pilot flags disabled by default. Windows requires more
-matched timing evidence; Linux requires a hosted corrected run with passing
-no-build consumers and a measured path to remove the cold-compiler penalty.
-The BuildXL PR owner owns the apphost breakaway fix; this TestFx pilot owner
-owns the Linux template, package/consumer parity, and eventual cutover decision.
+**Decision:** keep both pilot flags disabled by default. Hosted package and
+consumer parity is now demonstrated, and Windows producer timing is near
+parity, but Linux remains materially slower. A measured Linux path to remove
+the cold-compiler penalty is still required before enabling the pilot. The
+BuildXL PR owner owns the apphost breakaway fix; this TestFx pilot owner owns
+the Linux template, package/consumer parity, and eventual cutover decision.
 
 ### Test-value evidence
 
 | Contract / test case | Counterfactual | Without behavior | Correct implementation | Evidence / gap |
 |---|---|---|---|---|
 | Linux pilot remains manual `dev/*`-only, pins the driver/tool package consistently, and fails closed before invoking tests | Set `EnableLinuxBuildXLPilot` default to true in an isolated copy; YAML SHA-256 `5961FCFB9A3A35E0726D68858738D021501C0B2F0D419337B84DE3F999979C80` | Executed: same test failed at `self.assertIs(False, pilot["default"])`; one test failed, not setup | Executed: `python -m unittest -k test_linux_pilot test_buildxl_pipeline` passed; `python -m unittest test_buildxl_pipeline` passed all 61 tests | The copied subset included the pipeline test's `buildxl.yml` setup dependency. Hosted YAML/template expansion is established only for the executed runs, not by unit tests. |
-| Linux preflight recognizes present linker-cache entries without `grep -q`/`pipefail` false negatives and rejects genuinely missing libraries | Restore `ldconfig -p | grep -q` while retaining the new pipeline contract test; red comparison at base `4d5e0db44285c3295a781f6ebbaec373b528157a`, test-only patch `e4e2a8464e4af721805139f8101539ea353a99e0` | Executed: `python -m unittest test_buildxl_pipeline.BuildXLPipelineTests.test_linux_pilot_replaces_only_the_linux_arcade_build_and_fails_closed` exited 1; one test failed at the missing captured-cache assertion | Executed: the identical command exited 0 in an isolated worktree with corrected YAML; one test passed. A synthetic large-cache Bash fixture reproduced exit 141 for the old `pipefail` pipeline; the corrected preflight exited 0 with all entries and exited 1 with the explicit `missing libz.so.1` diagnostic when that entry was removed. Hosted pilot 1731216 passed preflight and logged all three exact linker-cache matches. | The original failed host's linker cache was not captured, so its actual library presence remains unknown. BuildXL build/pack, package artifact, and consumer tests on 1731216 are ongoing; same-source Arcade control 1731220 is ongoing. |
-| Linux BuildXL packages are consumed by existing no-build tests | The initial run stopped at the Windows-only `verify-nupkgs` step before tests | Executed: hosted 1730918 had 30,259 passed / 622 skipped / 1 failed on the known `DrainDataAsync_Loop_ShouldFail [net11.0]` defect; matched Arcade run 1730920 passed 30,260 / 622 / 0 | Executed: same-source local strict-eBPF no-build run passed 30,251/30,251 executed tests across 14 modules; 631 skipped | TestFx fix #12965 is merged but absent from pilot source 743f53ce. Next matched Linux trial must run both producers with the fix. Local run used source 3b54af76 and matched local package hashes. |
-| Hosted Linux BuildXL package artifact is available for parity analysis | Remove the new stage/publish steps from an isolated template copy and rerun `python -m unittest test_buildxl_pipeline.BuildXLPipelineTests.test_linux_pilot_replaces_only_the_linux_arcade_build_and_fails_closed` | Executed: test failed at the expected producer-to-package-evidence step-order assertion; hosted 1730918 artifact had zero `.nupkg` files because post-test gathering was skipped | Executed: `python -m unittest test_buildxl_pipeline` passed all 61 tests; the extracted Bash staging step copied two fixture packages with valid hashes and failed closed on an empty package folder | Actual Azure artifact publication remains to be verified on a Linux pilot run of the refreshed source. The consumer test gate is unchanged. |
-| Linux BuildXL package payload matches Arcade | Same-source, same-URL Arcade producer | Executed locally: package identities, normalized entry sets and all 2,287 stable entry payload hashes matched | Executed locally: same results from BuildXL outputs | WSL Debian 13 is unsupported locally; hosted Linux did not preserve the BuildXL packages for comparison. |
-| Hosted Linux replacement improves or matches Arcade | Same-source Arcade build step | Executed: Arcade producer step 485.0 s | Executed: BuildXL producer step 1,377.7 s | BuildXL is 2.84x slower in this sample; this is producer-step timing, not whole-job timing. Shared compilation is disabled pending an engine fix. |
-| Windows producer parity | Matched Arcade build step | Executed: pair 3 1,006 s Debug / 998 s Release; pair 4 1,014 s / 1,031 s | Executed: pair 1 -1.3%/-0.6%; pair 2 +16.1%/+12.4%; pair 3 +13.9%/+12.7%; pair 4 +10.7%/+11.3% | Both recent pairs favor Arcade. Only producer tasks are complete; the overall pipeline runs still had downstream work in progress when recorded. |
+| Linux preflight recognizes present linker-cache entries without `grep -q`/`pipefail` false negatives and rejects genuinely missing libraries | Restore `ldconfig -p | grep -q` while retaining the new pipeline contract test; red comparison at base `4d5e0db44285c3295a781f6ebbaec373b528157a`, test-only patch `e4e2a8464e4af721805139f8101539ea353a99e0` | Executed: `python -m unittest test_buildxl_pipeline.BuildXLPipelineTests.test_linux_pilot_replaces_only_the_linux_arcade_build_and_fails_closed` exited 1; one test failed at the missing captured-cache assertion | Executed: the identical command exited 0 in an isolated worktree with corrected YAML; one test passed. A synthetic large-cache Bash fixture reproduced exit 141 for the old `pipefail` pipeline; the corrected preflight exited 0 with all entries and exited 1 with the explicit `missing libz.so.1` diagnostic when that entry was removed. Hosted pilot 1731216 passed preflight and logged all three exact linker-cache matches. | The original failed host's linker cache was not captured, so its actual library presence remains unknown. |
+| Linux BuildXL packages are consumed by existing no-build tests | The initial run stopped at the Windows-only `verify-nupkgs` step before tests | Executed: hosted 1730918 had 30,259 passed / 622 skipped / 1 failed on the known `DrainDataAsync_Loop_ShouldFail [net11.0]` defect; matched Arcade run 1730920 passed 30,260 / 622 / 0 | Executed: hosted 1731216 BuildXL and 1731220 Arcade ran the same Linux no-build consumer; both report 30,485 passed / 622 skipped / 0 failed (31,107 total), in logs 214 and 164 respectively. | Older local strict-eBPF run passed 30,251/30,251 executed tests across 14 modules but is not the hosted parity proof. Full pipeline runs remain in progress while Windows acceptance partitions and test-result publication finish. |
+| Hosted Linux BuildXL package artifact is available for parity analysis | Remove the new stage/publish steps from an isolated template copy and rerun `python -m unittest test_buildxl_pipeline.BuildXLPipelineTests.test_linux_pilot_replaces_only_the_linux_arcade_build_and_fails_closed` | Executed: test failed at the expected producer-to-package-evidence step-order assertion; hosted 1730918 artifact had zero `.nupkg` files because post-test gathering was skipped | Executed: `python -m unittest test_buildxl_pipeline` passed all 61 tests; staging fixture passed. Hosted pilot 1731216 published artifact 53922998 with 32 Shipping packages and a SHA-256 manifest; all 32 archive hashes match the manifest. | Same-source Arcade artifact 53925468 was also available and compared below. |
+| Linux BuildXL package payload matches Arcade | Same-source, same-URL Arcade producer | Executed locally: package identities, normalized entry sets and all 2,287 stable entry payload hashes matched | Executed hosted for source `043af95d21a3664c320565c90c6eca8ca1ea2104`: artifacts 53922998 and 53925468 have 32/32 package basenames and 2,270/2,270 stable entry payload SHA-256 matches. Only `_rels/.rels` and NuGet-generated `.psmdcp` metadata entries are excluded. | Hosted comparison uses the exact same source SHA; package archives were verified against the BuildXL producer manifest. |
+| Hosted Linux replacement improves or matches Arcade | Same-source Arcade build step | Executed: Arcade producer step 483 s (8m 03s) | Executed: BuildXL producer step 1,321 s (22m 01s) | BuildXL is 2.74x slower in this sample; this is producer-step timing, not whole-job timing. Shared compilation is disabled pending an engine fix. |
+| Windows producer parity | Matched Arcade build step | Executed: pair 3 1,006 s Debug / 998 s Release; pair 4 1,014 s / 1,031 s; latest Arcade pair 992 s Debug / 1,046 s Release | Executed: pair 1 -1.3%/-0.6%; pair 2 +16.1%/+12.4%; pair 3 +13.9%/+12.7%; pair 4 +10.7%/+11.3%; latest BuildXL pair 1,027 s Debug / 1,061 s Release | Latest BuildXL producer was 35 s slower in Debug and 15 s slower in Release. This is near parity; overall pipeline runs still have Windows acceptance partitions in progress. |
 
 ## 2026-12-12: PR build and pack replacement results
 
