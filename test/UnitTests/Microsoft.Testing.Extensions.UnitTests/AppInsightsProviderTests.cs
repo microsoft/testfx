@@ -900,7 +900,11 @@ public sealed class AppInsightsProviderTests
     }
 
     [TestMethod]
-    public async Task Dispose_FlushesTelemetryClientOnceAfterAllTrackedEvents()
+    [DataRow(false)]
+#if NETCOREAPP
+    [DataRow(true)]
+#endif
+    public async Task Dispose_FlushesTelemetryClientOnceAfterAllTrackedEvents(bool disposeAsync)
     {
         // Regression: previously AppInsightTelemetryClient.TrackEvent called Flush() per event,
         // which serialized the ingest loop on each network round-trip. On slow Linux CI a
@@ -967,10 +971,15 @@ public sealed class AppInsightsProviderTests
         Assert.AreEqual(0, Volatile.Read(ref flushCallCount), "Flush should not be invoked per-event; only once during dispose drain.");
 
 #if NETCOREAPP
-        await appInsightsProvider.DisposeAsync();
-#else
-        appInsightsProvider.Dispose();
+        if (disposeAsync)
+        {
+            await appInsightsProvider.DisposeAsync();
+        }
+        else
 #endif
+        {
+            appInsightsProvider.Dispose();
+        }
 
         // Dispose only waits up to 3 seconds for the ingest task to drain, and may proceed even
         // before the task reaches its finally block (especially under thread-pool pressure on CI).
@@ -1024,19 +1033,16 @@ public sealed class AppInsightsProviderTests
     }
 
     [TestMethod]
-    public async Task Dispose_CompletesWriterWithoutWarningAfterSuccessfulFlush()
+    public async Task Dispose_CompletesWriterWithoutWarningWhenTelemetryTaskIsComplete()
     {
         Mock<ILogger> logger = new();
-        Mock<ITelemetryClient> client = new();
-        Mock<ITelemetryClientFactory> factory = new();
-        factory.Setup(x => x.Create("sessionId", "osVersion")).Returns(client.Object);
-        AppInsightsProvider provider = CreateProvider(factory, logger.Object);
-        await provider.LogEventAsync("before-dispose", new Dictionary<string, object>(), CancellationToken.None);
+        Mock<ITask> task = new();
+        task.Setup(x => x.Run(It.IsAny<Func<Task>>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        AppInsightsProvider provider = CreateProvider(new Mock<ITelemetryClientFactory>(), logger.Object, task: task.Object);
 
         provider.Dispose();
 
         Assert.IsTrue((bool)IsDisposedField.GetValue(provider)!);
-        client.Verify(x => x.Flush(), Times.Once);
         logger.Verify(x => x.Log(LogLevel.Warning, It.IsAny<string>(), null, LoggingExtensions.Formatter), Times.Never);
         await Assert.ThrowsExactlyAsync<ChannelClosedException>(
             () => provider.LogEventAsync("after-dispose", new Dictionary<string, object>(), CancellationToken.None));
