@@ -195,9 +195,10 @@ if ($AdditionalTargets) {
     }
 }
 
-# This is the public LKG pinned by BuildXL's BuildXLLkgVersionPublic.cmd.
-$version = '0.1.0-20261030.6'
-$packageHash = '460832AD3CB34CB9D6B7DF3B5CF6059E172045206C48E6D48B9A3A401B0C5802'
+# Newer than the public LKG (0.1.0-20261208.5): it includes BuildXL PR 983815, which fixes the Linux eBPF sandbox failing
+# to load on kernels that inline do_readlinkat.
+$version = '0.1.0-20261211.9'
+$packageHash = 'EB1C11B82416D56091C03BE9EDD14E2E93C15E48B3DFD43DA502B8C581209EEA'
 $tools = Join-Path $repo "artifacts\buildxl-tools\$version"
 $package = Join-Path $tools "microsoft.buildxl.win-x64.$version.nupkg"
 $deployment = Join-Path $tools 'deployment'
