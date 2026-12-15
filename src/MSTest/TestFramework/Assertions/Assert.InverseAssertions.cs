@@ -9,19 +9,20 @@ public sealed partial class Assert
     private static void ContainsCore<T>(T expected, [NotNull] IEnumerable<T> collection, string assertMethodName, string? message, string expectedExpression, string collectionExpression, bool shouldContain)
     {
         TelemetryCollector.TrackAssertionCall(assertMethodName);
-        bool contains = EnumerableContains(collection, expected, comparer: null, useCollectionComparer: true, shouldContain, out List<T>? retainedItems, out int enumeratedCount);
+        // LINQ can use a collection's comparer even through an iterator wrapper.
+        bool contains = collection.Contains(expected);
         if (contains == shouldContain)
         {
             return;
         }
 
-        ReportContainsFailure(expected, RenderContainsCollectionPreview(collection, retainedItems, enumeratedCount), message, expectedExpression, collectionExpression, shouldContain);
+        ReportContainsFailure(expected, RenderContainsCollectionPreview<T>(collection, retainedItems: null, enumeratedCount: 0), message, expectedExpression, collectionExpression, shouldContain);
     }
 
     private static void ContainsCore<T>(T expected, [NotNull] IEnumerable<T> collection, IEqualityComparer<T> comparer, string assertMethodName, string? message, string expectedExpression, string collectionExpression, bool shouldContain)
     {
         TelemetryCollector.TrackAssertionCall(assertMethodName);
-        bool contains = EnumerableContains(collection, expected, comparer, useCollectionComparer: false, shouldContain, out List<T>? retainedItems, out int enumeratedCount);
+        bool contains = EnumerableContains(collection, expected, comparer, shouldContain, out List<T>? retainedItems, out int enumeratedCount);
         if (contains == shouldContain)
         {
             return;
@@ -258,17 +259,17 @@ public sealed partial class Assert
     }
 
     /// <summary>
-    /// Determines whether <paramref name="collection"/> contains <paramref name="expected"/>. Materialized collections
-    /// keep using LINQ so their own lookup (for example a set's comparer) is honored; other sequences retain their
-    /// first elements during the single pass so a failure can display them without enumerating again.
+    /// Determines whether <paramref name="collection"/> contains <paramref name="expected"/> using the explicit
+    /// comparer (or the default equality comparer when it is null). Positive assertions on non-materialized
+    /// sequences retain the first elements during the lookup so failures can display them without enumerating again.
     /// </summary>
-    private static bool EnumerableContains<T>(IEnumerable<T> collection, T expected, IEqualityComparer<T>? comparer, bool useCollectionComparer, bool shouldContain, out List<T>? retainedItems, out int enumeratedCount)
+    private static bool EnumerableContains<T>(IEnumerable<T> collection, T expected, IEqualityComparer<T>? comparer, bool shouldContain, out List<T>? retainedItems, out int enumeratedCount)
     {
         retainedItems = null;
         enumeratedCount = 0;
         if (!shouldContain || collection is null || IsMaterializedCollection(collection))
         {
-            return useCollectionComparer ? collection!.Contains(expected) : collection!.Contains(expected, comparer);
+            return collection!.Contains(expected, comparer);
         }
 
         comparer ??= EqualityComparer<T>.Default;

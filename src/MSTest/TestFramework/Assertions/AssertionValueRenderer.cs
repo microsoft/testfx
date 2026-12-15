@@ -33,7 +33,7 @@ internal static class AssertionValueRenderer
                 : RenderBuiltIn(value);
 
     /// <summary>
-    /// Renders a captured counterexample without enumerating collection contents in the built-in fallback.
+    /// Renders a preview item or captured counterexample without enumerating collection contents in the built-in fallback.
     /// Explicit user formatters retain their normal guarded behavior.
     /// </summary>
     internal static string RenderValueWithoutEnumeratingCollections(object? value)
@@ -70,7 +70,7 @@ internal static class AssertionValueRenderer
             _ => RenderObject(value),
         };
 
-    private static string RenderBuiltInWithoutEnumeratingCollections(object? value)
+    internal static string RenderBuiltInWithoutEnumeratingCollections(object? value)
         => value is IEnumerable and not string
             ? string.Format(CultureInfo.CurrentCulture, FrameworkMessages.CollectionContentsNotEnumerated, value.GetType().FullName ?? value.GetType().Name)
             : RenderBuiltIn(value);

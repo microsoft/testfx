@@ -14,9 +14,17 @@ public sealed partial class Assert
         => collection is ICollection<T> or ICollection;
 
     private static string RenderCollectionSnapshot<T>(List<T> snapshot)
-        => AssertionValueFormatterRegistry.HasFormatters
-            ? AssertionValueFormatterRegistry.Render(snapshot, _ => RenderCollectionSnapshotItems(snapshot))
-            : RenderCollectionSnapshotItems(snapshot);
+    {
+        if (!AssertionValueFormatterRegistry.HasFormatters)
+        {
+            return RenderCollectionSnapshotItems(snapshot);
+        }
+
+        string? preview = null;
+        return AssertionValueFormatterRegistry.Render(snapshot, value => object.ReferenceEquals(value, snapshot)
+            ? (preview ??= RenderCollectionSnapshotItems(snapshot))
+            : AssertionValueRenderer.RenderBuiltInWithoutEnumeratingCollections(value));
+    }
 
     private static string RenderCollectionSnapshotItems<T>(List<T> snapshot)
     {
@@ -125,10 +133,16 @@ public sealed partial class Assert
             return RenderCollectionPreviewItems(items, totalCount);
         }
 
+        object original = formatterTarget ?? items;
         string? preview = null;
         bool rendered = false;
-        string result = AssertionValueFormatterRegistry.Render(formatterTarget ?? items, _ =>
+        string result = AssertionValueFormatterRegistry.Render(original, value =>
         {
+            if (!object.ReferenceEquals(value, original))
+            {
+                return AssertionValueRenderer.RenderBuiltInWithoutEnumeratingCollections(value);
+            }
+
             if (!rendered)
             {
                 preview = RenderCollectionPreviewItems(items, totalCount);
@@ -188,7 +202,7 @@ public sealed partial class Assert
     private static void AppendCollectionPreviewItem<T>(StringBuilder builder, int index, T item)
     {
         builder.Append(index == 0 ? "[" : ", ");
-        builder.Append(AssertionValueRenderer.RenderValue(item));
+        builder.Append(AssertionValueRenderer.RenderValueWithoutEnumeratingCollections(item));
     }
 
     private static string CompleteCollectionPreview(StringBuilder builder, int remainingCount)

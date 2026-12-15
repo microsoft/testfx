@@ -271,6 +271,13 @@ public partial class AssertTests
             (() => Assert.Contains(9, sequence), """
                 Assertion failed. Expected collection to contain the specified element.
 
+                expected: 9
+
+                Assert.Contains(9, sequence)
+                """),
+            (() => Assert.Contains(9, sequence, (IEqualityComparer<int>)null!), """
+                Assertion failed. Expected collection to contain the specified element.
+
                 expected:   9
                 collection: [4, 5]
 
@@ -371,6 +378,23 @@ public partial class AssertTests
             string message = assertion.Should().ThrowExactly<AssertFailedException>().Which.Message;
             string line = message.Split('\n').Single(line => line.StartsWith("collection:", StringComparison.Ordinal));
             line.Substring("collection:".Length).Trim().Should().Be(expected);
+        }
+    }
+
+    public void Contains_OrderedSet_UsesRuntimeLookup()
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "present" };
+        IEnumerable<string> collection = set.OrderBy(static value => value);
+        Action assertion = () => Assert.Contains("PRESENT", collection);
+
+        // The LINQ optimization that forwards lookup to the set is runtime-dependent.
+        if (Enumerable.Contains(collection, "PRESENT"))
+        {
+            assertion.Should().NotThrow();
+        }
+        else
+        {
+            assertion.Should().ThrowExactly<AssertFailedException>();
         }
     }
 

@@ -912,13 +912,14 @@ Assert.IsEmpty(fruits)
 
 The `HasCount` headline stays generic: putting both counts in the headline repeated the evidence without explaining which item was missing. The aligned evidence block puts the expected count, actual count, and contents together without changing assertion signatures, reporter mappings, or localized headlines.
 
-The `collection:` line follows [Collection Truncation](#collection-truncation): at most 32 top-level elements, followed by `... (N more)`. `HasCount`, `IsEmpty`, `ContainsSingle`, item and predicate `Contains`, item `DoesNotContain`, `ContainsAll`, `DoesNotContainAll`, `AreAllDistinct`, `AreAllNotNull`, and `AreAllOfType` use the same format. A registered formatter for a materialized collection can replace its preview.
+The `collection:` line follows [Collection Truncation](#collection-truncation): at most 32 top-level elements, followed by `... (N more)`. `HasCount`, `IsEmpty`, `ContainsSingle`, item and predicate `Contains`, item `DoesNotContain`, `ContainsAll`, `DoesNotContainAll`, `AreAllDistinct`, `AreAllNotNull`, and `AreAllOfType` use the same format. By default, nested collections show their type instead of being enumerated. A registered formatter can override that display or replace a materialized collection's preview. If it delegates a replacement value, the built-in fallback renders that value without enumerating collections.
 
 The preview does not replay a lazy input:
 
 - Newly added previews are omitted for empty collections; existing evidence lines still show `[]`. Count assertions omit the preview when only the count is available without enumeration, including `IQueryable<T>` provider counts.
 - Materialized collections, spans, memory, and the snapshots already used by the bulk assertions can supply the preview after failure. The alternative of rendering the full snapshot preserves all inputs in the diagnostic but can bury the primary evidence; the preview leaves missing items, duplicate items, mismatch indices, and other separate evidence unchanged.
 - Other sequences are shown from the elements retained during the assertion's own single pass. Item `DoesNotContain` stops at the first match, so it shows only materialized collections.
+- Generic item `Contains` without an explicit comparer also shows only materialized collections. It preserves LINQ's original lookup, which can honor a set's comparer even through an iterator wrapper.
 - `ContainsOnly` and predicate `DoesNotContain` keep reporting only the first counterexample (see [the ContainsOnly decision record](../decisions/assert-contains-only.md)).
 
 #### Assert.IsNotEmpty
