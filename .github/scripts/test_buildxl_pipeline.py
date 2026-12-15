@@ -1684,9 +1684,11 @@ Write-Output ('BUILDXL_DRIVER_SETTINGS=' + ($result | ConvertTo-Json -Compress))
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2.0
 $ast = [System.Management.Automation.Language.Parser]::ParseFile('__DRIVER__', [ref] $null, [ref] $null)
-foreach ($name in 'Get-SolutionProjects', 'New-BuildXLPackEntryProject') {
+foreach ($name in 'Get-SolutionProjects', 'Get-BuildXLProjectItems', 'New-BuildXLPackEntryProject') {
     $function = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
-    . ([scriptblock]::Create($function.Extent.Text))
+    if ($function) {
+        . ([scriptblock]::Create($function.Extent.Text))
+    }
 }
 $path = New-BuildXLPackEntryProject -Repo '__ROOT__' -ProjectPath '__SOLUTION__' -Output '__OUTPUT__'
 Write-Output "ENTRY=$path"
@@ -1707,6 +1709,10 @@ Write-Output "ENTRY=$path"
             )
             self.assertEqual(0, process.returncode, process.stdout + process.stderr)
             entry = ET.parse(Path(directory) / "TestFx.BuildXL.Pack.proj").getroot()
+            shards = {
+                path.name: ET.parse(path).getroot()
+                for path in Path(directory).glob("TestFx.BuildXL.Pack.*.proj")
+            }
 
         solution = ET.parse(ROOT / "TestFx.slnx").getroot()
         expected = {
@@ -1717,29 +1723,57 @@ Write-Output "ENTRY=$path"
             str((ROOT / item.get("Path")).resolve()).lower()
             for item in solution.iter("Project") if item.get("Build") == "false"
         }
+        shard_paths = {str(Path(directory) / name).lower() for name in shards}
         references = [item.get("Include") for item in entry.findall("ItemGroup/ProjectReference")]
         self.assertEqual(len(references), len(set(references)))
-        self.assertEqual(expected, {reference.lower() for reference in references})
+        # The entry keeps the whole solution in the graph and schedules every shard; it does no work itself.
+        self.assertEqual(expected | shard_paths, {reference.lower() for reference in references})
         self.assertTrue(excluded)
         self.assertFalse(excluded & {reference.lower() for reference in references})
         self.assertEqual(
             [{"Include": "Build", "Targets": "Build"}],
             [item.attrib for item in entry.findall("ItemGroup/ProjectReferenceTargets")],
         )
-        self.assertEqual(
-            ["@(ProjectReference->'%(FullPath)')"],
-            [item.get("Include") for item in entry.findall("ItemGroup/GraphIsolationExemptReference")],
-        )
-        calls = [item.attrib for item in entry.findall("Target[@Name='Build']/MSBuild")]
-        # Build is served from the graph caches; Pack needs its own NoBuild configuration so items computed by
-        # cached build targets (satellites, TFM-specific content) are recomputed instead of silently dropped.
-        self.assertEqual(
-            [
-                {"Projects": "@(ProjectReference)", "Targets": "Build"},
-                {"Projects": "@(ProjectReference)", "Targets": "Pack", "Properties": "NoBuild=true"},
-            ],
-            calls,
-        )
+        self.assertEqual([], list(entry.find("Target[@Name='Build']")))
+
+        src = str(ROOT / "src").lower() + os.sep
+        mtp = str(ROOT / "src" / "MTP").lower() + os.sep
+        test = str(ROOT / "test").lower() + os.sep
+        packed: list[str] = []
+        self.assertGreater(len(shards), 1)
+        for name, shard in shards.items():
+            with self.subTest(shard=name):
+                shard_references = {
+                    item.get("Include").lower() for item in shard.findall("ItemGroup/ProjectReference")
+                }
+                packs = [item.get("Include").lower() for item in shard.findall("ItemGroup/_TestFxPackProject")]
+                self.assertTrue(packs)
+                self.assertLessEqual(set(packs), shard_references)
+                packed.extend(packs)
+                if all(pack.startswith(mtp) for pack in packs):
+                    # Microsoft.Testing.Platform packs only wait for src\MTP.
+                    self.assertEqual({p for p in expected if p.startswith(mtp)}, shard_references)
+                elif all(pack.startswith(src) for pack in packs):
+                    # MSTest packs read companion and generator outputs from other src projects.
+                    self.assertEqual({p for p in expected if p.startswith(src)}, shard_references)
+                self.assertEqual(
+                    [{"Include": "Build", "Targets": "Build"}],
+                    [item.attrib for item in shard.findall("ItemGroup/ProjectReferenceTargets")],
+                )
+                self.assertEqual(
+                    ["@(ProjectReference->'%(FullPath)')"],
+                    [item.get("Include") for item in shard.findall("ItemGroup/GraphIsolationExemptReference")],
+                )
+                # Pack needs its own NoBuild configuration so items computed by cached build targets (satellites,
+                # TFM-specific content) are recomputed instead of silently dropped.
+                self.assertEqual(
+                    [{"Projects": "@(_TestFxPackProject)", "Targets": "Pack", "Properties": "NoBuild=true"}],
+                    [item.attrib for item in shard.findall("Target[@Name='Build']/MSBuild")],
+                )
+
+        # Every packable (non-test) solution project is packed exactly once.
+        self.assertEqual(len(packed), len(set(packed)))
+        self.assertEqual({p for p in expected if not p.startswith(test)}, set(packed))
 
     def telemetry_mac_cache(
         self, initial: dict | None, getmac: dict
