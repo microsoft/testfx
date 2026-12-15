@@ -810,8 +810,10 @@ actual:  "123-4567"
 ```text
 Assertion failed. Expected collection to contain the specified element.
 
-expected to contain: "banana"
-actual:              ["apple", "cherry", "date"]
+expected:   "banana"
+collection: ["apple", "cherry", "date"]
+
+Assert.Contains("banana", fruits)
 ```
 
 #### Assert.Contains (predicate)
@@ -819,8 +821,9 @@ actual:              ["apple", "cherry", "date"]
 ```text
 Assertion failed. Expected collection to contain an element matching the predicate.
 
-predicate: x => x.StartsWith("b")
-actual:    ["apple", "cherry", "date"]
+collection: ["apple", "cherry", "date"]
+
+Assert.Contains(x => x.StartsWith("b"), fruits)
 ```
 
 #### Assert.DoesNotContain (item)
@@ -828,67 +831,95 @@ actual:    ["apple", "cherry", "date"]
 ```text
 Assertion failed. Expected collection to not contain the specified element.
 
-element: "apple"
-actual:  ["apple", "cherry", "date"]
+unexpected: "apple"
+collection: ["apple", "cherry", "date"]
+
+Assert.DoesNotContain("apple", fruits)
 ```
 
 #### Assert.DoesNotContain (predicate)
 
 ```text
-Assertion failed. Expected no element in the collection to match the predicate.
+Assertion failed. Expected collection to not contain an element matching the predicate.
 
-predicate: x => x.StartsWith("a")
-actual:    ["apple", "cherry", "date"]
+index: 0
+item:  "apple"
+
+Assert.DoesNotContain(x => x.StartsWith("a"), fruits)
 ```
 
 #### Assert.ContainsSingle
 
 ```text
-Assertion failed. Expected collection to contain exactly one element but found 3.
+Assertion failed. Expected collection to contain exactly one element.
 
 expected count: 1
 actual count:   3
-actual:         ["apple", "cherry", "date"]
+collection:     ["apple", "cherry", "date"]
+
+Assert.ContainsSingle(fruits)
 ```
 
 #### Assert.ContainsSingle (predicate, none match)
 
 ```text
-Assertion failed. Expected exactly one element to match the predicate but found 0.
+Assertion failed. Expected collection to contain exactly one element matching the predicate.
 
-predicate:   x => x.StartsWith("z")
-match count: 0
-actual:      ["apple", "cherry", "date"]
+expected matches: 1
+actual matches:   0
+collection:       ["apple", "cherry", "date"]
+
+Assert.ContainsSingle(x => x.StartsWith("z"), fruits)
 ```
 
 #### Assert.ContainsSingle (predicate, multiple match)
 
 ```text
-Assertion failed. Expected exactly one element to match the predicate but found 2.
+Assertion failed. Expected collection to contain exactly one element matching the predicate.
 
-predicate:   x => x.Length == 5
-match count: 2
-actual:      ["apple", "cherry", "date"]
+expected matches: 1
+actual matches:   2
+collection:       ["apple", "cherry", "date"]
+
+Assert.ContainsSingle(x => x.Length == 5, fruits)
 ```
 
 #### Assert.HasCount
 
 ```text
-Assertion failed. Expected collection to have 5 element(s) but found 3.
+Assertion failed. Expected collection to contain a specific number of elements.
 
 expected count: 5
 actual count:   3
-actual:         ["apple", "cherry", "date"]
+collection:     ["apple", "cherry", "date"]
+
+Assert.HasCount(5, fruits)
 ```
 
 #### Assert.IsEmpty
 
 ```text
-Assertion failed. Expected collection to be empty but found 3 element(s).
+Assertion failed. Expected collection to be empty.
 
-actual count: 3
-actual:       ["apple", "cherry", "date"]
+expected count: 0
+actual count:   3
+collection:     ["apple", "cherry", "date"]
+
+Assert.IsEmpty(fruits)
 ```
+
+#### Collection evidence
+
+The `HasCount` headline stays generic: putting both counts in the headline repeated the evidence without explaining which item was missing. The aligned evidence block puts the expected count, actual count, and contents together without changing assertion signatures, reporter mappings, or localized headlines.
+
+The `collection:` line follows [Collection Truncation](#collection-truncation): at most 32 top-level elements, followed by `... (N more)`. `HasCount`, `IsEmpty`, `ContainsSingle`, item and predicate `Contains`, item `DoesNotContain`, `ContainsAll`, `DoesNotContainAll`, `AreAllDistinct`, `AreAllNotNull`, and `AreAllOfType` use the same format. A registered formatter for a materialized collection can replace its preview.
+
+The preview does not replay a lazy input:
+
+- Newly added previews are omitted for empty collections; existing evidence lines still show `[]`. Count assertions omit the preview when only the count is available without enumeration, including `IQueryable<T>` provider counts.
+- Materialized collections, spans, memory, and the snapshots already used by the bulk assertions can supply the preview after failure. The alternative of rendering the full snapshot preserves all inputs in the diagnostic but can bury the primary evidence; the preview leaves missing items, duplicate items, mismatch indices, and other separate evidence unchanged.
+- Other sequences are shown from the elements retained during the assertion's own single pass. Item `DoesNotContain` stops at the first match, so it shows only materialized collections.
+- `ContainsOnly` and predicate `DoesNotContain` keep reporting only the first counterexample (see [the ContainsOnly decision record](../decisions/assert-contains-only.md)).
 
 #### Assert.IsNotEmpty
 

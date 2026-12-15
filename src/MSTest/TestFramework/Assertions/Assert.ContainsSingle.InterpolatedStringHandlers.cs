@@ -3,8 +3,6 @@
 
 using System.ComponentModel;
 
-using Microsoft.VisualStudio.TestTools.UnitTesting.Internal;
-
 namespace Microsoft.VisualStudio.TestTools.UnitTesting;
 
 public sealed partial class Assert
@@ -26,6 +24,7 @@ public sealed partial class Assert
         private readonly StringBuilder? _builder;
         private readonly int _actualCount;
         private readonly TItem? _item;
+        private readonly string? _collectionPreview;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="AssertSingleInterpolatedStringHandler{TItem}"/> struct.
@@ -36,15 +35,19 @@ public sealed partial class Assert
         /// <param name="shouldAppend">When this method returns, indicates whether the interpolated string should be evaluated.</param>
         public AssertSingleInterpolatedStringHandler(int literalLength, int formattedCount, IEnumerable<TItem> collection, out bool shouldAppend)
         {
-            _actualCount = CollectionCountHelper.GetCount(collection);
+            _actualCount = GetCountAndRetainCollectionPreview(collection, out List<TItem>? retainedItems);
             shouldAppend = _actualCount != 1;
             if (shouldAppend)
             {
+                _collectionPreview = RenderCollectionPreview(collection, retainedItems, _actualCount);
                 _builder = new StringBuilder(literalLength + formattedCount);
             }
             else
             {
-                _item = collection is IList<TItem> list ? list[0] : collection.First();
+                // Non-materialized sequences were already enumerated once; reuse the retained element.
+                _item = retainedItems is not null
+                    ? retainedItems[0]
+                    : collection is IList<TItem> list ? list[0] : collection.First();
             }
         }
 
@@ -75,6 +78,7 @@ public sealed partial class Assert
             shouldAppend = _actualCount != 1;
             if (shouldAppend)
             {
+                _collectionPreview = RenderCollectionPreview(collection);
                 _builder = new StringBuilder(literalLength + formattedCount);
             }
             else
@@ -126,7 +130,7 @@ public sealed partial class Assert
             TelemetryCollector.TrackAssertionCall("Assert.ContainsSingle");
             if (_builder is not null)
             {
-                ReportAssertContainsSingleFailed(_actualCount, _builder.ToString(), collectionExpression);
+                ReportAssertContainsSingleFailed(_actualCount, _collectionPreview, _builder.ToString(), collectionExpression);
             }
 
             return _item!;

@@ -79,7 +79,9 @@ public partial class AssertTests
                 Assert.HasCount(3, collection)
                 """);
         collection.CountAccessCount.Should().Be(1);
-        collection.EnumerationCount.Should().Be(0);
+
+        // The failure attempts one preview enumeration; its exception must not replace the count failure.
+        collection.EnumerationCount.Should().Be(1);
     }
 
     public void Count_NonGenericICollection_WhenCountThrows_ShouldPropagateWithoutEnumerating()
@@ -121,9 +123,307 @@ public partial class AssertTests
 
                 expected count: 3
                 actual count:   1
+                collection:     [1]
 
                 Assert.HasCount(3, collection)
                 """);
+    }
+
+    public void Count_WhenCountDiffers_ShowsCollectionElements()
+    {
+        var minimalSubcommands = new List<string> { "build", "test", "pack", "run", "restore", "clean", "publish" };
+
+        Action action = () => Assert.HasCount(8, minimalSubcommands, "new");
+
+        action.Should().Throw<AssertFailedException>().Which.Message.Should().Be(
+            """
+            Assertion failed. Expected collection to contain a specific number of elements.
+            new
+
+            expected count: 8
+            actual count:   7
+            collection:     ["build", "test", "pack", "run", "restore", "clean", "publish"]
+
+            Assert.HasCount(8, minimalSubcommands)
+            """);
+    }
+
+    public void Count_LazySequence_WhenCountDiffers_ShowsElementsWithoutReenumerating()
+    {
+        int enumerationCount = 0;
+        IEnumerable<int> Sequence()
+        {
+            enumerationCount++;
+            yield return 4;
+            yield return 5;
+        }
+
+        IEnumerable<int> sequence = Sequence();
+        Action action = () => Assert.HasCount(3, sequence);
+
+        action.Should().Throw<AssertFailedException>().Which.Message.Should().Be(
+            """
+            Assertion failed. Expected collection to contain a specific number of elements.
+
+            expected count: 3
+            actual count:   2
+            collection:     [4, 5]
+
+            Assert.HasCount(3, sequence)
+            """);
+        enumerationCount.Should().Be(1);
+    }
+
+    public void Count_WhenCollectionExceedsPreviewLimit_TruncatesElements()
+    {
+        var materialized = Enumerable.Range(1, 40).ToList();
+        int enumerationCount = 0;
+        IEnumerable<int> Lazy()
+        {
+            enumerationCount++;
+            foreach (int item in materialized)
+            {
+                yield return item;
+            }
+        }
+
+        IEnumerable<int> lazy = Lazy();
+        string preview = $"[{string.Join(", ", Enumerable.Range(1, 32))}, ... (8 more)]";
+
+        Action materializedAction = () => Assert.HasCount(1, materialized);
+        Action lazyAction = () => Assert.HasCount(1, lazy);
+
+        materializedAction.Should().Throw<AssertFailedException>().Which.Message.Should().Be(
+            $"""
+            Assertion failed. Expected collection to contain a specific number of elements.
+
+            expected count: 1
+            actual count:   40
+            collection:     {preview}
+
+            Assert.HasCount(1, materialized)
+            """);
+        lazyAction.Should().Throw<AssertFailedException>().Which.Message.Should().Be(
+            $"""
+            Assertion failed. Expected collection to contain a specific number of elements.
+
+            expected count: 1
+            actual count:   40
+            collection:     {preview}
+
+            Assert.HasCount(1, lazy)
+            """);
+        enumerationCount.Should().Be(1);
+    }
+
+    public void Count_WhenPreviewIsFull_DoesNotRequestNextElement()
+    {
+        PreviewLimitCollection collection = new();
+
+        Action action = () => Assert.HasCount(1, collection);
+
+        string preview = $"[{string.Join(", ", Enumerable.Range(1, 32))}, ... (8 more)]";
+        action.Should().Throw<AssertFailedException>().Which.Message.Should().Be(
+            $"""
+            Assertion failed. Expected collection to contain a specific number of elements.
+
+            expected count: 1
+            actual count:   40
+            collection:     {preview}
+
+            Assert.HasCount(1, collection)
+            """);
+        collection.RequestedItemBeyondPreview.Should().BeFalse();
+    }
+
+    public void CollectionEvidence_LazySequences_AreShownWithoutReenumerating()
+    {
+        int enumerationCount = 0;
+        IEnumerable<int> Sequence()
+        {
+            enumerationCount++;
+            yield return 4;
+            yield return 5;
+        }
+
+        Func<int, bool> predicate = value => value > 9;
+        IEnumerable<int> sequence = Sequence();
+        (Action Assertion, string Expected)[] cases =
+        [
+            (() => Assert.ContainsSingle(sequence), """
+                Assertion failed. Expected collection to contain exactly one element.
+
+                expected count: 1
+                actual count:   2
+                collection:     [4, 5]
+
+                Assert.ContainsSingle(sequence)
+                """),
+            (() => Assert.ContainsSingle(predicate, sequence), """
+                Assertion failed. Expected collection to contain exactly one element matching the predicate.
+
+                expected matches: 1
+                actual matches:   0
+                collection:       [4, 5]
+
+                Assert.ContainsSingle(predicate, sequence)
+                """),
+            (() => Assert.Contains(9, sequence), """
+                Assertion failed. Expected collection to contain the specified element.
+
+                expected:   9
+                collection: [4, 5]
+
+                Assert.Contains(9, sequence)
+                """),
+            (() => Assert.Contains(predicate, sequence), """
+                Assertion failed. Expected collection to contain an element matching the predicate.
+
+                collection: [4, 5]
+
+                Assert.Contains(predicate, sequence)
+                """),
+        ];
+
+        foreach ((Action assertion, string expected) in cases)
+        {
+            enumerationCount = 0;
+            assertion.Should().Throw<AssertFailedException>().Which.Message.Should().Be(expected);
+            enumerationCount.Should().Be(1);
+        }
+    }
+
+    public void DoesNotContain_ShowsCollectionOnlyWhenItCanBeReadAgain()
+    {
+        int producedCount = 0;
+        IEnumerable<int> Sequence()
+        {
+            foreach (int item in new[] { 1, 2, 3 })
+            {
+                producedCount++;
+                yield return item;
+            }
+        }
+
+        IEnumerable<int> sequence = Sequence();
+        int[] materialized = [1, 2, 3];
+        Action lazyAction = () => Assert.DoesNotContain(2, sequence);
+        Action materializedAction = () => Assert.DoesNotContain(2, materialized);
+
+        // The lazy sequence stopped at the match; showing it would require enumerating it again.
+        lazyAction.Should().Throw<AssertFailedException>().Which.Message.Should().Be(
+            """
+            Assertion failed. Expected collection to not contain the specified element.
+
+            unexpected: 2
+
+            Assert.DoesNotContain(2, sequence)
+            """);
+        producedCount.Should().Be(2);
+        materializedAction.Should().Throw<AssertFailedException>().Which.Message.Should().Be(
+            """
+            Assertion failed. Expected collection to not contain the specified element.
+
+            unexpected: 2
+            collection: [1, 2, 3]
+
+            Assert.DoesNotContain(2, materialized)
+            """);
+    }
+
+    public void CollectionEvidence_UsesFormatterRegisteredForCollectionType()
+    {
+        var items = new List<int> { 1, 2, 3 };
+        using IDisposable registration = Assert.AddValueFormatter<List<int>>(list => $"<{list.Count} ints>");
+
+        Action action = () => Assert.ContainsSingle(items);
+
+        action.Should().Throw<AssertFailedException>().Which.Message.Should().Be(
+            """
+            Assertion failed. Expected collection to contain exactly one element.
+
+            expected count: 1
+            actual count:   3
+            collection:     <3 ints>
+
+            Assert.ContainsSingle(items)
+            """);
+    }
+
+    public void CollectionEvidence_BulkAssertions_UseTheSameBoundedPreview()
+    {
+        var collection = Enumerable.Range(1, 40).Select(value => (object)value).ToList();
+        collection[37] = "not an int";
+        collection[38] = null!;
+        collection[39] = 1;
+        Action[] assertions =
+        [
+            () => Assert.ContainsAll(new object[] { 99 }, collection),
+            () => Assert.DoesNotContainAll(new object[] { 1 }, collection),
+            () => Assert.AreAllDistinct(collection),
+            () => Assert.AreAllNotNull(collection),
+            () => Assert.AreAllOfType<int>(collection),
+        ];
+        string expected = $"[{string.Join(", ", Enumerable.Range(1, 32))}, ... (8 more)]";
+
+        foreach (Action assertion in assertions)
+        {
+            string message = assertion.Should().ThrowExactly<AssertFailedException>().Which.Message;
+            string line = message.Split('\n').Single(line => line.StartsWith("collection:", StringComparison.Ordinal));
+            line.Substring("collection:".Length).Trim().Should().Be(expected);
+        }
+    }
+
+    public void Contains_ExplicitNullComparer_DoesNotUseTheCollectionsComparer()
+    {
+        IEnumerable<string> collection = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "present" };
+        Assert.Contains("PRESENT", collection);
+
+        Action assertion = () => Assert.Contains("PRESENT", collection, (IEqualityComparer<string>)null!);
+
+        assertion.Should().ThrowExactly<AssertFailedException>().Which.Message.Should().Be(
+            """
+            Assertion failed. Expected collection to contain the specified element.
+
+            expected:   "PRESENT"
+            collection: ["present"]
+
+            Assert.Contains("PRESENT", collection)
+            """);
+    }
+
+    public void Contains_WhenPreviewCountThrows_StillReportsTheAssertion()
+    {
+        IEnumerable<int> collection = new PreviewLimitCollection(throwOnCount: true);
+        Action assertion = () => Assert.Contains(99, collection);
+
+        assertion.Should().ThrowExactly<AssertFailedException>().Which.Message.Should().Be(
+            """
+            Assertion failed. Expected collection to contain the specified element.
+
+            expected: 99
+
+            Assert.Contains(99, collection)
+            """);
+    }
+
+    public void Count_CollectionFormatterCanRenderWithoutReadingItems()
+    {
+        PreviewLimitCollection collection = new();
+        using IDisposable registration = Assert.AddValueFormatter<PreviewLimitCollection>(_ => "<formatted>");
+        Action assertion = () => Assert.HasCount(1, collection);
+
+        assertion.Should().ThrowExactly<AssertFailedException>().Which.Message.Should().Be(
+            """
+            Assertion failed. Expected collection to contain a specific number of elements.
+
+            expected count: 1
+            actual count:   40
+            collection:     <formatted>
+
+            Assert.HasCount(1, collection)
+            """);
+        collection.EnumerationCount.Should().Be(0);
     }
 
     public async Task Count_InterpolatedString_WhenCountIsNotSame_ShouldFail()
@@ -228,6 +528,7 @@ public partial class AssertTests
 
             expected count: 3
             actual count:   1
+            collection:     [1]
 
             Assert.HasCount(3, span)
             """);
@@ -245,6 +546,7 @@ public partial class AssertTests
 
                 expected count: 3
                 actual count:   1
+                collection:     [1]
 
                 Assert.HasCount(3, memory)
                 """);
@@ -273,6 +575,7 @@ public partial class AssertTests
 
                 expected count: 3
                 actual count:   1
+                collection:     [1]
 
                 Assert.HasCount(3, memory)
                 """);
@@ -301,6 +604,7 @@ public partial class AssertTests
 
             expected count: 3
             actual count:   1
+            collection:     [1]
 
             Assert.HasCount(3, span)
             """);
@@ -318,6 +622,7 @@ public partial class AssertTests
 
                 expected count: 3
                 actual count:   1
+                collection:     [1]
 
                 Assert.HasCount(3, memory)
                 """);
@@ -347,6 +652,7 @@ public partial class AssertTests
 
             expected count: 3
             actual count:   1
+            collection:     [1]
 
             Assert.HasCount(3, span)
             """);
@@ -367,6 +673,7 @@ public partial class AssertTests
 
                 expected count: 3
                 actual count:   1
+                collection:     [1]
 
                 Assert.HasCount(3, memory)
                 """);
@@ -436,6 +743,7 @@ public partial class AssertTests
 
             expected count: 0
             actual count:   1
+            collection:     [1]
 
             Assert.IsEmpty(span)
             """);
@@ -453,6 +761,7 @@ public partial class AssertTests
 
                 expected count: 0
                 actual count:   1
+                collection:     [1]
 
                 Assert.IsEmpty(memory)
                 """);
@@ -472,6 +781,7 @@ public partial class AssertTests
 
                 expected count: 0
                 actual count:   1
+                collection:     [1]
 
                 Assert.IsEmpty(memory)
                 """);
@@ -636,6 +946,7 @@ public partial class AssertTests
 
                 expected count: 0
                 actual count:   1
+                collection:     [1]
 
                 Assert.IsEmpty(collection)
                 """);
@@ -655,6 +966,7 @@ public partial class AssertTests
 
                 expected count: 0
                 actual count:   1
+                collection:     [1]
 
                 Assert.IsEmpty(collection)
                 """);
@@ -963,6 +1275,41 @@ public partial class AssertTests
         }
 
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private sealed class PreviewLimitCollection(bool throwOnCount = false) : ICollection<int>
+    {
+        public int Count => throwOnCount ? throw new InvalidOperationException("Count is unavailable.") : 40;
+
+        public bool IsReadOnly => true;
+
+        public int EnumerationCount { get; private set; }
+
+        public bool RequestedItemBeyondPreview { get; private set; }
+
+        public IEnumerator<int> GetEnumerator()
+        {
+            EnumerationCount++;
+            for (int i = 1; i <= 32; i++)
+            {
+                yield return i;
+            }
+
+            RequestedItemBeyondPreview = true;
+            throw new InvalidOperationException("The preview requested an element beyond its limit.");
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+        public void Add(int item) => throw new NotSupportedException();
+
+        public void Clear() => throw new NotSupportedException();
+
+        public bool Contains(int item) => item is >= 1 and <= 40;
+
+        public void CopyTo(int[] array, int arrayIndex) => throw new NotSupportedException();
+
+        public bool Remove(int item) => throw new NotSupportedException();
     }
 
     private sealed class CountTrackingCollection(int count) : ICollection
@@ -1300,6 +1647,7 @@ public partial class AssertTests
 
                         expected count: 0
                         actual count:   2
+                        collection:     [17, 23]
 
                         Assert.IsEmpty(collection)
                         """
@@ -1429,6 +1777,7 @@ public partial class AssertTests
 
                 expected count: 3
                 actual count:   2
+                collection:     [17, 23]
 
                 Assert.HasCount(3, collection)
                 """.Replace("\r\n", "\n"));

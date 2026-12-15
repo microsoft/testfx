@@ -188,7 +188,7 @@ public partial class AssertTests : TestContainer
             foreach (Action assertion in assertions)
             {
                 int previousFormatCalls = formatCalls;
-                VerifyContainsSingleSpanFailure(assertion, values.Length, withPredicate: false);
+                VerifyContainsSingleSpanFailure(assertion, values.Length, values, withPredicate: false);
                 formatCalls.Should().Be(previousFormatCalls + 1);
             }
         }
@@ -252,20 +252,26 @@ public partial class AssertTests : TestContainer
             ];
             foreach (Action assertion in assertions)
             {
-                VerifyContainsSingleSpanFailure(assertion, matches, withPredicate: true);
+                VerifyContainsSingleSpanFailure(assertion, matches, values, withPredicate: true);
             }
         }
     }
 
-    private static void VerifyContainsSingleSpanFailure(Action assertion, int actualCount, bool withPredicate)
+    private static void VerifyContainsSingleSpanFailure(Action assertion, int actualCount, int[] values, bool withPredicate)
     {
+        string renderedValues = string.Join(", ", values);
+        string collectionLine = values.Length == 0
+            ? string.Empty
+            : withPredicate
+                ? $"\ncollection:       [{renderedValues}]"
+                : $"\ncollection:     [{renderedValues}]";
         string expected = withPredicate
             ? $"""
                 Assertion failed. Expected collection to contain exactly one element matching the predicate.
                 predicate context
 
                 expected matches: 1
-                actual matches:   {actualCount}
+                actual matches:   {actualCount}{collectionLine}
 
                 Assert.ContainsSingle(predicate, collection)
                 """
@@ -274,7 +280,7 @@ public partial class AssertTests : TestContainer
                 span context
 
                 expected count: 1
-                actual count:   {actualCount}
+                actual count:   {actualCount}{collectionLine}
 
                 Assert.ContainsSingle(collection)
                 """;

@@ -1,8 +1,6 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using Microsoft.VisualStudio.TestTools.UnitTesting.Internal;
-
 namespace Microsoft.VisualStudio.TestTools.UnitTesting;
 
 /// <summary>
@@ -274,13 +272,13 @@ public sealed partial class Assert
         // string instead of allocating "Assert." + assertionName on every call.
         TelemetryCollector.TrackAssertionCall(GetTrackedAssertionName(assertionName));
 
-        int actualCount = CollectionCountHelper.GetCount(collection);
+        int actualCount = GetCountAndRetainCollectionPreview(collection, out List<T>? retainedItems);
         if (actualCount == expected)
         {
             return;
         }
 
-        ReportAssertCountFailed(assertionName, expected, actualCount, message, collectionExpression);
+        ReportAssertCountFailed(assertionName, expected, actualCount, RenderCollectionPreview(collection, retainedItems, actualCount), message, collectionExpression);
     }
 
     private static void HasCount<T>(string assertionName, int expected, IQueryable<T> collection, string? message, string collectionExpression)
@@ -293,7 +291,8 @@ public sealed partial class Assert
             return;
         }
 
-        ReportAssertCountFailed(assertionName, expected, actualCount, message, collectionExpression);
+        // Rendering the elements would issue another provider query, so queries only report their count.
+        ReportAssertCountFailed(assertionName, expected, actualCount, collectionPreview: null, message, collectionExpression);
     }
 
     private static void HasCount(string assertionName, int expected, IEnumerable collection, string? message, string collectionExpression)
@@ -307,15 +306,17 @@ public sealed partial class Assert
 
         TelemetryCollector.TrackAssertionCall(GetTrackedAssertionName(assertionName));
 
+        IEnumerable<object?> items = collection.Cast<object?>();
+        List<object?>? retainedItems = null;
         int actualCount = collection is ICollection nonGenericCollection
             ? nonGenericCollection.Count
-            : collection.Cast<object>().Count();
+            : GetCountAndRetainCollectionPreview(items, out retainedItems);
         if (actualCount == expected)
         {
             return;
         }
 
-        ReportAssertCountFailed(assertionName, expected, actualCount, message, collectionExpression);
+        ReportAssertCountFailed(assertionName, expected, actualCount, RenderCollectionPreview(items, retainedItems, actualCount, collection), message, collectionExpression);
     }
 
 #if NETCOREAPP3_1_OR_GREATER
@@ -331,7 +332,7 @@ public sealed partial class Assert
             return;
         }
 
-        ReportAssertCountFailed(assertionName, expected, actualCount, message, collectionExpression);
+        ReportAssertCountFailed(assertionName, expected, actualCount, RenderCollectionPreview(collection), message, collectionExpression);
     }
 #endif
 
@@ -344,7 +345,7 @@ public sealed partial class Assert
         };
 
     [DoesNotReturn]
-    private static void ReportAssertCountFailed(string assertionName, int expectedCount, int actualCount, string? userMessage, string collectionExpression)
+    private static void ReportAssertCountFailed(string assertionName, int expectedCount, int actualCount, string? collectionPreview, string? userMessage, string collectionExpression)
     {
         bool isEmptyAssertion = string.Equals(assertionName, nameof(IsEmpty), StringComparison.Ordinal);
         string summary = isEmptyAssertion
@@ -357,6 +358,7 @@ public sealed partial class Assert
         EvidenceBlock evidence = EvidenceBlock.Create()
             .AddLine("expected count:", expectedEvidenceText)
             .AddLine("actual count:", actualText);
+        AddCollectionPreview(evidence, collectionPreview);
 
         StructuredAssertionMessage structured = new(summary);
         structured.WithUserMessage(userMessage);

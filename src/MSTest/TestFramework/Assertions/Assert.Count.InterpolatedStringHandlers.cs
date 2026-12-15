@@ -3,8 +3,6 @@
 
 using System.ComponentModel;
 
-using Microsoft.VisualStudio.TestTools.UnitTesting.Internal;
-
 namespace Microsoft.VisualStudio.TestTools.UnitTesting;
 
 /// <summary>
@@ -34,6 +32,7 @@ public sealed partial class Assert
         private readonly StringBuilder? _builder;
         private readonly int _expectedCount;
         private readonly int _actualCount;
+        private readonly string? _collectionPreview;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="AssertCountInterpolatedStringHandler{TItem}"/> struct.
@@ -45,11 +44,12 @@ public sealed partial class Assert
         /// <param name="shouldAppend">When this method returns, indicates whether the interpolated string should be evaluated.</param>
         public AssertCountInterpolatedStringHandler(int literalLength, int formattedCount, int count, IEnumerable<TItem> collection, out bool shouldAppend)
         {
-            _actualCount = CollectionCountHelper.GetCount(collection);
+            _actualCount = GetCountAndRetainCollectionPreview(collection, out List<TItem>? retainedItems);
             _expectedCount = count;
             shouldAppend = _actualCount != _expectedCount;
             if (shouldAppend)
             {
+                _collectionPreview = RenderCollectionPreview(collection, retainedItems, _actualCount);
                 _builder = new StringBuilder(literalLength + formattedCount);
             }
         }
@@ -63,11 +63,12 @@ public sealed partial class Assert
         /// <param name="shouldAppend">When this method returns, indicates whether the interpolated string should be evaluated.</param>
         public AssertCountInterpolatedStringHandler(int literalLength, int formattedCount, IEnumerable<TItem> collection, out bool shouldAppend)
         {
-            _actualCount = CollectionCountHelper.GetCount(collection);
+            _actualCount = GetCountAndRetainCollectionPreview(collection, out List<TItem>? retainedItems);
             _expectedCount = 0;
             shouldAppend = _actualCount != _expectedCount;
             if (shouldAppend)
             {
+                _collectionPreview = RenderCollectionPreview(collection, retainedItems, _actualCount);
                 _builder = new StringBuilder(literalLength + formattedCount);
             }
         }
@@ -153,6 +154,7 @@ public sealed partial class Assert
             shouldAppend = _actualCount != _expectedCount;
             if (shouldAppend)
             {
+                _collectionPreview = RenderCollectionPreview(collection);
                 _builder = new StringBuilder(literalLength + formattedCount);
             }
         }
@@ -210,6 +212,7 @@ public sealed partial class Assert
             shouldAppend = _actualCount != _expectedCount;
             if (shouldAppend)
             {
+                _collectionPreview = RenderCollectionPreview(collection);
                 _builder = new StringBuilder(literalLength + formattedCount);
             }
         }
@@ -256,7 +259,7 @@ public sealed partial class Assert
         {
             if (_builder is not null)
             {
-                ReportAssertCountFailed(assertionName, _expectedCount, _actualCount, _builder.ToString(), collectionExpression);
+                ReportAssertCountFailed(assertionName, _expectedCount, _actualCount, _collectionPreview, _builder.ToString(), collectionExpression);
             }
         }
     }

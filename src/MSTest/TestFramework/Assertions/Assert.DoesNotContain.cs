@@ -225,10 +225,11 @@ public sealed partial class Assert
     #endregion // DoesNotContain
 
     [DoesNotReturn]
-    private static void ReportAssertDoesNotContainItemFailed(object? notExpected, string? userMessage, string notExpectedExpression, string collectionExpression, object? comparer = null)
+    private static void ReportAssertDoesNotContainItemFailed(object? notExpected, string? collectionPreview, string? userMessage, string notExpectedExpression, string collectionExpression, object? comparer = null)
     {
         string notExpectedText = AssertionValueRenderer.RenderValue(notExpected);
         EvidenceBlock evidence = EvidenceBlock.Create().AddLine("unexpected:", notExpectedText);
+        AddCollectionPreview(evidence, collectionPreview);
         if (comparer is not null)
         {
             evidence.AddLine("comparer:", comparer.GetType().Name);
