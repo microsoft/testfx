@@ -125,7 +125,24 @@ public sealed class GlobalConfigGeneratorContinuationTests
             }
             """);
 
-        ToolResult result = await RunToolAsync(directory.Path);
+        // Set the starting cultures before the tool's entry point, without changing the test host.
+        const string startupHookName = "CultureStartupHook";
+        await EmitAssemblyAsync(directory.Path, """
+            using System.Globalization;
+
+            internal static class StartupHook
+            {
+                public static void Initialize()
+                {
+                    CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+                    CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("de-DE");
+                }
+            }
+            """, startupHookName);
+        ToolResult result = await RunToolAsync(directory.Path, environmentVariables: new Dictionary<string, string>
+        {
+            ["DOTNET_STARTUP_HOOKS"] = System.IO.Path.Combine(directory.Path, startupHookName + ".dll"),
+        });
 
         Assert.AreEqual(0, result.ExitCode, result.StandardError);
         AssertModeFiles(directory.Path);
@@ -292,7 +309,7 @@ public sealed class GlobalConfigGeneratorContinuationTests
             {{additionalTypes}}
             """);
 
-    private static async Task EmitAssemblyAsync(string directory, string source)
+    private static async Task EmitAssemblyAsync(string directory, string source, string assemblyName = "MSTest.Analyzers")
     {
         // Fixtures run in the modern generator process, even when the test host targets .NET Framework.
         ImmutableArray<MetadataReference> references = await AnalyzerTestReferenceAssemblies.Net100OrLater.ResolveAsync(LanguageNames.CSharp, CancellationToken.None);
@@ -304,11 +321,11 @@ public sealed class GlobalConfigGeneratorContinuationTests
         }
 
         var compilation = CSharpCompilation.Create(
-            "MSTest.Analyzers",
+            assemblyName,
             [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview))],
             references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        EmitResult emitted = compilation.Emit(System.IO.Path.Combine(directory, "MSTest.Analyzers.dll"));
+        EmitResult emitted = compilation.Emit(System.IO.Path.Combine(directory, assemblyName + ".dll"));
         Assert.IsTrue(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
     }
 
