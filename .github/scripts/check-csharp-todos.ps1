@@ -20,10 +20,30 @@ function Get-LineCommentAt {
 
     $trivia = $Root.FindTrivia($Position, $true)
     while ($trivia.RawKind -eq [Microsoft.CodeAnalysis.CSharp.SyntaxKind]::DisabledTextTrivia) {
-        # Reparse inactive branches without requiring the project's preprocessor symbols.
-        $Position -= $trivia.SpanStart
-        $root = [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($trivia.ToString(), $parseOptions).GetRoot()
-        $trivia = $root.FindTrivia($Position, $true)
+        # Reparse from the inactive branch's opening directive, not the disabled trivia:
+        # directives inside a string can split that trivia before the string is recognized.
+        $branchStart = 0
+        foreach ($candidate in $Root.DescendantTrivia()) {
+            if ($candidate.SpanStart -ge $Position) {
+                break
+            }
+
+            if ($candidate.IsDirective) {
+                $directive = $candidate.GetStructure()
+                if ($directive -is [Microsoft.CodeAnalysis.CSharp.Syntax.BranchingDirectiveTriviaSyntax] -and
+                    $directive.IsActive -and -not $directive.BranchTaken) {
+                    $branchStart = $candidate.FullSpan.End
+                }
+            }
+        }
+
+        if ($branchStart -eq 0) {
+            throw 'Could not locate the opening directive for inactive C# code.'
+        }
+
+        $Position -= $branchStart
+        $Root = [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($Root.ToFullString().Substring($branchStart), $parseOptions).GetRoot()
+        $trivia = $Root.FindTrivia($Position, $true)
     }
 
     if ($trivia.RawKind -eq [Microsoft.CodeAnalysis.CSharp.SyntaxKind]::SingleLineCommentTrivia -and $trivia.SpanStart -eq $Position) {
@@ -65,9 +85,20 @@ var disabled = "// TODO: Still a string.";
 // Rationale including an example: // TODO: Not a marker at the start of the comment.
 // TODOING: Not the marker.
 var mixed = "// TODO: This is a string."; // TODO: This is a comment.
+#if OUTER
+var inactiveFixture = """
+#if INNER
+// TODO: This is raw fixture text in an inactive branch.
+#endif
+""";
+// TODO: This is a real comment after the fixture.
+#if INNER
+// TODO: This is a real comment in a nested inactive branch.
+#endif
+#endif
 '@
 
-    $expected = '2,3,4,5,6,13,18'
+    $expected = '2,3,4,5,6,13,18,25,27'
     foreach ($newline in @("`n", "`r`n")) {
         $actual = (Get-UntrackedTodoLine ($source -replace '\r?\n', $newline)) -join ','
         if ($actual -cne $expected) {
