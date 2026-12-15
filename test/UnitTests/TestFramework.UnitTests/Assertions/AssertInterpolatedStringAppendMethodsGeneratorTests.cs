@@ -29,6 +29,7 @@ public sealed class AssertInterpolatedStringAppendMethodsGeneratorTests : TestCo
             ("internal partial class Host", "internal partial class Host", "<TValue>", "NullableLiteralParameter = false", false),
             ("static public partial class Host", "public static partial class Host", "<TValue, TState>", "NullableLiteralParameter = true", true),
             ("abstract internal partial class Host", "internal abstract partial class Host", string.Empty, "UnrelatedOption = true", false),
+            ("public partial struct Host", "public partial struct Host", string.Empty, null, false),
         ];
         foreach ((string declaration, string expectedDeclaration, string parameters, string? arguments, bool nullable) in cases)
         {
@@ -60,6 +61,19 @@ public sealed class AssertInterpolatedStringAppendMethodsGeneratorTests : TestCo
         string[] cases =
         [
             "namespace GeneratedContracts { public partial class Host { public readonly partial struct Unmarked { } } }",
+            """
+            namespace GeneratedContracts
+            {
+                public partial class Outer
+                {
+                    private partial class Host
+                    {
+                        [Microsoft.VisualStudio.TestTools.UnitTesting.GenerateAssertInterpolatedStringAppendMethods]
+                        public readonly partial struct Handler { }
+                    }
+                }
+            }
+            """,
             """
             namespace Other
             {

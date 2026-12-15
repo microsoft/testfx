@@ -26,7 +26,10 @@ public sealed class AssertInterpolatedStringAppendMethodsGenerator : IIncrementa
     {
         IncrementalValuesProvider<HandlerInfo> handlers = context.SyntaxProvider.ForAttributeWithMetadataName(
             MarkerAttributeMetadataName,
-            predicate: static (node, _) => node is StructDeclarationSyntax { Parent: ClassDeclarationSyntax or StructDeclarationSyntax },
+            predicate: static (node, _) => node is StructDeclarationSyntax
+            {
+                Parent: (ClassDeclarationSyntax or StructDeclarationSyntax) and { Parent: BaseNamespaceDeclarationSyntax },
+            },
             transform: static (ctx, _) => GetHandlerInfo(ctx));
 
         context.RegisterSourceOutput(handlers, static (spc, handler) => Emit(spc, handler));
@@ -36,8 +39,9 @@ public sealed class AssertInterpolatedStringAppendMethodsGenerator : IIncrementa
     {
         var structSymbol = (INamedTypeSymbol)context.TargetSymbol;
 
-        bool nullableLiteralParameter = context.Attributes.Any(attribute => attribute.NamedArguments.Any(namedArgument =>
-            namedArgument.Key == "NullableLiteralParameter" && namedArgument.Value.Value is true));
+        // The provider supplies the matching marker, which cannot be repeated on a valid declaration.
+        bool nullableLiteralParameter = context.Attributes[0].NamedArguments.Any(namedArgument =>
+            namedArgument.Key == "NullableLiteralParameter" && namedArgument.Value.Value is true);
 
         INamedTypeSymbol containingType = structSymbol.ContainingType;
         string typeParameters = string.Empty;
@@ -71,22 +75,13 @@ public sealed class AssertInterpolatedStringAppendMethodsGenerator : IIncrementa
         // Emit the same accessibility and modifiers as the user-authored partial so the generated partial
         // never conflicts with it. Assert is declared as 'public sealed partial class Assert'.
         var builder = new StringBuilder();
-        builder.Append(containingType.DeclaredAccessibility switch
-        {
-            Accessibility.Public => "public ",
-            Accessibility.Internal => "internal ",
-            Accessibility.Protected => "protected ",
-            Accessibility.ProtectedOrInternal => "protected internal ",
-            Accessibility.ProtectedAndInternal => "private protected ",
-            Accessibility.Private => "private ",
-            _ => string.Empty,
-        });
+        builder.Append(containingType.DeclaredAccessibility == Accessibility.Public ? "public " : "internal ");
 
         if (containingType.IsStatic)
         {
             builder.Append("static ");
         }
-        else if (containingType.IsSealed)
+        else if (containingType.IsReferenceType && containingType.IsSealed)
         {
             builder.Append("sealed ");
         }
