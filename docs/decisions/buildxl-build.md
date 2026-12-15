@@ -213,6 +213,100 @@ The remaining gap comes from the per-process .NET task host, the serialized
 beat Arcade. BuildXL can only pay off on PRs through cache reuse, which the
 supplemental legs show is currently near zero.
 
+## 2026-12-15: sharding and Linux pilot evidence
+
+The Windows pilot now restores with `/m:$Jobs` and divides the pack tail into
+independent graph shards. On hosted pair 1, BuildXL producer totals (SDK
+preparation through package verification) were 1,164.6 s Debug and 1,118.9 s
+Release; Arcade `Build` was 1,180.1 s and 1,125.4 s respectively (-1.3% and
+-0.6%). Both runs completed successfully, including Windows Debug/Release,
+Windows acceptance shards, application-model acceptance, and the Linux job.
+This is one matched pair and not enough to establish a stable speedup.
+
+On hosted pair 2, the same producer boundary measured 1,141.0 s Debug and
+1,083.6 s Release for BuildXL, against 983.2 s and 964.0 s for Arcade (+16.1%
+and +12.4%). The Windows Debug and Release jobs succeeded in both runs. Two
+additional matched pairs (BuildXL/Arcade run IDs 1730919/1730920 and
+1730921/1730923) are queued on source `743f53ce628ef70ff0f83cbe256e9c5af63c09ed`
+to separate agent noise from a repeatable gap. The present evidence does not
+justify enabling the Windows pilot by default.
+
+The Linux path is opt-in via `EnableLinuxBuildXLPilot`, only for manual
+`dev/*` runs, and replaces the existing Linux Arcade build step rather than
+adding another job. It preflights kernel 6.6+, required libraries, `sudo`,
+`setcap`, and bpffs; downloads and hash-verifies the pinned Linux BuildXL
+package before extracting it as root outside the checkout; and fails closed if
+the eBPF sandbox cannot run. The existing no-build test template remains after
+the producer. Local WSL setup is not treated as hosted-agent proof.
+
+At source `3b54af7624578b387a45adb6aa6a159b9326e142`, the Linux BuildXL WSL
+trial completed 162/162 pips, with no DX0500 and only DX15010 for the
+unsupported Debian 13 distribution. Against the Arcade Linux package manifest
+from the same source, all 33 package identities, versions, shipping
+classifications, and normalized archive-entry sets matched. All 2,287 stable
+entry payloads had identical SHA-256 hashes when both clones used the same
+canonical `.git` remote and commit; only per-pack archive metadata containing
+random IDs was excluded. The initial comparison used a remote URL without the
+`.git` suffix and therefore changed embedded repository metadata; that run was
+discarded for byte-parity claims.
+
+Hosted Linux run 1730771 passed its prerequisite check on Ubuntu 22.04
+(kernel `6.8.0-1077-azure`, non-interactive sudo and bpffs available) and
+completed 162/162 BuildXL pips in 1,377.7 s. Its package verifier then failed:
+`eng/verify-nupkgs.ps1` requires Windows-only UAP, WinUI and .NET Framework
+payloads, and an independent run of that verifier on matched-source Arcade
+Linux packages failed for the same missing entries. The Linux template now
+omits this Windows-specific verifier, as the existing Arcade Linux job does.
+In corrected hosted run 1730918, BuildXL build/pack passed and the unchanged
+no-build test command reached its consumers, but failed on
+`DrainDataAsync_Loop_ShouldFail [net11.0]`: it expected an
+`InvalidOperationException`, which was not thrown. The same Linux `Test` step
+passed in matched Arcade run 1730920 (30,260 passed, 622 skipped). The
+BuildXL run had 30,259 passed, 622 skipped, and one failed. The failure is
+addressed by [#12965](https://github.com/microsoft/testfx/pull/12965), merged
+as `9e9ee162fc1ccaba7d797acceaf76d5d8af2c294`; the pilot branch is based on
+`6a05f18b37ec03f3a7f220cf98520ead87b1e848` and does not contain that fix.
+A separate complete strict-eBPF no-build consumer run on the BuildXL output layout at source
+`3b54af7624578b387a45adb6aa6a159b9326e142` passed all 14 modules: 30,251
+passed, 631 skipped, zero failed. The hosted failure is not yet resolved by a
+same-source test of the fixed product. Do not infer a candidate-only defect or
+a clean hosted replacement from the local result; the next Linux pair must
+include the merged fix in both producers.
+
+The BuildXL producer step (1,377.7 s) was 2.84x the matched Arcade producer
+step (485.0 s); these are producer-step times, not total job durations. The
+hosted machine had four CPUs and BuildXL ran `/maxProc:4`. Across the 162
+per-pip MSBuild performance summaries, `Csc` accounts for 4,188 of 4,957
+summed pip-seconds. Linux shared compilation is currently disabled because
+its compiler server previously survived the pip boundary (DX0041). The pinned
+BuildXL Linux breakaway rule only matches `dotnet VBCSCompiler.dll`, while
+Roslyn launches the `VBCSCompiler` apphost when present. The BuildXL owner is
+investigating this rule separately. A focused WSL run with both
+`UseSharedCompilation=true` and `useManagedSharedCompilation=true` confirmed
+the gap: the 8-process `Microsoft.Testing.Platform` project trial failed 3
+pips, with DX0041 naming
+`.../Roslyn/bincore/VBCSCompiler` as the surviving child on netstandard2.0 and
+net11.0. Related missing-dependency DX0500 reports also occurred. This
+experiment used a disposable local clone and changed no BuildXL engine source.
+Do not retry eBPF locally while another WSL consumer run is active; contention
+previously caused DX14311 before graph construction and invalidated timings.
+
+**Decision:** keep both pilot flags disabled by default. Windows requires more
+matched timing evidence; Linux requires a hosted corrected run with passing
+no-build consumers and a measured path to remove the cold-compiler penalty.
+The BuildXL PR owner owns the apphost breakaway fix; this TestFx pilot owner
+owns the Linux template, package/consumer parity, and eventual cutover decision.
+
+### Test-value evidence
+
+| Contract / test case | Counterfactual | Without behavior | Correct implementation | Evidence / gap |
+|---|---|---|---|---|
+| Linux pilot remains manual `dev/*`-only, pins the driver/tool package consistently, and fails closed before invoking tests | Set `EnableLinuxBuildXLPilot` default to true in an isolated copy; YAML SHA-256 `5961FCFB9A3A35E0726D68858738D021501C0B2F0D419337B84DE3F999979C80` | Executed: same test failed at `self.assertIs(False, pilot["default"])`; one test failed, not setup | Executed: `python -m unittest -k test_linux_pilot test_buildxl_pipeline` passed; `python -m unittest test_buildxl_pipeline` passed all 61 tests | The copied subset included the pipeline test's `buildxl.yml` setup dependency. Hosted YAML/template expansion is established only for the executed runs, not by unit tests. |
+| Linux BuildXL packages are consumed by existing no-build tests | The initial run stopped at the Windows-only `verify-nupkgs` step before tests | Executed: hosted 1730918 had 30,259 passed / 622 skipped / 1 failed on the known `DrainDataAsync_Loop_ShouldFail [net11.0]` defect; matched Arcade run 1730920 passed 30,260 / 622 / 0 | Executed: same-source local strict-eBPF no-build run passed 30,251/30,251 executed tests across 14 modules; 631 skipped | TestFx fix #12965 is merged but absent from pilot source 743f53ce. Next matched Linux trial must run both producers with the fix. Local run used source 3b54af76 and matched staged package hashes. |
+| Linux BuildXL package payload matches Arcade | Same-source, same-URL Arcade producer | Executed: package identities, normalized entry sets and all 2,287 stable entry payload hashes matched | Executed: same results from BuildXL outputs | WSL Debian 13 is unsupported locally; hosted Linux has completed the producer but this run's verifier prevented downstream consumption. |
+| Hosted Linux replacement improves or matches Arcade | Same-source Arcade build step | Executed: Arcade producer step 485.0 s | Executed: BuildXL producer step 1,377.7 s | BuildXL is 2.84x slower in this sample; this is producer-step timing, not whole-job timing. Shared compilation is disabled pending an engine fix. |
+| Windows producer parity | Matched Arcade build step | Executed: one pair near parity; pair 2 Arcade 983.2 s Debug / 964.0 s Release | Executed: pair 1 -1.3%/-0.6%; pair 2 +16.1%/+12.4% | Two more matched pairs are queued; current samples do not establish parity or a stable speedup. |
+
 ## 2026-12-12: PR build and pack replacement results
 
 This section supersedes the open conclusions of the 2026-12-11 entry below.
