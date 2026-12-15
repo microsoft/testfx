@@ -53,6 +53,15 @@
     <Compile Include="$(RepoRoot)test\Utilities\DiagnosticAssertionObserver.cs" Link="TestInfrastructure\DiagnosticAssertionObserver.cs" />
   </ItemGroup>
 
+  <Target Name="_CopyGlobalConfigsGeneratorForMutationTesting"
+          AfterTargets="CopyFilesToOutputDirectory"
+          Condition="'$(MutationTesting)' == 'true'">
+    <!-- Stryker replaces the assembly in the test output, not in the tool's build output. -->
+    <Copy SourceFiles="$(ArtifactsBinDir)MSTest.GlobalConfigsGenerator\$(Configuration)\$(NetCurrent)\MSTest.GlobalConfigsGenerator.dll"
+          DestinationFolder="$(OutDir)"
+          SkipUnchangedFiles="true" />
+  </Target>
+
   <Target Name="_AddAnalyzerTestReferencePackMetadata"
           BeforeTargets="GetAssemblyAttributes"
           Condition="'$(TargetFramework)' == 'net11.0'">

@@ -445,6 +445,7 @@
     },
     {
       "id": "global-configs-generator",
+      "coverageAnalysis": "off",
       "day": "saturday",
       "displayName": "MSTest.GlobalConfigsGenerator",
       "project": "src/MSTest/MSTest.GlobalConfigsGenerator/MSTest.GlobalConfigsGenerator.csproj",

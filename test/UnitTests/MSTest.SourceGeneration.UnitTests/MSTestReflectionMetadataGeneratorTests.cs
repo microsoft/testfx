@@ -4770,6 +4770,52 @@ public sealed class MSTestReflectionMetadataGeneratorTests
     }
 
     [TestMethod]
+    [DataRow("int* Data => null;")]
+    [DataRow("delegate*<void> Data => null;")]
+    [DataRow("int* Data;")]
+    [DataRow("delegate*<void> Data;")]
+    [DataRow("int* Data() => null;")]
+    [DataRow("delegate*<void> Data() => null;")]
+    public void Generator_DoesNotEmitDynamicDataAccessor_ForPointerSource(string declaration)
+    {
+        string userCode = $$"""
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            namespace Sample
+            {
+                public static unsafe class DataHolder
+                {
+                    public static {{declaration}}
+                }
+
+                [TestClass]
+                public class MyTests
+                {
+                    [TestMethod]
+                    [DynamicData(nameof(DataHolder.Data), typeof(DataHolder))]
+                    public void Test1(int value) { }
+                }
+            }
+            """;
+
+        CSharpCompilation compilation = CreateCompilation(MinimalMSTestStub, userCode);
+        compilation = compilation.WithOptions(compilation.Options.WithAllowUnsafe(true));
+        compilation.GetDiagnostics()
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .Should().BeEmpty();
+
+        GeneratorDriver driver = CreateDriver(compilation);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation outputCompilation, out _);
+        string registry = GetRegistry(driver.GetRunResult().Results[0]);
+
+        registry.Should().Contain("DynamicDataSources = Array.Empty<DynamicDataSourceReflectionInfo>()");
+        registry.Should().NotContain("GetData = static args =>");
+        outputCompilation.GetDiagnostics()
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .Should().BeEmpty("a pointer value cannot be boxed into the generated object delegate");
+    }
+
+    [TestMethod]
     public void Generator_EmitsDynamicDataAccessor_ForParameterlessMethodSource()
     {
         const string userCode = """

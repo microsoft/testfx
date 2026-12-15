@@ -112,7 +112,17 @@ public sealed class GlobalConfigGeneratorContinuationTests
             new DiagnosticDescriptor("COV0003", "Disabled rule", "Message", "Contract", DiagnosticSeverity.Info, false),
             new DiagnosticDescriptor("COV0002", "Info rule", "Message", "Contract", DiagnosticSeverity.Info, true),
             new DiagnosticDescriptor("COV0002", "Info rule", "Message", "Contract", DiagnosticSeverity.Info, true),
-            new DiagnosticDescriptor("COV0001", "Warning rule", "Message", "Contract", DiagnosticSeverity.Warning, true)
+            new DiagnosticDescriptor("COV0001", new CultureAwareTitle(), "Message", "Contract", DiagnosticSeverity.Warning, true)
+            """,
+            """
+            internal sealed class CultureAwareTitle : LocalizableString
+            {
+                protected override string GetText(System.IFormatProvider? formatProvider)
+                    => $"Warning rule ({System.Globalization.CultureInfo.CurrentCulture.Name}/{System.Globalization.CultureInfo.CurrentUICulture.Name})";
+
+                protected override bool AreEqual(object? other) => other is CultureAwareTitle;
+                protected override int GetHash() => 0;
+            }
             """);
 
         ToolResult result = await RunToolAsync(directory.Path);
@@ -186,6 +196,32 @@ public sealed class GlobalConfigGeneratorContinuationTests
     }
 
     [TestMethod]
+    public async Task AnalyzerWithThrowingConstructorDoesNotProduceConfigurations()
+    {
+        using var directory = new OwnedDirectory();
+        await EmitAssemblyAsync(directory.Path, """
+            using System;
+            using System.Collections.Immutable;
+            using Microsoft.CodeAnalysis;
+            using Microsoft.CodeAnalysis.Diagnostics;
+
+            [DiagnosticAnalyzer(LanguageNames.CSharp)]
+            public sealed class FailingAnalyzer : DiagnosticAnalyzer
+            {
+                public FailingAnalyzer() => throw new InvalidOperationException("Fixture analyzer construction failed.");
+                public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray<DiagnosticDescriptor>.Empty;
+                public override void Initialize(AnalysisContext context) { }
+            }
+            """);
+
+        ToolResult result = await RunToolAsync(directory.Path);
+
+        Assert.AreNotEqual(0, result.ExitCode, result.StandardOutput);
+        Assert.Contains("System.InvalidOperationException: Fixture analyzer construction failed.", result.StandardError);
+        Assert.IsFalse(Directory.Exists(System.IO.Path.Combine(directory.Path, "globalconfigs")));
+    }
+
+    [TestMethod]
     public async Task AssemblyWithoutAnalyzersProducesFourEmptyConfigurations()
     {
         using var directory = new OwnedDirectory();
@@ -219,7 +255,7 @@ public sealed class GlobalConfigGeneratorContinuationTests
 
     private static void AssertMode(string directory, string mode, string[] severities)
     {
-        string[] titles = ["Warning rule", "Info rule", "Disabled rule", "Error rule", "Hidden rule", "Opt-in rule", "Escalated rule"];
+        string[] titles = ["Warning rule (en-US/en-US)", "Info rule", "Disabled rule", "Error rule", "Hidden rule", "Opt-in rule", "Escalated rule"];
         var expected = new StringBuilder();
         expected.AppendLine("# A GlobalConfig file for the '" + mode + "' MSTest analysis mode.");
         expected.AppendLine();
@@ -240,8 +276,9 @@ public sealed class GlobalConfigGeneratorContinuationTests
     private static string ReadMode(string directory, string mode)
         => File.ReadAllText(System.IO.Path.Combine(directory, "globalconfigs", $"mstest-{mode}.globalconfig"));
 
-    private static Task EmitAnalyzerAsync(string directory, string descriptors)
+    private static Task EmitAnalyzerAsync(string directory, string descriptors, string additionalTypes = "")
         => EmitAssemblyAsync(directory, $$"""
+            #nullable enable
             using System.Collections.Immutable;
             using Microsoft.CodeAnalysis;
             using Microsoft.CodeAnalysis.Diagnostics;
@@ -252,6 +289,7 @@ public sealed class GlobalConfigGeneratorContinuationTests
                     = ImmutableArray.Create<DiagnosticDescriptor>(new DiagnosticDescriptor[] { {{descriptors}} });
                 public override void Initialize(AnalysisContext context) { }
             }
+            {{additionalTypes}}
             """);
 
     private static async Task EmitAssemblyAsync(string directory, string source)
@@ -281,6 +319,10 @@ public sealed class GlobalConfigGeneratorContinuationTests
     {
         string tool = GetToolPath();
         Assert.IsTrue(File.Exists(tool), $"The unchanged tool output is required; this test must not build production references: {tool}");
+#if MUTATION_TESTING
+        using var toolDirectory = new OwnedDirectory();
+        tool = StageToolForMutationTesting(tool, toolDirectory.Path);
+#endif
         string dotnetRoot = GetBazelToolPath() is null
             ? System.IO.Path.Combine(RootFinder.Find(), ".dotnet")
             : Environment.GetEnvironmentVariable("DOTNET_ROOT") ?? throw new InvalidOperationException($"DOTNET_ROOT must accompany {BazelToolPathVariable}.");
@@ -332,6 +374,22 @@ public sealed class GlobalConfigGeneratorContinuationTests
             }
         }
     }
+
+#if MUTATION_TESTING
+    private static string StageToolForMutationTesting(string tool, string destination)
+    {
+        string source = System.IO.Path.GetDirectoryName(tool)!;
+        string toolName = System.IO.Path.GetFileName(tool);
+        foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            string stagedFile = System.IO.Path.Combine(destination, System.IO.Path.GetRelativePath(source, file));
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(stagedFile)!);
+            File.Copy(file == tool ? System.IO.Path.Combine(AppContext.BaseDirectory, toolName) : file, stagedFile);
+        }
+
+        return System.IO.Path.Combine(destination, toolName);
+    }
+#endif
 
     private sealed record ToolResult(int ExitCode, string StandardOutput, string StandardError);
 

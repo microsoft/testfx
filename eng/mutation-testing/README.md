@@ -86,9 +86,13 @@ unsupported Windows TFM can break otherwise unrelated host tests.
 Mutants reachable only indirectly will mostly be reported as not covered or
 survived, which is the honest signal for that code.
 
-`global-configs-generator` is exercised by analyzer tests that run the generator
-as a separate process, so Stryker's per-test coverage cannot attribute kills to
-it. Expect a low score until it gains in-process tests.
+`global-configs-generator` runs as a child process. Its analyzer tests stage
+the tool's runtime layout per test and load the generator DLL from Stryker's
+injection directory. Coverage pruning is disabled because child processes that
+abort on unhandled errors do not flush their coverage. Set
+`MutationTestingModule=global-configs-generator` when running the module
+locally to match CI: the analyzer host limits discovery to the generator
+fixture, so each mutant runs only the tests that invoke the tool.
 
 ## Source sharding
 
