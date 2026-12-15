@@ -1,5 +1,12 @@
 # Test Improver Notes — microsoft/testfx
 
+## Run 2026-12-15 (49668296347)
+
+- Task 1: at revision `8dfe319`, `TMPDIR=/tmp/gh-aw/agent ./build.sh --projects /home/runner/work/testfx/testfx/test/UnitTests/Microsoft.Testing.Platform.UnitTests/Microsoft.Testing.Platform.UnitTests.csproj -test -v minimal` passed for net10.0 and net11.0, with zero build warnings/errors. An initial relative `--projects` path failed because it was resolved from the toolset build directory; use an absolute path. SDK pin was `12.0.100-alpha.1.26609.104`.
+- The direct net10.0 focused baseline for `AcceptedOwner_KeepsListeningAfterCancelAndReceivesRunInvocationCleanup` first exited 7 during coverage finalization with a missing runtime directory and two recovered results marked incomplete. Repeating with the build script's runtime-directory fallback (`env -u XDG_RUNTIME_DIR TMPDIR=/tmp/gh-aw/agent ./.dotnet/dotnet run --project test/UnitTests/Microsoft.Testing.Platform.UnitTests -f net10.0 -c Debug --no-build -- --filter 'FullyQualifiedName~AcceptedOwner_KeepsListeningAfterCancelAndReceivesRunInvocationCleanup'`) passed both cases, none skipped.
+- Task 2: rechecked the real control-pipe test and production listener. Unknown message followed by cleanup and a cleanup message lacking an aggregate exit code remain static candidates, not verified survivor evidence; no tests were added and no coverage comparison made. Windows Release CI publishes merged Cobertura.
+- Task 4: open `[test-improver]` PR search returned zero. Task 7: monthly search returned integrity-filtered results, so no summary was updated or created. No GitHub publication.
+
 ## Run 2026-12-14 (49413784070)
 
 - Task 4: open `[test-improver]` PR search returned zero; no maintenance required.
