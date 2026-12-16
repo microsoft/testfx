@@ -775,12 +775,23 @@ Per-pip miss reasons: `logs/BuildXL.CacheMiss.log` in artifact `buildxl-Release-
         self.assertEqual(
             [
                 r"& .\eng\common\build.ps1 -ci -restore -configuration '$(BuildXLConfiguration)'"
-                " -disablePipelineSetResult /t:InstallDotNetCore",
+                + " -disablePipelineSetResult /t:InstallDotNetCore",
                 "exit $LASTEXITCODE",
             ],
             prepare["pwsh"].strip().splitlines(),
         )
         self.assertNotIn("condition", prepare)
+        # Desktop MSBuild builds the UAP projects, which need the Windows SDK the Arcade Windows job installs.
+        validate_sdk = self.step("Validate Windows SDK installer")
+        install_sdk = self.step("Install Windows SDK")
+        self.assertEqual("./eng/validate-install-windows-sdk.ps1", validate_sdk["inputs"]["filePath"])
+        self.assertEqual("./eng/install-windows-sdk.ps1", install_sdk["inputs"]["filePath"])
+        for step in (validate_sdk, install_sdk):
+            self.assertEqual("PowerShell@2", step["task"])
+            self.assertTrue(step["inputs"]["failOnStderr"])
+            self.assertNotIn("condition", step)
+        self.assertLess(self.steps.index(validate_sdk), self.steps.index(install_sdk))
+        self.assertLess(self.steps.index(install_sdk), self.steps.index(self.step(BUILD_STEP)))
         self.assertLess(self.steps.index(self.step(CACHE_STEP)), self.steps.index(prepare))
         self.assertLess(self.steps.index(prepare), self.steps.index(self.step(BUILD_STEP)))
         self.assertIn(

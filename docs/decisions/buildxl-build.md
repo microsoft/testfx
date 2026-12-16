@@ -10,8 +10,9 @@ are post-processed manually from the published artifacts.
 
 - **Windows** (`eng/pipelines/jobs/buildxl.yml`, Debug and Release): the
   existing side-by-side job now runs the pilot's validated invocation,
-  `-MSBuildRuntime FullFramework -Pack -FastAcceptanceTest -CI`, after the same
-  `InstallDotNetCore` preparation. The .NET Core runtime would skip UAP and
+  `-MSBuildRuntime FullFramework -Pack -FastAcceptanceTest -CI`, after
+  installing Windows SDK 10.0.16299 (as the Arcade Windows job does, for the
+  UAP projects) and the same `InstallDotNetCore` preparation. The .NET Core runtime would skip UAP and
   could not produce Arcade's package set. It keeps the change journal, the
   action cache, the Bazel-matched unit suites, and the cache summary, and its
   `buildxl-<Configuration>-Attempt<N>` artifact now includes `packages`.
