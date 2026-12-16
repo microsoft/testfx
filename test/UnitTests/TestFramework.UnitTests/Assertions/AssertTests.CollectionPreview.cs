@@ -24,6 +24,55 @@ public partial class AssertTests
     }
 
 #if NETCOREAPP3_1_OR_GREATER
+    public void CollectionPreview_CountAssertions_PreserveThrowingProjection()
+    {
+        int divisor = 0;
+        IEnumerable<int> collection = new[] { 1, 2 }.Select(value => value / divisor);
+        string detail = "detail";
+        Action[] assertions =
+        [
+            () => Assert.HasCount(2, collection),
+            () => Assert.HasCount(2, collection, $"Count {detail}"),
+            () => Assert.IsEmpty(collection, $"Empty {detail}"),
+            () => Assert.ContainsSingle(collection, $"Single {detail}"),
+        ];
+
+        foreach (Action assertion in assertions)
+        {
+            assertion.Should().ThrowExactly<DivideByZeroException>();
+        }
+    }
+
+    public void CollectionPreview_HasCount_DoesNotSortOrderedPartition()
+    {
+        int keySelectorCalls = 0;
+        IEnumerable<int> collection = Enumerable.Range(0, 4)
+            .Where(value => value >= 0)
+            .OrderBy(value =>
+            {
+                keySelectorCalls++;
+                return -value;
+            })
+            .Skip(1)
+            .Take(2);
+
+        Assert.HasCount(2, collection);
+        keySelectorCalls.Should().Be(0);
+    }
+
+    public void CollectionPreview_HasCount_UsesCountsOfSelectManyInnerCollections()
+    {
+        CountTrackingGenericCollection first = new(3);
+        CountTrackingGenericCollection second = new(5);
+        IEnumerable<int> collection = new[] { first, second }.SelectMany(static inner => inner);
+
+        Assert.HasCount(8, collection);
+        first.CountAccessCount.Should().Be(1);
+        second.CountAccessCount.Should().Be(1);
+        first.EnumerationCount.Should().Be(0);
+        second.EnumerationCount.Should().Be(0);
+    }
+
     public void CollectionPreview_HasCount_DoesNotSortOrderedSequence()
     {
         int keySelectorCalls = 0;

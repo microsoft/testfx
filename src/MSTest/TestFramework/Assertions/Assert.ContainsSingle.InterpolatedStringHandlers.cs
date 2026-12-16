@@ -3,6 +3,8 @@
 
 using System.ComponentModel;
 
+using Microsoft.VisualStudio.TestTools.UnitTesting.Internal;
+
 namespace Microsoft.VisualStudio.TestTools.UnitTesting;
 
 public sealed partial class Assert
@@ -35,19 +37,16 @@ public sealed partial class Assert
         /// <param name="shouldAppend">When this method returns, indicates whether the interpolated string should be evaluated.</param>
         public AssertSingleInterpolatedStringHandler(int literalLength, int formattedCount, IEnumerable<TItem> collection, out bool shouldAppend)
         {
-            _actualCount = GetCountAndRetainCollectionPreview(collection, out List<TItem>? retainedItems);
+            _actualCount = CollectionCountHelper.GetCount(collection);
             shouldAppend = _actualCount != 1;
             if (shouldAppend)
             {
-                _collectionPreview = RenderCollectionPreview(collection, retainedItems, _actualCount);
+                _collectionPreview = RenderCollectionPreview(collection, retainedItems: null, _actualCount);
                 _builder = new StringBuilder(literalLength + formattedCount);
             }
             else
             {
-                // Non-materialized sequences were already enumerated once; reuse the retained element.
-                _item = retainedItems is not null
-                    ? retainedItems[0]
-                    : collection is IList<TItem> list ? list[0] : collection.First();
+                _item = collection is IList<TItem> list ? list[0] : collection.First();
             }
         }
 

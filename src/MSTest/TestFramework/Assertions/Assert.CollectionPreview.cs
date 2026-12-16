@@ -40,56 +40,6 @@ public sealed partial class Assert
     }
 
     /// <summary>
-    /// Counts <paramref name="collection"/> without enumerating materialized collections or forcing ordered
-    /// sequences to sort. When counting by enumeration, retains the first elements for failure diagnostics.
-    /// </summary>
-    /// <param name="collection">The collection to count.</param>
-    /// <param name="retainedItems">
-    /// The retained preview items, or <see langword="null"/> when counting did not capture any items.
-    /// </param>
-    private static int GetCountAndRetainCollectionPreview<T>(IEnumerable<T> collection, out List<T>? retainedItems)
-    {
-        retainedItems = null;
-        if (collection is null)
-        {
-            // Preserve LINQ's ArgumentNullException for null collections.
-            return collection!.Count();
-        }
-
-        if (collection is ICollection<T> genericCollection)
-        {
-            return genericCollection.Count;
-        }
-
-        if (collection is ICollection nonGenericCollection)
-        {
-            return nonGenericCollection.Count;
-        }
-
-#if NET6_0_OR_GREATER
-        if (collection is IOrderedEnumerable<T>)
-        {
-            // LINQ can count the source without sorting or evaluating key selectors.
-            return collection.Count();
-        }
-
-        if (collection.TryGetNonEnumeratedCount(out int knownCount))
-        {
-            return knownCount;
-        }
-#endif
-
-        int count = 0;
-        foreach (T item in collection)
-        {
-            RetainCollectionPreviewItem(ref retainedItems, count, item);
-            count = checked(count + 1);
-        }
-
-        return count;
-    }
-
-    /// <summary>
     /// Retains <paramref name="item"/> when it is within the preview limit. Assertions that already enumerate a
     /// non-materialized sequence call this during their own pass so failures never enumerate it again.
     /// </summary>

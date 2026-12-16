@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Microsoft.VisualStudio.TestTools.UnitTesting.Internal;
+
 namespace Microsoft.VisualStudio.TestTools.UnitTesting;
 
 /// <summary>
@@ -272,13 +274,13 @@ public sealed partial class Assert
         // string instead of allocating "Assert." + assertionName on every call.
         TelemetryCollector.TrackAssertionCall(GetTrackedAssertionName(assertionName));
 
-        int actualCount = GetCountAndRetainCollectionPreview(collection, out List<T>? retainedItems);
+        int actualCount = CollectionCountHelper.GetCount(collection);
         if (actualCount == expected)
         {
             return;
         }
 
-        ReportAssertCountFailed(assertionName, expected, actualCount, RenderCollectionPreview(collection, retainedItems, actualCount), message, collectionExpression);
+        ReportAssertCountFailed(assertionName, expected, actualCount, RenderCollectionPreview(collection, retainedItems: null, actualCount), message, collectionExpression);
     }
 
     private static void HasCount<T>(string assertionName, int expected, IQueryable<T> collection, string? message, string collectionExpression)
@@ -307,16 +309,15 @@ public sealed partial class Assert
         TelemetryCollector.TrackAssertionCall(GetTrackedAssertionName(assertionName));
 
         IEnumerable<object?> items = collection.Cast<object?>();
-        List<object?>? retainedItems = null;
         int actualCount = collection is ICollection nonGenericCollection
             ? nonGenericCollection.Count
-            : GetCountAndRetainCollectionPreview(items, out retainedItems);
+            : items.Count();
         if (actualCount == expected)
         {
             return;
         }
 
-        ReportAssertCountFailed(assertionName, expected, actualCount, RenderCollectionPreview(items, retainedItems, actualCount, collection), message, collectionExpression);
+        ReportAssertCountFailed(assertionName, expected, actualCount, RenderCollectionPreview(items, retainedItems: null, actualCount, collection), message, collectionExpression);
     }
 
 #if NETCOREAPP3_1_OR_GREATER

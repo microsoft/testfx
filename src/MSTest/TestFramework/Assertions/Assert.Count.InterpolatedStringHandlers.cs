@@ -3,6 +3,8 @@
 
 using System.ComponentModel;
 
+using Microsoft.VisualStudio.TestTools.UnitTesting.Internal;
+
 namespace Microsoft.VisualStudio.TestTools.UnitTesting;
 
 /// <summary>
@@ -44,12 +46,12 @@ public sealed partial class Assert
         /// <param name="shouldAppend">When this method returns, indicates whether the interpolated string should be evaluated.</param>
         public AssertCountInterpolatedStringHandler(int literalLength, int formattedCount, int count, IEnumerable<TItem> collection, out bool shouldAppend)
         {
-            _actualCount = GetCountAndRetainCollectionPreview(collection, out List<TItem>? retainedItems);
+            _actualCount = CollectionCountHelper.GetCount(collection);
             _expectedCount = count;
             shouldAppend = _actualCount != _expectedCount;
             if (shouldAppend)
             {
-                _collectionPreview = RenderCollectionPreview(collection, retainedItems, _actualCount);
+                _collectionPreview = RenderCollectionPreview(collection, retainedItems: null, _actualCount);
                 _builder = new StringBuilder(literalLength + formattedCount);
             }
         }
@@ -63,12 +65,12 @@ public sealed partial class Assert
         /// <param name="shouldAppend">When this method returns, indicates whether the interpolated string should be evaluated.</param>
         public AssertCountInterpolatedStringHandler(int literalLength, int formattedCount, IEnumerable<TItem> collection, out bool shouldAppend)
         {
-            _actualCount = GetCountAndRetainCollectionPreview(collection, out List<TItem>? retainedItems);
+            _actualCount = CollectionCountHelper.GetCount(collection);
             _expectedCount = 0;
             shouldAppend = _actualCount != _expectedCount;
             if (shouldAppend)
             {
-                _collectionPreview = RenderCollectionPreview(collection, retainedItems, _actualCount);
+                _collectionPreview = RenderCollectionPreview(collection, retainedItems: null, _actualCount);
                 _builder = new StringBuilder(literalLength + formattedCount);
             }
         }

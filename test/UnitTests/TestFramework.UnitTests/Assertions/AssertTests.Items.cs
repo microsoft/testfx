@@ -148,7 +148,7 @@ public partial class AssertTests
             """);
     }
 
-    public void Count_LazySequence_WhenCountDiffers_ShowsElementsWithoutReenumerating()
+    public void Count_LazySequence_WhenCountDiffers_ShowsCountWithoutReenumerating()
     {
         int enumerationCount = 0;
         IEnumerable<int> Sequence()
@@ -167,7 +167,6 @@ public partial class AssertTests
 
             expected count: 3
             actual count:   2
-            collection:     [4, 5]
 
             Assert.HasCount(3, sequence)
             """);
@@ -177,21 +176,9 @@ public partial class AssertTests
     public void Count_WhenCollectionExceedsPreviewLimit_TruncatesElements()
     {
         var materialized = Enumerable.Range(1, 40).ToList();
-        int enumerationCount = 0;
-        IEnumerable<int> Lazy()
-        {
-            enumerationCount++;
-            foreach (int item in materialized)
-            {
-                yield return item;
-            }
-        }
-
-        IEnumerable<int> lazy = Lazy();
         string preview = $"[{string.Join(", ", Enumerable.Range(1, 32))}, ... (+8)]";
 
         Action materializedAction = () => Assert.HasCount(1, materialized);
-        Action lazyAction = () => Assert.HasCount(1, lazy);
 
         materializedAction.Should().Throw<AssertFailedException>().Which.Message.Should().Be(
             $"""
@@ -203,17 +190,6 @@ public partial class AssertTests
 
             Assert.HasCount(1, materialized)
             """);
-        lazyAction.Should().Throw<AssertFailedException>().Which.Message.Should().Be(
-            $"""
-            Assertion failed. Expected collection to contain a specific number of elements.
-
-            expected count: 1
-            actual count:   40
-            collection:     {preview}
-
-            Assert.HasCount(1, lazy)
-            """);
-        enumerationCount.Should().Be(1);
     }
 
     public void Count_WhenPreviewIsFull_DoesNotRequestNextElement()
