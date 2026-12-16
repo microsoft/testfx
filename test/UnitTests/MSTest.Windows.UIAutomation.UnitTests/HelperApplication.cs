@@ -60,6 +60,7 @@ internal static class HelperApplication
             "sleep" => SleepForever(),
             "tree" => StartChildAndSleep(argument),
             "window" => RunWindow(argument),
+            "window-on-signal" => RunWindowOnSignal(argument),
             "stubborn" => RunWindowIgnoringClose(),
             "replace" => RunReplacedWindow(argument),
             _ => throw new InvalidOperationException($"Unknown helper mode '{mode}'."),
@@ -109,12 +110,25 @@ internal static class HelperApplication
     private static int RunWindow(string delayMilliseconds)
     {
         Thread.Sleep(int.Parse(delayMilliseconds, CultureInfo.InvariantCulture));
-        return RunOnStaThread(() =>
+        return ShowWindow();
+    }
+
+    private static int RunWindowOnSignal(string signalFile)
+    {
+        while (!File.Exists(signalFile))
+        {
+            Thread.Sleep(50);
+        }
+
+        return ShowWindow();
+    }
+
+    private static int ShowWindow()
+        => RunOnStaThread(() =>
         {
             using var form = new System.Windows.Forms.Form { Text = FirstWindowTitle };
             System.Windows.Forms.Application.Run(form);
         });
-    }
 
     private static int RunWindowIgnoringClose()
         => RunOnStaThread(() =>

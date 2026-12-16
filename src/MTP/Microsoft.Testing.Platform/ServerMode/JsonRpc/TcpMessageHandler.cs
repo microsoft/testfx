@@ -44,6 +44,7 @@ internal sealed class TcpMessageHandler(
 
     private readonly IMessageFormatter _formatter = formatter;
     private readonly ILogger _logger = new NopLogger();
+    private readonly Func<TimeSpan, Task> _delayDiagnosticTimeout = Task.Delay;
 
     // Reused across header lines so the hot read path (server mode emits a notification per test) does not
     // allocate a fresh buffer per line. Safe to keep as state for the same reason _readBufferOffset/
@@ -72,6 +73,16 @@ internal sealed class TcpMessageHandler(
         ILogger logger)
         : this(client, clientToServerStream, serverToClientStream, formatter)
         => _logger = logger;
+
+    internal TcpMessageHandler(
+        TcpClient client,
+        Stream clientToServerStream,
+        Stream serverToClientStream,
+        IMessageFormatter formatter,
+        ILogger logger,
+        Func<TimeSpan, Task> delayDiagnosticTimeout)
+        : this(client, clientToServerStream, serverToClientStream, formatter, logger)
+        => _delayDiagnosticTimeout = delayDiagnosticTimeout;
 
     public async Task<RpcMessage?> ReadAsync(CancellationToken cancellationToken)
     {
@@ -171,7 +182,7 @@ internal sealed class TcpMessageHandler(
 
         // Give the diagnostic a chance to reach its sink before the host disposes logging, while preventing a
         // custom provider from turning graceful disconnect handling into an unbounded wait.
-        await Task.WhenAny(loggingTask, Task.Delay(TimeSpan.FromSeconds(1))).ConfigureAwait(false);
+        await Task.WhenAny(loggingTask, _delayDiagnosticTimeout(TimeSpan.FromSeconds(1))).ConfigureAwait(false);
     }
 
     private async Task<int> ReadHeadersAsync(CancellationToken cancellationToken)

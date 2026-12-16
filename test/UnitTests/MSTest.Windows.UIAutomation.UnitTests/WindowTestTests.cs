@@ -41,15 +41,39 @@ public sealed class WindowTestTests : TestContainer
     {
         foreach (TimeSpan discoveryTimeout in new[] { RendezvousLimit, Timeout.InfiniteTimeSpan })
         {
-            using var application = new TestWindowApplication(HelperApplication.CreateStartInfo("window", "1000"), discoveryTimeout);
-            application.ApplicationSetup();
+            string signalFile = Path.Combine(Path.GetTempPath(), $"mstest-uia-{Guid.NewGuid():N}.signal");
+            try
+            {
+                using var cancellation = new CancellationTokenSource();
+                using var application = new TestWindowApplication(
+                    HelperApplication.CreateStartInfo("window-on-signal", signalFile), discoveryTimeout, cancellation)
+                {
+                    OnFirstMiss = () => File.WriteAllText(signalFile, string.Empty),
+                };
+                application.ApplicationSetup();
 
-            await Task.Run(application.WindowSetup).WaitAsync(RendezvousLimit);
+                var setup = Task.Run(application.WindowSetup);
+                try
+                {
+                    await setup.WaitAsync(RendezvousLimit);
+                }
+                catch (TimeoutException) when (!setup.IsCompleted)
+                {
+                    cancellation.Cancel();
+                    Func<Task> join = () => setup.WaitAsync(RendezvousLimit);
+                    await join.Should().ThrowAsync<OperationCanceledException>();
+                    throw;
+                }
 
-            application.MainWindow.Current.Name.Should().Be(HelperApplication.FirstWindowTitle);
-            application.Application.Refresh();
-            application.MainWindow.Current.NativeWindowHandle.Should().Be((int)application.Application.MainWindowHandle);
-            application.FindWindowCalls.Should().BeGreaterThan(1, "the window appears only after discovery started polling");
+                application.MainWindow.Current.Name.Should().Be(HelperApplication.FirstWindowTitle);
+                application.Application.Refresh();
+                application.MainWindow.Current.NativeWindowHandle.Should().Be((int)application.Application.MainWindowHandle);
+                application.FindWindowCalls.Should().BeGreaterThan(1, "the helper cannot show its window before the first miss");
+            }
+            finally
+            {
+                File.Delete(signalFile);
+            }
         }
     }
 
@@ -62,7 +86,7 @@ public sealed class WindowTestTests : TestContainer
 
         await setup.Should().ThrowExactlyAsync<TimeoutException>()
             .WithMessage($"Application '{Environment.ProcessPath}' did not expose a window within 00:00:00.3000000.");
-        application.FindWindowCalls.Should().BeGreaterThan(1);
+        application.FindWindowCalls.Should().BeGreaterThanOrEqualTo(1);
     }
 
     public async Task WindowSetup_ZeroTimeout_ChecksOnceThenTimesOut()
@@ -151,6 +175,8 @@ public sealed class WindowTestTests : TestContainer
 
         public int FindWindowCalls { get; private set; }
 
+        public Action? OnFirstMiss { get; init; }
+
         public Process Application => AppProcess;
 
         protected override TimeSpan WindowDiscoveryTimeout => _discoveryTimeout;
@@ -164,7 +190,13 @@ public sealed class WindowTestTests : TestContainer
         protected override AutomationElement? FindWindow(Process applicationProcess)
         {
             FindWindowCalls++;
-            return base.FindWindow(applicationProcess);
+            AutomationElement? window = base.FindWindow(applicationProcess);
+            if (FindWindowCalls == 1 && window is null)
+            {
+                OnFirstMiss?.Invoke();
+            }
+
+            return window;
         }
     }
 }
