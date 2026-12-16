@@ -287,6 +287,11 @@ public sealed class ClassicUwpTests : AcceptanceTestBase
     <GenerateSelfRegisteredExtensions>false</GenerateSelfRegisteredExtensions>
     <TestingExtensionsProfile>None</TestingExtensionsProfile>
     <NoWarn>$(NoWarn);TPEXP</NoWarn>
+    <LangVersion>12.0</LangVersion>
+    <RunAnalyzers>true</RunAnalyzers>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <!-- Keep the fixture's style rules independent of the checkout's .editorconfig. -->
+    <DiscoverEditorConfigFiles>false</DiscoverEditorConfigFiles>
   </PropertyGroup>
 
   <ItemGroup>
@@ -333,6 +338,16 @@ public sealed class ClassicUwpTests : AcceptanceTestBase
   <Import Project="Sdk.targets" Sdk="MSBuild.Sdk.Extras" Version="$MSBuildSdkExtrasVersion$" />
   <Import Project="Sdk.targets" Sdk="MSTest.Sdk" Version="$MSTestVersion$" />
 </Project>
+
+#file .globalconfig
+is_global = true
+# Apply the regression rules to package-cache sources outside the project directory.
+csharp_style_var_for_built_in_types = false
+csharp_style_var_when_type_is_apparent = false
+csharp_style_var_elsewhere = false
+dotnet_style_prefer_collection_expression = when_types_loosely_match
+dotnet_diagnostic.IDE0008.severity = error
+dotnet_diagnostic.IDE0300.severity = error
 
 #file App.xaml
 <?xml version="1.0" encoding="utf-8"?>
@@ -481,7 +496,7 @@ namespace $AssetName$
         {
             Assert.AreEqual("$PackageIdentityName$", Package.Current.Id.Name);
             Assert.IsFalse(string.IsNullOrWhiteSpace(Package.Current.Id.FamilyName));
-            string[] directories = { "TestRunDirectory", "DeploymentDirectory", "ResultsDirectory", "TestRunResultsDirectory", "TestResultsDirectory", "TestTempDirectory" };
+            string[] directories = ["TestRunDirectory", "DeploymentDirectory", "ResultsDirectory", "TestRunResultsDirectory", "TestResultsDirectory", "TestTempDirectory"];
             foreach (string directory in directories)
             {
                 TestContext.Properties[directory] = "not-a-ui-directory";
@@ -496,7 +511,7 @@ namespace $AssetName$
             Assert.IsNotNull(coreWindow);
             Assert.IsTrue(coreWindow.Dispatcher.HasThreadAccess);
 
-            var grid = new Grid();
+            Grid grid = new Grid();
             Assert.IsNotNull(grid.Dispatcher);
             Assert.IsTrue(grid.Dispatcher.HasThreadAccess);
         }
@@ -528,7 +543,7 @@ namespace $AssetName$
         [DataRow("fr-FR", "Exemple UWP classique MSTest", DisplayName = "ApplicationResources_AreLocalized_French")]
         public void ApplicationResources_AreLocalized(string language, string expectedDescription)
         {
-            var context = new ResourceContext();
+            ResourceContext context = new ResourceContext();
             context.QualifierValues["Language"] = language;
 
             string description = ResourceManager.Current.MainResourceMap
