@@ -348,7 +348,7 @@ internal sealed partial class TestHostBuilder
             serviceProvider, context.LoggerFactory, testApplicationOptions, useProductCollector: !context.IsJsonRpcProtocol).ConfigureAwait(false);
         serviceProvider.TryAddService(telemetryService);
 
-        AddApplicationTelemetryMetadata(serviceProvider, builderMetrics);
+        AddApplicationTelemetryMetadata(serviceProvider, builderMetrics, context.IsJsonRpcProtocol);
 
         if (commandLineOptions.IsOptionSet(PlatformCommandLineProvider.ExitOnProcessExitOptionKey))
         {
