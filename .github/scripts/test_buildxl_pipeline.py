@@ -134,6 +134,84 @@ class BuildXLPipelineTests(unittest.TestCase):
         self.assertEqual(["/eng/pipelines/jobs/buildxl.yml"], all_imports)
         self.assertNotIn("SkipTests", self.job.get("condition", ""))
 
+        linux_gate = "${{ if and(eq(parameters.EnableBuildXL, true), ne(variables._UseLinuxBuildXLPilot, 'true')) }}"
+        self.assertEqual(
+            [[{"template": "/eng/pipelines/jobs/buildxl-linux.yml"}]],
+            [entry[linux_gate] for entry in build_stage["jobs"] if linux_gate in entry],
+        )
+        self.assertEqual(
+            ["/eng/pipelines/jobs/buildxl-linux.yml"],
+            [
+                node["template"] for node in mappings(self.pipeline)
+                if node.get("template") == "/eng/pipelines/jobs/buildxl-linux.yml"
+            ],
+        )
+
+    def test_linux_side_by_side_leg_reuses_the_pilot_build_with_a_discarded_pr_cache(self) -> None:
+        template = yaml.safe_load(
+            (ROOT / "eng" / "pipelines" / "jobs" / "buildxl-linux.yml").read_text(encoding="utf-8")
+        )
+        job, = template["jobs"]
+        arcade = next(node for node in mappings(self.pipeline) if node.get("job") == "Linux")
+        self.assertEqual("LinuxBuildXL", job["job"])
+        self.assertEqual("DetectChanges", job["dependsOn"])
+        self.assertEqual(arcade["pool"], job["pool"])
+        for clause in (
+            "ne(dependencies.DetectChanges.outputs['detect.xmlDocsOnly'], 'true')",
+            "ne(dependencies.DetectChanges.outputs['detect.hasProductChanges'], 'false')",
+        ):
+            self.assertIn(clause, arcade["condition"])
+            self.assertIn(clause, job["condition"])
+        self.assertEqual("Release", job["variables"]["_BuildConfig"])
+        self.assertEqual(
+            {"Codeql.SkipTaskAutoInjection": True, "skipComponentGovernanceDetection": True},
+            job["variables"]["${{ if eq(variables['System.TeamProject'], 'public') }}"],
+        )
+        for node in mappings(job):
+            self.assertNotIn("continueOnError", node)
+
+        pr_gate = "${{ if eq(variables['Build.Reason'], 'PullRequest') }}"
+        steps = job["steps"]
+        checkout, cache, build, check_logs, publish, discard = steps
+        self.assertEqual({"checkout": "self", "fetchDepth": 1, "clean": True, "persistCredentials": False}, checkout)
+        self.assertEqual("Cache@2", cache["task"])
+        self.assertEqual({"template": "/eng/pipelines/steps/build-linux-buildxl-pilot.yml"}, build)
+
+        # The cache is the driver's -OutputId linux-pr-pilot cache directory, so warm runs reuse prior actions.
+        pilot = (ROOT / "eng" / "pipelines" / "steps" / "build-linux-buildxl-pilot.yml").read_text(encoding="utf-8")
+        self.assertIn("-OutputId linux-pr-pilot", pilot)
+        self.assertEqual(
+            "$(Build.SourcesDirectory)/artifacts/buildxl-runs/linux-pr-pilot", job["variables"]["BuildXLOutput"]
+        )
+        self.assertEqual("$(BuildXLOutput)/cache", cache["inputs"]["path"])
+        self.assertTrue(cache["inputs"]["key"].startswith('"$(BuildXLCacheKeyPrefix)" | "$(Agent.OS)"'))
+        self.assertTrue(cache["inputs"]["key"].endswith('| "$(Build.BuildId)" | "$(System.JobAttempt)"'))
+        self.assertTrue(cache["inputs"]["restoreKeys"].startswith('"buildxl-linux-actions-v1" |'))
+        self.assertEqual(
+            "buildxl-linux-pr-discard-v1", job["variables"][pr_gate]["BuildXLCacheKeyPrefix"]
+        )
+        self.assertEqual(
+            "buildxl-linux-actions-v1", job["variables"]["${{ else }}"]["BuildXLCacheKeyPrefix"]
+        )
+
+        # The pilot template copies logs here; publish them whenever the copy produced any.
+        self.assertIn(
+            "TargetFolder: '$(Build.SourcesDirectory)/artifacts/log/$(_BuildConfig)/BuildXL'", pilot
+        )
+        self.assertEqual(
+            "$(Build.SourcesDirectory)/artifacts/log/$(_BuildConfig)/BuildXL", job["variables"]["BuildXLLogs"]
+        )
+        self.assertEqual("always()", check_logs["condition"])
+        self.assertEqual("PublishPipelineArtifact@1", publish["task"])
+        self.assertEqual("and(always(), eq(variables.BuildXLHasEvidence, 'True'))", publish["condition"])
+        self.assertEqual("$(BuildXLLogs)", publish["inputs"]["targetPath"])
+        self.assertEqual(
+            "buildxl-linux-$(_BuildConfig)-Attempt$(System.JobAttempt)", publish["inputs"]["artifact"]
+        )
+        discard_step, = discard[pr_gate]
+        self.assertEqual("succeeded()", discard_step["condition"])
+        self.assertIn('cache="$(BuildXLOutput)/cache"', discard_step["bash"])
+
     def test_windows_pilot_only_replaces_the_existing_windows_matrix(self) -> None:
         pilot = next(
             item for item in self.pipeline["parameters"]
@@ -669,7 +747,8 @@ Per-pip miss reasons: `logs/BuildXL.CacheMiss.log` in artifact `buildxl-Release-
         )
 
     def test_native_build_targets_full_solution_and_preserves_exit_code(self) -> None:
-        # Pin the complete command: no redirection, wrapper, or fallback can replace it.
+        # Pin the complete command: no redirection, wrapper, or fallback can replace it. Desktop MSBuild keeps UWP,
+        # so the side-by-side leg packs the same packages as the Arcade Windows build.
         lines = self.step(BUILD_STEP)["pwsh"].strip().splitlines()
         self.assertEqual(
             "$statsPath = '$(Build.SourcesDirectory)\\artifacts\\buildxl\\logs\\BuildXL.stats'",
@@ -685,10 +764,40 @@ Per-pip miss reasons: `logs/BuildXL.CacheMiss.log` in artifact `buildxl-Release-
         )
         self.assertEqual("}", lines[4])
         self.assertEqual(
-            r".\eng\buildxl.ps1 -Project TestFx.slnx -Configuration '$(BuildXLConfiguration)'",
+            r".\eng\buildxl.ps1 -Project TestFx.slnx -Configuration '$(BuildXLConfiguration)'"
+            " -MSBuildRuntime FullFramework -Pack -FastAcceptanceTest -CI",
             lines[5],
         )
         self.assertEqual("exit $LASTEXITCODE", lines[6])
+
+    def test_windows_side_by_side_leg_prepares_like_the_pilot_and_retains_packages(self) -> None:
+        prepare = self.step("Prepare BuildXL SDK, runtimes and workloads")
+        self.assertEqual(
+            [
+                r"& .\eng\common\build.ps1 -ci -restore -configuration '$(BuildXLConfiguration)'"
+                + " -disablePipelineSetResult /t:InstallDotNetCore",
+                "exit $LASTEXITCODE",
+            ],
+            prepare["pwsh"].strip().splitlines(),
+        )
+        self.assertNotIn("condition", prepare)
+        # Desktop MSBuild builds the UAP projects, which need the Windows SDK the Arcade Windows job installs.
+        validate_sdk = self.step("Validate Windows SDK installer")
+        install_sdk = self.step("Install Windows SDK")
+        self.assertEqual("./eng/validate-install-windows-sdk.ps1", validate_sdk["inputs"]["filePath"])
+        self.assertEqual("./eng/install-windows-sdk.ps1", install_sdk["inputs"]["filePath"])
+        for step in (validate_sdk, install_sdk):
+            self.assertEqual("PowerShell@2", step["task"])
+            self.assertTrue(step["inputs"]["failOnStderr"])
+            self.assertNotIn("condition", step)
+        self.assertLess(self.steps.index(validate_sdk), self.steps.index(install_sdk))
+        self.assertLess(self.steps.index(install_sdk), self.steps.index(self.step(BUILD_STEP)))
+        self.assertLess(self.steps.index(self.step(CACHE_STEP)), self.steps.index(prepare))
+        self.assertLess(self.steps.index(prepare), self.steps.index(self.step(BUILD_STEP)))
+        self.assertIn(
+            "@('toolchain.json', 'config.dsc', 'logs', 'Out\\Logs\\MSBuild', 'packages')",
+            self.step(COLLECT_STEP)["pwsh"],
+        )
 
     def test_native_build_retry_does_not_publish_statistics_from_previous_attempt(self) -> None:
         with tempfile.TemporaryDirectory(prefix="buildxl-pipeline-tests-") as directory:
@@ -1404,6 +1513,26 @@ Write-Output ('BUILDXL_FILE_SYSTEM_RESULT=' + ($result | ConvertTo-Json -Compres
         self.assertEqual("FullHashing", result["Mode"])
         self.assertEqual([], result["Queries"])
         self.assertIn("-NoJournal", diagnostics)
+
+    def test_pack_disables_hardlinks_but_keeps_the_journal(self) -> None:
+        lines = [
+            line.strip()
+            for line in (ROOT / "eng" / "buildxl.ps1").read_text(encoding="utf-8").splitlines()
+        ]
+        full_hashing = lines.index("if ($fileSystemMode -eq 'FullHashing') {")
+        self.assertEqual("$journalArguments = @()", lines[full_hashing - 1])
+        pack_blocks = [
+            index for index, line in enumerate(lines)
+            if index > full_hashing and line == "elseif ($Pack -and $fileSystemMode -eq 'Journal') {"
+        ]
+        self.assertEqual(1, len(pack_blocks), "Pack mode must select its own BuildXL file-system arguments.")
+        pack = pack_blocks[0]
+        block = lines[pack + 1:lines.index("}", pack)]
+        # Hardlinked outputs make the NoBuild Pack rerun build targets whose rewrites BuildXL blocks.
+        self.assertIn("$journalArguments = @('/useHardlinks-')", block)
+        native_build = next(index for index, line in enumerate(lines) if line.startswith("& $bxl "))
+        self.assertLess(pack, native_build)
+        self.assertTrue(lines[native_build + 2].endswith("@journalArguments"))
 
     def test_wrapper_seeds_telemetry_mac_cache_only_before_native_buildxl(self) -> None:
         lines = [
