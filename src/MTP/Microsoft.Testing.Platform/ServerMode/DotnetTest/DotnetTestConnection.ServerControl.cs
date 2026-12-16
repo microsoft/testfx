@@ -33,9 +33,25 @@ internal sealed partial class DotnetTestConnection
     /// </remarks>
     public Task StartServerControlChannelAsync(Func<CancellationToken, Task> onCancelSessionRequestedAsync)
     {
-        if (_serverControlPipeClient is not null)
+        if (_serverControlListenerTask is not null)
         {
             return _serverControlReadyTask ?? Task.CompletedTask;
+        }
+
+        if (_transportKind == DotnetTestTransportKind.Http
+            && IsServerControlChannelSupported
+            && _serverControlTransport == ServerControlTransports.Http)
+        {
+            _serverControlListenerCts = CancellationTokenSource.CreateLinkedTokenSource(_cancellationTokenSource.CancellationToken);
+            DotnetTestHttpClient httpClient = CreateHttpClient();
+            httpClient.RegisterAllSerializers();
+            _serverControlHttpClient = httpClient;
+            _serverControlListenerTask = Task.Run(
+                () => ConnectAndListenForHttpServerControlAsync(
+                    httpClient,
+                    onCancelSessionRequestedAsync,
+                    _serverControlListenerCts.Token));
+            return Task.CompletedTask;
         }
 
         if (_transportKind != DotnetTestTransportKind.NamedPipe

@@ -77,7 +77,15 @@ internal sealed partial class DotnetTestConnection
                     };
                 }
 
-                await transportClient.RequestReplyAsync<FileArtifactMessages, VoidResponse>(fileArtifactMessages, _cancellationTokenSource.CancellationToken).ConfigureAwait(false);
+                FileArtifactMessages? messageToSend = await PrepareFileArtifactsAsync(
+                    transportClient,
+                    fileArtifactMessages,
+                    _cancellationTokenSource.CancellationToken).ConfigureAwait(false);
+                if (messageToSend is not null)
+                {
+                    await transportClient.RequestReplyAsync<FileArtifactMessages, VoidResponse>(messageToSend, _cancellationTokenSource.CancellationToken).ConfigureAwait(false);
+                }
+
                 break;
 
             case CoverageSummaryMessages coverageSummaryMessages when IsCoverageSummarySupported:

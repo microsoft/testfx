@@ -115,6 +115,18 @@ internal static class HandshakeMessagePropertyNames
     // of the base protocol version and does not enable the server-control channel.
     internal const byte CoverageSummaryVersion = 20;
 
+    // Sent only by the SDK in its handshake response. The value identifies the transport that carries
+    // WaitForServerControlRequest/ServerControlMessage traffic. "http" means the test host should park
+    // authenticated HTTP long polls on a second client while the primary client continues sending results.
+    internal const byte ServerControlTransport = 26;
+
+    // Sent only by the SDK in its handshake response. "chunked-v1" means browser/WASI-local artifacts can be
+    // uploaded through FileArtifactTransferRequest before their existing FileArtifactMessage metadata is sent.
+    internal const byte FileArtifactTransfer = 27;
+    internal const byte FileArtifactTransferMaxChunkBytes = 28;
+    internal const byte FileArtifactTransferMaxFileBytes = 29;
+    internal const byte FileArtifactTransferMaxModuleBytes = 30;
+    internal const byte FileArtifactTransferMaxFileCount = 31;
     // The test application's declared target TFM, including a platform suffix when available. Omitted when
     // assembly metadata is unknown. Framework remains the executing runtime; older peers ignore this property.
     internal const byte TargetFramework = 21;
@@ -153,6 +165,18 @@ internal static class ServerControlKinds
     // aggregate exit code and cancellation state; the owner runs invocation cleanup and replies with
     // InvocationCleanupCompleted on the data pipe.
     internal const byte RunInvocationCleanup = 3;
+}
+
+[Embedded]
+internal static class ServerControlTransports
+{
+    internal const string Http = "http";
+}
+
+[Embedded]
+internal static class FileArtifactTransferCapabilities
+{
+    internal const string ChunkedV1 = "chunked-v1";
 }
 
 [Embedded]
@@ -238,6 +262,9 @@ internal static class ProtocolConstants
     // --timeout, ...). The feature is gated on the presence of the handshake property (a capability), not on this
     // version string, so an older SDK that never advertises the pipe leaves the feature disabled. The version is
     // still bumped so the negotiated-version state advances in lockstep.
+    //
+    // 1.5.0 extends the existing control messages to authenticated HTTP through a capability-gated second client,
+    // and adds capability-gated chunked transfer for artifacts stored in a browser/WASI virtual filesystem.
     // 1.5.0 adds coordinated invocation-lifetime hooks across all modules of a 'dotnet test' invocation: handshake
     // properties InvocationLifetimeHandlers/InvocationLifetimeCoordinationAccepted, messages InvocationSetupCompleted,
     // ModuleTestsCompleted and InvocationCleanupCompleted, and ServerControlKinds.RunInvocationCleanup. Coordination

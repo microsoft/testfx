@@ -2,10 +2,20 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Microsoft.Testing.Extensions;
+#if NET
+using Microsoft.Testing.Extensions.UnitTests;
+#endif
 
 using ExecutionScope = Microsoft.VisualStudio.TestTools.UnitTesting.ExecutionScope;
 
 [assembly: Parallelize(Scope = ExecutionScope.MethodLevel, Workers = 0)]
+
+#if NET
+if (args.Length > 0 && args[0] == BrowserWorkerProcessContainmentTests.ProcessFixtureArgument)
+{
+    return BrowserWorkerProcessContainmentTests.RunProcessFixture(args);
+}
+#endif
 
 ITestApplicationBuilder builder = await TestApplication.CreateBuilderAsync(args);
 builder.AddAffectedTestsProvider();

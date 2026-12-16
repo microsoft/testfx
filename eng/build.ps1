@@ -21,6 +21,7 @@ Param(
   [switch] $publish,
   [switch] $clean,
   [switch][Alias('bl')]$binaryLog,
+  [string][Alias('bln')]$binaryLogName = '',
   [switch][Alias('nobl')]$excludeCIBinarylog,
   [switch] $ci,
   [switch] $prepareMachine,
@@ -82,6 +83,10 @@ if ($installWindowsSdk) {
 # Remove extra parameters that are not used by the common build script
 $null = $PSBoundParameters.Remove("vs")
 $null = $PSBoundParameters.Remove("installWindowsSdk")
+
+if ($env:OS -eq 'Windows_NT' -and $projects -match '(^|[\\/])BrowserTestingPackages\.slnf$') {
+    $PSBoundParameters['projects'] = $projects -replace 'BrowserTestingPackages\.slnf$', 'BrowserTestingPackages.Windows.slnf'
+}
 
 & $PSScriptRoot\common\Build.ps1 @PSBoundParameters
 exit $LASTEXITCODE

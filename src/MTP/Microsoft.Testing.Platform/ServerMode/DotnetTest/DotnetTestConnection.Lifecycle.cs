@@ -29,6 +29,8 @@ internal sealed partial class DotnetTestConnection
             _serverControlPipeClient?.Dispose();
         }
 
+        _serverControlHttpClient?.Dispose();
+
         if (_serverControlListenerTask is { } listenerTask)
         {
             // Bounded wait so a stuck listener can never hang the exit path on any target framework.
@@ -49,6 +51,8 @@ internal sealed partial class DotnetTestConnection
         {
             _serverControlPipeClient?.Dispose();
         }
+
+        _serverControlHttpClient?.Dispose();
 
         if (_serverControlListenerTask is { } listenerTask)
         {

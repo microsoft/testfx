@@ -64,6 +64,7 @@
     <Project Path="src/MTP/Microsoft.Testing.Platform.AI/Microsoft.Testing.Platform.AI.csproj" />
     <Project Path="src/MTP/Microsoft.Testing.Platform.MSBuild/Microsoft.Testing.Platform.MSBuild.csproj" />
     <Project Path="src/MTP/Microsoft.Testing.Platform.ServerMode.Client.Sources/Microsoft.Testing.Platform.ServerMode.Client.Sources.csproj" />
+    <Project Path="src/MTP/Microsoft.Testing.Platform.Browser/Microsoft.Testing.Platform.Browser.csproj" />
     <Project Path="src/MTP/Microsoft.Testing.Platform/Microsoft.Testing.Platform.csproj" />
   </Folder>
   <Folder Name="/src/MSTest/">

@@ -557,6 +557,75 @@ public sealed class DotnetTestConnectionTests
     }
 
     [TestMethod]
+    [DataRow(false, DisplayName = "HttpControlWithoutCoverage")]
+    [DataRow(true, DisplayName = "HttpControlWithCoverage")]
+    public async Task IsCompatibleProtocolAsync_HttpControlAndCoverageNegotiateIndependently(bool coverage)
+    {
+        using ConnectionFixture fixture = CreateConnection(TestContext.CancellationToken);
+        SetField(fixture.Connection, "_transportKind", DotnetTestTransportKind.Http);
+        Dictionary<byte, string> reply = new()
+        {
+            [4] = "1.5.0",
+            [26] = "http",
+        };
+        if (coverage)
+        {
+            reply[20] = "1";
+        }
+
+        fixture.Client.Respond(new HandshakeMessage(reply), TestContext.CancellationToken);
+
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost));
+        Assert.IsTrue(fixture.Connection.IsServerControlChannelSupported);
+        Assert.AreEqual(coverage, fixture.Connection.IsCoverageSummarySupported);
+    }
+
+    [TestMethod]
+    [DataRow(false, DisplayName = "Browser15WithoutCapabilities")]
+    [DataRow(true, DisplayName = "RetiredBrowserHandshake")]
+    public async Task SendMessageAsync_MissingOrRetiredBrowserCapabilitiesRetainArtifactFallback(bool legacyCapabilities)
+    {
+        using ConnectionFixture fixture = CreateConnection(TestContext.CancellationToken);
+        SetField(fixture.Connection, "_transportKind", DotnetTestTransportKind.Http);
+        Dictionary<byte, string> reply = new() { [4] = "1.5.0" };
+        if (legacyCapabilities)
+        {
+            reply[20] = "http";
+            reply[21] = "chunked-v1";
+            reply[22] = "1048576";
+            reply[23] = "2097152";
+            reply[24] = "4194304";
+            reply[25] = "10";
+        }
+
+        fixture.Client.Respond(new HandshakeMessage(reply), TestContext.CancellationToken);
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(HandshakeMessageHostTypes.TestHost));
+        Assert.IsFalse(fixture.Connection.IsServerControlChannelSupported);
+        Assert.IsFalse(fixture.Connection.IsCoverageSummarySupported);
+
+        List<DisplayMessage> warnings = [];
+        List<FileArtifactMessages> artifacts = [];
+        fixture.Client.RespondVoid<DisplayMessage>(TestContext.CancellationToken, warnings.Add);
+        fixture.Client.RespondVoid<FileArtifactMessages>(TestContext.CancellationToken, artifacts.Add);
+        fixture.Client.Mock.Invocations.Clear();
+        var message = new FileArtifactMessages(
+            "execution",
+            "instance",
+            [new("browser-local.fixture", "artifact", null, null, null, "session", null)]);
+
+        await fixture.Connection.SendMessageAsync(message);
+        await fixture.Connection.SendMessageAsync(message);
+
+        DisplayMessage warning = Assert.ContainsSingle(warnings);
+        Assert.AreEqual(DisplayMessageLevels.Warning, warning.Level);
+        Assert.AreEqual(
+            "The dotnet test HTTP peer does not support remote test-host artifact export. Test-host-local artifact paths will not be reported as host artifacts.",
+            warning.Text);
+        Assert.IsEmpty(artifacts);
+        Assert.AreEqual(typeof(DisplayMessage), Assert.ContainsSingle(fixture.Client.Mock.Invocations).Method.GetGenericArguments()[0]);
+    }
+
+    [TestMethod]
     public async Task StartServerControlChannelAsync_SupportedButPipeNameEmptyDoesNotCreateListener()
     {
         using ConnectionFixture fixture = CreateConnection(TestContext.CancellationToken);
@@ -744,6 +813,32 @@ public sealed class DotnetTestConnectionTests
         Assert.AreEqual(expected, fixture.Connection.IsInvocationLifetimeCoordinationAccepted);
         Assert.IsNotNull(sent?.Properties);
         Assert.AreEqual(advertiseHandlers, sent.Properties.ContainsKey(HandshakeMessagePropertyNames.InvocationLifetimeHandlers));
+    }
+
+    [TestMethod]
+    public async Task IsCompatibleProtocolAsync_HttpDoesNotAcceptInvocationLifetimeCoordination()
+    {
+        using ConnectionFixture fixture = CreateConnection(TestContext.CancellationToken);
+        SetField(fixture.Connection, "_transportKind", DotnetTestTransportKind.Http);
+        HandshakeMessage? sent = null;
+        fixture.Client.Respond(
+            new HandshakeMessage(new()
+            {
+                [HandshakeMessagePropertyNames.SupportedProtocolVersions] = "1.5.0",
+                [HandshakeMessagePropertyNames.ServerControlTransport] = ServerControlTransports.Http,
+                [HandshakeMessagePropertyNames.InvocationLifetimeCoordinationAccepted] = "true",
+            }),
+            TestContext.CancellationToken,
+            message => sent = message);
+
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(
+            HandshakeMessageHostTypes.TestHost,
+            new Dictionary<byte, string> { [HandshakeMessagePropertyNames.InvocationLifetimeHandlers] = """["handler"]""" }));
+        Assert.IsTrue(fixture.Connection.IsServerControlChannelSupported);
+        Assert.IsFalse(fixture.Connection.IsInvocationLifetimeCoordinationAccepted);
+        Assert.IsNotNull(sent?.Properties);
+        Assert.DoesNotContain(HandshakeMessagePropertyNames.InvocationLifetimeHandlers, sent.Properties.Keys);
+        Assert.IsNull(await fixture.Connection.WaitForInvocationCleanupRequestAsync(TestContext.CancellationToken));
     }
 
     [TestMethod]

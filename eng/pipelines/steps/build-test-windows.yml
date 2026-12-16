@@ -82,6 +82,7 @@ steps:
       $folders = @(
         'artifacts/bin/MSTest.Acceptance.IntegrationTests',
         'artifacts/bin/Microsoft.Testing.Platform.Acceptance.IntegrationTests',
+        'artifacts/bin/Microsoft.Testing.Platform.Browser',
         'artifacts/obj/MSTest.Acceptance.IntegrationTests',
         'artifacts/obj/Microsoft.Testing.Platform.Acceptance.IntegrationTests',
         'artifacts/packages/$(_BuildConfig)',

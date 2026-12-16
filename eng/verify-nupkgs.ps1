@@ -3,6 +3,9 @@ Param(
     [Parameter(Mandatory=$true)]
     [System.String] $configuration,
 
+    [ValidateSet('full', 'partial', 'none')]
+    [System.String] $mstestPackageSetValidation = 'full',
+
     # Rewrites the expected package shapes from the packed packages instead of comparing against them.
     [switch] $updateBaselines
 )
@@ -280,7 +283,7 @@ function Confirm-NugetPackages {
         }
     }
 
-    if ($isMSTestProductBuild) {
+    if ($isMSTestProductBuild -and $mstestPackageSetValidation -eq 'full') {
         foreach ($expectedPackageKey in $packagesWithShapeBaselines) {
             if (!$verifiedPackageKeys.Contains($expectedPackageKey)) {
                 $errors += "Expected package '$expectedPackageKey' was not found"

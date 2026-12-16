@@ -590,6 +590,12 @@ public sealed class ProtocolTests
             { HandshakeMessagePropertyNames.RequiredPostProcessorKinds, nameof(HandshakeMessagePropertyNames.RequiredPostProcessorKinds) },
             { HandshakeMessagePropertyNames.RequiredPostProcessingSupported, nameof(HandshakeMessagePropertyNames.RequiredPostProcessingSupported) },
             { HandshakeMessagePropertyNames.CoverageSummaryVersion, nameof(HandshakeMessagePropertyNames.CoverageSummaryVersion) },
+            { HandshakeMessagePropertyNames.ServerControlTransport, nameof(HandshakeMessagePropertyNames.ServerControlTransport) },
+            { HandshakeMessagePropertyNames.FileArtifactTransfer, nameof(HandshakeMessagePropertyNames.FileArtifactTransfer) },
+            { HandshakeMessagePropertyNames.FileArtifactTransferMaxChunkBytes, nameof(HandshakeMessagePropertyNames.FileArtifactTransferMaxChunkBytes) },
+            { HandshakeMessagePropertyNames.FileArtifactTransferMaxFileBytes, nameof(HandshakeMessagePropertyNames.FileArtifactTransferMaxFileBytes) },
+            { HandshakeMessagePropertyNames.FileArtifactTransferMaxModuleBytes, nameof(HandshakeMessagePropertyNames.FileArtifactTransferMaxModuleBytes) },
+            { HandshakeMessagePropertyNames.FileArtifactTransferMaxFileCount, nameof(HandshakeMessagePropertyNames.FileArtifactTransferMaxFileCount) },
             { HandshakeMessagePropertyNames.InvocationLifetimeHandlers, nameof(HandshakeMessagePropertyNames.InvocationLifetimeHandlers) },
             { HandshakeMessagePropertyNames.InvocationLifetimeCoordinationAccepted, nameof(HandshakeMessagePropertyNames.InvocationLifetimeCoordinationAccepted) },
             { HandshakeMessagePropertyNames.TestProgressSupported, nameof(HandshakeMessagePropertyNames.TestProgressSupported) },
@@ -616,6 +622,12 @@ public sealed class ProtocolTests
         Assert.AreEqual(nameof(HandshakeMessagePropertyNames.RequiredPostProcessorKinds), properties[18]);
         Assert.AreEqual(nameof(HandshakeMessagePropertyNames.RequiredPostProcessingSupported), properties[19]);
         Assert.AreEqual(nameof(HandshakeMessagePropertyNames.CoverageSummaryVersion), properties[20]);
+        Assert.AreEqual(nameof(HandshakeMessagePropertyNames.ServerControlTransport), properties[26]);
+        Assert.AreEqual(nameof(HandshakeMessagePropertyNames.FileArtifactTransfer), properties[27]);
+        Assert.AreEqual(nameof(HandshakeMessagePropertyNames.FileArtifactTransferMaxChunkBytes), properties[28]);
+        Assert.AreEqual(nameof(HandshakeMessagePropertyNames.FileArtifactTransferMaxFileBytes), properties[29]);
+        Assert.AreEqual(nameof(HandshakeMessagePropertyNames.FileArtifactTransferMaxModuleBytes), properties[30]);
+        Assert.AreEqual(nameof(HandshakeMessagePropertyNames.FileArtifactTransferMaxFileCount), properties[31]);
         Assert.AreEqual(nameof(HandshakeMessagePropertyNames.InvocationLifetimeHandlers), properties[23]);
         Assert.AreEqual(nameof(HandshakeMessagePropertyNames.InvocationLifetimeCoordinationAccepted), properties[24]);
         Assert.AreEqual(nameof(HandshakeMessagePropertyNames.TestProgressSupported), properties[25]);
@@ -816,6 +828,8 @@ public sealed class ProtocolTests
             [WaitForServerControlRequestFieldsId.MessagesSerializerId] = nameof(WaitForServerControlRequestFieldsId),
             [ServerControlMessageFieldsId.MessagesSerializerId] = nameof(ServerControlMessageFieldsId),
             [CoverageSummaryMessagesFieldsId.MessagesSerializerId] = nameof(CoverageSummaryMessagesFieldsId),
+            [FileArtifactTransferRequestFieldsId.MessagesSerializerId] = nameof(FileArtifactTransferRequestFieldsId),
+            [FileArtifactTransferResponseFieldsId.MessagesSerializerId] = nameof(FileArtifactTransferResponseFieldsId),
             [InvocationSetupCompletedFieldsId.MessagesSerializerId] = nameof(InvocationSetupCompletedFieldsId),
             [ModuleTestsCompletedFieldsId.MessagesSerializerId] = nameof(ModuleTestsCompletedFieldsId),
             [InvocationCleanupCompletedFieldsId.MessagesSerializerId] = nameof(InvocationCleanupCompletedFieldsId),
@@ -839,6 +853,8 @@ public sealed class ProtocolTests
         Assert.AreEqual(nameof(WaitForServerControlRequestFieldsId), serializerIds[13]);
         Assert.AreEqual(nameof(ServerControlMessageFieldsId), serializerIds[14]);
         Assert.AreEqual(nameof(CoverageSummaryMessagesFieldsId), serializerIds[15]);
+        Assert.AreEqual(nameof(FileArtifactTransferRequestFieldsId), serializerIds[21]);
+        Assert.AreEqual(nameof(FileArtifactTransferResponseFieldsId), serializerIds[22]);
         Assert.AreEqual(nameof(InvocationSetupCompletedFieldsId), serializerIds[16]);
         Assert.AreEqual(nameof(ModuleTestsCompletedFieldsId), serializerIds[17]);
         Assert.AreEqual(nameof(InvocationCleanupCompletedFieldsId), serializerIds[18]);
