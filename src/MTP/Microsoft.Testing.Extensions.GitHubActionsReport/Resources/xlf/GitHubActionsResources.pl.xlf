@@ -184,7 +184,7 @@
       </trans-unit>
       <trans-unit id="FailureDetailStandardOutputLabel">
         <source>Standard Output</source>
-        <target state="new">Standard Output</target>
+        <target state="translated">Wyjście standardowe</target>
         <note>Label preceding captured standard output of a failed test in the job summary.</note>
       </trans-unit>
       <trans-unit id="FailureDetailTruncated">

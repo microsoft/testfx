@@ -179,12 +179,12 @@
       </trans-unit>
       <trans-unit id="FailureDetailStandardErrorLabel">
         <source>Standard Error</source>
-        <target state="new">Standard Error</target>
+        <target state="translated">標準錯誤</target>
         <note>Label preceding captured standard error of a failed test in the job summary.</note>
       </trans-unit>
       <trans-unit id="FailureDetailStandardOutputLabel">
         <source>Standard Output</source>
-        <target state="new">Standard Output</target>
+        <target state="translated">標準輸出</target>
         <note>Label preceding captured standard output of a failed test in the job summary.</note>
       </trans-unit>
       <trans-unit id="FailureDetailTruncated">
