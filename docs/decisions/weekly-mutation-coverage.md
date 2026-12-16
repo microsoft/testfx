@@ -306,6 +306,119 @@ its unaffected Linux measurements remain useful, but its UI Automation job
 does not contain the Desktop-runtime fix. Do not combine these revisions into
 a complete aggregate or claim a full green calibration.
 
+### Scheduled-run mutation score follow-up (2026-12-15)
+
+The linked scheduled run [49070119035](https://github.com/microsoft/testfx/actions/runs/49070119035)
+used source `6a05f18b37ec03f3a7f220cf98520ead87b1e848`. Its downloaded module
+artifacts report UI Automation at 0% (61 survived, 18 ignored, one compile
+error), WinUI at 18.75% (three killed, six timed out, three survived, 36 with
+no coverage, nine compile errors and 25 ignored), and UWP at 0% (five survived,
+four ignored). The four ServerMode client shards range from 93.38% to 96.47%.
+
+For UWP, the only production path in `UITestMethodAttribute.ExecuteAsync`
+directly reads `CoreApplication.MainView`, which is available only in the UWP
+app container; the injected `TestFramework.UnitTests` host cannot execute it.
+The existing packaged UWP acceptance test
+`ClassicUwp_ConsumesUapAssets_AndRunsPlainAndUiTestsThroughMtp` exercises the
+real UI-dispatch path, but it does not load Stryker's mutated assembly. A local
+Stryker run with the app-container statements ignored still left the whole-method
+block mutant alive (one survivor, eight ignored, 0%). Moving the ignore directive
+above the method ignored all nine mutants and produced no score, so that
+experiment was rejected rather than reported as 100%.
+
+Decision: keep the public constructor and real UWP dispatcher as the production
+default, but inject the dispatcher as a per-instance delegate behind an internal
+test constructor. Mutation-only friend access lets the existing `TestContainer`
+unit-test assembly exercise `ExecuteAsync`'s result/exception orchestration;
+only the private `CoreApplication.MainView` adapter remains excluded because it
+requires the app container. Do not suppress the whole method or change the
+scheduled score calculation. No shared mutable test state or parallel-safety
+declaration is needed: the test engine is the sequential `TestContainer` engine.
+An app-container-aware Stryker host remains an alternative, but is not part of
+this bounded change.
+
+The shipping producer is `src/MSTest/MSTest.Uwp`, packed as `MSTest.Uwp.dll`
+inside `MSTest.TestFramework` 5.0.0. Its classic UWP asset targets
+`uap10.0.16299`; the modern UWP asset targets the repository's .NET 10 Windows
+TFM. The consumer boundary is
+`ClassicUwpTests.ClassicUwp_ConsumesUapAssets_AndRunsPlainAndUiTestsThroughMtp`
+in `test/IntegrationTests/MSTest.Acceptance.IntegrationTests/ClassicUwpTests.cs`.
+Its three data rows (`MSTest.Sdk`, `MSTest`, `MSTest.TestAdapter`) build and
+launch the packed application in a real UWP app container. Each row expects six
+distinct passed tests, including `UITestMethod_RunsOnCoreWindowDispatcher`;
+the generated consumer writes TRX, and its unique package identity is cleaned
+up by the existing acceptance helper. Running all three rows is the selected
+shipping-consumer check for the production-default dispatcher. The Windows App
+Model preflight passed locally on 2026-12-15. On worktree
+`5476c5526e04c75d18eb921edb31472acb639e63`
+with the mutation follow-up changes present, `.\build.cmd -pack -c Release -bl`
+exited 0 in 5m07s with no warnings or errors. The Release consumer restores
+targeted `uap10.0.16299`; all three `project.assets.json` files resolve the
+current `MSTest.TestFramework/5.0.0-dev`, `MSTest.TestAdapter/5.0.0-dev`,
+`Microsoft.Testing.Platform/3.0.0-dev`, and
+`Microsoft.Testing.Extensions.PackagedApp.MSBuild/3.0.0-dev` from the
+acceptance fixture's isolated
+`artifacts/tmp/Release/testsuite/DPNbk/.packages` cache.
+
+The focused acceptance execution selected the three expected package rows in
+`expected-tests.json`; the fresh outer TRX reports 3/3 passed, 0 failed, 0
+skipped, and exit 0. Each generated UWP child TRX reports 6/6 passed,
+including `UITestMethod_RunsOnCoreWindowDispatcher`. The `MSTest.Uwp.dll`
+payload in `MSTest.TestFramework.5.0.0-dev.nupkg` and in all three
+`_MtpPackageLayout` outputs has SHA-256
+`BDFB811FF6A68D8725243DEDF0AA8666B5BE63A1B95DF09CAF2D509DA9AB326A`.
+
+The relevant Release package provenance from
+`artifacts/TestResults/Release/uwp-mutation-coverage-6a05f18b/package-provenance.json`
+is:
+
+| Package | Version | SHA-256 |
+| --- | --- | --- |
+| `MSTest.Sdk` | `5.0.0-dev` | `0A46D1CBAEFB8C992D1AE6306B3242EEBCDA611994C19233D82EE1E7487F43C8` |
+| `MSTest` | `5.0.0-dev` | `45065EFB04580D6167B7DA9DC0364CB8C12FF1EBE73997F38E8BFAEF68090B39` |
+| `MSTest.TestAdapter` | `5.0.0-dev` | `DA66D352A3E29EE9FCF005BB1041749C39B0B299DB2054FB56C33B606A03F585` |
+| `MSTest.TestFramework` | `5.0.0-dev` | `A0F1EEC3E86C94321734E883F1A08E711D88A78AF9066FC0CCD0F1F60103860F` |
+| `Microsoft.Testing.Extensions.PackagedApp.MSBuild` | `3.0.0-dev` | `50B35507A0E5F5D44252898D0AB510B1ACCF76820CA4F0091AAC8D33ADCEB6DD` |
+| `Microsoft.Testing.Platform` | `3.0.0-dev` | `A6606DAD953C36E4E9B15889A9E58F9854F0DEFE3C72FF3447B41BA673C97161` |
+
+The outer TRX, execution log, package provenance, generated assets, and child
+TRXs are retained under `artifacts/TestResults/Release/uwp-mutation-coverage-6a05f18b`
+and `artifacts/tmp/Release/testsuite`; these are local task artifacts, not
+published reviewer-accessible attachments.
+
+### Local mutation reruns (2026-12-15)
+
+The follow-up worktree is based on
+`5476c5526e04c75d18eb921edb31472acb639e63` with uncommitted task changes; these
+are local Windows results, not a rerun of scheduled Actions run 49070119035.
+The updated UI module reports have no surviving mutants: UWP had 10 killed and
+5 ignored; WinUI had 35 killed, 3 timeouts, 9 compile errors and 35 ignored;
+Windows UI Automation had 33 killed, 13 timeouts and 34 ignored. Stryker counts
+timeouts as kills, so their absence of survivors is not equivalent to
+assertion-backed kills.
+
+The four ServerMode client shards each captured 697 tests. They scored
+96.48%, 97.17%, 95.52% and 95.72%, respectively; combined Stryker score was
+96.24% (1,949 killed, 48 survived, 32 no coverage and 98 timeouts). There were
+also 5 runtime errors, 634 compile errors and 759 ignored mutants, which Stryker
+excludes from its score. The Windows native suite passed 682 of 697 tests,
+with 15 skipped and no failures. The new missing-`id` test passed and killed a
+diagnostic-string mutant; a guard-removal mutant survived because the later
+`BindRpcId` check throws the same exception and message. This is equivalent
+behavior, not a missing contract assertion.
+
+The scheduled ServerMode module runs on Ubuntu. WSL builds were attempted with
+both the current SDK (`12.0.100-alpha.1.26609.104`) and the scheduled revision's
+SDK (`12.0.100-alpha.1.26571.102`); both stopped on IDE0055 formatting
+diagnostics in unchanged `IMessageFormatter.cs`. The historical SDK installed
+successfully. The existing Windows-built managed `net10.0` test layout did run
+under Linux `.NET 10.0.15`: 685 passed, 12 skipped, zero failed, including the
+new missing-`id` test. This verifies runtime execution but not a Linux build or
+Stryker score; those remain unverified. No filters or mutation exclusions were
+changed to improve these local scores. The TRX and failed-build log are local
+artifacts under
+`artifacts/mutation-testing/server-mode-client-followup-final/linux/`.
+
 ## Open questions
 
 The initial shard counts are experimental. Repeated coverage-capture overhead

@@ -76,19 +76,24 @@ public abstract class WindowTest : ApplicationTest
         {
             applicationProcess.Refresh();
             nint mainWindowHandle = applicationProcess.MainWindowHandle;
+
+            // Stryker disable once Conditional : AutomationElement.FromHandle(nint.Zero) throws ArgumentException, which is caught below and also returns null.
             return mainWindowHandle == nint.Zero
                 ? null
                 : AutomationElement.FromHandle(mainWindowHandle);
         }
         catch (InvalidOperationException) when (applicationProcess.HasExited)
+        // Stryker disable once Block,Statement : Only reachable when the process exits between the HasExited check and the window lookup.
         {
             throw CreateProcessExitedException(applicationProcess);
         }
         catch (ElementNotAvailableException)
+        // Stryker disable once Block : Removing the block falls through to the injected default return, which is also null.
         {
             return null;
         }
         catch (ArgumentException)
+        // Stryker disable once Block : Removing the block falls through to the injected default return, which is also null.
         {
             return null;
         }
@@ -127,6 +132,8 @@ public abstract class WindowTest : ApplicationTest
             TimeSpan remainingTime = hasInfiniteDiscoveryTimeout
                 ? TimeSpan.FromMilliseconds(50)
                 : discoveryTimeout - stopwatch.Elapsed;
+
+            // Stryker disable once Equality : At exactly zero remaining time, '<' only adds one zero-length poll before the same timeout.
             if (!hasInfiniteDiscoveryTimeout && remainingTime <= TimeSpan.Zero)
             {
                 throw new TimeoutException(
@@ -137,6 +144,7 @@ public abstract class WindowTest : ApplicationTest
                         discoveryTimeout));
             }
 
+            // Stryker disable once Conditional,Equality : Capping the final poll delay at the remaining time changes the timeout by at most one 50 ms poll.
             TimeSpan delay = remainingTime < TimeSpan.FromMilliseconds(50)
                 ? remainingTime
                 : TimeSpan.FromMilliseconds(50);

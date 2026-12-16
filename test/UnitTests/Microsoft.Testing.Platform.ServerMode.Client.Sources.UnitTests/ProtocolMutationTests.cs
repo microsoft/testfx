@@ -512,6 +512,33 @@ public sealed class ProtocolMutationTests
     }
 
     [TestMethod]
+    public async Task TcpRead_ConnectionReset_WaitsForAnAvailableDiagnosticBeforeReturning()
+    {
+        var timeout = TimeSpan.FromSeconds(30);
+        var logger = new GatedLogger();
+        using var handler = new TcpMessageHandler(
+            new TcpClient(),
+            new ConnectionResetStream(),
+            new MemoryStream(),
+            new CapturingFormatter(),
+            logger);
+
+        Task<RpcMessage?> readTask = handler.ReadAsync(CancellationToken.None);
+        try
+        {
+            await logger.Started.Task.WaitAsync(timeout, TestContext.CancellationToken).ConfigureAwait(false);
+            Assert.IsFalse(readTask.IsCompleted, "Graceful disconnect handling should give the diagnostic its bounded completion opportunity.");
+            logger.Release();
+            Assert.IsNull(await readTask.WaitAsync(timeout, CancellationToken.None).ConfigureAwait(false));
+        }
+        finally
+        {
+            logger.Release();
+            await readTask.WaitAsync(timeout, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    [TestMethod]
     public async Task TcpWrite_DelayedSerialization_DoesNotCaptureSynchronizationContext()
     {
         var formatter = new GatedSerializeFormatter("{}");

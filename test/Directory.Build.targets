@@ -6,8 +6,12 @@
   <PropertyGroup>
     <MutationTestingTargetFramework Condition="'$(MutationTesting)' == 'true' AND '$(MutationTestingTargetFramework)' == ''">net10.0</MutationTestingTargetFramework>
     <TargetFrameworks Condition="'$(MutationTesting)' == 'true'">$(MutationTestingTargetFramework)</TargetFrameworks>
-    <!-- Lets tests that need the apphost (Stryker launches 'dotnet <dll>') opt out of mutation runs. -->
+    <!-- Marks mutation builds so tests can adapt when the test host is launched through 'dotnet <dll>'. -->
     <DefineConstants Condition="'$(MutationTesting)' == 'true'">$(DefineConstants);MUTATION_TESTING</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(MutationTesting)' == 'true' AND '$(MutationTestingReferenceHost)' == 'TestFramework.UnitTests' AND '$(MutationTestingReferenceProject)' == 'src/MSTest/MSTest.Uwp/MSTest.Uwp.csproj'">
+    <DefineConstants>$(DefineConstants);MUTATION_TESTING_UWP</DefineConstants>
   </PropertyGroup>
 
   <!-- Mutation testing only: give Stryker a test project for production projects that no test project references. -->

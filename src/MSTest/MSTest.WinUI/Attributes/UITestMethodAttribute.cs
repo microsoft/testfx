@@ -113,6 +113,7 @@ public sealed class UITestMethodAttribute : TestMethodAttribute
     {
 #pragma warning disable CSIsNull002 // Preserve the WinRT equality operator semantics.
         if (s_applicationDispatcherQueue != null)
+        // Stryker disable once Block : Equivalent: the locked re-check returns the same cached queue; this branch only avoids acquiring the initialization lock.
         {
             return s_applicationDispatcherQueue;
         }
@@ -157,10 +158,12 @@ public sealed class UITestMethodAttribute : TestMethodAttribute
 
             // We need to initialize the SDK before calling Application.Start
             try
+            // Stryker disable once Block : The test host's application types live in modules whose initializers already ran; covered by the unpackaged WinUI acceptance tests.
             {
                 // We need to execute all module initializers (for example the Windows App SDK bootstrap
                 // auto-initializer) before doing any WinRT calls. RunModuleConstructor is trim-safe and a
                 // no-op on Native AOT, where module initializers already run eagerly at startup.
+                // Stryker disable once Statement : The test host's application types live in modules whose initializers already ran; covered by the unpackaged WinUI acceptance tests.
                 RuntimeHelpers.RunModuleConstructor(applicationType.Module.ModuleHandle);
             }
             catch
@@ -188,6 +191,7 @@ public sealed class UITestMethodAttribute : TestMethodAttribute
         try
         {
             if (Window.Current?.DispatcherQueue is { } windowDispatcherQueue)
+            // Stryker disable once Block : Window.Current is always null for desktop WinUI 3, so this branch is not reachable from a test host.
             {
                 return windowDispatcherQueue;
             }
@@ -238,9 +242,11 @@ public sealed class UITestMethodAttribute : TestMethodAttribute
 
                 // Application.Start normally pumps a message loop until the app exits, so reaching this
                 // point without the callback having completed the wait means the application never came up.
+                // Stryker disable once Statement : Equivalent: when Start returns, the UI thread exits and WaitForApplicationStartup reports the same exception.
                 tsc.TrySetException(new InvalidOperationException(FrameworkExtensionsMessages.WinUIApplicationFailedToStart));
             }
             catch (Exception ex)
+            // Stryker disable once Block,Statement : Application.Start cannot be made to throw before its callback from the self-contained test host.
             {
                 // Application.Start can throw before it ever invokes the callback above (typically when the
                 // Windows App SDK runtime cannot be resolved). Without this the exception would be unhandled
@@ -269,6 +275,7 @@ public sealed class UITestMethodAttribute : TestMethodAttribute
         //    callback may block constructing the application. The overall timeout covers both.
         // On success the callback completes the wait while the thread keeps pumping, so this costs at
         // most one poll interval.
+        // Stryker disable once Statement : Only differs when the UI thread dies or stalls without completing startup, which cannot be reproduced; WaitForApplicationStartup itself is tested directly.
         WaitForApplicationStartup(tsc, uiThread.Join, ApplicationStartupTimeout, ThreadLivenessPollInterval);
 
         try
@@ -312,9 +319,12 @@ public sealed class UITestMethodAttribute : TestMethodAttribute
             if (waitForUiThreadExit(pollInterval))
             {
                 startupCompletion.TrySetException(new InvalidOperationException(FrameworkExtensionsMessages.WinUIApplicationFailedToStart));
+
+                // Stryker disable once Statement : Equivalent: the completed task ends the loop and a later TrySetException is ignored.
                 return;
             }
 
+            // Stryker disable once Equality : '>=' differs only when the elapsed time equals the timeout to the tick.
             if (startupTimer.Elapsed > timeout)
             {
                 // The thread is still alive, so the application did not exit — it never finished coming
@@ -322,6 +332,8 @@ public sealed class UITestMethodAttribute : TestMethodAttribute
                 // point at the wrong cause.
                 startupCompletion.TrySetException(new TimeoutException(
                     string.Format(CultureInfo.CurrentCulture, FrameworkExtensionsMessages.WinUIApplicationStartupTimedOut, timeout)));
+
+                // Stryker disable once Statement : Equivalent: the completed task ends the loop.
                 return;
             }
         }
