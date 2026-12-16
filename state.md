@@ -1,7 +1,7 @@
 # Perf Improver State
 
 ## Validated Commands
-Last build/benchmark revalidation: 2026-12-14, main `2338f07356158a1237b74af59085453d14c7a63b`; no repository changes.
+Last build/benchmark revalidation: 2026-12-16, main `1d169831122b95c7ece6360bb7b07a0b465d79cc`; no repository changes.
 The build commands below are configured entry points, not successful builds in
 the 2026-12-09 run. Earlier execution claims are historical.
 ```sh
@@ -91,18 +91,32 @@ Revalidated on 2026-12-12 at main
   benchmark project and global.json. Exact smoke artifacts were removed after
   recording results; normal repository build outputs/caches were left alone.
 
+Revalidated on 2026-12-16 at main
+`1d169831122b95c7ece6360bb7b07a0b465d79cc`:
+- Same absolute-path Release build as Dec 12 succeeded: 0 warnings/errors,
+  MSBuild 1:23.52 (not a build-performance baseline); SDK/restore succeeded.
+- `TMPDIR=/tmp/gh-aw/agent ./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Benchmarks -c Release --no-build -- --filter '*CollectionAssertEquivalenceBenchmarks*' --exporters JSON --buildTimeout 600 --cli /home/runner/work/testfx/testfx/.dotnet/dotnet --artifacts /tmp/gh-aw/agent/unordered-baseline-49808021322`
+  exited 0; normal job executed 2/2 cases. Both benchmark processes exited 0;
+  nightly parser accepted complete metrics and exactly the expected identities.
+  High priority was denied; no permission or host changes were attempted.
+  Results below are a current-revision baseline, not before/after proof.
+
 ## Task Schedule (last run dates)
 - Task 1 (Discover Commands): 2026-12-14 (current SDK build passed, 0 warnings/errors; all six ordered-sequence ShortRun cases executed/exported; comparator tests 7/7; pre-existing IDE0005 still blocks whole benchmark-project formatting)
 - Task 2 (Identify Opportunities): 2026-12-15 (40 recent commit summaries; bounded inspection of six runtime/reporting commits, three patches; tracing measurement gap identified, no measured optimization selected; older partial cursor unchanged)
-- Task 3 (Implement): 2026-12-12 eligibility check only (ordered-sequence infrastructure already in open PR #12925; snapshot compatibility unresolved; no safe new optimization attempted)
-- Task 4 (Maintain PRs): 2026-12-14 (live #12925 merged Dec 13 by Evangelink; open prefixed PR search returned 0; no maintenance or duplicate proposal)
-- Task 5 (Comment Issues): 2026-12-13 attempted, BLOCKED (area/performance search found four entirely integrity-filtered issues; cannot assess or advance issue cursor; last completed bounded screening Dec 11)
+- Task 3 (Implement): 2026-12-16 eligibility/baseline assessment complete (unordered normal-job cases 2/2; dictionary pre-sizing lacks duplicate-heavy evidence; no safe production optimization selected)
+- Task 4 (Maintain PRs): 2026-12-16 (live open prefixed PR search returned 0; no maintenance or duplicate proposal)
+- Task 5 (Comment Issues): 2026-12-16 attempted (area/performance search found two entirely integrity-filtered issues; evaluations/cursor pending; independent baseline/maintenance completed)
 - Task 6 (Infrastructure): 2026-12-15 (latest three nightlies successful; latest two collection jobs and five expected nonexpired artifacts verified; comparator tests 7/7; individual benchmark counts unavailable because job logs are integrity-filtered)
-- Task 7 (Monthly Summary): 2026-12-15 current-month lookup returned four integrity-filtered items; left untouched, no duplicate or alternate access. Ancillary reporting gap only.
+- Task 7 (Monthly Summary): 2026-12-16 current-month lookup returned four integrity-filtered items; left untouched, no duplicate or alternate access. Ancillary reporting gap only.
 
 Full history of individual PRs/fixes from July-August 2026 and early September 2026 is condensed in the "September 2026 Runs" and "August 2026 Runs Summary" sections below (all cross-referenced by PR number).
 
 ## Monthly Activity Issue
+- 2026-12-16: Current-month open title lookup returned four entirely
+  integrity-filtered items. Summary/check-offs left untouched; no alternate
+  access, blind update or duplicate. Baseline/eligibility and maintenance work
+  completed; report this ancillary gap in terminal noop.
 - 2026-12-15: Current-month open title lookup returned four entirely
   integrity-filtered items. Summary/check-offs left untouched; no alternate
   retrieval, blind update or duplicate. Selected opportunity/infrastructure
@@ -165,6 +179,19 @@ Full history of individual PRs/fixes from July-August 2026 and early September 2
 - Issue #11691 (October 2026, open) — kept updated every run (updated 2026-10-01, 2026-10-02). No duplication-bug recurrence observed since the September append-vs-replace issue.
 
 ## Work In Progress
+2026-12-16: No local WIP or source changes. Tasks 3/4 and readable-issue
+screening completed: normal-job unordered assertion baseline executed and
+validated, no open prefixed maintenance PRs. No optimization implemented:
+pre-sizing occurrence counts needs distinct-count/duplicate/null measurements;
+ordered array snapshot removal still lacks a safe compatibility contract.
+Two performance issues and four monthly-summary results were integrity-filtered;
+their evaluations/check-offs/cursors remain pending, without blocking the
+independent completed work. No alternate reads or issue/comment/PR writes.
+Next rotation: Tasks 2/6 on new readable user priorities or representative
+distinct-count measurement coverage. Tasks 1/4 are recent; do not repeatedly
+propose ordered benchmarks already merged in #12925. Historical full-scan
+cursor unchanged. Current baseline is not a measured improvement.
+
 2026-12-15: No local WIP or source changes. Tasks 2/6 completed with a bounded
 recent-change assessment and current nightly metadata verification; no
 compatibility-safe, measured optimization ready to implement. Ordered sequence
@@ -238,6 +265,37 @@ Current opportunity-scan cursor: `baec44c320bc35e5d8c57f9cba39153ef26be8db`,
 retrieve those through alternate paths. This cursor does not establish a
 complete scan of changes since the older October opportunity scan.
 Historical: PR #11561 was reported merged 2026-09-27; not rechecked this run.
+
+## Run 2026-12-16 13:39 UTC
+- Run: https://github.com/microsoft/testfx/actions/runs/49808021322
+- Selected Tasks 3/4/5. Local main
+  `1d169831122b95c7ece6360bb7b07a0b465d79cc` stayed clean; no source edits,
+  branch, commit, issue, comment or PR. No full-source scan claimed.
+- Inspected sequence implementation/tests, benchmarks and parallel scheduling.
+  Keep array snapshots before custom comparer calls and resource-lock chunk
+  discovery. PrivateObject's .NET-Framework-only target is outside this runner.
+- Release build succeeded, 0 warnings/errors. Normal-job cases executed 2/2:
+  BDN 0.15.8, pinned SDK 12, runtime 10.0.15, Linux x64. Both processes exited 0;
+  high priority denied, no permission changes or workarounds attempted.
+- `AreEquivalent_SmallCollection` (5 distinct ints): mean 95.9908 ns,
+  median 95.7920 ns, Q1/Q3 94.4953/97.0233 ns, SD 2.2145 ns, N=20,
+  allocated 544 B/op. `AreEquivalent_LargeCollection` (1000 distinct ints,
+  shuffled actual): mean 14082.1252 ns, median 13982.4045 ns,
+  Q1/Q3 13626.9975/14479.5413 ns, SD 591.1885 ns, N=55,
+  allocated 81281 B/op. Nightly `load_current_results` accepted complete
+  metrics and exactly both expected FullName identities; benchmark exit alone
+  was not used as proof. Different collection sizes are not before/after cases.
+- Dictionary growth remains a candidate: unique-array results don't prove
+  total-count pre-sizing helps duplicate/null inputs. No production change.
+- Open prefixed PR search returned 0. Performance-label search returned two
+  entirely integrity-filtered issues; evaluations/issue cursor pending, no
+  alternate retrieval or redundant comment. Current monthly-title lookup
+  returned four entirely filtered items; summary/check-offs untouched.
+- `git diff --check` exited 0; repository status clean. No pack, unit-test,
+  formatter or profiler run; no product behavior changed. Task-owned baseline
+  reports/log removed after recording results; normal build/cache outputs left
+  alone. Memory updated; terminal noop records completed independent work and
+  explicit visibility gaps.
 
 ## Run 2026-12-15 13:39 UTC
 - Run: https://github.com/microsoft/testfx/actions/runs/49552005520
@@ -638,6 +696,17 @@ Historical: PR #11561 was reported merged 2026-09-27; not rechecked this run.
 - No new dependencies, source edits, performance claims, or public noise.
 
 ## Optimization Backlog
+### Measurement candidate (2026-12-16; baseline only, low priority)
+- Unordered sequence occurrence counting grows a comparer-aware dictionary
+  from empty. Current unique-array normal-job baseline: 5 ints 95.99 ns /
+  544 B/op; 1000 ints 14.08 us / 81281 B/op. No before/after result or user
+  complaint verified. Before pre-sizing, measure fixed permutations with
+  total count varied independently of distinct count, including all-equal,
+  null-only and mixed inputs plus Lists to separate materialization costs.
+  Total-count capacity is not automatically safe: duplicates/nulls can turn
+  avoided growth into wasted memory. Preserve comparer calls, multiplicity,
+  enumeration and complete failure evidence. No dependency or source change.
+
 ### New measurement candidate (2026-12-15; unmeasured, low priority)
 - MSTest per-invocation tracing (#12927) has no explicit performance case found
   in current performance C# sources. Measure a matching tiny-test process with
