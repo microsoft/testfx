@@ -1,0 +1,126 @@
+# ContainsEntry: research and decisions
+
+## Problem and contract
+
+[#12935](https://github.com/microsoft/testfx/issues/12935) asks for an assertion that a
+dictionary contains a key associated with an expected value. The maintainer's rule
+for this request is that a new assertion is justified only when it produces a more
+accurate failure message than the generic assertions users can already write.
+
+MSTest 5 already supports `Assert.Contains(new KeyValuePair<TKey, TValue>(key, value), dictionary)`.
+It honors the dictionary's key comparer, but it prints the same message for a missing
+key and for a key with a different value, and it requires spelling out both generic
+type arguments. `Assert.AreEqual(expected, dictionary[key])` throws
+`KeyNotFoundException` instead of an assertion failure when the key is missing.
+`Assert.That(() => dictionary[key] == expected)` uses `==`, which is reference
+equality for `object` values.
+
+The added contract is:
+
+- `Assert.ContainsEntry<TKey, TValue>(key, expectedValue, IEnumerable<KeyValuePair<TKey, TValue>>? dictionary, message, ...)`
+  with caller-argument expressions for all three arguments.
+- An `IDictionary<TKey, TValue>` or `IReadOnlyDictionary<TKey, TValue>` is looked up once
+  with `TryGetValue`, honoring the dictionary's key comparer and never using the indexer.
+- Any other pair sequence is scanned once with `EqualityComparer<TKey>.Default`. The
+  assertion passes when any pair with the key has the expected value, which supports
+  repeated keys such as HTTP headers.
+- Values compare with `EqualityComparer<TValue>.Default`.
+- A missing key reports `key`, `expected`, `count`, and up to 10 previewed keys
+  (`... (N more)` for the rest). The preview is skipped if enumeration throws.
+- A wrong value reports `key`, `expected`, and `actual` (or `actual values` for repeated
+  keys), plus `expected type`/`actual type` when runtime types differ.
+- A null dictionary fails immediately with the standard parameter message, even
+  inside `Assert.Scope`. Other failures aggregate in a scope, one failure per call.
+- Lookup exceptions, such as `ArgumentNullException` for a null key in
+  `Dictionary<TKey, TValue>`, propagate unchanged.
+
+The target is `main`, MSTest 5.0. No backport is planned.
+
+### Shipping consumers
+
+| Boundary | Producer and consumer | Required observation |
+| --- | --- | --- |
+| Public API | `MSTest.TestFramework` package consumed by C# 12 projects | Implicit calls bind without casts or explicit type arguments; `Assert.Contains("k", "key", null)` keeps binding to the string overload. |
+| Failure text | `AssertFailedException.Message`, `ExpectedText`, `ActualText` | Missing key and wrong value produce distinct summaries and evidence. |
+| In-repo test helper | `TestAssertExtensions.ContainsEntry` static extension used by MTP unit tests | Kept until the referenced MSTest package ships the public method; the type member then wins overload resolution. |
+
+## Research and experiments
+
+- **2026-12 (v5 check).** `Assert.Contains<T>(T, IEnumerable<T>)` exists on `rel/v5.0` and
+  `main`. A probe against `MSTest.TestFramework 5.0.0-preview.26613.2` showed that the
+  KeyValuePair form honors a case-insensitive comparer and accepts a present null value,
+  but reports `expected: [key, wrong]` for both a missing key and a wrong value.
+- **2026-12 (overload probe).** Adding `Assert.Contains(key, value, dictionary)` either
+  silently rebinds `Assert.Contains("k", "key", null)` (where `null` is today the string
+  overload's message) or makes it ambiguous (CS0121). A new name avoids both.
+- **2026-12 (parameter type probe, C# 12).** Two overloads on `IDictionary<,>` and
+  `IReadOnlyDictionary<,>` are ambiguous for `Dictionary`, `SortedDictionary`,
+  `ConcurrentDictionary`, and `ReadOnlyDictionary`. `IDictionary<,>` alone rejects
+  `IReadOnlyDictionary` variables; `IReadOnlyDictionary<,>` alone rejects `IDictionary`
+  variables and `ExpandoObject`. `IEnumerable<KeyValuePair<,>>` compiles for all of them,
+  including C# 7.3, `TestContext.Properties`, null and `int?` values, and an `int` literal
+  against `Dictionary<string, long>`.
+- **2026-12 (comparer overload probe).** Adding a value-comparer overload later makes
+  `ContainsEntry(k, v, d, null)` ambiguous (CS0121), so none is added.
+- **Prior art.** [#12367](https://github.com/microsoft/testfx/pull/12367) added a
+  test-only `ContainsEntry` helper for MTP tests, which shows the same need in this repository.
+
+### Multi-model reviews
+
+Four independent design reviews (two before the reporter's reply, two tie-break reviews
+afterward) were run with different models.
+
+- All rejected a `Contains(key, value, dictionary)` overload and a comparer parameter.
+- `ContainsKey`/`DoesNotContainKey` were dropped: `Assert.IsTrue(d.ContainsKey(k))` and
+  `Assert.That` already report the key adequately, so they fail the message-accuracy rule.
+- The reviewers split on non-dictionary sequences: one wanted to report duplicate keys
+  as failures, the other wanted match-any-pair. Match-any-pair was chosen. It agrees with
+  `Assert.Contains(KeyValuePair)`, never fails falsely on legitimately repeated keys, and
+  enumerates once.
+- The reviewers split on the missing-key preview: one excluded it, the other included a
+  bounded preview. The bounded preview was chosen because it is the accuracy gain the
+  rule asks for (it exposes casing or typo mismatches). It follows RFC 012's
+  `... (N more)` truncation and uses non-enumerating rendering for keys.
+- One reviewer wanted a null key translated into an assertion failure. Native lookup
+  exceptions are preserved instead, matching the other reviews and `ContainsOnly`'s
+  exception policy.
+
+## Alternatives and decision
+
+| Alternative | Outcome |
+| --- | --- |
+| Document the KeyValuePair form only | Rejected after the reporter's reply: verbose, and the message does not distinguish the failure cause. |
+| `Assert.Contains(key, value, dictionary)` overload | Rejected: rebinds or breaks existing string-overload calls. |
+| Separate `IDictionary`/`IReadOnlyDictionary` overloads | Rejected: ambiguous for every common dictionary type. |
+| `ContainsKey`/`DoesNotContainKey` | Rejected: no message improvement over existing assertions. |
+| Value-comparer overload | Rejected: future ambiguity with the message parameter; use `Assert.That` or a custom `Equals`. |
+| **`ContainsEntry` on `IEnumerable<KeyValuePair<,>>`** | **Chosen.** |
+
+## Validation and demonstration
+
+- `.\build.cmd -projects src\MSTest\TestFramework\TestFramework.csproj`: 0 warnings, 0 errors.
+- `AssertTests.ContainsEntry.cs` (12 tests) passes on net10.0, net11.0, and net48. The full
+  TestFramework unit suite passes on net10.0 (1950 tests).
+- Red phase: a compiling mutation that treated a missing `IDictionary` key as found made
+  the three missing-key tests fail on their exact message assertion. Restoring the
+  source made all 12 tests pass again.
+- `AssertSourceCompatibilityTests` gains a `DictionaryEntryCalls` C# 12 call-shape method. After `.\build.cmd -pack`, the 8 `AssertSourceCompatibilityTests` pass against the packed `MSTest.TestFramework`.
+
+Example failure for a missing key:
+
+```text
+Assertion failed. Expected dictionary to contain the specified key.
+
+key:      "b"
+expected: 2
+count:    2
+keys:     ["a", "c"]
+
+Assert.ContainsEntry("b", 2, dictionary)
+```
+
+## Open questions
+
+- An MSTest analyzer could suggest `ContainsEntry` for
+  `Assert.AreEqual(value, dictionary[key])` and for the KeyValuePair form. This is not
+  part of this change.

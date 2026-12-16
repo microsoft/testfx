@@ -58,6 +58,8 @@ internal static class TestAssertExtensions
         /// Uses the dictionary's own key lookup and <see cref="EqualityComparer{T}.Default"/> for value equality.
         /// Accepts <see cref="IDictionary{TKey, TValue}"/> without modifying it; readonly-interface-only dictionaries are not supported.
         /// Unformattable keys or values are described by their runtime type and formatting exception.
+        /// Remove this helper once the referenced MSTest.TestFramework package ships the public
+        /// <c>Assert.ContainsEntry</c>: the type member then takes precedence over this extension at every call site.
         /// </remarks>
         public static void ContainsEntry<TKey, TValue>(
             TKey key,

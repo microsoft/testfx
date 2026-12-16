@@ -841,6 +841,27 @@ predicate: x => x.StartsWith("a")
 actual:    ["apple", "cherry", "date"]
 ```
 
+#### Assert.ContainsEntry (missing key)
+
+```text
+Assertion failed. Expected dictionary to contain the specified key.
+
+key:      "b"
+expected: 2
+count:    2
+keys:     ["a", "c"]
+```
+
+#### Assert.ContainsEntry (different value)
+
+```text
+Assertion failed. Expected dictionary to associate the specified key with the expected value.
+
+key:      "status"
+expected: "done"
+actual:   "pending"
+```
+
 #### Assert.ContainsSingle
 
 ```text
