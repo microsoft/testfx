@@ -102,9 +102,24 @@ This reproduces the launcher failure, not a failing product test.
 The pinned monitor restored locally. Pipeline YAML checks verified the
 Release-only queue output dependency. Arcade evaluation with
 `EnableHelixJobMonitor=true` verified queue-only submission, the distinct
-test-run name and no legacy worker-side publisher. Live monitor job discovery,
-the Azure Pipelines Tests tab, and cancellation are not covered by these
-local checks.
+test-run name and no legacy worker-side publisher.
+
+[Second public run](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1733938):
+[both Helix work items](https://helix.dot.net/api/jobs/0d346474-c46a-4cfd-a53d-1d775cc7a460/details)
+exited 0 and uploaded exactly one expected passing TRX result each. The Azure
+Pipelines monitor failed before launch: its restore step runs
+`./eng/common/dotnet.sh tool restore`, but TestFx checked out the script as
+`100644`. The fix restores the pinned Arcade revision's `100755` mode without
+changing the mirrored script's contents or forking the template.
+
+On Linux x64, Git archives of `1d91ae99b0e91280a0d7f41c2426a30e9f63f761`
+and the same source with only the executable bit restored contained
+byte-identical scripts. `./eng/common/dotnet.sh tool restore` reproduced exit
+126 before the fix and exited 0 after it, using SDK
+`12.0.100-alpha.1.26609.104` to restore monitor `12.0.0-beta.26615.5`.
+`./eng/common/dotnet.sh tool run dotnet-helix-job-monitor -- --help` reached
+the tool and printed its option help (exit 2). Live job discovery, result
+publishing, failure handling, and cancellation are separate from this check.
 
 ## Rollout gate
 
