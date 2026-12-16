@@ -778,8 +778,11 @@ $cases = [ordered]@{
         foreach ($template in @("build-test-windows.yml", "test-non-windows.yml")) {
             $text = Get-Content -LiteralPath (Join-Path $repository "eng" -AdditionalChildPath @("pipelines", "steps", $template)) -Raw
             Assert-TestCondition ($text.Contains('./eng/compare-test-reports.ps1 -ResultsDirectory "$(Build.SourcesDirectory)/artifacts/TestResults/$(_BuildConfig)"')) "$template must compare the saved raw reports."
-            Assert-TestCondition ($text.Contains("ne(variables._CollectAffectedTests, 'true'), eq(variables.HasTestReports, 'true')")) "$template must skip report-free collection/build failures."
+            Assert-TestCondition ($text.Contains("ne(variables._CollectAffectedTests, 'true'), ne(variables.AffectedTestsSucceeded, 'true'), eq(variables.HasTestReports, 'true')")) "$template must skip report-free collection/build failures and TRX-only affected-test runs."
         }
+        # The PR affected-test run omits CTRF/JUnit (microsoft/codecoverage#266); only that run may opt out.
+        $affected = Get-Content -LiteralPath (Join-Path $repository "eng" -AdditionalChildPath @("pipelines", "steps", "test-affected-tests.yml")) -Raw
+        Assert-TestCondition ($affected.Contains("'-p:TestFxEmitCtrfAndJUnitReports=false'") -and $affected.Contains('##vso[task.setvariable variable=AffectedTestsSucceeded]true')) "Only a successful TRX-only affected-test run may skip the triplet gate."
         $windows = Get-Content -LiteralPath (Join-Path $repository "eng" -AdditionalChildPath @("pipelines", "steps", "build-test-windows.yml")) -Raw
         Assert-TestCondition ($windows.Contains('- ${{ if eq(parameters.CollectCTS, false) }}:')) "TRX-only CTS jobs must not run this triplet gate."
         $targets = Get-Content -LiteralPath (Join-Path $repository "test" -AdditionalChildPath @("Directory.Build.targets")) -Raw

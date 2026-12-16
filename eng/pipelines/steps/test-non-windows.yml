@@ -103,7 +103,7 @@ steps:
 
 - pwsh: ./eng/compare-test-reports.ps1 -ResultsDirectory "$(Build.SourcesDirectory)/artifacts/TestResults/$(_BuildConfig)"
   displayName: Compare TRX, CTRF, and JUnit reports
-  condition: and(succeededOrFailed(), ne(variables._CollectAffectedTests, 'true'), eq(variables.HasTestReports, 'true'))
+  condition: and(succeededOrFailed(), ne(variables._CollectAffectedTests, 'true'), ne(variables.AffectedTestsSucceeded, 'true'), eq(variables.HasTestReports, 'true'))
 
 - task: PublishBuildArtifacts@1
   displayName: 'Publish Test Results folders'

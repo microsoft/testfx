@@ -1,5 +1,95 @@
 # Affected-test selection rollout
 
+## PR selection never narrowed (2026-12-16)
+
+Selection had not narrowed a single module in PR CI. The "Test affected changes" step of the last 25 completed
+PR builds of definition 209 made 1,150 module runs, and all 1,150 fell back to all tests. Each run logs one
+fallback reason:
+
+| Reason | Module runs |
+| --- | ---: |
+| Module identity changed | 244 |
+| `forceAllTests` match (`Directory.Packages.props`, `eng/**/*.props`, `eng/**/*.targets`, `*.slnf`) | 424 |
+| No collected map artifact | 115 |
+| Changed path without a source-to-test association | 272 |
+| Artifact storage unavailable (`InvalidDataException`, `IOException`, `HttpRequestException`) | 95 |
+
+The identity rows are not the only blocker. Draft PR
+[#12988](https://github.com/microsoft/testfx/pull/12988) (builds 1730757, 1731193, 1731496, and 1731822) ran the
+acceptance projects with `--affected-tests` against a synthetic product-only change and found two defects that
+make every module fall back before identity, policy, or storage are considered:
+
+- **Discovery always fails.** The provider launches a `--list-tests json` child with the module's command line,
+  stripping only coverage, filter, results-directory, and TRX options. `test/Directory.Build.targets` enables
+  JUnit and CTRF for every test project, and both reporters reject `--list-tests`. The child's diagnostic log
+  shows `'--report-junit' cannot be enabled when using '--list-tests'` and the same error for CTRF, and the
+  provider reports `The test discovery JSON response is missing or invalid.` Run directly without those two
+  reporters, discovery returned 1,346 MSTest and 1,019 MTP acceptance tests whose UIDs and stable keys match the
+  collected maps exactly. Upstream: [microsoft/codecoverage#266](https://github.com/microsoft/codecoverage/issues/266),
+  still present in `18.14.0-preview.26615.2`.
+- **The red-main seed imported nothing.** `eng/seed-affected-tests-cache.ps1` accepted only `affected-tests/v2/`
+  object names, but the provider now writes `affected-tests/v4/` maps and reads `v3` as legacy. Against the real
+  `TestFx_AffectedTestsMaps` artifact of main build 1730728, the previous script imported 0 maps and the fixed
+  script imports 43, each with its metadata file. The cache-path formula (lowercase SHA-256 of the full object
+  name) and the `CacheSchemaVersion = 2` metadata are unchanged in both the `26611.3` and `26615.2` packages.
+
+Changes:
+
+- `TestFxEmitCtrfAndJUnitReports=false` drops the CTRF and JUnit reporters. Only the PR run-mode affected step
+  passes it, so collection, the fallback full run, Debug unit tests, acceptance shards, and scheduled builds still
+  produce the full report triplet. When the affected step succeeds its results are TRX-only, so the
+  TRX/CTRF/JUnit consistency gate is skipped for that job (`AffectedTestsSucceeded`). The gate still runs on every
+  other job and whenever the affected step falls back to the explicit full run. Revert both once the upstream fix
+  ships in the pinned provider.
+- The seed accepts `v4` and legacy `v3` object names. Its self-test uses a real `v4` name with the provider's
+  cache-file name and checks that `v3` entries are imported and stale `v2` entries are ignored.
+
+CI validation: build [1733693](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1733693) ran a
+temporary experiment commit, not merged. Before running tests, its affected step checked out the seeded maps'
+baseline commit (`0f833d79`, red main build 1732839) plus one changed product file,
+`src/MSTest/TestFramework/Assertions/Assert.IsInRange.cs`, reseeded for that commit, and passed
+`-p:TestingPlatformCommandLineArguments=--report-trx` because the old tree's test targets still add JUnit/CTRF.
+
+- The seed imported 43 maps.
+- For the first time, the provider selected a subset: `TestFramework.UnitTests` ran 512 tests on net10.0, net11.0,
+  and net10.0-windows, and 320 on net48, instead of all of them.
+- The other modules fell back: 35 with `changed path ... has no source-to-test association`, 5 without a map, and
+  2 with changed identity.
+- The step passed: 46 modules, 0 failures, 61,887 succeeded.
+- The Windows Release report-comparison gate was skipped as designed.
+
+Two earlier attempts showed why the experiment had to be built this way:
+
+- Build 1733444 kept the PR tree under a synthetic base and still fell back on
+  `eng/pipelines/steps/test-affected-tests.yml`.
+- Build 1733606 seeded for the merge base, so the provider missed the cache and read older maps, then fell back on
+  `eng/Versions.props`.
+
+Not changed:
+
+- **Unmapped paths force the module.** A changed path with no association in a module's map forces all of that
+  module's tests, even when none of its tests executed that file during collection. A product change therefore
+  narrows only the modules that cover every changed file. Upstream:
+  [microsoft/codecoverage#267](https://github.com/microsoft/codecoverage/issues/267).
+- **Main drift since the map.** The provider diffs from each map's own `baselineCommit` (the main commit it was
+  collected at) to the PR's HEAD, not from the PR's merge base. Every engineering or unassociated change that
+  landed on main after that collection therefore counts as part of the PR. On a red main the newest usable maps
+  are older, so this drift grows. When the seeded cache's common commit differs from the provider's, the provider
+  ignores the cache and reads the newest green main build.
+- **Narrow ignore rules.** `azure-pipelines-codeql.yml` (excluded from the PR pipeline's triggers and running no
+  tests) and `eng/mutation-testing/**` (read only by the scheduled GitHub mutation workflow) forced 123 of the
+  1,150 runs and are candidates for `changes.ignore`. Every policy edit changes the provider's
+  `configurationHash`, which is part of each map's storage key, so all maps are missing until main collects
+  under the new policy. Such edits are therefore kept separate from this fix so its effect stays measurable.
+- **Identity.** The map identity includes a hash of each test assembly's metadata and IL, so any change to a test
+  project's code forces that whole module. Making the identity less strict needs provider changes.
+- **New product folders**, such as `src/MTP/Microsoft.Testing.Extensions.GitHubActionsReport/`, have no association
+  until main collects a map that covers them. That fallback is intended.
+- **Engineering inputs** under `forceAllTests` keep forcing all tests by design.
+- **Acceptance sharding.** The acceptance shards still run their full partition. Selecting affected tests before
+  partitioning pays off only for PRs where the acceptance modules narrow, which first needs microsoft/codecoverage#267 or a PR confined
+  to files those modules cover. #12988's original experiment template is the starting point.
+
 ## Duplicate NUnit inventory (2026-12-07)
 
 The `net10.0` NUnit playground deliberately contains two cases with the same

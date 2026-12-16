@@ -76,7 +76,13 @@ steps:
       )
     }
     else {
-      $testArguments += '-p:TestRunnerAdditionalArguments='
+      # The affected-test provider's discovery child rejects the CTRF and JUnit reporters, so this run emits
+      # TRX only and the CTRF/JUnit consistency gate is skipped when it succeeds (AffectedTestsSucceeded).
+      # Remove once https://github.com/microsoft/codecoverage/issues/266 ships in the pinned provider.
+      $testArguments += @(
+        '-p:TestRunnerAdditionalArguments='
+        '-p:TestFxEmitCtrfAndJUnitReports=false'
+      )
     }
 
     $testArguments += @('--show-test-results', 'failed')
