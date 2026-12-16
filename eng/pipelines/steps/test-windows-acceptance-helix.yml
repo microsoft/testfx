@@ -1,0 +1,27 @@
+steps:
+- pwsh: |
+    $payload = Join-Path $env:BUILD_ARTIFACTSTAGINGDIRECTORY 'acceptance-helix-$(System.JobAttempt)'
+    ./eng/helix/stage-acceptance-pilot.ps1 -Destination $payload
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    # Keep Azure Pipelines credentials out of the binlog and public work items.
+    Remove-Item Env:\SYSTEM_ACCESSTOKEN -ErrorAction SilentlyContinue
+    Remove-Item Env:\HelixAccessToken -ErrorAction SilentlyContinue
+    & .\.dotnet\dotnet.exe msbuild .\eng\helix\acceptance-pilot.proj -restore -t:Test `
+      "-p:AcceptancePilotPayload=$payload" '-bl:artifacts\log\Release\AcceptanceHelixPilot.binlog'
+    exit $LASTEXITCODE
+  displayName: Run Windows acceptance Helix pilot
+  # Temporarily enable the public pilot for this same-repository draft PR only.
+  condition: |
+    and(succeeded(), eq(variables._BuildConfig, 'Release'), ne(variables._XmlDocsOnly, 'true'),
+        eq(variables['System.TeamProject'], 'public'),
+        or(and(eq(variables['Build.Reason'], 'Manual'), startsWith(variables['Build.SourceBranch'], 'refs/heads/dev/')),
+           and(eq(variables['Build.Reason'], 'PullRequest'), eq(variables['System.PullRequest.IsFork'], 'false'),
+               in(variables['System.PullRequest.SourceBranch'], 'dev/amauryleve/helix-acceptance-tests', 'refs/heads/dev/amauryleve/helix-acceptance-tests'))))
+  env:
+    HelixSource: pr/dotnet/testfx/acceptance-pilot/$(Build.BuildId)
+    HelixType: test/acceptance/
+    HelixBuild: $(Build.BuildNumber)
+    HelixConfiguration: Release
+    HelixTargetQueues: Windows.11.Amd64.Client.Open
+    Creator: dotnet-testfx

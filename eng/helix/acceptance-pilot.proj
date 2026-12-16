@@ -1,0 +1,22 @@
+<Project DefaultTargets="Test">
+  <!-- Keep aligned with Microsoft.DotNet.Arcade.Sdk in global.json. -->
+  <Sdk Name="Microsoft.DotNet.Helix.Sdk" Version="12.0.0-beta.26615.5" />
+
+  <PropertyGroup>
+    <EnableAzurePipelinesReporter>false</EnableAzurePipelinesReporter>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <HelixCorrelationPayload Include="$(AcceptancePilotPayload)\repo" Destination="acceptance" />
+    <HelixWorkItem Include="MSTest.Acceptance.IntegrationTests;Microsoft.Testing.Platform.Acceptance.IntegrationTests">
+      <PayloadDirectory>$(AcceptancePilotPayload)\worker</PayloadDirectory>
+      <Command>powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%HELIX_WORKITEM_PAYLOAD%\run-acceptance-pilot.ps1" -Project %(Identity)</Command>
+      <Timeout>00:20:00</Timeout>
+    </HelixWorkItem>
+  </ItemGroup>
+
+  <Target Name="ValidateAcceptancePilotPayload" BeforeTargets="CoreTest">
+    <Error Condition="'$(AcceptancePilotPayload)' == '' or !Exists('$(AcceptancePilotPayload)\repo\.dotnet\dotnet.exe') or !Exists('$(AcceptancePilotPayload)\worker\run-acceptance-pilot.ps1')"
+           Text="Stage the Windows Release acceptance pilot payload first and set AcceptancePilotPayload to its root." />
+  </Target>
+</Project>

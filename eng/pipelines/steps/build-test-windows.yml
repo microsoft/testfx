@@ -9,6 +9,9 @@ parameters:
 - name: UseBuildXLPilot
   type: boolean
   default: false
+- name: RunAcceptanceHelixPilot
+  type: boolean
+  default: false
 # When greater than 1, the Release leg publishes an acceptance test payload and skips the acceptance
 # integration tests, which the WindowsAcceptance jobs then run as this many partitions.
 - name: AcceptanceShardCount
@@ -234,3 +237,6 @@ steps:
       PathtoPublish: '$(Build.SourcesDirectory)/artifacts/CrashDumps'
       ArtifactName: TestResults_Windows_$(_TestArtifactsName)
     condition: and(failed(), eq(variables.HasCrashDumps, 'true'))
+
+- ${{ if eq(parameters.RunAcceptanceHelixPilot, true) }}:
+  - template: /eng/pipelines/steps/test-windows-acceptance-helix.yml

@@ -82,6 +82,10 @@ parameters:
   displayName: "Pilot BuildXL build and pack in the existing Linux job (manual dev/* runs only)"
   type: boolean
   default: false
+- name: EnableWindowsAcceptanceHelixPilot
+  displayName: "Run additional Windows acceptance smoke tests on Helix (manual public dev/* runs only)"
+  type: boolean
+  default: false
 # The Windows Release leg builds and packs once, then this many WindowsAcceptance agents each run one partition
 # of the acceptance integration tests. 0 or 1 keeps them in the Windows Release leg. The template supports up to 8.
 - name: WindowsAcceptanceShardCount
@@ -314,6 +318,8 @@ stages:
             SkipTests: ${{ parameters.SkipTests }}
             EnableAffectedTests: ${{ parameters.EnableAffectedTests }}
             AcceptanceShardCount: ${{ parameters.WindowsAcceptanceShardCount }}
+            ${{ if and(not(parameters.SkipTests), or(parameters.EnableWindowsAcceptanceHelixPilot, eq(variables['Build.Reason'], 'PullRequest'))) }}:
+              RunAcceptanceHelixPilot: true
             ${{ if eq(variables._UseWindowsBuildXLPilot, 'true') }}:
               UseBuildXLPilot: true
 
