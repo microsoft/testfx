@@ -9,23 +9,26 @@ public sealed partial class Assert
     private static void ContainsCore<T>(T expected, [NotNull] IEnumerable<T> collection, string assertMethodName, string? message, string expectedExpression, string collectionExpression, bool shouldContain)
     {
         TelemetryCollector.TrackAssertionCall(assertMethodName);
-        if (collection.Contains(expected) == shouldContain)
+        // LINQ can use a collection's comparer even through an iterator wrapper.
+        bool contains = collection.Contains(expected);
+        if (contains == shouldContain)
         {
             return;
         }
 
-        ReportContainsFailure(expected, message, expectedExpression, collectionExpression, shouldContain);
+        ReportContainsFailure(expected, RenderContainsCollectionPreview<T>(collection, retainedItems: null, enumeratedCount: 0), message, expectedExpression, collectionExpression, shouldContain);
     }
 
     private static void ContainsCore<T>(T expected, [NotNull] IEnumerable<T> collection, IEqualityComparer<T> comparer, string assertMethodName, string? message, string expectedExpression, string collectionExpression, bool shouldContain)
     {
         TelemetryCollector.TrackAssertionCall(assertMethodName);
-        if (collection.Contains(expected, comparer) == shouldContain)
+        bool contains = EnumerableContains(collection, expected, comparer, shouldContain, out List<T>? retainedItems, out int enumeratedCount);
+        if (contains == shouldContain)
         {
             return;
         }
 
-        ReportContainsFailure(expected, message, expectedExpression, collectionExpression, shouldContain, comparer);
+        ReportContainsFailure(expected, RenderContainsCollectionPreview(collection, retainedItems, enumeratedCount), message, expectedExpression, collectionExpression, shouldContain, comparer);
     }
 
     private static void ContainsCore(object? expected, [NotNull] IEnumerable? collection, string assertMethodName, string? message, string expectedExpression, string collectionExpression, bool shouldContain)
@@ -33,12 +36,13 @@ public sealed partial class Assert
         TelemetryCollector.TrackAssertionCall(assertMethodName);
         CheckParameterNotNull(collection, assertMethodName, "collection");
 
-        if (CollectionContains(collection, expected) == shouldContain)
+        bool contains = CollectionContains(collection, expected, comparer: null, shouldContain, out List<object?>? retainedItems, out int enumeratedCount);
+        if (contains == shouldContain)
         {
             return;
         }
 
-        ReportContainsFailure(expected, message, expectedExpression, collectionExpression, shouldContain);
+        ReportContainsFailure(expected, RenderContainsCollectionPreview(collection, retainedItems, enumeratedCount), message, expectedExpression, collectionExpression, shouldContain);
     }
 
     private static void ContainsCore(object? expected, [NotNull] IEnumerable? collection, IEqualityComparer comparer, string assertMethodName, string? message, string expectedExpression, string collectionExpression, bool shouldContain)
@@ -47,12 +51,13 @@ public sealed partial class Assert
         CheckParameterNotNull(collection, assertMethodName, "collection");
         CheckParameterNotNull(comparer, assertMethodName, "comparer");
 
-        if (CollectionContains(collection, expected, comparer) == shouldContain)
+        bool contains = CollectionContains(collection, expected, comparer, shouldContain, out List<object?>? retainedItems, out int enumeratedCount);
+        if (contains == shouldContain)
         {
             return;
         }
 
-        ReportContainsFailure(expected, message, expectedExpression, collectionExpression, shouldContain, comparer);
+        ReportContainsFailure(expected, RenderContainsCollectionPreview(collection, retainedItems, enumeratedCount), message, expectedExpression, collectionExpression, shouldContain, comparer);
     }
 
     private static void ContainsCore<T>(Func<T, bool> predicate, [NotNull] IEnumerable<T> collection, string assertMethodName, string? message, string predicateExpression, string collectionExpression, bool shouldContain)
@@ -68,12 +73,12 @@ public sealed partial class Assert
             return;
         }
 
-        if (collection.Any(predicate))
+        if (EnumerableAny(collection, predicate, out List<T>? retainedItems, out int enumeratedCount))
         {
             return;
         }
 
-        ReportAssertContainsPredicateFailed(message, predicateExpression, collectionExpression);
+        ReportAssertContainsPredicateFailed(RenderContainsCollectionPreview(collection, retainedItems, enumeratedCount), message, predicateExpression, collectionExpression);
     }
 
     private static void ContainsCore(Func<object?, bool> predicate, [NotNull] IEnumerable? collection, string assertMethodName, string? message, string predicateExpression, string collectionExpression, bool shouldContain)
@@ -92,12 +97,13 @@ public sealed partial class Assert
             return;
         }
 
-        if (collection.Cast<object?>().Any(predicate))
+        IEnumerable<object?> items = collection.Cast<object?>();
+        if (EnumerableAny(items, predicate, out List<object?>? retainedItems, out int enumeratedCount, isMaterialized: collection is ICollection))
         {
             return;
         }
 
-        ReportAssertContainsPredicateFailed(message, predicateExpression, collectionExpression);
+        ReportAssertContainsPredicateFailed(RenderContainsCollectionPreview(items, retainedItems, enumeratedCount, collection), message, predicateExpression, collectionExpression);
     }
 
 #if NETCOREAPP3_1_OR_GREATER
@@ -120,7 +126,7 @@ public sealed partial class Assert
             return;
         }
 
-        ReportContainsFailure(expected, message, expectedExpression, collectionExpression, shouldContain);
+        ReportContainsFailure(expected, RenderCollectionPreview(collection), message, expectedExpression, collectionExpression, shouldContain);
     }
 
     private static void ContainsCore<T>(T expected, ReadOnlySpan<T> collection, IEqualityComparer<T> comparer, string assertMethodName, string? message, string expectedExpression, string collectionExpression, bool shouldContain)
@@ -142,7 +148,7 @@ public sealed partial class Assert
             return;
         }
 
-        ReportContainsFailure(expected, message, expectedExpression, collectionExpression, shouldContain, comparer);
+        ReportContainsFailure(expected, RenderCollectionPreview(collection), message, expectedExpression, collectionExpression, shouldContain, comparer);
     }
 
     private static void ContainsCore<T>(Func<T, bool> predicate, ReadOnlySpan<T> collection, string assertMethodName, string? message, string predicateExpression, string collectionExpression, bool shouldContain)
@@ -174,7 +180,7 @@ public sealed partial class Assert
             return;
         }
 
-        ReportAssertContainsPredicateFailed(message, predicateExpression, collectionExpression);
+        ReportAssertContainsPredicateFailed(RenderCollectionPreview(collection), message, predicateExpression, collectionExpression);
     }
 #endif
 
@@ -229,28 +235,118 @@ public sealed partial class Assert
         reportFailure(expectedAffix!, value!, comparisonType, message, expectedExpression, valueExpression);
     }
 
-    private static bool CollectionContains(IEnumerable collection, object? expected, IEqualityComparer? comparer = null)
+    private static bool CollectionContains(IEnumerable collection, object? expected, IEqualityComparer? comparer, bool shouldContain, out List<object?>? retainedItems, out int enumeratedCount)
     {
+        retainedItems = null;
+        enumeratedCount = 0;
+        bool retainPreview = shouldContain && collection is not ICollection;
         foreach (object? item in collection)
         {
             if (comparer is null ? object.Equals(item, expected) : comparer.Equals(item, expected))
             {
                 return true;
             }
+
+            if (retainPreview)
+            {
+                RetainCollectionPreviewItem(ref retainedItems, enumeratedCount, item);
+            }
+
+            enumeratedCount++;
         }
 
         return false;
     }
 
-    private static void ReportContainsFailure(object? expected, string? message, string expectedExpression, string collectionExpression, bool shouldContain, object? comparer = null)
+    /// <summary>
+    /// Determines whether <paramref name="collection"/> contains <paramref name="expected"/> using the explicit
+    /// comparer (or the default equality comparer when it is null). Positive assertions on non-materialized
+    /// sequences retain the first elements during the lookup so failures can display them without enumerating again.
+    /// </summary>
+    private static bool EnumerableContains<T>(IEnumerable<T> collection, T expected, IEqualityComparer<T>? comparer, bool shouldContain, out List<T>? retainedItems, out int enumeratedCount)
+    {
+        retainedItems = null;
+        enumeratedCount = 0;
+        if (!shouldContain || collection is null || IsMaterializedCollection(collection))
+        {
+            return collection!.Contains(expected, comparer);
+        }
+
+        comparer ??= EqualityComparer<T>.Default;
+        foreach (T item in collection)
+        {
+            if (comparer.Equals(item, expected))
+            {
+                return true;
+            }
+
+            RetainCollectionPreviewItem(ref retainedItems, enumeratedCount, item);
+            enumeratedCount++;
+        }
+
+        return false;
+    }
+
+    private static bool EnumerableAny<T>(IEnumerable<T> collection, Func<T, bool> predicate, out List<T>? retainedItems, out int enumeratedCount, bool isMaterialized = false)
+    {
+        retainedItems = null;
+        enumeratedCount = 0;
+        if (collection is null || predicate is null || isMaterialized || IsMaterializedCollection(collection))
+        {
+            return collection!.Any(predicate!);
+        }
+
+        foreach (T item in collection)
+        {
+            if (predicate(item))
+            {
+                return true;
+            }
+
+            RetainCollectionPreviewItem(ref retainedItems, enumeratedCount, item);
+            enumeratedCount++;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Renders the collection evidence for item and predicate containment failures. Materialized collections are
+    /// read again; other sequences are only shown when the assertion enumerated them completely.
+    /// </summary>
+    private static string? RenderContainsCollectionPreview<T>(IEnumerable<T> collection, List<T>? retainedItems, int enumeratedCount, object? formatterTarget = null)
+        => retainedItems is not null
+            ? RenderCollectionPreview(collection, retainedItems, enumeratedCount)
+            : RenderMaterializedCollectionPreview(collection, collection as ICollection<T>, (formatterTarget ?? collection) as ICollection, formatterTarget);
+
+    private static string? RenderContainsCollectionPreview(IEnumerable collection, List<object?>? retainedItems, int enumeratedCount)
+        => RenderContainsCollectionPreview(collection.Cast<object?>(), retainedItems, enumeratedCount, collection);
+
+    private static string? RenderMaterializedCollectionPreview<T>(IEnumerable<T> items, ICollection<T>? genericCollection, ICollection? nonGenericCollection, object? formatterTarget = null)
+    {
+        int count;
+        try
+        {
+            count = genericCollection?.Count ?? nonGenericCollection?.Count ?? 0;
+        }
+        catch (Exception ex) when (IsCollectionPreviewException(ex))
+        {
+            // A count read for diagnostics must not replace the containment failure.
+            return null;
+        }
+
+        return RenderCollectionPreview(items, retainedItems: null, count, formatterTarget);
+    }
+
+    private static void ReportContainsFailure(object? expected, string? collectionPreview, string? message, string expectedExpression, string collectionExpression, bool shouldContain, object? comparer = null)
     {
         if (shouldContain)
         {
-            ReportAssertContainsItemFailed(expected, message, expectedExpression, collectionExpression, comparer);
+            ReportAssertContainsItemFailed(expected, collectionPreview, message, expectedExpression, collectionExpression, comparer);
         }
         else
         {
-            ReportAssertDoesNotContainItemFailed(expected, message, expectedExpression, collectionExpression, comparer);
+            ReportAssertDoesNotContainItemFailed(expected, collectionPreview, message, expectedExpression, collectionExpression, comparer);
         }
     }
 }

@@ -290,6 +290,7 @@ public partial class AssertTests
 
             expected count: 1
             actual count:   3
+            collection:     [1, 2, 3]
 
             Assert.ContainsSingle(items)
             """);

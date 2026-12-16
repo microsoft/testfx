@@ -271,6 +271,8 @@ public partial class AssertTests : TestContainer
                         Assertion failed. Expected collection to contain an element matching the predicate.
                         predicate context
 
+                        collection: [1, 42, 3]
+
                         Assert.Contains(predicate, collection)
                         """
                     : """

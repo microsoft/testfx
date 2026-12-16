@@ -467,10 +467,10 @@ public sealed partial class Assert
     }
 
     [DoesNotReturn]
-    private static void ReportAssertDoesNotContainAllFailed<T>(IEnumerable<T?> notExpected, IEnumerable<T?> collection, string? comparerName, string? message, string notExpectedExpression, string collectionExpression)
+    private static void ReportAssertDoesNotContainAllFailed<T>(IEnumerable<T?> notExpected, List<T?> collection, string? comparerName, string? message, string notExpectedExpression, string collectionExpression)
     {
         string notExpectedText = AssertionValueRenderer.RenderValue(notExpected);
-        string collectionText = AssertionValueRenderer.RenderValue(collection);
+        string collectionText = RenderCollectionSnapshot(collection);
 
         EvidenceBlock evidence = EvidenceBlock.Create()
             .AddLine("notExpected:", notExpectedText)

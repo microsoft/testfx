@@ -300,7 +300,8 @@ public partial class AssertTests : TestContainer
                 """
                 Assertion failed. Expected collection to contain the specified element.
 
-                expected: 2026-06-09T13:12:21.0000001Z
+                expected:   2026-06-09T13:12:21.0000001Z
+                collection: [2026-06-09T13:12:21.0000000Z, 2026-06-09T13:12:21.0000002Z]
 
                 Assert.Contains(target, collection)
                 """);
