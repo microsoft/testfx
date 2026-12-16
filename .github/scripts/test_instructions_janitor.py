@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 import pathlib
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -49,6 +50,20 @@ class InstructionsJanitorTests(unittest.TestCase):
 
             self.assertEqual(0, exit_code)
             audit = json.loads((output / "instructions-janitor.json").read_text(encoding="utf-8"))
+            workflow = SCRIPT_PATH.parent.parent / "workflows" / "instructions-janitor.md"
+            prompt = workflow.read_text(encoding="utf-8").split("---", 2)[2]
+            command = next(part for part in prompt.split("`") if part.startswith("jq "))
+            tool, projection, path = shlex.split(command)
+            lock = workflow.with_suffix(".lock.yml").read_text(encoding="utf-8")
+            self.assertIn(f"--allow-tool shell({tool})", lock)
+            inventory = subprocess.run(
+                [tool, "-c", projection, str(output / pathlib.PurePosixPath(path).name)],
+                check=True, capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(
+                [{"path": ".github/skills/sample/SKILL.md", "bytes": 11}, {"path": "AGENTS.md", "bytes": 10}],
+                [json.loads(line) for line in inventory.stdout.splitlines()],
+            )
             self.assertEqual({
                 ".github/skills/sample/SKILL.md": [
                     {"number": 123, "kind": "pull request", "title": "Update sample skill",

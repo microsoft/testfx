@@ -121,6 +121,14 @@ class ReviewInputTests(unittest.TestCase):
         self.write("Directory.Build.props", "<Project />\n")
         head = self.commit()
         self.extract()
+        manifest = self.inputs_manifest()
+        task = manifest.pop("parallel_task")
+        self.assertEqual("general-purpose", task["agent_type"])
+        self.assertEqual("sync", task["mode"])
+        self.assertIn(self.base, task["prompt"])
+        self.assertIn(head, task["prompt"])
+        self.assertIn("parallel-safety-reviewer.agent.md", task["prompt"])
+        self.assertIn("review-inputs.json", task["prompt"])
         self.assertEqual(
             {
                 "schema_version": 1,
@@ -133,13 +141,14 @@ class ReviewInputTests(unittest.TestCase):
                 "src_count": 1,
                 "config_count": 1,
                 "has_parallel_scope": True,
+                "test_region_rows": 1,
                 "changed_files_path": (self.inputs_root / "changed-review-files.txt").as_posix(),
                 "test_files_path": (self.inputs_root / "changed-test-files.txt").as_posix(),
                 "test_regions_path": (self.inputs_root / "changed-test-regions.tsv").as_posix(),
                 "src_files_path": (self.inputs_root / "changed-src-files.txt").as_posix(),
                 "config_files_path": (self.inputs_root / "changed-config-files.txt").as_posix(),
             },
-            self.inputs_manifest(),
+            manifest,
         )
 
     def test_inputs_remain_readable_when_prompt_is_rendered_before_extraction(self):
@@ -182,6 +191,7 @@ class ReviewInputTests(unittest.TestCase):
         self.assertEqual(["src/Product.cs"], outputs["src_files_path"])
         self.assertEqual("0", outputs["test_count"])
         self.assertEqual("false", outputs["has_parallel_scope"])
+        self.assertIsNone(self.inputs_manifest()["parallel_task"])
         self.assertEqual(["src/Product.cs"], outputs.get("changed_files_path"))
 
     def test_non_csharp_product_change_is_not_dropped(self):
@@ -208,6 +218,7 @@ class ReviewInputTests(unittest.TestCase):
         self.assertEqual(["test/RemovedTests.cs"], outputs["test_files_path"])
         self.assertEqual([], outputs["test_regions_path"])
         self.assertEqual("true", outputs["has_parallel_scope"])
+        self.assertIsNotNone(self.inputs_manifest()["parallel_task"])
 
     def test_test_rename_has_only_existing_head_ranges(self):
         self.git("mv", "test/ProductTests.cs", "test/RenamedTests.cs")
@@ -224,6 +235,8 @@ class ReviewInputTests(unittest.TestCase):
         outputs = self.extract()
         self.assertEqual(["Directory.Build.props"], outputs["config_files_path"])
         self.assertEqual("true", outputs["has_parallel_scope"])
+        self.assertIsNotNone(self.inputs_manifest()["parallel_task"])
+        self.assertEqual(0, self.inputs_manifest()["test_region_rows"])
         self.assertEqual(["Directory.Build.props"], outputs.get("changed_files_path"))
 
     def test_behavior_outside_src_and_csharp_is_in_complete_inventory(self):
