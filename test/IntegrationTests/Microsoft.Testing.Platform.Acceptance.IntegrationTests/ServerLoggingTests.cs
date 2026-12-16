@@ -12,6 +12,8 @@ namespace Microsoft.Testing.Platform.Acceptance.IntegrationTests;
 [TestClass]
 public sealed partial class ServerLoggingTests : ServerModeTestsBase<ServerLoggingTests.TestAssetFixture>
 {
+    public TestContext TestContext { get; set; } = null!;
+
     [TestMethod]
     public async Task RunningInServerJsonRpcModeWithTelemetryEnabled_SendsBuildEventAsync()
     {
