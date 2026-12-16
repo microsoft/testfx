@@ -48,7 +48,7 @@ Acceptance integration tests (anything under `test/IntegrationTests/*.Acceptance
 
 ### Running a single test
 
-Once the desired project has been built, invoke its test host directly. Filter options depend on the test framework. `Microsoft.Testing.Platform.UnitTests` uses MSTest, which supports `--filter` for test-case expressions. Running on MTP alone does not enable `--treenode-filter`: the framework must register the option and support tree-node filtering.
+Once the desired project has been built, invoke its test host directly. `--filter-uid` is built into Microsoft.Testing.Platform. `Microsoft.Testing.Platform.UnitTests` uses MSTest, which registers `--filter` for test-case expressions but does not support tree-node filtering. The `--treenode-filter` option must be registered by the framework or an extension, and the framework must support tree-node filtering.
 
 ```powershell
 # Filter by test UID
