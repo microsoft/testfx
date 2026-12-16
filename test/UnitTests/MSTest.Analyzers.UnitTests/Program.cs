@@ -12,6 +12,15 @@ if (MSTest.Analyzers.Test.AnalyzerProcessCompatibilityTests.TryRunControlledChil
     return 17;
 }
 
+#if MUTATION_TESTING
+if (Environment.GetEnvironmentVariable("MutationTestingModule") == "global-configs-generator"
+    && !args.Contains("--filter", StringComparer.Ordinal))
+{
+    // Stryker's MTP runner does not forward its test-case-filter option to the host.
+    args = [.. args, "--filter", $"FullyQualifiedName~{typeof(MSTest.Analyzers.Test.GlobalConfigGeneratorContinuationTests).FullName}."];
+}
+#endif
+
 // DebuggerUtility.AttachVSToCurrentProcess();
 ITestApplicationBuilder builder = await TestApplication.CreateBuilderAsync(args);
 builder.AddAffectedTestsProvider();

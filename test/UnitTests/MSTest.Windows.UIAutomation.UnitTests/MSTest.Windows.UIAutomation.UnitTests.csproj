@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net10.0-windows</TargetFrameworks>
+    <EnableWindowsTargeting Condition=" '$(EnableWindowsTargeting)' == '' and '$(OS)' != 'Windows_NT' ">true</EnableWindowsTargeting>
+    <RootNamespace>MSTest.Windows.UIAutomation.UnitTests</RootNamespace>
+    <UseInternalTestFramework>true</UseInternalTestFramework>
+    <OutputType>Exe</OutputType>
+    <!-- The test host doubles as the windowed and windowless helper application that the tests launch. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- The repository-local .NET layout only carries the SDK's Windows Desktop runtime. -->
+    <RollForward>Major</RollForward>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(RepoRoot)src\MSTest\TestFramework.Windows.UIAutomation\TestFramework.Windows.UIAutomation.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AwesomeAssertions" />
+  </ItemGroup>
+
+</Project>

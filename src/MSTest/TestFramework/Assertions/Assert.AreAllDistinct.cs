@@ -183,9 +183,9 @@ public sealed partial class Assert
 #pragma warning restore CS8714
 
     [DoesNotReturn]
-    private static void ReportAssertAreAllDistinctFailed<T>(IEnumerable<T> collection, List<T> duplicates, string? comparerTypeName, string? message, string collectionExpression)
+    private static void ReportAssertAreAllDistinctFailed<T>(List<T> collection, List<T> duplicates, string? comparerTypeName, string? message, string collectionExpression)
     {
-        string collectionText = AssertionValueRenderer.RenderValue(collection);
+        string collectionText = RenderCollectionSnapshot(collection);
         string duplicatesText = AssertionValueRenderer.RenderValue(duplicates);
 
         EvidenceBlock evidence = EvidenceBlock.Create()

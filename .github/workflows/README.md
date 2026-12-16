@@ -95,10 +95,12 @@ partial reviews, ended while waiting on background tasks, or stopped without a
 terminal safe output ([#12786](https://github.com/microsoft/testfx/issues/12786)).
 Re-evaluate the pin against failure rate before switching back to `router`.
 Pinned-model runs also submitted partial reviews ([#12955](https://github.com/microsoft/testfx/issues/12955)).
-The reviewer reads the evidence and grading guidance from the PR base before
-delegating parallel safety, then reconciles evidence, every changed-test range,
-and every kept method before deduplication and publication. A specialist result
-cannot substitute for either assessment.
+For changed tests or configuration, the runtime manifest supplies a synchronous
+specialist task to dispatch immediately after validating the checkout. The
+specialist and parent read guidance from the PR base. The parent reports
+coverage of changed-test rows and kept methods separately; a specialist result
+cannot substitute for grading or test-value evidence. Partial specialist
+coverage requires an incomplete report, not a successful no-op.
 
 The primary per-test result is `Pass`, `Failed`, or `Uncertain`; a valid empty
 scope is `Not applicable`. Quality bands are secondary: a focused `B / Pass`

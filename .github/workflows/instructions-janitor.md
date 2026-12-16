@@ -13,7 +13,7 @@ permissions:
 network:
   allowed: []
 tools:
-  bash: [cat, rg, grep, find]
+  bash: [cat, rg, grep, find, jq]
   github:
     mode: gh-proxy
     toolsets: [repos, issues, pull_requests]
@@ -83,6 +83,9 @@ safe-outputs:
 # Instructions Janitor
 
 Audit the bounded source batch in `/tmp/gh-aw/agent/data/instructions-janitor.json`.
+Use `jq '.selected[] | {path, bytes}' /tmp/gh-aw/agent/data/instructions-janitor.json`
+to inventory the batch, then read each selected record with its `content` and
+`duplicate_candidates`. Use a native file read if the projection is unavailable.
 The deterministic collector rotates through repository-owned instruction
 sources by workflow run number, selects at most five files within its byte
 limit, and records the complete inventory and SHA-256 digests from a verified clean

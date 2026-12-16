@@ -48,14 +48,14 @@ Acceptance integration tests (anything under `test/IntegrationTests/*.Acceptance
 
 ### Running a single test
 
-Once the desired project has been built, invoke its test host directly. Note that CLI options differ by host: `--filter-uid` is available on both MSTest and MTP-based hosts, while `--treenode-filter` is MTP-only:
+Once the desired project has been built, invoke its test host directly. `--filter-uid` is built into Microsoft.Testing.Platform. `Microsoft.Testing.Platform.UnitTests` uses MSTest, which registers `--filter` for test-case expressions but does not support tree-node filtering. The `--treenode-filter` option must be registered by the framework or an extension, and the framework must support tree-node filtering.
 
 ```powershell
-# Filter by UID — works with both MSTest and MTP-based hosts
+# Filter by test UID
 dotnet run --project test\UnitTests\MSTest.Analyzers.UnitTests -f net10.0 --no-build -c Debug -- --filter-uid <TestUid>
 
-# Tree-node / wildcard filter — MTP-only (faster to type than a UID)
-dotnet run --project test\UnitTests\Microsoft.Testing.Platform.UnitTests -f net10.0 --no-build -- --treenode-filter "/*/*/*/MyTestClass/MyTestMethod"
+# Filter by test name with MSTest
+dotnet run --project test\UnitTests\Microsoft.Testing.Platform.UnitTests -f net10.0 --no-build -c Debug -- --filter "FullyQualifiedName~MyTestClass.MyTestMethod"
 ```
 
 For acceptance tests that drive generated assets, prefer running them through the test explorer or `dotnet test --filter "FullyQualifiedName~MyTest"` on the specific project, after `-pack`.

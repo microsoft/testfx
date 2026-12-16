@@ -65,15 +65,39 @@ the Bazel dogfood workload runs, from the BuildXL outputs, and retains restore,
 build and test timings plus per-suite test-identity hashes so the Bazel and
 BuildXL phases can be compared; see
 [running the matched unit suites](decisions/buildxl-build.md#2026-11-17-run-the-bazel-matched-unit-suites-on-buildxl-outputs).
-Outputs are isolated; the Arcade build remains the shipping authority.
+Outputs use redirected paths, but do not run Arcade and BuildXL concurrently in
+the same checkout: BuildXL's shared-opaque cleanup can affect default obj
+directories. Use separate checkouts for producer comparisons. Arcade remains
+the shipping authority.
 The driver enables tracked shared compilation, sizes concurrency to the available
 CPUs, and automatically falls back to full input hashing when change journals
 are unavailable without modifying local volume settings. It never rewrites the
-checked-in XLF files, and `-Pack` (opt-in, not used by CI) also packs the 33
-NuGet packages in the same graph; see
+checked-in XLF files. `-MSBuildRuntime FullFramework` opts into Visual Studio
+desktop MSBuild and includes classic UWP; the default remains `DotNetCore`.
+The desktop experiment currently selects the primary VS MSBuild toolset
+(32-bit on the tested installation).
+`-Pack` remains experimental. It builds every project in
+the graph and then packs from those outputs (`NoBuild=true`) through one
+generated aggregator node; `-ConventionalLayout` writes the default
+`artifacts\bin|obj|packages` layout that the existing no-build test and
+acceptance consumers read, and `-CI` matches Arcade's `-ci` package versions.
+Windows output matches the Arcade packages entry for entry; Linux still needs
+a BuildXL sandbox fix. See
+[PR replacement qualification](decisions/buildxl-build.md#2026-12-12-pr-build-and-pack-replacement-results)
+and the original
 [opt-in pack](decisions/buildxl-build.md#2026-11-17-xlf-parity-and-opt-in-pack-on-buildxl).
-CI initializes the
-checkout volume's change journal before restoring the action cache between
+
+To try the [Windows hosted pilot](decisions/buildxl-build.md#2026-12-14-opt-in-windows-hosted-pilot),
+manually queue `azure-pipelines.yml` from a `dev/*` branch containing the pilot, with
+`EnableWindowsBuildXLPilot=true` and leave `SkipTests` off. BuildXL replaces
+Arcade build and pack in the existing Windows Debug and Release jobs, verifies
+the NuGet packages, and feeds the same no-build tests and acceptance shards.
+The separate BuildXL jobs are omitted for that run. Automatic PR runs, main,
+release branches, and non-Windows jobs keep their existing behavior. The pilot
+does not reuse pipeline cache snapshots or run Arcade signing.
+
+The supplemental BuildXL jobs initialize the checkout volume's change journal
+before restoring the action cache between
 compatible runs; existing journals are preserved, and initialization failures
 fail the job. The Windows CI agent must run elevated.
 The [BuildXL performance comparison](decisions/buildxl-build.md#comparing-build-performance)

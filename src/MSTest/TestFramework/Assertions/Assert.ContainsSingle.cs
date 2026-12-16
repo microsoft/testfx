@@ -43,11 +43,18 @@ public sealed partial class Assert
         TelemetryCollector.TrackAssertionCall("Assert.ContainsSingle");
         T item = default!;
         int count = 0;
+        bool retainPreview = !IsMaterializedCollection(collection);
+        List<T>? retainedItems = null;
         foreach (T current in collection)
         {
             if (count == 0)
             {
                 item = current;
+            }
+
+            if (retainPreview)
+            {
+                RetainCollectionPreviewItem(ref retainedItems, count, current);
             }
 
             count++;
@@ -58,7 +65,7 @@ public sealed partial class Assert
             return item;
         }
 
-        ReportAssertContainsSingleFailed(count, message, collectionExpression);
+        ReportAssertContainsSingleFailed(count, RenderCollectionPreview(collection, retainedItems, count), message, collectionExpression);
         // Unreachable code but compiler cannot work it out
         return default!;
     }
@@ -78,11 +85,18 @@ public sealed partial class Assert
         TelemetryCollector.TrackAssertionCall("Assert.ContainsSingle");
         object? item = null;
         int count = 0;
+        bool retainPreview = collection is not ICollection;
+        List<object?>? retainedItems = null;
         foreach (object? current in collection)
         {
             if (count == 0)
             {
                 item = current;
+            }
+
+            if (retainPreview)
+            {
+                RetainCollectionPreviewItem(ref retainedItems, count, current);
             }
 
             count++;
@@ -93,7 +107,7 @@ public sealed partial class Assert
             return item;
         }
 
-        ReportAssertContainsSingleFailed(count, message, collectionExpression);
+        ReportAssertContainsSingleFailed(count, RenderCollectionPreview(collection.Cast<object?>(), retainedItems, count, collection), message, collectionExpression);
         // Unreachable code but compiler cannot work it out
         return default;
     }
@@ -119,8 +133,17 @@ public sealed partial class Assert
         TelemetryCollector.TrackAssertionCall("Assert.ContainsSingle");
         T firstMatch = default!;
         int matchCount = 0;
+        int count = 0;
+        bool retainPreview = !IsMaterializedCollection(collection);
+        List<T>? retainedItems = null;
         foreach (T item in collection)
         {
+            if (retainPreview)
+            {
+                RetainCollectionPreviewItem(ref retainedItems, count, item);
+            }
+
+            count++;
             if (!predicate(item))
             {
                 continue;
@@ -139,7 +162,7 @@ public sealed partial class Assert
             return firstMatch;
         }
 
-        ReportAssertSingleMatchFailed(matchCount, message, predicateExpression, collectionExpression);
+        ReportAssertSingleMatchFailed(matchCount, RenderCollectionPreview(collection, retainedItems, count), message, predicateExpression, collectionExpression);
         // Unreachable code but compiler cannot work it out
         return default!;
     }
@@ -164,8 +187,17 @@ public sealed partial class Assert
         TelemetryCollector.TrackAssertionCall("Assert.ContainsSingle");
         object? firstMatch = null;
         int matchCount = 0;
+        int count = 0;
+        bool retainPreview = collection is not ICollection;
+        List<object?>? retainedItems = null;
         foreach (object? item in collection)
         {
+            if (retainPreview)
+            {
+                RetainCollectionPreviewItem(ref retainedItems, count, item);
+            }
+
+            count++;
             if (!predicate(item))
             {
                 continue;
@@ -184,7 +216,7 @@ public sealed partial class Assert
             return firstMatch;
         }
 
-        ReportAssertSingleMatchFailed(matchCount, message, predicateExpression, collectionExpression);
+        ReportAssertSingleMatchFailed(matchCount, RenderCollectionPreview(collection.Cast<object?>(), retainedItems, count, collection), message, predicateExpression, collectionExpression);
         // Unreachable code but compiler cannot work it out
         return default;
     }
@@ -192,11 +224,12 @@ public sealed partial class Assert
     #endregion // ContainsSingle
 
     [DoesNotReturn]
-    private static void ReportAssertContainsSingleFailed(int actualCount, string? userMessage, string collectionExpression)
+    private static void ReportAssertContainsSingleFailed(int actualCount, string? collectionPreview, string? userMessage, string collectionExpression)
     {
         EvidenceBlock evidence = EvidenceBlock.Create()
             .AddLine("expected count:", "1")
             .AddLine("actual count:", actualCount.ToString(CultureInfo.CurrentCulture));
+        AddCollectionPreview(evidence, collectionPreview);
         StructuredAssertionMessage structured = new(FrameworkMessages.ContainsSingleFailedSummary);
         structured.WithUserMessage(userMessage);
         structured.WithEvidence(evidence);
@@ -207,11 +240,12 @@ public sealed partial class Assert
     }
 
     [DoesNotReturn]
-    private static void ReportAssertSingleMatchFailed(int actualCount, string? userMessage, string predicateExpression, string collectionExpression)
+    private static void ReportAssertSingleMatchFailed(int actualCount, string? collectionPreview, string? userMessage, string predicateExpression, string collectionExpression)
     {
         EvidenceBlock evidence = EvidenceBlock.Create()
             .AddLine("expected matches:", "1")
             .AddLine("actual matches:", actualCount.ToString(CultureInfo.CurrentCulture));
+        AddCollectionPreview(evidence, collectionPreview);
         StructuredAssertionMessage structured = new(FrameworkMessages.ContainsSingleMatchFailedSummary);
         structured.WithUserMessage(userMessage);
         structured.WithEvidence(evidence);

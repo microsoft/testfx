@@ -76,6 +76,7 @@ jobs:
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: 1
       MutationTesting: true
+      MutationTestingModule: ${{ matrix.id }}
       MutationTestingTargetFramework: ${{ matrix.targetFramework }}
       # Lets test/Directory.Build.targets reference projects that no test project references directly.
       MutationTestingReferenceHost: ${{ matrix.testReferenceHost }}

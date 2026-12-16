@@ -1,31 +1,41 @@
 <Project>
   <!--
-    Opt-in pack mode (eng\buildxl.ps1 -Pack). BuildXL runs every static-graph node in its own isolated MSBuild
-    process, so each target NuGet's Pack requests from another node must be declared before the build starts.
+    Opt-in pack mode (eng\buildxl.ps1 -Pack). Every project node still only runs Build. eng\buildxl\Pack.proj references
+    every solution project, so BuildXL schedules it after all of them, and it then runs Pack on each project in its own
+    process. Pack requests targets and configurations that the graph never built (inner-build metadata, reference
+    versions, the controller's per-RID builds), so those calls are exempt from isolation and run inline in that process.
   -->
-  <ItemGroup Condition=" '$(IsPackable)' == 'true' ">
-    <!--
-      _GetProjectReferenceVersions asks every project in project.assets.json for _GetProjectVersion with the packing
-      node's global properties. Multi-targeting packing nodes have no graph edges to those projects, and some of the
-      references are conditioned on a target framework, so exempt every product project from isolation.
-    -->
+  <ItemGroup>
     <GraphIsolationExemptReference Include="$(RepoRoot)src\**\*.csproj" />
-    <!-- Calls into the project's own inner builds must hit the graph's cached results instead of re-running them here. -->
-    <GraphIsolationExemptReference Remove="$(MSBuildProjectFullPath)" />
-    <ProjectReferenceTargets Include="Pack" Targets="_GetProjectVersion" OuterBuild="true" />
   </ItemGroup>
 
-  <ItemGroup Condition=" '$(IsPackable)' == 'true' and '$(TargetFramework)' == '' and '$(TargetFrameworks)' != '' ">
-    <!-- A multi-targeting Pack walks each inner build through _WalkEachTargetPerFramework. -->
-    <ProjectReferenceTargets Include="Pack"
-                             Targets="_GetBuildOutputFilesWithTfm;_GetTfmSpecificContentForPackage;_GetDebugSymbolsWithTfm;_GetFrameworkAssemblyReferences;_GetFrameworksWithSuppressedDependencies" />
-    <ProjectReferenceTargets Include="Pack" Targets="SourceFilesProjectOutputGroup" Condition=" '$(IncludeSource)' == 'true' " />
-  </ItemGroup>
+  <PropertyGroup Condition=" '$(NoBuild)' == 'true' ">
+    <!-- A no-build pack re-runs ResolveAssemblyReferences; its state file belongs to the graph's build node. -->
+    <DisableRarCache>true</DisableRarCache>
+    <ResolveAssemblyReferencesStateFile />
+  </PropertyGroup>
+
+  <PropertyGroup Condition=" '$(MSBuildProjectName)' == 'Microsoft.Testing.Extensions.PackagedApp.Controller' ">
+    <!--
+      PackagedApp.MSBuild builds the controller per RID while packing. Its references are RID-neutral libraries the graph
+      already built; without these globals they resolve to those cached configurations instead of being rebuilt inline,
+      which would rewrite their incremental state files with different bytes.
+    -->
+    <_GlobalPropertiesToRemoveFromProjectReferences>$(_GlobalPropertiesToRemoveFromProjectReferences);_PackagedAppControllerRuntimeIdentifier;SelfContained;UseAppHost;EnableWindowsTargeting</_GlobalPropertiesToRemoveFromProjectReferences>
+  </PropertyGroup>
+
+  <PropertyGroup Condition=" '$(MSBuildProjectName)' == 'Microsoft.Testing.Extensions.PackagedApp.Controller' and '$(_PackagedAppControllerRuntimeIdentifier)' != '' and '$(_PackagedAppControllerRuntimeIdentifier)' != 'win-x64' ">
+    <!--
+      CI builds (ContinuousIntegrationBuild=true on Windows) import Arcade's SymStore.targets, whose path omits the RID.
+      Both per-RID pack builds would write different PDB bytes there (a BuildXL double write), so only win-x64 deploys it.
+    -->
+    <PublishWindowsPdb>false</PublishWindowsPdb>
+  </PropertyGroup>
 
   <!--
     MSBuild.Sdk.Extras replaces _WalkEachTargetPerFramework and adds BuildProjectReferences=false to several inner
-    calls. That is a configuration the graph never built, so the outer node would rerun ResolveReferences and write
-    the inner node's obj files. Drop the property so every call addresses the graph's inner node.
+    calls. That is a configuration the graph never built, so Pack would rerun ResolveReferences in it and rewrite the
+    inner node's obj files with different content. Drop the property so every call addresses the graph's inner build.
   -->
   <Target Name="_TestFxBuildXLAddressGraphInnerBuilds"
           AfterTargets="_SdkPrepareProjectFlavorMatrix"
@@ -36,42 +46,20 @@
       </_SdkProjectFlavorMatrixItem>
     </ItemGroup>
   </Target>
-
   <!--
     Replaces MSTest.Analyzers.Package's no-build `dotnet run`, which re-evaluates the generator without the
     redirected ArtifactsBinDir and therefore reads the default artifacts\bin layout. Run the generator built by this
-    BuildXL graph instead; TestFx.slnx orders it before MSTest.Analyzers.Package.
+    BuildXL graph instead; Pack.proj runs after the generator's node.
   -->
   <Target Name="_GenerateGlobalConfigs">
     <PropertyGroup>
       <_TestFxGlobalConfigsGenerator>$(ArtifactsBinDir)MSTest.GlobalConfigsGenerator\$(Configuration)\$(NetCurrent)\MSTest.GlobalConfigsGenerator.dll</_TestFxGlobalConfigsGenerator>
+      <_TestFxDotNetExecutable Condition=" '$(OS)' == 'Windows_NT' ">$(DotNetRoot)dotnet.exe</_TestFxDotNetExecutable>
+      <_TestFxDotNetExecutable Condition=" '$(OS)' != 'Windows_NT' ">$(DotNetRoot)dotnet</_TestFxDotNetExecutable>
     </PropertyGroup>
     <Error Condition="!Exists('$(_TestFxGlobalConfigsGenerator)')"
            Text="MSTest.GlobalConfigsGenerator was not built before packing MSTest.Analyzers: $(_TestFxGlobalConfigsGenerator)" />
-    <Exec Command="&quot;$(DotNetRoot)dotnet.exe&quot; &quot;$(_TestFxGlobalConfigsGenerator)&quot;"
+    <Exec Command="&quot;$(_TestFxDotNetExecutable)&quot; &quot;$(_TestFxGlobalConfigsGenerator)&quot;"
           EnvironmentVariables="OUTPUT_PATH=$(OutputPath)" />
-  </Target>
-
-  <!--
-    Replaces PackagedApp.MSBuild's nested Build of the controller with different global properties, which an isolated
-    node cannot run. The graph already built the same win-x64 controller outputs through the ProjectReference.
-  -->
-  <Target Name="_AddPackagedAppControllerToPackage" Condition=" '$(TargetFramework)' == 'netstandard2.0' ">
-    <ItemGroup>
-      <_PackagedAppControllerFramework Include="$(SupportedNetFrameworks)" />
-    </ItemGroup>
-    <Error Condition="!Exists('$(ArtifactsBinDir)Microsoft.Testing.Extensions.PackagedApp.Controller\$(Configuration)\%(_PackagedAppControllerFramework.Identity)-windows10.0.19041.0\win-x64\mstest-appmodel-controller.exe')"
-           Text="The Windows packaged-app controller was not built for %(_PackagedAppControllerFramework.Identity). The integration package requires both win-x64 apphosts on every pack host." />
-    <ItemGroup>
-      <_PackagedAppControllerPackageFile Include="$(ArtifactsBinDir)Microsoft.Testing.Extensions.PackagedApp.Controller\$(Configuration)\%(_PackagedAppControllerFramework.Identity)-windows10.0.19041.0\win-x64\**\*"
-                                         Exclude="$(ArtifactsBinDir)Microsoft.Testing.Extensions.PackagedApp.Controller\$(Configuration)\%(_PackagedAppControllerFramework.Identity)-windows10.0.19041.0\win-x64\**\.*">
-        <ControllerTargetFramework>%(_PackagedAppControllerFramework.Identity)</ControllerTargetFramework>
-      </_PackagedAppControllerPackageFile>
-    </ItemGroup>
-    <ItemGroup>
-      <TfmSpecificPackageFile Include="@(_PackagedAppControllerPackageFile)">
-        <PackagePath>tools/AppModelController/%(_PackagedAppControllerPackageFile.ControllerTargetFramework)/$([System.String]::Copy('%(_PackagedAppControllerPackageFile.RecursiveDir)').Replace('\', '/').TrimStart('/'))%(_PackagedAppControllerPackageFile.Filename)%(_PackagedAppControllerPackageFile.Extension)</PackagePath>
-      </TfmSpecificPackageFile>
-    </ItemGroup>
   </Target>
 </Project>

@@ -1,3 +1,4 @@
 #nullable enable
 Microsoft.CodeAnalysis.EmbeddedAttribute
 Microsoft.CodeAnalysis.EmbeddedAttribute.EmbeddedAttribute() -> void
+Microsoft.VisualStudio.TestTools.UnitTesting.AppContainer.UITestMethodAttribute.UITestMethodAttribute(System.Func<System.Func<System.Threading.Tasks.Task!>!, System.Threading.Tasks.Task!>! runOnUiThread) -> void

@@ -34,6 +34,7 @@ public sealed partial class Assert
         private readonly StringBuilder? _builder;
         private readonly int _expectedCount;
         private readonly int _actualCount;
+        private readonly string? _collectionPreview;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="AssertCountInterpolatedStringHandler{TItem}"/> struct.
@@ -50,6 +51,7 @@ public sealed partial class Assert
             shouldAppend = _actualCount != _expectedCount;
             if (shouldAppend)
             {
+                _collectionPreview = RenderCollectionPreview(collection, retainedItems: null, _actualCount);
                 _builder = new StringBuilder(literalLength + formattedCount);
             }
         }
@@ -68,6 +70,7 @@ public sealed partial class Assert
             shouldAppend = _actualCount != _expectedCount;
             if (shouldAppend)
             {
+                _collectionPreview = RenderCollectionPreview(collection, retainedItems: null, _actualCount);
                 _builder = new StringBuilder(literalLength + formattedCount);
             }
         }
@@ -153,6 +156,7 @@ public sealed partial class Assert
             shouldAppend = _actualCount != _expectedCount;
             if (shouldAppend)
             {
+                _collectionPreview = RenderCollectionPreview(collection);
                 _builder = new StringBuilder(literalLength + formattedCount);
             }
         }
@@ -210,6 +214,7 @@ public sealed partial class Assert
             shouldAppend = _actualCount != _expectedCount;
             if (shouldAppend)
             {
+                _collectionPreview = RenderCollectionPreview(collection);
                 _builder = new StringBuilder(literalLength + formattedCount);
             }
         }
@@ -256,7 +261,7 @@ public sealed partial class Assert
         {
             if (_builder is not null)
             {
-                ReportAssertCountFailed(assertionName, _expectedCount, _actualCount, _builder.ToString(), collectionExpression);
+                ReportAssertCountFailed(assertionName, _expectedCount, _actualCount, _collectionPreview, _builder.ToString(), collectionExpression);
             }
         }
     }

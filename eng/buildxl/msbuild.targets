@@ -1,8 +1,21 @@
 <Project>
-  <ItemGroup Condition=" '$(WinUiMinimum)' != '' and '$(TargetFramework)' == '$(WinUiMinimum)' ">
-    <!-- The WinUI resource targets query this target on project references during Build. -->
+  <ItemGroup Condition=" ('$(WinUiMinimum)' != '' and '$(TargetFramework)' == '$(WinUiMinimum)') or ('$(UwpMinimum)' != '' and '$(TargetFramework)' == '$(UwpMinimum)') ">
+    <!-- Windows resource targets query this target on project references during Build. -->
     <ProjectReferenceTargets Include="Build" Targets="GetPackagingOutputs" />
   </ItemGroup>
+
+  <Target Name="_TestFxBuildXLAddressUwpPackagingReferences"
+          BeforeTargets="GetPackagingOutputs"
+          DependsOnTargets="_GetProjectReferenceTargetFrameworkProperties"
+          Condition=" '$(UwpMinimum)' != '' and '$(TargetFramework)' == '$(UwpMinimum)' ">
+    <ItemGroup>
+      <!-- The legacy AppX query ignores SetTargetFramework; preserve the graph-negotiated reference framework. -->
+      <ProjectReferenceWithConfiguration Remove="@(_MSBuildProjectReferenceExistent)" />
+      <ProjectReferenceWithConfiguration Include="@(_MSBuildProjectReferenceExistent)">
+        <SetConfiguration>%(_MSBuildProjectReferenceExistent.SetConfiguration);%(_MSBuildProjectReferenceExistent.SetTargetFramework)</SetConfiguration>
+      </ProjectReferenceWithConfiguration>
+    </ItemGroup>
+  </Target>
 
   <Import Project="pack.targets" Condition=" '$(TestFxBuildXLPack)' == 'true' " />
 </Project>
