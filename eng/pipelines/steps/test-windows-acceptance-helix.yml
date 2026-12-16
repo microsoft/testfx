@@ -7,10 +7,12 @@ steps:
     # Keep Azure Pipelines credentials out of the binlog and public work items.
     Remove-Item Env:\SYSTEM_ACCESSTOKEN -ErrorAction SilentlyContinue
     Remove-Item Env:\HelixAccessToken -ErrorAction SilentlyContinue
-    & .\.dotnet\dotnet.exe msbuild .\eng\helix\acceptance-pilot.proj -restore -t:Test `
+    & .\.dotnet\dotnet.exe msbuild .\eng\helix\acceptance-pilot.proj -restore -t:Test -p:EnableHelixJobMonitor=true `
       "-p:AcceptancePilotPayload=$payload" '-bl:artifacts\log\Release\AcceptanceHelixPilot.binlog'
-    exit $LASTEXITCODE
-  displayName: Run Windows acceptance Helix pilot
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    Write-Host '##vso[task.setvariable variable=submitted;isOutput=true]true'
+  name: queueAcceptanceHelix
+  displayName: Queue Windows acceptance tests (Helix)
   # Temporarily enable the public pilot for this same-repository draft PR only.
   condition: |
     and(succeeded(), eq(variables._BuildConfig, 'Release'), ne(variables._XmlDocsOnly, 'true'),

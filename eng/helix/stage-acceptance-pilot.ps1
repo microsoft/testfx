@@ -14,6 +14,12 @@ $repo = Join-Path $Destination 'repo'
 $worker = Join-Path $Destination 'worker'
 New-Item -ItemType Directory -Path "$repo\eng", $worker | Out-Null
 
+# Source Link needs a valid Git root, but Git is not available on the Helix workers.
+git init --quiet --template= $repo
+if ($LASTEXITCODE -ne 0) {
+    throw "Initializing the staged empty Git repository failed with exit code $LASTEXITCODE."
+}
+
 function Copy-PayloadDirectory($relativePath, $pattern = '*') {
     $source = Join-Path $root $relativePath
     if (-not (Test-Path -LiteralPath $source -PathType Container)) {
@@ -60,6 +66,6 @@ if (-not (Get-ChildItem -LiteralPath "$repo\artifacts\packages\Release\Shipping"
     throw 'The acceptance pilot has no shipping packages.'
 }
 
-$bytes = (Get-ChildItem -LiteralPath $Destination -Recurse -File | Measure-Object Length -Sum).Sum
+$bytes = (Get-ChildItem -LiteralPath $Destination -Recurse -File -Force | Measure-Object Length -Sum).Sum
 Write-Host "Staged acceptance pilot: $bytes uncompressed bytes."
 exit 0

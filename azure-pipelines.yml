@@ -104,6 +104,7 @@ parameters:
   - 8
 
 variables:
+  - template: /eng/common/templates/variables/pool-providers.yml
   # Cannot use key:value syntax in root defined variables
   # Include desktop MSBuild and direct dotnet build/test steps, not only Arcade's dotnet builds.
   - name: MSBUILDENABLEMULTITHREADED
@@ -515,6 +516,14 @@ stages:
                 affectedTestsMode: collect
               ${{ else }}:
                 affectedTestsMode: run
+
+  - ${{ if and(not(parameters.SkipTests), or(parameters.EnableWindowsAcceptanceHelixPilot, eq(variables['Build.Reason'], 'PullRequest'))) }}:
+    - template: /eng/common/core-templates/job/helix-job-monitor.yml
+      parameters:
+        dependsOn:
+        - Windows
+        # Also monitor when the Debug leg failed, provided Release queued the pilot.
+        condition: and(succeededOrFailed(), eq(dependencies.Windows.outputs['Release.queueAcceptanceHelix.submitted'], 'true'))
 
   - template: /eng/common/templates/jobs/jobs.yml
     parameters:

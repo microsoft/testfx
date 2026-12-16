@@ -16,11 +16,12 @@ if ($LASTEXITCODE -ge 8) {
     throw "Preparing the acceptance worker failed with robocopy exit code $LASTEXITCODE."
 }
 
-# RootFinder needs a Git root and Source Link rejects a fake .git marker.
-git init --quiet --template= $repo
-if ($LASTEXITCODE -ne 0) {
-    throw "Initializing the worker's empty Git repository failed with exit code $LASTEXITCODE."
+if (-not (Test-Path -LiteralPath "$repo\.git\HEAD" -PathType Leaf)) {
+    throw 'The acceptance payload is missing the staged Git metadata.'
 }
+
+# Helix archives files, not empty directories. Source Link needs both directories.
+New-Item -ItemType Directory -Force -Path "$repo\.git\objects", "$repo\.git\refs" | Out-Null
 
 $env:DOTNET_ROOT = Join-Path $repo '.dotnet'
 $env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT

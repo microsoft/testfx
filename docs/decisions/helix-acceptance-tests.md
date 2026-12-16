@@ -16,13 +16,14 @@ x64 queue. The producing job owns the SDK and package versions; work items use
 the same build's runnable output and `global.json` SDK, with no checkout,
 project restore, or build of the outer host on the worker. The generated inner
 applications still restore/build against the staged package feeds. Each worker
-uses its own writable directory and initializes an empty Git repository (the
-root finder and Source Link need a valid Git root). A missing or skipped
-expected result or nonzero runner exit fails that work item; sibling work items
-run independently. Arcade waits for completion and owns job cancellation.
+uses its own writable directory and receives an empty Git repository from the
+producer (the root finder and Source Link need a valid Git root). A missing or
+skipped expected result or nonzero runner exit fails that work item; sibling
+work items run independently.
 Nothing falls back inside a work item. The normal pipeline and coverage remain
-authoritative during the comparison. The pilot stores TRX in Helix rather than
-forwarding an Azure Pipelines token to public workers for legacy ingestion.
+authoritative during the comparison. The Arcade monitor reads TRX from Helix
+and publishes it from a separate Azure Pipelines job; public workers do not
+receive an Azure Pipelines token.
 
 ## Research and decision
 
@@ -43,6 +44,20 @@ forwarding an Azure Pipelines token to public workers for legacy ingestion.
   verbatim to Helix would still require project restore and fixed-count
   partitioning. The pilot instead uses explicit Arcade `HelixWorkItem` entries
   with one shared payload. No new scheduler or product API is needed.
+- [First public run](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1733771):
+  [Helix](https://helix.dot.net/api/jobs/f2f538f0-65c5-4e91-b421-72b44cf680df/details)
+  admitted both work items. Both exited 1 in setup because `git` was not on
+  their PATH. Initialize an empty repository on the producer instead of copying
+  the real checkout's metadata, bundling Git, or relying on a different worker
+  image. Arcade archives files but not empty directories; the worker recreates
+  the empty Git object/ref directories before invoking the host.
+- Follow the [SDK PR pipeline](https://github.com/dotnet/sdk/blob/main/.vsts-pr.yml)
+  by separating queueing from monitoring. Use the existing Arcade monitor
+  rather than writing another Helix poller/result uploader or enabling legacy
+  worker-side publication. Unlike the SDK's always-on monitor, this pilot
+  starts the monitor only after the Windows Release step reports a successful
+  submission. The monitor owns failure propagation and attempts cancellation;
+  job cancellation and retries on the anonymous queue still require live proof.
 
 ## Local validation
 
@@ -72,9 +87,24 @@ On base `3429846effb59627296fcdfefd3a32a5013b09b1` with the pilot patch
 - For the TRX identity check, a fresh local worker intentionally selected
   `ProgramStatus_JsonDiscoveryRemainsAStandaloneJsonDocument` without changing
   the expected name. The host ran and passed that one test, but the worker
-  rejected its TRX. No live Helix job was submitted; queue admission, image
-  prerequisites, Azure Pipelines expansion and remote artifact upload are
-  unverified.
+  rejected its TRX. This was local evidence only; the first remote result is
+  recorded above.
+
+After the first public run, `.\build.cmd -pack -c Release -bl` exited 0.
+The worker comparison restricted `PATH` to Windows system directories and
+round-tripped Git metadata through a files-only ZIP as Arcade does. With the
+worker script from `33a35f30266c548514ca907f0dbae474493129ab`, each invocation
+exited 1 at `git init` with no TRX. With the revised script, both exited 0
+and wrote one TRX with exactly the expected passing smoke test. Both generated
+consumers' assets recorded the SHA-512 of the corresponding staged package.
+This reproduces the launcher failure, not a failing product test.
+
+The pinned monitor restored locally. Pipeline YAML checks verified the
+Release-only queue output dependency. Arcade evaluation with
+`EnableHelixJobMonitor=true` verified queue-only submission, the distinct
+test-run name and no legacy worker-side publisher. Live monitor job discovery,
+the Azure Pipelines Tests tab, and cancellation are not covered by these
+local checks.
 
 ## Rollout gate
 

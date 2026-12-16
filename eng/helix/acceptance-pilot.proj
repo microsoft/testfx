@@ -4,6 +4,7 @@
 
   <PropertyGroup>
     <EnableAzurePipelinesReporter>false</EnableAzurePipelinesReporter>
+    <TestRunNamePrefix>Windows acceptance Helix pilot - </TestRunNamePrefix>
   </PropertyGroup>
 
   <ItemGroup>
