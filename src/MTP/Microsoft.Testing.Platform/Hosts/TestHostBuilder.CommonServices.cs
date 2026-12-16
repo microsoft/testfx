@@ -197,7 +197,10 @@ internal sealed partial class TestHostBuilder
         context.PoliciesService = new StopPoliciesService(context.TestApplicationCancellationTokenSource);
         serviceProvider.AddService(context.PoliciesService);
 
-        context.IsJsonRpcProtocol = PlatformCommandLineProvider.IsJsonRpcServer(context.CommandLineHandler);
+        bool hasServerFlag = context.CommandLineHandler.TryGetOptionArgumentList(PlatformCommandLineProvider.ServerOptionKey, out string[]? protocolName);
+        context.IsJsonRpcProtocol = hasServerFlag && (protocolName is null
+            || protocolName.Length == 0
+            || protocolName[0].Equals(PlatformCommandLineProvider.JsonRpcProtocolName, StringComparison.OrdinalIgnoreCase));
 
         // Reuse the shared helper so the pipe-protocol detection stays in one place.
         bool isPipeProtocol = context.CommandLineHandler.HasDotnetTestServerOption();
@@ -341,7 +344,8 @@ internal sealed partial class TestHostBuilder
 
         await DisplayBannerIfEnabledAsync(context.CommandLineHandler, context.ProxyOutputDevice, context.TestFrameworkCapabilities, context.TestApplicationCancellationTokenSource.CancellationToken).ConfigureAwait(false);
 
-        ITelemetryCollector telemetryService = await ((TelemetryManager)Telemetry).BuildTelemetryAsync(serviceProvider, context.LoggerFactory, testApplicationOptions).ConfigureAwait(false);
+        ITelemetryCollector telemetryService = await ((TelemetryManager)Telemetry).BuildTelemetryAsync(
+            serviceProvider, context.LoggerFactory, testApplicationOptions, useProductCollector: !context.IsJsonRpcProtocol).ConfigureAwait(false);
         serviceProvider.TryAddService(telemetryService);
 
         AddApplicationTelemetryMetadata(serviceProvider, builderMetrics);

@@ -35,6 +35,42 @@ public sealed class ServerTestHostTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task RunAsync_ForwardsCapturedBuildEventOnlyAfterSuccessfulInitialization(bool initialize)
+    {
+        await using ServerFixture fixture = new();
+        DateTimeOffset buildStop = new(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        fixture.Host.SetTestHostBuiltEvent(new TelemetryEventArgs(TelemetryEvents.TestHostBuiltEventName, new Dictionary<string, object>
+        {
+            [TelemetryProperties.HostProperties.BuildBuilderStop] = buildStop,
+        }));
+
+        Task<int> run = fixture.StartAsync();
+        await fixture.Reading.Task.WaitAsync(Limit, TestContext.CancellationToken);
+        if (initialize)
+        {
+            var args = new InitializeRequestArgs(17, new Microsoft.Testing.Platform.ServerMode.ClientInfo("in-memory-client", "1.0"), new ClientCapabilities(false, true));
+            fixture.Incoming.Write(new RequestMessage(1, JsonRpcMethods.Initialize, args));
+            ResponseMessage response = Assert.IsInstanceOfType<ResponseMessage>(await fixture.Written.ReadAsync().WaitAsync(Limit, TestContext.CancellationToken));
+            Assert.AreEqual(1, response.Id);
+            Assert.IsInstanceOfType<InitializeResponseArgs>(response.Result);
+
+            NotificationMessage notification = Assert.IsInstanceOfType<NotificationMessage>(await fixture.Written.ReadAsync().WaitAsync(Limit, TestContext.CancellationToken));
+            Assert.AreEqual(JsonRpcMethods.TelemetryUpdate, notification.Method);
+            TelemetryEventArgs telemetry = Assert.IsInstanceOfType<TelemetryEventArgs>(notification.Params);
+            Assert.AreEqual(TelemetryEvents.TestHostBuiltEventName, telemetry.EventName);
+            Assert.AreEqual(buildStop, Assert.IsInstanceOfType<DateTimeOffset>(telemetry.Metrics[TelemetryProperties.HostProperties.BuildBuilderStop]));
+        }
+
+        fixture.Incoming.Write(new NotificationMessage(JsonRpcMethods.Exit, null));
+        Assert.AreEqual(0, await run.WaitAsync(Limit, TestContext.CancellationToken));
+        fixture.Handler.Verify(
+            h => h.WriteRequestAsync(It.Is<NotificationMessage>(message => message.Method == JsonRpcMethods.TelemetryUpdate), It.IsAny<CancellationToken>()),
+            initialize ? Times.Once() : Times.Never());
+    }
+
+    [TestMethod]
     public async Task RunAsync_ResponseAndErrorFramesDrainBeforeGracefulExit()
     {
         await using ServerFixture fixture = new();
@@ -55,53 +91,6 @@ public sealed class ServerTestHostTests
         fixture.Handler.Verify(h => h.ReadAsync(It.IsAny<CancellationToken>()), Times.Exactly(4));
         fixture.HandlerDisposal.Verify(d => d.Dispose(), Times.Once);
         Assert.IsTrue(fixture.Host.IsInitialized);
-    }
-
-    [TestMethod]
-    [DataRow(false, (int)ExitCode.Success)]
-    [DataRow(true, (int)ExitCode.TestSessionAborted)]
-    public async Task RunAsync_ReportsProductExitBeforeFlushingWithoutNotifyingClient(bool cancel, int expectedExit)
-    {
-        using CancellationTokenSource cancellation = new();
-        DateTimeOffset start = new(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
-        DateTimeOffset stop = start.AddSeconds(1);
-        Mock<IClock> clock = new(MockBehavior.Strict);
-        clock.SetupSequence(c => c.UtcNow).Returns(start).Returns(stop);
-        await using ServerFixture fixture = new(cancellation.Token, clock: clock.Object);
-        List<(string EventName, IDictionary<string, object> Properties, bool ConnectionClosed)> events = [];
-        bool connectionClosed = false;
-        int eventsAtFlush = -1;
-        fixture.HandlerDisposal.Setup(d => d.Dispose()).Callback(() => connectionClosed = true);
-        Mock<ITelemetryCollector> collector = new(MockBehavior.Strict);
-        collector.As<IDisposable>().Setup(d => d.Dispose()).Callback(() => eventsAtFlush = events.Count);
-        collector.Setup(c => c.LogEventAsync(It.IsAny<string>(), It.IsAny<IDictionary<string, object>>(), CancellationToken.None))
-            .Callback<string, IDictionary<string, object>, CancellationToken>((name, properties, _) => events.Add((name, properties, connectionClosed)))
-            .Returns(Task.CompletedTask);
-        Mock<ITelemetryInformation> information = new();
-        information.SetupGet(i => i.IsEnabled).Returns(true);
-        fixture.Services.ReplaceService<ITelemetryInformation>(information.Object);
-        fixture.Services.ReplaceService<ITelemetryCollector>(new ServerTelemetry(fixture.Host, collector.Object, getClient: null));
-
-        Task<int> run = fixture.StartAsync();
-        await fixture.Reading.Task.WaitAsync(Limit, TestContext.CancellationToken);
-        if (cancel)
-        {
-            cancellation.Cancel();
-        }
-        else
-        {
-            fixture.Incoming.Write(new NotificationMessage(JsonRpcMethods.Exit, null));
-        }
-
-        Assert.AreEqual(expectedExit, await run.WaitAsync(Limit, TestContext.CancellationToken));
-        (string eventName, IDictionary<string, object> properties, bool wasConnectionClosed) = Assert.ContainsSingle(events);
-        Assert.AreEqual(TelemetryEvents.ServerTestHostExitEventName, eventName);
-        Assert.AreEqual(start, Assert.IsInstanceOfType<DateTimeOffset>(properties[TelemetryProperties.HostProperties.RunStart]));
-        Assert.AreEqual(stop, Assert.IsInstanceOfType<DateTimeOffset>(properties[TelemetryProperties.HostProperties.RunStop]));
-        Assert.AreEqual(expectedExit.ToString(CultureInfo.InvariantCulture), Assert.IsInstanceOfType<string>(properties[TelemetryProperties.HostProperties.ExitCodePropertyName]));
-        Assert.IsTrue(wasConnectionClosed);
-        Assert.AreEqual(1, eventsAtFlush);
-        fixture.Handler.Verify(h => h.WriteRequestAsync(It.IsAny<RpcMessage>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [TestMethod]
@@ -988,7 +977,7 @@ public sealed class ServerTestHostTests
         private bool _failureObserved;
         private Task[] _requestsToDrain = [];
 
-        public ServerFixture(CancellationToken token = default, bool fastFail = true, bool serverOutput = false, IClock? clock = null)
+        public ServerFixture(CancellationToken token = default, bool fastFail = true, bool serverOutput = false)
         {
             Logger.Setup(l => l.LogAsync(It.IsAny<LogLevel>(), It.IsAny<string>(), It.IsAny<Exception?>(), It.IsAny<Func<string, Exception?, string>>())).Returns(Task.CompletedTask);
             Mock<ILoggerFactory> loggerFactory = new();
@@ -1018,7 +1007,7 @@ public sealed class ServerTestHostTests
             StopPoliciesService policies = new(application.Object) { ProcessRole = TestProcessRole.TestHost };
             Services.AddServices(
             [
-                application.Object, loggerFactory.Object, monitors.Object, Environment.Object, clock ?? new SystemClock(),
+                application.Object, loggerFactory.Object, monitors.Object, Environment.Object, new SystemClock(),
                 new UnhandledExceptionsPolicy(fastFail), new Mock<ICommandLineOptions>().Object, new SystemTask(), policies,
                 Capabilities, new TestCoverageResult(), new Mock<ITelemetryCollector>().Object, new Mock<ITelemetryInformation>().Object,
             ]);

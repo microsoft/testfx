@@ -58,10 +58,12 @@ internal sealed partial class ServerTestHost : CommonHost, IServerTestHost, IDis
     // get completed.
     private ConcurrentDictionary<(int Id, bool IsString), RpcInvocationState> _serverToClientRequests;
     private IMessageHandler? _messageHandler;
+    private TestHost.ClientInfo? _client;
     private IClientInfo? _clientInfoService;
     private bool _supportsTestNodeHierarchy;
     private TaskCompletionSource<bool>? _initializationCompletionSource;
     private int _initializeState;
+    private TelemetryEventArgs? _testHostBuiltEvent;
 
     public ServerTestHost(
         ServiceProvider serviceProvider,
@@ -98,7 +100,8 @@ internal sealed partial class ServerTestHost : CommonHost, IServerTestHost, IDis
 
     public bool IsInitialized => _messageHandler is not null;
 
-    internal TestHost.ClientInfo? Client { get; private set; }
+    internal void SetTestHostBuiltEvent(TelemetryEventArgs telemetryEvent)
+        => _testHostBuiltEvent = telemetryEvent;
 
     protected override bool RunTestApplicationLifeCycleCallbacks => true;
 
@@ -158,7 +161,6 @@ internal sealed partial class ServerTestHost : CommonHost, IServerTestHost, IDis
         using IPlatformActivity? activity = ServiceProvider.GetPlatformOTelService()?.StartActivity("ServerTestHost");
 
         await _logger.LogDebugAsync("Starting server mode").ConfigureAwait(false);
-        DateTimeOffset runStart = _clock.UtcNow;
 
         try
         {
@@ -193,39 +195,9 @@ internal sealed partial class ServerTestHost : CommonHost, IServerTestHost, IDis
         }
 
         // If the global cancellation is called together with the server closing one the server exited gracefully.
-        int exitCode = !cancellationToken.IsCancellationRequested && _serverClosingTokenSource.IsCancellationRequested
+        return !cancellationToken.IsCancellationRequested && _serverClosingTokenSource.IsCancellationRequested
             ? (int)ExitCode.Success
             : (int)ExitCode.TestSessionAborted;
-
-        await LogServerTestHostExitAsync(runStart, exitCode).ConfigureAwait(false);
-
-        return exitCode;
-    }
-
-    private async Task LogServerTestHostExitAsync(DateTimeOffset runStart, int exitCode)
-    {
-        // The connection with the client is closed at this point so the event is only sent to the product telemetry.
-        if (!ServiceProvider.GetTelemetryInformation().IsEnabled
-            || ServiceProvider.GetTelemetryCollector() is not ServerTelemetry serverTelemetry)
-        {
-            return;
-        }
-
-        Dictionary<string, object> metrics = new()
-        {
-            [TelemetryProperties.HostProperties.RunStart] = runStart,
-            [TelemetryProperties.HostProperties.RunStop] = _clock.UtcNow,
-            [TelemetryProperties.HostProperties.ExitCodePropertyName] = exitCode.ToString(CultureInfo.InvariantCulture),
-        };
-
-        try
-        {
-            await serverTelemetry.LogProductEventAsync(TelemetryEvents.ServerTestHostExitEventName, metrics, CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (NonFatalExceptionFilter.IsNonFatalForStatusReporting(ex))
-        {
-            await _logger.LogWarningAsync($"Failed to log server test host exit telemetry: {ex}").ConfigureAwait(false);
-        }
     }
 
     public void Dispose()

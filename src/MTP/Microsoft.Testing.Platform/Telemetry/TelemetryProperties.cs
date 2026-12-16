@@ -33,8 +33,6 @@ internal static class TelemetryProperties
         public const string ProcessArchitecturePropertyName = "architecture";
         public const string OSArchitecturePropertyName = "os architecture";
         public const string OSDescriptionPropertyName = "os";
-        public const string ClientNamePropertyName = "client name";
-        public const string ClientVersionPropertyName = "client version";
 
         // Reported in dotnet/testingplatform/host/testhostbuilt.
 
@@ -42,15 +40,13 @@ internal static class TelemetryProperties
         // but this is close enough without making it more complicated.
         public const string CreateBuilderStart = "create builder start";
 
-        // When the initial telemetry is sent, should be close enough to be done with creating to not warrant sending the creation stop
-        // timestamp in the next telemetry event (e.g. console exit).
+        // Captured at build completion, alongside BuildBuilderStop.
         public const string CreateBuilderStop = "create builder stop";
 
         // Start of testHost build.
         public const string BuildBuilderStart = "build builder start";
 
-        // End of testHost build, telemetry is sent as part of this build, so this is timestamp when telemetry was sent,
-        // the data are the same as CreateBuilderStop at the moment.
+        // End of testHost build. Server mode sends the captured timestamp after the client initializes.
         public const string BuildBuilderStop = "build builder stop";
 
         // True when this is built as debug, so we can filter out dev builds.

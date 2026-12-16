@@ -139,14 +139,16 @@ internal sealed partial class TestHostBuilder
             return;
         }
 
-        Dictionary<string, object> metricsObj = new(metrics)
+        await telemetryService.LogEventAsync(TelemetryEvents.TestHostBuiltEventName, CaptureTestHostBuiltMetrics(mode, metrics, stop), cancellationToken).ConfigureAwait(false);
+    }
+
+    private static Dictionary<string, object> CaptureTestHostBuiltMetrics(string mode, Dictionary<string, object> metrics, DateTimeOffset stop)
+        => new(metrics)
         {
             [TelemetryProperties.HostProperties.ApplicationModePropertyName] = mode,
             [TelemetryProperties.HostProperties.BuildBuilderStop] = stop,
             [TelemetryProperties.HostProperties.CreateBuilderStop] = stop,
         };
-        await telemetryService.LogEventAsync(TelemetryEvents.TestHostBuiltEventName, metricsObj, cancellationToken).ConfigureAwait(false);
-    }
 
     private static async Task AddServiceIfNotSkippedAsync(object service, ServiceProvider serviceProvider)
     {

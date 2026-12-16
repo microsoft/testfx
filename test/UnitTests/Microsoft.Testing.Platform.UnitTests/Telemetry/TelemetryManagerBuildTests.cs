@@ -67,6 +67,20 @@ public sealed class TelemetryManagerBuildTests
     }
 
     [TestMethod]
+    public async Task BuildTelemetryAsync_HostOwnsExport_DoesNotCreateProductCollectorOrDisableCollection()
+    {
+        (ServiceProvider serviceProvider, _, ILoggerFactory loggerFactory) = CreateContext();
+        TelemetryManager manager = new();
+        manager.AddTelemetryCollectorProvider(_ => throw new InvalidOperationException("The product collector must not be created."));
+
+        ITelemetryCollector result = await manager.BuildTelemetryAsync(
+            serviceProvider, loggerFactory, new TestApplicationOptions { EnableTelemetry = true }, useProductCollector: false);
+
+        Assert.IsInstanceOfType<NopTelemetryService>(result);
+        Assert.IsTrue(serviceProvider.GetTelemetryInformation().IsEnabled);
+    }
+
+    [TestMethod]
     public async Task BuildTelemetryAsync_OptedInWithoutFactory_ReturnsEnabledNopCollector()
     {
         (ServiceProvider serviceProvider, RecordingLogger logger, ILoggerFactory loggerFactory) = CreateContext();
