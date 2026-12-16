@@ -40,14 +40,12 @@ public sealed partial class Assert
     }
 
     /// <summary>
-    /// Counts <paramref name="collection"/> without enumerating materialized collections. Other sequences are
-    /// enumerated exactly once, retaining their first elements so a failure can display them without
-    /// re-enumerating a lazy or single-use sequence.
+    /// Counts <paramref name="collection"/> without enumerating materialized collections or forcing ordered
+    /// sequences to sort. When counting by enumeration, retains the first elements for failure diagnostics.
     /// </summary>
     /// <param name="collection">The collection to count.</param>
     /// <param name="retainedItems">
-    /// The retained preview items, or <see langword="null"/> when <paramref name="collection"/> is materialized
-    /// (and can be read again) or empty.
+    /// The retained preview items, or <see langword="null"/> when counting did not capture any items.
     /// </param>
     private static int GetCountAndRetainCollectionPreview<T>(IEnumerable<T> collection, out List<T>? retainedItems)
     {
@@ -69,6 +67,12 @@ public sealed partial class Assert
         }
 
 #if NET6_0_OR_GREATER
+        if (collection is IOrderedEnumerable<T>)
+        {
+            // LINQ can count the source without sorting or evaluating key selectors.
+            return collection.Count();
+        }
+
         if (collection.TryGetNonEnumeratedCount(out int knownCount))
         {
             return knownCount;
@@ -214,9 +218,9 @@ public sealed partial class Assert
 
         if (remainingCount > 0)
         {
-            builder.Append(builder.Length == 1 ? "... (" : ", ... (")
+            builder.Append(builder.Length == 1 ? "... (+" : ", ... (+")
                 .Append(remainingCount.ToString(CultureInfo.CurrentCulture))
-                .Append(" more)");
+                .Append(')');
         }
 
         return builder.Append(']').ToString();

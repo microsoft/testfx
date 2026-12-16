@@ -188,7 +188,7 @@ public partial class AssertTests
         }
 
         IEnumerable<int> lazy = Lazy();
-        string preview = $"[{string.Join(", ", Enumerable.Range(1, 32))}, ... (8 more)]";
+        string preview = $"[{string.Join(", ", Enumerable.Range(1, 32))}, ... (+8)]";
 
         Action materializedAction = () => Assert.HasCount(1, materialized);
         Action lazyAction = () => Assert.HasCount(1, lazy);
@@ -222,7 +222,7 @@ public partial class AssertTests
 
         Action action = () => Assert.HasCount(1, collection);
 
-        string preview = $"[{string.Join(", ", Enumerable.Range(1, 32))}, ... (8 more)]";
+        string preview = $"[{string.Join(", ", Enumerable.Range(1, 32))}, ... (+8)]";
         action.Should().Throw<AssertFailedException>().Which.Message.Should().Be(
             $"""
             Assertion failed. Expected collection to contain a specific number of elements.
@@ -371,7 +371,7 @@ public partial class AssertTests
             () => Assert.AreAllNotNull(collection),
             () => Assert.AreAllOfType<int>(collection),
         ];
-        string expected = $"[{string.Join(", ", Enumerable.Range(1, 32))}, ... (8 more)]";
+        string expected = $"[{string.Join(", ", Enumerable.Range(1, 32))}, ... (+8)]";
 
         foreach (Action assertion in assertions)
         {

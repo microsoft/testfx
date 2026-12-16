@@ -98,7 +98,7 @@ public sealed partial class Assert
         }
 
         IEnumerable<object?> items = collection.Cast<object?>();
-        if (EnumerableAny(items, predicate, out List<object?>? retainedItems, out int enumeratedCount))
+        if (EnumerableAny(items, predicate, out List<object?>? retainedItems, out int enumeratedCount, isMaterialized: collection is ICollection))
         {
             return;
         }
@@ -287,11 +287,11 @@ public sealed partial class Assert
         return false;
     }
 
-    private static bool EnumerableAny<T>(IEnumerable<T> collection, Func<T, bool> predicate, out List<T>? retainedItems, out int enumeratedCount)
+    private static bool EnumerableAny<T>(IEnumerable<T> collection, Func<T, bool> predicate, out List<T>? retainedItems, out int enumeratedCount, bool isMaterialized = false)
     {
         retainedItems = null;
         enumeratedCount = 0;
-        if (collection is null || predicate is null || IsMaterializedCollection(collection))
+        if (collection is null || predicate is null || isMaterialized || IsMaterializedCollection(collection))
         {
             return collection!.Any(predicate!);
         }

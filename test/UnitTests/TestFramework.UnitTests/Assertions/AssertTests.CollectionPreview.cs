@@ -24,6 +24,30 @@ public partial class AssertTests
     }
 
 #if NETCOREAPP3_1_OR_GREATER
+    public void CollectionPreview_HasCount_DoesNotSortOrderedSequence()
+    {
+        int keySelectorCalls = 0;
+        IOrderedEnumerable<int> collection = Enumerable.Range(0, 3).Where(value => value >= 0).OrderBy(value =>
+        {
+            keySelectorCalls++;
+            return -value;
+        });
+
+        Assert.HasCount(3, collection);
+        Action assertion = () => Assert.HasCount(2, collection);
+
+        assertion.Should().ThrowExactly<AssertFailedException>().Which.Message.Should().Be(
+            """
+            Assertion failed. Expected collection to contain a specific number of elements.
+
+            expected count: 2
+            actual count:   3
+
+            Assert.HasCount(2, collection)
+            """);
+        keySelectorCalls.Should().Be(0);
+    }
+
     public void CollectionPreview_HasCountSpan_DoesNotEnumerateThrowingItem()
     {
         CollectionPreviewSentinel item = new(yieldSelfOnce: false);
@@ -64,6 +88,18 @@ public partial class AssertTests
         replacement.EnumerationCount.Should().Be(0);
         GetCollectionPreviewEvidence(message).Should().Be(
             $"count=2; replacement={UnenumeratedCollectionPreviewSentinel}; original=[1, 2]");
+    }
+
+    public void CollectionPreview_PredicateContains_UsesFormatterForNongenericCollection()
+    {
+        IEnumerable collection = new ArrayList { 1, 2 };
+        Func<object?, bool> predicate = item => item is 3;
+        using IDisposable registration = Assert.AddValueFormatter<ArrayList>(list => $"<{list.Count} items>");
+
+        Action assertion = () => Assert.Contains(predicate, collection);
+
+        string message = assertion.Should().ThrowExactly<AssertFailedException>().Which.Message;
+        GetCollectionPreviewEvidence(message).Should().Be("<2 items>");
     }
 
     private static string UnenumeratedCollectionPreviewSentinel
