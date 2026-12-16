@@ -124,6 +124,7 @@ public sealed class ClassicUwpTests : AcceptanceTestBase
     {
         const string assetName = "CUwp";
         const string sourceFileName = "AppCodeStyleViolations.cs";
+        const string binlogFileName = assetName + "-app-code-style.binlog";
         string packageIdentityName = $"MSTestClassicUwp{Guid.NewGuid():N}";
         CancellationToken cancellationToken = TestContext.CancellationToken;
         using TestAsset testAsset = await GenerateClassicUwpAssetAsync(assetName, packageIdentityName, "MSTest.Sdk");
@@ -148,18 +149,27 @@ public sealed class ClassicUwpTests : AcceptanceTestBase
             cancellationToken);
         string projectDirectory = Path.Combine(substDrive.DriveRoot, assetName);
         string projectPath = Path.Combine(projectDirectory, $"{assetName}.csproj");
-        string binlogPath = Path.Combine(projectDirectory, $"{assetName}-app-code-style.binlog");
+        string binlogPath = Path.Combine(projectDirectory, binlogFileName);
         VisualStudioTestTools tools = await WindowsApplicationModelTestTools.LocateClassicUwpVisualStudioToolsAsync(cancellationToken);
         BoundedCommandLineResult result = await RunWindowsApplicationModelCommandAsync(
             $"\"{tools.MSBuildPath}\" \"{projectPath}\" /restore /t:Build /p:Configuration=Release /p:Platform=x64 /warnaserror /bl:\"{binlogPath}\"",
             projectDirectory,
             cancellationToken);
 
-        string buildDetails = $"Binlog: '{binlogPath}'.{Environment.NewLine}Standard output:{Environment.NewLine}{result.StandardOutput}" +
+        string? attachedBinlogPath = null;
+        if (File.Exists(binlogPath))
+        {
+            attachedBinlogPath = Path.Combine(TestContext.TestTempDirectory!, binlogFileName);
+            File.Copy(binlogPath, attachedBinlogPath);
+            TestContext.AddResultFile(attachedBinlogPath);
+        }
+
+        string buildDetails = $"Binlog: {attachedBinlogPath ?? "<not produced>"}.{Environment.NewLine}Standard output:{Environment.NewLine}{result.StandardOutput}" +
             $"{Environment.NewLine}Standard error:{Environment.NewLine}{result.ErrorOutput}";
         Assert.AreNotEqual(0, result.ExitCode, $"The app-owned style violations should fail the build. {buildDetails}");
+        Assert.IsNotNull(attachedBinlogPath, $"The build should produce a binlog. {buildDetails}");
 
-        string[] actualErrors = BinlogReader.Read(binlogPath)
+        string[] actualErrors = BinlogReader.Read(attachedBinlogPath)
             .FindChildrenRecursive<SL.Error>()
             .Select(error => $"{Path.GetFileName(error.File)}: {error.Code}")
             .Distinct(StringComparer.Ordinal)
