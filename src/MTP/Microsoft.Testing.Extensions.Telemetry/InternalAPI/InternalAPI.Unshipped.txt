@@ -2,7 +2,6 @@
 const Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClient.CustomEventNameAttribute = "microsoft.custom_event.name" -> string!
 const Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClient.DeviceOsVersionAttribute = "ai.device.osVersion" -> string!
 const Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClient.SessionIdAttribute = "microsoft.session.id" -> string!
-const Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClientFactory.DefaultConnectionString = "InstrumentationKey=74cc1c9e-3e6e-4d05-b3fc-dde9101d0254;IngestionEndpoint=https://dc.services.visualstudio.com/" -> string!
 Microsoft.Testing.Extensions.Telemetry.AppInsightTelemetryClient.AppInsightTelemetryClient(string? connectionString, string? currentSessionId, string! osVersion) -> void
 Microsoft.Testing.Extensions.Telemetry.AppInsightTelemetryClientFactory.AppInsightTelemetryClientFactory(string? connectionString) -> void
 Microsoft.Testing.Extensions.Telemetry.AppInsightsProvider.LogEventCoreAsync(string! eventName, System.Collections.Generic.IDictionary<string!, object!>! paramsMap, bool isMultiThreaded, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!

@@ -7,7 +7,7 @@ internal sealed class OpenTelemetryTelemetryClientFactory : ITelemetryClientFact
 {
     // Keep the .NET CLI instrumentation key. The regional endpoint avoids a cross-domain redirect
     // from the legacy global endpoint that the Azure Monitor exporter does not follow.
-    internal const string DefaultConnectionString = "InstrumentationKey=74cc1c9e-3e6e-4d05-b3fc-dde9101d0254;IngestionEndpoint=https://southcentralus.in.applicationinsights.azure.com/";
+    private const string DefaultConnectionString = "InstrumentationKey=74cc1c9e-3e6e-4d05-b3fc-dde9101d0254;IngestionEndpoint=https://southcentralus.in.applicationinsights.azure.com/";
 
     private readonly string _connectionString;
 
