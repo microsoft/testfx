@@ -324,7 +324,6 @@ public sealed class UITestMethodAttribute : TestMethodAttribute
                 return;
             }
 
-            // Stryker disable once Equality : '>=' differs only when the elapsed time equals the timeout to the tick.
             if (startupTimer.Elapsed > timeout)
             {
                 // The thread is still alive, so the application did not exit — it never finished coming

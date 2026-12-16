@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Reflection;
 using System.Windows.Automation;
 
 using AwesomeAssertions;
@@ -98,6 +99,16 @@ public sealed class WindowTestTests : TestContainer
 
         await setup.Should().ThrowExactlyAsync<TimeoutException>();
         application.FindWindowCalls.Should().Be(1);
+    }
+
+    public void WindowPollDelay_UsesRemainingBudgetUpToThePollingInterval()
+    {
+        Func<TimeSpan, TimeSpan> getDelay = typeof(WindowTest)
+            .GetMethod("GetWindowPollDelay", BindingFlags.NonPublic | BindingFlags.Static)!
+            .CreateDelegate<Func<TimeSpan, TimeSpan>>();
+
+        getDelay(TimeSpan.FromSeconds(30)).Should().Be(TimeSpan.FromMilliseconds(50));
+        getDelay(TimeSpan.FromMilliseconds(20)).Should().Be(TimeSpan.FromMilliseconds(20));
     }
 
     public void WindowSetup_NegativeTimeout_ThrowsBeforeLookingForTheWindow()

@@ -419,6 +419,29 @@ changed to improve these local scores. The TRX and failed-build log are local
 artifacts under
 `artifacts/mutation-testing/server-mode-client-followup-final/linux/`.
 
+### Review follow-up: comparison and conditional mutants (2026-12-16)
+
+The earlier UI scores excluded four expression-level mutation groups that
+contained real faults as well as equivalent variants. The review removed those
+directives. The boundary-only variants remain enabled: WinUI's `>=` differs only
+at the exact elapsed tick; UI Automation's forced `FromHandle` path still returns
+null for a zero handle via the existing catch; `<` at exactly zero remaining
+time can add a zero-length poll; and the two delay branches are equal at 50 ms.
+None of these observations justifies suppressing the entire operator group.
+
+The local WinUI rerun reported 36 killed, three timeouts, and one survivor
+(97.50%). Stryker identified `StartupWaitCompletesOrReportsThreadExitAndTimeout`
+as one of the tests that killed the inverted `<` comparison; `>=` survived.
+
+The local Stryker 5.0.0 Windows UI Automation rerun reported 35 killed, 16
+timeouts, and three survivors (94.44%). The inverted discovery timeout was
+killed. The forced-null valid-handle mutant and the forced full-budget delay
+timed out in that campaign, not assertion-backed kills. The deterministic
+`WindowPollDelay_UsesRemainingBudgetUpToThePollingInterval` test asserts both
+sides of the cap directly without waiting for wall time. The three survivors
+were the zero-handle fallback, the exact-zero deadline comparison, and the
+50-ms equality boundary.
+
 ## Open questions
 
 The initial shard counts are experimental. Repeated coverage-capture overhead

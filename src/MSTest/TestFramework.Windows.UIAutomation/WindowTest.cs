@@ -77,7 +77,6 @@ public abstract class WindowTest : ApplicationTest
             applicationProcess.Refresh();
             nint mainWindowHandle = applicationProcess.MainWindowHandle;
 
-            // Stryker disable once Conditional : AutomationElement.FromHandle(nint.Zero) throws ArgumentException, which is caught below and also returns null.
             return mainWindowHandle == nint.Zero
                 ? null
                 : AutomationElement.FromHandle(mainWindowHandle);
@@ -133,7 +132,6 @@ public abstract class WindowTest : ApplicationTest
                 ? TimeSpan.FromMilliseconds(50)
                 : discoveryTimeout - stopwatch.Elapsed;
 
-            // Stryker disable once Equality : At exactly zero remaining time, '<' only adds one zero-length poll before the same timeout.
             if (!hasInfiniteDiscoveryTimeout && remainingTime <= TimeSpan.Zero)
             {
                 throw new TimeoutException(
@@ -144,13 +142,14 @@ public abstract class WindowTest : ApplicationTest
                         discoveryTimeout));
             }
 
-            // Stryker disable once Conditional,Equality : Capping the final poll delay at the remaining time changes the timeout by at most one 50 ms poll.
-            TimeSpan delay = remainingTime < TimeSpan.FromMilliseconds(50)
-                ? remainingTime
-                : TimeSpan.FromMilliseconds(50);
-            _ = cancellationToken.WaitHandle.WaitOne(delay);
+            _ = cancellationToken.WaitHandle.WaitOne(GetWindowPollDelay(remainingTime));
         }
     }
+
+    private static TimeSpan GetWindowPollDelay(TimeSpan remainingTime)
+        => remainingTime < TimeSpan.FromMilliseconds(50)
+            ? remainingTime
+            : TimeSpan.FromMilliseconds(50);
 
     private static InvalidOperationException CreateProcessExitedException(Process applicationProcess)
         => new(
