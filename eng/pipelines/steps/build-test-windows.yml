@@ -132,7 +132,12 @@ steps:
           affectedTestsMode: run
 
   - pwsh: |
-      ./eng/verify-test-traces.ps1 -TraceDirectory '$(TESTFX_OTEL_TRACE_DIRECTORY)' -AllowIncomplete:('$(Agent.JobStatus)' -in @('Failed', 'Canceled'))
+      $allowIncomplete = '$(Agent.JobStatus)' -in @('Failed', 'Canceled')
+      if ($allowIncomplete -and -not (Test-Path -LiteralPath './eng/verify-test-traces.ps1' -PathType Leaf)) {
+        Write-Warning 'Skipping trace verification: the source script is unavailable after a failed or canceled job.'
+        return
+      }
+      ./eng/verify-test-traces.ps1 -TraceDirectory '$(TESTFX_OTEL_TRACE_DIRECTORY)' -AllowIncomplete:$allowIncomplete
     displayName: Verify OpenTelemetry trace completion
     condition: and(always(), ne(variables._XmlDocsOnly, 'true'))
 
@@ -151,9 +156,9 @@ steps:
       Write-Host "##vso[task.setvariable variable=HasTestResults]$hasTestResults"
 
       # Preserve artifact publication even when report classification fails.
-      . ./eng/compare-test-reports.ps1
       $hasTestReports = 'false'
       if ($hasTestResults -eq 'true') {
+        . ./eng/compare-test-reports.ps1
         $report = Get-TestReportInput -Directory $testResults | Select-Object -First 1
         if ($null -ne $report) { $hasTestReports = 'true' }
       }
