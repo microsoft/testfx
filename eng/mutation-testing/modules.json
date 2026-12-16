@@ -465,6 +465,7 @@
       ],
       "runsOn": "windows-latest",
       "targetFramework": "net10.0-windows10.0.18362.0",
+      "coverageAnalysis": "off",
       "timeoutMinutes": 180,
       "enabled": true
     },
@@ -488,11 +489,10 @@
       "displayName": "MSTest.Windows.UIAutomation",
       "project": "src/MSTest/TestFramework.Windows.UIAutomation/TestFramework.Windows.UIAutomation.csproj",
       "testProjects": [
-        "test/UnitTests/TestFramework.UnitTests/TestFramework.UnitTests.csproj"
+        "test/UnitTests/MSTest.Windows.UIAutomation.UnitTests/MSTest.Windows.UIAutomation.UnitTests.csproj"
       ],
       "runsOn": "windows-latest",
-      "targetFramework": "net10.0-windows10.0.18362.0",
-      "injectTestReference": true,
+      "targetFramework": "net10.0-windows",
       "timeoutMinutes": 120,
       "enabled": true
     }

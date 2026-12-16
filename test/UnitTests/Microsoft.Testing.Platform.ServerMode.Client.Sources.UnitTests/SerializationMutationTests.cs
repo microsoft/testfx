@@ -707,6 +707,49 @@ public sealed class SerializationMutationTests
     }
 
     [TestMethod]
+    public void Json_DeserializeUncorrelatedError_PreservesNullIdAndErrorFields()
+    {
+        var json = new PlatformJson();
+
+        ErrorMessage error = json.Deserialize<ErrorMessage>(
+            Encoding.UTF8.GetBytes("""{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"parse error"}}"""));
+
+        Assert.IsNull(error.Id);
+        Assert.AreEqual(-32700, error.ErrorCode);
+        Assert.AreEqual("parse error", error.Message);
+    }
+
+    [TestMethod]
+    public void Json_DeserializeError_RejectsMissingId()
+    {
+        var json = new PlatformJson();
+
+        MessageFormatException exception = Assert.ThrowsExactly<MessageFormatException>(
+            () => json.Deserialize<ErrorMessage>(Encoding.UTF8.GetBytes(
+                """{"jsonrpc":"2.0","error":{"code":-1,"message":"failure"}}""")));
+
+        Assert.AreEqual("'id' field is missing", exception.Message);
+    }
+
+    [TestMethod]
+    [DataRow("""{"jsonrpc":"2.0","id":null,"error":"failure"}""", "'error' field has wrong type (expected Object)")]
+    [DataRow("""{"jsonrpc":"2.0","id":null,"error":{}}""", "error.code field must be an integer")]
+    [DataRow("""{"jsonrpc":"2.0","id":null,"error":{"code":"1","message":"failure"}}""", "error.code field must be an integer")]
+    [DataRow("""{"jsonrpc":"2.0","id":null,"error":{"code":1.5,"message":"failure"}}""", "error.code field must be an integer")]
+    [DataRow("""{"jsonrpc":"2.0","id":null,"error":{"code":2147483648,"message":"failure"}}""", "error.code field must be an integer")]
+    [DataRow("""{"jsonrpc":"2.0","id":null,"error":{"code":1}}""", "error.message field must be a string")]
+    [DataRow("""{"jsonrpc":"2.0","id":null,"error":{"code":1,"message":42}}""", "error.message field must be a string")]
+    public void Json_DeserializeUncorrelatedError_RejectsMalformedErrorFields(string payload, string expectedMessage)
+    {
+        var json = new PlatformJson();
+
+        MessageFormatException exception = Assert.ThrowsExactly<MessageFormatException>(
+            () => json.Deserialize<ErrorMessage>(Encoding.UTF8.GetBytes(payload)));
+
+        Assert.AreEqual(expectedMessage, exception.Message);
+    }
+
+    [TestMethod]
     public void Json_DeserializeUntypedNumbers_PreservesNarrowestNumericTypes()
     {
         var json = new PlatformJson();
@@ -750,6 +793,27 @@ public sealed class SerializationMutationTests
         string cancelJson = await json.SerializeAsync(new CancelRequestArgs(2) { StringId = "002" });
         using var cancelDocument = JsonDocument.Parse(cancelJson);
         Assert.AreEqual("002", cancelDocument.RootElement.GetProperty(JsonRpcStrings.Id).GetString());
+    }
+
+    [TestMethod]
+    public async Task Json_SerializeRpcEnvelopes_PreservesVersionAndNumericErrorId()
+    {
+        var json = new PlatformJson();
+
+        string requestJson = await json.SerializeAsync(new RequestMessage(
+            17,
+            "testing/run",
+            new Dictionary<string, object> { ["filter"] = "all" }));
+        using var requestDocument = JsonDocument.Parse(requestJson);
+        Assert.AreEqual("2.0", requestDocument.RootElement.GetProperty(JsonRpcStrings.JsonRpc).GetString());
+        Assert.AreEqual(17, requestDocument.RootElement.GetProperty(JsonRpcStrings.Id).GetInt32());
+
+        string errorJson = await json.SerializeAsync(new ErrorMessage(23, -1, "failure", new Dictionary<string, object>()));
+        using var errorDocument = JsonDocument.Parse(errorJson);
+        Assert.AreEqual("2.0", errorDocument.RootElement.GetProperty(JsonRpcStrings.JsonRpc).GetString());
+        JsonElement errorId = errorDocument.RootElement.GetProperty(JsonRpcStrings.Id);
+        Assert.AreEqual(JsonValueKind.Number, errorId.ValueKind);
+        Assert.AreEqual(23, errorId.GetInt32());
     }
 
     [TestMethod]
@@ -878,6 +942,20 @@ public sealed class SerializationMutationTests
 
         InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() => _ = enumerator.Current);
         Assert.AreEqual("Invalid Current state, possible wrong usage.", exception.Message);
+    }
+
+    [TestMethod]
+    public void PropertyBag_Enumerator_EnumeratesStateAfterRegularPropertiesExactlyOnce()
+    {
+        PassedTestNodeStateProperty state = PassedTestNodeStateProperty.CachedInstance;
+        var metadata = new TestMetadataProperty("category", "fast");
+        using IEnumerator<IProperty> enumerator = new PropertyBag(state, metadata).GetEnumerator();
+
+        Assert.IsTrue(enumerator.MoveNext());
+        Assert.AreSame(metadata, enumerator.Current);
+        Assert.IsTrue(enumerator.MoveNext());
+        Assert.AreSame(state, enumerator.Current);
+        Assert.IsFalse(enumerator.MoveNext());
     }
 
     [TestMethod]

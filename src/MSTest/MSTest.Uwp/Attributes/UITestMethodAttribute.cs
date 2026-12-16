@@ -10,12 +10,21 @@ namespace Microsoft.VisualStudio.TestTools.UnitTesting.AppContainer;
 /// </summary>
 public sealed class UITestMethodAttribute : TestMethodAttribute
 {
+    private readonly Func<Func<Task>, Task> _runOnUiThread;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="UITestMethodAttribute"/> class.
     /// </summary>
     public UITestMethodAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1)
         : base(callerFilePath, callerLineNumber)
     {
+        _runOnUiThread = DispatchOnUiThreadAsync;
+    }
+
+    internal UITestMethodAttribute(Func<Func<Task>, Task> runOnUiThread)
+        : base(string.Empty, -1)
+    {
+        _runOnUiThread = runOnUiThread;
     }
 
     /// <summary>
@@ -31,8 +40,7 @@ public sealed class UITestMethodAttribute : TestMethodAttribute
     {
         var tcs = new TaskCompletionSource<TestResult>();
 #pragma warning disable VSTHRD101 // Avoid unsupported async delegates
-        await Windows.ApplicationModel.Core.CoreApplication.MainView.CoreWindow.Dispatcher.RunAsync(
-            Windows.UI.Core.CoreDispatcherPriority.Normal,
+        await _runOnUiThread(
             async () =>
             {
                 try
@@ -43,10 +51,21 @@ public sealed class UITestMethodAttribute : TestMethodAttribute
                 {
                     tcs.SetException(ex);
                 }
-            });
+            }).ConfigureAwait(true);
 #pragma warning restore VSTHRD101 // Avoid unsupported async delegates
 
         return [await tcs.Task.ConfigureAwait(false)];
     }
+
+#pragma warning disable VSTHRD101 // Avoid unsupported async delegates
+#pragma warning disable CA2007 // IAsyncAction does not expose ConfigureAwait.
+    // Stryker disable all : CoreApplication.MainView only exists inside a UWP app container; the packaged acceptance test exercises this adapter.
+    private static async Task DispatchOnUiThreadAsync(Func<Task> callback) =>
+        await Windows.ApplicationModel.Core.CoreApplication.MainView.CoreWindow.Dispatcher.RunAsync(
+            Windows.UI.Core.CoreDispatcherPriority.Normal,
+            async () => await callback().ConfigureAwait(true));
+#pragma warning restore CA2007
+#pragma warning restore VSTHRD101 // Avoid unsupported async delegates
+    // Stryker restore all
 }
 #endif
