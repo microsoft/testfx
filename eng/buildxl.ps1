@@ -606,6 +606,13 @@ try {
             # Rehash inputs instead of relying on journal-backed file identities.
             $journalArguments = @('/verifyJournalForEngineVolumes-', '/scanChangeJournal-', '/useFileContentTable-', '/useHardlinks-')
         }
+        elseif ($Pack -and $fileSystemMode -eq 'Journal') {
+            # Hardlinked outputs take the cache's timestamps, so the NoBuild Pack sees inputs as newer than the graph's
+            # outputs (BuildInfo.cs, assets caches, XLF resources), reruns those targets, and its rewrites are blocked.
+            # Keep journal-backed input tracking but copy outputs, as the validated pilot runs without a journal did.
+            $journalArguments = @('/useHardlinks-')
+            Write-Host 'BuildXL pack mode: outputs are copied from the cache instead of hardlinked.'
+        }
 
         # BuildXL creates the Azure summary with CreateNew, including when a task retries.
         $summary = Join-Path $logs 'BuildXL.Summary.md'

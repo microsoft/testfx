@@ -1514,6 +1514,26 @@ Write-Output ('BUILDXL_FILE_SYSTEM_RESULT=' + ($result | ConvertTo-Json -Compres
         self.assertEqual([], result["Queries"])
         self.assertIn("-NoJournal", diagnostics)
 
+    def test_pack_disables_hardlinks_but_keeps_the_journal(self) -> None:
+        lines = [
+            line.strip()
+            for line in (ROOT / "eng" / "buildxl.ps1").read_text(encoding="utf-8").splitlines()
+        ]
+        full_hashing = lines.index("if ($fileSystemMode -eq 'FullHashing') {")
+        self.assertEqual("$journalArguments = @()", lines[full_hashing - 1])
+        pack_blocks = [
+            index for index, line in enumerate(lines)
+            if index > full_hashing and line == "elseif ($Pack -and $fileSystemMode -eq 'Journal') {"
+        ]
+        self.assertEqual(1, len(pack_blocks), "Pack mode must select its own BuildXL file-system arguments.")
+        pack = pack_blocks[0]
+        block = lines[pack + 1:lines.index("}", pack)]
+        # Hardlinked outputs make the NoBuild Pack rerun build targets whose rewrites BuildXL blocks.
+        self.assertIn("$journalArguments = @('/useHardlinks-')", block)
+        native_build = next(index for index, line in enumerate(lines) if line.startswith("& $bxl "))
+        self.assertLess(pack, native_build)
+        self.assertTrue(lines[native_build + 2].endswith("@journalArguments"))
+
     def test_wrapper_seeds_telemetry_mac_cache_only_before_native_buildxl(self) -> None:
         lines = [
             line.strip()

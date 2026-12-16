@@ -28,6 +28,18 @@ OS's replacement pilot is selected, because the pilot runs the same work in the
 Arcade job. Both jobs stay blocking, matching the Windows job's established
 policy: a BuildXL failure is reported rather than hidden.
 
+**Pack without hardlinks.** The first hosted run (build 1734138) failed in
+both Windows legs. The pack shards' no-build `Pack` reran
+`GenerateVersionSourceFile`: MSBuild reported the source template as newer than
+the graph's just-built `BuildInfo.cs`. It also rewrote restore asset caches and
+generated XLF resources, and BuildXL blocked those writes (DX0500 `DW`,
+`UnauthorizedAccessException`). This job initializes the change journal, so
+BuildXL hardlinked outputs from its cache. The pilots, which passed with the
+same arguments, ran on agents without an active journal, where the driver
+already disables hardlinks. In Windows journal mode, `-Pack` now passes
+`/useHardlinks-` while keeping journal-backed input tracking; Linux is
+unchanged.
+
 Not decided here: Linux shared compilation remains disabled pending the BuildXL
 engine fix, so Linux was 2.74x slower cold in the last matched pair. Switching
 an OS from Arcade to BuildXL needs repeated side-by-side data that shows a
