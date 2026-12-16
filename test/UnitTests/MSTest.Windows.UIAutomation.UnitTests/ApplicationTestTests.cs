@@ -81,7 +81,6 @@ public sealed class ApplicationTestTests : TestContainer
     public void Dispose_WindowlessApplication_KillsTheProcessTreeWithoutWaitingForTheShutdownTimeout()
     {
         string pidFile = Path.Combine(Path.GetTempPath(), $"mstest-uia-{Guid.NewGuid():N}.pid");
-        Process? child = null;
         try
         {
             // The shutdown timeout is far above the bound below: a windowless application cannot be asked to
@@ -89,26 +88,29 @@ public sealed class ApplicationTestTests : TestContainer
             using var application = new TestApplication(HelperApplication.CreateStartInfo("tree", pidFile), TimeSpan.FromSeconds(60));
             application.ApplicationSetup();
             Process process = application.Application;
-            child = Process.GetProcessById(WaitForPid(pidFile));
+            using var child = Process.GetProcessById(WaitForPid(pidFile));
+            try
+            {
+                var stopwatch = Stopwatch.StartNew();
+                application.Dispose();
+                stopwatch.Elapsed.Should().BeLessThan(RendezvousLimit);
 
-            var stopwatch = Stopwatch.StartNew();
-            application.Dispose();
-            stopwatch.Elapsed.Should().BeLessThan(RendezvousLimit);
-
-            child.WaitForExit(RendezvousLimit).Should().BeTrue("the entire process tree is terminated");
-            Action disposedProcess = () => _ = process.HasExited;
-            disposedProcess.Should().ThrowExactly<InvalidOperationException>("the process is disposed");
-            Action disposedApplication = () => _ = application.Application;
-            disposedApplication.Should().ThrowExactly<InvalidOperationException>();
+                child.WaitForExit(RendezvousLimit).Should().BeTrue("the entire process tree is terminated");
+                Action disposedProcess = () => _ = process.HasExited;
+                disposedProcess.Should().ThrowExactly<InvalidOperationException>("the process is disposed");
+                Action disposedApplication = () => _ = application.Application;
+                disposedApplication.Should().ThrowExactly<InvalidOperationException>();
+            }
+            finally
+            {
+                if (!child.HasExited)
+                {
+                    child.Kill();
+                }
+            }
         }
         finally
         {
-            if (child is { HasExited: false })
-            {
-                child.Kill();
-            }
-
-            child?.Dispose();
             File.Delete(pidFile);
         }
     }

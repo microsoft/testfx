@@ -109,13 +109,17 @@ internal static class HelperApplication
     private static int RunWindow(string delayMilliseconds)
     {
         Thread.Sleep(int.Parse(delayMilliseconds, CultureInfo.InvariantCulture));
-        return RunOnStaThread(() => System.Windows.Forms.Application.Run(new System.Windows.Forms.Form { Text = FirstWindowTitle }));
+        return RunOnStaThread(() =>
+        {
+            using var form = new System.Windows.Forms.Form { Text = FirstWindowTitle };
+            System.Windows.Forms.Application.Run(form);
+        });
     }
 
     private static int RunWindowIgnoringClose()
         => RunOnStaThread(() =>
         {
-            var form = new System.Windows.Forms.Form { Text = FirstWindowTitle };
+            using var form = new System.Windows.Forms.Form { Text = FirstWindowTitle };
             form.FormClosing += (_, e) => e.Cancel = true;
             System.Windows.Forms.Application.Run(form);
         });
@@ -124,7 +128,7 @@ internal static class HelperApplication
     private static int RunReplacedWindow(string signalFile)
         => RunOnStaThread(() =>
         {
-            var first = new System.Windows.Forms.Form { Text = FirstWindowTitle };
+            using var first = new System.Windows.Forms.Form { Text = FirstWindowTitle };
             using var poll = new System.Windows.Forms.Timer { Interval = 50 };
             poll.Tick += (_, _) =>
             {
@@ -136,7 +140,8 @@ internal static class HelperApplication
             };
             poll.Start();
             System.Windows.Forms.Application.Run(first);
-            System.Windows.Forms.Application.Run(new System.Windows.Forms.Form { Text = SecondWindowTitle });
+            using var second = new System.Windows.Forms.Form { Text = SecondWindowTitle };
+            System.Windows.Forms.Application.Run(second);
         });
 
     private static int RunOnStaThread(Action action)
