@@ -2,6 +2,9 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Microsoft.Testing.Platform.Acceptance.IntegrationTests;
+using Microsoft.Testing.Platform.Acceptance.IntegrationTests.Helpers;
+
+using SL = Microsoft.Build.Logging.StructuredLogger;
 
 namespace MSTest.Acceptance.IntegrationTests;
 
@@ -27,29 +30,7 @@ public sealed class ClassicUwpTests : AcceptanceTestBase
         string uniqueSuffix = Guid.NewGuid().ToString("N");
         const string assetName = "CUwp";
         string packageIdentityName = $"MSTestClassicUwp{uniqueSuffix}";
-        string source = ClassicUwpSourceCode;
-        if (package != "MSTest.Sdk")
-        {
-            string references = package == "MSTest"
-                ? $"<PackageReference Include=\"MSTest\" Version=\"{MSTestVersion}\" />"
-                : $"<PackageReference Include=\"MSTest.TestFramework\" Version=\"{MSTestVersion}\" /><PackageReference Include=\"MSTest.TestAdapter\" Version=\"{MSTestVersion}\" />";
-            source = source
-                .Replace("  <Import Project=\"Sdk.props\" Sdk=\"MSTest.Sdk\" Version=\"$MSTestVersion$\" />", string.Empty, StringComparison.Ordinal)
-                .Replace("  <Import Project=\"Sdk.targets\" Sdk=\"MSTest.Sdk\" Version=\"$MSTestVersion$\" />", string.Empty, StringComparison.Ordinal)
-                .Replace(
-                    "<PackageReference Include=\"Microsoft.NETCore.UniversalWindowsPlatform\"",
-                    $"{references}<PackageReference Include=\"Microsoft.Testing.Extensions.PackagedApp.MSBuild\" Version=\"{MicrosoftTestingPlatformVersion}\" /><PackageReference Include=\"Microsoft.NETCore.UniversalWindowsPlatform\"",
-                    StringComparison.Ordinal);
-        }
-
-        string sourceCode = source
-            .PatchCodeWithReplace("$AssetName$", assetName)
-            .PatchCodeWithReplace("$PackageIdentityName$", packageIdentityName)
-            .PatchCodeWithReplace("$MSBuildSdkExtrasVersion$", MSBuildSdkExtrasVersion)
-            .PatchCodeWithReplace("$MicrosoftNETCoreUniversalWindowsPlatformVersion$", MicrosoftNETCoreUniversalWindowsPlatformVersion)
-            .PatchCodeWithReplace("$MSTestVersion$", MSTestVersion);
-
-        TestAsset testAsset = await TestAsset.GenerateAssetAsync(assetName, sourceCode);
+        TestAsset testAsset = await GenerateClassicUwpAssetAsync(assetName, packageIdentityName, package);
         using WindowsSubstDrive substDrive = await WindowsApplicationModelTestTools.CreateSubstDriveAsync(
             Path.GetDirectoryName(testAsset.TargetAssetPath)!,
             TestContext.CancellationToken);
@@ -137,7 +118,97 @@ public sealed class ClassicUwpTests : AcceptanceTestBase
             });
     }
 
+    [TestMethod]
+    [OSCondition(OperatingSystems.Windows, IgnoreMessage = "Classic UWP builds are supported only on Windows.")]
+    public async Task ClassicUwp_BuildReportsCodeStyleErrorsOnlyInAppOwnedSource()
+    {
+        const string assetName = "CUwp";
+        const string sourceFileName = "AppCodeStyleViolations.cs";
+        const string binlogFileName = assetName + "-app-code-style.binlog";
+        string packageIdentityName = $"MSTestClassicUwp{Guid.NewGuid():N}";
+        CancellationToken cancellationToken = TestContext.CancellationToken;
+        using TestAsset testAsset = await GenerateClassicUwpAssetAsync(assetName, packageIdentityName, "MSTest.Sdk");
+        WindowsApplicationModelTestTools.CopySampleAssets(testAsset.TargetAssetPath);
+        await File.WriteAllTextAsync(
+            Path.Combine(testAsset.TargetAssetPath, sourceFileName),
+            """
+            internal static class AppCodeStyleViolations
+            {
+                internal static int[] CreateValues()
+                {
+                    var value = 42;
+                    return new int[] { value };
+                }
+            }
+            """,
+            cancellationToken);
+        await EnsureGeneratedCSharpFilesHaveUtf8BomAsync(testAsset.TargetAssetPath, cancellationToken);
+
+        using WindowsSubstDrive substDrive = await WindowsApplicationModelTestTools.CreateSubstDriveAsync(
+            Path.GetDirectoryName(testAsset.TargetAssetPath)!,
+            cancellationToken);
+        string projectDirectory = Path.Combine(substDrive.DriveRoot, assetName);
+        string projectPath = Path.Combine(projectDirectory, $"{assetName}.csproj");
+        string binlogPath = Path.Combine(projectDirectory, binlogFileName);
+        VisualStudioTestTools tools = await WindowsApplicationModelTestTools.LocateClassicUwpVisualStudioToolsAsync(cancellationToken);
+        BoundedCommandLineResult result = await RunWindowsApplicationModelCommandAsync(
+            $"\"{tools.MSBuildPath}\" \"{projectPath}\" /restore /t:Build /p:Configuration=Release /p:Platform=x64 /warnaserror /bl:\"{binlogPath}\"",
+            projectDirectory,
+            cancellationToken);
+
+        string? attachedBinlogPath = null;
+        if (File.Exists(binlogPath))
+        {
+            attachedBinlogPath = Path.Combine(TestContext.TestTempDirectory!, binlogFileName);
+            File.Copy(binlogPath, attachedBinlogPath);
+            TestContext.AddResultFile(attachedBinlogPath);
+        }
+
+        string buildDetails = $"Binlog: {attachedBinlogPath ?? "<not produced>"}.{Environment.NewLine}Standard output:{Environment.NewLine}{result.StandardOutput}" +
+            $"{Environment.NewLine}Standard error:{Environment.NewLine}{result.ErrorOutput}";
+        Assert.AreNotEqual(0, result.ExitCode, $"The app-owned style violations should fail the build. {buildDetails}");
+        Assert.IsNotNull(attachedBinlogPath, $"The build should produce a binlog. {buildDetails}");
+
+        string[] actualErrors = BinlogReader.Read(attachedBinlogPath)
+            .FindChildrenRecursive<SL.Error>()
+            .Select(error => $"{Path.GetFileName(error.File)}: {error.Code}")
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        Assert.AreSequenceEqual(
+            [$"{sourceFileName}: IDE0008", $"{sourceFileName}: IDE0300"],
+            actualErrors,
+            $"Only the app-owned file should produce build errors. {buildDetails}");
+    }
+
     public TestContext TestContext { get; set; } = default!;
+
+    private static Task<TestAsset> GenerateClassicUwpAssetAsync(string assetName, string packageIdentityName, string package)
+    {
+        string source = ClassicUwpSourceCode;
+        if (package != "MSTest.Sdk")
+        {
+            string references = package == "MSTest"
+                ? $"<PackageReference Include=\"MSTest\" Version=\"{MSTestVersion}\" />"
+                : $"<PackageReference Include=\"MSTest.TestFramework\" Version=\"{MSTestVersion}\" /><PackageReference Include=\"MSTest.TestAdapter\" Version=\"{MSTestVersion}\" />";
+            source = source
+                .Replace("  <Import Project=\"Sdk.props\" Sdk=\"MSTest.Sdk\" Version=\"$MSTestVersion$\" />", string.Empty, StringComparison.Ordinal)
+                .Replace("  <Import Project=\"Sdk.targets\" Sdk=\"MSTest.Sdk\" Version=\"$MSTestVersion$\" />", string.Empty, StringComparison.Ordinal)
+                .Replace(
+                    "<PackageReference Include=\"Microsoft.NETCore.UniversalWindowsPlatform\"",
+                    $"{references}<PackageReference Include=\"Microsoft.Testing.Extensions.PackagedApp.MSBuild\" Version=\"{MicrosoftTestingPlatformVersion}\" /><PackageReference Include=\"Microsoft.NETCore.UniversalWindowsPlatform\"",
+                    StringComparison.Ordinal);
+        }
+
+        string sourceCode = source
+            .PatchCodeWithReplace("$AssetName$", assetName)
+            .PatchCodeWithReplace("$PackageIdentityName$", packageIdentityName)
+            .PatchCodeWithReplace("$MSBuildSdkExtrasVersion$", MSBuildSdkExtrasVersion)
+            .PatchCodeWithReplace("$MicrosoftNETCoreUniversalWindowsPlatformVersion$", MicrosoftNETCoreUniversalWindowsPlatformVersion)
+            .PatchCodeWithReplace("$MSTestVersion$", MSTestVersion);
+
+        return TestAsset.GenerateAssetAsync(assetName, sourceCode);
+    }
 
     private static async Task EnsureGeneratedCSharpFilesHaveUtf8BomAsync(
         string targetAssetPath,
@@ -287,6 +358,11 @@ public sealed class ClassicUwpTests : AcceptanceTestBase
     <GenerateSelfRegisteredExtensions>false</GenerateSelfRegisteredExtensions>
     <TestingExtensionsProfile>None</TestingExtensionsProfile>
     <NoWarn>$(NoWarn);TPEXP</NoWarn>
+    <LangVersion>12.0</LangVersion>
+    <RunAnalyzers>true</RunAnalyzers>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <!-- Keep the fixture's style rules independent of the checkout's .editorconfig. -->
+    <DiscoverEditorConfigFiles>false</DiscoverEditorConfigFiles>
   </PropertyGroup>
 
   <ItemGroup>
@@ -333,6 +409,16 @@ public sealed class ClassicUwpTests : AcceptanceTestBase
   <Import Project="Sdk.targets" Sdk="MSBuild.Sdk.Extras" Version="$MSBuildSdkExtrasVersion$" />
   <Import Project="Sdk.targets" Sdk="MSTest.Sdk" Version="$MSTestVersion$" />
 </Project>
+
+#file .globalconfig
+is_global = true
+# Apply the regression rules to package-cache sources outside the project directory.
+csharp_style_var_for_built_in_types = false
+csharp_style_var_when_type_is_apparent = false
+csharp_style_var_elsewhere = false
+dotnet_style_prefer_collection_expression = when_types_loosely_match
+dotnet_diagnostic.IDE0008.severity = error
+dotnet_diagnostic.IDE0300.severity = error
 
 #file App.xaml
 <?xml version="1.0" encoding="utf-8"?>
@@ -481,7 +567,7 @@ namespace $AssetName$
         {
             Assert.AreEqual("$PackageIdentityName$", Package.Current.Id.Name);
             Assert.IsFalse(string.IsNullOrWhiteSpace(Package.Current.Id.FamilyName));
-            string[] directories = { "TestRunDirectory", "DeploymentDirectory", "ResultsDirectory", "TestRunResultsDirectory", "TestResultsDirectory", "TestTempDirectory" };
+            string[] directories = ["TestRunDirectory", "DeploymentDirectory", "ResultsDirectory", "TestRunResultsDirectory", "TestResultsDirectory", "TestTempDirectory"];
             foreach (string directory in directories)
             {
                 TestContext.Properties[directory] = "not-a-ui-directory";
@@ -496,7 +582,7 @@ namespace $AssetName$
             Assert.IsNotNull(coreWindow);
             Assert.IsTrue(coreWindow.Dispatcher.HasThreadAccess);
 
-            var grid = new Grid();
+            Grid grid = new Grid();
             Assert.IsNotNull(grid.Dispatcher);
             Assert.IsTrue(grid.Dispatcher.HasThreadAccess);
         }
@@ -528,7 +614,7 @@ namespace $AssetName$
         [DataRow("fr-FR", "Exemple UWP classique MSTest", DisplayName = "ApplicationResources_AreLocalized_French")]
         public void ApplicationResources_AreLocalized(string language, string expectedDescription)
         {
-            var context = new ResourceContext();
+            ResourceContext context = new ResourceContext();
             context.QualifierValues["Language"] = language;
 
             string description = ResourceManager.Current.MainResourceMap
