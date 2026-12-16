@@ -1,5 +1,44 @@
 # BuildXL build: research and decisions
 
+## 2026-12-16: side-by-side build and pack on Windows and Linux
+
+Run full BuildXL build and pack next to the Arcade jobs on every eligible PR,
+main, and manual build, so performance can be compared over many runs before
+either OS is switched over. Arcade remains the producer for PR packages, tests,
+and coverage; BuildXL outputs are only retained for comparison. Package diffs
+are post-processed manually from the published artifacts.
+
+- **Windows** (`eng/pipelines/jobs/buildxl.yml`, Debug and Release): the
+  existing side-by-side job now runs the pilot's validated invocation,
+  `-MSBuildRuntime FullFramework -Pack -FastAcceptanceTest -CI`, after the same
+  `InstallDotNetCore` preparation. The .NET Core runtime would skip UAP and
+  could not produce Arcade's package set. It keeps the change journal, the
+  action cache, the Bazel-matched unit suites, and the cache summary, and its
+  `buildxl-<Configuration>-Attempt<N>` artifact now includes `packages`.
+- **Linux** (`eng/pipelines/jobs/buildxl-linux.yml`, Release): a new job runs
+  the pilot's preflight, root-owned eBPF provisioning, and
+  `NonWindowsTests.slnf` build and pack, with the same PR-discarding action
+  cache. It publishes `linux-buildxl-package-evidence-Attempt<N>` (packages and
+  `SHA256SUMS`) and `buildxl-linux-Release-Attempt<N>` (engine and MSBuild logs,
+  including `BuildXL.stats` and `phase-timings.json`).
+
+`EnableBuildXL` (default `true`) controls both jobs. Each is omitted while its
+OS's replacement pilot is selected, because the pilot runs the same work in the
+Arcade job. Both jobs stay blocking, matching the Windows job's established
+policy: a BuildXL failure is reported rather than hidden.
+
+Not decided here: Linux shared compilation remains disabled pending the BuildXL
+engine fix, so Linux was 2.74x slower cold in the last matched pair. Switching
+an OS from Arcade to BuildXL needs repeated side-by-side data that shows a
+consistent end-to-end advantage, and remains a separate change.
+
+Validation: `python -m unittest test_buildxl_pipeline` from `.github/scripts`
+passed all 67 tests. Run against unchanged `main`
+(`38ba16bd2d4d1f020170e03d6d995abf92548118`), the new Windows prepare/package
+and full-command tests and the Linux import gate test failed at their
+assertions. The Linux job contract test errored because the template does not
+exist there.
+
 ## 2026-12-14: opt-in Windows hosted pilot
 
 The Linux sandbox issue does not block Windows. Trial the new producer in the
@@ -2137,6 +2176,8 @@ separate diagnostic evidence.
 `azure-pipelines.yml` imports `eng/pipelines/jobs/buildxl.yml` as the independent
 **BuildXL** job with **Debug** and **Release** matrix entries.
 `EnableBuildXL` defaults to **true**; queue-time `false` omits both entries.
+Since 2026-12-16 it also controls the Linux side-by-side job, and the Windows
+job builds and packs.
 This replaces the previous `EnableBuildXLPerformance` queue-time parameter.
 The existing trusted path classification and unknown-classification fallback
 are preserved. The gate now accepts **product or sample changes**, because

@@ -71,7 +71,7 @@ parameters:
   type: boolean
   default: true
 - name: EnableBuildXL
-  displayName: "Build the repository with BuildXL in separate Windows legs"
+  displayName: "Build and pack the repository with BuildXL in separate Windows and Linux legs"
   type: boolean
   default: true
 - name: EnableWindowsBuildXLPilot
@@ -259,11 +259,13 @@ stages:
       name: detect
       displayName: Classify changed files
 
-  # SkipTests removes only the supplemental BuildXL unit-test step. The pilot instead uses the existing Windows jobs.
+  # SkipTests removes only the supplemental BuildXL unit-test step. The pilots instead use the existing jobs.
   - ${{ if and(eq(parameters.EnableBuildXL, true), ne(variables._UseWindowsBuildXLPilot, 'true')) }}:
     - template: /eng/pipelines/jobs/buildxl.yml
       parameters:
         SkipTests: ${{ parameters.SkipTests }}
+  - ${{ if and(eq(parameters.EnableBuildXL, true), ne(variables._UseLinuxBuildXLPilot, 'true')) }}:
+    - template: /eng/pipelines/jobs/buildxl-linux.yml
 
   - template: /eng/common/templates/jobs/jobs.yml
     parameters:
