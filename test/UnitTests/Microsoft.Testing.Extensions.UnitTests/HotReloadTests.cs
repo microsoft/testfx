@@ -365,6 +365,66 @@ public sealed class HotReloadTests
     }
 
     [TestMethod]
+    public async Task ExecuteRequestAsync_HotReload_WaitsForDrainBeforeAfterSessionOutput()
+    {
+        var stopPolicies = new Mock<IStopPoliciesService>();
+        stopPolicies.Setup(service => service.RegisterOnDeadlineCallbackAsync(It.IsAny<Func<Task>>()))
+            .Returns(Task.CompletedTask);
+        ServiceProvider serviceProvider = CreateServiceProvider(
+            CreateEnvironment("1", null).Object,
+            new SystemRuntimeFeature(),
+            stopPolicies.Object);
+        var console = new Mock<IConsole>();
+        console.SetupGet(instance => instance.IsOutputRedirected).Returns(true);
+        serviceProvider.AddService(console.Object);
+        var outputDevice = new Mock<IOutputDevice>();
+        outputDevice.Setup(device => device.DisplayAsync(
+            It.IsAny<IOutputDeviceDataProducer>(),
+            It.IsAny<IOutputDeviceData>(),
+            It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        serviceProvider.AddService(outputDevice.Object);
+        var platformOutput = new Mock<IHotReloadPlatformOutputDevice>();
+        platformOutput.Setup(device => device.DisplayBeforeHotReloadSessionStartAsync(TestContext.CancellationToken))
+            .Returns(Task.CompletedTask);
+        platformOutput.Setup(device => device.DisplayAfterHotReloadSessionEndAsync(TestContext.CancellationToken))
+            .Returns(Task.CompletedTask);
+        serviceProvider.AddService(platformOutput.Object);
+        var drainCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var messageBus = new Mock<BaseMessageBus>();
+        messageBus.Setup(bus => bus.DrainDataAsync()).Returns(drainCompleted.Task);
+        serviceProvider.AddService(messageBus.Object);
+        serviceProvider.AddService(new TestCoverageResult());
+        var framework = new Mock<ITestFramework>();
+        framework.Setup(instance => instance.ExecuteRequestAsync(It.IsAny<ExecuteRequestContext>()))
+            .Callback<ExecuteRequestContext>(context => context.Complete())
+            .Returns(Task.CompletedTask);
+        var invoker = new HotReloadTestHostTestFrameworkInvoker(serviceProvider);
+        var request = new RunTestExecutionRequest(new Microsoft.Testing.Platform.TestHost.TestSessionContext(new SessionUid("session")));
+        var shutdownTimeout = TimeSpan.FromSeconds(30);
+
+        Task execution = invoker.ExecuteRequestAsync(framework.Object, request, messageBus.Object, TestContext.CancellationToken);
+        try
+        {
+            // All preceding operations complete synchronously, so the invocation reaches the drain before returning.
+            messageBus.Verify(bus => bus.DrainDataAsync(), Times.Once);
+            platformOutput.Verify(
+                device => device.DisplayAfterHotReloadSessionEndAsync(It.IsAny<CancellationToken>()),
+                Times.Never,
+                "After-session output must wait for the message bus drain to complete.");
+        }
+        finally
+        {
+            HotReloadHandler.RequestShutdown();
+            drainCompleted.TrySetResult();
+            await execution.WaitAsync(shutdownTimeout, CancellationToken.None);
+        }
+
+        platformOutput.Verify(
+            device => device.DisplayAfterHotReloadSessionEndAsync(TestContext.CancellationToken),
+            Times.Once);
+    }
+
+    [TestMethod]
     public async Task ExecuteRequestAsync_HotReload_AwaitsAfterOutputWithoutCapturingSynchronizationContext()
     {
         var stopPolicies = new Mock<IStopPoliciesService>();

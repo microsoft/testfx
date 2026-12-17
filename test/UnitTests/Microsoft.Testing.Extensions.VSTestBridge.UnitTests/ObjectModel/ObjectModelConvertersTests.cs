@@ -754,7 +754,7 @@ public sealed class ObjectModelConvertersTests
     [TestMethod]
     public void ToTestNode_WhenTestResultHasAttachments_PreservesArtifactPathNameAndDescription()
     {
-        string path = Path.Combine(AppContext.BaseDirectory, "test output.txt");
+        string path = Path.GetFullPath("test output.txt");
         var attachments = new AttachmentSet(new Uri("datacollector://collector"), "Test output");
         attachments.Attachments.Add(new UriDataAttachment(new Uri(path), "Output from the test"));
         TestResult testResult = new(new TestCase("SomeFqn", new("executor://uri", UriKind.Absolute), "source.cs"))
