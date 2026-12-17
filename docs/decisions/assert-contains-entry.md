@@ -26,9 +26,13 @@ The added contract is:
   repeated keys such as HTTP headers.
 - Values compare with `EqualityComparer<TValue>.Default`.
 - A missing key reports `key`, `expected`, `count`, and up to 10 previewed keys
-  (`... (N more)` for the rest). The preview is skipped if enumeration throws.
+  (`... (N more)` for the rest). If gathering dictionary keys or their count
+  fails, the message identifies the preview failure without hiding the missing
+  key. Cancellation still propagates.
 - A wrong value reports `key`, `expected`, and `actual` (or `actual values` for repeated
-  keys), plus `expected type`/`actual type` when runtime types differ.
+  keys), plus `expected type`/`actual type` when a single actual value's runtime
+  type differs. The repeated-value preview also caps at 10 entries. Built-in
+  diagnostic rendering does not enumerate collection-valued keys or values.
 - A null dictionary fails immediately with the standard parameter message, even
   inside `Assert.Scope`. Other failures aggregate in a scope, one failure per call.
 - Lookup exceptions, such as `ArgumentNullException` for a null key in
@@ -64,6 +68,12 @@ The target is `main`, MSTest 5.0. No backport is planned.
   `ContainsEntry(k, v, d, null)` ambiguous (CS0121), so none is added.
 - **Prior art.** [#12367](https://github.com/microsoft/testfx/pull/12367) added a
   test-only `ContainsEntry` helper for MTP tests, which shows the same need in this repository.
+- **2026-12 (implementation review).** Eager diagnostics could enumerate a lazy
+  value after comparison, replacing the assertion failure with the iterator's
+  exception. Repeated mismatches also retained and printed every value.
+  The built-in renderer now avoids enumerating nested collections, and the
+  scan counts all mismatches but retains only a bounded preview. Dictionary
+  diagnostics query keys directly and report unavailable preview evidence.
 
 ### Multi-model reviews
 
@@ -105,6 +115,15 @@ afterward) were run with different models.
   the three missing-key tests fail on their exact message assertion. Restoring the
   source made all 12 tests pass again.
 - `AssertSourceCompatibilityTests` gains a `DictionaryEntryCalls` C# 12 call-shape method. After `.\build.cmd -pack`, the 8 `AssertSourceCompatibilityTests` pass against the packed `MSTest.TestFramework`.
+- Review regression comparison: built the updated unit tests with
+  `.\build.cmd -projects test\UnitTests\TestFramework.UnitTests\TestFramework.UnitTests.csproj -bl`,
+  then ran the test executable with `--treenode-filter "/*/*/AssertTests/ContainsEntry_*"`.
+  The reviewed implementation passed 15/15 on net48, net10.0, net11.0, and the
+  Windows net10.0 target. The full net10.0 framework suite passed 1,953/1,953.
+  Replacing only `MSTest.TestFramework.dll` in an isolated copy of the net10.0
+  unit host with the DLL packed from `1985b7384009287eeb06e663cc5891a4eec95061`
+  gave exit 2: 12 passed and the three new tests failed on unavailable
+  preview evidence, the unbounded value list, and a lazy iterator exception.
 
 Example failure for a missing key:
 

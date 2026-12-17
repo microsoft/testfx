@@ -5,7 +5,7 @@ namespace Microsoft.VisualStudio.TestTools.UnitTesting;
 
 public sealed partial class Assert
 {
-    private const int ContainsEntryMaxPreviewedKeys = 10;
+    private const int ContainsEntryPreviewLimit = 10;
 
     /// <summary>
     /// Tests whether the dictionary contains the specified key and whether the value associated with that key
@@ -73,9 +73,9 @@ public sealed partial class Assert
             return;
         }
 
-        if (!valueComparer.Equals(actualValue!, expectedValue))
+        if (!valueComparer.Equals(expectedValue, actualValue))
         {
-            ReportAssertContainsEntryValueMismatch(key, expectedValue, [actualValue], message, keyExpression, expectedValueExpression, dictionaryExpression);
+            ReportAssertContainsEntryValueMismatch(key, expectedValue, [actualValue], 1, message, keyExpression, expectedValueExpression, dictionaryExpression);
         }
     }
 
@@ -85,11 +85,12 @@ public sealed partial class Assert
         EqualityComparer<TValue> valueComparer = EqualityComparer<TValue>.Default;
         List<TValue?>? mismatchedValues = null;
         List<TKey> previewedKeys = [];
-        int count = 0;
+        long count = 0;
+        long mismatchCount = 0;
         foreach (KeyValuePair<TKey, TValue> pair in pairs)
         {
             count++;
-            if (previewedKeys.Count < ContainsEntryMaxPreviewedKeys)
+            if (previewedKeys.Count < ContainsEntryPreviewLimit)
             {
                 previewedKeys.Add(pair.Key);
             }
@@ -99,77 +100,76 @@ public sealed partial class Assert
                 continue;
             }
 
-            if (valueComparer.Equals(pair.Value, expectedValue))
+            if (valueComparer.Equals(expectedValue, pair.Value))
             {
                 return;
             }
 
-            (mismatchedValues ??= []).Add(pair.Value);
+            mismatchCount++;
+            mismatchedValues ??= [];
+            if (mismatchedValues.Count < ContainsEntryPreviewLimit)
+            {
+                mismatchedValues.Add(pair.Value);
+            }
         }
 
         if (mismatchedValues is null)
         {
-            ReportAssertContainsEntryKeyNotFound(key, expectedValue, count, previewedKeys, message, keyExpression, expectedValueExpression, dictionaryExpression);
+            ReportAssertContainsEntryKeyNotFound(key, expectedValue, count, RenderValueList(previewedKeys, count), message, keyExpression, expectedValueExpression, dictionaryExpression);
         }
         else
         {
-            ReportAssertContainsEntryValueMismatch(key, expectedValue, mismatchedValues, message, keyExpression, expectedValueExpression, dictionaryExpression);
+            ReportAssertContainsEntryValueMismatch(key, expectedValue, mismatchedValues, mismatchCount, message, keyExpression, expectedValueExpression, dictionaryExpression);
         }
     }
 
     private static void ReportAssertContainsEntryKeyNotFound<TKey, TValue>(TKey key, TValue expectedValue, IEnumerable<KeyValuePair<TKey, TValue>> dictionary, string? message, string keyExpression, string expectedValueExpression, string dictionaryExpression)
     {
-        int? count = dictionary switch
-        {
-            ICollection<KeyValuePair<TKey, TValue>> collection => collection.Count,
-            IReadOnlyCollection<KeyValuePair<TKey, TValue>> readOnlyCollection => readOnlyCollection.Count,
-            _ => null,
-        };
-
-        List<TKey>? previewedKeys = [];
+        int? count = null;
+        string? keysText = null;
         try
         {
-            int enumeratedCount = 0;
-            foreach (KeyValuePair<TKey, TValue> pair in dictionary)
+            IEnumerable<TKey>? keys;
+            if (dictionary is IDictionary<TKey, TValue> mutableDictionary)
             {
-                if (previewedKeys.Count == ContainsEntryMaxPreviewedKeys && count is not null)
-                {
-                    break;
-                }
-
-                if (previewedKeys.Count < ContainsEntryMaxPreviewedKeys)
-                {
-                    previewedKeys.Add(pair.Key);
-                }
-
-                enumeratedCount++;
+                count = mutableDictionary.Count;
+                keys = count > 0 ? mutableDictionary.Keys : null;
+            }
+            else
+            {
+                var readOnlyDictionary = (IReadOnlyDictionary<TKey, TValue>)dictionary;
+                count = readOnlyDictionary.Count;
+                keys = count > 0 ? readOnlyDictionary.Keys : null;
             }
 
-            count ??= enumeratedCount;
+            if (keys is not null)
+            {
+                keysText = RenderValueList(keys.Take(ContainsEntryPreviewLimit).ToList(), count.GetValueOrDefault());
+            }
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // The key preview is supplemental evidence; a failing enumeration must not hide the assertion failure.
-            previewedKeys = null;
+            keysText = string.Format(CultureInfo.CurrentCulture, FrameworkMessages.ContainsEntryKeyPreviewUnavailable, ex.GetType().Name);
         }
 
-        ReportAssertContainsEntryKeyNotFound(key, expectedValue, count, previewedKeys, message, keyExpression, expectedValueExpression, dictionaryExpression);
+        ReportAssertContainsEntryKeyNotFound(key, expectedValue, count, keysText, message, keyExpression, expectedValueExpression, dictionaryExpression);
     }
 
-    private static void ReportAssertContainsEntryKeyNotFound<TKey, TValue>(TKey key, TValue expectedValue, int? count, List<TKey>? previewedKeys, string? message, string keyExpression, string expectedValueExpression, string dictionaryExpression)
+    private static void ReportAssertContainsEntryKeyNotFound<TKey, TValue>(TKey key, TValue expectedValue, long? count, string? keysText, string? message, string keyExpression, string expectedValueExpression, string dictionaryExpression)
     {
-        string expectedText = AssertionValueRenderer.RenderValue(expectedValue);
+        string expectedText = AssertionValueRenderer.RenderValueWithoutEnumeratingCollections(expectedValue);
         EvidenceBlock evidence = EvidenceBlock.Create()
-            .AddLine("key:", AssertionValueRenderer.RenderValue(key))
+            .AddLine("key:", AssertionValueRenderer.RenderValueWithoutEnumeratingCollections(key))
             .AddLine("expected:", expectedText);
 
         if (count is not null)
         {
             evidence.AddLine("count:", count.Value.ToString(CultureInfo.InvariantCulture));
-            if (count.Value > 0 && previewedKeys is not null)
-            {
-                evidence.AddLine("keys:", RenderValueList(previewedKeys, count.Value, AssertionValueRenderer.RenderValueWithoutEnumeratingCollections));
-            }
+        }
+
+        if (keysText is not null)
+        {
+            evidence.AddLine("keys:", keysText);
         }
 
         StructuredAssertionMessage structured = new(FrameworkMessages.ContainsEntryKeyNotFoundSummary);
@@ -181,18 +181,18 @@ public sealed partial class Assert
         ReportAssertFailed(structured);
     }
 
-    private static void ReportAssertContainsEntryValueMismatch<TKey, TValue>(TKey key, TValue expectedValue, List<TValue?> actualValues, string? message, string keyExpression, string expectedValueExpression, string dictionaryExpression)
+    private static void ReportAssertContainsEntryValueMismatch<TKey, TValue>(TKey key, TValue expectedValue, List<TValue?> actualValues, long mismatchCount, string? message, string keyExpression, string expectedValueExpression, string dictionaryExpression)
     {
-        string expectedText = AssertionValueRenderer.RenderValue(expectedValue);
-        string actualText = actualValues.Count == 1
-            ? AssertionValueRenderer.RenderValue(actualValues[0])
-            : RenderValueList(actualValues, actualValues.Count, AssertionValueRenderer.RenderValue);
+        string expectedText = AssertionValueRenderer.RenderValueWithoutEnumeratingCollections(expectedValue);
+        string actualText = mismatchCount == 1
+            ? AssertionValueRenderer.RenderValueWithoutEnumeratingCollections(actualValues[0])
+            : RenderValueList(actualValues, mismatchCount);
 
         EvidenceBlock evidence = EvidenceBlock.Create()
-            .AddLine("key:", AssertionValueRenderer.RenderValue(key))
+            .AddLine("key:", AssertionValueRenderer.RenderValueWithoutEnumeratingCollections(key))
             .AddLine("expected:", expectedText);
 
-        if (actualValues.Count == 1
+        if (mismatchCount == 1
             && expectedValue is not null
             && actualValues[0] is { } actualValue
             && actualValue.GetType() != expectedValue.GetType())
@@ -206,7 +206,7 @@ public sealed partial class Assert
         }
         else
         {
-            evidence.AddLine(actualValues.Count == 1 ? "actual:" : "actual values:", actualText);
+            evidence.AddLine(mismatchCount == 1 ? "actual:" : "actual values:", actualText);
         }
 
         StructuredAssertionMessage structured = new(FrameworkMessages.ContainsEntryValueMismatchSummary);
@@ -218,7 +218,7 @@ public sealed partial class Assert
         ReportAssertFailed(structured);
     }
 
-    private static string RenderValueList<T>(List<T> values, int totalCount, Func<object?, string> render)
+    private static string RenderValueList<T>(List<T> values, long totalCount)
     {
         StringBuilder sb = new();
         sb.Append('[');
@@ -229,7 +229,7 @@ public sealed partial class Assert
                 sb.Append(", ");
             }
 
-            sb.Append(render(values[i]));
+            sb.Append(AssertionValueRenderer.RenderValueWithoutEnumeratingCollections(values[i]));
         }
 
         if (totalCount > values.Count)

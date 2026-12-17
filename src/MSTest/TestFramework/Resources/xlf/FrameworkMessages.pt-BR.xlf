@@ -297,6 +297,11 @@
         <target state="new">Expected dictionary to contain the specified key.</target>
         <note />
       </trans-unit>
+      <trans-unit id="ContainsEntryKeyPreviewUnavailable">
+        <source>Preview unavailable ({0}).</source>
+        <target state="new">Preview unavailable ({0}).</target>
+        <note>{0} is the type of the exception thrown while retrieving the preview of dictionary keys.</note>
+      </trans-unit>
       <trans-unit id="ContainsEntryMoreItems">
         <source>... ({0} more)</source>
         <target state="new">... ({0} more)</target>

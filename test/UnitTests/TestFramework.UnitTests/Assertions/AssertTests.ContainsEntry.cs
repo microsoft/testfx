@@ -5,6 +5,8 @@ using System.Collections.ObjectModel;
 
 using AwesomeAssertions;
 
+using Moq;
+
 using TestFramework.ForTestingMSTest;
 
 namespace Microsoft.VisualStudio.TestTools.UnitTesting.UnitTests;
@@ -32,7 +34,7 @@ public partial class AssertTests : TestContainer
 
     public void ContainsEntry_MissingKey_ReportsKeyCountAndKeys()
     {
-        Dictionary<string, int> dictionary = new() { ["a"] = 1, ["c"] = 3 };
+        SortedDictionary<string, int> dictionary = new(StringComparer.Ordinal) { ["a"] = 1, ["c"] = 3 };
 
         Action action = () => Assert.ContainsEntry("b", 2, dictionary, "context");
 
@@ -92,6 +94,30 @@ public partial class AssertTests : TestContainer
 
             Assert.ContainsEntry(100, 0, dictionary)
             """.Replace("\r\n", "\n"));
+    }
+
+    public void ContainsEntry_ReadOnlyDictionaryWithUnavailablePreview_StillReportsMissingKey()
+    {
+        Mock<IReadOnlyDictionary<string, int>> mock = new(MockBehavior.Strict);
+        int unused = 0;
+        mock.Setup(d => d.TryGetValue("b", out unused)).Returns(false);
+        mock.SetupGet(d => d.Count).Returns(1);
+        mock.SetupGet(d => d.Keys).Throws<NotSupportedException>();
+        IReadOnlyDictionary<string, int> dictionary = mock.Object;
+        Action action = () => Assert.ContainsEntry("b", 2, dictionary);
+
+        action.Should().ThrowExactly<AssertFailedException>().Which.Message.Replace("\r\n", "\n").Should().Be(
+            """
+            Assertion failed. Expected dictionary to contain the specified key.
+
+            key:      "b"
+            expected: 2
+            count:    1
+            keys:     Preview unavailable (NotSupportedException).
+
+            Assert.ContainsEntry("b", 2, dictionary)
+            """.Replace("\r\n", "\n"));
+        mock.Verify(d => d.TryGetValue("b", out unused), Times.Once);
     }
 
     public void ContainsEntry_WrongValue_ReportsExpectedAndActualValues()
@@ -195,6 +221,25 @@ public partial class AssertTests : TestContainer
 
         action.Should().ThrowExactly<AssertFailedException>().Which.Message.Should().Contain("keys:     [\"a\"]");
         enumerations.Should().Be(1);
+    }
+
+    public void ContainsEntry_RepeatedKeyWithManyWrongValues_BoundsTheDiagnostic()
+    {
+        IEnumerable<KeyValuePair<string, int>> pairs = Enumerable.Range(0, 25).Select(value => new KeyValuePair<string, int>("a", value));
+        Action action = () => Assert.ContainsEntry("a", -1, pairs);
+
+        AssertFailedException failure = action.Should().ThrowExactly<AssertFailedException>().Which;
+        failure.ActualText.Should().Be("[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, ... (15 more)]");
+    }
+
+    public void ContainsEntry_WrongLazyValue_DoesNotEnumerateValuesForDiagnostics()
+    {
+        IEnumerable<int> expected = Enumerable.Repeat(1, 1);
+        Dictionary<string, IEnumerable<int>> dictionary = new() { ["a"] = Enumerable.Repeat(2, 1).Select(static int (_) => throw new InvalidOperationException("The value must not be enumerated.")) };
+        Action action = () => Assert.ContainsEntry("a", expected, dictionary);
+
+        AssertFailedException failure = action.Should().ThrowExactly<AssertFailedException>().Which;
+        failure.ActualText.Should().EndWith("> (contents not enumerated)");
     }
 
     public void ContainsEntry_DictionaryLookup_UsesTryGetValueOnceWithoutIndexer()
