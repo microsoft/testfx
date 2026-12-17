@@ -179,7 +179,7 @@
       </trans-unit>
       <trans-unit id="FailureDetailStandardErrorLabel">
         <source>Standard Error</source>
-        <target state="new">Standard Error</target>
+        <target state="translated">Błąd standardowy</target>
         <note>Label preceding captured standard error of a failed test in the job summary.</note>
       </trans-unit>
       <trans-unit id="FailureDetailStandardOutputLabel">
