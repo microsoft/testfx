@@ -4,20 +4,27 @@
 
   <PropertyGroup>
     <EnableAzurePipelinesReporter>false</EnableAzurePipelinesReporter>
-    <TestRunNamePrefix>Windows acceptance Helix pilot - </TestRunNamePrefix>
+    <TestRunNamePrefix>$(AcceptanceOS) acceptance Helix pilot - </TestRunNamePrefix>
+    <WorkerCommand Condition="$([MSBuild]::IsOSPlatform('Windows'))">"%HELIX_PYTHONPATH%" "%HELIX_WORKITEM_PAYLOAD%\run-acceptance-pilot.py"</WorkerCommand>
+    <WorkerCommand Condition="'$(WorkerCommand)' == ''">"$HELIX_PYTHONPATH" "$HELIX_WORKITEM_PAYLOAD/run-acceptance-pilot.py"</WorkerCommand>
   </PropertyGroup>
 
   <ItemGroup>
-    <HelixCorrelationPayload Include="$(AcceptancePilotPayload)\repo" Destination="acceptance" />
-    <HelixWorkItem Include="MSTest.Acceptance.IntegrationTests;Microsoft.Testing.Platform.Acceptance.IntegrationTests">
+    <AcceptancePartition Include="$(AcceptancePartitions)">
+      <Index>%(Identity)</Index>
+    </AcceptancePartition>
+    <HelixCorrelationPayload Include="$(AcceptancePilotPayload)\payload" Destination="acceptance" />
+    <HelixWorkItem Include="@(AcceptancePartition->'$(AcceptanceOS).Acceptance.Shard%(Index)')">
       <PayloadDirectory>$(AcceptancePilotPayload)\worker</PayloadDirectory>
-      <Command>powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%HELIX_WORKITEM_PAYLOAD%\run-acceptance-pilot.ps1" -Project %(Identity)</Command>
-      <Timeout>00:20:00</Timeout>
+      <Command>$(WorkerCommand) %(Index) $(AcceptancePartitionCount)</Command>
+      <Timeout>01:30:00</Timeout>
     </HelixWorkItem>
   </ItemGroup>
 
   <Target Name="ValidateAcceptancePilotPayload" BeforeTargets="CoreTest">
-    <Error Condition="'$(AcceptancePilotPayload)' == '' or !Exists('$(AcceptancePilotPayload)\repo\.dotnet\dotnet.exe') or !Exists('$(AcceptancePilotPayload)\worker\run-acceptance-pilot.ps1')"
-           Text="Stage the Windows Release acceptance pilot payload first and set AcceptancePilotPayload to its root." />
+    <Error Condition="'$(AcceptancePilotPayload)' == '' or !Exists('$(AcceptancePilotPayload)\payload\runtime.tar') or !Exists('$(AcceptancePilotPayload)\worker\run-acceptance-pilot.py')"
+           Text="Stage the Release acceptance pilot payload first and set AcceptancePilotPayload to its root." />
+    <Error Condition="'@(HelixWorkItem->Count())' != '$(AcceptancePartitionCount)'"
+           Text="The acceptance partition count does not match the generated work items." />
   </Target>
 </Project>

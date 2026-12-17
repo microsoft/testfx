@@ -123,10 +123,44 @@ publishing, failure handling, and cancellation are separate from this check.
 
 ## Rollout gate
 
+### Full-suite performance experiment
+
+[The smoke run](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1734142)
+proved submission, remote execution and publication of both TRXs by the monitor.
+Expand the draft to the two regular Windows and Linux acceptance assemblies,
+using the same Release `FastAcceptanceTest` binaries and packages as each
+platform's baseline. Keep macOS and the dedicated interactive Windows App Model
+leg out of this comparison. Keep the Azure Pipelines runs and coverage unchanged.
+
+Windows uses the same class-preserving partition count as the manual Windows
+shards; Linux keeps the assemblies unpartitioned, as in its existing Release
+leg. Ship the producer's SDK, including its installed workloads, and preserve
+Unix executable modes in a tar payload. Each worker extracts into a private
+root, runs both assemblies even if one fails, and uploads separate TRXs.
+Keep the monitor outside the workers; do not send pipeline credentials.
+
+Compare results by platform and assembly, including skipped outcomes, before
+interpreting timings. Report staging, upload/submission, queue delay, worker
+execution and publication separately. Both producers queue after the existing
+test steps; do not include that intentional delay in a projected Helix-only
+critical path. Also report Windows shard agent time and coverage cost
+separately: the Helix trial does not collect coverage. The monitor can wait for
+unrelated Azure jobs after publishing results, so its job duration is not Helix
+execution time. Differences in preinstalled tools (such as Node.js or Wasmtime),
+skips, coverage or Linux module concurrency must be reported before comparing
+wall times; this is not yet a replacement performance claim.
+
+Pinned Arcade evaluation asserted the exact worker commands for Windows
+partitions `1/4`–`4/4` and the unpartitioned Linux item. An isolated Linux
+worker check used a tarred executable fixture: both commands ran with `2/4`;
+two executed TRXs yielded exit 0, and a missing first TRX yielded exit 1
+even though both commands exited 0 and the second TRX was present. This
+checks the launcher and failure signal, not the live suite or its timings.
+
 The public PR pipeline temporarily enables the pilot only for same-repository
 PRs from `dev/amauryleve/helix-acceptance-tests`. Remove this branch-specific
 enablement before merging. For a manual public `dev/*` run, enable
-`EnableWindowsAcceptanceHelixPilot`. Keep the existing shard count in both cases.
+`EnableAcceptanceHelixPilot`. Keep the existing shard count in both cases.
 Local evaluation of the YAML conditions covered both GitHub source-branch
 forms, other PRs, forks, internal and Debug jobs, skipped tests, failed producer
 steps, XML-only changes, manual opt-in/default-off, and ordinary CI (13 cases).

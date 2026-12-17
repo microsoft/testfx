@@ -82,8 +82,8 @@ parameters:
   displayName: "Pilot BuildXL build and pack in the existing Linux job (manual dev/* runs only)"
   type: boolean
   default: false
-- name: EnableWindowsAcceptanceHelixPilot
-  displayName: "Run additional Windows acceptance smoke tests on Helix (manual public dev/* runs only)"
+- name: EnableAcceptanceHelixPilot
+  displayName: "Compare Windows and Linux acceptance tests on Helix (manual public dev/* runs only)"
   type: boolean
   default: false
 # The Windows Release leg builds and packs once, then this many WindowsAcceptance agents each run one partition
@@ -319,7 +319,7 @@ stages:
             SkipTests: ${{ parameters.SkipTests }}
             EnableAffectedTests: ${{ parameters.EnableAffectedTests }}
             AcceptanceShardCount: ${{ parameters.WindowsAcceptanceShardCount }}
-            ${{ if and(not(parameters.SkipTests), or(parameters.EnableWindowsAcceptanceHelixPilot, eq(variables['Build.Reason'], 'PullRequest'))) }}:
+            ${{ if and(not(parameters.SkipTests), or(parameters.EnableAcceptanceHelixPilot, eq(variables['Build.Reason'], 'PullRequest'))) }}:
               RunAcceptanceHelixPilot: true
             ${{ if eq(variables._UseWindowsBuildXLPilot, 'true') }}:
               UseBuildXLPilot: true
@@ -460,6 +460,12 @@ stages:
               ${{ else }}:
                 affectedTestsMode: run
 
+        - ${{ if and(not(parameters.SkipTests), or(parameters.EnableAcceptanceHelixPilot, eq(variables['Build.Reason'], 'PullRequest'))) }}:
+          - template: /eng/pipelines/steps/test-acceptance-helix.yml
+            parameters:
+              osName: Linux
+              queue: Ubuntu.2204.Amd64.Open
+
       - job: MacOS
         dependsOn: DetectChanges
         # Hosted macOS agents have substantially longer and less predictable queue times than the public
@@ -517,13 +523,13 @@ stages:
               ${{ else }}:
                 affectedTestsMode: run
 
-  - ${{ if and(not(parameters.SkipTests), or(parameters.EnableWindowsAcceptanceHelixPilot, eq(variables['Build.Reason'], 'PullRequest'))) }}:
+  - ${{ if and(not(parameters.SkipTests), or(parameters.EnableAcceptanceHelixPilot, eq(variables['Build.Reason'], 'PullRequest'))) }}:
     - template: /eng/common/core-templates/job/helix-job-monitor.yml
       parameters:
         dependsOn:
         - Windows
-        # Also monitor when the Debug leg failed, provided Release queued the pilot.
-        condition: and(succeededOrFailed(), eq(dependencies.Windows.outputs['Release.queueAcceptanceHelix.submitted'], 'true'))
+        - Linux
+        condition: and(succeededOrFailed(), or(eq(dependencies.Windows.outputs['Release.queueAcceptanceHelix.submitted'], 'true'), eq(dependencies.Linux.outputs['Release.queueAcceptanceHelix.submitted'], 'true')))
 
   - template: /eng/common/templates/jobs/jobs.yml
     parameters:

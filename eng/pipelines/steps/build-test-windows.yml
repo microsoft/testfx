@@ -239,4 +239,8 @@ steps:
     condition: and(failed(), eq(variables.HasCrashDumps, 'true'))
 
 - ${{ if eq(parameters.RunAcceptanceHelixPilot, true) }}:
-  - template: /eng/pipelines/steps/test-windows-acceptance-helix.yml
+  - template: /eng/pipelines/steps/test-acceptance-helix.yml
+    parameters:
+      osName: Windows
+      queue: Windows.11.Amd64.Client.Open
+      shardCount: ${{ parameters.AcceptanceShardCount }}
