@@ -19,6 +19,8 @@ namespace Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests;
 
 public sealed class MSTestHostingServiceCollectionExtensionsTests : TestContainer
 {
+    private static readonly TimeSpan DisposalCompletionTimeout = TimeSpan.FromSeconds(30);
+
     public void AddMSTestTestClassInjectionRegistersOneConfigurator()
     {
         ServiceCollection services = [];
@@ -175,9 +177,11 @@ public sealed class MSTestHostingServiceCollectionExtensionsTests : TestContaine
 
         Action action = () => factory.CreateInstance(typeof(MissingServiceTestClass), CreateTestContext());
 
-        action.Should().Throw<InvalidOperationException>()
-            .Which.Message.Should().Contain(typeof(MissingServiceTestClass).FullName)
+        InvalidOperationException failure = action.Should().ThrowExactly<InvalidOperationException>().Which;
+        failure.Message.Should().Contain(typeof(MissingServiceTestClass).FullName)
             .And.Contain("registered services");
+        failure.InnerException.Should().BeOfType<InvalidOperationException>()
+            .Which.Message.Should().Contain(typeof(ServiceA).FullName);
     }
 
     public void CreateInstanceMultiplePreferredConstructorsReportsStableDiagnostic()
@@ -283,6 +287,24 @@ public sealed class MSTestHostingServiceCollectionExtensionsTests : TestContaine
         tracker.ScopeDisposeCount.Should().Be(1);
     }
 
+#if NET6_0_OR_GREATER
+    public async Task DisposeAsyncDoesNotCaptureContextWhileDisposingTestInstance()
+    {
+        var instance = new Mock<IAsyncDisposable>();
+        var scope = new Mock<IServiceScope>();
+
+        await VerifyDisposalDoesNotCaptureContextAsync(new(instance.Object, scope.Object), instance);
+    }
+#endif
+
+    public async Task DisposeAsyncDoesNotCaptureContextWhileDisposingScope()
+    {
+        var scope = new Mock<IServiceScope>();
+        Mock<IAsyncDisposable> asyncScope = scope.As<IAsyncDisposable>();
+
+        await VerifyDisposalDoesNotCaptureContextAsync(new(new object(), scope.Object), asyncScope);
+    }
+
     public async Task DisposeAsyncSyncScopeFallbackPreservesInstanceAndRequiresCleanup()
     {
         List<string> events = [];
@@ -307,7 +329,7 @@ public sealed class MSTestHostingServiceCollectionExtensionsTests : TestContaine
         var lease = new MicrosoftExtensionsTestClassInstanceLease(instance.Object, scope.Object);
 
         Func<Task> dispose = () => lease.DisposeAsync();
-        (await dispose.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(failure);
+        (await dispose.Should().ThrowExactlyAsync<InvalidOperationException>()).Which.Should().BeSameAs(failure);
         scope.Verify(value => value.Dispose(), Times.Once);
     }
 
@@ -423,6 +445,51 @@ public sealed class MSTestHostingServiceCollectionExtensionsTests : TestContaine
     }
 
     private static TestContext CreateTestContext() => new Mock<TestContext>().Object;
+
+    private static async Task VerifyDisposalDoesNotCaptureContextAsync(
+        MicrosoftExtensionsTestClassInstanceLease lease, Mock<IAsyncDisposable> disposable)
+    {
+        var releaseDisposal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        disposable.Setup(value => value.DisposeAsync()).Returns(new ValueTask(releaseDisposal.Task));
+        var context = new RecordingSynchronizationContext();
+        SynchronizationContext? previousContext = SynchronizationContext.Current;
+        Task disposal;
+        bool wasPending;
+        SynchronizationContext.SetSynchronizationContext(context);
+        try
+        {
+            disposal = lease.DisposeAsync();
+            wasPending = !disposal.IsCompleted;
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+            releaseDisposal.SetResult(true);
+        }
+
+        using var timeout = new CancellationTokenSource();
+        Task completed = await Task.WhenAny(disposal, Task.Delay(DisposalCompletionTimeout, timeout.Token));
+        timeout.Cancel();
+        completed.Should().BeSameAs(disposal, "releasing the pending disposer should let the lease finish");
+        await disposal;
+
+        disposable.Verify(value => value.DisposeAsync(), Times.Once);
+        wasPending.Should().BeTrue();
+        context.PostCount.Should().Be(0);
+    }
+
+    private sealed class RecordingSynchronizationContext : SynchronizationContext
+    {
+        private int _postCount;
+
+        public int PostCount => Volatile.Read(ref _postCount);
+
+        public override void Post(SendOrPostCallback callback, object? state)
+        {
+            Interlocked.Increment(ref _postCount);
+            ThreadPool.QueueUserWorkItem(_ => callback(state));
+        }
+    }
 
     private sealed class ScopedService;
 
