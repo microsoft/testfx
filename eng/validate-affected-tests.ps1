@@ -569,7 +569,7 @@ function Assert-NonWindowsAffectedTestsWiring {
     }
 
     $invalidModeGuard = $NonWindowsTemplate.IndexOf('- pwsh: throw "affectedTestsMode must be ''collect'' or ''run'' when enableAffectedTests is true."', [System.StringComparison]::Ordinal)
-    $fullTestCommand = $NonWindowsTemplate.IndexOf("- script: dotnet test --solution NonWindowsTests.slnf", [System.StringComparison]::Ordinal)
+    $fullTestCommand = $NonWindowsTemplate.IndexOf("dotnet test --solution NonWindowsTests.slnf", [System.StringComparison]::Ordinal)
     if ($invalidModeGuard -lt 0 -or $invalidModeGuard -gt $fullTestCommand) {
         throw "NonWindowsInvalidModeFailsBeforeTesting: invalid enabled configurations must be rejected before ordinary tests run."
     }

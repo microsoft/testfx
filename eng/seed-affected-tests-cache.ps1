@@ -35,7 +35,8 @@ $ProgressPreference = "SilentlyContinue"
 $PSNativeCommandUseErrorActionPreference = $false
 
 $script:CacheSchemaVersion = 2
-$script:ObjectNamePrefix = "affected-tests/v2/"
+# Map object-name schema versions written by the provider: v4 is current, v3 is the legacy key it still reads.
+$script:ObjectNameVersions = @("v4", "v3")
 
 function Get-Sha256Hex([byte[]]$Bytes) {
     return [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($Bytes))
@@ -45,7 +46,7 @@ function Test-AffectedTestsObjectName([string]$ObjectName) {
     $segments = $ObjectName.Split('/')
     return $segments.Count -eq 4 -and
         $segments[0] -ceq "affected-tests" -and
-        $segments[1] -ceq "v2" -and
+        $segments[1] -cin $script:ObjectNameVersions -and
         $segments[2] -match '^[0-9A-Za-z_-]+$' -and
         $segments[3] -match '^[0-9A-Za-z_-]+\.json$'
 }
@@ -110,13 +111,13 @@ function Write-AffectedTestsCacheEntry([System.IO.Stream]$Content, [string]$Cach
 }
 
 function Import-AffectedTestsArtifactCache([string]$ArchivePath, [string]$ArtifactName, [string]$Root, [int]$BuildId, [string]$Baseline) {
-    $entryPrefix = "$ArtifactName/$script:ObjectNamePrefix"
+    $entryPrefixes = @($script:ObjectNameVersions | ForEach-Object { "$ArtifactName/affected-tests/$_/" })
     $imported = 0
     $archive = [System.IO.Compression.ZipFile]::OpenRead($ArchivePath)
     try {
         foreach ($entry in $archive.Entries) {
             $entryName = $entry.FullName.Replace('\', '/')
-            if (-not $entryName.StartsWith($entryPrefix, [System.StringComparison]::Ordinal) -or $entryName.EndsWith('/')) {
+            if ($entryName.EndsWith('/') -or -not @($entryPrefixes | Where-Object { $entryName.StartsWith($_, [System.StringComparison]::Ordinal) }).Count) {
                 continue
             }
 
@@ -320,12 +321,14 @@ function Assert-SeedEqual($Expected, $Actual, [string]$Name) {
 }
 
 function Invoke-SeedSelfTest {
-    # Ground truth: the 18.13.0-preview.26562.1 provider read and validated a seeded entry at this path.
-    $objectName = "affected-tests/v2/6e9a61bde3d41e2c75a44a898550f5810ff47bba60ae06c2fdad553d84a8a654/62558d8296fd836b49403bb180f71149d8d57fb69553788b6b83e918e533cf57.json"
-    $expectedFile = "2337d7629a81a4aabf20de525d3406f5e8b02726597a13ba4f8065bd13534bb1.json"
+    # Ground truth: a real v4 object name from main build 1730728's TestFx_AffectedTestsMaps artifact; the
+    # file name is the lowercase SHA-256 of that object name, as computed by the provider's AtomicCacheFile.GetPath.
+    $objectName = "affected-tests/v4/6e9a61bde3d41e2c75a44a898550f5810ff47bba60ae06c2fdad553d84a8a654/00d1cc90b52d5ae619db8d66fc518eb810b5770958e5d109e7b5d42d2c7c8dba.json"
+    $expectedFile = "cbbe67c9565f3396ba955500359d9e3c18fa2231f9e5a19fe1e9b964c6c4b025.json"
     $root = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), "affected-tests-seed-selftest-$([guid]::NewGuid().ToString('N'))")
     Assert-SeedEqual ([System.IO.Path]::Combine($root, "6e9a61bde3d41e2c75a44a898550f5810ff47bba60ae06c2fdad553d84a8a654", $expectedFile)) (Get-AffectedTestsCachePath $root $objectName) "CachePath"
-    foreach ($invalid in @("affected-tests/v2/../x.json", "affected-tests/v2/repo/../../x.json", "affected-tests/v1/repo/x.json", "/affected-tests/v2/repo/x.json", "affected-tests/v2/repo/x.txt")) {
+    Assert-SeedEqual $true (Test-AffectedTestsObjectName "affected-tests/v3/repo/x.json") "AcceptsLegacyV3ObjectName"
+    foreach ($invalid in @("affected-tests/v4/../x.json", "affected-tests/v4/repo/../../x.json", "affected-tests/v2/repo/x.json", "affected-tests/V4/repo/x.json", "/affected-tests/v4/repo/x.json", "affected-tests/v4/repo/x.txt")) {
         Assert-SeedEqual $false (Test-AffectedTestsObjectName $invalid) "RejectsObjectName($invalid)"
     }
     Write-Output "PASS SeedCachePath"
@@ -361,9 +364,10 @@ function Invoke-SeedSelfTest {
         try {
             foreach ($entry in @(
                 @{ Name = "Maps/$objectName"; Content = '{"map":1}' },
-                @{ Name = "Maps/affected-tests/v2/repo/second.json"; Content = '{"map":2}' },
+                @{ Name = "Maps/affected-tests/v3/repo/second.json"; Content = '{"map":2}' },
+                @{ Name = "Maps/affected-tests/v2/repo/stale.json"; Content = '{}' },
                 @{ Name = "Maps/collection.json"; Content = '{}' },
-                @{ Name = "Other/affected-tests/v2/repo/ignored.json"; Content = '{}' })) {
+                @{ Name = "Other/affected-tests/v4/repo/ignored.json"; Content = '{}' })) {
                 $writer = [System.IO.StreamWriter]::new($archive.CreateEntry($entry.Name).Open(), [System.Text.UTF8Encoding]::new($false))
                 try { $writer.Write($entry.Content) } finally { $writer.Dispose() }
             }
@@ -382,7 +386,7 @@ function Invoke-SeedSelfTest {
         Remove-Item -LiteralPath $archivePath -Force
         $archive = [System.IO.Compression.ZipFile]::Open($archivePath, [System.IO.Compression.ZipArchiveMode]::Create)
         try {
-            $writer = [System.IO.StreamWriter]::new($archive.CreateEntry("Maps/affected-tests/v2/../../escape.json").Open())
+            $writer = [System.IO.StreamWriter]::new($archive.CreateEntry("Maps/affected-tests/v4/../../escape.json").Open())
             try { $writer.Write('{}') } finally { $writer.Dispose() }
         }
         finally {
