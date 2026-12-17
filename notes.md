@@ -1,5 +1,11 @@
 # Test Improver Notes — microsoft/testfx
 
+## Run 2026-12-17 (50177747484)
+
+- Task 1: at `5be3debb`, `TMPDIR=/tmp/gh-aw/agent ./build.sh --projects /home/runner/work/testfx/testfx/test/UnitTests/Microsoft.Testing.Platform.UnitTests/Microsoft.Testing.Platform.UnitTests.csproj -test -v minimal '-bl:/tmp/gh-aw/agent/test-improver-baseline.binlog'` passed both net10.0 and net11.0, with zero warnings/errors; aggregate counts were not printed. The focused net10.0 `AcceptedOwner_KeepsListeningAfterCancelAndReceivesRunInvocationCleanup` selection passed both cases, none skipped, using the runtime-directory fallback documented below.
+- Task 4: open `[test-improver]` PR search returned zero. Task 5: the testing-label result #11698 was integrity-filtered; cursor unchanged and no comment published.
+- No test change or substantive publication; monthly summary lookup skipped. Control-channel candidates remain unverified and were not claimed as coverage improvements.
+
 ## Run 2026-12-16 (49925897526)
 
 - Task 4: open `[test-improver]` PR search returned zero; no maintenance required.
