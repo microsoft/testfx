@@ -14,6 +14,8 @@ Reusable building blocks for agentic workflows live under [`shared/`](./shared) 
 The action-pin workflow checks that each `.github/scripts/test_*.py`,
 `test_*.ps1`, and `test-*.ps1` has a workflow run step. Add new tests to a
 workflow and this table; references in path filters alone do not count.
+Keep the action-pin workflow's pull request and push path filters in sync with
+the Azure Pipelines templates read by the BuildXL contract tests.
 
 | Script in `.github/scripts/` | CI runner | Workflow |
 | --- | --- | --- |

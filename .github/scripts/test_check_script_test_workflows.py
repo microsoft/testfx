@@ -58,6 +58,13 @@ jobs:
             self.assertIn(".github/scripts/test*.ps1", paths)
             self.assertIn(".github/scripts/report_test_traces.py", paths)
             self.assertIn("eng/buildxl/**", paths)
+            for path in (
+                "eng/pipelines/jobs/buildxl-linux.yml",
+                "eng/pipelines/steps/build-linux-buildxl-pilot.yml",
+                "eng/pipelines/steps/build-test-windows.yml",
+            ):
+                with self.subTest(event=event, path=path):
+                    self.assertIn(path, paths)
         jobs = workflow["jobs"]
         self.assertEqual("ubuntu-latest", jobs["audit"]["runs-on"])
         commands = "\n".join(step.get("run", "") for step in jobs["audit"]["steps"])
