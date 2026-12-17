@@ -101,7 +101,7 @@ public sealed class OpenTelemetryTelemetryClientTests
 
             // Statsbeat throttles a static meter shared by every exporter in the process, so earlier tests can
             // suppress its HTTP output. Also check the exporter's shared transmitter, which owns any Statsbeat instance.
-            Assert.IsNull(GetStatsbeat(capture.ConnectionString));
+            Assert.IsNull(Assert.ContainsSingle(GetTransmitterStats(capture.ConnectionString)).Statsbeat);
             client.TrackEvent("evt", [], []);
             SpinWait.SpinUntil(
                 () =>
@@ -119,19 +119,66 @@ public sealed class OpenTelemetryTelemetryClientTests
         Assert.IsEmpty(statsbeat.Envelopes);
     }
 
-    private static object? GetStatsbeat(string connectionString)
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
+    public void ProductExporter_DoesNotShareCustomerTransmitter(bool customerFirst)
+    {
+        using var capture = new IngestionCapture();
+        using var statsbeat = new IngestionCapture();
+        using var sdk = new EnvironmentVariableScope(
+            (OpenTelemetryEnvironmentVariables.SdkDisabled, "false"),
+            ("APPLICATIONINSIGHTS_STATSBEAT_DISABLED", null),
+            ("APPLICATIONINSIGHTS_SDKSTATS_DISABLED_ALL", null),
+            ("APPLICATIONINSIGHTS_STATS_CONNECTION_STRING", statsbeat.ConnectionString));
+
+        var customerOptions = new AzureMonitorExporterOptions
+        {
+            ConnectionString = capture.ConnectionString,
+            DisableOfflineStorage = true,
+        };
+        using AzureMonitorLogExporter? firstExporter = customerFirst ? new AzureMonitorLogExporter(customerOptions) : null;
+        var product = new OpenTelemetryTelemetryClient(capture.ConnectionString, "product", "os");
+        try
+        {
+            using AzureMonitorLogExporter? secondExporter = customerFirst ? null : new AzureMonitorLogExporter(customerOptions);
+            (bool Customer, object? Statsbeat)[] transmitters = GetTransmitterStats(capture.ConnectionString);
+            Assert.HasCount(2, transmitters, "Product and customer exporters must not share a transmitter.");
+            _ = Assert.ContainsSingle(transmitters.Where(t => t.Customer));
+            Assert.IsNull(Assert.ContainsSingle(transmitters.Where(t => !t.Customer)).Statsbeat);
+            product.TrackEvent("product-event", [], []);
+        }
+        finally
+        {
+            product.Flush();
+        }
+
+        JsonElement envelope = Assert.ContainsSingle(capture.Envelopes);
+        Assert.AreEqual(InstrumentationKey, envelope.GetProperty("iKey").GetString());
+        Assert.AreEqual("product-event", envelope.GetProperty("data").GetProperty("baseData").GetProperty("name").GetString());
+    }
+
+    private static (bool Customer, object? Statsbeat)[] GetTransmitterStats(string connectionString)
     {
         const BindingFlags NonPublicInstance = BindingFlags.Instance | BindingFlags.NonPublic;
         Type factoryType = typeof(AzureMonitorExporterOptions).Assembly.GetType("Azure.Monitor.OpenTelemetry.Exporter.Internals.TransmitterFactory", throwOnError: true)!;
         object factory = factoryType.GetField("Instance", BindingFlags.Static | BindingFlags.Public)!.GetValue(null)!;
         var transmitters = (IDictionary)factoryType.GetField("_transmitters", NonPublicInstance)!.GetValue(factory)!;
-        object transmitter;
         lock (factoryType.GetField("_lockObj", NonPublicInstance)!.GetValue(factory)!)
         {
-            transmitter = transmitters[connectionString]!;
-        }
+            List<(bool Customer, object? Statsbeat)> result = [];
+            foreach (string key in transmitters.Keys)
+            {
+                if (key.EndsWith(connectionString, StringComparison.Ordinal))
+                {
+                    object transmitter = transmitters[key]!;
+                    result.Add((key == connectionString, transmitter.GetType().GetField("_statsbeat", NonPublicInstance)!.GetValue(transmitter)));
+                }
+            }
 
-        return transmitter.GetType().GetField("_statsbeat", NonPublicInstance)!.GetValue(transmitter);
+            return [.. result];
+        }
     }
 
     [TestMethod]

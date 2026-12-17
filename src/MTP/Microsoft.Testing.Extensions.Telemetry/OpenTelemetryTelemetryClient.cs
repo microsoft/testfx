@@ -28,6 +28,8 @@ internal sealed class OpenTelemetryTelemetryClient : ITelemetryClient
     private const string ServiceName = "Microsoft.Testing.Platform";
     private const string EnableStatsbeatPropertyName = "EnableStatsbeat";
 
+    private static readonly string ProductConnectionStringPrefix = $"MtpProductTelemetry={Guid.NewGuid():N};";
+
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger _logger;
     private readonly string? _currentSessionId;
@@ -43,7 +45,9 @@ internal sealed class OpenTelemetryTelemetryClient : ITelemetryClient
             options.SetResourceBuilder(ResourceBuilder.CreateEmpty().AddService(ServiceName, autoGenerateServiceInstanceId: true));
             options.AddAzureMonitorLogExporter(exporterOptions =>
             {
-                exporterOptions.ConnectionString = connectionString;
+                // Azure Monitor caches transmitters by the raw string but ignores unknown fields when parsing
+                // the destination. Keep the product options private even when the customer uses that destination.
+                exporterOptions.ConnectionString = ProductConnectionStringPrefix + connectionString;
                 exporterOptions.DisableOfflineStorage = true;
                 exporterOptions.EnableLiveMetrics = false;
                 exporterOptions.EnableStandardMetrics = false;
