@@ -50,7 +50,6 @@ internal sealed partial class UnitTestRunner
 
         QuiescentPointGate? quiescentGate = Volatile.Read(ref _quiescentPointGate);
         bool quiescentGateEntered = false;
-        ITestContext? testContextForTestExecution = null;
         try
         {
             if (quiescentGate is not null)
@@ -59,7 +58,8 @@ internal sealed partial class UnitTestRunner
                 quiescentGateEntered = true;
             }
 
-            testContextForTestExecution = PlatformServiceProvider.Instance.GetTestContext(unitTestElement.TestMethod, null, testContextProperties, messageLogger, UnitTestOutcome.InProgress);
+            ITestContext testContextForTestExecution = PlatformServiceProvider.Instance.GetTestContext(unitTestElement.TestMethod, null, testContextProperties, messageLogger, UnitTestOutcome.InProgress);
+            using var testContextForTestExecutionDisposable = testContextForTestExecution as IDisposable;
             return await FinishTestThatDidNotRunAsync(
                 unitTestElement.TestMethod,
                 lifecycleContextProperties,
@@ -69,16 +69,9 @@ internal sealed partial class UnitTestRunner
         }
         finally
         {
-            try
+            if (quiescentGateEntered)
             {
-                (testContextForTestExecution as IDisposable)?.Dispose();
-            }
-            finally
-            {
-                if (quiescentGateEntered)
-                {
-                    await quiescentGate!.ExitAsync(messageLogger, testCompleted: false).ConfigureAwait(false);
-                }
+                await quiescentGate!.ExitAsync(messageLogger, testCompleted: false).ConfigureAwait(false);
             }
         }
     }
