@@ -127,9 +127,36 @@ public sealed class HotReloadTests
             It.IsAny<IOutputDeviceData>(),
             It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
         serviceProvider.AddService(outputDevice.Object);
-        serviceProvider.AddService(Mock.Of<IPlatformOutputDevice>());
+        List<string> events = [];
+        TaskCompletionSource beforeOutputCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource frameworkCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource drainCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource afterOutputCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource beforeOutputStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource frameworkStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource drainStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource afterOutputStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var executionCancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+        var platformOutput = new Mock<IHotReloadPlatformOutputDevice>();
+        platformOutput.Setup(device => device.DisplayBeforeHotReloadSessionStartAsync(executionCancellation.Token))
+            .Callback(() =>
+            {
+                events.Add("start");
+                beforeOutputStarted.SetResult();
+            }).Returns(beforeOutputCompleted.Task);
+        platformOutput.Setup(device => device.DisplayAfterHotReloadSessionEndAsync(executionCancellation.Token))
+            .Callback(() =>
+            {
+                events.Add("end");
+                afterOutputStarted.SetResult();
+            }).Returns(afterOutputCompleted.Task);
+        serviceProvider.AddService(platformOutput.Object);
         var messageBus = new Mock<BaseMessageBus>();
-        messageBus.Setup(bus => bus.DrainDataAsync()).Returns(Task.CompletedTask);
+        messageBus.Setup(bus => bus.DrainDataAsync()).Callback(() =>
+        {
+            events.Add("drain");
+            drainStarted.SetResult();
+        }).Returns(drainCompleted.Task);
         serviceProvider.AddService(messageBus.Object);
         var coverageResult = new TestCoverageResult();
         await coverageResult.ConsumeAsync(
@@ -146,30 +173,386 @@ public sealed class HotReloadTests
         serviceProvider.AddService(coverageResult);
         var framework = new Mock<ITestFramework>();
         var requestStarted = new TaskCompletionSource<ExecuteRequestContext>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ExecuteRequestContext? executionContext = null;
+        bool requestCompleted = false;
         bool coverageWasReset = false;
         framework.Setup(instance => instance.ExecuteRequestAsync(It.IsAny<ExecuteRequestContext>()))
             .Callback<ExecuteRequestContext>(context =>
             {
+                executionContext = context;
                 coverageWasReset = coverageResult.Scopes.Count == 0;
+                events.Add("execute");
                 requestStarted.SetResult(context);
             })
-            .Returns(Task.CompletedTask);
+            .Returns(() =>
+            {
+                frameworkStarted.SetResult();
+                return frameworkCompleted.Task;
+            });
         var invoker = new HotReloadTestHostTestFrameworkInvoker(serviceProvider);
         var request = new RunTestExecutionRequest(new Microsoft.Testing.Platform.TestHost.TestSessionContext(new SessionUid("session")));
 
-        Task execution = invoker.ExecuteRequestAsync(framework.Object, request, messageBus.Object, TestContext.CancellationToken);
-        ExecuteRequestContext context = await requestStarted.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.CancellationToken);
-        bool completedBeforeNotification = execution.IsCompleted;
-        deadlineTriggered = true;
-        context.Complete();
-        await execution.WaitAsync(TimeSpan.FromSeconds(30), TestContext.CancellationToken);
+        var synchronizationContext = new RecordingSynchronizationContext();
+        SynchronizationContext? previousContext = SynchronizationContext.Current;
+        Task execution;
+        SynchronizationContext.SetSynchronizationContext(synchronizationContext);
+        try
+        {
+            execution = invoker.ExecuteRequestAsync(framework.Object, request, messageBus.Object, executionCancellation.Token);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+        }
 
-        Assert.IsFalse(completedBeforeNotification);
-        Assert.IsTrue(coverageWasReset);
-        Assert.IsNotNull(deadlineCallback);
-        messageBus.Verify(bus => bus.DrainDataAsync(), Times.Once);
-        await deadlineCallback!();
-        Assert.IsTrue(IsShutdownRequested());
+        try
+        {
+            await beforeOutputStarted.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.CancellationToken);
+            Assert.IsFalse(frameworkStarted.Task.IsCompleted, "Framework execution must wait for the before-session output to complete.");
+            beforeOutputCompleted.SetResult();
+            ExecuteRequestContext context = await requestStarted.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.CancellationToken);
+            bool completedBeforeNotification = execution.IsCompleted;
+            await frameworkStarted.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.CancellationToken);
+            frameworkCompleted.SetResult();
+            deadlineTriggered = true;
+            context.Complete();
+            requestCompleted = true;
+            await drainStarted.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.CancellationToken);
+            drainCompleted.SetResult();
+            await afterOutputStarted.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.CancellationToken);
+            afterOutputCompleted.SetResult();
+            await execution.WaitAsync(TimeSpan.FromSeconds(30), TestContext.CancellationToken);
+
+            Assert.IsFalse(completedBeforeNotification);
+            Assert.IsTrue(coverageWasReset);
+            Assert.IsNotNull(deadlineCallback);
+            Assert.AreSequenceEqual(new[] { "start", "execute", "drain", "end" }, events);
+            Assert.AreEqual(0, synchronizationContext.PostCount);
+            await deadlineCallback!();
+            Assert.IsTrue(IsShutdownRequested());
+        }
+        finally
+        {
+            deadlineTriggered = true;
+            HotReloadHandler.RequestShutdown();
+            executionCancellation.Cancel();
+            if (executionContext is not null && !requestCompleted)
+            {
+                executionContext.Complete();
+            }
+
+            beforeOutputCompleted.TrySetResult();
+            frameworkCompleted.TrySetResult();
+            drainCompleted.TrySetResult();
+            afterOutputCompleted.TrySetResult();
+            await execution.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
+        }
+    }
+
+    [TestMethod]
+    public async Task ExecuteRequestAsync_HotReload_AwaitsBaseRequestWithoutCapturingSynchronizationContext()
+    {
+        var stopPolicies = new Mock<IStopPoliciesService>();
+        bool deadlineTriggered = false;
+        stopPolicies.SetupGet(service => service.IsDeadlineTriggered).Returns(() => deadlineTriggered);
+        stopPolicies.Setup(service => service.RegisterOnDeadlineCallbackAsync(It.IsAny<Func<Task>>()))
+            .Returns(Task.CompletedTask);
+        ServiceProvider serviceProvider = CreateServiceProvider(
+            CreateEnvironment("1", null).Object,
+            new SystemRuntimeFeature(),
+            stopPolicies.Object);
+        var console = new Mock<IConsole>();
+        console.SetupGet(instance => instance.IsOutputRedirected).Returns(true);
+        serviceProvider.AddService(console.Object);
+        var outputDevice = new Mock<IOutputDevice>();
+        outputDevice.Setup(device => device.DisplayAsync(
+            It.IsAny<IOutputDeviceDataProducer>(),
+            It.IsAny<IOutputDeviceData>(),
+            It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        serviceProvider.AddService(outputDevice.Object);
+        var synchronizationContext = new RecordingSynchronizationContext();
+        bool synchronizationContextPresentBeforeBaseRequest = false;
+        bool synchronizationContextPresentAfterBaseRequest = false;
+        var platformOutput = new Mock<IHotReloadPlatformOutputDevice>();
+        platformOutput.Setup(device => device.DisplayBeforeHotReloadSessionStartAsync(It.IsAny<CancellationToken>()))
+            .Callback(() =>
+            {
+                // Reinstall immediately before the await under test so it must capture this context when enabled.
+                SynchronizationContext.SetSynchronizationContext(synchronizationContext);
+                synchronizationContextPresentBeforeBaseRequest = SynchronizationContext.Current == synchronizationContext;
+            })
+            .Returns(Task.CompletedTask);
+        platformOutput.Setup(device => device.DisplayAfterHotReloadSessionEndAsync(It.IsAny<CancellationToken>()))
+            .Callback(() => synchronizationContextPresentAfterBaseRequest = SynchronizationContext.Current == synchronizationContext)
+            .Returns(Task.CompletedTask);
+        serviceProvider.AddService(platformOutput.Object);
+        var messageBus = new Mock<BaseMessageBus>();
+        messageBus.Setup(bus => bus.DrainDataAsync()).Returns(Task.CompletedTask);
+        serviceProvider.AddService(messageBus.Object);
+        serviceProvider.AddService(new TestCoverageResult());
+
+        var framework = new Mock<ITestFramework>();
+        var frameworkCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requestStarted = new TaskCompletionSource<ExecuteRequestContext>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ExecuteRequestContext? executionContext = null;
+        bool synchronizationContextPresentAtFrameworkStart = false;
+        framework.Setup(instance => instance.ExecuteRequestAsync(It.IsAny<ExecuteRequestContext>()))
+            .Callback<ExecuteRequestContext>(context =>
+            {
+                executionContext = context;
+                synchronizationContextPresentAtFrameworkStart = SynchronizationContext.Current == synchronizationContext;
+                requestStarted.SetResult(context);
+            })
+            .Returns(frameworkCompleted.Task);
+        var invoker = new HotReloadTestHostTestFrameworkInvoker(serviceProvider);
+        var request = new RunTestExecutionRequest(new Microsoft.Testing.Platform.TestHost.TestSessionContext(new SessionUid("session")));
+        using var executionCancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+        SynchronizationContext? previousContext = SynchronizationContext.Current;
+        Task execution;
+        SynchronizationContext.SetSynchronizationContext(synchronizationContext);
+        try
+        {
+            execution = invoker.ExecuteRequestAsync(framework.Object, request, messageBus.Object, executionCancellation.Token);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+        }
+
+        Assert.IsFalse(execution.IsCompleted);
+        bool requestCompleted = false;
+        try
+        {
+            ExecuteRequestContext context = await requestStarted.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.CancellationToken);
+            await Task.Run(
+                () =>
+                {
+                    SynchronizationContext? workerContext = SynchronizationContext.Current;
+                    SynchronizationContext.SetSynchronizationContext(null);
+                    try
+                    {
+                        frameworkCompleted.SetResult();
+                    }
+                    finally
+                    {
+                        SynchronizationContext.SetSynchronizationContext(workerContext);
+                    }
+                },
+                TestContext.CancellationToken);
+            deadlineTriggered = true;
+            context.Complete();
+            requestCompleted = true;
+            await execution.WaitAsync(TimeSpan.FromSeconds(30), TestContext.CancellationToken);
+
+            Assert.IsTrue(synchronizationContextPresentBeforeBaseRequest);
+            Assert.IsTrue(synchronizationContextPresentAtFrameworkStart);
+            Assert.IsFalse(synchronizationContextPresentAfterBaseRequest);
+            Assert.AreEqual(0, synchronizationContext.PostCount);
+        }
+        finally
+        {
+            deadlineTriggered = true;
+            HotReloadHandler.RequestShutdown();
+            executionCancellation.Cancel();
+            if (executionContext is not null && !requestCompleted)
+            {
+                executionContext.Complete();
+            }
+
+            frameworkCompleted.TrySetResult();
+            await execution.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
+        }
+    }
+
+    [TestMethod]
+    public async Task ExecuteRequestAsync_HotReload_WaitsForDrainBeforeAfterSessionOutput()
+    {
+        var stopPolicies = new Mock<IStopPoliciesService>();
+        stopPolicies.Setup(service => service.RegisterOnDeadlineCallbackAsync(It.IsAny<Func<Task>>()))
+            .Returns(Task.CompletedTask);
+        ServiceProvider serviceProvider = CreateServiceProvider(
+            CreateEnvironment("1", null).Object,
+            new SystemRuntimeFeature(),
+            stopPolicies.Object);
+        var console = new Mock<IConsole>();
+        console.SetupGet(instance => instance.IsOutputRedirected).Returns(true);
+        serviceProvider.AddService(console.Object);
+        var outputDevice = new Mock<IOutputDevice>();
+        outputDevice.Setup(device => device.DisplayAsync(
+            It.IsAny<IOutputDeviceDataProducer>(),
+            It.IsAny<IOutputDeviceData>(),
+            It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        serviceProvider.AddService(outputDevice.Object);
+        var platformOutput = new Mock<IHotReloadPlatformOutputDevice>();
+        platformOutput.Setup(device => device.DisplayBeforeHotReloadSessionStartAsync(TestContext.CancellationToken))
+            .Returns(Task.CompletedTask);
+        platformOutput.Setup(device => device.DisplayAfterHotReloadSessionEndAsync(TestContext.CancellationToken))
+            .Returns(Task.CompletedTask);
+        serviceProvider.AddService(platformOutput.Object);
+        var drainCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var messageBus = new Mock<BaseMessageBus>();
+        messageBus.Setup(bus => bus.DrainDataAsync()).Returns(drainCompleted.Task);
+        serviceProvider.AddService(messageBus.Object);
+        serviceProvider.AddService(new TestCoverageResult());
+        var framework = new Mock<ITestFramework>();
+        framework.Setup(instance => instance.ExecuteRequestAsync(It.IsAny<ExecuteRequestContext>()))
+            .Callback<ExecuteRequestContext>(context => context.Complete())
+            .Returns(Task.CompletedTask);
+        var invoker = new HotReloadTestHostTestFrameworkInvoker(serviceProvider);
+        var request = new RunTestExecutionRequest(new Microsoft.Testing.Platform.TestHost.TestSessionContext(new SessionUid("session")));
+        var shutdownTimeout = TimeSpan.FromSeconds(30);
+
+        Task execution = invoker.ExecuteRequestAsync(framework.Object, request, messageBus.Object, TestContext.CancellationToken);
+        try
+        {
+            // All preceding operations complete synchronously, so the invocation reaches the drain before returning.
+            messageBus.Verify(bus => bus.DrainDataAsync(), Times.Once);
+            platformOutput.Verify(
+                device => device.DisplayAfterHotReloadSessionEndAsync(It.IsAny<CancellationToken>()),
+                Times.Never,
+                "After-session output must wait for the message bus drain to complete.");
+        }
+        finally
+        {
+            HotReloadHandler.RequestShutdown();
+            drainCompleted.TrySetResult();
+            await execution.WaitAsync(shutdownTimeout, CancellationToken.None);
+        }
+
+        platformOutput.Verify(
+            device => device.DisplayAfterHotReloadSessionEndAsync(TestContext.CancellationToken),
+            Times.Once);
+    }
+
+    [TestMethod]
+    public async Task ExecuteRequestAsync_HotReload_AwaitsAfterOutputWithoutCapturingSynchronizationContext()
+    {
+        var stopPolicies = new Mock<IStopPoliciesService>();
+        bool deadlineTriggered = false;
+        stopPolicies.SetupGet(service => service.IsDeadlineTriggered).Returns(() => deadlineTriggered);
+        stopPolicies.Setup(service => service.RegisterOnDeadlineCallbackAsync(It.IsAny<Func<Task>>()))
+            .Returns(Task.CompletedTask);
+        ServiceProvider serviceProvider = CreateServiceProvider(
+            CreateEnvironment("1", null).Object,
+            new SystemRuntimeFeature(),
+            stopPolicies.Object);
+        var console = new Mock<IConsole>();
+        console.SetupGet(instance => instance.IsOutputRedirected).Returns(true);
+        serviceProvider.AddService(console.Object);
+        var outputDevice = new Mock<IOutputDevice>();
+        outputDevice.Setup(device => device.DisplayAsync(
+            It.IsAny<IOutputDeviceDataProducer>(),
+            It.IsAny<IOutputDeviceData>(),
+            It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        serviceProvider.AddService(outputDevice.Object);
+        var afterOutputCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var afterOutputStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var platformOutput = new Mock<IHotReloadPlatformOutputDevice>();
+        platformOutput.Setup(device => device.DisplayBeforeHotReloadSessionStartAsync(It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        platformOutput.Setup(device => device.DisplayAfterHotReloadSessionEndAsync(It.IsAny<CancellationToken>()))
+            .Callback(() => afterOutputStarted.SetResult())
+            .Returns(afterOutputCompleted.Task);
+        serviceProvider.AddService(platformOutput.Object);
+        var messageBus = new Mock<BaseMessageBus>();
+        messageBus.Setup(bus => bus.DrainDataAsync()).Returns(Task.CompletedTask);
+        serviceProvider.AddService(messageBus.Object);
+        serviceProvider.AddService(new TestCoverageResult());
+        var framework = new Mock<ITestFramework>();
+        framework.Setup(instance => instance.ExecuteRequestAsync(It.IsAny<ExecuteRequestContext>()))
+            .Callback<ExecuteRequestContext>(context => context.Complete())
+            .Returns(Task.CompletedTask);
+        var invoker = new HotReloadTestHostTestFrameworkInvoker(serviceProvider);
+        var request = new RunTestExecutionRequest(new Microsoft.Testing.Platform.TestHost.TestSessionContext(new SessionUid("session")));
+        var synchronizationContext = new RecordingSynchronizationContext();
+        SynchronizationContext? previousContext = SynchronizationContext.Current;
+        Task execution;
+        SynchronizationContext.SetSynchronizationContext(synchronizationContext);
+        try
+        {
+            execution = invoker.ExecuteRequestAsync(framework.Object, request, messageBus.Object, TestContext.CancellationToken);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+        }
+
+        try
+        {
+            await afterOutputStarted.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.CancellationToken);
+            deadlineTriggered = true;
+            afterOutputCompleted.SetResult();
+            await execution.WaitAsync(TimeSpan.FromSeconds(30), TestContext.CancellationToken);
+
+            Assert.AreEqual(0, synchronizationContext.PostCount);
+        }
+        finally
+        {
+            deadlineTriggered = true;
+            HotReloadHandler.RequestShutdown();
+            afterOutputCompleted.TrySetResult();
+            await execution.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
+        }
+    }
+
+    [TestMethod]
+    public async Task ExecuteRequestAsync_Disabled_AwaitsBaseRequestWithoutCapturingSynchronizationContext()
+    {
+        var stopPolicies = new Mock<IStopPoliciesService>();
+        ServiceProvider serviceProvider = CreateServiceProvider(
+            CreateEnvironment(null, null).Object,
+            new SystemRuntimeFeature(),
+            stopPolicies.Object);
+        var framework = new Mock<ITestFramework>();
+        var frameworkCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requestStarted = new TaskCompletionSource<ExecuteRequestContext>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ExecuteRequestContext? executionContext = null;
+        framework.Setup(instance => instance.ExecuteRequestAsync(It.IsAny<ExecuteRequestContext>()))
+            .Callback<ExecuteRequestContext>(context =>
+            {
+                executionContext = context;
+                requestStarted.SetResult(context);
+            })
+            .Returns(frameworkCompleted.Task);
+        var invoker = new HotReloadTestHostTestFrameworkInvoker(serviceProvider);
+        var request = new RunTestExecutionRequest(new Microsoft.Testing.Platform.TestHost.TestSessionContext(new SessionUid("session")));
+        using var executionCancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+        var synchronizationContext = new RecordingSynchronizationContext();
+        SynchronizationContext? previousContext = SynchronizationContext.Current;
+        Task execution;
+        SynchronizationContext.SetSynchronizationContext(synchronizationContext);
+        try
+        {
+            execution = invoker.ExecuteRequestAsync(framework.Object, request, Mock.Of<BaseMessageBus>(), executionCancellation.Token);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+        }
+
+        bool requestCompleted = false;
+        try
+        {
+            ExecuteRequestContext context = await requestStarted.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.CancellationToken);
+            Assert.IsFalse(execution.IsCompleted, "The disabled invoker must await the pending base request.");
+            frameworkCompleted.SetResult();
+            context.Complete();
+            requestCompleted = true;
+            await execution.WaitAsync(TimeSpan.FromSeconds(30), TestContext.CancellationToken);
+
+            Assert.AreEqual(0, synchronizationContext.PostCount);
+        }
+        finally
+        {
+            executionCancellation.Cancel();
+            if (executionContext is not null && !requestCompleted)
+            {
+                executionContext.Complete();
+            }
+
+            frameworkCompleted.TrySetResult();
+            await execution.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
+        }
     }
 
     [TestMethod]
@@ -506,5 +889,30 @@ public sealed class HotReloadTests
         }
 
         HotReloadSemaphore.Release();
+    }
+
+    private sealed class RecordingSynchronizationContext : SynchronizationContext
+    {
+        private int _postCount;
+
+        public int PostCount => Volatile.Read(ref _postCount);
+
+        public override void Post(SendOrPostCallback callback, object? state)
+        {
+            Interlocked.Increment(ref _postCount);
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                SynchronizationContext? previousContext = SynchronizationContext.Current;
+                SynchronizationContext.SetSynchronizationContext(this);
+                try
+                {
+                    callback(state);
+                }
+                finally
+                {
+                    SynchronizationContext.SetSynchronizationContext(previousContext);
+                }
+            });
+        }
     }
 }

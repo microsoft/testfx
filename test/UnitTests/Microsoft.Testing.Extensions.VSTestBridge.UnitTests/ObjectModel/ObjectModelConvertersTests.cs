@@ -410,6 +410,25 @@ public sealed class ObjectModelConvertersTests
     }
 
     [TestMethod]
+    [DataRow("", "Container+Tests")]
+    [DataRow("Actual.Namespace", "Actual.Namespace.Container+Tests")]
+    public void ToTestNode_WhenTrxEnabled_UsesMethodIdentifierInsteadOfTestCaseName(string testNamespace, string expectedTypeName)
+    {
+        TestResult testResult = new(new TestCase("Fallback.Type.Test", new("executor://uri", UriKind.Absolute), "source.cs"));
+
+        var testNode = testResult.ToTestNode(
+            isTrxEnabled: true,
+            useFullyQualifiedNameAsUid: false,
+            (node, _) => node.Properties.Add(new TestMethodIdentifierProperty("TestAssembly", testNamespace, "Container+Tests", "Test", 0, [], "System.Void")),
+            null,
+            new ConsoleCommandLineOptions(),
+            ClientInfo);
+
+        TrxFullyQualifiedTypeNameProperty typeName = Assert.ContainsSingle(testNode.Properties.OfType<TrxFullyQualifiedTypeNameProperty>());
+        Assert.AreEqual(expectedTypeName, typeName.FullyQualifiedTypeName);
+    }
+
+    [TestMethod]
     public void ToTestNode_WhenTrxEnabledAndOnlyErrorMessageIsSet_AddsTrxException()
     {
         TestResult testResult = new(new TestCase("assembly.class.test", new("executor://uri", UriKind.Absolute), "source.cs"))
@@ -451,18 +470,24 @@ public sealed class ObjectModelConvertersTests
     }
 
     [TestMethod]
-    public void ToTestNode_WhenTrxEnabledWithMessage_CopiesMessageToTrxMessages()
+    public void ToTestNode_WhenTrxEnabledWithMessages_PreservesMessageTypesTextAndOrder()
     {
         TestResult testResult = new(new TestCase("assembly.class.test", new("executor://uri", UriKind.Absolute), "source.cs"))
         {
-            Messages = { new TestResultMessage(TestResultMessage.StandardOutCategory, "output") },
+            Messages =
+            {
+                new TestResultMessage(TestResultMessage.StandardOutCategory, "output"),
+                new TestResultMessage(TestResultMessage.DebugTraceCategory, "trace"),
+                new TestResultMessage(TestResultMessage.StandardErrorCategory, "error"),
+            },
         };
 
         var testNode = testResult.ToTestNode(isTrxEnabled: true, useFullyQualifiedNameAsUid: false, static (_, _) => { }, null, new ConsoleCommandLineOptions(), ClientInfo);
 
-        TrxMessage message = Assert.ContainsSingle(testNode.Properties.Single<TrxMessagesProperty>().Messages);
-        Assert.IsInstanceOfType<StandardOutputTrxMessage>(message);
-        Assert.AreEqual("output", message.Message);
+        TrxMessage[] messages = testNode.Properties.Single<TrxMessagesProperty>().Messages;
+        Assert.AreSequenceEqual(
+            [(typeof(StandardOutputTrxMessage), "output"), (typeof(DebugOrTraceTrxMessage), "trace"), (typeof(StandardErrorTrxMessage), "error")],
+            messages.Select(static message => (message.GetType(), message.Message)));
     }
 
     [TestMethod]
@@ -632,6 +657,20 @@ public sealed class ObjectModelConvertersTests
     }
 
     [TestMethod]
+    public void ToTestNode_WhenTestResultOutcomeIsUnsupported_ReportsTheRejectedValue()
+    {
+        TestResult testResult = new(new TestCase("SomeFqn", new("executor://uri", UriKind.Absolute), "source.cs"))
+        {
+            Outcome = (TestOutcome)99,
+        };
+
+        NotSupportedException exception = Assert.ThrowsExactly<NotSupportedException>(
+            () => testResult.ToTestNode(isTrxEnabled: false, useFullyQualifiedNameAsUid: false, static (_, _) => { }, null, new ConsoleCommandLineOptions(), ClientInfo));
+
+        Assert.AreEqual("Unsupported test outcome value '99'", exception.Message);
+    }
+
+    [TestMethod]
     public void ToTestNode_WhenTestCaseHasUidAndDisplayNameWithWellKnownClient_TestNodePropertiesContainSerializableKeyValuePairStringPropertyTwice()
     {
         var testCase = new TestCase("SomeFqn", new("executor://uri", UriKind.Absolute), "source.cs");
@@ -663,7 +702,7 @@ public sealed class ObjectModelConvertersTests
     }
 
     [TestMethod]
-    public void ToTestNode_WhenTestResultHasMultipleStandardOutputMessages_TestNodePropertiesHasASingleOne()
+    public void ToTestNode_WhenTestResultHasMultipleStandardOutputMessages_JoinsThemIncludingAnEmptyLineForNull()
     {
         TestResult testResult = new(new TestCase("SomeFqn", new("executor://uri", UriKind.Absolute), "source.cs"))
         {
@@ -671,19 +710,24 @@ public sealed class ObjectModelConvertersTests
             Messages =
             {
                 new TestResultMessage(TestResultMessage.StandardOutCategory, "message1"),
+                new TestResultMessage(TestResultMessage.StandardOutCategory, null),
                 new TestResultMessage(TestResultMessage.StandardOutCategory, "message2"),
             },
         };
 
         var testNode = testResult.ToTestNode(isTrxEnabled: false, useFullyQualifiedNameAsUid: false, static (_, _) => { }, new NamedFeatureCapabilityWithVSTestProvider(), new ServerModeCommandLineOptions(), ClientInfo);
 
-        StandardOutputProperty[] standardOutputProperties = [.. testNode.Properties.OfType<StandardOutputProperty>()];
-        Assert.HasCount(1, standardOutputProperties);
-        Assert.AreEqual($"message1{Environment.NewLine}message2", standardOutputProperties[0].StandardOutput);
+        Assert.AreEqual(
+            NormalizeLineEndings("""
+            message1
+
+            message2
+            """),
+            NormalizeLineEndings(testNode.Properties.Single<StandardOutputProperty>().StandardOutput));
     }
 
     [TestMethod]
-    public void ToTestNode_WhenTestResultHasMultipleStandardErrorMessages_TestNodePropertiesHasASingleOne()
+    public void ToTestNode_WhenTestResultHasMultipleStandardErrorMessages_JoinsThemIncludingAnEmptyLineForNull()
     {
         TestResult testResult = new(new TestCase("SomeFqn", new("executor://uri", UriKind.Absolute), "source.cs"))
         {
@@ -691,15 +735,37 @@ public sealed class ObjectModelConvertersTests
             Messages =
             {
                 new TestResultMessage(TestResultMessage.StandardErrorCategory, "message1"),
+                new TestResultMessage(TestResultMessage.StandardErrorCategory, null),
                 new TestResultMessage(TestResultMessage.StandardErrorCategory, "message2"),
             },
         };
 
         var testNode = testResult.ToTestNode(isTrxEnabled: false, useFullyQualifiedNameAsUid: false, static (_, _) => { }, new NamedFeatureCapabilityWithVSTestProvider(), new ServerModeCommandLineOptions(), ClientInfo);
 
-        StandardErrorProperty[] standardErrorProperties = [.. testNode.Properties.OfType<StandardErrorProperty>()];
-        Assert.HasCount(1, standardErrorProperties);
-        Assert.AreEqual($"message1{Environment.NewLine}message2", standardErrorProperties[0].StandardError);
+        Assert.AreEqual(
+            NormalizeLineEndings("""
+            message1
+
+            message2
+            """),
+            NormalizeLineEndings(testNode.Properties.Single<StandardErrorProperty>().StandardError));
+    }
+
+    [TestMethod]
+    public void ToTestNode_WhenTestResultHasAttachments_PreservesArtifactPathNameAndDescription()
+    {
+        string path = Path.GetFullPath("test output.txt");
+        var attachments = new AttachmentSet(new Uri("datacollector://collector"), "Test output");
+        attachments.Attachments.Add(new UriDataAttachment(new Uri(path), "Output from the test"));
+        TestResult testResult = new(new TestCase("SomeFqn", new("executor://uri", UriKind.Absolute), "source.cs"))
+        {
+            Attachments = { attachments },
+        };
+
+        var testNode = testResult.ToTestNode(isTrxEnabled: false, useFullyQualifiedNameAsUid: false, static (_, _) => { }, null, new ConsoleCommandLineOptions(), ClientInfo);
+
+        FileArtifactProperty artifact = Assert.ContainsSingle(testNode.Properties.OfType<FileArtifactProperty>());
+        Assert.AreEqual((path, "Test output", "Output from the test"), (artifact.FileInfo.FullName, artifact.DisplayName, artifact.Description));
     }
 
     [TestMethod]
@@ -753,6 +819,8 @@ public sealed class ObjectModelConvertersTests
         Assert.HasCount(1, originalExecutorUriProperties);
         Assert.IsNull(originalExecutorUriProperties[0].Value);
     }
+
+    private static string NormalizeLineEndings(string value) => value.Replace("\r\n", "\n");
 
     private sealed class NamedFeatureCapabilityWithVSTestProvider : INamedFeatureCapability
     {

@@ -1,19 +1,17 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-extern alias ghactions;
-
 #if NET
 using System.Reflection.Emit;
 using System.Runtime.Versioning;
 #endif
 
-namespace Microsoft.Testing.Extensions.UnitTests;
+namespace Microsoft.Testing;
 
 /// <summary>
 /// TargetFrameworkParser is compiled into each extension assembly as an embedded internal copy. Tests against the
 /// platform's linked copy do not exercise those copies, so each derived class runs the same contract through
-/// reflection against one shipping extension assembly.
+/// reflection against one shipping assembly.
 /// </summary>
 public abstract class EmbeddedTargetFrameworkParserTestsBase
 {
@@ -180,40 +178,4 @@ public abstract class EmbeddedTargetFrameworkParserTestsBase
             .GetType("Microsoft.Testing.Platform.OutputDevice.TargetFrameworkParser", throwOnError: true)!
             .GetMethod(methodName, StaticMethodBindingFlags)!
             .Invoke(null, arguments);
-}
-
-[TestClass]
-public sealed class AzureDevOpsReportTargetFrameworkParserTests : EmbeddedTargetFrameworkParserTestsBase
-{
-    protected override Assembly ExtensionAssembly => typeof(AzureDevOpsExtensions).Assembly;
-}
-
-[TestClass]
-public sealed class CtrfReportTargetFrameworkParserTests : EmbeddedTargetFrameworkParserTestsBase
-{
-    protected override Assembly ExtensionAssembly => typeof(CtrfReportExtensions).Assembly;
-}
-
-[TestClass]
-public sealed class GitHubActionsReportTargetFrameworkParserTests : EmbeddedTargetFrameworkParserTestsBase
-{
-    protected override Assembly ExtensionAssembly => typeof(ghactions::Microsoft.Testing.Extensions.GitHubActionsExtensions).Assembly;
-}
-
-[TestClass]
-public sealed class HtmlReportTargetFrameworkParserTests : EmbeddedTargetFrameworkParserTestsBase
-{
-    protected override Assembly ExtensionAssembly => typeof(HtmlReportExtensions).Assembly;
-}
-
-[TestClass]
-public sealed class JUnitReportTargetFrameworkParserTests : EmbeddedTargetFrameworkParserTestsBase
-{
-    protected override Assembly ExtensionAssembly => typeof(JUnitReportExtensions).Assembly;
-}
-
-[TestClass]
-public sealed class TrxReportTargetFrameworkParserTests : EmbeddedTargetFrameworkParserTestsBase
-{
-    protected override Assembly ExtensionAssembly => typeof(TrxReportExtensions).Assembly;
 }
