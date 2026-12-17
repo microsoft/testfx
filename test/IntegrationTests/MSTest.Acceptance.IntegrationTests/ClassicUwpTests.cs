@@ -189,7 +189,7 @@ public sealed class ClassicUwpTests : AcceptanceTestBase
             "MSTest.TestFramework.dll",
             "MSTest.TestFramework.Extensions.dll",
             "MSTest.Uwp.dll",
-            "Microsoft.ApplicationInsights.dll",
+            "Azure.Monitor.OpenTelemetry.Exporter.dll",
             "Microsoft.Testing.Extensions.MSBuild.dll",
             "Microsoft.Testing.Extensions.Retry.dll",
             "Microsoft.Testing.Extensions.Telemetry.dll",

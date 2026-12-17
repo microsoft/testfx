@@ -2,8 +2,13 @@
 const Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClient.CustomEventNameAttribute = "microsoft.custom_event.name" -> string!
 const Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClient.DeviceOsVersionAttribute = "ai.device.osVersion" -> string!
 const Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClient.SessionIdAttribute = "microsoft.session.id" -> string!
-Microsoft.Testing.Extensions.Telemetry.AppInsightTelemetryClient.AppInsightTelemetryClient(string? connectionString, string? currentSessionId, string! osVersion) -> void
-Microsoft.Testing.Extensions.Telemetry.AppInsightTelemetryClientFactory.AppInsightTelemetryClientFactory(string? connectionString) -> void
+*REMOVED*Microsoft.Testing.Extensions.Telemetry.AppInsightTelemetryClient
+*REMOVED*Microsoft.Testing.Extensions.Telemetry.AppInsightTelemetryClient.AppInsightTelemetryClient(string? currentSessionId, string! osVersion) -> void
+*REMOVED*Microsoft.Testing.Extensions.Telemetry.AppInsightTelemetryClient.Flush() -> void
+*REMOVED*Microsoft.Testing.Extensions.Telemetry.AppInsightTelemetryClient.TrackEvent(string! eventName, System.Collections.Generic.Dictionary<string!, string!>! properties, System.Collections.Generic.Dictionary<string!, double>! metrics) -> void
+*REMOVED*Microsoft.Testing.Extensions.Telemetry.AppInsightTelemetryClientFactory
+*REMOVED*Microsoft.Testing.Extensions.Telemetry.AppInsightTelemetryClientFactory.AppInsightTelemetryClientFactory() -> void
+*REMOVED*Microsoft.Testing.Extensions.Telemetry.AppInsightTelemetryClientFactory.Create(string? currentSessionId, string! osVersion) -> Microsoft.Testing.Extensions.Telemetry.ITelemetryClient!
 Microsoft.Testing.Extensions.Telemetry.AppInsightsProvider.LogEventCoreAsync(string! eventName, System.Collections.Generic.IDictionary<string!, object!>! paramsMap, bool isMultiThreaded, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClient
 Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClient.Flush() -> void
@@ -14,4 +19,3 @@ Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClientFactory.Creat
 Microsoft.Testing.Extensions.Telemetry.OpenTelemetryTelemetryClientFactory.OpenTelemetryTelemetryClientFactory(string? connectionString = null) -> void
 static Microsoft.Testing.Extensions.AppInsightsTelemetryProviderExtensions.CreateTelemetryClientFactory(Microsoft.Testing.Platform.Helpers.IEnvironment! environment) -> Microsoft.Testing.Extensions.Telemetry.ITelemetryClientFactory!
 static readonly Microsoft.Testing.Extensions.Telemetry.AppInsightsProvider.ConnectionStringEnvVar -> string!
-static readonly Microsoft.Testing.Extensions.Telemetry.AppInsightsProvider.TelemetryClientEnvVar -> string!

@@ -135,17 +135,16 @@ public sealed class OpenTelemetryTelemetryClientTests
     }
 
     [TestMethod]
-    [DataRow(null, typeof(AppInsightTelemetryClientFactory))]
-    [DataRow("otel", typeof(OpenTelemetryTelemetryClientFactory))]
-    [DataRow("AppInsights", typeof(AppInsightTelemetryClientFactory))]
-    public void CreateTelemetryClientFactory_SelectsClientFromEnvironment(string? clientSelection, Type expectedFactoryType)
+    [DataRow(null)]
+    [DataRow("AppInsights")]
+    public void CreateTelemetryClientFactory_UsesOpenTelemetryWithoutAnOptIn(string? clientSelection)
     {
         Mock<IEnvironment> environment = new();
-        environment.Setup(e => e.GetEnvironmentVariable(AppInsightsProvider.TelemetryClientEnvVar)).Returns(clientSelection);
+        environment.Setup(e => e.GetEnvironmentVariable("TESTINGPLATFORM_TELEMETRY_CLIENT")).Returns(clientSelection);
 
         ITelemetryClientFactory factory = AppInsightsTelemetryProviderExtensions.CreateTelemetryClientFactory(environment.Object);
 
-        Assert.AreEqual(expectedFactoryType, factory.GetType());
+        Assert.IsInstanceOfType<OpenTelemetryTelemetryClientFactory>(factory);
     }
 
     private sealed class EnabledOpenTelemetrySdkScope : IDisposable

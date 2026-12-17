@@ -11,18 +11,18 @@ using Microsoft.Testing.Platform.Telemetry;
 namespace Microsoft.Testing.Extensions;
 
 /// <summary>
-/// Extensions for adding AppInsights telemetry provider.
+/// Extensions for adding the MTP product telemetry provider.
 /// </summary>
 public static class AppInsightsTelemetryProviderExtensions
 {
     /// <summary>
-    /// Adds the AppInsights telemetry provider to the test application.
+    /// Adds the MTP product telemetry provider to the test application. The provider exports through OpenTelemetry.
     /// </summary>
     /// <param name="builder">The test application builder.</param>
     public static void AddAppInsightsTelemetryProvider(this ITestApplicationBuilder builder)
     {
 #if NETCOREAPP
-        // AppInsights is not supported on platforms that do not support dynamic code generation.
+        // Keep the existing registration behavior on platforms without dynamic code generation.
         if (!RuntimeFeature.IsDynamicCodeSupported)
         {
             return;
@@ -59,9 +59,6 @@ public static class AppInsightsTelemetryProviderExtensions
 #pragma warning restore IDE0022 // Use expression body for method
     }
 
-    // Keep Application Insights as the default until consumers support the OpenTelemetry event schema.
     internal static ITelemetryClientFactory CreateTelemetryClientFactory(IEnvironment environment)
-        => string.Equals(environment.GetEnvironmentVariable(AppInsightsProvider.TelemetryClientEnvVar), "otel", StringComparison.OrdinalIgnoreCase)
-            ? new OpenTelemetryTelemetryClientFactory(environment.GetEnvironmentVariable(AppInsightsProvider.ConnectionStringEnvVar))
-            : new AppInsightTelemetryClientFactory(environment.GetEnvironmentVariable(AppInsightsProvider.ConnectionStringEnvVar));
+        => new OpenTelemetryTelemetryClientFactory(environment.GetEnvironmentVariable(AppInsightsProvider.ConnectionStringEnvVar));
 }
