@@ -102,6 +102,42 @@ public sealed class MSTestHostingServiceCollectionExtensionsTests : TestContaine
         await lease.DisposeAsync();
     }
 
+    public async Task CreateInstancePrefersLongerConstructorWhenItsKeyedServiceIsRegistered()
+    {
+        var fallback = new ScopedService();
+        var hosted = new ScopedService();
+        ServiceCollection services = [];
+        services.AddSingleton(fallback);
+        services.AddKeyedSingleton("hosted", hosted);
+        using ServiceProvider serviceProvider = services.BuildServiceProvider();
+        var factory = new MicrosoftExtensionsTestClassInstanceFactory(serviceProvider.GetRequiredService<IServiceScopeFactory>());
+        TestContext testContext = CreateTestContext();
+
+        ITestClassInstanceLease lease = factory.CreateInstance(typeof(KeyedOrUnkeyedTestClass), testContext);
+        await lease.DisposeAsync();
+
+        KeyedOrUnkeyedTestClass instance = lease.Instance.Should().BeOfType<KeyedOrUnkeyedTestClass>().Subject;
+        instance.TestContext.Should().BeSameAs(testContext);
+        instance.Service.Should().BeSameAs(hosted);
+    }
+
+    public async Task CreateInstanceFallsBackWhenOnlyAnotherKeyAndAnUnkeyedServiceAreRegistered()
+    {
+        var fallback = new ScopedService();
+        ServiceCollection services = [];
+        services.AddSingleton(fallback);
+        services.AddKeyedSingleton("other", new ScopedService());
+        using ServiceProvider serviceProvider = services.BuildServiceProvider();
+        var factory = new MicrosoftExtensionsTestClassInstanceFactory(serviceProvider.GetRequiredService<IServiceScopeFactory>());
+
+        ITestClassInstanceLease lease = factory.CreateInstance(typeof(KeyedOrUnkeyedTestClass), CreateTestContext());
+        await lease.DisposeAsync();
+
+        KeyedOrUnkeyedTestClass instance = lease.Instance.Should().BeOfType<KeyedOrUnkeyedTestClass>().Subject;
+        instance.TestContext.Should().BeNull();
+        instance.Service.Should().BeSameAs(fallback);
+    }
+
     public async Task CreateInstanceWithoutServiceCheckerLetsActivatorUtilitiesResolveConstructor()
     {
         var service = new ScopedService();
@@ -454,6 +490,21 @@ public sealed class MSTestHostingServiceCollectionExtensionsTests : TestContaine
     private sealed class KeyedServiceTestClass
     {
         public KeyedServiceTestClass([FromKeyedServices("hosted")] ScopedService service) => Service = service;
+
+        public ScopedService Service { get; }
+    }
+
+    private sealed class KeyedOrUnkeyedTestClass
+    {
+        public KeyedOrUnkeyedTestClass(ScopedService service) => Service = service;
+
+        public KeyedOrUnkeyedTestClass(TestContext testContext, [FromKeyedServices("hosted")] ScopedService service)
+        {
+            TestContext = testContext;
+            Service = service;
+        }
+
+        public TestContext? TestContext { get; }
 
         public ScopedService Service { get; }
     }
