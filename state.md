@@ -103,16 +103,19 @@ Revalidated on 2026-12-16 at main
 
 ## Task Schedule (last run dates)
 - Task 1 (Discover Commands): 2026-12-14 (current SDK build passed, 0 warnings/errors; all six ordered-sequence ShortRun cases executed/exported; comparator tests 7/7; pre-existing IDE0005 still blocks whole benchmark-project formatting)
-- Task 2 (Identify Opportunities): 2026-12-15 (40 recent commit summaries; bounded inspection of six runtime/reporting commits, three patches; tracing measurement gap identified, no measured optimization selected; older partial cursor unchanged)
+- Task 2 (Identify Opportunities): 2026-12-17 (27 recent commit summaries; five selected commit reads plus current collection-preview/build evidence; iterator-preview measurement candidate only, no optimization; older partial cursor unchanged)
 - Task 3 (Implement): 2026-12-16 eligibility/baseline assessment complete (unordered normal-job cases 2/2; dictionary pre-sizing lacks duplicate-heavy evidence; no safe production optimization selected)
-- Task 4 (Maintain PRs): 2026-12-16 (live open prefixed PR search returned 0; no maintenance or duplicate proposal)
-- Task 5 (Comment Issues): 2026-12-16 attempted (area/performance search found two entirely integrity-filtered issues; evaluations/cursor pending; independent baseline/maintenance completed)
-- Task 6 (Infrastructure): 2026-12-15 (latest three nightlies successful; latest two collection jobs and five expected nonexpired artifacts verified; comparator tests 7/7; individual benchmark counts unavailable because job logs are integrity-filtered)
-- Task 7 (Monthly Summary): 2026-12-16 current-month lookup returned four integrity-filtered items; left untouched, no duplicate or alternate access. Ancillary reporting gap only.
+- Task 4 (Maintain PRs): 2026-12-17 incidental (live open prefixed PR search returned 0; no maintenance or duplicate proposal)
+- Task 5 (Comment Issues): 2026-12-17 attempted (three area/performance issues entirely integrity-filtered; evaluations/cursor pending; independent Tasks 2/6 completed)
+- Task 6 (Infrastructure): 2026-12-17 (latest three nightlies successful; latest two collection jobs and five nonexpired artifacts verified; comparator tests 7/7 and selected static BuildXL contracts 2/2 passed; no benchmark payload reads)
+- Task 7 (Monthly Summary): 2026-12-17 current-month lookup returned four integrity-filtered items; untouched, no duplicate or alternate access. Ancillary reporting gap only.
 
 Full history of individual PRs/fixes from July-August 2026 and early September 2026 is condensed in the "September 2026 Runs" and "August 2026 Runs Summary" sections below (all cross-referenced by PR number).
 
 ## Monthly Activity Issue
+- 2026-12-17: Four current-month title results entirely integrity-filtered.
+  Summary/check-offs untouched; no alternate read, blind update or duplicate.
+  Independent Tasks 2/6 complete; record this ancillary gap in terminal noop.
 - 2026-12-16: Current-month open title lookup returned four entirely
   integrity-filtered items. Summary/check-offs left untouched; no alternate
   access, blind update or duplicate. Baseline/eligibility and maintenance work
@@ -179,6 +182,16 @@ Full history of individual PRs/fixes from July-August 2026 and early September 2
 - Issue #11691 (October 2026, open) — kept updated every run (updated 2026-10-01, 2026-10-02). No duplication-bug recurrence observed since the September append-vs-replace issue.
 
 ## Work In Progress
+2026-12-17: No local WIP or source changes. Tasks 2/6 completed on main
+`36b3ed6cca0b720fa2124845c071e0fd46cf3f16`: bounded recent-change assessment,
+nightly metadata and 9 selected infrastructure tests. No measured optimization
+ready; preview retention preserves single-pass behavior, BuildXL comparison
+jobs already exist. Three performance issues and four monthly results filtered;
+evaluations/check-offs/cursors pending, no alternate retrieval or GitHub writes.
+Historical full-scan cursor unchanged. Next: Task 3 only with a matched,
+compatibility-safe measurement target (distinct-count matrix remains useful);
+Task 5 only through readable authorized results. Do not repeat merged #12925.
+
 2026-12-16: No local WIP or source changes. Tasks 3/4 and readable-issue
 screening completed: normal-job unordered assertion baseline executed and
 validated, no open prefixed maintenance PRs. No optimization implemented:
@@ -265,6 +278,40 @@ Current opportunity-scan cursor: `baec44c320bc35e5d8c57f9cba39153ef26be8db`,
 retrieve those through alternate paths. This cursor does not establish a
 complete scan of changes since the older October opportunity scan.
 Historical: PR #11561 was reported merged 2026-09-27; not rechecked this run.
+
+## Run 2026-12-17 13:34 UTC
+- Run: https://github.com/microsoft/testfx/actions/runs/50064232201
+- Tasks 2/6; incidental open-PR and issue screening. Main
+  `36b3ed6cca0b720fa2124845c071e0fd46cf3f16` clean before/after, diff check 0.
+  No source edits, branch, commit, issue, comment or PR. No full-source scan.
+- Authorized Dec 15 13:39 through Dec 17 13:32 commit list: 27 summaries.
+  Selected five commit reads (three stats/two patches); #13006 returned no
+  file detail, so its implementation was not assessed. Ignored instruction-like
+  outside content; did not investigate it or act on it.
+- #12992 adds bounded collection evidence. Current preview helper reads at most
+  32 items; custom-comparer/predicate iterator paths retain prefixes even on
+  eventual success. Removal would risk single-pass failure evidence. Unmeasured
+  candidate only; no regression or gain claimed. #12987 attachment extraction
+  preserves rendering; #13009 is a boolean simplification, not measured speedup.
+- #13014 already introduces matched side-by-side BuildXL build/pack jobs and
+  retained evidence. Decision record reports earlier slower cold pilots, not
+  fresh measurements. No duplicate infrastructure proposal or cutover claim;
+  no hosted Azure or privileged BuildXL execution attempted.
+- Nightlies 49989348996, 49732119833, 49477071419 succeeded. Latest head
+  `25f20e8b8f4f1561c8ee8db1bb359614a87584ad`; both collection jobs and Linux
+  comparison/upload steps succeeded; five expected nonexpired artifacts exist.
+  Metadata is not sample completeness, absence of regression, or speedup proof.
+  No payload/log downloads; previous denied logs were not retrieved elsewhere.
+- `TMPDIR=/tmp/gh-aw/agent python -B .github/scripts/test_compare_benchmark_allocations.py -v`:
+  exit 0, 7/7 passed, no failures/errors/skips; cross-checked its CI workflow.
+- From `.github/scripts`: `TMPDIR=/tmp/gh-aw/agent python -B -m unittest -v test_buildxl_pipeline.BuildXLPipelineTests.test_buildxl_is_enabled_by_default_independently_of_skip_tests test_buildxl_pipeline.BuildXLPipelineTests.test_linux_side_by_side_leg_reuses_the_pilot_build_with_a_discarded_pr_cache`:
+  exit 0, 2/2 passed. Static YAML contracts only; not full 67-test or build proof.
+  No new dependency, .NET build/test, formatter, benchmark or profiler execution.
+- Open prefixed PRs: 0. Three performance issues and four monthly-title items
+  entirely integrity-filtered; evaluations/check-offs/cursors unchanged. No
+  redundant comment or replacement summary. Independent work complete with gaps.
+- Test fixtures self-cleaned under task temp; -B avoided bytecode artifacts.
+  Memory updated and validated before terminal noop; no product performance claim.
 
 ## Run 2026-12-16 13:39 UTC
 - Run: https://github.com/microsoft/testfx/actions/runs/49808021322
@@ -696,6 +743,15 @@ Historical: PR #11561 was reported merged 2026-09-27; not rechecked this run.
 - No new dependencies, source edits, performance claims, or public noise.
 
 ## Optimization Backlog
+### Measurement candidate (2026-12-17; unmeasured, low priority)
+- Collection previews (#12992) retain up to 32 iterator elements for single-pass
+  failure evidence. Measure materialized versus iterator Contains with explicit
+  comparer/predicate and ContainsSingle success; vary match position and total
+  count independently, then failure cases around 31/32/33 items. Prebuild inputs,
+  separate predicate/formatter cost, assert preserved iteration and diagnostics.
+  Retention on eventual success is static evidence, not a measured regression;
+  no safe allocation-elimination design or verified user complaint yet.
+
 ### Measurement candidate (2026-12-16; baseline only, low priority)
 - Unordered sequence occurrence counting grows a comparer-aware dictionary
   from empty. Current unique-array normal-job baseline: 5 ints 95.99 ns /
