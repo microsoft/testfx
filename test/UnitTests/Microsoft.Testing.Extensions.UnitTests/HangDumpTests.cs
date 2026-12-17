@@ -10,6 +10,7 @@ using Microsoft.Testing.Platform.Configurations;
 using Microsoft.Testing.Platform.Extensions.CommandLine;
 using Microsoft.Testing.Platform.Extensions.Messages;
 using Microsoft.Testing.Platform.Extensions.OutputDevice;
+using Microsoft.Testing.Platform.Extensions.TestHostControllers;
 using Microsoft.Testing.Platform.Helpers;
 using Microsoft.Testing.Platform.Logging;
 using Microsoft.Testing.Platform.Messages;
@@ -852,6 +853,52 @@ public sealed class HangDumpTests
         Assert.AreEqual(1, GetHandlerField<int>(handler, "_dumpTaken"));
         Assert.IsNull(GetHandlerField<Task?>(handler, "_activityIndicatorTask"));
     }
+
+#if NETCOREAPP
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    [ResourceLock(CrashDumpArtifactPublisherMutationTests.ProcessKilledByHangDumpAppDomainDataResource)]
+    public async Task DisposeAsync_ProcessNameUnavailableDuringDump_DoesNotFault(bool nameInitiallyAvailable)
+    {
+        using var fixture = new DumpBehaviorFixture();
+        var process = new Mock<IProcess>();
+        process.SetupGet(p => p.Id).Returns(123456789);
+        process.SetupGet(p => p.StartTime).Returns(DateTime.MaxValue);
+        if (nameInitiallyAvailable)
+        {
+            process.SetupSequence(p => p.Name).Returns("testhost").Throws<InvalidOperationException>();
+            process.Setup(p => p.Kill()).Throws<InvalidOperationException>();
+        }
+        else
+        {
+            process.SetupGet(p => p.Name).Throws<InvalidOperationException>();
+            process.SetupGet(p => p.HasExited).Returns(true);
+        }
+
+        fixture.ProcessHandler.Setup(p => p.GetProcessById(123456789)).Returns(process.Object);
+        var processInformation = new Mock<ITestHostProcessInformation>();
+        processInformation.SetupGet(p => p.PID).Returns(123456789);
+        HangDumpProcessLifetimeHandler handler = fixture.CreateHangHandler();
+        SetHandlerField(handler, "_testHostProcessInformation", processInformation.Object);
+        object? previous = AppDomain.CurrentDomain.GetData("ProcessKilledByHangDump");
+        try
+        {
+            typeof(HangDumpProcessLifetimeHandler)
+                .GetMethod("TriggerDumpOnce", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(handler, [CancellationToken.None, true]);
+
+            await handler.DisposeAsync();
+
+            Assert.AreEqual("true", AppDomain.CurrentDomain.GetData("ProcessKilledByHangDump"));
+            process.Verify(p => p.Kill(), nameInitiallyAvailable ? Times.Once() : Times.Never());
+        }
+        finally
+        {
+            AppDomain.CurrentDomain.SetData("ProcessKilledByHangDump", previous);
+        }
+    }
+#endif
 
     [TestMethod]
     public async Task HangDumpType_And_HangDumpTypeIfSupported_AreMutuallyExclusive()
