@@ -175,6 +175,7 @@
     </Task>
   </UsingTask>
 
+  <!-- Recompute dynamic project references and properties on every build; the task writes only when content changes. -->
   <Target Name="_GenerateCodeCoverageSettings"
           AfterTargets="Build"
           Condition=" '$(EnableCodeCoverage)' == 'True' ">
