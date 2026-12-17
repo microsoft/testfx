@@ -208,6 +208,7 @@ public sealed class HotReloadTests
         try
         {
             await beforeOutputStarted.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.CancellationToken);
+            Assert.IsFalse(frameworkStarted.Task.IsCompleted, "Framework execution must wait for the before-session output to complete.");
             beforeOutputCompleted.SetResult();
             ExecuteRequestContext context = await requestStarted.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.CancellationToken);
             bool completedBeforeNotification = execution.IsCompleted;
@@ -473,6 +474,7 @@ public sealed class HotReloadTests
         try
         {
             ExecuteRequestContext context = await requestStarted.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.CancellationToken);
+            Assert.IsFalse(execution.IsCompleted, "The disabled invoker must await the pending base request.");
             frameworkCompleted.SetResult();
             context.Complete();
             requestCompleted = true;
