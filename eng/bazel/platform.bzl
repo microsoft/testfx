@@ -230,7 +230,10 @@ def platform_libraries():
             "DynamicProxyGenAssembly2",
         ],
         deps = [":platform"] + testfx_nuget([
-            "microsoft.applicationinsights",
+            "azure.monitor.opentelemetry.exporter",
+            "microsoft.extensions.logging",
+            "opentelemetry",
             "system.diagnostics.diagnosticsource",
+            "system.text.json",
         ], compatibility_group = "compatibility_mstest"),
     )

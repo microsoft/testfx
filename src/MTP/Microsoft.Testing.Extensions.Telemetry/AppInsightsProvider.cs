@@ -32,6 +32,8 @@ internal sealed partial class AppInsightsProvider :
     // Note: We're currently using the same environment variable as dotnet CLI.
     public static readonly string SessionIdEnvVar = "TESTINGPLATFORM_APPINSIGHTS_SESSIONID";
 
+    public static readonly string ConnectionStringEnvVar = "TESTINGPLATFORM_TELEMETRY_CONNECTIONSTRING";
+
     private static bool ContinueOnCapturedContext => false;
 
     // Allows us to correlate events produced from the same process.

@@ -145,6 +145,12 @@ internal sealed partial class ServerTestHost
                 if (isInitializeRequest)
                 {
                     _showMessage = response is InitializeResponseArgs { Capabilities.TestingCapabilities.ShowMessage: true };
+                    if (_testHostBuiltEvent is { } testHostBuiltEvent)
+                    {
+                        _testHostBuiltEvent = null;
+                        await SendMessageAsync(JsonRpcMethods.TelemetryUpdate, testHostBuiltEvent, cancellationToken, checkServerExit: true, rethrowException: false).ConfigureAwait(false);
+                    }
+
                     CompleteInitialization();
                 }
 

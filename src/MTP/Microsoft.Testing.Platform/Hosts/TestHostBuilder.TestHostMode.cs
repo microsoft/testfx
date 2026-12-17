@@ -94,7 +94,7 @@ internal sealed partial class TestHostBuilder
             context.ServiceProvider.AddServices(testExecutionFilterProviders);
 
             return context.IsJsonRpcProtocol
-                ? await BuildServerTestHostAsync(context, testControllerConnection, testHostControllerCancellationListener).ConfigureAwait(false)
+                ? BuildServerTestHost(context, testControllerConnection, testHostControllerCancellationListener)
                 : await BuildConsoleTestHostAsync(context, testControllerConnection, testHostControllerCancellationListener).ConfigureAwait(false);
         }
         catch
@@ -107,7 +107,7 @@ internal sealed partial class TestHostBuilder
         }
     }
 
-    private async Task<IHost> BuildServerTestHostAsync(
+    private IHost BuildServerTestHost(
         BuildContext context,
         NamedPipeClient? testControllerConnection,
         TestHostControllerCancellationListener? testHostControllerCancellationListener)
@@ -136,18 +136,12 @@ internal sealed partial class TestHostBuilder
         }
 #pragma warning restore CA1416 // Preserve existing browser behavior while splitting the method.
 
-        // The TestHostBuilt telemetry event must be sent through the collector previously registered
-        // by TelemetryManager in SetupCommonServicesAsync (a real collector when telemetry is opted in,
-        // or NopTelemetryService when opted out) because the ServerTestHost JSON-RPC message handler is
-        // not yet initialized at this point (it is created later inside ServerTestHost.InternalRunAsync).
-        // Sending it through ServerTelemetry here would throw InvalidOperationException via
-        // ServerTestHost.AssertInitialized.
-        await LogTestHostCreatedAsync(
-            context.ServiceProvider,
-            TelemetryProperties.ApplicationMode.Server,
-            context.BuilderMetrics,
-            context.SystemClock.UtcNow,
-            context.TestApplicationCancellationTokenSource.CancellationToken).ConfigureAwait(false);
+        if (context.ServiceProvider.GetTelemetryInformation().IsEnabled)
+        {
+            serverTestHost.SetTestHostBuiltEvent(new TelemetryEventArgs(
+                TelemetryEvents.TestHostBuiltEventName,
+                CaptureTestHostBuiltMetrics(TelemetryProperties.ApplicationMode.Server, context.BuilderMetrics, context.SystemClock.UtcNow)));
+        }
 
         // Register ServerTelemetry in the service provider so that all telemetry events raised at runtime
         // in server mode are forwarded to the client via JSON-RPC. This replaces the collector registered

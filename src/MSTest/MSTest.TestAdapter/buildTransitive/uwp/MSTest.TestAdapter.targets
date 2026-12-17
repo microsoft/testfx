@@ -22,14 +22,15 @@
   <!-- SDK-style UWP disables copying NuGet runtime assets by default. Deploy the adapter (from
        lib/uap10.0.16299) and its resolved dependencies as AppX content. The adapter itself is only
        deployed for test applications.
+       Include the Azure Monitor exporter dependencies not supplied by the UWP runtime.
+       Do not shadow UWP's newer framework assemblies with older NuGet binaries (e.g. System.Memory).
        Non-SDK UWP projects expose their package assemblies through ReferencePath. -->
   <Target Name="_AddMSTestUwpRuntimeDependencies" AfterTargets="ResolveReferences">
     <ItemGroup>
       <_MSTestUwpRuntimeDependency Include="@(RuntimeCopyLocalItems)" Condition=" '$(UsingMicrosoftNETSdk)' == 'true' " />
       <_MSTestUwpRuntimeDependency Include="@(ReferencePath)" Condition=" '$(UsingMicrosoftNETSdk)' != 'true' " />
       <Content Include="@(_MSTestUwpRuntimeDependency)"
-               Condition=" '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.ApplicationInsights'
-                 OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.Testing.Extensions.MSBuild'
+               Condition=" '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.Testing.Extensions.MSBuild'
                  OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.Testing.Extensions.Retry'
                  OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.Testing.Extensions.Telemetry'
                  OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.Testing.Extensions.TrxReport.Abstractions'
@@ -39,9 +40,49 @@
                  OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.TestPlatform.CoreUtilities'
                  OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.TestPlatform.PlatformAbstractions'
                  OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.VisualStudio.TestPlatform.ObjectModel'
+                 OR ( '$(UsingMicrosoftNETSdk)' != 'true' AND '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.ApplicationInsights' )
                  OR ( '$(UsingMicrosoftNETSdk)' == 'true' AND '$(IsTestApplication)' != 'false'
                    AND ( '%(_MSTestUwpRuntimeDependency.Filename)' == 'MSTest.TestAdapter'
-                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'MSTestAdapter.PlatformServices' ) ) ">
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'MSTestAdapter.PlatformServices' ) )
+                 OR ( '$(UsingMicrosoftNETSdk)' == 'true'
+                   AND ( '%(_MSTestUwpRuntimeDependency.Filename)' == 'Azure.Core'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Azure.Monitor.OpenTelemetry.Exporter'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.Bcl.AsyncInterfaces'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.Extensions.Configuration'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.Extensions.Configuration.Abstractions'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.Extensions.Configuration.Binder'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.Extensions.Configuration.EnvironmentVariables'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.Extensions.DependencyInjection'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.Extensions.DependencyInjection.Abstractions'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.Extensions.Diagnostics.Abstractions'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.Extensions.FileProviders.Abstractions'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.Extensions.Hosting.Abstractions'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.Extensions.Logging'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.Extensions.Logging.Abstractions'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.Extensions.Logging.Configuration'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.Extensions.Options'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.Extensions.Options.ConfigurationExtensions'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.Extensions.Primitives'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.Identity.Client'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.Identity.Client.Extensions.Msal'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'Microsoft.IdentityModel.Abstractions'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'OpenTelemetry'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'OpenTelemetry.Api'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'OpenTelemetry.Api.ProviderBuilderExtensions'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'OpenTelemetry.Extensions.Hosting'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'OpenTelemetry.PersistentStorage.Abstractions'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'OpenTelemetry.PersistentStorage.FileSystem'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'System.ClientModel'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'System.Diagnostics.DiagnosticSource'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'System.Formats.Asn1'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'System.IO.FileSystem.AccessControl'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'System.IO.Pipelines'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'System.Memory.Data'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'System.Net.ServerSentEvents'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'System.Runtime.CompilerServices.Unsafe'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'System.Security.Cryptography.ProtectedData'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'System.Text.Encodings.Web'
+                     OR '%(_MSTestUwpRuntimeDependency.Filename)' == 'System.Text.Json' ) ) ">
         <Link>%(_MSTestUwpRuntimeDependency.Filename)%(_MSTestUwpRuntimeDependency.Extension)</Link>
         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       </Content>
