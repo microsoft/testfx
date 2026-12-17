@@ -88,6 +88,12 @@ The `Aspire.Hosting.Testing` integration for testing .NET Aspire distributed app
 
 An MTP extension (`Microsoft.Testing.Extensions.AzureFoundry`) that integrates [Azure AI Foundry](https://azure.microsoft.com/products/ai-foundry) (Azure OpenAI) with Microsoft.Testing.Platform as an [IChatClientProvider](#ichatclientprovider) implementation. It reads Azure OpenAI connection settings from three environment variables — `AZURE_OPENAI_ENDPOINT` (required), `AZURE_OPENAI_DEPLOYMENT_NAME` (required), and `AZURE_OPENAI_API_KEY` (optional) — and supplies AI chat-client capabilities to any testing extension that consumes the [Microsoft.Testing.Platform.AI](#microsofttestingplatformai) abstractions. Authentication uses `DefaultAzureCredential` (Managed Identity, Workload Identity, Azure CLI, Visual Studio, and other credential-chain sources) by default, which is recommended for Azure-hosted scenarios so no secret needs to be provisioned; providing `AZURE_OPENAI_API_KEY` switches to key-based authentication instead. To target a specific user-assigned managed identity, set `AZURE_CLIENT_ID` to its client ID. This is the reference implementation of the `Microsoft.Testing.Platform.AI` abstractions.
 
+## B
+
+### BuildXL
+
+An experimental build engine from Microsoft that schedules and caches the existing MSBuild projects, with pipeline legs for Windows and Linux (`eng/pipelines/jobs/buildxl.yml` and `eng/pipelines/jobs/buildxl-linux.yml`). The local entry point is `eng/buildxl.ps1`, which defaults to the `TestFx.slnx` solution. Since December 2026, BuildXL builds and packs run side by side with the Arcade build on each eligible PR, main, and manual build, so that performance and package output can be compared. The Arcade build remains the shipping authority, and its packages, tests, and coverage are the ones that ship. The `EnableBuildXL` pipeline parameter controls these legs. See the [BuildXL decision record](decisions/buildxl-build.md) and the [developer guide](dev-guide.md).
+
 ## C
 
 ### CancellationToken parameter (test method)
@@ -101,6 +107,10 @@ An MSTest attribute (`[CIConditionAttribute]`) in `Microsoft.VisualStudio.TestTo
 ### CodeCoverage
 
 An MTP extension (`Microsoft.Testing.Extensions.CodeCoverage`) that instruments .NET assemblies and collects code-coverage data during a test run. It is developed and maintained in the `devdiv/DevDiv/vs-code-coverage` repository and consumed by this project as a Maestro-managed dependency. The extension supports the `--coverage` command-line option. VSTest-compatible `--collect "XPlat Code Coverage"` and `--collect "Code Coverage"` forms are rejected with migration guidance rather than mapped to MTP options.
+
+### Collection evidence
+
+The aligned `collection:` line that MSTest adds to failure messages for collection assertions such as `HasCount`, `IsEmpty`, `ContainsSingle`, `Contains`, and `DoesNotContain`. It shows the collection's contents next to the counts or items being compared. The preview includes at most the first 32 top-level elements and reports any omitted ones as `... (+N)`. Nested collections show their type rather than their contents by default. Lazy inputs are not enumerated again just to build a preview, so `HasCount`, `IsEmpty`, and the count-based `ContainsSingle` overload report only the count for them. See [RFC 012](RFCs/012-Structured-Assertion-Messages.md#collection-evidence).
 
 ### CommandLineOptionMapping
 
