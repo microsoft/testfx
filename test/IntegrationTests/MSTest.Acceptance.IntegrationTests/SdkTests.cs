@@ -81,6 +81,7 @@ namespace MSTestSdkTest
 
         DotnetMuxerResult result = await DotnetCli.RunAsync(
             $"msbuild \"{testAsset.TargetAssetPath}\" -getProperty:IsPackable",
+            environmentVariables: new() { ["DOTNET_CLI_CONTEXT_VERBOSE"] = "false" },
             cancellationToken: TestContext.CancellationToken);
         result.AssertExitCodeIs(0);
         Assert.AreEqual(expected, result.StandardOutput.Trim());
