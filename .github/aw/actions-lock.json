@@ -50,10 +50,10 @@
       "version": "v7.0.2",
       "sha": "cf430e030ddbb5b0abf93d22962f4752f3646cd9"
     },
-    "github/codeql-action/upload-sarif@v4.39.5": {
+    "github/codeql-action/upload-sarif@v4.39.6": {
       "repo": "github/codeql-action/upload-sarif",
-      "version": "v4.39.5",
-      "sha": "915412ff23e8b7659517e607487dbeae018f2934"
+      "version": "v4.39.6",
+      "sha": "819595899d1cfe1cc8699600736abce75d59edb3"
     },
     "github/gh-aw-actions/setup-cli@v1.4.5": {
       "repo": "github/gh-aw-actions/setup-cli",
