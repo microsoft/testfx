@@ -4,7 +4,9 @@ import pathlib
 import tempfile
 import unittest
 
-from check_script_test_workflows import unwired_tests
+import yaml
+
+from check_script_test_workflows import ROOT, unwired_tests
 
 
 class ScriptTestWorkflowTests(unittest.TestCase):
@@ -44,6 +46,32 @@ jobs:
                 encoding="utf-8",
             )
             self.assertEqual([], unwired_tests(root))
+
+    def test_action_pins_workflow_runs_new_suites_on_their_runners(self):
+        workflow = yaml.safe_load(
+            (ROOT / ".github/workflows/check-action-pins.yml").read_text(encoding="utf-8")
+        )
+        # PyYAML's YAML 1.1 parser treats the unquoted "on" key as True.
+        for event in ("pull_request", "push"):
+            paths = workflow[True][event]["paths"]
+            self.assertIn(".github/scripts/test*.py", paths)
+            self.assertIn(".github/scripts/test*.ps1", paths)
+            self.assertIn(".github/scripts/report_test_traces.py", paths)
+            self.assertIn("eng/buildxl/**", paths)
+        jobs = workflow["jobs"]
+        self.assertEqual("ubuntu-latest", jobs["audit"]["runs-on"])
+        commands = "\n".join(step.get("run", "") for step in jobs["audit"]["steps"])
+        for name in (
+            "test_check_script_test_workflows.py",
+            "check_script_test_workflows.py",
+            "test_gh_aw_history_footer.py",
+            "test_report_test_traces.py",
+        ):
+            self.assertIn(f"python .github/scripts/{name}", commands)
+        self.assertEqual("windows-latest", jobs["buildxl-contracts"]["runs-on"])
+        commands = "\n".join(step.get("run", "") for step in jobs["buildxl-contracts"]["steps"])
+        self.assertIn("check-action-pins-requirements.txt", commands)
+        self.assertIn("python .github/scripts/test_buildxl_pipeline.py", commands)
 
 
 if __name__ == "__main__":
