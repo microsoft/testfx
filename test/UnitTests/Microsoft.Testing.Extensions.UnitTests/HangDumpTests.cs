@@ -854,6 +854,46 @@ public sealed class HangDumpTests
         Assert.IsNull(GetHandlerField<Task?>(handler, "_activityIndicatorTask"));
     }
 
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task DumpTask_LogsFailureButNotCancellation(bool canceled)
+    {
+        using var fixture = new DumpBehaviorFixture();
+        using var cancellationSource = new CancellationTokenSource();
+        if (canceled)
+        {
+            cancellationSource.Cancel();
+        }
+
+        const int ProcessId = 123456789;
+        Exception failure = canceled
+            ? new OperationCanceledException(cancellationSource.Token)
+            : new InvalidOperationException("Process lookup failed.");
+        fixture.ProcessHandler.Setup(p => p.GetProcessById(ProcessId)).Throws(failure);
+        var processInformation = new Mock<ITestHostProcessInformation>();
+        processInformation.SetupGet(p => p.PID).Returns(ProcessId);
+        using HangDumpProcessLifetimeHandler handler = fixture.CreateHangHandler();
+        SetHandlerField(handler, "_testHostProcessInformation", processInformation.Object);
+
+        InvokeHandlerMethod(handler, "TriggerDumpOnce", cancellationSource.Token, true);
+        await GetHandlerField<Task>(handler, "_activityIndicatorTask");
+
+        fixture.ProcessHandler.Verify(p => p.GetProcessById(ProcessId), Times.Once());
+        (LogLevel Level, string Message, Exception? Exception)[] errors =
+            fixture.Logs.Where(entry => entry.Level == LogLevel.Error).ToArray();
+        if (canceled)
+        {
+            Assert.IsEmpty(errors);
+        }
+        else
+        {
+            (_, string message, Exception? exception) = Assert.ContainsSingle(errors);
+            Assert.AreEqual("Could not take the hang dump.", message);
+            Assert.AreSame(failure, exception);
+        }
+    }
+
 #if NETCOREAPP
     [TestMethod]
     [DataRow(false)]

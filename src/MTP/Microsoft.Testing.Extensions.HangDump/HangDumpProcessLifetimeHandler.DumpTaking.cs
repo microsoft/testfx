@@ -65,7 +65,11 @@ internal sealed partial class HangDumpProcessLifetimeHandler
         {
             await TakeDumpOfTreeCoreAsync(cancellationToken, triggeredByDeadline).ConfigureAwait(false);
         }
-        catch (Exception e)
+        catch (OperationCanceledException)
+        {
+            // Cancellation is expected; keep the best-effort dump task from faulting during shutdown.
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
         {
             await RunBestEffortDiagnosticAsync(
                 () => _logger.LogErrorAsync("Could not take the hang dump.", e),
