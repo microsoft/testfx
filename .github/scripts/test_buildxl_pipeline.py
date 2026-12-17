@@ -1289,6 +1289,7 @@ finally {
         self.assertEqual(1, len(results), process.stdout + process.stderr)
         return process, json.loads(results[0])["Calls"]
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows change journal required.")
     def test_existing_change_journal_is_preserved(self) -> None:
         process, calls = self.initialize_change_journal(
             r"D:\checkout with spaces",
@@ -1298,6 +1299,7 @@ finally {
         self.assertEqual("", process.stderr.strip())
         self.assertEqual([["usn", "queryjournal", "D:"]], calls)
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows change journal required.")
     def test_missing_change_journal_is_created_and_verified(self) -> None:
         for case, checkout, volume, diagnostic in (
             (
@@ -1329,6 +1331,7 @@ finally {
                     calls,
                 )
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows change journal required.")
     def test_change_journal_query_failure_preserves_existing_journal(self) -> None:
         for case, diagnostic in (
             ("access-denied", "Error 5: Access is denied."),
@@ -1350,6 +1353,7 @@ finally {
                 self.assertIn(diagnostic, process.stdout)
                 self.assertIn("exit 1", process.stderr)
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows change journal required.")
     def test_change_journal_creation_failure_blocks_build(self) -> None:
         process, calls = self.initialize_change_journal(
             r"D:\a\_work\1\s",
@@ -1369,6 +1373,7 @@ finally {
             calls,
         )
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows change journal required.")
     def test_change_journal_verification_failure_blocks_build(self) -> None:
         process, calls = self.initialize_change_journal(
             r"D:\a\_work\1\s",
@@ -1465,6 +1470,7 @@ Write-Output ('BUILDXL_FILE_SYSTEM_RESULT=' + ($result | ConvertTo-Json -Compres
         )
         return json.loads(results[0]), diagnostics
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows change journal required.")
     def test_journal_mode_checks_every_relevant_volume_read_only(self) -> None:
         result, _ = self.file_system_mode(
             [
@@ -1480,6 +1486,7 @@ Write-Output ('BUILDXL_FILE_SYSTEM_RESULT=' + ($result | ConvertTo-Json -Compres
         self.assertEqual("Journal", result["Mode"])
         self.assertCountEqual(["C:\\", "D:\\", "E:\\"], result["Queries"])
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows change journal required.")
     def test_missing_journal_falls_back_with_diagnostics(self) -> None:
         cases = (
             ("inactive-journal", 1, "The volume change journal is not active."),
@@ -1501,6 +1508,7 @@ Write-Output ('BUILDXL_FILE_SYSTEM_RESULT=' + ($result | ConvertTo-Json -Compres
                 self.assertIn(f"exit {exit_code}", diagnostics)
                 self.assertIn(output, diagnostics)
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows change journal required.")
     def test_no_journal_explicitly_forces_full_hashing(self) -> None:
         result, diagnostics = self.file_system_mode(
             [r"C:\checkout", r"D:\pinned sdk"],
