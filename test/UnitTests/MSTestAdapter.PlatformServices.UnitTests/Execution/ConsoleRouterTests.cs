@@ -19,6 +19,9 @@ public class ConsoleRouterTests : TestContainer
 {
     private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(5);
 
+    // Generous bound that is only reached when a lock-ordering regression makes the scenario deadlock.
+    private static readonly TimeSpan DeadlockDetectionTimeout = TimeSpan.FromSeconds(30);
+
     private readonly Mock<ITestMethod> _testMethod = new();
 
     private TestContextImplementation CreateTestContext()
@@ -120,6 +123,73 @@ public class ConsoleRouterTests : TestContainer
         // Both writes are captured; only the second (Live) is echoed live.
         testContext.GetAndClearOutput().Should().Be("ab");
         original.ToString().Should().Be("b");
+    }
+
+    public void ConsoleRouter_WhenOriginalConsoleHolderWaitsForCurrentConsole_DoesNotDeadlock()
+    {
+        // Models the console objects after Console.SetOut(router): the original Console.Out is a synchronized writer
+        // captured by user code, and the current Console.Out is the synchronized wrapper around the router.
+        var originalOutput = new StringWriter();
+        var originalConsole = TextWriter.Synchronized(originalOutput);
+        using var routerEntered = new ManualResetEventSlim();
+        var router = new ConsoleOutRouter(originalConsole, () =>
+        {
+            routerEntered.Set();
+            return TestOutputCaptureMode.None;
+        });
+        var currentConsole = TextWriter.Synchronized(router);
+
+        Task currentConsoleWrites;
+        bool currentConsoleAcquired;
+
+        // This thread writes through the original writer. On Unix, the runtime's console stream then locks the current
+        // Console.Out while the original writer's lock is still held; this models that lock order explicitly.
+        lock (originalConsole)
+        {
+            currentConsoleWrites = Task.Factory.StartNew(
+                () =>
+                {
+                    // Models a logger writing through the current Console.Out, which holds its lock while routing.
+                    currentConsole.Write("from current 1;");
+                    currentConsole.Write("from current 2;");
+                },
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default);
+
+            routerEntered.Wait(DeadlockDetectionTimeout).Should().BeTrue("the write should reach the router");
+
+            // Without the fix, the router waits for the original writer while holding the current console's lock, so
+            // this only returns, unsuccessfully, after the timeout.
+            currentConsoleAcquired = Monitor.TryEnter(currentConsole, DeadlockDetectionTimeout);
+            if (currentConsoleAcquired)
+            {
+                try
+                {
+                    originalConsole.Write("from original;");
+                }
+                finally
+                {
+                    Monitor.Exit(currentConsole);
+                }
+            }
+        }
+
+        currentConsoleAcquired.Should().BeTrue("the router must not block on the original console while the current console's lock is held");
+        currentConsoleWrites.Wait(DeadlockDetectionTimeout).Should().BeTrue("writes through the current console should complete");
+
+        // The writes made while the original console was busy are forwarded afterwards, in order.
+        string ReadOriginalOutput()
+        {
+            lock (originalConsole)
+            {
+                return originalOutput.ToString();
+            }
+        }
+
+        const string expectedOutput = "from original;from current 1;from current 2;";
+        SpinWait.SpinUntil(() => ReadOriginalOutput() == expectedOutput, DeadlockDetectionTimeout);
+        ReadOriginalOutput().Should().Be(expectedOutput);
     }
 
     public void TraceTextWriter_InLiveMode_WritesToBothTestContextAndConsole()
