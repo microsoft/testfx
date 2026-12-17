@@ -297,6 +297,36 @@ public sealed class UnitTestRunnerTests : TestContainer
         exception.GetType().FullName.Should().Be("System.Diagnostics.UnreachableException");
     }
 
+    public void CombineRetryAttempts_WhenResultIsReused_PreservesReferencesAndLastMutation()
+    {
+        var shared = new TestResult { Outcome = UnitTestOutcome.Failed };
+        var retryResult = new RetryResult();
+        retryResult.AddResult([]);
+        retryResult.AddResult([shared]);
+
+        TestResult[] combined = UnitTestRunner.CombineRetryAttempts([shared], retryResult);
+
+        combined.Should().HaveCount(2);
+        combined[0].Should().BeSameAs(shared);
+        combined[1].Should().BeSameAs(shared);
+        shared.RetryAttemptNumber.Should().Be(3);
+        shared.IsSupersededRetryAttempt.Should().BeFalse();
+    }
+
+    public void CombineRetryAttempts_WhenIntermediateAttemptIsNull_ThrowsBeforeTagging()
+    {
+        var initial = new TestResult { Outcome = UnitTestOutcome.Failed };
+        var retryResult = new RetryResult();
+        retryResult.AddResult(null!);
+        retryResult.AddResult([new TestResult { Outcome = UnitTestOutcome.Passed }]);
+
+        Action act = () => UnitTestRunner.CombineRetryAttempts([initial], retryResult);
+
+        act.Should().Throw<NullReferenceException>();
+        initial.RetryAttemptNumber.Should().Be(1);
+        initial.IsSupersededRetryAttempt.Should().BeFalse();
+    }
+
     public async Task RunSingleTestShouldReturnTestResultIndicateATestNotFoundIfTestMethodCannotBeFound()
     {
         TestMethod testMethod = CreateTestMethod("M", "C", "A", displayName: null);
