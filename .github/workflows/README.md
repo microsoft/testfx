@@ -9,6 +9,40 @@ Two file styles coexist:
 
 Reusable building blocks for agentic workflows live under [`shared/`](./shared) and are imported through the `imports:` frontmatter field.
 
+## Script test execution
+
+The action-pin workflow checks that each `.github/scripts/test_*.py`,
+`test_*.ps1`, and `test-*.ps1` has a workflow run step. Add new tests to a
+workflow and this table; references in path filters alone do not count.
+Keep the action-pin workflow's pull request and push path filters in sync with
+the Azure Pipelines templates read by the BuildXL contract tests.
+
+| Script in `.github/scripts/` | CI runner | Workflow |
+| --- | --- | --- |
+| `test_agentic_workflow_health.py` | Linux | `check-action-pins.yml` |
+| `test_agentic_workflow_issue_types.py` | Linux | `check-action-pins.yml` |
+| `test_agentic_workflow_warning_contracts.py` | Linux | `check-action-pins.yml` |
+| `test_bazel_cache.py` | Linux | `check-action-pins.yml` |
+| `test_build_failure_analysis_checkout.py` | Linux | `check-action-pins.yml` |
+| `test_buildxl_pipeline.py` | Windows | `check-action-pins.yml` |
+| `test_check_localization.py` | Linux | `check-localization.yml` |
+| `test_check_script_test_workflows.py` | Linux | `check-action-pins.yml` |
+| `test_check_source_bom.py` | Linux | `check-source-bom.yml` |
+| `test_check_unused_package_versions.py` | Linux | `check-action-pins.yml` |
+| `test_compare_benchmark_allocations.py` | Linux | `test-benchmark-allocation-comparison.yml` |
+| `test_copilot_curate_update.py` | Linux | `check-action-pins.yml` |
+| `test_gh_aw_firewall_footer.py` | Linux | `check-action-pins.yml` (`--module-path` from pinned gh-aw setup) |
+| `test_gh_aw_history_footer.py` | Linux | `check-action-pins.yml` |
+| `test_gh_aw_review_footer.py` | Linux | `check-action-pins.yml` (`--scripts-directory` from pinned gh-aw setup) |
+| `test_gh_aw_runtime_contracts.py` | Linux | `check-action-pins.yml` (`--actions-dir` from pinned gh-aw setup) |
+| `test_instructions_janitor.py` | Linux | `check-action-pins.yml` |
+| `test_mutation_testing.py` | Linux | `mutation-testing.yml` |
+| `test_pipeline_test_triage.py` | Linux | `test-pipeline-triage.yml` |
+| `test_report_test_traces.py` | Linux | `check-action-pins.yml` |
+| `test_update_bundled_playwright.py` | Linux | `update-bundled-playwright.yml` (pull requests) |
+| `test-gh-attachments.ps1` | Linux | `test-gh-attachments.yml` |
+| `test_unskip_closed_tests_verify.ps1` | Linux | `test-unskip-closed-tests.yml` |
+
 ## Working on agentic workflows
 
 > [!IMPORTANT]
