@@ -1,15 +1,19 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
+using Azure.Monitor.OpenTelemetry.Exporter;
+
 using Microsoft.Testing.Extensions.OpenTelemetry;
 using Microsoft.Testing.Extensions.Telemetry;
 using Microsoft.Testing.Platform.Helpers;
+using Microsoft.Testing.Platform.Telemetry;
 
 using Moq;
 
@@ -32,7 +36,7 @@ public sealed class OpenTelemetryTelemetryClientTests
         ambient.Start();
         client.TrackEvent(
             "dotnet/testingplatform/myevent",
-            new Dictionary<string, string> { ["prop"] = "value" },
+            new Dictionary<string, string> { ["prop"] = "value", [TelemetryProperties.VersionPropertyName] = TelemetryProperties.VersionValue },
             new Dictionary<string, double> { ["metric"] = 1.5 });
         Assert.AreSame(ambient, Activity.Current);
         ambient.Stop();
@@ -54,8 +58,9 @@ public sealed class OpenTelemetryTelemetryClientTests
         Assert.AreEqual("dotnet/testingplatform/myevent", baseData.GetProperty("name").GetString());
         var properties = baseData.GetProperty("properties").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString());
         // The exporter always adds the logger category; metrics are sent as invariant strings because log-based events have no measurements.
+        // The schema version identifies those string metrics.
         Assert.AreEqual(
-            "CategoryName=Microsoft.Testing.Platform;metric=1.5;prop=value",
+            "CategoryName=Microsoft.Testing.Platform;metric=1.5;prop=value;telemetry version=21",
             string.Join(";", properties.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Key}={p.Value}")));
         Assert.IsFalse(baseData.TryGetProperty("measurements", out JsonElement measurements) && measurements.EnumerateObject().Any());
     }
@@ -76,6 +81,60 @@ public sealed class OpenTelemetryTelemetryClientTests
     }
 
     [TestMethod]
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
+    public void Flush_DoesNotSendAzureMonitorStatsbeat()
+    {
+        using var capture = new IngestionCapture();
+        using var statsbeat = new IngestionCapture();
+
+        // Route Statsbeat to a local receiver and export it every second. Give a regression time to deliver
+        // under load: Statsbeat's shutdown export runs in the background, so Flush alone does not wait for it.
+        using (new EnvironmentVariableScope(
+            (OpenTelemetryEnvironmentVariables.SdkDisabled, "false"),
+            ("APPLICATIONINSIGHTS_STATSBEAT_DISABLED", null),
+            ("APPLICATIONINSIGHTS_SDKSTATS_DISABLED_ALL", null),
+            ("APPLICATIONINSIGHTS_STATS_CONNECTION_STRING", statsbeat.ConnectionString),
+            ("APPLICATIONINSIGHTS_STATS_SHORT_EXPORT_INTERVAL", "1"),
+            ("APPLICATIONINSIGHTS_STATS_LONG_EXPORT_INTERVAL", "1")))
+        {
+            var client = new OpenTelemetryTelemetryClient(capture.ConnectionString, "session-1", "os-1");
+
+            // Statsbeat throttles a static meter shared by every exporter in the process, so earlier tests can
+            // suppress its HTTP output. Also check the exporter's shared transmitter, which owns any Statsbeat instance.
+            Assert.IsNull(GetStatsbeat(capture.ConnectionString));
+            client.TrackEvent("evt", [], []);
+            SpinWait.SpinUntil(
+                () =>
+                {
+                    lock (statsbeat.Envelopes)
+                    {
+                        return statsbeat.Envelopes.Count > 0;
+                    }
+                },
+                TimeSpan.FromSeconds(5));
+            client.Flush();
+        }
+
+        Assert.AreEqual("evt", Assert.ContainsSingle(capture.Envelopes).GetProperty("data").GetProperty("baseData").GetProperty("name").GetString());
+        Assert.IsEmpty(statsbeat.Envelopes);
+    }
+
+    private static object? GetStatsbeat(string connectionString)
+    {
+        const BindingFlags NonPublicInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        Type factoryType = typeof(AzureMonitorExporterOptions).Assembly.GetType("Azure.Monitor.OpenTelemetry.Exporter.Internals.TransmitterFactory", throwOnError: true)!;
+        object factory = factoryType.GetField("Instance", BindingFlags.Static | BindingFlags.Public)!.GetValue(null)!;
+        var transmitters = (IDictionary)factoryType.GetField("_transmitters", NonPublicInstance)!.GetValue(factory)!;
+        object transmitter;
+        lock (factoryType.GetField("_lockObj", NonPublicInstance)!.GetValue(factory)!)
+        {
+            transmitter = transmitters[connectionString]!;
+        }
+
+        return transmitter.GetType().GetField("_statsbeat", NonPublicInstance)!.GetValue(transmitter);
+    }
+
+    [TestMethod]
     [DataRow(null, typeof(AppInsightTelemetryClientFactory))]
     [DataRow("otel", typeof(OpenTelemetryTelemetryClientFactory))]
     [DataRow("AppInsights", typeof(AppInsightTelemetryClientFactory))]
@@ -91,13 +150,36 @@ public sealed class OpenTelemetryTelemetryClientTests
 
     private sealed class EnabledOpenTelemetrySdkScope : IDisposable
     {
-        private readonly string? _previousValue = Environment.GetEnvironmentVariable(OpenTelemetryEnvironmentVariables.SdkDisabled);
-
-        public EnabledOpenTelemetrySdkScope()
-            => Environment.SetEnvironmentVariable(OpenTelemetryEnvironmentVariables.SdkDisabled, "false");
+        // A Statsbeat destination stops Statsbeat construction from failing on the unrecognized local region, which
+        // would leave process-wide exporter state that hides a Statsbeat regression from later tests in this process.
+        private readonly EnvironmentVariableScope _scope = new(
+            (OpenTelemetryEnvironmentVariables.SdkDisabled, "false"),
+            ("APPLICATIONINSIGHTS_STATS_CONNECTION_STRING", $"InstrumentationKey={InstrumentationKey};IngestionEndpoint=http://localhost:9/"));
 
         public void Dispose()
-            => Environment.SetEnvironmentVariable(OpenTelemetryEnvironmentVariables.SdkDisabled, _previousValue);
+            => _scope.Dispose();
+    }
+
+    private sealed class EnvironmentVariableScope : IDisposable
+    {
+        private readonly (string Name, string? Value)[] _previousValues;
+
+        public EnvironmentVariableScope(params (string Name, string? Value)[] values)
+        {
+            _previousValues = [.. values.Select(v => (v.Name, Environment.GetEnvironmentVariable(v.Name)))];
+            foreach ((string name, string? value) in values)
+            {
+                Environment.SetEnvironmentVariable(name, value);
+            }
+        }
+
+        public void Dispose()
+        {
+            foreach ((string name, string? value) in _previousValues)
+            {
+                Environment.SetEnvironmentVariable(name, value);
+            }
+        }
     }
 
     private sealed class IngestionCapture : IDisposable

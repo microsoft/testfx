@@ -14,6 +14,10 @@ internal static class TelemetryProperties
 
     public const string VersionValue = "20";
 
+    // Marks events sent by the OpenTelemetry product exporter, whose metrics are string properties rather than
+    // Application Insights measurements. A future shared schema bump must skip this value.
+    public const string OpenTelemetryVersionValue = "21";
+
     public const string True = "true";
     public const string False = "false";
 

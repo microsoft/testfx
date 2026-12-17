@@ -4,6 +4,7 @@
 using Azure.Monitor.OpenTelemetry.Exporter;
 
 using Microsoft.Extensions.Logging;
+using Microsoft.Testing.Platform.Telemetry;
 
 using OpenTelemetry.Resources;
 
@@ -25,6 +26,7 @@ internal sealed class OpenTelemetryTelemetryClient : ITelemetryClient
     internal const string DeviceOsVersionAttribute = "ai.device.osVersion";
 
     private const string ServiceName = "Microsoft.Testing.Platform";
+    private const string EnableStatsbeatPropertyName = "EnableStatsbeat";
 
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger _logger;
@@ -47,6 +49,7 @@ internal sealed class OpenTelemetryTelemetryClient : ITelemetryClient
                 exporterOptions.EnableStandardMetrics = false;
                 exporterOptions.EnablePerformanceCounters = false;
                 exporterOptions.EnableTraceBasedLogsSampler = false;
+                DisableStatsbeat(exporterOptions);
             });
         }));
         _logger = _loggerFactory.CreateLogger(ServiceName);
@@ -67,7 +70,10 @@ internal sealed class OpenTelemetryTelemetryClient : ITelemetryClient
 
         foreach (KeyValuePair<string, string> property in properties)
         {
-            attributes.Add(new(property.Key, property.Value));
+            // Let readers tell this exporter's schema apart from Application Insights events.
+            attributes.Add(property.Key == TelemetryProperties.VersionPropertyName
+                ? new(property.Key, TelemetryProperties.OpenTelemetryVersionValue)
+                : new(property.Key, property.Value));
         }
 
         // The exporter does not populate customMeasurements for log-based events, so metrics are sent as properties.
@@ -94,4 +100,18 @@ internal sealed class OpenTelemetryTelemetryClient : ITelemetryClient
     // shuts down the OpenTelemetry pipeline.
     public void Flush()
         => _loggerFactory.Dispose();
+
+    // Statsbeat is a separate exporter-health metrics pipeline with its own destination. The exporter
+    // exposes only a process-wide opt-out, which would also affect customer exporters, so disable it on
+    // this product exporter's options. Fail closed if a newer exporter no longer has this option.
+    private static void DisableStatsbeat(AzureMonitorExporterOptions options)
+    {
+        PropertyInfo? property = typeof(AzureMonitorExporterOptions).GetProperty(EnableStatsbeatPropertyName, BindingFlags.Instance | BindingFlags.NonPublic);
+        if (property is null || property.PropertyType != typeof(bool) || !property.CanWrite)
+        {
+            throw new InvalidOperationException($"Cannot disable Azure Monitor Statsbeat: '{nameof(AzureMonitorExporterOptions)}.{EnableStatsbeatPropertyName}' is unavailable.");
+        }
+
+        property.SetValue(options, false);
+    }
 }
