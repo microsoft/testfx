@@ -329,8 +329,8 @@ public sealed class AppInsightsProviderTests
             new Dictionary<string, object>(),
             environment: environment.Object);
 
-        Assert.ContainsEntry("is llm", expected, properties);
-        Assert.ContainsEntry("CopilotAgentSessionId", "not_present", properties);
+        Assert.ContainsDictionaryEntry("is llm", expected, properties);
+        Assert.ContainsDictionaryEntry("CopilotAgentSessionId", "not_present", properties);
     }
 
     [TestMethod]
@@ -360,10 +360,10 @@ public sealed class AppInsightsProviderTests
             new Dictionary<string, object>(),
             environment: environment.Object);
 
-        Assert.ContainsEntry("CopilotAgentSessionId", expected, properties);
+        Assert.ContainsDictionaryEntry("CopilotAgentSessionId", expected, properties);
         Assert.DoesNotContain("copilot agent session id", properties.Keys);
-        Assert.ContainsEntry("session id", "sessionId", properties);
-        Assert.ContainsEntry("is llm", "false", properties);
+        Assert.ContainsDictionaryEntry("session id", "sessionId", properties);
+        Assert.ContainsDictionaryEntry("is llm", "false", properties);
     }
 
     [TestMethod]
@@ -438,12 +438,12 @@ public sealed class AppInsightsProviderTests
         Assert.AreEqual("first", events[0].Name);
         Assert.AreEqual("second", events[1].Name);
         Assert.AreEqual("third", events[2].Name);
-        Assert.ContainsEntry("is llm", "true", events[0].Properties);
-        Assert.ContainsEntry("CopilotAgentSessionId", "a5b5273cea99d1a7df8e81f234369666daf7d810c64d852df129ae276d5167b2", events[0].Properties);
-        Assert.ContainsEntry("is llm", "false", events[1].Properties);
-        Assert.ContainsEntry("CopilotAgentSessionId", "aBCDEfAB-1234-4567-8ABC-DEFaBCDEF012", events[1].Properties);
-        Assert.ContainsEntry("is llm", "false", events[2].Properties);
-        Assert.ContainsEntry("CopilotAgentSessionId", "not_present", events[2].Properties);
+        Assert.ContainsDictionaryEntry("is llm", "true", events[0].Properties);
+        Assert.ContainsDictionaryEntry("CopilotAgentSessionId", "a5b5273cea99d1a7df8e81f234369666daf7d810c64d852df129ae276d5167b2", events[0].Properties);
+        Assert.ContainsDictionaryEntry("is llm", "false", events[1].Properties);
+        Assert.ContainsDictionaryEntry("CopilotAgentSessionId", "aBCDEfAB-1234-4567-8ABC-DEFaBCDEF012", events[1].Properties);
+        Assert.ContainsDictionaryEntry("is llm", "false", events[2].Properties);
+        Assert.ContainsDictionaryEntry("CopilotAgentSessionId", "not_present", events[2].Properties);
 
         Task RunConsumerAsync(Func<Task> loop)
             => Task.Run(
@@ -486,7 +486,7 @@ public sealed class AppInsightsProviderTests
         (Dictionary<string, string> properties, _) = await TrackEventAsync(
             new Dictionary<string, object> { ["custom"] = new StringValue("converted") });
 
-        Assert.ContainsEntry("custom", "converted", properties);
+        Assert.ContainsDictionaryEntry("custom", "converted", properties);
     }
 
     [TestMethod]
@@ -495,7 +495,7 @@ public sealed class AppInsightsProviderTests
         (Dictionary<string, string> properties, _) = await TrackEventAsync(
             new Dictionary<string, object> { ["custom"] = null! });
 
-        Assert.ContainsEntry("custom", string.Empty, properties);
+        Assert.ContainsDictionaryEntry("custom", string.Empty, properties);
     }
 
     [TestMethod]

@@ -337,38 +337,38 @@ public sealed class TestAssertExtensionsTests : IDisposable
     }
 
     [TestMethod]
-    [DataRow(null, DisplayName = "ContainsEntry_Equal_Null")]
-    [DataRow("", DisplayName = "ContainsEntry_Equal_Empty")]
-    [DataRow(" ", DisplayName = "ContainsEntry_Equal_Space")]
-    [DataRow("\t\r\n", DisplayName = "ContainsEntry_Equal_Controls")]
-    [DataRow("value", DisplayName = "ContainsEntry_Equal_Text")]
-    public void ContainsEntry_EqualEntries_Succeed(string? value)
+    [DataRow(null, DisplayName = "ContainsDictionaryEntry_Equal_Null")]
+    [DataRow("", DisplayName = "ContainsDictionaryEntry_Equal_Empty")]
+    [DataRow(" ", DisplayName = "ContainsDictionaryEntry_Equal_Space")]
+    [DataRow("\t\r\n", DisplayName = "ContainsDictionaryEntry_Equal_Controls")]
+    [DataRow("value", DisplayName = "ContainsDictionaryEntry_Equal_Text")]
+    public void ContainsDictionaryEntry_EqualEntries_Succeed(string? value)
     {
         IDictionary<string, string?> dictionary = new Dictionary<string, string?> { ["key"] = value };
 
-        Assert.ContainsEntry("key", value, dictionary);
+        Assert.ContainsDictionaryEntry("key", value, dictionary);
     }
 
     [TestMethod]
     [DataRow(0)]
     [DataRow(42)]
-    public void ContainsEntry_ValueTypeEntries_Succeed(int value)
+    public void ContainsDictionaryEntry_ValueTypeEntries_Succeed(int value)
     {
         Dictionary<string, int> dictionary = new() { ["key"] = value };
 
-        Assert.ContainsEntry("key", value, dictionary);
+        Assert.ContainsDictionaryEntry("key", value, dictionary);
     }
 
     [TestMethod]
-    public void ContainsEntry_UsesDictionaryKeyComparer()
+    public void ContainsDictionaryEntry_UsesDictionaryKeyComparer()
     {
         Dictionary<string, string> dictionary = new(StringComparer.OrdinalIgnoreCase) { ["Stored"] = "value" };
 
-        Assert.ContainsEntry("sToReD", "value", dictionary);
+        Assert.ContainsDictionaryEntry("sToReD", "value", dictionary);
     }
 
     [TestMethod]
-    public void ContainsEntry_Success_UsesValueEqualityAndOneLookupWithoutFormatting()
+    public void ContainsDictionaryEntry_Success_UsesValueEqualityAndOneLookupWithoutFormatting()
     {
         UnformattableValue key = new(1);
         UnformattableValue expected = new(2);
@@ -377,7 +377,7 @@ public sealed class TestAssertExtensionsTests : IDisposable
         Mock<IDictionary<object, object>> dictionary = new(MockBehavior.Strict);
         dictionary.Setup(d => d.TryGetValue(key, out actualValue)).Returns(true);
 
-        Assert.ContainsEntry(key, expected, dictionary.Object);
+        Assert.ContainsDictionaryEntry(key, expected, dictionary.Object);
 
         Assert.AreEqual(0, key.FormattingCalls);
         Assert.AreEqual(0, expected.FormattingCalls);
@@ -387,18 +387,18 @@ public sealed class TestAssertExtensionsTests : IDisposable
     }
 
     [TestMethod]
-    public void ContainsEntry_DoesNotUseStructuralValueEquality()
+    public void ContainsDictionaryEntry_DoesNotUseStructuralValueEquality()
     {
         Dictionary<string, int[]> dictionary = new() { ["key"] = [1, 2] };
 
-        Assert.ThrowsExactly<AssertFailedException>(() => Assert.ContainsEntry("key", new[] { 1, 2 }, dictionary));
+        Assert.ThrowsExactly<AssertFailedException>(() => Assert.ContainsDictionaryEntry("key", new[] { 1, 2 }, dictionary));
     }
 
     [TestMethod]
-    [DataRow(null, "Dictionary is <null>.", DisplayName = "ContainsEntry_Missing_NullDictionary")]
-    [DataRow(0, "Dictionary is empty.", DisplayName = "ContainsEntry_Missing_EmptyDictionary")]
-    [DataRow(2, "Key was not found (dictionary count: 2).", DisplayName = "ContainsEntry_Missing_PopulatedDictionary")]
-    public void ContainsEntry_MissingKey_DistinguishesDictionaryStates(int? count, string reason)
+    [DataRow(null, "Dictionary is <null>.", DisplayName = "ContainsDictionaryEntry_Missing_NullDictionary")]
+    [DataRow(0, "Dictionary is empty.", DisplayName = "ContainsDictionaryEntry_Missing_EmptyDictionary")]
+    [DataRow(2, "Key was not found (dictionary count: 2).", DisplayName = "ContainsDictionaryEntry_Missing_PopulatedDictionary")]
+    public void ContainsDictionaryEntry_MissingKey_DistinguishesDictionaryStates(int? count, string reason)
     {
         Dictionary<string, string?>? dictionary = null;
         if (count is { } entryCount)
@@ -411,12 +411,12 @@ public sealed class TestAssertExtensionsTests : IDisposable
         }
 
         AssertFailedException failure = Assert.ThrowsExactly<AssertFailedException>(
-            () => Assert.ContainsEntry("missing", null, dictionary, "custom"));
+            () => Assert.ContainsDictionaryEntry("missing", null, dictionary, "custom"));
 
         AssertFailureMessage(
             $"""
             Assertion failed. Expected condition to be true.
-            Assert.ContainsEntry("missing", null, dictionary) failed. Key: "missing". {reason} Expected: <null>. custom
+            Assert.ContainsDictionaryEntry("missing", null, dictionary) failed. Key: "missing". {reason} Expected: <null>. custom
 
             actual: false
             """,
@@ -424,33 +424,33 @@ public sealed class TestAssertExtensionsTests : IDisposable
     }
 
     [TestMethod]
-    public void ContainsEntry_MissingKey_DoesNotAcceptDefaultValue()
+    public void ContainsDictionaryEntry_MissingKey_DoesNotAcceptDefaultValue()
     {
         Dictionary<string, int> dictionary = [];
 
-        Assert.ThrowsExactly<AssertFailedException>(() => Assert.ContainsEntry("missing", 0, dictionary));
+        Assert.ThrowsExactly<AssertFailedException>(() => Assert.ContainsDictionaryEntry("missing", 0, dictionary));
     }
 
     [TestMethod]
-    [DataRow("expected", null, "Key is present, but its value is <null>.", "\"expected\"", "<null>", DisplayName = "ContainsEntry_Mismatch_ActualNull")]
-    [DataRow(null, "actual", "Key is present, but a <null> value was expected.", "<null>", "\"actual\"", DisplayName = "ContainsEntry_Mismatch_ExpectedNull")]
-    [DataRow(null, "", "Key is present, but a <null> value was expected.", "<null>", "\"\"", DisplayName = "ContainsEntry_Mismatch_NullVersusEmpty")]
-    [DataRow("expected", "actual", "Key is present, but its value differs.", "\"expected\"", "\"actual\"", DisplayName = "ContainsEntry_Mismatch_Text")]
-    [DataRow("", " ", "Key is present, but its value differs.", "\"\"", "\" \"", DisplayName = "ContainsEntry_Mismatch_EmptyVersusSpace")]
-    [DataRow("value", "VALUE", "Key is present, but its value differs.", "\"value\"", "\"VALUE\"", DisplayName = "ContainsEntry_Mismatch_CaseSensitive")]
-    [DataRow(42, 42L, "Key is present, but its value differs.", "\"42\" (System.Int32)", "\"42\" (System.Int64)", DisplayName = "ContainsEntry_Mismatch_BoxedNumericTypes")]
-    [DataRow("42", 42, "Key is present, but its value differs.", "\"42\"", "\"42\" (System.Int32)", DisplayName = "ContainsEntry_Mismatch_StringVersusNumber")]
-    public void ContainsEntry_ValueMismatch_DistinguishesValuesAndTypes(
+    [DataRow("expected", null, "Key is present, but its value is <null>.", "\"expected\"", "<null>", DisplayName = "ContainsDictionaryEntry_Mismatch_ActualNull")]
+    [DataRow(null, "actual", "Key is present, but a <null> value was expected.", "<null>", "\"actual\"", DisplayName = "ContainsDictionaryEntry_Mismatch_ExpectedNull")]
+    [DataRow(null, "", "Key is present, but a <null> value was expected.", "<null>", "\"\"", DisplayName = "ContainsDictionaryEntry_Mismatch_NullVersusEmpty")]
+    [DataRow("expected", "actual", "Key is present, but its value differs.", "\"expected\"", "\"actual\"", DisplayName = "ContainsDictionaryEntry_Mismatch_Text")]
+    [DataRow("", " ", "Key is present, but its value differs.", "\"\"", "\" \"", DisplayName = "ContainsDictionaryEntry_Mismatch_EmptyVersusSpace")]
+    [DataRow("value", "VALUE", "Key is present, but its value differs.", "\"value\"", "\"VALUE\"", DisplayName = "ContainsDictionaryEntry_Mismatch_CaseSensitive")]
+    [DataRow(42, 42L, "Key is present, but its value differs.", "\"42\" (System.Int32)", "\"42\" (System.Int64)", DisplayName = "ContainsDictionaryEntry_Mismatch_BoxedNumericTypes")]
+    [DataRow("42", 42, "Key is present, but its value differs.", "\"42\"", "\"42\" (System.Int32)", DisplayName = "ContainsDictionaryEntry_Mismatch_StringVersusNumber")]
+    public void ContainsDictionaryEntry_ValueMismatch_DistinguishesValuesAndTypes(
         object? expectedValue, object? actualValue, string reason, string expected, string actual)
     {
         Dictionary<string, object?> dictionary = new() { ["key"] = actualValue };
         AssertFailedException failure = Assert.ThrowsExactly<AssertFailedException>(
-            () => Assert.ContainsEntry("key", expectedValue, dictionary, "custom"));
+            () => Assert.ContainsDictionaryEntry("key", expectedValue, dictionary, "custom"));
 
         AssertFailureMessage(
             $"""
             Assertion failed. Expected condition to be true.
-            Assert.ContainsEntry("key", expectedValue, dictionary) failed. Key: "key". {reason} Expected: {expected}. Actual: {actual}. custom
+            Assert.ContainsDictionaryEntry("key", expectedValue, dictionary) failed. Key: "key". {reason} Expected: {expected}. Actual: {actual}. custom
 
             actual: false
             """,
@@ -458,18 +458,18 @@ public sealed class TestAssertExtensionsTests : IDisposable
     }
 
     [TestMethod]
-    public void ContainsEntry_Failure_EscapesKeyAndValues()
+    public void ContainsDictionaryEntry_Failure_EscapesKeyAndValues()
     {
         const string Key = "key\t\"\\\r\n";
         const string Expected = "\u2003\0";
         Dictionary<string, string> dictionary = new() { [Key] = "\ud800\b\f\u001b" };
         AssertFailedException failure = Assert.ThrowsExactly<AssertFailedException>(
-            () => Assert.ContainsEntry(Key, Expected, dictionary));
+            () => Assert.ContainsDictionaryEntry(Key, Expected, dictionary));
 
         AssertFailureMessage(
             """
             Assertion failed. Expected condition to be true.
-            Assert.ContainsEntry(Key, Expected, dictionary) failed. Key: "key\t\"\\\r\n". Key is present, but its value differs. Expected: "\u2003\u0000". Actual: "\ud800\u0008\u000c\u001b".
+            Assert.ContainsDictionaryEntry(Key, Expected, dictionary) failed. Key: "key\t\"\\\r\n". Key is present, but its value differs. Expected: "\u2003\u0000". Actual: "\ud800\u0008\u000c\u001b".
 
             actual: false
             """,
@@ -477,9 +477,9 @@ public sealed class TestAssertExtensionsTests : IDisposable
     }
 
     [TestMethod]
-    [DataRow(false, DisplayName = "ContainsEntry_Lookup_Missing")]
-    [DataRow(true, DisplayName = "ContainsEntry_Lookup_Mismatch")]
-    public void ContainsEntry_Failure_UsesOneLookupWithoutEnumerationOrIndexer(bool found)
+    [DataRow(false, DisplayName = "ContainsDictionaryEntry_Lookup_Missing")]
+    [DataRow(true, DisplayName = "ContainsDictionaryEntry_Lookup_Mismatch")]
+    public void ContainsDictionaryEntry_Failure_UsesOneLookupWithoutEnumerationOrIndexer(bool found)
     {
         string? actual = found ? "actual" : null;
         Mock<IDictionary<string, string?>> dictionary = new(MockBehavior.Strict);
@@ -489,7 +489,7 @@ public sealed class TestAssertExtensionsTests : IDisposable
             dictionary.SetupGet(d => d.Count).Returns(1);
         }
 
-        Assert.ThrowsExactly<AssertFailedException>(() => Assert.ContainsEntry("key", "expected", dictionary.Object));
+        Assert.ThrowsExactly<AssertFailedException>(() => Assert.ContainsDictionaryEntry("key", "expected", dictionary.Object));
 
         dictionary.Verify(d => d.TryGetValue("key", out actual), Times.Once);
         if (!found)
@@ -501,20 +501,20 @@ public sealed class TestAssertExtensionsTests : IDisposable
     }
 
     [TestMethod]
-    public void ContainsEntry_PreservesLookupExceptions()
+    public void ContainsDictionaryEntry_PreservesLookupExceptions()
     {
         InvalidOperationException expected = new("lookup failed");
         Mock<IDictionary<string, string>> dictionary = new(MockBehavior.Strict);
         string? actual = string.Empty;
         dictionary.Setup(d => d.TryGetValue("key", out actual)).Throws(expected);
 
-        Assert.AreSame(expected, Assert.ThrowsExactly<InvalidOperationException>(() => Assert.ContainsEntry("key", "value", dictionary.Object)));
+        Assert.AreSame(expected, Assert.ThrowsExactly<InvalidOperationException>(() => Assert.ContainsDictionaryEntry("key", "value", dictionary.Object)));
         dictionary.Verify(d => d.TryGetValue("key", out actual), Times.Once);
         dictionary.VerifyNoOtherCalls();
     }
 
     [TestMethod]
-    public void ContainsEntry_PreservesKeyComparerExceptions()
+    public void ContainsDictionaryEntry_PreservesKeyComparerExceptions()
     {
         InvalidOperationException expected = new("comparer failed");
         Mock<IEqualityComparer<string>> comparer = new(MockBehavior.Strict);
@@ -522,21 +522,21 @@ public sealed class TestAssertExtensionsTests : IDisposable
         Dictionary<string, string> dictionary = new(comparer.Object) { ["key"] = "value" };
         comparer.Setup(c => c.GetHashCode("key")).Throws(expected);
 
-        Assert.AreSame(expected, Assert.ThrowsExactly<InvalidOperationException>(() => Assert.ContainsEntry("key", "value", dictionary)));
+        Assert.AreSame(expected, Assert.ThrowsExactly<InvalidOperationException>(() => Assert.ContainsDictionaryEntry("key", "value", dictionary)));
     }
 
     [TestMethod]
-    public void ContainsEntry_Failure_PreservesCallerExpressionsAndEvaluationOrder()
+    public void ContainsDictionaryEntry_Failure_PreservesCallerExpressionsAndEvaluationOrder()
     {
         List<string> evaluations = [];
         AssertFailedException failure = Assert.ThrowsExactly<AssertFailedException>(
-            () => Assert.ContainsEntry(GetKey(), GetExpected(), GetDictionary(), GetMessage()));
+            () => Assert.ContainsDictionaryEntry(GetKey(), GetExpected(), GetDictionary(), GetMessage()));
 
         Assert.AreSequenceEqual(["key", "expected", "dictionary", "message"], evaluations);
         AssertFailureMessage(
             """
             Assertion failed. Expected condition to be true.
-            Assert.ContainsEntry(GetKey(), GetExpected(), GetDictionary()) failed. Key: "key". Key is present, but its value differs. Expected: "expected". Actual: "actual". custom
+            Assert.ContainsDictionaryEntry(GetKey(), GetExpected(), GetDictionary()) failed. Key: "key". Key is present, but its value differs. Expected: "expected". Actual: "actual". custom
 
             actual: false
             """,
@@ -568,7 +568,7 @@ public sealed class TestAssertExtensionsTests : IDisposable
     }
 
     [TestMethod]
-    public void ContainsEntry_WithinScope_RecordsOneFailurePerCallAndContinues()
+    public void ContainsDictionaryEntry_WithinScope_RecordsOneFailurePerCallAndContinues()
     {
         IDictionary<string, string?>? absent = null;
         Dictionary<string, string?> empty = [];
@@ -580,19 +580,19 @@ public sealed class TestAssertExtensionsTests : IDisposable
             using (Assert.Scope())
 #pragma warning restore MSTESTEXP
             {
-                Assert.ContainsEntry("key", "expected", absent);
+                Assert.ContainsDictionaryEntry("key", "expected", absent);
                 completed++;
-                Assert.ContainsEntry("key", null, empty);
+                Assert.ContainsDictionaryEntry("key", null, empty);
                 completed++;
-                Assert.ContainsEntry("missing", null, dictionary);
+                Assert.ContainsDictionaryEntry("missing", null, dictionary);
                 completed++;
-                Assert.ContainsEntry("null", "expected", dictionary);
+                Assert.ContainsDictionaryEntry("null", "expected", dictionary);
                 completed++;
-                Assert.ContainsEntry("text", null, dictionary);
+                Assert.ContainsDictionaryEntry("text", null, dictionary);
                 completed++;
-                Assert.ContainsEntry("text", "expected", dictionary);
+                Assert.ContainsDictionaryEntry("text", "expected", dictionary);
                 completed++;
-                Assert.ContainsEntry("null", null, dictionary);
+                Assert.ContainsDictionaryEntry("null", null, dictionary);
                 completed++;
             }
         });
@@ -601,13 +601,13 @@ public sealed class TestAssertExtensionsTests : IDisposable
         AggregateException failures = Assert.IsInstanceOfType<AggregateException>(failure.InnerException);
         Assert.HasCount(6, failures.InnerExceptions);
         Assert.AreEqual("6 assertion(s) failed within the assert scope.", failure.Message);
-        Assert.ThrowsExactly<AssertFailedException>(() => Assert.ContainsEntry("key", null, empty));
+        Assert.ThrowsExactly<AssertFailedException>(() => Assert.ContainsDictionaryEntry("key", null, empty));
     }
 
     [TestMethod]
-    [DataRow(false, "Dictionary is empty.", DisplayName = "ContainsEntry_Unformattable_EmptyDictionary")]
-    [DataRow(true, "Key was not found (dictionary count: 1).", DisplayName = "ContainsEntry_Unformattable_PopulatedDictionary")]
-    public void ContainsEntry_UnformattableMissingKey_WithinScope_CollectsFailureAndContinues(bool populated, string reason)
+    [DataRow(false, "Dictionary is empty.", DisplayName = "ContainsDictionaryEntry_Unformattable_EmptyDictionary")]
+    [DataRow(true, "Key was not found (dictionary count: 1).", DisplayName = "ContainsDictionaryEntry_Unformattable_PopulatedDictionary")]
+    public void ContainsDictionaryEntry_UnformattableMissingKey_WithinScope_CollectsFailureAndContinues(bool populated, string reason)
     {
         object key = new UnformattableValue(1);
         Dictionary<object, object?> dictionary = [];
@@ -623,7 +623,7 @@ public sealed class TestAssertExtensionsTests : IDisposable
             using (Assert.Scope())
 #pragma warning restore MSTESTEXP
             {
-                Assert.ContainsEntry(key, null, dictionary);
+                Assert.ContainsDictionaryEntry(key, null, dictionary);
                 completed++;
             }
         });
@@ -633,7 +633,7 @@ public sealed class TestAssertExtensionsTests : IDisposable
         AssertFailureMessage(
             $"""
             Assertion failed. Expected condition to be true.
-            Assert.ContainsEntry(key, null, dictionary) failed. Key: {UnformattableDescription}. {reason} Expected: <null>.
+            Assert.ContainsDictionaryEntry(key, null, dictionary) failed. Key: {UnformattableDescription}. {reason} Expected: <null>.
 
             actual: false
             """,
@@ -641,22 +641,22 @@ public sealed class TestAssertExtensionsTests : IDisposable
     }
 
     [TestMethod]
-    [DataRow(true, DisplayName = "ContainsEntry_Unformattable_ExpectedValue")]
-    [DataRow(false, DisplayName = "ContainsEntry_Unformattable_ActualValue")]
-    public void ContainsEntry_UnformattableValueMismatch_ReportsFormattingError(bool unformattableExpected)
+    [DataRow(true, DisplayName = "ContainsDictionaryEntry_Unformattable_ExpectedValue")]
+    [DataRow(false, DisplayName = "ContainsDictionaryEntry_Unformattable_ActualValue")]
+    public void ContainsDictionaryEntry_UnformattableValueMismatch_ReportsFormattingError(bool unformattableExpected)
     {
         object expectedValue = unformattableExpected ? new UnformattableValue(1) : "expected";
         object actualValue = unformattableExpected ? "actual" : new UnformattableValue(1);
         Dictionary<string, object> dictionary = new() { ["key"] = actualValue };
         AssertFailedException failure = Assert.ThrowsExactly<AssertFailedException>(
-            () => Assert.ContainsEntry("key", expectedValue, dictionary, "custom"));
+            () => Assert.ContainsDictionaryEntry("key", expectedValue, dictionary, "custom"));
 
         string expected = unformattableExpected ? UnformattableDescription : "\"expected\"";
         string actual = unformattableExpected ? "\"actual\"" : UnformattableDescription;
         AssertFailureMessage(
             $"""
             Assertion failed. Expected condition to be true.
-            Assert.ContainsEntry("key", expectedValue, dictionary) failed. Key: "key". Key is present, but its value differs. Expected: {expected}. Actual: {actual}. custom
+            Assert.ContainsDictionaryEntry("key", expectedValue, dictionary) failed. Key: "key". Key is present, but its value differs. Expected: {expected}. Actual: {actual}. custom
 
             actual: false
             """,

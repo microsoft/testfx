@@ -46,7 +46,7 @@ The target is `main`, MSTest 5.0. No backport is planned.
 | --- | --- | --- |
 | Public API | `MSTest.TestFramework` package consumed by C# 12 projects | Implicit calls bind without casts or explicit type arguments; `Assert.Contains("k", "key", null)` keeps binding to the string overload. |
 | Failure text | `AssertFailedException.Message`, `ExpectedText`, `ActualText` | Missing key and wrong value produce distinct summaries and evidence. |
-| In-repo test helper | `TestAssertExtensions.ContainsEntry` static extension used by MTP unit tests | Kept until the referenced MSTest package ships the public method; the type member then wins overload resolution. |
+| In-repo test helper | `TestAssertExtensions.ContainsDictionaryEntry` static extension used by MTP unit tests | Both package-backed and source-backed builds retain the test helper's failure and scope behavior without binding to the new public member. |
 
 ## Research and experiments
 
@@ -124,6 +124,14 @@ afterward) were run with different models.
   unit host with the DLL packed from `1985b7384009287eeb06e663cc5891a4eec95061`
   gave exit 2: 12 passed and the three new tests failed on unavailable
   preview evidence, the unbounded value list, and a lazy iterator exception.
+- Source-backed helper binding: the Windows Bazel `//:platform_tests` run
+  for `77b11473d1cfa4d50e7ebe1655343b414e7ed63b` called the new public
+  method instead of the test-only extension, changing its expected failures.
+  After the helper rename, `MutationTesting=true` with
+  `.\build.cmd -projects test\UnitTests\Microsoft.Testing.Platform.UnitTests\Microsoft.Testing.Platform.UnitTests.csproj -bl`
+  built successfully. The net10.0 host's framework DLL matched the source build;
+  `--filter 'FullyQualifiedName~TestAssertExtensionsTests|FullyQualifiedName~ArgumentArityTests|FullyQualifiedName~FormatterUtilitiesTests'`
+  passed 231 tests under method-level parallelism (exit 0).
 
 Example failure for a missing key:
 
@@ -139,6 +147,10 @@ Assert.ContainsEntry("b", 2, dictionary)
 ```
 
 ## Open questions
+
+- OneLoc owns the four new framework messages in 12 target locales. The
+  localization baseline records those 48 unfinished targets explicitly
+  until the translations land.
 
 - An MSTest analyzer could suggest `ContainsEntry` for
   `Assert.AreEqual(value, dictionary[key])` and for the KeyValuePair form. This is not

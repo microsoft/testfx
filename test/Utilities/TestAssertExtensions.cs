@@ -58,10 +58,9 @@ internal static class TestAssertExtensions
         /// Uses the dictionary's own key lookup and <see cref="EqualityComparer{T}.Default"/> for value equality.
         /// Accepts <see cref="IDictionary{TKey, TValue}"/> without modifying it; readonly-interface-only dictionaries are not supported.
         /// Unformattable keys or values are described by their runtime type and formatting exception.
-        /// Remove this helper once the referenced MSTest.TestFramework package ships the public
-        /// <c>Assert.ContainsEntry</c>: the type member then takes precedence over this extension at every call site.
+        /// The distinct name keeps this test-only contract when the framework is built from source.
         /// </remarks>
-        public static void ContainsEntry<TKey, TValue>(
+        public static void ContainsDictionaryEntry<TKey, TValue>(
             TKey key,
             TValue expectedValue,
             IDictionary<TKey, TValue>? dictionary,
@@ -99,7 +98,7 @@ internal static class TestAssertExtensions
 
             void ReportFailure(bool condition, string reason, string actual = "")
             {
-                string details = $"Assert.ContainsEntry({keyExpression}, {expectedValueExpression}, {dictionaryExpression}) failed. Key: {FormatValue(key)}. {reason} Expected: {FormatValue(expectedValue)}.{actual}";
+                string details = $"Assert.ContainsDictionaryEntry({keyExpression}, {expectedValueExpression}, {dictionaryExpression}) failed. Key: {FormatValue(key)}. {reason} Expected: {FormatValue(expectedValue)}.{actual}";
                 if (message is not null)
                 {
                     details += $" {message}";
