@@ -141,6 +141,7 @@ internal abstract partial class BaseSerializer
             if (!tryReadField(fieldId, fieldSize))
             {
                 SetPosition(stream, fieldEnd);
+                // Stryker disable once Statement: Falling through would only set the same stream position again.
                 continue;
             }
 
@@ -284,6 +285,7 @@ internal abstract partial class BaseSerializer
     /// </summary>
     protected static void WriteExecutionScopedHeader(Stream stream, string? executionId, string? instanceId, ushort payloadFieldCount)
     {
+        // Stryker disable once Statement,String: This Debug-only assertion does not affect the serialized header.
         DebugAssert(stream.CanSeek, "We expect a seekable stream.");
 
         WriteUShort(stream, (ushort)((executionId is null ? 0 : 1) + (instanceId is null ? 0 : 1) + payloadFieldCount));
