@@ -231,7 +231,6 @@ def platform_libraries():
         ],
         deps = [":platform"] + testfx_nuget([
             "azure.monitor.opentelemetry.exporter",
-            "microsoft.applicationinsights",
             "microsoft.extensions.logging",
             "opentelemetry",
             "system.diagnostics.diagnosticsource",

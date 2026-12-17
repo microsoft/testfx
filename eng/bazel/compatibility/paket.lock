@@ -397,8 +397,6 @@ NUGET
       Azure.Core (>= 1.62) - restriction: || (&& (== net462) (>= netstandard2.0)) (== netstandard2.0)
       OpenTelemetry.Extensions.Hosting (>= 1.18) - restriction: || (&& (== net462) (>= netstandard2.0)) (== netstandard2.0)
       OpenTelemetry.PersistentStorage.FileSystem (>= 1.1.1) - restriction: || (&& (== net462) (>= netstandard2.0)) (== netstandard2.0)
-    Microsoft.ApplicationInsights (2.23)
-      System.Diagnostics.DiagnosticSource (>= 5.0)
     Microsoft.Bcl.AsyncInterfaces (10.0.16)
       System.Threading.Tasks.Extensions (>= 4.6.3)
     Microsoft.Extensions.Configuration (10.0) - restriction: || (&& (== net462) (>= net10.0)) (&& (== net462) (>= netstandard2.0)) (&& (== net462) (>= netstandard2.1)) (== netstandard2.0)

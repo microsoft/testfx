@@ -189,7 +189,14 @@ public sealed class ClassicUwpTests : AcceptanceTestBase
             "MSTest.TestFramework.dll",
             "MSTest.TestFramework.Extensions.dll",
             "MSTest.Uwp.dll",
+            "Azure.Core.dll",
             "Azure.Monitor.OpenTelemetry.Exporter.dll",
+            "Microsoft.Extensions.Configuration.Binder.dll",
+            "Microsoft.Extensions.DependencyInjection.dll",
+            "Microsoft.Extensions.Hosting.Abstractions.dll",
+            "Microsoft.Extensions.Logging.dll",
+            "Microsoft.Extensions.Logging.Abstractions.dll",
+            "Microsoft.Extensions.Logging.Configuration.dll",
             "Microsoft.Testing.Extensions.MSBuild.dll",
             "Microsoft.Testing.Extensions.Retry.dll",
             "Microsoft.Testing.Extensions.Telemetry.dll",
@@ -199,6 +206,13 @@ public sealed class ClassicUwpTests : AcceptanceTestBase
             "Microsoft.TestPlatform.CoreUtilities.dll",
             "Microsoft.TestPlatform.PlatformAbstractions.dll",
             "Microsoft.VisualStudio.TestPlatform.ObjectModel.dll",
+            "OpenTelemetry.dll",
+            "OpenTelemetry.Api.dll",
+            "OpenTelemetry.Api.ProviderBuilderExtensions.dll",
+            "OpenTelemetry.Extensions.Hosting.dll",
+            "OpenTelemetry.PersistentStorage.Abstractions.dll",
+            "OpenTelemetry.PersistentStorage.FileSystem.dll",
+            "System.ClientModel.dll",
         ];
         string[] missing = runtimeAssemblies
             .Where(assembly => !File.Exists(Path.Combine(build.PackageLayoutPath, assembly)))

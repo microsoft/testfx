@@ -16,7 +16,6 @@ group source
     strategy: min
     lowest_matching: true
 
-    nuget Microsoft.ApplicationInsights == 2.23.0
     nuget Microsoft.Build.Framework == 17.11.48
     nuget Microsoft.Build.Utilities.Core == 17.11.48
     nuget Microsoft.TestPlatform.ObjectModel == 18.10.1

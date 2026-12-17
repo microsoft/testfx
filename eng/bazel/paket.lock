@@ -198,8 +198,6 @@ NUGET
       OpenTelemetry.PersistentStorage.FileSystem (>= 1.1.1)
     Castle.Core (5.1.1)
       System.Diagnostics.EventLog (>= 6.0)
-    Microsoft.ApplicationInsights (2.23)
-      System.Diagnostics.DiagnosticSource (>= 5.0)
     Microsoft.Bcl.AsyncInterfaces (10.0.10)
     Microsoft.Build.Framework (17.11.48)
     Microsoft.Build.Utilities.Core (17.11.48)

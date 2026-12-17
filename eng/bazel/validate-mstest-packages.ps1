@@ -192,6 +192,10 @@ function Assert-PackageLayout($Archive, $Metadata, [string] $Id) {
                 }
             }
             { $_ -in @('Microsoft.Testing.Platform.MSBuild', 'Microsoft.Testing.Extensions.Telemetry') } {
+                if ($Id -eq 'Microsoft.Testing.Extensions.Telemetry') {
+                    $ids = @('Microsoft.Testing.Platform', 'Azure.Monitor.OpenTelemetry.Exporter', 'System.Diagnostics.DiagnosticSource', 'System.Text.Json')
+                    Assert-Names $ids @($dependencies | ForEach-Object id) "$Id $($group.targetFramework) dependencies"
+                }
                 $platform = @($dependencies | Where-Object id -EQ 'Microsoft.Testing.Platform')
                 $nextMajor = ([version]($mtpVersion.Split('-')[0])).Major + 1
                 if ($platform.Count -ne 1 -or $platform[0].version -cne "[$mtpVersion, $nextMajor.0.0)") {

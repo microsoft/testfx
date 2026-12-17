@@ -19,7 +19,6 @@ group compatibility_mstest
 
     // Use exact requirements, not Paket's == override of transitive constraints.
     nuget Azure.Monitor.OpenTelemetry.Exporter = 1.9.0
-    nuget Microsoft.ApplicationInsights = 2.23.0
     nuget Microsoft.TestPlatform.ObjectModel = 18.10.1
     nuget Microsoft.TestPlatform.Filter.Source = 18.10.1
     nuget System.Diagnostics.DiagnosticSource = 10.0.10
