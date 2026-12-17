@@ -65,6 +65,11 @@ git init --quiet --template= $gitRoot
 if ($LASTEXITCODE -ne 0) {
     throw "Initializing the staged empty Git repository failed with exit code $LASTEXITCODE."
 }
+# Arcade derives package metadata such as PackageProjectUrl from the origin remote, as in a CI checkout.
+git -C $gitRoot remote add origin https://github.com/microsoft/testfx
+if ($LASTEXITCODE -ne 0) {
+    throw "Adding the origin remote to the staged Git repository failed with exit code $LASTEXITCODE."
+}
 tar -cf (Join-Path $payload 'git-root.tar') -C $gitRoot .git
 if ($LASTEXITCODE -ne 0) {
     throw "Archiving the empty Git root failed with exit code $LASTEXITCODE."

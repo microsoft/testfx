@@ -21,6 +21,11 @@ def main():
         parser.error("Expected a 1-based partition in a group of up to eight.")
 
     start = time.monotonic()
+    if os.name != "nt":
+        # Tests crash child processes on purpose; Helix uploads every kernel core file (about 9 GB per run).
+        # Managed crash/hang dumps use createdump, which this limit does not affect.
+        import resource
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     source = Path(os.environ["HELIX_CORRELATION_PAYLOAD"]) / "acceptance"
     repo = Path(os.environ["HELIX_WORKITEM_ROOT"]) / "repo"
     upload = Path(os.environ["HELIX_WORKITEM_UPLOAD_ROOT"])

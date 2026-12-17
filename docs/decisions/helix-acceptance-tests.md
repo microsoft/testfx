@@ -157,6 +157,58 @@ two executed TRXs yielded exit 0, and a missing first TRX yielded exit 1
 even though both commands exited 0 and the second TRX was present. This
 checks the launcher and failure signal, not the live suite or its timings.
 
+### First full-suite results
+
+[Build 1736066](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1736066)
+ran head `a81ac556a7ee2321a747f82b56e49b5af1bd2cf4`. Helix jobs:
+Windows `1f08f354-372e-4445-9379-e43427a1aff2` on `Windows.11.Amd64.Client.Open`
+and Linux `9dcca8d4-94af-4444-b401-00dcc5945b0c` on `Ubuntu.2204.Amd64.Open`.
+Times come from step logs, worker consoles and TRX timestamps.
+
+| Windows partition | Azure test step | Helix MSTest + MTP | Helix work item | Same totals |
+| --- | ---: | ---: | ---: | --- |
+| 1/4 | 16m 27s | 1787s + 643s | 43m 3s | 330 + 128 |
+| 2/4 | 25m 28s | 1803s + 1514s | 1h 0m | 437 + 464 |
+| 3/4 | 19m 19s | 1769s + 1049s | 57m 46s | 308 + 298 |
+| 4/4 | 13m 47s | 1435s + 601s | ~35m (passed) | 272 + 129 |
+
+Each Windows shard job also downloaded the payload (16–28s) and restored the
+toolset and projects (1m 46s–2m 13s); Azure shard jobs took 19m 20s–30m 47s.
+The Helix producer staged 1.61 GB in 13s and uploaded/submitted in 41s; each
+worker unpacked in 39–65s and started within minutes. Helix Windows execution
+was about 2–2.5 times slower: its MSTest reported 2 parallel workers, against 4
+on the Azure agents. Azure shards also collect coverage and diagnostics, which
+Helix did not, so the gap is not caused by those extras.
+
+Linux executed the same 1,048 MSTest results (762 passed, 286 not executed)
+and 752 MTP results as the Release leg. On Helix the assemblies ran
+sequentially: MSTest 36m 45s and MTP 26m 56s. In the Release leg they ran
+concurrently with the unit tests within one 41m 36s Test step (about 37–41m
+and 33m respectively). The producer staged 2.39 GB in 18s and uploaded/submitted
+in 49s. After the tests finished, the Linux item uploaded 44 kernel core files
+(9.03 GB) from intentionally crashing child processes and was then restarted by
+Helix, so no worker-level completion time exists for this run.
+
+Helix-only failures were environmental, not test-identity gaps:
+
+- The Windows client image has no Visual Studio, `vswhere` or MSVC linker, so
+  native AOT publishing and .NET Framework MSBuild tests failed (8 cases).
+- The staged Git root had no `origin`, so Arcade could not derive
+  `PackageProjectUrl` and three `PackageMetadataGuardTests` failed on both OSes.
+- `TestDataSourceFromAppConfig` could not open its data source on the client
+  image.
+- Helix Windows has Node.js, so seven `BrowserWasmExecutionTests` ran there;
+  Azure shards skip them because Node.js is unavailable. On Helix, publish
+  succeeded without producing the expected `AppBundle`, which is a pre-existing
+  test/product gap exposed rather than caused by Helix.
+
+The follow-up uses `Windows.Amd64.VS2026.Open`, as SDK does for tests needing
+Visual Studio, adds the `origin` remote to the staged Git root and disables
+kernel core files for Linux workers. Managed crash/hang dumps use `createdump`
+and are unaffected. On the measured client queue, Helix lowers Azure agent
+usage but does not shorten Windows wall time with four partitions; it would
+need more partitions or larger machines.
+
 The public PR pipeline temporarily enables the pilot only for same-repository
 PRs from `dev/amauryleve/helix-acceptance-tests`. Remove this branch-specific
 enablement before merging. For a manual public `dev/*` run, enable

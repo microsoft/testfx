@@ -242,5 +242,6 @@ steps:
   - template: /eng/pipelines/steps/test-acceptance-helix.yml
     parameters:
       osName: Windows
-      queue: Windows.11.Amd64.Client.Open
+      # VS images provide vswhere, the MSVC linker for native AOT and .NET Framework MSBuild, like the AzDO agents.
+      queue: Windows.Amd64.VS2026.Open
       shardCount: ${{ parameters.AcceptanceShardCount }}
