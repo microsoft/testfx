@@ -1,0 +1,72 @@
+# Side-by-side comparison with the Arcade Linux job: the same NonWindowsTests.slnf build and pack, run by BuildXL under
+# its eBPF sandbox with an incremental action cache. Arcade remains the source of PR packages and test results.
+jobs:
+- job: LinuxBuildXL
+  displayName: Linux BuildXL repository build and pack
+  dependsOn: DetectChanges
+  # Mirrors the Arcade Linux job, which builds products only.
+  condition: and(succeededOrFailed(), ne(dependencies.DetectChanges.outputs['detect.xmlDocsOnly'], 'true'), ne(dependencies.DetectChanges.outputs['detect.hasProductChanges'], 'false'))
+  timeoutInMinutes: 90
+  cancelTimeoutInMinutes: 5
+  pool:
+    name: NetCore-Public
+    demands: ImageOverride -equals build.ubuntu.2204.amd64.open
+  variables:
+    # Match the Windows BuildXL job's public-job policy; injected tracers write outside the BuildXL sandbox.
+    ${{ if eq(variables['System.TeamProject'], 'public') }}:
+      Codeql.SkipTaskAutoInjection: true
+      skipComponentGovernanceDetection: true
+    _BuildConfig: Release
+    BuildXLOutput: $(Build.SourcesDirectory)/artifacts/buildxl-runs/linux-pr-pilot
+    BuildXLLogs: $(Build.SourcesDirectory)/artifacts/log/$(_BuildConfig)/BuildXL
+    # Pull-request snapshots are never restored by later runs, as in the Windows BuildXL job.
+    ${{ if eq(variables['Build.Reason'], 'PullRequest') }}:
+      BuildXLCacheKeyPrefix: buildxl-linux-pr-discard-v1
+    ${{ else }}:
+      BuildXLCacheKeyPrefix: buildxl-linux-actions-v1
+  steps:
+  - checkout: self
+    fetchDepth: 1
+    clean: true
+    persistCredentials: false
+
+  - task: Cache@2
+    displayName: Cache BuildXL actions
+    inputs:
+      key: '"$(BuildXLCacheKeyPrefix)" | "$(Agent.OS)" | "$(_BuildConfig)" | eng/buildxl.ps1,eng/buildxl/config.dsc,eng/buildxl/msbuild.targets | global.json | "$(Build.BuildId)" | "$(System.JobAttempt)"'
+      restoreKeys: |
+        "buildxl-linux-actions-v1" | "$(Agent.OS)" | "$(_BuildConfig)" | eng/buildxl.ps1,eng/buildxl/config.dsc,eng/buildxl/msbuild.targets
+      path: $(BuildXLOutput)/cache
+      cacheHitVar: BuildXLCacheRestored
+
+  - template: /eng/pipelines/steps/build-linux-buildxl-pilot.yml
+
+  - bash: |
+      set -euo pipefail
+      echo "Pipeline cache restored: ${BUILDXLCACHERESTORED:-false}"
+      if [[ -d "$(BuildXLLogs)" ]]; then
+        echo "##vso[task.setvariable variable=BuildXLHasEvidence]True"
+      fi
+    displayName: Check BuildXL engine and project logs
+    condition: always()
+
+  - task: PublishPipelineArtifact@1
+    displayName: Publish BuildXL build logs
+    condition: and(always(), eq(variables.BuildXLHasEvidence, 'True'))
+    inputs:
+      targetPath: $(BuildXLLogs)
+      artifact: buildxl-linux-$(_BuildConfig)-Attempt$(System.JobAttempt)
+
+  # Cache@2 saves only successful jobs. A cleanup failure must block the save rather than upload a snapshot that no
+  # later run restores.
+  - ${{ if eq(variables['Build.Reason'], 'PullRequest') }}:
+    - bash: |
+        set -euo pipefail
+        cache="$(BuildXLOutput)/cache"
+        if [[ -e "$cache" ]]; then
+          mv -- "$cache" "$cache-discarded-$(cat /proc/sys/kernel/random/uuid)"
+        fi
+        mkdir -p "$cache"
+        echo 'Pull-request BuildXL cache snapshots are not reused; see eng/pipelines/jobs/buildxl-linux.yml.' > "$cache/discarded.txt"
+      displayName: Discard pull-request BuildXL cache snapshot
+      condition: succeeded()

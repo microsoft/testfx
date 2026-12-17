@@ -63,11 +63,10 @@ internal static class RuntimeFeatureHelper
     /// </remarks>
     public static bool IsMultiThreaded { get; } =
 #if NETCOREAPP
-        (OperatingSystem.IsBrowser(), OperatingSystem.IsWasi()) switch
-        {
-            (false, false) => true,
-            _ => false,
-        };
+        SupportsMultithreading(OperatingSystem.IsBrowser(), OperatingSystem.IsWasi());
+
+    private static bool SupportsMultithreading(bool isBrowser, bool isWasi)
+        => !isBrowser && !isWasi;
 #else
         // netstandard2.0 / .NET Framework builds never run on a single-threaded wasm runtime.
         true;

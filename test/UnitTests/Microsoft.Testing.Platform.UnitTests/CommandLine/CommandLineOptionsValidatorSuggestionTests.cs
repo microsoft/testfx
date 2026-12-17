@@ -22,6 +22,8 @@ public sealed class CommandLineOptionsValidatorSuggestionTests
     [DataRow("abc", "abcd", "abcd")] // insertion at the end
     [DataRow("bcd", "abcd", "abcd")] // insertion at the start
     [DataRow("xabc", "abc", "abc")] // deletion at the start
+    [DataRow("xy", "a", null)] // deletion and substitution exceed the one-edit limit
+    [DataRow("x", "ab", null)] // insertion and substitution exceed the one-edit limit
     [DataRow("abcd", "abxy", null)] // 4 characters allow only one edit
     [DataRow("abcde", "abxye", "abxye")] // 5 characters allow two edits
     [DataRow("abcdefghijkl", "abcdefghixyz", null)] // 12 characters allow only two edits

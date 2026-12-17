@@ -105,7 +105,7 @@ public sealed partial class Assert
             return collection[0];
         }
 
-        ReportAssertContainsSingleFailed(collection.Length, message, collectionExpression);
+        ReportAssertContainsSingleFailed(collection.Length, RenderCollectionPreview(collection), message, collectionExpression);
         // Unreachable code but compiler cannot work it out
         return default!;
     }
@@ -241,7 +241,7 @@ public sealed partial class Assert
             return firstMatch;
         }
 
-        ReportAssertSingleMatchFailed(matchCount, message, predicateExpression, collectionExpression);
+        ReportAssertSingleMatchFailed(matchCount, RenderCollectionPreview(collection), message, predicateExpression, collectionExpression);
         // Unreachable code but compiler cannot work it out
         return default!;
     }

@@ -76,19 +76,23 @@ public abstract class WindowTest : ApplicationTest
         {
             applicationProcess.Refresh();
             nint mainWindowHandle = applicationProcess.MainWindowHandle;
+
             return mainWindowHandle == nint.Zero
                 ? null
                 : AutomationElement.FromHandle(mainWindowHandle);
         }
         catch (InvalidOperationException) when (applicationProcess.HasExited)
+        // Stryker disable once Block,Statement : Only reachable when the process exits between the HasExited check and the window lookup.
         {
             throw CreateProcessExitedException(applicationProcess);
         }
         catch (ElementNotAvailableException)
+        // Stryker disable once Block : Removing the block falls through to the injected default return, which is also null.
         {
             return null;
         }
         catch (ArgumentException)
+        // Stryker disable once Block : Removing the block falls through to the injected default return, which is also null.
         {
             return null;
         }
@@ -127,6 +131,7 @@ public abstract class WindowTest : ApplicationTest
             TimeSpan remainingTime = hasInfiniteDiscoveryTimeout
                 ? TimeSpan.FromMilliseconds(50)
                 : discoveryTimeout - stopwatch.Elapsed;
+
             if (!hasInfiniteDiscoveryTimeout && remainingTime <= TimeSpan.Zero)
             {
                 throw new TimeoutException(
@@ -137,12 +142,14 @@ public abstract class WindowTest : ApplicationTest
                         discoveryTimeout));
             }
 
-            TimeSpan delay = remainingTime < TimeSpan.FromMilliseconds(50)
-                ? remainingTime
-                : TimeSpan.FromMilliseconds(50);
-            _ = cancellationToken.WaitHandle.WaitOne(delay);
+            _ = cancellationToken.WaitHandle.WaitOne(GetWindowPollDelay(remainingTime));
         }
     }
+
+    private static TimeSpan GetWindowPollDelay(TimeSpan remainingTime)
+        => remainingTime < TimeSpan.FromMilliseconds(50)
+            ? remainingTime
+            : TimeSpan.FromMilliseconds(50);
 
     private static InvalidOperationException CreateProcessExitedException(Process applicationProcess)
         => new(

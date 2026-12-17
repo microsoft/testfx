@@ -301,3 +301,89 @@ green, and deliberate compiling mutations should fail for the intended
 behavioral reason. Native runs establish scheduling behavior separately from
 Mutato's in-process VSTest lanes. Linux validation uses the same built managed
 layout in an isolated .NET 10 runtime container, not the Windows apphost.
+
+### 2026-12-15: sharded Stryker continuation
+
+The source/assertion review selected only observable gaps for additional
+coverage: `MtpServerProcess` state reads after its owned `Process` has been
+disposed, the explicit `TestProgressMessage` validation message, the bounded
+grace period for a connection-reset diagnostic, and the JSON-RPC `2.0` version
+and numeric error-ID fallback in the actual JSON serializer. The existing
+stdout/stderr flood tests already exercise both pipe-drain paths; their
+connection timeout was shortened to 20 seconds so a missing drain produces
+a bounded test failure instead of a Stryker worker timeout.
+
+No tests were added for equivalent or unreachable survivors: constant hash
+codes remain valid for equal objects; state-property linked-list branches cannot
+be reached through valid `PropertyBag` construction; the null formatter's
+removed return only falls through to `StringBuilder.Append(null)`; the
+`TaskExtensions` survivors are completed-task or default-scheduler paths; and
+the invariant date/time formats and raw JSON validation have identical
+observable output. No production code, mutation filters, exclusions, or
+assembly scheduling were changed.
+
+The uncovered-mutant audit selected the missing-`id` error envelope as one
+additional caller-visible case. `Json_DeserializeError_RejectsMissingId`
+asserts that the exact input
+`{"jsonrpc":"2.0","error":{"code":-1,"message":"failure"}}` throws
+`MessageFormatException("'id' field is missing")`. In shard 1, both mutants at
+`Json.Deserializers.Errors.cs:18` were covered by that test: mutant `1767`,
+which replaces the diagnostic with an empty string, was killed; mutant `1766`,
+which removes the guard body, survived. The latter is behaviorally equivalent:
+`BindRpcId` at lines 91–94 independently detects the missing property and throws
+the same exception with the same message. The test therefore adds direct
+contract coverage and kills a diagnostic mutation, but does not kill the
+redundant-guard mutant.
+
+The remaining no-coverage entries are not test additions for this Windows
+campaign: the Unix apphost-mode and retry branches require Unix; the browser
+guard requires a browser/WASM runtime; the primitive JSON fallback arms accept
+`JsonValueKind.Undefined`, which cannot be produced by parsing JSON bytes; and
+the apphost path's null-directory fallback cannot occur for the non-null managed
+assembly path accepted by its caller. The other entries are best-effort cleanup
+or debug-log paths that require process/socket failures with no deterministic existing seam. The read-loop
+wait path already has a rendezvous test; its uncovered mutation is the
+exception-only debug log.
+
+The survivor review also distinguishes non-behavioral or invalid mutations
+from coverage gaps. Removing the first `_closedReason` check in
+`MtpJsonRpcConnection.SendRequestAsync` still reaches the post-registration
+check, which removes the request and throws the same latched exception. The
+two reported `MtpServerProcess` catch-body removals are invalid C# when applied
+literally: a focused compiler probe reports CS0161 for the empty catch bodies
+in these non-void getters, so their Stryker "Survived" status is not evidence
+of a testable behavioral mutant. No tests or filters will be added for those
+cases.
+
+The focused Windows native run used the repository toolchain, Debug/net10.0,
+and x64. Its TRX reports 697 tests: 682 passed, 15 skipped, zero failed; the
+new missing-`id` test passed. Four fresh Windows Stryker 5.0.0 shards captured
+the same 697 tests:
+
+| Shard | Killed | Survived | No coverage | Timeout | Runtime errors | Score |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 541 | 20 | 0 | 7 | 0 | 96.48% |
+| 2 | 512 | 7 | 9 | 38 | 0 | 97.17% |
+| 3 | 655 | 19 | 14 | 48 | 3 | 95.52% |
+| 4 | 241 | 2 | 9 | 5 | 2 | 95.72% |
+
+Combined, the reports contain 1,949 killed, 48 survived, 32 no coverage, 98
+timeouts, 5 runtime errors, 634 compile errors and 759 ignored mutants.
+Stryker counts timeouts as kills and excludes runtime/compile errors and ignored
+mutants from its score, yielding 2,047 / 2,127 = **96.24%**. This local
+Windows result is below 100% and is not a replacement for the scheduled Linux
+run; it is based on worktree commit `5476c5526e04c75d18eb921edb31472acb639e63`
+plus uncommitted task changes.
+
+Linux validation was attempted in WSL with both SDK
+`12.0.100-alpha.1.26609.104` and the scheduled revision's
+`12.0.100-alpha.1.26571.102`. Both builds failed on IDE0055 formatting
+diagnostics in unchanged `IMessageFormatter.cs` (eight diagnostics on lines
+15, 24–28 and 32). The historical SDK installed successfully. Separately, the
+existing Windows-built managed `net10.0` test layout ran under Linux
+`.NET 10.0.15`: 685 passed, 12 skipped, zero failed, including the new
+missing-`id` test. This is Linux runtime execution, not a Linux build or Stryker
+run; those remain incomplete. No conclusion about the scheduled Linux score is
+drawn from the Windows campaigns. The Linux TRX and failed-build log are
+retained under
+`artifacts/mutation-testing/server-mode-client-followup-final/linux/`.

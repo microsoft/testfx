@@ -96,10 +96,10 @@ public sealed partial class Assert
 #pragma warning restore CS8714
 
     [DoesNotReturn]
-    private static void ReportAssertContainsAllFailed<T>(IEnumerable<T?> expected, IEnumerable<T?> collection, List<T?> missing, string? comparerName, string? message, string expectedExpression, string collectionExpression)
+    private static void ReportAssertContainsAllFailed<T>(IEnumerable<T?> expected, List<T?> collection, List<T?> missing, string? comparerName, string? message, string expectedExpression, string collectionExpression)
     {
         string expectedText = AssertionValueRenderer.RenderValue(expected);
-        string collectionText = AssertionValueRenderer.RenderValue(collection);
+        string collectionText = RenderCollectionSnapshot(collection);
         string missingText = AssertionValueRenderer.RenderValue(missing);
 
         EvidenceBlock evidence = EvidenceBlock.Create()

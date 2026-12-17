@@ -512,6 +512,52 @@ public sealed class ProtocolMutationTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task TcpRead_ConnectionReset_WaitsForDiagnosticOrGracePeriod(bool expireGracePeriod)
+    {
+        var timeout = TimeSpan.FromSeconds(30);
+        var logger = new GatedLogger();
+        var gracePeriodElapsed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gracePeriodStarted = new TaskCompletionSource<TimeSpan>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new TcpMessageHandler(
+            new TcpClient(),
+            new ConnectionResetStream(),
+            new MemoryStream(),
+            new CapturingFormatter(),
+            logger,
+            delay =>
+            {
+                gracePeriodStarted.TrySetResult(delay);
+                return gracePeriodElapsed.Task;
+            });
+
+        Task<RpcMessage?> readTask = handler.ReadAsync(CancellationToken.None);
+        try
+        {
+            await logger.Started.Task.WaitAsync(timeout, TestContext.CancellationToken).ConfigureAwait(false);
+            Assert.AreEqual(TimeSpan.FromSeconds(1), await gracePeriodStarted.Task.WaitAsync(timeout, TestContext.CancellationToken).ConfigureAwait(false));
+            Assert.IsFalse(readTask.IsCompleted, "Graceful disconnect handling should give the diagnostic its bounded completion opportunity.");
+            if (expireGracePeriod)
+            {
+                gracePeriodElapsed.SetResult(true);
+            }
+            else
+            {
+                logger.Release();
+            }
+
+            Assert.IsNull(await readTask.WaitAsync(timeout, CancellationToken.None).ConfigureAwait(false));
+        }
+        finally
+        {
+            logger.Release();
+            gracePeriodElapsed.TrySetResult(true);
+            await readTask.WaitAsync(timeout, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    [TestMethod]
     public async Task TcpWrite_DelayedSerialization_DoesNotCaptureSynchronizationContext()
     {
         var formatter = new GatedSerializeFormatter("{}");
@@ -785,16 +831,21 @@ public sealed class ProtocolMutationTests
             Stream input,
             Stream output,
             IMessageFormatter formatter,
-            ClientLogger? logger = null)
+            ClientLogger? logger = null,
+            Func<TimeSpan, Task>? delayDiagnosticTimeout = null)
         {
             Type handlerType = GetClientType("Microsoft.Testing.Platform.ServerMode.TcpMessageHandler");
             object formatterProxy = FormatterDispatchProxy.Create(formatter);
+            object?[] arguments = (logger, delayDiagnosticTimeout) switch
+            {
+                (null, null) => [client, input, output, formatterProxy],
+                (_, null) => [client, input, output, formatterProxy, logger],
+                (not null, not null) => [client, input, output, formatterProxy, logger, delayDiagnosticTimeout],
+                _ => throw new ArgumentException("A diagnostic timeout requires a logger.", nameof(logger)),
+            };
             ConstructorInfo constructor = handlerType
                 .GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                .Single(candidate => candidate.GetParameters().Length == (logger is null ? 4 : 5));
-            object?[] arguments = logger is null
-                ? [client, input, output, formatterProxy]
-                : [client, input, output, formatterProxy, logger];
+                .Single(candidate => candidate.GetParameters().Length == arguments.Length);
             _handler = constructor.Invoke(arguments);
         }
 

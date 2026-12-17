@@ -810,8 +810,10 @@ actual:  "123-4567"
 ```text
 Assertion failed. Expected collection to contain the specified element.
 
-expected to contain: "banana"
-actual:              ["apple", "cherry", "date"]
+expected:   "banana"
+collection: ["apple", "cherry", "date"]
+
+Assert.Contains("banana", fruits)
 ```
 
 #### Assert.Contains (predicate)
@@ -819,8 +821,9 @@ actual:              ["apple", "cherry", "date"]
 ```text
 Assertion failed. Expected collection to contain an element matching the predicate.
 
-predicate: x => x.StartsWith("b")
-actual:    ["apple", "cherry", "date"]
+collection: ["apple", "cherry", "date"]
+
+Assert.Contains(x => x.StartsWith("b"), fruits)
 ```
 
 #### Assert.DoesNotContain (item)
@@ -828,17 +831,21 @@ actual:    ["apple", "cherry", "date"]
 ```text
 Assertion failed. Expected collection to not contain the specified element.
 
-element: "apple"
-actual:  ["apple", "cherry", "date"]
+unexpected: "apple"
+collection: ["apple", "cherry", "date"]
+
+Assert.DoesNotContain("apple", fruits)
 ```
 
 #### Assert.DoesNotContain (predicate)
 
 ```text
-Assertion failed. Expected no element in the collection to match the predicate.
+Assertion failed. Expected collection to not contain an element matching the predicate.
 
-predicate: x => x.StartsWith("a")
-actual:    ["apple", "cherry", "date"]
+index: 0
+item:  "apple"
+
+Assert.DoesNotContain(x => x.StartsWith("a"), fruits)
 ```
 
 #### Assert.ContainsEntry (missing key)
@@ -865,51 +872,80 @@ actual:   "pending"
 #### Assert.ContainsSingle
 
 ```text
-Assertion failed. Expected collection to contain exactly one element but found 3.
+Assertion failed. Expected collection to contain exactly one element.
 
 expected count: 1
 actual count:   3
-actual:         ["apple", "cherry", "date"]
+collection:     ["apple", "cherry", "date"]
+
+Assert.ContainsSingle(fruits)
 ```
 
 #### Assert.ContainsSingle (predicate, none match)
 
 ```text
-Assertion failed. Expected exactly one element to match the predicate but found 0.
+Assertion failed. Expected collection to contain exactly one element matching the predicate.
 
-predicate:   x => x.StartsWith("z")
-match count: 0
-actual:      ["apple", "cherry", "date"]
+expected matches: 1
+actual matches:   0
+collection:       ["apple", "cherry", "date"]
+
+Assert.ContainsSingle(x => x.StartsWith("z"), fruits)
 ```
 
 #### Assert.ContainsSingle (predicate, multiple match)
 
 ```text
-Assertion failed. Expected exactly one element to match the predicate but found 2.
+Assertion failed. Expected collection to contain exactly one element matching the predicate.
 
-predicate:   x => x.Length == 5
-match count: 2
-actual:      ["apple", "cherry", "date"]
+expected matches: 1
+actual matches:   2
+collection:       ["apple", "cherry", "date"]
+
+Assert.ContainsSingle(x => x.Length == 5, fruits)
 ```
 
 #### Assert.HasCount
 
 ```text
-Assertion failed. Expected collection to have 5 element(s) but found 3.
+Assertion failed. Expected collection to contain a specific number of elements.
 
 expected count: 5
 actual count:   3
-actual:         ["apple", "cherry", "date"]
+collection:     ["apple", "cherry", "date"]
+
+Assert.HasCount(5, fruits)
 ```
 
 #### Assert.IsEmpty
 
 ```text
-Assertion failed. Expected collection to be empty but found 3 element(s).
+Assertion failed. Expected collection to be empty.
 
-actual count: 3
-actual:       ["apple", "cherry", "date"]
+expected count: 0
+actual count:   3
+collection:     ["apple", "cherry", "date"]
+
+Assert.IsEmpty(fruits)
 ```
+
+#### Collection evidence
+
+The `HasCount` headline stays generic: putting both counts in the headline repeated the evidence without explaining which item was missing. The aligned evidence block puts the expected count, actual count, and contents together without changing assertion signatures, reporter mappings, or localized headlines.
+
+The `collection:` line uses the [Collection Truncation](#collection-truncation) limit of 32 top-level elements, but shows the number of omitted elements with language-neutral notation: `... (+N)`. `HasCount`, `IsEmpty`, `ContainsSingle`, item and predicate `Contains`, item `DoesNotContain`, `ContainsAll`, `DoesNotContainAll`, `AreAllDistinct`, `AreAllNotNull`, and `AreAllOfType` use the same format. By default, nested collections show their type instead of being enumerated. A registered formatter can override that display or replace a materialized collection's preview. If it delegates a replacement value, the built-in fallback renders that value without enumerating collections.
+
+The preview does not replay a lazy input:
+
+- Newly added previews are omitted for empty collections; existing evidence lines still show `[]`. `HasCount`, `IsEmpty` (and `NotAny`), and the count-based interpolated `ContainsSingle` overload show previews only for materialized inputs, spans, or memory, as applicable. Lazy inputs report the actual count without a preview, and `IQueryable<T>` still reports its provider count without issuing a second query. The non-interpolated `ContainsSingle` overload already enumerates its input and can show items retained during that pass.
+- Materialized collections, spans, memory, and the snapshots already used by the bulk assertions can supply the preview after failure. The alternative of rendering the full snapshot preserves all inputs in the diagnostic but can bury the primary evidence; the preview leaves missing items, duplicate items, mismatch indices, and other separate evidence unchanged.
+- Other sequences are shown from the elements retained during the assertion's own single pass. Item `DoesNotContain` stops at the first match, so it shows only materialized collections.
+- Generic item `Contains` without an explicit comparer also shows only materialized collections. It preserves LINQ's original lookup, which can honor a set's comparer even through an iterator wrapper.
+- `ContainsOnly` and predicate `DoesNotContain` keep reporting only the first counterexample (see [the ContainsOnly decision record](../decisions/assert-contains-only.md)).
+
+**Count compatibility decision.** Preserve the original `Count()` path rather than enumerate or wrap a lazy source to capture a preview. On modern .NET, the cheap-count shortcut can skip a `Select` callback that `Count()` would execute, including a callback that throws. Enumerating to collect items has the opposite problem: it can run ordering keys for `OrderBy(...).Skip(...).Take(...)` that `Count()` would never call, or walk the elements of a `SelectMany` result that `Count()` can count through its inner collections. Handling `IOrderedEnumerable<T>` alone does not cover wrapped iterators. Skipping the lazy preview preserves both behaviors without depending on runtime iterator internals; it does not change the preview for a materialized collection of missing-item candidates.
+
+The [projection](https://github.com/microsoft/testfx/pull/12992#discussion_r4944584439) and [iterator-counting](https://github.com/microsoft/testfx/pull/12992#discussion_r4944584509) review cases are covered by framework tests for throwing projections, ordered partitions, and `SelectMany` over countable inner collections. A separate failure case checks that a lazy iterator is counted once and that the message shows the correct count without a `collection:` line. All four cases failed against the earlier implementation (`28e8b8ed658f540222349659ca4d3b36662bb8cb`) and passed after restoring the count path on .NET 10.
 
 #### Assert.IsNotEmpty
 

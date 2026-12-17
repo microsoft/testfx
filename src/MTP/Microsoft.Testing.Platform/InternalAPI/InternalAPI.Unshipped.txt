@@ -1,4 +1,5 @@
 #nullable enable
+Microsoft.Testing.Platform.ServerMode.TcpMessageHandler.TcpMessageHandler(System.Net.Sockets.TcpClient! client, System.IO.Stream! clientToServerStream, System.IO.Stream! serverToClientStream, Microsoft.Testing.Platform.ServerMode.IMessageFormatter! formatter, Microsoft.Testing.Platform.Logging.ILogger! logger, System.Func<System.TimeSpan, System.Threading.Tasks.Task!>! delayDiagnosticTimeout) -> void
 Microsoft.Testing.Platform.Telemetry.IPlatformOpenTelemetryServiceWithLinkedTestExecutionActivities
 Microsoft.Testing.Platform.Telemetry.IPlatformOpenTelemetryServiceWithLinkedTestExecutionActivities.StartTestExecutionActivity(string! name, System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, object?>>? tags, string? parentId, System.DateTimeOffset startTime, Microsoft.Testing.Platform.Telemetry.PlatformActivityContext! linkContext) -> Microsoft.Testing.Platform.Telemetry.IPlatformTestExecutionActivity?
 Microsoft.Testing.Platform.Helpers.NonFatalExceptionFilter

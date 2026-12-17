@@ -7,11 +7,11 @@
     <PreReleaseVersionLabel>preview</PreReleaseVersionLabel>
   </PropertyGroup>
   <PropertyGroup Label="MSTest prod dependencies - darc updated">
-    <MicrosoftDotNetBuildTasksTemplatingPackageVersion>12.0.0-beta.26614.4</MicrosoftDotNetBuildTasksTemplatingPackageVersion>
-    <MicrosoftTestingExtensionsCodeCoverageVersion>18.14.0-preview.26611.3</MicrosoftTestingExtensionsCodeCoverageVersion>
-    <MicrosoftTestingExtensionsAffectedTestsVersion>18.14.0-preview.26611.3</MicrosoftTestingExtensionsAffectedTestsVersion>
+    <MicrosoftDotNetBuildTasksTemplatingPackageVersion>12.0.0-beta.26616.1</MicrosoftDotNetBuildTasksTemplatingPackageVersion>
+    <MicrosoftTestingExtensionsCodeCoverageVersion>18.14.0-preview.26615.2</MicrosoftTestingExtensionsCodeCoverageVersion>
+    <MicrosoftTestingExtensionsAffectedTestsVersion>18.14.0-preview.26616.4</MicrosoftTestingExtensionsAffectedTestsVersion>
     <!-- empty line to avoid merge conflicts for darc PRs to update CC and MSTest+MTP -->
-    <MSTestVersion>5.0.0-preview.26614.12</MSTestVersion>
-    <MicrosoftTestingPlatformVersion>3.0.0-preview.26614.12</MicrosoftTestingPlatformVersion>
+    <MSTestVersion>5.0.0-preview.26616.1</MSTestVersion>
+    <MicrosoftTestingPlatformVersion>3.0.0-preview.26616.1</MicrosoftTestingPlatformVersion>
   </PropertyGroup>
 </Project>

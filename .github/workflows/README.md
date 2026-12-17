@@ -9,6 +9,40 @@ Two file styles coexist:
 
 Reusable building blocks for agentic workflows live under [`shared/`](./shared) and are imported through the `imports:` frontmatter field.
 
+## Script test execution
+
+The action-pin workflow checks that each `.github/scripts/test_*.py`,
+`test_*.ps1`, and `test-*.ps1` has a workflow run step. Add new tests to a
+workflow and this table; references in path filters alone do not count.
+Keep the action-pin workflow's pull request and push path filters in sync with
+the Azure Pipelines templates read by the BuildXL contract tests.
+
+| Script in `.github/scripts/` | CI runner | Workflow |
+| --- | --- | --- |
+| `test_agentic_workflow_health.py` | Linux | `check-action-pins.yml` |
+| `test_agentic_workflow_issue_types.py` | Linux | `check-action-pins.yml` |
+| `test_agentic_workflow_warning_contracts.py` | Linux | `check-action-pins.yml` |
+| `test_bazel_cache.py` | Linux | `check-action-pins.yml` |
+| `test_build_failure_analysis_checkout.py` | Linux | `check-action-pins.yml` |
+| `test_buildxl_pipeline.py` | Windows | `check-action-pins.yml` |
+| `test_check_localization.py` | Linux | `check-localization.yml` |
+| `test_check_script_test_workflows.py` | Linux | `check-action-pins.yml` |
+| `test_check_source_bom.py` | Linux | `check-source-bom.yml` |
+| `test_check_unused_package_versions.py` | Linux | `check-action-pins.yml` |
+| `test_compare_benchmark_allocations.py` | Linux | `test-benchmark-allocation-comparison.yml` |
+| `test_copilot_curate_update.py` | Linux | `check-action-pins.yml` |
+| `test_gh_aw_firewall_footer.py` | Linux | `check-action-pins.yml` (`--module-path` from pinned gh-aw setup) |
+| `test_gh_aw_history_footer.py` | Linux | `check-action-pins.yml` |
+| `test_gh_aw_review_footer.py` | Linux | `check-action-pins.yml` (`--scripts-directory` from pinned gh-aw setup) |
+| `test_gh_aw_runtime_contracts.py` | Linux | `check-action-pins.yml` (`--actions-dir` from pinned gh-aw setup) |
+| `test_instructions_janitor.py` | Linux | `check-action-pins.yml` |
+| `test_mutation_testing.py` | Linux | `mutation-testing.yml` |
+| `test_pipeline_test_triage.py` | Linux | `test-pipeline-triage.yml` |
+| `test_report_test_traces.py` | Linux | `check-action-pins.yml` |
+| `test_update_bundled_playwright.py` | Linux | `update-bundled-playwright.yml` (pull requests) |
+| `test-gh-attachments.ps1` | Linux | `test-gh-attachments.yml` |
+| `test_unskip_closed_tests_verify.ps1` | Linux | `test-unskip-closed-tests.yml` |
+
 ## Working on agentic workflows
 
 > [!IMPORTANT]
@@ -61,6 +95,9 @@ python .github/scripts/check_action_pins.py
 Build-context fixtures substitute authored paths in one pass so temporary
 directories containing `/tmp/gh-aw` or `/tmp/binlogs` remain intact. Their
 prompt-command extraction also accepts Markdown list indentation.
+The Markdown linter setup tests use a fixed `os-release` fixture and mock
+package operations; the separate parity check compares both unmodified setup
+scripts to their compiled steps.
 
 These are local contract checks, not evidence of live GitHub alert access,
 model analysis, or review/PR publication. Live runs require separate authorization.
@@ -92,10 +129,12 @@ partial reviews, ended while waiting on background tasks, or stopped without a
 terminal safe output ([#12786](https://github.com/microsoft/testfx/issues/12786)).
 Re-evaluate the pin against failure rate before switching back to `router`.
 Pinned-model runs also submitted partial reviews ([#12955](https://github.com/microsoft/testfx/issues/12955)).
-The reviewer reads the evidence and grading guidance from the PR base before
-delegating parallel safety, then reconciles evidence, every changed-test range,
-and every kept method before deduplication and publication. A specialist result
-cannot substitute for either assessment.
+For changed tests or configuration, the runtime manifest supplies a synchronous
+specialist task to dispatch immediately after validating the checkout. The
+specialist and parent read guidance from the PR base. The parent reports
+coverage of changed-test rows and kept methods separately; a specialist result
+cannot substitute for grading or test-value evidence. Partial specialist
+coverage requires an incomplete report, not a successful no-op.
 
 The primary per-test result is `Pass`, `Failed`, or `Uncertain`; a valid empty
 scope is `Not applicable`. Quality bands are secondary: a focused `B / Pass`

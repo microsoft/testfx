@@ -71,9 +71,17 @@ parameters:
   type: boolean
   default: true
 - name: EnableBuildXL
-  displayName: "Build the repository with BuildXL in separate Windows legs"
+  displayName: "Build and pack the repository with BuildXL in separate Windows and Linux legs"
   type: boolean
   default: true
+- name: EnableWindowsBuildXLPilot
+  displayName: "Pilot BuildXL build and pack in the existing Windows jobs (manual dev/* runs only)"
+  type: boolean
+  default: false
+- name: EnableLinuxBuildXLPilot
+  displayName: "Pilot BuildXL build and pack in the existing Linux job (manual dev/* runs only)"
+  type: boolean
+  default: false
 # The Windows Release leg builds and packs once, then this many WindowsAcceptance agents each run one partition
 # of the acceptance integration tests. 0 or 1 keeps them in the Windows Release leg. The template supports up to 8.
 - name: WindowsAcceptanceShardCount
@@ -102,6 +110,10 @@ variables:
     value: False
   - name: _RunAsPublic
     value: True
+  - name: _UseWindowsBuildXLPilot
+    value: ${{ and(parameters.EnableWindowsBuildXLPilot, eq(variables['Build.Reason'], 'Manual'), startsWith(variables['Build.SourceBranch'], 'refs/heads/dev/')) }}
+  - name: _UseLinuxBuildXLPilot
+    value: ${{ and(parameters.EnableLinuxBuildXLPilot, eq(variables['Build.Reason'], 'Manual'), startsWith(variables['Build.SourceBranch'], 'refs/heads/dev/')) }}
   # Microsoft.Testing.Platform report/dump arguments for the Windows Debug unit-test command that uses
   # --test-modules. That mode bypasses test/Directory.Build.targets, so the command must restore these options
   # explicitly. The full Release runs evaluate the test projects and receive the same options from that targets file.
@@ -247,12 +259,13 @@ stages:
       name: detect
       displayName: Classify changed files
 
-  # The native BuildXL build is independent of SkipTests and the product test matrix; SkipTests removes only its
-  # unit-test step.
-  - ${{ if eq(parameters.EnableBuildXL, true) }}:
+  # SkipTests removes only the supplemental BuildXL unit-test step. The pilots instead use the existing jobs.
+  - ${{ if and(eq(parameters.EnableBuildXL, true), ne(variables._UseWindowsBuildXLPilot, 'true')) }}:
     - template: /eng/pipelines/jobs/buildxl.yml
       parameters:
         SkipTests: ${{ parameters.SkipTests }}
+  - ${{ if and(eq(parameters.EnableBuildXL, true), ne(variables._UseLinuxBuildXLPilot, 'true')) }}:
+    - template: /eng/pipelines/jobs/buildxl-linux.yml
 
   - template: /eng/common/templates/jobs/jobs.yml
     parameters:
@@ -295,11 +308,16 @@ stages:
               _CollectAffectedTests: false
               _TestArtifactsName: Debug
         steps:
+        - ${{ if eq(variables._UseWindowsBuildXLPilot, 'true') }}:
+          - checkout: self
+            clean: true
         - template: /eng/pipelines/steps/build-test-windows.yml
           parameters:
             SkipTests: ${{ parameters.SkipTests }}
             EnableAffectedTests: ${{ parameters.EnableAffectedTests }}
             AcceptanceShardCount: ${{ parameters.WindowsAcceptanceShardCount }}
+            ${{ if eq(variables._UseWindowsBuildXLPilot, 'true') }}:
+              UseBuildXLPilot: true
 
       - ${{ if and(eq(variables['Build.SourceBranch'], 'refs/heads/main'), eq(parameters.SkipTests, False), eq(parameters.EnableCTSCollection, true)) }}:
         - job: WindowsCTSComparison
@@ -408,18 +426,24 @@ stages:
                 _CollectAffectedTests: true
                 _TestArtifactsName: AffectedTests
         steps:
+        - ${{ if eq(variables._UseLinuxBuildXLPilot, 'true') }}:
+          - checkout: self
+            clean: true
         - template: /eng/pipelines/steps/configure-azdo-live-test-publishing.yml
           parameters:
             enabled: false
 
-        - script: eng/common/cibuild.sh
-            -configuration $(_BuildConfig)
-            -prepareMachine
-            /p:Test=false
-            /p:Publish=false
-            /p:NonWindowsBuild=true
-            /p:FastAcceptanceTest=true
-          displayName: Build
+        - ${{ if eq(variables._UseLinuxBuildXLPilot, 'true') }}:
+          - template: /eng/pipelines/steps/build-linux-buildxl-pilot.yml
+        - ${{ else }}:
+          - script: eng/common/cibuild.sh
+              -configuration $(_BuildConfig)
+              -prepareMachine
+              /p:Test=false
+              /p:Publish=false
+              /p:NonWindowsBuild=true
+              /p:FastAcceptanceTest=true
+            displayName: Build
 
         - ${{ if eq(parameters.SkipTests, False) }}:
           - template: /eng/pipelines/steps/test-non-windows.yml

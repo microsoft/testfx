@@ -89,6 +89,7 @@ public abstract class ApplicationTest : IDisposable
     protected virtual void StopApplication(Process applicationProcess)
     {
         if (applicationProcess.HasExited)
+        // Stryker disable once Block,Statement : For an exited process, CloseMainWindow returns false, Kill is a no-op and WaitForExit returns true.
         {
             return;
         }
@@ -100,6 +101,7 @@ public abstract class ApplicationTest : IDisposable
             {
                 applicationProcess.Kill(entireProcessTree: true);
                 if (!applicationProcess.WaitForExit(_shutdownTimeoutMilliseconds))
+                // Stryker disable once Block,Statement : Requires a process that outlives TerminateProcess past the timeout, which tests cannot create.
                 {
                     throw new TimeoutException(
                         string.Format(
@@ -110,7 +112,9 @@ public abstract class ApplicationTest : IDisposable
                 }
             }
         }
-        catch (Exception ex) when ((ex is InvalidOperationException or Win32Exception) && applicationProcess.HasExited)
+        catch (Exception ex) when (
+            // Stryker disable once Logical,Equality : The filter only matters when the process exits during shutdown, a race tests cannot trigger deterministically.
+            (ex is InvalidOperationException or Win32Exception) && applicationProcess.HasExited)
         {
             // The process exited between the state check and the shutdown operation.
         }

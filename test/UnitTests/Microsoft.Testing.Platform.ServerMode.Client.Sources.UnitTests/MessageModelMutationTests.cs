@@ -65,6 +65,10 @@ public sealed class MessageModelMutationTests
             new ClientMessages.TestProgressMessage(new SessionUid("progress-session"), completed, total, false));
 
         Assert.AreEqual(parameter, exception.ParamName);
+        if (completed >= 0 && total >= 0 && completed > total)
+        {
+            Assert.Contains("Completed units cannot exceed total units.", exception.Message);
+        }
     }
 
     [TestMethod]

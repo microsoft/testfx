@@ -109,9 +109,9 @@ public sealed partial class Assert
     }
 
     [DoesNotReturn]
-    private static void ReportAssertAreAllOfTypeFailed(IEnumerable<object?> collection, Type expectedType, List<TypeMismatch> mismatches, string? genericTypeArgumentName, string? message, string collectionExpression, string? expectedTypeExpression)
+    private static void ReportAssertAreAllOfTypeFailed(List<object?> collection, Type expectedType, List<TypeMismatch> mismatches, string? genericTypeArgumentName, string? message, string collectionExpression, string? expectedTypeExpression)
     {
-        string collectionText = AssertionValueRenderer.RenderValue(collection);
+        string collectionText = RenderCollectionSnapshot(collection);
         string expectedTypeText = $"{expectedType} (or derived)";
 
         StringBuilder mismatchesBuilder = new();

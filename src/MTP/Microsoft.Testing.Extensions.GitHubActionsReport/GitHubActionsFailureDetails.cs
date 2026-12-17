@@ -162,29 +162,34 @@ internal static partial class GitHubActionsFailureDetails
 
         if (entry.Attachments is { Length: > 0 })
         {
-            builder.Append("\n**").Append(GitHubActionsResources.AttachmentPathsLabel).Append("**\n\n");
-            foreach (CiRunSummaryAttachment attachment in entry.Attachments)
-            {
-                builder.Append("- `").Append(EscapeInlineCode(attachment.RelativePath ?? attachment.FileName)).Append("`");
-                if (attachment.RelativePath is not null)
-                {
-                    builder.Append(" (")
-                        .AppendFormat(
-                            CultureInfo.InvariantCulture,
-                            GitHubActionsResources.AttachmentSizeText,
-                            attachment.SizeBytes)
-                        .Append(')');
-                }
-                else
-                {
-                    builder.Append(" — ").Append(GitHubActionsResources.AttachmentUnavailableLabel);
-                }
-
-                builder.Append('\n');
-            }
+            AppendAttachments(builder, entry.Attachments);
         }
 
         builder.Append("\n</details>\n\n");
+    }
+
+    private static void AppendAttachments(StringBuilder builder, CiRunSummaryAttachment[] attachments)
+    {
+        builder.Append("\n**").Append(GitHubActionsResources.AttachmentPathsLabel).Append("**\n\n");
+        foreach (CiRunSummaryAttachment attachment in attachments)
+        {
+            builder.Append("- `").Append(EscapeInlineCode(attachment.RelativePath ?? attachment.FileName)).Append('`');
+            if (attachment.RelativePath is not null)
+            {
+                builder.Append(" (")
+                    .AppendFormat(
+                        CultureInfo.InvariantCulture,
+                        GitHubActionsResources.AttachmentSizeText,
+                        attachment.SizeBytes)
+                    .Append(')');
+            }
+            else
+            {
+                builder.Append(" — ").Append(GitHubActionsResources.AttachmentUnavailableLabel);
+            }
+
+            builder.Append('\n');
+        }
     }
 
     private static void AppendCapturedOutput(StringBuilder builder, string label, string? output)

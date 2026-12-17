@@ -91,6 +91,20 @@ public sealed class AppInsightsProviderTests
     }
 
     [TestMethod]
+    public async Task LogEvent_OnSingleThreadedRuntime_DoesNotCollectOrEnqueuePayload()
+    {
+        Mock<ITelemetryClientFactory> factory = new();
+        Mock<IDictionary<string, object>> payload = new(MockBehavior.Strict);
+        using (AppInsightsProvider provider = CreateProvider(factory))
+        {
+            await provider.LogEventCoreAsync("unused", payload.Object, isMultiThreaded: false, CancellationToken.None);
+        }
+
+        payload.VerifyNoOtherCalls();
+        factory.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
     public void StartTelemetryTask_OnMultiThreadedRuntime_SchedulesIngestLoop()
     {
         Mock<ITask> task = new(MockBehavior.Strict);
@@ -222,6 +236,62 @@ public sealed class AppInsightsProviderTests
     }
 
     [TestMethod]
+    public async Task TrackEventFailures_LogOnlyAfterMoreThanThreeSecondsAndContinueIngesting()
+    {
+        DateTimeOffset start = new(2025, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        DateTimeOffset now = start;
+        Mock<IClock> clock = new();
+        clock.SetupGet(x => x.UtcNow).Returns(() => now);
+        Mock<ILogger> logger = new();
+        logger.Setup(x => x.IsEnabled(LogLevel.Error)).Returns(true);
+        List<(string Message, Exception? Error)> errors = [];
+        logger.Setup(x => x.LogAsync(LogLevel.Error, It.IsAny<string>(), It.IsAny<Exception>(), LoggingExtensions.Formatter))
+            .Callback((LogLevel _, string message, Exception? error, Func<string, Exception?, string> _) => errors.Add((message, error)))
+            .Returns(Task.CompletedTask);
+
+        Dictionary<string, (int Seconds, Exception Error)> failures = new()
+        {
+            ["first"] = (0, new InvalidOperationException("First failure")),
+            ["boundary"] = (3, new InvalidOperationException("Failure at three seconds")),
+            ["later"] = (4, new InvalidOperationException("Failure after three seconds")),
+        };
+        TaskCompletionSource<bool> lastEventReceived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> flushed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Mock<ITelemetryClient> client = new();
+        client.Setup(x => x.TrackEvent(It.IsAny<string>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<Dictionary<string, double>>()))
+            .Callback((string name, Dictionary<string, string> _, Dictionary<string, double> _) =>
+            {
+                now = start.AddSeconds(failures[name].Seconds);
+                if (name == "later")
+                {
+                    lastEventReceived.TrySetResult(true);
+                }
+
+                throw failures[name].Error;
+            });
+        client.Setup(x => x.Flush()).Callback(() => flushed.TrySetResult(true));
+        Mock<ITelemetryClientFactory> factory = new();
+        factory.Setup(x => x.Create("sessionId", "osVersion")).Returns(client.Object);
+        using (AppInsightsProvider provider = CreateProvider(factory, logger.Object, clock: clock.Object))
+        {
+            foreach (string name in new[] { "first", "boundary", "later" })
+            {
+                await provider.LogEventAsync(name, new Dictionary<string, object>(), CancellationToken.None);
+            }
+
+            await WaitForSignalAsync(lastEventReceived.Task, "The consumer did not receive the last failing event.");
+        }
+
+        await WaitForSignalAsync(flushed.Task, "The consumer did not flush after processing the failing events.");
+
+        client.Verify(x => x.TrackEvent("boundary", It.IsAny<Dictionary<string, string>>(), It.IsAny<Dictionary<string, double>>()), Times.Once);
+        Assert.AreSequenceEqual<(string Message, Exception? Error)>(
+            [("Error during telemetry report.", failures["first"].Error), ("Error during telemetry report.", failures["later"].Error)],
+            errors);
+        client.Verify(x => x.Flush(), Times.Once);
+    }
+
+    [TestMethod]
     public async Task FlushFailure_IsLogged()
     {
         InvalidOperationException exception = new("Flush failed");
@@ -260,20 +330,49 @@ public sealed class AppInsightsProviderTests
 
 #if DEBUG
     [TestMethod]
-    [DataRow("mstest.config_source")]
-    [DataRow("mstest.attribute_usage")]
-    [DataRow("mstest.custom_test_method_types")]
-    [DataRow("mstest.custom_test_class_types")]
-    [DataRow("mstest.assertion_usage")]
-    [DataRow("mstest.assertion_failure_usage")]
-    [DataRow("mstest.execution.outcomes")]
-    [DataRow("mstest.execution.fixture_failures")]
-    [DataRow("mstest.attribute.parallelize_scope")]
-    [DataRow("mstest.data_driven.rows_buckets")]
-    [DataRow("mstest.data_driven.source_kinds")]
-    [DataRow("mstest.setting.parallelization_scope")]
-    public void IsKnownUnhashedProperty_ReturnsTrueForMSTestTelemetryProperty(string propertyName)
-        => Assert.IsTrue((bool)IsKnownUnhashedPropertyMethod.Invoke(null, [propertyName])!);
+    public void IsKnownUnhashedProperty_AllowsMSTestSessionPropertiesButNotArbitraryKeys()
+    {
+        string[] sessionProperties =
+        [
+            "mstest.config_source",
+            "mstest.attribute_usage",
+            "mstest.custom_test_method_types",
+            "mstest.custom_test_class_types",
+            "mstest.assertion_usage",
+            "mstest.assertion_failure_usage",
+            "mstest.execution.outcomes",
+            "mstest.execution.fixture_failures",
+            "mstest.attribute.parallelize_scope",
+            "mstest.data_driven.rows_buckets",
+            "mstest.data_driven.source_kinds",
+            "mstest.setting.output_capture_mode",
+            "mstest.setting.parallelization_scope",
+        ];
+
+        foreach (string key in sessionProperties)
+        {
+            Assert.IsTrue((bool)IsKnownUnhashedPropertyMethod.Invoke(null, [key])!, key);
+        }
+
+        Assert.IsFalse((bool)IsKnownUnhashedPropertyMethod.Invoke(null, [string.Empty])!);
+        Assert.IsFalse((bool)IsKnownUnhashedPropertyMethod.Invoke(null, ["mstest.unknown"])!);
+    }
+
+#if NETCOREAPP
+    [TestMethod]
+    public void AssertHashed_WithUnexpectedPlaintext_ReportsTheKeyAndHashingGuidance()
+    {
+        Func<string, string, Action<bool, string>, string> assertHashed = typeof(AppInsightsProvider).GetMethod("AssertHashed", StaticNonPublicBindingFlags)!
+            .CreateDelegate<Func<string, string, Action<bool, string>, string>>();
+        List<(bool Condition, string Message)> assertions = [];
+
+        assertHashed("custom", "example", (condition, message) => assertions.Add((condition, message)));
+
+        (bool condition, string message) = Assert.ContainsSingle(assertions);
+        Assert.IsFalse(condition);
+        Assert.AreEqual("Telemetry entry 'custom' contains an unhashed string value 'example'. Strings need to be hashed using Sha256Hasher.HashWithNormalizedCasing(), or white-listed.", message);
+    }
+#endif
 
     [TestMethod]
     public void IsValidHash_RequiresExactly64LowercaseHexCharacters()
@@ -499,27 +598,39 @@ public sealed class AppInsightsProviderTests
     }
 
     [TestMethod]
+    public async Task LogEvent_ReportsDoublesAndOffsetTimestampsAsMetrics()
+    {
+        DateTimeOffset timestamp = new DateTimeOffset(1970, 1, 1, 2, 0, 1, TimeSpan.FromHours(2)).AddTicks(7);
+        (Dictionary<string, string> properties, Dictionary<string, double> metrics) = await TrackEventAsync(
+            new Dictionary<string, object> { ["duration"] = 12.375, ["timestamp"] = timestamp });
+
+        Assert.HasCount(2, metrics);
+        Assert.ContainsEntry("duration", 12.375, metrics);
+        Assert.ContainsEntry("timestamp", 1_000_000_700d, metrics);
+        Assert.DoesNotContain("duration", properties.Keys);
+        Assert.DoesNotContain("timestamp", properties.Keys);
+    }
+
+    [TestMethod]
     public async Task LogEvent_WhenTraceEnabled_LogsEvent()
     {
+        List<string> traces = [];
         Mock<ILogger> logger = new();
         logger.Setup(x => x.IsEnabled(LogLevel.Trace)).Returns(true);
         logger
             .Setup(x => x.LogAsync(LogLevel.Trace, It.IsAny<string>(), null, LoggingExtensions.Formatter))
+            .Callback((LogLevel _, string message, Exception? _, Func<string, Exception?, string> _) => traces.Add(message))
             .Returns(Task.CompletedTask);
 
         _ = await TrackEventAsync(
-            new Dictionary<string, object> { ["custom"] = new StringValue("converted") },
+            new Dictionary<string, object> { ["custom"] = new StringValue("converted"), ["duration"] = 12.5 },
             logger: logger.Object);
 
-        logger.Verify(
-            x => x.LogAsync(
-                LogLevel.Trace,
-                It.Is<string>(message =>
-                    message.Contains("Send telemetry event: Sample")
-                    && message.Contains("    custom: converted")),
-                null,
-                LoggingExtensions.Formatter),
-            Times.Once);
+        string[] lines = Assert.ContainsSingle(traces).Split([Environment.NewLine], StringSplitOptions.None);
+        Assert.AreEqual("Send telemetry event: Sample", lines[0]);
+        Assert.Contains("    custom: converted", lines);
+        Assert.AreEqual("    duration: 12.50", lines[^2]);
+        Assert.AreEqual(string.Empty, lines[^1]);
     }
 
     [TestMethod]
@@ -591,77 +702,75 @@ public sealed class AppInsightsProviderTests
     }
 
     [TestMethod]
-    public void Timeout_During_Dispose_Should_Exit_Gracefully()
-    {
-        Mock<IEnvironment> environment = new();
-        Mock<IClock> clock = new();
-        Mock<IConfiguration> config = new();
-        Mock<ITelemetryInformation> telemetryInformation = new();
-
-        Mock<ILoggerFactory> loggerFactory = new();
-        loggerFactory.Setup(x => x.CreateLogger(It.IsAny<string>())).Returns(new Mock<ILogger>().Object);
-
-        ManualResetEvent loopInitialized = new(false);
-        CancellationTokenSource cancellationTokenSource = new();
-        Mock<ITestApplicationCancellationTokenSource> testApplicationCancellationTokenSource = new();
-        testApplicationCancellationTokenSource.Setup(x => x.CancellationToken).Returns(cancellationTokenSource.Token);
-
-        int calls = 0;
-        Mock<ITelemetryClient> testTelemetryClient = new();
-        testTelemetryClient.Setup(x => x.TrackEvent(It.IsAny<string>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<Dictionary<string, double>>()))
-        .Callback((string eventName, Dictionary<string, string> properties, Dictionary<string, double> metrics) =>
-        {
-            if (calls == 0)
-            {
-                loopInitialized.Set();
-                calls++;
-                return;
-            }
-
-            if (calls == 1)
-            {
-                // Deliberately block the synchronous Moq callback to simulate a slow telemetry
-                // client and validate that the provider's dispose path times out gracefully.
-                // The signature of Moq's Callback is Action<...>, so an async alternative is not viable here.
-#pragma warning disable MSTEST0067 // Avoid 'Thread.Sleep' in test code as it can cause test flakiness
-                Thread.Sleep(10_000);
-#pragma warning restore MSTEST0067
-            }
-        });
-
-        Mock<ITelemetryClientFactory> telemetryClientFactory = new();
-        telemetryClientFactory.Setup(x => x.Create(It.IsAny<string?>(), It.IsAny<string>())).Returns(testTelemetryClient.Object);
-
-        AppInsightsProvider appInsightsProvider = new(
-            environment.Object,
-            testApplicationCancellationTokenSource.Object,
-            new SystemTask(),
-            loggerFactory.Object,
-            clock.Object,
-            config.Object,
-            telemetryInformation.Object,
-            telemetryClientFactory.Object,
-            "sessionId");
-
-        // Fire the consume loop
-        _ = appInsightsProvider.LogEventAsync("Sample", new Dictionary<string, object>(), CancellationToken.None);
-
-        // Wait for the consume loop
-        loopInitialized.WaitOne();
-
-        // Dispose the application token
-        cancellationTokenSource.Dispose();
-
-        // Fire the second loop that will timeout
-        Task logTask = appInsightsProvider.LogEventAsync("Sample", new Dictionary<string, object>(), CancellationToken.None);
+    [DataRow(false)]
 #if NETCOREAPP
-        ValueTask valueTask = appInsightsProvider.DisposeAsync();
-        while (!valueTask.IsCompleted)
-        {
-        }
-#else
-        appInsightsProvider.Dispose();
+    [DataRow(true)]
 #endif
+    public async Task Dispose_WhenIngestIsBlocked_WarnsAndStopsBeforeNextEvent(bool disposeAsync)
+    {
+        TaskCompletionSource<bool> traceStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> releaseTrace = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Mock<ILogger> logger = new();
+        logger.Setup(x => x.IsEnabled(LogLevel.Trace)).Returns(true);
+        logger.Setup(x => x.LogAsync(LogLevel.Trace, It.IsAny<string>(), null, LoggingExtensions.Formatter))
+            .Callback(() => traceStarted.TrySetResult(true))
+            .Returns(releaseTrace.Task);
+        Mock<ITelemetryClient> client = new();
+        Mock<ITelemetryClientFactory> factory = new();
+        factory.Setup(x => x.Create("sessionId", "osVersion")).Returns(client.Object);
+        Task consumer = Task.CompletedTask;
+        Mock<ITask> task = new();
+#if NETCOREAPP
+        task.Setup(x => x.Run(It.IsAny<Func<Task>>(), It.IsAny<CancellationToken>()))
+            .Returns((Func<Task> loop, CancellationToken token) => consumer = new SystemTask().Run(loop, token));
+#else
+        task.Setup(x => x.RunLongRunning(It.IsAny<Func<Task>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns((Func<Task> loop, string name, CancellationToken token) => consumer = new SystemTask().RunLongRunning(loop, name, token));
+#endif
+        AppInsightsProvider provider = CreateProvider(factory, logger.Object, task: task.Object);
+        try
+        {
+            await provider.LogEventAsync("in-flight", new Dictionary<string, object>(), CancellationToken.None);
+            await provider.LogEventAsync("queued", new Dictionary<string, object>(), CancellationToken.None);
+            await WaitForSignalAsync(traceStarted.Task, "The consumer did not begin tracing the first event.");
+        }
+        finally
+        {
+            try
+            {
+#if NETCOREAPP
+                if (disposeAsync)
+                {
+                    await provider.DisposeAsync();
+                }
+                else
+#endif
+                {
+                    provider.Dispose();
+                }
+            }
+            finally
+            {
+                releaseTrace.TrySetResult(true);
+                await consumer.TimeoutAfterAsync(TimeSpan.FromSeconds(30));
+            }
+        }
+
+        const string warning = "Telemetry task didn't flush after '3', some payload could be lost";
+#if NETCOREAPP
+        if (disposeAsync)
+        {
+            logger.Verify(x => x.LogAsync(LogLevel.Warning, warning, null, LoggingExtensions.Formatter), Times.Once);
+        }
+        else
+#endif
+        {
+            logger.Verify(x => x.Log(LogLevel.Warning, warning, null, LoggingExtensions.Formatter), Times.Once);
+        }
+
+        client.Verify(x => x.TrackEvent("in-flight", It.IsAny<Dictionary<string, string>>(), It.IsAny<Dictionary<string, double>>()), Times.Once);
+        client.Verify(x => x.Flush(), Times.Once);
+        client.VerifyNoOtherCalls();
     }
 
     [TestMethod]
@@ -791,7 +900,11 @@ public sealed class AppInsightsProviderTests
     }
 
     [TestMethod]
-    public async Task Dispose_FlushesTelemetryClientOnceAfterAllTrackedEvents()
+    [DataRow(false)]
+#if NETCOREAPP
+    [DataRow(true)]
+#endif
+    public async Task Dispose_FlushesTelemetryClientOnceAfterAllTrackedEvents(bool disposeAsync)
     {
         // Regression: previously AppInsightTelemetryClient.TrackEvent called Flush() per event,
         // which serialized the ingest loop on each network round-trip. On slow Linux CI a
@@ -858,10 +971,15 @@ public sealed class AppInsightsProviderTests
         Assert.AreEqual(0, Volatile.Read(ref flushCallCount), "Flush should not be invoked per-event; only once during dispose drain.");
 
 #if NETCOREAPP
-        await appInsightsProvider.DisposeAsync();
-#else
-        appInsightsProvider.Dispose();
+        if (disposeAsync)
+        {
+            await appInsightsProvider.DisposeAsync();
+        }
+        else
 #endif
+        {
+            appInsightsProvider.Dispose();
+        }
 
         // Dispose only waits up to 3 seconds for the ingest task to drain, and may proceed even
         // before the task reaches its finally block (especially under thread-pool pressure on CI).
@@ -876,6 +994,60 @@ public sealed class AppInsightsProviderTests
     }
 
 #if NETCOREAPP
+    [TestMethod]
+    public async Task IngestLoop_WhenCanceledBeforeStarting_DoesNotArmFlushCancellation()
+    {
+        using CancellationTokenSource shutdown = new();
+        Mock<ITestApplicationCancellationTokenSource> lifetime = new();
+        lifetime.SetupGet(x => x.CancellationToken).Returns(shutdown.Token);
+        Func<Task>? start = null;
+        Mock<ITask> task = new();
+        task.Setup(x => x.Run(It.IsAny<Func<Task>>(), shutdown.Token))
+            .Callback((Func<Task> loop, CancellationToken _) => start = loop)
+            .Returns(Task.CompletedTask);
+        Mock<ITelemetryClientFactory> factory = new(MockBehavior.Strict);
+        await using AppInsightsProvider provider = CreateProvider(factory, task: task.Object, lifetime: lifetime.Object);
+        Assert.IsNotNull(start);
+        shutdown.Cancel();
+
+        await start();
+
+        // Registering a callback on an already canceled token would synchronously cancel the flush.
+        var flush = (CancellationTokenSource)typeof(AppInsightsProvider)
+            .GetField("_flushTimeoutOrStop", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(provider)!;
+        Assert.IsFalse(flush.IsCancellationRequested);
+        factory.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
+    [DataRow(false, false, true)]
+    [DataRow(true, false, false)]
+    [DataRow(false, true, false)]
+    public void TelemetryRuntime_DisablesBackgroundWorkOnBrowserAndWasi(bool isBrowser, bool isWasi, bool expected)
+    {
+        // The helper is embedded separately in each extension. Exercise the telemetry assembly's copy.
+        Type helper = typeof(AppInsightsProvider).Assembly.GetType("Microsoft.Testing.Platform.Helpers.RuntimeFeatureHelper", throwOnError: true)!;
+        MethodInfo? supportsMultithreading = helper.GetMethod("SupportsMultithreading", StaticNonPublicBindingFlags);
+        Assert.IsNotNull(supportsMultithreading);
+        Assert.AreEqual(expected, (bool)supportsMultithreading.Invoke(null, [isBrowser, isWasi])!);
+    }
+
+    [TestMethod]
+    public async Task Dispose_CompletesWriterWithoutWarningWhenTelemetryTaskIsComplete()
+    {
+        Mock<ILogger> logger = new();
+        Mock<ITask> task = new();
+        task.Setup(x => x.Run(It.IsAny<Func<Task>>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        AppInsightsProvider provider = CreateProvider(new Mock<ITelemetryClientFactory>(), logger.Object, task: task.Object);
+
+        provider.Dispose();
+
+        Assert.IsTrue((bool)IsDisposedField.GetValue(provider)!);
+        logger.Verify(x => x.Log(LogLevel.Warning, It.IsAny<string>(), null, LoggingExtensions.Formatter), Times.Never);
+        await Assert.ThrowsExactlyAsync<ChannelClosedException>(
+            () => provider.LogEventAsync("after-dispose", new Dictionary<string, object>(), CancellationToken.None));
+    }
+
     [TestMethod]
     public async Task DisposeAsync_CompletesWriterAndMarksProviderDisposed()
     {
@@ -991,7 +1163,9 @@ public sealed class AppInsightsProviderTests
         IConfiguration? configuration = null,
         ITelemetryInformation? telemetryInformation = null,
         IEnvironment? environment = null,
-        ITask? task = null)
+        ITask? task = null,
+        IClock? clock = null,
+        ITestApplicationCancellationTokenSource? lifetime = null)
     {
         if (environment is null)
         {
@@ -1000,17 +1174,15 @@ public sealed class AppInsightsProviderTests
             environment = environmentMock.Object;
         }
 
-        Mock<ITestApplicationCancellationTokenSource> testApplicationCancellationTokenSource = new();
-        testApplicationCancellationTokenSource.Setup(x => x.CancellationToken).Returns(CancellationToken.None);
         Mock<ILoggerFactory> loggerFactory = new();
         loggerFactory.Setup(x => x.CreateLogger(It.IsAny<string>())).Returns(logger ?? new Mock<ILogger>().Object);
 
         return new AppInsightsProvider(
             environment,
-            testApplicationCancellationTokenSource.Object,
+            lifetime ?? Mock.Of<ITestApplicationCancellationTokenSource>(),
             task ?? new SystemTask(),
             loggerFactory.Object,
-            new Mock<IClock>().Object,
+            clock ?? new Mock<IClock>().Object,
             configuration ?? new Mock<IConfiguration>().Object,
             telemetryInformation ?? new Mock<ITelemetryInformation>().Object,
             telemetryClientFactory.Object,

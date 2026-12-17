@@ -1971,6 +1971,8 @@ public partial class AssertTests : TestContainer
                     Assertion failed. Expected collection to contain an element matching the predicate.
                     scope context
 
+                    collection: ["alpha", "beta"]
+
                     Assert.Contains(predicate, collection)
                     """
                 : withComparer
@@ -1978,8 +1980,9 @@ public partial class AssertTests : TestContainer
                         Assertion failed. Expected collection to contain the specified element.
                         scope context
 
-                        expected: "gamma"
-                        comparer: ScopedContainmentComparer
+                        expected:   "gamma"
+                        collection: ["alpha", "beta"]
+                        comparer:   ScopedContainmentComparer
 
                         Assert.Contains(item, collection)
                         """
@@ -1987,7 +1990,8 @@ public partial class AssertTests : TestContainer
                         Assertion failed. Expected collection to contain the specified element.
                         scope context
 
-                        expected: "gamma"
+                        expected:   "gamma"
+                        collection: ["alpha", "beta"]
 
                         Assert.Contains(item, collection)
                         """;
@@ -2003,6 +2007,7 @@ public partial class AssertTests : TestContainer
                 scope context
 
                 unexpected: "alpha"
+                collection: ["alpha", "beta"]
 
                 Assert.DoesNotContain(item, collection)
                 """);

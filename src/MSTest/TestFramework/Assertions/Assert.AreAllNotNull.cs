@@ -85,9 +85,9 @@ public sealed partial class Assert
     }
 
     [DoesNotReturn]
-    private static void ReportAssertAreAllNotNullFailed<T>(IEnumerable<T> collection, List<int> nullIndices, string? message, string collectionExpression)
+    private static void ReportAssertAreAllNotNullFailed<T>(List<T> collection, List<int> nullIndices, string? message, string collectionExpression)
     {
-        string collectionText = AssertionValueRenderer.RenderValue(collection);
+        string collectionText = RenderCollectionSnapshot(collection);
         string nullIndicesText = AssertionValueRenderer.RenderValue(nullIndices);
 
         EvidenceBlock evidence = EvidenceBlock.Create()

@@ -113,6 +113,22 @@ public sealed class TestingPlatformResourceDetectorTests
             });
 
     [TestMethod]
+    [DataRow("WINDOWS", "windows")]
+    [DataRow("OSX", "darwin")]
+    [DataRow("LINUX", "linux")]
+    [DataRow("UNKNOWN", null)]
+    public void GetOsType_UsesOpenTelemetryNamesAndOmitsUnknownPlatforms(string platform, string? expected)
+        => Assert.AreEqual(expected, TestingPlatformResourceDetector.GetOsType(OSPlatform.Create(platform).Equals));
+
+    [TestMethod]
+    [DataRow(Architecture.X64, "amd64")]
+    [DataRow(Architecture.X86, "x86")]
+    [DataRow(Architecture.Arm, "arm32")]
+    [DataRow(Architecture.Arm64, "arm64")]
+    public void GetHostArchitecture_UsesOpenTelemetryNames(Architecture architecture, string expected)
+        => Assert.AreEqual(expected, TestingPlatformResourceDetector.GetHostArchitecture(architecture));
+
+    [TestMethod]
     public void GetResourceAttributes_MapsHostArchitectureToOpenTelemetrySpelling()
         => WithEnvironment(
             [],

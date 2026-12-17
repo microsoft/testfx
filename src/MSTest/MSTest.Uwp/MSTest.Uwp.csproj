@@ -31,6 +31,10 @@
     <Using Include="Polyfills" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(MutationTesting)' == 'true'">
+    <InternalsVisibleTo Include="Microsoft.VisualStudio.TestPlatform.TestFramework.UnitTests" Key="$(VsPublicKey)" />
+  </ItemGroup>
+
   <Import Project="Sdk.targets" Sdk="MSBuild.Sdk.Extras" Condition=" '$(OS)' == 'Windows_NT' " />
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" Condition=" '$(OS)' != 'Windows_NT' " />
 
