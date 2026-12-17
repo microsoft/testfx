@@ -133,6 +133,25 @@ afterward) were run with different models.
   `--filter 'FullyQualifiedName~TestAssertExtensionsTests|FullyQualifiedName~ArgumentArityTests|FullyQualifiedName~FormatterUtilitiesTests'`
   passed 231 tests under method-level parallelism (exit 0).
 
+- Iterator lifetime: capture bounded key and mismatch text before advancing or
+  disposing the enumerator. Keeping the original objects until failure can
+  show their final state instead of the entries compared. This requires
+  formatting some candidates before knowing whether a later pair will match;
+  dictionary lookups that pass still do not format diagnostic values.
+- On the merged base `d5b8d440acf864572d3bd0d77e16bbe420163b66`, built the
+  unchanged framework with `.\build.cmd -projects src\MSTest\TestFramework\TestFramework.csproj -bl`
+  in an isolated worktree. The same net10.0 test host, with only its framework
+  DLL swapped, ran `--treenode-filter '/*/*/AssertTests/ContainsEntry_MutableIterator*'`:
+  both cases failed (exit 2), showing `[3, 3]` for values and `[2, 2]` for
+  keys instead of `[1, 2]`. With the fix, both passed (exit 0). The full
+  `ContainsEntry_*` filter passed 17 cases each on net10.0, net11.0,
+  net10.0-windows, and net48.
+- The merged base introduced two more calls to the test-only `ContainsEntry`
+  extension. Both now use `ContainsDictionaryEntry`. The Extensions unit-test
+  project built with `.\build.cmd -projects test\UnitTests\Microsoft.Testing.Extensions.UnitTests\Microsoft.Testing.Extensions.UnitTests.csproj -bl`;
+  `--filter 'FullyQualifiedName~AppInsightsProviderTests'` passed 63 cases each
+  on net10.0 and net11.0 (exit 0).
+
 Example failure for a missing key:
 
 ```text

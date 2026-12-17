@@ -605,8 +605,8 @@ public sealed class AppInsightsProviderTests
             new Dictionary<string, object> { ["duration"] = 12.375, ["timestamp"] = timestamp });
 
         Assert.HasCount(2, metrics);
-        Assert.ContainsEntry("duration", 12.375, metrics);
-        Assert.ContainsEntry("timestamp", 1_000_000_700d, metrics);
+        Assert.ContainsDictionaryEntry("duration", 12.375, metrics);
+        Assert.ContainsDictionaryEntry("timestamp", 1_000_000_700d, metrics);
         Assert.DoesNotContain("duration", properties.Keys);
         Assert.DoesNotContain("timestamp", properties.Keys);
     }

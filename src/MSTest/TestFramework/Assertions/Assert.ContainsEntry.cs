@@ -75,7 +75,7 @@ public sealed partial class Assert
 
         if (!valueComparer.Equals(expectedValue, actualValue))
         {
-            ReportAssertContainsEntryValueMismatch(key, expectedValue, [actualValue], 1, message, keyExpression, expectedValueExpression, dictionaryExpression);
+            ReportAssertContainsEntryValueMismatch(key, expectedValue, RenderEntryValue(actualValue), actualValue?.GetType(), message, keyExpression, expectedValueExpression, dictionaryExpression);
         }
     }
 
@@ -83,20 +83,22 @@ public sealed partial class Assert
     {
         EqualityComparer<TKey> keyComparer = EqualityComparer<TKey>.Default;
         EqualityComparer<TValue> valueComparer = EqualityComparer<TValue>.Default;
-        List<TValue?>? mismatchedValues = null;
-        List<TKey> previewedKeys = [];
+        List<string>? mismatchedValues = null;
+        List<string> previewedKeys = [];
+        Type? firstMismatchType = null;
         long count = 0;
         long mismatchCount = 0;
         foreach (KeyValuePair<TKey, TValue> pair in pairs)
         {
             count++;
-            if (previewedKeys.Count < ContainsEntryPreviewLimit)
-            {
-                previewedKeys.Add(pair.Key);
-            }
-
             if (!keyComparer.Equals(pair.Key, key))
             {
+                if (mismatchedValues is null && previewedKeys.Count < ContainsEntryPreviewLimit)
+                {
+                    // Iterators can reuse mutable objects, so snapshot the text before advancing.
+                    previewedKeys.Add(RenderEntryValue(pair.Key));
+                }
+
                 continue;
             }
 
@@ -106,10 +108,15 @@ public sealed partial class Assert
             }
 
             mismatchCount++;
+            if (mismatchCount == 1)
+            {
+                firstMismatchType = pair.Value?.GetType();
+            }
+
             mismatchedValues ??= [];
             if (mismatchedValues.Count < ContainsEntryPreviewLimit)
             {
-                mismatchedValues.Add(pair.Value);
+                mismatchedValues.Add(RenderEntryValue(pair.Value));
             }
         }
 
@@ -119,7 +126,9 @@ public sealed partial class Assert
         }
         else
         {
-            ReportAssertContainsEntryValueMismatch(key, expectedValue, mismatchedValues, mismatchCount, message, keyExpression, expectedValueExpression, dictionaryExpression);
+            bool singleMismatch = mismatchCount == 1;
+            string actualText = singleMismatch ? mismatchedValues[0] : RenderValueList(mismatchedValues, mismatchCount);
+            ReportAssertContainsEntryValueMismatch(key, expectedValue, actualText, firstMismatchType, message, keyExpression, expectedValueExpression, dictionaryExpression, singleMismatch);
         }
     }
 
@@ -144,7 +153,7 @@ public sealed partial class Assert
 
             if (keys is not null)
             {
-                keysText = RenderValueList(keys.Take(ContainsEntryPreviewLimit).ToList(), count.GetValueOrDefault());
+                keysText = RenderValueList(keys.Take(ContainsEntryPreviewLimit).Select(key => RenderEntryValue(key)).ToList(), count.GetValueOrDefault());
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -181,24 +190,16 @@ public sealed partial class Assert
         ReportAssertFailed(structured);
     }
 
-    private static void ReportAssertContainsEntryValueMismatch<TKey, TValue>(TKey key, TValue expectedValue, List<TValue?> actualValues, long mismatchCount, string? message, string keyExpression, string expectedValueExpression, string dictionaryExpression)
+    private static void ReportAssertContainsEntryValueMismatch<TKey, TValue>(TKey key, TValue expectedValue, string actualText, Type? actualType, string? message, string keyExpression, string expectedValueExpression, string dictionaryExpression, bool singleMismatch = true)
     {
         string expectedText = AssertionValueRenderer.RenderValueWithoutEnumeratingCollections(expectedValue);
-        string actualText = mismatchCount == 1
-            ? AssertionValueRenderer.RenderValueWithoutEnumeratingCollections(actualValues[0])
-            : RenderValueList(actualValues, mismatchCount);
-
         EvidenceBlock evidence = EvidenceBlock.Create()
             .AddLine("key:", AssertionValueRenderer.RenderValueWithoutEnumeratingCollections(key))
             .AddLine("expected:", expectedText);
 
-        if (mismatchCount == 1
-            && expectedValue is not null
-            && actualValues[0] is { } actualValue
-            && actualValue.GetType() != expectedValue.GetType())
+        if (singleMismatch && actualType is not null && expectedValue is not null && actualType != expectedValue.GetType())
         {
             Type expectedType = expectedValue.GetType();
-            Type actualType = actualValue.GetType();
             evidence
                 .AddLine("expected type:", expectedType.FullName ?? expectedType.Name)
                 .AddLine("actual:", actualText)
@@ -206,7 +207,7 @@ public sealed partial class Assert
         }
         else
         {
-            evidence.AddLine(mismatchCount == 1 ? "actual:" : "actual values:", actualText);
+            evidence.AddLine(singleMismatch ? "actual:" : "actual values:", actualText);
         }
 
         StructuredAssertionMessage structured = new(FrameworkMessages.ContainsEntryValueMismatchSummary);
@@ -218,7 +219,10 @@ public sealed partial class Assert
         ReportAssertFailed(structured);
     }
 
-    private static string RenderValueList<T>(List<T> values, long totalCount)
+    private static string RenderEntryValue(object? value)
+        => AssertionValueRenderer.RenderValueWithoutEnumeratingCollections(value);
+
+    private static string RenderValueList(List<string> values, long totalCount)
     {
         StringBuilder sb = new();
         sb.Append('[');
@@ -229,7 +233,7 @@ public sealed partial class Assert
                 sb.Append(", ");
             }
 
-            sb.Append(AssertionValueRenderer.RenderValueWithoutEnumeratingCollections(values[i]));
+            sb.Append(values[i]);
         }
 
         if (totalCount > values.Count)

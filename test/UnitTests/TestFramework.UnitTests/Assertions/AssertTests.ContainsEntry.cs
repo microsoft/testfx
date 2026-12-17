@@ -242,6 +242,53 @@ public partial class AssertTests : TestContainer
         failure.ActualText.Should().EndWith("> (contents not enumerated)");
     }
 
+    public void ContainsEntry_MutableIteratorValue_ReportsValuesSeenDuringComparison()
+    {
+        static IEnumerable<KeyValuePair<string, MutableEntryPart>> Pairs()
+        {
+            MutableEntryPart value = new() { Number = 1 };
+            try
+            {
+                yield return new("key", value);
+                value.Number = 2;
+                yield return new("key", value);
+            }
+            finally
+            {
+                value.Number = 3;
+            }
+        }
+
+        Action action = () => Assert.ContainsEntry("key", new MutableEntryPart { Number = 3 }, Pairs());
+
+        action.Should().ThrowExactly<AssertFailedException>().Which.ActualText.Should().Be("[1, 2]");
+    }
+
+    public void ContainsEntry_MutableIteratorKey_ReportsKeysSeenDuringComparison()
+    {
+        static IEnumerable<KeyValuePair<MutableEntryPart, int>> Pairs()
+        {
+            MutableEntryPart key = new() { Number = 1 };
+            yield return new(key, 0);
+            key.Number = 2;
+            yield return new(key, 0);
+        }
+
+        Action action = () => Assert.ContainsEntry(new MutableEntryPart { Number = 3 }, 0, Pairs());
+
+        action.Should().ThrowExactly<AssertFailedException>().Which.Message.Replace("\r\n", "\n").Should().Be(
+            """
+            Assertion failed. Expected dictionary to contain the specified key.
+
+            key:      3
+            expected: 0
+            count:    2
+            keys:     [1, 2]
+
+            Assert.ContainsEntry(new MutableEntryPart { Number = 3 }, 0, Pairs())
+            """.Replace("\r\n", "\n"));
+    }
+
     public void ContainsEntry_DictionaryLookup_UsesTryGetValueOnceWithoutIndexer()
     {
         CountingDictionary dictionary = new() { ["a"] = 1 };
@@ -299,6 +346,18 @@ public partial class AssertTests : TestContainer
         Action action = () => Assert.ContainsEntry(null!, 1, dictionary);
 
         action.Should().ThrowExactly<ArgumentNullException>();
+    }
+
+    private sealed class MutableEntryPart
+    {
+        public int Number { get; set; }
+
+        public override bool Equals(object? obj)
+            => obj is MutableEntryPart other && Number == other.Number;
+
+        public override int GetHashCode() => Number;
+
+        public override string ToString() => Number.ToString(CultureInfo.InvariantCulture);
     }
 
     private sealed class CountingDictionary : Dictionary<string, int>, IDictionary<string, int>
