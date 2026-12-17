@@ -37,9 +37,10 @@ Changes:
 
 - `TestFxEmitCtrfAndJUnitReports=false` drops the CTRF and JUnit reporters. Only the PR run-mode affected step
   passes it, so collection, the fallback full run, Debug unit tests, acceptance shards, and scheduled builds still
-  produce the full report triplet. When the affected step succeeds its results are TRX-only, so the
-  TRX/CTRF/JUnit consistency gate is skipped for that job (`AffectedTestsSucceeded`). The gate still runs on every
-  other job and whenever the affected step falls back to the explicit full run. Revert both once the upstream fix
+  produce the full report triplet. The affected step sets `AffectedTestsTrxOnlyReports=true` immediately before
+  its TRX-only `dotnet test`, so the TRX/CTRF/JUnit consistency gate is skipped whenever that run produced the
+  reports, including when it fails with exit code 2 or 8. The explicit full-run fallback resets the flag, so the
+  gate runs again whenever the fallback runs; it also runs on every other job. Revert both once the upstream fix
   ships in the pinned provider.
 - The seed accepts `v4` and legacy `v3` object names. Its self-test uses a real `v4` name with the provider's
   cache-file name and checks that `v3` entries are imported and stale `v2` entries are ignored.
