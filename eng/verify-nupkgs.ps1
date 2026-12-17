@@ -120,6 +120,7 @@ function Confirm-NugetPackages {
     $packagesWithShapeBaselines = @(
         "MSTest"
         "MSTest.Analyzers"
+        "MSTest.Analyzers.FSharp"
         "MSTest.Extensions.Hosting"
         "MSTest.Sdk"
         "MSTest.SourceGeneration"
@@ -274,6 +275,10 @@ function Confirm-NugetPackages {
 
     $isMSTestProductBuild = $false
     foreach ($expectedPackageKey in $packagesWithShapeBaselines) {
+        # The opt-in F# pilot can be packed independently of the existing MSTest product matrix.
+        if ($expectedPackageKey -eq "MSTest.Analyzers.FSharp") {
+            continue
+        }
         if ($verifiedPackageKeys.Contains($expectedPackageKey)) {
             $isMSTestProductBuild = $true
             break
