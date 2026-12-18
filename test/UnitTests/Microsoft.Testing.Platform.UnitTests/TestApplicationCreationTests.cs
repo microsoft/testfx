@@ -45,7 +45,7 @@ public sealed class TestApplicationCreationTests
     {
         SystemWrappersTests.ChildResult child = await SystemWrappersTests.RunChildAsync(mode);
         Assert.AreEqual(0, child.ExitCode, child.Error);
-        string[] records = ReadRecords(child.Output);
+        string[] records = ReadRecords(child);
         Assert.Contains("log-folder:environment", records);
         Assert.StartsWith(
             "log-name:" + expectedPrefix + "_",
@@ -64,7 +64,7 @@ public sealed class TestApplicationCreationTests
     {
         SystemWrappersTests.ChildResult child = await SystemWrappersTests.RunChildInCopyAsync("builder-dynamic-failure");
         Assert.AreEqual(0, child.ExitCode, child.Error);
-        string[] records = ReadRecords(child.Output);
+        string[] records = ReadRecords(child);
         Assert.Contains("failure-type:System.InvalidOperationException", records);
         string failureMessage = Assert.ContainsSingle(records.Where(record => record.StartsWith("failure-message:", StringComparison.Ordinal)));
         Assert.Contains("'extensions' property must be a JSON array.", failureMessage);
@@ -90,7 +90,7 @@ public sealed class TestApplicationCreationTests
     {
         SystemWrappersTests.ChildResult child = await SystemWrappersTests.RunChildAsync("builder-mode-" + mode);
         Assert.AreEqual(0, child.ExitCode, child.Error);
-        string[] records = ReadRecords(child.Output);
+        string[] records = ReadRecords(child);
         Assert.Contains("result:" + expectedExit.ToString(CultureInfo.InvariantCulture), records);
         Assert.Contains("framework-created:0", records);
         Assert.Contains("capability-initialized:1", records);
@@ -102,7 +102,7 @@ public sealed class TestApplicationCreationTests
     {
         SystemWrappersTests.ChildResult child = await SystemWrappersTests.RunChildAsync("builder-mode-server-build");
         Assert.AreEqual(0, child.ExitCode, child.Error);
-        string[] records = ReadRecords(child.Output);
+        string[] records = ReadRecords(child);
         Assert.Contains("result:0", records);
         Assert.Contains("server-protocol:jsonrpc", records);
         Assert.Contains("framework-created:0", records);
@@ -115,19 +115,20 @@ public sealed class TestApplicationCreationTests
     {
         SystemWrappersTests.ChildResult child = await SystemWrappersTests.RunChildAsync("builder-mode-external-cancel-service-provider");
         Assert.AreEqual(0, child.ExitCode, child.Error);
-        Assert.Contains("service-provider:available", ReadRecords(child.Output));
+        Assert.Contains("service-provider:available", ReadRecords(child));
     }
 
     [TestMethod]
     public async Task RunAsync_ExternalCancellationReachesLifetimeAndPreservesAbortedVerdict()
     {
         SystemWrappersTests.ChildResult child = await SystemWrappersTests.RunChildAsync("builder-mode-external-cancel");
-        Assert.AreEqual(0, child.ExitCode, child.Error);
-        string[] records = ReadRecords(child.Output);
-        Assert.Contains("result:3", records);
-        Assert.Contains("before-calls:1", records);
-        Assert.Contains("before-token-canceled:True", records);
-        Assert.Contains("lifetime-cleaned:1", records);
+        string diagnostics = ChildOutput(child);
+        Assert.AreEqual(0, child.ExitCode, diagnostics);
+        string[] records = ReadRecords(child);
+        Assert.Contains("result:3", records, diagnostics);
+        Assert.Contains("before-calls:1", records, diagnostics);
+        Assert.Contains("before-token-canceled:True", records, diagnostics);
+        Assert.Contains("lifetime-cleaned:1", records, diagnostics);
     }
 
     [TestMethod]
@@ -135,7 +136,7 @@ public sealed class TestApplicationCreationTests
     {
         SystemWrappersTests.ChildResult child = await SystemWrappersTests.RunChildAsync("builder-mode-long-timeout");
         Assert.AreEqual(0, child.ExitCode, child.Error);
-        string[] records = ReadRecords(child.Output);
+        string[] records = ReadRecords(child);
         Assert.Contains("result:0", records);
         Assert.Contains("framework-created:1", records);
         Assert.Contains("published:1", records);
@@ -181,15 +182,64 @@ public sealed class TestApplicationCreationTests
     {
         SystemWrappersTests.ChildResult child = await SystemWrappersTests.RunChildAsync("builder-no-log-" + kind);
         Assert.AreEqual(0, child.ExitCode, child.Error);
-        Assert.AreSequenceEqual(["log-count:0"], ReadRecords(child.Output));
+        Assert.AreSequenceEqual(["log-count:0"], ReadRecords(child));
     }
 
-    private static string[] ReadRecords(string output)
-        => output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
-            .Select(line => line.TrimStart('\uFEFF'))
-            .Where(line => line.StartsWith("PROBE|", StringComparison.Ordinal))
-            .Select(line => Encoding.UTF8.GetString(Convert.FromBase64String(line["PROBE|".Length..])))
-            .ToArray();
+    [TestMethod]
+    public void ReadRecords_InterleavedProbeReportsRawOutput()
+    {
+        SystemWrappersTests.ChildResult child = new(0, "ordinary output\nunfinished PROBE|cmVzdWx0OjM=\n", "child error");
+
+        AssertFailedException exception = Assert.ThrowsExactly<AssertFailedException>(() => ReadRecords(child));
+        Assert.Contains(child.Output, exception.Message);
+        Assert.Contains(child.Error, exception.Message);
+    }
+
+    [TestMethod]
+    public void ReadRecords_AllowsPlatformOutputAndDecodesProbe()
+    {
+        SystemWrappersTests.ChildResult child = new(0, "ordinary output\n\uFEFFPROBE|cmVzdWx0OjM=\n", string.Empty);
+
+        Assert.AreSequenceEqual(["result:3"], ReadRecords(child));
+    }
+
+    [TestMethod]
+    public void ReadRecords_InvalidProbeReportsRawOutput()
+    {
+        SystemWrappersTests.ChildResult child = new(0, "PROBE|invalid!\n", "child error");
+
+        FormatException exception = Assert.ThrowsExactly<FormatException>(() => ReadRecords(child));
+        Assert.Contains(child.Output, exception.Message);
+        Assert.Contains(child.Error, exception.Message);
+    }
+
+    private static string ChildOutput(SystemWrappersTests.ChildResult child)
+        => $"Child stdout:\n{child.Output}\nChild stderr:\n{child.Error}";
+
+    private static string[] ReadRecords(SystemWrappersTests.ChildResult child)
+    {
+        List<string> records = [];
+        foreach (string outputLine in child.Output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            string line = outputLine.TrimStart('\uFEFF');
+            if (!line.Contains("PROBE|", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            Assert.StartsWith("PROBE|", line, ChildOutput(child));
+            try
+            {
+                records.Add(Encoding.UTF8.GetString(Convert.FromBase64String(line["PROBE|".Length..])));
+            }
+            catch (FormatException exception)
+            {
+                throw new FormatException($"Invalid child probe record: {exception.Message}\n{ChildOutput(child)}", exception);
+            }
+        }
+
+        return [.. records];
+    }
 
     internal static async Task RunBuilderChildAsync(string mode, Action<string> record)
     {
@@ -524,7 +574,7 @@ public sealed class TestApplicationCreationTests
     {
         SystemWrappersTests.ChildResult child = await SystemWrappersTests.RunChildAsync("builder-routing-" + mode);
         Assert.AreEqual(0, child.ExitCode, child.Error);
-        string[] records = ReadRecords(child.Output);
+        string[] records = ReadRecords(child);
         Assert.Contains("result:" + expectedExit.ToString(CultureInfo.InvariantCulture), records);
         Assert.Contains("framework-created:0", records);
         if (mode == "orchestrator")
@@ -548,7 +598,7 @@ public sealed class TestApplicationCreationTests
     {
         SystemWrappersTests.ChildResult child = await SystemWrappersTests.RunChildAsync("builder-routing-" + mode);
         Assert.AreEqual(0, child.ExitCode, child.Error);
-        string[] records = ReadRecords(child.Output);
+        string[] records = ReadRecords(child);
         Assert.Contains("result:" + exitCode.ToString(CultureInfo.InvariantCulture), records);
         Assert.Contains("pid-requests:1", records);
         Assert.Contains("completions:" + completions.ToString(CultureInfo.InvariantCulture), records);
@@ -560,7 +610,7 @@ public sealed class TestApplicationCreationTests
     {
         SystemWrappersTests.ChildResult child = await SystemWrappersTests.RunChildAsync("builder-routing-controlled-progress-cancel");
         Assert.AreEqual(0, child.ExitCode, child.Error);
-        string[] records = ReadRecords(child.Output);
+        string[] records = ReadRecords(child);
         Assert.Contains("framework-canceled:True", records);
         Assert.Contains("result:3", records);
         Assert.Contains("progress-requests:1", records);
@@ -575,7 +625,7 @@ public sealed class TestApplicationCreationTests
     {
         SystemWrappersTests.ChildResult child = await SystemWrappersTests.RunChildAsync("builder-routing-controlled-failure");
         Assert.AreEqual(0, child.ExitCode, child.Error);
-        string[] records = ReadRecords(child.Output);
+        string[] records = ReadRecords(child);
         Assert.AreSequenceEqual(
             ["failure:owned filter factory", "pid-requests:1", "completions:0", "primary-disconnected:True"],
             records);
@@ -586,7 +636,7 @@ public sealed class TestApplicationCreationTests
     {
         SystemWrappersTests.ChildResult child = await SystemWrappersTests.RunChildAsync("builder-routing-factories");
         Assert.AreEqual(0, child.ExitCode, child.Error);
-        string[] records = ReadRecords(child.Output);
+        string[] records = ReadRecords(child);
         Assert.Contains("result:0", records);
         Assert.Contains("framework-created:0", records);
         Assert.Contains("filter-created:1", records);
@@ -840,7 +890,7 @@ public sealed class TestApplicationCreationTests
         string mode = compatible ? "compatible" : "incompatible";
         SystemWrappersTests.ChildResult child = await SystemWrappersTests.RunChildAsync("builder-routing-help-pipe-" + mode);
         Assert.AreEqual(0, child.ExitCode, child.Error);
-        string[] records = ReadRecords(child.Output);
+        string[] records = ReadRecords(child);
         Assert.Contains("result:" + exitCode.ToString(CultureInfo.InvariantCulture), records);
         Assert.Contains("framework-created:0", records);
         Assert.Contains("help-handshakes:1", records);
@@ -901,7 +951,7 @@ public sealed class TestApplicationCreationTests
         Assert.AreEqual(0, child.ExitCode, child.Error);
         Assert.AreSequenceEqual(
             ["result:0", "framework-created:0", "async-disposed:True", "pid-requests:1", "completions:0", "primary-disconnected:True"],
-            ReadRecords(child.Output));
+            ReadRecords(child));
     }
 
     private static async Task BuildAndDisposeControlledBackendAsync(string root, Action<string> record)
