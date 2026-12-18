@@ -2,6 +2,7 @@ import argparse
 import os
 import re
 from pathlib import Path
+import shutil
 import subprocess
 import time
 import xml.etree.ElementTree as ET
@@ -57,12 +58,15 @@ def main():
         print(f"Expected one runtime config for {project}; found {len(configs)}.", flush=True)
         return 1
 
-    trx = upload / f"{project}-{partition}.trx"
+    # Acceptance tests attach generated child reports (including intentional failures) to their results. Keep them
+    # out of the upload root, which the Helix job monitor scans recursively for result files to publish.
+    results = Path(os.environ["HELIX_WORKITEM_ROOT"]) / "results"
+    trx = results / f"{project}-{partition}.trx"
     command = [
         str(dotnet), "exec", str(configs[0].with_name(f"{project}.dll")),
         "--minimum-expected-tests", "1",
         "--filter", f"TestCategory!={AGENT_IMAGE_CATEGORY}",
-        "--report-trx", "--report-trx-filename", trx.name, "--results-directory", str(upload),
+        "--report-trx", "--report-trx-filename", trx.name, "--results-directory", str(results),
     ]
     if partitions > 1:
         command += ["--partition", f"{partition}/{partitions}"]
@@ -71,6 +75,11 @@ def main():
     print(f"{project} partition {partition}/{partitions}: exit {result.returncode} in {time.monotonic() - start:.1f}s.", flush=True)
 
     failed = result.returncode != 0
+    if trx.is_file():
+        shutil.copy2(trx, upload / trx.name)
+    if results.is_dir() and any(path != trx for path in results.rglob("*") if path.is_file()):
+        shutil.make_archive(str(upload / f"{project}-{partition}-results"), "zip", results)
+
     try:
         counters = ET.parse(trx).find("./{*}ResultSummary/{*}Counters")
         if counters is None or int(counters.get("executed", "0")) < 1:

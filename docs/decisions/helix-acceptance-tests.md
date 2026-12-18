@@ -282,17 +282,35 @@ skip there would drop acceptance coverage unnoticed.
 
 The two remaining Helix-only failures were environmental:
 
-- `RunUsingTestTargetWithNetfxMSBuild` ran Visual Studio's MSBuild, whose SDK
+- `RunUsingTestTargetWithNetfxMSBuild` runs Visual Studio's MSBuild, whose SDK
   resolver searched `PATH` for a machine-wide .NET SDK. Azure agents have one;
   Helix only has the staged repository SDK. The test now sets
   `DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR` to the repository `.dotnet` for restore
-  and build, so it no longer depends on the image.
+  and build. Locally (VS 18.14) that fixed a run with every dotnet entry
+  removed from `PATH`, but on the Helix VS2026 queue (MSBuild 18.12.2) build
+  1739161 still reported "No .NET SDKs were found". The root cause on that
+  image is not isolated, so the test is also tagged
+  `RequiresAzurePipelinesWindowsImage` and runs on the agent (below).
 - `TestDataSourceFromAppConfig` needs the `Microsoft.ACE.OLEDB.12.0` provider,
   which the Azure Pipelines Windows image installs and the Helix image does not
   ("provider is not registered on the local machine"). It is tagged
   `RequiresAzurePipelinesWindowsImage`; Helix work items exclude that category
-  and the Windows Release agent runs it (`Test acceptance cases that need this
-  agent image`) with the normal reporters, so it is relocated, not skipped.
+  and the Windows Release agent runs that category from both acceptance
+  projects (`Test acceptance cases that need this agent image`) with the
+  normal reporters, so these tests are relocated, not skipped.
+
+Build 1739161 (first default run) also exposed false failures: the monitor
+recursively scans each work item's upload directory, and the MTP TRX reporter
+copies child-run TRX files there as `*.trx.txt` attachments. Intentionally
+failing child tests (for example `DurationTests.OverBudgetFail`) were therefore
+published as real failures. The worker now writes results outside the upload
+directory, copies only the outer TRX into it, and zips the remaining result
+files into `<project>-<partition>-results.zip` for diagnostics.
+
+On that build both queue steps took about one minute, the Linux agent test
+step dropped from about 41 to 6 minutes, and the Windows Release job took about
+41 minutes. The monitor published 1,157 outer test methods per OS (Azure
+DevOps groups data rows; OS-conditioned methods appear as not applicable).
 
 Coverage: the Azure shards collected `.coverage` for the outer acceptance hosts
 only. The generated coverage settings instrument `Microsoft.Testing.TestInfrastructure`
@@ -302,7 +320,9 @@ product code exercised by acceptance tests runs in generated child processes,
 which were never instrumented. Helix therefore does not collect coverage, and
 the Windows Release leg merges and publishes its own coverage again. Collecting
 outer-host coverage on Helix would need the monitor to download work-item
-files and a merge job, for negligible product coverage.
+files and a merge job, for negligible product coverage. As on `main`, PR builds
+using affected-test selection publish no coverage (subsets are partial);
+scheduled, manual and fallback full runs do.
 
 Open validation on the default pipeline: record the monitor-published test-run
 totals against the TRX identities on a completed build, Linux queue-wait

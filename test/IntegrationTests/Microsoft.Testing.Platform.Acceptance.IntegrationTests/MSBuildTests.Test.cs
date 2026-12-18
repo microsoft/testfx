@@ -153,8 +153,11 @@ public class MSBuildTests_Test : AcceptanceTestBase<NopAssetFixture>
         }
     }
 
+    // Helix's Visual Studio 18.12 MSBuild cannot resolve the repository SDK even with DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR,
+    // so eng/helix/run-acceptance.py excludes this category and the Azure Pipelines Windows image runs it.
     [TestMethod]
     [OSCondition(OperatingSystems.Windows)]
+    [TestCategory("RequiresAzurePipelinesWindowsImage")]
     public async Task RunUsingTestTargetWithNetfxMSBuild()
     {
         using TestAsset testAsset = await TestAsset.GenerateAssetAsync(

@@ -152,7 +152,13 @@ steps:
     SYSTEM_ACCESSTOKEN: $(System.AccessToken)
 
 - ${{ if eq(parameters.runAgentImageAcceptanceTests, true) }}:
-  - script: dotnet test --project test\IntegrationTests\MSTest.Acceptance.IntegrationTests\MSTest.Acceptance.IntegrationTests.csproj -c $(_BuildConfig) --no-build --filter "TestCategory=RequiresAzurePipelinesWindowsImage" -bl:$(BUILD.SOURCESDIRECTORY)\artifacts\TestResults\$(_BuildConfig)\AgentImageAcceptanceTestStep.binlog -p:UsingDotNetTest=true -p:TestingPlatformCaptureOutput=false --show-test-results all
+  - pwsh: |
+      $failed = @()
+      foreach ($project in 'MSTest.Acceptance.IntegrationTests', 'Microsoft.Testing.Platform.Acceptance.IntegrationTests') {
+        dotnet test --project "test\IntegrationTests\$project\$project.csproj" -c $(_BuildConfig) --no-build --filter "TestCategory=RequiresAzurePipelinesWindowsImage" "-bl:$(BUILD.SOURCESDIRECTORY)\artifacts\TestResults\$(_BuildConfig)\AgentImageAcceptance-$project.binlog" -p:UsingDotNetTest=true -p:TestingPlatformCaptureOutput=false --show-test-results all
+        if ($LASTEXITCODE -ne 0) { $failed += "$project (exit $LASTEXITCODE)" }
+      }
+      if ($failed) { throw "Agent-image acceptance tests failed: $($failed -join ', ')" }
     name: TestAgentImageAcceptance
     displayName: Test acceptance cases that need this agent image
     condition: and(succeeded(), eq(variables._BuildConfig, 'Release'), ne(variables._XmlDocsOnly, 'true'), ne(variables._CollectAffectedTests, 'true'))
