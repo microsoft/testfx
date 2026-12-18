@@ -12,6 +12,11 @@ internal sealed class ConsoleOutRouter : ConsoleRouter
     {
     }
 
+    internal ConsoleOutRouter(TextWriter originalConsoleOut, Func<TestOutputCaptureMode> modeProvider, bool deferWritesWhenOriginalConsoleIsBusy, int maxPendingWriteLength)
+        : base(originalConsoleOut, modeProvider, deferWritesWhenOriginalConsoleIsBusy, maxPendingWriteLength)
+    {
+    }
+
     protected override void WriteToTestContext(TestContextImplementation testContext, char value)
         => testContext.StandardOutputBuilder.Append(value);
 
