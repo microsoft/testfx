@@ -61,6 +61,24 @@ internal sealed partial class HangDumpProcessLifetimeHandler
         // out-of-process on a full runtime, so yielding to the thread pool here is safe.
         await Task.Yield();
 
+        try
+        {
+            await TakeDumpOfTreeCoreAsync(cancellationToken, triggeredByDeadline).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancellation is expected; keep the best-effort dump task from faulting during shutdown.
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            await RunBestEffortDiagnosticAsync(
+                () => _logger.LogErrorAsync("Could not take the hang dump.", e),
+                BestEffortDiagnosticsTimeout).ConfigureAwait(false);
+        }
+    }
+
+    private async Task TakeDumpOfTreeCoreAsync(CancellationToken cancellationToken, bool triggeredByDeadline)
+    {
         lock (_dumpLock)
         {
             if (_hostExited)
@@ -112,19 +130,18 @@ internal sealed partial class HangDumpProcessLifetimeHandler
             ex => _logger.LogErrorAsync("Could not enumerate the test host process tree. Falling back to the root test host process.", ex),
             process,
             cancellationToken).ConfigureAwait(false);
-        processTree = processTree.Where(p => p.Process?.Name is not null and not "conhost" and not "WerFault").ToList();
-
-        IEnumerable<IProcess> bottomUpTree = processTree.OrderByDescending(t => t.Level).Select(t => t.Process).OfType<IProcess>();
-
         try
         {
+            processTree = processTree.Where(p => p.Process is not null && GetProcessName(p.Process) is not "conhost" and not "WerFault").ToList();
+            IEnumerable<IProcess> bottomUpTree = processTree.OrderByDescending(t => t.Level).Select(t => t.Process).OfType<IProcess>();
+
             if (processTree.Count > 1)
             {
                 string processTreeDisplay = string.Join(
                     Environment.NewLine,
                     processTree
                         .OrderBy(t => t.Level)
-                        .Select(p => $"{(p.Level != 0 ? " + " : " > ")}{new string('-', p.Level)} {p.Process!.Id} - {p.Process.Name}"));
+                        .Select(p => $"{(p.Level != 0 ? " + " : " > ")}{new string('-', p.Level)} {p.Process!.Id} - {GetProcessName(p.Process) ?? "<exited>"}"));
                 await RunBestEffortDiagnosticAsync(
                     () => _outputDisplay.DisplayAsync(
                         new ErrorMessageOutputDeviceData($"{ExtensionResources.DumpingProcessTree}{Environment.NewLine}{processTreeDisplay}"),
@@ -134,7 +151,7 @@ internal sealed partial class HangDumpProcessLifetimeHandler
             else
             {
                 await RunBestEffortDiagnosticAsync(
-                    () => _outputDisplay.DisplayAsync(new ErrorMessageOutputDeviceData(string.Format(CultureInfo.InvariantCulture, ExtensionResources.DumpingProcess, process.Id, process.Name)), cancellationToken),
+                    () => _outputDisplay.DisplayAsync(new ErrorMessageOutputDeviceData(string.Format(CultureInfo.InvariantCulture, ExtensionResources.DumpingProcess, process.Id, GetProcessName(process) ?? "<exited>")), cancellationToken),
                     BestEffortDiagnosticsTimeout).ConfigureAwait(false);
             }
 
@@ -155,10 +172,10 @@ internal sealed partial class HangDumpProcessLifetimeHandler
                     catch (Exception e)
                     {
                         await RunBestEffortDiagnosticAsync(
-                            () => _logger.LogErrorAsync($"Error while taking dump of process {p.Id} - {p.Name}", e),
+                            () => _logger.LogErrorAsync($"Error while taking dump of process {p.Id} - {GetProcessName(p) ?? "<exited>"}", e),
                             BestEffortDiagnosticsTimeout).ConfigureAwait(false);
                         await RunBestEffortDiagnosticAsync(
-                            () => _outputDisplay.DisplayAsync(new ErrorMessageOutputDeviceData(string.Format(CultureInfo.InvariantCulture, ExtensionResources.ErrorWhileDumpingProcess, p.Id, p.Name, e)), ct),
+                            () => _outputDisplay.DisplayAsync(new ErrorMessageOutputDeviceData(string.Format(CultureInfo.InvariantCulture, ExtensionResources.ErrorWhileDumpingProcess, p.Id, GetProcessName(p) ?? "<exited>", e)), ct),
                             BestEffortDiagnosticsTimeout).ConfigureAwait(false);
                     }
                 },
@@ -190,13 +207,25 @@ internal sealed partial class HangDumpProcessLifetimeHandler
                 catch (Exception e)
                 {
                     await RunBestEffortDiagnosticAsync(
-                        () => _logger.LogErrorAsync($"Problem killing {p.Id} - {p.Name}", e),
+                        () => _logger.LogErrorAsync($"Problem killing {p.Id} - {GetProcessName(p) ?? "<exited>"}", e),
                         BestEffortDiagnosticsTimeout).ConfigureAwait(false);
                     await RunBestEffortDiagnosticAsync(
-                        () => _outputDisplay.DisplayAsync(new ErrorMessageOutputDeviceData(string.Format(CultureInfo.InvariantCulture, ExtensionResources.ErrorKillingProcess, p.Id, p.Name, e)), cancellationToken),
+                        () => _outputDisplay.DisplayAsync(new ErrorMessageOutputDeviceData(string.Format(CultureInfo.InvariantCulture, ExtensionResources.ErrorKillingProcess, p.Id, GetProcessName(p) ?? "<exited>", e)), cancellationToken),
                         BestEffortDiagnosticsTimeout).ConfigureAwait(false);
                 }
             }
+        }
+    }
+
+    private static string? GetProcessName(IProcess process)
+    {
+        try
+        {
+            return process.Name;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
         }
     }
 

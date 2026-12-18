@@ -88,6 +88,12 @@ The `Aspire.Hosting.Testing` integration for testing .NET Aspire distributed app
 
 An MTP extension (`Microsoft.Testing.Extensions.AzureFoundry`) that integrates [Azure AI Foundry](https://azure.microsoft.com/products/ai-foundry) (Azure OpenAI) with Microsoft.Testing.Platform as an [IChatClientProvider](#ichatclientprovider) implementation. It reads Azure OpenAI connection settings from three environment variables — `AZURE_OPENAI_ENDPOINT` (required), `AZURE_OPENAI_DEPLOYMENT_NAME` (required), and `AZURE_OPENAI_API_KEY` (optional) — and supplies AI chat-client capabilities to any testing extension that consumes the [Microsoft.Testing.Platform.AI](#microsofttestingplatformai) abstractions. Authentication uses `DefaultAzureCredential` (Managed Identity, Workload Identity, Azure CLI, Visual Studio, and other credential-chain sources) by default, which is recommended for Azure-hosted scenarios so no secret needs to be provisioned; providing `AZURE_OPENAI_API_KEY` switches to key-based authentication instead. To target a specific user-assigned managed identity, set `AZURE_CLIENT_ID` to its client ID. This is the reference implementation of the `Microsoft.Testing.Platform.AI` abstractions.
 
+## B
+
+### BuildXL
+
+An experimental build engine from Microsoft that schedules and caches the existing MSBuild projects, with pipeline legs for Windows and Linux (`eng/pipelines/jobs/buildxl.yml` and `eng/pipelines/jobs/buildxl-linux.yml`). The local entry point is `eng/buildxl.ps1`, which defaults to the `TestFx.slnx` solution. Since December 2026, BuildXL builds and packs run side by side with the Arcade build on each eligible PR, main, and manual build, so that performance and package output can be compared. The Arcade build remains the shipping authority, and its packages, tests, and coverage are the ones that ship. The `EnableBuildXL` pipeline parameter controls these legs. See the [BuildXL decision record](decisions/buildxl-build.md) and the [developer guide](dev-guide.md).
+
 ## C
 
 ### CancellationToken parameter (test method)
@@ -101,6 +107,10 @@ An MSTest attribute (`[CIConditionAttribute]`) in `Microsoft.VisualStudio.TestTo
 ### CodeCoverage
 
 An MTP extension (`Microsoft.Testing.Extensions.CodeCoverage`) that instruments .NET assemblies and collects code-coverage data during a test run. It is developed and maintained in the `devdiv/DevDiv/vs-code-coverage` repository and consumed by this project as a Maestro-managed dependency. The extension supports the `--coverage` command-line option. VSTest-compatible `--collect "XPlat Code Coverage"` and `--collect "Code Coverage"` forms are rejected with migration guidance rather than mapped to MTP options.
+
+### Collection evidence
+
+The aligned `collection:` line that MSTest adds to failure messages for collection assertions such as `HasCount`, `IsEmpty`, `ContainsSingle`, `Contains`, and `DoesNotContain`. It shows the collection's contents next to the counts or items being compared. The preview includes at most the first 32 top-level elements and reports any omitted ones as `... (+N)`. Nested collections show their type rather than their contents by default. Lazy inputs are not enumerated again just to build a preview, so `HasCount`, `IsEmpty`, and the count-based `ContainsSingle` overload report only the count for them. See [RFC 012](RFCs/012-Structured-Assertion-Messages.md#collection-evidence).
 
 ### CommandLineOptionMapping
 
@@ -505,6 +515,10 @@ An experimental MTP extension (`Microsoft.Testing.Extensions.Logging`, `[TPEXP]`
 ### Microsoft.Testing.Extensions.PackagedApp
 
 An MTP extension (`Microsoft.Testing.Extensions.PackagedApp`) that enables testing packaged Windows apps by registering the layout with the `PackageManager` and activating it by AUMID through the [ITestHostLauncher](#itesthostlauncher) extension point, rather than a plain `Process.Start`. `packagedClassicApp`/`win32App` hosts receive normal `argv` (including classic AppContainer hosts); `windowsApp`/UWP hosts call `PackagedAppExtensions.GetTestApplicationArguments(LaunchActivatedEventArgs.Arguments)` before creating the MTP builder to restore the same logical arguments. For a selected AppContainer application, the launcher also contributes its exact package SID through `ITestHostControllerConnectionAuthorizer`, and the platform grants only the minimum controller-pipe client rights. Register via `builder.AddPackagedAppDeployment()`, or simply by referencing the package (its MSBuild props register the hook). The launcher only enables itself when the test application is a packaged layout — a manifest in the app's own directory, or an ancestor `AppxManifest.xml` whose `Application/@Executable` resolves back to the app directory — so referencing it from an **unpackaged** app does not force the test host controller process model or copy the build output; `TESTINGPLATFORM_PACKAGEDAPP_LAUNCHER` (`auto`/`always`/`never`) overrides that decision. MSTest.Sdk uses a full-trust sidecar controller to apply this path to classic UWP, modern UWP, packaged WinUI, and AppContainer-configured WinUI without VSTest. Introduced in [PR #9454](https://github.com/microsoft/testfx/pull/9454); AUMID activation added in [PR #9970](https://github.com/microsoft/testfx/pull/9970). See also [ITestHostLauncher](#itesthostlauncher) and [docs/winui-testing.md](winui-testing.md).
+
+### Microsoft.Testing.Extensions.Telemetry
+
+An optional, opt-in MTP extension (`Microsoft.Testing.Extensions.Telemetry`) that sends usage telemetry about Microsoft.Testing.Platform itself to help the MTP team prioritize improvements. It is separate from the customer-configurable [OpenTelemetry extension](#opentelemetry-extension): it exports through its own private OpenTelemetry pipeline to Azure Monitor and does not configure or send data through your application's OpenTelemetry pipeline. Telemetry is disabled when `TESTINGPLATFORM_TELEMETRY_OPTOUT` or `DOTNET_CLI_TELEMETRY_OPTOUT` is set to `1` or `true`. In IDE-hosted JSON-RPC (server mode) runs, the platform forwards telemetry events to the host, which owns the export. The export pipeline moved from the Application Insights SDK to OpenTelemetry in [PR #12857](https://github.com/microsoft/testfx/pull/12857). See the [decision record](decisions/mtp-product-telemetry-export.md).
 
 ## N
 

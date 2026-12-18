@@ -73,6 +73,19 @@ public sealed class SynchronizedSingleSessionLifecycleTests
     }
 
     [TestMethod]
+    public async Task Dispose_AfterSessionCreation_RejectsSubsequentRequests()
+    {
+        var fixture = new BridgeTestFixture();
+        using var framework = new SessionFramework(fixture);
+        await framework.CreateTestSessionAsync(new CreateTestSessionContext(fixture.Session.SessionUid, CancellationToken.None));
+
+        framework.Dispose();
+
+        await Assert.ThrowsExactlyAsync<ObjectDisposedException>(() =>
+            framework.RunDirectAsync(CreateRunRequest(fixture), fixture.MessageBus.Object, CancellationToken.None));
+    }
+
+    [TestMethod]
     public async Task CloseTestSessionAsync_TwoPendingRequests_WaitsForBothBeforeClosing()
     {
         var fixture = new BridgeTestFixture();

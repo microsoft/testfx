@@ -46,7 +46,10 @@ internal sealed class TelemetryManager : ITelemetryManager, IOutputDeviceDataPro
             ? null
             : _openTelemetryProviderFactory(serviceProvider);
 
-    public async Task<ITelemetryCollector> BuildTelemetryAsync(ServiceProvider serviceProvider, ILoggerFactory loggerFactory, TestApplicationOptions testApplicationOptions)
+    public Task<ITelemetryCollector> BuildTelemetryAsync(ServiceProvider serviceProvider, ILoggerFactory loggerFactory, TestApplicationOptions testApplicationOptions)
+        => BuildTelemetryAsync(serviceProvider, loggerFactory, testApplicationOptions, useProductCollector: true);
+
+    internal async Task<ITelemetryCollector> BuildTelemetryAsync(ServiceProvider serviceProvider, ILoggerFactory loggerFactory, TestApplicationOptions testApplicationOptions, bool useProductCollector)
     {
         bool isTelemetryOptedOut = !testApplicationOptions.EnableTelemetry;
 
@@ -65,14 +68,14 @@ internal sealed class TelemetryManager : ITelemetryManager, IOutputDeviceDataPro
 
         await logger.LogDebugAsync($"Telemetry is '{(!isTelemetryOptedOut ? "ENABLED" : "DISABLED")}'").ConfigureAwait(false);
 
-        if (!isTelemetryOptedOut && _telemetryFactory is not null)
+        if (useProductCollector && !isTelemetryOptedOut && _telemetryFactory is not null)
         {
             await ShowTelemetryBannerFirstNoticeAsync(serviceProvider, logger, environment).ConfigureAwait(false);
         }
 
         serviceProvider.TryAddService(new TelemetryInformation(!isTelemetryOptedOut, TelemetryProperties.VersionValue));
 
-        ITelemetryCollector telemetryCollector = _telemetryFactory is null || isTelemetryOptedOut
+        ITelemetryCollector telemetryCollector = !useProductCollector || _telemetryFactory is null || isTelemetryOptedOut
             ? new NopTelemetryService(!isTelemetryOptedOut)
             : _telemetryFactory(serviceProvider);
 

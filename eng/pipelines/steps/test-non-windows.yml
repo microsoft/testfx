@@ -53,7 +53,10 @@ steps:
   - pwsh: throw "affectedTestsMode must be 'collect' or 'run' when enableAffectedTests is true."
     displayName: Reject invalid affected-test configuration
 
-- script: dotnet test --solution ${{ parameters.solution }} -c $(_BuildConfig) --no-build -bl:$(BUILD.SOURCESDIRECTORY)/artifacts/TestResults/$(_BuildConfig)/TestStep.binlog -p:UsingDotNetTest=true -p:TestingPlatformCaptureOutput=false --show-test-results failed
+# This run emits the full TRX/CTRF/JUnit set, so it re-enables the comparison gate after a TRX-only affected-test run.
+- script: |
+    echo "##vso[task.setvariable variable=AffectedTestsTrxOnlyReports]false"
+    dotnet test --solution ${{ parameters.solution }} -c $(_BuildConfig) --no-build -bl:$(BUILD.SOURCESDIRECTORY)/artifacts/TestResults/$(_BuildConfig)/TestStep.binlog -p:UsingDotNetTest=true -p:TestingPlatformCaptureOutput=false --show-test-results failed
   name: Test
   ${{ if and(eq(parameters.enableAffectedTests, true), eq(parameters.affectedTestsMode, 'collect')) }}:
     displayName: Test (full validation)
@@ -115,7 +118,7 @@ steps:
 
 - pwsh: ./eng/compare-test-reports.ps1 -ResultsDirectory "$(Build.SourcesDirectory)/artifacts/TestResults/$(_BuildConfig)"
   displayName: Compare TRX, CTRF, and JUnit reports
-  condition: and(succeededOrFailed(), ne(variables._CollectAffectedTests, 'true'), eq(variables.HasTestReports, 'true'))
+  condition: and(succeededOrFailed(), ne(variables._CollectAffectedTests, 'true'), ne(variables.AffectedTestsTrxOnlyReports, 'true'), eq(variables.HasTestReports, 'true'))
 
 - task: PublishBuildArtifacts@1
   displayName: 'Publish Test Results folders'

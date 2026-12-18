@@ -120,6 +120,8 @@ steps:
   # by running all tests.
   - pwsh: |
       Write-Host "##vso[task.setvariable variable=PublishCoverageReport]true"
+      # This run emits the full TRX/CTRF/JUnit set, so re-enable the comparison gate after a TRX-only affected-test run.
+      Write-Host "##vso[task.setvariable variable=AffectedTestsTrxOnlyReports]false"
 
       $testResultsDirectory = "$(Build.SourcesDirectory)\artifacts\TestResults\$(_BuildConfig)"
       if (Test-Path $testResultsDirectory) {

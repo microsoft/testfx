@@ -52,4 +52,49 @@ public sealed class DiscoveryContextAdapterTests
             _ => null,
         }));
     }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void GetTestCaseFilter_GuidShapedUidMatchesOnlyTheSelectedIdentity(bool useFullyQualifiedNameAsUid)
+    {
+        const string uid = "f0718900-f19b-4676-9da2-895df5b6d105";
+        var settings = new Mock<IRunSettings>();
+        settings.SetupGet(value => value.SettingsXml).Returns("<RunSettings />");
+        var filter = new TestNodeUidListFilter([new TestNodeUid(uid)]);
+        ICommandLineOptions options = Mock.Of<ICommandLineOptions>();
+        DiscoveryContextAdapter context = useFullyQualifiedNameAsUid
+            ? new(options, settings.Object, filter, useFullyQualifiedNameAsUid: true)
+            : new(options, settings.Object, filter);
+        Uri executor = new("executor://bridge");
+        var byId = new TestCase("Suite.Other", executor, "tests.dll") { Id = new Guid(uid) };
+        var byName = new TestCase(uid, executor, "tests.dll") { Id = Guid.Empty };
+
+        ITestCaseFilterExpression? expression = context.GetTestCaseFilter(null, _ => null);
+
+        Assert.IsNotNull(expression);
+        Assert.AreEqual(useFullyQualifiedNameAsUid ? $"(FullyQualifiedName={uid})" : $"(Id={uid})", expression.TestCaseFilterValue);
+        Assert.AreEqual(!useFullyQualifiedNameAsUid, expression.MatchTestCase(byId, key => GetProperty(byId, key)));
+        Assert.AreEqual(useFullyQualifiedNameAsUid, expression.MatchTestCase(byName, key => GetProperty(byName, key)));
+
+        static string? GetProperty(TestCase test, string key) => key switch
+        {
+            "Id" => test.Id.ToString(),
+            "FullyQualifiedName" => test.FullyQualifiedName,
+            _ => null,
+        };
+    }
+
+    [TestMethod]
+    public void GetTestCaseFilter_InvalidCommandLineExpressionThrowsInsteadOfReturningAFilter()
+    {
+        var settings = new Mock<IRunSettings>();
+        settings.SetupGet(value => value.SettingsXml).Returns("<RunSettings />");
+        var options = new Mock<ICommandLineOptions>();
+        string[]? arguments = ["FullyQualifiedName=Example&"];
+        options.Setup(value => value.TryGetOptionArgumentList("filter", out arguments)).Returns(true);
+        var context = new DiscoveryContextAdapter(options.Object, settings.Object, new NopFilter());
+
+        Assert.ThrowsExactly<TestPlatformFormatException>(() => context.GetTestCaseFilter(null, _ => null));
+    }
 }

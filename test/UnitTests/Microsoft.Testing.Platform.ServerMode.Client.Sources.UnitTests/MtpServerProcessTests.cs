@@ -110,6 +110,22 @@ public sealed class MtpServerProcessTests
     }
 
     [TestMethod]
+    public void ProcessState_WhenUnderlyingProcessIsDisposed_ReturnsSafeDefaults()
+    {
+        using Process process = new();
+        TcpListener listener = new(IPAddress.Loopback, 0);
+        using MtpJsonRpcConnection connection = new(new EmptyMessageHandler());
+        ConstructorInfo constructor = typeof(MtpServerProcess).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic).Single();
+        using var owner = (MtpServerProcess)constructor.Invoke(
+            [listener, process, connection, new StringBuilder(), NullMtpClientLogger.Instance]);
+
+        process.Dispose();
+
+        Assert.AreEqual(0, owner.ProcessId);
+        Assert.IsNull(owner.ExitCode);
+    }
+
+    [TestMethod]
     public void ExitCode_WhileServerIsRunning_IsNullWithoutThrowingInternally()
     {
         using Process process = StartLongRunningProcess();
@@ -247,10 +263,10 @@ public sealed class MtpServerProcessTests
     public async Task StartAsyncDrainsStandardOutputBeforeItCanBlockServerConnection()
     {
         string source = typeof(MtpServerProcessTests).Assembly.Location;
-        // The timeout bounds a blocked stdout pipe, not startup performance on loaded CI agents.
+        // A full pipe must be bounded, while allowing loaded CI agents time to start the child process.
         var options = new MtpServerClientOptions
         {
-            ConnectionTimeout = TimeSpan.FromMinutes(1),
+            ConnectionTimeout = TimeSpan.FromSeconds(20),
             EnvironmentVariables = { [StandardOutputFloodEnvironmentVariable] = "1" },
         };
 
@@ -332,7 +348,7 @@ public sealed class MtpServerProcessTests
         string source = typeof(MtpServerProcessTests).Assembly.Location;
         var options = new MtpServerClientOptions
         {
-            ConnectionTimeout = TimeSpan.FromMinutes(1),
+            ConnectionTimeout = TimeSpan.FromSeconds(20),
             EnvironmentVariables =
             {
                 [StartupStandardErrorEnvironmentVariable] = "1",

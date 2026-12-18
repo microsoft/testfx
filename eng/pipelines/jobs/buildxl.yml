@@ -4,9 +4,11 @@ parameters:
   type: boolean
   default: false
 
+# Side-by-side comparison with the Arcade Windows jobs: the same full build and pack, including UWP, run under BuildXL
+# with an incremental action cache. Arcade remains the source of PR packages and test results.
 jobs:
 - job: BuildXL
-  displayName: Windows BuildXL repository build
+  displayName: Windows BuildXL repository build and pack
   dependsOn: DetectChanges
   # The solution includes samples as well as products. Unknown classification runs it.
   condition: and(succeededOrFailed(), ne(dependencies.DetectChanges.outputs['detect.infrastructureOnly'], 'true'), ne(dependencies.DetectChanges.outputs['detect.xmlDocsOnly'], 'true'), or(ne(dependencies.DetectChanges.outputs['detect.hasProductChanges'], 'false'), ne(dependencies.DetectChanges.outputs['detect.hasSamplesChanges'], 'false')))
@@ -79,16 +81,39 @@ jobs:
       path: $(Build.SourcesDirectory)\artifacts\buildxl\cache
       cacheHitVar: BuildXLCacheRestored
 
+  # Desktop MSBuild builds the UAP projects, which need the Windows SDK that the Arcade Windows job installs.
+  - task: PowerShell@2
+    displayName: Validate Windows SDK installer
+    inputs:
+      targetType: filePath
+      filePath: ./eng/validate-install-windows-sdk.ps1
+      failOnStderr: true
+
+  - task: PowerShell@2
+    displayName: Install Windows SDK
+    inputs:
+      targetType: filePath
+      filePath: ./eng/install-windows-sdk.ps1
+      failOnStderr: true
+      showWarnings: true
+
+  # Desktop MSBuild needs the runtimes and workloads that Arcade installs, as in the Windows pilot.
+  - pwsh: |
+      & .\eng\common\build.ps1 -ci -restore -configuration '$(BuildXLConfiguration)' -disablePipelineSetResult /t:InstallDotNetCore
+      exit $LASTEXITCODE
+    displayName: Prepare BuildXL SDK, runtimes and workloads
+
   - pwsh: |
       # Azure retries this task from the top; discard counters from an earlier attempt before restore can fail.
       $statsPath = '$(Build.SourcesDirectory)\artifacts\buildxl\logs\BuildXL.stats'
       if (Test-Path -LiteralPath $statsPath -PathType Leaf) {
         Remove-Item -LiteralPath $statsPath -Force
       }
-      .\eng\buildxl.ps1 -Project TestFx.slnx -Configuration '$(BuildXLConfiguration)'
+      .\eng\buildxl.ps1 -Project TestFx.slnx -Configuration '$(BuildXLConfiguration)' -MSBuildRuntime FullFramework -Pack -FastAcceptanceTest -CI
       exit $LASTEXITCODE
     displayName: Build repository with BuildXL
-    # Restore uses the pinned SDK; BuildXL schedules the solution's native MSBuild graph.
+    # Restore uses the pinned SDK; BuildXL schedules the solution's native MSBuild graph. Desktop MSBuild keeps the UWP
+    # targets so the packages match the Arcade Windows build's; -CI and -FastAcceptanceTest match its arguments.
     # Native MSBuild gives terminating Windows SDK children only 500 ms to exit.
     # The wrapper pre-caches the VS telemetry MAC hash so MSIX tasks skip getmac;
     # the single retry remains a backstop for other teardown races.
@@ -166,7 +191,8 @@ jobs:
       $root = '$(Build.SourcesDirectory)\artifacts\buildxl'
       $evidence = '$(BuildXLArtifacts)'
       $hasEvidence = $false
-      foreach ($relativePath in @('toolchain.json', 'config.dsc', 'logs', 'Out\Logs\MSBuild')) {
+      # Packages are retained for comparison with the Arcade Windows job's packages.
+      foreach ($relativePath in @('toolchain.json', 'config.dsc', 'logs', 'Out\Logs\MSBuild', 'packages')) {
         $source = Join-Path $root $relativePath
         if (Test-Path -LiteralPath $source) {
           $destination = Join-Path $evidence $relativePath

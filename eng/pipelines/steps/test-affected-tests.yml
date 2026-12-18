@@ -77,7 +77,14 @@ steps:
       )
     }
     else {
-      $testArguments += '-p:TestRunnerAdditionalArguments='
+      # The affected-test provider's discovery child rejects the CTRF and JUnit reporters, so this run emits
+      # TRX only. AffectedTestsTrxOnlyReports skips the CTRF/JUnit consistency gate whenever this run produced the
+      # reports, including on exit codes 2 and 8; a full-report fallback resets it so the gate runs again.
+      # Remove once https://github.com/microsoft/codecoverage/issues/266 ships in the pinned provider.
+      $testArguments += @(
+        '-p:TestRunnerAdditionalArguments='
+        '-p:TestFxEmitCtrfAndJUnitReports=false'
+      )
     }
 
     $testArguments += @('--show-test-results', 'failed')
@@ -89,6 +96,9 @@ steps:
     }
 
     Write-Host "Test host runtime capacity: ProcessorCount=$([Environment]::ProcessorCount)"
+    if ($affectedTestsMode -eq 'run') {
+      Write-Host "##vso[task.setvariable variable=AffectedTestsTrxOnlyReports]true"
+    }
     & dotnet test @testArguments
     if ($affectedTestsMode -eq 'collect') {
       exit $LASTEXITCODE

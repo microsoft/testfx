@@ -214,6 +214,20 @@ public sealed class AssertSourceCompatibilityTests : AcceptanceTestBase<NopAsset
                 Assert.IsNotEmpty(values, $"array not empty {values.Length}");
             }
 
+            internal static void DictionaryEntryCalls(
+                Dictionary<string, long> dictionary,
+                IDictionary<string, int> mutable,
+                IReadOnlyDictionary<string, int?> readOnly,
+                Dictionary<string, object?> properties,
+                List<KeyValuePair<string, string>> pairs)
+            {
+                Assert.ContainsEntry("key", 1, dictionary);
+                Assert.ContainsEntry("key", 1, mutable, "entry");
+                Assert.ContainsEntry("key", null, readOnly);
+                Assert.ContainsEntry("key", "value", properties, $"entry {properties.Count}");
+                Assert.ContainsEntry("Accept", "text/html", pairs);
+            }
+
             // General constrained collection forwarders have additional generic parameters, so explicit
             // one-type-argument calls require the exact-array overloads to remain source compatible.
             internal static void ExplicitGenericArrayCalls(

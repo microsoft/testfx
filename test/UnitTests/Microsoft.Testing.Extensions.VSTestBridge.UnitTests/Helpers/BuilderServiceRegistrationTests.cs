@@ -51,6 +51,40 @@ public sealed class BuilderServiceRegistrationTests
     }
 
     [TestMethod]
+    public async Task AddRunSettingsService_MakesResultsDirectoryAvailableInPlatformConfiguration()
+    {
+        string settingsPath = Path.GetTempFileName();
+        try
+        {
+            const string resultsDirectory = "bridge-configured-results";
+            File.WriteAllText(settingsPath, $"""
+                <RunSettings>
+                  <RunConfiguration>
+                    <ResultsDirectory>{resultsDirectory}</ResultsDirectory>
+                  </RunConfiguration>
+                </RunSettings>
+                """);
+            var builder = (TestApplicationBuilder)await TestApplication.CreateBuilderAsync([]);
+            var fixture = new BridgeTestFixture();
+            var configurationManager = (ConfigurationManager)builder.Configuration;
+            configurationManager.AddConfigurationSource(() => new JsonConfigurationSource(fixture.ModuleInfo.Object, fixture.FileSystem.Object, null));
+            builder.AddRunSettingsService(new TestExtension());
+            var parseResult = new CommandLineParseResult(
+                toolName: null,
+                options: [new CommandLineParseOption("settings", [settingsPath])],
+                errors: []);
+
+            IConfiguration configuration = await configurationManager.BuildAsync(null, parseResult);
+
+            Assert.AreEqual(resultsDirectory, configuration[PlatformConfigurationConstants.PlatformResultDirectory]);
+        }
+        finally
+        {
+            File.Delete(settingsPath);
+        }
+    }
+
+    [TestMethod]
     public async Task AddRunSettingsEnvironmentVariableProvider_AppliesConfiguredChildVariables()
     {
         var builder = new Mock<ITestApplicationBuilder>();

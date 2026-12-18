@@ -84,7 +84,7 @@ internal sealed partial class TestHostBuilder
             : new TestHostControllerCancellationListener(pipeName, testApplicationCancellationTokenSource, environment, logger);
     }
 
-    private void AddApplicationTelemetryMetadata(IServiceProvider serviceProvider, Dictionary<string, object> builderMetadata)
+    private void AddApplicationTelemetryMetadata(IServiceProvider serviceProvider, Dictionary<string, object> builderMetadata, bool useJsonRpc)
     {
         ITelemetryInformation telemetryInformation = serviceProvider.GetTelemetryInformation();
         if (!telemetryInformation.IsEnabled)
@@ -108,8 +108,11 @@ internal sealed partial class TestHostBuilder
         }
 
         builderMetadata[TelemetryProperties.HostProperties.FrameworkDescriptionPropertyName] = RuntimeInformation.FrameworkDescription;
-        builderMetadata[TelemetryProperties.HostProperties.ProcessArchitecturePropertyName] = RuntimeInformation.ProcessArchitecture;
-        builderMetadata[TelemetryProperties.HostProperties.OSArchitecturePropertyName] = RuntimeInformation.OSArchitecture;
+        // The JSON-RPC formatter accepts strings, not architecture enums.
+        builderMetadata[TelemetryProperties.HostProperties.ProcessArchitecturePropertyName] =
+            useJsonRpc ? RuntimeInformation.ProcessArchitecture.ToString() : RuntimeInformation.ProcessArchitecture;
+        builderMetadata[TelemetryProperties.HostProperties.OSArchitecturePropertyName] =
+            useJsonRpc ? RuntimeInformation.OSArchitecture.ToString() : RuntimeInformation.OSArchitecture;
         builderMetadata[TelemetryProperties.HostProperties.OSDescriptionPropertyName] = RuntimeInformation.OSDescription;
 #if NETCOREAPP
         builderMetadata[TelemetryProperties.HostProperties.RuntimeIdentifierPropertyName] = RuntimeInformation.RuntimeIdentifier;
@@ -139,14 +142,16 @@ internal sealed partial class TestHostBuilder
             return;
         }
 
-        Dictionary<string, object> metricsObj = new(metrics)
+        await telemetryService.LogEventAsync(TelemetryEvents.TestHostBuiltEventName, CaptureTestHostBuiltMetrics(mode, metrics, stop), cancellationToken).ConfigureAwait(false);
+    }
+
+    private static Dictionary<string, object> CaptureTestHostBuiltMetrics(string mode, Dictionary<string, object> metrics, DateTimeOffset stop)
+        => new(metrics)
         {
             [TelemetryProperties.HostProperties.ApplicationModePropertyName] = mode,
             [TelemetryProperties.HostProperties.BuildBuilderStop] = stop,
             [TelemetryProperties.HostProperties.CreateBuilderStop] = stop,
         };
-        await telemetryService.LogEventAsync(TelemetryEvents.TestHostBuiltEventName, metricsObj, cancellationToken).ConfigureAwait(false);
-    }
 
     private static async Task AddServiceIfNotSkippedAsync(object service, ServiceProvider serviceProvider)
     {

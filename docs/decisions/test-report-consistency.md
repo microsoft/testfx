@@ -37,6 +37,13 @@ CI checks whether any raw report exists before invoking the comparator, not just
 whether the directory exists. A successful affected-test no-op can leave only a
 binlog. Such a step skips comparison explicitly; a lone report of **any** of the
 three formats triggers comparison and fails if its partners are missing.
+The exception is the PR affected-test step: it emits TRX only until the
+affected-test provider stops passing CTRF and JUnit options to its discovery
+child. It sets `AffectedTestsTrxOnlyReports` to true before running, so CI skips
+comparison whenever that TRX-only run produced the reports, including on its
+exit-code 2 and 8 failures. The full-report fallback resets the flag, so
+comparison runs again whenever the fallback runs
+(see `docs/affected-test-selection.md`, 2026-12-16).
 
 Shared fields are checked using the producers' documented representations:
 

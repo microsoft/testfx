@@ -365,7 +365,7 @@ public class UnitTest1
             .PatchCodeWithReplace("$IsTestApplication$", "false")
             .PatchCodeWithReplace("$PublishAot$", "false")
             .PatchCodeWithReplace("$UseVSTest$", "false")
-            .PatchCodeWithReplace("$EnableMicrosoftTestingPlatformProperty$", string.Empty)
+            .PatchCodeWithReplace("$EnableMicrosoftTestingPlatformProperty$", "<IsPackable>true</IsPackable>")
             .PatchCodeWithReplace(
                 "$EnableMSTestSourceGenerationProperty$",
                 "<EnableMSTestSourceGeneration>true</EnableMSTestSourceGeneration>")
@@ -375,7 +375,7 @@ public class UnitTest1
 
         string packageDirectory = Path.Combine(generator.TargetAssetPath, "packages");
         DotnetMuxerResult packResult = await DotnetCli.RunAsync(
-            $"pack {generator.TargetAssetPath} -c {BuildConfiguration.Release} -p:IsPackable=true -p:PackageVersion=1.0.0-test -o \"{packageDirectory}\"",
+            $"pack {generator.TargetAssetPath} -c {BuildConfiguration.Release} -p:PackageVersion=1.0.0-test -o \"{packageDirectory}\"",
             cancellationToken: TestContext.CancellationToken);
         packResult.AssertExitCodeIs(0);
 

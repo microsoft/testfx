@@ -18,6 +18,8 @@ This package extends Microsoft.Testing.Platform with:
 - **Opt-out support**: telemetry can be disabled via the `TESTINGPLATFORM_TELEMETRY_OPTOUT` or `DOTNET_CLI_TELEMETRY_OPTOUT` environment variables
 - **Disclosure**: telemetry information is shown on first run, with opt-out guidance
 
+The extension exports product telemetry through a private OpenTelemetry pipeline to Azure Monitor. It does not configure or send data through your application's OpenTelemetry pipeline. In IDE-hosted JSON-RPC runs, Microsoft.Testing.Platform forwards telemetry to the host, which owns export.
+
 This package is an optional, opt-in extension. To enable telemetry when using Microsoft.Testing.Platform (including when running tests with [MSTest](https://www.nuget.org/packages/MSTest)), you must explicitly reference the `Microsoft.Testing.Extensions.Telemetry` package from your test project or from your own test framework or tooling package.
 
 ## AI-agent context

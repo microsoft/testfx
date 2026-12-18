@@ -9,9 +9,10 @@ using MergeOutput = ctrf::Microsoft.Testing.Extensions.MergeOutputFileHelper;
 
 namespace Microsoft.Testing.Extensions.UnitTests;
 
-[TestClass]
-public sealed class TrxMergeOutputBehaviorTests
+public abstract class MergeOutputBehaviorTestsBase
 {
+    protected abstract Assembly ReporterAssembly { get; }
+
     [TestMethod]
     [DataRow("io")]
     [DataRow("cancellation")]
@@ -30,7 +31,7 @@ public sealed class TrxMergeOutputBehaviorTests
         };
         string? temporary = null;
 
-        Exception actual = await Assert.ThrowsAsync<Exception>(() => MergeOutput.WriteViaTemporarySiblingAsync(output, path =>
+        Exception actual = await Assert.ThrowsAsync<Exception>(() => WriteViaTemporarySiblingAsync(output, path =>
         {
             temporary = path;
             AssertTemporarySibling(output, path);
@@ -47,8 +48,8 @@ public sealed class TrxMergeOutputBehaviorTests
     }
 
     [TestMethod]
-    [DataRow(false, DisplayName = "TrxMergeOutput_NewDestination")]
-    [DataRow(true, DisplayName = "TrxMergeOutput_ExistingDestination")]
+    [DataRow(false)]
+    [DataRow(true)]
     public async Task TemporarySibling_SuccessReplacesOnlyTheDestination(bool existing)
     {
         using var files = new TrxToolWorkspace();
@@ -56,7 +57,7 @@ public sealed class TrxMergeOutputBehaviorTests
         string output = existing ? files.Write("merged.trx", "stale output with a longer suffix") : files.FilePath("merged.trx");
         string? temporary = null;
 
-        await MergeOutput.WriteViaTemporarySiblingAsync(output, path =>
+        await WriteViaTemporarySiblingAsync(output, path =>
         {
             temporary = path;
             AssertTemporarySibling(output, path);
@@ -90,7 +91,7 @@ public sealed class TrxMergeOutputBehaviorTests
         try
         {
             InvalidOperationException actual = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
-                () => MergeOutput.WriteViaTemporarySiblingAsync(output, path =>
+                () => WriteViaTemporarySiblingAsync(output, path =>
                 {
                     temporary = path;
                     locked = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
@@ -123,7 +124,7 @@ public sealed class TrxMergeOutputBehaviorTests
         string output = files.FilePath("merged.trx");
         File.CreateSymbolicLink(output, input);
 
-        await MergeOutput.WriteViaTemporarySiblingAsync(output, path =>
+        await WriteViaTemporarySiblingAsync(output, path =>
         {
             File.WriteAllText(path, "new merged report");
             return Task.CompletedTask;
@@ -143,12 +144,21 @@ public sealed class TrxMergeOutputBehaviorTests
         string input = files.Write("input.trx", "read-only source");
         string output = files.FilePath(Path.Combine("missing", "nested", "merged.trx"));
 
-        MergeOutput.EnsureOutputDoesNotAliasInput([input], output);
+        GetHelper<Action<IReadOnlyList<string>, string>>(nameof(MergeOutput.EnsureOutputDoesNotAliasInput))([input], output);
 
         Assert.IsFalse(Directory.Exists(files.FilePath("missing")));
         Assert.AreEqual("read-only source", File.ReadAllText(input));
         Assert.AreEqual(input, Assert.ContainsSingle(Directory.GetFiles(files.Root)));
     }
+
+    private Task WriteViaTemporarySiblingAsync(string output, Func<string, Task> writeToTempAsync)
+        => GetHelper<Func<string, Func<string, Task>, Task>>(nameof(MergeOutput.WriteViaTemporarySiblingAsync))(output, writeToTempAsync);
+
+    private TDelegate GetHelper<TDelegate>(string methodName)
+        where TDelegate : Delegate
+        => (TDelegate)ReporterAssembly.GetType(typeof(MergeOutput).FullName!, throwOnError: true)!
+            .GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Static)!
+            .CreateDelegate(typeof(TDelegate));
 
     private static void AssertTemporarySibling(string output, string temporary)
     {
@@ -160,4 +170,28 @@ public sealed class TrxMergeOutputBehaviorTests
         Assert.EndsWith(".tmp", leaf);
         Assert.IsTrue(Guid.TryParseExact(leaf.Substring(prefix.Length, leaf.Length - prefix.Length - ".tmp".Length), "N", out _));
     }
+}
+
+[TestClass]
+public sealed class CtrfMergeOutputBehaviorTests : MergeOutputBehaviorTestsBase
+{
+    protected override Assembly ReporterAssembly => typeof(CtrfReportExtensions).Assembly;
+}
+
+[TestClass]
+public sealed class HtmlMergeOutputBehaviorTests : MergeOutputBehaviorTestsBase
+{
+    protected override Assembly ReporterAssembly => typeof(HtmlReportExtensions).Assembly;
+}
+
+[TestClass]
+public sealed class JUnitMergeOutputBehaviorTests : MergeOutputBehaviorTestsBase
+{
+    protected override Assembly ReporterAssembly => typeof(JUnitReportExtensions).Assembly;
+}
+
+[TestClass]
+public sealed class TrxMergeOutputBehaviorTests : MergeOutputBehaviorTestsBase
+{
+    protected override Assembly ReporterAssembly => typeof(TrxReportExtensions).Assembly;
 }

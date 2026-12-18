@@ -63,6 +63,7 @@ internal sealed partial class ServerTestHost : CommonHost, IServerTestHost, IDis
     private bool _supportsTestNodeHierarchy;
     private TaskCompletionSource<bool>? _initializationCompletionSource;
     private int _initializeState;
+    private TelemetryEventArgs? _testHostBuiltEvent;
 
     public ServerTestHost(
         ServiceProvider serviceProvider,
@@ -98,6 +99,9 @@ internal sealed partial class ServerTestHost : CommonHost, IServerTestHost, IDis
     }
 
     public bool IsInitialized => _messageHandler is not null;
+
+    internal void SetTestHostBuiltEvent(TelemetryEventArgs telemetryEvent)
+        => _testHostBuiltEvent = telemetryEvent;
 
     protected override bool RunTestApplicationLifeCycleCallbacks => true;
 

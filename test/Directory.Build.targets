@@ -6,8 +6,12 @@
   <PropertyGroup>
     <MutationTestingTargetFramework Condition="'$(MutationTesting)' == 'true' AND '$(MutationTestingTargetFramework)' == ''">net10.0</MutationTestingTargetFramework>
     <TargetFrameworks Condition="'$(MutationTesting)' == 'true'">$(MutationTestingTargetFramework)</TargetFrameworks>
-    <!-- Lets tests that need the apphost (Stryker launches 'dotnet <dll>') opt out of mutation runs. -->
+    <!-- Marks mutation builds so tests can adapt when the test host is launched through 'dotnet <dll>'. -->
     <DefineConstants Condition="'$(MutationTesting)' == 'true'">$(DefineConstants);MUTATION_TESTING</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(MutationTesting)' == 'true' AND '$(MutationTestingReferenceHost)' == 'TestFramework.UnitTests' AND '$(MutationTestingReferenceProject)' == 'src/MSTest/MSTest.Uwp/MSTest.Uwp.csproj'">
+    <DefineConstants>$(DefineConstants);MUTATION_TESTING_UWP</DefineConstants>
   </PropertyGroup>
 
   <!-- Mutation testing only: give Stryker a test project for production projects that no test project references. -->
@@ -36,8 +40,12 @@
          the expected runs with results. Fork builds and any publication failures retain the traditional TRX
          push as a fallback. -->
     <TestingPlatformCommandLineArguments Condition=" '$(TESTFX_AZDO_LIVE_PUBLISHING)' == 'true' ">$(TestingPlatformCommandLineArguments) --publish-azdo-test-results --publish-azdo-run-name $(AZDO_LIVE_PUBLISHING_RUN_NAME)</TestingPlatformCommandLineArguments>
-    <!-- Keep the raw report triplet on one stem so the post-test consistency gate can pair it exactly. -->
-    <TestingPlatformCommandLineArguments>$(TestingPlatformCommandLineArguments) --report-ctrf --report-ctrf-filename $(MSBuildProjectName)_$(TargetFramework)_$(Architecture).ctrf.json</TestingPlatformCommandLineArguments>
+    <!-- Keep the raw report triplet on one stem so the post-test consistency gate can pair it exactly.
+         TestFxEmitCtrfAndJUnitReports=false drops CTRF and JUnit for PR affected-test runs: the affected-test
+         provider reuses this command line for its list-tests discovery child but strips only TRX, and both
+         reporters reject list-tests, so every module discovery failed and fell back to all tests. Remove once
+         https://github.com/microsoft/codecoverage/issues/266 ships in the pinned provider. -->
+    <TestingPlatformCommandLineArguments Condition=" '$(TestFxEmitCtrfAndJUnitReports)' != 'false' ">$(TestingPlatformCommandLineArguments) --report-ctrf --report-ctrf-filename $(MSBuildProjectName)_$(TargetFramework)_$(Architecture).ctrf.json</TestingPlatformCommandLineArguments>
     <!-- The report-azdo-summary option implements ITestSessionLifetimeHandler and emits a warning on the
          output device when TF_BUILD is not 'true', unlike the silent report-azdo. Gate it on $(TF_BUILD)
          so local 'dotnet test' runs stay quiet and only CI pipelines opt into the AzDO output. -->
@@ -64,7 +72,7 @@
     <!-- Dogfood the JUnit report extension (Microsoft.Testing.Extensions.JUnitReport). The .xml files end up in
          $(ResultsDirectory) (Arcade default) alongside the TRX files so they are picked up by the AzDO
          PublishTestResults task and any external JUnit consumer. -->
-    <TestingPlatformCommandLineArguments>$(TestingPlatformCommandLineArguments) --report-junit --report-junit-filename $(MSBuildProjectName)_$(TargetFramework)_$(Architecture).xml</TestingPlatformCommandLineArguments>
+    <TestingPlatformCommandLineArguments Condition=" '$(TestFxEmitCtrfAndJUnitReports)' != 'false' ">$(TestingPlatformCommandLineArguments) --report-junit --report-junit-filename $(MSBuildProjectName)_$(TargetFramework)_$(Architecture).xml</TestingPlatformCommandLineArguments>
     <TestingPlatformCommandLineArguments Condition=" '$(EnableCodeCoverage)' == 'True' ">$(TestingPlatformCommandLineArguments) --coverage --coverage-settings $(CodeCoverageSettingsFile) --coverage-output $(ModuleName).coverage</TestingPlatformCommandLineArguments>
 
   </PropertyGroup>
@@ -171,6 +179,7 @@
     </Task>
   </UsingTask>
 
+  <!-- Recompute dynamic project references and properties on every build; the task writes only when content changes. -->
   <Target Name="_GenerateCodeCoverageSettings"
           AfterTargets="Build"
           Condition=" '$(EnableCodeCoverage)' == 'True' ">

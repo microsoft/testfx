@@ -69,10 +69,14 @@ public sealed class FrameworkHandlerAdapterTests
     public void RecordResult_NonPassingOutcome_PublishesMatchingState(TestOutcome outcome, Type expectedStateType)
     {
         var fixture = new BridgeTestFixture();
+        var handle = new Mock<IFrameworkHandle>(MockBehavior.Strict);
         var result = new TestResult(CreateTestCase()) { Outcome = outcome, ErrorMessage = "adapter detail" };
+        handle.Setup(x => x.RecordResult(result))
+            .Callback<TestResult>(forwarded => Assert.AreEqual(Constants.ExecutorUri, forwarded.TestCase.ExecutorUri.AbsoluteUri));
 
-        fixture.CreateFrameworkHandler(cancellationToken: TestContext.CancellationToken).RecordResult(result);
+        fixture.CreateFrameworkHandler(handle.Object, TestContext.CancellationToken).RecordResult(result);
 
+        handle.Verify(x => x.RecordResult(result), Times.Once);
         Assert.HasCount(1, fixture.PublishedMessages);
         var message = (TestNodeUpdateMessage)fixture.PublishedMessages.Single().Data;
         Assert.AreEqual(expectedStateType, message.TestNode.Properties.Single<TestNodeStateProperty>().GetType());

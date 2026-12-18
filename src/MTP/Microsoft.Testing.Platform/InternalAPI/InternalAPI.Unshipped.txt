@@ -1,4 +1,7 @@
 #nullable enable
+Microsoft.Testing.Platform.Hosts.ServerTestHost.SetTestHostBuiltEvent(Microsoft.Testing.Platform.ServerMode.TelemetryEventArgs! telemetryEvent) -> void
+Microsoft.Testing.Platform.ServerMode.TcpMessageHandler.TcpMessageHandler(System.Net.Sockets.TcpClient! client, System.IO.Stream! clientToServerStream, System.IO.Stream! serverToClientStream, Microsoft.Testing.Platform.ServerMode.IMessageFormatter! formatter, Microsoft.Testing.Platform.Logging.ILogger! logger, System.Func<System.TimeSpan, System.Threading.Tasks.Task!>! delayDiagnosticTimeout) -> void
+Microsoft.Testing.Platform.Telemetry.TelemetryManager.BuildTelemetryAsync(Microsoft.Testing.Platform.Services.ServiceProvider! serviceProvider, Microsoft.Testing.Platform.Logging.ILoggerFactory! loggerFactory, Microsoft.Testing.Platform.Builder.TestApplicationOptions! testApplicationOptions, bool useProductCollector) -> System.Threading.Tasks.Task<Microsoft.Testing.Platform.Telemetry.ITelemetryCollector!>!
 Microsoft.Testing.Platform.Telemetry.IPlatformOpenTelemetryServiceWithLinkedTestExecutionActivities
 Microsoft.Testing.Platform.Telemetry.IPlatformOpenTelemetryServiceWithLinkedTestExecutionActivities.StartTestExecutionActivity(string! name, System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, object?>>? tags, string? parentId, System.DateTimeOffset startTime, Microsoft.Testing.Platform.Telemetry.PlatformActivityContext! linkContext) -> Microsoft.Testing.Platform.Telemetry.IPlatformTestExecutionActivity?
 Microsoft.Testing.Platform.Helpers.NonFatalExceptionFilter
@@ -65,6 +68,7 @@ Microsoft.Testing.Platform.TestHostOrchestrator.TestHostOrchestratorConfiguratio
 Microsoft.Testing.Platform.TestHostOrchestrator.TestHostOrchestratorConfiguration.IsOutermostProcess.get -> bool
 Microsoft.Testing.Platform.TestHostOrchestrator.TestHostOrchestratorConfiguration.TestHostOrchestratorConfiguration(Microsoft.Testing.Platform.Extensions.TestHostOrchestrator.ITestHostExecutionOrchestrator![]! testHostOrchestrators, Microsoft.Testing.Platform.Extensions.TestHostOrchestrator.ITestHostExecutionOrchestratorMiddleware![]! middleware, string![]! consumedOrchestratorUids, bool isCompositionActive) -> void
 const Microsoft.Testing.Platform.Telemetry.TelemetryProperties.IsLLMPropertyName = "is llm" -> string!
+const Microsoft.Testing.Platform.Telemetry.TelemetryProperties.OpenTelemetryVersionValue = "21" -> string!
 const Microsoft.Testing.Platform.Telemetry.TelemetryProperties.CopilotAgentSessionIdPropertyName = "CopilotAgentSessionId" -> string!
 Microsoft.Testing.Platform.TestHostControllers.TestHostControllersManager.AddDataConsumerWhenControllerStarts<T>(Microsoft.Testing.Platform.Extensions.CompositeExtensionFactory<T!>! compositeServiceFactory) -> void
 Microsoft.Testing.Platform.TestHostControllers.TestHostControllersManager.AddEnvironmentVariableProviderWhenControllerStarts(System.Func<System.IServiceProvider!, Microsoft.Testing.Platform.Extensions.TestHostControllers.ITestHostEnvironmentVariableProvider!>! factory) -> void

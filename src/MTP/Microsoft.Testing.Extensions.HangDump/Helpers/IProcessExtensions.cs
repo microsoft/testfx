@@ -45,8 +45,18 @@ internal static class IProcessExtensions
             }
             catch (Exception e)
             {
-                await logger.LogErrorAsync($"Failed to get parent for process {c.Id} - {c.ProcessName}", e).ConfigureAwait(false);
-                await outputDisplay.DisplayAsync(new ErrorMessageOutputDeviceData(string.Format(CultureInfo.InvariantCulture, ExtensionResources.ErrorGettingParentOfProcess, c.Id, c.ProcessName, e)), cancellationToken).ConfigureAwait(false);
+                string processName;
+                try
+                {
+                    processName = c.ProcessName;
+                }
+                catch (InvalidOperationException)
+                {
+                    processName = "<exited>";
+                }
+
+                await logger.LogErrorAsync($"Failed to get parent for process {c.Id} - {processName}", e).ConfigureAwait(false);
+                await outputDisplay.DisplayAsync(new ErrorMessageOutputDeviceData(string.Format(CultureInfo.InvariantCulture, ExtensionResources.ErrorGettingParentOfProcess, c.Id, processName, e)), cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -170,12 +180,24 @@ internal static class IProcessExtensions
         }
 
         // only take children that are newer than the parent, because process ids (PIDs) get recycled
-        var children = acc.Where(p => p.ParentId == parent.Id && p.Process?.StartTime > parent.StartTime).ToList();
+        var children = acc.Where(p => IsChildOf(p, parent)).ToList();
 
         foreach (ProcessTreeNode child in children)
         {
             child.Level = level;
             ResolveChildren(child.Process!, logger, acc, level + 1, limit);
+        }
+    }
+
+    private static bool IsChildOf(ProcessTreeNode child, IProcess parent)
+    {
+        try
+        {
+            return child.ParentId == parent.Id && child.Process?.StartTime > parent.StartTime;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
         }
     }
 

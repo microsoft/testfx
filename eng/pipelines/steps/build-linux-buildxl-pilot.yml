@@ -1,4 +1,5 @@
-# Opt-in BuildXL replacement for the Linux job's Arcade build and pack (EnableLinuxBuildXLPilot, manual dev/* runs).
+# BuildXL Linux build and pack: replaces the Linux job's Arcade build in the opt-in pilot (EnableLinuxBuildXLPilot,
+# manual dev/* runs) and runs side by side with it in eng/pipelines/jobs/buildxl-linux.yml.
 # The build runs as the agent user. Before any repository script runs, the pinned BuildXL package is downloaded,
 # verified against the hash below, and extracted into a root-owned directory outside the checkout; only its eBPF
 # sandbox runner receives capabilities. eng/buildxl.ps1 then uses that directory and re-checks the same pin.

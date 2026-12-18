@@ -102,6 +102,37 @@ public sealed class OpenTelemetryTests : AcceptanceTestBase<OpenTelemetryTests.T
         result.AssertOutputContains("[APP-OWNED-CANONICAL-OUTPUT] pass=1 fail=1; duration=1.25s,0.75s; legacy=none");
     }
 
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ProductTelemetryAndCustomerDiagnostics_ExportSeparateSignals(bool productOptOut)
+    {
+        var testHost = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, AssetName, TargetFrameworks.NetCurrent);
+        TestHostResult result = await testHost.ExecuteAsync(
+            environmentVariables: new()
+            {
+                ["MTP_VERIFY_PRODUCT_TELEMETRY"] = "1",
+                ["MTP_OTEL_EXECUTION_MODE"] = "fallback",
+                ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "0",
+                ["TESTINGPLATFORM_TELEMETRY_OPTOUT"] = productOptOut ? "1" : "0",
+                ["TESTINGPLATFORM_APPINSIGHTS_SESSIONID"] = Guid.NewGuid().ToString(),
+                ["TESTINGPLATFORM_OTEL_PROCESS_METRICS"] = null,
+                ["TESTINGPLATFORM_OTEL_CAPTURE_TEST_OUTPUT"] = "1",
+                ["TESTINGPLATFORM_OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT"] = "8192",
+                ["OTEL_SDK_DISABLED"] = "false",
+                ["OTEL_TRACES_SAMPLER"] = "always_on",
+            },
+            disableTelemetry: false,
+            cancellationToken: TestContext.CancellationToken);
+
+        WriteBinaryProvenance(result);
+        result.AssertExitCodeIs(ExitCode.AtLeastOneTestFailed);
+        result.AssertOutputContains("[APP-OWNED-CANONICAL-OUTPUT] pass=1 fail=1; duration=1.25s,0.75s; legacy=none");
+        result.AssertOutputContains("[APP-OWNED-TRACE] TestHostBuilder");
+        result.AssertOutputContains("[APP-OWNED-METRIC] test.run.duration");
+        result.AssertOutputContains($"[PRODUCT-TELEMETRY] events={(productOptOut ? 0 : 2)}");
+    }
+
     private static void WriteBinaryProvenance(TestHostResult result)
     {
         foreach (string line in result.StandardOutput.Split(Environment.NewLine)
@@ -128,8 +159,9 @@ public sealed class OpenTelemetryTests : AcceptanceTestBase<OpenTelemetryTests.T
     <NoWarn>$(NoWarn);TPEXP</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.Hosting" Version="$MicrosoftExtensionsHostingVersion$" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.Testing.Extensions.OpenTelemetry" Version="$MicrosoftTestingPlatformVersion$" />
+    <PackageReference Include="Microsoft.Testing.Extensions.Telemetry" Version="$MicrosoftTestingPlatformVersion$" />
     <PackageReference Include="Microsoft.Testing.Platform" Version="$MicrosoftTestingPlatformVersion$" />
     <PackageReference Include="OpenTelemetry" Version="$OpenTelemetryVersion$" />
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="$OpenTelemetryVersion$" />
@@ -138,11 +170,17 @@ public sealed class OpenTelemetryTests : AcceptanceTestBase<OpenTelemetryTests.T
 </Project>
 
 #file Program.cs
+using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Testing.Extensions;
@@ -166,6 +204,17 @@ internal static class Program
 
     public static async Task<int> Main(string[] args)
     {
+        bool verifyProductTelemetry = Environment.GetEnvironmentVariable("MTP_VERIFY_PRODUCT_TELEMETRY") == "1";
+        const string productKey = "00000000-0000-0000-0000-000000000001";
+        var envelopes = new ConcurrentQueue<JsonElement>();
+        await using WebApplication? receiver = verifyProductTelemetry ? CreateProductReceiver(envelopes) : null;
+        if (receiver is not null)
+        {
+            await receiver.StartAsync();
+            Environment.SetEnvironmentVariable("TESTINGPLATFORM_TELEMETRY_CONNECTIONSTRING",
+                $"InstrumentationKey={productKey};IngestionEndpoint={receiver.Urls.Single()}/");
+        }
+
         var activityExporter = new CapturingActivityExporter();
         var metricExporter = new CapturingMetricExporter();
         HostApplicationBuilder hostBuilder = Host.CreateApplicationBuilder(args);
@@ -205,6 +254,10 @@ internal static class Program
             _ => new TestFrameworkCapabilities(),
             (_, _) => framework);
         testBuilder.AddTestingPlatformDiagnostics();
+        if (verifyProductTelemetry)
+        {
+            testBuilder.AddAppInsightsTelemetryProvider();
+        }
 
         int exitCode;
         using (ITestApplication testApplication = await testBuilder.BuildAsync())
@@ -255,6 +308,14 @@ internal static class Program
         }
 
         VerifyCanonicalTelemetry(activityExporter, metricExporter, executionMode, framework.CreatedSessionId);
+        if (receiver is not null)
+        {
+            await receiver.StopAsync();
+            VerifyProductTelemetry(envelopes.ToArray(), activityExporter, metricExporter, productKey);
+            string telemetryBinary = typeof(AppInsightsTelemetryProviderExtensions).Assembly.Location;
+            Console.WriteLine($"[APP-OWNED-MTP-TELEMETRY-BINARY] {telemetryBinary}");
+            Console.WriteLine($"[APP-OWNED-MTP-TELEMETRY-SHA256] {Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(telemetryBinary)))}");
+        }
 
         string traceServiceName = GetServiceName(activityExporter.GetCapturedResource(), "trace");
         _ = GetServiceName(metricExporter.GetCapturedResource(), "metric");
@@ -266,6 +327,67 @@ internal static class Program
 
         await host.StopAsync();
         return exitCode;
+    }
+
+    private static WebApplication CreateProductReceiver(ConcurrentQueue<JsonElement> envelopes)
+    {
+        WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(Array.Empty<string>());
+        builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
+        WebApplication receiver = builder.Build();
+        receiver.MapPost("/v2.1/track", async (HttpContext context) =>
+        {
+            Stream body = context.Request.Body;
+            if (string.Equals(context.Request.Headers.ContentEncoding, "gzip", StringComparison.OrdinalIgnoreCase))
+            {
+                body = new GZipStream(body, CompressionMode.Decompress, leaveOpen: true);
+            }
+
+            using var reader = new StreamReader(body);
+            string[] lines = (await reader.ReadToEndAsync(context.RequestAborted)).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            foreach (string line in lines)
+            {
+                using JsonDocument document = JsonDocument.Parse(line);
+                envelopes.Enqueue(document.RootElement.Clone());
+            }
+
+            return Results.Json(new { itemsReceived = lines.Length, itemsAccepted = lines.Length, errors = Array.Empty<object>() });
+        });
+        return receiver;
+    }
+
+    private static void VerifyProductTelemetry(JsonElement[] envelopes, CapturingActivityExporter activityExporter,
+        CapturingMetricExporter metricExporter, string productKey)
+    {
+        string[] productEventNames = ["dotnet/testingplatform/host/consoletesthostexit", "dotnet/testingplatform/host/testhostbuilt"];
+        bool optedOut = Environment.GetEnvironmentVariable("TESTINGPLATFORM_TELEMETRY_OPTOUT") == "1";
+        string[] expected = optedOut ? [] : productEventNames;
+        string[] actual = envelopes.Select(e => e.GetProperty("data").GetProperty("baseData").GetProperty("name").GetString()!)
+            .Order(StringComparer.Ordinal).ToArray();
+        if (!expected.SequenceEqual(actual))
+        {
+            throw new InvalidOperationException($"Expected product events [{string.Join(", ", expected)}]; received [{string.Join(", ", actual)}].");
+        }
+
+        string? sessionId = Environment.GetEnvironmentVariable("TESTINGPLATFORM_APPINSIGHTS_SESSIONID");
+        foreach (JsonElement envelope in envelopes)
+        {
+            JsonElement tags = envelope.GetProperty("tags");
+            JsonElement properties = envelope.GetProperty("data").GetProperty("baseData").GetProperty("properties");
+            if (envelope.GetProperty("name").GetString() != "Event" || envelope.GetProperty("iKey").GetString() != productKey
+                || tags.GetProperty("ai.session.id").GetString() != sessionId || tags.TryGetProperty("ai.operation.id", out _)
+                || properties.GetProperty("telemetry version").GetString() != "21")
+            {
+                throw new InvalidOperationException($"Product envelope had the wrong destination, schema, session, or trace correlation: {envelope}.");
+            }
+        }
+
+        if (activityExporter.Snapshot().Any(a => productEventNames.Contains(a.OperationName) || a.Events.Any(e => productEventNames.Contains(e.Name)))
+            || metricExporter.Snapshot().Keys.Any(productEventNames.Contains))
+        {
+            throw new InvalidOperationException("A product usage event was exported by the customer diagnostics provider.");
+        }
+
+        Console.WriteLine($"[PRODUCT-TELEMETRY] events={actual.Length}");
     }
 
     private static void VerifyFallback(CapturingActivityExporter activityExporter, ActivityTraceId applicationTraceId)
@@ -1023,7 +1145,6 @@ internal static class HttpProbe
             AssetName,
             TestCode
                 .PatchTargetFrameworks(TargetFrameworks.NetCurrent)
-                .PatchCodeWithReplace("$MicrosoftExtensionsHostingVersion$", MicrosoftExtensionsHostingVersion)
                 .PatchCodeWithReplace("$MicrosoftTestingPlatformVersion$", MicrosoftTestingPlatformVersion)
                 .PatchCodeWithReplace("$OpenTelemetryVersion$", OpenTelemetryVersion));
     }

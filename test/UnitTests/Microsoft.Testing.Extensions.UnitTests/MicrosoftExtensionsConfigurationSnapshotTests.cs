@@ -64,6 +64,7 @@ public sealed class MicrosoftExtensionsConfigurationSnapshotTests
     public async Task Provider_PreservesHierarchyAndNullLeafSemantics()
     {
         MelIConfiguration configuration = CreateConfiguration(
+            ("root:", "empty child name"),
             ("root:value", "scalar"),
             ("root:child:leaf", "nested"),
             ("root:nullLeaf", null));

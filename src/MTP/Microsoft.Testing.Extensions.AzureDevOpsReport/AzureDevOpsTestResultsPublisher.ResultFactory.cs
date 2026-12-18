@@ -128,7 +128,8 @@ internal sealed partial class AzureDevOpsTestResultsPublisher
     private static string TruncateInline(string content)
     {
         int maxBytes = AzureDevOpsLivePublishingConstants.MaxInlineAttachmentBytes;
-        if (Encoding.UTF8.GetByteCount(content) <= maxBytes)
+        // UTF-8 uses at least one byte per UTF-16 code unit, including surrogate pairs.
+        if (content.Length <= maxBytes && Encoding.UTF8.GetByteCount(content) <= maxBytes)
         {
             return content;
         }

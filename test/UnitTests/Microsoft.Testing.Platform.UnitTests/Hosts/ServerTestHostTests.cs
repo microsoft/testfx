@@ -35,6 +35,42 @@ public sealed class ServerTestHostTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task RunAsync_ForwardsCapturedBuildEventOnlyAfterSuccessfulInitialization(bool initialize)
+    {
+        await using ServerFixture fixture = new();
+        DateTimeOffset buildStop = new(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        fixture.Host.SetTestHostBuiltEvent(new TelemetryEventArgs(TelemetryEvents.TestHostBuiltEventName, new Dictionary<string, object>
+        {
+            [TelemetryProperties.HostProperties.BuildBuilderStop] = buildStop,
+        }));
+
+        Task<int> run = fixture.StartAsync();
+        await fixture.Reading.Task.WaitAsync(Limit, TestContext.CancellationToken);
+        if (initialize)
+        {
+            var args = new InitializeRequestArgs(17, new Microsoft.Testing.Platform.ServerMode.ClientInfo("in-memory-client", "1.0"), new ClientCapabilities(false, true));
+            fixture.Incoming.Write(new RequestMessage(1, JsonRpcMethods.Initialize, args));
+            ResponseMessage response = Assert.IsInstanceOfType<ResponseMessage>(await fixture.Written.ReadAsync().WaitAsync(Limit, TestContext.CancellationToken));
+            Assert.AreEqual(1, response.Id);
+            Assert.IsInstanceOfType<InitializeResponseArgs>(response.Result);
+
+            NotificationMessage notification = Assert.IsInstanceOfType<NotificationMessage>(await fixture.Written.ReadAsync().WaitAsync(Limit, TestContext.CancellationToken));
+            Assert.AreEqual(JsonRpcMethods.TelemetryUpdate, notification.Method);
+            TelemetryEventArgs telemetry = Assert.IsInstanceOfType<TelemetryEventArgs>(notification.Params);
+            Assert.AreEqual(TelemetryEvents.TestHostBuiltEventName, telemetry.EventName);
+            Assert.AreEqual(buildStop, Assert.IsInstanceOfType<DateTimeOffset>(telemetry.Metrics[TelemetryProperties.HostProperties.BuildBuilderStop]));
+        }
+
+        fixture.Incoming.Write(new NotificationMessage(JsonRpcMethods.Exit, null));
+        Assert.AreEqual(0, await run.WaitAsync(Limit, TestContext.CancellationToken));
+        fixture.Handler.Verify(
+            h => h.WriteRequestAsync(It.Is<NotificationMessage>(message => message.Method == JsonRpcMethods.TelemetryUpdate), It.IsAny<CancellationToken>()),
+            initialize ? Times.Once() : Times.Never());
+    }
+
+    [TestMethod]
     public async Task RunAsync_ResponseAndErrorFramesDrainBeforeGracefulExit()
     {
         await using ServerFixture fixture = new();

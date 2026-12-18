@@ -486,6 +486,20 @@
   <data name="ContainsOnlyPredicateFailedSummary" xml:space="preserve">
     <value>Expected collection to contain only elements matching the predicate.</value>
   </data>
+  <data name="ContainsEntryKeyNotFoundSummary" xml:space="preserve">
+    <value>Expected dictionary to contain the specified key.</value>
+  </data>
+  <data name="ContainsEntryValueMismatchSummary" xml:space="preserve">
+    <value>Expected dictionary to associate the specified key with the expected value.</value>
+  </data>
+  <data name="ContainsEntryMoreItems" xml:space="preserve">
+    <value>... ({0} more)</value>
+    <comment>{0} is the number of omitted items in a truncated list preview.</comment>
+  </data>
+  <data name="ContainsEntryKeyPreviewUnavailable" xml:space="preserve">
+    <value>Preview unavailable ({0}).</value>
+    <comment>{0} is the type of the exception thrown while retrieving the preview of dictionary keys.</comment>
+  </data>
   <data name="PredicateMismatchIndexLabel" xml:space="preserve">
     <value>index:</value>
   </data>

@@ -26,6 +26,7 @@ public sealed partial class Assert
         private readonly StringBuilder? _builder;
         private readonly int _actualCount;
         private readonly TItem? _item;
+        private readonly string? _collectionPreview;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="AssertSingleInterpolatedStringHandler{TItem}"/> struct.
@@ -40,6 +41,7 @@ public sealed partial class Assert
             shouldAppend = _actualCount != 1;
             if (shouldAppend)
             {
+                _collectionPreview = RenderCollectionPreview(collection, retainedItems: null, _actualCount);
                 _builder = new StringBuilder(literalLength + formattedCount);
             }
             else
@@ -75,6 +77,7 @@ public sealed partial class Assert
             shouldAppend = _actualCount != 1;
             if (shouldAppend)
             {
+                _collectionPreview = RenderCollectionPreview(collection);
                 _builder = new StringBuilder(literalLength + formattedCount);
             }
             else
@@ -126,7 +129,7 @@ public sealed partial class Assert
             TelemetryCollector.TrackAssertionCall("Assert.ContainsSingle");
             if (_builder is not null)
             {
-                ReportAssertContainsSingleFailed(_actualCount, _builder.ToString(), collectionExpression);
+                ReportAssertContainsSingleFailed(_actualCount, _collectionPreview, _builder.ToString(), collectionExpression);
             }
 
             return _item!;

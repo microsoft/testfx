@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Runtime.InteropServices;
+
 using Microsoft.Testing.Platform.ServerMode.IntegrationTests.Messages.V100;
 
 using MSTest.Acceptance.IntegrationTests.Messages.V100;
@@ -10,19 +12,11 @@ namespace Microsoft.Testing.Platform.Acceptance.IntegrationTests;
 [TestClass]
 public sealed partial class ServerLoggingTests : ServerModeTestsBase<ServerLoggingTests.TestAssetFixture>
 {
+    public TestContext TestContext { get; set; } = null!;
+
     [TestMethod]
-    public async Task RunningInServerJsonRpcModeWithTelemetryEnabled_DoesNotCrashDuringBuildAsync()
+    public async Task RunningInServerJsonRpcModeWithTelemetryEnabled_SendsBuildEventAsync()
     {
-        // Regression test: PR #8211 registered ServerTelemetry in the service provider BEFORE
-        // calling LogTestHostCreatedAsync. Because ServerTestHost's JSON-RPC message handler is
-        // only initialized inside InternalRunAsync, the build-time TestHostBuilt telemetry event
-        // attempted to flow through the not-yet-initialized server, causing
-        // ServerTestHost.AssertInitialized to throw InvalidOperationException during
-        // TestApplicationBuilder.BuildAsync().
-        //
-        // This test forces telemetry to be opted in (overriding any DOTNET_CLI_TELEMETRY_OPTOUT
-        // inherited from Arcade in CI) so the LogTestHostCreatedAsync path is actually
-        // executed and would crash without the fix.
         string tfm = TargetFrameworks.NetCurrent;
         var testHost = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, "ServerLoggingTests", tfm);
         Dictionary<string, string?> telemetryEnabledEnv = new()
@@ -31,12 +25,23 @@ public sealed partial class ServerLoggingTests : ServerModeTestsBase<ServerLoggi
             [EnvironmentVariableConstants.TESTINGPLATFORM_TELEMETRY_OPTOUT] = "0",
         };
         using TestingPlatformClient jsonClient = await StartAsServerAndConnectToTheClientAsync(testHost, telemetryEnabledEnv);
+        TelemetryCollector telemetry = [];
+        jsonClient.RegisterTelemetryListener(telemetry);
 
-        // If the host crashed during BuildAsync, Initialize would never get a response and time out.
         InitializeResponse initializeResponseArgs = await jsonClient.Initialize();
         Assert.IsNotNull(initializeResponseArgs);
 
+        TestNodeUpdateCollector discoveryCollector = new();
+        ResponseListener discovery = await jsonClient.DiscoverTests(Guid.NewGuid(), discoveryCollector.CollectNodeUpdates);
+        await discovery.WaitCompletion();
         await jsonClient.Exit();
+        Assert.AreEqual(0, await jsonClient.WaitServerProcessExit(TestContext.CancellationToken));
+        await jsonClient.JsonRpcClient.Completion.WaitAsync(TestContext.CancellationToken);
+
+        TelemetryPayload build = Assert.ContainsSingle(item => item.EventName == "dotnet/testingplatform/host/testhostbuilt", telemetry);
+        Assert.AreEqual("Server", build.Metrics["application mode"]);
+        Assert.AreEqual(RuntimeInformation.OSArchitecture.ToString(), build.Metrics["os architecture"]);
+        Assert.Contains(build.Metrics["architecture"], Enum.GetNames<Architecture>());
     }
 
     [TestMethod]

@@ -76,10 +76,11 @@ public sealed partial class Assert
 
     #endregion // Contains
     [DoesNotReturn]
-    private static void ReportAssertContainsItemFailed(object? expected, string? userMessage, string expectedExpression, string collectionExpression, object? comparer = null)
+    private static void ReportAssertContainsItemFailed(object? expected, string? collectionPreview, string? userMessage, string expectedExpression, string collectionExpression, object? comparer = null)
     {
         string expectedText = AssertionValueRenderer.RenderValue(expected);
         EvidenceBlock evidence = EvidenceBlock.Create().AddLine("expected:", expectedText);
+        AddCollectionPreview(evidence, collectionPreview);
         if (comparer is not null)
         {
             evidence.AddLine("comparer:", comparer.GetType().Name);
@@ -94,10 +95,17 @@ public sealed partial class Assert
     }
 
     [DoesNotReturn]
-    private static void ReportAssertContainsPredicateFailed(string? userMessage, string predicateExpression, string collectionExpression)
+    private static void ReportAssertContainsPredicateFailed(string? collectionPreview, string? userMessage, string predicateExpression, string collectionExpression)
     {
         StructuredAssertionMessage structured = new(FrameworkMessages.ContainsPredicateFailedSummary);
         structured.WithUserMessage(userMessage);
+        if (collectionPreview is not null)
+        {
+            var evidence = EvidenceBlock.Create();
+            AddCollectionPreview(evidence, collectionPreview);
+            structured.WithEvidence(evidence);
+        }
+
         structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.Contains", predicateExpression, collectionExpression, "<predicate>", "<collection>"));
         TelemetryCollector.SetCurrentAssertion("Assert.Contains");
         ReportAssertFailed(structured);

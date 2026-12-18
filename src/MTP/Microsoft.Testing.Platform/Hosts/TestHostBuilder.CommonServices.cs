@@ -344,10 +344,11 @@ internal sealed partial class TestHostBuilder
 
         await DisplayBannerIfEnabledAsync(context.CommandLineHandler, context.ProxyOutputDevice, context.TestFrameworkCapabilities, context.TestApplicationCancellationTokenSource.CancellationToken).ConfigureAwait(false);
 
-        ITelemetryCollector telemetryService = await ((TelemetryManager)Telemetry).BuildTelemetryAsync(serviceProvider, context.LoggerFactory, testApplicationOptions).ConfigureAwait(false);
+        ITelemetryCollector telemetryService = await ((TelemetryManager)Telemetry).BuildTelemetryAsync(
+            serviceProvider, context.LoggerFactory, testApplicationOptions, useProductCollector: !context.IsJsonRpcProtocol).ConfigureAwait(false);
         serviceProvider.TryAddService(telemetryService);
 
-        AddApplicationTelemetryMetadata(serviceProvider, builderMetrics);
+        AddApplicationTelemetryMetadata(serviceProvider, builderMetrics, context.IsJsonRpcProtocol);
 
         if (commandLineOptions.IsOptionSet(PlatformCommandLineProvider.ExitOnProcessExitOptionKey))
         {
