@@ -1,5 +1,10 @@
 # Test Improver Notes — microsoft/testfx
 
+## Run 2026-12-18 (50405728176)
+
+- Task 3: prepared draft PR from `test-assist/control-message-defaults-50405728176` at `d3a71e64` for unknown control kind followed by cleanup with missing fields. At base `b01548d`, Platform unit project baseline passed net10/net11; net10 test class passed 105/105 after the change. Two isolated, buildable mutations (stop on unknown kind; default missing aggregate exit code to success) each caused the new focused test to fail for its expected assertion. No whole-project coverage comparison claimed.
+- Task 4: no open `[test-improver]` PR found. Task 5: #11698 was integrity-filtered; cursor unchanged. Task 7: monthly search returned integrity-filtered results, so no summary was created or updated. Verify PR publication before treating the prepared branch as submitted.
+
 ## Run 2026-12-17 (50177747484)
 
 - Task 1: at `5be3debb`, `TMPDIR=/tmp/gh-aw/agent ./build.sh --projects /home/runner/work/testfx/testfx/test/UnitTests/Microsoft.Testing.Platform.UnitTests/Microsoft.Testing.Platform.UnitTests.csproj -test -v minimal '-bl:/tmp/gh-aw/agent/test-improver-baseline.binlog'` passed both net10.0 and net11.0, with zero warnings/errors; aggregate counts were not printed. The focused net10.0 `AcceptedOwner_KeepsListeningAfterCancelAndReceivesRunInvocationCleanup` selection passed both cases, none skipped, using the runtime-directory fallback documented below.
