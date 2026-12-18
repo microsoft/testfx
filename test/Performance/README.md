@@ -92,3 +92,27 @@ Run only these cases with the normal BenchmarkDotNet job:
 On Linux/macOS, use `./build.sh` with an absolute `--projects` path and
 `./.dotnet/dotnet` with forward-slash paths. The scheduled wildcard collection
 also includes these cases automatically.
+
+### Unordered input distributions
+
+`UnorderedSequenceEqualBenchmarks` holds array length at 1000 nullable integers
+and varies the input: all null, all equal, ten distinct values, half null with
+ten distinct non-null values, and all distinct. Each actual array is a separate,
+reversed copy, prepared outside the measured assertion. These cases complement
+the existing distinct-integer `CollectionAssertEquivalenceBenchmarks` without
+changing their rolling-baseline identities.
+
+The matrix exposes occurrence-counting costs before attempting optimizations
+such as dictionary pre-sizing: total input length need not equal distinct
+non-null count. It is measurement coverage, not a speedup claim. See the
+[research and decision record](../../docs/decisions/unordered-sequence-benchmarks.md).
+
+Run these cases with the normal job after building the benchmark project:
+
+```powershell
+.\.dotnet\dotnet.exe run --project test\Performance\MSTest.Performance.Benchmarks -c Release --no-build -- --filter "*UnorderedSequenceEqualBenchmarks*" --exporters JSON --buildTimeout 600
+```
+
+Use `--job short` only for executable/export smoke validation. Scheduled wildcard
+collection includes these cases automatically; compare the same parameter value
+across matched revisions and environments, not one distribution against another.
