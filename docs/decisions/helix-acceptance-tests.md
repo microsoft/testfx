@@ -209,6 +209,33 @@ and are unaffected. On the measured client queue, Helix lowers Azure agent
 usage but does not shorten Windows wall time with four partitions; it would
 need more partitions or larger machines.
 
+### VS2026 queue results and work-item design
+
+[Build 1736364](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1736364)
+ran head `01232410ba88079af20e4614f1675c60acc2d749` on
+`Windows.Amd64.VS2026.Open` (Helix job `b69c49ed-ef86-4c25-92ac-b48c98ea8856`),
+which has 4 cores like the Azure agents. The four Helix work items took
+20m 29s, 30m 42s, 33m 48s and 20m 51s; the matching Azure test steps took
+16m 27s, 26m 5s, 22m 6s and 13m 13s. Only `TestDataSourceFromAppConfig` and
+`RunUsingTestTargetWithNetfxMSBuild` still failed. Linux (job
+`f22582b0-f8e7-40d5-90f4-a84ad20b200f`) passed in 68m on a 2-core worker,
+with no kernel core files.
+
+The TRXs of both builds were reconciled by assembly, class and test name. The
+Windows partitions contain 1,347 MSTest and 1,019 MTP results, matching the
+Azure shards; no test or class appeared in more than one partition. The few
+duplicates inside one partition are data rows sharing a display name, mostly
+`MSBuildTests_Test`. Linux has the same 1,048 MSTest and 752 MTP results as the
+Release leg.
+
+Four Helix work items were a like-for-like copy of the Azure shards, not the
+intended Helix design. Helix distributes work items; it does not split one
+assembly, so the two large assemblies still need partitioning. Each work item
+now runs one class-preserving partition of one assembly, sized independently
+of the Azure shards. From the measured totals (Windows MSTest 3,296s and MTP
+1,900s on 4 cores; Linux 2,318s and 1,567s on 2 cores), Windows uses 10 MSTest
+and 6 MTP work items and Linux 8 and 6, for about 5 minutes of tests each.
+
 The public PR pipeline temporarily enables the pilot only for same-repository
 PRs from `dev/amauryleve/helix-acceptance-tests`. Remove this branch-specific
 enablement before merging. For a manual public `dev/*` run, enable

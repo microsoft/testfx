@@ -244,4 +244,4 @@ steps:
       osName: Windows
       # VS images provide vswhere, the MSVC linker for native AOT and .NET Framework MSBuild, like the AzDO agents.
       queue: Windows.Amd64.VS2026.Open
-      shardCount: ${{ parameters.AcceptanceShardCount }}
+      mstestPartitionCount: 10

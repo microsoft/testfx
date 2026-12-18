@@ -10,21 +10,21 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <AcceptancePartition Include="$(AcceptancePartitions)">
-      <Index>%(Identity)</Index>
-    </AcceptancePartition>
+    <AcceptanceWorkItem Include="$(AcceptanceWorkItems)">
+      <Arguments>%(Identity)</Arguments>
+    </AcceptanceWorkItem>
     <HelixCorrelationPayload Include="$(AcceptancePilotPayload)\payload" Destination="acceptance" />
-    <HelixWorkItem Include="@(AcceptancePartition->'$(AcceptanceOS).Acceptance.Shard%(Index)')">
+    <HelixWorkItem Include="@(AcceptanceWorkItem->'$(AcceptanceOS).Acceptance.%(Identity)')">
       <PayloadDirectory>$(AcceptancePilotPayload)\worker</PayloadDirectory>
-      <Command>$(WorkerCommand) %(Index) $(AcceptancePartitionCount)</Command>
-      <Timeout>01:30:00</Timeout>
+      <Command>$(WorkerCommand) %(Arguments)</Command>
+      <Timeout>00:45:00</Timeout>
     </HelixWorkItem>
   </ItemGroup>
 
   <Target Name="ValidateAcceptancePilotPayload" BeforeTargets="CoreTest">
     <Error Condition="'$(AcceptancePilotPayload)' == '' or !Exists('$(AcceptancePilotPayload)\payload\runtime.tar') or !Exists('$(AcceptancePilotPayload)\worker\run-acceptance-pilot.py')"
            Text="Stage the Release acceptance pilot payload first and set AcceptancePilotPayload to its root." />
-    <Error Condition="'@(HelixWorkItem->Count())' != '$(AcceptancePartitionCount)'"
-           Text="The acceptance partition count does not match the generated work items." />
+    <Error Condition="'@(HelixWorkItem->Count())' == '0'"
+           Text="Set AcceptanceWorkItems to the assembly partitions to queue, such as MSTest_1_8;MTP_1_6." />
   </Target>
 </Project>

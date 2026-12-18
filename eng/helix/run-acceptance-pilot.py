@@ -1,24 +1,27 @@
 import argparse
 import os
+import re
 from pathlib import Path
 import subprocess
 import time
 import xml.etree.ElementTree as ET
 
 
-PROJECTS = (
-    "MSTest.Acceptance.IntegrationTests",
-    "Microsoft.Testing.Platform.Acceptance.IntegrationTests",
-)
+PROJECTS = {
+    "MSTest": "MSTest.Acceptance.IntegrationTests",
+    "MTP": "Microsoft.Testing.Platform.Acceptance.IntegrationTests",
+}
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("partition", type=int)
-    parser.add_argument("partitions", type=int)
+    parser.add_argument("work_item", help="<assembly>_<partition>_<partitions>, for example MSTest_3_8")
     args = parser.parse_args()
-    if not 1 <= args.partition <= args.partitions <= 8:
-        parser.error("Expected a 1-based partition in a group of up to eight.")
+    match = re.fullmatch(r"(MSTest|MTP)_(\d+)_(\d+)", args.work_item)
+    if not match or not 1 <= int(match[2]) <= int(match[3]) <= 64:
+        parser.error("Expected <MSTest|MTP>_<partition>_<partitions> with a 1-based partition of up to 64.")
+    project = PROJECTS[match[1]]
+    partition, partitions = int(match[2]), int(match[3])
 
     start = time.monotonic()
     if os.name != "nt":
@@ -46,34 +49,31 @@ def main():
         NUGET_PACKAGES=str(repo / ".packages"),
         PATH=str(dotnet_root) + os.pathsep + env["PATH"],
     )
-    failed = False
-    for project in PROJECTS:
-        configs = list((repo / "artifacts" / "bin" / project / "Release").rglob(f"{project}.runtimeconfig.json"))
-        if len(configs) != 1:
-            print(f"Expected one runtime config for {project}; found {len(configs)}.", flush=True)
-            failed = True
-            continue
+    configs = list((repo / "artifacts" / "bin" / project / "Release").rglob(f"{project}.runtimeconfig.json"))
+    if len(configs) != 1:
+        print(f"Expected one runtime config for {project}; found {len(configs)}.", flush=True)
+        return 1
 
-        trx = upload / f"{project}-{args.partition}.trx"
-        command = [
-            str(dotnet), "exec", str(configs[0].with_name(f"{project}.dll")),
-            "--minimum-expected-tests", "1",
-            "--report-trx", "--report-trx-filename", trx.name, "--results-directory", str(upload),
-        ]
-        if args.partitions > 1:
-            command += ["--partition", f"{args.partition}/{args.partitions}"]
-        start = time.monotonic()
-        result = subprocess.run(command, cwd=repo, env=env)
-        print(f"{project}: exit {result.returncode} in {time.monotonic() - start:.1f}s.", flush=True)
+    trx = upload / f"{project}-{partition}.trx"
+    command = [
+        str(dotnet), "exec", str(configs[0].with_name(f"{project}.dll")),
+        "--minimum-expected-tests", "1",
+        "--report-trx", "--report-trx-filename", trx.name, "--results-directory", str(upload),
+    ]
+    if partitions > 1:
+        command += ["--partition", f"{partition}/{partitions}"]
+    start = time.monotonic()
+    result = subprocess.run(command, cwd=repo, env=env)
+    print(f"{project} partition {partition}/{partitions}: exit {result.returncode} in {time.monotonic() - start:.1f}s.", flush=True)
 
-        try:
-            counters = ET.parse(trx).find("./{*}ResultSummary/{*}Counters")
-            if counters is None or int(counters.get("executed", "0")) < 1:
-                raise ValueError("expected at least one executed result")
-        except (OSError, ET.ParseError, ValueError) as error:
-            print(f"{trx.name}: {error}", flush=True)
-            failed = True
-        failed |= result.returncode != 0
+    failed = result.returncode != 0
+    try:
+        counters = ET.parse(trx).find("./{*}ResultSummary/{*}Counters")
+        if counters is None or int(counters.get("executed", "0")) < 1:
+            raise ValueError("expected at least one executed result")
+    except (OSError, ET.ParseError, ValueError) as error:
+        print(f"{trx.name}: {error}", flush=True)
+        failed = True
 
     return int(failed)
 

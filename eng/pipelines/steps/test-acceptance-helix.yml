@@ -3,9 +3,14 @@ parameters:
   type: string
 - name: queue
   type: string
-- name: shardCount
+# Helix distributes work items, not tests inside one assembly. Each work item runs one class-preserving
+# partition of one assembly; size the counts from measured durations, independently of Azure shards.
+- name: mstestPartitionCount
   type: number
-  default: 1
+  default: 8
+- name: mtpPartitionCount
+  type: number
+  default: 6
 
 steps:
 - pwsh: |
@@ -18,8 +23,12 @@ steps:
     # Keep Azure Pipelines credentials out of the binlog and public work items.
     Remove-Item Env:\SYSTEM_ACCESSTOKEN -ErrorAction SilentlyContinue
     Remove-Item Env:\HelixAccessToken -ErrorAction SilentlyContinue
-    $env:AcceptancePartitionCount = [Math]::Max(1, ${{ parameters.shardCount }})
-    $env:AcceptancePartitions = (1..[int]$env:AcceptancePartitionCount) -join ';'
+    $workItems = foreach ($assembly in @(@('MSTest', ${{ parameters.mstestPartitionCount }}), @('MTP', ${{ parameters.mtpPartitionCount }}))) {
+      $count = [Math]::Max(1, [int]$assembly[1])
+      foreach ($index in 1..$count) { "$($assembly[0])_$($index)_$count" }
+    }
+    $env:AcceptanceWorkItems = $workItems -join ';'
+    Write-Host "Queueing $($workItems.Count) acceptance work items."
     $dotnet = $IsWindows ? './.dotnet/dotnet.exe' : './.dotnet/dotnet'
     $submission = [Diagnostics.Stopwatch]::StartNew()
     & $dotnet msbuild ./eng/helix/acceptance-pilot.proj -restore -t:Test -p:EnableHelixJobMonitor=true `
