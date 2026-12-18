@@ -66,6 +66,28 @@ namespace MSTestSdkTest
     public TestContext TestContext { get; set; }
 
     [TestMethod]
+    [DataRow("", false, "false")]
+    [DataRow("<IsPackable>true</IsPackable>", false, "true")]
+    [DataRow("<IsPackable>false</IsPackable>", false, "false")]
+    [DataRow("", true, "false")]
+    [DataRow("<IsPackable>true</IsPackable>", true, "true")]
+    public async Task IsPackable_RespectsProjectSetting(string setting, bool publishAot, string expected)
+    {
+        string sourceCode = SingleTestSourceCode
+            .PatchCodeWithReplace("$MSTestVersion$", MSTestVersion)
+            .PatchCodeWithReplace("$TargetFramework$", TargetFrameworks.NetCurrent)
+            .PatchCodeWithReplace("$ExtraProperties$", $"{setting}<PublishAot>{publishAot.ToString().ToLowerInvariant()}</PublishAot>");
+        using TestAsset testAsset = await TestAsset.GenerateAssetAsync(AssetName, sourceCode);
+
+        DotnetMuxerResult result = await DotnetCli.RunAsync(
+            $"msbuild \"{testAsset.TargetAssetPath}\" -getProperty:IsPackable",
+            environmentVariables: new() { ["DOTNET_CLI_CONTEXT_VERBOSE"] = "false" },
+            cancellationToken: TestContext.CancellationToken);
+        result.AssertExitCodeIs(0);
+        Assert.AreEqual(expected, result.StandardOutput.Trim());
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task JUnitReport_UsesPlatformVersion_WhenOptedIn(bool useCentralPackageManagement)
