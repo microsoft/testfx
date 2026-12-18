@@ -53,10 +53,11 @@ steps:
       $portableBuildArgs
   displayName: Build
 
-- template: /eng/common/core-templates/steps/redact-logs.yml@self
+- template: /eng/common/core-templates/steps/redact-logs.yml
   parameters:
     logsPath: $(System.DefaultWorkingDirectory)/artifacts/log/${{ coalesce(variables._BuildConfig, 'Release') }}
     runCondition: succeededOrFailed()
+    succeededVariableName: SourceBuildBinlogRedactionSucceeded
 
 - template: /eng/common/core-templates/steps/publish-pipeline-artifacts.yml
   parameters:
@@ -66,5 +67,6 @@ steps:
       targetPath: artifacts/log/${{ coalesce(variables._BuildConfig, 'Release') }}
       artifactName: BuildLogs_SourceBuild_${{ parameters.platform.name }}_Attempt$(System.JobAttempt)
       continueOnError: true
-      condition: succeededOrFailed()
+      # Publish only after redaction reports success; failed builds still publish redacted logs.
+      condition: and(succeededOrFailed(), eq(variables['SourceBuildBinlogRedactionSucceeded'], 'true'))
       isProduction: false # logs are non-production artifacts

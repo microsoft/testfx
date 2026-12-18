@@ -5,6 +5,9 @@ parameters:
   tokensFilePath: '$(System.DefaultWorkingDirectory)/eng/BinlogSecretsRedactionFile.txt'
   # Condition under which redaction runs.
   runCondition: always()
+  # Job variable set to 'true' only after redaction succeeds or finds no binlogs.
+  # Log-publishing steps can require it so a failed redaction never uploads unredacted binlogs.
+  succeededVariableName: BinlogRedactionSucceeded
 
 steps:
 - task: PowerShell@2
@@ -16,11 +19,13 @@ steps:
       $logsPath = '${{ parameters.logsPath }}'
       if (!(Test-Path -LiteralPath $logsPath -PathType Container)) {
         Write-Host "No binlogs found under '$logsPath'. Nothing to redact."
+        Write-Host '##vso[task.setvariable variable=${{ parameters.succeededVariableName }}]true'
         exit 0
       }
       $binlog = Get-ChildItem -Path $logsPath -Filter '*.binlog' -Recurse -File -ErrorAction Stop | Select-Object -First 1
       if (!$binlog) {
         Write-Host "No binlogs found under '$logsPath'. Nothing to redact."
+        Write-Host '##vso[task.setvariable variable=${{ parameters.succeededVariableName }}]true'
         exit 0
       }
       if (!(Test-Path -LiteralPath $redactScript)) {
@@ -31,6 +36,7 @@ steps:
       if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
       }
+      Write-Host '##vso[task.setvariable variable=${{ parameters.succeededVariableName }}]true'
   continueOnError: true
   condition: and(${{ parameters.runCondition }}, eq(variables['Agent.OS'], 'Windows_NT'))
 
@@ -39,11 +45,13 @@ steps:
     logs_path='${{ parameters.logsPath }}'
     if [[ ! -d "$logs_path" ]]; then
       echo "No binlogs found under '$logs_path'. Nothing to redact."
+      echo '##vso[task.setvariable variable=${{ parameters.succeededVariableName }}]true'
       exit 0
     fi
     binlog=$(find -H "$logs_path" -type f -name '*.binlog' -print -quit) || exit 1
     if [[ -z "$binlog" ]]; then
       echo "No binlogs found under '$logs_path'. Nothing to redact."
+      echo '##vso[task.setvariable variable=${{ parameters.succeededVariableName }}]true'
       exit 0
     fi
     if [[ ! -f "$redact_script" ]]; then
@@ -55,6 +63,7 @@ steps:
     if [[ $result -ne 0 ]]; then
       exit "$result"
     fi
+    echo '##vso[task.setvariable variable=${{ parameters.succeededVariableName }}]true'
   displayName: Redact binlogs
   continueOnError: true
   condition: and(${{ parameters.runCondition }}, ne(variables['Agent.OS'], 'Windows_NT'))
