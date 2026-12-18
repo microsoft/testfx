@@ -1,6 +1,7 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Linq;
 using System.Text.RegularExpressions;
 
 using Microsoft.Testing.Internal.Framework;
@@ -219,9 +220,10 @@ public sealed class TestApplicationCreationTests
     private static string[] ReadRecords(SystemWrappersTests.ChildResult child)
     {
         List<string> records = [];
-        foreach (string outputLine in child.Output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        foreach (string line in child.Output
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(outputLine => outputLine.TrimStart('\uFEFF')))
         {
-            string line = outputLine.TrimStart('\uFEFF');
             if (!line.Contains("PROBE|", StringComparison.Ordinal))
             {
                 continue;
