@@ -16,6 +16,9 @@ PROJECTS = {
 # Tests that need software the Helix images do not provide. The Windows Release Azure Pipelines leg runs them.
 AGENT_IMAGE_CATEGORY = "RequiresAzurePipelinesWindowsImage"
 
+# Besides *.trx, the file names that Arcade's Helix job-monitor post-command copies into the upload root.
+SWEPT_RESULT_NAMES = {"testresults.xml", "test-results.xml", "test_results.xml", "junit-results.xml", "junitresults.xml"}
+
 
 def main():
     parser = argparse.ArgumentParser()
@@ -87,6 +90,15 @@ def main():
     except (OSError, ET.ParseError, ValueError) as error:
         print(f"{trx.name}: {error}", flush=True)
         failed = True
+
+    # With the job monitor enabled, Arcade's Helix SDK appends a post-command that copies every result-shaped file
+    # within a few levels of the work item directory into the upload root. Generated test assets under repo and the
+    # child reports in results would then be published as real results, so remove them; the upload root already
+    # holds the outer TRX and the zipped diagnostics.
+    for root in (repo, results):
+        for path in root.rglob("*"):
+            if path.is_file() and (path.suffix.lower() == ".trx" or path.name.lower() in SWEPT_RESULT_NAMES):
+                path.unlink()
 
     return int(failed)
 

@@ -307,6 +307,26 @@ published as real failures. The worker now writes results outside the upload
 directory, copies only the outer TRX into it, and zips the remaining result
 files into `<project>-<partition>-results.zip` for diagnostics.
 
+Build 1739441 then passed, but the monitor recognized 34 result files for 16
+Windows work items. With the job monitor enabled, Arcade's Helix SDK appends a
+post-command (`Microsoft.DotNet.Helix.Sdk.MonoQueue.targets`) that copies every
+`*.trx` or JUnit-named file within five levels of the work item directory into
+the upload root. That brought in the `results` copy of each outer TRX and, in
+one item, two generated `rows.trx` child reports from test assets under
+`repo/artifacts/bin`. The duplicate outer TRX did not change the published totals; the child reports
+were published as extra results. The worker now deletes every such file under
+`repo` and `results` after copying the outer TRX and zipping diagnostics.
+
+Outcome parity with the Azure shards: the Windows Helix TRX files of build
+1739441 had 2,371 rows (2,280 passed, 91 not executed). The `main` build
+1738621 shards had 89 not-executed rows with the same reasons: application-model
+gating, Unix-only, no `node` or `wasmtime`, and known skips. The two extra Helix
+rows were the cross-volume rows of
+`DotnetRun_CrossArchitectureApplicationPreservesLaunchProfileArguments`: they
+are inconclusive unless the temporary directory and repository SDK are on
+different volumes, which is true on the Azure Pipelines image but not on Helix.
+That test is now also tagged `RequiresAzurePipelinesWindowsImage`.
+
 On that build both queue steps took about one minute, the Linux agent test
 step dropped from about 41 to 6 minutes, and the Windows Release job took about
 41 minutes. The monitor published 1,157 outer test methods per OS (Azure
