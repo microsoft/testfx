@@ -236,6 +236,27 @@ of the Azure shards. From the measured totals (Windows MSTest 3,296s and MTP
 1,900s on 4 cores; Linux 2,318s and 1,567s on 2 cores), Windows uses 10 MSTest
 and 6 MTP work items and Linux 8 and 6, for about 5 minutes of tests each.
 
+[Build 1738295](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1738295)
+ran this design at head `62e4d5cc3047ca4ab54efb6eaabf88542f0e9f4e`.
+
+| | Windows (job `825b000d-afea-4c2a-9f6a-a879595c04e7`) | Linux (job `9e4c7536-5b16-4069-8255-f98b492de061`) |
+| --- | --- | --- |
+| Work items | 16, exit 0 except 2 | 14, all exit 0 |
+| Submitted | 14:24:26 | 14:41:06 |
+| First start - last finish | 14:24:26 - 14:47:16 | 14:56:20 - 15:11:49 |
+| Per item test time | 172-587s | 139-538s |
+| Azure baseline | Release ended 14:26:13; shards' test steps 14:31:29 - 15:04:46 | Test step (with unit tests) 13:51:51 - 14:34:49 |
+
+All Windows acceptance tests finished 17.5 minutes before the last Azure shard
+test step, about 23 minutes after submission. One Azure shard waited 5.5
+minutes for its agent setup. Linux work items waited 15 minutes in the Ubuntu
+queue and then ran in 15.5 minutes; this queue wait is outside the repository's
+control and must be sampled across more runs. Results matched by identity: no
+test appeared in more than one work item. Windows had 1,347 MSTest and 1,021 MTP
+results; Linux had 1,048 and 754 (the merge ref picked up two new MTP rows since
+build 1736364). Only `TestDataSourceFromAppConfig` and
+`RunUsingTestTargetWithNetfxMSBuild` still fail on Helix Windows.
+
 The public PR pipeline temporarily enables the pilot only for same-repository
 PRs from `dev/amauryleve/helix-acceptance-tests`. Remove this branch-specific
 enablement before merging. For a manual public `dev/*` run, enable
