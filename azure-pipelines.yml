@@ -448,13 +448,13 @@ stages:
           - template: /eng/pipelines/steps/test-non-windows.yml
             parameters:
               osName: Linux
-              ${{ if parameters.RunAcceptanceTestsOnHelix }}:
-                solution: NonWindowsNonAcceptanceTests.slnf
               enableAffectedTests: ${{ and(parameters.EnableAffectedTests, parameters.EnableNonWindowsAffectedTests) }}
               ${{ if eq(variables['Build.SourceBranch'], 'refs/heads/main') }}:
                 affectedTestsMode: collect
               ${{ else }}:
                 affectedTestsMode: run
+              ${{ if parameters.RunAcceptanceTestsOnHelix }}:
+                solution: NonWindowsNonAcceptanceTests.slnf
 
       - job: MacOS
         dependsOn: DetectChanges
