@@ -7,13 +7,13 @@ $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $Destination = [IO.Path]::GetFullPath($Destination)
 if (Test-Path -LiteralPath $Destination) {
-    throw "Acceptance pilot staging directory already exists: $Destination"
+    throw "Acceptance staging directory already exists: $Destination"
 }
 
 $payload = Join-Path $Destination 'payload'
 $worker = Join-Path $Destination 'worker'
 New-Item -ItemType Directory -Path $payload, $worker | Out-Null
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'run-acceptance-pilot.py') -Destination $worker
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'run-acceptance.py') -Destination $worker
 
 # Only send the reviewed commit, not checkout metadata, ignored files or local edits.
 $sourceArchive = Join-Path $payload 'source.tar'
@@ -76,4 +76,4 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $bytes = (Get-ChildItem -LiteralPath $payload -File | Measure-Object Length -Sum).Sum
-Write-Host "Staged acceptance pilot: $bytes uncompressed bytes."
+Write-Host "Staged acceptance payload: $bytes uncompressed bytes."

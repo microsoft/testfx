@@ -1,0 +1,30 @@
+<Project DefaultTargets="Test">
+  <!-- Keep aligned with Microsoft.DotNet.Arcade.Sdk in global.json. -->
+  <Sdk Name="Microsoft.DotNet.Helix.Sdk" Version="12.0.0-beta.26615.5" />
+
+  <PropertyGroup>
+    <EnableAzurePipelinesReporter>false</EnableAzurePipelinesReporter>
+    <TestRunNamePrefix>$(AcceptanceOS) acceptance (Helix) - </TestRunNamePrefix>
+    <WorkerCommand Condition="$([MSBuild]::IsOSPlatform('Windows'))">"%HELIX_PYTHONPATH%" "%HELIX_WORKITEM_PAYLOAD%\run-acceptance.py"</WorkerCommand>
+    <WorkerCommand Condition="'$(WorkerCommand)' == ''">"$HELIX_PYTHONPATH" "$HELIX_WORKITEM_PAYLOAD/run-acceptance.py"</WorkerCommand>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AcceptanceWorkItem Include="$(AcceptanceWorkItems)">
+      <Arguments>%(Identity)</Arguments>
+    </AcceptanceWorkItem>
+    <HelixCorrelationPayload Include="$(AcceptancePayload)\payload" Destination="acceptance" />
+    <HelixWorkItem Include="@(AcceptanceWorkItem->'$(AcceptanceOS).Acceptance.%(Identity)')">
+      <PayloadDirectory>$(AcceptancePayload)\worker</PayloadDirectory>
+      <Command>$(WorkerCommand) %(Arguments)</Command>
+      <Timeout>00:45:00</Timeout>
+    </HelixWorkItem>
+  </ItemGroup>
+
+  <Target Name="ValidateAcceptancePayload" BeforeTargets="CoreTest">
+    <Error Condition="'$(AcceptancePayload)' == '' or !Exists('$(AcceptancePayload)\payload\runtime.tar') or !Exists('$(AcceptancePayload)\worker\run-acceptance.py')"
+           Text="Stage the Release acceptance payload first and set AcceptancePayload to its root." />
+    <Error Condition="'@(HelixWorkItem->Count())' == '0'"
+           Text="Set AcceptanceWorkItems to the assembly partitions to queue, such as MSTest_1_8;MTP_1_6." />
+  </Target>
+</Project>

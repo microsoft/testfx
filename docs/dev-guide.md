@@ -91,7 +91,7 @@ To try the [Windows hosted pilot](decisions/buildxl-build.md#2026-12-14-opt-in-w
 manually queue `azure-pipelines.yml` from a `dev/*` branch containing the pilot, with
 `EnableWindowsBuildXLPilot=true` and leave `SkipTests` off. BuildXL replaces
 Arcade build and pack in the existing Windows Debug and Release jobs, verifies
-the NuGet packages, and feeds the same no-build tests and acceptance shards.
+the NuGet packages, and feeds the same no-build tests and Helix acceptance work items.
 The separate BuildXL jobs are omitted for that run. Automatic PR runs, main,
 release branches, and non-Windows jobs keep their existing behavior. The pilot
 does not reuse pipeline cache snapshots or run Arcade signing.
@@ -230,6 +230,19 @@ For Linux and macOS:
 ```
 
 Note that `-test` allows to run the unit tests and `-integrationTest` allows to run the two kinds of integration tests. Acceptance integration tests require the NuGet packages to have been produced hence the `-pack` flag.
+
+### Acceptance tests in CI
+
+The public `azure-pipelines.yml` runs the Windows and Linux acceptance integration tests on
+[Helix](https://github.com/dotnet/arcade/tree/main/src/Microsoft.DotNet.Helix): after building and packing, each
+Release leg queues one work item per class-preserving `--partition` of each acceptance assembly
+(`eng/helix`), then runs every other test project on its own agent. The **Monitor Helix Jobs** job publishes
+the work items' TRX results to the build's Tests tab and fails the build when a test or work item fails; open a
+failing work item's console log from that job's log or the test result. Tests that need software the Helix
+images lack use `[TestCategory("RequiresAzurePipelinesWindowsImage")]`, which Helix excludes and the Windows
+Release agent runs. macOS runs its acceptance tests on its agent. Queue the pipeline with
+`RunAcceptanceTestsOnHelix=false` to run them on the Release agents instead. See the
+[decision record](decisions/helix-acceptance-tests.md).
 
 ### Retained OpenTelemetry traces
 

@@ -17,7 +17,7 @@ steps:
     $ErrorActionPreference = 'Stop'
     $payload = Join-Path $env:BUILD_ARTIFACTSTAGINGDIRECTORY 'acceptance-helix-$(System.JobAttempt)'
     $staging = [Diagnostics.Stopwatch]::StartNew()
-    ./eng/helix/stage-acceptance-pilot.ps1 -Destination $payload
+    ./eng/helix/stage-acceptance.ps1 -Destination $payload
     Write-Host "Acceptance staging took $($staging.Elapsed.TotalSeconds) seconds."
 
     # Keep Azure Pipelines credentials out of the binlog and public work items.
@@ -31,23 +31,19 @@ steps:
     Write-Host "Queueing $($workItems.Count) acceptance work items."
     $dotnet = $IsWindows ? './.dotnet/dotnet.exe' : './.dotnet/dotnet'
     $submission = [Diagnostics.Stopwatch]::StartNew()
-    & $dotnet msbuild ./eng/helix/acceptance-pilot.proj -restore -t:Test -p:EnableHelixJobMonitor=true `
-      "-p:AcceptancePilotPayload=$payload" '-bl:artifacts/log/Release/AcceptanceHelixPilot.binlog'
+    & $dotnet msbuild ./eng/helix/acceptance.proj -restore -t:Test -p:EnableHelixJobMonitor=true `
+      "-p:AcceptancePayload=$payload" '-bl:artifacts/log/Release/AcceptanceHelix.binlog'
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     Write-Host "Helix upload and submission took $($submission.Elapsed.TotalSeconds) seconds."
     Write-Host '##vso[task.setvariable variable=submitted;isOutput=true]true'
   name: queueAcceptanceHelix
   displayName: Queue ${{ parameters.osName }} acceptance tests (Helix)
-  # Temporarily enable the public experiment for this same-repository draft PR only.
-  condition: |
-    and(succeeded(), eq(variables._BuildConfig, 'Release'), ne(variables._CollectAffectedTests, 'true'),
-        ne(variables._XmlDocsOnly, 'true'), eq(variables['System.TeamProject'], 'public'),
-        or(and(eq(variables['Build.Reason'], 'Manual'), startsWith(variables['Build.SourceBranch'], 'refs/heads/dev/')),
-           and(eq(variables['Build.Reason'], 'PullRequest'), eq(variables['System.PullRequest.IsFork'], 'false'),
-               in(variables['System.PullRequest.SourceBranch'], 'dev/amauryleve/helix-acceptance-tests', 'refs/heads/dev/amauryleve/helix-acceptance-tests'))))
+  # The Monitor Helix Jobs job (azure-pipelines.yml) waits for the work items, publishes their results and fails
+  # the build when any work item or test fails.
+  condition: and(succeeded(), eq(variables._BuildConfig, 'Release'), ne(variables._CollectAffectedTests, 'true'), ne(variables._XmlDocsOnly, 'true'))
   env:
     AcceptanceOS: ${{ parameters.osName }}
-    HelixSource: pr/dotnet/testfx/acceptance-pilot/$(Build.BuildId)
+    HelixSource: pr/dotnet/testfx/$(Build.SourceBranch)
     HelixType: test/acceptance/
     HelixBuild: $(Build.BuildNumber)
     HelixConfiguration: Release

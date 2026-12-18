@@ -12,6 +12,9 @@ PROJECTS = {
     "MTP": "Microsoft.Testing.Platform.Acceptance.IntegrationTests",
 }
 
+# Tests that need software the Helix images do not provide. The Windows Release Azure Pipelines leg runs them.
+AGENT_IMAGE_CATEGORY = "RequiresAzurePipelinesWindowsImage"
+
 
 def main():
     parser = argparse.ArgumentParser()
@@ -58,6 +61,7 @@ def main():
     command = [
         str(dotnet), "exec", str(configs[0].with_name(f"{project}.dll")),
         "--minimum-expected-tests", "1",
+        "--filter", f"TestCategory!={AGENT_IMAGE_CATEGORY}",
         "--report-trx", "--report-trx-filename", trx.name, "--results-directory", str(upload),
     ]
     if partitions > 1:
