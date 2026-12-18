@@ -10,6 +10,16 @@ parameters:
   succeededVariableName: BinlogRedactionSucceeded
 
 steps:
+# Always reset the signal first so a previous invocation in the same job, or a skipped
+# redaction step, can never leave a stale 'true' behind.
+- powershell: Write-Host '##vso[task.setvariable variable=${{ parameters.succeededVariableName }}]false'
+  displayName: Reset binlog redaction status
+  condition: and(always(), eq(variables['Agent.OS'], 'Windows_NT'))
+
+- bash: echo '##vso[task.setvariable variable=${{ parameters.succeededVariableName }}]false'
+  displayName: Reset binlog redaction status
+  condition: and(always(), ne(variables['Agent.OS'], 'Windows_NT'))
+
 - task: PowerShell@2
   displayName: Redact binlogs
   inputs:
