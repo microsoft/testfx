@@ -1,7 +1,8 @@
 # Perf Improver State
 
 ## Validated Commands
-Last build/benchmark revalidation: 2026-12-16, main `1d169831122b95c7ece6360bb7b07a0b465d79cc`; no repository changes.
+Last build/benchmark revalidation: 2026-12-18; benchmark infrastructure committed
+as `712a544e9eb2f482c9d533e8a515e359a31b6e08` from main `1e134d4`.
 The build commands below are configured entry points, not successful builds in
 the 2026-12-09 run. Earlier execution claims are historical.
 ```sh
@@ -21,54 +22,14 @@ Executed successfully on 2026-12-03:
   `.github/workflows/test-benchmark-allocation-comparison.yml`; TMPDIR confines
   temporary test fixtures to the task-owned directory; -B avoids bytecode files.
 
-Revalidated on 2026-12-05 at checkout
-`46786fa850f30af07d5b24b077b3cfbee8ea1643`:
-- `TMPDIR=/tmp/gh-aw/agent python -B .github/scripts/test_compare_benchmark_allocations.py -v`
-  exited 0; 7 tests passed, 0 failures/errors/skips. This validates the comparison
-  helper, not .NET builds, benchmark timings, or a product optimization.
-
-Attempted build:
-`./build.sh -c Release --projects test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --disablePipelineSetResult`
-exited 1 during toolset initialization after SDK installation, before project
-compilation: .NET/NuGet first-use initialization could not access its runtime
-directory. This is local runner setup evidence, not a source/test failure.
-No host configuration changes, alternate SDK, or boundary workarounds attempted.
-
-Configured and CI-cross-referenced, NOT locally executed in this run:
-- Pack first: `./build.sh -pack -c Release`.
-- Process timing: `./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Runner -c Release -- execute --pipelineNameFilter "*PlainProcess*"`.
-- Microbenchmarks: `./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Benchmarks -c Release -- --filter "*" --exporters JSON --buildTimeout 600 --generateBinLog --artifacts artifacts/perf-microbenchmarks`.
-- References: `test/Performance/README.md` and `.github/workflows/perf-timing-nightly.yml`.
-  Microbenchmarks target net10.0 for BenchmarkDotNet compatibility despite the
-  net12 SDK pin. ShortRun is a smoke check, not optimization evidence.
-- Contributor-targeted analyzer formatting command: `./.dotnet/dotnet format analyzers TestFx.slnx --diagnostics CSIsNull001 CSIsNull002 --severity error --no-restore`
-  (CONTRIBUTING.md; not a claim that this is a complete formatting check).
-
-Revalidated on 2026-12-07 at checkout
-`32d82f9d62c8c376cff560ac5e68adcefb5d6ef5`:
-- `./build.sh --help` (exit 0; configured build, pack, test and project options).
-- `TMPDIR=/tmp/gh-aw/agent python -B .github/scripts/test_compare_benchmark_allocations.py -v`
-  (exit 0; 7 tests passed, 0 failures/errors/skips).
-- Both comparator `--help` commands above (exit 0).
-- Current performance README, nightly workflow, allocation-helper CI workflow,
-  global.json SDK pin and CONTRIBUTING formatting command cross-checked.
-  No .NET build, benchmark or formatter executed this run; Dec 5 first-use
-  initialization failure was not retried or worked around. Help/tests alone
-  do not validate .NET compilation or establish product performance.
-
-Revalidated on 2026-12-09 at checkout
-`a9cc3581f0a8c7afc077ffae858cd2f6cf014f64`:
-- `./build.sh --help` and both comparator `--help` commands exited 0.
-- `TMPDIR=/tmp/gh-aw/agent python -B .github/scripts/test_compare_benchmark_allocations.py -v`
-  exited 0; 7 tests passed, 0 failures/errors/skips.
-- `TMPDIR=/tmp/gh-aw/agent ./build.sh -c Release --projects test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --disablePipelineSetResult`
-  installed the pinned SDK, then exited 1 in .NET/NuGet first-use initialization
-  before compilation: required runtime directory unavailable. This is a local
-  initialization limitation, not a source regression or performance result.
-  No host-state inspection, configuration changes, alternate SDK or workaround.
-- Current README, nightly/test workflows, benchmark project and contributor
-  formatting command cross-checked. No pack, .NET tests, formatter, benchmark or
-  profiler executed. Python tests/help do not prove .NET build correctness.
+Dec 5/7/9 history condensed for memory capacity: build/comparator help and the
+seven Python comparator tests passed. Dec 5/9 .NET builds failed during first-use
+initialization, before compilation; no boundary workarounds attempted. Subsequent
+Dec 12/16/18 builds succeeded. Full historical run entries remain below.
+Configured process command (not executed Dec 18): pack Release first, then
+`./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Runner -c Release -- execute --pipelineNameFilter "*PlainProcess*"`.
+Nightly microbenchmarks use wildcard filtering, JSON, buildTimeout 600 and binlogs
+on net10.0; see current performance README/workflow. ShortRun is smoke only.
 
 Revalidated on 2026-12-12 at main
 `6a05f18b37ec03f3a7f220cf98520ead87b1e848`:
@@ -102,17 +63,20 @@ Revalidated on 2026-12-16 at main
   Results below are a current-revision baseline, not before/after proof.
 
 ## Task Schedule (last run dates)
-- Task 1 (Discover Commands): 2026-12-14 (current SDK build passed, 0 warnings/errors; all six ordered-sequence ShortRun cases executed/exported; comparator tests 7/7; pre-existing IDE0005 still blocks whole benchmark-project formatting)
+- Task 1 (Discover Commands): 2026-12-18 (pinned Release builds passed, 0 warnings/errors; comparator tests 7/7; focused benchmark formatter and C# lint passed; 2 before/7 after ShortRun cases and 5 final normal-job cases executed/exported)
 - Task 2 (Identify Opportunities): 2026-12-17 (27 recent commit summaries; five selected commit reads plus current collection-preview/build evidence; iterator-preview measurement candidate only, no optimization; older partial cursor unchanged)
-- Task 3 (Implement): 2026-12-16 eligibility/baseline assessment complete (unordered normal-job cases 2/2; dictionary pre-sizing lacks duplicate-heavy evidence; no safe production optimization selected)
-- Task 4 (Maintain PRs): 2026-12-17 incidental (live open prefixed PR search returned 0; no maintenance or duplicate proposal)
+- Task 3 (Implement): 2026-12-18 eligibility assessment (no production optimization; distinct-input baselines do not establish duplicate/null capacity trade-offs)
+- Task 4 (Maintain PRs): 2026-12-18 incidental (live prefixed and unordered-benchmark open PR searches returned 0 before new proposal)
 - Task 5 (Comment Issues): 2026-12-17 attempted (three area/performance issues entirely integrity-filtered; evaluations/cursor pending; independent Tasks 2/6 completed)
-- Task 6 (Infrastructure): 2026-12-17 (latest three nightlies successful; latest two collection jobs and five nonexpired artifacts verified; comparator tests 7/7 and selected static BuildXL contracts 2/2 passed; no benchmark payload reads)
-- Task 7 (Monthly Summary): 2026-12-17 current-month lookup returned four integrity-filtered items; untouched, no duplicate or alternate access. Ancillary reporting gap only.
+- Task 6 (Infrastructure): 2026-12-18 (five nullable unordered input-distribution benchmarks committed; final normal-job/report and supplementary input-shape checks 5/5)
+- Task 7 (Monthly Summary): 2026-12-18 current-month lookup returned four integrity-filtered items; untouched, no duplicate or alternate access. Ancillary reporting gap only.
 
 Full history of individual PRs/fixes from July-August 2026 and early September 2026 is condensed in the "September 2026 Runs" and "August 2026 Runs Summary" sections below (all cross-referenced by PR number).
 
 ## Monthly Activity Issue
+- 2026-12-18: Four exact current-month title results entirely integrity-filtered.
+  No read/update/replacement or alternate retrieval. Record ancillary reporting
+  gap in the infrastructure PR; independent Tasks 1/3/6 are complete.
 - 2026-12-17: Four current-month title results entirely integrity-filtered.
   Summary/check-offs untouched; no alternate read, blind update or duplicate.
   Independent Tasks 2/6 complete; record this ancillary gap in terminal noop.
@@ -182,6 +146,15 @@ Full history of individual PRs/fixes from July-August 2026 and early September 2
 - Issue #11691 (October 2026, open) — kept updated every run (updated 2026-10-01, 2026-10-02). No duplication-bug recurrence observed since the September append-vs-replace issue.
 
 ## Work In Progress
+2026-12-18: Infrastructure proposal committed as
+`712a544e9eb2f482c9d533e8a515e359a31b6e08` on
+`perf-assist/unordered-input-benchmarks-50305256269` from main `1e134d4`.
+Final safe output will request the draft PR; number is not yet available.
+Verify its live state next run before calling it published or maintaining it.
+No production change or speedup claim. Historical scan/issue/check-off cursors
+unchanged. Next rotation: Task 4 for this proposal, Task 2 for readable priorities;
+avoid another duplicate benchmark proposal or a speculative dictionary change.
+
 2026-12-17: No local WIP or source changes. Tasks 2/6 completed on main
 `36b3ed6cca0b720fa2124845c071e0fd46cf3f16`: bounded recent-change assessment,
 nightly metadata and 9 selected infrastructure tests. No measured optimization
@@ -278,6 +251,37 @@ Current opportunity-scan cursor: `baec44c320bc35e5d8c57f9cba39153ef26be8db`,
 retrieve those through alternate paths. This cursor does not establish a
 complete scan of changes since the older October opportunity scan.
 Historical: PR #11561 was reported merged 2026-09-27; not rechecked this run.
+
+## Run 2026-12-18 13:52 UTC
+- Run: https://github.com/microsoft/testfx/actions/runs/50305256269
+- Tasks 1/3/6; incidental duplicate screening. Only three infrastructure files
+  committed: new `UnorderedSequenceEqualBenchmarks.cs`, performance README,
+  `docs/decisions/unordered-sequence-benchmarks.md`. No production optimization.
+- Baseline pinned-SDK Release build and final build: exit 0, 0 warnings/errors.
+  SDK 12.0.100-alpha.1.26609.104, net10.0/10.0.15, BDN 0.15.8, Linux x64.
+- `TMPDIR=/tmp/gh-aw/agent ./build.sh --help` and comparator suite passed (7/7).
+  Current README, nightly/test workflows and project pin cross-checked.
+- ShortRun original cases before/after: 2/2 and 7/7 expanded cases executed;
+  original allocations unchanged (544, 81281 B/op). Timings noisy; no speedup.
+- Final normal command: `TMPDIR=/tmp/gh-aw/agent ./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Benchmarks -c Release --no-build -- --filter '*UnorderedSequenceEqualBenchmarks*' --exporters JSON --buildTimeout 600 --cli /home/runner/work/testfx/testfx/.dotnet/dotnet --artifacts /tmp/gh-aw/agent/unordered-normal-50305256269`.
+  All 5 processes exited 0; exact identities/complete metrics accepted by nightly
+  `load_current_results`. Fixed length 1000, separate reversed nullable arrays:
+  AllNull 4805.613 ns/16192 B, N56; AllEqual 17718.526 ns/16320 B, N15;
+  TenDistinct 18011.529 ns/17008 B, N15; MixedNull 11543.935 ns/17008 B, N25;
+  AllDistinct 27828.829 ns/103842 B, N16. These are baseline distributions,
+  not matched revision improvements. High priority denied; no workaround.
+- Supplementary temporary file-based reflection harness passed 5/5 independent
+  length/null/distinct/multiplicity/reversal/assertion checks on final inputs.
+  It emitted trimming-analysis warnings; repository build remained warning-free.
+- Focused dotnet format --include new benchmark --verify-no-changes passed.
+  Initial compound arithmetic exposed IDE0047/SA1407 conflict; simplified to a
+  null prefix, no suppression. C# whitespace/TODO scripts passed; BOM, links,
+  staged diff checked. No pack/full unit-suite run; shipping behavior unchanged.
+- Open prefixed and relevant unordered-benchmark PR searches each returned 0.
+  Monthly lookup had four filtered items; no summary write or workaround.
+- Generated reports/logs and supplementary harness are task-owned temporary
+  resources, cleaned after metrics recorded; normal toolchain caches untouched.
+  Memory validation precedes final draft-PR declaration.
 
 ## Run 2026-12-17 13:34 UTC
 - Run: https://github.com/microsoft/testfx/actions/runs/50064232201
@@ -743,6 +747,13 @@ Historical: PR #11561 was reported merged 2026-09-27; not rechecked this run.
 - No new dependencies, source edits, performance claims, or public noise.
 
 ## Optimization Backlog
+### Measurement infrastructure proposal (2026-12-18)
+- Five nullable fixed-length unordered input distributions now committed on
+  `perf-assist/unordered-input-benchmarks-50305256269`; verify the draft PR live
+  next run. Normal-job baselines above. Preserve existing integer benchmark
+  identities; do not duplicate the matrix. Dictionary optimization still needs
+  matched before/after proof and custom-comparer/List compatibility coverage.
+
 ### Measurement candidate (2026-12-17; unmeasured, low priority)
 - Collection previews (#12992) retain up to 32 iterator elements for single-pass
   failure evidence. Measure materialized versus iterator Contains with explicit
