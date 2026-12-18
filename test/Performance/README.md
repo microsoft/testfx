@@ -110,6 +110,7 @@ non-null count. It is measurement coverage, not a speedup claim. See the
 Run these cases with the normal job after building the benchmark project:
 
 ```powershell
+.\build.cmd -c Release -projects "$PWD\test\Performance\MSTest.Performance.Benchmarks\MSTest.Performance.Benchmarks.csproj"
 .\.dotnet\dotnet.exe run --project test\Performance\MSTest.Performance.Benchmarks -c Release --no-build -- --filter "*UnorderedSequenceEqualBenchmarks*" --exporters JSON --buildTimeout 600
 ```
 

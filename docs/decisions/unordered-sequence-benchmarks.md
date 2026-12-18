@@ -63,11 +63,11 @@ an optimization or evidence of a speedup.
 Use the repo-local toolchain:
 
 ```sh
-TMPDIR=/tmp/gh-aw/agent ./build.sh -c Release --projects "$PWD/test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj" --disablePipelineSetResult
-TMPDIR=/tmp/gh-aw/agent ./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Benchmarks -c Release --no-build -- --filter '*CollectionAssertEquivalenceBenchmarks*' '*UnorderedSequenceEqualBenchmarks*' --job short --exporters JSON --buildTimeout 600 --cli "$PWD/.dotnet/dotnet" --artifacts /tmp/gh-aw/agent/unordered-after
-TMPDIR=/tmp/gh-aw/agent ./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Benchmarks -c Release --no-build -- --filter '*UnorderedSequenceEqualBenchmarks*' --exporters JSON --buildTimeout 600 --cli "$PWD/.dotnet/dotnet" --artifacts /tmp/gh-aw/agent/unordered-normal
-TMPDIR=/tmp/gh-aw/agent ./.dotnet/dotnet format test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --no-restore --include test/Performance/MSTest.Performance.Benchmarks/UnorderedSequenceEqualBenchmarks.cs --verify-no-changes --verbosity quiet
-TMPDIR=/tmp/gh-aw/agent python -B .github/scripts/test_compare_benchmark_allocations.py -v
+./build.sh -c Release --projects "$PWD/test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj" --disablePipelineSetResult
+./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Benchmarks -c Release --no-build -- --filter '*CollectionAssertEquivalenceBenchmarks*' '*UnorderedSequenceEqualBenchmarks*' --job short --exporters JSON --buildTimeout 600 --cli "$PWD/.dotnet/dotnet" --artifacts artifacts/unordered-after
+./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Benchmarks -c Release --no-build -- --filter '*UnorderedSequenceEqualBenchmarks*' --exporters JSON --buildTimeout 600 --cli "$PWD/.dotnet/dotnet" --artifacts artifacts/unordered-normal
+./.dotnet/dotnet format test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --no-restore --include test/Performance/MSTest.Performance.Benchmarks/UnorderedSequenceEqualBenchmarks.cs --verify-no-changes --verbosity quiet
+python -B .github/scripts/test_compare_benchmark_allocations.py -v
 ```
 
 All commands exited 0 on the final code. BenchmarkDotNet 0.15.8 used the pinned
