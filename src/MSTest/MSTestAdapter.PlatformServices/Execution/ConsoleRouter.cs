@@ -140,7 +140,7 @@ internal abstract class ConsoleRouter : TextWriter
         }
         else
         {
-            EnqueuePendingWrite(PendingWrite.ForChar(value));
+            EnqueuePendingWrite(length: 1, PendingWrite.ForChar(value));
         }
     }
 
@@ -163,7 +163,7 @@ internal abstract class ConsoleRouter : TextWriter
         }
         else
         {
-            EnqueuePendingWrite(PendingWrite.ForString(value));
+            EnqueuePendingWrite(value?.Length ?? 0, PendingWrite.ForString(value));
         }
     }
 
@@ -186,12 +186,10 @@ internal abstract class ConsoleRouter : TextWriter
         }
         else
         {
-            // Reject the same arguments the original writer would have rejected, before keeping a copy of the slice
-            // (the caller may reuse its buffer once this call returns).
+            // Reject the same arguments the original writer would have rejected. The slice is only copied if it is
+            // accepted into the queue (the caller may reuse its buffer once this call returns).
             ValidateBufferArguments(buffer, index, count);
-            char[] slice = new char[count];
-            Array.Copy(buffer, index, slice, 0, count);
-            EnqueuePendingWrite(PendingWrite.ForChars(slice));
+            EnqueuePendingWrite(count, write: null, buffer, index);
         }
     }
 
@@ -233,13 +231,17 @@ internal abstract class ConsoleRouter : TextWriter
         return Monitor.TryEnter(_originalConsole);
     }
 
-    private void EnqueuePendingWrite(PendingWrite write)
+    // Queues a write of the given length. When write is null, it is a copy of buffer[index..index + length], made only
+    // once the write is accepted so that discarded writes do not allocate.
+    private void EnqueuePendingWrite(int length, PendingWrite? write, char[]? buffer = null, int index = 0)
     {
+        // Every queued call counts at least one, so empty writes cannot grow the queue without bound either.
+        int cost = Math.Max(length, 1);
         lock (_pendingWritesLock)
         {
-            if (write.Cost > _maxPendingWriteLength - _pendingWriteLength)
+            if (cost > _maxPendingWriteLength - _pendingWriteLength)
             {
-                if (write.Length == 0)
+                if (length == 0)
                 {
                     // No output is lost, so there is nothing to report.
                     return;
@@ -253,13 +255,20 @@ internal abstract class ConsoleRouter : TextWriter
                     _pendingWrites.Enqueue(_discardNotice);
                 }
 
-                _discardNotice.DiscardedLength += write.Length;
+                _discardNotice.DiscardedLength += length;
             }
             else
             {
+                if (write is null)
+                {
+                    char[] slice = new char[length];
+                    Array.Copy(buffer!, index, slice, 0, length);
+                    write = PendingWrite.ForChars(slice);
+                }
+
                 _discardNotice = null;
                 _pendingWrites.Enqueue(write);
-                _pendingWriteLength += write.Cost;
+                _pendingWriteLength += cost;
             }
 
             _pendingWritesForwarded.Reset();
@@ -389,8 +398,8 @@ internal abstract class ConsoleRouter : TextWriter
             _ => 0,
         };
 
-        // Every queued call counts at least one, so empty writes cannot grow the queue without bound either.
-        public int Cost => Math.Max(Length, 1);
+        // Matches the cost added when the write was queued. Discard notices are not counted against the limit.
+        public int Cost => _kind == PendingWriteKind.DiscardNotice ? 0 : Math.Max(Length, 1);
 
         // Only meaningful for discard notices; guarded by the router's pending writes lock.
         public int DiscardedLength { get; set; }

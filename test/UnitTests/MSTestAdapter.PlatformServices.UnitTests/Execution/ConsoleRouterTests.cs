@@ -250,17 +250,55 @@ public class ConsoleRouterTests : TestContainer
 
         router.WaitForPendingWrites(DeadlockDetectionTimeout).Should().BeTrue();
 
+        // Once drained, the full limit is available again: the forwarded notice must not leave extra room behind.
+        WriteWhileOriginalConsoleIsBusy(originalConsole, () =>
+        {
+            router.Write("ijkl".ToCharArray(), 0, 4);
+            router.Write('m');
+        });
+
+        router.WaitForPendingWrites(DeadlockDetectionTimeout).Should().BeTrue();
+
         // Once forwarded, the limit no longer applies.
         router.Write("h");
 
-        string notice = string.Format(CultureInfo.CurrentCulture, Resource.ConsoleRouterOutputDiscarded, 3);
+        string firstNotice = string.Format(CultureInfo.CurrentCulture, Resource.ConsoleRouterOutputDiscarded, 3);
+        string secondNotice = string.Format(CultureInfo.CurrentCulture, Resource.ConsoleRouterOutputDiscarded, 1);
         string expected = $"""
             abcd
-            {notice}
+            {firstNotice}
+            ijkl
+            {secondNotice}
             h
             """;
         originalOutput.ToString().Replace("\r\n", "\n").Should().Be(expected.Replace("\r\n", "\n"));
     }
+
+#if NET
+    public void ConsoleRouter_WhenPendingOutputIsFull_DiscardsBufferSliceWithoutCopyingIt()
+    {
+        var originalOutput = new StringWriter();
+        var originalConsole = TextWriter.Synchronized(originalOutput);
+        ConsoleOutRouter router = CreateDeferringRouter(originalConsole, maxPendingWriteLength: 4);
+        char[] largeBuffer = new char[100_000];
+        long allocatedBytes = 0;
+
+        WriteWhileOriginalConsoleIsBusy(originalConsole, () =>
+        {
+            router.Write("abcd");
+
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            router.Write(largeBuffer, 0, largeBuffer.Length);
+            allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        });
+
+        // A copy of the slice would allocate about 200 KB.
+        allocatedBytes.Should().BeLessThan(16 * 1024);
+        router.WaitForPendingWrites(DeadlockDetectionTimeout).Should().BeTrue();
+        string notice = string.Format(CultureInfo.CurrentCulture, Resource.ConsoleRouterOutputDiscarded, largeBuffer.Length);
+        originalOutput.ToString().Should().Be("abcd" + Environment.NewLine + notice + Environment.NewLine);
+    }
+#endif
 
     public void ConsoleRouter_WhenPendingOutputIsAtLimit_DropsEmptyWritesWithoutNotice()
     {
