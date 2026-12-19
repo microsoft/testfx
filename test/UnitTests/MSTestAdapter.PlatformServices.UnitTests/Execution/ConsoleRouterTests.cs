@@ -6,6 +6,7 @@ using AwesomeAssertions;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices;
+using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Resources;
 
 using Moq;
 
@@ -18,6 +19,9 @@ namespace MSTestAdapter.PlatformServices.UnitTests.Execution;
 public class ConsoleRouterTests : TestContainer
 {
     private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(5);
+
+    // Generous bound that is only reached when a lock-ordering regression makes the scenario deadlock.
+    private static readonly TimeSpan DeadlockDetectionTimeout = TimeSpan.FromSeconds(30);
 
     private readonly Mock<ITestMethod> _testMethod = new();
 
@@ -120,6 +124,255 @@ public class ConsoleRouterTests : TestContainer
         // Both writes are captured; only the second (Live) is echoed live.
         testContext.GetAndClearOutput().Should().Be("ab");
         original.ToString().Should().Be("b");
+    }
+
+    public void ConsoleRouter_WhenOriginalConsoleHolderWaitsForCurrentConsole_DoesNotDeadlock()
+    {
+        // Models the console objects after Console.SetOut(router): the original Console.Out is a synchronized writer
+        // captured by user code, and the current Console.Out is the synchronized wrapper around the router.
+        var originalOutput = new StringWriter();
+        var originalConsole = TextWriter.Synchronized(originalOutput);
+        using var routerEntered = new ManualResetEventSlim();
+        var router = new ConsoleOutRouter(
+            originalConsole,
+            () =>
+            {
+                routerEntered.Set();
+                return TestOutputCaptureMode.None;
+            },
+            deferWritesWhenOriginalConsoleIsBusy: true,
+            ConsoleRouter.DefaultMaxPendingWriteLength);
+        var currentConsole = TextWriter.Synchronized(router);
+
+        Task currentConsoleWrite;
+        bool currentConsoleAcquired;
+
+        // This thread writes through the original writer. On Unix, the runtime's console stream then locks the current
+        // Console.Out while the original writer's lock is still held; this models that lock order explicitly.
+        lock (originalConsole)
+        {
+            // Models a logger writing through the current Console.Out, which holds its lock while routing.
+            currentConsoleWrite = Task.Factory.StartNew(
+                () => currentConsole.Write("from current 1;"),
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default);
+
+            routerEntered.Wait(DeadlockDetectionTimeout).Should().BeTrue("the write should reach the router");
+
+            // Without the fix, the router waits for the original writer while holding the current console's lock, so
+            // this only returns, unsuccessfully, after the timeout.
+            currentConsoleAcquired = Monitor.TryEnter(currentConsole, DeadlockDetectionTimeout);
+            if (currentConsoleAcquired)
+            {
+                try
+                {
+                    originalConsole.Write("from original;");
+
+                    // This thread can reenter the original writer's lock, so only the pending queue keeps this write
+                    // behind the one deferred by the other thread.
+                    currentConsole.Write("from current 2;");
+                }
+                finally
+                {
+                    Monitor.Exit(currentConsole);
+                }
+            }
+        }
+
+        currentConsoleAcquired.Should().BeTrue("the router must not block on the original console while the current console's lock is held");
+        currentConsoleWrite.Wait(DeadlockDetectionTimeout).Should().BeTrue("writes through the current console should complete");
+
+        // The writes made while the original console was busy are forwarded afterwards, in order.
+        router.WaitForPendingWrites(DeadlockDetectionTimeout).Should().BeTrue();
+        originalOutput.ToString().Should().Be("from original;from current 1;from current 2;");
+    }
+
+    public void ConsoleRouter_WhenOriginalConsoleIsBusy_ForwardsEachCallWithItsOverload()
+    {
+        var recorder = new RecordingWriter();
+        var originalConsole = TextWriter.Synchronized(recorder);
+        ConsoleOutRouter router = CreateDeferringRouter(originalConsole);
+        char[] buffer = "xdex".ToCharArray();
+
+        WriteWhileOriginalConsoleIsBusy(originalConsole, () =>
+        {
+            router.Write('a');
+            router.Write("bc");
+            router.Write("bc");
+            router.Write(buffer, 1, 2);
+
+            // The caller may reuse its buffer once the write returns.
+            buffer[1] = 'z';
+            router.Write((string?)null);
+        });
+
+        router.WaitForPendingWrites(DeadlockDetectionTimeout).Should().BeTrue();
+        recorder.Calls.Should().Equal(
+            "Write(char 'a')",
+            "Write(string \"bc\")",
+            "Write(string \"bc\")",
+            "Write(char[] \"de\")",
+            "Write(string null)");
+    }
+
+    public void ConsoleRouter_WhenOriginalConsoleIsBusy_RejectsInvalidBufferArguments()
+    {
+        var originalOutput = new StringWriter();
+        var originalConsole = TextWriter.Synchronized(originalOutput);
+        ConsoleOutRouter router = CreateDeferringRouter(originalConsole);
+
+        WriteWhileOriginalConsoleIsBusy(originalConsole, () =>
+        {
+            router.Invoking(r => r.Write(null!, 0, 0)).Should().ThrowExactly<ArgumentNullException>().WithParameterName("buffer");
+            router.Invoking(r => r.Write(new char[1], -1, 0)).Should().ThrowExactly<ArgumentOutOfRangeException>().WithParameterName("index");
+            router.Invoking(r => r.Write(new char[1], 0, -1)).Should().ThrowExactly<ArgumentOutOfRangeException>().WithParameterName("count");
+            router.Invoking(r => r.Write(new char[1], 1, 1)).Should().ThrowExactly<ArgumentException>();
+        });
+
+        router.WaitForPendingWrites(DeadlockDetectionTimeout).Should().BeTrue();
+        originalOutput.ToString().Should().BeEmpty();
+    }
+
+    public void ConsoleRouter_WhenPendingOutputExceedsLimit_DiscardsAndReportsOverflowInOrder()
+    {
+        var originalOutput = new StringWriter();
+        var originalConsole = TextWriter.Synchronized(originalOutput);
+        ConsoleOutRouter router = CreateDeferringRouter(originalConsole, maxPendingWriteLength: 4);
+
+        WriteWhileOriginalConsoleIsBusy(originalConsole, () =>
+        {
+            router.Write("ab");
+            router.Write("cd");
+            router.Write("ef");
+            router.Write('g');
+        });
+
+        router.WaitForPendingWrites(DeadlockDetectionTimeout).Should().BeTrue();
+
+        // Once drained, the full limit is available again: the forwarded notice must not leave extra room behind.
+        WriteWhileOriginalConsoleIsBusy(originalConsole, () =>
+        {
+            router.Write("ijkl".ToCharArray(), 0, 4);
+            router.Write('m');
+        });
+
+        router.WaitForPendingWrites(DeadlockDetectionTimeout).Should().BeTrue();
+
+        // Once forwarded, the limit no longer applies.
+        router.Write("h");
+
+        string firstNotice = string.Format(CultureInfo.CurrentCulture, Resource.ConsoleRouterOutputDiscarded, 3);
+        string secondNotice = string.Format(CultureInfo.CurrentCulture, Resource.ConsoleRouterOutputDiscarded, 1);
+        string expected = $"""
+            abcd
+            {firstNotice}
+            ijkl
+            {secondNotice}
+            h
+            """;
+        originalOutput.ToString().Replace("\r\n", "\n").Should().Be(expected.Replace("\r\n", "\n"));
+    }
+
+#if NET
+    public void ConsoleRouter_WhenPendingOutputIsFull_DiscardsBufferSliceWithoutCopyingIt()
+    {
+        var originalOutput = new StringWriter();
+        var originalConsole = TextWriter.Synchronized(originalOutput);
+        ConsoleOutRouter router = CreateDeferringRouter(originalConsole, maxPendingWriteLength: 4);
+        char[] largeBuffer = new char[100_000];
+        long allocatedBytes = 0;
+
+        WriteWhileOriginalConsoleIsBusy(originalConsole, () =>
+        {
+            router.Write("abcd");
+
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            router.Write(largeBuffer, 0, largeBuffer.Length);
+            allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        });
+
+        // A copy of the slice would allocate about 200 KB.
+        allocatedBytes.Should().BeLessThan(16 * 1024);
+        router.WaitForPendingWrites(DeadlockDetectionTimeout).Should().BeTrue();
+        string notice = string.Format(CultureInfo.CurrentCulture, Resource.ConsoleRouterOutputDiscarded, largeBuffer.Length);
+        originalOutput.ToString().Should().Be("abcd" + Environment.NewLine + notice + Environment.NewLine);
+    }
+#endif
+
+    public void ConsoleRouter_WhenDiscardedOutputExceedsInt32Range_ReportsExactTotal()
+    {
+        var originalOutput = new StringWriter();
+        var originalConsole = TextWriter.Synchronized(originalOutput);
+        ConsoleOutRouter router = CreateDeferringRouter(originalConsole, maxPendingWriteLength: 4);
+        string largeWrite = new('x', 1024 * 1024);
+        const int RejectedWrites = 2048;
+
+        WriteWhileOriginalConsoleIsBusy(originalConsole, () =>
+        {
+            router.Write("abcd");
+            for (int i = 0; i < RejectedWrites; i++)
+            {
+                router.Write(largeWrite);
+            }
+        });
+
+        router.WaitForPendingWrites(DeadlockDetectionTimeout).Should().BeTrue();
+
+        // 2,048 rejected writes of 1,048,576 characters total 2,147,483,648, one more than int.MaxValue.
+        long discarded = (long)RejectedWrites * largeWrite.Length;
+        string notice = string.Format(CultureInfo.CurrentCulture, Resource.ConsoleRouterOutputDiscarded, discarded);
+        originalOutput.ToString().Should().Be("abcd" + Environment.NewLine + notice + Environment.NewLine);
+    }
+
+    public void ConsoleRouter_WhenPendingOutputIsAtLimit_DropsEmptyWritesWithoutNotice()
+    {
+        var originalOutput = new StringWriter();
+        var originalConsole = TextWriter.Synchronized(originalOutput);
+        ConsoleOutRouter router = CreateDeferringRouter(originalConsole, maxPendingWriteLength: 2);
+
+        WriteWhileOriginalConsoleIsBusy(originalConsole, () =>
+        {
+            router.Write("ab");
+            router.Write(string.Empty);
+        });
+
+        router.WaitForPendingWrites(DeadlockDetectionTimeout).Should().BeTrue();
+        originalOutput.ToString().Should().Be("ab");
+    }
+
+    public void ConsoleRouter_WhenOriginalConsoleIsBusyAndFlowIsSuppressed_ForwardsWrite()
+    {
+        var originalOutput = new StringWriter();
+        var originalConsole = TextWriter.Synchronized(originalOutput);
+        ConsoleOutRouter router = CreateDeferringRouter(originalConsole);
+
+        WriteWhileOriginalConsoleIsBusy(originalConsole, () =>
+        {
+            using (ExecutionContext.SuppressFlow())
+            {
+                router.Write("while suppressed");
+            }
+        });
+
+        router.WaitForPendingWrites(DeadlockDetectionTimeout).Should().BeTrue();
+        originalOutput.ToString().Should().Be("while suppressed");
+    }
+
+    public void ConsoleRouter_WaitForPendingWrites_IsBoundedWhileOriginalConsoleIsBusy()
+    {
+        var originalOutput = new StringWriter();
+        var originalConsole = TextWriter.Synchronized(originalOutput);
+        ConsoleOutRouter router = CreateDeferringRouter(originalConsole);
+
+        lock (originalConsole)
+        {
+            WriteWhileOriginalConsoleIsBusy(originalConsole, () => router.Write("pending"));
+            router.WaitForPendingWrites(TimeSpan.FromMilliseconds(100)).Should().BeFalse("the original console is still busy");
+        }
+
+        router.WaitForPendingWrites(DeadlockDetectionTimeout).Should().BeTrue();
+        originalOutput.ToString().Should().Be("pending");
     }
 
     public void TraceTextWriter_InLiveMode_WritesToBothTestContextAndConsole()
@@ -618,5 +871,32 @@ public class ConsoleRouterTests : TestContainer
         context.GetAndClearTrace().Should().Be("ab");
         original.ToString().Should().Be("b");
         writer.Encoding.Should().BeSameAs(Encoding.UTF8);
+    }
+
+    private static ConsoleOutRouter CreateDeferringRouter(TextWriter originalConsole, int maxPendingWriteLength = ConsoleRouter.DefaultMaxPendingWriteLength)
+        => new(originalConsole, Mode(TestOutputCaptureMode.None), deferWritesWhenOriginalConsoleIsBusy: true, maxPendingWriteLength);
+
+    // Runs the writes on another thread while this thread holds the original console's lock, as a thread writing
+    // through the original console would.
+    private static void WriteWhileOriginalConsoleIsBusy(TextWriter originalConsole, Action writes)
+    {
+        lock (originalConsole)
+        {
+            Task.Factory.StartNew(writes, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)
+                .Wait(DeadlockDetectionTimeout).Should().BeTrue("writes must not wait for the busy original console");
+        }
+    }
+
+    private sealed class RecordingWriter : TextWriter
+    {
+        public List<string> Calls { get; } = [];
+
+        public override Encoding Encoding => Encoding.UTF8;
+
+        public override void Write(char value) => Calls.Add($"Write(char '{value}')");
+
+        public override void Write(string? value) => Calls.Add(value is null ? "Write(string null)" : $"Write(string \"{value}\")");
+
+        public override void Write(char[] buffer, int index, int count) => Calls.Add($"Write(char[] \"{new string(buffer, index, count)}\")");
     }
 }
