@@ -300,6 +300,31 @@ public class ConsoleRouterTests : TestContainer
     }
 #endif
 
+    public void ConsoleRouter_WhenDiscardedOutputExceedsInt32Range_ReportsExactTotal()
+    {
+        var originalOutput = new StringWriter();
+        var originalConsole = TextWriter.Synchronized(originalOutput);
+        ConsoleOutRouter router = CreateDeferringRouter(originalConsole, maxPendingWriteLength: 4);
+        string largeWrite = new('x', 1024 * 1024);
+        const int RejectedWrites = 2048;
+
+        WriteWhileOriginalConsoleIsBusy(originalConsole, () =>
+        {
+            router.Write("abcd");
+            for (int i = 0; i < RejectedWrites; i++)
+            {
+                router.Write(largeWrite);
+            }
+        });
+
+        router.WaitForPendingWrites(DeadlockDetectionTimeout).Should().BeTrue();
+
+        // 2,048 rejected writes of 1,048,576 characters total 2,147,483,648, one more than int.MaxValue.
+        long discarded = (long)RejectedWrites * largeWrite.Length;
+        string notice = string.Format(CultureInfo.CurrentCulture, Resource.ConsoleRouterOutputDiscarded, discarded);
+        originalOutput.ToString().Should().Be("abcd" + Environment.NewLine + notice + Environment.NewLine);
+    }
+
     public void ConsoleRouter_WhenPendingOutputIsAtLimit_DropsEmptyWritesWithoutNotice()
     {
         var originalOutput = new StringWriter();

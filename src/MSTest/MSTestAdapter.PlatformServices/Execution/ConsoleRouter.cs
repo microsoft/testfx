@@ -401,8 +401,9 @@ internal abstract class ConsoleRouter : TextWriter
         // Matches the cost added when the write was queued. Discard notices are not counted against the limit.
         public int Cost => _kind == PendingWriteKind.DiscardNotice ? 0 : Math.Max(Length, 1);
 
-        // Only meaningful for discard notices; guarded by the router's pending writes lock.
-        public int DiscardedLength { get; set; }
+        // Only meaningful for discard notices; guarded by the router's pending writes lock. A long, because a blocked
+        // original console can reject an unbounded number of writes and the total can exceed int.MaxValue.
+        public long DiscardedLength { get; set; }
 
         public static PendingWrite ForChar(char value) => new(PendingWriteKind.Char, @char: value);
 
