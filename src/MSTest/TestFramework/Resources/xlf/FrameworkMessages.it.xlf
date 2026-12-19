@@ -309,7 +309,7 @@
       </trans-unit>
       <trans-unit id="ContainsEntryValueMismatchSummary">
         <source>Expected dictionary to associate the specified key with the expected value.</source>
-        <target state="new">Expected dictionary to associate the specified key with the expected value.</target>
+        <target state="translated">È previsto che il dizionario associ la chiave specificata al valore previsto.</target>
         <note />
       </trans-unit>
       <trans-unit id="ContainsItemFailedSummary">
