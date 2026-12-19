@@ -153,8 +153,11 @@ public class MSBuildTests_Test : AcceptanceTestBase<NopAssetFixture>
         }
     }
 
+    // Helix's Visual Studio 18.12 MSBuild cannot resolve the repository SDK even with DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR,
+    // so eng/helix/run-acceptance.py excludes this category and the Azure Pipelines Windows image runs it.
     [TestMethod]
     [OSCondition(OperatingSystems.Windows)]
+    [TestCategory("RequiresAzurePipelinesWindowsImage")]
     public async Task RunUsingTestTargetWithNetfxMSBuild()
     {
         using TestAsset testAsset = await TestAsset.GenerateAssetAsync(
@@ -166,15 +169,25 @@ public class MSBuildTests_Test : AcceptanceTestBase<NopAssetFixture>
             .PatchCodeWithReplace("$MicrosoftTestingPlatformVersion$", MicrosoftTestingPlatformVersion));
 
         string msbuildExe = await FindMsbuildWithVsWhereAsync(TestContext.CancellationToken);
+        string dotnetRoot = Path.Combine(RootFinder.Find(), ".dotnet");
+
+        // Visual Studio's SDK resolver otherwise searches PATH for a machine-wide .NET SDK, which only some images install.
+        var sdkResolverEnvironment = new Dictionary<string, string?>
+        {
+            ["DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR"] = dotnetRoot,
+        };
         using var commandLine = new TestInfrastructure.CommandLine();
         string restoreBinlogFile = Path.Combine(TempDirectory.TestSuiteDirectory, $"{nameof(RunUsingTestTargetWithNetfxMSBuild)}-restore-{{}}.binlog");
         string binlogFile = Path.Combine(TempDirectory.TestSuiteDirectory, $"{nameof(RunUsingTestTargetWithNetfxMSBuild)}-build-{{}}.binlog");
-        await commandLine.RunAsync($"\"{msbuildExe}\" \"{testAsset.TargetAssetPath}\" /t:Restore /bl:\"{restoreBinlogFile}\"", cancellationToken: TestContext.CancellationToken);
+        await commandLine.RunAsync(
+            $"\"{msbuildExe}\" \"{testAsset.TargetAssetPath}\" /t:Restore /bl:\"{restoreBinlogFile}\"",
+            environmentVariables: sdkResolverEnvironment,
+            cancellationToken: TestContext.CancellationToken);
         await commandLine.RunAsync(
             $"\"{msbuildExe}\" \"{testAsset.TargetAssetPath}\" /t:\"Build;Test\" /p:UseSharedCompilation=false /bl:\"{binlogFile}\"",
-            environmentVariables: new Dictionary<string, string?>
+            environmentVariables: new Dictionary<string, string?>(sdkResolverEnvironment)
             {
-                ["DOTNET_ROOT"] = Path.Combine(RootFinder.Find(), ".dotnet"),
+                ["DOTNET_ROOT"] = dotnetRoot,
             },
             cancellationToken: TestContext.CancellationToken);
         Assert.Contains("Tests succeeded", commandLine.StandardOutput);

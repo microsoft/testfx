@@ -438,7 +438,10 @@ ldconfig() {
         self.assertEqual("Build", arcade["name"])
         self.assertEqual("Build", build["name"])
         remaining_steps = list(mappings(steps[index + 2:]))
-        self.assertTrue(any(step.get("name") == "acceptancePayload" for step in remaining_steps))
+        self.assertTrue(
+            any(step.get("template") == "/eng/pipelines/steps/test-acceptance-helix.yml"
+                for step in remaining_steps)
+        )
         self.assertTrue(
             any(step.get("template") == "/eng/pipelines/steps/test-windows-configuration-tests.yml"
                 for step in remaining_steps)

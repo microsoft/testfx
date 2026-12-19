@@ -559,17 +559,20 @@ function Assert-NonWindowsAffectedTestsWiring {
         throw "NonWindowsFullFallbackIsRequired: disabled, scheduled, manual, and failed-selection runs must retain ordinary full testing."
     }
 
-    if (-not $NonWindowsTemplate.Contains("solution: NonWindowsTests.slnf") -or
+    # Helix may route the acceptance tests elsewhere; the Unix template must still default to its full solution filter
+    # and pass the selected filter to both ordinary and affected-test execution.
+    if (-not ($NonWindowsTemplate -match "(?m)^- name: solution\r?\n  type: string\r?\n  default: NonWindowsTests\.slnf\r?\n  values:\r?\n  - NonWindowsTests\.slnf\r?\n  - NonWindowsNonAcceptanceTests\.slnf\r?\n") -or
+        -not $NonWindowsTemplate.Contains('solution: ${{ parameters.solution }}') -or
         -not $NonWindowsTemplate.Contains('affectedTestsMode: ${{ parameters.affectedTestsMode }}') -or
         -not $NonWindowsTemplate.Contains("eq(parameters.enableAffectedTests, true), ne(parameters.affectedTestsMode, 'disabled')") -or
-        -not $NonWindowsTemplate.Contains("dotnet test --solution NonWindowsTests.slnf") -or
+        -not $NonWindowsTemplate.Contains('dotnet test --solution ${{ parameters.solution }}') -or
         -not $SharedTemplate.Contains("'--solution'") -or
         -not $SharedTemplate.Contains('${{ parameters.solution }}')) {
         throw "NonWindowsExecutionUsesSharedCommands: Unix must use its solution filter and the shared collection/selection contract."
     }
 
     $invalidModeGuard = $NonWindowsTemplate.IndexOf('- pwsh: throw "affectedTestsMode must be ''collect'' or ''run'' when enableAffectedTests is true."', [System.StringComparison]::Ordinal)
-    $fullTestCommand = $NonWindowsTemplate.IndexOf("dotnet test --solution NonWindowsTests.slnf", [System.StringComparison]::Ordinal)
+    $fullTestCommand = $NonWindowsTemplate.IndexOf('dotnet test --solution ${{ parameters.solution }}', [System.StringComparison]::Ordinal)
     if ($invalidModeGuard -lt 0 -or $invalidModeGuard -gt $fullTestCommand) {
         throw "NonWindowsInvalidModeFailsBeforeTesting: invalid enabled configurations must be rejected before ordinary tests run."
     }
@@ -636,7 +639,7 @@ function Invoke-NonWindowsAffectedTestsSelfTest {
         },
         @{
             Name = "UnixSolutionFilterRemovedIsRejected"
-            NonWindowsTemplate = $NonWindowsTemplate.Replace("solution: NonWindowsTests.slnf", "solution: TestFx.slnx")
+            NonWindowsTemplate = $NonWindowsTemplate.Replace("default: NonWindowsTests.slnf", "default: TestFx.slnx")
             ExpectedFailure = "NonWindowsExecutionUsesSharedCommands"
         },
         @{

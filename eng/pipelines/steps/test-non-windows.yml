@@ -20,8 +20,20 @@ parameters:
   - disabled
   - collect
   - run
+# NonWindowsNonAcceptanceTests.slnf excludes the acceptance integration tests when Helix runs them.
+- name: solution
+  type: string
+  default: NonWindowsTests.slnf
+  values:
+  - NonWindowsTests.slnf
+  - NonWindowsNonAcceptanceTests.slnf
 
 steps:
+- ${{ if eq(parameters.solution, 'NonWindowsNonAcceptanceTests.slnf') }}:
+  - pwsh: ./eng/write-non-acceptance-slnf.ps1 -Solution NonWindowsTests.slnf -OutputPath NonWindowsNonAcceptanceTests.slnf
+    displayName: Write non-acceptance test solution filter
+    condition: and(succeeded(), eq(variables._BuildConfig, 'Release'))
+
 # Because the build step is using -ci flag, restore is done in a local .packages directory.
 # We need to pass NUGET_PACKAGES so that when dotnet test is doing evaluation phase on the projects, it can resolve .props/.targets from packages and import them.
 # Otherwise, props/targets are not imported. It's important that they are imported so that IsTestingPlatformApplication ends up being set.
@@ -34,7 +46,7 @@ steps:
 - ${{ if and(eq(parameters.enableAffectedTests, true), ne(parameters.affectedTestsMode, 'disabled')) }}:
   - template: /eng/pipelines/steps/test-affected-tests.yml
     parameters:
-      solution: NonWindowsTests.slnf
+      solution: ${{ parameters.solution }}
       affectedTestsMode: ${{ parameters.affectedTestsMode }}
 
 - ${{ if and(eq(parameters.enableAffectedTests, true), eq(parameters.affectedTestsMode, 'disabled')) }}:
@@ -44,7 +56,7 @@ steps:
 # This run emits the full TRX/CTRF/JUnit set, so it re-enables the comparison gate after a TRX-only affected-test run.
 - script: |
     echo "##vso[task.setvariable variable=AffectedTestsTrxOnlyReports]false"
-    dotnet test --solution NonWindowsTests.slnf -c $(_BuildConfig) --no-build -bl:$(BUILD.SOURCESDIRECTORY)/artifacts/TestResults/$(_BuildConfig)/TestStep.binlog -p:UsingDotNetTest=true -p:TestingPlatformCaptureOutput=false --show-test-results failed
+    dotnet test --solution ${{ parameters.solution }} -c $(_BuildConfig) --no-build -bl:$(BUILD.SOURCESDIRECTORY)/artifacts/TestResults/$(_BuildConfig)/TestStep.binlog -p:UsingDotNetTest=true -p:TestingPlatformCaptureOutput=false --show-test-results failed
   name: Test
   ${{ if and(eq(parameters.enableAffectedTests, true), eq(parameters.affectedTestsMode, 'collect')) }}:
     displayName: Test (full validation)

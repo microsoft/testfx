@@ -333,12 +333,15 @@ public sealed class PackagedAppIntegrationTests : AcceptanceTestBase<NopAssetFix
             lines[4]);
     }
 
+    // The cross-volume rows need the temporary directory and the repository SDK on different volumes, as on the Azure
+    // Pipelines Windows image; Helix work items keep both on one drive. eng/helix/run-acceptance.py excludes this category.
     [TestMethod]
     [DataRow(false, false)]
     [DataRow(false, true)]
     [DataRow(true, false)]
     [DataRow(true, true)]
     [OSCondition(OperatingSystems.Windows)]
+    [TestCategory("RequiresAzurePipelinesWindowsImage")]
     public async Task DotnetRun_CrossArchitectureApplicationPreservesLaunchProfileArguments(bool crossVolume, bool explicitMtpRoot)
     {
         string sdkRoot = Path.Combine(RootFinder.Find(), ".dotnet");

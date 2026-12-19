@@ -4,6 +4,7 @@ parameters:
   values:
   - TestFx.slnx
   - NonWindowsTests.slnf
+  - NonWindowsNonAcceptanceTests.slnf
   - NonAcceptanceTests.slnf
 - name: affectedTestsMode
   type: string

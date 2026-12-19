@@ -1,0 +1,51 @@
+parameters:
+- name: osName
+  type: string
+- name: queue
+  type: string
+# Helix distributes work items, not tests inside one assembly. Each work item runs one class-preserving
+# partition of one assembly; size the counts from measured durations, independently of Azure shards.
+- name: mstestPartitionCount
+  type: number
+  default: 8
+- name: mtpPartitionCount
+  type: number
+  default: 6
+
+steps:
+- pwsh: |
+    $ErrorActionPreference = 'Stop'
+    $payload = Join-Path $env:BUILD_ARTIFACTSTAGINGDIRECTORY 'acceptance-helix-$(System.JobAttempt)'
+    $staging = [Diagnostics.Stopwatch]::StartNew()
+    ./eng/helix/stage-acceptance.ps1 -Destination $payload
+    Write-Host "Acceptance staging took $($staging.Elapsed.TotalSeconds) seconds."
+
+    # Keep Azure Pipelines credentials out of the binlog and public work items.
+    Remove-Item Env:\SYSTEM_ACCESSTOKEN -ErrorAction SilentlyContinue
+    Remove-Item Env:\HelixAccessToken -ErrorAction SilentlyContinue
+    $workItems = foreach ($assembly in @(@('MSTest', ${{ parameters.mstestPartitionCount }}), @('MTP', ${{ parameters.mtpPartitionCount }}))) {
+      $count = [Math]::Max(1, [int]$assembly[1])
+      foreach ($index in 1..$count) { "$($assembly[0])_$($index)_$count" }
+    }
+    $env:AcceptanceWorkItems = $workItems -join ';'
+    Write-Host "Queueing $($workItems.Count) acceptance work items."
+    $dotnet = $IsWindows ? './.dotnet/dotnet.exe' : './.dotnet/dotnet'
+    $submission = [Diagnostics.Stopwatch]::StartNew()
+    & $dotnet msbuild ./eng/helix/acceptance.proj -restore -t:Test -p:EnableHelixJobMonitor=true `
+      "-p:AcceptancePayload=$payload" '-bl:artifacts/log/Release/AcceptanceHelix.binlog'
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    Write-Host "Helix upload and submission took $($submission.Elapsed.TotalSeconds) seconds."
+    Write-Host '##vso[task.setvariable variable=submitted;isOutput=true]true'
+  name: queueAcceptanceHelix
+  displayName: Queue ${{ parameters.osName }} acceptance tests (Helix)
+  # The Monitor Helix Jobs job (azure-pipelines.yml) waits for the work items, publishes their results and fails
+  # the build when any work item or test fails.
+  condition: and(succeeded(), eq(variables._BuildConfig, 'Release'), ne(variables._CollectAffectedTests, 'true'), ne(variables._XmlDocsOnly, 'true'))
+  env:
+    AcceptanceOS: ${{ parameters.osName }}
+    HelixSource: pr/dotnet/testfx/$(Build.SourceBranch)
+    HelixType: test/acceptance/
+    HelixBuild: $(Build.BuildNumber)
+    HelixConfiguration: Release
+    HelixTargetQueues: ${{ parameters.queue }}
+    Creator: dotnet-testfx
