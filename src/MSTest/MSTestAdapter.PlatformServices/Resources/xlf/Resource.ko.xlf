@@ -86,6 +86,16 @@ but received {4} argument(s), with types '{5}'.</source>
         <target state="translated">매개 변수는 null이거나 비워 둘 수 없습니다.</target>
         <note>{Locked="null"}</note>
       </trans-unit>
+      <trans-unit id="ConsoleRouterInvalidBufferSlice">
+        <source>The index and count must refer to a location within the buffer.</source>
+        <target state="new">The index and count must refer to a location within the buffer.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="ConsoleRouterOutputDiscarded">
+        <source>[MSTest] Discarded {0} characters of console output because the console was not accepting output.</source>
+        <target state="new">[MSTest] Discarded {0} characters of console output because the console was not accepting output.</target>
+        <note>{0} is the number of discarded characters. {Locked="MSTest"}</note>
+      </trans-unit>
       <trans-unit id="CouldNotInspectTypeDuringDiscovery">
         <source>MSTestAdapter failed to discover tests in class '{0}' of assembly '{1}' because {2}.</source>
         <target state="translated">MSTestAdapter가 {2} 때문에 어셈블리 '{1}'의 클래스 '{0}'에서 테스트를 검색하지 못했습니다.</target>

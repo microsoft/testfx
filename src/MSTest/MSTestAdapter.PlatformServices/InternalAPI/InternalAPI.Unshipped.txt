@@ -103,3 +103,7 @@ Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestAssemblyInf
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestAssemblyInfo.FixtureScopeCompletedHooks.get -> System.Collections.Generic.List<System.Reflection.MethodInfo!>!
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel.TestMethod.DataShapeTrackedBy.get -> System.WeakReference<Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestTelemetryDataCollector!>?
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel.TestMethod.DataShapeTrackedBy.set -> void
+const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.ConsoleRouter.DefaultMaxPendingWriteLength = 1048576 -> int
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.ConsoleOutRouter.ConsoleOutRouter(System.IO.TextWriter! originalConsoleOut, System.Func<Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.TestOutputCaptureMode>! modeProvider, bool deferWritesWhenOriginalConsoleIsBusy, int maxPendingWriteLength) -> void
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.ConsoleRouter.ConsoleRouter(System.IO.TextWriter! originalConsole, System.Func<Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.TestOutputCaptureMode>! modeProvider, bool deferWritesWhenOriginalConsoleIsBusy, int maxPendingWriteLength) -> void
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.ConsoleRouter.WaitForPendingWrites(System.TimeSpan timeout) -> bool

@@ -113,6 +113,9 @@ internal sealed partial class UnitTestRunner
 #else
     private static readonly object OutputRoutingLock = new();
 #endif
+#if !WINDOWS_UWP
+    private static readonly TimeSpan PendingConsoleOutputExitTimeout = TimeSpan.FromSeconds(5);
+#endif
     private static bool s_outputRoutingInstalled;
 
     private static void ConfigureOutputRouting(TestOutputCaptureMode mode)
@@ -131,9 +134,25 @@ internal sealed partial class UnitTestRunner
             TextWriter originalError = Console.Error;
             TextWriter liveOutputWriter = CreateLiveOutputWriter(Console.OpenStandardOutput(), Console.OutputEncoding);
             TestContextImplementation.ConfigureLiveOutputWriter(liveOutputWriter);
-            Console.SetOut(new ConsoleOutRouter(originalOut, modeProvider));
-            Console.SetError(new ConsoleErrorRouter(originalError, modeProvider));
+            var outRouter = new ConsoleOutRouter(originalOut, modeProvider);
+            var errorRouter = new ConsoleErrorRouter(originalError, modeProvider);
+            Console.SetOut(outRouter);
+            Console.SetError(errorRouter);
             Trace.Listeners.Add(new TextWriterTraceListener(new TraceTextWriter(liveOutputWriter, modeProvider)));
+#if !WINDOWS_UWP
+
+            // Console output written while the original console was busy is forwarded from a background thread. Give it
+            // a bounded chance to reach the console on a normal exit; this handler holds no console lock.
+            AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+            {
+                var stopwatch = Stopwatch.StartNew();
+                if (outRouter.WaitForPendingWrites(PendingConsoleOutputExitTimeout))
+                {
+                    TimeSpan remaining = PendingConsoleOutputExitTimeout - stopwatch.Elapsed;
+                    errorRouter.WaitForPendingWrites(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
+                }
+            };
+#endif
 
             s_outputRoutingInstalled = true;
         }

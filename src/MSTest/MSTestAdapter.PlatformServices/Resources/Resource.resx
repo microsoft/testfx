@@ -704,4 +704,11 @@ but received {4} argument(s), with types '{5}'.</value>
     <value>Failed to trace the expected-duration warning delivery failure: {0}</value>
     <comment>{0} is the formatted exception detail from the diagnostic trace transport.</comment>
   </data>
+  <data name="ConsoleRouterInvalidBufferSlice" xml:space="preserve">
+    <value>The index and count must refer to a location within the buffer.</value>
+  </data>
+  <data name="ConsoleRouterOutputDiscarded" xml:space="preserve">
+    <value>[MSTest] Discarded {0} characters of console output because the console was not accepting output.</value>
+    <comment>{0} is the number of discarded characters. {Locked="MSTest"}</comment>
+  </data>
 </root>
