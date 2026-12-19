@@ -18,7 +18,12 @@ def extra_unit_tests():
         name = "msbuild_tests_binary",
         project = directory,
         exclude = [directory + "/Program.cs"],
-        linked_srcs = ["//eng/bazel:NativeUnitTestMain.cs", "//eng/bazel:PortableTestFrameworkMetadata.cs"],
+        linked_srcs = [
+            "//eng/bazel:NativeUnitTestMain.cs",
+            "//eng/bazel:PortableTestFrameworkMetadata.cs",
+            "test/Utilities/EmbeddedSerializerTestsBase.cs",
+            "test/Utilities/EmbeddedTargetFrameworkParserTestsBase.cs",
+        ],
         defines = ["TESTFX_CRASHDUMP_IGNORE_UNSUPPORTED"],
         generate_documentation_file = False,
         appsetting_files = native.glob([directory + "/Properties/*.json"]),
