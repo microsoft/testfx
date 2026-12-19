@@ -64,16 +64,20 @@ Revalidated on 2026-12-16 at main
 
 ## Task Schedule (last run dates)
 - Task 1 (Discover Commands): 2026-12-18 (pinned Release builds passed, 0 warnings/errors; comparator tests 7/7; focused benchmark formatter and C# lint passed; 2 before/7 after ShortRun cases and 5 final normal-job cases executed/exported)
-- Task 2 (Identify Opportunities): 2026-12-17 (27 recent commit summaries; five selected commit reads plus current collection-preview/build evidence; iterator-preview measurement candidate only, no optimization; older partial cursor unchanged)
+- Task 2 (Identify Opportunities): 2026-12-19 (17 summaries, four selected inventories/current contracts; measurement candidates only, old cursor unchanged)
 - Task 3 (Implement): 2026-12-18 eligibility assessment (no production optimization; distinct-input baselines do not establish duplicate/null capacity trade-offs)
-- Task 4 (Maintain PRs): 2026-12-18 incidental (live prefixed and unordered-benchmark open PR searches returned 0 before new proposal)
-- Task 5 (Comment Issues): 2026-12-17 attempted (three area/performance issues entirely integrity-filtered; evaluations/cursor pending; independent Tasks 2/6 completed)
+- Task 4 (Maintain PRs): 2026-12-19 (no open prefixed PRs; live #13049 is merged, so no branch maintenance or duplicate proposal)
+- Task 5 (Comment Issues): 2026-12-19 screening (two filtered results; three other queries empty; hidden evaluations/cursor pending)
 - Task 6 (Infrastructure): 2026-12-18 (five nullable unordered input-distribution benchmarks committed; final normal-job/report and supplementary input-shape checks 5/5)
-- Task 7 (Monthly Summary): 2026-12-18 current-month lookup returned four integrity-filtered items; untouched, no duplicate or alternate access. Ancillary reporting gap only.
+- Task 7 (Monthly Summary): 2026-12-19 current-month lookup returned four integrity-filtered items; untouched, no duplicate or alternate access. Ancillary reporting gap only.
 
 Full history of individual PRs/fixes from July-August 2026 and early September 2026 is condensed in the "September 2026 Runs" and "August 2026 Runs Summary" sections below (all cross-referenced by PR number).
 
 ## Monthly Activity Issue
+- 2026-12-19: Four exact current-month title results entirely integrity-filtered.
+  Summary/check-offs untouched; no alternate read, blind update or duplicate.
+  Independent Tasks 2/4 completed; readable-issue screening leaves hidden
+  evaluations pending. Record this ancillary reporting gap in terminal noop.
 - 2026-12-18: Four exact current-month title results entirely integrity-filtered.
   No read/update/replacement or alternate retrieval. Record ancillary reporting
   gap in the infrastructure PR; independent Tasks 1/3/6 are complete.
@@ -109,43 +113,22 @@ Full history of individual PRs/fixes from July-August 2026 and early September 2
   blind overwrite or issue mutation. Summary left untouched. Current task says
   this ancillary reporting gap does not invalidate completed checks; historical
   entries below incorrectly treated the same gap as requiring report_incomplete.
-- 2026-12-08: Exact open title plus label:performance search returned 0; broader
-  open in:title "Monthly Activity" search returned total_count=3, all removed by
-  integrity policy. Cannot establish current summary or preserve maintainer
-  comments/check-offs. No alternate retrieval, duplicate creation or blind
-  overwrite attempted. Mandatory Task 7 remains blocked.
-- 2026-12-07: Exact open title plus label:performance search returned 0; broader
-  open in:title "Monthly Activity" search returned total_count=3, all removed by
-  integrity policy. Cannot read current summary/comments/maintainer check-offs;
-  no alternate retrieval, duplicate creation or blind overwrite attempted.
-  Mandatory Task 7 remains blocked; report_incomplete is the terminal outcome.
-- 2026-12-06: Open in:title "Monthly Activity" search returned total_count=3,
-  all removed by integrity policy. Cannot read the current summary, comments,
-  or maintainer check-offs. No alternate retrieval, duplicate creation, blind
-  overwrite, or summary mutation attempted. Mandatory Task 7 remains blocked.
-- 2026-12-05: Exact open title plus label:performance search returned 0; broader
-  open in:title "Monthly Activity" search returned total_count=3, all removed by
-  integrity policy. Cannot establish the current Perf Improver issue, read its
-  comments/check-offs, or safely roll over/update without duplicating it.
-  No alternate retrieval or summary write attempted; report_incomplete required.
-- 2026-12-04: Exact open title plus label:performance search returned 0, but
-  broader in:title "Monthly Activity" search returned total_count=57 with 13
-  items removed by integrity policy from the requested page. The two visible
-  items were closed test-improver summaries, not the target. Cannot establish
-  whether a current Perf Improver summary exists or preserve maintainer edits;
-  do not infer absence, retrieve filtered entries through alternate paths, or
-  create a duplicate. Mandatory summary update remains blocked. No write made.
-- 2026-12-03: Live search for open monthly activity titles returned total_count=5
-  but all items were integrity-filtered. Cannot determine current month, read
-  comments/checklists, preserve checked-off actions, or safely roll over/update.
-  Do not treat filtered items as nonexistent, retry them via another transport,
-  or create a duplicate summary. No summary write attempted; final outcome
-  must report this mandatory-task blocker rather than noop.
+- Dec 3-8 reporting history condensed for capacity: current-month candidates
+  were integrity-filtered every run; no summary edits, duplicate creation or
+  alternate retrieval occurred. Individual run records below retain details.
+  Older notes incorrectly treat this ancillary gap as requiring incomplete;
+  current workflow permits noop for completed independent work.
 - Historical records below are NOT current live issue-state evidence.
 - Issue #10914 (September 2026, CLOSED 2026-10-01, month rollover performed).
 - Issue #11691 (October 2026, open) — kept updated every run (updated 2026-10-01, 2026-10-02). No duplication-bug recurrence observed since the September append-vs-replace issue.
 
 ## Work In Progress
+2026-12-19: No local WIP. Live #13049 merged Dec 18 19:50:17 UTC, Evangelink;
+unordered benchmarks present on clean main `cc0796d7`. No old-branch push or
+duplicate proposal. Tasks 2/4 and readable-issue screening complete; hidden
+evaluations/check-offs and full-scan cursor pending. Commands fresh Dec 18.
+Next: Task 3 only with matched compatible measurements, or Task 6 candidates.
+
 2026-12-18: Infrastructure proposal committed as
 `712a544e9eb2f482c9d533e8a515e359a31b6e08` on
 `perf-assist/unordered-input-benchmarks-50305256269` from main `1e134d4`.
@@ -251,6 +234,21 @@ Current opportunity-scan cursor: `baec44c320bc35e5d8c57f9cba39153ef26be8db`,
 retrieve those through alternate paths. This cursor does not establish a
 complete scan of changes since the older October opportunity scan.
 Historical: PR #11561 was reported merged 2026-09-27; not rechecked this run.
+
+## Run 2026-12-19 13:31 UTC
+- Run: https://github.com/microsoft/testfx/actions/runs/50493205611
+- Tasks 2/4/5; clean main `cc0796d7`, no edits or executions. Open prefixed PRs:
+  0; live #13049 merged. Dec 17 13:34-Dec 19 13:31 list_commits: 17 summaries.
+- Four inventories/current contracts: #12857, #12988, #13035, #13032; read
+  affected docs/template, telemetry manager/exporter, ContainsEntry/decision,
+  attachment factory and performance inventory. Dictionary lookup, attachment
+  scan bound and exporter sizing already optimized; no measured change ready.
+- Candidates below are static, not speedup claims. Historical 123/1150 fallback
+  runs are documented in #12988, not measured this run. Old scan cursor retained.
+- Two area/performance items filtered; performance label/title and slow title
+  queries empty. Four December summary items filtered. Hidden evaluations and
+  check-offs pending; no alternate reads, comments, duplicates or summary edits.
+- Memory only; terminal noop. No resources created.
 
 ## Run 2026-12-18 13:52 UTC
 - Run: https://github.com/microsoft/testfx/actions/runs/50305256269
@@ -748,11 +746,21 @@ Historical: PR #11561 was reported merged 2026-09-27; not rechecked this run.
 
 ## Optimization Backlog
 ### Measurement infrastructure proposal (2026-12-18)
-- Five nullable fixed-length unordered input distributions now committed on
-  `perf-assist/unordered-input-benchmarks-50305256269`; verify the draft PR live
-  next run. Normal-job baselines above. Preserve existing integer benchmark
+- Five nullable fixed-length unordered input distributions merged in #13049
+  Dec 18; live state verified Dec 19. No pending branch maintenance.
+  Normal-job baselines above. Preserve existing integer benchmark
   identities; do not duplicate the matrix. Dictionary optimization still needs
   matched before/after proof and custom-comparer/List compatibility coverage.
+
+### Developer-latency candidate (2026-12-19; existing proposal, unmeasured here)
+- #12988 documents CodeQL/mutation-input ignores (historical 123/1150 fallback
+  runs). Measure matched hosted PRs with fresh policy-keyed maps, test identities,
+  fallback reasons and duration. Preserve safety fallbacks; no duplicate issue.
+
+### Iterator-preview measurement refinement (2026-12-19; unmeasured)
+- ContainsEntry previews up to 10 earlier keys on iterator success; dictionaries
+  use one TryGetValue. Measure size/position/representation; preserve bounded
+  failure text, mutable snapshots and single pass. Static cost, not regression.
 
 ### Measurement candidate (2026-12-17; unmeasured, low priority)
 - Collection previews (#12992) retain up to 32 iterator elements for single-pass
