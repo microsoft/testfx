@@ -1,0 +1,31 @@
+{
+  "dateUtc": "2026-12-19",
+  "workflowRunId": "50543077124",
+  "tasksSelected": [2, 3, 5],
+  "roundRobinLastRunUtc": {"1":"2026-12-17","2":"2026-12-19","3":"2026-12-19","4":"2026-12-18","5":"2026-12-19","6":"2026-12-18","7":"2026-12-19"},
+  "source": {"activeBranch":"main","sha":"c75ccae43c321841e0b85de7e1bc9ff417c2341a","worktreeClean":true,"netProductChanges":0},
+  "task3": {
+    "status": "measured-and-rejected",
+    "variants": {"A":"original","B":"NETCOREAPP inner TryRead loop","C":"B plus end batch at drain marker;down-level unchanged"},
+    "method": "Actual frozen Release net10 DLLs,SDK12.0.100-alpha.1.26609.104,runtime10.0.15,Linuxx64. Actual processor/SystemTask,delegates outside timing. Gate/prequeue/release/drain/complete. Validate ordered references/counts/stopped pump outside timing;chunk/single include publishing. GC before sampling;Stopwatch,own Process.TotalProcessorTime,GC.GetTotalAllocatedBytes(true),no overlapping work.",
+    "bulkMethod": "A/B/A/B twice;4 warmups,9 batches/process;aggregate median of4 process medians. A0 excluded.",
+    "bulkInterpretation": "Sync1M wall44.97205->19.7727ms(-56.03%),CPU49.577->20.6665ms(-58.31%),1608B each;yield64_100K wall17.71025->10.38375ms(-41.37%),CPU39.6005->32.8465ms(-17.06%),152232B each. Chunk64_100K noisy,not promoted:wall22.2279->20.28295,CPU83.646->73.2805,831360->832672B.",
+    "sparseInvestigation": {
+      "longerMethod": "32 warmups,17 measured batches,10K single rendezvous/batch. Fresh A5/B5/A6/B6 and A7/C1/A8/C2,only single mode;not pooled with bulk.",
+      "AB": {"wallMs":[23.8549,31.7221,25.0778,27.9898],"cpuMs":[85.597,117.648,83.993,111.847],"aggregate":"Wall24.46635->29.85595ms(+22.03%);CPU84.795->114.7475ms(+35.32%). Reject."},
+      "AC": {"wallMs":[34.1207,28.4318,27.7603,33.357],"cpuMs":[129.857,112.928,96.415,130.701],"aggregate":"Wall30.9405->30.8944ms(-0.15%);CPU113.136->121.8145ms(+7.67%),opposite directions. Reject;no C bulk/tests."}
+    },
+    "limitations": "Synthetic,not packaged runner. Runtime/GC/tiering/frequency/shared-host noise. No statistical BDN,cycles,joules,carbon/SCI or implemented energy saving.",
+    "delivery": "B ec7719250ab80d24ad0c4cb08e88357fd1ec8afe reverted by ccec8ddff585bdb0778ac3f0ee0e43adebfccc0c,trailers present;C removed. Trial branch efficiency/drain-ready-consumer-messages equals main,unpublished. Main active,no PR/issue/comment."
+  },
+  "validation": {
+    "prefix": "TMPDIR=/tmp/gh-aw/agent XDG_RUNTIME_DIR=/tmp/gh-aw/agent",
+    "build": "./build.sh --projects <absolute owning/test csproj> -c Release --verbosity quiet:all0,0 warnings/errors;B/C owning builds all netstandard2/net10/net11. Normal SDK bootstrap;final main outputs rebuilt.",
+    "tests": "./.dotnet/dotnet run --project test/UnitTests/Microsoft.Testing.Platform.UnitTests -f <net10.0|net11.0> -c Release --no-build --no-launch-profile -- --filter FullyQualifiedName~AsynchronousMessageBusTests --minimum-expected-tests 45 --results-directory <scratch> --report-trx. A min1 actual45,B/final45. Each45 pass,0 fail/skip,270 total. Exact identities/outcomes SHA25658af2b8ec66b5c06215eab9cbf33b5f357c73fa76c9740042a9e173b4253cfcb. No C tests/new tests.",
+    "checks": "B scoped dotnet format --no-restore --verify-no-changes0;configured pwsh whitespace/TODO scripts both0;diff/BOM/newline pass. No pack/acceptance/Windows/WASM/CI."
+  },
+  "task5": "Open prefix/candidate PR searches0. Issue search only closed May tracker. OPEN area/performance list2,both filtered;content/comments unavailable,no alternate reads. Incomplete.",
+  "task7": "December exact-title search4,all filtered;tracker/checkboxes untouched,no alternate read/replacement. Ancillary gap.",
+  "cleanup": "Scratch removed;normal caches kept. Main clean.",
+  "nextRoundRobinFocus": [1,4,6]
+}
