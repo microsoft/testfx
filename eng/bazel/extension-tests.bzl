@@ -27,6 +27,8 @@ def extension_unit_tests():
         linked_srcs = [
             "//eng/bazel:NativeUnitTestMain.cs",
             "//eng/bazel:PortableTestFrameworkMetadata.cs",
+            "test/Utilities/EmbeddedSerializerTestsBase.cs",
+            "test/Utilities/EmbeddedTargetFrameworkParserTestsBase.cs",
             "test/Utilities/TestAssertExtensions.cs",
             "test/Utilities/TestFxOpenTelemetry.cs",
             "test/Utilities/ValidationResultExtensions.cs",
