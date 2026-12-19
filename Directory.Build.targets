@@ -167,6 +167,7 @@
     NuGet flattens native runtime assets into .NET Framework and RID-specific output directories, while the
     affected-tests collector resolves its x64 profiler from the runtime-specific layout used by portable applications.
     Restore that layout so the same collection command works for every test TFM.
+    Run after each copy to account for missing or changed assets; SkipUnchangedFiles avoids redundant writes.
   -->
   <Target Name="_CopyAffectedTestsRuntimeAssets"
           AfterTargets="CopyFilesToOutputDirectory"
