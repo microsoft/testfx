@@ -27,11 +27,6 @@
         <target state="translated">실패</target>
         <note />
       </trans-unit>
-      <trans-unit id="FailedTestDetail">
-        <source>Failed test '{0}', reason '{1}'</source>
-        <target state="translated">테스트 '{0}' 실패, 이유 '{1}'</target>
-        <note>{0} is the failed test name. {1} is the failure reason.</note>
-      </trans-unit>
       <trans-unit id="FullPathToolCalculationFailed">
         <source>Full path tool calculation failed. Runner '{0}'</source>
         <target state="translated">전체 경로 도구를 계산하지 못했습니다. 러너 '{0}'</target>

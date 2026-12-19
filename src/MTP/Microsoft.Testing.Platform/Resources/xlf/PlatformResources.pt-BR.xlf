@@ -147,11 +147,6 @@
         <target state="translated">Não é possível remover variáveis de ambiente neste estágio</target>
         <note />
       </trans-unit>
-      <trans-unit id="CannotRemoveEnvironmentVariableItIsLockedErrorMessage">
-        <source>Extension '{0}' tried to remove environment variable '{1}' but it was locked by extension '{2}'</source>
-        <target state="translated">A extensão ''{0}'' tentou remover a variável de ambiente ''{1}'', mas foi bloqueada pela extensão '{2}'</target>
-        <note>{0} is the extension display name. {1} is the environment variable name. {2} is the display name of the extension that locked the environment variable.</note>
-      </trans-unit>
       <trans-unit id="CannotSetEnvironmentVariableAtThisStageErrorMessage">
         <source>Cannot set environment variables at this stage</source>
         <target state="translated">Não é possível definir variáveis de ambiente neste estágio</target>
@@ -206,11 +201,6 @@
         <source>Option '--{0}' is declared by multiple providers: '{1}'</source>
         <target state="translated">A opção '--{0}' é declarada por vários provedores: '{1}'</target>
         <note>{0} is the option name without the leading dashes. {1} is the list of provider display names.</note>
-      </trans-unit>
-      <trans-unit id="CommandLineOptionIsDeclaredByMultipleProvidersWorkaround">
-        <source>You can fix the previous option clash by overriding the option name using the configuration file</source>
-        <target state="translated">Você pode corrigir o conflito de opção anterior substituindo o nome da opção usando o arquivo de configuração</target>
-        <note />
       </trans-unit>
       <trans-unit id="CommandLineOptionIsReserved">
         <source>Option '--{0}' is reserved and cannot be used by providers: '{1}'</source>
@@ -376,11 +366,6 @@
         <source>Console test execution filter factory</source>
         <target state="translated">Fábrica de filtros de execução de teste de console</target>
         <note />
-      </trans-unit>
-      <trans-unit id="CouldNotFindDirectoryErrorMessage">
-        <source>Could not find directory '{0}'</source>
-        <target state="translated">Não foi possível localizar o diretório “{0}”</target>
-        <note>{0} is the directory path.</note>
       </trans-unit>
       <trans-unit id="CoverageThresholdAmbiguous">
         <source>'--{0}' cannot be evaluated because multiple coverage producers or sessions reported overall measurements for the requested metric. Ensure that the requested metric has exactly one overall measurement.</source>
@@ -599,16 +584,6 @@
         <target state="translated">falhou com {0} erros</target>
         <note>{0} is the number of errors.</note>
       </trans-unit>
-      <trans-unit id="FailedWithErrorsAndWarnings">
-        <source>failed with {0} error(s) and {1} warning(s)</source>
-        <target state="translated">falhou com{0} erros e {1} avisos</target>
-        <note>{0} is the number of errors. {1} is the number of warnings.</note>
-      </trans-unit>
-      <trans-unit id="FailedWithWarnings">
-        <source>failed with {0} warning(s)</source>
-        <target state="translated">falhou com {0} aviso(s)</target>
-        <note>{0} is the number of warnings.</note>
-      </trans-unit>
       <trans-unit id="FinishedTestSession">
         <source>Finished test session.</source>
         <target state="translated">Sessão de teste concluída.</target>
@@ -764,16 +739,6 @@
         <target state="translated">A seção '{0}' no arquivo testconfig.json ('{1}') deve ser um objeto JSON.</target>
         <note>{0} is the section name (e.g. environmentVariables). {1} is the path to the testconfig.json file. {Locked="testconfig.json"}</note>
       </trans-unit>
-      <trans-unit id="JsonRpcTcpServerDescription">
-        <source>JsonRpc server implementation based on the test platform protocol specification.</source>
-        <target state="translated">Implementação do servidor JsonRpc com base na especificação do protocolo da plataforma de teste.</target>
-        <note>{Locked="JsonRpc"}</note>
-      </trans-unit>
-      <trans-unit id="JsonRpcTcpServerToSingleClientDescription">
-        <source>JsonRpc server to client handshake, implementation based on the test platform protocol specification.</source>
-        <target state="translated">Handshake de servidor JsonRpc para cliente, implementação baseada na especificação do protocolo da plataforma de teste.</target>
-        <note>{Locked="JsonRpc"}</note>
-      </trans-unit>
       <trans-unit id="LoggerFactoryNotReady">
         <source>The ILoggerFactory has not been built yet.</source>
         <target state="translated">O ILoggerFactory ainda não foi criado.</target>
@@ -813,11 +778,6 @@
         <source>The named pipe path '{0}' is {1} bytes long, which exceeds the maximum of {2} bytes allowed for a Unix domain socket. Use a shorter directory by setting the '{3}' environment variable, or by setting 'TMPDIR' when '{3}' is not set.</source>
         <target state="translated">O caminho do pipe nomeado '{0}' tem {1} bytes, o que excede o máximo de {2} bytes permitido para um soquete de domínio Unix. Use um diretório mais curto definindo a variável de ambiente '{3}' ou definindo 'TMPDIR' quando '{3}' não estiver definido.</target>
         <note>{0} is the full pipe path, {1} is its length in bytes, {2} is the maximum allowed length in bytes, {3} is the environment variable name. Do not translate 'TMPDIR' or the environment variable name.</note>
-      </trans-unit>
-      <trans-unit id="NotAvailable">
-        <source>Not available</source>
-        <target state="translated">Não disponível</target>
-        <note />
       </trans-unit>
       <trans-unit id="NotFound">
         <source>Not found</source>
@@ -1099,11 +1059,6 @@ Para obter mais informações sobre os códigos de saída, veja https://learn.mi
         <target state="translated">Não há suporte para o transporte de pipe nomeado de dotnet test no wasi-wasm. Use '--dotnet-test-transport http'.</target>
         <note>{Locked="dotnet test"}{Locked="wasi-wasm"}{Locked="--dotnet-test-transport http"}</note>
       </trans-unit>
-      <trans-unit id="PlatformCommandLinePortOptionDescription">
-        <source>Specify the port of the server.</source>
-        <target state="translated">Especifique a porta do servidor.</target>
-        <note />
-      </trans-unit>
       <trans-unit id="PlatformCommandLinePortOptionSingleArgument">
         <source>'--{0}' expects a single valid port as argument</source>
         <target state="translated">'--{0}' espera uma única porta válida como argumento</target>
@@ -1186,11 +1141,6 @@ Os valores válidos são ‘allow-skipped’ (o padrão), que conta os testes ig
         <source>Test session is aborting due to reaching failures ('{0}') specified by the '--maximum-failed-tests' option.</source>
         <target state="translated">A sessão de testes será interrompida porque o limite de falhas ('{0}') especificado pela opção '--maximum-failed-tests' foi atingido.</target>
         <note>{0} is the number of max failed tests. {Locked="--maximum-failed-tests"}</note>
-      </trans-unit>
-      <trans-unit id="RetryFailedAfterTriesErrorMessage">
-        <source>Retry failed after {0} times</source>
-        <target state="translated">Falha na repetição após o {0} tempo</target>
-        <note>{0} is the retry count.</note>
       </trans-unit>
       <trans-unit id="RunningTestsFrom">
         <source>Running tests from</source>
@@ -1322,11 +1272,6 @@ Você pode cancelar a telemetria definindo a variável de ambiente TESTINGPLATFO
 Leia mais sobre a telemetria da Plataforma de Testes da Microsoft: https://aka.ms/testingplatform/telemetry</target>
         <note>{Locked="TESTINGPLATFORM_TELEMETRY_OPTOUT"}{Locked="DOTNET_CLI_TELEMETRY_OPTOUT"}{Locked="1"}{Locked="true"}{Locked="https://aka.ms/testingplatform/telemetry"}</note>
       </trans-unit>
-      <trans-unit id="TelemetryProviderAlreadySetErrorMessage">
-        <source>Telemetry provider is already set</source>
-        <target state="translated">O provedor de telemetria já está definido</target>
-        <note />
-      </trans-unit>
       <trans-unit id="TestAdapterInvokerFactoryAlreadySetErrorMessage">
         <source>An 'ITestFrameworkInvoker' factory is already set</source>
         <target state="translated">Uma fábrica “ITestFrameworkInvoker” já está definida</target>
@@ -1362,11 +1307,6 @@ Leia mais sobre a telemetria da Plataforma de Testes da Microsoft: https://aka.m
         <target state="translated">Resultado do aplicativo de teste</target>
         <note />
       </trans-unit>
-      <trans-unit id="TestApplicationVSTestModeTooManyBuilders">
-        <source>VSTest mode only supports a single TestApplicationBuilder per process</source>
-        <target state="translated">O modo VSTest dá suporte apenas a um único TestApplicationBuilder por processo</target>
-        <note>{Locked="VSTest"}{Locked="TestApplicationBuilder"}</note>
-      </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableInvalidNameErrorMessage">
         <source>Environment variable name '{0}' declared in the 'environmentVariables' section of the testconfig.json file is invalid. Names must not contain '=' or null characters.</source>
         <target state="translated">O nome da variável de ambiente '{0}' declarado na seção 'environmentVariables' do arquivo testconfig.json é inválido. Os nomes não devem conter caracteres '=' ou nulos.</target>
@@ -1386,11 +1326,6 @@ Leia mais sobre a telemetria da Plataforma de Testes da Microsoft: https://aka.m
         <source>testconfig.json environment variables provider</source>
         <target state="translated">Provedor de variáveis de ambiente do testconfig.json</target>
         <note>{Locked="testconfig.json"}</note>
-      </trans-unit>
-      <trans-unit id="TestDiscoverySummary">
-        <source>Test discovery summary: found {0} test(s) in {1} assemblies.</source>
-        <target state="translated">Resumo da descoberta de teste: encontrado {0} teste(s) em {1} assemblies.</target>
-        <note>{0} is the number of discovered tests. {1} is the count of assemblies.</note>
       </trans-unit>
       <trans-unit id="TestExecutionFilterProviderNotSupportedForServer">
         <source>Test execution filter provider '{0}' returned filter type '{1}' for a JSON-RPC server request. Provider constraints are not applied to server requests; return null when TestExecutionFilterContext.Origin is Server.</source>
@@ -1536,11 +1471,6 @@ Leia mais sobre a telemetria da Plataforma de Testes da Microsoft: https://aka.m
         <source>Filter expression '{0}' contains an unbalanced number of '{1}' '{2}' operators</source>
         <target state="translated">A expressão de filtro “{0}” contém um número não balanceado de operadores “{1}” “{2}”</target>
         <note>{0} is the filter expression string. {1} and {2} are () or [] operator pairs.</note>
-      </trans-unit>
-      <trans-unit id="TreeNodeFilterUnexpectedSlashOperatorErrorMessage">
-        <source>Filter contains an unexpected '/' operator inside a parenthesized expression</source>
-        <target state="translated">O filtro contém um operador “/” inesperado dentro de uma expressão entre parênteses</target>
-        <note>{Locked="/"}</note>
       </trans-unit>
       <trans-unit id="TreeNodeFilterUnexpectedSlashOperatorInPathSegmentErrorMessage">
         <source>Filter contains an unexpected '/' operator inside a parenthesized expression. Filter: '{0}'. To combine alternatives for one path segment, use syntax like '/A/B/C/(X|Y)'.</source>

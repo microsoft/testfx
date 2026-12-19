@@ -27,11 +27,6 @@
         <target state="translated">Сбой</target>
         <note />
       </trans-unit>
-      <trans-unit id="FailedTestDetail">
-        <source>Failed test '{0}', reason '{1}'</source>
-        <target state="translated">Неудачный тест "{0}" , причина "{1}"</target>
-        <note>{0} is the failed test name. {1} is the failure reason.</note>
-      </trans-unit>
       <trans-unit id="FullPathToolCalculationFailed">
         <source>Full path tool calculation failed. Runner '{0}'</source>
         <target state="translated">Сбой вычисления средства полного пути. Средство выполнения тестов "{0}"</target>

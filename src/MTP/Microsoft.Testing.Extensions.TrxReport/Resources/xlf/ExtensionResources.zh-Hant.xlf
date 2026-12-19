@@ -221,11 +221,6 @@ Example: 'MyReport_{tfm}.trx'.</source>
         <target state="translated">'--report-trx-filename' 需要啟用 '--report-trx'</target>
         <note>Do not localize option names {Locked="--report-trx-filename"}{Locked="--report-trx"}.</note>
       </trans-unit>
-      <trans-unit id="TrxReportFileNameShouldNotContainPath">
-        <source>file name argument must not contain path (e.g. --report-trx-filename myreport.trx)</source>
-        <target state="translated">檔案名稱引數不能包含路徑 (例如 --report-trx-filename myreport.trx)</target>
-        <note>Do not localize option name {Locked="--report-trx-filename"}, file extension {Locked=".trx"}, or example command {Locked="--report-trx-filename myreport.trx"}.</note>
-      </trans-unit>
       <trans-unit id="TrxReportFrameworkDoesNotSupportTrxReportCapability">
         <source>The test framework '{0}' with UID '{1}' does not support the 'ITrxReportCapability' leading to missing or incomplete TRX reports</source>
         <target state="translated">具有 UID '{1}' 的測試架構 '{0}' 不支援導致 TRX 報告遺漏或不完整的 'ITrxReportCapability'</target>

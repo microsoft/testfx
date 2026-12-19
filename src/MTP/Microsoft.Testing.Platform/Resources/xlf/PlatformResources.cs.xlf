@@ -147,11 +147,6 @@
         <target state="translated">V této fázi nelze odebrat proměnné prostředí.</target>
         <note />
       </trans-unit>
-      <trans-unit id="CannotRemoveEnvironmentVariableItIsLockedErrorMessage">
-        <source>Extension '{0}' tried to remove environment variable '{1}' but it was locked by extension '{2}'</source>
-        <target state="translated">Rozšíření {0} se pokusilo odebrat proměnnou prostředí {1}, která však byla uzamčena rozšířením {2}.</target>
-        <note>{0} is the extension display name. {1} is the environment variable name. {2} is the display name of the extension that locked the environment variable.</note>
-      </trans-unit>
       <trans-unit id="CannotSetEnvironmentVariableAtThisStageErrorMessage">
         <source>Cannot set environment variables at this stage</source>
         <target state="translated">V této fázi nelze nastavit proměnné prostředí.</target>
@@ -206,11 +201,6 @@
         <source>Option '--{0}' is declared by multiple providers: '{1}'</source>
         <target state="translated">Možnost --{0} je deklarována více zprostředkovateli: {1}</target>
         <note>{0} is the option name without the leading dashes. {1} is the list of provider display names.</note>
-      </trans-unit>
-      <trans-unit id="CommandLineOptionIsDeclaredByMultipleProvidersWorkaround">
-        <source>You can fix the previous option clash by overriding the option name using the configuration file</source>
-        <target state="translated">Konflikt předchozí možnosti můžete opravit přepsáním názvu možnosti pomocí konfiguračního souboru.</target>
-        <note />
       </trans-unit>
       <trans-unit id="CommandLineOptionIsReserved">
         <source>Option '--{0}' is reserved and cannot be used by providers: '{1}'</source>
@@ -376,11 +366,6 @@
         <source>Console test execution filter factory</source>
         <target state="translated">Objekt pro vytváření filtru provádění testů konzoly</target>
         <note />
-      </trans-unit>
-      <trans-unit id="CouldNotFindDirectoryErrorMessage">
-        <source>Could not find directory '{0}'</source>
-        <target state="translated">Nepodařilo se najít adresář {0}.</target>
-        <note>{0} is the directory path.</note>
       </trans-unit>
       <trans-unit id="CoverageThresholdAmbiguous">
         <source>'--{0}' cannot be evaluated because multiple coverage producers or sessions reported overall measurements for the requested metric. Ensure that the requested metric has exactly one overall measurement.</source>
@@ -599,16 +584,6 @@
         <target state="translated">selhalo s {0} chybou/chybami.</target>
         <note>{0} is the number of errors.</note>
       </trans-unit>
-      <trans-unit id="FailedWithErrorsAndWarnings">
-        <source>failed with {0} error(s) and {1} warning(s)</source>
-        <target state="translated">selhalo s chybami (celkem {0}) a upozorněními (celkem {1})</target>
-        <note>{0} is the number of errors. {1} is the number of warnings.</note>
-      </trans-unit>
-      <trans-unit id="FailedWithWarnings">
-        <source>failed with {0} warning(s)</source>
-        <target state="translated">selhalo s {0} upozorněním(i).</target>
-        <note>{0} is the number of warnings.</note>
-      </trans-unit>
       <trans-unit id="FinishedTestSession">
         <source>Finished test session.</source>
         <target state="translated">Relace testování skončila.</target>
@@ -764,16 +739,6 @@
         <target state="translated">Oddíl {0} v souboru testconfig.json ({1}) musí být objekt JSON.</target>
         <note>{0} is the section name (e.g. environmentVariables). {1} is the path to the testconfig.json file. {Locked="testconfig.json"}</note>
       </trans-unit>
-      <trans-unit id="JsonRpcTcpServerDescription">
-        <source>JsonRpc server implementation based on the test platform protocol specification.</source>
-        <target state="translated">Implementace serveru JsonRpc na základě specifikace protokolu testovací platformy</target>
-        <note>{Locked="JsonRpc"}</note>
-      </trans-unit>
-      <trans-unit id="JsonRpcTcpServerToSingleClientDescription">
-        <source>JsonRpc server to client handshake, implementation based on the test platform protocol specification.</source>
-        <target state="translated">Handshake mezi klientem a serverem JsonRpc, implementace na základě specifikace protokolu testovací platformy</target>
-        <note>{Locked="JsonRpc"}</note>
-      </trans-unit>
       <trans-unit id="LoggerFactoryNotReady">
         <source>The ILoggerFactory has not been built yet.</source>
         <target state="translated">Rozhraní ILoggerFactory ještě nebylo sestaveno.</target>
@@ -813,11 +778,6 @@
         <source>The named pipe path '{0}' is {1} bytes long, which exceeds the maximum of {2} bytes allowed for a Unix domain socket. Use a shorter directory by setting the '{3}' environment variable, or by setting 'TMPDIR' when '{3}' is not set.</source>
         <target state="translated">Cesta k pojmenovanému kanálu '{0}' má délku {1} bajtů, což překračuje maximum {2} bajtů povolené pro soket domény Unix. Použijte kratší adresář nastavením proměnné prostředí '{3}'. Když není nastavena proměnná '{3}', můžete nastavit také 'TMPDIR'.</target>
         <note>{0} is the full pipe path, {1} is its length in bytes, {2} is the maximum allowed length in bytes, {3} is the environment variable name. Do not translate 'TMPDIR' or the environment variable name.</note>
-      </trans-unit>
-      <trans-unit id="NotAvailable">
-        <source>Not available</source>
-        <target state="translated">Není k dispozici</target>
-        <note />
       </trans-unit>
       <trans-unit id="NotFound">
         <source>Not found</source>
@@ -1099,11 +1059,6 @@ Další informace o ukončovacích kódech najdete na https://learn.microsoft.co
         <target state="translated">Přenos pojmenovaným kanálem pro protokol dotnet test není v prostředí wasi-wasm podporovaný. Použijte parametr --dotnet-test-transport http.</target>
         <note>{Locked="dotnet test"}{Locked="wasi-wasm"}{Locked="--dotnet-test-transport http"}</note>
       </trans-unit>
-      <trans-unit id="PlatformCommandLinePortOptionDescription">
-        <source>Specify the port of the server.</source>
-        <target state="translated">Zadejte port serveru.</target>
-        <note />
-      </trans-unit>
       <trans-unit id="PlatformCommandLinePortOptionSingleArgument">
         <source>'--{0}' expects a single valid port as argument</source>
         <target state="translated">--{0} očekává jako argument jeden platný port.</target>
@@ -1186,11 +1141,6 @@ Platné hodnoty jsou allow-skipped a strict. Výchozí hodnota allow-skipped zap
         <source>Test session is aborting due to reaching failures ('{0}') specified by the '--maximum-failed-tests' option.</source>
         <target state="translated">Relace testování se přerušuje, protože počet neúspěšných testů dosáhl limitu ({0}) zadaného parametrem --maximum-failed-tests.</target>
         <note>{0} is the number of max failed tests. {Locked="--maximum-failed-tests"}</note>
-      </trans-unit>
-      <trans-unit id="RetryFailedAfterTriesErrorMessage">
-        <source>Retry failed after {0} times</source>
-        <target state="translated">Opakování se po {0} pokusech nezdařilo.</target>
-        <note>{0} is the retry count.</note>
       </trans-unit>
       <trans-unit id="RunningTestsFrom">
         <source>Running tests from</source>
@@ -1322,11 +1272,6 @@ Pokud chcete telemetrii vypnout, nastavte ve svém oblíbeném prostředí prom�
 Přečtěte si další informace o telemetrii Microsoft Testing Platform: https://aka.ms/testingplatform/telemetry</target>
         <note>{Locked="TESTINGPLATFORM_TELEMETRY_OPTOUT"}{Locked="DOTNET_CLI_TELEMETRY_OPTOUT"}{Locked="1"}{Locked="true"}{Locked="https://aka.ms/testingplatform/telemetry"}</note>
       </trans-unit>
-      <trans-unit id="TelemetryProviderAlreadySetErrorMessage">
-        <source>Telemetry provider is already set</source>
-        <target state="translated">Zprostředkovatel telemetrie je už nastavený.</target>
-        <note />
-      </trans-unit>
       <trans-unit id="TestAdapterInvokerFactoryAlreadySetErrorMessage">
         <source>An 'ITestFrameworkInvoker' factory is already set</source>
         <target state="translated">Objekt pro vytváření ITestFrameworkInvoker je už nastavený.</target>
@@ -1362,11 +1307,6 @@ Přečtěte si další informace o telemetrii Microsoft Testing Platform: https:
         <target state="translated">Výsledek testovací aplikace</target>
         <note />
       </trans-unit>
-      <trans-unit id="TestApplicationVSTestModeTooManyBuilders">
-        <source>VSTest mode only supports a single TestApplicationBuilder per process</source>
-        <target state="translated">Režim VSTest podporuje jen jeden TestApplicationBuilder na proces.</target>
-        <note>{Locked="VSTest"}{Locked="TestApplicationBuilder"}</note>
-      </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableInvalidNameErrorMessage">
         <source>Environment variable name '{0}' declared in the 'environmentVariables' section of the testconfig.json file is invalid. Names must not contain '=' or null characters.</source>
         <target state="translated">Název proměnné prostředí {0} deklarovaný v oddílu environmentVariables souboru testconfig.json je neplatný. Názvy nesmí obsahovat znak = ani znaky null.</target>
@@ -1386,11 +1326,6 @@ Přečtěte si další informace o telemetrii Microsoft Testing Platform: https:
         <source>testconfig.json environment variables provider</source>
         <target state="translated">Zprostředkovatel proměnných prostředí testconfig.json</target>
         <note>{Locked="testconfig.json"}</note>
-      </trans-unit>
-      <trans-unit id="TestDiscoverySummary">
-        <source>Test discovery summary: found {0} test(s) in {1} assemblies.</source>
-        <target state="translated">Souhrn zjišťování testů: nalezené testy: {0} v(e) {1} sestaveních.</target>
-        <note>{0} is the number of discovered tests. {1} is the count of assemblies.</note>
       </trans-unit>
       <trans-unit id="TestExecutionFilterProviderNotSupportedForServer">
         <source>Test execution filter provider '{0}' returned filter type '{1}' for a JSON-RPC server request. Provider constraints are not applied to server requests; return null when TestExecutionFilterContext.Origin is Server.</source>
@@ -1536,11 +1471,6 @@ Přečtěte si další informace o telemetrii Microsoft Testing Platform: https:
         <source>Filter expression '{0}' contains an unbalanced number of '{1}' '{2}' operators</source>
         <target state="translated">Výraz filtru {0} obsahuje nevyvážený počet operátorů {1} {2}.</target>
         <note>{0} is the filter expression string. {1} and {2} are () or [] operator pairs.</note>
-      </trans-unit>
-      <trans-unit id="TreeNodeFilterUnexpectedSlashOperatorErrorMessage">
-        <source>Filter contains an unexpected '/' operator inside a parenthesized expression</source>
-        <target state="translated">Filtr uvnitř výrazu v závorkách obsahuje neočekávaný operátor /.</target>
-        <note>{Locked="/"}</note>
       </trans-unit>
       <trans-unit id="TreeNodeFilterUnexpectedSlashOperatorInPathSegmentErrorMessage">
         <source>Filter contains an unexpected '/' operator inside a parenthesized expression. Filter: '{0}'. To combine alternatives for one path segment, use syntax like '/A/B/C/(X|Y)'.</source>

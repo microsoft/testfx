@@ -368,11 +368,6 @@ but received {4} argument(s), with types '{5}'.</source>
         <target state="translated">テストの実行の配置問題です: アセンブリまたはモジュール '{0}' が見つかりませんでした。</target>
         <note>{0} is the assembly or module name.</note>
       </trans-unit>
-      <trans-unit id="OlderTFMVersionFound">
-        <source>An older version of MSTestV2 package is loaded in assembly, test discovery might fail to discover all data tests if they depend on `.runsettings` file.</source>
-        <target state="translated">古いバージョンの MSTestV2 パッケージがアセンブリに読み込まれています。`.runsettings` ファイルに依存している場合、テスト検出ですべてのデータ テストを検出できない可能性があります。</target>
-        <note>{Locked="MSTestV2"}{Locked=".runsettings"}</note>
-      </trans-unit>
       <trans-unit id="PreloadReferencedAssembliesNotSupported">
         <source>'PreloadReferencedAssemblies' is not supported on this runtime (for example Native AOT or UWP) and is ignored.</source>
         <target state="translated">'PreloadReferencedAssemblies' は、このランタイム (ネイティブ AOT や UWP など) ではサポートされていないため、無視されます。</target>
@@ -716,11 +711,6 @@ but received {4} argument(s), with types '{5}'.</source>
         <source>Unable to get type {0}. Error: {1}.</source>
         <target state="translated">型 {0} を取得できません。エラー: {1}。</target>
         <note>{0} is the type name. {1} is the error message.</note>
-      </trans-unit>
-      <trans-unit id="UTA_UserCodeThrewNullValueException">
-        <source>The called code threw an exception that was caught, but the exception value was null</source>
-        <target state="translated">呼び出されたコードはキャッチされた例外をスローしましたが、例外値が null でした</target>
-        <note>{Locked="null"}</note>
       </trans-unit>
       <trans-unit id="UTA_WrongThread">
         <source>{0} For UWP projects, if you are using UI objects in test consider using [UITestMethod] attribute instead of [TestMethod] to execute test in UI thread.</source>

@@ -118,11 +118,6 @@ Para obtener más información, visite https://learn.microsoft.com/dotnet/core/d
         <target state="translated">"{0}" no es un tipo de volcado válido. Las opciones válidas son {1}</target>
         <note>{0} is the invalid dump type. {1} is the list of valid dump type values.</note>
       </trans-unit>
-      <trans-unit id="CrashDumpTypeOptionTooManyArguments">
-        <source>'--crashdump-type' expects a single dump type as argument (e.g. '--crashdump-type Heap')</source>
-        <target state="translated">'--crashdump-type' espera un único tipo de volcado como argumento (por ejemplo, '--crashdump-type Heap')</target>
-        <note>Do not localize option name {Locked="--crashdump-type"} or example command {Locked="--crashdump-type Heap"}.</note>
-      </trans-unit>
       <trans-unit id="CrashReportAndIfSupportedAreMutuallyExclusiveErrorMessage">
         <source>'--crash-report' and '--crash-report-if-supported' are mutually exclusive. Use '--crash-report-if-supported' to opt into a best-effort crash report that is silently skipped on platforms where it is not supported, or '--crash-report' to fail fast when the option cannot be honored.</source>
         <target state="translated">"--crash-report" y "--crash-report-if-supported" se excluyen mutuamente. Use "--crash-report-if-supported" para participar en un informe de bloqueo de mejor esfuerzo que se omite silenciosamente en plataformas en las que no se admite o "--crash-report" para producir un error rápidamente cuando no se puede respetar la opción.</target>

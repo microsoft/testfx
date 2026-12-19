@@ -368,11 +368,6 @@ ale obdržel {4} argumentů s typy '{5}'.</target>
         <target state="translated">Problém nasazení testovacího běhu: Sestavení nebo modul {0} se nenašly.</target>
         <note>{0} is the assembly or module name.</note>
       </trans-unit>
-      <trans-unit id="OlderTFMVersionFound">
-        <source>An older version of MSTestV2 package is loaded in assembly, test discovery might fail to discover all data tests if they depend on `.runsettings` file.</source>
-        <target state="translated">V sestavení je načtena starší verze balíčku MSTestV2. Zjišťování testů může selhat při zjišťování všech testů dat, pokud jsou závislé na souboru .runsettings.</target>
-        <note>{Locked="MSTestV2"}{Locked=".runsettings"}</note>
-      </trans-unit>
       <trans-unit id="PreloadReferencedAssembliesNotSupported">
         <source>'PreloadReferencedAssemblies' is not supported on this runtime (for example Native AOT or UWP) and is ignored.</source>
         <target state="translated">PreloadReferencedAssemblies není v tomto běhovém prostředí podporováno (například Native AOT nebo UWP) a ignoruje se.</target>
@@ -716,11 +711,6 @@ ale obdržel {4} argumentů s typy '{5}'.</target>
         <source>Unable to get type {0}. Error: {1}.</source>
         <target state="translated">Nepodařilo se získat typ {0}. Chyba: {1}.</target>
         <note>{0} is the type name. {1} is the error message.</note>
-      </trans-unit>
-      <trans-unit id="UTA_UserCodeThrewNullValueException">
-        <source>The called code threw an exception that was caught, but the exception value was null</source>
-        <target state="translated">Volaný kód vyvolal výjimku, která byla zachycena, ale její hodnota byla null.</target>
-        <note>{Locked="null"}</note>
       </trans-unit>
       <trans-unit id="UTA_WrongThread">
         <source>{0} For UWP projects, if you are using UI objects in test consider using [UITestMethod] attribute instead of [TestMethod] to execute test in UI thread.</source>
