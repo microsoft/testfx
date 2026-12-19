@@ -118,11 +118,6 @@ Aby uzyskać więcej informacji, odwiedź stronę https://learn.microsoft.com/do
         <target state="translated">Typ „{0}” nie jest prawidłowym typem zrzutu. Prawidłowe opcje to: {1}</target>
         <note>{0} is the invalid dump type. {1} is the list of valid dump type values.</note>
       </trans-unit>
-      <trans-unit id="CrashDumpTypeOptionTooManyArguments">
-        <source>'--crashdump-type' expects a single dump type as argument (e.g. '--crashdump-type Heap')</source>
-        <target state="translated">Element „--crashdump-type” oczekuje pojedynczego typu zrzutu jako argumentu (np. „--crashdump-type Heap”)</target>
-        <note>Do not localize option name {Locked="--crashdump-type"} or example command {Locked="--crashdump-type Heap"}.</note>
-      </trans-unit>
       <trans-unit id="CrashReportAndIfSupportedAreMutuallyExclusiveErrorMessage">
         <source>'--crash-report' and '--crash-report-if-supported' are mutually exclusive. Use '--crash-report-if-supported' to opt into a best-effort crash report that is silently skipped on platforms where it is not supported, or '--crash-report' to fail fast when the option cannot be honored.</source>
         <target state="translated">„--crash-report” i „--crash-report-if-supported” wykluczają się wzajemnie. Użyj polecenia „--crash-report-if-supported”, aby włączyć raport o awarii o najlepszym wysiłku, który jest dyskretnie pomijany na platformach, na których nie jest obsługiwany, lub „--crash-report”, aby szybko zakończyć się niepowodzeniem, gdy nie można uznać tej opcji.</target>

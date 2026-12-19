@@ -621,11 +621,6 @@ The type declaring these methods should also respect the following rules:
         <target state="translated">Použijte místo toho Assert.{0}.</target>
         <note>{0} is the assert method name. {Locked="Assert"}</note>
       </trans-unit>
-      <trans-unit id="DoNotNegateBooleanAssertionFixAllTitle">
-        <source>Use proper Assert methods for all negated assertions</source>
-        <target state="translated">Použijte správné metody Assert pro všechny negované kontrolní výrazy</target>
-        <note>{Locked="Assert"}</note>
-      </trans-unit>
       <trans-unit id="DoNotNegateBooleanAssertionMessageFormat">
         <source>Do not negate boolean assertions, instead use the opposite assertion</source>
         <target state="translated">Nenegujte logické kontrolní výrazy – použijte místo nich opačný kontrolní výraz</target>
@@ -740,11 +735,6 @@ The type declaring these methods should also respect the following rules:
       <trans-unit id="DynamicDataShouldBeValidMessageFormat_SourceTypeNotPropertyMethodOrField">
         <source>'[DynamicData]' member '{0}.{1}' is not a property, method, or field. Only properties, methods, and fields are supported.</source>
         <target state="translated">Člen [DynamicData] {0}.{1} není vlastnost, metoda ani pole. Podporují se jen vlastnosti, metody a pole.</target>
-        <note>{0} is the containing type name. {1} is the member name. {Locked="[DynamicData]"}</note>
-      </trans-unit>
-      <trans-unit id="DynamicDataShouldBeValidMessageFormat_SourceTypeNotPropertyOrMethod">
-        <source>'[DynamicData]' member '{0}.{1}' is not a property nor a method. Only properties and methods are supported.</source>
-        <target state="translated">Člen {0}.{1} uvedený v atributu [DynamicData] není vlastnost ani metoda. Podporují se jen vlastnosti a metody.</target>
         <note>{0} is the containing type name. {1} is the member name. {Locked="[DynamicData]"}</note>
       </trans-unit>
       <trans-unit id="DynamicDataShouldBeValidMessageFormat_SourceTypeProperty">
@@ -884,11 +874,6 @@ Typ deklarující tyto metody by měl také respektovat následující pravidla:
         <source>Use 'Assert.Fail' instead of an always-failing assert</source>
         <target state="translated">Místo trvalého neúspěšného vyhodnocovacího výrazu použijte „Assert.Fail“.</target>
         <note>{Locked="Assert.Fail"}</note>
-      </trans-unit>
-      <trans-unit id="PreferAsyncAssertionDescription">
-        <source>When verifying exceptions from asynchronous code, use the async assertion methods instead of blocking the asynchronous operation with GetAwaiter().GetResult().</source>
-        <target state="translated">Při ověřování výjimek z asynchronního kódu používejte asynchronní metody kontrolních výrazů místo blokování asynchronní operace pomocí GetAwaiter().GetResult().</target>
-        <note>{Locked="GetAwaiter().GetResult()"}</note>
       </trans-unit>
       <trans-unit id="PreferAsyncAssertionDescription_WithAsyncVoid">
         <source>When verifying exceptions from asynchronous code, use the async assertion methods instead of passing an async void delegate or blocking the asynchronous operation with GetAwaiter().GetResult().</source>
@@ -1345,17 +1330,6 @@ Typ deklarující tyto metody by měl také respektovat následující pravidla:
         <source>Use TestContext.CancellationToken instead of TestContext.CancellationTokenSource.Token</source>
         <target state="translated">Místo TestContext.CancellationTokenSource.Token použijte TestContext.CancellationToken.</target>
         <note>{Locked="TestContext.CancellationTokenSource.Token"}{Locked="TestContext.CancellationToken"}</note>
-      </trans-unit>
-      <trans-unit id="TestClassShouldBeValidDescription">
-        <source>Test classes, classes marked with the '[TestClass]' attribute, should respect the following layout to be considered valid by MSTest:
-- it should be 'public' (or 'internal' if '[assembly: DiscoverInternals]' attribute is set)
-- it should not be 'static' (except if it contains only 'AssemblyInitialize' and/or 'AssemblyCleanup' methods)
-- it should not be generic.</source>
-        <target state="translated">Testovací třídy, třídy označené atributem '[TestClass]', by měly respektovat následující rozložení, aby je MSTest považoval za platné:
-– Musí být 'public' (nebo 'internal', pokud je nastavený atribut [assembly: DiscoverInternals])
-- neměl by být 'static' (kromě případů, kdy obsahuje pouze 'AssemblyInitialize' a/nebo 'AssemblyCleanup' metody)
-- Neměl by být obecný.</target>
-        <note>{Locked="AssemblyInitialize"}{Locked="AssemblyCleanup"}{Locked="[TestClass]"}{Locked="MSTest"}{Locked="public"}{Locked="internal"}{Locked="static"}</note>
       </trans-unit>
       <trans-unit id="TestClassShouldBeValidTitle">
         <source>Test classes should have valid layout</source>

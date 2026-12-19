@@ -118,11 +118,6 @@ Weitere Informationen finden Sie unter https://learn.microsoft.com/dotnet/core/d
         <target state="translated">"{0}" ist kein gültiger Speicherabbildtyp. Gültige Optionen sind {1}</target>
         <note>{0} is the invalid dump type. {1} is the list of valid dump type values.</note>
       </trans-unit>
-      <trans-unit id="CrashDumpTypeOptionTooManyArguments">
-        <source>'--crashdump-type' expects a single dump type as argument (e.g. '--crashdump-type Heap')</source>
-        <target state="translated">"--crashdump-type" erwartet einen einzelnen Speicherabbildtyp als Argument (z. B. "--crashdump-type Heap")</target>
-        <note>Do not localize option name {Locked="--crashdump-type"} or example command {Locked="--crashdump-type Heap"}.</note>
-      </trans-unit>
       <trans-unit id="CrashReportAndIfSupportedAreMutuallyExclusiveErrorMessage">
         <source>'--crash-report' and '--crash-report-if-supported' are mutually exclusive. Use '--crash-report-if-supported' to opt into a best-effort crash report that is silently skipped on platforms where it is not supported, or '--crash-report' to fail fast when the option cannot be honored.</source>
         <target state="translated">„--crash-report“ und „--crash-report-if-supported“ schließen sich gegenseitig aus. Verwenden Sie „--crash-report-if-supported“, um einen Absturzbericht nach dem Prinzip bestmöglicher Aufwandserbringung zu aktivieren, der auf Plattformen, auf denen er nicht unterstützt wird, stillschweigend übersprungen wird, oder „--crash-report“, um schnell fehlzuschlagen, wenn die Option nicht berücksichtigt werden kann.</target>

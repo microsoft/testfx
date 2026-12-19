@@ -5,6 +5,9 @@ on:
     paths:
       - '**.resx'
       - '**.xlf'
+      - 'src/**/*.cs'
+      - 'src/**/*.vb'
+      - '.github/scripts/check-resx-references.ps1'
       - '.github/scripts/check_localization.py'
       - '.github/scripts/localization-untranslated-target-baseline.json'
       - '.github/scripts/test_check_localization.py'
@@ -17,6 +20,9 @@ on:
     paths:
       - '**.resx'
       - '**.xlf'
+      - 'src/**/*.cs'
+      - 'src/**/*.vb'
+      - '.github/scripts/check-resx-references.ps1'
       - '.github/scripts/check_localization.py'
       - '.github/scripts/localization-untranslated-target-baseline.json'
       - '.github/scripts/test_check_localization.py'
@@ -45,5 +51,11 @@ jobs:
           python-version: '3.12'
       - name: Test localization guard
         run: python .github/scripts/test_check_localization.py
+      - name: Test RESX reference checker
+        shell: pwsh
+        run: ./.github/scripts/check-resx-references.ps1 -SelfTest
+      - name: Check RESX references
+        shell: pwsh
+        run: ./.github/scripts/check-resx-references.ps1
       - name: Validate localization catalogs
         run: python .github/scripts/check_localization.py

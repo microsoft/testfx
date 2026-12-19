@@ -216,10 +216,6 @@ For more information visit https://learn.microsoft.com/dotnet/core/diagnostics/c
     <value>'{0}' is not a valid dump type. Valid options are {1}</value>
     <comment>{0} is the invalid dump type. {1} is the list of valid dump type values.</comment>
   </data>
-  <data name="CrashDumpTypeOptionTooManyArguments" xml:space="preserve">
-    <value>'--crashdump-type' expects a single dump type as argument (e.g. '--crashdump-type Heap')</value>
-    <comment>Do not localize option name {Locked="--crashdump-type"} or example command {Locked="--crashdump-type Heap"}.</comment>
-  </data>
   <data name="CrashReportAndIfSupportedAreMutuallyExclusiveErrorMessage" xml:space="preserve">
     <value>'--crash-report' and '--crash-report-if-supported' are mutually exclusive. Use '--crash-report-if-supported' to opt into a best-effort crash report that is silently skipped on platforms where it is not supported, or '--crash-report' to fail fast when the option cannot be honored.</value>
     <comment>Do not localize option names {Locked="--crash-report"}{Locked="--crash-report-if-supported"}.</comment>

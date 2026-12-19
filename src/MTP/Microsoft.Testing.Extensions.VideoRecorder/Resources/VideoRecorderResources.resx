@@ -90,10 +90,6 @@
     <value>Could not resolve a visible current-process window (tried the process main window, the foreground window, and the console window); capturing the full screen instead. This happens on headless runs and can happen with terminals whose visible window is not focused at record time.</value>
     <comment>Informational message when window capture falls back to full screen.</comment>
   </data>
-  <data name="WindowCaptureUnsupportedOs" xml:space="preserve">
-    <value>Current-process window capture is only supported on Windows; capturing the full screen instead.</value>
-    <comment>Informational message on non-Windows when window capture is requested.</comment>
-  </data>
   <data name="RecordingCapReached" xml:space="preserve">
     <value>Video recording reached its configured rolling-buffer limit ({0}); older footage is being pruned to bound disk usage, so clips for earlier tests may be unavailable.</value>
     <comment>Warning when the rolling-buffer size/duration limit is hit and old footage is pruned. {0} describes the limit that was reached.</comment>
@@ -101,10 +97,6 @@
   <data name="CapDurationDescription" xml:space="preserve">
     <value>duration {0}</value>
     <comment>Describes a duration cap. {0} is the duration.</comment>
-  </data>
-  <data name="CapSizeDescription" xml:space="preserve">
-    <value>size {0} MB</value>
-    <comment>Describes a size cap. {0} is the size in megabytes.</comment>
   </data>
   <data name="ArtifactSessionDisplayName" xml:space="preserve">
     <value>Screen recording</value>

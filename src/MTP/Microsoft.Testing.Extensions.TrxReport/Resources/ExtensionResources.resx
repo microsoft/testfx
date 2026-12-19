@@ -262,10 +262,6 @@ Example: 'MyReport_{tfm}.trx'.</value>
     <value>'--report-trx-filename' requires '--report-trx' to be enabled</value>
     <comment>Do not localize option names {Locked="--report-trx-filename"}{Locked="--report-trx"}.</comment>
   </data>
-  <data name="TrxReportFileNameShouldNotContainPath" xml:space="preserve">
-    <value>file name argument must not contain path (e.g. --report-trx-filename myreport.trx)</value>
-    <comment>Do not localize option name {Locked="--report-trx-filename"}, file extension {Locked=".trx"}, or example command {Locked="--report-trx-filename myreport.trx"}.</comment>
-  </data>
   <data name="TrxReportFileNameMustNotBeEmpty" xml:space="preserve">
     <value>'--report-trx-filename' file name part must not be empty (e.g. --report-trx-filename myreport.trx)</value>
     <comment>Do not localize option name {Locked="--report-trx-filename"}, file extension {Locked=".trx"}, or example command {Locked="--report-trx-filename myreport.trx"}.</comment>

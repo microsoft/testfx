@@ -128,10 +128,6 @@
   <data name="Failed" xml:space="preserve">
     <value>Failed</value>
   </data>
-  <data name="FailedTestDetail" xml:space="preserve">
-    <value>Failed test '{0}', reason '{1}'</value>
-    <comment>{0} is the failed test name. {1} is the failure reason.</comment>
-  </data>
   <data name="FullPathToolCalculationFailed" xml:space="preserve">
     <value>Full path tool calculation failed. Runner '{0}'</value>
     <comment>{0} is the runner tool name.</comment>

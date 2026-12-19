@@ -118,11 +118,6 @@ For more information visit https://learn.microsoft.com/dotnet/core/diagnostics/c
         <target state="translated">"{0}" не является допустимым типом дампа. Допустимые варианты: {1}</target>
         <note>{0} is the invalid dump type. {1} is the list of valid dump type values.</note>
       </trans-unit>
-      <trans-unit id="CrashDumpTypeOptionTooManyArguments">
-        <source>'--crashdump-type' expects a single dump type as argument (e.g. '--crashdump-type Heap')</source>
-        <target state="translated">"--crashdump-type" ожидает в качестве аргумента один тип дампа (например, "--crashdump-type Heap")</target>
-        <note>Do not localize option name {Locked="--crashdump-type"} or example command {Locked="--crashdump-type Heap"}.</note>
-      </trans-unit>
       <trans-unit id="CrashReportAndIfSupportedAreMutuallyExclusiveErrorMessage">
         <source>'--crash-report' and '--crash-report-if-supported' are mutually exclusive. Use '--crash-report-if-supported' to opt into a best-effort crash report that is silently skipped on platforms where it is not supported, or '--crash-report' to fail fast when the option cannot be honored.</source>
         <target state="translated">Параметры "--crash-report" и "--crash-report-if-supported" являются взаимоисключающими. Используйте "--crash-report-if-supported", чтобы включить отчет об аварийном завершении с наилучшим возможным результатом, который будет автоматически пропускаться на платформах, где он не поддерживается. Или используйте "--crash-report", чтобы завершать работу при первой ошибке, если этот параметр не может быть применен.</target>

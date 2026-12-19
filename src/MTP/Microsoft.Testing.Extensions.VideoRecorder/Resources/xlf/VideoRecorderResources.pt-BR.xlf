@@ -27,11 +27,6 @@
         <target state="translated">duração {0}</target>
         <note>Describes a duration cap. {0} is the duration.</note>
       </trans-unit>
-      <trans-unit id="CapSizeDescription">
-        <source>size {0} MB</source>
-        <target state="translated">tamanho {0} MB</target>
-        <note>Describes a size cap. {0} is the size in megabytes.</note>
-      </trans-unit>
       <trans-unit id="ChapterTitleFormat">
         <source>{0} [{1}]</source>
         <target state="translated">{0} [{1}]</target>
@@ -166,11 +161,6 @@
         <source>Could not resolve a visible current-process window (tried the process main window, the foreground window, and the console window); capturing the full screen instead. This happens on headless runs and can happen with terminals whose visible window is not focused at record time.</source>
         <target state="translated">Não foi possível localizar uma janela visível do processo atual (tentamos a janela principal do processo, a janela em primeiro plano e a janela do console); em vez disso, vamos capturar a tela inteira. Isso acontece em execuções sem periféricos e pode acontecer com terminais cuja janela visível não está focada em tempo de registro.</target>
         <note>Informational message when window capture falls back to full screen.</note>
-      </trans-unit>
-      <trans-unit id="WindowCaptureUnsupportedOs">
-        <source>Current-process window capture is only supported on Windows; capturing the full screen instead.</source>
-        <target state="translated">A captura da janela de processo atual só tem suporte no Windows; capturando a tela inteira.</target>
-        <note>Informational message on non-Windows when window capture is requested.</note>
       </trans-unit>
     </body>
   </file>

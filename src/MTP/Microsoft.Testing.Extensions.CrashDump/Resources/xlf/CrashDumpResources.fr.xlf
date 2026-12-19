@@ -118,11 +118,6 @@ Pour plus d’informations, visitez https://learn.microsoft.com/dotnet/core/diag
         <target state="translated">« {0} » n’est pas un type de vidage valide. Les options valides sont {1}</target>
         <note>{0} is the invalid dump type. {1} is the list of valid dump type values.</note>
       </trans-unit>
-      <trans-unit id="CrashDumpTypeOptionTooManyArguments">
-        <source>'--crashdump-type' expects a single dump type as argument (e.g. '--crashdump-type Heap')</source>
-        <target state="translated">'--crashdump-type' attend un seul type de dump comme argument (par exemple '--crashdump-type Heap')</target>
-        <note>Do not localize option name {Locked="--crashdump-type"} or example command {Locked="--crashdump-type Heap"}.</note>
-      </trans-unit>
       <trans-unit id="CrashReportAndIfSupportedAreMutuallyExclusiveErrorMessage">
         <source>'--crash-report' and '--crash-report-if-supported' are mutually exclusive. Use '--crash-report-if-supported' to opt into a best-effort crash report that is silently skipped on platforms where it is not supported, or '--crash-report' to fail fast when the option cannot be honored.</source>
         <target state="translated">« --crash-report » et « --crash-report-if-supported » s’excluent mutuellement. Utilisez « --crash-report-if-supported » pour demander un rapport d’incident au mieux, ignoré silencieusement sur les plateformes où il n’est pas pris en charge, ou « --crash-report » pour échouer rapidement lorsque l’option ne peut pas être prise en charge.</target>

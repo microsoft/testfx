@@ -372,10 +372,6 @@ but received {4} argument(s), with types '{5}'.</value>
     <value>Invalid settings '{0}'. Unexpected XmlAttribute: '{1}'.</value>
     <comment>{0} is the settings element name. {1} is the unexpected XML attribute name. {Locked="XmlAttribute"}</comment>
   </data>
-  <data name="OlderTFMVersionFound" xml:space="preserve">
-    <value>An older version of MSTestV2 package is loaded in assembly, test discovery might fail to discover all data tests if they depend on `.runsettings` file.</value>
-    <comment>{Locked="MSTestV2"}{Locked=".runsettings"}</comment>
-  </data>
   <data name="SourcesNotSupported" xml:space="preserve">
     <value>Running tests in any of the provided sources is not supported for the selected platform</value>
   </data>
@@ -658,10 +654,6 @@ but received {4} argument(s), with types '{5}'.</value>
   <data name="UTA_TypeLoadError" xml:space="preserve">
     <value>Unable to get type {0}. Error: {1}.</value>
     <comment>{0} is the type name. {1} is the error message.</comment>
-  </data>
-  <data name="UTA_UserCodeThrewNullValueException" xml:space="preserve">
-    <value>The called code threw an exception that was caught, but the exception value was null</value>
-    <comment>{Locked="null"}</comment>
   </data>
   <data name="UTA_WrongThread" xml:space="preserve">
     <value>{0} For UWP projects, if you are using UI objects in test consider using [UITestMethod] attribute instead of [TestMethod] to execute test in UI thread.</value>

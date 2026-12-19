@@ -368,11 +368,6 @@ pero recibió {4} argumento(s), con tipos '{5}'.</target>
         <target state="translated">Problema de implementación en la serie de pruebas: no se encontró el ensamblado o el módulo '{0}'.</target>
         <note>{0} is the assembly or module name.</note>
       </trans-unit>
-      <trans-unit id="OlderTFMVersionFound">
-        <source>An older version of MSTestV2 package is loaded in assembly, test discovery might fail to discover all data tests if they depend on `.runsettings` file.</source>
-        <target state="translated">Hay una versión anterior del paquete MSTestV2 cargada en el ensamblado. Es posible que la detección de pruebas no detecte todas las pruebas de datos si dependen del archivo ".runsettings".</target>
-        <note>{Locked="MSTestV2"}{Locked=".runsettings"}</note>
-      </trans-unit>
       <trans-unit id="PreloadReferencedAssembliesNotSupported">
         <source>'PreloadReferencedAssemblies' is not supported on this runtime (for example Native AOT or UWP) and is ignored.</source>
         <target state="translated">'PreloadReferencedAssemblies' no se admite en este entorno de ejecución (por ejemplo, AOT nativo o UWP) y se omite.</target>
@@ -716,11 +711,6 @@ pero recibió {4} argumento(s), con tipos '{5}'.</target>
         <source>Unable to get type {0}. Error: {1}.</source>
         <target state="translated">No se puede obtener el tipo {0}. Error: {1}.</target>
         <note>{0} is the type name. {1} is the error message.</note>
-      </trans-unit>
-      <trans-unit id="UTA_UserCodeThrewNullValueException">
-        <source>The called code threw an exception that was caught, but the exception value was null</source>
-        <target state="translated">El código llamado produjo una excepción que se detectó, pero el valor de la excepción era null</target>
-        <note>{Locked="null"}</note>
       </trans-unit>
       <trans-unit id="UTA_WrongThread">
         <source>{0} For UWP projects, if you are using UI objects in test consider using [UITestMethod] attribute instead of [TestMethod] to execute test in UI thread.</source>

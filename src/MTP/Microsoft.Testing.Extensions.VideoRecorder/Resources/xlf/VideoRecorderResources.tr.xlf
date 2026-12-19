@@ -27,11 +27,6 @@
         <target state="translated">süre {0}</target>
         <note>Describes a duration cap. {0} is the duration.</note>
       </trans-unit>
-      <trans-unit id="CapSizeDescription">
-        <source>size {0} MB</source>
-        <target state="translated">boyut {0} MB</target>
-        <note>Describes a size cap. {0} is the size in megabytes.</note>
-      </trans-unit>
       <trans-unit id="ChapterTitleFormat">
         <source>{0} [{1}]</source>
         <target state="translated">{0} [{1}]</target>
@@ -166,11 +161,6 @@
         <source>Could not resolve a visible current-process window (tried the process main window, the foreground window, and the console window); capturing the full screen instead. This happens on headless runs and can happen with terminals whose visible window is not focused at record time.</source>
         <target state="translated">Görünür bir geçerli işlem penceresi çözümlenemedi (işlem ana penceresi, ön plan penceresi ve konsol penceresi denendi); bunun yerine tam ekran yakalanıyor. Bu durum gözetimsiz çalıştırmalarda gerçekleşir ve kayıt sırasında görünür penceresi odakta olmayan terminallerde olabilir.</target>
         <note>Informational message when window capture falls back to full screen.</note>
-      </trans-unit>
-      <trans-unit id="WindowCaptureUnsupportedOs">
-        <source>Current-process window capture is only supported on Windows; capturing the full screen instead.</source>
-        <target state="translated">Geçerli işlem penceresini yakalama işlemi yalnızca Windows'da desteklenir. Bunun yerine tam ekran yakalanıyor.</target>
-        <note>Informational message on non-Windows when window capture is requested.</note>
       </trans-unit>
     </body>
   </file>
