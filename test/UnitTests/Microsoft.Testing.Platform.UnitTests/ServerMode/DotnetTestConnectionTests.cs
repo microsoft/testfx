@@ -859,6 +859,63 @@ public sealed class DotnetTestConnectionTests
 #if !NETFRAMEWORK
     [UnsupportedOSPlatform("wasi")]
 #endif
+    public async Task AcceptedOwner_IgnoresUnknownControlMessageAndDefaultsMissingCleanupValues()
+    {
+        int waits = 0;
+        int cancellations = 0;
+        using CancellationTokenSource application = new();
+        using OwnedProtocolServerPeer control = new(
+            (id, _) =>
+            {
+                Assert.AreEqual(WaitForServerControlRequestFieldsId.MessagesSerializerId, id);
+                ServerControlMessage reply = Interlocked.Increment(ref waits) == 1
+                    ? new ServerControlMessage(255)
+                    : new ServerControlMessage(ServerControlKinds.RunInvocationCleanup);
+                return (ServerControlMessageFieldsId.MessagesSerializerId, OwnedProtocolServerPeer.Serialize(new ServerControlMessageSerializer(), reply));
+            });
+        using ConnectionFixture fixture = CreateConnection(application.Token);
+        SetField(fixture.Connection, "_transportKind", DotnetTestTransportKind.NamedPipe);
+        fixture.Client.Respond(
+            new HandshakeMessage(new()
+            {
+                [HandshakeMessagePropertyNames.SupportedProtocolVersions] = "1.5.0",
+                [HandshakeMessagePropertyNames.ServerControlPipeName] = control.PipeName,
+                [HandshakeMessagePropertyNames.InvocationLifetimeCoordinationAccepted] = "true",
+            }),
+            application.Token);
+        Assert.IsTrue(await fixture.Connection.IsCompatibleProtocolAsync(
+            HandshakeMessageHostTypes.TestHost,
+            new Dictionary<byte, string> { [HandshakeMessagePropertyNames.InvocationLifetimeHandlers] = """["handler"]""" }));
+
+        try
+        {
+            await fixture.Connection.StartServerControlChannelAsync(_ =>
+            {
+                Interlocked.Increment(ref cancellations);
+                application.Cancel();
+                return Task.CompletedTask;
+            });
+
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+            limit.CancelAfter(TimeSpan.FromSeconds(30));
+            InvocationCleanupRequest? request = await fixture.Connection.WaitForInvocationCleanupRequestAsync(limit.Token);
+
+            Assert.AreEqual(new InvocationCleanupRequest((int)ExitCode.GenericFailure, false), request);
+            Assert.AreEqual(2, waits);
+            Assert.AreEqual(0, cancellations);
+            Assert.IsFalse(application.IsCancellationRequested);
+        }
+        finally
+        {
+            await fixture.Connection.OnExitAsync();
+        }
+    }
+
+    [TestMethod]
+    [UnsupportedOSPlatform("browser")]
+#if !NETFRAMEWORK
+    [UnsupportedOSPlatform("wasi")]
+#endif
     public async Task AcceptedOwner_ControlConnectionFailurePreventsStartingSetup()
     {
         using ConnectionFixture fixture = CreateConnection(TestContext.CancellationToken);
