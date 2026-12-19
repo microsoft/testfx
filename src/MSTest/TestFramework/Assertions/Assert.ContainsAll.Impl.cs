@@ -32,6 +32,12 @@ public sealed partial class Assert
     /// </returns>
     private static bool TryFindMissingElements<T>(IEnumerable<T?> expected, IEnumerable<T?> collection, IEqualityComparer<T> comparer, [NotNullWhen(true)] out List<T?>? missing)
     {
+        bool hasMissing = FindMissingElements(expected, collection, comparer, stopOnFirst: false, out missing);
+        return hasMissing && missing is not null;
+    }
+
+    private static bool FindMissingElements<T>(IEnumerable<T?> expected, IEnumerable<T?> collection, IEqualityComparer<T> comparer, bool stopOnFirst, out List<T?>? missing)
+    {
 #pragma warning disable CS8714 // The type cannot be used as type parameter in the generic type or method. Nullability of type argument doesn't match 'notnull' constraint.
         Dictionary<T, int> collectionCounts = CountElements(collection, comparer, out int collectionNulls);
 #pragma warning restore CS8714
@@ -51,6 +57,11 @@ public sealed partial class Assert
                 }
                 else
                 {
+                    if (stopOnFirst)
+                    {
+                        return true;
+                    }
+
                     missing ??= [];
                     missing.Add(default);
                 }
@@ -64,6 +75,11 @@ public sealed partial class Assert
             }
             else
             {
+                if (stopOnFirst)
+                {
+                    return true;
+                }
+
                 missing ??= [];
                 missing.Add(element);
             }
