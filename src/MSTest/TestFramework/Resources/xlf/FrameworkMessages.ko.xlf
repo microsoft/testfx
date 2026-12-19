@@ -294,12 +294,12 @@
       </trans-unit>
       <trans-unit id="ContainsEntryKeyNotFoundSummary">
         <source>Expected dictionary to contain the specified key.</source>
-        <target state="new">Expected dictionary to contain the specified key.</target>
+        <target state="translated">사전에 지정된 키가 있어야 합니다.</target>
         <note />
       </trans-unit>
       <trans-unit id="ContainsEntryKeyPreviewUnavailable">
         <source>Preview unavailable ({0}).</source>
-        <target state="new">Preview unavailable ({0}).</target>
+        <target state="translated">미리 보기를 사용할 수 없습니다({0}).</target>
         <note>{0} is the type of the exception thrown while retrieving the preview of dictionary keys.</note>
       </trans-unit>
       <trans-unit id="ContainsEntryMoreItems">
