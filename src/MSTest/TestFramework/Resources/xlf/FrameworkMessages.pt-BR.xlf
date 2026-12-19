@@ -294,17 +294,17 @@
       </trans-unit>
       <trans-unit id="ContainsEntryKeyNotFoundSummary">
         <source>Expected dictionary to contain the specified key.</source>
-        <target state="new">Expected dictionary to contain the specified key.</target>
+        <target state="translated">Era esperado que o dicionário contivesse a chave especificada.</target>
         <note />
       </trans-unit>
       <trans-unit id="ContainsEntryKeyPreviewUnavailable">
         <source>Preview unavailable ({0}).</source>
-        <target state="new">Preview unavailable ({0}).</target>
+        <target state="translated">Visualização indisponível ({0}).</target>
         <note>{0} is the type of the exception thrown while retrieving the preview of dictionary keys.</note>
       </trans-unit>
       <trans-unit id="ContainsEntryMoreItems">
         <source>... ({0} more)</source>
-        <target state="new">... ({0} more)</target>
+        <target state="translated">... (mais {0})</target>
         <note>{0} is the number of omitted items in a truncated list preview.</note>
       </trans-unit>
       <trans-unit id="ContainsEntryValueMismatchSummary">
