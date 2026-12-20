@@ -16,19 +16,18 @@ parameters:
   - disabled
   - collect
   - run
-# Solution or filter used by the full Release test run. The Windows job passes NonAcceptanceTests.slnf when the
-# acceptance integration tests are sharded onto separate WindowsAcceptance jobs.
+# Solution or filter used by the full Release test run. The Windows job passes NonAcceptanceTests.slnf when Helix
+# runs the acceptance integration tests.
 - name: solution
   type: string
   default: TestFx.slnx
   values:
   - TestFx.slnx
   - NonAcceptanceTests.slnf
-# When false, the .coverage files are still published with the test results, but merging them into the Cobertura
-# report is left to the WindowsCoverage job, which also collects the acceptance shards' coverage.
-- name: publishCoverage
+# Run the acceptance tests tagged NotSupportedOnHelix, which Helix work items exclude.
+- name: runNotSupportedOnHelixTests
   type: boolean
-  default: true
+  default: false
 
 steps:
 # Keep the required pipe cases independent of affected-test selection and reject prerequisite skips.
@@ -152,6 +151,9 @@ steps:
   env:
     SYSTEM_ACCESSTOKEN: $(System.AccessToken)
 
+- ${{ if eq(parameters.runNotSupportedOnHelixTests, true) }}:
+  - template: /eng/pipelines/steps/test-not-supported-on-helix.yml
+
 - template: /eng/pipelines/steps/finalize-azdo-live-test-publishing.yml
 
 - task: PublishTestResults@2
@@ -164,6 +166,4 @@ steps:
   continueOnError: true
   condition: and(always(), ne(variables._XmlDocsOnly, 'true'), ne(variables._CollectAffectedTests, 'true'), ne(variables.TESTFX_AZDO_LIVE_PUBLISHING_SUCCEEDED, 'true'))
 
-# Without publishCoverage the WindowsCoverage job merges this leg's .coverage files with the acceptance shards'.
-- ${{ if eq(parameters.publishCoverage, true) }}:
-  - template: /eng/pipelines/steps/publish-windows-coverage.yml
+- template: /eng/pipelines/steps/publish-windows-coverage.yml

@@ -1,0 +1,22 @@
+# Runs the acceptance tests tagged [TestCategory("NotSupportedOnHelix")] on this Azure Pipelines agent. Helix work items
+# (eng/helix/run-acceptance.py) exclude that category, so this step keeps them in the regular Windows and Linux legs.
+# docs/acceptance-tests-not-on-helix.md explains why each test is tagged.
+#
+# Assumes the consuming job declares `_BuildConfig` and `_CollectAffectedTests`; `_XmlDocsOnly` is only declared on Windows.
+# A run that discovers no test exits with 8 and fails this step: remove the step once the category is empty.
+steps:
+- pwsh: |
+    $results = Join-Path '$(Build.SourcesDirectory)' 'artifacts/TestResults/$(_BuildConfig)'
+    $failed = @()
+    foreach ($project in 'MSTest.Acceptance.IntegrationTests', 'Microsoft.Testing.Platform.Acceptance.IntegrationTests') {
+      $projectPath = Join-Path (Join-Path 'test/IntegrationTests' $project) "$project.csproj"
+      $binlog = Join-Path $results "NotSupportedOnHelix-$project.binlog"
+      dotnet test --project $projectPath -c $(_BuildConfig) --no-build --filter 'TestCategory=NotSupportedOnHelix' "-bl:$binlog" -p:UsingDotNetTest=true -p:TestingPlatformCaptureOutput=false --show-test-results all
+      if ($LASTEXITCODE -ne 0) { $failed += "$project (exit $LASTEXITCODE)" }
+    }
+    if ($failed) { throw "Acceptance tests not supported on Helix failed: $($failed -join ', ')" }
+  name: TestNotSupportedOnHelix
+  displayName: Test acceptance cases not supported on Helix
+  condition: and(succeeded(), eq(variables._BuildConfig, 'Release'), ne(variables._XmlDocsOnly, 'true'), ne(variables._CollectAffectedTests, 'true'))
+  env:
+    SYSTEM_ACCESSTOKEN: $(System.AccessToken)
