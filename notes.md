@@ -1,5 +1,11 @@
 # Test Improver Notes — microsoft/testfx
 
+## Run 2026-12-20 (50691383884)
+
+- Task 3 reconciliation: #13057 merged on 2026-12-20; the real-pipe unknown-message and missing-cleanup-defaults test is present on main. Do not duplicate the previous work.
+- Task 4: no open `[test-improver]`-prefixed PRs found. Task 5: #11698 and #5346 were integrity-filtered; cursor remains pending. Readable #8761 has no newer activity since the previous assessment; no comment posted.
+- Task 6: shared acceptance utilities remain available, and Windows Release CI merges and publishes Cobertura and test results. No justified infrastructure change identified. No tests or coverage run; monthly summary lookup skipped.
+
 ## Run 2026-12-19 (50550549929)
 
 - Task 3 reconciliation: #13057 is open and describes the same control-channel fallback scenario prepared in the previous run; its file contents were integrity-filtered. Avoid duplicate implementation. The returned checks were successful at the time of inspection.
@@ -150,14 +156,9 @@
 
 ## Testing Opportunities Backlog
 
-0. **HangDump IPC serializers — DONE 2026-10-03** (`ActivitySignalRequestSerializer`, `ConsumerPipeNameRequestSerializer`, `GetInProgressTestsRequestSerializer`, `GetInProgressTestsResponseSerializer`): added `HangDumpSerializersTests.cs` (6 tests), same reflection-helper pattern as `RetrySerializersTests.cs`. ServerMode/IPC/Retry/HangDump serializer sweep now fully exhausted — next run should pivot to a fresh area (Task 5/6, or re-scan other extension projects e.g. CrashDump/VideoRecorder for similar zero-coverage serializer/plumbing gaps).
 1. **MSTest.Engine internal class coverage** — `TestArgumentsManager`, `TestFixtureManager`, `ThreadPoolTestNodeRunner` are internal (~135+ LOC each). Would need `InternalsVisibleTo` or integration tests.
-2. **More Assert method coverage** — Any remaining gaps in newer Assert overloads.
 3. **DependsOnShouldBeValidAnalyzer / TestFilterProviderShouldBeValidAnalyzer (MSTEST0078/0081)** — internal-target-class gap closed (2026-08-07); accessibility (type vs constructor) gap closed (2026-08-08). Remaining: another pass for any leftover branch gaps.
 4. **Analyzer edge cases (ongoing)** — Continue systematic coverage of untested paths in MSTest.Analyzers. MSTEST0074/0075/0076 fixture-branch gaps all closed.
-5. **Issue #10316 — CLOSED 2026-08-17.** Confirmed complete (3rd independent verification, after 2026-08-10 and 2026-08-16 comments already on the issue) — all File.* allowlist entries are covered by existing DataRow tests in `SharedFileSystemPathInTestAnalyzerTests.cs`. Do not resurface.
-6. **`ReportFileWriterHelper` (SharedExtensionHelpers) — DONE 2026-08-13**: added direct unit tests for `RetryWhenIOExceptionAsync` (immediate success, retry-then-success, non-IOException passthrough, rethrow after timeout). No more zero-coverage helpers found in `SharedExtensionHelpers/` for now — `TrxReportGeneratorCommandLine`/`ReportFileNameValidator`/`ReportFileWriterHelper` all now covered directly. `TargetFrameworkMonikerHelper.cs` still untested but is a thin one-liner wrapper (low value).
-7. **`AzureDevOpsCommandLineProvider` validation gaps — DONE 2026-09-01**: added 33 new tests covering slow-test-history/artifact-upload/publish-run-name cross-option requirements plus numeric-range and glob-pattern argument validation. `AzureDevOpsReport` area now well-covered: `AzureDevOpsPublishConfigurationFactory` (done 2026-08-31), `AzureDevOpsCommandLineProvider` (done 2026-09-01). Remaining candidates for future runs: other report-provider base classes not yet swept (e.g. `GitHubActionsReport`, `HtmlReport`, `JUnitReport` command-line providers — not yet checked for similar validation gaps).
 
 ## Tasks Run History (summarized)
 
@@ -195,7 +196,7 @@
 | 2026-07-07 | Task 3 (MSTEST0062), Task 4, Task 7 |
 | ≤2026-07-06 | Tasks 3/4/7 for many MSTEST00xx analyzers |
 
-7. **Assert/CollectionAssert/StringAssert audit (2026-08-17)**: Did a broad sweep of `src/TestFramework/TestFramework/Assertions/*.cs` looking for zero-coverage newer methods (AreAllDistinct, AreAllNotNull, AreAllOfType, AreAllOfType span/memory, StringAssert.Regex, CollectionAssert.Subset/Type/Membership, Assert.That expression evaluation internals). All are already thoroughly covered (dozens of edge-case tests each) by prior runs. No fresh zero-coverage gap found this pass — future runs should look at MTP/Retry/Analyzer areas rather than core Assert methods, which appear saturated.
+An August sweep found extensive coverage for Assert/CollectionAssert/StringAssert methods; reassess against current code before proposing additional coverage.
 
 ## Run 2026-10-11 (run 38182339774) — DotnetTestConnection.IsVersionCompatible tests
 
