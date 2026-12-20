@@ -8,9 +8,9 @@ namespace FlakyRepro;
 
 internal sealed class ReplaySearch(PrototypeOptions options)
 {
-    private const int StderrTailLength = 2000;
     private static readonly TimeSpan ChildCap = TimeSpan.FromSeconds(30);
     private int _runs;
+    private string _targetName = string.Empty;
 
     internal async Task<int> RunAsync()
     {
@@ -34,6 +34,10 @@ internal sealed class ReplaySearch(PrototypeOptions options)
         try
         {
             return await RunCoreAsync(directory, deadline.Token);
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            throw new BudgetExhaustedException($"Search deadline of {options.BudgetSeconds} seconds reached or cancellation requested; no verdict.");
         }
         finally
         {
@@ -60,7 +64,9 @@ internal sealed class ReplaySearch(PrototypeOptions options)
             throw new ArgumentException("Selected UID is not a recorded failure.");
         }
 
-        if (recipe.Timeline.Single(entry => entry.Uid == target).Outcome != "failed")
+        TimelineEntry recordedTarget = recipe.Timeline.Single(entry => entry.Uid == target);
+        _targetName = recordedTarget.Name;
+        if (recordedTarget.Outcome != "failed")
         {
             throw new ArgumentException("Only failed-test targets are replayable by this prototype; error/timeout needs a separate oracle.");
         }
@@ -201,14 +207,13 @@ internal sealed class ReplaySearch(PrototypeOptions options)
         using StreamReader stdoutReader = process.StandardOutput;
         using StreamReader stderrReader = process.StandardError;
         Task stdout = stdoutReader.BaseStream.CopyToAsync(Stream.Null, childDeadline.Token);
-        Task<string> stderr = stderrReader.ReadToEndAsync(childDeadline.Token);
-        string stderrTail;
+        // Child output can contain test data; it is drained, never echoed.
+        Task stderr = stderrReader.BaseStream.CopyToAsync(Stream.Null, childDeadline.Token);
         try
         {
             await process.WaitForExitAsync(childDeadline.Token);
             await stdout;
-            string text = await stderr;
-            stderrTail = text.Length > StderrTailLength ? text[^StderrTailLength..] : text;
+            await stderr;
         }
         catch (Exception exception)
         {
@@ -231,19 +236,29 @@ internal sealed class ReplaySearch(PrototypeOptions options)
         cancellationToken.ThrowIfCancellationRequested();
         if (!File.Exists(observation))
         {
-            throw new InvalidOperationException($"Child produced no observations (exit {process.ExitCode}); no target verdict. stderr: {stderrTail}");
+            throw new InvalidOperationException($"Child produced no observations (exit {process.ExitCode}); no target verdict.");
         }
 
-        Recipe observed = JsonSerializer.Deserialize<Recipe>(File.ReadAllText(observation), Recipe.JsonOptions)
-            ?? throw new InvalidDataException("Child observation is null.");
-        observed.Validate(requireFailures: false);
+        Recipe observed;
+        try
+        {
+            observed = JsonSerializer.Deserialize<Recipe>(File.ReadAllText(observation), Recipe.JsonOptions)
+                ?? throw new InvalidDataException("Child observation is null.");
+            observed.Validate(requireFailures: false);
+        }
+        catch (Exception exception) when (exception is InvalidDataException or JsonException or ArgumentException)
+        {
+            // The input recipe was already validated; a bad child observation is an infrastructure failure.
+            throw new InvalidOperationException($"Child observation invalid (exit {process.ExitCode}): {exception.Message} No target verdict.", exception);
+        }
+
         TimelineEntry[] observedPrefix = observed.Timeline.Take(prefix.Length).ToArray();
         TimelineEntry observedTarget = observed.Timeline[^1];
         if (!observed.Timeline.Select(entry => entry.Uid).SequenceEqual(selected)
-            || !observedPrefix.Select(entry => entry.Name).SequenceEqual(prefix.Select(entry => entry.Name))
+            || !observed.Timeline.Select(entry => entry.Name).SequenceEqual([.. prefix.Select(entry => entry.Name), _targetName])
             || process.ExitCode != (observed.FailedUids.Length > 0 ? 2 : 0))
         {
-            throw new InvalidOperationException($"Child execution/order/outcome mismatch (exit {process.ExitCode}); no target verdict. stderr: {stderrTail}");
+            throw new InvalidOperationException($"Child execution/order/outcome mismatch (exit {process.ExitCode}); no target verdict.");
         }
 
         // Executed the right tests in the right order, but they behaved differently: an order or

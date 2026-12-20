@@ -111,8 +111,10 @@ $null = Invoke-Case 'fails-alone' @('--repro', $recipePath, '--repro-test', $uid
 # --- Budgets and deadlines ---
 $null = Invoke-Case 'run-budget' @('--repro', $recipePath, '--find-polluter', '--max-runs', '1') 42 'Run budget of 1 exhausted'
 $watch = [Diagnostics.Stopwatch]::StartNew()
-$deadline = Invoke-Case 'deadline-kills-child' @('--repro', $recipePath, '--find-polluter', '--budget-seconds', '10', '--prototype-child-delay-seconds', '60') 42 'Budget or deadline exhausted'
+$deadline = Invoke-Case 'deadline-kills-child' @('--repro', $recipePath, '--find-polluter', '--budget-seconds', '10', '--prototype-child-delay-seconds', '60') 42 'Search deadline of 10 seconds reached'
 $watch.Stop()
+# The independent 30-second per-child cap must not be what stopped the search.
+Assert-Condition (-not $deadline.Contains('per-child cap')) 'The overall deadline, not the per-child cap, must stop the search.'
 $childPid = [int]([regex]::Match($deadline, 'Probe 1 launched \(pid (\d+)\)').Groups[1].Value)
 Assert-Condition ($childPid -gt 0) 'The deadline case must have launched a child before the deadline.'
 Assert-Condition ($null -eq (Get-Process -Id $childPid -ErrorAction SilentlyContinue)) 'The deadline must kill the running child process.'
@@ -154,6 +156,11 @@ Test-CorruptRecipe 'skipped-polluter' { param($r) ($r.Timeline | Where-Object Ui
 # The child must execute exactly the selection in the selected order; otherwise no verdict.
 Test-CorruptRecipe 'swapped-prefix' { param($r) $b = $r.Timeline[2]; $c = $r.Timeline[3]; $u = $b.Uid; $n = $b.Name; $b.Uid = $c.Uid; $b.Name = $c.Name; $c.Uid = $u; $c.Name = $n } 43 'Child execution/order/outcome mismatch'
 Test-CorruptRecipe 'unknown-prefix-uid' { param($r) $r.Timeline[0].Uid = [guid]::NewGuid().ToString() } 43 'Child execution/order/outcome mismatch'
+# A target UID that now names a different test (same order, also failing) must not count as a replay.
+Test-CorruptRecipe 'swapped-target-uid' { param($r) $e = $r.Timeline | Where-Object Uid -eq $uid['E_Victim']; $f = $r.Timeline | Where-Object Uid -eq $uid['F_AnotherVictim']; $e.Uid = $uid['F_AnotherVictim']; $f.Uid = $uid['E_Victim']; $r.FailedUids = @($r.Timeline | Where-Object Outcome -eq 'failed' | ForEach-Object Uid) } 43 'Child execution/order/outcome mismatch' @('--repro-test', $uid['F_AnotherVictim'])
+# An unknown target selects zero tests in the standalone probe: the empty child observation is infrastructure, not input.
+$unknownTarget = '00000000-0000-0000-0000-0000000000e0'
+Test-CorruptRecipe 'unknown-target-uid' { param($r) $old = $uid['E_Victim']; ($r.Timeline | Where-Object Uid -eq $old).Uid = $unknownTarget; $r.FailedUids = @($r.FailedUids | ForEach-Object { if ($_ -eq $old) { $unknownTarget } else { $_ } }) } 43 'Child observation invalid' @('--find-polluter', '--repro-test', $unknownTarget)
 # The target fails again but a prefix test behaves differently: report divergence, not reproduction.
 Test-CorruptRecipe 'prefix-divergence' { param($r) ($r.Timeline | Where-Object Uid -eq $uid['A_Innocent']).Outcome = 'failed'; $r.FailedUids = @($uid['A_Innocent']) + @($r.FailedUids) } 40 'Replay diverged' @('--repro-test', $victim)
 Test-CorruptRecipe 'not-reproduced-replay' { param($r) $r.Timeline = @($r.Timeline | Where-Object { $_.Uid -ne $polluter }) } 40 'Replay did not reproduce'
