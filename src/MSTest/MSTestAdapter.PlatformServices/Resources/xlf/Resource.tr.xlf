@@ -378,11 +378,6 @@ ancak '{5}' türünde {4} bağımsız değişken alındı.</target>
         <target state="translated">Test Çalıştırması dağıtım sorunu: '{0}' adlı bütünleştirilmiş kod veya modül bulunamadı.</target>
         <note>{0} is the assembly or module name.</note>
       </trans-unit>
-      <trans-unit id="OlderTFMVersionFound">
-        <source>An older version of MSTestV2 package is loaded in assembly, test discovery might fail to discover all data tests if they depend on `.runsettings` file.</source>
-        <target state="translated">Montaja MSTestV2 paketinin daha eski bir sürümü yüklenir, test keşfi, `.runsettings` dosyasına bağlılarsa tüm veri testlerini keşfetmede başarısız olabilir.</target>
-        <note>{Locked="MSTestV2"}{Locked=".runsettings"}</note>
-      </trans-unit>
       <trans-unit id="PreloadReferencedAssembliesNotSupported">
         <source>'PreloadReferencedAssemblies' is not supported on this runtime (for example Native AOT or UWP) and is ignored.</source>
         <target state="translated">'PreloadReferencedAssemblies' bu çalışma zamanında desteklenmiyor (örneğin, Yerel AOT veya UWP) ve yoksayılır.</target>
@@ -726,11 +721,6 @@ ancak '{5}' türünde {4} bağımsız değişken alındı.</target>
         <source>Unable to get type {0}. Error: {1}.</source>
         <target state="translated">{0} türü alınamıyor. Hata: {1}.</target>
         <note>{0} is the type name. {1} is the error message.</note>
-      </trans-unit>
-      <trans-unit id="UTA_UserCodeThrewNullValueException">
-        <source>The called code threw an exception that was caught, but the exception value was null</source>
-        <target state="translated">Çağrılan kod, yakalanan bir özel durum yarattı, ancak özel durum değeri null</target>
-        <note>{Locked="null"}</note>
       </trans-unit>
       <trans-unit id="UTA_WrongThread">
         <source>{0} For UWP projects, if you are using UI objects in test consider using [UITestMethod] attribute instead of [TestMethod] to execute test in UI thread.</source>

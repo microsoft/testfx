@@ -147,11 +147,6 @@
         <target state="translated">Umgebungsvariablen können in dieser Phase nicht entfernt werden</target>
         <note />
       </trans-unit>
-      <trans-unit id="CannotRemoveEnvironmentVariableItIsLockedErrorMessage">
-        <source>Extension '{0}' tried to remove environment variable '{1}' but it was locked by extension '{2}'</source>
-        <target state="translated">Die Erweiterung "{0}" hat versucht, die Umgebungsvariable "{1}" zu entfernen, wurde jedoch durch die Erweiterung "{2}" gesperrt</target>
-        <note>{0} is the extension display name. {1} is the environment variable name. {2} is the display name of the extension that locked the environment variable.</note>
-      </trans-unit>
       <trans-unit id="CannotSetEnvironmentVariableAtThisStageErrorMessage">
         <source>Cannot set environment variables at this stage</source>
         <target state="translated">Umgebungsvariablen können in dieser Phase nicht festgelegt werden</target>
@@ -206,11 +201,6 @@
         <source>Option '--{0}' is declared by multiple providers: '{1}'</source>
         <target state="translated">Die Option „--{0}“ wird von mehreren Anbietern deklariert: „{1}“</target>
         <note>{0} is the option name without the leading dashes. {1} is the list of provider display names.</note>
-      </trans-unit>
-      <trans-unit id="CommandLineOptionIsDeclaredByMultipleProvidersWorkaround">
-        <source>You can fix the previous option clash by overriding the option name using the configuration file</source>
-        <target state="translated">Sie können den vorherigen Optionskonflikt beheben, indem Sie den Optionsnamen mithilfe der Konfigurationsdatei überschreiben.</target>
-        <note />
       </trans-unit>
       <trans-unit id="CommandLineOptionIsReserved">
         <source>Option '--{0}' is reserved and cannot be used by providers: '{1}'</source>
@@ -377,11 +367,6 @@
         <target state="translated">Ausführungsfilterfactory des Konsolentests</target>
         <note />
       </trans-unit>
-      <trans-unit id="CouldNotFindDirectoryErrorMessage">
-        <source>Could not find directory '{0}'</source>
-        <target state="translated">Das Verzeichnis "{0}" konnte nicht gefunden werden</target>
-        <note>{0} is the directory path.</note>
-      </trans-unit>
       <trans-unit id="CoverageThresholdAmbiguous">
         <source>'--{0}' cannot be evaluated because multiple coverage producers or sessions reported overall measurements for the requested metric. Ensure that the requested metric has exactly one overall measurement.</source>
         <target state="translated">„--{0}“ kann nicht ausgewertet werden, da mehrere Abdeckungserzeuger oder Sitzungen Gesamtmessungen für die angeforderte Metrik gemeldet haben. Stellen Sie sicher, dass für die angeforderte Metrik genau eine Gesamtmessung vorliegt.</target>
@@ -416,11 +401,6 @@
         <source>Discovered {0} test(s) in assembly</source>
         <target state="translated">{0} Test(s) in Assembly ermittelt</target>
         <note>{0} is the number of discovered tests. The sentence is followed by the assembly path.</note>
-      </trans-unit>
-      <trans-unit id="DiscoveringTestsFrom">
-        <source>Discovering tests from</source>
-        <target state="translated">Tests ermitteln aus</target>
-        <note />
       </trans-unit>
       <trans-unit id="DynamicExtensionAssemblyLoadFailedErrorMessage">
         <source>The assembly '{0}' of the extension '{1}' declared in the extension manifest '{2}' could not be loaded.</source>
@@ -562,11 +542,6 @@
         <target state="translated">Ausnahme beim Abbrechen der Anforderung mit der ID „{0}“</target>
         <note>{0} is the request id.</note>
       </trans-unit>
-      <trans-unit id="ExitCode">
-        <source>Exit code</source>
-        <target state="translated">Exitcode</target>
-        <note />
-      </trans-unit>
       <trans-unit id="ExtensionDoesNotImplementGivenInterfaceErrorMessage">
         <source>Extension of type '{0}' is not implementing the required '{1}' interface</source>
         <target state="translated">Die Erweiterung vom Typ "{0}" implementiert nicht die erforderliche Schnittstelle "{1}"</target>
@@ -594,30 +569,10 @@
 {0}</target>
         <note>{0} is the log content that could not be written.</note>
       </trans-unit>
-      <trans-unit id="FailedWithErrors">
-        <source>failed with {0} error(s)</source>
-        <target state="translated">fehlerhaft mit {0} Fehler(n)</target>
-        <note>{0} is the number of errors.</note>
-      </trans-unit>
-      <trans-unit id="FailedWithErrorsAndWarnings">
-        <source>failed with {0} error(s) and {1} warning(s)</source>
-        <target state="translated">fehlerhaft mit {0} Fehler(n) und {1} Warnung(en)</target>
-        <note>{0} is the number of errors. {1} is the number of warnings.</note>
-      </trans-unit>
-      <trans-unit id="FailedWithWarnings">
-        <source>failed with {0} warning(s)</source>
-        <target state="translated">fehlerhaft mit {0} Warnung(en)</target>
-        <note>{0} is the number of warnings.</note>
-      </trans-unit>
       <trans-unit id="FinishedTestSession">
         <source>Finished test session.</source>
         <target state="translated">Testsitzung beendet.</target>
         <note />
-      </trans-unit>
-      <trans-unit id="FromFile">
-        <source>from</source>
-        <target state="translated">von</target>
-        <note>from followed by a file name to point to the file from which test is originating</note>
       </trans-unit>
       <trans-unit id="GlobalValidationOfTestHostEnvironmentVariablesFailedErrorMessage">
         <source>The following 'ITestHostEnvironmentVariableProvider' providers rejected the final environment variables setup:</source>
@@ -764,16 +719,6 @@
         <target state="translated">Der Abschnitt „{0}“ in der Datei testconfig.json („{1}“) muss ein JSON-Objekt sein.</target>
         <note>{0} is the section name (e.g. environmentVariables). {1} is the path to the testconfig.json file. {Locked="testconfig.json"}</note>
       </trans-unit>
-      <trans-unit id="JsonRpcTcpServerDescription">
-        <source>JsonRpc server implementation based on the test platform protocol specification.</source>
-        <target state="translated">JsonRpc-Serverimplementierungen basierend auf der Protokollspezifikation der Testplattform.</target>
-        <note>{Locked="JsonRpc"}</note>
-      </trans-unit>
-      <trans-unit id="JsonRpcTcpServerToSingleClientDescription">
-        <source>JsonRpc server to client handshake, implementation based on the test platform protocol specification.</source>
-        <target state="translated">JsonRpc-Server-zu-Client-Handshake, Implementierungen basierend auf der Protokollspezifikation der Testplattform.</target>
-        <note>{Locked="JsonRpc"}</note>
-      </trans-unit>
       <trans-unit id="LoggerFactoryNotReady">
         <source>The ILoggerFactory has not been built yet.</source>
         <target state="translated">Die ILoggerFactory wurde noch nicht erstellt.</target>
@@ -813,16 +758,6 @@
         <source>The named pipe path '{0}' is {1} bytes long, which exceeds the maximum of {2} bytes allowed for a Unix domain socket. Use a shorter directory by setting the '{3}' environment variable, or by setting 'TMPDIR' when '{3}' is not set.</source>
         <target state="translated">Der Named Pipe-Pfad „{0}“ ist {1} Bytes lang und überschreitet die maximal zulässige Anzahl von {2} Bytes für einen Unix-Domänensocket. Verwenden Sie ein kürzeres Verzeichnis, indem Sie die Umgebungsvariable „{3}“ oder „TMPDIR“ festlegen, wenn „{3}“ nicht festgelegt ist.</target>
         <note>{0} is the full pipe path, {1} is its length in bytes, {2} is the maximum allowed length in bytes, {3} is the environment variable name. Do not translate 'TMPDIR' or the environment variable name.</note>
-      </trans-unit>
-      <trans-unit id="NotAvailable">
-        <source>Not available</source>
-        <target state="translated">Nicht verfügbar</target>
-        <note />
-      </trans-unit>
-      <trans-unit id="NotFound">
-        <source>Not found</source>
-        <target state="translated">Nicht gefunden</target>
-        <note />
       </trans-unit>
       <trans-unit id="OnlyOneFilterSupported">
         <source>Passing both '--treenode-filter' and '--filter-uid' is unsupported.</source>
@@ -1099,11 +1034,6 @@ Weitere Informationen zu Exitcodes finden Sie unter https://learn.microsoft.com/
         <target state="translated">Der named-pipe-Transport von dotnet test wird auf wasi-wasm nicht unterstützt. Verwenden Sie „--dotnet-test-transport http“.</target>
         <note>{Locked="dotnet test"}{Locked="wasi-wasm"}{Locked="--dotnet-test-transport http"}</note>
       </trans-unit>
-      <trans-unit id="PlatformCommandLinePortOptionDescription">
-        <source>Specify the port of the server.</source>
-        <target state="translated">Geben Sie den Port des Servers an.</target>
-        <note />
-      </trans-unit>
       <trans-unit id="PlatformCommandLinePortOptionSingleArgument">
         <source>'--{0}' expects a single valid port as argument</source>
         <target state="translated">"--{0}" erwartet einen einzelnen gültigen Port als Argument.</target>
@@ -1187,16 +1117,6 @@ Gültige Werte sind „allow-skipped“ (Standard), bei dem übersprungene Tests
         <target state="translated">Die Testsitzung wird abgebrochen, da die mit der Option „--maximum-failed-tests“ angegebene maximale Anzahl an Fehlern („{0}“) erreicht wurde.</target>
         <note>{0} is the number of max failed tests. {Locked="--maximum-failed-tests"}</note>
       </trans-unit>
-      <trans-unit id="RetryFailedAfterTriesErrorMessage">
-        <source>Retry failed after {0} times</source>
-        <target state="translated">Wiederholungsfehler nach {0} Mal</target>
-        <note>{0} is the retry count.</note>
-      </trans-unit>
-      <trans-unit id="RunningTestsFrom">
-        <source>Running tests from</source>
-        <target state="translated">Ausführen von Tests von</target>
-        <note />
-      </trans-unit>
       <trans-unit id="ServerLogMessageDescription">
         <source>This data represents a server log message</source>
         <target state="translated">Diese Daten stellen eine Serverprotokollmeldung dar.</target>
@@ -1267,19 +1187,9 @@ Gültige Werte sind „allow-skipped“ (Standard), bei dem übersprungene Tests
         <target state="translated">Es wird noch gewartet auf: </target>
         <note>Prefix for the message that lists extensions that have not yet completed their shutdown work. Each entry is formatted as "{DisplayName} ({Phase}, {Seconds}s)" and entries are separated by "; ".</note>
       </trans-unit>
-      <trans-unit id="Skipped">
-        <source>Skipped</source>
-        <target state="translated">Übersprungen</target>
-        <note />
-      </trans-unit>
       <trans-unit id="SkippedLowercase">
         <source>skipped</source>
         <target state="translated">übersprungen</target>
-        <note />
-      </trans-unit>
-      <trans-unit id="StackTrace">
-        <source>Stack Trace</source>
-        <target state="translated">Stapelüberwachung</target>
         <note />
       </trans-unit>
       <trans-unit id="StartingTestSession">
@@ -1322,11 +1232,6 @@ Sie können das Erfassen von Telemetriedaten deaktivieren, indem Sie die Umgebun
 Weitere Informationen zu Microsoft Testing Platform-Telemetriedaten: https://aka.ms/testingplatform/telemetry</target>
         <note>{Locked="TESTINGPLATFORM_TELEMETRY_OPTOUT"}{Locked="DOTNET_CLI_TELEMETRY_OPTOUT"}{Locked="1"}{Locked="true"}{Locked="https://aka.ms/testingplatform/telemetry"}</note>
       </trans-unit>
-      <trans-unit id="TelemetryProviderAlreadySetErrorMessage">
-        <source>Telemetry provider is already set</source>
-        <target state="translated">Der Telemetrieanbieter ist bereits festgelegt</target>
-        <note />
-      </trans-unit>
       <trans-unit id="TestAdapterInvokerFactoryAlreadySetErrorMessage">
         <source>An 'ITestFrameworkInvoker' factory is already set</source>
         <target state="translated">Eine "ITestFrameworkInvoker"-Factory ist bereits festgelegt</target>
@@ -1362,11 +1267,6 @@ Weitere Informationen zu Microsoft Testing Platform-Telemetriedaten: https://aka
         <target state="translated">Testanwendungsergebnis</target>
         <note />
       </trans-unit>
-      <trans-unit id="TestApplicationVSTestModeTooManyBuilders">
-        <source>VSTest mode only supports a single TestApplicationBuilder per process</source>
-        <target state="translated">Der VSTest-Modus unterstützt nur einen einzelnen TestApplicationBuilder pro Prozess.</target>
-        <note>{Locked="VSTest"}{Locked="TestApplicationBuilder"}</note>
-      </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableInvalidNameErrorMessage">
         <source>Environment variable name '{0}' declared in the 'environmentVariables' section of the testconfig.json file is invalid. Names must not contain '=' or null characters.</source>
         <target state="translated">Der Umgebungsvariablenname „{0}“, der im Abschnitt „environmentVariables“ der testconfig.json-Datei deklariert ist, ist ungültig. Namen dürfen weder "=" noch Nullzeichen enthalten.</target>
@@ -1386,11 +1286,6 @@ Weitere Informationen zu Microsoft Testing Platform-Telemetriedaten: https://aka
         <source>testconfig.json environment variables provider</source>
         <target state="translated">Umgebungsvariablenanbieter für testconfig.json</target>
         <note>{Locked="testconfig.json"}</note>
-      </trans-unit>
-      <trans-unit id="TestDiscoverySummary">
-        <source>Test discovery summary: found {0} test(s) in {1} assemblies.</source>
-        <target state="translated">Zusammenfassung der Testermittlung: {0} Test(s) in {1} Assemblys gefunden.</target>
-        <note>{0} is the number of discovered tests. {1} is the count of assemblies.</note>
       </trans-unit>
       <trans-unit id="TestExecutionFilterProviderNotSupportedForServer">
         <source>Test execution filter provider '{0}' returned filter type '{1}' for a JSON-RPC server request. Provider constraints are not applied to server requests; return null when TestExecutionFilterContext.Origin is Server.</source>
@@ -1497,11 +1392,6 @@ Weitere Informationen zu Microsoft Testing Platform-Telemetriedaten: https://aka
         <target state="translated">Fehler beim Leeren der Protokolle in die Protokolldatei „{0}“ vor Ablauf des Timeouts von „{1}“ Sekunden. Die Protokolldatei ist möglicherweise unvollständig.</target>
         <note>{0} is the log file path. {1} is the timeout in seconds.</note>
       </trans-unit>
-      <trans-unit id="Total">
-        <source>Total</source>
-        <target state="translated">Gesamt</target>
-        <note />
-      </trans-unit>
       <trans-unit id="TreeNodeFilterCannotContainSlashCharacterErrorMessage">
         <source>A filter '{0}' should not contain a '/' character</source>
         <target state="translated">Ein Filter "{0}" darf kein "/"-Zeichen enthalten</target>
@@ -1536,11 +1426,6 @@ Weitere Informationen zu Microsoft Testing Platform-Telemetriedaten: https://aka
         <source>Filter expression '{0}' contains an unbalanced number of '{1}' '{2}' operators</source>
         <target state="translated">Der Filterausdruck "{0}" enthält eine unausgewogene Anzahl von Operatoren "{1}" "{2}"</target>
         <note>{0} is the filter expression string. {1} and {2} are () or [] operator pairs.</note>
-      </trans-unit>
-      <trans-unit id="TreeNodeFilterUnexpectedSlashOperatorErrorMessage">
-        <source>Filter contains an unexpected '/' operator inside a parenthesized expression</source>
-        <target state="translated">Der Filter enthält einen unerwarteten "/"-Operator in einem in Klammern gesetzten Ausdruck</target>
-        <note>{Locked="/"}</note>
       </trans-unit>
       <trans-unit id="TreeNodeFilterUnexpectedSlashOperatorInPathSegmentErrorMessage">
         <source>Filter contains an unexpected '/' operator inside a parenthesized expression. Filter: '{0}'. To combine alternatives for one path segment, use syntax like '/A/B/C/(X|Y)'.</source>

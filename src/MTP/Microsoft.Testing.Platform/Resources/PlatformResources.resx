@@ -402,10 +402,6 @@
   <data name="TestApplicationResultDisplayName" xml:space="preserve">
     <value>Test application result</value>
   </data>
-  <data name="TestApplicationVSTestModeTooManyBuilders" xml:space="preserve">
-    <value>VSTest mode only supports a single TestApplicationBuilder per process</value>
-    <comment>{Locked="VSTest"}{Locked="TestApplicationBuilder"}</comment>
-  </data>
   <data name="TestHostAdapterInvokerFailedTestSessionErrorMessage" xml:space="preserve">
     <value>Test adapter test session failure</value>
   </data>
@@ -433,10 +429,6 @@
     <value>Filter expression '{0}' contains an unbalanced number of '{1}' '{2}' operators</value>
     <comment>{0} is the filter expression string. {1} and {2} are () or [] operator pairs.</comment>
   </data>
-  <data name="TreeNodeFilterUnexpectedSlashOperatorErrorMessage" xml:space="preserve">
-    <value>Filter contains an unexpected '/' operator inside a parenthesized expression</value>
-    <comment>{Locked="/"}</comment>
-  </data>
   <data name="TreeNodeFilterUnexpectedSlashOperatorInPathSegmentErrorMessage" xml:space="preserve">
     <value>Filter contains an unexpected '/' operator inside a parenthesized expression. Filter: '{0}'. To combine alternatives for one path segment, use syntax like '/A/B/C/(X|Y)'.</value>
     <comment>{0} is the filter expression string. Diagnostic thrown by the TreeNodeFilter parser when a '/' is encountered inside a parenthesized alternative such as '/A/(B/C)'. {Locked="/"}{Locked="/A/B/C/(X|Y)"}</comment>
@@ -447,10 +439,6 @@
   </data>
   <data name="CannotRemoveEnvironmentVariableAtThisStageErrorMessage" xml:space="preserve">
     <value>Cannot remove environment variables at this stage</value>
-  </data>
-  <data name="CannotRemoveEnvironmentVariableItIsLockedErrorMessage" xml:space="preserve">
-    <value>Extension '{0}' tried to remove environment variable '{1}' but it was locked by extension '{2}'</value>
-    <comment>{0} is the extension display name. {1} is the environment variable name. {2} is the display name of the extension that locked the environment variable.</comment>
   </data>
   <data name="CannotSetEnvironmentVariableAtThisStageErrorMessage" xml:space="preserve">
     <value>Cannot set environment variables at this stage</value>
@@ -509,10 +497,6 @@
     <value>An unexpected exception occurred in the 'FileLogger' write loop for log file '{0}'. The log file may be incomplete.
 {1}</value>
     <comment>{0} is the log file path. {1} is the exception ToString output. {Locked="FileLogger"}</comment>
-  </data>
-  <data name="RetryFailedAfterTriesErrorMessage" xml:space="preserve">
-    <value>Retry failed after {0} times</value>
-    <comment>{0} is the retry count.</comment>
   </data>
   <data name="CommandLineInvalidArgumentsForOption" xml:space="preserve">
     <value>Option '--{0}' has invalid arguments: {1}</value>
@@ -600,9 +584,6 @@
     <value>Option '--{0}' is declared by multiple providers: '{1}'</value>
     <comment>{0} is the option name without the leading dashes. {1} is the list of provider display names.</comment>
   </data>
-  <data name="CommandLineOptionIsDeclaredByMultipleProvidersWorkaround" xml:space="preserve">
-    <value>You can fix the previous option clash by overriding the option name using the configuration file</value>
-  </data>
   <data name="CommandLineOptionIsReserved" xml:space="preserve">
     <value>Option '--{0}' is reserved and cannot be used by providers: '{1}'</value>
     <comment>{0} is the option name without the leading dashes. {1} is the list of provider display names.</comment>
@@ -639,12 +620,6 @@
   <data name="HelpTestApplicationRunner" xml:space="preserve">
     <value>&lt;test application runner&gt;</value>
     <comment>{Locked="&lt;test application runner&gt;"}</comment>
-  </data>
-  <data name="NotAvailable" xml:space="preserve">
-    <value>Not available</value>
-  </data>
-  <data name="NotFound" xml:space="preserve">
-    <value>Not found</value>
   </data>
   <data name="PlatformCommandLineClientHostOptionDescription" xml:space="preserve">
     <value>Specify the hostname of the client.</value>
@@ -711,9 +686,6 @@ Optionally accepts 'text' (the default human-readable output) or 'json' to print
   </data>
   <data name="PlatformCommandLineNoBannerOptionDescription" xml:space="preserve">
     <value>Do not display the startup banner, the copyright message or the telemetry banner.</value>
-  </data>
-  <data name="PlatformCommandLinePortOptionDescription" xml:space="preserve">
-    <value>Specify the port of the server.</value>
   </data>
   <data name="PlatformCommandLinePortOptionSingleArgument" xml:space="preserve">
     <value>'--{0}' expects a single valid port as argument</value>
@@ -810,14 +782,6 @@ The default is TestResults in the directory that contains the test application.<
     <value>Connecting to client host '{0}' port '{1}'</value>
     <comment>{0} is the client host name. {1} is the client port.</comment>
   </data>
-  <data name="JsonRpcTcpServerDescription" xml:space="preserve">
-    <value>JsonRpc server implementation based on the test platform protocol specification.</value>
-    <comment>{Locked="JsonRpc"}</comment>
-  </data>
-  <data name="JsonRpcTcpServerToSingleClientDescription" xml:space="preserve">
-    <value>JsonRpc server to client handshake, implementation based on the test platform protocol specification.</value>
-    <comment>{Locked="JsonRpc"}</comment>
-  </data>
   <data name="TelemetryNotice" xml:space="preserve">
     <value>Telemetry
 ---------
@@ -827,15 +791,8 @@ You can opt-out of telemetry by setting the TESTINGPLATFORM_TELEMETRY_OPTOUT or 
 Read more about Microsoft Testing Platform telemetry: https://aka.ms/testingplatform/telemetry</value>
     <comment>{Locked="TESTINGPLATFORM_TELEMETRY_OPTOUT"}{Locked="DOTNET_CLI_TELEMETRY_OPTOUT"}{Locked="1"}{Locked="true"}{Locked="https://aka.ms/testingplatform/telemetry"}</comment>
   </data>
-  <data name="TelemetryProviderAlreadySetErrorMessage" xml:space="preserve">
-    <value>Telemetry provider is already set</value>
-  </data>
   <data name="UnexpectedCallTelemetryIsDisabledErrorMessage" xml:space="preserve">
     <value>Unexpected telemetry call, the telemetry is disabled.</value>
-  </data>
-  <data name="CouldNotFindDirectoryErrorMessage" xml:space="preserve">
-    <value>Could not find directory '{0}'</value>
-    <comment>{0} is the directory path.</comment>
   </data>
   <data name="InternalLoopAsyncDidNotExitSuccessfullyErrorMessage" xml:space="preserve">
     <value>Method '{0}' did not exit successfully</value>
@@ -910,42 +867,14 @@ For more information about exit codes, see https://learn.microsoft.com/dotnet/co
   <data name="Passed" xml:space="preserve">
     <value>Passed</value>
   </data>
-  <data name="Skipped" xml:space="preserve">
-    <value>Skipped</value>
-  </data>
   <data name="SkippedLowercase" xml:space="preserve">
     <value>skipped</value>
-  </data>
-  <data name="StackTrace" xml:space="preserve">
-    <value>Stack Trace</value>
-  </data>
-  <data name="Total" xml:space="preserve">
-    <value>Total</value>
   </data>
   <data name="TotalLowercase" xml:space="preserve">
     <value>total</value>
   </data>
   <data name="ZeroTestsRan" xml:space="preserve">
     <value>Zero tests ran</value>
-  </data>
-  <data name="FailedWithErrors" xml:space="preserve">
-    <value>failed with {0} error(s)</value>
-    <comment>{0} is the number of errors.</comment>
-  </data>
-  <data name="FailedWithErrorsAndWarnings" xml:space="preserve">
-    <value>failed with {0} error(s) and {1} warning(s)</value>
-    <comment>{0} is the number of errors. {1} is the number of warnings.</comment>
-  </data>
-  <data name="FailedWithWarnings" xml:space="preserve">
-    <value>failed with {0} warning(s)</value>
-    <comment>{0} is the number of warnings.</comment>
-  </data>
-  <data name="RunningTestsFrom" xml:space="preserve">
-    <value>Running tests from</value>
-  </data>
-  <data name="FromFile" xml:space="preserve">
-    <value>from</value>
-    <comment>from followed by a file name to point to the file from which test is originating</comment>
   </data>
   <data name="PlatformCommandLineTimeoutArgumentErrorMessage" xml:space="preserve">
     <value>'timeout' option should have one argument as a time value with an explicit unit suffix and a positive numeric value within the supported range (up to ~49.7 days). Accepted suffixes are 'ms'/'mil(s)'/'millisecond(s)', 's'/'sec(s)'/'second(s)', 'm'/'min(s)'/'minute(s)', 'h'/'hour(s)', and 'd'/'day(s)', e.g. '500ms', '5400s', '90m', '1.5h', '1d'.</value>
@@ -971,19 +900,9 @@ Takes one argument as a time value with an explicit unit suffix. Accepted suffix
     <value>Expected --client-port when jsonRpc protocol is used.</value>
     <comment>{Locked="--client-port"}{Locked="jsonRpc"}</comment>
   </data>
-  <data name="DiscoveringTestsFrom" xml:space="preserve">
-    <value>Discovering tests from</value>
-  </data>
-  <data name="TestDiscoverySummary" xml:space="preserve">
-    <value>Test discovery summary: found {0} test(s) in {1} assemblies.</value>
-    <comment>{0} is the number of discovered tests. {1} is the count of assemblies.</comment>
-  </data>
   <data name="DiscoveredTestsInAssembly" xml:space="preserve">
     <value>Discovered {0} test(s) in assembly</value>
     <comment>{0} is the number of discovered tests. The sentence is followed by the assembly path.</comment>
-  </data>
-  <data name="ExitCode" xml:space="preserve">
-    <value>Exit code</value>
   </data>
   <data name="CommandLineParserResponseFileNotFound" xml:space="preserve">
     <value>The response file '{0}' was not found</value>

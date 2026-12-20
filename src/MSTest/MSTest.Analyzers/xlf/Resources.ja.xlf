@@ -621,11 +621,6 @@ The type declaring these methods should also respect the following rules:
         <target state="translated">代わりに 'Assert.{0}' を使用する</target>
         <note>{0} is the assert method name. {Locked="Assert"}</note>
       </trans-unit>
-      <trans-unit id="DoNotNegateBooleanAssertionFixAllTitle">
-        <source>Use proper Assert methods for all negated assertions</source>
-        <target state="translated">否定されたすべてのアサーションに適切な Assert メソッドを使用する</target>
-        <note>{Locked="Assert"}</note>
-      </trans-unit>
       <trans-unit id="DoNotNegateBooleanAssertionMessageFormat">
         <source>Do not negate boolean assertions, instead use the opposite assertion</source>
         <target state="translated">ブール型アサーションを否定しないでください。代わりに、逆のアサーションを使用してください</target>
@@ -740,11 +735,6 @@ The type declaring these methods should also respect the following rules:
       <trans-unit id="DynamicDataShouldBeValidMessageFormat_SourceTypeNotPropertyMethodOrField">
         <source>'[DynamicData]' member '{0}.{1}' is not a property, method, or field. Only properties, methods, and fields are supported.</source>
         <target state="translated">'[DynamicData]' のメンバー '{0}.{1}' は、プロパティ、メソッド、フィールドではありません。サポートされているのは、プロパティ、メソッド、フィールドのみです。</target>
-        <note>{0} is the containing type name. {1} is the member name. {Locked="[DynamicData]"}</note>
-      </trans-unit>
-      <trans-unit id="DynamicDataShouldBeValidMessageFormat_SourceTypeNotPropertyOrMethod">
-        <source>'[DynamicData]' member '{0}.{1}' is not a property nor a method. Only properties and methods are supported.</source>
-        <target state="translated">'[DynamicData]' のメンバー '{0}.{1}' は、プロパティでもメソッドでもありません。サポートされているのは、プロパティとメソッドのみです。</target>
         <note>{0} is the containing type name. {1} is the member name. {Locked="[DynamicData]"}</note>
       </trans-unit>
       <trans-unit id="DynamicDataShouldBeValidMessageFormat_SourceTypeProperty">
@@ -884,11 +874,6 @@ The type declaring these methods should also respect the following rules:
         <source>Use 'Assert.Fail' instead of an always-failing assert</source>
         <target state="translated">常に失敗しているアサートの代わりに 'Assert.Fail' を使用する</target>
         <note>{Locked="Assert.Fail"}</note>
-      </trans-unit>
-      <trans-unit id="PreferAsyncAssertionDescription">
-        <source>When verifying exceptions from asynchronous code, use the async assertion methods instead of blocking the asynchronous operation with GetAwaiter().GetResult().</source>
-        <target state="translated">asynchronous コードからの例外を検証する場合は、GetAwaiter().GetResult() で async操作をブロックするのではなく、asynchronous アサーション メソッドを使用します。</target>
-        <note>{Locked="GetAwaiter().GetResult()"}</note>
       </trans-unit>
       <trans-unit id="PreferAsyncAssertionDescription_WithAsyncVoid">
         <source>When verifying exceptions from asynchronous code, use the async assertion methods instead of passing an async void delegate or blocking the asynchronous operation with GetAwaiter().GetResult().</source>
@@ -1345,17 +1330,6 @@ The type declaring these methods should also respect the following rules:
         <source>Use TestContext.CancellationToken instead of TestContext.CancellationTokenSource.Token</source>
         <target state="translated">TestContext.CancellationTokenSource.Token の代わりに TestContext.CancellationToken を使用する</target>
         <note>{Locked="TestContext.CancellationTokenSource.Token"}{Locked="TestContext.CancellationToken"}</note>
-      </trans-unit>
-      <trans-unit id="TestClassShouldBeValidDescription">
-        <source>Test classes, classes marked with the '[TestClass]' attribute, should respect the following layout to be considered valid by MSTest:
-- it should be 'public' (or 'internal' if '[assembly: DiscoverInternals]' attribute is set)
-- it should not be 'static' (except if it contains only 'AssemblyInitialize' and/or 'AssemblyCleanup' methods)
-- it should not be generic.</source>
-        <target state="translated">テスト クラス ('[TestClass]' 属性でマークされたクラス) は、MSTest によって有効と見なされるように、次のレイアウトを考慮する必要があります:
-- 'public' である必要があります ('[assembly: DiscoverInternals]' 属性が設定されている場合は 'internal' である必要があります)
-- 'static' にすることはできません ('AssemblyInitialize' メソッドおよび/または 'AssemblyCleanup' メソッドのみが含まれる場合は除きます)
-- ジェネリックにすることはできません。</target>
-        <note>{Locked="AssemblyInitialize"}{Locked="AssemblyCleanup"}{Locked="[TestClass]"}{Locked="MSTest"}{Locked="public"}{Locked="internal"}{Locked="static"}</note>
       </trans-unit>
       <trans-unit id="TestClassShouldBeValidTitle">
         <source>Test classes should have valid layout</source>

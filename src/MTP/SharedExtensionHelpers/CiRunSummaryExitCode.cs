@@ -35,6 +35,7 @@ internal static class CiRunSummaryExitCode
             ? ((ExitCode)exitCode).ToString()
             : "Unknown";
 
+    // ExitCodeReason{ExitCodeName} keys are looked up dynamically by name.
     public static string GetReason(int exitCode, ResourceManager resources)
         => resources.GetString($"ExitCodeReason{GetName(exitCode)}", System.Globalization.CultureInfo.CurrentUICulture)
             ?? resources.GetString("ExitCodeReasonUnknown", System.Globalization.CultureInfo.CurrentUICulture)

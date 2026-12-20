@@ -118,11 +118,6 @@ For more information visit https://learn.microsoft.com/dotnet/core/diagnostics/c
         <target state="translated">'{0}' 不是有效的傾印類型。有效的選項為 {1}</target>
         <note>{0} is the invalid dump type. {1} is the list of valid dump type values.</note>
       </trans-unit>
-      <trans-unit id="CrashDumpTypeOptionTooManyArguments">
-        <source>'--crashdump-type' expects a single dump type as argument (e.g. '--crashdump-type Heap')</source>
-        <target state="translated">'--crashdump-type' 需要單一傾印類型做為引數 (例如 '--crashdump-type Heap')</target>
-        <note>Do not localize option name {Locked="--crashdump-type"} or example command {Locked="--crashdump-type Heap"}.</note>
-      </trans-unit>
       <trans-unit id="CrashReportAndIfSupportedAreMutuallyExclusiveErrorMessage">
         <source>'--crash-report' and '--crash-report-if-supported' are mutually exclusive. Use '--crash-report-if-supported' to opt into a best-effort crash report that is silently skipped on platforms where it is not supported, or '--crash-report' to fail fast when the option cannot be honored.</source>
         <target state="translated">'--crash-report' 與 '--crash-report-if-supported' 互斥。使用 '--crash-report-if-supported' 以選擇在不支援的平台上以無訊息方式略過的最佳毀損報告，或使用 '--crash-report' 以在無法使用該選項時快速檢錯。</target>
@@ -181,11 +176,6 @@ Valid values are 'on' (default; also accepts 'true', 'enable', '1') or 'off' (al
         <source>You specified one or more crash dump parameters but did not enable crash dumps. Add --crashdump or --crash-report to the command line.</source>
         <target state="translated">您指定了一或多個損毀傾印參數，但未啟用損毀傾印。將 --crashdump 或 --crash-report 新增至命令列。</target>
         <note>Do not localize option names {Locked="--crashdump"}{Locked="--crash-report"}.</note>
-      </trans-unit>
-      <trans-unit id="UnsupportedRequestTypeErrorMessage">
-        <source>Requests of type '{0}' is not supported</source>
-        <target state="translated">不支援類型 '{0}' 的要求</target>
-        <note>{0} is the unsupported request type name.</note>
       </trans-unit>
     </body>
   </file>

@@ -282,14 +282,6 @@
     <value>The property {0} has type {1}; expected type {2}.</value>
     <comment>{0} is the property name. {1} is the actual property type. {2} is the expected property type.</comment>
   </data>
-  <data name="UTF_FailedToGetExceptionMessage" xml:space="preserve">
-    <value>(Failed to get the message for an exception of type {0} due to an exception.)</value>
-    <comment>{0} is the exception type.</comment>
-  </data>
-  <data name="NoExceptionThrown" xml:space="preserve">
-    <value>Expected exception type:&lt;{1}&gt; but no exception was thrown. {0}</value>
-    <comment>{0} is the user-provided assertion message. {1} is the expected exception type.</comment>
-  </data>
   <data name="DataDrivenResultDisplayName" xml:space="preserve">
     <value>{0} ({1})</value>
     <comment>{0} is the test method display name. {1} is the comma-separated list of test data arguments.</comment>

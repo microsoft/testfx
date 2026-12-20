@@ -27,11 +27,6 @@
         <target state="translated">失败</target>
         <note />
       </trans-unit>
-      <trans-unit id="FailedTestDetail">
-        <source>Failed test '{0}', reason '{1}'</source>
-        <target state="translated">测试“{0}”失败，原因为“{1}”</target>
-        <note>{0} is the failed test name. {1} is the failure reason.</note>
-      </trans-unit>
       <trans-unit id="FullPathToolCalculationFailed">
         <source>Full path tool calculation failed. Runner '{0}'</source>
         <target state="translated">完整路径工具计算失败。运行器“{0}”</target>

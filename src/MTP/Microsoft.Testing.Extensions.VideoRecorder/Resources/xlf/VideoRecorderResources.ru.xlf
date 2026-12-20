@@ -27,11 +27,6 @@
         <target state="translated">длительность {0}</target>
         <note>Describes a duration cap. {0} is the duration.</note>
       </trans-unit>
-      <trans-unit id="CapSizeDescription">
-        <source>size {0} MB</source>
-        <target state="translated">размер {0} МБ</target>
-        <note>Describes a size cap. {0} is the size in megabytes.</note>
-      </trans-unit>
       <trans-unit id="ChapterTitleFormat">
         <source>{0} [{1}]</source>
         <target state="translated">{0} [{1}]</target>
@@ -166,11 +161,6 @@
         <source>Could not resolve a visible current-process window (tried the process main window, the foreground window, and the console window); capturing the full screen instead. This happens on headless runs and can happen with terminals whose visible window is not focused at record time.</source>
         <target state="translated">Не удалось сопоставить видимое окно текущего процесса (были попытки использовать главное окно процесса, окно переднего плана и окно консоли); вместо этого выполняется захват всего экрана. Это происходит при запуске без монитора и может происходить с терминалами, чье видимое окно не находится в фокусе во время записи.</target>
         <note>Informational message when window capture falls back to full screen.</note>
-      </trans-unit>
-      <trans-unit id="WindowCaptureUnsupportedOs">
-        <source>Current-process window capture is only supported on Windows; capturing the full screen instead.</source>
-        <target state="translated">Захват окна текущего процесса поддерживается только в Windows; вместо этого выполняется захват всего экрана.</target>
-        <note>Informational message on non-Windows when window capture is requested.</note>
       </trans-unit>
     </body>
   </file>

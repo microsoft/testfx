@@ -381,13 +381,6 @@ The type declaring these methods should also respect the following rules:
   <data name="PublicTypeShouldBeTestClassTitle" xml:space="preserve">
     <value>Public types should be test classes</value>
   </data>
-  <data name="TestClassShouldBeValidDescription" xml:space="preserve">
-    <value>Test classes, classes marked with the '[TestClass]' attribute, should respect the following layout to be considered valid by MSTest:
-- it should be 'public' (or 'internal' if '[assembly: DiscoverInternals]' attribute is set)
-- it should not be 'static' (except if it contains only 'AssemblyInitialize' and/or 'AssemblyCleanup' methods)
-- it should not be generic.</value>
-    <comment>{Locked="AssemblyInitialize"}{Locked="AssemblyCleanup"}{Locked="[TestClass]"}{Locked="MSTest"}{Locked="public"}{Locked="internal"}{Locked="static"}</comment>
-  </data>
   <data name="TestClassShouldBeValidDescription_WithOpenGeneric" xml:space="preserve">
     <value>Test classes, classes marked with the '[TestClass]' attribute, should respect the following layout to be considered valid by MSTest:
 - it should be 'public' (or 'internal' if '[assembly: DiscoverInternals]' attribute is set)
@@ -722,10 +715,6 @@ The type declaring these methods should also respect the following rules:
     <value>Found two conflicting types for generic parameter '{0}'. The conflicting types are '{1}' and '{2}'.</value>
     <comment>{0} is the generic type parameter name. {1} and {2} are the conflicting type names.</comment>
   </data>
-  <data name="DynamicDataShouldBeValidMessageFormat_SourceTypeNotPropertyOrMethod" xml:space="preserve">
-    <value>'[DynamicData]' member '{0}.{1}' is not a property nor a method. Only properties and methods are supported.</value>
-    <comment>{0} is the containing type name. {1} is the member name. {Locked="[DynamicData]"}</comment>
-  </data>
   <data name="DynamicDataShouldBeValidMessageFormat_SourceTypeNotPropertyMethodOrField" xml:space="preserve">
     <value>'[DynamicData]' member '{0}.{1}' is not a property, method, or field. Only properties, methods, and fields are supported.</value>
     <comment>{0} is the containing type name. {1} is the member name. {Locked="[DynamicData]"}</comment>
@@ -971,10 +960,6 @@ The type declaring these methods should also respect the following rules:
     <value>Use 'Assert.{0}' instead</value>
     <comment>{0} is the assert method name. {Locked="Assert"}</comment>
   </data>
-  <data name="DoNotNegateBooleanAssertionFixAllTitle" xml:space="preserve">
-    <value>Use proper Assert methods for all negated assertions</value>
-    <comment>{Locked="Assert"}</comment>
-  </data>
   <data name="AvoidAssertsInCatchBlocksTitle" xml:space="preserve">
     <value>Do not use asserts in catch blocks</value>
     <comment>{Locked="catch"}</comment>
@@ -1104,10 +1089,6 @@ The type declaring these methods should also respect the following rules:
   <data name="PreferAsyncAssertionMessageFormat_AsyncVoid" xml:space="preserve">
     <value>Use 'Assert.{0}' instead of passing an async void delegate to 'Assert.{1}'</value>
     <comment>{0} is the async assert method name. {1} is the synchronous assert method name. {Locked="Assert"}{Locked="async void"}</comment>
-  </data>
-  <data name="PreferAsyncAssertionDescription" xml:space="preserve">
-    <value>When verifying exceptions from asynchronous code, use the async assertion methods instead of blocking the asynchronous operation with GetAwaiter().GetResult().</value>
-    <comment>{Locked="GetAwaiter().GetResult()"}</comment>
   </data>
   <data name="PreferAsyncAssertionDescription_WithAsyncVoid" xml:space="preserve">
     <value>When verifying exceptions from asynchronous code, use the async assertion methods instead of passing an async void delegate or blocking the asynchronous operation with GetAwaiter().GetResult().</value>
