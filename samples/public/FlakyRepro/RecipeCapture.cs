@@ -87,7 +87,7 @@ internal sealed class RecipeCapture(string outputDirectory) : IDataConsumer, ITe
     {
         lock (_gate)
         {
-            return new(1, Recipe.CurrentModuleHash, Environment.ProcessId, "mstest-single-class-alphabetical",
+            return new(1, Recipe.CurrentModuleHash, Environment.ProcessId, "mstest-single-class-by-name",
                 false, null, null, null, _timeline.ToArray(),
                 _timeline.Where(entry => entry.Outcome is "failed" or "error" or "timeout").Select(entry => entry.Uid).ToArray());
         }
@@ -95,21 +95,35 @@ internal sealed class RecipeCapture(string outputDirectory) : IDataConsumer, ITe
 
     internal void Finish(string? observationPath)
     {
+        bool anyFailure;
+        lock (_gate)
+        {
+            anyFailure = _timeline.Any(entry => entry.Outcome is "failed" or "error" or "timeout");
+        }
+
+        // Successful ordinary runs do no hashing or I/O.
+        if (!anyFailure && observationPath is null)
+        {
+            return;
+        }
+
         Recipe snapshot = Snapshot();
         if (observationPath is not null)
         {
             snapshot.Write(observationPath);
         }
 
-        if (snapshot.FailedUids.Length == 0)
+        if (!anyFailure)
         {
             return;
         }
 
+        // Never advertise a recipe that --repro would reject.
+        snapshot.Validate(requireFailures: true);
         Directory.CreateDirectory(outputDirectory);
         string path = Path.GetFullPath(Path.Combine(outputDirectory, $"repro-{Environment.ProcessId}-{Guid.NewGuid():N}.json"));
         snapshot.Write(path);
-        Console.WriteLine($"Repro: {Recipe.HostCommand} --repro '{path.Replace("'", "''", StringComparison.Ordinal)}'");
+        Console.WriteLine($"Repro: {Recipe.HostCommand} --repro {Recipe.Quote(path)}");
         Console.WriteLine($"{snapshot.FailedUids.Length} failures recorded; use --repro-test <uid> to target another.");
     }
 }

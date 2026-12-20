@@ -13,12 +13,15 @@ try
         Console.WriteLine("""
             FlakyRepro: isolated serial MSTest prototype (not SDK dotnet test integration).
               --output <directory>          Directory for failure-only recipes.
-              --filter-uid <uid> ...         Run only these tests in alphabetical order.
+              --filter-uid <uid> ...         Run only these tests (MSTest still orders them by name).
               --repro <recipe.json>          Replay the prefix and selected failure.
               --repro-test <uid>             Select a recorded failed test.
               --find-polluter                Search in fresh processes; requires --repro.
               --max-runs <1..128>            Search/replay child-run budget (default 32).
               --budget-seconds <1..600>      Overall deadline (default 120 seconds).
+            Exit codes: 0 success or observed pair, 2 test failure or failed again,
+            40 inconclusive, 41 invalid or unsupported input, 42 budget or deadline,
+            43 infrastructure failure.
             """);
         return 0;
     }
@@ -28,7 +31,8 @@ try
         string normalized = name.Replace("__", ":", StringComparison.Ordinal);
         if (normalized.StartsWith("mstest:", StringComparison.OrdinalIgnoreCase)
             || normalized.StartsWith("parallelism:", StringComparison.OrdinalIgnoreCase)
-            || name is "TESTINGPLATFORM_EXPERIMENTAL_VSTEST_RUNSETTINGS" or "TESTINGPLATFORM_VSTESTBRIDGE_RUNSETTINGS_FILE")
+            || name.Equals("TESTINGPLATFORM_EXPERIMENTAL_VSTEST_RUNSETTINGS", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("TESTINGPLATFORM_VSTESTBRIDGE_RUNSETTINGS_FILE", StringComparison.OrdinalIgnoreCase))
         {
             throw new ArgumentException("Ambient MSTest configuration/runsettings are unsupported by this prototype. Use a clean child environment.");
         }
@@ -39,11 +43,18 @@ try
         return await new ReplaySearch(options).RunAsync();
     }
 
+    if (options.DelaySeconds > 0)
+    {
+        // Test-only hook used by validate.ps1 to prove deadline cancellation kills a running child.
+        await Task.Delay(TimeSpan.FromSeconds(options.DelaySeconds));
+    }
+
+    string[] uids = options.SelectionPath is null ? options.Uids : Recipe.ReadSelection(options.SelectionPath);
     List<string> hostArguments = ["--config-file", Path.Combine(AppContext.BaseDirectory, "testconfig.json")];
-    if (options.Uids.Length > 0)
+    if (uids.Length > 0)
     {
         hostArguments.Add("--filter-uid");
-        hostArguments.AddRange(options.Uids);
+        hostArguments.AddRange(uids);
     }
 
     ITestApplicationBuilder builder = await TestApplication.CreateBuilderAsync(hostArguments.ToArray());
@@ -59,17 +70,26 @@ try
         capture.Finish(options.ObservationPath);
     }
     catch (Exception exception) when (options.ObservationPath is null
-        && exception is IOException or UnauthorizedAccessException or InvalidDataException)
+        && exception is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
     {
         Console.Error.WriteLine($"Recipe was not saved; preserving test-host exit code: {exception.Message}");
     }
 
     return exitCode;
 }
-catch (Exception exception) when (exception is IOException or System.Text.Json.JsonException or ArgumentException
-    or InvalidDataException or UnauthorizedAccessException or InvalidOperationException
-    or OperationCanceledException or System.ComponentModel.Win32Exception)
+catch (Exception exception) when (exception is ArgumentException or InvalidDataException or System.Text.Json.JsonException)
+{
+    Console.Error.WriteLine($"Invalid or unsupported input: {exception.Message}");
+    return PrototypeExitCodes.Invalid;
+}
+catch (Exception exception) when (exception is OperationCanceledException or BudgetExhaustedException)
+{
+    Console.Error.WriteLine($"Budget or deadline exhausted; no verdict: {exception.Message}");
+    return PrototypeExitCodes.Budget;
+}
+catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+    or InvalidOperationException or System.ComponentModel.Win32Exception)
 {
     Console.Error.WriteLine($"Prototype could not complete: {exception.Message}");
-    return 3;
+    return PrototypeExitCodes.Infrastructure;
 }

@@ -11,6 +11,8 @@ internal sealed class PrototypeOptions
 
     internal string? ObservationPath { get; private set; }
 
+    internal string? SelectionPath { get; private set; }
+
     internal string OutputDirectory { get; private set; } = "TestResults";
 
     internal string[] Uids { get; private set; } = [];
@@ -22,6 +24,10 @@ internal sealed class PrototypeOptions
     internal int MaxRuns { get; private set; } = 32;
 
     internal int BudgetSeconds { get; private set; } = 120;
+
+    internal int ChildDelaySeconds { get; private set; }
+
+    internal int DelaySeconds { get; private set; }
 
     internal static PrototypeOptions Parse(string[] args)
     {
@@ -37,7 +43,7 @@ internal sealed class PrototypeOptions
 
             string Value()
             {
-                if (++i >= args.Length || args[i].StartsWith("--", StringComparison.Ordinal))
+                if (++i >= args.Length || args[i].StartsWith("--", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(args[i]))
                 {
                     throw new ArgumentException($"Missing value for {option}");
                 }
@@ -45,30 +51,26 @@ internal sealed class PrototypeOptions
                 return args[i];
             }
 
+            int Integer(int min, int max)
+            {
+                return int.TryParse(Value(), out int value) && value >= min && value <= max
+                    ? value
+                    : throw new ArgumentException($"{option} must be an integer from {min} to {max}.");
+            }
+
             switch (option)
             {
                 case "--help": options.Help = true; break;
-                case "--repro": options.ReproPath = Value(); break;
+                case "--repro": options.ReproPath = Path.GetFullPath(Value()); break;
                 case "--repro-test": options.TargetUid = Value(); break;
-                case "--output": options.OutputDirectory = Value(); break;
-                case "--prototype-observation": options.ObservationPath = Value(); break;
+                case "--output": options.OutputDirectory = Path.GetFullPath(Value()); break;
+                case "--prototype-observation": options.ObservationPath = Path.GetFullPath(Value()); break;
+                case "--prototype-selection": options.SelectionPath = Path.GetFullPath(Value()); break;
                 case "--find-polluter": options.FindPolluter = true; break;
-                case "--max-runs":
-                    if (!int.TryParse(Value(), out int maxRuns))
-                    {
-                        throw new ArgumentException("Run budget must be an integer.");
-                    }
-
-                    options.MaxRuns = maxRuns;
-                    break;
-                case "--budget-seconds":
-                    if (!int.TryParse(Value(), out int budgetSeconds))
-                    {
-                        throw new ArgumentException("Time budget must be an integer.");
-                    }
-
-                    options.BudgetSeconds = budgetSeconds;
-                    break;
+                case "--max-runs": options.MaxRuns = Integer(1, 128); break;
+                case "--budget-seconds": options.BudgetSeconds = Integer(1, 600); break;
+                case "--prototype-child-delay-seconds": options.ChildDelaySeconds = Integer(1, 600); break;
+                case "--prototype-delay-seconds": options.DelaySeconds = Integer(1, 600); break;
                 case "--filter-uid":
                     List<string> uids = [Value()];
                     while (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal))
@@ -82,11 +84,13 @@ internal sealed class PrototypeOptions
             }
         }
 
-        if (options.MaxRuns is < 1 or > 128 || options.BudgetSeconds is < 1 or > 600
-            || (options.ReproPath is null && (options.FindPolluter || options.TargetUid is not null))
-            || (options.ReproPath is not null && (options.Uids.Length > 0 || options.ObservationPath is not null)))
+        bool replay = options.ReproPath is not null;
+        string[] replayOnly = ["--repro-test", "--find-polluter", "--max-runs", "--budget-seconds", "--prototype-child-delay-seconds"];
+        string[] hostOnly = ["--filter-uid", "--prototype-observation", "--prototype-selection", "--prototype-delay-seconds", "--output"];
+        if ((!replay && replayOnly.Any(seen.Contains)) || (replay && hostOnly.Any(seen.Contains))
+            || (options.SelectionPath is not null && options.Uids.Length > 0))
         {
-            throw new ArgumentException("Invalid budgets or incompatible replay options.");
+            throw new ArgumentException("Incompatible replay and host options.");
         }
 
         return options;

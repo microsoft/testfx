@@ -1,3 +1,7 @@
+#requires -Version 7
+# Copyright (c) Microsoft Corporation. All rights reserved.
+# Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string] $Executable,
@@ -12,115 +16,168 @@ if (Test-Path $EvidenceDirectory) {
 $EvidenceDirectory = [IO.Path]::GetFullPath($EvidenceDirectory)
 $null = New-Item -ItemType Directory -Path $EvidenceDirectory
 $script:checks = 0
+$tempBefore = @(Get-ChildItem ([IO.Path]::GetTempPath()) -Directory -Filter 'flaky-repro-*' -ErrorAction SilentlyContinue).Name
 
 function Assert-Condition([bool] $Condition, [string] $Message) {
     if (-not $Condition) { throw "ASSERTION FAILED: $Message" }
     $script:checks++
 }
 
-function Invoke-Case([string] $Name, [string[]] $Arguments, [int] $ExpectedExit) {
-    $lines = & $Executable @Arguments 2>&1
-    $code = $LASTEXITCODE
-    $lines | Out-File (Join-Path $EvidenceDirectory "$Name.log") -Encoding utf8
-    Assert-Condition ($code -eq $ExpectedExit) "$Name exit: expected $ExpectedExit, got $code"
-    Write-Host "$Name exit=$code"
-    return ($lines -join "`n")
+function Complete-Case([string] $Name, [object[]] $Lines, [int] $Code, [int] $ExpectedExit, [string] $ExpectedText) {
+    $Lines | Out-File (Join-Path $EvidenceDirectory "$Name.log") -Encoding utf8
+    $text = ($Lines | ForEach-Object { "$_" }) -join "`n"
+    Assert-Condition ($Code -eq $ExpectedExit) "$Name exit: expected $ExpectedExit, got $Code"
+    if ($ExpectedText) {
+        Assert-Condition ($text.Contains($ExpectedText)) "$Name output must contain: $ExpectedText"
+    }
+    Write-Host "$Name exit=$Code"
+    return $text
 }
 
+function Invoke-Case([string] $Name, [string[]] $Arguments, [int] $ExpectedExit, [string] $ExpectedText) {
+    $lines = & $Executable @Arguments 2>&1
+    return Complete-Case $Name $lines $LASTEXITCODE $ExpectedExit $ExpectedText
+}
+
+# Runs a command line exactly as printed by the prototype, proving it parses and works.
+function Invoke-Printed([string] $Name, [string] $Command, [int] $ExpectedExit, [string] $ExpectedText) {
+    $lines = Invoke-Expression "$Command 2>&1"
+    return Complete-Case $Name $lines $LASTEXITCODE $ExpectedExit $ExpectedText
+}
+
+function Get-Recipe([string] $Directory) {
+    $files = @(if (Test-Path $Directory) { Get-ChildItem $Directory -Filter '*.json' })
+    Assert-Condition ($files.Count -eq 1) "Exactly one recipe expected in $Directory, found $($files.Count)."
+    return $files[0].FullName
+}
+
+function Test-CorruptRecipe([string] $Name, [scriptblock] $Mutate, [int] $ExpectedExit, [string] $ExpectedText, [string[]] $Extra = @()) {
+    $json = Get-Content $recipePath -Raw | ConvertFrom-Json
+    & $Mutate $json
+    $path = Join-Path $EvidenceDirectory "$Name.json"
+    $json | ConvertTo-Json -Depth 10 | Set-Content $path -Encoding utf8
+    $null = Invoke-Case $Name (@('--repro', $path) + $Extra) $ExpectedExit $ExpectedText
+}
+
+# --- Capture: one recipe for many failures, none on success ---
 $normalDirectory = Join-Path $EvidenceDirectory 'normal'
-$normal = Invoke-Case 'normal' @('--output', $normalDirectory) 2
-$files = @(if (Test-Path $normalDirectory) { Get-ChildItem $normalDirectory -Filter '*.json' })
-Assert-Condition ($files.Count -eq 1) 'Four failures must share exactly one recipe.'
-$recipePath = $files[0].FullName
+$normal = Invoke-Case 'normal' @('--output', $normalDirectory) 2 '4 failures recorded'
+$recipePath = Get-Recipe $normalDirectory
 $recipe = Get-Content $recipePath -Raw | ConvertFrom-Json
-Assert-Condition ($recipe.Timeline.Count -eq 9) 'Normal timeline must contain every selected test.'
 Assert-Condition (($recipe.Timeline.Name -join ',') -eq 'A_Innocent,A_Skipped,B_FirstIngredient,C_Polluter,D_SecondIngredient,E_Victim,F_AnotherVictim,G_JointVictim,H_FailsAlone') 'Timeline must preserve the actual full order.'
 Assert-Condition (($recipe.Timeline.Outcome -join ',') -eq 'passed,skipped,passed,passed,passed,failed,failed,failed,failed') 'Outcomes must belong to the correct identities.'
-Assert-Condition ($recipe.FailedUids.Count -eq 4) 'All failures must be recorded.'
 Assert-Condition (($recipe.FailedUids -join ',') -eq (($recipe.Timeline | Where-Object Outcome -eq 'failed').Uid -join ',')) 'Failed UIDs must identify exactly the failed records.'
 Assert-Condition ([regex]::Matches($normal, '(?m)^Repro:').Count -eq 1) 'Only one repro line may be printed.'
 Assert-Condition ($recipe.Timeline.Where({ -not $_.StartObserved -or $null -eq $_.EndMilliseconds }).Count -eq 0) 'Real host must deliver complete start/end observations.'
-$innocent = ($recipe.Timeline | Where-Object Name -eq 'A_Innocent').Uid
-$polluter = ($recipe.Timeline | Where-Object Name -eq 'C_Polluter').Uid
-$victim = ($recipe.Timeline | Where-Object Name -eq 'E_Victim').Uid
-$another = ($recipe.Timeline | Where-Object Name -eq 'F_AnotherVictim').Uid
-$joint = ($recipe.Timeline | Where-Object Name -eq 'G_JointVictim').Uid
-$always = ($recipe.Timeline | Where-Object Name -eq 'H_FailsAlone').Uid
+Assert-Condition (-not ((Get-Content $recipePath -Raw).Contains('Polluter changed shared state.'))) 'Recipe must not serialize assertion messages.'
+$uid = @{}
+$recipe.Timeline | ForEach-Object { $uid[$_.Name] = $_.Uid }
+$polluter = $uid['C_Polluter']; $victim = $uid['E_Victim']
+
 $successDirectory = Join-Path $EvidenceDirectory 'success'
-$null = Invoke-Case 'success' @('--output', $successDirectory, '--filter-uid', $innocent) 0
+$null = Invoke-Case 'success' @('--output', $successDirectory, '--filter-uid', $uid['A_Innocent']) 0
 Assert-Condition (-not (Test-Path $successDirectory)) 'A successful run must not create a recipe directory.'
-$replay = Invoke-Case 'replay' @('--repro', $recipePath) 2
-Assert-Condition ($replay.Contains('Replay reproduced the target failure.')) 'Replay must reproduce the recorded target.'
-$search = Invoke-Case 'search' @('--repro', $recipePath, '--find-polluter') 0
-Assert-Condition ($search.Contains("Confirmed pair: $victim fails after $polluter (C_Polluter).")) 'Search must identify the actual polluter and victim pair.'
-Assert-Condition ([regex]::IsMatch($search, "(?m)^Two-test repro: & '.+' --filter-uid $polluter $victim$")) 'Pair command must select exactly polluter and victim.'
-Assert-Condition ($search.Contains($Executable)) 'Pair command must name the actual current host binary.'
-$pair = Invoke-Case 'confirmed-pair' @('--output', (Join-Path $EvidenceDirectory 'pair'), '--filter-uid', $polluter, $victim) 2
-$pairRecipe = Get-Content (Get-ChildItem (Join-Path $EvidenceDirectory 'pair') -Filter '*.json').FullName -Raw | ConvertFrom-Json
-Assert-Condition (($pairRecipe.Timeline.Name -join ',') -eq 'C_Polluter,E_Victim') 'The advertised two-test selection must execute exactly the confirmed pair.'
-Assert-Condition ([regex]::Matches($search, '(?m)^Probe \d+:').Count -le 32) 'Search must obey its run budget.'
-$second = Invoke-Case 'another-victim' @('--repro', $recipePath, '--repro-test', $another, '--find-polluter') 0
-Assert-Condition ($second.Contains("Confirmed pair: $another fails after $polluter (C_Polluter).")) 'Other failures must be selectable by UID.'
-$interaction = Invoke-Case 'joint-dependency' @('--repro', $recipePath, '--repro-test', $joint, '--find-polluter') 3
-Assert-Condition ($interaction.Contains('neither half reproduces')) 'Joint dependency must be inconclusive, not a false polluter.'
-$failsAlone = Invoke-Case 'fails-alone' @('--repro', $recipePath, '--repro-test', $always, '--find-polluter') 3
-Assert-Condition ($failsAlone.Contains('target fails alone')) 'An always-failing target must not be blamed on a polluter.'
-$budget = Invoke-Case 'run-budget' @('--repro', $recipePath, '--find-polluter', '--max-runs', '1') 3
-Assert-Condition ($budget.Contains('Run budget exhausted')) 'Exhausted budget must be explicit.'
-$null = Invoke-Case 'time-budget' @('--repro', $recipePath, '--find-polluter', '--budget-seconds', '1') 3
-Assert-Condition (@(Get-Process | Where-Object { $_.Path -eq $Executable }).Count -eq 0) 'Deadline must not leave the prototype child process running.'
-$null = Invoke-Case 'bad-budget' @('--max-runs', 'abc') 3
-$null = Invoke-Case 'overflow-budget' @('--budget-seconds', '999999999999999999999') 3
-$null = Invoke-Case 'unknown-target' @('--repro', $recipePath, '--repro-test', 'unknown') 3
+
+# --filter-uid argument order is a selection, not a schedule: MSTest still runs by name.
+$reverseDirectory = Join-Path $EvidenceDirectory 'reverse'
+$null = Invoke-Case 'reverse-order-selection' @('--output', $reverseDirectory, '--filter-uid', $victim, $polluter) 2
+$reverse = Get-Content (Get-Recipe $reverseDirectory) -Raw | ConvertFrom-Json
+Assert-Condition (($reverse.Timeline.Name -join ',') -eq 'C_Polluter,E_Victim') 'Reversed UID arguments must still execute in name order.'
+
+# --- Replay: run the advertised command verbatim ---
+$reproLine = ([regex]::Match($normal, '(?m)^Repro: (.+)$')).Groups[1].Value
+$null = Invoke-Printed 'replay-printed-command' $reproLine 2 'Replay: the target failed again after the recorded prefix, with identical prefix outcomes.'
+
+# --- Search ---
+$search = Invoke-Case 'search' @('--repro', $recipePath, '--find-polluter') 0 "Observed failing pair: $victim fails after $polluter (C_Polluter); 2/2 pair runs failed, 2/2 standalone runs passed."
+Assert-Condition ($search.Contains('Search used 8 fresh host processes.')) 'Bisection over 4 executed candidates must use exactly 8 probes.'
+Assert-Condition ([regex]::Matches($search, '(?m)^Probe \d+ launched').Count -eq 8) 'Every probe must be a fresh launched process.'
+Assert-Condition (-not $search.Contains($uid['A_Skipped'])) 'A skipped test must never be selected as a candidate.'
+$pairLine = ([regex]::Match($search, '(?m)^Two-test repro: (.+)$')).Groups[1].Value
+$pairDirectory = Join-Path $EvidenceDirectory 'pair-cwd'
+$null = New-Item -ItemType Directory $pairDirectory
+Push-Location $pairDirectory
+try { $null = Invoke-Printed 'pair-printed-command' $pairLine 2 '1 failures recorded' }
+finally { Pop-Location }
+$pairRecipe = Get-Content (Get-Recipe (Join-Path $pairDirectory 'TestResults')) -Raw | ConvertFrom-Json
+Assert-Condition (($pairRecipe.Timeline.Name -join ',') -eq 'C_Polluter,E_Victim') 'The printed two-test command must execute exactly the observed pair.'
+Assert-Condition (($pairRecipe.Timeline.Outcome -join ',') -eq 'passed,failed') 'The printed pair must reproduce the victim failure.'
+
+$another = Invoke-Case 'another-victim' @('--repro', $recipePath, '--repro-test', $uid['F_AnotherVictim'], '--find-polluter') 0 "Observed failing pair: $($uid['F_AnotherVictim']) fails after $polluter (C_Polluter)"
+Assert-Condition ($another.Contains('Search used 8 fresh host processes.')) 'Second victim search must use exactly 8 probes.'
+$null = Invoke-Case 'joint-dependency' @('--repro', $recipePath, '--repro-test', $uid['G_JointVictim'], '--find-polluter') 40 'neither half reproduces'
+$null = Invoke-Case 'fails-alone' @('--repro', $recipePath, '--repro-test', $uid['H_FailsAlone'], '--find-polluter') 40 'target fails alone'
+
+# --- Budgets and deadlines ---
+$null = Invoke-Case 'run-budget' @('--repro', $recipePath, '--find-polluter', '--max-runs', '1') 42 'Run budget of 1 exhausted'
+$watch = [Diagnostics.Stopwatch]::StartNew()
+$deadline = Invoke-Case 'deadline-kills-child' @('--repro', $recipePath, '--find-polluter', '--budget-seconds', '3', '--prototype-child-delay-seconds', '60') 42 'Budget or deadline exhausted'
+$watch.Stop()
+$childPid = [int]([regex]::Match($deadline, 'Probe 1 launched \(pid (\d+)\)').Groups[1].Value)
+Assert-Condition ($childPid -gt 0) 'The deadline case must have launched a child before the deadline.'
+Assert-Condition ($null -eq (Get-Process -Id $childPid -ErrorAction SilentlyContinue)) 'The deadline must kill the running child process.'
+Assert-Condition ($watch.Elapsed.TotalSeconds -lt 25) 'The deadline must stop the search long before the 60-second child delay (allows slow CI startup).'
+
+# --- Invalid input ---
+$null = Invoke-Case 'bad-budget' @('--repro', $recipePath, '--max-runs', 'abc') 41 '--max-runs must be an integer'
+$null = Invoke-Case 'overflow-budget' @('--repro', $recipePath, '--budget-seconds', '999999999999999999999') 41 '--budget-seconds must be an integer'
+$null = Invoke-Case 'budget-without-repro' @('--budget-seconds', '5') 41 'Incompatible replay and host options.'
+$null = Invoke-Case 'empty-output' @('--output', '') 41 'Missing value for --output'
+$null = Invoke-Case 'unknown-target' @('--repro', $recipePath, '--repro-test', 'unknown') 41 'not a recorded failure'
 $null = Invoke-Case 'zero-selection' @('--output', (Join-Path $EvidenceDirectory 'zero'), '--filter-uid', 'unknown') 8
-
-$badPath = Join-Path $EvidenceDirectory 'bad.json'
+$badPath = Join-Path $EvidenceDirectory 'malformed.json'
 '{' | Set-Content $badPath -Encoding utf8
-$null = Invoke-Case 'malformed-json' @('--repro', $badPath) 3
-$recipe.SchemaVersion = 2
-$recipe | ConvertTo-Json -Depth 10 | Set-Content $badPath -Encoding utf8
-$null = Invoke-Case 'unsupported-schema' @('--repro', $badPath) 3
-$recipe.SchemaVersion = 1
-$recipe.ModuleHash = 'wrong'
-$recipe | ConvertTo-Json -Depth 10 | Set-Content $badPath -Encoding utf8
-$null = Invoke-Case 'wrong-layout' @('--repro', $badPath) 3
-$recipe = Get-Content $recipePath -Raw | ConvertFrom-Json
-$recipe.Parallel = $true
-$recipe | ConvertTo-Json -Depth 10 | Set-Content $badPath -Encoding utf8
-$null = Invoke-Case 'parallel-recipe' @('--repro', $badPath) 3
-$recipe = Get-Content $recipePath -Raw | ConvertFrom-Json
-$recipe.Timeline[0].StartObserved = $false
-$recipe | ConvertTo-Json -Depth 10 | Set-Content $badPath -Encoding utf8
-$null = Invoke-Case 'incomplete-timeline' @('--repro', $badPath) 3
-$recipe = Get-Content $recipePath -Raw | ConvertFrom-Json
-($recipe.Timeline | Where-Object Uid -eq $victim).Outcome = 'error'
-$recipe | ConvertTo-Json -Depth 10 | Set-Content $badPath -Encoding utf8
-$null = Invoke-Case 'error-target' @('--repro', $badPath, '--find-polluter') 3
-$recipe = Get-Content $recipePath -Raw | ConvertFrom-Json
-$recipe.Timeline = @($recipe.Timeline | Where-Object { $_.Uid -ne $polluter })
-$recipe | ConvertTo-Json -Depth 10 | Set-Content $badPath -Encoding utf8
-$notReproduced = Invoke-Case 'not-reproduced' @('--repro', $badPath, '--find-polluter') 3
-Assert-Condition ($notReproduced.Contains('recorded prefix did not reproduce')) 'A passing prefix must be reported as non-reproduction.'
-$recipe = Get-Content $recipePath -Raw | ConvertFrom-Json
-$recipe.Timeline = @($recipe.Timeline | Where-Object { $_.Uid -eq $innocent })
-$recipe.Timeline[0].Outcome = 'failed'
-$recipe.FailedUids = @($innocent)
-$recipe | ConvertTo-Json -Depth 10 | Set-Content $badPath -Encoding utf8
-$alone = Invoke-Case 'passes-with-prefix' @('--repro', $badPath, '--find-polluter') 3
-Assert-Condition ($alone.Contains('recorded prefix did not reproduce')) 'Fabricated failure must not create a polluter verdict.'
+$null = Invoke-Case 'malformed-json' @('--repro', $badPath) 41 'Invalid or unsupported input'
 
+Test-CorruptRecipe 'unsupported-schema' { param($r) $r.SchemaVersion = 2 } 41 'Unsupported recipe schema version 2.'
+Test-CorruptRecipe 'wrong-layout' { param($r) $r.ModuleHash = 'wrong' } 41 'different module layout'
+Test-CorruptRecipe 'parallel-recipe' { param($r) $r.Parallel = $true } 41 'Unsupported scheduling'
+Test-CorruptRecipe 'seeded-recipe' { param($r) $r.Seed = 7 } 41 'Unsupported scheduling'
+Test-CorruptRecipe 'random-order' { param($r) $r.Order = 'random' } 41 'Unsupported scheduling'
+Test-CorruptRecipe 'missing-parallel' { param($r) $r.PSObject.Properties.Remove('Parallel') } 41 'Parallel'
+Test-CorruptRecipe 'incomplete-timeline' { param($r) $r.Timeline[0].StartObserved = $false } 41 'Incomplete timeline entry.'
+Test-CorruptRecipe 'dash-uid' { param($r) $r.Timeline[0].Uid = '--output' } 41 'Incomplete timeline entry.'
+Test-CorruptRecipe 'duplicate-uid' { param($r) $r.Timeline[2].Uid = $r.Timeline[0].Uid } 41 'Duplicate test UID'
+Test-CorruptRecipe 'failed-uids-mismatch' { param($r) $r.FailedUids = @($r.FailedUids[0]) } 41 'Failed UIDs do not match'
+Test-CorruptRecipe 'overlapping-timeline' { param($r) $r.Timeline[1].StartMilliseconds = 0; $r.Timeline[0].EndMilliseconds = $r.Timeline[1].EndMilliseconds } 41 'Overlapping timeline entries'
+Test-CorruptRecipe 'error-target' { param($r) ($r.Timeline | Where-Object Uid -eq $victim).Outcome = 'error' } 41 'Only failed-test targets' @('--find-polluter')
+
+# --- Oracle divergence ---
+# A recorded-skipped test that actually executes is a mismatched replay, not a verdict.
+Test-CorruptRecipe 'skipped-polluter' { param($r) ($r.Timeline | Where-Object Uid -eq $polluter).Outcome = 'skipped'; ($r.Timeline | Where-Object Uid -eq $polluter).StartObserved = $false } 43 'Child execution/order/outcome mismatch'
+# The target fails again but a prefix test behaves differently: report divergence, not reproduction.
+Test-CorruptRecipe 'prefix-divergence' { param($r) ($r.Timeline | Where-Object Uid -eq $uid['A_Innocent']).Outcome = 'failed'; $r.FailedUids = @($uid['A_Innocent']) + @($r.FailedUids) } 40 'Replay diverged' @('--repro-test', $victim)
+Test-CorruptRecipe 'not-reproduced-replay' { param($r) $r.Timeline = @($r.Timeline | Where-Object { $_.Uid -ne $polluter }) } 40 'Replay did not reproduce'
+Test-CorruptRecipe 'not-reproduced-search' { param($r) $r.Timeline = @($r.Timeline | Where-Object { $_.Uid -ne $polluter }) } 40 'executed prefix did not reproduce' @('--find-polluter')
+
+# --- Artifact I/O and privacy ---
 $blocked = Join-Path $EvidenceDirectory 'blocked-output'
 'existing file' | Set-Content $blocked
-$warning = Invoke-Case 'write-failure' @('--output', $blocked) 2
-Assert-Condition ($warning.Contains('Recipe was not saved; preserving test-host exit code:')) 'Recipe I/O failure must warn without masking test failure.'
-Assert-Condition (-not ((Get-Content $recipePath -Raw).Contains('Polluter changed shared state.'))) 'Recipe must not serialize assertion messages.'
-$oldRunsettings = [Environment]::GetEnvironmentVariable('TESTINGPLATFORM_EXPERIMENTAL_VSTEST_RUNSETTINGS')
-try {
-    $env:TESTINGPLATFORM_EXPERIMENTAL_VSTEST_RUNSETTINGS = '<RunSettings><RunConfiguration><EnvironmentVariables><PRIVATE>do-not-capture</PRIVATE></EnvironmentVariables></RunConfiguration></RunSettings>'
-    $ambient = Invoke-Case 'ambient-runsettings' @('--output', (Join-Path $EvidenceDirectory 'ambient')) 3
-    Assert-Condition (-not $ambient.Contains('do-not-capture')) 'Ambient runsettings must be rejected without exposing values.'
+$null = Invoke-Case 'write-failure' @('--output', $blocked) 2 'Recipe was not saved; preserving test-host exit code:'
+foreach ($variable in 'TESTINGPLATFORM_EXPERIMENTAL_VSTEST_RUNSETTINGS', 'testingplatform_experimental_vstest_runsettings') {
+    # PowerShell forwards variables cleared via [Environment] to native children as empty entries; use Env: items.
+    Assert-Condition (-not (Test-Path "Env:$variable")) 'Validation must start without ambient runsettings.'
+    try {
+        Set-Item -Path "Env:$variable" -Value '<RunSettings><RunConfiguration><EnvironmentVariables><PRIVATE>do-not-capture</PRIVATE></EnvironmentVariables></RunConfiguration></RunSettings>'
+        $ambient = Invoke-Case "ambient-runsettings-$(if ($variable -ceq $variable.ToUpperInvariant()) { 'upper' } else { 'lower' })" @('--output', (Join-Path $EvidenceDirectory 'ambient')) 41 'Ambient MSTest configuration/runsettings are unsupported'
+        Assert-Condition (-not $ambient.Contains('do-not-capture')) 'Ambient runsettings must be rejected without exposing values.'
+    }
+    finally {
+        Remove-Item -Path "Env:$variable" -ErrorAction SilentlyContinue
+    }
 }
-finally {
-    [Environment]::SetEnvironmentVariable('TESTINGPLATFORM_EXPERIMENTAL_VSTEST_RUNSETTINGS', $oldRunsettings)
-}
-Write-Host "PASS: $script:checks assertions; real host capture, replay, search and invalid/inconclusive paths."
+
+# --- Quoting: printed command works from a path with ASCII and typographic apostrophes ---
+$quotedBin = Join-Path $EvidenceDirectory "O$([char]0x2019)Neil 'bin'"
+Copy-Item (Split-Path $Executable) $quotedBin -Recurse
+$quotedExe = Join-Path $quotedBin (Split-Path $Executable -Leaf)
+$quotedNormal = & $quotedExe --output (Join-Path $EvidenceDirectory "O$([char]0x2019)Neil 'out'") 2>&1
+$quotedNormal = Complete-Case 'quoted-normal' $quotedNormal $LASTEXITCODE 2 '4 failures recorded'
+$quotedLine = ([regex]::Match($quotedNormal, '(?m)^Repro: (.+)$')).Groups[1].Value
+$null = Invoke-Printed 'quoted-printed-command' $quotedLine 2 'Replay: the target failed again'
+
+# --- Cleanup ---
+$tempAfter = @(Get-ChildItem ([IO.Path]::GetTempPath()) -Directory -Filter 'flaky-repro-*' -ErrorAction SilentlyContinue).Name
+Assert-Condition (@($tempAfter | Where-Object { $_ -notin $tempBefore }).Count -eq 0) 'Replay/search must delete every probe directory it created.'
+Assert-Condition (@(Get-Process | Where-Object { $_.Path -in $Executable, $quotedExe }).Count -eq 0) 'No prototype process may outlive validation.'
+Write-Host "PASS: $script:checks assertions; real host capture, printed-command replay, search, deadline kill and invalid/inconclusive paths."

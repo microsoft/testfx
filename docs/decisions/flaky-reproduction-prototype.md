@@ -276,6 +276,69 @@ unchanged.
   `ASSERTION FAILED: Four failures must share exactly one recipe.` and script
   exit 1. The temporary tree was deleted afterwards.
 
+### 2026-12-20: multi-model adversarial review, round 1
+
+Four independent read-only reviews of commit `2210c8312`, two model families:
+code-review (Claude Opus 5.5), code-review (GPT-6.2 Sol), rubber-duck design
+review (GPT-6.3 Astra) and rubber-duck implementation/validation review
+(Claude Sonnet 5.5). Several of the findings below invalidate earlier claims in
+this record; the earlier sections are kept as history and superseded here.
+
+| # | Reviewer(s) | Finding | Disposition |
+| --- | --- | --- | --- |
+| R1 | GPT design | Replay oracle accepted any target failure; prefix outcomes unchecked (a recorded-skipped polluter that actually ran still "reproduced"). | Fixed. Every probe requires identical skipped/executed status per prefix entry (mismatch is exit 43). Full replay also requires identical prefix outcomes, otherwise "Replay diverged" exit 40. Message no longer says "reproduced the failure"; failure equivalence is stated as unchecked. Fingerprints remain open. |
+| R2 | GPT design, GPT code | Bisection could name a skipped (never-executed) test, and one flaky observation could produce "Confirmed pair" (12.5% for a p=0.5 victim). | Fixed. Skipped entries are never candidates. Verdict requires interleaved controls (standalone pass at start, then pair fail, standalone pass, pair fail) and is worded "Observed failing pair ... 2/2". Statistical confidence for genuinely flaky victims is still open. |
+| R3 | GPT design | `--filter-uid` order is a selection, not a schedule; sample success relies on subset-stable name order. | Accepted; added validation case passing victim before polluter, asserting execution is still `C_Polluter,E_Victim`. Shipping needs a framework-owned explicit-order capability. |
+| R4 | Claude code | Recipe validation demanded ordinal order but MSTest sorts method names culture-sensitively; such recipes were advertised but never replayable. | Fixed. Static order check removed; every probe already verifies the observed order equals the selection. Capture validates the recipe before printing `Repro:`. |
+| R5 | Claude code, GPT design | Each prefix UID was a command-line argument: about 850 GUIDs exceed the Windows 32,767-character limit, while recipes allow 10,000 entries. | Fixed. Probes pass the selection through a temp file (`--prototype-selection`). Large-recipe replay is still unmeasured. |
+| R6 | GPT code | Deadline not checked after the last probe or during recipe load; verdict could print after cancellation. | Fixed. Deadline starts before loading; cancellation is checked after each observation and before any verdict. |
+| R7 | GPT code, Claude impl | Pipe readers never disposed; non-cancellation exceptions left the child running. | Fixed. Readers are disposed; any exception kills the child tree and joins it. A child exceeding the 30-second cap is reported as budget exhaustion. |
+| R8 | GPT code | Runsettings guard compared variable names case-sensitively. | Fixed (ordinal-ignore-case). Validation sets both casings. |
+| R9 | GPT code | Missing `Parallel` field silently deserialized as `false` (serial). | Fixed with `RespectRequiredConstructorParameters` and `RespectNullableAnnotations`; validated. |
+| R10 | GPT code | Empty `--output` let tests run, then masked exit 2 with 3. | Fixed. Empty values and malformed paths are rejected during parsing; replay-only and host-only options are mutually exclusive. |
+| R11 | GPT code | Printed commands broke on typographic apostrophes. | Fixed with one PowerShell quoting helper. Validation copies the host to a path containing `’` and `'` and runs the printed `Repro:` command verbatim. |
+| R12 | GPT code, Claude impl | Deadline case did not prove a running child was killed. | Fixed. Test-only `--prototype-child-delay-seconds` keeps a child alive; validation asserts that `Probe 1 launched (pid N)` was printed, that the process is gone, and exit 42. |
+| R13 | Claude impl | Exit 3 was overloaded and collides with MTP `TestSessionAborted`. | Fixed. Prototype codes are 40 (inconclusive), 41 (invalid), 42 (budget/deadline) and 43 (infrastructure); MTP codes reach 15. |
+| R14 | Claude impl | Most negative cases asserted only an exit code; `Recipe.Validate` branches untested; budget assertion vacuous; temp leaks unchecked; advertised commands reconstructed rather than run. | Fixed. Every case asserts a message. Validator branches are table-driven, with an exact 8-probe count. The temp-directory snapshot is diffed. Printed `Repro:` and two-test commands are executed verbatim. |
+| R15 | Claude impl | README's documented build used MSTest 4.5.3 but only 5.0.0-dev was validated. | Fixed by validating both (see below). |
+| R16 | GPT design | Hash computed on every successful run. | Fixed. Success without an observation request does no hashing or I/O. |
+| R17 | Claude impl | Probe directory delete in `finally` could turn a verdict into a failure. | Fixed. Deletion failure is a warning. |
+| R18 | Claude impl | Cross-process state makes the target fail alone and gives a conservative wrong verdict. | Documented as a README limit; not fixed. |
+| R19 | Claude impl | `--prototype-observation` hidden and writes on success; Ctrl+C claim unvalidated; no `#requires` / license header. | README documents internal hooks; Ctrl+C wording softened; script has `#requires -Version 7` and the header. |
+| R20 | GPT design | Lifecycle (class init/cleanup, static ctors) is not captured by an ordered UID list. | Open question; the sample has no fixtures. Fidelity levels added below. |
+| R21 | GPT design | Receive timestamps cannot prove execution serialism or concurrency. | Accepted; already observation-only. Parallel prefix bisection stays rejected. |
+| R22 | GPT design | Retry attempts, persistent IDE hosts and multi-process runs need separate identities; "write only on failure" is ambiguous for failed-then-passed attempts. | Open question for shipping; captured below. |
+| R23 | GPT design | Ownership split. | Accepted as the recommended direction: MTP captures and publishes; the framework advertises order, identity and lifecycle capabilities; an external orchestrator searches; SDK/IDE transport and present. |
+| R24 | GPT design | Display names may contain parameter data. | Open; parameterized rows remain out of scope. |
+| R25 | Claude Opus | No false-verdict, exit-masking or privacy defects found in the original bisection/cleanup paths beyond R4/R5. | Recorded. |
+
+#### Mutation sensitivity (answers R14 and the earlier "replay/search sensitivity unproven")
+
+Harness: each mutation is a single literal replacement in a copy of the sample
+outside the repository, built against the default 4.5.3 packages and run with
+the unchanged `validate.ps1`. Result for the round-1 code:
+
+| Mutation | Killed by |
+| --- | --- |
+| M2 bisection replaced by linear scan | `search` exact probe count (10 instead of 8) |
+| M3 skipped tests kept as candidates | `search` exact probe count |
+| M4 interleaved controls removed | `search` exact probe count (7) |
+| M5 prefix-divergence check removed | `prefix-divergence` |
+| M6 probe directory not deleted | temp-directory diff |
+| M7 child not killed on deadline | `deadline-kills-child` |
+| M8 only ASCII apostrophes quoted | `quoted-normal` / printed command |
+| M9 case-sensitive runsettings guard | lowercase ambient case |
+| M10 required JSON fields not enforced | `missing-parallel` |
+| M11 skipped-status probe check removed | `skipped-polluter` |
+| M1 only `AddDataConsumer` removed | **Survived, equivalent:** MTP also registers a lifetime handler that implements `IDataConsumer` as a consumer (`TestHostBuilder.Framework.cs:102-106`). Removing both registrations is the real capture counterfactual. |
+| M12 hash computed on success | **Survived, equivalent in output:** performance only; no recipe is written. |
+
+The run also exposed a validation bug: case-differing log names collided on
+the case-insensitive file system. Logs are now named `-upper` and `-lower`.
+A second latent bug: clearing a variable through `[Environment]` in
+PowerShell 7 still passes an empty entry to native children, which made later
+cases fail. The script now uses `Env:` items.
+
 ### Rendered demonstration and remaining gaps
 
 The actual test-host polluter search was run in the app's terminal canvas at
