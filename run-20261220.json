@@ -1,0 +1,26 @@
+{
+  "dateUtc": "2026-12-20",
+  "workflowRunId": "50683661786",
+  "tasksSelected": [1, 4, 6],
+  "roundRobinLastRunUtc": {"1":"2026-12-20","2":"2026-12-19","3":"2026-12-19","4":"2026-12-20","5":"2026-12-19","6":"2026-12-20","7":"2026-12-20"},
+  "source": {"branch":"main","sha":"9c0171ce9be57e9d6523042c68b885bab730d752","worktreeClean":true,"productChanges":0},
+  "task1": {
+    "prefix":"TMPDIR=/tmp/gh-aw/agent XDG_RUNTIME_DIR=/tmp/gh-aw/agent",
+    "build":"./build.sh --projects <absolute benchmark csproj> -c Release --verbosity quiet: exit0,0 warnings/errors. Normal SDK12.0.100-alpha.1.26609.104 bootstrap;primary public SDK URL absent,standard installer fallback succeeds. No toolchain override.",
+    "format":"./.dotnet/dotnet format whitespace test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --no-restore --verify-no-changes --verbosity quiet:exit0",
+    "tests":"TMPDIR=/tmp/gh-aw/agent PYTHONDONTWRITEBYTECODE=1 python .github/scripts/test_compare_benchmark_allocations.py:exit0,7/7,0.003s;command validation,not efficiency measurement",
+    "benchmark":"./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Benchmarks -c Release --no-build --no-launch-profile -- --filter '*UnorderedSequenceEqualBenchmarks*' --job Dry --buildTimeout 600 --artifacts /tmp/gh-aw/agent/efficiency-20261220-benchmarks --exporters JSON:exit0,5 cases,127.32s total",
+    "validation":"Actual export exact names/order,5 distinct successful worker exits,Statistics.N=1/TotalOperations=1 each;actual comparator projection exact metrics checked. Scratch validator initially counted environment headers as processes;corrected to anchored PID/exit lines,then passes. Not a product/test failure.",
+    "limits":"Dry cold-start smoke,not stable baseline/A-B/optimization evidence. No product tests,full/pack/acceptance/Windows or profiler execution. High-priority scheduling unavailable;no privilege changes. Host10.0.15,workers10.0.16;do not compare with previous10.0.15 worker measurements. No CPU/cycle/joule/carbon/SCI claims."
+  },
+  "task4":"Open exact-prefix PR search0;no branch update/duplicate. Related runtime-baseline PR search one unrelated F# analyzer PR,not a match.",
+  "task6": {
+    "existing":"8 MemoryDiagnoser benchmark classes. Existing process runner validates exact passing counts;standalone CPU/peak working set,1 warmup/5 samples. Optional profiling paths configured,not run. Nightly collects normal-job JSON and compares rolling time/CPU/allocation baselines. Original requests9312/10549 now closed completed;no stale follow-up.",
+    "live":"Latest3 nightlies success. Dec20 run50589385879 at7a9e090174bb6227c9dbb437ecdfb8ab82f14a49:both jobs and collection/comparison/upload steps success,5 nonexpired artifacts. Metadata/steps only,artifact contents not audited;not CI verification for current checkout.",
+    "finding":"Actual comparator load_current_results retains HostEnvironmentInfo and FullName plus time/allocation only. Host runtime10.0.15 differs from all5 logged workers10.0.16;Dry job erased. No measured false CI regression. Retained issue-only proposal benchmark-provenance-proposal.txt;do not edit infrastructure directly.",
+    "publication":"Blocked: native safeoutputs and CLI help create_issue/update_issue have no native Issue Type capability. Mandatory repo type cannot be replaced by labels/body/custom field. report_missing_tool accepted;no create_issue probe/write. Terminal report_incomplete records proposal/blocker. Scoped proposal searches0,not exhaustive."
+  },
+  "task7":"Exact December open title search4 matches,all integrity-filtered. Tracker/comments/checkboxes untouched;no alternate read/replacement. Ancillary reporting gap.",
+  "cleanup":"Task-owned scratch removed after compact evidence retained;normal build/tool caches kept. Main remains clean.",
+  "nextRoundRobinFocus":[2,5]
+}

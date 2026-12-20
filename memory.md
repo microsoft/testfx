@@ -1,14 +1,14 @@
 # Efficiency Improver — Persistent Memory for microsoft/testfx
 
 ## Last Updated
-2026-12-19 UTC (run50543077124): Tasks2/3/5. Evaluated actual MTP ready-queue batching: bulk CPU proxy improved, but longer sparse-message samples worsened; marker-boundary alternative had no consistent win. Both discarded, own commit reverted, active main c75ccae unchanged. Original/candidate/final main each45 exact tests pass on net10/net11; builds/format/lints pass. No PR/issue/comment or energy-savings claim. Performance issues and December tracker integrity-filtered; Task5 incomplete, tracker ancillary gap. Memory refreshed; scratch cleaned, normal caches retained. Details: run-20261219.json. Next1/4/6.
+2026-12-20 UTC (run50683661786): Tasks1/4/6. Clean main9c0171c unchanged. Scoped Release build/format pass; comparator7/7; five exact unordered-distribution Dry cases execute/export successfully. Host10.0.15, workers10.0.16: actual comparator projection loses worker runtime and job provenance. Infrastructure proposal retained, not published: safeoutputs lacks mandatory native Issue Type capability (reported). No optimization/energy claim. Three latest nightlies succeed; latest collection/comparison steps succeed and five artifacts exist, contents not audited. December tracker4 matches integrity-filtered, untouched. Scratch cleaned; normal caches kept. Details: run-20261220.json. Next2/5.
 
 ## Previous Run
-2026-12-11 UTC (run 48881450935): Tasks 2/3/5. HTML `BuildJson` now updates emitted UID counts only for duplicates. Committed `07b8164dc0c420f325b95286b3ad1740f3ea6bf0` on `efficiency/html-duplicate-uid-counts`, one file (3 insertions/2 deletions), ready for final draft submission; next run find exact branch/title before assuming a PR number or live status. Actual serializer A/B/A/B allocation medians at 10K unique results: 8,758,296 -> 7,816,464 B/report (-10.75%); mixed -5.15%; all-duplicate difference is noise. Exact JSON matches across six cases/four processes. Same 194 test identities/outcomes on net10/net11 before/after (192 pass,2 Windows skips). Library netstandard2.0/net10/net11 and unit builds, scoped formatter/analyzers, diff/BOM checks passed. No API/output/UI/infrastructure changes; no energy or timing claim. Open prefix PR search0; scoped issue search0, no comments. December tracker6 matches,all integrity-filtered: untouched, ancillary gap only. See current-run.json for provenance/commands. Memory checked-off state unchanged; scratch removed, normal caches retained. Next tasks4/6; do not duplicate this optimization.
+Dec19 Tasks2/3/5: ready-message batching improved synthetic bulk CPU but regressed sparse CPU; both variants discarded, main retained. Original/candidate/final each45 tests pass on net10/net11. No PR or savings claim. See run-20261219.json. Dec11 HTML allocation evidence remains in current-run.json; historical, not rerun today.
 
 ## Round-Robin Schedule
 
-Current task dates and next focus: `run-20261219.json`. This supersedes historical schedules below.
+Current task dates and next focus: `run-20261220.json`. This supersedes historical schedules below.
 
 2026-12-09 (run 48411654603): CTRF guard measured on base `3a14b95a45beff557227987b5407c36960236c77`; local commit `3766c64e305a28239e7dd34279988e907741ad5d`. Historical A/B/A/B allocation medians at 10K passing unique-ID results: 18,359,707.5 -> 17,417,660 B/report (-5.13%); not remeasured Dec 10. Same 312 passes/3 platform skips on net10/net11 before/after. Submitted optimization now verified merged as #12877. Retained reproducer: ctrf-serializer-measurement.txt. Do not reuse the merged head branch. Tasks 2/3/5/6; monthly access filtered.
 
@@ -128,14 +128,14 @@ Current task dates and next focus: `run-20261219.json`. This supersedes historic
 | `./build.sh -pack` | Build + produce NuGet packages | Prior runs; not rerun 2026-12-03 |
 | `./build.sh -pack -test -integrationTest` | Full pipeline incl. acceptance tests | Prior runs; not rerun 2026-12-03 |
 | `./build.sh --help` | Build entry-point help | Exit 0, 2026-12-03 |
-| `TMPDIR=/tmp/gh-aw/agent XDG_RUNTIME_DIR=/tmp/gh-aw/agent ./build.sh --projects "$PWD/test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj" -c Release --verbosity quiet` | Scoped benchmark build | Exit 0, 0 warnings/errors, 2026-12-03 |
-| `TMPDIR=/tmp/gh-aw/agent PYTHONDONTWRITEBYTECODE=1 python .github/scripts/test_compare_benchmark_allocations.py` | CI allocation-comparison checks | Exit 0, 7/7, 2026-12-03 |
+| `TMPDIR=/tmp/gh-aw/agent XDG_RUNTIME_DIR=/tmp/gh-aw/agent ./build.sh --projects "$PWD/test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj" -c Release --verbosity quiet` | Scoped benchmark build | Exit 0, 0 warnings/errors, 2026-12-20 |
+| `TMPDIR=/tmp/gh-aw/agent PYTHONDONTWRITEBYTECODE=1 python .github/scripts/test_compare_benchmark_allocations.py` | CI allocation-comparison checks | Exit 0, 7/7, 2026-12-20 |
 | `TMPDIR=/tmp/gh-aw/agent XDG_RUNTIME_DIR=/tmp/gh-aw/agent ./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Benchmarks -c Release --no-build -- --filter '*CollectionAssertEquivalenceBenchmarks.AreEquivalent_SmallCollection' --job Dry --artifacts /tmp/gh-aw/agent/efficiency-20261203-benchmarks` | Benchmark execution smoke check | Exit 0, exactly 1 benchmark, 2026-12-03; NOT optimization evidence |
 | `TMPDIR=/tmp/gh-aw/agent XDG_RUNTIME_DIR=/tmp/gh-aw/agent ./.dotnet/dotnet format whitespace test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --no-restore --verify-no-changes --verbosity quiet` | Scoped whitespace verification | Exit 0, 2026-12-03 |
 
 Notes:
 - Repo-local SDK at `.dotnet/dotnet` (Arcade-provisioned). Must run `./build.sh` first to install.
-- Required SDK from current `global.json`: `12.0.100-alpha.1.26570.125`; repository bootstrap installed it successfully on 2026-12-03. Benchmark project targets `net10.0`; executed runtime was `10.0.15`.
+- Dec20 `global.json` SDK: `12.0.100-alpha.1.26609.104`, normally bootstrapped by build.sh. Benchmark TFM net10.0; actual host10.0.15 and generated workers10.0.16. Do not infer worker runtime from host/TFM; see benchmark-provenance-proposal.txt.
 - Performance runner: `test/Performance/MSTest.Performance.Runner/`
 - Bootstrap initially failed because the default .NET runtime directory was absent. Setting the nonsecret runtime/temp paths to the pre-created task scratch directory resolved initialization without host-state changes. Arcade `--projects` needs an absolute path here: the relative project path was resolved against its toolset Build.proj and failed MSB3202; absolute-path retry succeeded. These are command/environment failures, not product defects.
 - Full benchmark methodology/commands are in `test/Performance/README.md` and `.github/workflows/perf-timing-nightly.yml`. Pack Release before process/acceptance benchmarks. Normal BDN jobs are for measurement; Dry/ShortRun only validate execution. Build analyzers enforce style; no standalone formatter CI invocation found in the bounded workflow/pipeline search.
@@ -297,6 +297,7 @@ Notes:
 
 | Priority | Focus Area | Item | Notes |
 |---|---|---|---|
+| MEDIUM (measurement validity, not savings) | Measurement infrastructure | Preserve actual benchmark worker runtime and job in rolling-baseline identity | Dec20 actual Dry export projects to host-only environment10.0.15 despite all five workers10.0.16; job erased too. No CI false regression proven. Proposal in benchmark-provenance-proposal.txt; publication blocked because safeoutputs cannot set required native Issue Type. No direct infrastructure edit. |
 | LOW-MEDIUM | Code-Level | Executable-condition analyzer (#10634) recursive tree walk not memoized | Gated behind narrow guards, not urgent; analyzer code is riskier to change — evaluate memoization feasibility before attempting |
 | LOW | Code-Level | `PrivateObject.Invoke`'s generic-method resolution (`TestFramework.Extensions`, NETFRAMEWORK-only): `GetMethodCandidates`/`FindMostDerivedNewSlotMeth` does O(n) LinkedList scan + repeated `GetHierarchyDepth` type-hierarchy walks | Found 2026-10-16; occasional developer-invoked reflection utility (test calls `PrivateObject.Invoke` with generics), not a per-test framework hot path — cold/negligible, not worth fixing |
 | LOW | Data | `MicrosoftExtensionsConfigurationSnapshotProvider.GetChildKeys` (`Microsoft.Testing.Extensions.Configuration`): full linear scan+substring/IndexOf over all `_data.Keys` per call instead of a precomputed parent→children index built once in `LoadAsync` | Found 2026-10-17; only called a handful of times at startup by config consumers, not a per-test hot path — not worth fixing without stronger evidence |

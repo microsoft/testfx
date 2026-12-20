@@ -1,0 +1,16 @@
+Efficiency Improver infrastructure proposal (not published, 2026-12-20)
+Title: Preserve benchmark worker runtime and job provenance in rolling baselines
+Native Issue Type: Task (Bug only if maintainers confirm incorrect comparisons).
+
+At main9c0171ce9be57e9d6523042c68b885bab730d752, actual unordered-sequence Dry execution produced five successful worker exits. HostEnvironmentInfo.RuntimeVersion reports .NET10.0.15; every executed worker reports .NET10.0.16. compare_benchmark_allocations.py load_current_results keeps only host environment, FullName and time/allocation. Actual projected values were checked against every export row; Dry job metadata is also lost. This is a provenance gap, not proof that a nightly regression warning was incorrect.
+
+Reproduce after the pinned build-script bootstrap:
+TMPDIR=/tmp/gh-aw/agent XDG_RUNTIME_DIR=/tmp/gh-aw/agent ./build.sh --projects "$PWD/test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj" -c Release --verbosity quiet
+TMPDIR=/tmp/gh-aw/agent XDG_RUNTIME_DIR=/tmp/gh-aw/agent ./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Benchmarks -c Release --no-build --no-launch-profile -- --filter '*UnorderedSequenceEqualBenchmarks*' --job Dry --buildTimeout 600 --artifacts /tmp/gh-aw/agent/efficiency-provenance --exporters JSON
+Compare the log runtime/job to JSON HostEnvironmentInfo and load_current_results projection. Runtime patch selection is environment-dependent; the recorded version mismatch need not recur everywhere.
+
+Suggested acceptance criteria: persist actual worker runtime/architecture plus normalized job/run strategy in baseline identity; report unsupported/missing provenance explicitly; exclude Dry/ShortRun from normal-job comparisons; test equal-host/different-worker and equal-name/different-job cases, plus old baseline migration. No dependency, timing gate or deployment change without discussion. Use existing benchmark infrastructure, not a new profiler suite. Trade-off: narrower matching resets baselines when provenance changes; raw transient job IDs should not become keys.
+
+GSF context: trustworthy time/allocation proxies support energy-aware decisions; this proposal claims no measured energy/CPU/carbon saving or SCI reduction. Dry figures are smoke-only: AllNull3999487ns/16440B,AllEqual5050655ns/16568B,TenDistinct5382543ns/17256B,MixedNull5131316ns/17256B,AllDistinct5625308ns/104088B;N=1 each. Never compare distributions as before/after.
+Export SHA256:982b5f831a6257572255af5511e1dc4dee8f35fff7f1e8b85de57c7cf9023517. Original scratch export/log cleaned. Run:https://github.com/microsoft/testfx/actions/runs/50683661786.
+Publication blocker: configured safeoutputs exposes no native Issue Type setter; GitHub writes otherwise prohibited. Missing capability reported; no issue created. Exact monthly lookup was integrity-filtered; tracker not touched.
