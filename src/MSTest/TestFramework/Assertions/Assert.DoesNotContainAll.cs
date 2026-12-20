@@ -415,45 +415,13 @@ public sealed partial class Assert
 #endif
 
     /// <summary>
-    /// Equivalent to <see cref="TryFindMissingElements{T}(IEnumerable{T}, IEnumerable{T}, IEqualityComparer{T}, out List{T})"/>
+    /// Uses the same quota walk as <see cref="TryFindMissingElements{T}(IEnumerable{T}, IEnumerable{T}, IEqualityComparer{T}, out List{T})"/>
     /// for the <c>DoesNotContainAll</c> path, but skips the <see cref="List{T}"/> of excess elements
     /// and exits the <paramref name="expected"/> walk on the first uncovered element. The
     /// <c>O(|collection|)</c> count-dictionary build is still performed up-front.
     /// </summary>
     private static bool HasAnyMissingElement<T>(IEnumerable<T?> expected, IEnumerable<T?> collection, IEqualityComparer<T> comparer)
-    {
-#pragma warning disable CS8714 // The type cannot be used as type parameter in the generic type or method. Nullability of type argument doesn't match 'notnull' constraint.
-        Dictionary<T, int> collectionCounts = CountElements(collection, comparer, out int collectionNulls);
-#pragma warning restore CS8714
-
-        foreach (T? element in expected)
-        {
-            if (element is null)
-            {
-                if (collectionNulls > 0)
-                {
-                    collectionNulls--;
-                }
-                else
-                {
-                    return true;
-                }
-
-                continue;
-            }
-
-            if (collectionCounts.TryGetValue(element, out int remaining) && remaining > 0)
-            {
-                collectionCounts[element] = remaining - 1;
-            }
-            else
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+        => FindMissingElements(expected, collection, comparer, stopOnFirst: true, out _);
 
     private static void DoesNotContainAllImpl<T>(IEnumerable<T?> notExpected, IEnumerable<T?> collection, IEqualityComparer<T> comparer, string? comparerName, string? message, string notExpectedExpression, string collectionExpression)
     {
