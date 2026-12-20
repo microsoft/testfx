@@ -2,28 +2,46 @@
 
 ## Problem and contract
 
-The public Windows Release build produces both acceptance hosts and their
-NuGet feeds once. Today four Azure Pipelines agents each download that output,
-restore the toolset and projects, and run a class-preserving MSTest partition.
-The coverage job merges their coverage with the build leg's. The goal is to
-move remote execution to Helix, not to change how acceptance tests are authored
-or how generated applications choose packages.
+The public Windows and Linux Release builds each produce both acceptance hosts
+(`MSTest.Acceptance.IntegrationTests` and
+`Microsoft.Testing.Platform.Acceptance.IntegrationTests`) and their NuGet feeds
+once. Before this change, four Azure Pipelines agents each downloaded the
+Windows output, restored the toolset and projects, and ran a class-preserving
+MSTest partition, and a coverage job merged their coverage with the build leg's;
+Linux ran both assemblies in its Release leg. The goal is to move remote
+execution to Helix, not to change how acceptance tests are authored or how
+generated applications choose packages.
 
-The opt-in pilot sends one existing packed-consumer smoke case from each
-Release host (`MSTest.Acceptance.IntegrationTests` and
-`Microsoft.Testing.Platform.Acceptance.IntegrationTests`) to a public Windows
-x64 queue. The producing job owns the SDK and package versions; work items use
-the same build's runnable output and `global.json` SDK, with no checkout,
-project restore, or build of the outer host on the worker. The generated inner
-applications still restore/build against the staged package feeds. Each worker
-uses its own writable directory and receives an empty Git repository from the
-producer (the root finder and Source Link need a valid Git root). A missing or
-skipped expected result or nonzero runner exit fails that work item; sibling
-work items run independently.
-Nothing falls back inside a work item. The normal pipeline and coverage remain
-authoritative during the comparison. The Arcade monitor reads TRX from Helix
-and publishes it from a separate Azure Pipelines job; public workers do not
-receive an Azure Pipelines token.
+By default (`RunAcceptanceTestsOnHelix`, see [Default rollout](#default-rollout)),
+each Release leg queues the complete suites of both hosts to a public Helix
+queue: `Windows.Amd64.VS2026.Open` with 10 MSTest and 6 MTP work items, and
+`Ubuntu.2204.Amd64.Open` with 8 and 6. Each work item runs one class-preserving
+`--partition` of one assembly. The producing job owns the SDK and package
+versions; work items use the same build's runnable output and `global.json` SDK,
+with no checkout, project restore, or build of the outer host on the worker. The
+generated inner applications still restore/build against the staged package
+feeds. Each worker uses its own writable directory and receives a Git root from
+the producer (the root finder and Source Link need a valid Git root).
+
+A work item fails when the host exits nonzero (it runs with
+`--minimum-expected-tests 1`) or when its outer TRX is missing or has no
+executed result; sibling work items run independently, and nothing falls back
+inside a work item. Arcade's work-item timeout is 45 minutes
+(`eng/helix/acceptance.proj`). The worker does not check expected test
+identities; identity and outcome parity with the former Azure shards was
+established by comparing TRX results across builds (below). Tests tagged
+`NotSupportedOnHelix` are excluded on Helix and run on the Windows and Linux
+Release agents instead. The Arcade monitor reads TRX from Helix, publishes it
+from a separate Azure Pipelines job and fails the build on any failed test or
+work item; public workers do not receive an Azure Pipelines token.
+
+The sections up to and including the smoke-pilot validation below are
+historical: they describe the opt-in pilot of commits `33a35f302` to
+`3a4d358c4`, which sent one smoke test per host to Windows with a PowerShell
+worker (`run-acceptance-pilot.ps1`, staged by `stage-acceptance-pilot.ps1`)
+that also rejected a TRX without the exact expected passing test. Commit
+`a81ac556a` replaced it with the Python full-suite worker, now
+`eng/helix/run-acceptance.py`.
 
 ## Research and decision
 
@@ -42,8 +60,10 @@ receive an Azure Pipelines token.
 - Keeping the current shards has known coverage and diagnostics but repeats
   project/toolset setup on every agent. Moving the existing `--partition` jobs
   verbatim to Helix would still require project restore and fixed-count
-  partitioning. The pilot instead uses explicit Arcade `HelixWorkItem` entries
-  with one shared payload. No new scheduler or product API is needed.
+  partitioning. The pilot instead used explicit Arcade `HelixWorkItem` entries
+  with one shared payload. No new scheduler or product API is needed. (The
+  default design later reintroduced `--partition`, one assembly per work item;
+  see [VS2026 queue results](#vs2026-queue-results-and-work-item-design).)
 - [First public run](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1733771):
   [Helix](https://helix.dot.net/api/jobs/f2f538f0-65c5-4e91-b421-72b44cf680df/details)
   admitted both work items. Both exited 1 in setup because `git` was not on
@@ -54,19 +74,24 @@ receive an Azure Pipelines token.
 - Follow the [SDK PR pipeline](https://github.com/dotnet/sdk/blob/main/.vsts-pr.yml)
   by separating queueing from monitoring. Use the existing Arcade monitor
   rather than writing another Helix poller/result uploader or enabling legacy
-  worker-side publication. Unlike the SDK's always-on monitor, this pilot
-  starts the monitor only after the Windows Release step reports a successful
-  submission. The monitor owns failure propagation and attempts cancellation;
+  worker-side publication. Unlike the SDK's always-on monitor, the pilot
+  started the monitor only after the Windows Release step reported a
+  successful submission; see [Default rollout](#default-rollout) for the
+  current monitor job. The monitor owns failure propagation and attempts cancellation;
   job cancellation and retries on the anonymous queue still require live proof.
 
-## Local validation
+## Historical smoke-pilot validation
+
+This evidence covers the pilot worker of commits `33a35f302` to `3a4d358c4`
+only; it does not validate the current worker, which does not check test
+identities.
 
 On base `3429846effb59627296fcdfefd3a32a5013b09b1` with the pilot patch
 (executable-file manifest SHA-256
 `A972F8BB89CF283D5A0E9FBC15AAFD0B201BDF87B287A272AA2BDEA2C62494E8`):
 
 - `.\build.cmd -pack -c Release -bl` exited 0 with SDK
-  `12.0.100-alpha.1.26609.104`. `.\eng\helix\stage-acceptance.ps1 -Destination <staging-root>`
+  `12.0.100-alpha.1.26609.104`. `.\eng\helix\stage-acceptance-pilot.ps1 -Destination <staging-root>`
   staged 1.38 GB uncompressed; that is not the uploaded size. Arcade evaluation
   returned two work items and one shared payload, with wait, failure propagation,
   and cancellation enabled and the legacy Azure Pipelines reporter disabled.
@@ -269,8 +294,13 @@ acceptance tests while the agent runs `NonAcceptanceTests.slnf` (Windows) or
 `eng/write-non-acceptance-slnf.ps1` so new test projects are included
 automatically. Previously the Helix step ran after the agent's tests, which
 serialized them and let an unrelated unit-test failure suppress acceptance.
-The Monitor Helix Jobs job runs whenever either leg submitted and fails the
-build on any failed test or work item. Setting the parameter to false restores
+The Monitor Helix Jobs job runs alongside the build jobs, as in dotnet/sdk and
+dotnet/runtime: it waits for every job in the stage and every submitted work
+item, cancels in-flight Helix jobs when the run is canceled, allows runs that
+submit no Helix work, and fails the build on any failed test or work item (and
+when any other job in the stage fails or is canceled). Each work item uploads
+its TRX, a results zip (including any hang dump) and, when generated assets
+were built, a binlogs zip. Setting the parameter to false restores
 in-agent acceptance runs (no sharding) on both legs. macOS PR-excluded runs,
 the Windows App Model job and the official pipeline are unchanged.
 

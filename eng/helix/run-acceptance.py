@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import time
 import xml.etree.ElementTree as ET
+import zipfile
 
 
 PROJECTS = {
@@ -71,6 +72,9 @@ def main():
         "--minimum-expected-tests", "1",
         "--filter", f"TestCategory!={NOT_SUPPORTED_ON_HELIX_CATEGORY}",
         "--report-trx", "--report-trx-filename", trx.name, "--results-directory", str(results),
+        # test/Directory.Build.targets passes these to in-agent runs; keep them so a hang produces a dump in results
+        # (zipped below) well before the 45-minute Helix work-item timeout in eng/helix/acceptance.proj.
+        "--hangdump", "--hangdump-timeout", "15m",
     ]
     if partitions > 1:
         command += ["--partition", f"{partition}/{partitions}"]
@@ -83,6 +87,14 @@ def main():
         shutil.copy2(trx, upload / trx.name)
     if results.is_dir() and any(path != trx for path in results.rglob("*") if path.is_file()):
         shutil.make_archive(str(upload / f"{project}-{partition}-results"), "zip", results)
+
+    # Generated test assets log their builds here; the worker is discarded after the run, so keep only the binlogs.
+    test_suite = repo / "artifacts" / "tmp" / "Release" / "testsuite"
+    binlogs = sorted(test_suite.rglob("*.binlog")) if test_suite.is_dir() else []
+    if binlogs:
+        with zipfile.ZipFile(upload / f"{project}-{partition}-binlogs.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+            for path in binlogs:
+                archive.write(path, path.relative_to(test_suite))
 
     try:
         counters = ET.parse(trx).find("./{*}ResultSummary/{*}Counters")

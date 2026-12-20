@@ -35,11 +35,10 @@ steps:
       "-p:AcceptancePayload=$payload" '-bl:artifacts/log/Release/AcceptanceHelix.binlog'
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     Write-Host "Helix upload and submission took $($submission.Elapsed.TotalSeconds) seconds."
-    Write-Host '##vso[task.setvariable variable=submitted;isOutput=true]true'
   name: queueAcceptanceHelix
   displayName: Queue ${{ parameters.osName }} acceptance tests (Helix)
-  # The Monitor Helix Jobs job (azure-pipelines.yml) waits for the work items, publishes their results and fails
-  # the build when any work item or test fails.
+  # The Monitor Helix Jobs job (azure-pipelines.yml) runs alongside this job, waits for the work items, publishes
+  # their results and fails the build when any work item or test fails.
   condition: and(succeeded(), eq(variables._BuildConfig, 'Release'), ne(variables._CollectAffectedTests, 'true'), ne(variables._XmlDocsOnly, 'true'))
   env:
     AcceptanceOS: ${{ parameters.osName }}

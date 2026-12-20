@@ -238,8 +238,9 @@ The public `azure-pipelines.yml` runs the Windows and Linux acceptance integrati
 Release leg queues one work item per class-preserving `--partition` of each acceptance assembly
 (`eng/helix`), then runs every other test project on its own agent. The **Monitor Helix Jobs** job publishes
 the work items' TRX results to the build's Tests tab and fails the build when a test or work item fails; open a
-failing work item's console log from that job's log or the test result. Tests that can't run on Helix use
-`[TestCategory("NotSupportedOnHelix")]`: Helix excludes them and the Windows and Linux Release agents run them (see
+failing work item's console log from that job's log or the test result. It runs alongside the other jobs, waits for
+all of them, also fails when another job fails, and cancels in-flight Helix work when the run is canceled.
+Tests that can't run on Helix use `[TestCategory("NotSupportedOnHelix")]`: Helix excludes them and the Windows and Linux Release agents run them (see
 [Acceptance tests not supported on Helix](acceptance-tests-not-on-helix.md)). macOS runs its acceptance tests on its agent. Queue the pipeline with
 `RunAcceptanceTestsOnHelix=false` to run them on the Release agents instead. See the
 [decision record](decisions/helix-acceptance-tests.md).

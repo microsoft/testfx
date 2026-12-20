@@ -169,7 +169,7 @@ public class MSBuildTests_Test : AcceptanceTestBase<NopAssetFixture>
             .PatchCodeWithReplace("$MicrosoftTestingPlatformVersion$", MicrosoftTestingPlatformVersion));
 
         string msbuildExe = await FindMsbuildWithVsWhereAsync(TestContext.CancellationToken);
-        string dotnetRoot = Path.Combine(RootFinder.Find(), ".dotnet");
+        string dotnetRoot = Path.Join(RootFinder.Find(), ".dotnet");
 
         // Visual Studio's SDK resolver otherwise searches PATH for a machine-wide .NET SDK, which only some images install.
         var sdkResolverEnvironment = new Dictionary<string, string?>
