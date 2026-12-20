@@ -21,15 +21,21 @@ Replay accepts data, never an executable or command from the recipe. It launches
 the current sample binary in a fresh process, uses MTP's UID filter, and checks
 the actual observed order, executed identities, outcomes, and exit code.
 The sample deliberately uses one class, assembly-level no-parallelization and
-MSTest alphabetical ordering. Explicit arbitrary-order selection, random-order
+MSTest's by-name ordering. Explicit arbitrary-order selection, random-order
 subset replay, partitioning and sharding are unsupported, not approximated.
-The recipe labels these limits. A failed replay returns 2; inconclusive search,
-invalid input, infrastructure errors, and exceeded budgets return 3.
+The recipe labels these limits. Exit codes (superseded 2026-12-20 by R13):
+replay that fails again with identical prefix outcomes returns 2; inconclusive
+or divergent evidence returns 40; invalid input 41; exhausted budgets or
+deadlines 42; infrastructure failures, including a child that did not execute
+exactly the selection, 43.
 
 Search first establishes that the target passes alone and fails after its
-recorded prefix. It tests both halves when necessary, retains order, and
-independently confirms a final two-test failure. If neither half fails, report
-multi-test interaction/non-monotonicity or nondeterminism, not a polluter.
+executed prefix (skipped tests are never candidates). It tests both halves when
+necessary and retains order. It then requires interleaved controls: pair
+fails, standalone passes, pair fails again, with the candidate behaving as
+recorded (superseded 2026-12-20 by R2 and round 2). If neither half fails,
+it reports multi-test interaction, non-monotonicity or nondeterminism, not a
+polluter.
 A passing prefix is not evidence of a timing bug: report non-reproduction,
 without asserting a timing cause. A run budget and overall/per-child
 deadline bound the number and duration of fresh host processes.
@@ -76,12 +82,13 @@ executable. Integrating SDK/server-mode transport requires separate contracts.
 
 ## Validation and demonstration
 
-| Requirement / risk | Automated E2E evidence | Rendered check / gap |
+| Requirement / risk | Automated E2E evidence (current `validate.ps1`) | Rendered check / gap |
 | --- | --- | --- |
-| One recipe for multiple failures; none for success | `validate.ps1`: 9 observed records, 8 executed tests, 4 failures, 4 passes, 1 skip; one recipe. Success case writes none. | Actual terminal recipe line |
-| Replay preserves executed identity/order and failure | Fresh-process prefix replay exits 2; unknown UID, layout hash, schema, incomplete and parallel recipes rejected. | Terminal result and replay status |
-| Find one polluter; reject joint dependency and non-reproduction | Both victims find `C_Polluter`; target-alone, full-prefix, both halves and independent pair executed. Joint dependency/always-fail/non-reproduction exit 3. | Actual 80-column terminal |
-| Privacy and malformed/unsupported recipes | JSON excludes assertion messages; ambient runsettings rejected without values; numeric, malformed/error-target and write-error paths executed. | Nonvisual |
+| One recipe for multiple failures; none for success | 10 observed records, 9 executed tests, 4 failures, 5 passes, 1 skip; one recipe, one `Repro:` line. A success case writes nothing. | Actual terminal recipe line |
+| Replay preserves executed identity/order and failure | The printed `Repro:` command runs verbatim and exits 2. Reversed `--filter-uid` arguments still run in name order. Swapped or unknown prefix identities exit 43; prefix divergence exits 40. | Terminal result and replay status |
+| Find one polluter; reject joint dependency and non-reproduction | Both victims find `C_Polluter` with exactly 8 probes; the printed two-test command runs verbatim. Joint dependency, fails-alone, non-reproduction and disagreeing scripted controls exit 40. | 80-column terminal (pre-round-1 wording; see below) |
+| Privacy and malformed/unsupported recipes | JSON excludes assertion messages. Ambient runsettings are rejected in both casings without exposing values. Table-driven corruption cases, invalid paths and numbers, and write errors are executed. | Nonvisual |
+| Budgets, deadlines and cleanup | Run budget exhausted (42). The deadline kills a live child (PID verified gone, 42). No probe temp directory or process remains. | Nonvisual |
 | Retry, shards, process isolation, IDE and SDK pipe | Not implemented | Explicit integration gap |
 
 Experiments and independent review dispositions are updated below as executed.
@@ -297,15 +304,15 @@ this record; the earlier sections are kept as history and superseded here.
 | R9 | GPT code | Missing `Parallel` field silently deserialized as `false` (serial). | Fixed with `RespectRequiredConstructorParameters` and `RespectNullableAnnotations`; validated. |
 | R10 | GPT code | Empty `--output` let tests run, then masked exit 2 with 3. | Fixed. Empty values and malformed paths are rejected during parsing; replay-only and host-only options are mutually exclusive. |
 | R11 | GPT code | Printed commands broke on typographic apostrophes. | Fixed with one PowerShell quoting helper. Validation copies the host to a path containing `’` and `'` and runs the printed `Repro:` command verbatim. |
-| R12 | GPT code, Claude impl | Deadline case did not prove a running child was killed. | Fixed. Test-only `--prototype-child-delay-seconds` keeps a child alive; validation asserts that `Probe 1 launched (pid N)` was printed, that the process is gone, and exit 42. |
+| R12 | GPT code, Claude impl | Deadline case did not prove a running child was killed. | Fixed. Test-only `--prototype-child-delay-seconds` keeps a child alive; validation asserts that `Probe 1 launched (pid N)` was printed, that the process is gone, and exit 42. Round 2: the apphost child has no descendants, so only single-process kill is validated; `entireProcessTree` is untested. |
 | R13 | Claude impl | Exit 3 was overloaded and collides with MTP `TestSessionAborted`. | Fixed. Prototype codes are 40 (inconclusive), 41 (invalid), 42 (budget/deadline) and 43 (infrastructure); MTP codes reach 15. |
-| R14 | Claude impl | Most negative cases asserted only an exit code; `Recipe.Validate` branches untested; budget assertion vacuous; temp leaks unchecked; advertised commands reconstructed rather than run. | Fixed. Every case asserts a message. Validator branches are table-driven, with an exact 8-probe count. The temp-directory snapshot is diffed. Printed `Repro:` and two-test commands are executed verbatim. |
-| R15 | Claude impl | README's documented build used MSTest 4.5.3 but only 5.0.0-dev was validated. | Fixed by validating both (see below). |
+| R14 | Claude impl | Most negative cases asserted only an exit code; `Recipe.Validate` branches untested; budget assertion vacuous; temp leaks unchecked; advertised commands reconstructed rather than run. | Fixed. Every case asserts a message. Validator branches are table-driven, with an exact 8-probe count. The temp-directory snapshot is diffed. Printed `Repro:` and two-test commands are executed verbatim. Round 2 found this overstated (no message on two cases, missing validator branches); corrected as RR6. |
+| R15 | Claude impl | README's documented build used MSTest 4.5.3 but only 5.0.0-dev was validated. | Fixed by validating both; evidence recorded under "Final validation" (round 2 found it was initially missing, RR8). |
 | R16 | GPT design | Hash computed on every successful run. | Fixed. Success without an observation request does no hashing or I/O. |
 | R17 | Claude impl | Probe directory delete in `finally` could turn a verdict into a failure. | Fixed. Deletion failure is a warning. |
 | R18 | Claude impl | Cross-process state makes the target fail alone and gives a conservative wrong verdict. | Documented as a README limit; not fixed. |
 | R19 | Claude impl | `--prototype-observation` hidden and writes on success; Ctrl+C claim unvalidated; no `#requires` / license header. | README documents internal hooks; Ctrl+C wording softened; script has `#requires -Version 7` and the header. |
-| R20 | GPT design | Lifecycle (class init/cleanup, static ctors) is not captured by an ordered UID list. | Open question; the sample has no fixtures. Fidelity levels added below. |
+| R20 | GPT design | Lifecycle (class init/cleanup, static ctors) is not captured by an ordered UID list. | Open question; the sample has no fixtures. Fidelity levels are in Open questions (added in round 2, RR9). |
 | R21 | GPT design | Receive timestamps cannot prove execution serialism or concurrency. | Accepted; already observation-only. Parallel prefix bisection stays rejected. |
 | R22 | GPT design | Retry attempts, persistent IDE hosts and multi-process runs need separate identities; "write only on failure" is ambiguous for failed-then-passed attempts. | Open question for shipping; captured below. |
 | R23 | GPT design | Ownership split. | Accepted as the recommended direction: MTP captures and publishes; the framework advertises order, identity and lifecycle capabilities; an external orchestrator searches; SDK/IDE transport and present. |
@@ -316,7 +323,7 @@ this record; the earlier sections are kept as history and superseded here.
 
 Harness: each mutation is a single literal replacement in a copy of the sample
 outside the repository, built against the default 4.5.3 packages and run with
-the unchanged `validate.ps1`. Result for the round-1 code:
+the `validate.ps1` of that moment. Result for the round-1 code. These results used earlier script bytes (two script bugs were fixed during the run); the final matrix below supersedes them:
 
 | Mutation | Killed by |
 | --- | --- |
@@ -339,9 +346,82 @@ A second latent bug: clearing a variable through `[Environment]` in
 PowerShell 7 still passes an empty entry to native children, which made later
 cases fail. The script now uses `Env:` items.
 
+### 2026-12-20: multi-model adversarial review, round 2
+
+Two independent read-only reviews of commit `d9bb2559`: code-review (GPT-6.1
+Sol) and rubber-duck (Claude Opus 5.5). Neither found a defect that produces a
+false verdict on the sample; both found classification, test-gap and
+record-accuracy problems.
+
+| # | Reviewer(s) | Finding | Disposition |
+| --- | --- | --- | --- |
+| RR1 | GPT code | Malformed `--repro`/`--output` paths surfaced as infrastructure failure (43), not invalid input (41). | Fixed. `FullPath` rejects invalid characters and maps path exceptions to `ArgumentException` (41). Case `invalid-path`. |
+| RR2 | GPT code | Recipe load ran before the deadline could interrupt it. | Fixed. Load runs under `WaitAsync(cancellationToken)`. Not killed by any validation case (Mk survives; see below). |
+| RR3 | GPT code | The 3-second deadline case could flake on a loaded machine. | Fixed. Budget is 10 s with a 60 s child delay; assertion is "under 45 s" and the child PID gone. |
+| RR4 | Claude | Untested branches: standalone control, first pair, order check, exit-code check, target-outcome check, validate-before-advertise, timestamp checks, tree kill. | Partly fixed. Added `I_Scripted` (outcomes scripted by `FLAKYREPRO_SCRIPT`) and cases for standalone-control failure, first-pair pass, second-pair pass, swapped/unknown prefix and negative timestamps. Ma, Mb, Mc, Mi are now killed. Md, Me, Mh, Mj remain survivors (below). |
+| RR5 | Claude | The candidate's own outcome in the pair was not compared to the recording. | Fixed in code (`PairFailsAsync` raises 40 on mismatch). No fixture exercises it (Mm survives). |
+| RR6 | Claude | An order-dependent error, skip or timeout of the target was reported as infrastructure (43) instead of inconclusive (40). | Fixed. `InconclusiveException` maps to 40; order/identity mismatch stays 43. |
+| RR7 | Claude | Contract text, validation table and README had stale wording (exit 3, "Confirmed pair", "process tree"). | Fixed in this record and README. |
+| RR8 | Claude | R12, R14, R15, R20, R22, R23 dispositions overstated what was done. | Corrected in place above, each with a round-2 note. |
+| RR9 | Claude | Fidelity levels, identity/attempts and ownership were not written down as open decisions. | Added under Open questions. |
+| RR10 | Claude | Residual false-pair rate about 2.5% at p ≈ 0.6 with 4 candidates. | Accepted as a known limit; demonstrated by `controls-consistent-false-pair` (scripted exit 0 against `A_Innocent`). Shipping needs a confidence model. |
+| RR11 | Claude | Printed commands are PowerShell-only. | Documented in README; shell-neutral rendering is a shipping item. |
+| RR12 | Claude | The order-mismatch path in `PairFailsAsync` looks unreachable. | Rejected as dead code: reachable when the target or a candidate is nondeterministic; kept. |
+
+#### Final mutation matrix (round 2)
+
+Revision `f66257e74ea2647b0a66ff5acda0020f21b65d18`, `validate.ps1` SHA-256
+`E006B48A52447B183248A11102CCB27DB7584AA5FC12E14C75C70F07B59D7E04`, default
+4.5.3 packages, each mutant in a `git archive` copy outside the repository.
+24 mutants: 16 killed, 2 equivalent, 6 surviving.
+
+| Mutation | Result |
+| --- | --- |
+| M1 both capture registrations removed | Killed by `normal` |
+| M2 linear scan, M3 skipped candidates, M4 no second pair | Killed by `search` exact probe count |
+| M5 no prefix-divergence check | Killed by `prefix-divergence` |
+| M6 probe directory leaked | Killed by temp-directory diff |
+| M7 no kill on deadline | Killed by `deadline-kills-child` |
+| M8 only ASCII apostrophes quoted | Killed by `quoted-normal` |
+| M9 case-sensitive runsettings guard | Killed by `ambient-runsettings-lower` |
+| M10 required fields not enforced | Killed by `missing-parallel` |
+| M11 no skip-status check | Killed by `skipped-polluter` |
+| Ma standalone control ignored | Killed by `controls-standalone-fails` |
+| Mb first pair ignored | Killed by `controls-first-pair-passes` |
+| Mc order-insensitive probe check | Killed by `swapped-prefix` |
+| Mi no timestamp sign check | Killed by `negative-start` |
+| Ml no path-character check | Killed by `invalid-path` |
+| M1b consumer line only, M12 hash on success | Equivalent (see round 1) |
+| Md no child exit-code check | **Survived:** the sample host never exits inconsistently with its observations. |
+| Me no target error/timeout check | **Survived:** no fixture ends the target as error or timeout. |
+| Mh no validation before advertising | **Survived:** capture never produces an invalid snapshot on the sample. |
+| Mj `Kill()` instead of tree kill | **Survived:** the child has no descendants. |
+| Mk recipe load not cancellable | **Survived:** loading the sample recipe is instantaneous. |
+| Mm no candidate-outcome check in pair | **Survived:** no fixture changes a candidate's outcome between recording and pair. |
+
+The survivors are defensive checks that need fixtures beyond this prototype
+(scripted candidate outcomes, an erroring target, a slow loader, a grandchild
+process). They are recorded as unproven, not as validated behavior.
+
+### Final validation
+
+Sample sources are identical to `f66257e74ea2647b0a66ff5acda0020f21b65d18`;
+later commits change only this record and the README. `validate.ps1` SHA-256 is
+`E006B48A52447B183248A11102CCB27DB7584AA5FC12E14C75C70F07B59D7E04`.
+`DOTNET_ROOT` is set to the repository's `.dotnet`.
+
+| Run | Command | Result |
+| --- | --- | --- |
+| Green, default packages | Remove `bin`/`obj`; `.\.dotnet\dotnet.exe build samples\public\FlakyRepro\FlakyRepro.csproj -c Debug`; `pwsh -NoLogo -NoProfile -File samples\public\FlakyRepro\validate.ps1 -Executable samples\public\FlakyRepro\bin\Debug\net10.0\FlakyRepro.exe -EvidenceDirectory artifacts\flaky-prototype\final-453` | Build exit 0. MSTest DLLs 4.5.3. Validate exit 0: `PASS: 143 assertions`, 146 s. |
+| Green, locally packed | `git archive` copy outside the repository; build with `/p:MSTestVersion=5.0.0-dev /p:RestoreConfigFile=artifacts\flaky-prototype\local.NuGet.config` and a fresh `RestorePackagesPath`; same validate command | Build exit 0. Adapter `EB12DB66…FFE569`, framework `C6D50FC7…5851E1`, platform 3.0.0-dev `EB0A93B1…308F59` (same as the packed producers). Validate exit 0: `PASS: 143 assertions`. |
+| Red | `git archive` copy outside the repository with both `AddDataConsumer(factory)` and `AddTestSessionLifetimeHandler(factory)` removed; default packages; same validate command | Build exit 0. The host ran all 10 tests (4 failed, 5 passed, 1 skipped) but wrote no recipe. Validate exit 1 at the first case: `ASSERTION FAILED: normal output must contain: 4 failures recorded`. |
+
+All `.cs` files in the sample start with a UTF-8 BOM.
+
 ### Rendered demonstration and remaining gaps
 
-The actual test-host polluter search was run in the app's terminal canvas at
+On 2026-12-13, on revision `718c238b0` (before round 1, so with the old
+"Confirmed pair" wording and exit 3), the actual test-host polluter search was run in the app's terminal canvas at
 80 columns by 24 rows. Probe lines, final verdict and two-test command were
 read from rendered terminal output. Long absolute executable paths and UID
 pairs wrap at this width; the command remains in scrollback and uses a quoted
@@ -360,14 +440,71 @@ enable downstream CI search based only on this bounded sample.
 
 ## Open questions
 
-Shipping needs exact framework-owned start/end events, repeat/attempt identities,
-process/session cardinality, a bounded timeline overflow policy, artifact
-publication and write-error policy, explicit-order capability and scheduler
-support. Parallel replay cannot promise scheduling equivalence. Normal-run
-overhead and very large failure sets are unmeasured.
+### Replay fidelity levels (R20)
 
-Recipe environment/configuration capture needs a value-level allowlist and
-explicit redaction policy; a name allowlist alone is not enough. Retry must
-separate attempts, and sharding/process isolation must preserve process identity.
+A shipping contract must say which level it provides and must not advertise a
+higher level from evidence for a lower one:
+
+1. **Selection replay:** the same test identities execute.
+2. **Ordered replay:** the same identities execute in a verified order. This
+   needs a framework-owned explicit-order capability; `--filter-uid` order is
+   only a selection (demonstrated by `reverse-order-selection`). This sample
+   reaches level 2 only because MSTest's by-name order is stable under subsets.
+3. **Lifecycle-aware replay:** class/assembly initialize and cleanup, static
+   constructors and data-source evaluation happen at compatible boundaries.
+   Removing the last test of a class moves its cleanup. Not attempted; the
+   sample has no fixtures.
+
+Each probe is a fresh process, so state outside the process (files, registry,
+databases, services) is neither reset nor replayed.
+
+### Identity, attempts and hosts (R22)
+
+Shipping needs separate identities for the logical run, the session or request,
+the process instance, the shard, the execution attempt and the test. Decide
+whether a test that failed and then passed on retry writes a recipe. Writing
+one preserves exactly the evidence a flakiness investigation needs. Persistent
+IDE/server hosts run several requests in one process, so "one recipe per
+process" is undefined there. Retry and process isolation create several
+processes for one logical run. Search probes should disable retries.
+
+### Ownership (R23)
+
+Recommended split: MTP captures observations and publishes sanitized
+artifacts; the framework advertises order, identity, lifecycle and
+failure-equivalence capabilities and executes ordered selections; an external
+orchestrator owns fresh-process search, budgets and controls; the SDK and IDE
+own transport, module selection, artifact discovery and presentation.
+
+### Oracle strength
+
+- Failure equivalence is unchecked: "failed again" can be a different
+  assertion. A privacy-safe fingerprint (exception type and frame, no message)
+  is needed.
+- The verdict needs 2/2 interleaved pair failures and 2/2 standalone passes,
+  and the candidate must behave as recorded in the pair. Bisection probes
+  check only executed/skipped status, not every outcome. For a target that
+  fails at random with probability p, independent of order, a false pair is
+  still possible. Round-2 review estimated about 2.5% per search at p ≈ 0.6
+  with 4 candidates. `controls-consistent-false-pair` demonstrates such an
+  outcome sequence deterministically. Shipping search needs a confidence model
+  with repeated controls and an explicit budget.
+- Multiple sufficient polluters, cleaners that mask polluters and joint
+  dependencies give a reported pair that is real but not necessarily the
+  original mechanism; multi-test minimization is a separate capability.
+
+### Other shipping gaps
+
+Shipping needs framework-owned start/end events (receive timestamps do not
+prove serialism or concurrency), a bounded timeline overflow policy that
+disables capture rather than failing tests, artifact publication and
+write-error policy, crash-resilient journaling, and a selection transport
+for large recipes (the selection file is unmeasured beyond the sample).
+Parallel replay cannot promise scheduling equivalence. Normal-run overhead and
+very large failure sets are unmeasured.
+
+Recipe environment/configuration capture needs a value-level allowlist and an
+explicit redaction policy; a name allowlist alone is not enough. Display names
+can embed parameter values (R24). Printed commands use PowerShell syntax only.
 Reporter per-result links, the SDK `dotnet test` pipe, IDE sessions, version
-skew, servicing and rollout ownership remain unproven. No PR is requested.
+skew, servicing and rollout ownership remain unproven.

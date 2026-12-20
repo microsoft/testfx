@@ -28,14 +28,16 @@ pwsh -File .\samples\public\FlakyRepro\validate.ps1 -Executable <built-executabl
 | 0 | Normal run passed, or search observed a deterministic failing pair. |
 | 2 | Normal run had failures, or replay saw the target fail again with identical prefix outcomes. |
 | 8 | Normal run selected zero tests (MTP). |
-| 40 | Inconclusive: not reproduced, prefix diverged, fails alone, joint dependency, or disagreeing controls. |
+| 40 | Inconclusive: not reproduced, prefix outcomes or skip status diverged, fails alone, joint dependency, a candidate that behaved differently, or disagreeing controls. |
 | 41 | Invalid or unsupported input, recipe or option. |
 | 42 | Run budget, overall deadline or 30-second per-child cap exhausted; no verdict. |
-| 43 | Infrastructure failure, including a child whose execution does not match the selection. |
+| 43 | Infrastructure failure, including a child that did not execute exactly the selected tests in the selected order. |
 
-A search verdict means: the target passed alone twice, failed after the
-candidate twice, interleaved, in fresh processes. It is evidence of a
-deterministic pair, not proof of unique causality. Skipped tests are never
+A search verdict means: the target passed alone twice and failed after the
+candidate twice, interleaved, in fresh processes, with the candidate behaving as
+recorded. That is consistent evidence from 2/2 samples, not proof of unique
+causality: a randomly failing target can still line up (the validation
+demonstrates this with a scripted outcome sequence). Skipped tests are never
 candidates. Replay checks that the target failed again; it does not check that
 the failure is the same assertion.
 
@@ -54,13 +56,16 @@ of variable-name casing.
 
 Probe selections reach the child through a temporary file, not the command
 line. Ordinary artifact-write errors are explicit warnings and preserve the
-test-host exit code. The deadline kills a running child process tree
-(validated); Ctrl+C uses the same cancellation path but was not exercised
+test-host exit code. The deadline kills a running child process
+(validated; killing descendants is not exercised); Ctrl+C uses the same cancellation path but was not exercised
 interactively, and forced parent termination is not covered. The sample does
 not capture crashes or statistical repeatability.
 
 `--prototype-observation`, `--prototype-selection`, `--prototype-delay-seconds`
 and `--prototype-child-delay-seconds` are internal parent/child and test hooks.
+The `FLAKYREPRO_SCRIPT` environment variable scripts `I_Scripted` outcomes for
+validation only; without it that test passes. Printed `Repro:` and two-test
+commands use PowerShell syntax.
 An observation file is written even for passing children; it is never the
 user-facing recipe.
 
