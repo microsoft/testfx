@@ -13,58 +13,340 @@ foreach ($name in @('Name1', 'Color1', 'Bitmap1', 'Icon1')) {
     [void]$designerNames.Add($name)
 }
 
-$csharpTokenPattern = [regex]::new(
-    '(?s)(?<lineComment>//[^\r\n]*)|(?<blockComment>/\*.*?\*/)|(?<rawInterpolated>\$+""".*?""")|(?<verbatimInterpolated>\$(?:@)"(?:""|[^"])*"|@\$"(?:""|[^"])*")|(?<interpolated>\$"(?:\\[^\r\n]|[^"\\\r\n])*")|(?<raw>""".*?""")|(?<verbatim>@""(?:""|[^"])*"")|(?<string>"(?:\\[^\r\n]|[^"\\\r\n])*")|(?<character>''(?:\\[^\r\n]|[^''\\\r\n])*'')')
+function Get-MaskedSource {
+    param([string]$Text)
+
+    return [regex]::Replace($Text, '[^\r\n]', ' ')
+}
+
+function Get-CSharpLiteralEnd {
+    param(
+        [string]$Source,
+        [int]$QuoteIndex,
+        [bool]$Verbatim,
+        [int]$RawQuoteCount
+    )
+
+    $index = $QuoteIndex + [Math]::Max(1, $RawQuoteCount)
+    while ($index -lt $Source.Length) {
+        if ($RawQuoteCount -gt 0) {
+            if ($Source[$index] -eq '"') {
+                $quoteRun = 0
+                while ($index + $quoteRun -lt $Source.Length -and $Source[$index + $quoteRun] -eq '"') {
+                    $quoteRun++
+                }
+
+                if ($quoteRun -ge $RawQuoteCount) {
+                    return $index + $RawQuoteCount
+                }
+
+                $index += $quoteRun
+                continue
+            }
+        }
+        elseif (-not $Verbatim -and $Source[$index] -eq '\') {
+            $index += 2
+            continue
+        }
+        elseif ($Source[$index] -eq '"') {
+            if ($Verbatim -and $index + 1 -lt $Source.Length -and $Source[$index + 1] -eq '"') {
+                $index += 2
+                continue
+            }
+
+            return $index + 1
+        }
+
+        $index++
+    }
+
+    return $Source.Length
+}
+
+function Find-CSharpInterpolationEnd {
+    param(
+        [string]$Source,
+        [int]$StartIndex,
+        [int]$ClosingBraceCount
+    )
+
+    $braceDepth = 0
+    $index = $StartIndex
+    while ($index -lt $Source.Length) {
+        if ($index + 1 -lt $Source.Length -and $Source.Substring($index, 2) -eq '//') {
+            $newline = $Source.IndexOfAny([char[]]@("`r", "`n"), $index + 2)
+            $index = if ($newline -lt 0) { $Source.Length } else { $newline + 1 }
+            continue
+        }
+
+        if ($index + 1 -lt $Source.Length -and $Source.Substring($index, 2) -eq '/*') {
+            $commentEnd = $Source.IndexOf('*/', $index + 2, [StringComparison]::Ordinal)
+            $index = if ($commentEnd -lt 0) { $Source.Length } else { $commentEnd + 2 }
+            continue
+        }
+
+        if ($Source[$index] -eq '"' -or $Source[$index] -eq "'") {
+            $quote = $Source[$index]
+            $quoteIndex = $index
+            $verbatim = $quote -eq '"' -and $index -gt 0 -and $Source[$index - 1] -eq '@'
+            $rawQuoteCount = 0
+            if ($quote -eq '"') {
+                while ($quoteIndex + $rawQuoteCount -lt $Source.Length -and $Source[$quoteIndex + $rawQuoteCount] -eq '"') {
+                    $rawQuoteCount++
+                }
+
+                if ($rawQuoteCount -lt 3) {
+                    $rawQuoteCount = 0
+                }
+            }
+
+            if ($quote -eq "'") {
+                $index++
+                while ($index -lt $Source.Length) {
+                    if ($Source[$index] -eq '\') {
+                        $index += 2
+                        continue
+                    }
+
+                    if ($Source[$index] -eq "'") {
+                        $index++
+                        break
+                    }
+
+                    $index++
+                }
+            }
+            else {
+                $index = Get-CSharpLiteralEnd -Source $Source -QuoteIndex $quoteIndex -Verbatim $verbatim -RawQuoteCount $rawQuoteCount
+            }
+
+            continue
+        }
+
+        if ($Source[$index] -eq '{') {
+            $braceDepth++
+            $index++
+            continue
+        }
+
+        if ($Source[$index] -eq '}') {
+            if ($braceDepth -gt 0) {
+                $braceDepth--
+                $index++
+                continue
+            }
+
+            $closingRun = 0
+            while ($index + $closingRun -lt $Source.Length -and $Source[$index + $closingRun] -eq '}') {
+                $closingRun++
+            }
+
+            if ($closingRun -ge $ClosingBraceCount) {
+                return $index
+            }
+
+            $index += $closingRun
+            continue
+        }
+
+        $index++
+    }
+
+    return $Source.Length
+}
+
+function Get-CSharpInterpolatedString {
+    param(
+        [string]$Source,
+        [int]$StartIndex,
+        [int]$QuoteIndex,
+        [int]$DollarCount,
+        [bool]$Verbatim,
+        [int]$RawQuoteCount
+    )
+
+    $expressions = [Collections.Generic.List[string]]::new()
+    $openingBrace = '{' * $DollarCount
+    $closingBrace = '}' * $DollarCount
+    $index = $QuoteIndex + [Math]::Max(1, $RawQuoteCount)
+    while ($index -lt $Source.Length) {
+        if ($RawQuoteCount -gt 0) {
+            if ($Source[$index] -eq '"') {
+                $quoteRun = 0
+                while ($index + $quoteRun -lt $Source.Length -and $Source[$index + $quoteRun] -eq '"') {
+                    $quoteRun++
+                }
+
+                if ($quoteRun -ge $RawQuoteCount) {
+                    return [pscustomobject]@{
+                        EndIndex = $index + $RawQuoteCount
+                        Expressions = $expressions
+                    }
+                }
+
+                $index += $quoteRun
+                continue
+            }
+        }
+        elseif (-not $Verbatim -and $Source[$index] -eq '\') {
+            $index += 2
+            continue
+        }
+        elseif ($Source[$index] -eq '"') {
+            if ($Verbatim -and $index + 1 -lt $Source.Length -and $Source[$index + 1] -eq '"') {
+                $index += 2
+                continue
+            }
+
+            return [pscustomobject]@{
+                EndIndex = $index + 1
+                Expressions = $expressions
+            }
+        }
+
+        if ($index + $openingBrace.Length -le $Source.Length -and $Source.Substring($index, $openingBrace.Length) -ceq $openingBrace) {
+            if ($RawQuoteCount -eq 0 -and $DollarCount -eq 1 -and $index + 1 -lt $Source.Length -and $Source[$index + 1] -eq '{') {
+                $index += 2
+                continue
+            }
+
+            $expressionStart = $index + $openingBrace.Length
+            $expressionEnd = Find-CSharpInterpolationEnd -Source $Source -StartIndex $expressionStart -ClosingBraceCount $closingBrace.Length
+            if ($expressionEnd -ge $Source.Length) {
+                return [pscustomobject]@{
+                    EndIndex = $Source.Length
+                    Expressions = $expressions
+                }
+            }
+
+            $expressions.Add($Source.Substring($expressionStart, $expressionEnd - $expressionStart))
+            $index = $expressionEnd + $closingBrace.Length
+            continue
+        }
+
+        if ($RawQuoteCount -eq 0 -and $DollarCount -eq 1 -and $Source[$index] -eq '}' -and $index + 1 -lt $Source.Length -and $Source[$index + 1] -eq '}') {
+            $index += 2
+            continue
+        }
+
+        $index++
+    }
+
+    return [pscustomobject]@{
+        EndIndex = $Source.Length
+        Expressions = $expressions
+    }
+}
 
 function Get-CSharpSourceParts {
     param([string]$Source)
 
-    $commentFreeSource = [regex]::Replace(
-        $Source,
-        $csharpTokenPattern,
-        [Text.RegularExpressions.MatchEvaluator] {
-            param($match)
+    $commentFreeSource = [Text.StringBuilder]::new($Source.Length)
+    $code = [Text.StringBuilder]::new($Source.Length)
+    $tokens = [regex]::new(
+        '(?s)(?<lineComment>//[^\r\n]*)|(?<blockComment>/\*.*?\*/)|(?<interpolatedStart>\$+@?"|@\$\+")|(?<verbatim>@"(?:""|[^"])*")|(?<raw>"""{3,}.*?"""{3,})|(?<string>"(?:\\[^\r\n]|[^"\\\r\n])*")|(?<character>''(?:\\.|[^''\\])*'')')
+    $sourceIndex = 0
+    $match = $tokens.Match($Source)
+    while ($match.Success) {
+        $plainText = $Source.Substring($sourceIndex, $match.Index - $sourceIndex)
+        [void]$commentFreeSource.Append($plainText)
+        [void]$code.Append($plainText)
 
-            if ($match.Groups['lineComment'].Success -or $match.Groups['blockComment'].Success) {
-                return [regex]::Replace($match.Value, '[^\r\n]', ' ')
+        if ($match.Groups['lineComment'].Success -or $match.Groups['blockComment'].Success) {
+            $comment = Get-MaskedSource $match.Value
+            [void]$commentFreeSource.Append($comment)
+            [void]$code.Append($comment)
+            $sourceIndex = $match.Index + $match.Length
+        }
+        elseif ($match.Groups['interpolatedStart'].Success) {
+            $startIndex = $match.Index
+            $quoteIndex = $match.Index + $match.Length - 1
+            $prefix = $match.Value
+            $dollarCount = ([regex]::Match($prefix, '^\$+')).Length
+            $verbatim = $prefix.StartsWith('@', [StringComparison]::Ordinal) -or $prefix.Contains('@')
+            $rawQuoteCount = 0
+            while ($quoteIndex + $rawQuoteCount -lt $Source.Length -and $Source[$quoteIndex + $rawQuoteCount] -eq '"') {
+                $rawQuoteCount++
+            }
+            if ($rawQuoteCount -lt 3) { $rawQuoteCount = 0 }
+
+            $literal = Get-CSharpInterpolatedString `
+                -Source $Source `
+                -StartIndex $startIndex `
+                -QuoteIndex $quoteIndex `
+                -DollarCount $dollarCount `
+                -Verbatim $verbatim `
+                -RawQuoteCount $rawQuoteCount
+            $literalText = $Source.Substring($startIndex, $literal.EndIndex - $startIndex)
+            [void]$commentFreeSource.Append($literalText)
+            [void]$code.Append(' ')
+            foreach ($expression in $literal.Expressions) {
+                [void]$code.Append((Get-CSharpSourceParts -Source $expression).Code)
+                [void]$code.Append(' ')
             }
 
-            return $match.Value
-        })
+            $sourceIndex = $literal.EndIndex
+        }
+        else {
+            [void]$commentFreeSource.Append($match.Value)
+            [void]$code.Append((Get-MaskedSource $match.Value))
+            $sourceIndex = $match.Index + $match.Length
+        }
 
-    $code = [regex]::Replace(
-        $commentFreeSource,
-        $csharpTokenPattern,
-        [Text.RegularExpressions.MatchEvaluator] {
-            param($match)
+        $match = $tokens.Match($Source, $sourceIndex)
+    }
 
-            if ($match.Groups['rawInterpolated'].Success -or $match.Groups['verbatimInterpolated'].Success -or $match.Groups['interpolated'].Success) {
-                $literal = $match.Value
-                $dollarCount = [regex]::Match($literal, '^\$+').Length
-                $openBrace = '{' * $dollarCount
-                $closeBrace = '}' * $dollarCount
-                $expressionPattern = [regex]::Escape($openBrace) + '(?<expression>[^{}]+)' + [regex]::Escape($closeBrace)
-                $expressions = [regex]::Matches($literal, $expressionPattern)
-                return (($expressions | ForEach-Object { $_.Groups['expression'].Value }) -join ' ')
-            }
-
-            return [regex]::Replace($match.Value, '[^\r\n]', ' ')
-        })
+    $remainder = $Source.Substring($sourceIndex)
+    [void]$commentFreeSource.Append($remainder)
+    [void]$code.Append($remainder)
 
     return [pscustomobject]@{
-        CommentFreeSource = $commentFreeSource
-        Code = $code
+        CommentFreeSource = $commentFreeSource.ToString()
+        Code = $code.ToString()
     }
 }
 
 function Get-ResourceReferences {
     param(
         [string]$Source,
-        [string[]]$ResourceClassNames
+        [string[]]$ResourceClassNames,
+        [ValidateSet('CSharp', 'VisualBasic')]
+        [string]$Language = 'CSharp',
+        [Collections.IDictionary]$ResourceKeysByClass = @{}
     )
 
     $references = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     if ($ResourceClassNames.Count -eq 0) {
+        return ,$references
+    }
+
+    if ($Language -eq 'VisualBasic') {
+        $sourceParts = Get-VisualBasicSourceParts -Source $Source
+        $classPattern = ($ResourceClassNames | Sort-Object -Unique | ForEach-Object { [regex]::Escape($_) }) -join '|'
+        $propertyPattern = [regex]::new(
+            '\b(?<class>' + $classPattern + ')\s*\.\s*(?<key>[\p{L}_][\p{L}\p{N}_]*)\b',
+            [Text.RegularExpressions.RegexOptions]::IgnoreCase)
+        foreach ($match in $propertyPattern.Matches($sourceParts.Code)) {
+            $className = $ResourceClassNames | Where-Object { $_ -ieq $match.Groups['class'].Value } | Select-Object -First 1
+            $keyName = $match.Groups['key'].Value
+            if ($ResourceKeysByClass.Contains($className)) {
+                $canonicalKey = $ResourceKeysByClass[$className] | Where-Object { $_ -ieq $keyName } | Select-Object -First 1
+                if ($canonicalKey) {
+                    $keyName = $canonicalKey
+                }
+            }
+
+            [void]$references.Add("$className.$keyName")
+        }
+
+        $lookupPattern = [regex]::new(
+            '\b(?<class>' + $classPattern + ')\s*\.\s*(?:ResourceManager\s*\.\s*GetString|GetResourceString)\s*\(\s*["''](?<key>[\p{L}_][\p{L}\p{N}_]*)["'']',
+            [Text.RegularExpressions.RegexOptions]::IgnoreCase)
+        foreach ($match in $lookupPattern.Matches($sourceParts.CommentFreeSource)) {
+            $className = $ResourceClassNames | Where-Object { $_ -ieq $match.Groups['class'].Value } | Select-Object -First 1
+            [void]$references.Add("$className.$($match.Groups['key'].Value)")
+        }
+
         return ,$references
     }
 
@@ -225,6 +507,81 @@ function Get-CSharpNamespaces {
     return ,$namespaces
 }
 
+function Get-VisualBasicSourceParts {
+    param([string]$Source)
+
+    $commentFreeSource = [Text.StringBuilder]::new($Source.Length)
+    $code = [Text.StringBuilder]::new($Source.Length)
+    $index = 0
+    while ($index -lt $Source.Length) {
+        if ($Source[$index] -eq '"') {
+            $start = $index
+            $index++
+            while ($index -lt $Source.Length) {
+                if ($Source[$index] -eq '"' -and $index + 1 -lt $Source.Length -and $Source[$index + 1] -eq '"') {
+                    $index += 2
+                    continue
+                }
+
+                if ($Source[$index] -eq '"') {
+                    $index++
+                    break
+                }
+
+                $index++
+            }
+
+            $literal = $Source.Substring($start, $index - $start)
+            [void]$commentFreeSource.Append($literal)
+            [void]$code.Append((Get-MaskedSource $literal))
+            continue
+        }
+
+        if ($Source[$index] -eq "'") {
+            $end = $Source.IndexOfAny([char[]]@("`r", "`n"), $index)
+            if ($end -lt 0) { $end = $Source.Length }
+            $comment = $Source.Substring($index, $end - $index)
+            [void]$commentFreeSource.Append((Get-MaskedSource $comment))
+            [void]$code.Append((Get-MaskedSource $comment))
+            $index = $end
+            continue
+        }
+
+        [void]$commentFreeSource.Append($Source[$index])
+        [void]$code.Append($Source[$index])
+        $index++
+    }
+
+    return [pscustomobject]@{
+        CommentFreeSource = $commentFreeSource.ToString()
+        Code = $code.ToString()
+    }
+}
+
+function Get-VisualBasicNamespaces {
+    param([string]$Source)
+
+    $code = (Get-VisualBasicSourceParts -Source $Source).Code
+    $namespaces = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($match in [regex]::Matches($code, '(?im)^\s*Namespace\s+(?<name>[\p{L}_][\p{L}\p{N}_.]*)')) {
+        [void]$namespaces.Add($match.Groups['name'].Value)
+    }
+
+    foreach ($match in [regex]::Matches($code, '(?im)^\s*Imports\s+(?:[\p{L}_][\p{L}\p{N}_]*\s*=\s*)?(?<name>[\p{L}_][\p{L}\p{N}_.]*)')) {
+        $name = $match.Groups['name'].Value
+        if ($match.Value -match '^\s*Imports\s+[\p{L}_][\p{L}\p{N}_]*\s*=') {
+            $parts = $name.Split('.')
+            if ($parts.Length -gt 1) {
+                $name = $parts[0..($parts.Length - 2)] -join '.'
+            }
+        }
+
+        [void]$namespaces.Add($name)
+    }
+
+    return ,$namespaces
+}
+
 function Get-ResourceKeys {
     param([string]$Path)
 
@@ -257,7 +614,9 @@ var unrelated = ThrowsFailureKind.NoExceptionThrown;
 var direct = FrameworkMessages.Direct;
 var liveVariant = FrameworkMessages.Live_WithVariant;
 var stringMention = "FrameworkMessages.StringMention";
+var verbatimStringMention = @"FrameworkMessages.StringMention";
 var interpolated = $"{FrameworkMessages.Interpolated}";
+var quotedInterpolation = $"{(flag ? "," : string.Empty)} {FrameworkMessages.QuotedInterpolation}";
 var lookup = FrameworkMessages.ResourceManager.GetString("Lookup");
 using ResourceAlias = Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Resources.Resource;
 var otherCatalog = ResourceAlias.UTF_FailedToGetExceptionMessage;
@@ -285,6 +644,7 @@ using ResourceAlias = Microsoft.VisualStudio.TestPlatform.MSTestAdapter.Platform
         'BlockComment',
         'StringMention',
         'Interpolated',
+        'QuotedInterpolation',
         'Lookup',
         'ExitCodeReasonSuccess',
         'Name1',
@@ -314,6 +674,39 @@ using ResourceAlias = Microsoft.VisualStudio.TestPlatform.MSTestAdapter.Platform
         -ResourceClassName 'PlatformResources')
     if ($platformActual.Count -ne 0) {
         throw "Expected PlatformResources.AccessorLookup to be referenced, found: $($platformActual -join ', ')."
+    }
+
+    $visualBasicReferences = Get-ResourceReferences `
+        -Source @'
+Class Example
+    Sub Run()
+        Dim live = frameworkmessages.Live
+        Dim lookup = FrameworkMessages.ResourceManager.GetString("lookup")
+        ' FrameworkMessages.CommentOnly
+        Dim text = "FrameworkMessages.StringMention"
+    End Sub
+End Class
+'@ `
+        -ResourceClassNames @('FrameworkMessages') `
+        -Language VisualBasic `
+        -ResourceKeysByClass @{ FrameworkMessages = @('Live', 'Lookup', 'CommentOnly', 'StringMention', 'Unused') }
+    $visualBasicActual = @(Get-UnreferencedResourceKeys `
+        -ResourceKeys @('Live', 'Lookup', 'CommentOnly', 'StringMention', 'Unused') `
+        -References $visualBasicReferences `
+        -ResourceClassName 'FrameworkMessages')
+    $visualBasicExpected = @('Lookup', 'CommentOnly', 'StringMention', 'Unused')
+    if ($visualBasicActual.Count -ne $visualBasicExpected.Count -or (Compare-Object $visualBasicActual $visualBasicExpected -SyncWindow 0)) {
+        throw "Expected VB property access to ignore identifier casing while keeping literal lookup keys case-sensitive; found: $($visualBasicActual -join ', ')."
+    }
+
+    $visualBasicNamespaces = Get-VisualBasicNamespaces @'
+Imports Example.Resources
+Namespace Example
+' FrameworkMessages.CommentOnly
+End Namespace
+'@
+    if (-not $visualBasicNamespaces.Contains('Example.Resources') -or -not $visualBasicNamespaces.Contains('Example')) {
+        throw 'Expected VB namespace declarations and imports to be recognized outside comments.'
     }
 
     $temporaryFile = [IO.Path]::GetTempFileName()
@@ -390,6 +783,7 @@ $resources = @(
             ProjectDirectory = $projectDirectory
             ClassName = [IO.Path]::GetFileNameWithoutExtension($path)
             Namespace = $namespaceParts -join '.'
+            Keys = @(Get-ResourceKeys (Join-Path $repository $path))
         }
     })
 
@@ -408,7 +802,13 @@ $sourcePaths = $sourcePaths.Split([char]0, [StringSplitOptions]::RemoveEmptyEntr
 foreach ($path in $sourcePaths) {
     $projectDirectory = Get-ProjectDirectory -Path $path -ProjectDirectories $projectDirectories
     $source = [IO.File]::ReadAllText((Join-Path $repository $path))
-    $sourceNamespaces = Get-CSharpNamespaces $source
+    $isVisualBasic = [IO.Path]::GetExtension($path) -ieq '.vb'
+    $sourceNamespaces = if ($isVisualBasic) {
+        Get-VisualBasicNamespaces $source
+    }
+    else {
+        Get-CSharpNamespaces $source
+    }
     if ($projectDirectory) {
         foreach ($namespace in $projectMetadata[$projectDirectory].GlobalUsings) {
             [void]$sourceNamespaces.Add($namespace)
@@ -420,9 +820,24 @@ foreach ($path in $sourcePaths) {
             $_.ProjectDirectory -eq $projectDirectory -or $sourceNamespaces.Contains($_.Namespace)
         })
     $classNames = @($catalogs.ClassName | Sort-Object -Unique)
-    foreach ($reference in (Get-ResourceReferences -Source $source -ResourceClassNames $classNames)) {
+    $resourceKeysByClass = @{}
+    foreach ($catalog in $catalogs) {
+        $resourceKeysByClass[$catalog.ClassName] = $catalog.Keys
+    }
+
+    $language = if ($isVisualBasic) { 'VisualBasic' } else { 'CSharp' }
+    foreach ($reference in (Get-ResourceReferences `
+        -Source $source `
+        -ResourceClassNames $classNames `
+        -Language $language `
+        -ResourceKeysByClass $resourceKeysByClass)) {
         $className = $reference.Substring(0, $reference.IndexOf('.'))
-        $matchingCatalogs = @($catalogs | Where-Object ClassName -ceq $className)
+        $matchingCatalogs = if ($isVisualBasic) {
+            @($catalogs | Where-Object { $_.ClassName -ieq $className })
+        }
+        else {
+            @($catalogs | Where-Object ClassName -ceq $className)
+        }
         if ($matchingCatalogs.Count -ne 1) {
             throw "Could not uniquely associate resource reference '$reference' in '$path' with a RESX catalog."
         }
