@@ -588,16 +588,6 @@
         <target state="translated">Dizenin belirtilen ön ek ile başlaması bekleniyordu.</target>
         <note />
       </trans-unit>
-      <trans-unit id="UTF_FailedToGetExceptionMessage">
-        <source>(Failed to get the message for an exception of type {0} due to an exception.)</source>
-        <target state="translated">(Bir özel durum nedeniyle, {0} türündeki özel durum iletisi alınamadı.)</target>
-        <note>{0} is the exception type.</note>
-      </trans-unit>
-      <trans-unit id="NoExceptionThrown">
-        <source>Expected exception type:&lt;{1}&gt; but no exception was thrown. {0}</source>
-        <target state="translated">Beklenen özel durum türü:&lt;{1}&gt; ancak hiçbir özel durum oluşmadı. {0}</target>
-        <note>{0} is the user-provided assertion message. {1} is the expected exception type.</note>
-      </trans-unit>
       <trans-unit id="DataDrivenResultDisplayName">
         <source>{0} ({1})</source>
         <target state="translated">{0} ({1})</target>

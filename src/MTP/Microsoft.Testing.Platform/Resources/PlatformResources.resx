@@ -621,9 +621,6 @@
     <value>&lt;test application runner&gt;</value>
     <comment>{Locked="&lt;test application runner&gt;"}</comment>
   </data>
-  <data name="NotFound" xml:space="preserve">
-    <value>Not found</value>
-  </data>
   <data name="PlatformCommandLineClientHostOptionDescription" xml:space="preserve">
     <value>Specify the hostname of the client.</value>
   </data>
@@ -870,34 +867,14 @@ For more information about exit codes, see https://learn.microsoft.com/dotnet/co
   <data name="Passed" xml:space="preserve">
     <value>Passed</value>
   </data>
-  <data name="Skipped" xml:space="preserve">
-    <value>Skipped</value>
-  </data>
   <data name="SkippedLowercase" xml:space="preserve">
     <value>skipped</value>
-  </data>
-  <data name="StackTrace" xml:space="preserve">
-    <value>Stack Trace</value>
-  </data>
-  <data name="Total" xml:space="preserve">
-    <value>Total</value>
   </data>
   <data name="TotalLowercase" xml:space="preserve">
     <value>total</value>
   </data>
   <data name="ZeroTestsRan" xml:space="preserve">
     <value>Zero tests ran</value>
-  </data>
-  <data name="FailedWithErrors" xml:space="preserve">
-    <value>failed with {0} error(s)</value>
-    <comment>{0} is the number of errors.</comment>
-  </data>
-  <data name="RunningTestsFrom" xml:space="preserve">
-    <value>Running tests from</value>
-  </data>
-  <data name="FromFile" xml:space="preserve">
-    <value>from</value>
-    <comment>from followed by a file name to point to the file from which test is originating</comment>
   </data>
   <data name="PlatformCommandLineTimeoutArgumentErrorMessage" xml:space="preserve">
     <value>'timeout' option should have one argument as a time value with an explicit unit suffix and a positive numeric value within the supported range (up to ~49.7 days). Accepted suffixes are 'ms'/'mil(s)'/'millisecond(s)', 's'/'sec(s)'/'second(s)', 'm'/'min(s)'/'minute(s)', 'h'/'hour(s)', and 'd'/'day(s)', e.g. '500ms', '5400s', '90m', '1.5h', '1d'.</value>
@@ -923,15 +900,9 @@ Takes one argument as a time value with an explicit unit suffix. Accepted suffix
     <value>Expected --client-port when jsonRpc protocol is used.</value>
     <comment>{Locked="--client-port"}{Locked="jsonRpc"}</comment>
   </data>
-  <data name="DiscoveringTestsFrom" xml:space="preserve">
-    <value>Discovering tests from</value>
-  </data>
   <data name="DiscoveredTestsInAssembly" xml:space="preserve">
     <value>Discovered {0} test(s) in assembly</value>
     <comment>{0} is the number of discovered tests. The sentence is followed by the assembly path.</comment>
-  </data>
-  <data name="ExitCode" xml:space="preserve">
-    <value>Exit code</value>
   </data>
   <data name="CommandLineParserResponseFileNotFound" xml:space="preserve">
     <value>The response file '{0}' was not found</value>

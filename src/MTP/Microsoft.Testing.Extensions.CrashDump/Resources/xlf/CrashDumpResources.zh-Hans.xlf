@@ -177,11 +177,6 @@ Valid values are 'on' (default; also accepts 'true', 'enable', '1') or 'off' (al
         <target state="translated">你指定了一个或多个故障转储参数，但未启用故障转储。将 --crashdump 或 --crash-report 添加到命令行。</target>
         <note>Do not localize option names {Locked="--crashdump"}{Locked="--crash-report"}.</note>
       </trans-unit>
-      <trans-unit id="UnsupportedRequestTypeErrorMessage">
-        <source>Requests of type '{0}' is not supported</source>
-        <target state="translated">不支持类型为“{0}”的请求</target>
-        <note>{0} is the unsupported request type name.</note>
-      </trans-unit>
     </body>
   </file>
 </xliff>

@@ -177,11 +177,6 @@ Geçerli değerler: 'on' (varsayılan: 'true', 'enable', '1' değerlerini de kab
         <target state="translated">Bir veya birden fazla kilitlenme bilgi dökümü parametresi belirttiniz ancak kilitlenme bilgi dökümlerini etkinleştirmediniz. Komut satırına --crashdump veya --crash-report ekleyin.</target>
         <note>Do not localize option names {Locked="--crashdump"}{Locked="--crash-report"}.</note>
       </trans-unit>
-      <trans-unit id="UnsupportedRequestTypeErrorMessage">
-        <source>Requests of type '{0}' is not supported</source>
-        <target state="translated">'{0}' türündeki istek desteklenmiyor</target>
-        <note>{0} is the unsupported request type name.</note>
-      </trans-unit>
     </body>
   </file>
 </xliff>

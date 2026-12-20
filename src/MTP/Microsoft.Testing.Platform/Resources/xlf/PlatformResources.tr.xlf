@@ -402,11 +402,6 @@
         <target state="translated">Derlemede {0} test bulundu</target>
         <note>{0} is the number of discovered tests. The sentence is followed by the assembly path.</note>
       </trans-unit>
-      <trans-unit id="DiscoveringTestsFrom">
-        <source>Discovering tests from</source>
-        <target state="translated">Testler şuradan bulunuyor:</target>
-        <note />
-      </trans-unit>
       <trans-unit id="DynamicExtensionAssemblyLoadFailedErrorMessage">
         <source>The assembly '{0}' of the extension '{1}' declared in the extension manifest '{2}' could not be loaded.</source>
         <target state="translated">“{2}” uzantı bildiriminde bildirilen “{1}” uzantısının “{0}” derlemesi yüklenemedi.</target>
@@ -547,11 +542,6 @@
         <target state="translated">İstek kimliği iptali sırasında özel durum '{0}'</target>
         <note>{0} is the request id.</note>
       </trans-unit>
-      <trans-unit id="ExitCode">
-        <source>Exit code</source>
-        <target state="translated">Çıkış kodu</target>
-        <note />
-      </trans-unit>
       <trans-unit id="ExtensionDoesNotImplementGivenInterfaceErrorMessage">
         <source>Extension of type '{0}' is not implementing the required '{1}' interface</source>
         <target state="translated">'{0}' uzantı türü, gerekli '{1}' arabirimini uygulamıyor</target>
@@ -579,20 +569,10 @@
 {0}</target>
         <note>{0} is the log content that could not be written.</note>
       </trans-unit>
-      <trans-unit id="FailedWithErrors">
-        <source>failed with {0} error(s)</source>
-        <target state="translated">{0} hatayla başarısız oldu</target>
-        <note>{0} is the number of errors.</note>
-      </trans-unit>
       <trans-unit id="FinishedTestSession">
         <source>Finished test session.</source>
         <target state="translated">Test oturumu tamamlandı.</target>
         <note />
-      </trans-unit>
-      <trans-unit id="FromFile">
-        <source>from</source>
-        <target state="translated">şu dosyadan:</target>
-        <note>from followed by a file name to point to the file from which test is originating</note>
       </trans-unit>
       <trans-unit id="GlobalValidationOfTestHostEnvironmentVariablesFailedErrorMessage">
         <source>The following 'ITestHostEnvironmentVariableProvider' providers rejected the final environment variables setup:</source>
@@ -778,11 +758,6 @@
         <source>The named pipe path '{0}' is {1} bytes long, which exceeds the maximum of {2} bytes allowed for a Unix domain socket. Use a shorter directory by setting the '{3}' environment variable, or by setting 'TMPDIR' when '{3}' is not set.</source>
         <target state="translated">'{0}' adlandırılmış kanal yolu {1} bayt uzunluğunda ve bu değer Unix etki alanı yuvası için izin verilen {2} bayt üst sınırını aşıyor. '{3}' ortam değişkenini ayarlayarak veya '{3}' ayarlanmamış durumdayken 'TMPDIR' değişkenini ayarlayarak daha kısa bir dizin kullanın.</target>
         <note>{0} is the full pipe path, {1} is its length in bytes, {2} is the maximum allowed length in bytes, {3} is the environment variable name. Do not translate 'TMPDIR' or the environment variable name.</note>
-      </trans-unit>
-      <trans-unit id="NotFound">
-        <source>Not found</source>
-        <target state="translated">Bulunamadı</target>
-        <note />
       </trans-unit>
       <trans-unit id="OnlyOneFilterSupported">
         <source>Passing both '--treenode-filter' and '--filter-uid' is unsupported.</source>
@@ -1142,11 +1117,6 @@ Geçerli değerler atlanan testleri çalıştırma sayımında hesaba katan, dol
         <target state="translated">"--maximum-failed-tests" seçeneğiyle belirtilen başarısızlık sayısına ("{0}") ulaşıldığı için test oturumu durduruluyor.</target>
         <note>{0} is the number of max failed tests. {Locked="--maximum-failed-tests"}</note>
       </trans-unit>
-      <trans-unit id="RunningTestsFrom">
-        <source>Running tests from</source>
-        <target state="translated">Testler çalıştırılıyor:</target>
-        <note />
-      </trans-unit>
       <trans-unit id="ServerLogMessageDescription">
         <source>This data represents a server log message</source>
         <target state="translated">Bu veriler bir sunucu günlük iletisini temsil ediyor</target>
@@ -1217,19 +1187,9 @@ Geçerli değerler atlanan testleri çalıştırma sayımında hesaba katan, dol
         <target state="translated">Hala bekleyenler: </target>
         <note>Prefix for the message that lists extensions that have not yet completed their shutdown work. Each entry is formatted as "{DisplayName} ({Phase}, {Seconds}s)" and entries are separated by "; ".</note>
       </trans-unit>
-      <trans-unit id="Skipped">
-        <source>Skipped</source>
-        <target state="translated">Atlandı</target>
-        <note />
-      </trans-unit>
       <trans-unit id="SkippedLowercase">
         <source>skipped</source>
         <target state="translated">atlandı</target>
-        <note />
-      </trans-unit>
-      <trans-unit id="StackTrace">
-        <source>Stack Trace</source>
-        <target state="translated">Yığın İzlemesi</target>
         <note />
       </trans-unit>
       <trans-unit id="StartingTestSession">
@@ -1431,11 +1391,6 @@ Microsoft Test Platformu telemetrisi hakkında daha fazla bilgi edinin: https://
         <source>Failed to flush logs to log file '{0}' before the timeout of '{1}' seconds. The log file may be incomplete.</source>
         <target state="translated">'{1}' saniyelik zaman aşımı dolmadan önce günlükler '{0}' günlük dosyasına aktarılamadı. Günlük dosyası eksik olabilir.</target>
         <note>{0} is the log file path. {1} is the timeout in seconds.</note>
-      </trans-unit>
-      <trans-unit id="Total">
-        <source>Total</source>
-        <target state="translated">Toplam</target>
-        <note />
       </trans-unit>
       <trans-unit id="TreeNodeFilterCannotContainSlashCharacterErrorMessage">
         <source>A filter '{0}' should not contain a '/' character</source>

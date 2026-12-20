@@ -177,11 +177,6 @@ Valid values are 'on' (default; also accepts 'true', 'enable', '1') or 'off' (al
         <target state="translated">Especificó uno o varios parámetros de volcado de memoria, pero no habilitó volcados de memoria. Agregue --crashdump o --crash-report a la línea de comandos.</target>
         <note>Do not localize option names {Locked="--crashdump"}{Locked="--crash-report"}.</note>
       </trans-unit>
-      <trans-unit id="UnsupportedRequestTypeErrorMessage">
-        <source>Requests of type '{0}' is not supported</source>
-        <target state="translated">No se admiten solicitudes de tipo '{0}'</target>
-        <note>{0} is the unsupported request type name.</note>
-      </trans-unit>
     </body>
   </file>
 </xliff>

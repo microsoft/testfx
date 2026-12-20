@@ -177,11 +177,6 @@ Platné hodnoty jsou 'on' (výchozí, lze také zadat 'true', 'enable' nebo '1')
         <target state="translated">Zadali jste jeden nebo více parametrů výpisu paměti, ale výpisy paměti jste nepovolili. Přidejte do příkazového řádku přepínač --crashdump nebo --crash-report.</target>
         <note>Do not localize option names {Locked="--crashdump"}{Locked="--crash-report"}.</note>
       </trans-unit>
-      <trans-unit id="UnsupportedRequestTypeErrorMessage">
-        <source>Requests of type '{0}' is not supported</source>
-        <target state="translated">Žádosti typu {0} nejsou podporovány.</target>
-        <note>{0} is the unsupported request type name.</note>
-      </trans-unit>
     </body>
   </file>
 </xliff>

@@ -177,11 +177,6 @@ Os valores válidos são 'on' (padrão; também aceita ‘true’, ‘enable’,
         <target state="translated">Você especificou um ou mais parâmetros de despejo de memória, mas não habilitou despejos de memória. Adicione --crashdump ou --crash-report à linha de comando.</target>
         <note>Do not localize option names {Locked="--crashdump"}{Locked="--crash-report"}.</note>
       </trans-unit>
-      <trans-unit id="UnsupportedRequestTypeErrorMessage">
-        <source>Requests of type '{0}' is not supported</source>
-        <target state="translated">Não há suporte para solicitações de tipo ''{0}''</target>
-        <note>{0} is the unsupported request type name.</note>
-      </trans-unit>
     </body>
   </file>
 </xliff>

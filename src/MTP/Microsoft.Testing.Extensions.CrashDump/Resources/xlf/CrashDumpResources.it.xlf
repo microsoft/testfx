@@ -177,11 +177,6 @@ I valori validi sono 'on' (impostazione predefinita; accetta anche 'true', 'enab
         <target state="translated">Sono stati specificati uno o più parametri di dump di arresto anomalo del sistema, ma non sono stati abilitati i dump di arresto anomalo del sistema. Aggiungere --crashdump o --crash-report alla riga di comando.</target>
         <note>Do not localize option names {Locked="--crashdump"}{Locked="--crash-report"}.</note>
       </trans-unit>
-      <trans-unit id="UnsupportedRequestTypeErrorMessage">
-        <source>Requests of type '{0}' is not supported</source>
-        <target state="translated">Le richieste di tipo '{0}' non sono supportate</target>
-        <note>{0} is the unsupported request type name.</note>
-      </trans-unit>
     </body>
   </file>
 </xliff>

@@ -177,11 +177,6 @@ Valid values are 'on' (default; also accepts 'true', 'enable', '1') or 'off' (al
         <target state="translated">Sie haben mindestens einen Parameter für ein Absturzabbild angegeben, aber keine Absturzabbilder aktiviert. Fügen Sie der Befehlszeile --crashdump oder --crash-report hinzu.</target>
         <note>Do not localize option names {Locked="--crashdump"}{Locked="--crash-report"}.</note>
       </trans-unit>
-      <trans-unit id="UnsupportedRequestTypeErrorMessage">
-        <source>Requests of type '{0}' is not supported</source>
-        <target state="translated">Anforderungen vom Typ "{0}" werden nicht unterstützt</target>
-        <note>{0} is the unsupported request type name.</note>
-      </trans-unit>
     </body>
   </file>
 </xliff>
