@@ -85,7 +85,7 @@ executable. Integrating SDK/server-mode transport requires separate contracts.
 | Requirement / risk | Automated E2E evidence (current `validate.ps1`) | Rendered check / gap |
 | --- | --- | --- |
 | One recipe for multiple failures; none for success | 10 observed records, 9 executed tests, 4 failures, 5 passes, 1 skip; one recipe, one `Repro:` line. A success case writes nothing. | Actual terminal recipe line |
-| Replay preserves executed identity/order and failure | The printed `Repro:` command runs verbatim and exits 2. Reversed `--filter-uid` arguments still run in name order. Swapped or unknown prefix identities exit 43; prefix divergence exits 40. | Terminal result and replay status |
+| Replay preserves executed identity/order and failure | The printed `Repro:` command runs verbatim and exits 2. Reversed `--filter-uid` arguments still run in name order. Swapped or unknown prefix or target identities exit 43; prefix divergence exits 40. | Terminal result and replay status |
 | Find one polluter; reject joint dependency and non-reproduction | Both victims find `C_Polluter` with exactly 8 probes; the printed two-test command runs verbatim. Joint dependency, fails-alone, non-reproduction and disagreeing scripted controls exit 40. | 80-column terminal (pre-round-1 wording; see below) |
 | Privacy and malformed/unsupported recipes | JSON excludes assertion messages. Ambient runsettings are rejected in both casings without exposing values. Table-driven corruption cases, invalid paths and numbers, and write errors are executed. | Nonvisual |
 | Budgets, deadlines and cleanup | Run budget exhausted (42). The deadline kills a live child (PID verified gone, 42). No probe temp directory or process remains. | Nonvisual |
@@ -112,7 +112,7 @@ and predated the fixes and executed validation below.
 | Rubber-duck and code-review: different errors can count as original failure | Distinguish error/timeout states and reject them as search targets. Exact assertion fingerprints remain unimplemented; a confirmed pair means sampled target failure, not the identical defect or unique cause. |
 | Rubber-duck: one observation can be flaky; hidden 30-second child cap | Retain sampled inference with independent final pair confirmation, explicit inconclusive branches and documented cap. Statistical confirmation is deferred, not claimed. |
 | Both: deadline/drain/parent-interruption cleanup incomplete | Bound wait and discarded-output drains; Ctrl+C cancels the owned process tree and joins it with a separate cleanup deadline. Forced parent termination, leaked descendants and externally held files remain unproven. |
-| Rubber-duck: display names can expose row arguments; child errors print output | Child output is drained to `Stream.Null` and never echoed. This sample has only static parameterless test names. Shipping schema needs sanitized identity; parameterized rows are out of scope. |
+| Rubber-duck: display names can expose row arguments; child errors print output | Child output is drained to `Stream.Null` and never echoed (regressed during round 1 by a stderr tail in error messages; removed again in round 3, RRR3). This sample has only static parameterless test names. Shipping schema needs sanitized identity; parameterized rows are out of scope. |
 | Rubber-duck: crash/abnormal termination incomplete | Explicit limitation: capture finalizes only after the host returns. No crash-resilient journal claimed. |
 | Rubber-duck: quadratic indexing and unreadable oversized outputs | Fixed dictionary indexing and matching 10000-entry / 4-MiB bounds with explicit errors. Large-run performance remains unmeasured. |
 | Both: validation was planned, not executed | First executed stable-package run: 8 reported nodes, 7 executed tests, 3 failed, 4 passed, 1 skipped; one recipe. `validate.ps1` then passed 39 assertions over normal, success, replay, both victims, joint dependency, budgets, invalid input, zero selection and write failure. Later additions are revalidated below. |
@@ -403,21 +403,42 @@ The survivors are defensive checks that need fixtures beyond this prototype
 (scripted candidate outcomes, an erroring target, a slow loader, a grandchild
 process). They are recorded as unproven, not as validated behavior.
 
+### 2026-12-20: adversarial review, round 3
+
+One independent read-only code review of commit `925fee65` with a third model
+(GPT-6.3 Astra), asked for new substantive issues only.
+
+| # | Finding | Disposition |
+| --- | --- | --- |
+| RRR1 | A child that executed zero tests (unknown target in the standalone probe) failed observation validation and surfaced as invalid input (41), not infrastructure (43). | Fixed. Child-observation parse/validation errors are rethrown as infrastructure failures. Case `unknown-target-uid` (43, `Child observation invalid`); the `f66257e` host returns 41. |
+| RRR2 | Probes compared prefix names but not the target's name, so a UID now naming a different failing test (E/F swapped) gave a successful replay. | Fixed. The whole observed name sequence, target included, must match the recording. Case `swapped-target-uid` (43); the `f66257e` host returns 2, a false replay. |
+| RRR3 | Error messages interpolated up to 2,000 characters of child stderr, contradicting "child output is never echoed". | Fixed. Stderr is drained to `Stream.Null`; messages carry exit codes only. No automated assertion checks absence of child output. |
+| RRR4 | The deadline case could pass through the independent 30-second per-child cap even if the overall deadline were disconnected. | Fixed. The overall deadline reports `Search deadline of N seconds reached`; the case asserts that text and the absence of `per-child cap`. The `f66257e` host fails this assertion. |
+### 2026-12-20: review, round 4
+
+An independent read-only code review of the round-3 fix commit `d6ba5c60` with
+another model (Claude Sonnet 5.5) found no substantive issues. It checked deadline vs.
+child-cap classification, Ctrl+C, the scope of the observation wrapping, the target name in
+replay, standalone and pair probes, the new cases and residual stderr echo. Residual
+note, accepted: `Child observation invalid` messages can include test names or UIDs
+from validation errors, never raw child output. Review rounds stop here.
+
 ### Final validation
 
-Sample sources are identical to `f66257e74ea2647b0a66ff5acda0020f21b65d18`;
-later commits change only this record and the README. `validate.ps1` SHA-256 is
-`E006B48A52447B183248A11102CCB27DB7584AA5FC12E14C75C70F07B59D7E04`.
-`DOTNET_ROOT` is set to the repository's `.dotnet`.
+Run on the final sample sources, identical to commit `d6ba5c60f0e0f23a8ffd30da66438c94d6b24310` (later commits change only documentation). `validate.ps1` SHA-256 is
+`61B006AB98A5BA9AAAF376396CE3CF1DD1B89EAB1E5D804651F0B73B1F9CB309`. `DOTNET_ROOT` is set to the repository's `.dotnet`.
 
 | Run | Command | Result |
 | --- | --- | --- |
-| Green, default packages | Remove `bin`/`obj`; `.\.dotnet\dotnet.exe build samples\public\FlakyRepro\FlakyRepro.csproj -c Debug`; `pwsh -NoLogo -NoProfile -File samples\public\FlakyRepro\validate.ps1 -Executable samples\public\FlakyRepro\bin\Debug\net10.0\FlakyRepro.exe -EvidenceDirectory artifacts\flaky-prototype\final-453` | Build exit 0. MSTest DLLs 4.5.3. Validate exit 0: `PASS: 143 assertions`, 146 s. |
-| Green, locally packed | `git archive` copy outside the repository; build with `/p:MSTestVersion=5.0.0-dev /p:RestoreConfigFile=artifacts\flaky-prototype\local.NuGet.config` and a fresh `RestorePackagesPath`; same validate command | Build exit 0. Adapter `EB12DB66…FFE569`, framework `C6D50FC7…5851E1`, platform 3.0.0-dev `EB0A93B1…308F59` (same as the packed producers). Validate exit 0: `PASS: 143 assertions`. |
-| Red | `git archive` copy outside the repository with both `AddDataConsumer(factory)` and `AddTestSessionLifetimeHandler(factory)` removed; default packages; same validate command | Build exit 0. The host ran all 10 tests (4 failed, 5 passed, 1 skipped) but wrote no recipe. Validate exit 1 at the first case: `ASSERTION FAILED: normal output must contain: 4 failures recorded`. |
+| Green, default packages | `.\.dotnet\dotnet.exe build samples\public\FlakyRepro\FlakyRepro.csproj -c Debug`; `pwsh -NoLogo -NoProfile -File samples\public\FlakyRepro\validate.ps1 -Executable samples\public\FlakyRepro\bin\Debug\net10.0\FlakyRepro.exe -EvidenceDirectory <new dir>` | Build exit 0. MSTest DLLs 4.5.3. Validate exit 0: `PASS: 148 assertions`. |
+| Green, locally packed | `git archive` copy outside the repository; build with `/p:MSTestVersion=5.0.0-dev /p:RestoreConfigFile=artifacts\flaky-prototype\local.NuGet.config` and a fresh `RestorePackagesPath`; same validate command | Build exit 0. Adapter 5.0.0-dev `EB12DB66…FFE569`, framework `C6D50FC7…5851E1`, platform 3.0.0-dev `EB0A93B1…308F59` (same as the packed producers). Validate exit 0: `PASS: 148 assertions`. |
+| Red, capture | `git archive` copy outside the repository with both `AddDataConsumer(factory)` and `AddTestSessionLifetimeHandler(factory)` removed; default packages; same validate command | Build exit 0. The host ran all 10 tests (4 failed, 5 passed, 1 skipped) but wrote no recipe. Validate exit 1 at the first case: `ASSERTION FAILED: normal output must contain: 4 failures recorded`. |
+| Red, round 3 | Final `validate.ps1` against the `f66257e` host; then the deadline expectation reverted, then `swapped-target-uid` removed, to reach each new case | Exit 1 each time: `deadline-kills-child output must contain: Search deadline of 10 seconds reached`; `swapped-target-uid exit: expected 43, got 2`; `unknown-target-uid exit: expected 43, got 41`. |
+
+The earlier final run on `f66257e` (143 assertions, green on both package sets,
+red at `4 failures recorded`) is superseded by this table.
 
 All `.cs` files in the sample start with a UTF-8 BOM.
-
 ### Rendered demonstration and remaining gaps
 
 On 2026-12-13, on revision `718c238b0` (before round 1, so with the old
