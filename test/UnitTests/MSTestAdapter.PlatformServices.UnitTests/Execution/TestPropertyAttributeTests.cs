@@ -85,8 +85,90 @@ public class TestPropertyAttributeTests : TestContainer
         traits[5].Value.Should().Be("DummyTestClassBaseValue2");
     }
 
+    public void GetTestPropertiesAsTraitsShouldFlattenTestPropertiesBaseAttributesInDeclarationOrder()
+    {
+        TestTrait[] traits = ReflectHelper.GetTestPropertiesAsTraits(typeof(DummyTestClassWithMultipleProperties).GetMethod(nameof(DummyTestClassWithMultipleProperties.TestMethod))!);
+
+        traits.Select(trait => (trait.Name, trait.Value)).Should().Equal(
+            ("Single", "SingleValue"),
+            ("Component", "Payments"),
+            ("Feature", "Checkout"),
+            ("FeatureOwner", "payments-team"),
+            ("Component", "Payments"),
+            ("Feature", "ClassFeature"),
+            ("FeatureOwner", "payments-team"));
+    }
+
+    public void GetTestPropertiesAsTraitsShouldIgnoreUnnamedEntriesAndNormalizeNullValuesOfTestPropertiesBaseAttributes()
+    {
+        TestTrait[] traits = ReflectHelper.GetTestPropertiesAsTraits(typeof(DummyTestClassWithInvalidProperties).GetMethod(nameof(DummyTestClassWithInvalidProperties.TestMethod))!);
+
+        traits.Select(trait => (trait.Name, trait.Value)).Should().Equal(
+            ("NullValue", string.Empty),
+            ("Kept", "value"));
+    }
+
+    public void GetTestPropertiesAsTraitsShouldReturnNoTraitsForTestPropertiesBaseAttributeWithoutProperties()
+    {
+        TestTrait[] traits = ReflectHelper.GetTestPropertiesAsTraits(typeof(DummyTestClassWithInvalidProperties).GetMethod(nameof(DummyTestClassWithInvalidProperties.TestMethodWithEmptyProperties))!);
+
+        traits.Should().BeEmpty();
+    }
+
     #endregion
     #region dummy implementations
+
+    private sealed class FeatureAttribute : TestPropertiesBaseAttribute
+    {
+        public FeatureAttribute(string feature)
+            : base(new("Component", "Payments"), new("Feature", feature), new("FeatureOwner", "payments-team"))
+        {
+        }
+    }
+
+    private sealed class InvalidEntriesAttribute : TestPropertiesBaseAttribute
+    {
+        public InvalidEntriesAttribute()
+            : base(new(null!, "ignored"), new(string.Empty, "ignored"), new("NullValue", null!), new("Kept", "value"))
+        {
+        }
+    }
+
+    private sealed class NullPropertiesAttribute : TestPropertiesBaseAttribute
+    {
+        public NullPropertiesAttribute()
+            : base(null!)
+        {
+        }
+    }
+
+    [TestClass]
+    [Feature("ClassFeature")]
+    internal class DummyTestClassWithMultipleProperties
+    {
+        [TestMethod]
+        [TestProperty("Single", "SingleValue")]
+        [Feature("Checkout")]
+        public void TestMethod()
+        {
+        }
+    }
+
+    [TestClass]
+    internal class DummyTestClassWithInvalidProperties
+    {
+        [TestMethod]
+        [InvalidEntries]
+        public void TestMethod()
+        {
+        }
+
+        [TestMethod]
+        [NullProperties]
+        public void TestMethodWithEmptyProperties()
+        {
+        }
+    }
 
     [TestClass]
     [TestProperty("DummyTestClassBaseKey1", "DummyTestClassBaseValue1")]

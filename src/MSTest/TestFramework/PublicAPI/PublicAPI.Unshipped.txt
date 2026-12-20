@@ -170,3 +170,7 @@ static Microsoft.VisualStudio.TestTools.UnitTesting.Assert.DoesNotContain<T>(T n
 [MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.QuiescentPointAttribute
 [MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.QuiescentPointAttribute.QuiescentPointAttribute(int testInterval) -> void
 [MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.QuiescentPointAttribute.TestInterval.get -> int
+Microsoft.VisualStudio.TestTools.UnitTesting.TestPropertiesBaseAttribute
+Microsoft.VisualStudio.TestTools.UnitTesting.TestPropertiesBaseAttribute.Properties.get -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.KeyValuePair<string!, string!>>!
+Microsoft.VisualStudio.TestTools.UnitTesting.TestPropertiesBaseAttribute.TestPropertiesBaseAttribute(params System.Collections.Generic.KeyValuePair<string!, string!>[]! properties) -> void
+Microsoft.VisualStudio.TestTools.UnitTesting.TestPropertiesBaseAttribute.TestPropertiesBaseAttribute() -> void

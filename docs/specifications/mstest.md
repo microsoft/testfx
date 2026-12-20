@@ -38,10 +38,11 @@ Excludes the generic type-inference matrix, by-ref invocation and generated-desc
 ### MSTEST-003 — Traits are extensible metadata
 
 `TestPropertyAttribute` shall be subclassable and applicable multiple times to methods/classes.
+Attributes deriving from `TestPropertiesBaseAttribute` shall emit every name/value pair supplied to their constructor, in method-level then class-level order, with unnamed pairs dropped and null values emitted as empty strings.
 Discovery shall carry properties as traits; filter property names not recognized as built-ins shall be looked up in traits.
-Checked: [attribute](../../src/MSTest/TestFramework/Attributes/TestMethod/TestPropertyAttribute.cs),
+Checked: [attribute](../../src/MSTest/TestFramework/Attributes/TestMethod/TestPropertyAttribute.cs), [multi-property base](../../src/MSTest/TestFramework/Attributes/TestMethod/TestPropertiesBaseAttribute.cs), [trait extraction](../../src/MSTest/MSTestAdapter.PlatformServices/Helpers/ReflectionHelper.cs),
 [TypeEnumerator](../../src/MSTest/MSTestAdapter.PlatformServices/Discovery/TypeEnumerator.cs) and [native filter](../../src/MSTest/MSTest.TestAdapter/TestingPlatformAdapter/MtpTestElementFilter.cs).
-Existing tests: [TestPropertyAttributeTests](../../test/UnitTests/MSTestAdapter.PlatformServices.UnitTests/Execution/TestPropertyAttributeTests.cs), `GetTestMethodInfoShouldAddPropertiesFromContainingClassCorrectly`; [MSTestTestNodeConverterTests](../../test/UnitTests/MSTestAdapter.UnitTests/MSTestTestNodeConverterTests.cs), `ToDiscoveredTestNode_AddsCategoriesAndTraitsAsMetadata`.
+Existing tests: [TestPropertyAttributeTests](../../test/UnitTests/MSTestAdapter.PlatformServices.UnitTests/Execution/TestPropertyAttributeTests.cs), `GetTestMethodInfoShouldAddPropertiesFromContainingClassCorrectly`, `GetTestPropertiesAsTraitsShouldFlattenTestPropertiesBaseAttributesInDeclarationOrder`; [TestPropertiesBaseAttributeTests](../../test/IntegrationTests/MSTest.Acceptance.IntegrationTests/TestPropertiesBaseAttributeTests.cs), `DiscoverWithFilter_OnEachEmittedProperty_SelectsAnnotatedTests`; [MSTestTestNodeConverterTests](../../test/UnitTests/MSTestAdapter.UnitTests/MSTestTestNodeConverterTests.cs), `ToDiscoveredTestNode_AddsCategoriesAndTraitsAsMetadata`.
 Excludes VS UI queries, logger/TRX schema fidelity and duplicate-key precedence across every host.
 
 ### MSTEST-004 — Host filters preserve selected identity

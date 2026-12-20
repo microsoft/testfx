@@ -576,7 +576,7 @@ The `Microsoft.Playwright.MSTest.v4` integration for browser end-to-end tests. W
 
 ### PlannedTest
 
-A sealed class (`Microsoft.VisualStudio.TestTools.UnitTesting.PlannedTest`, currently `[Experimental("MSTESTEXP")]`) that describes a test that has been discovered and passed the active filter for the current assembly, before execution begins. Exposes the test's `FullyQualifiedTestClassName`, `TestName`, `TestDisplayName`, `AssemblyPath`, `ManagedTypeName`, `ManagedMethodName`, source file location (`DeclaringFilePath`, `DeclaringLineNumber`), `TestCategories` (from `[TestCategory]`), and `TestProperties` (from `[TestProperty]`). Instances are accessed via `TestRun.Current.PlannedTests`. Data-driven tests whose rows are resolved only at execution time (non-serializable data, `TestDataSourceUnfoldingStrategy.Fold` set via `[TestMethod(UnfoldingStrategy = TestDataSourceUnfoldingStrategy.Fold)]`, `[DataSource]`) appear as a single `PlannedTest` entry rather than one per row. See also [TestRun](#testrun) and RFC 014 (`docs/RFCs/014-TestRun-Current-PlannedTests.md`).
+A sealed class (`Microsoft.VisualStudio.TestTools.UnitTesting.PlannedTest`, currently `[Experimental("MSTESTEXP")]`) that describes a test that has been discovered and passed the active filter for the current assembly, before execution begins. Exposes the test's `FullyQualifiedTestClassName`, `TestName`, `TestDisplayName`, `AssemblyPath`, `ManagedTypeName`, `ManagedMethodName`, source file location (`DeclaringFilePath`, `DeclaringLineNumber`), `TestCategories` (from `[TestCategory]`), and `TestProperties` (from `[TestProperty]` and [TestPropertiesBaseAttribute](#testpropertiesbaseattribute)-derived attributes). Instances are accessed via `TestRun.Current.PlannedTests`. Data-driven tests whose rows are resolved only at execution time (non-serializable data, `TestDataSourceUnfoldingStrategy.Fold` set via `[TestMethod(UnfoldingStrategy = TestDataSourceUnfoldingStrategy.Fold)]`, `[DataSource]`) appear as a single `PlannedTest` entry rather than one per row. See also [TestRun](#testrun) and RFC 014 (`docs/RFCs/014-TestRun-Current-PlannedTests.md`).
 
 ### --progress
 
@@ -727,6 +727,10 @@ An experimental MTP interface (`Microsoft.Testing.Platform.Extensions.TestHostOr
 ### TestNode
 
 A core MTP class (`Microsoft.Testing.Platform.Extensions.Messages.TestNode`) that represents a single test item — either discovered or executed. Each `TestNode` carries a unique `Uid` (`TestNodeUid`), a human-readable `DisplayName`, and a [PropertyBag](#propertybag) of typed properties (state, timing, file location, metadata, etc.). `TestNode` instances are published to the `IMessageBus` by test framework adapters during discovery and execution phases.
+
+### TestPropertiesBaseAttribute
+
+An abstract MSTest attribute base class (`Microsoft.VisualStudio.TestTools.UnitTesting.TestPropertiesBaseAttribute`) for custom attributes that apply several test properties at once, such as a `[TestFeature]` attribute that emits `Component`, `Feature`, and `Owner`. A derived attribute passes the name/value pairs to the protected constructor, which snapshots them into `Properties`. The pairs become traits like those from `[TestProperty]`: they can be filtered on, are reported as test metadata, and appear in `TestContext.Properties` and `PlannedTest.TestProperties`. Derived attributes should declare their own `AttributeUsage`, because reflection honors only the concrete attribute type's usage when collecting inherited attributes. See `docs/decisions/multi-property-test-attributes.md`.
 
 ### TestRun
 
