@@ -51,8 +51,9 @@ internal sealed class ReplaySearch(PrototypeOptions options)
 
     private async Task<int> RunCoreAsync(string directory, CancellationToken cancellationToken)
     {
-        Recipe recipe = Recipe.Read(options.ReproPath!);
-        cancellationToken.ThrowIfCancellationRequested();
+        // Recipe loading and hashing are synchronous; awaiting them on the pool lets the deadline
+        // and Ctrl+C abandon a stalled read (for example on a network share).
+        Recipe recipe = await Task.Run(() => Recipe.Read(options.ReproPath!), cancellationToken).WaitAsync(cancellationToken);
         string target = options.TargetUid ?? recipe.FailedUids[0];
         if (!recipe.FailedUids.Contains(target, StringComparer.Ordinal))
         {
@@ -130,10 +131,11 @@ internal sealed class ReplaySearch(PrototypeOptions options)
         }
 
         // Interleaved controls: pair, standalone, pair. One flaky observation cannot produce a verdict.
+        // The candidate must also behave as recorded, so the pair reflects the original mechanism.
         TimelineEntry candidate = candidates[0];
-        bool pairFailed = (await ProbeAsync(candidates, target, directory, cancellationToken)).TargetFailed;
+        bool pairFailed = await PairFailsAsync(candidate, target, directory, cancellationToken);
         bool alonePassed = pairFailed && !(await ProbeAsync([], target, directory, cancellationToken)).TargetFailed;
-        bool pairFailedAgain = alonePassed && (await ProbeAsync(candidates, target, directory, cancellationToken)).TargetFailed;
+        bool pairFailedAgain = alonePassed && await PairFailsAsync(candidate, target, directory, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         if (!pairFailedAgain)
         {
@@ -143,8 +145,16 @@ internal sealed class ReplaySearch(PrototypeOptions options)
 
         Console.WriteLine($"Observed failing pair: {target} fails after {candidate.Uid} ({candidate.Name}); 2/2 pair runs failed, 2/2 standalone runs passed.");
         Console.WriteLine($"Two-test repro: {Recipe.HostCommand} --filter-uid {candidate.Uid} {target}");
-        Console.WriteLine($"Search used {_runs} fresh host processes. This is evidence of a deterministic pair, not proof of unique causality.");
+        Console.WriteLine($"Search used {_runs} fresh host processes. The pair was consistent in 2/2 interleaved samples; this is not proof of unique causality.");
         return 0;
+    }
+
+    private async Task<bool> PairFailsAsync(TimelineEntry candidate, string target, string directory, CancellationToken cancellationToken)
+    {
+        Probe pair = await ProbeAsync([candidate], target, directory, cancellationToken);
+        return pair.Prefix[0].Outcome == candidate.Outcome
+            ? pair.TargetFailed
+            : throw new InconclusiveException($"candidate {candidate.Name} was recorded as {candidate.Outcome} but {pair.Prefix[0].Outcome} in the pair; a different mechanism may be involved.");
     }
 
     private async Task<Probe> ProbeAsync(TimelineEntry[] prefix, string target, string directory, CancellationToken cancellationToken)
@@ -231,11 +241,21 @@ internal sealed class ReplaySearch(PrototypeOptions options)
         TimelineEntry observedTarget = observed.Timeline[^1];
         if (!observed.Timeline.Select(entry => entry.Uid).SequenceEqual(selected)
             || !observedPrefix.Select(entry => entry.Name).SequenceEqual(prefix.Select(entry => entry.Name))
-            || !observedPrefix.Select(entry => entry.Outcome == "skipped").SequenceEqual(prefix.Select(entry => entry.Outcome == "skipped"))
-            || observedTarget.Outcome is not ("passed" or "failed")
             || process.ExitCode != (observed.FailedUids.Length > 0 ? 2 : 0))
         {
             throw new InvalidOperationException($"Child execution/order/outcome mismatch (exit {process.ExitCode}); no target verdict. stderr: {stderrTail}");
+        }
+
+        // Executed the right tests in the right order, but they behaved differently: an order or
+        // state effect, so inconclusive rather than an infrastructure failure.
+        if (!observedPrefix.Select(entry => entry.Outcome == "skipped").SequenceEqual(prefix.Select(entry => entry.Outcome == "skipped")))
+        {
+            throw new InconclusiveException($"probe {_runs} skipped/executed status differs from the recording; no target verdict.");
+        }
+
+        if (observedTarget.Outcome is not ("passed" or "failed"))
+        {
+            throw new InconclusiveException($"probe {_runs} target ended as {observedTarget.Outcome}, not passed/failed; no target verdict.");
         }
 
         cancellationToken.ThrowIfCancellationRequested();

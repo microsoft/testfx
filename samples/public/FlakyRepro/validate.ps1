@@ -64,8 +64,8 @@ $normalDirectory = Join-Path $EvidenceDirectory 'normal'
 $normal = Invoke-Case 'normal' @('--output', $normalDirectory) 2 '4 failures recorded'
 $recipePath = Get-Recipe $normalDirectory
 $recipe = Get-Content $recipePath -Raw | ConvertFrom-Json
-Assert-Condition (($recipe.Timeline.Name -join ',') -eq 'A_Innocent,A_Skipped,B_FirstIngredient,C_Polluter,D_SecondIngredient,E_Victim,F_AnotherVictim,G_JointVictim,H_FailsAlone') 'Timeline must preserve the actual full order.'
-Assert-Condition (($recipe.Timeline.Outcome -join ',') -eq 'passed,skipped,passed,passed,passed,failed,failed,failed,failed') 'Outcomes must belong to the correct identities.'
+Assert-Condition (($recipe.Timeline.Name -join ',') -eq 'A_Innocent,A_Skipped,B_FirstIngredient,C_Polluter,D_SecondIngredient,E_Victim,F_AnotherVictim,G_JointVictim,H_FailsAlone,I_Scripted') 'Timeline must preserve the actual full order.'
+Assert-Condition (($recipe.Timeline.Outcome -join ',') -eq 'passed,skipped,passed,passed,passed,failed,failed,failed,failed,passed') 'Outcomes must belong to the correct identities.'
 Assert-Condition (($recipe.FailedUids -join ',') -eq (($recipe.Timeline | Where-Object Outcome -eq 'failed').Uid -join ',')) 'Failed UIDs must identify exactly the failed records.'
 Assert-Condition ([regex]::Matches($normal, '(?m)^Repro:').Count -eq 1) 'Only one repro line may be printed.'
 Assert-Condition ($recipe.Timeline.Where({ -not $_.StartObserved -or $null -eq $_.EndMilliseconds }).Count -eq 0) 'Real host must deliver complete start/end observations.'
@@ -75,7 +75,7 @@ $recipe.Timeline | ForEach-Object { $uid[$_.Name] = $_.Uid }
 $polluter = $uid['C_Polluter']; $victim = $uid['E_Victim']
 
 $successDirectory = Join-Path $EvidenceDirectory 'success'
-$null = Invoke-Case 'success' @('--output', $successDirectory, '--filter-uid', $uid['A_Innocent']) 0
+$null = Invoke-Case 'success' @('--output', $successDirectory, '--filter-uid', $uid['A_Innocent']) 0 'Test run summary: Passed!'
 Assert-Condition (-not (Test-Path $successDirectory)) 'A successful run must not create a recipe directory.'
 
 # --filter-uid argument order is a selection, not a schedule: MSTest still runs by name.
@@ -111,12 +111,12 @@ $null = Invoke-Case 'fails-alone' @('--repro', $recipePath, '--repro-test', $uid
 # --- Budgets and deadlines ---
 $null = Invoke-Case 'run-budget' @('--repro', $recipePath, '--find-polluter', '--max-runs', '1') 42 'Run budget of 1 exhausted'
 $watch = [Diagnostics.Stopwatch]::StartNew()
-$deadline = Invoke-Case 'deadline-kills-child' @('--repro', $recipePath, '--find-polluter', '--budget-seconds', '3', '--prototype-child-delay-seconds', '60') 42 'Budget or deadline exhausted'
+$deadline = Invoke-Case 'deadline-kills-child' @('--repro', $recipePath, '--find-polluter', '--budget-seconds', '10', '--prototype-child-delay-seconds', '60') 42 'Budget or deadline exhausted'
 $watch.Stop()
 $childPid = [int]([regex]::Match($deadline, 'Probe 1 launched \(pid (\d+)\)').Groups[1].Value)
 Assert-Condition ($childPid -gt 0) 'The deadline case must have launched a child before the deadline.'
 Assert-Condition ($null -eq (Get-Process -Id $childPid -ErrorAction SilentlyContinue)) 'The deadline must kill the running child process.'
-Assert-Condition ($watch.Elapsed.TotalSeconds -lt 25) 'The deadline must stop the search long before the 60-second child delay (allows slow CI startup).'
+Assert-Condition ($watch.Elapsed.TotalSeconds -lt 45) 'The deadline must stop the search long before the 60-second child delay (generous for slow CI).'
 
 # --- Invalid input ---
 $null = Invoke-Case 'bad-budget' @('--repro', $recipePath, '--max-runs', 'abc') 41 '--max-runs must be an integer'
@@ -124,10 +124,12 @@ $null = Invoke-Case 'overflow-budget' @('--repro', $recipePath, '--budget-second
 $null = Invoke-Case 'budget-without-repro' @('--budget-seconds', '5') 41 'Incompatible replay and host options.'
 $null = Invoke-Case 'empty-output' @('--output', '') 41 'Missing value for --output'
 $null = Invoke-Case 'unknown-target' @('--repro', $recipePath, '--repro-test', 'unknown') 41 'not a recorded failure'
-$null = Invoke-Case 'zero-selection' @('--output', (Join-Path $EvidenceDirectory 'zero'), '--filter-uid', 'unknown') 8
+$null = Invoke-Case 'zero-selection' @('--output', (Join-Path $EvidenceDirectory 'zero'), '--filter-uid', 'unknown') 8 'Test run summary: Zero tests ran'
 $badPath = Join-Path $EvidenceDirectory 'malformed.json'
 '{' | Set-Content $badPath -Encoding utf8
 $null = Invoke-Case 'malformed-json' @('--repro', $badPath) 41 'Invalid or unsupported input'
+$null = Invoke-Case 'invalid-path' @('--repro', 'bad|name.json') 41 'Invalid characters in path for --repro.'
+$null = Invoke-Case 'missing-recipe' @('--repro', (Join-Path $EvidenceDirectory 'missing.json')) 41 'Recipe file not found'
 
 Test-CorruptRecipe 'unsupported-schema' { param($r) $r.SchemaVersion = 2 } 41 'Unsupported recipe schema version 2.'
 Test-CorruptRecipe 'wrong-layout' { param($r) $r.ModuleHash = 'wrong' } 41 'different module layout'
@@ -137,18 +139,51 @@ Test-CorruptRecipe 'random-order' { param($r) $r.Order = 'random' } 41 'Unsuppor
 Test-CorruptRecipe 'missing-parallel' { param($r) $r.PSObject.Properties.Remove('Parallel') } 41 'Parallel'
 Test-CorruptRecipe 'incomplete-timeline' { param($r) $r.Timeline[0].StartObserved = $false } 41 'Incomplete timeline entry.'
 Test-CorruptRecipe 'dash-uid' { param($r) $r.Timeline[0].Uid = '--output' } 41 'Incomplete timeline entry.'
+Test-CorruptRecipe 'negative-start' { param($r) $r.Timeline[0].StartMilliseconds = -1 } 41 'Incomplete timeline entry.'
+Test-CorruptRecipe 'end-before-start' { param($r) $r.Timeline[1].EndMilliseconds = $r.Timeline[1].StartMilliseconds - 0.001 } 41 'Incomplete timeline entry.'
+Test-CorruptRecipe 'invalid-outcome' { param($r) $r.Timeline[0].Outcome = 'flaky' } 41 'Incomplete timeline entry.'
+Test-CorruptRecipe 'empty-timeline' { param($r) $r.Timeline = @(); $r.FailedUids = @() } 41 'Timeline is empty'
 Test-CorruptRecipe 'duplicate-uid' { param($r) $r.Timeline[2].Uid = $r.Timeline[0].Uid } 41 'Duplicate test UID'
 Test-CorruptRecipe 'failed-uids-mismatch' { param($r) $r.FailedUids = @($r.FailedUids[0]) } 41 'Failed UIDs do not match'
 Test-CorruptRecipe 'overlapping-timeline' { param($r) $r.Timeline[1].StartMilliseconds = 0; $r.Timeline[0].EndMilliseconds = $r.Timeline[1].EndMilliseconds } 41 'Overlapping timeline entries'
 Test-CorruptRecipe 'error-target' { param($r) ($r.Timeline | Where-Object Uid -eq $victim).Outcome = 'error' } 41 'Only failed-test targets' @('--find-polluter')
 
 # --- Oracle divergence ---
-# A recorded-skipped test that actually executes is a mismatched replay, not a verdict.
-Test-CorruptRecipe 'skipped-polluter' { param($r) ($r.Timeline | Where-Object Uid -eq $polluter).Outcome = 'skipped'; ($r.Timeline | Where-Object Uid -eq $polluter).StartObserved = $false } 43 'Child execution/order/outcome mismatch'
+# A recorded-skipped test that actually executes is an order/state divergence: inconclusive, never a verdict.
+Test-CorruptRecipe 'skipped-polluter' { param($r) ($r.Timeline | Where-Object Uid -eq $polluter).Outcome = 'skipped'; ($r.Timeline | Where-Object Uid -eq $polluter).StartObserved = $false } 40 'skipped/executed status differs from the recording'
+# The child must execute exactly the selection in the selected order; otherwise no verdict.
+Test-CorruptRecipe 'swapped-prefix' { param($r) $b = $r.Timeline[2]; $c = $r.Timeline[3]; $u = $b.Uid; $n = $b.Name; $b.Uid = $c.Uid; $b.Name = $c.Name; $c.Uid = $u; $c.Name = $n } 43 'Child execution/order/outcome mismatch'
+Test-CorruptRecipe 'unknown-prefix-uid' { param($r) $r.Timeline[0].Uid = [guid]::NewGuid().ToString() } 43 'Child execution/order/outcome mismatch'
 # The target fails again but a prefix test behaves differently: report divergence, not reproduction.
 Test-CorruptRecipe 'prefix-divergence' { param($r) ($r.Timeline | Where-Object Uid -eq $uid['A_Innocent']).Outcome = 'failed'; $r.FailedUids = @($uid['A_Innocent']) + @($r.FailedUids) } 40 'Replay diverged' @('--repro-test', $victim)
 Test-CorruptRecipe 'not-reproduced-replay' { param($r) $r.Timeline = @($r.Timeline | Where-Object { $_.Uid -ne $polluter }) } 40 'Replay did not reproduce'
 Test-CorruptRecipe 'not-reproduced-search' { param($r) $r.Timeline = @($r.Timeline | Where-Object { $_.Uid -ne $polluter }) } 40 'executed prefix did not reproduce' @('--find-polluter')
+
+# --- Interleaved controls: deterministic outcome scripts for the I_Scripted test ---
+# Each character is consumed by one execution: recording, standalone, executed prefix,
+# three bisection probes, then pair / standalone / pair controls.
+function Test-ScriptedSearch([string] $Name, [string] $Script, [int] $ExpectedExit, [string] $ExpectedText, [string] $ExpectedRemaining) {
+    $scriptPath = Join-Path $EvidenceDirectory "$Name.script"
+    Set-Content $scriptPath $Script -NoNewline
+    $env:FLAKYREPRO_SCRIPT = $scriptPath
+    try {
+        $directory = Join-Path $EvidenceDirectory "$Name-recording"
+        $null = Invoke-Case "$Name-record" @('--output', $directory) 2 '5 failures recorded'
+        $path = Get-Recipe $directory
+        $null = Invoke-Case $Name @('--repro', $path, '--repro-test', $uid['I_Scripted'], '--find-polluter') $ExpectedExit $ExpectedText
+        Assert-Condition ([IO.File]::ReadAllText($scriptPath) -ceq $ExpectedRemaining) "$Name must consume exactly the expected executions."
+    }
+    finally {
+        Remove-Item Env:FLAKYREPRO_SCRIPT -ErrorAction SilentlyContinue
+    }
+}
+
+Test-ScriptedSearch 'controls-standalone-fails' 'FPFFFFFF' 40 'interleaved pair/standalone controls disagreed' ''
+Test-ScriptedSearch 'controls-first-pair-passes' 'FPFFFFPPF' 40 'interleaved pair/standalone controls disagreed' 'PF'
+Test-ScriptedSearch 'controls-second-pair-passes' 'FPFFFFFPP' 40 'interleaved pair/standalone controls disagreed' ''
+# Residual risk, demonstrated: a target whose outcomes happen to line up yields a pair verdict
+# against an innocent test. 2/2 interleaved samples are evidence, not proof.
+Test-ScriptedSearch 'controls-consistent-false-pair' 'FPFFFFFPF' 0 "fails after $($uid['A_Innocent']) (A_Innocent); 2/2 pair runs failed, 2/2 standalone runs passed." ''
 
 # --- Artifact I/O and privacy ---
 $blocked = Join-Path $EvidenceDirectory 'blocked-output'

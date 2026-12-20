@@ -13,3 +13,6 @@ internal static class PrototypeExitCodes
 }
 
 internal sealed class BudgetExhaustedException(string message) : Exception(message);
+
+// An order- or state-dependent divergence observed in a probe: evidence is inconclusive, not broken.
+internal sealed class InconclusiveException(string message) : Exception(message);

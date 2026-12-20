@@ -58,14 +58,29 @@ internal sealed class PrototypeOptions
                     : throw new ArgumentException($"{option} must be an integer from {min} to {max}.");
             }
 
+            string FullPath()
+            {
+                string value = Value();
+                try
+                {
+                    return value.IndexOfAny(Path.GetInvalidPathChars()) >= 0
+                        ? throw new ArgumentException($"Invalid characters in path for {option}.")
+                        : Path.GetFullPath(value);
+                }
+                catch (Exception exception) when (exception is PathTooLongException or NotSupportedException or IOException)
+                {
+                    throw new ArgumentException($"Invalid path for {option}: {exception.Message}", exception);
+                }
+            }
+
             switch (option)
             {
                 case "--help": options.Help = true; break;
-                case "--repro": options.ReproPath = Path.GetFullPath(Value()); break;
+                case "--repro": options.ReproPath = FullPath(); break;
                 case "--repro-test": options.TargetUid = Value(); break;
-                case "--output": options.OutputDirectory = Path.GetFullPath(Value()); break;
-                case "--prototype-observation": options.ObservationPath = Path.GetFullPath(Value()); break;
-                case "--prototype-selection": options.SelectionPath = Path.GetFullPath(Value()); break;
+                case "--output": options.OutputDirectory = FullPath(); break;
+                case "--prototype-observation": options.ObservationPath = FullPath(); break;
+                case "--prototype-selection": options.SelectionPath = FullPath(); break;
                 case "--find-polluter": options.FindPolluter = true; break;
                 case "--max-runs": options.MaxRuns = Integer(1, 128); break;
                 case "--budget-seconds": options.BudgetSeconds = Integer(1, 600); break;

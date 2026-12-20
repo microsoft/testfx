@@ -77,6 +77,11 @@ try
 
     return exitCode;
 }
+catch (InconclusiveException exception)
+{
+    Console.WriteLine($"Inconclusive: {exception.Message}");
+    return PrototypeExitCodes.Inconclusive;
+}
 catch (Exception exception) when (exception is ArgumentException or InvalidDataException or System.Text.Json.JsonException)
 {
     Console.Error.WriteLine($"Invalid or unsupported input: {exception.Message}");

@@ -41,4 +41,26 @@ public sealed class PollutionTests
 
     [TestMethod]
     public void H_FailsAlone() => Assert.Fail("This test fails even in a clean process.");
+
+    // Validation-only: when FLAKYREPRO_SCRIPT names a file, each run consumes one character
+    // ('F' fails, 'P' passes). This makes nondeterministic outcomes reproducible so the
+    // search's interleaved controls can be tested. Without the variable the test passes.
+    [TestMethod]
+    public void I_Scripted()
+    {
+        string? script = Environment.GetEnvironmentVariable("FLAKYREPRO_SCRIPT");
+        if (script is null)
+        {
+            return;
+        }
+
+        string remaining = File.ReadAllText(script);
+        if (remaining.Length == 0)
+        {
+            Assert.Fail("Outcome script exhausted.");
+        }
+
+        File.WriteAllText(script, remaining[1..]);
+        Assert.AreNotEqual('F', remaining[0], "Scripted failure.");
+    }
 }

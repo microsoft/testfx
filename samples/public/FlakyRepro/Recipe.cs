@@ -88,6 +88,11 @@ internal sealed record Recipe(
 
     internal static Recipe Read(string path)
     {
+        if (!File.Exists(path))
+        {
+            throw new ArgumentException($"Recipe file not found: {path}");
+        }
+
         if (new FileInfo(path).Length > MaxBytes)
         {
             throw new InvalidDataException("Recipe exceeds the prototype's 4 MiB input limit.");
