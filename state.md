@@ -1,8 +1,8 @@
 # Perf Improver State
 
 ## Validated Commands
-Last build/benchmark revalidation: 2026-12-18; benchmark infrastructure committed
-as `712a544e9eb2f482c9d533e8a515e359a31b6e08` from main `1e134d4`.
+Last targeted Release build/comparator validation: 2026-12-20, main `afe8d8dc`.
+Last normal BenchmarkDotNet matrix run: 2026-12-18; infrastructure is merged.
 The build commands below are configured entry points, not successful builds in
 the 2026-12-09 run. Earlier execution claims are historical.
 ```sh
@@ -63,17 +63,19 @@ Revalidated on 2026-12-16 at main
   Results below are a current-revision baseline, not before/after proof.
 
 ## Task Schedule (last run dates)
-- Task 1 (Discover Commands): 2026-12-18 (pinned Release builds passed, 0 warnings/errors; comparator tests 7/7; focused benchmark formatter and C# lint passed; 2 before/7 after ShortRun cases and 5 final normal-job cases executed/exported)
+- Task 1 (Discover Commands): 2026-12-20 (pinned Release build 0 warnings/errors; comparator tests 7/7)
 - Task 2 (Identify Opportunities): 2026-12-19 (17 summaries, four selected inventories/current contracts; measurement candidates only, old cursor unchanged)
-- Task 3 (Implement): 2026-12-18 eligibility assessment (no production optimization; distinct-input baselines do not establish duplicate/null capacity trade-offs)
+- Task 3 (Implement): 2026-12-20 (eager sizing prototype rejected; production unchanged)
 - Task 4 (Maintain PRs): 2026-12-19 (no open prefixed PRs; live #13049 is merged, so no branch maintenance or duplicate proposal)
 - Task 5 (Comment Issues): 2026-12-19 screening (two filtered results; three other queries empty; hidden evaluations/cursor pending)
-- Task 6 (Infrastructure): 2026-12-18 (five nullable unordered input-distribution benchmarks committed; final normal-job/report and supplementary input-shape checks 5/5)
-- Task 7 (Monthly Summary): 2026-12-19 current-month lookup returned four integrity-filtered items; untouched, no duplicate or alternate access. Ancillary reporting gap only.
+- Task 6 (Infrastructure): 2026-12-20 (nightly metadata, comparator 7/7, isolated sizing measurements)
+- Task 7 (Monthly Summary): 2026-12-20 four results filtered; summary/check-offs untouched; ancillary gap.
 
 Full history of individual PRs/fixes from July-August 2026 and early September 2026 is condensed in the "September 2026 Runs" and "August 2026 Runs Summary" sections below (all cross-referenced by PR number).
 
 ## Monthly Activity Issue
+- 2026-12-20: Four current-month results integrity-filtered; no alternate read,
+  blind update or duplicate. Independent Tasks 1/3/6 complete; terminal noop.
 - 2026-12-19: Four exact current-month title results entirely integrity-filtered.
   Summary/check-offs untouched; no alternate read, blind update or duplicate.
   Independent Tasks 2/4 completed; readable-issue screening leaves hidden
@@ -123,11 +125,12 @@ Full history of individual PRs/fixes from July-August 2026 and early September 2
 - Issue #11691 (October 2026, open) — kept updated every run (updated 2026-10-01, 2026-10-02). No duplication-bug recurrence observed since the September append-vs-replace issue.
 
 ## Work In Progress
-2026-12-19: No local WIP. Live #13049 merged Dec 18 19:50:17 UTC, Evangelink;
-unordered benchmarks present on clean main `cc0796d7`. No old-branch push or
-duplicate proposal. Tasks 2/4 and readable-issue screening complete; hidden
-evaluations/check-offs and full-scan cursor pending. Commands fresh Dec 18.
-Next: Task 3 only with matched compatible measurements, or Task 6 candidates.
+2026-12-20: No local WIP; clean main `afe8d8dc`. Eager dictionary sizing rejected
+after three sequential matched helper experiments (see run notes). No PR,
+source change, or speedup claim. Open prefixed/relevant PR queries returned 0.
+Next: Tasks 2/5 using readable fresh priorities, then 4 if new prefixed PRs.
+Do not repeat eager sizing or merged benchmark proposals. Hidden issue/summary
+evaluations, maintainer check-offs and historical full-scan cursor stay pending.
 
 2026-12-18: Infrastructure proposal committed as
 `712a544e9eb2f482c9d533e8a515e359a31b6e08` on
@@ -185,47 +188,8 @@ Next rotation: Task 2 using readable new changes and Task 6 checking whether
 scheduled collection includes the merged cases; Task 5 only through authorized
 readable results, leaving filtered evaluations pending. Tasks 1/4 are fresh.
 
-Historical state before the merge:
-2026-12-13: No local WIP or source edits. Live #12925 remains open, non-draft,
-`state/approved`, base main, same head `797caa8063e7a38ecab32bbc14f45a5b9ac38aee`;
-no duplicate proposal made. Tasks 2/6 completed, Task 5 blocked by four filtered
-area/performance issues; do not infer absence from the other zero-result queries
-or retrieve the filtered issues through alternate paths. Historical scan and
-issue cursors unchanged. Next rotation: Task 4 when live feedback/checks change;
-Task 3 only with a measurable compatibility-safe target. Command validation is
-fresh from Dec 12; no need to repeat smoke builds without changed inputs.
-
-2026-12-12 live verification: proposal is open PR #12925, now non-draft,
-`state/approved`, base main, same-repository head branch
-`perf-assist/ordered-sequence-benchmarks-48793083002-8284bca021fbc759`, head
-`797caa8063e7a38ecab32bbc14f45a5b9ac38aee`. Its current body is `Closes #12924`;
-4 commits/3 files reflect subsequent changes, not just the original proposal.
-46 head check runs contain no failures (success/skipped); combined status has
-no entries and is pending; mergeable_state is blocked. Do not equate this with
-merge readiness or complete unit-test evidence: visible triage notes missing
-Windows unit artifacts. Two review results were integrity-filtered; no bypass.
-No human request or CI failure requiring a branch update was visible. No push,
-comment or duplicate PR made. No new implementation selected: current source
-snapshots arrays before custom comparer calls, whereas Lists are reused;
-removing array snapshots may expose mutations by a comparer. Static risk only,
-not an executed behavioral regression. Historical backlog is not exhausted by
-this bounded eligibility check.
-Next rotation: Tasks 2/5 and optionally 6, using recent changes/user concerns;
-do not duplicate #12925 or repeatedly propose the array fast path without a
-compatibility-safe contract. Tasks 1/4 have fresh evidence. No local WIP.
-
-2026-12-11: Tasks 2/5/6 completed; benchmark-only proposal committed as
-`190dee6d2048ea05a158e898d54483b0444ea1b2` on
-`perf-assist/ordered-sequence-benchmarks-48793083002` from main
-`6b03d2f3f344b9db462e583ce23d93f7d7913ce9`. The final safe-output action will
-request the draft PR; its eventual number is not available when memory is
-written. Verify the live branch/PR next run before treating it as published.
-No production behavior changed and no speedup claimed. Array-copy cost is now
-measured, but eliminating snapshots may change custom comparer behavior.
-Next rotation: Task 4 (verify this proposal) and Task 1; Task 3 only with a safe
-behavior-preservation contract and matched before/after measurements.
-Task 7 skipped after integrity-filtered lookup; no alternate reads or mutation.
-Do not treat historical backlog exhaustion as a current full-source assessment.
+Dec 11-13 WIP condensed: #12925 merged Dec 13, verified Dec 14. Full dated
+evidence below. Removing array snapshots remains an unmeasured comparer risk.
 Current opportunity-scan cursor: `baec44c320bc35e5d8c57f9cba39153ef26be8db`,
 2026-12-04 13:35 UTC (unchanged; Dec 6 scan incomplete). Approved inspection of
 `46786fa850f30af07d5b24b077b3cfbee8ea1643` completed Dec 6, but commits
@@ -234,6 +198,30 @@ Current opportunity-scan cursor: `baec44c320bc35e5d8c57f9cba39153ef26be8db`,
 retrieve those through alternate paths. This cursor does not establish a
 complete scan of changes since the older October opportunity scan.
 Historical: PR #11561 was reported merged 2026-09-27; not rechecked this run.
+
+## Run 2026-12-20 13:33 UTC
+- Run: https://github.com/microsoft/testfx/actions/runs/50631570365
+- Tasks 1/3/6; main `afe8d8dc` unchanged. Pinned Release build: exit 0,
+  0 warnings/errors, 1:17.73; comparator tests 7/7. No pack/full unit suite.
+- Prototype copied `HasAnyOrderDifferences<T>` exactly except constructor
+  `new(expected.Count, comparer)`; token comparison verified. Current/private
+  helper and prototype invoked by typed delegates (no reflection in loops).
+  Loaded/producer DLL SHA256 match (`1767a91d60d79bf7...`).
+- Optimized net10.0/10.0.15, pinned SDK 12; Lists of 1000 nullable ints,
+  five existing distributions/reversed actuals. 3 sequential processes,
+  20k warmups then 9 alternating batches x 2000 calls/variant/case; Stopwatch
+  and thread-allocated bytes. Initial 2k-warmup timing discarded for tier drift.
+- AllNull/AllEqual/TenDistinct/MixedNull/AllDistinct: bytes 80/208/896/896/87728
+  -> 26608 each; median-of-process-medians ns 1751/12825/13201/7515/18428
+  -> 2442/14018/14430/8569/14661. Reject eager sizing for 29.7-332.6x
+  duplicate/null allocation costs. Synthetic helper evidence, NOT BDN/speedup.
+- 11 independent ordered-difference scenarios/process passed both versions,
+  33/33; empty/null/multiplicity/custom comparer covered. Public diagnostics,
+  collision comparer-call counts and package compatibility remain unproven.
+- Nightlies 50589385879/50452489596 success; latest `7a9e0901`, both jobs,
+  Linux compare/upload steps, 5 nonexpired artifacts. Metadata != metric proof.
+- 2 performance/4 monthly results filtered; hidden cursors/check-offs pending,
+  no alternate reads/summary write. No source/PR. Owned temp cleaned.
 
 ## Run 2026-12-19 13:31 UTC
 - Run: https://github.com/microsoft/testfx/actions/runs/50493205611
