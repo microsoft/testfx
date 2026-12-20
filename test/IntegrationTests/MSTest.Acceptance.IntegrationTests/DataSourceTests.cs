@@ -84,10 +84,10 @@ num1,num2,expectedSum
 """;
 
     // The generated configuration selects the Microsoft.ACE.OLEDB.12.0 provider, which the Azure Pipelines
-    // Windows image installs and the Helix images do not; eng/helix/run-acceptance.py excludes this category.
+    // Windows image installs and the Helix images do not. See docs/acceptance-tests-not-on-helix.md.
     [TestMethod]
     [OSCondition(OperatingSystems.Windows)]
-    [TestCategory("RequiresAzurePipelinesWindowsImage")]
+    [TestCategory("NotSupportedOnHelix")]
     public async Task TestDataSourceFromAppConfig()
     {
         using TestAsset generator = await TestAsset.GenerateAssetAsync(

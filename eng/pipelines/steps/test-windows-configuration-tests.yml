@@ -24,8 +24,8 @@ parameters:
   values:
   - TestFx.slnx
   - NonAcceptanceTests.slnf
-# Run the acceptance tests that need software only this agent image provides, which Helix work items exclude.
-- name: runAgentImageAcceptanceTests
+# Run the acceptance tests tagged NotSupportedOnHelix, which Helix work items exclude.
+- name: runNotSupportedOnHelixTests
   type: boolean
   default: false
 
@@ -151,19 +151,8 @@ steps:
   env:
     SYSTEM_ACCESSTOKEN: $(System.AccessToken)
 
-- ${{ if eq(parameters.runAgentImageAcceptanceTests, true) }}:
-  - pwsh: |
-      $failed = @()
-      foreach ($project in 'MSTest.Acceptance.IntegrationTests', 'Microsoft.Testing.Platform.Acceptance.IntegrationTests') {
-        dotnet test --project "test\IntegrationTests\$project\$project.csproj" -c $(_BuildConfig) --no-build --filter "TestCategory=RequiresAzurePipelinesWindowsImage" "-bl:$(BUILD.SOURCESDIRECTORY)\artifacts\TestResults\$(_BuildConfig)\AgentImageAcceptance-$project.binlog" -p:UsingDotNetTest=true -p:TestingPlatformCaptureOutput=false --show-test-results all
-        if ($LASTEXITCODE -ne 0) { $failed += "$project (exit $LASTEXITCODE)" }
-      }
-      if ($failed) { throw "Agent-image acceptance tests failed: $($failed -join ', ')" }
-    name: TestAgentImageAcceptance
-    displayName: Test acceptance cases that need this agent image
-    condition: and(succeeded(), eq(variables._BuildConfig, 'Release'), ne(variables._XmlDocsOnly, 'true'), ne(variables._CollectAffectedTests, 'true'))
-    env:
-      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+- ${{ if eq(parameters.runNotSupportedOnHelixTests, true) }}:
+  - template: /eng/pipelines/steps/test-not-supported-on-helix.yml
 
 - template: /eng/pipelines/steps/finalize-azdo-live-test-publishing.yml
 

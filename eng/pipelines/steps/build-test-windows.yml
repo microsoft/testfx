@@ -90,7 +90,7 @@ steps:
       parameters:
         ${{ if eq(parameters.RunAcceptanceTestsOnHelix, true) }}:
           solution: NonAcceptanceTests.slnf
-          runAgentImageAcceptanceTests: true
+          runNotSupportedOnHelixTests: true
         enableAffectedTests: ${{ parameters.EnableAffectedTests }}
         ${{ if eq(variables['Build.SourceBranch'], 'refs/heads/main') }}:
           affectedTestsMode: collect

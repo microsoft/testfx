@@ -290,14 +290,14 @@ The two remaining Helix-only failures were environmental:
   removed from `PATH`, but on the Helix VS2026 queue (MSBuild 18.12.2) build
   1739161 still reported "No .NET SDKs were found". The root cause on that
   image is not isolated, so the test is also tagged
-  `RequiresAzurePipelinesWindowsImage` and runs on the agent (below).
+  `NotSupportedOnHelix` and runs on the agent (below).
 - `TestDataSourceFromAppConfig` needs the `Microsoft.ACE.OLEDB.12.0` provider,
   which the Azure Pipelines Windows image installs and the Helix image does not
   ("provider is not registered on the local machine"). It is tagged
-  `RequiresAzurePipelinesWindowsImage`; Helix work items exclude that category
-  and the Windows Release agent runs that category from both acceptance
-  projects (`Test acceptance cases that need this agent image`) with the
-  normal reporters, so these tests are relocated, not skipped.
+  `NotSupportedOnHelix`; Helix work items exclude that category and the
+  Windows and Linux Release agents run it from both acceptance projects
+  (`Test acceptance cases not supported on Helix`) with the normal reporters,
+  so these tests are relocated, not skipped.
 
 Build 1739161 (first default run) also exposed false failures: the monitor
 recursively scans each work item's upload directory, and the MTP TRX reporter
@@ -325,9 +325,19 @@ rows were the cross-volume rows of
 `DotnetRun_CrossArchitectureApplicationPreservesLaunchProfileArguments`: they
 are inconclusive unless the temporary directory and repository SDK are on
 different volumes, which is true on the Azure Pipelines image but not on Helix.
-That test is now also tagged `RequiresAzurePipelinesWindowsImage`.
+That test is now also tagged `NotSupportedOnHelix`.
 
-On that build both queue steps took about one minute, the Linux agent test
+The same comparison on Linux (Helix job of build 1739570, 1,801 rows, 317 not
+executed) found only OS-conditioned or package-layout reasons plus the
+`wasmtime` cases, which `main`'s Linux agent also skips. No Linux test needs
+the category today, but the Linux leg runs the same agent step so one can be
+tagged later without pipeline changes.
+
+[Acceptance tests not supported on Helix](../acceptance-tests-not-on-helix.md)
+lists every tagged test, why it can't run on Helix, and the open questions for
+the Helix team.
+
+On build 1739161 both queue steps took about one minute, the Linux agent test
 step dropped from about 41 to 6 minutes, and the Windows Release job took about
 41 minutes. The monitor published 1,157 outer test methods per OS (Azure
 DevOps groups data rows; OS-conditioned methods appear as not applicable).

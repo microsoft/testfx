@@ -13,8 +13,9 @@ PROJECTS = {
     "MTP": "Microsoft.Testing.Platform.Acceptance.IntegrationTests",
 }
 
-# Tests that need software the Helix images do not provide. The Windows Release Azure Pipelines leg runs them.
-AGENT_IMAGE_CATEGORY = "RequiresAzurePipelinesWindowsImage"
+# Tests that cannot run on Helix; the regular Windows and Linux Release legs run them instead.
+# docs/acceptance-tests-not-on-helix.md explains each one.
+NOT_SUPPORTED_ON_HELIX_CATEGORY = "NotSupportedOnHelix"
 
 # Besides *.trx, the file names that Arcade's Helix job-monitor post-command copies into the upload root.
 SWEPT_RESULT_NAMES = {"testresults.xml", "test-results.xml", "test_results.xml", "junit-results.xml", "junitresults.xml"}
@@ -68,7 +69,7 @@ def main():
     command = [
         str(dotnet), "exec", str(configs[0].with_name(f"{project}.dll")),
         "--minimum-expected-tests", "1",
-        "--filter", f"TestCategory!={AGENT_IMAGE_CATEGORY}",
+        "--filter", f"TestCategory!={NOT_SUPPORTED_ON_HELIX_CATEGORY}",
         "--report-trx", "--report-trx-filename", trx.name, "--results-directory", str(results),
     ]
     if partitions > 1:

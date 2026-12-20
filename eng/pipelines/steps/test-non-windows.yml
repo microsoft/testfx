@@ -74,6 +74,10 @@ steps:
     # receive the secret, so the history service simply no-ops there; trusted branch builds run it end-to-end.
     SYSTEM_ACCESSTOKEN: $(System.AccessToken)
 
+# Helix runs the other acceptance tests; keep the ones it cannot run on this agent.
+- ${{ if eq(parameters.solution, 'NonWindowsNonAcceptanceTests.slnf') }}:
+  - template: /eng/pipelines/steps/test-not-supported-on-helix.yml
+
 - template: /eng/pipelines/steps/finalize-azdo-live-test-publishing.yml
 
 - task: PublishTestResults@2
