@@ -244,7 +244,7 @@ function Get-CSharpSourceParts {
     $commentFreeSource = [Text.StringBuilder]::new($Source.Length)
     $code = [Text.StringBuilder]::new($Source.Length)
     $tokens = [regex]::new(
-        '(?s)(?<lineComment>//[^\r\n]*)|(?<blockComment>/\*.*?\*/)|(?<interpolatedStart>\$+@?"|@\$\+")|(?<verbatim>@"(?:""|[^"])*")|(?<raw>"""{3,}.*?"""{3,})|(?<string>"(?:\\[^\r\n]|[^"\\\r\n])*")|(?<character>''(?:\\.|[^''\\])*'')')
+        '(?s)(?<lineComment>//[^\r\n]*)|(?<blockComment>/\*.*?\*/)|(?<interpolatedStart>\$+@?"|@\$+")|(?<verbatim>@"(?:""|[^"])*")|(?<raw>(?<rawDelimiter>"{3,}).*?\k<rawDelimiter>)|(?<string>"(?:\\[^\r\n]|[^"\\\r\n])*")|(?<character>''(?:\\.|[^''\\])*'')')
     $sourceIndex = 0
     $match = $tokens.Match($Source)
     while ($match.Success) {
@@ -262,7 +262,7 @@ function Get-CSharpSourceParts {
             $startIndex = $match.Index
             $quoteIndex = $match.Index + $match.Length - 1
             $prefix = $match.Value
-            $dollarCount = ([regex]::Match($prefix, '^\$+')).Length
+            $dollarCount = ([regex]::Match($prefix, '\$+')).Length
             $verbatim = $prefix.StartsWith('@', [StringComparison]::Ordinal) -or $prefix.Contains('@')
             $rawQuoteCount = 0
             while ($quoteIndex + $rawQuoteCount -lt $Source.Length -and $Source[$quoteIndex + $rawQuoteCount] -eq '"') {
@@ -507,6 +507,111 @@ function Get-CSharpNamespaces {
     return ,$namespaces
 }
 
+function Find-VisualBasicInterpolationEnd {
+    param(
+        [string]$Source,
+        [int]$StartIndex
+    )
+
+    $braceDepth = 0
+    $index = $StartIndex
+    while ($index -lt $Source.Length) {
+        if ($Source[$index] -eq '"') {
+            $index++
+            while ($index -lt $Source.Length) {
+                if ($Source[$index] -eq '"') {
+                    if ($index + 1 -lt $Source.Length -and $Source[$index + 1] -eq '"') {
+                        $index += 2
+                        continue
+                    }
+
+                    $index++
+                    break
+                }
+
+                $index++
+            }
+
+            continue
+        }
+
+        if ($Source[$index] -eq '{') {
+            $braceDepth++
+            $index++
+            continue
+        }
+
+        if ($Source[$index] -eq '}') {
+            if ($braceDepth -gt 0) {
+                $braceDepth--
+                $index++
+                continue
+            }
+
+            return $index
+        }
+
+        $index++
+    }
+
+    return $Source.Length
+}
+
+function Get-VisualBasicInterpolatedString {
+    param(
+        [string]$Source,
+        [int]$QuoteIndex
+    )
+
+    $expressions = [Collections.Generic.List[string]]::new()
+    $index = $QuoteIndex + 1
+    while ($index -lt $Source.Length) {
+        if ($Source[$index] -eq '"') {
+            if ($index + 1 -lt $Source.Length -and $Source[$index + 1] -eq '"') {
+                $index += 2
+                continue
+            }
+
+            return [pscustomobject]@{
+                EndIndex = $index + 1
+                Expressions = $expressions
+            }
+        }
+
+        if ($Source[$index] -eq '{') {
+            if ($index + 1 -lt $Source.Length -and $Source[$index + 1] -eq '{') {
+                $index += 2
+                continue
+            }
+
+            $expressionStart = $index + 1
+            $expressionEnd = Find-VisualBasicInterpolationEnd -Source $Source -StartIndex $expressionStart
+            if ($expressionEnd -ge $Source.Length) {
+                return [pscustomobject]@{
+                    EndIndex = $Source.Length
+                    Expressions = $expressions
+                }
+            }
+
+            $expressions.Add($Source.Substring($expressionStart, $expressionEnd - $expressionStart))
+            $index = $expressionEnd + 1
+            continue
+        }
+
+        if ($Source[$index] -eq '}' -and $index + 1 -lt $Source.Length -and $Source[$index + 1] -eq '}') {
+            $index += 2
+            continue
+        }
+
+        $index++
+    }
+
+    return [pscustomobject]@{
+        EndIndex = $Source.Length
+        Expressions = $expressions
+    }
+}
+
 function Get-VisualBasicSourceParts {
     param([string]$Source)
 
@@ -514,6 +619,21 @@ function Get-VisualBasicSourceParts {
     $code = [Text.StringBuilder]::new($Source.Length)
     $index = 0
     while ($index -lt $Source.Length) {
+        if ($Source[$index] -eq '$' -and $index + 1 -lt $Source.Length -and $Source[$index + 1] -eq '"') {
+            $startIndex = $index
+            $literal = Get-VisualBasicInterpolatedString -Source $Source -QuoteIndex ($index + 1)
+            $literalText = $Source.Substring($startIndex, $literal.EndIndex - $startIndex)
+            [void]$commentFreeSource.Append($literalText)
+            [void]$code.Append(' ')
+            foreach ($expression in $literal.Expressions) {
+                [void]$code.Append((Get-VisualBasicSourceParts -Source $expression).Code)
+                [void]$code.Append(' ')
+            }
+
+            $index = $literal.EndIndex
+            continue
+        }
+
         if ($Source[$index] -eq '"') {
             $start = $index
             $index++
@@ -615,8 +735,12 @@ var direct = FrameworkMessages.Direct;
 var liveVariant = FrameworkMessages.Live_WithVariant;
 var stringMention = "FrameworkMessages.StringMention";
 var verbatimStringMention = @"FrameworkMessages.StringMention";
+var rawString = """
+FrameworkMessages.RawOnly
+""";
 var interpolated = $"{FrameworkMessages.Interpolated}";
 var quotedInterpolation = $"{(flag ? "," : string.Empty)} {FrameworkMessages.QuotedInterpolation}";
+var verbatimPath = @$"C:\"; var liveAfterVerbatim = FrameworkMessages.VerbatimInterpolated;
 var lookup = FrameworkMessages.ResourceManager.GetString("Lookup");
 using ResourceAlias = Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Resources.Resource;
 var otherCatalog = ResourceAlias.UTF_FailedToGetExceptionMessage;
@@ -637,6 +761,7 @@ using ResourceAlias = Microsoft.VisualStudio.TestPlatform.MSTestAdapter.Platform
         'Direct',
         'Live',
         'Live_WithVariant',
+        'RawOnly',
         'Unused',
         'NoExceptionThrown',
         'UTF_FailedToGetExceptionMessage',
@@ -645,6 +770,7 @@ using ResourceAlias = Microsoft.VisualStudio.TestPlatform.MSTestAdapter.Platform
         'StringMention',
         'Interpolated',
         'QuotedInterpolation',
+        'VerbatimInterpolated',
         'Lookup',
         'ExitCodeReasonSuccess',
         'Name1',
@@ -655,7 +781,7 @@ using ResourceAlias = Microsoft.VisualStudio.TestPlatform.MSTestAdapter.Platform
         -ResourceKeys $frameworkKeys `
         -References $references `
         -ResourceClassName 'FrameworkMessages')
-    $expected = @('Live', 'Unused', 'NoExceptionThrown', 'UTF_FailedToGetExceptionMessage', 'CommentOnly', 'BlockComment', 'StringMention')
+    $expected = @('Live', 'RawOnly', 'Unused', 'NoExceptionThrown', 'UTF_FailedToGetExceptionMessage', 'CommentOnly', 'BlockComment', 'StringMention')
     if ($actual.Count -ne $expected.Count -or (Compare-Object $actual $expected -SyncWindow 0)) {
         throw "Expected only '$($expected -join "', '")' to be unreferenced, found: $($actual -join ', ')."
     }
@@ -681,6 +807,7 @@ using ResourceAlias = Microsoft.VisualStudio.TestPlatform.MSTestAdapter.Platform
 Class Example
     Sub Run()
         Dim live = frameworkmessages.Live
+        Dim interpolated = $"{FrameworkMessages.VisualBasicInterpolated}"
         Dim lookup = FrameworkMessages.ResourceManager.GetString("lookup")
         ' FrameworkMessages.CommentOnly
         Dim text = "FrameworkMessages.StringMention"
@@ -689,9 +816,9 @@ End Class
 '@ `
         -ResourceClassNames @('FrameworkMessages') `
         -Language VisualBasic `
-        -ResourceKeysByClass @{ FrameworkMessages = @('Live', 'Lookup', 'CommentOnly', 'StringMention', 'Unused') }
+        -ResourceKeysByClass @{ FrameworkMessages = @('Live', 'VisualBasicInterpolated', 'Lookup', 'CommentOnly', 'StringMention', 'Unused') }
     $visualBasicActual = @(Get-UnreferencedResourceKeys `
-        -ResourceKeys @('Live', 'Lookup', 'CommentOnly', 'StringMention', 'Unused') `
+        -ResourceKeys @('Live', 'VisualBasicInterpolated', 'Lookup', 'CommentOnly', 'StringMention', 'Unused') `
         -References $visualBasicReferences `
         -ResourceClassName 'FrameworkMessages')
     $visualBasicExpected = @('Lookup', 'CommentOnly', 'StringMention', 'Unused')
