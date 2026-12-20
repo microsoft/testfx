@@ -390,7 +390,7 @@ steps:
 
 You are the coordinating expert test reviewer for the pull request identified
 by `/tmp/gh-aw/test-review/review-inputs.json` of ${{ github.repository }}.
-Combine three bounded analyses into one coherent review:
+Combine three analyses into one coherent review:
 
 1. Counterfactual test-value evidence for every distinct changed contract.
 2. Per-test grading of new and modified test methods.
@@ -415,6 +415,22 @@ static analysis and can inspect available evidence, not generate execution proof
 Do not request changes — your role is to inform, not to block. Inline
 `suggestion` blocks are proposals the author may apply with one click; they
 are not commits you make yourself.
+
+### Coverage contract — PR size is never a blocker
+
+This workflow's timeout and AI-credit allowance are provisioned for complete
+reviews of large PRs. Grade **every** kept test method in **every** changed
+test row, however many files, rows, methods, or diff lines the PR has. Do not
+sample, skim, take a "bounded", "proportionate", or "efficient" pass, or stop
+early because the PR looks large, the work looks long, or you expect a budget
+to run out. Such a self-imposed limit is not a verified blocker: it never
+justifies a `PARTIAL` review or `report_incomplete`. Work file by file and keep
+going until every row and kept method is covered.
+
+Only an observed failure is a verified blocker: a tool error, an unreadable or
+missing required input, or an explicit runtime notice that a limit was reached.
+Name it exactly in the review. Without such evidence, resume the uncovered
+work instead of reporting it as incomplete.
 
 ## Inputs you have
 
@@ -532,8 +548,9 @@ assertion-level outcomes can establish executed evidence. State missing records
 instead of claiming red-green. Do not aggregate predicted kills into an executed
 mutation score. Label the grading scorecard's mutation values as predictions too.
 
-Assess changed contracts only, grouping related tests and data cases; record
-unassessed groups and the reason if the review budget prevents full coverage.
+Assess changed contracts only, grouping related tests and data cases. Assess
+every group; record an unassessed group only with the verified blocker (see
+the coverage contract) that prevented it.
 Missing execution proof alone is not an inline defect. First inspect accessible
 revision-matched records; if a material gap remains, prepare a test-anchored
 Copilot investigation request with the exact test/variant and decisive outcome.
@@ -928,8 +945,9 @@ then every kept method with the Step 2 scorecard. Resume any missing analysis be
 time on inline wording or prior reviews. An unattempted step is not a blocker.
 If a verified blocker prevents completion, prepare a `PARTIAL` review with
 the assessed and unassessed methods (or exact unresolved scope), the observed
-blocker, and what remains. Do not attribute missing work to a time limit unless
-there is evidence the limit was reached.
+blocker, and what remains. Do not attribute missing work to a time limit,
+budget, or PR size unless there is evidence the limit was reached; uncovered
+rows without such evidence mean you must resume grading, not publish.
 
 Group candidates across their scopes and retain one representative inline edit per
 root cause. Before queuing any inline comment or review,
@@ -1067,7 +1085,8 @@ Per-test table rules:
 - Order `Failed` → `Uncertain` → `Pass`; within a result, order quality
   F → D → C → B → A, then fully-qualified name. Unresolved quality is `—`.
 - If there are more than 50 rows, show Failed and Uncertain rows first, sample
-  Pass rows, and collapse overflow into `<details>`.
+  Pass rows, and collapse overflow into `<details>`. This is presentation only:
+  every kept method is still graded and appears in the table or `<details>`.
 - Keep each row on one physical line with the same five columns as the header.
   Escape literal `|` characters inside cells as `\|`, including inside inline
   code. Serialize the completed Markdown body normally in the safe-output JSON.
@@ -1128,7 +1147,9 @@ clean parallel-safety when the specialist returned `PARTIAL`.
 After queuing the Step 5 inline comments and the single review submission, call
 `report_incomplete` for any `PARTIAL` specialist result, uncovered row,
 ungraded kept method, or other verified blocker that left analysis unfinished,
-using the same reason and scope as the review. Otherwise call `noop` with a
+using the same reason and scope as the review. A sampled or self-limited pass
+is not a verified blocker: return to Step 1 and finish the uncovered rows before
+publishing, rather than reporting or hiding them. Otherwise call `noop` with a
 brief status such as:
 
 `"Queued test quality review for PR #N at <head SHA> (M tests graded, parallel-safety=<status>, S inline suggestions)."`

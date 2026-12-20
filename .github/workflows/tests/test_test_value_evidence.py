@@ -429,6 +429,20 @@ class ReportingContractTests(unittest.TestCase):
         self.assertNotIn("every graded test earned A;", source)
         self.assertIn("Queued test quality review", source)
 
+    def test_pr_size_is_not_a_reason_for_partial_grading(self):
+        source = " ".join(SOURCE.read_text(encoding="utf-8").split())
+        self.assertIn("### Coverage contract — PR size is never a blocker", source)
+        self.assertIn("Grade **every** kept test method in **every** changed test row", source)
+        self.assertIn("Such a self-imposed limit is not a verified blocker", source)
+        self.assertIn("A sampled or self-limited pass is not a verified blocker", source)
+        self.assertIn("This is presentation only", source)
+        self.assertNotIn("if the review budget prevents full coverage", source)
+        self.assertNotIn("three bounded analyses", source)
+        self.assertLess(
+            source.index("### Coverage contract"),
+            source.index("### Step 0"),
+        )
+
     def test_pass_improvements_are_not_discarded_by_the_scorecard(self):
         source = " ".join(SOURCE.read_text(encoding="utf-8").split())
         self.assertIn("`Pass` can have an improvement", source)
