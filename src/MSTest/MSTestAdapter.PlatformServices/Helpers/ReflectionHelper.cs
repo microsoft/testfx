@@ -57,7 +57,8 @@ internal static class ReflectionHelper
     }
 
     /// <summary>
-    /// KeyValue pairs that are provided by TestPropertyAttributes of the given test method.
+    /// KeyValue pairs that are provided by <see cref="TestPropertyAttribute"/> and <see cref="TestPropertiesBaseAttribute"/>
+    /// attributes of the given test method and of its reflected test class, in that order.
     /// </summary>
     /// <param name="reflectionOperations">The reflection operations to use.</param>
     /// <param name="testPropertyProvider">The member to inspect.</param>
@@ -66,47 +67,59 @@ internal static class ReflectionHelper
     {
         Attribute[] attributesFromMethod = reflectionOperations.GetCustomAttributesCached(testPropertyProvider);
         Attribute[] attributesFromClass = testPropertyProvider.ReflectedType is { } testClass ? reflectionOperations.GetCustomAttributesCached(testClass) : [];
-        int countTestPropertyAttribute = 0;
-        foreach (Attribute attribute in attributesFromMethod)
-        {
-            if (attribute is TestPropertyAttribute)
-            {
-                countTestPropertyAttribute++;
-            }
-        }
-
-        foreach (Attribute attribute in attributesFromClass)
-        {
-            if (attribute is TestPropertyAttribute)
-            {
-                countTestPropertyAttribute++;
-            }
-        }
-
-        if (countTestPropertyAttribute == 0)
+        int traitCount = CountTestPropertyTraits(attributesFromMethod) + CountTestPropertyTraits(attributesFromClass);
+        if (traitCount == 0)
         {
             // This is the common case that we optimize for. This method used to be an iterator (uses yield return) which is allocating unnecessarily in common cases.
             return [];
         }
 
-        var traits = new TestTrait[countTestPropertyAttribute];
-        int index = 0;
-        foreach (Attribute attribute in attributesFromMethod)
-        {
-            if (attribute is TestPropertyAttribute testProperty)
-            {
-                traits[index++] = new TestTrait(testProperty.Name, testProperty.Value);
-            }
-        }
-
-        foreach (Attribute attribute in attributesFromClass)
-        {
-            if (attribute is TestPropertyAttribute testProperty)
-            {
-                traits[index++] = new TestTrait(testProperty.Name, testProperty.Value);
-            }
-        }
+        var traits = new TestTrait[traitCount];
+        int index = AddTestPropertyTraits(attributesFromMethod, traits, 0);
+        AddTestPropertyTraits(attributesFromClass, traits, index);
 
         return traits;
+    }
+
+    private static int CountTestPropertyTraits(Attribute[] attributes)
+    {
+        int count = 0;
+        foreach (Attribute attribute in attributes)
+        {
+            switch (attribute)
+            {
+                case TestPropertyAttribute:
+                    count++;
+                    break;
+                case TestPropertiesBaseAttribute testProperties:
+                    count += testProperties.Properties.Count;
+                    break;
+            }
+        }
+
+        return count;
+    }
+
+    private static int AddTestPropertyTraits(Attribute[] attributes, TestTrait[] traits, int index)
+    {
+        foreach (Attribute attribute in attributes)
+        {
+            switch (attribute)
+            {
+                case TestPropertyAttribute testProperty:
+                    traits[index++] = new TestTrait(testProperty.Name, testProperty.Value);
+                    break;
+                case TestPropertiesBaseAttribute testProperties:
+                    IReadOnlyList<KeyValuePair<string, string>> properties = testProperties.Properties;
+                    for (int i = 0; i < properties.Count; i++)
+                    {
+                        traits[index++] = new TestTrait(properties[i].Key, properties[i].Value);
+                    }
+
+                    break;
+            }
+        }
+
+        return index;
     }
 }

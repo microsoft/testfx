@@ -31,7 +31,7 @@ public sealed class PlannedTest
     /// <param name="declaringFilePath">The source file that declares the test, captured at compile-time by <see cref="TestMethodAttribute"/>, when available.</param>
     /// <param name="declaringLineNumber">The line number within <paramref name="declaringFilePath"/> at which the test is declared, when available.</param>
     /// <param name="testCategories">The categories applied via <see cref="TestCategoryAttribute"/>.</param>
-    /// <param name="testProperties">The name/value pairs applied via <see cref="TestPropertyAttribute"/>. Multiple entries with the same name are preserved.</param>
+    /// <param name="testProperties">The name/value pairs applied via <see cref="TestPropertyAttribute"/> and <see cref="TestPropertiesBaseAttribute"/>. Multiple entries with the same name are preserved.</param>
     public PlannedTest(
         string fullyQualifiedTestClassName,
         string testName,
@@ -169,7 +169,7 @@ public sealed class PlannedTest
     public IReadOnlyCollection<string> TestCategories { get; }
 
     /// <summary>
-    /// Gets the name/value pairs applied to this test via <see cref="TestPropertyAttribute"/>.
+    /// Gets the name/value pairs applied to this test via <see cref="TestPropertyAttribute"/> and <see cref="TestPropertiesBaseAttribute"/>.
     /// Multiple attributes with the same name are preserved as separate entries.
     /// </summary>
     public IReadOnlyCollection<KeyValuePair<string, string>> TestProperties { get; }

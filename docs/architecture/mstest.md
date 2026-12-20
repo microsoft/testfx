@@ -63,7 +63,7 @@ this document does not specify those MTP internals or establish byte-for-byte VS
 F# modules have a dedicated static-method/container exception; C# static classes do not.
 
 The neutral [UnitTestElement](../../src/MSTest/MSTestAdapter.PlatformServices/ObjectModel/UnitTestElement.cs) combines method identity with categories, traits, deployment items, parallelization flags, locks and dependencies. Overload signatures and managed names participate in discovery; a display name is not a complete method identity. The host boundary transports this data to VSTest cases or MTP nodes.
-Trait extensibility comes from non-sealed `TestPropertyAttribute`, now allowed on classes as well as methods.
+Trait extensibility comes from non-sealed `TestPropertyAttribute`, now allowed on classes as well as methods, and from `TestPropertiesBaseAttribute`, whose derived attributes emit several name/value pairs from one application.
 
 Data-driven discovery can unfold one method into multiple elements.
 Serialization, duplicate display names and unsupported metadata can require fallback instead of independent row discovery;
