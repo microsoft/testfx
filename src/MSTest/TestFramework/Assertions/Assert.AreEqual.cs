@@ -149,6 +149,7 @@ public sealed partial class Assert
     {
         if (diffIndex == -1)
         {
+            // Stryker disable once Statement: callers only pass an existing difference.
             throw ApplicationStateGuard.Unreachable();
         }
 

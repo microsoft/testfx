@@ -2862,6 +2862,171 @@ public partial class AssertTests : TestContainer
         }
     }
 
+    public void AreEqual_DoubleDeltaWithMultilineExpressions_UsesParameterPlaceholders()
+    {
+        Action actualMultiline = () => Assert.AreEqual(1.0, 2.0, 0.1, string.Empty, string.Empty, "a");
+        actualMultiline.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected values to be equal within tolerance.
+
+            expected: 1
+            actual:   2
+            delta:    0.1
+
+            Assert.AreEqual(<expected>, a, <delta>)
+            """);
+
+        Action expectedOnly = () => Assert.AreEqual(1.0, 2.0, 0.1, string.Empty, "e", string.Empty);
+        expectedOnly.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected values to be equal within tolerance.
+
+            expected: 1
+            actual:   2
+            delta:    0.1
+
+            Assert.AreEqual(e, <actual>, <delta>)
+            """);
+
+        Action notEqualActual = () => Assert.AreNotEqual(1.0, 1.0, 0.1, string.Empty, string.Empty, "a");
+        notEqualActual.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected values to differ beyond tolerance.
+
+            not expected: 1
+            actual:       1
+            delta:        0.1
+
+            Assert.AreNotEqual(<notExpected>, a, <delta>)
+            """);
+
+        Action notEqualExpected = () => Assert.AreNotEqual(1.0, 1.0, 0.1, string.Empty, "e", string.Empty);
+        notEqualExpected.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected values to differ beyond tolerance.
+
+            not expected: 1
+            actual:       1
+            delta:        0.1
+
+            Assert.AreNotEqual(e, <actual>, <delta>)
+            """);
+    }
+
+    public void AreEqual_DeltaHandlersWithFailingValues_FormatMessage()
+    {
+        string note = "note";
+
+        Action floatValues = () => Assert.AreEqual(1f, 2f, 0.1f, $"{note}");
+        floatValues.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected values to be equal within tolerance.
+            note
+
+            expected: 1
+            actual:   2
+            delta:    0.1
+
+            Assert.AreEqual(1f, 2f, <delta>)
+            """);
+
+        Action decimalValues = () => Assert.AreEqual(1m, 2m, 0.1m, $"{note}");
+        decimalValues.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected values to be equal within tolerance.
+            note
+
+            expected: 1
+            actual:   2
+            delta:    0.1
+
+            Assert.AreEqual(1m, 2m, <delta>)
+            """);
+
+        Action doubleValues = () => Assert.AreEqual(1d, 2d, 0.1d, $"{note}");
+        doubleValues.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected values to be equal within tolerance.
+            note
+
+            expected: 1
+            actual:   2
+            delta:    0.1
+
+            Assert.AreEqual(1d, 2d, <delta>)
+            """);
+
+        Action longValues = () => Assert.AreEqual(1L, 5L, 1L, $"{note}");
+        longValues.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected values to be equal within tolerance.
+            note
+
+            expected: 1
+            actual:   5
+            delta:    1
+
+            Assert.AreEqual(1L, 5L, <delta>)
+            """);
+    }
+
+    public void AreNotEqual_DeltaHandlersWithFailingValues_FormatMessage()
+    {
+        string note = "note";
+
+        Action floatValues = () => Assert.AreNotEqual(1f, 1f, 0.1f, $"{note}");
+        floatValues.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected values to differ beyond tolerance.
+            note
+
+            not expected: 1
+            actual:       1
+            delta:        0.1
+
+            Assert.AreNotEqual(1f, 1f, <delta>)
+            """);
+
+        Action decimalValues = () => Assert.AreNotEqual(1m, 1m, 0.1m, $"{note}");
+        decimalValues.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected values to differ beyond tolerance.
+            note
+
+            not expected: 1
+            actual:       1
+            delta:        0.1
+
+            Assert.AreNotEqual(1m, 1m, <delta>)
+            """);
+
+        Action doubleValues = () => Assert.AreNotEqual(1d, 1d, 0.1d, $"{note}");
+        doubleValues.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected values to differ beyond tolerance.
+            note
+
+            not expected: 1
+            actual:       1
+            delta:        0.1
+
+            Assert.AreNotEqual(1d, 1d, <delta>)
+            """);
+
+        Action longValues = () => Assert.AreNotEqual(1L, 1L, 1L, $"{note}");
+        longValues.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected values to differ beyond tolerance.
+            note
+
+            not expected: 1
+            actual:       1
+            delta:        1
+
+            Assert.AreNotEqual(1L, 1L, <delta>)
+            """);
+    }
+
     private sealed class IdentityStringComparer : IEqualityComparer<string>
     {
         public bool Equals(string? x, string? y) => ReferenceEquals(x, y);

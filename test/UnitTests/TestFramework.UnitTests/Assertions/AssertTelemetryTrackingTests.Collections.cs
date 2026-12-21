@@ -274,4 +274,61 @@ public sealed partial class AssertTelemetryTrackingTests
         AssertTracked("Assert.IsNotEmpty", () => Assert.IsNotEmpty(items, $"message {suffix}"));
         AssertTracked("Assert.IsNotEmpty", () => Assert.IsNotEmpty(nonGenericItems));
     }
+
+    public void CountAssertions_OnQueryables_AreTracked()
+    {
+        using var assertions = new AssertionScope();
+        int suffix = 1;
+        IQueryable<int> items = new[] { 1 }.AsQueryable();
+        IQueryable<int> empty = Array.Empty<int>().AsQueryable();
+        AssertTracked("Assert.HasCount", () => Assert.HasCount(1, items));
+        AssertTracked("Assert.HasCount", () => Assert.HasCount(1, items, $"message {suffix}"));
+        AssertTracked("Assert.IsEmpty", () => Assert.IsEmpty(empty));
+        AssertTracked("Assert.IsEmpty", () => Assert.IsEmpty(empty, $"message {suffix}"));
+        AssertTracked("Assert.IsNotEmpty", () => Assert.IsNotEmpty(items));
+        AssertTracked("Assert.IsNotEmpty", () => Assert.IsNotEmpty(items, $"message {suffix}"));
+    }
+
+    public void Contains_FailedPredicateWithPassingNestedAssertion_TracksFailureToContains()
+    {
+        _ = TelemetryCollector.DrainAssertionFailureCounts();
+
+        Action assertion = () => Assert.Contains<int>(
+            _ =>
+            {
+                Assert.IsTrue(true);
+                return false;
+            },
+            [1]);
+
+        assertion.Should().Throw<AssertFailedException>();
+
+        Dictionary<string, long> failures = TelemetryCollector.DrainAssertionFailureCounts();
+        failures.Should().BeEquivalentTo(new Dictionary<string, long> { ["Assert.Contains"] = 1 }, "actual failure keys: {0}", string.Join(", ", failures.Keys));
+    }
+
+    public void Throws_NoExceptionWithPassingNestedAssertion_TracksFailureToThrowsAssertion()
+    {
+        Action passingAction = static () => Assert.IsTrue(true);
+        Func<Task> passingAsyncAction = static () =>
+        {
+            Assert.IsTrue(true);
+            return Task.CompletedTask;
+        };
+
+        AssertFailureTracked("Assert.Throws", () => Assert.Throws<InvalidOperationException>(passingAction));
+        AssertFailureTracked("Assert.ThrowsExactly", () => Assert.ThrowsExactly<InvalidOperationException>(passingAction));
+        AssertFailureTracked("Assert.ThrowsAsync", () => Assert.ThrowsAsync<InvalidOperationException>(passingAsyncAction).GetAwaiter().GetResult());
+        AssertFailureTracked("Assert.ThrowsExactlyAsync", () => Assert.ThrowsExactlyAsync<InvalidOperationException>(passingAsyncAction).GetAwaiter().GetResult());
+
+        static void AssertFailureTracked(string expectedName, Action assertion)
+        {
+            _ = TelemetryCollector.DrainAssertionFailureCounts();
+
+            assertion.Should().Throw<AssertFailedException>();
+
+            Dictionary<string, long> failures = TelemetryCollector.DrainAssertionFailureCounts();
+            failures.Should().BeEquivalentTo(new Dictionary<string, long> { [expectedName] = 1 }, "actual failure keys: {0}", string.Join(", ", failures.Keys));
+        }
+    }
 }

@@ -213,6 +213,7 @@ public sealed partial class Assert
         }
 
         string cultureName = CultureInfo.CurrentCulture.Name;
+        // Stryker disable once Block: a cache miss path returns the same cached instance through AddOrGetExisting.
         if (RegexCache.TryGet(pattern, cultureName, out Regex cachedRegex))
         {
             return cachedRegex;
@@ -239,6 +240,7 @@ public sealed partial class Assert
             int nextInsertionIndex = Volatile.Read(ref _nextInsertionIndex);
             for (int offset = 1; offset <= RegexCacheSize; offset++)
             {
+                // Stryker disable once Arithmetic: any traversal order visits every slot; newest-first is only a lookup optimization.
                 int index = (nextInsertionIndex - offset + RegexCacheSize) % RegexCacheSize;
                 RegexCacheEntry? entry = Volatile.Read(ref _entries[index]);
                 if (entry is not null

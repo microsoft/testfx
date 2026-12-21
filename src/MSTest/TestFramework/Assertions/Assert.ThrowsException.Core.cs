@@ -62,6 +62,7 @@ public sealed partial class Assert
         _ = action ?? throw new ArgumentNullException(nameof(action));
         _ = message ?? throw new ArgumentNullException(nameof(message));
 
+        // Stryker disable once Boolean: ConfigureAwait only affects the continuation context, which tests cannot observe.
         ThrowsExceptionState state = await IsThrowsAsyncFailingAsync<TException>(action, isStrictType).ConfigureAwait(false);
         if (state.FailureKind != ThrowsFailureKind.NotFailing)
         {
@@ -84,6 +85,7 @@ public sealed partial class Assert
         _ = action ?? throw new ArgumentNullException(nameof(action));
         _ = messageBuilder ?? throw new ArgumentNullException(nameof(messageBuilder));
 
+        // Stryker disable once Boolean: ConfigureAwait only affects the continuation context, which tests cannot observe.
         ThrowsExceptionState state = await IsThrowsAsyncFailingAsync<TException>(action, isStrictType).ConfigureAwait(false);
         if (state.FailureKind != ThrowsFailureKind.NotFailing)
         {
@@ -104,6 +106,7 @@ public sealed partial class Assert
     {
         try
         {
+            // Stryker disable once Boolean: ConfigureAwait only affects the continuation context, which tests cannot observe.
             await action().ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -218,6 +221,8 @@ public sealed partial class Assert
 
         string name = type.Name;
         int tick = name.IndexOf('`');
+
+        // Stryker disable once Equality: a CLR type name never starts with the arity backtick, so tick is never 0.
         if (tick >= 0)
         {
             name = name.Substring(0, tick);
@@ -286,6 +291,6 @@ public sealed partial class Assert
             "ThrowsExactly" => "Assert.ThrowsExactly",
             "ThrowsAsync" => "Assert.ThrowsAsync",
             "ThrowsExactlyAsync" => "Assert.ThrowsExactlyAsync",
-            _ => string.Concat("Assert.", assertMethodName),
+            _ => throw ApplicationStateGuard.Unreachable(),
         };
 }
