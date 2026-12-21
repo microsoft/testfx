@@ -15,6 +15,7 @@ public sealed partial class Assert
 
     private static string RenderCollectionSnapshot<T>(List<T> snapshot)
     {
+        // Stryker disable once Block : Without formatters, the registry renders through the same built-in callback; this is an allocation-free fast path.
         if (!AssertionValueFormatterRegistry.HasFormatters)
         {
             return RenderCollectionSnapshotItems(snapshot);
@@ -45,6 +46,7 @@ public sealed partial class Assert
     /// </summary>
     private static void RetainCollectionPreviewItem<T>(ref List<T>? retainedItems, int index, T item)
     {
+        // Stryker disable once Equality : Retaining one extra item is unobservable because rendering stops at the preview limit and derives the remainder from the total count.
         if (index < MaxCollectionPreviewItems)
         {
             (retainedItems ??= []).Add(item);
@@ -103,6 +105,7 @@ public sealed partial class Assert
                 rendered = true;
             }
 
+            // Stryker disable once String : A null preview means rendering failed, so the method returns null and discards the formatter result.
             return preview ?? string.Empty;
         });
         return rendered && preview is null ? null : result;

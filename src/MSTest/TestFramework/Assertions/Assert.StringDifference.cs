@@ -108,6 +108,7 @@ public sealed partial class Assert
     {
         StringTokenWindow expectedWindow = CreateTokenWindow(expected, difference.ExpectedIndex);
         StringTokenWindow actualWindow = CreateTokenWindow(actual, difference.ActualIndex);
+        // Stryker disable once Logical : Callers only reach this with built-in renderings, so each budgeted length exceeds the budget exactly when the matching rendered length does; regrouping the redundant operands is unobservable.
         bool usesPreview =
             GetRenderedStringLengthUpToBudget(expected) > StringDifferencePreviewBudget
             || GetRenderedStringLengthUpToBudget(actual) > StringDifferencePreviewBudget

@@ -65,10 +65,12 @@ public sealed partial class Assert
 
     private static bool IsEmojiTag(int value) => value is >= 0xE0020 and <= 0xE007F;
 
+    // Stryker disable once Equality : Variation selectors are nonspacing marks, so IsCombiningCharacter already merges them; the explicit ranges only document the rule and support text-element segmentation on .NET Framework.
     private static bool IsVariationSelector(int value)
         => value is (>= 0xFE00 and <= 0xFE0F)
             or (>= 0xE0100 and <= 0xE01EF);
 
+    // Stryker disable once Equality : .NET Core grapheme segmentation already pairs regional indicators, so boundary changes are unobservable there; the range supports .NET Framework segmentation.
     private static bool IsRegionalIndicator(int value) => value is >= 0x1F1E6 and <= 0x1F1FF;
 
     private static StringToken CreateStringToken(string value, int start, int length)
@@ -83,6 +85,7 @@ public sealed partial class Assert
             ScalarInfo scalar = GetScalar(value, i);
             renderedLength += StringEscapeHelper.GetEscapedCharacterLength(value, i);
             isSafePrefix &= scalar.Value <= 0x7F && !scalar.IsUnpairedSurrogate;
+            // Stryker disable once Assignment : HasUnpairedSurrogate is only read for single-scalar tokens, whose unpaired surrogate value is already above 0x7F and forces the same code point diagnostic.
             hasUnpairedSurrogate |= scalar.IsUnpairedSurrogate;
             scalarCount++;
             i += scalar.Length;
@@ -94,6 +97,8 @@ public sealed partial class Assert
     private static ScalarInfo GetPreviousScalar(string value, int end)
     {
         int start = end - 1;
+
+        // Stryker disable once all : The full previous scalar only matters for regional indicator pairing, which .NET Core grapheme segmentation already performs; BMP checks (ZWJ, CR) see the same value either way.
         if (start > 0 && char.IsLowSurrogate(value[start]) && char.IsHighSurrogate(value[start - 1]))
         {
             start--;

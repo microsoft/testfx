@@ -68,7 +68,7 @@ public sealed partial class Assert
                     beforeBlocked = true;
                 }
             }
-            else if (!tryBefore && !afterBlocked)
+            else if (!afterBlocked)
             {
                 if (afterCount == window.After.Length)
                 {
@@ -84,12 +84,13 @@ public sealed partial class Assert
                 }
             }
 
+            // The loop exits once both sides are blocked, so only the side that can still grow needs to be forced.
             tryBefore = !tryBefore;
-            if (beforeBlocked && !afterBlocked)
+            if (beforeBlocked)
             {
                 tryBefore = false;
             }
-            else if (afterBlocked && !beforeBlocked)
+            else if (afterBlocked)
             {
                 tryBefore = true;
             }
@@ -199,6 +200,7 @@ public sealed partial class Assert
         for (int i = token.Start; i < token.End;)
         {
             ScalarInfo scalar = GetScalar(value, i);
+            // Stryker disable once Equality : U+FFFF is a noncharacter rather than whitespace, so including it in the BMP cast is unobservable.
             if (scalar.Value > char.MaxValue || !char.IsWhiteSpace((char)scalar.Value))
             {
                 return false;
@@ -265,6 +267,7 @@ public sealed partial class Assert
             i += scalar.Length;
         }
 
+        // Stryker disable once all : Tokens only merge non-whitespace extenders (and CR LF), so a whitespace-only mismatch holds at most one space and never mixes spaces with other whitespace; the multi-space forms are defensive.
         if (spaceCount > 0)
         {
             if (builder.Length > 0)
@@ -295,7 +298,11 @@ public sealed partial class Assert
             if (mismatch is null && mismatchIndex >= token.End)
             {
                 before.Enqueue(token);
+
+                // Stryker disable once all : Trimming only bounds retained context; previews use at most StringDifferencePreviewBudget rendered characters and compute omission markers from token positions.
                 beforeLength += token.RenderedLength;
+
+                // Stryker disable once all : Trimming only bounds retained context; previews use at most StringDifferencePreviewBudget rendered characters and compute omission markers from token positions.
                 while (beforeLength > StringDifferenceContextBudget && before.Count > 1)
                 {
                     beforeLength -= before.Dequeue().RenderedLength;
@@ -311,7 +318,11 @@ public sealed partial class Assert
             }
 
             after.Add(token);
+
+            // Stryker disable once all : Stopping early only bounds retained context; previews use at most StringDifferencePreviewBudget rendered characters and compute omission markers from token positions.
             afterLength += token.RenderedLength;
+
+            // Stryker disable once all : Stopping early only bounds retained context; previews use at most StringDifferencePreviewBudget rendered characters and compute omission markers from token positions.
             if (afterLength > StringDifferenceContextBudget)
             {
                 break;

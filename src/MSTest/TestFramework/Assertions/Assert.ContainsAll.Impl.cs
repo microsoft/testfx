@@ -32,8 +32,9 @@ public sealed partial class Assert
     /// </returns>
     private static bool TryFindMissingElements<T>(IEnumerable<T?> expected, IEnumerable<T?> collection, IEqualityComparer<T> comparer, [NotNullWhen(true)] out List<T?>? missing)
     {
-        bool hasMissing = FindMissingElements(expected, collection, comparer, stopOnFirst: false, out missing);
-        return hasMissing && missing is not null;
+        // Without stopOnFirst, the result is exactly whether any missing element was collected.
+        _ = FindMissingElements(expected, collection, comparer, stopOnFirst: false, out missing);
+        return missing is not null;
     }
 
     private static bool FindMissingElements<T>(IEnumerable<T?> expected, IEnumerable<T?> collection, IEqualityComparer<T> comparer, bool stopOnFirst, out List<T?>? missing)
