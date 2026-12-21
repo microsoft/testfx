@@ -34,7 +34,13 @@ internal partial class TestExecutionManager
                              group test by test.TestMethod.AssemblyName into testGroup
                              select new { Source = testGroup.Key, Tests = (IEnumerable<UnitTestElement>)testGroup }).ToArray();
 
-        if (_testOrderRandom is { } random)
+        if (ExplicitTestPosition is { } explicitPosition)
+        {
+            // Explicit positions are global: run each source when its first requested test is due. Requests that
+            // interleave tests of several sources cannot be honored, and the requester detects the resulting order.
+            testsBySource = [.. testsBySource.OrderBy(group => group.Tests.Select(test => explicitPosition(test) ?? int.MaxValue).DefaultIfEmpty(int.MaxValue).Min())];
+        }
+        else if (_testOrderRandom is { } random)
         {
             Shuffle(random, testsBySource);
         }

@@ -62,6 +62,11 @@
         <target state="new">Run {0}: the failing test {1}.</target>
         <note>{1} is a test outcome such as passed or failed.</note>
       </trans-unit>
+      <trans-unit id="ProbeConcurrent">
+        <source>Test host run {0} ran tests concurrently, so the test framework did not honor the requested serial order.</source>
+        <target state="new">Test host run {0} ran tests concurrently, so the test framework did not honor the requested serial order.</target>
+        <note>{0} is a run number.</note>
+      </trans-unit>
       <trans-unit id="ProbeExitCodeMismatch">
         <source>Test host run {0} exited with code {1}, which does not match the test outcomes it reported.</source>
         <target state="new">Test host run {0} exited with code {1}, which does not match the test outcomes it reported.</target>
@@ -126,6 +131,11 @@
         <source>No reproduction recipe was written because more than {0} tests ran in this test host process.</source>
         <target state="new">No reproduction recipe was written because more than {0} tests ran in this test host process.</target>
         <note />
+      </trans-unit>
+      <trans-unit id="RecipeWriteFailed">
+        <source>The reproduction recipe could not be written to '{0}': {1}</source>
+        <target state="new">The reproduction recipe could not be written to '{0}': {1}</target>
+        <note>{0} is a file path, {1} is an error message.</note>
       </trans-unit>
       <trans-unit id="RecipeWritten">
         <source>{0} failed test(s) recorded in reproduction recipe '{1}'. To replay the first failure, rerun the test application with --repro "{1}"; add --repro-test followed by a test UID to select another failure, or --find-polluter to search for a polluting test.</source>

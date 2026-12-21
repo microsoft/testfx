@@ -33,6 +33,9 @@ internal sealed class ReproductionCommandLineOptionsProvider : CommandLineOption
         "partition",
         "ignore-exit-code",
         "minimum-expected-tests",
+
+        // MSTest's test case filter would intersect with the replayed selection.
+        "filter",
     ];
 
     internal static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(30);
@@ -82,7 +85,9 @@ internal sealed class ReproductionCommandLineOptionsProvider : CommandLineOption
 
         if (commandLineOptions.IsOptionSet(ReproOptionName) || commandLineOptions.IsOptionSet(ObservationOptionName))
         {
-            string owner = commandLineOptions.IsOptionSet(ReproOptionName) ? ReproOptionName : ObservationOptionName;
+            // A replay child can still see --repro when it comes from configuration rather than the command line;
+            // the observation option then takes precedence.
+            string owner = IsReplayRequested(commandLineOptions) ? ReproOptionName : ObservationOptionName;
             foreach (string incompatible in IncompatibleOptionNames)
             {
                 // A replay child receives its own UID filter, so only the user-facing option rejects it.
@@ -106,6 +111,10 @@ internal sealed class ReproductionCommandLineOptionsProvider : CommandLineOption
 
     internal static bool TryParseTimeout(string value, out TimeSpan timeout)
         => TimeSpanParser.TryParse(value, out timeout) && timeout > TimeSpan.Zero && timeout.TotalMilliseconds <= int.MaxValue;
+
+    // A replay test host never orchestrates another replay, even if --repro is inherited from configuration.
+    internal static bool IsReplayRequested(ICommandLineOptions commandLineOptions)
+        => commandLineOptions.IsOptionSet(ReproOptionName) && !commandLineOptions.IsOptionSet(ObservationOptionName);
 
     // Recording is skipped for IDE server sessions; the dotnet test protocol still records.
     internal static bool IsRecordingEnabled(ICommandLineOptions commandLineOptions)

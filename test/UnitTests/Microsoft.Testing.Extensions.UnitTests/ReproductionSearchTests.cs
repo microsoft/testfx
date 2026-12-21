@@ -109,12 +109,13 @@ public sealed class ReproductionSearchTests
     }
 
     [TestMethod]
-    public async Task FindPolluter_SkippedPrefixTestsAreNotCandidates()
+    public async Task FindPolluter_SkippedPrefixTestCanBeThePolluter()
     {
+        // A test can change shared state and then report skipped (for example with Assert.Inconclusive).
         ReproductionRecipe recipe = CreateRecipe(3);
         recipe.Tests![0].Outcome = ReproductionOutcomes.Skipped;
         recipe.Tests[1].Outcome = ReproductionOutcomes.Skipped;
-        var host = new FakeHost(selection => FailsAfter(selection, "T2"))
+        var host = new FakeHost(selection => FailsAfter(selection, "T1"))
         {
             PrefixOutcome = (uid, _) => uid is "T0" or "T1" ? ReproductionOutcomes.Skipped : ReproductionOutcomes.Passed,
         };
@@ -122,7 +123,8 @@ public sealed class ReproductionSearchTests
         ReproductionResult result = await CreateSearch(recipe, host).FindPolluterAsync(CancellationToken.None);
 
         Assert.AreEqual(ReproductionVerdict.PolluterFound, result.Verdict);
-        Assert.AreSequenceEqual(["T2", "TARGET"], host.Selections[1]);
+        Assert.AreEqual("T1", result.Polluter!.Uid);
+        Assert.AreSequenceEqual(["T0", "T1", "T2", "TARGET"], host.Selections[1]);
     }
 
     [TestMethod]

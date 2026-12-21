@@ -93,7 +93,6 @@ internal sealed class ReproductionRecipeWriter : ITestSessionLifetimeHandler, ID
         }
 
         string directory = _serviceProvider.GetConfiguration().GetTestResultDirectory();
-        Directory.CreateDirectory(directory);
         string path = Path.Combine(
             directory,
             string.Format(
@@ -102,7 +101,20 @@ internal sealed class ReproductionRecipeWriter : ITestSessionLifetimeHandler, ID
                 SanitizeFileName(Path.GetFileNameWithoutExtension(modulePath)),
                 _serviceProvider.GetClock().UtcNow,
                 processId));
-        recipe.Write(path);
+        try
+        {
+            Directory.CreateDirectory(directory);
+            recipe.Write(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The recipe is a diagnostic aid: failing to write it must not change the outcome of the test run.
+            await _serviceProvider.GetOutputDevice().DisplayAsync(
+                this,
+                new WarningMessageOutputDeviceData(string.Format(CultureInfo.CurrentCulture, ExtensionResources.RecipeWriteFailed, path, ex.Message)),
+                cancellationToken).ConfigureAwait(false);
+            return;
+        }
 
         await _serviceProvider.GetMessageBus().PublishAsync(
             this,

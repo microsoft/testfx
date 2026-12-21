@@ -32,7 +32,7 @@ internal sealed class ReproductionOrchestrator(IServiceProvider serviceProvider)
     public string Description => ExtensionResources.ExtensionDescription;
 
     public Task<bool> IsEnabledAsync()
-        => Task.FromResult(serviceProvider.GetCommandLineOptions().IsOptionSet(ReproductionCommandLineOptionsProvider.ReproOptionName));
+        => Task.FromResult(ReproductionCommandLineOptionsProvider.IsReplayRequested(serviceProvider.GetCommandLineOptions()));
 
     public async Task<int> OrchestrateTestHostExecutionAsync(CancellationToken cancellationToken)
     {

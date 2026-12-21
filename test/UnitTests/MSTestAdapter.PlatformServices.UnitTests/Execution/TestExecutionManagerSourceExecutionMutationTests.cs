@@ -317,6 +317,18 @@ public sealed class TestExecutionManagerSourceExecutionMutationTests : TestConta
         _messageLogger.Messages.Should().NotContain((MessageLevel.Informational, DescribeParallelization(source, workers: 2, ExecutionScope.MethodLevel)));
     }
 
+    public async Task RunTests_ExplicitTestPosition_RunsSourcesInTheOrderOfTheirFirstRequestedTest()
+    {
+        UnitTestElement first = CreateElement(typeof(FixtureA), "A", CreateSourcePath("explicit-source-1"), "A");
+        UnitTestElement second = CreateElement(typeof(FixtureB), "B", CreateSourcePath("explicit-source-2"), "B");
+        TestExecutionManager manager = CreateManager();
+        manager.ExplicitTestPosition = element => element == second ? 0 : 1;
+
+        await RunAsync(manager, [first, second], CreateParallelizationDisabledRunSettings(), new TestRunCancellationToken());
+
+        StartedTests().Should().Equal("B", "A");
+    }
+
     public async Task RunTests_OrderedByNameWithoutManagedMethodNames_KeepsTheSuppliedOrder()
     {
         string source = CreateSourcePath("ordered-unmanaged");

@@ -155,12 +155,33 @@ internal sealed class ReproductionProbeRunner(IServiceProvider serviceProvider, 
                 }
 
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-                await child.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+                try
+                {
+                    await child.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+                {
+                    // Keep the original exception (deadline or cancellation) rather than this secondary timeout.
+                }
             }
 
-            await serviceProvider.GetTask().WhenAll(stdout, stderr).ConfigureAwait(false);
+            // A descendant process can inherit the output pipes and keep them open after the child exits,
+            // so the drain must not outlive the deadline.
+            Task pumps = serviceProvider.GetTask().WhenAll(stdout, stderr);
+            using var drainCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            Task deadline = serviceProvider.GetTask().Delay(Timeout.InfiniteTimeSpan, drainCancellation.Token);
+            if (await Task.WhenAny(pumps, deadline).ConfigureAwait(false) == pumps)
+            {
+#if NET8_0_OR_GREATER
+                await drainCancellation.CancelAsync().ConfigureAwait(false);
+#else
+                drainCancellation.Cancel();
+#endif
+                await pumps.ConfigureAwait(false);
+            }
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         return child.ExitCode;
 
         // Search probes drain the child output: it can contain test data and would bury the verdict.

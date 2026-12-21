@@ -99,6 +99,10 @@
   <data name="RecipeTooLarge" xml:space="preserve">
     <value>No reproduction recipe was written because more than {0} tests ran in this test host process.</value>
   </data>
+  <data name="RecipeWriteFailed" xml:space="preserve">
+    <value>The reproduction recipe could not be written to '{0}': {1}</value>
+    <comment>{0} is a file path, {1} is an error message.</comment>
+  </data>
   <data name="RecipeArtifactDisplayName" xml:space="preserve">
     <value>Reproduction recipe</value>
   </data>
@@ -182,6 +186,10 @@
   </data>
   <data name="ProbeSelectionMismatch" xml:space="preserve">
     <value>Test host run {0} did not run exactly the requested tests in the requested order (exit code {1}).</value>
+  </data>
+  <data name="ProbeConcurrent" xml:space="preserve">
+    <value>Test host run {0} ran tests concurrently, so the test framework did not honor the requested serial order.</value>
+    <comment>{0} is a run number.</comment>
   </data>
   <data name="ProbeExitCodeMismatch" xml:space="preserve">
     <value>Test host run {0} exited with code {1}, which does not match the test outcomes it reported.</value>

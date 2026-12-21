@@ -66,15 +66,25 @@ internal sealed class ReproductionTimeline
                 return;
             }
 
-            entry.Outcome = outcome;
-            entry.DisplayName = displayName;
-            entry.End = receivedAt;
+            // A framework can report several results for one UID (for example folded data rows). The worst
+            // outcome wins so that a later passing row does not hide an earlier failure.
+            if (entry.Outcome is null || !ReproductionRecipe.IsFailure(entry.Outcome))
+            {
+                entry.Outcome = outcome;
+                entry.DisplayName = displayName;
+            }
+
+            entry.End = Math.Max(entry.End ?? receivedAt, receivedAt);
             if (timing is { } globalTiming)
             {
                 // Framework-reported timing is more precise than the time the message reached this consumer.
-                entry.Start = ToMilliseconds(globalTiming.StartTime);
-                entry.End = Math.Max(entry.Start, ToMilliseconds(globalTiming.EndTime));
+                double start = ToMilliseconds(globalTiming.StartTime);
+                double end = ToMilliseconds(globalTiming.EndTime);
+                entry.Start = entry.ResultCount == 0 ? start : Math.Min(entry.Start, start);
+                entry.End = entry.ResultCount == 0 ? Math.Max(entry.Start, end) : Math.Max(entry.End.Value, end);
             }
+
+            entry.ResultCount++;
         }
     }
 
@@ -141,5 +151,7 @@ internal sealed class ReproductionTimeline
         public double Start { get; set; } = start;
 
         public double? End { get; set; }
+
+        public int ResultCount { get; set; }
     }
 }

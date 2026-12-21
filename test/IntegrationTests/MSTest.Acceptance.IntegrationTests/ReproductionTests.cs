@@ -38,7 +38,10 @@ public sealed class ReproductionTests : AcceptanceTestBase<ReproductionTests.Tes
                 ("E_Victim", "failed"),
                 ("Z_Clean", "passed"),
             },
-            root.GetProperty("tests").EnumerateArray().Select(test => (test.GetProperty("displayName").GetString(), test.GetProperty("outcome").GetString())).ToArray());
+            root.GetProperty("tests").EnumerateArray()
+                .Select(test => (test.GetProperty("displayName").GetString(), test.GetProperty("outcome").GetString()))
+                .Where(test => !test.Item1!.StartsWith("Rows", StringComparison.Ordinal))
+                .ToArray());
         Assert.AreSequenceEqual(new[] { GetUid(recipePath, "E_Victim") }, root.GetProperty("failedUids").EnumerateArray().Select(uid => uid.GetString()).ToArray());
     }
 
@@ -52,7 +55,7 @@ public sealed class ReproductionTests : AcceptanceTestBase<ReproductionTests.Tes
             new Dictionary<string, string?> { ["REPRO_ASSET_NO_POLLUTION"] = "1" });
 
         result.AssertExitCodeIs(ExitCode.Success);
-        result.AssertOutputContains("total: 4");
+        result.AssertOutputContains("failed: 0");
         Assert.IsEmpty(Directory.GetFiles(resultsDirectory, "*.repro.json", SearchOption.AllDirectories));
         result.AssertOutputDoesNotContain("reproduction recipe");
     }
@@ -161,7 +164,7 @@ public sealed class ReproductionTests : AcceptanceTestBase<ReproductionTests.Tes
         Assert.AreNotEqual(processIds[0], processIds[1]);
 
         // The retry attempt only reruns the failed test, so its recipe only contains that test.
-        string[][] recordedNames = [.. recipePaths.Select(GetDisplayNames).OrderBy(names => names.Length)];
+        string[][] recordedNames = [.. recipePaths.Select(GetPollutionTestNames).OrderBy(names => names.Length)];
         Assert.AreSequenceEqual(new[] { "E_Victim" }, recordedNames[0]);
         Assert.AreSequenceEqual(new[] { "A_Innocent", "C_Polluter", "E_Victim", "Z_Clean" }, recordedNames[1]);
     }
@@ -186,7 +189,7 @@ public sealed class ReproductionTests : AcceptanceTestBase<ReproductionTests.Tes
             result.AssertExitCodeIs(ExitCode.AtLeastOneTestFailed);
             using var recipe = JsonDocument.Parse(File.ReadAllText(recipePaths[0]));
             string[] recordedNames = [.. recipe.RootElement.GetProperty("tests").EnumerateArray().Select(test => test.GetProperty("displayName").GetString()!)];
-            if (recordedNames.SequenceEqual(["A_Innocent", "C_Polluter", "E_Victim", "Z_Clean"]))
+            if (GetPollutionTestNames(recipePaths[0]).SequenceEqual(["A_Innocent", "C_Polluter", "E_Victim", "Z_Clean"]))
             {
                 continue;
             }
@@ -203,6 +206,57 @@ public sealed class ReproductionTests : AcceptanceTestBase<ReproductionTests.Tes
 
         Assert.Fail("No seed between 1 and 20 produced a failing shuffled order.");
     }
+
+    [TestMethod]
+    public async Task FoldedDataRows_FailingRowFollowedByPassingRow_IsRecordedAndReplayedAsAFailure()
+    {
+        string resultsDirectory = CreateResultsDirectory();
+        var environment = new Dictionary<string, string?> { ["REPRO_ASSET_NO_POLLUTION"] = "1", ["REPRO_ASSET_ROW_FAILS"] = "1" };
+
+        TestHostResult result = await ExecuteAsync($"--results-directory \"{resultsDirectory}\"", environment);
+
+        result.AssertExitCodeIs(ExitCode.AtLeastOneTestFailed);
+        string recipePath = Directory.GetFiles(resultsDirectory, "*.repro.json").Single();
+        using var recipe = JsonDocument.Parse(File.ReadAllText(recipePath));
+        JsonElement rows = recipe.RootElement.GetProperty("tests").EnumerateArray()
+            .Single(test => test.GetProperty("displayName").GetString()!.StartsWith("Rows", StringComparison.Ordinal));
+        Assert.AreEqual("failed", rows.GetProperty("outcome").GetString());
+        Assert.AreSequenceEqual(
+            new[] { rows.GetProperty("uid").GetString() },
+            recipe.RootElement.GetProperty("failedUids").EnumerateArray().Select(uid => uid.GetString()).ToArray());
+
+        TestHostResult replay = await ExecuteAsync($"--repro \"{recipePath}\" --results-directory \"{CreateResultsDirectory()}\"", environment);
+        replay.AssertExitCodeIs(ExitCode.AtLeastOneTestFailed);
+        replay.AssertOutputContains($"Reproduced: '{rows.GetProperty("displayName").GetString()}' failed again after the 4 test(s) that preceded it in the recording.");
+    }
+
+    [TestMethod]
+    public async Task ParallelRun_IsRecordedAsConcurrentAndReplayedSerially()
+    {
+        string resultsDirectory = CreateResultsDirectory();
+        string settingsPath = Path.Combine(resultsDirectory, "parallel.runsettings");
+        File.WriteAllText(settingsPath, "<RunSettings><MSTest><Parallelize><Workers>4</Workers><Scope>MethodLevel</Scope></Parallelize></MSTest></RunSettings>");
+        var environment = new Dictionary<string, string?> { ["REPRO_ASSET_VICTIM_ALWAYS_FAILS"] = "1", ["REPRO_ASSET_PAUSE"] = "1" };
+
+        TestHostResult result = await ExecuteAsync($"--settings \"{settingsPath}\" --results-directory \"{resultsDirectory}\"", environment);
+
+        result.AssertExitCodeIs(ExitCode.AtLeastOneTestFailed);
+        string recipePath = Directory.GetFiles(resultsDirectory, "*.repro.json").Single();
+        using (var recipe = JsonDocument.Parse(File.ReadAllText(recipePath)))
+        {
+            Assert.IsTrue(recipe.RootElement.GetProperty("concurrent").GetBoolean());
+        }
+
+        // The replay forwards the parallel settings, but ordered execution must still run the tests one at a time;
+        // the orchestrator rejects a replay host whose tests overlapped.
+        TestHostResult replay = await ExecuteAsync($"--repro \"{recipePath}\" --settings \"{settingsPath}\" --results-directory \"{CreateResultsDirectory()}\"", environment);
+        replay.AssertExitCodeIs(ExitCode.AtLeastOneTestFailed);
+        replay.AssertOutputContains("Tests ran concurrently in the recorded run. The replay runs them serially, so timing-dependent interactions might not reproduce.");
+        replay.AssertOutputContains("Reproduced: 'E_Victim' failed again after the ");
+    }
+
+    private static string[] GetPollutionTestNames(string recipePath)
+        => [.. GetDisplayNames(recipePath).Where(name => !name.StartsWith("Rows", StringComparison.Ordinal))];
 
     private static int GetProcessId(string recipePath)
     {
@@ -243,7 +297,7 @@ public sealed class ReproductionTests : AcceptanceTestBase<ReproductionTests.Tes
 
     private Task<TestHostResult> ExecuteAsync(string command, Dictionary<string, string?>? environmentVariables = null)
         => TestHost.LocateFrom(AssetFixture.ProjectPath, TestAssetFixture.ProjectName, TargetFrameworks.NetCurrent)
-            .ExecuteAsync(command, environmentVariables, cancellationToken: TestContext.CancellationToken);
+            .ExecuteAsync(command, environmentVariables is null ? null : new(environmentVariables), cancellationToken: TestContext.CancellationToken);
 
     public sealed class TestAssetFixture() : TestAssetFixtureBase()
     {
@@ -278,9 +332,8 @@ public sealed class ReproductionTests : AcceptanceTestBase<ReproductionTests.Tes
 
 #file PollutionTests.cs
 using System;
+using System.Threading;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-
-[assembly: DoNotParallelize]
 
 namespace ReproductionAsset;
 
@@ -290,20 +343,43 @@ public sealed class PollutionTests
     private static bool s_polluted;
 
     [TestMethod]
-    public void A_Innocent()
+    public void A_Innocent() => Pause();
+
+    [TestMethod]
+    public void C_Polluter()
     {
+        Pause();
+        s_polluted = Environment.GetEnvironmentVariable("REPRO_ASSET_NO_POLLUTION") is null;
     }
 
     [TestMethod]
-    public void C_Polluter() => s_polluted = Environment.GetEnvironmentVariable("REPRO_ASSET_NO_POLLUTION") is null;
-
-    [TestMethod]
-    public void E_Victim() => Assert.IsFalse(s_polluted || Environment.GetEnvironmentVariable("REPRO_ASSET_VICTIM_ALWAYS_FAILS") is not null, "Polluter changed shared state.");
-
-    [TestMethod]
-    public void Z_Clean()
+    public void E_Victim()
     {
+        Pause();
+        Assert.IsFalse(s_polluted || Environment.GetEnvironmentVariable("REPRO_ASSET_VICTIM_ALWAYS_FAILS") is not null, "Polluter changed shared state.");
     }
+
+    [TestMethod]
+    public void Z_Clean() => Pause();
+
+    // Makes concurrent tests overlap reliably when the run is parallelized.
+    private static void Pause()
+    {
+        if (Environment.GetEnvironmentVariable("REPRO_ASSET_PAUSE") is not null)
+        {
+            Thread.Sleep(500);
+        }
+    }
+}
+
+[TestClass]
+public sealed class RowTests
+{
+    // Folded rows report several results under one test UID.
+    [TestMethod(UnfoldingStrategy = TestDataSourceUnfoldingStrategy.Fold)]
+    [DataRow(1)]
+    [DataRow(2)]
+    public void Rows(int row) => Assert.IsFalse(row == 1 && Environment.GetEnvironmentVariable("REPRO_ASSET_ROW_FAILS") is not null, "First row fails.");
 }
 """;
     }

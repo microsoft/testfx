@@ -126,6 +126,7 @@ Microsoft.Testing.Extensions.Reproduction.ReproductionVerdict.Reproduced = 0 -> 
 override Microsoft.Testing.Extensions.Reproduction.ReproductionCommandLineOptionsProvider.ValidateCommandLineOptionsAsync(Microsoft.Testing.Platform.CommandLine.ICommandLineOptions! commandLineOptions) -> System.Threading.Tasks.Task<Microsoft.Testing.Platform.Extensions.ValidationResult>!
 override Microsoft.Testing.Extensions.Reproduction.ReproductionCommandLineOptionsProvider.ValidateOptionArgumentsAsync(Microsoft.Testing.Platform.Extensions.CommandLine.CommandLineOption! commandOption, string![]! arguments) -> System.Threading.Tasks.Task<Microsoft.Testing.Platform.Extensions.ValidationResult>!
 static Microsoft.Testing.Extensions.Reproduction.ReproductionCommandLineOptionsProvider.IsRecordingEnabled(Microsoft.Testing.Platform.CommandLine.ICommandLineOptions! commandLineOptions) -> bool
+static Microsoft.Testing.Extensions.Reproduction.ReproductionCommandLineOptionsProvider.IsReplayRequested(Microsoft.Testing.Platform.CommandLine.ICommandLineOptions! commandLineOptions) -> bool
 static Microsoft.Testing.Extensions.Reproduction.ReproductionCommandLineOptionsProvider.TryParseMaxRuns(string! value, out int maxRuns) -> bool
 static Microsoft.Testing.Extensions.Reproduction.ReproductionCommandLineOptionsProvider.TryParseTimeout(string! value, out System.TimeSpan timeout) -> bool
 static Microsoft.Testing.Extensions.Reproduction.ReproductionProbeRunner.RemoveOwnedArguments(string![]! arguments) -> string![]!

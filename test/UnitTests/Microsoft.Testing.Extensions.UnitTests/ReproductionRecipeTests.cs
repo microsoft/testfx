@@ -115,6 +115,28 @@ public sealed class ReproductionRecipeTests
     }
 
     [TestMethod]
+    public void Timeline_SeveralResultsForOneUid_KeepTheFailureAndSpanAllResults()
+    {
+        var timeline = new ReproductionTimeline();
+        DateTimeOffset origin = new(2025, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        timeline.Start(origin);
+        IDataProducer producer = Mock.Of<IDataProducer>(p => p.Uid == "fw" && p.Version == "1.0");
+
+        // Folded data rows: the first row fails, the second passes, both under the same UID.
+        timeline.Record(producer, "A", "Rows (1)", ReproductionOutcomes.Failed, origin.AddMilliseconds(20), new TimingInfo(origin.AddMilliseconds(10), origin.AddMilliseconds(20), TimeSpan.FromMilliseconds(10)));
+        timeline.Record(producer, "A", "Rows (2)", ReproductionOutcomes.Passed, origin.AddMilliseconds(40), new TimingInfo(origin.AddMilliseconds(25), origin.AddMilliseconds(40), TimeSpan.FromMilliseconds(15)));
+
+        ReproductionRecipe recipe = timeline.CreateRecipe(ReproductionRecipe.RecipeKind, "Tests.dll", null, 42);
+
+        ReproductionTest test = recipe.Tests!.Single();
+        Assert.AreEqual(ReproductionOutcomes.Failed, test.Outcome);
+        Assert.AreEqual("Rows (1)", test.DisplayName);
+        Assert.AreEqual(10, test.StartMilliseconds);
+        Assert.AreEqual(40, test.EndMilliseconds);
+        Assert.AreSequenceEqual(new[] { "A" }, recipe.FailedUids!.ToArray());
+    }
+
+    [TestMethod]
     public void Timeline_OverlappingTests_AreMarkedConcurrent()
     {
         var timeline = new ReproductionTimeline();
@@ -165,6 +187,7 @@ public sealed class ReproductionRecipeTests
     [DataRow("shard-count")]
     [DataRow("server")]
     [DataRow("filter-uid")]
+    [DataRow("filter")]
     public async Task ValidateCommandLineOptions_ReproWithIncompatibleOption_IsInvalid(string incompatible)
     {
         ValidationResult result = await new ReproductionCommandLineOptionsProvider().ValidateCommandLineOptionsAsync(CreateOptions("repro", incompatible));
@@ -179,6 +202,16 @@ public sealed class ReproductionRecipeTests
         ValidationResult result = await new ReproductionCommandLineOptionsProvider().ValidateCommandLineOptionsAsync(CreateOptions("internal-reproduction-observation", "filter-uid"));
 
         Assert.IsTrue(result.IsValid);
+    }
+
+    [TestMethod]
+    public async Task ReplayHostWithReproInheritedFromConfiguration_DoesNotReplayAgainAndAcceptsItsUidFilter()
+    {
+        ICommandLineOptions options = CreateOptions("repro", "internal-reproduction-observation", "filter-uid");
+
+        Assert.IsFalse(ReproductionCommandLineOptionsProvider.IsReplayRequested(options));
+        Assert.IsTrue((await new ReproductionCommandLineOptionsProvider().ValidateCommandLineOptionsAsync(options)).IsValid);
+        Assert.IsTrue(ReproductionCommandLineOptionsProvider.IsReplayRequested(CreateOptions("repro")));
     }
 
     [TestMethod]

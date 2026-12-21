@@ -24,12 +24,14 @@ Replay and search require a test framework that implements the experimental orde
 
 ## Usage
 
+Recording works with `dotnet test`, `dotnet run` and direct execution. Replay and search launch the test application themselves, so run them against the test application directly rather than through `dotnet test`, which starts it in server mode:
+
 ```dotnetcli
 dotnet test
 # 1 failed test(s) recorded in reproduction recipe 'TestResults/MyTests_20260101120000000_1234.repro.json'. ...
 
-dotnet test -- --repro TestResults/MyTests_20260101120000000_1234.repro.json
-dotnet test -- --repro TestResults/MyTests_20260101120000000_1234.repro.json --find-polluter
+dotnet run --project MyTests -- --repro TestResults/MyTests_20260101120000000_1234.repro.json
+dotnet run --project MyTests -- --repro TestResults/MyTests_20260101120000000_1234.repro.json --find-polluter
 ```
 
 | Option | Description |
@@ -40,7 +42,7 @@ dotnet test -- --repro TestResults/MyTests_20260101120000000_1234.repro.json --f
 | `--repro-max-runs <n>` | Maximum number of test-host runs for replay or search (default 64). |
 | `--repro-timeout <timespan>` | Maximum total time for replay or search (default 30m). |
 
-Exit codes: replay returns `2` when the failure reproduces and `0` when it does not. A search returns `0` when it finds a polluter and `1` when the result is inconclusive. Both return `15` when the run or time budget is exhausted and `5` for an invalid recipe or option combination.
+Exit codes: replay returns `2` when the failure reproduces and `0` when it does not. A search returns `0` when it finds a polluter and `1` when the result is inconclusive. Both return `15` when the run or time budget is exhausted and `5` for an invalid recipe or option combination. These exit codes are verdicts of the tool, not test-run results: `0` from a replay means the failure did not reproduce.
 
 ## Behavior and limits
 
@@ -48,7 +50,9 @@ Exit codes: replay returns `2` when the failure reproduces and `0` when it does 
 - **Parallel runs** are recorded with `concurrent: true`. Replay is always serial, so a failure caused by concurrency may not reproduce; the tool warns about this.
 - **Random order** is replayed from the recorded order, not from the seed.
 - **Server mode**: recording is disabled for IDE (JSON-RPC) sessions. Runs launched through `dotnet test` still record. `--repro` cannot be combined with `--server`, `--retry-failed-tests`, sharding, or test filters.
-- **Privacy**: the recipe contains test identifiers, display names, timings, and outcomes. It does not capture environment variables or test output.
+- **Ordered selection, not lifecycle replay**: replay runs the selected tests in the recorded order, but class and assembly initialization and cleanup run around that subset, which can differ from the recorded run.
+- **Data rows** reported under one test identifier (for example folded rows) are replayed as one unit; if any row failed, the test counts as failed.
+- **Privacy**: the recipe contains test identifiers, display names, timings, and outcomes. Display names can include data-row values. It does not capture environment variables or test output.
 - Only single-test pollution is searched; failures that need several earlier tests together are reported as inconclusive.
 
 ## Documentation

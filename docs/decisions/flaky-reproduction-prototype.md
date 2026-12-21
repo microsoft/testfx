@@ -474,7 +474,9 @@ enable downstream CI search based only on this bounded sample.
 On 2026-12-21 the user approved moving the prototype into MTP "either core or
 part of an extension". The sample was removed in the same change; its
 validation script and mutation matrix above remain the evidence for the search
-algorithm, which was ported unchanged in behavior.
+algorithm. Review round 5 (below) changed that algorithm on purpose: skipped
+predecessors are now polluter candidates, replay also verifies skip status, and
+a probe whose tests overlapped is rejected.
 
 ### Shape decision
 
@@ -544,11 +546,13 @@ reporters for "failed then passed on retry".
 | --- | --- | --- |
 | Retry | Each attempt is a separate process and writes its own recipe under `Retries/<id>/<attempt>/`; Retry also copies the final attempt's recipe to the results root. Attempts are never merged. `--repro` rejects `--retry-failed-tests`. | Acceptance `RetriedRun_WritesOneRecipePerAttempt`. |
 | Sharding and partitions | One recipe per shard process. `--repro` rejects `--shard-count` and `--partition`; the recipe already holds the shard's exact selection. | Static (option validation unit test). |
-| Parallel runs | Recorded with `concurrent: true` when any intervals overlap. Replay is serial and warns that timing-dependent interactions may not reproduce. | Unit tests for overlap detection; parallel replay not run end to end. |
+| Parallel runs | Recorded with `concurrent: true` when any intervals overlap. Replay is serial and warns that timing-dependent interactions may not reproduce. | Acceptance `ParallelRun_IsRecordedAsConcurrentAndReplayedSerially` (method-level parallelism with 4 workers is recorded as concurrent, and the replay warns and still reproduces serially). |
 | Random order | The actual order is recorded; replay and search follow it and ignore the shuffle, even if the same settings are passed. | Acceptance `RandomizedRun_RecordsTheActualOrderAndReplaysItInsteadOfTheShuffle`. |
 | IDE / JSON-RPC server | Not recorded. | Static (`IsRecordingEnabled` unit test). |
 | `dotnet test` (`--server dotnettestcli`) | Recorded; `--repro` is rejected with `--server`, so replay runs the test application directly. | Static; not run end to end. |
-| Test filters | `--repro` rejects `--filter-uid`, `--treenode-filter`, `--list-tests`, `--ignore-exit-code` and `--minimum-expected-tests`. | Acceptance `Repro_WithATestFilter_IsRejected` and unit tests. |
+| Test filters | `--repro` rejects `--filter-uid`, `--treenode-filter`, MSTest `--filter`, `--list-tests`, `--ignore-exit-code` and `--minimum-expected-tests`. A runsettings `TestCaseFilter` cannot be detected up front; the probe verification rejects the resulting selection instead. | Acceptance `Repro_WithATestFilter_IsRejected` and unit tests. |
+| Folded data rows | One UID can report several results. The worst outcome wins and the interval spans all results, so a failing row followed by a passing row is still a failure. The rows are replayed as one unit. | Acceptance `FoldedDataRows_FailingRowFollowedByPassingRow_IsRecordedAndReplayedAsAFailure`. |
+| Several test assemblies in one host | Sources run in the order of their first requested test; tests of different sources cannot interleave, and the probe verification rejects an order that MSTest could not honor. | MSTest unit test `RunTests_ExplicitTestPosition_RunsSourcesInTheOrderOfTheirFirstRequestedTest`. |
 
 The recipe is a session artifact, not an attachment on the failed result: it is
 only known at session end, after reporters have consumed the per-test results.
@@ -574,6 +578,47 @@ runs and `Polluter found: 'E_Victim' fails after 'C_Polluter'. The pair failed
 in 2 of 2 runs, and 'E_Victim' passed alone in 2 of 2 runs.`, then wrote a
 minimal recipe that replays with exit 2.
 
+### 2026-12-21: multi-model adversarial review, round 5
+
+Three independent reviewers read commit `851e6654c`: a Claude code review, a
+GPT code review and a GPT rubber-duck design review. Findings are numbered by
+reviewer.
+
+| Finding | Disposition |
+| --- | --- |
+| GPT 1, Claude 1: a framework that reports several results for one UID (folded data rows) lets a later passing row overwrite an earlier failure, so the recipe is lost. | Fixed. The worst outcome wins and the interval spans every result. Acceptance test added; red/green below. |
+| GPT 2, Claude 2: draining child output ignores cancellation, so a grandchild holding the pipes can hang the orchestrator past `--repro-timeout`. | Fixed. Draining races the cancellation token. |
+| Claude 3: the kill-timeout cancellation replaces the original exception. | Fixed. The timeout is caught and the original exception propagates. |
+| GPT 3, duck 5: class and assembly fixtures run at different boundaries in a subset, so replay is not lifecycle replay. | Documented. The tool replays an ordered selection; fixture boundaries can differ, and the package readme says so. |
+| GPT 4, duck 3: several sources in one host ran in shuffled source order. | Partly fixed. Sources now follow the first requested test of each; interleaving across sources is impossible and the probe verification reports it. |
+| GPT 5: `--repro` inherited from a configuration file made the child replay again and reject its own `--filter-uid`. | Fixed. Replay is only requested when the hidden observation option is absent, and validation in a child ignores inherited replay options. |
+| GPT 6: MSTest `--filter` was not rejected. | Fixed for the command line. A runsettings filter is caught by the probe verification. |
+| GPT 7: skipped predecessors were never polluter candidates, although a skipped test's class initialization can pollute. | Fixed. Search tests updated. |
+| Claude 4, duck 1: a composite filter from another provider can run tests out of order or in parallel. | Partly fixed. The probe now also rejects overlapping intervals (`ProbeConcurrent`). Carrying order metadata on the request is deferred to the capability design. |
+| Claude 5: acceptance coverage missed data rows and parallel runs. | Fixed. Two acceptance tests added. |
+| Duck 2: the capability is negotiated once per session, not per request. | Deferred. Acceptable while only the orchestrator enables it; record for API review. |
+| Duck 4: replay did not verify that the target's skip status matched. | Fixed. The check always applies. |
+| Duck 6: display names can contain data-row values, which end up in the recipe. | Documented as a privacy note; an opt-out is a follow-up. |
+| Duck 7: attempt and occurrence model, including in-process `[Retry]`. | Partly fixed by the worst-outcome rule; documented. |
+| Duck 8: a failure to write the recipe throws at session end. | Fixed. It warns (`RecipeWriteFailed`) and the run result is unchanged. |
+| Duck 9: the readme showed `dotnet test -- --repro`, which is rejected because `dotnet test` passes `--server`. | Fixed. The readme shows direct invocation. |
+| Duck 10: "ported unchanged in behavior" was no longer true. | Fixed above. |
+| Duck 11: exit codes are tool verdicts, not run success. | Accepted and documented in the readme. |
+
+Round-5 evidence, after the fixes and a targeted repack of `MSTest.TestAdapter`
+and the extension:
+
+| Check | Result |
+| --- | --- |
+| Extension unit tests (`--filter "FullyQualifiedName~Reproduction"`, net10.0) | 42 passed. |
+| MSTest `TestExecutionManagerSourceExecutionMutationTests` | 23 passed. |
+| Acceptance `ReproductionTests`, packed packages | 12 passed. |
+| Red: last result wins again (the outcome guard forced to always true), extension repacked | `FoldedDataRows_...` failed: the run failed but no recipe was written (`Sequence contains no elements` on the recipe lookup). Restored and repacked: 12 passed. |
+
+The first run of the two new acceptance tests failed because the test helper
+passed one environment dictionary to two runs and `TestHost` adds telemetry
+keys to it. The helper now copies the dictionary.
+
 ### Remaining gaps after promotion
 
 - Per-result recipe links in TRX, CTRF, HTML, Azure DevOps and GitHub Actions.
@@ -582,6 +627,9 @@ minimal recipe that replays with exit 2.
 - Display names of data-driven tests can be ambiguous in messages; UIDs remain
   the identity.
 - Only single-test pollution is searched.
+- Replay is an ordered selection, not lifecycle replay: class and assembly
+  initialization and cleanup can run at different points than in the recording.
+- Display names may contain data-row values and are written to the recipe.
 
 ## Open questions
 

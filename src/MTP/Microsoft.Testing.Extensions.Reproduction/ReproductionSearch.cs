@@ -71,7 +71,7 @@ internal sealed class ReproductionSearch
     {
         try
         {
-            IReadOnlyList<ReproductionTest> observed = await ProbeAsync(_prefix, forwardOutput: true, verifySkippedStatus: false, cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<ReproductionTest> observed = await ProbeAsync(_prefix, forwardOutput: true, cancellationToken).ConfigureAwait(false);
             string targetName = _target.DisplayName!;
             ReproductionResult result = ReproductionRecipe.IsFailure(observed[observed.Count - 1].Outcome)
                 ? new(ReproductionVerdict.Reproduced, (int)ExitCode.AtLeastOneTestFailed, Format(ExtensionResources.ReplayReproduced, targetName, _prefix.Length))
@@ -115,8 +115,9 @@ internal sealed class ReproductionSearch
             return Inconclusive(Format(ExtensionResources.SearchFailsAlone, targetName));
         }
 
-        // Skipped tests never ran their body, so they cannot have polluted shared state.
-        ReproductionTest[] candidates = [.. _prefix.Where(test => test.Outcome != ReproductionOutcomes.Skipped)];
+        // Skipped tests stay candidates: a skipped outcome can be reported after code ran (for example
+        // MSTest maps Assert.Inconclusive to skipped), so it does not prove the test left shared state untouched.
+        ReproductionTest[] candidates = [.. _prefix];
         if (candidates.Length == 0)
         {
             return Inconclusive(ExtensionResources.SearchNoCandidate);
@@ -158,7 +159,7 @@ internal sealed class ReproductionSearch
 
     private async Task<bool> PairFailsAsync(ReproductionTest candidate, CancellationToken cancellationToken)
     {
-        IReadOnlyList<ReproductionTest> observed = await ProbeAsync([candidate], forwardOutput: false, verifySkippedStatus: true, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<ReproductionTest> observed = await ProbeAsync([candidate], forwardOutput: false, cancellationToken).ConfigureAwait(false);
 
         // The candidate must behave as recorded, otherwise the pair does not reflect the original mechanism.
         return observed[0].Outcome == candidate.Outcome
@@ -168,12 +169,12 @@ internal sealed class ReproductionSearch
 
     private async Task<bool> TargetFailsAfterAsync(IReadOnlyList<ReproductionTest> prefix, CancellationToken cancellationToken)
     {
-        IReadOnlyList<ReproductionTest> observed = await ProbeAsync(prefix, forwardOutput: false, verifySkippedStatus: true, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<ReproductionTest> observed = await ProbeAsync(prefix, forwardOutput: false, cancellationToken).ConfigureAwait(false);
         return ReproductionRecipe.IsFailure(observed[observed.Count - 1].Outcome);
     }
 
     private async Task<IReadOnlyList<ReproductionTest>> ProbeAsync(
-        IReadOnlyList<ReproductionTest> prefix, bool forwardOutput, bool verifySkippedStatus, CancellationToken cancellationToken)
+        IReadOnlyList<ReproductionTest> prefix, bool forwardOutput, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (Runs >= _maxRuns)
@@ -214,9 +215,16 @@ internal sealed class ReproductionSearch
             throw new SearchStoppedException(new(ReproductionVerdict.InfrastructureFailure, (int)ExitCode.GenericFailure, Format(ExtensionResources.ProbeExitCodeMismatch, run, observation.ExitCode)));
         }
 
-        // Right tests, right order, but they executed differently: an order or state effect, not a host failure.
-        if (verifySkippedStatus
-            && !observed.Take(prefix.Count).Select(IsSkipped).SequenceEqual(prefix.Select(IsSkipped)))
+        // The capability promises serial execution; overlapping tests mean the host did not honor it
+        // (for example because another filter provider replaced the ordered UID list).
+        if (ReproductionTimeline.HasOverlap(observed))
+        {
+            throw new SearchStoppedException(new(ReproductionVerdict.InfrastructureFailure, (int)ExitCode.GenericFailure, Format(ExtensionResources.ProbeConcurrent, run)));
+        }
+
+        // Right tests, right order, but a test was skipped in one run and executed in the other (for example
+        // because ordered execution does not apply test dependencies): an order or state effect, not a host failure.
+        if (!observed.Take(prefix.Count).Select(IsSkipped).SequenceEqual(prefix.Select(IsSkipped)))
         {
             throw new SearchStoppedException(Inconclusive(Format(ExtensionResources.ProbeSkipMismatch, run)));
         }
