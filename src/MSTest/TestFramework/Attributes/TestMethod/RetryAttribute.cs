@@ -95,12 +95,14 @@ public sealed class RetryAttribute : RetryBaseAttribute
         for (int i = 0; i < MaxRetryAttempts; i++)
         {
             // The caller already executed the test once. So we need to do the delay here.
+            // Stryker disable once Boolean : ConfigureAwait only selects the continuation context, which the framework does not observe.
             await Task.Delay(currentDelay).ConfigureAwait(false);
             if (BackoffType == DelayBackoffType.Exponential)
             {
                 currentDelay *= 2;
             }
 
+            // Stryker disable once Boolean : ConfigureAwait only selects the continuation context, which the framework does not observe.
             TestResult[] testResults = await retryContext.ExecuteTaskGetter().ConfigureAwait(false);
             result.AddResult(testResults);
             if (IsAcceptableResultForRetry(testResults))

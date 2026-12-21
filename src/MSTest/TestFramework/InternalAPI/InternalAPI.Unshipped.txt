@@ -28,3 +28,4 @@ static Microsoft.VisualStudio.TestTools.UnitTesting.TelemetryCollector.TrackAsse
 Microsoft.VisualStudio.TestTools.UnitTesting.TestResult.IsUnresponsive.get -> bool
 Microsoft.VisualStudio.TestTools.UnitTesting.TestResult.IsUnresponsive.set -> void
 [MSTESTEXP]Microsoft.VisualStudio.TestTools.UnitTesting.FixtureScopeContext.FixtureScopeContext(Microsoft.VisualStudio.TestTools.UnitTesting.FixtureScopeKind kind, string! assemblyName, string? className, System.Guid scopeId, System.Exception? exception) -> void
+static Microsoft.VisualStudio.TestTools.UnitTesting.Assert.ShouldLaunchDebugger(Microsoft.VisualStudio.TestTools.UnitTesting.DebuggerLaunchMode launchMode) -> bool

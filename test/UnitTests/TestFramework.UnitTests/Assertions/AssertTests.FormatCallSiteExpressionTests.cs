@@ -43,4 +43,13 @@ public partial class AssertTests
 
     public void FormatCallSiteExpression_TwoArgs_BothMultiline_UsesBothPlaceholders()
         => Assert.FormatCallSiteExpression("Assert.X", expression1: "a\nb", expression2: "c\nd").Should().Be("Assert.X(<arg1>, <arg2>)");
+
+    public void FormatCallSiteExpression_ThreeArgs_AllEmpty_ReturnsNull()
+        => Assert.FormatCallSiteExpression("Assert.X", expression1: string.Empty, expression2: " ", expression3: string.Empty).Should().BeNull();
+
+    public void FormatCallSiteExpression_ThreeArgs_OnlyMiddleProvided_UsesPlaceholdersForOthers()
+        => Assert.FormatCallSiteExpression("Assert.X", expression1: string.Empty, expression2: "b", expression3: string.Empty).Should().Be("Assert.X(<arg1>, b, <arg3>)");
+
+    public void FormatCallSiteExpression_PlaceholderEndingWithClosingBracketOnly_IsWrapped()
+        => Assert.FormatCallSiteExpression("Assert.X", "a\nb", "a>").Should().Be("Assert.X(<a>>)");
 }

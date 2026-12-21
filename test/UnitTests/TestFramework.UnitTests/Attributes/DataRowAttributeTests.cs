@@ -34,6 +34,15 @@ public class DataRowAttributeTests : TestContainer
         dataRow.Data.Should().BeEquivalentTo(new object?[] { null });
     }
 
+    public void ObjectConstructorWrapsSingleValueIncludingNull()
+    {
+        new DataRowAttribute((object?)null).Data.Should().Equal([null]);
+        new DataRowAttribute((object?)"mercury").Data.Should().Equal(["mercury"]);
+    }
+
+    public void ParamsConstructorTreatsNullArrayAsOneNullValue()
+        => new DataRowAttribute((object?[]?)null).Data.Should().Equal([null]);
+
     public void ConstructorShouldSetMultipleDataValuesPassed()
     {
         var dataRow = new DataRowAttribute("mercury", "venus", "earth");

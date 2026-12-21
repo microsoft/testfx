@@ -11,6 +11,13 @@ namespace Microsoft.VisualStudio.TestPlatform.TestFramework.UnitTests.Attributes
 
 public sealed class TestMethodAttributeTests : TestContainer
 {
+    public void DeclaringLineNumber_IsNullOnlyForNonPositiveCallerLineNumbers()
+    {
+        new TestMethodAttribute("source.cs", -1).DeclaringLineNumber.Should().BeNull();
+        new TestMethodAttribute("source.cs", 0).DeclaringLineNumber.Should().BeNull();
+        new TestMethodAttribute("source.cs", 1).DeclaringLineNumber.Should().Be(1);
+    }
+
     public async Task ExecuteAsync_ConfiguredMetadataAndResultPayloadSurviveSuccessAndFailure()
     {
         object association = new();

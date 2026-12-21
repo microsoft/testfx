@@ -29,6 +29,9 @@ public class CombinatorialValueAttributeTests : TestContainer
         new CombinatorialRangeAttribute(7u, 0u, 2u).GetValues(null!).Should().Equal([7u, 5u, 3u, 1u]);
     }
 
+    public void UnsignedDescendingRangeStopsAtLowerBound()
+        => new CombinatorialRangeAttribute(10u, 4u, 3u).GetValues(null!).Should().Equal([10u, 7u, 4u]);
+
     public void RangeRejectsInvalidCountsAndSteps()
     {
         Action signedCount = () => _ = new CombinatorialRangeAttribute(0, 0);

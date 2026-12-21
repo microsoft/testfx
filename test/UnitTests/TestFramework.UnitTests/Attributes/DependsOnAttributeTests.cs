@@ -68,6 +68,9 @@ public class DependsOnAttributeTests : TestContainer
 
         Action whitespace = () => _ = new DependsOnAttribute("   ");
         whitespace.Should().Throw<ArgumentException>();
+
+        Action whitespaceWithType = () => _ = new DependsOnAttribute(typeof(DependsOnAttributeTests), " \t");
+        whitespaceWithType.Should().ThrowExactly<ArgumentException>().Which.ParamName.Should().Be("testMethodName");
     }
 
     public void Constructor_WhenTypeIsNull_Throws()
