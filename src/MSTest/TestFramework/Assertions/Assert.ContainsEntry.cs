@@ -224,16 +224,7 @@ public sealed partial class Assert
     private static string RenderValueList(List<string> values, long totalCount)
     {
         StringBuilder sb = new();
-        sb.Append('[');
-        for (int i = 0; i < values.Count; i++)
-        {
-            if (i > 0)
-            {
-                sb.Append(", ");
-            }
-
-            sb.Append(values[i]);
-        }
+        sb.Append('[').Append(string.Join(", ", values));
 
         if (totalCount > values.Count)
         {
