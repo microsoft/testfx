@@ -97,6 +97,7 @@ public sealed class CombinatorialRandomDataAttribute : Attribute, ICombinatorial
                 selectedOffset = maximumOffset;
             }
 
+            // Stryker disable once Checked : selectedOffset never exceeds Maximum - Minimum, so the sum always fits in an int.
             values[index++] = checked((int)(Minimum + selectedOffset));
         }
 
@@ -117,6 +118,7 @@ public sealed class CombinatorialRandomDataAttribute : Attribute, ICombinatorial
                 | (randomBytes[2] << 16)
                 | (randomBytes[3] << 24));
         }
+        // Stryker disable once Equality : Accepting the single sample equal to rejectionLimit only biases the distribution by 2^-32 and still yields a value in range.
         while (sample >= rejectionLimit);
 
         return (long)(sample % range);

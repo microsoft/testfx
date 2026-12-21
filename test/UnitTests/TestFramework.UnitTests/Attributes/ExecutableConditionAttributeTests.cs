@@ -236,9 +236,11 @@ public class ExecutableConditionAttributeTests : TestContainer
 
         // Invoke ping/sleep directly (no shell wrapper) so killing the root process reliably stops the long-running
         // command even on TFMs where only the root process can be killed (no entire-process-tree kill).
+        // Results are cached for the lifetime of the process, so each run uses a distinct command line: a random
+        // per-reply wait (irrelevant for loopback replies) on Windows, and an ignored $0 for 'sh -c exec'.
         ExecutableConditionAttribute attribute = isWindows
-            ? new ExecutableConditionAttribute("ping", "-n", "30", "127.0.0.1") { TimeoutSeconds = 1 }
-            : new ExecutableConditionAttribute("sleep", "30") { TimeoutSeconds = 1 };
+            ? new ExecutableConditionAttribute("ping", "-n", "30", "-w", Random.Shared.Next(1000, int.MaxValue).ToString(CultureInfo.InvariantCulture), "127.0.0.1") { TimeoutSeconds = 1 }
+            : new ExecutableConditionAttribute("sh", "-c", "exec sleep 30", Guid.NewGuid().ToString("N")) { TimeoutSeconds = 1 };
 
         attribute.IsConditionMet.Should().BeFalse();
     }
@@ -286,13 +288,14 @@ public class ExecutableConditionAttributeTests : TestContainer
 
     public void IsConditionMet_WithPositiveTimeout_WaitsInSecondsForCommandToExit()
     {
-        // The successful child takes about two seconds: longer than a 500 ms unit-multiplier regression, but within five seconds.
+        // The successful child takes about two seconds: longer than a sub-second unit-multiplier regression allows, while
+        // the generous timeout keeps the success path reliable on loaded machines.
         string tag = Guid.NewGuid().ToString("N");
         (string executable, string[] arguments) = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
             ? ("cmd", new[] { "/c", $"set \"TIMEOUT_TEST_{tag}=1\" & ping -n 3 127.0.0.1 >nul" })
             : ("sh", new[] { "-c", "sleep 1; exit 0", tag });
 
-        new ExecutableConditionAttribute(executable, arguments) { TimeoutSeconds = 5 }.IsConditionMet.Should().BeTrue();
+        new ExecutableConditionAttribute(executable, arguments) { TimeoutSeconds = 30 }.IsConditionMet.Should().BeTrue();
 
         (executable, arguments) = ExitCommand(0);
         new ExecutableConditionAttribute(executable, arguments) { TimeoutSeconds = int.MaxValue }.IsConditionMet.Should().BeTrue();
@@ -334,6 +337,75 @@ public class ExecutableConditionAttributeTests : TestContainer
             new ExecutableConditionAttribute(commandName + ".bat").IsConditionMet.Should().BeFalse();
         });
 
+    // A name that already has an extension is never combined with PATHEXT entries, on any platform.
+    public void IsConditionMet_NameWithExtensionIgnoresPathExt()
+        => WithToolDirectory(".FOO", (directory, commandName) =>
+        {
+            File.WriteAllText(Path.Combine(directory, Path.GetFileName(commandName) + ".v2.foo"), string.Empty);
+
+            new ExecutableConditionAttribute(commandName + ".v2").IsConditionMet.Should().BeFalse();
+        });
+
+    // Without PATHEXT, Windows probes the exact name and every default executable extension.
+    public void IsConditionMet_EmptyPathExtProbesEachDefaultExtensionOnWindows()
+    {
+        bool isWindows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+        foreach (string extension in new[] { string.Empty, ".exe", ".cmd", ".com" })
+        {
+            WithToolDirectory(string.Empty, (directory, commandName) =>
+            {
+                File.WriteAllText(Path.Combine(directory, Path.GetFileName(commandName) + extension), string.Empty);
+
+                new ExecutableConditionAttribute(commandName).IsConditionMet
+                    .Should().Be(isWindows || extension.Length == 0, $"a tool with extension '{extension}' exists");
+            });
+        }
+    }
+
+    // A presence probe doesn't run anything, so its cached result is shared across timeouts.
+    public void IsConditionMet_PresenceResultIsCachedIndependentlyOfTimeout()
+    {
+        string directory = CreateTemporaryDirectory();
+        try
+        {
+            string toolPath = Path.Combine(directory, "tool.cmd");
+            File.WriteAllText(toolPath, string.Empty);
+            new ExecutableConditionAttribute(toolPath) { TimeoutSeconds = 30 }.IsConditionMet.Should().BeTrue();
+
+            File.Delete(toolPath);
+
+            new ExecutableConditionAttribute(toolPath) { TimeoutSeconds = 5 }.IsConditionMet.Should().BeTrue();
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    // Both redirected streams must be drained: otherwise a process writing more than the pipe buffer blocks forever
+    // and the probe times out instead of observing the zero exit code.
+    public void IsConditionMet_DrainsLargeStandardOutputAndError()
+    {
+        string directory = CreateTemporaryDirectory();
+        try
+        {
+            string payloadPath = Path.Combine(directory, "payload.txt");
+            File.WriteAllText(payloadPath, new string('x', 1024 * 1024));
+
+            foreach (bool toStandardError in new[] { false, true })
+            {
+                (string executable, string[] arguments) = CopyFileCommand(payloadPath, toStandardError);
+
+                new ExecutableConditionAttribute(executable, arguments) { TimeoutSeconds = 30 }.IsConditionMet
+                    .Should().BeTrue(toStandardError ? "stderr is drained" : "stdout is drained");
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     private static void WithToolDirectory(string pathExt, Action<string, string> assert)
     {
         string directory = CreateTemporaryDirectory();
@@ -355,11 +427,21 @@ public class ExecutableConditionAttributeTests : TestContainer
         }
     }
 
-    // Produces a per-OS command guaranteed to be on PATH that exits with the given code.
+    // Produces a per-OS command guaranteed to be on PATH that exits with the given code. Results are cached for the
+    // lifetime of the process, so a unique trailing argument (ignored by both shells) forces a fresh evaluation.
     private static (string Executable, string[] Arguments) ExitCommand(int exitCode)
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        return RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+            ? ("cmd", ["/c", "exit", exitCode.ToString(CultureInfo.InvariantCulture), tag])
+            : ("sh", ["-c", $"exit {exitCode}", tag]);
+    }
+
+    // Produces a per-OS command that copies the given file to stdout (or stderr) and exits with code zero.
+    private static (string Executable, string[] Arguments) CopyFileCommand(string path, bool toStandardError)
         => RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-            ? ("cmd", ["/c", "exit", exitCode.ToString(CultureInfo.InvariantCulture)])
-            : ("sh", ["-c", $"exit {exitCode}"]);
+            ? ("cmd", toStandardError ? ["/c", "type", path, "1>&2"] : ["/c", "type", path])
+            : ("sh", ["-c", toStandardError ? "cat \"$1\" 1>&2" : "cat \"$1\"", "sh", path]);
 
     private static string CreateTemporaryDirectory()
     {

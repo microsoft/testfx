@@ -211,6 +211,8 @@ public sealed class ExecutableConditionAttribute : ConditionBaseAttribute
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
+
+                // Stryker disable once Boolean : Only controls whether a console window flashes; the probe result is unchanged.
                 CreateNoWindow = true,
             };
 
@@ -227,11 +229,15 @@ public sealed class ExecutableConditionAttribute : ConditionBaseAttribute
             using var process = Process.Start(startInfo);
             if (process is null)
             {
+                // Stryker disable once Boolean : Process.Start only returns null when reusing a shell-executed process, which UseShellExecute = false rules out.
                 return false;
             }
 
             // Drain the redirected streams asynchronously so a chatty process can't fill the pipe buffer and deadlock.
+            // Stryker disable once Assignment : The handlers are no-ops; BeginOutputReadLine/BeginErrorReadLine drain the pipes either way.
             process.OutputDataReceived += static (_, _) => { };
+
+            // Stryker disable once Assignment : The handlers are no-ops; BeginOutputReadLine/BeginErrorReadLine drain the pipes either way.
             process.ErrorDataReceived += static (_, _) => { };
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
@@ -244,15 +250,19 @@ public sealed class ExecutableConditionAttribute : ConditionBaseAttribute
                 try
                 {
 #if NET
+                    // Stryker disable once Statement,Boolean : Cleanup only; the timed-out probe returns false whether or not the process is killed.
                     process.Kill(entireProcessTree: true);
 #else
                     process.Kill();
 #endif
 
                     // Best effort: give the kill a moment to take effect so the timed-out process doesn't linger.
+                    // Stryker disable once Statement : The probe returns false whether or not this wait happens.
                     process.WaitForExit(5000);
                 }
-                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+                catch (Exception ex) when (
+                    // Stryker disable once Equality,Logical : Only reachable when the process exits between the timeout and the kill, a race tests cannot trigger deterministically.
+                    ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
                 {
                     // Nothing more we can do if the process can't be terminated (already exited, OS refused, etc.).
                 }

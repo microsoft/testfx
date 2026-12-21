@@ -180,6 +180,7 @@ internal static class StringEscapeHelper
 
     private static bool TryMatch(string rendered, ref int renderedIndex, char expected)
     {
+        // Stryker disable once Equality,Arithmetic : renderedIndex never passes rendered.Length - 1, where the closing quote is, and an unescaped character is never a quote.
         if (renderedIndex >= rendered.Length - 1 || rendered[renderedIndex] != expected)
         {
             return false;
@@ -191,7 +192,9 @@ internal static class StringEscapeHelper
 
     private static bool TryMatch(string rendered, ref int renderedIndex, char first, char second)
     {
-        if (renderedIndex + 2 > rendered.Length - 1
+        if (renderedIndex + 2 >
+                // Stryker disable once Arithmetic : A looser bound only reaches the closing quote, which never matches the backslash, or consumes it, after which IsEscapedString still rejects the length.
+                rendered.Length - 1
             || rendered[renderedIndex] != first
             || rendered[renderedIndex + 1] != second)
         {
@@ -204,7 +207,12 @@ internal static class StringEscapeHelper
 
     private static bool TryMatchUnicodeEscape(string rendered, ref int renderedIndex, char value)
     {
-        if (renderedIndex + 6 > rendered.Length - 1
+        // Only C0/C1 control characters (at most U+009F) are matched here, so every shifted value is non-negative and
+        // its upper nibbles are zero: shifting left or with '>>>' yields the same hex digits.
+        // Stryker disable once Bitwise : See above.
+        if (renderedIndex + 6 >
+                // Stryker disable once Arithmetic : A looser bound only reaches the closing quote, which never matches the escape prefix or a hex digit.
+                rendered.Length - 1
             || rendered[renderedIndex] != '\\'
             || rendered[renderedIndex + 1] != 'u'
             || rendered[renderedIndex + 2] != GetHexDigit(value >> 12)

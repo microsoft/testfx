@@ -84,6 +84,7 @@ public class TestResult
                 // If the field is non-null, it means we are trying to clear an exception, which is something we shouldn't do.
                 // If it happened that we attempted to set it to null after it was non-null, we return and do
                 // nothing. This is better than potentially masking real failures silently.
+                // Stryker disable once all : Debug.Assert is a diagnostics-only check with no observable effect on the result.
                 Debug.Assert(field is null, "TestFailureException should not be set to null after it was non-null");
                 return;
             }
@@ -108,6 +109,7 @@ public class TestResult
             // Only an unambiguous single comparison is surfaced. This setter can be called more than once
             // (e.g. a TestInitialize failure followed by a TestCleanup failure) and a single exception can
             // itself report several failures, so the count is accumulated across both.
+            // Stryker disable once Equality : At the cap of 2, any further comparisons still yield null texts and keep the count at 2.
             if (_assertionComparisonCount < 2)
             {
                 int newComparisons = FindAssertionTexts(value, out string? expectedText, out string? actualText);
@@ -116,6 +118,7 @@ public class TestResult
                     bool isOnlyComparison = _assertionComparisonCount == 0 && newComparisons == 1;
                     ExceptionExpectedText = isOnlyComparison ? expectedText : null;
                     ExceptionActualText = isOnlyComparison ? actualText : null;
+                    // Stryker disable once Arithmetic : Only whether the count is zero matters; subtracting keeps a non-zero count non-zero, producing the same texts.
                     _assertionComparisonCount = Math.Min(2, _assertionComparisonCount + newComparisons);
                 }
             }
@@ -286,6 +289,7 @@ public class TestResult
         int comparisonCount = 0;
         Visit(exception, 0, ref comparisonCount, ref expectedText, ref actualText);
 
+        // Stryker disable once Block : The caller already discards the texts unless exactly one comparison was found.
         if (comparisonCount != 1)
         {
             expectedText = null;
@@ -300,12 +304,15 @@ public class TestResult
             // carried into the recursion so nesting cannot escape the bound.
             const int MaxDepth = 10;
 
-            while (exception is not null && depth < MaxDepth && comparisonCount < 2)
+            while (exception is not null && depth < MaxDepth &&
+                // Stryker disable once Equality : Walking past the second comparison only raises a count that is already treated as ambiguous.
+                comparisonCount < 2)
             {
                 if (exception is AssertFailedException assertFailedException
                     && (assertFailedException.ExpectedText is not null || assertFailedException.ActualText is not null))
                 {
                     comparisonCount++;
+                    // Stryker disable once Logical : The texts can only be overwritten by a second comparison, which makes them ambiguous and discarded.
                     if (expectedText is null && actualText is null)
                     {
                         expectedText = assertFailedException.ExpectedText;
@@ -320,6 +327,7 @@ public class TestResult
                         Visit(innerException, depth + 1, ref comparisonCount, ref expectedText, ref actualText);
                         if (comparisonCount > 1)
                         {
+                            // Stryker disable once Statement : Further siblings stop immediately because the walk loop requires fewer than two comparisons.
                             return;
                         }
                     }

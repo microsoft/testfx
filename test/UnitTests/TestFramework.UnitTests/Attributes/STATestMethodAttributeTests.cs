@@ -155,6 +155,14 @@ public sealed class STATestMethodAttributeTests : TestContainer
         method.VerifyNoOtherCalls();
     }
 
+    public void Constructor_WrappingAttributeWithoutLineNumber_KeepsLineNumberUnset()
+    {
+        var attribute = new STATestMethodAttribute(new CallbackTestMethodAttribute(_ => Task.FromResult(Array.Empty<TestResult>()), "wrapped.cs", -1));
+
+        attribute.DeclaringFilePath.Should().Be("wrapped.cs");
+        attribute.DeclaringLineNumber.Should().BeNull();
+    }
+
     public void ExecuteAsync_StaSynchronizationContext_FailurePropagatesAndDisposesQueue()
     {
         if (!SupportsSta)
