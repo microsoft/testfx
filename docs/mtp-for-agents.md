@@ -229,6 +229,24 @@ results. A direct MTP executable reserves stdout for that document; an outer
 build command or multi-module runner can add other output. Framework-specific
 filters such as MSTest's `--filter` are not universal.
 
+## Reduce test host startup time
+
+Agents and mutation-testing tools start many short test processes, and JIT
+compilation is a large share of each one's startup time. An MSTest.Sdk project
+can set `EnableMSTestReadyToRun=true` to precompile MSTest and
+Microsoft.Testing.Platform in a normal build; see the
+[MSTest.Sdk documentation](../src/MSTest/MSTest.Sdk/README.md#readytorun-builds)
+for scope and download options. On a minimal `net10.0` project on Windows x64,
+the default scope removed about 0.3 s from each test process, and its extra
+clean-build cost of about 3 s repays itself after about 10 test runs. The first
+build also downloads about 100 MB of compiler and runtime packs. A fresh clone
+or worktree, a cleared `obj` folder, and a package, SDK, runtime-pack, runtime
+identifier or scope change recompile, so enable it in persistent checkouts that
+run many tests, not in short-lived CI jobs or cloud agent sessions. Linux, macOS,
+Arm64 and the real telemetry endpoint were not measured. The output is specific
+to the machine's runtime identifier, so enable it only where the tests run on
+the machine that built them.
+
 ## Use OTel for live observability
 
 The [OpenTelemetry extension](https://learn.microsoft.com/dotnet/core/testing/microsoft-testing-platform-open-telemetry)

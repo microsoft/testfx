@@ -2,10 +2,21 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
 
   <!--
-    Opt-in (EnableMSTestReadyToRun=true): precompile the NuGet package assemblies of an MSTest test
-    application (MSTest, Microsoft.Testing.Platform and other package dependencies) with ReadyToRun
-    as part of a regular build, to reduce test host startup time. The test assembly and project
-    references stay IL-only, so editing tests does not trigger any ReadyToRun recompilation.
+    Opt-in (EnableMSTestReadyToRun=true): precompile NuGet package assemblies of an MSTest test
+    application with ReadyToRun as part of a regular build, to reduce test host startup time. The
+    test assembly and project references stay IL-only, so editing tests does not trigger any
+    ReadyToRun recompilation.
+
+    MSTestReadyToRunScope selects the package assemblies to precompile:
+      Core (default) - the Microsoft.Testing.Platform, MSTest.TestFramework and MSTest.TestAdapter packages:
+                       4 Crossgen2 runs in a default project (MSTestAdapter.PlatformServices ships inside
+                       MSTest.TestAdapter). Startup is close to All when telemetry is disabled.
+      All            - every package assembly, including extensions and third-party dependencies: about 50
+                       Crossgen2 runs in a default project. Startup is also faster when telemetry is enabled,
+                       because the telemetry dependencies are precompiled as well.
+    The scope only applies to this build-time path. 'dotnet publish' (_IsPublishing) uses the SDK's own
+    ReadyToRun step instead, which compiles every assembly, including the test assembly and project
+    references, and does not validate the scope.
 
     The .NET SDK only resolves the ReadyToRun compiler and runtime packs during restore when
     PublishReadyToRun is set and a runtime identifier is known, so this file sets both during
@@ -15,6 +26,7 @@
                              AND '$([MSBuild]::GetTargetFrameworkIdentifier($(TargetFramework)))' == '.NETCoreApp'
                              AND $([MSBuild]::VersionGreaterThanOrEquals($([MSBuild]::GetTargetFrameworkVersion($(TargetFramework))), '6.0')) ">
     <_MSTestReadyToRunEnabled>true</_MSTestReadyToRunEnabled>
+    <MSTestReadyToRunScope Condition=" '$(MSTestReadyToRunScope)' == '' ">Core</MSTestReadyToRunScope>
     <PublishReadyToRun Condition=" '$(PublishReadyToRun)' == '' ">true</PublishReadyToRun>
     <UseCurrentRuntimeIdentifier Condition=" '$(UseCurrentRuntimeIdentifier)' == '' AND '$(RuntimeIdentifier)' == '' AND '$(RuntimeIdentifiers)' == '' ">true</UseCurrentRuntimeIdentifier>
   </PropertyGroup>
@@ -25,6 +37,9 @@
           DependsOnTargets="_MSTestReadyToRunValidate;_MSTestReadyToRunCompile" />
 
   <Target Name="_MSTestReadyToRunValidate">
+    <Error Condition=" '$(MSTestReadyToRunScope)' != 'Core' AND '$(MSTestReadyToRunScope)' != 'All' "
+           Text="MSTestReadyToRunScope must be 'Core' or 'All', but is '$(MSTestReadyToRunScope)'." />
+
     <PropertyGroup>
       <_MSTestReadyToRunCanRun>true</_MSTestReadyToRunCanRun>
       <_MSTestReadyToRunCrossgen2PackDirectory>@(ResolvedCrossgen2Pack->'%(PackageDirectory)')</_MSTestReadyToRunCrossgen2PackDirectory>
@@ -44,7 +59,7 @@
 
   <Target Name="_MSTestReadyToRunCompile"
           Condition=" '$(_MSTestReadyToRunCanRun)' == 'true' "
-          DependsOnTargets="ComputeResolvedFilesToPublishList;ResolveReadyToRunCompilers;_MSTestReadyToRunInvalidateOnToolchainChange;_MSTestReadyToRunSelectAssemblies;CreateReadyToRunImages">
+          DependsOnTargets="ComputeResolvedFilesToPublishList;ResolveReadyToRunCompilers;_MSTestReadyToRunSelectAssemblies;_MSTestReadyToRunInvalidateOnToolchainChange;CreateReadyToRunImages">
     <ItemGroup>
       <_MSTestReadyToRunImage Include="@(_ReadyToRunFilesToPublish)"
                               Condition=" '%(Extension)' == '.dll' AND '%(_ReadyToRunFilesToPublish.RelativePath)' != '' " />
@@ -65,29 +80,48 @@
   </Target>
 
   <!--
-    Only package assemblies change rarely enough to amortize ReadyToRun compilation across builds.
+    Only package assemblies change rarely enough to amortize ReadyToRun compilation across builds,
+    and in Core scope only MSTest and Microsoft.Testing.Platform are compiled. Everything else is
+    excluded by file name and left as IL (it is still passed to the compiler as a reference).
     PostprocessAssembly is only set by _ComputeAssembliesToPostprocessOnPublish, so it must run first.
+    _MSTestReadyToRunInput lists the package assemblies that will be compiled.
   -->
   <Target Name="_MSTestReadyToRunSelectAssemblies" DependsOnTargets="_ComputeAssembliesToPostprocessOnPublish">
     <ItemGroup>
-      <PublishReadyToRunExclude Include="@(ResolvedFileToPublish->'%(Filename)%(Extension)')"
-                                Condition=" '%(ResolvedFileToPublish.PostprocessAssembly)' == 'true' AND '%(ResolvedFileToPublish.NuGetPackageId)' == '' " />
+      <_MSTestReadyToRunCandidate Include="@(ResolvedFileToPublish)"
+                                  Condition=" '%(ResolvedFileToPublish.PostprocessAssembly)' == 'true' " />
+      <_MSTestReadyToRunPackageAssembly Include="@(_MSTestReadyToRunCandidate)"
+                                        Condition=" '%(_MSTestReadyToRunCandidate.NuGetPackageId)' != '' " />
+
+      <!--
+        Keep these literal: batching inside a metadata function, such as
+        AnyHaveMetadataValue('Identity', '%(Other.NuGetPackageId)'), silently selects nothing.
+      -->
+      <_MSTestReadyToRunCoreAssembly Include="@(_MSTestReadyToRunPackageAssembly->WithMetadataValue('NuGetPackageId', 'Microsoft.Testing.Platform'))" />
+      <_MSTestReadyToRunCoreAssembly Include="@(_MSTestReadyToRunPackageAssembly->WithMetadataValue('NuGetPackageId', 'MSTest.TestFramework'))" />
+      <_MSTestReadyToRunCoreAssembly Include="@(_MSTestReadyToRunPackageAssembly->WithMetadataValue('NuGetPackageId', 'MSTest.TestAdapter'))" />
+      <_MSTestReadyToRunSkippedAssembly Include="@(_MSTestReadyToRunPackageAssembly)"
+                                        Exclude="@(_MSTestReadyToRunCoreAssembly)"
+                                        Condition=" '$(MSTestReadyToRunScope)' == 'Core' " />
+
+      <PublishReadyToRunExclude Include="@(_MSTestReadyToRunCandidate->'%(Filename)%(Extension)')"
+                                Condition=" '%(_MSTestReadyToRunCandidate.NuGetPackageId)' == '' " />
       <PublishReadyToRunExclude Include="@(IntermediateAssembly->'%(Filename)%(Extension)')" />
+      <PublishReadyToRunExclude Include="@(_MSTestReadyToRunSkippedAssembly->'%(Filename)%(Extension)')" />
+
+      <_MSTestReadyToRunInput Include="@(_MSTestReadyToRunPackageAssembly->'%(FullPath)')"
+                              Exclude="@(_MSTestReadyToRunSkippedAssembly->'%(FullPath)')" />
     </ItemGroup>
   </Target>
 
   <!--
     The SDK's incremental check compares timestamps only, so a new SDK, compiler or runtime pack, or a
     switch to a different (possibly older) cached package version, would otherwise keep reusing images
-    produced from the previous inputs. Record the toolchain identity and the resolved package assembly
-    paths, and discard the intermediate images whenever they change.
+    produced from the previous inputs. Record the toolchain identity and the resolved paths of the
+    package assemblies being compiled, and discard the intermediate images whenever they change.
+    Changing MSTestReadyToRunScope changes the compiled set, so it is covered as well.
   -->
-  <Target Name="_MSTestReadyToRunInvalidateOnToolchainChange" DependsOnTargets="_ComputeAssembliesToPostprocessOnPublish">
-    <ItemGroup>
-      <_MSTestReadyToRunInput Include="@(ResolvedFileToPublish->'%(FullPath)')"
-                              Condition=" '%(ResolvedFileToPublish.PostprocessAssembly)' == 'true' AND '%(ResolvedFileToPublish.NuGetPackageId)' != '' " />
-    </ItemGroup>
-
+  <Target Name="_MSTestReadyToRunInvalidateOnToolchainChange" DependsOnTargets="_MSTestReadyToRunSelectAssemblies">
     <Hash ItemsToHash="@(_MSTestReadyToRunInput)" IgnoreCase="false">
       <Output TaskParameter="HashResult" PropertyName="_MSTestReadyToRunInputsHash" />
     </Hash>

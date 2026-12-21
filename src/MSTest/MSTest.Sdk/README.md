@@ -66,12 +66,16 @@ Alternatively, select the `AllMicrosoft` profile. After the extension is include
 
 ## ReadyToRun builds
 
-Set `EnableMSTestReadyToRun` to precompile MSTest, Microsoft.Testing.Platform and other NuGet package assemblies with ReadyToRun during a regular build, reducing test host startup time. Your test assembly stays IL-only, so editing tests does not add compilation work. The images are reused until a package, the .NET SDK, the compiler or runtime pack, or the runtime identifier changes. The output becomes specific to the current machine's runtime identifier. Because the first build pays the compilation cost, you can keep it off on CI:
+Set `EnableMSTestReadyToRun` to precompile MSTest and Microsoft.Testing.Platform with ReadyToRun during a regular build, reducing test host startup time. Your test assembly stays IL-only, so editing tests does not add compilation work. The images are reused until a package, the .NET SDK, the compiler or runtime pack, or the runtime identifier changes. The output becomes specific to the current machine's runtime identifier. Because the first build pays the compilation cost, you can keep it off on CI:
 
 ```xml
 <PropertyGroup>
   <EnableMSTestReadyToRun Condition=" '$(ContinuousIntegrationBuild)' != 'true' ">true</EnableMSTestReadyToRun>
 </PropertyGroup>
 ```
+
+By default (`MSTestReadyToRunScope` set to `Core`), only the MSTest and Microsoft.Testing.Platform assemblies are precompiled, which takes four compiler runs in a default project. Set `MSTestReadyToRunScope` to `All` to precompile every NuGet package assembly, including extensions and their dependencies. That takes about fifty compiler runs in a default project, and it mainly speeds up startup when telemetry is enabled, because the telemetry dependencies are precompiled too. The scope only applies to `dotnet build`: `dotnet publish` always precompiles every package assembly, the test assembly and project references.
+
+The first build downloads the ReadyToRun compiler and runtime packs. If no project in your test application's dependency graph uses ASP.NET Core or Windows Desktop, set `DisableTransitiveFrameworkReferenceDownloads` to `true` to skip downloading the packs of those frameworks. Do not set it for ASP.NET Core integration tests that reference the application under test: they would fail with `NETSDK1185` unless the ASP.NET Core runtime pack was already downloaded.
 
 This requires a .NET 6 or later test application using the default MSTest runner; it cannot be combined with VSTest or `PublishAot`.
