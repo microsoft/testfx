@@ -93,11 +93,12 @@ public sealed class LinkedNamedPipeTests(TestContext testContext)
         {
             using var connection = new FramingProbe(client);
             using MemoryStream output = new();
-            await connection.WriteAsync(output);
+            using BufferedStream bufferedOutput = new(output);
+            await connection.WriteAsync(bufferedOutput);
             byte[] frame = CreateVoidFrame();
             Assert.AreSequenceEqual(frame, output.ToArray(), client.Assembly.GetName().Name);
 
-            using var input = new FragmentedPipeStream([.. frame, .. frame]);
+            using var input = new FragmentedPipeStream([.. frame, .. frame], fragmentFirstReadOnly: true);
             Assert.AreSame(connection.Response, await connection.ReadAsync(input, frame.Length));
             Assert.AreEqual(frame.Length, input.Position);
             Assert.AreSame(connection.Response, await connection.ReadAsync(input, frame.Length));
@@ -208,11 +209,11 @@ public sealed class LinkedNamedPipeTests(TestContext testContext)
         public void Dispose() => _client.Dispose();
     }
 
-    private sealed class FragmentedPipeStream(byte[] bytes, IOException? failure = null) : MemoryStream(bytes)
+    private sealed class FragmentedPipeStream(byte[] bytes, IOException? failure = null, bool fragmentFirstReadOnly = false) : MemoryStream(bytes)
     {
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
             => Position == Length && failure is not null
                 ? ValueTask.FromException<int>(failure)
-                : base.ReadAsync(buffer[..Math.Min(1, buffer.Length)], cancellationToken);
+                : base.ReadAsync(fragmentFirstReadOnly && Position > 0 ? buffer : buffer[..Math.Min(1, buffer.Length)], cancellationToken);
     }
 }
