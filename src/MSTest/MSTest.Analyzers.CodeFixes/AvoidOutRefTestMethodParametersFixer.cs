@@ -38,6 +38,7 @@ public sealed class AvoidOutRefTestMethodParametersFixer : CodeFixProvider
     /// <inheritdoc />
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
+        // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; the produced fix is identical.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
 
         Diagnostic diagnostic = context.Diagnostics[0];
@@ -59,6 +60,7 @@ public sealed class AvoidOutRefTestMethodParametersFixer : CodeFixProvider
 
     private static async Task<Document> RemoveOutRefModifiersAsync(Document document, MethodDeclarationSyntax methodDeclaration, CancellationToken cancellationToken)
     {
+        // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; the produced fix is identical.
         DocumentEditor editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
         foreach (ParameterSyntax parameter in methodDeclaration.ParameterList.Parameters)
         {

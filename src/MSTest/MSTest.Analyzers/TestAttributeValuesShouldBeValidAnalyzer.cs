@@ -43,6 +43,7 @@ public sealed class TestAttributeValuesShouldBeValidAnalyzer : DiagnosticAnalyze
     public override void Initialize(AnalysisContext context)
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        // Stryker disable once Statement : Concurrent execution only changes scheduling, not the reported diagnostics.
         context.EnableConcurrentExecution();
         context.RegisterCompilationStartAction(context =>
         {
@@ -52,11 +53,6 @@ public sealed class TestAttributeValuesShouldBeValidAnalyzer : DiagnosticAnalyze
             INamedTypeSymbol? duration = compilation.GetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingExpectedDurationAttribute);
             INamedTypeSymbol? testMethod = compilation.GetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingTestMethodAttribute);
             INamedTypeSymbol? testClass = compilation.GetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingTestClassAttribute);
-            if (timeout is null && retry is null && duration is null)
-            {
-                return;
-            }
-
             ImmutableHashSet<INamedTypeSymbol> fixtures = ParallelSafetyHelper.GetFixtureAttributeSymbols(compilation);
             INamedTypeSymbol? assemblyInitialize = compilation.GetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingAssemblyInitializeAttribute);
             INamedTypeSymbol? assemblyCleanup = compilation.GetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingAssemblyCleanupAttribute);

@@ -38,6 +38,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
     /// <inheritdoc />
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
+        // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; the produced fix is identical.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
 
         Diagnostic diagnostic = context.Diagnostics[0];
@@ -106,7 +107,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
             // We want to add both parameters. We just add to the end.
             updatedParameterList = constructorDeclaration.ParameterList.AddParameters(newCallerFilePathParameter, newCallerLineNumberParameter);
         }
-        else if (newCallerFilePathParameter is null && newCallerLineNumberParameter is not null)
+        else if (newCallerLineNumberParameter is not null)
         {
             // We want to add only CallerLineNumber parameter.
             // We find where the existing file path parameter is, and add the line number parameter after it.
@@ -114,7 +115,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
             updatedParameterList = constructorDeclaration.ParameterList.WithParameters(
                 constructorDeclaration.ParameterList.Parameters.Insert(callerFilePathIndex + 1, newCallerLineNumberParameter));
         }
-        else if (newCallerFilePathParameter is not null && newCallerLineNumberParameter is null)
+        else if (newCallerFilePathParameter is not null)
         {
             // We want to add only CallerFilePath parameter.
             // We find where the existing line number parameter is, and add the line number parameter before it.
@@ -199,6 +200,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
     {
         if (constructor.Initializer is null)
         {
+            // Stryker disable once Statement : Callers only invoke this method when the initializer exists.
             throw ApplicationStateGuard.Unreachable();
         }
 
