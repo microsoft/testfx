@@ -136,6 +136,7 @@ internal sealed class ReproductionProbeRunner(IServiceProvider serviceProvider, 
 
         using SystemProcess child = new(process);
         bool stopForwarding = false;
+        using var pumpCancellation = new CancellationTokenSource();
         Task stdout = PumpAsync(process.StandardOutput);
         Task stderr = PumpAsync(process.StandardError);
         try
@@ -182,8 +183,14 @@ internal sealed class ReproductionProbeRunner(IServiceProvider serviceProvider, 
             }
             else
             {
-                // Stop forwarding and release the pipes; closing them ends the pending reads, whose faults are expected.
+                // Stop forwarding, cancel the reads where the runtime supports it, and release the readers. A read that
+                // cannot be cancelled keeps a pool thread until the descendant closes the pipe; its fault is observed here.
                 stopForwarding = true;
+#if NET8_0_OR_GREATER
+                await pumpCancellation.CancelAsync().ConfigureAwait(false);
+#else
+                pumpCancellation.Cancel();
+#endif
                 _ = pumps.ContinueWith(static task => _ = task.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
                 DisposeQuietly(process.StandardOutput);
                 DisposeQuietly(process.StandardError);
@@ -210,7 +217,7 @@ internal sealed class ReproductionProbeRunner(IServiceProvider serviceProvider, 
         async Task PumpAsync(StreamReader reader)
         {
 #if NET8_0_OR_GREATER
-            while (await reader.ReadLineAsync(CancellationToken.None).ConfigureAwait(false) is { } line)
+            while (await reader.ReadLineAsync(pumpCancellation.Token).ConfigureAwait(false) is { } line)
 #else
             while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
 #endif

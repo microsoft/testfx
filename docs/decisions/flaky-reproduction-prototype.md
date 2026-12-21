@@ -649,6 +649,20 @@ unchanged since round 5):
 | Acceptance red: default target ignores `targetUid` | `FindPolluter_WhenThePolluterAlsoFails_...` failed: the replay ran `C_Polluter` and the expected `Reproduced: 'E_Victim'` line was missing. |
 | Acceptance red: display name follows the outcome | `FoldedDataRows_...` failed: the fixed replay exited 1 instead of 0. |
 
+### 2026-12-21: review round 7 (verification)
+
+The same three reviewers verified the round-6 commit `8bc4b8cf3`. The Claude
+review reported no new substantive findings and confirmed each fix by reading
+the code.
+
+| Finding | Disposition |
+| --- | --- |
+| GPT 1: a recipe written by the round-5 build stores a different display name for a folded test, so replaying it with this build reports a selection mismatch. | Rejected. Round-5 recipes were only produced inside this unshipped draft. Display names stay part of the identity check on purpose: they catch a rebuilt module where a UID now names a different test. Schema changes before the first release do not need compatibility shims. |
+| GPT 2, Claude (minor), duck: after the drain deadline, disposing the readers does not end a pending pipe read on Windows .NET Framework (the duck reproduced this with a small external program); the pump stays blocked until the descendant closes the pipe. | Partly fixed. On .NET 8 and later, reads now take a token that is cancelled at the deadline. On older runtimes the limit is documented: the verdict and exit code are unaffected and no further output is forwarded, but a pool thread can stay blocked until the descendant exits. No regression test spawns a pipe-holding grandchild. |
+
+No reviewer raised a new correctness issue in recording, replay verdicts or
+search, so the review loop stops here.
+
 ### Remaining gaps after promotion
 
 - Per-result recipe links in TRX, CTRF, HTML, Azure DevOps and GitHub Actions.
