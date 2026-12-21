@@ -19,6 +19,7 @@ public static partial class AssertExtensions
 
         // Extension methods are static methods on a static class marked [Extension]; the receiver is the
         // first argument. Render like the user wrote: receiver.Method(rest).
+        // Stryker disable once Equality : C# extension methods always declare at least one parameter (the receiver).
         if (callExpr.Object is null
             && callExpr.Method.IsDefined(typeof(ExtensionAttribute), inherit: false)
             && callExpr.Arguments.Count > 0)
