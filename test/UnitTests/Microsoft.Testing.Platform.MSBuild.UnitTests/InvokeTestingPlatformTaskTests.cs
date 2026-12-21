@@ -244,10 +244,20 @@ public sealed class InvokeTestingPlatformTaskTests
         Assert.AreEqual(exitCode, task.ExitCode);
         Assert.Contains("=== COMMAND LINE ===", task.GetCapturedOutput());
         Assert.Contains("simulated command", task.GetCapturedOutput());
+        Assert.Contains(
+            message => message.Importance == MessageImportance.Low && message.Message == "Tool command: 'simulated command'",
+            messages);
+        Assert.Contains(
+            message => message.Importance == MessageImportance.High
+                && message.Message == $"Run tests: '{target}' [{task.TargetFramework.ItemSpec}|{task.TestArchitecture.ItemSpec}]",
+            messages);
         if (expectedSuccess)
         {
             Assert.IsEmpty(errors);
-            Assert.Contains(message => message.Importance == MessageImportance.High && message.Message!.Contains("apphost", StringComparison.Ordinal), messages);
+            Assert.Contains(
+                message => message.Importance == MessageImportance.High
+                    && message.Message == $"Tests succeeded: '{target}' [{task.TargetFramework.ItemSpec}|{task.TestArchitecture.ItemSpec}]",
+                messages);
         }
         else
         {
@@ -1046,8 +1056,11 @@ public sealed class InvokeTestingPlatformTaskTests
         using TestableInvokeTestingPlatformTask task = fixture.CreateTask();
         string expected = Path.Combine(fixture.DotnetRoot, RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "apphost.exe" : "apphost");
         task.TargetPath = new TaskItem(Path.Combine(fixture.DotnetRoot, "assembly.dll"));
+        List<string> events = [];
+        task.BuildEngine = CreateToolResolutionEngine(events);
 
         Assert.AreEqual(Path.GetFileName(expected), task.GetToolName());
+        Assert.AreSequenceEqual([$"message:Low:Constructed target path via similar logic as to RunCommand: '{expected}'"], events);
         Assert.AreEqual(expected, task.GetFullToolPath());
         string command = task.GetGeneratedCommandLine();
         Assert.DoesNotContain("exec", command);
@@ -1067,9 +1080,20 @@ public sealed class InvokeTestingPlatformTaskTests
         task.TargetPath = new TaskItem(Path.Combine(fixture.DotnetRoot, "assembly.DLL"));
         task.IsExecutable = new TaskItem(executable);
         task.UseAppHost = new TaskItem(appHost);
+        List<string> events = [];
+        task.BuildEngine = CreateToolResolutionEngine(events);
 
-        Assert.AreEqual(RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "dotnet.exe" : "dotnet", task.GetToolName());
+        string muxerName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "dotnet.exe" : "dotnet";
+        Assert.AreEqual(muxerName, task.GetToolName());
+        events.Clear();
         Assert.AreEqual(task.DotnetHostPath!.ItemSpec, task.GetFullToolPath());
+        Assert.AreSequenceEqual(
+            [
+                $"message:Low:Target path is a dll '{task.TargetPath.ItemSpec}'",
+                $"message:Low:Tool name: '{muxerName}'",
+                $"message:Low:dotnet muxer tool path found using DOTNET_HOST_PATH environment variable: '{task.DotnetHostPath.ItemSpec}'",
+            ],
+            events);
         Assert.IsTrue(task.GetGeneratedCommandLine().StartsWith("exec ", StringComparison.Ordinal));
         Assert.Contains("assembly.DLL", task.GetGeneratedCommandLine());
     }

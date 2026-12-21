@@ -27,6 +27,7 @@ public static class MSBuildExtensions
     {
         if (OperatingSystem.IsBrowser())
         {
+            // Stryker disable once Statement,String: The mutation test host does not run in a browser.
             throw new PlatformNotSupportedException("MSBuild extension is not supported in browser environments.");
         }
 
