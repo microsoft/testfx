@@ -870,6 +870,79 @@ public sealed class DotnetMuxerLocatorTests
                 : [$"DotnetHostHelper.TryGetDotnetPathByArchitecture: Muxer was not found in default installation location: '{muxer}'"],
         ];
         Assert.AreSequenceEqual(resolutionLogs, logs.TakeLast(resolutionLogs.Length).ToArray());
+        Assert.DoesNotContain(log => log.Contains("Exception during", StringComparison.Ordinal), logs);
+    }
+
+    [TestMethod]
+    [OSCondition(OperatingSystems.Linux)]
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
+    public void TryGetDotnetPathByArchitecture_UnreadableRegistrationFallsBackToDefault()
+    {
+        using LocatorEnvironment environment = new();
+        string registrationFile = Path.Combine(environment.Root, "install_location");
+        string defaultRoot = Directory.CreateDirectory(Path.Combine(environment.Root, "fallback")).FullName;
+        string expected = Path.Combine(defaultRoot, "dotnet");
+        File.WriteAllText(expected, string.Empty);
+        using FileStream lockedFile = new(registrationFile, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        DotnetMuxerLocator.PlatformArchitecture target = RuntimeInformation.ProcessArchitecture == Architecture.X64
+            ? DotnetMuxerLocator.PlatformArchitecture.ARM64
+            : DotnetMuxerLocator.PlatformArchitecture.X64;
+        List<string> logs = [];
+        DotnetMuxerLocator locator = new(logs.Add, environment.Root, defaultRoot, _ => target);
+
+        Assert.IsTrue(locator.TryGetDotnetPathByArchitecture(target, out string? actual));
+        Assert.AreEqual(expected, actual);
+        Assert.ContainsSingle(log => log.StartsWith($"DotnetHostHelper.GetMuxerFromGlobalRegistrationOnUnix: Exception during '{registrationFile}' muxer resolution.", StringComparison.Ordinal), logs);
+    }
+
+    [TestMethod]
+    [OSCondition(OperatingSystems.Linux)]
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
+    [DataRow("environment", "resolved from env variable 'DOTNET_ROOT' in")]
+    [DataRow("path", "resolved from PATH:")]
+    [DataRow("registration", "resolved from global registration:")]
+    [DataRow("default", "resolved from default installation path:")]
+    public void TryGetDotnetPathByArchitecture_UnixSearchReturnsTheFirstCompatibleCandidate(string source, string resolution)
+    {
+        using LocatorEnvironment environment = new();
+        string candidateDirectory = Directory.CreateDirectory(Path.Combine(environment.Root, source)).FullName;
+        string candidate = Path.Combine(candidateDirectory, "dotnet");
+        File.WriteAllText(candidate, string.Empty);
+        string registrationDirectory = Directory.CreateDirectory(Path.Combine(environment.Root, "locations")).FullName;
+        string defaultRoot = source == "default" ? candidateDirectory : Path.Combine(environment.Root, "fallback");
+        switch (source)
+        {
+            case "environment":
+                Environment.SetEnvironmentVariable("DOTNET_ROOT", candidateDirectory);
+                break;
+            case "path":
+                Environment.SetEnvironmentVariable("PATH", candidateDirectory);
+                break;
+            case "registration":
+                File.WriteAllText(Path.Combine(registrationDirectory, "install_location"), candidateDirectory);
+                break;
+        }
+
+        DotnetMuxerLocator.PlatformArchitecture target = RuntimeInformation.ProcessArchitecture == Architecture.X64
+            ? DotnetMuxerLocator.PlatformArchitecture.ARM64
+            : DotnetMuxerLocator.PlatformArchitecture.X64;
+        List<string> logs = [];
+        List<string> inspected = [];
+        DotnetMuxerLocator locator = new(logs.Add, registrationDirectory, defaultRoot, path =>
+        {
+            inspected.Add(path);
+            return target;
+        });
+
+        Assert.IsTrue(locator.TryGetDotnetPathByArchitecture(target, out string? actual));
+        Assert.AreEqual(candidate, actual);
+        Assert.AreEqual(candidate, Assert.ContainsSingle(inspected));
+        Assert.AreSequenceEqual(
+            [
+                $"DotnetHostHelper.IsValidArchitectureMuxer: Compatible architecture muxer, target architecture '{target}', actual '{target}'",
+                $"DotnetHostHelper.TryGetDotnetPathByArchitecture: Muxer compatible with '{target}' {resolution} '{candidate}'",
+            ],
+            logs.TakeLast(2).ToArray());
     }
 
     [TestMethod]

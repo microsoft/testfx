@@ -240,6 +240,7 @@ public partial class InvokeTestingPlatformTask
             return Task.FromResult<IResponse>(VoidResponse.CachedInstance);
         }
 
+        // Stryker disable once Statement,String: The pipe only deserializes the three request types handled above.
         throw new NotImplementedException($"Request '{request.GetType()}' not supported.");
     }
 
@@ -331,6 +332,7 @@ public partial class InvokeTestingPlatformTask
     {
         string suffix = $"_{Guid.NewGuid():N}.log";
         int maxFileNameLength = MaxFileNameLength;
+        // Stryker disable once Arithmetic,Conditional,Equality,Linq,Logical,Math: Only Windows applies the legacy path budget; the OS guard is still tested on Linux.
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
             // MAX_PATH (260) includes the terminating null character. A separator is added before the file name unless
@@ -339,6 +341,7 @@ public partial class InvokeTestingPlatformTask
             char lastCharacter = fullDirectory[fullDirectory.Length - 1];
             int separatorLength = lastCharacter == Path.DirectorySeparatorChar || lastCharacter == Path.AltDirectorySeparatorChar ? 0 : 1;
             int pathBudget = MaxLegacyPathLength - fullDirectory.Length - separatorLength;
+            // Stryker disable once Boolean,Unary: Only Windows compares the legacy path budget with the suffix length.
             if (pathBudget >= suffix.Length)
             {
                 maxFileNameLength = Math.Min(maxFileNameLength, pathBudget);

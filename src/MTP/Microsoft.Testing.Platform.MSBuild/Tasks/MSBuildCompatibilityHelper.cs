@@ -32,6 +32,7 @@ internal static class MSBuildCompatibilityHelper
     {
         if (s_msBuildVersion is null)
         {
+            // Stryker disable once Linq: The supported Microsoft.Build.Framework binaries have one file version attribute.
             var fileVersionAttribute = (AssemblyFileVersionAttribute?)typeof(ILogger).Assembly.GetCustomAttributes(typeof(AssemblyFileVersionAttribute), false).FirstOrDefault();
             s_msBuildVersion = fileVersionAttribute?.Version is not null ? new Version(fileVersionAttribute.Version) : new Version();
         }

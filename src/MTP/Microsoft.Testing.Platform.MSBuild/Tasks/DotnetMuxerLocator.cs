@@ -13,13 +13,19 @@ internal sealed partial class DotnetMuxerLocator
     private readonly string _currentProcessFileName;
     private readonly string _unixRegistrationDirectory;
     private readonly string _unixDefaultInstallDirectory;
+    private readonly Func<string, PlatformArchitecture?> _readMuxerArchitecture;
 
+    // Stryker disable once String: The real machine installation paths are replaced with temporary directories in tests.
     internal DotnetMuxerLocator(Action<string> resolutionLog)
         : this(resolutionLog, "/etc/dotnet/", "/usr/share/dotnet")
     {
     }
 
-    internal DotnetMuxerLocator(Action<string> resolutionLog, string unixRegistrationDirectory, string unixDefaultInstallDirectory)
+    internal DotnetMuxerLocator(
+        Action<string> resolutionLog,
+        string unixRegistrationDirectory,
+        string unixDefaultInstallDirectory,
+        Func<string, PlatformArchitecture?>? readMuxerArchitecture = null)
     {
         // Stryker disable once Conditional: Forcing the branch that matches the current operating system is equivalent.
         _muxerName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "dotnet.exe" : "dotnet";
@@ -28,6 +34,7 @@ internal sealed partial class DotnetMuxerLocator
         _resolutionLog = resolutionLog;
         _unixRegistrationDirectory = unixRegistrationDirectory;
         _unixDefaultInstallDirectory = unixDefaultInstallDirectory;
+        _readMuxerArchitecture = readMuxerArchitecture ?? ReadMuxerArchitecture;
     }
 
     private static PlatformArchitecture GetCurrentProcessArchitecture()
@@ -182,7 +189,7 @@ internal sealed partial class DotnetMuxerLocator
         if (isWinOs)
         {
             // If we're on x64/arm64 SDK and target is x86 we need to search on non virtualized windows folder
-            // Stryker disable once Conditional,Equality,Logical,Block: The Windows architecture check is not evaluated on Linux.
+            // Stryker disable once Block,Boolean,Conditional,Equality,Logical,String,Unary: Only Windows resolves the default location through Program Files.
             if ((GetOSArchitecture() == PlatformArchitecture.X64 || GetOSArchitecture() == PlatformArchitecture.ARM64) &&
                  targetArchitecture == PlatformArchitecture.X86)
             {
@@ -248,6 +255,7 @@ internal sealed partial class DotnetMuxerLocator
         return null;
     }
 
+    // Stryker disable once Boolean,Equality,Logical,Statement,String,Unary: Linux never consults Windows registry keys.
     private string? GetMuxerFromGlobalRegistrationWin(PlatformArchitecture targetArchitecture)
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -315,16 +323,7 @@ internal sealed partial class DotnetMuxerLocator
 
     private bool IsValidArchitectureMuxer(PlatformArchitecture targetArchitecture, string path)
     {
-        PlatformArchitecture? muxerPlatform = null;
-        if (GetOperatingSystem() == PlatformOperatingSystem.Windows)
-        {
-            muxerPlatform = GetMuxerArchitectureByPEHeaderOnWin(path, _resolutionLog);
-        }
-        else if (GetOperatingSystem() == PlatformOperatingSystem.OSX)
-        {
-            muxerPlatform = GetMuxerArchitectureByMachoOnMac(path);
-        }
-
+        PlatformArchitecture? muxerPlatform = _readMuxerArchitecture(path);
         if (targetArchitecture != muxerPlatform)
         {
             _resolutionLog($"DotnetHostHelper.IsValidArchitectureMuxer: Incompatible architecture muxer, target architecture '{targetArchitecture}', actual '{muxerPlatform}'");
@@ -333,6 +332,18 @@ internal sealed partial class DotnetMuxerLocator
 
         _resolutionLog($"DotnetHostHelper.IsValidArchitectureMuxer: Compatible architecture muxer, target architecture '{targetArchitecture}', actual '{muxerPlatform}'");
         return true;
+    }
+
+    private PlatformArchitecture? ReadMuxerArchitecture(string path)
+    {
+        if (GetOperatingSystem() == PlatformOperatingSystem.Windows)
+        {
+            return GetMuxerArchitectureByPEHeaderOnWin(path, _resolutionLog);
+        }
+
+        return GetOperatingSystem() == PlatformOperatingSystem.OSX
+            ? GetMuxerArchitectureByMachoOnMac(path)
+            : null;
     }
 
     public enum PlatformArchitecture

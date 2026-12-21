@@ -31,6 +31,7 @@ public partial class InvokeTestingPlatformTask
                             pipeServer.RegisterSerializer(new VoidResponseSerializer(), typeof(VoidResponse));
                             pipeServer.RegisterSerializer(new FailedTestInfoRequestSerializer(), typeof(FailedTestInfoRequest));
                             pipeServer.RegisterSerializer(new RunSummaryInfoRequestSerializer(), typeof(RunSummaryInfoRequest));
+                            // Stryker disable once Boolean: SystemTask.Run starts the connection loop on the thread pool without a synchronization context.
                             await pipeServer.WaitConnectionAsync(_waitForConnections.Token).ConfigureAwait(false);
                             _connections.Add(pipeServer);
                             Log.LogMessage(MessageImportance.Low, $"Client connected to '{_pipeNameDescription.Name}'");
@@ -43,6 +44,7 @@ public partial class InvokeTestingPlatformTask
                             if (!pipeServer.WasConnected)
                             {
 #if NET
+                                // Stryker disable once Boolean: The connection loop runs on the thread pool without a synchronization context.
                                 await pipeServer.DisposeAsync().ConfigureAwait(false);
 #else
                                 pipeServer.Dispose();
