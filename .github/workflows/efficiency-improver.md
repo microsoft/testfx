@@ -335,8 +335,8 @@ In all comments and PR descriptions, identify yourself as "Efficiency Improver".
 
 ### Task 5: Comment on Efficiency-Related Issues
 
-1. List open issues mentioning efficiency, performance, energy, green software, or related terms. Also check issues with labels like `performance`, `efficiency`, `green-software`, `optimization`. Resume from memory's backlog cursor.
-2. For each issue (save cursor in memory): prioritise issues that have never received a Efficiency Improver comment.
+1. Use the GitHub MCP tools to list open issues mentioning efficiency, performance, energy, green software, or related terms. Also check labels such as `area/performance`, `performance`, `efficiency`, `green-software`, and `optimization`. Resume from memory's backlog cursor.
+2. Review only issues whose content and relevant comment history are available through those tools. Prioritise issues that have never received an Efficiency Improver comment. Skip any issue whose content or history is integrity-filtered; do not comment on it, mark it as reviewed, infer that no comments exist, or seek the filtered content through another access path.
 3. If you have something insightful and actionable to say:
    - Suggest measurement approaches or profiling strategies
    - Point to related code or potential bottlenecks
@@ -344,7 +344,8 @@ In all comments and PR descriptions, identify yourself as "Efficiency Improver".
    - Reference GSF principles if they add useful framing
 4. Do **not** add your own AI attribution header or footer — the safe-outputs system appends it automatically.
 5. Only re-engage on already-commented issues if new human comments have appeared since your last comment.
-6. **Maximum 3 comments per run.** Update memory.
+6. **Maximum 3 comments per run.** Update memory for reviewed issues. If filtering leaves nothing reviewable, leave the issue-review cursor unchanged. Record the filtered coverage as a limitation in the run summary, not as evidence that no matching issues exist.
+7. Integrity-filtered candidates are an expected skip, even if all candidates are filtered. Continue other selected tasks and apply Task 7 normally. If there is no other safe output, use `noop` and include the filtering reason; do not call `report_incomplete` solely for this skip. Keep actual authentication, API, or tool failures distinct from filtering and apply the normal incomplete-work rules to those failures.
 
 ### Task 6: Invest in Energy Measurement Infrastructure
 
