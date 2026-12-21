@@ -192,6 +192,7 @@ internal sealed class TestPartition
     private static void WriteField(Stream stream, string value)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(value);
+        // Stryker disable once Bitwise: Array lengths are nonnegative, so signed and unsigned shifts are identical.
         stream.WriteByte((byte)(bytes.Length >> 24));
         stream.WriteByte((byte)((bytes.Length >> 16) & byte.MaxValue));
         stream.WriteByte((byte)((bytes.Length >> 8) & byte.MaxValue));

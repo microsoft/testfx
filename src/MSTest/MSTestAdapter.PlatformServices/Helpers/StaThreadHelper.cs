@@ -18,30 +18,38 @@ internal static class StaThreadHelper
         Action warningHandler)
     {
         bool isWindowsOS = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+        // Stryker disable once Equality: The apartment-state checks are short-circuited on the Linux mutation job.
         if (isWindowsOS
             && requestedApartmentState is not null
             && Thread.CurrentThread.GetApartmentState() != requestedApartmentState)
         {
             T threadResult = default!;
+            // Stryker disable once Boolean: Only Windows starts the requested apartment thread.
             bool hasThreadResult = false;
             Thread entryPointThread = new(() =>
             {
                 threadResult = action().GetAwaiter().GetResult();
+                // Stryker disable once Boolean: Only Windows starts the requested apartment thread.
                 hasThreadResult = true;
             })
             {
                 Name = threadName,
             };
 
+            // Stryker disable once Statement: Only Windows sets the thread's apartment state.
             entryPointThread.SetApartmentState(requestedApartmentState.Value);
+            // Stryker disable once Statement: Only Windows starts the requested apartment thread.
             entryPointThread.Start();
 
             try
             {
+                // Stryker disable once Statement,Boolean: Only Windows waits for the requested apartment thread.
                 await waitForThreadAsync(entryPointThread).ConfigureAwait(false);
+                // Stryker disable once Conditional: The Linux mutation job runs the action on the calling thread instead.
                 return hasThreadResult ? threadResult : threadResultFactory();
             }
             catch (Exception ex)
+            // Stryker disable once Block: Only Windows can fail while waiting for the requested apartment thread.
             {
                 return exceptionHandler(entryPointThread, ex);
             }

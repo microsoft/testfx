@@ -78,6 +78,7 @@ internal partial class TestMethodInfo
         CancellationTokenSource? timeoutTokenSource,
         TestInvocationState? invocationState = null)
     {
+        // Stryker disable once Statement,String: MethodInfo is required at construction; this debug assertion does not affect valid execution.
         DebugEx.Assert(MethodInfo is not null, "UnitTestExecuter.DefaultTestMethodInvoke: testMethod = null.");
 
         var result = new TestResult();
