@@ -156,6 +156,7 @@ public sealed partial class TestingPlatformEntryPointTask : Build.Utilities.Task
             FSharpLanguageSymbol => hostFactory is null
                 ? GetFSharpEntryPointSourceCode(rootNamespace, generateEntryPoint)
                 : GetHostedFSharpEntryPointSourceCode(rootNamespace, generateEntryPoint, hostFactory),
+            // Stryker disable once String: Execute rejects unsupported languages before reaching the generator.
             _ => throw new InvalidOperationException($"Language not supported '{language}'"),
         };
     }

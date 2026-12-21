@@ -580,7 +580,9 @@ namespace SomeNamespace
         }
         else if (language == "C#")
         {
-            Assert.DoesNotContain($"namespace {Environment.NewLine}{{", generatedSource);
+            Assert.AreSequenceEqual(
+                ["namespace Microsoft.CodeAnalysis"],
+                normalizedSource.Split('\n').Where(line => line.StartsWith("namespace ", StringComparison.Ordinal)).ToArray());
         }
         else if (language == "F#" && rootNamespace is not null)
         {

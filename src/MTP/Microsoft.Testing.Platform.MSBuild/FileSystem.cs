@@ -36,7 +36,7 @@ internal sealed class FileSystem : IFileSystem
 
     public void WriteAllText(string path, string? contents) => File.WriteAllText(path, contents);
 
-    // Stryker disable once Conditional,Logical,String,Bitwise,Negate,Statement,Equality,Block: This native implementation is only reached on Windows.
+    // Stryker disable once Conditional,Logical,String,Bitwise,Boolean,Statement,Equality,Block,Unary: This native implementation is only reached on Windows.
     private static FileStream CreateNewWithoutFollowingLinks(string path)
     {
         const uint GenericWrite = 0x40000000;
