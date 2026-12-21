@@ -61,6 +61,7 @@ internal sealed class AsyncReaderWriterLock
         }
 
         if (!cancellationToken.CanBeCanceled)
+        // Stryker disable once Block: Registering with a non-cancelable token would return an inert registration.
         {
             return waiter.Task;
         }
@@ -148,7 +149,9 @@ internal sealed class AsyncReaderWriterLock
                 _queue.RemoveFirst();
                 head.Node = null;
                 Grant(isWriter: true);
+                // Stryker disable once Assignment: A writer can only be granted before any readers have been collected.
                 (granted ??= []).Add(head);
+                // Stryker disable once Statement: The next loop check would stop because the writer now owns the lock.
                 break;
             }
 
