@@ -60,7 +60,7 @@ internal sealed class ReproductionOrchestrator(IServiceProvider serviceProvider)
 
         string? targetUid = options.TryGetOptionArgumentList(ReproductionCommandLineOptionsProvider.ReproTestOptionName, out string[]? testArgument)
             ? testArgument[0]
-            : recipe.FailedUids![0];
+            : recipe.TargetUid ?? recipe.FailedUids![0];
         ReproductionTest? target = recipe.Tests!.FirstOrDefault(test => test.Uid == targetUid);
         if (target is null || !ReproductionRecipe.IsFailure(target.Outcome))
         {
@@ -143,6 +143,7 @@ internal sealed class ReproductionOrchestrator(IServiceProvider serviceProvider)
                 Concurrent = false,
                 Tests = [.. pair],
                 FailedUids = [.. pair.Where(test => ReproductionRecipe.IsFailure(test.Outcome)).Select(test => test.Uid!)],
+                TargetUid = target.Uid,
             }.Write(minimalRecipePath);
             await DisplayAsync(new TextOutputDeviceData(string.Format(CultureInfo.CurrentCulture, ExtensionResources.SearchMinimalRecipe, minimalRecipePath)), cancellationToken).ConfigureAwait(false);
         }

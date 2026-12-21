@@ -137,6 +137,60 @@ public sealed class ReproductionRecipeTests
     }
 
     [TestMethod]
+    public void Timeline_LaterRowsDeliveredAfterTheNextTestStarted_KeepFrameworkTimingAndTheFirstName()
+    {
+        var timeline = new ReproductionTimeline();
+        DateTimeOffset origin = new(2025, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        timeline.Start(origin);
+        IDataProducer producer = Mock.Of<IDataProducer>(p => p.Uid == "fw" && p.Version == "1.0");
+
+        // The message bus is asynchronous: the second row of A reaches the recorder after B has already started.
+        timeline.Record(producer, "A", "Rows (1)", ReproductionOutcomes.Passed, origin.AddMilliseconds(20), new TimingInfo(origin.AddMilliseconds(10), origin.AddMilliseconds(20), TimeSpan.FromMilliseconds(10)));
+        timeline.Record(producer, "A", "Rows (2)", ReproductionOutcomes.Failed, origin.AddMilliseconds(90), new TimingInfo(origin.AddMilliseconds(25), origin.AddMilliseconds(30), TimeSpan.FromMilliseconds(5)));
+        timeline.Record(producer, "B", "Next", ReproductionOutcomes.Passed, origin.AddMilliseconds(95), new TimingInfo(origin.AddMilliseconds(40), origin.AddMilliseconds(50), TimeSpan.FromMilliseconds(10)));
+
+        ReproductionRecipe recipe = timeline.CreateRecipe(ReproductionRecipe.RecipeKind, "Tests.dll", null, 42);
+
+        ReproductionTest rows = recipe.Tests![0];
+        Assert.AreEqual(ReproductionOutcomes.Failed, rows.Outcome);
+        Assert.AreEqual("Rows (1)", rows.DisplayName);
+        Assert.AreEqual(30, rows.EndMilliseconds);
+        Assert.IsFalse(recipe.Concurrent!.Value);
+    }
+
+    [TestMethod]
+    public async Task Recorder_SupersededRetryAttempt_IsNotRecorded()
+    {
+        var timeline = new ReproductionTimeline();
+        var services = new Microsoft.Testing.Platform.Services.ServiceProvider();
+        services.AddService(Mock.Of<Microsoft.Testing.Platform.Helpers.IClock>(clock => clock.UtcNow == new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.Zero)));
+        services.AddService(CreateOptions());
+        var recorder = new ReproductionRecorder(services, timeline);
+        IDataProducer producer = Mock.Of<IDataProducer>(p => p.Uid == "fw" && p.Version == "1.0");
+
+        await recorder.ConsumeAsync(producer, CreateUpdate(new FailedTestNodeStateProperty("first attempt"), new RetryAttemptProperty(1, isSuperseded: true)), CancellationToken.None);
+        await recorder.ConsumeAsync(producer, CreateUpdate(PassedTestNodeStateProperty.CachedInstance, new RetryAttemptProperty(2, isSuperseded: false)), CancellationToken.None);
+
+        ReproductionRecipe recipe = timeline.CreateRecipe(ReproductionRecipe.RecipeKind, "Tests.dll", null, 42);
+        Assert.AreEqual(ReproductionOutcomes.Passed, recipe.Tests!.Single().Outcome);
+        Assert.IsEmpty(recipe.FailedUids!);
+
+        static TestNodeUpdateMessage CreateUpdate(IProperty state, IProperty attempt)
+            => new(default, new TestNode { Uid = "A", DisplayName = "Retried", Properties = new PropertyBag(state, attempt) });
+    }
+
+    [TestMethod]
+    public void Validate_TargetThatIsNotARecordedFailure_IsRejected()
+    {
+        ReproductionRecipe recipe = CreateRecipe();
+        recipe.TargetUid = "A";
+
+        Assert.AreEqual("the target UID is not a recorded failure.", recipe.Validate(ReproductionRecipe.RecipeKind));
+        recipe.TargetUid = "B";
+        Assert.IsNull(recipe.Validate(ReproductionRecipe.RecipeKind));
+    }
+
+    [TestMethod]
     public void Timeline_OverlappingTests_AreMarkedConcurrent()
     {
         var timeline = new ReproductionTimeline();
@@ -212,6 +266,16 @@ public sealed class ReproductionRecipeTests
         Assert.IsFalse(ReproductionCommandLineOptionsProvider.IsReplayRequested(options));
         Assert.IsTrue((await new ReproductionCommandLineOptionsProvider().ValidateCommandLineOptionsAsync(options)).IsValid);
         Assert.IsTrue(ReproductionCommandLineOptionsProvider.IsReplayRequested(CreateOptions("repro")));
+    }
+
+    [TestMethod]
+    public async Task ReplayHostWithReplaySettingsInheritedFromConfiguration_IsValid()
+    {
+        // The parent receives --repro on the command line and repro-timeout from configuration; the child only sees the latter.
+        ValidationResult result = await new ReproductionCommandLineOptionsProvider().ValidateCommandLineOptionsAsync(
+            CreateOptions("internal-reproduction-observation", "filter-uid", "repro-timeout", "repro-max-runs"));
+
+        Assert.IsTrue(result.IsValid, result.ErrorMessage);
     }
 
     [TestMethod]

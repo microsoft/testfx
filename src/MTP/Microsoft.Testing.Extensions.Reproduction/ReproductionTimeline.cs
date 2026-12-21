@@ -67,21 +67,31 @@ internal sealed class ReproductionTimeline
             }
 
             // A framework can report several results for one UID (for example folded data rows). The worst
-            // outcome wins so that a later passing row does not hide an earlier failure.
+            // outcome wins so that a later passing row does not hide an earlier failure. The display name of the
+            // first result stays the identity of the test, because later rows have different names.
             if (entry.Outcome is null || !ReproductionRecipe.IsFailure(entry.Outcome))
             {
                 entry.Outcome = outcome;
+            }
+
+            if (entry.ResultCount == 0)
+            {
                 entry.DisplayName = displayName;
             }
 
-            entry.End = Math.Max(entry.End ?? receivedAt, receivedAt);
             if (timing is { } globalTiming)
             {
-                // Framework-reported timing is more precise than the time the message reached this consumer.
+                // Framework-reported timing is more precise than the time the message reached this consumer, which
+                // can be after the next test started because the message bus is asynchronous.
                 double start = ToMilliseconds(globalTiming.StartTime);
                 double end = ToMilliseconds(globalTiming.EndTime);
-                entry.Start = entry.ResultCount == 0 ? start : Math.Min(entry.Start, start);
-                entry.End = entry.ResultCount == 0 ? Math.Max(entry.Start, end) : Math.Max(entry.End.Value, end);
+                entry.Start = entry.HasFrameworkTiming ? Math.Min(entry.Start, start) : start;
+                entry.End = entry.HasFrameworkTiming ? Math.Max(entry.End!.Value, end) : Math.Max(start, end);
+                entry.HasFrameworkTiming = true;
+            }
+            else if (!entry.HasFrameworkTiming)
+            {
+                entry.End = Math.Max(entry.End ?? receivedAt, receivedAt);
             }
 
             entry.ResultCount++;
@@ -153,5 +163,7 @@ internal sealed class ReproductionTimeline
         public double? End { get; set; }
 
         public int ResultCount { get; set; }
+
+        public bool HasFrameworkTiming { get; set; }
     }
 }

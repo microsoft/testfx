@@ -57,6 +57,13 @@ internal sealed class ReproductionRecorder : IDataConsumer
 
             if (outcome is not null)
             {
+                // A superseded in-process retry attempt is not the test's result: the platform ignores it for the exit
+                // code, so the recipe and the probe verification must ignore it too.
+                if (outcome.Length > 0 && node.Properties.SingleOrDefault<RetryAttemptProperty>() is { IsSuperseded: true })
+                {
+                    return Task.CompletedTask;
+                }
+
                 TimingInfo? timing = node.Properties.SingleOrDefault<TimingProperty>()?.GlobalTiming;
                 _timeline.Record(dataProducer, node.Uid.Value, node.DisplayName, outcome.Length == 0 ? null : outcome, _clock.UtcNow, timing);
             }

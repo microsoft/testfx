@@ -45,6 +45,8 @@ Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.Concurrent.get -> b
 Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.Concurrent.set -> void
 Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.FailedUids.get -> System.Collections.Generic.List<string!>?
 Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.FailedUids.set -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.TargetUid.get -> string?
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.TargetUid.set -> void
 Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.FrameworkUid.get -> string?
 Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.FrameworkUid.set -> void
 Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.FrameworkVersion.get -> string?

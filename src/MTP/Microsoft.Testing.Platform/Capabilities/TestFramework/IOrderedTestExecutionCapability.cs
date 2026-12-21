@@ -10,10 +10,13 @@ namespace Microsoft.Testing.Platform.Capabilities.TestFramework;
 /// </summary>
 /// <remarks>
 /// <para>
-/// When <see cref="IsSupported"/> is <see langword="true"/> and an extension has called <see cref="Enable"/> before the
-/// test session starts, the test framework must execute a run request whose filter is a
+/// When <see cref="IsSupported"/> is <see langword="true"/> and an extension has called <see cref="Enable"/>, the test
+/// framework must execute every subsequent run request whose filter is a
 /// <see cref="Requests.TestNodeUidListFilter"/> serially, without running two tests concurrently, in the order of
-/// <see cref="Requests.TestNodeUidListFilter.TestNodeUids"/>. Ordering settings such as randomization or ordering by
+/// <see cref="Requests.TestNodeUidListFilter.TestNodeUids"/>. Extensions call <see cref="Enable"/> no later than the
+/// test session starting callbacks (<c>ITestSessionLifetimeHandler.OnTestSessionStartingAsync</c>), which run before
+/// the framework receives its first run request, so a framework must read the activation when it handles a run
+/// request rather than when it is created. Ordering settings such as randomization or ordering by
 /// name do not apply. Tests are not reordered to satisfy dependencies between tests. Run requests with other filters
 /// keep the framework's usual behavior.
 /// </para>

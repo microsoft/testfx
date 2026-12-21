@@ -70,7 +70,10 @@ internal sealed class ReproductionCommandLineOptionsProvider : CommandLineOption
 
     public override Task<ValidationResult> ValidateCommandLineOptionsAsync(ICommandLineOptions commandLineOptions)
     {
-        foreach (string subOption in new[] { ReproTestOptionName, FindPolluterOptionName, ReproMaxRunsOptionName, ReproTimeoutOptionName })
+        // A replay child does not receive --repro on its command line, but it can still inherit replay settings
+        // such as repro-timeout from configuration; those only matter to the orchestrating process.
+        bool isObservationHost = commandLineOptions.IsOptionSet(ObservationOptionName);
+        foreach (string subOption in isObservationHost ? [] : new[] { ReproTestOptionName, FindPolluterOptionName, ReproMaxRunsOptionName, ReproTimeoutOptionName })
         {
             Task<ValidationResult>? missingMain = RequiresMainOption(
                 commandLineOptions,

@@ -520,8 +520,9 @@ reporters for "failed then passed on retry".
   after 100,000 tests. The recipe (`kind`
   `microsoft.testing.reproduction.recipe`, `schemaVersion` 1) contains module
   name and SHA-256, process ID, framework identity, a `concurrent` flag, the
-  ordered tests (UID, display name, outcome, start and end offsets) and the
-  failed UIDs. It captures no environment variables, arguments or output.
+  ordered tests (UID, display name, outcome, start and end offsets), the
+  failed UIDs and an optional `targetUid` for the default replay target. It
+  captures no environment variables, arguments or output.
 - **Replay and search.** `--repro` is handled by an
   `ITestHostExecutionOrchestrator`. It validates the recipe (invalid: exit 5),
   rejects a different module, warns when the module hash changed, then launches
@@ -551,6 +552,7 @@ reporters for "failed then passed on retry".
 | IDE / JSON-RPC server | Not recorded. | Static (`IsRecordingEnabled` unit test). |
 | `dotnet test` (`--server dotnettestcli`) | Recorded; `--repro` is rejected with `--server`, so replay runs the test application directly. | Static; not run end to end. |
 | Test filters | `--repro` rejects `--filter-uid`, `--treenode-filter`, MSTest `--filter`, `--list-tests`, `--ignore-exit-code` and `--minimum-expected-tests`. A runsettings `TestCaseFilter` cannot be detected up front; the probe verification rejects the resulting selection instead. | Acceptance `Repro_WithATestFilter_IsRejected` and unit tests. |
+| In-process MSTest `[Retry]` | Superseded attempts are ignored, so only the final attempt counts, as for the platform exit code. | Unit test `Recorder_SupersededRetryAttempt_IsNotRecorded`. |
 | Folded data rows | One UID can report several results. The worst outcome wins and the interval spans all results, so a failing row followed by a passing row is still a failure. The rows are replayed as one unit. | Acceptance `FoldedDataRows_FailingRowFollowedByPassingRow_IsRecordedAndReplayedAsAFailure`. |
 | Several test assemblies in one host | Sources run in the order of their first requested test; tests of different sources cannot interleave, and the probe verification rejects an order that MSTest could not honor. | MSTest unit test `RunTests_ExplicitTestPosition_RunsSourcesInTheOrderOfTheirFirstRequestedTest`. |
 
@@ -618,6 +620,34 @@ and the extension:
 The first run of the two new acceptance tests failed because the test helper
 passed one environment dictionary to two runs and `TestHost` adds telemetry
 keys to it. The helper now copies the dictionary.
+
+### 2026-12-21: multi-model adversarial review, round 6
+
+Three reviewers read commit `e4017fa78`: a Claude Opus code review, a GPT
+code review and a GPT rubber-duck design review. Two findings were regressions
+introduced by round 5, both caught by more than one model.
+
+| Finding | Disposition |
+| --- | --- |
+| Claude 1: worst-outcome-wins also applied to superseded in-process `[Retry]` attempts, so a green run wrote a recipe, and probes containing that test reported an exit-code mismatch (exit 1). | Fixed. The recorder ignores results whose `RetryAttemptProperty.IsSuperseded` is true, matching the platform's exit-code rule. Unit test added; red when the filter is removed. |
+| Claude 2, GPT 2: for the second and later results of one UID, the asynchronous receipt time was folded into the end, so a serial host looked concurrent and the round-5 overlap check failed the probe. | Fixed. Receipt time is only used for results without framework timing. Unit test where a row arrives after the next test started; red when receipt time is folded in again. |
+| GPT 1: the folded test's display name changed with the worst outcome, so replaying a fixed test failed the identity check (exit 1) instead of reporting "not reproduced". | Fixed. The first result's display name is the identity. The folded acceptance test now also replays with the fix; red (exit 1) with the round-5 naming. |
+| GPT 3: a replay child inherited `repro-timeout` or `repro-max-runs` from configuration and failed the "requires `--repro`" check. | Fixed. A replay child skips the sub-option checks. Unit test; red without the fix. |
+| GPT 4: after the drain deadline, the output pumps kept their pipes and could keep forwarding. | Fixed. Forwarding stops, both readers are disposed, and pump faults are observed. Static; no test forces a pipe-holding grandchild. |
+| GPT 5, duck 1: when the polluter also fails, the minimal recipe listed it first and the default replay targeted the polluter. | Fixed. Recipes gain an optional `targetUid` (must be a recorded failure) that the default replay uses; minimal recipes set it to the victim. Acceptance test with a failing polluter; red when the default ignores `targetUid`. |
+| GPT 6, duck 2: a recipe over 64 MiB threw `InvalidOperationException` at session end, bypassing the write-failure warning. | Fixed. The size limit is reported as an `IOException`, which the writer turns into the `RecipeWriteFailed` warning. Static; not exercised with a 64 MiB recipe. |
+| Duck 3: the capability said "before the test session starts" while the extension enables it in `OnTestSessionStartingAsync`. | Fixed in the contract: `Enable()` is called no later than the session-starting callbacks, before the first run request, and frameworks must read the activation when they handle a run request. A second framework implementation remains the real test of the contract. |
+
+Round-6 evidence (targeted repack of the extension; the MSTest packages are
+unchanged since round 5):
+
+| Check | Result |
+| --- | --- |
+| Extension unit tests, net10.0 and net462 | 46 passed on each. |
+| Unit red checks: superseded filter removed; receipt time folded in; child validates sub-options | 1, 2 and 1 failures respectively, each in the new test (plus one existing timing test for the second). |
+| Acceptance `ReproductionTests`, packed | 13 passed. |
+| Acceptance red: default target ignores `targetUid` | `FindPolluter_WhenThePolluterAlsoFails_...` failed: the replay ran `C_Polluter` and the expected `Reproduced: 'E_Victim'` line was missing. |
+| Acceptance red: display name follows the outcome | `FoldedDataRows_...` failed: the fixed replay exited 1 instead of 0. |
 
 ### Remaining gaps after promotion
 

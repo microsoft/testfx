@@ -135,6 +135,7 @@ internal sealed class ReproductionProbeRunner(IServiceProvider serviceProvider, 
         }
 
         using SystemProcess child = new(process);
+        bool stopForwarding = false;
         Task stdout = PumpAsync(process.StandardOutput);
         Task stderr = PumpAsync(process.StandardError);
         try
@@ -179,10 +180,30 @@ internal sealed class ReproductionProbeRunner(IServiceProvider serviceProvider, 
 #endif
                 await pumps.ConfigureAwait(false);
             }
+            else
+            {
+                // Stop forwarding and release the pipes; closing them ends the pending reads, whose faults are expected.
+                stopForwarding = true;
+                _ = pumps.ContinueWith(static task => _ = task.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+                DisposeQuietly(process.StandardOutput);
+                DisposeQuietly(process.StandardError);
+            }
         }
 
         cancellationToken.ThrowIfCancellationRequested();
         return child.ExitCode;
+
+        static void DisposeQuietly(StreamReader reader)
+        {
+            try
+            {
+                reader.Dispose();
+            }
+            catch (IOException)
+            {
+                // The pipe is already broken.
+            }
+        }
 
         // Search probes drain the child output: it can contain test data and would bury the verdict.
         // A plain replay forwards it so that the user sees the failure details.
@@ -194,7 +215,7 @@ internal sealed class ReproductionProbeRunner(IServiceProvider serviceProvider, 
             while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
 #endif
             {
-                if (forwardOutput)
+                if (forwardOutput && !Volatile.Read(ref stopForwarding))
                 {
                     await serviceProvider.GetOutputDevice().DisplayAsync(producer, new TextOutputDeviceData(line), CancellationToken.None).ConfigureAwait(false);
                 }

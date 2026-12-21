@@ -41,6 +41,10 @@ internal sealed class ReproductionRecipe
 
     public List<string>? FailedUids { get; set; }
 
+    // The failure that --repro replays by default; the first failure when absent. A minimal polluter recipe sets it
+    // to the victim, because the polluter can fail too and comes first.
+    public string? TargetUid { get; set; }
+
     public static bool IsFailure(string? outcome)
         => outcome is ReproductionOutcomes.Failed or ReproductionOutcomes.Error or ReproductionOutcomes.Timeout;
 
@@ -120,6 +124,8 @@ internal sealed class ReproductionRecipe
             ? "the failed UIDs do not match the failed test entries."
             : expectedKind == RecipeKind && FailedUids.Count == 0
                 ? "the recipe does not record any failure."
+                : TargetUid is not null && !FailedUids.Contains(TargetUid, StringComparer.Ordinal)
+                    ? "the target UID is not a recorded failure."
                 : null;
     }
 
@@ -128,7 +134,7 @@ internal sealed class ReproductionRecipe
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(this, ReproductionRecipeJsonContext.Default.ReproductionRecipe);
         if (bytes.Length > MaxBytes)
         {
-            throw new InvalidOperationException($"The reproduction recipe is larger than {MaxBytes} bytes.");
+            throw new IOException($"The reproduction recipe is larger than {MaxBytes} bytes.");
         }
 
         // Write to a temporary file first so a reader never observes a partially written recipe.

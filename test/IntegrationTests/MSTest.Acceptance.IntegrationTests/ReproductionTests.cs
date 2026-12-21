@@ -228,6 +228,38 @@ public sealed class ReproductionTests : AcceptanceTestBase<ReproductionTests.Tes
         TestHostResult replay = await ExecuteAsync($"--repro \"{recipePath}\" --results-directory \"{CreateResultsDirectory()}\"", environment);
         replay.AssertExitCodeIs(ExitCode.AtLeastOneTestFailed);
         replay.AssertOutputContains($"Reproduced: '{rows.GetProperty("displayName").GetString()}' failed again after the 4 test(s) that preceded it in the recording.");
+
+        // Once fixed, every row passes and the test is reported under the same identity, so the replay reports a fix
+        // instead of rejecting the run as a different selection.
+        TestHostResult fixedReplay = await ExecuteAsync(
+            $"--repro \"{recipePath}\" --results-directory \"{CreateResultsDirectory()}\"",
+            new Dictionary<string, string?> { ["REPRO_ASSET_NO_POLLUTION"] = "1" });
+        fixedReplay.AssertExitCodeIs(ExitCode.Success);
+        fixedReplay.AssertOutputContains($"Not reproduced: '{rows.GetProperty("displayName").GetString()}' passed");
+    }
+
+    [TestMethod]
+    public async Task FindPolluter_WhenThePolluterAlsoFails_TheMinimalRecipeReplaysTheVictim()
+    {
+        var environment = new Dictionary<string, string?> { ["REPRO_ASSET_POLLUTER_FAILS"] = "1" };
+        string resultsDirectory = CreateResultsDirectory();
+        TestHostResult recording = await ExecuteAsync($"--results-directory \"{resultsDirectory}\"", environment);
+        recording.AssertExitCodeIs(ExitCode.AtLeastOneTestFailed);
+        string recipePath = Directory.GetFiles(resultsDirectory, "*.repro.json").Single();
+        string searchDirectory = CreateResultsDirectory();
+
+        TestHostResult search = await ExecuteAsync(
+            $"--repro \"{recipePath}\" --repro-test {GetUid(recipePath, "E_Victim")} --find-polluter --results-directory \"{searchDirectory}\"",
+            environment);
+
+        search.AssertExitCodeIs(ExitCode.Success);
+        search.AssertOutputContains("Polluter found: 'E_Victim' fails after 'C_Polluter'.");
+        string minimalRecipePath = Directory.GetFiles(searchDirectory, "minimal.repro.json", SearchOption.AllDirectories).Single();
+
+        // Both tests failed, and the polluter comes first; the default replay must still target the victim.
+        TestHostResult replay = await ExecuteAsync($"--repro \"{minimalRecipePath}\" --results-directory \"{CreateResultsDirectory()}\"", environment);
+        replay.AssertExitCodeIs(ExitCode.AtLeastOneTestFailed);
+        replay.AssertOutputContains("Reproduced: 'E_Victim' failed again after the 1 test(s) that preceded it in the recording.");
     }
 
     [TestMethod]
@@ -350,6 +382,7 @@ public sealed class PollutionTests
     {
         Pause();
         s_polluted = Environment.GetEnvironmentVariable("REPRO_ASSET_NO_POLLUTION") is null;
+        Assert.IsNull(Environment.GetEnvironmentVariable("REPRO_ASSET_POLLUTER_FAILS"), "The polluter fails after changing shared state.");
     }
 
     [TestMethod]
