@@ -49,6 +49,22 @@ public sealed class LinkedNamedPipeTests(TestContext testContext)
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.Linux | OperatingSystems.OSX)]
+    public void GetPipeName_RejectsAnOverlongUnixSocketPathBeforeCreatingTheServer()
+    {
+        string friendlyName = new('a', 104);
+        foreach (Type server in LinkedPlatformHelpersTests.GetLinkedTypes("IPC.NamedPipeServer"))
+        {
+            var getPipeName = (Func<string, object>)server.GetMethod("GetPipeName")!.CreateDelegate(typeof(Func<string, object>));
+
+            InvalidOperationException error = Assert.ThrowsExactly<InvalidOperationException>(() => getPipeName(friendlyName));
+
+            Assert.Contains(friendlyName, error.Message);
+            Assert.Contains("TESTINGPLATFORM_PIPE_DIRECTORY", error.Message);
+        }
+    }
+
+    [TestMethod]
     public void EnsureDirectoryIsWritable_CreatesDirectoryWithoutLeavingProbeAndRejectsFile()
     {
         foreach (Type server in LinkedPlatformHelpersTests.GetLinkedTypes("IPC.NamedPipeServer"))
