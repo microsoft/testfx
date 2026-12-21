@@ -34,7 +34,11 @@ Selected contract (`EnableMSTestReadyToRun=true` in an MSTest.Sdk project):
   value is a build error. Assemblies left as IL are excluded by file name
   through `PublishReadyToRunExclude` and are still passed to Crossgen2 as
   references. `dotnet publish` is unaffected by the scope: the SDK compiles
-  everything there.
+  everything there. The build-time step always compiles one image per assembly:
+  it turns `PublishReadyToRunComposite` off because the SDK ignores the
+  exclusions in composite mode (see review round 3 below).
+  `dotnet msbuild -t:Publish` without `-p:_IsPublishing=true` runs the
+  build-time step first and publishes its images.
 - A stamp file records SDK version, RID, Crossgen2/runtime pack versions,
   compiler path and a hash of the resolved paths of the package assemblies that
   are compiled; when it changes (including a switch to another cached package
@@ -896,7 +900,81 @@ did not contain the mutation, so its "pass" was discarded; the red runs above
 verify the mutation inside the packed file before running.
 
 Not validated: Linux, macOS, Arm64, multi-targeted test projects, Visual Studio,
-and the real telemetry endpoint.
+and the real telemetry endpoint. The line numbers above refer to commit
+`d01ea9672b9b47ac493af61e37310baca7866499`.
+
+#### Review round 3: composite and publish paths (2026-12-21)
+
+The automated reviews of [#13089](https://github.com/microsoft/testfx/pull/13089)
+raised six actionable points. Each was checked against the .NET SDK source and
+with probes of the packed `MSTest.Sdk` of commit `d01ea967` (SHA-256
+`017E13859E9A66F6D534C1995317B71CFB0F11B7E9378DB7B9D0BC2145F06E1E`) in a
+`net10.0` consumer with an isolated feed and NuGet cache.
+
+| Finding | Evidence | Outcome |
+| --- | --- | --- |
+| Composite mode ignores `PublishReadyToRunExclude` | `PrepareForReadyToRunCompilation` (dotnet/sdk `release/10.0.1xx`) computes `exclusionSet = ExcludeList == null \|\| Crossgen2Composite ? null : ...`. A self-contained build with `PublishReadyToRunComposite=true` failed with `Core`: Crossgen2 reported `Failed to load assembly 'System.Private.CoreLib'`, followed by `NETSDK1096`. With `All` it succeeded but compiled one 75 MB `Probe.r2r.dll` from 227 assemblies, including the framework; the composite compile item was the test assembly itself (`obj\Release\net10.0\win-x64\Probe.dll`, `CreateCompositeImage=true`). | Fixed. The build-time step sets `PublishReadyToRunComposite=false` inside `_MSTestReadyToRunSelectAssemblies` and documents that composite only applies to `dotnet publish`. |
+| `dotnet msbuild -t:Publish` applies the build-time exclusions | See the publish table below. `Publish` depends on `Build` in the same project instance, so the hook has already run, and nothing on the publish side runs before `Build` to detect a publish. The test assembly and project references were already published as IL before this change (`All` matches the previous behavior). | Documented in the targets header, README and glossary, with `-p:_IsPublishing=true` (which `dotnet publish` sets) to get the full output. |
+| `All` is not tested with a transitive dependency | The dependency package had no dependencies of its own. | The scope test packs a second package that the first one depends on and checks it in `Core`, `All` and back in `Core`. |
+| Nothing tests that publish ignores the scope | `_MSTestReadyToRunBuild` is skipped when `_IsPublishing` is `true`, but no test covered it. | New test: `dotnet publish` with an invalid scope succeeds and every checked assembly, including the test assembly and a package outside `Core`, is ReadyToRun. |
+| The benchmark script parses localized output | `UILanguageOverride` reads `TESTINGPLATFORM_UI_LANGUAGE` before the OS culture. | The script sets it to `en-US`. |
+| CodeQL: `Path.Combine` may silently drop earlier arguments | Rooted later arguments reset the path. | The test file uses `Path.Join`. |
+
+Publish probe on commit `d01ea967` (`net10.0`, `win-x64`, default test profile):
+
+| Command | Test assembly | MTP and MSTest | `TrxReport` and `Telemetry` |
+| --- | --- | --- | --- |
+| `dotnet msbuild -t:Publish`, `Core` | IL | ReadyToRun | IL |
+| `dotnet msbuild -t:Publish`, `All` | IL | ReadyToRun | ReadyToRun |
+| `dotnet msbuild -t:Publish -p:_IsPublishing=true` | ReadyToRun | ReadyToRun | ReadyToRun |
+| `dotnet publish -p:MSTestReadyToRunScope=Everything` | ReadyToRun | ReadyToRun | ReadyToRun |
+
+Decision: set the property inside the target instead of at evaluation, so
+`dotnet publish` keeps honoring `PublishReadyToRunComposite`. The SDK reads the
+property only in targets that run after `_MSTestReadyToRunSelectAssemblies`
+under `CreateReadyToRunImages`. The assignment also wins over a global
+`-p:PublishReadyToRunComposite=true` for the rest of the project instance: the
+composite test passes the property on the command line and gets one image per
+assembly. Rejected alternatives: failing the build in composite mode (blocks
+self-contained single-file projects, where the SDK enables composite by
+default) and keeping composite with the exclusions (the SDK ignores them).
+
+Probe with the fix (packed SDK SHA-256
+`2797103C02416811DADCBD25D215D692E8D47045D34C093D7CF2DA91B323A035`): the
+self-contained composite build exits 0 with the MTP and MSTest assemblies
+ReadyToRun, the test assembly, `TrxReport` and `Telemetry` IL, and no
+`*.r2r.dll`. A later `dotnet publish` of the same project still produces
+`Probe.r2r.dll`. A self-contained build without composite is unchanged.
+
+Test evidence (same commands as above, packed SDK SHA-256 `2797103C…` for the
+green runs). The first green attempt had one failure: both dependency packages
+of the scope test declared `DependencyType` in the global namespace, so the
+test asset failed with `CS0433`. The test asset now declares the type in a
+namespace named after the package; only the rerun counts.
+
+| Change under test | Without behavior (mutation, packed SDK SHA-256, outcome) | With behavior |
+| --- | --- | --- |
+| `EnableMSTestReadyToRun_CompilesOneImagePerAssemblyWhenCompositeIsRequested`: a self-contained composite build compiles exactly the four `Core` images, no composite image, and leaves the test assembly IL | Composite override removed (the property renamed to `_RedMutationNoComposite`), `5766B9C658BCC137027B6C36262E9F763770C03FDE39C542318F6D706968A818`: 1 executed, 1 failed; the build failed with `Failed to load assembly 'System.Private.CoreLib'` and `NETSDK1096` in `BuildReadyToRunAsync` (`ReadyToRunSdkTests.cs:338`, called from `:242`), exit 2. | 6 planned, 6 executed, 6 passed, exit 0 (below). |
+| `EnableMSTestReadyToRun_PublishIgnoresTheScopeAndPrecompilesEveryAssembly`: `dotnet publish` ignores even an invalid scope and precompiles everything | `_IsPublishing` guard removed from `_MSTestReadyToRunBuild`, `14B074400570B9C7E06413CAE5239FF1F9BC1E38640762ACD0BE376A87AFE63A`: 1 executed, 1 failed at `publish.AssertExitCodeIs(0)` (`:214`) with `MSTestReadyToRunScope must be 'Core' or 'All', but is 'Everything'.`, exit 2. | Same run. |
+| `EnableMSTestReadyToRun_PrecompilesOnlyMSTestAndPlatformAssembliesUnlessScopeIsAll`: `All` also compiles a transitive package assembly | Simulated defect: an extra `_MSTestReadyToRunSkippedAssembly` for `MSTestReadyToRun.ScopeTransitiveDependency` when the scope is `All`, `8B28527D992E9729E746DAF87FBFEB48830DEB15BEAA9F6C9B145048A69298E8`: 1 executed, 1 failed at `Assert.Contains` (`:184`) with `The 'All' scope should precompile 'MSTestReadyToRun.ScopeTransitiveDependency.dll'.`, exit 2. | Same run. |
+
+Green run on commit `56cc3ce77`: all six `ReadyToRunSdkTests` cases, 6 planned,
+6 selected, 6 executed, 6 passed, 0 skipped, test process exit 0, checked with
+`verify_execution.py`. Each red run checked that its mutation was inside the
+packed targets file and the targets file was restored with `git checkout --`
+afterwards; the green package was restored byte for byte from a backup (same
+SHA-256).
+
+Review round 4 (an independent code review of the branch diff and an MSBuild
+authoring review of the targets file at `56cc3ce77`) found no significant issues.
+The MSBuild review confirmed, from the SDK targets, that only
+`_PrepareForReadyToRunCompilation`, its strip-IL property group and the
+`_CreateReadyToRunCompilerArgumentsCacheFile` hash read
+`PublishReadyToRunComposite`, all after the override. Because that hash
+includes `Composite=`, a `dotnet publish` with composite after a build
+recompiles instead of reusing the per-assembly images. It also noted a
+limitation that predates this change; it is listed under
+[open questions](#open-questions).
 
 ### Recommendation
 
@@ -944,3 +1022,12 @@ No release pipeline or default was changed.
   projects, Visual Studio builds and debugging, cold starts, and the original
   telemetry chart's P95/P99 cases. The VSTest/NativeAOT build errors were
   added without a dedicated test.
+- `dotnet publish` shares `obj/<configuration>/<tfm>/<rid>/R2R` with the build
+  path, and the SDK only compares timestamps there. The stamp that discards
+  images after a toolchain or package change runs only on the build path, as it
+  did before the scope change. So a publish after a package-version switch that
+  changes no imported file (for example a `-p:`-driven version of a package
+  without build assets, in `All` scope) could reuse the previous version's
+  image. Not reproduced; found by review. Adding the stamp to
+  `@(_ReadyToRunCompilerInputs)` from a target that also runs when
+  `_IsPublishing` is `true` would close it.
