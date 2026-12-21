@@ -15,12 +15,12 @@
                        Crossgen2 runs in a default project. Startup is also faster when telemetry is enabled,
                        because the telemetry dependencies are precompiled as well.
     The scope only applies to this build-time path. 'dotnet publish' (_IsPublishing) uses the SDK's own
-    ReadyToRun step instead, which compiles every assembly, including the test assembly and project
-    references, and does not validate the scope. A publish that does not set _IsPublishing, such as
-    'dotnet msbuild -t:Publish', runs this build-time path first and the SDK publishes its images, so the
-    test assembly, project references and the assemblies left out by the scope are published as IL; pass
-    -p:_IsPublishing=true to get the SDK's full ReadyToRun output. This path always compiles one image per
-    assembly: PublishReadyToRunComposite only applies to 'dotnet publish'.
+    ReadyToRun step instead, which follows the SDK's ReadyToRun settings (by default every assembly,
+    including the test assembly and project references) and does not validate the scope. A publish that
+    does not set _IsPublishing, such as 'dotnet msbuild -t:Publish', runs this build-time path first and the
+    SDK publishes its images, so the test assembly, project references and the assemblies left out by the
+    scope are published as IL; pass -p:_IsPublishing=true to get the SDK's ReadyToRun output. This path
+    always compiles one image per assembly: PublishReadyToRunComposite only applies to 'dotnet publish'.
 
     The .NET SDK only resolves the ReadyToRun compiler and runtime packs during restore when
     PublishReadyToRun is set and a runtime identifier is known, so this file sets both during
@@ -135,6 +135,10 @@
     produced from the previous inputs. Record the toolchain identity and the resolved paths of the
     package assemblies being compiled, and discard the intermediate images whenever they change.
     Changing MSTestReadyToRunScope changes the compiled set, so it is covered as well.
+    A composite 'dotnet publish' writes its composite image (*.r2r.dll) and component stubs that depend on
+    it to the same folder. This path never produces a composite image, so finding one means the folder holds
+    stubs: discard them too, or an SDK that only compares timestamps would copy them without their image and
+    the test host would fail to start.
   -->
   <Target Name="_MSTestReadyToRunInvalidateOnToolchainChange" DependsOnTargets="_MSTestReadyToRunSelectAssemblies">
     <Hash ItemsToHash="@(_MSTestReadyToRunInput)" IgnoreCase="false">
@@ -152,8 +156,13 @@
       <Output TaskParameter="Lines" PropertyName="_MSTestReadyToRunPreviousToolchain" />
     </ReadLinesFromFile>
 
+    <ItemGroup>
+      <_MSTestReadyToRunCompositeImage Include="$(_MSTestReadyToRunOutputPath)\*.r2r.dll" />
+    </ItemGroup>
+
     <RemoveDir Directories="$(_MSTestReadyToRunOutputPath)"
-               Condition=" '$(_MSTestReadyToRunPreviousToolchain)' != '$(_MSTestReadyToRunToolchain)' AND Exists('$(_MSTestReadyToRunOutputPath)') " />
+               Condition=" Exists('$(_MSTestReadyToRunOutputPath)')
+                           AND ('$(_MSTestReadyToRunPreviousToolchain)' != '$(_MSTestReadyToRunToolchain)' OR '@(_MSTestReadyToRunCompositeImage)' != '') " />
 
     <WriteLinesToFile File="$(_MSTestReadyToRunStampFile)"
                       Lines="$(_MSTestReadyToRunToolchain)"

@@ -102,6 +102,8 @@ try {
     <TargetFramework>net10.0</TargetFramework>
     <TargetFramework Condition="'$(ProbeFramework)' != ''">$(ProbeFramework)</TargetFramework>
     <TestingExtensionsProfile>None</TestingExtensionsProfile>
+    <!-- Ignore an inherited environment variable; the sdk mode opts in with -p:EnableMSTestReadyToRun=true. -->
+    <EnableMSTestReadyToRun>false</EnableMSTestReadyToRun>
   </PropertyGroup>
 </Project>
 '@

@@ -1,6 +1,7 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 
 using Microsoft.Testing.Platform.Acceptance.IntegrationTests;
@@ -237,9 +238,10 @@ public class UnitTest1
     {
         using TestAsset testAsset = await GenerateDefaultAssetAsync();
         string output = Path.Join(testAsset.TargetAssetPath, "bin", "Release", TargetFrameworks.NetCurrent, RuntimeInformation.RuntimeIdentifier);
+        const string CompositeArguments = "-p:SelfContained=true -p:PublishReadyToRunComposite=true";
 
         // In composite mode the SDK ignores the scope's exclusions (and fails with the Core ones), so the build turns it off.
-        await BuildReadyToRunAsync(testAsset, "-p:SelfContained=true -p:PublishReadyToRunComposite=true");
+        await BuildReadyToRunAsync(testAsset, CompositeArguments);
 
         // A self-contained output also contains framework assemblies that are ReadyToRun already, so compare the compiled images instead.
         string[] compiledImages = Directory.GetFiles(Path.Join(testAsset.TargetAssetPath, "obj"), "*.dll", SearchOption.AllDirectories)
@@ -251,6 +253,35 @@ public class UnitTest1
         Assert.IsEmpty(Directory.GetFiles(output, "*.r2r.dll"), "The build should not produce a composite image.");
         Assert.IsTrue(IsReadyToRun(Path.Join(output, "Microsoft.Testing.Platform.dll")));
         Assert.IsFalse(IsReadyToRun(Path.Join(output, $"{AssetName}.dll")), "The test assembly should stay IL-only.");
+
+        // A composite publish writes component stubs, which only work next to its composite image, to the same intermediate folder.
+        // The .NET 10 SDK only compares timestamps there; restoring the build's compiler-arguments cache, which newer SDKs
+        // use to detect the switch, reproduces that on the repository SDK.
+        string argumentsCache = Directory.GetFiles(Path.Join(testAsset.TargetAssetPath, "obj"), $"{AssetName}.ReadyToRunCompilerArguments.cache", SearchOption.AllDirectories).Single();
+        byte[] buildArguments = File.ReadAllBytes(argumentsCache);
+        DateTime buildArgumentsTime = File.GetLastWriteTimeUtc(argumentsCache);
+
+        DotnetMuxerResult publish = await DotnetCli.RunAsync(
+            $"publish -c Release {testAsset.TargetAssetPath} --no-build -p:EnableMSTestReadyToRun=true {CompositeArguments}",
+            cancellationToken: TestContext.CancellationToken);
+        publish.AssertExitCodeIs(0);
+        Assert.IsTrue(IsCompositeComponent(Path.Join(output, "publish", "Microsoft.Testing.Platform.dll")), "The publish should compile a composite image.");
+
+        // The stubs that matter are in the intermediate folder; removing the publish output leaves one test host to locate.
+        Directory.Delete(Path.Join(output, "publish"), recursive: true);
+        File.WriteAllBytes(argumentsCache, buildArguments);
+        File.SetLastWriteTimeUtc(argumentsCache, buildArgumentsTime);
+
+        await BuildReadyToRunAsync(testAsset, CompositeArguments);
+        foreach (string assembly in CoreAssemblies)
+        {
+            Assert.IsFalse(IsCompositeComponent(Path.Join(output, assembly)), $"The build after a composite publish should recompile '{assembly}' instead of copying its composite component.");
+        }
+
+        var testHost = TestHost.LocateFrom(testAsset.TargetAssetPath, AssetName, TargetFrameworks.NetCurrent, rid: RuntimeInformation.RuntimeIdentifier);
+        TestHostResult testHostResult = await testHost.ExecuteAsync(cancellationToken: TestContext.CancellationToken);
+        testHostResult.AssertExitCodeIs(0);
+        testHostResult.AssertOutputContainsSummary(failed: 0, passed: 1, skipped: 0);
     }
 
     [TestMethod]
@@ -347,5 +378,24 @@ public class UnitTest1
         using FileStream stream = File.OpenRead(assemblyPath);
         using var peReader = new PEReader(stream);
         return peReader.PEHeaders.CorHeader is { ManagedNativeHeaderDirectory.Size: > 0 };
+    }
+
+    // READYTORUN_HEADER: Signature, MajorVersion, MinorVersion, Flags; READYTORUN_FLAG_COMPONENT (0x20) marks a stub whose code is in a composite image.
+    private static bool IsCompositeComponent(string assemblyPath)
+    {
+        const uint ReadyToRunSignature = 0x00525452;
+        const uint ReadyToRunFlagComponent = 0x20;
+
+        using FileStream stream = File.OpenRead(assemblyPath);
+        using var peReader = new PEReader(stream);
+        if (peReader.PEHeaders.CorHeader is not { ManagedNativeHeaderDirectory: { Size: > 0 } header })
+        {
+            return false;
+        }
+
+        BlobReader reader = peReader.GetSectionData(header.RelativeVirtualAddress).GetReader();
+        Assert.AreEqual(ReadyToRunSignature, reader.ReadUInt32(), $"'{assemblyPath}' should have a ReadyToRun header.");
+        reader.Offset += 2 * sizeof(ushort);
+        return (reader.ReadUInt32() & ReadyToRunFlagComponent) != 0;
     }
 }
