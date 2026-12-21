@@ -315,6 +315,10 @@ public sealed class InvokeTestingPlatformTaskTests
         using AppHostTaskFixture fixture = new();
         StubFileSystem fileSystem = new();
         using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, fileSystem);
+        List<BuildMessageEventArgs> messages = [];
+        var engine = new Mock<IBuildEngine>();
+        engine.Setup(value => value.LogMessageEvent(It.IsAny<BuildMessageEventArgs>())).Callback<BuildMessageEventArgs>(messages.Add);
+        task.BuildEngine = engine.Object;
         task.OnSimulatedLaunch = current =>
         {
             current.DeliverRequest(new ModuleInfoRequest("first-framework", "first-architecture", "original-results"));
@@ -329,6 +333,9 @@ public sealed class InvokeTestingPlatformTaskTests
         string output = Encoding.Unicode.GetString(fileSystem.CreatedFiles[path].ToArray()).TrimStart('\uFEFF');
         Assert.AreEqual($"simulated output{Environment.NewLine}{Environment.NewLine}=== COMMAND LINE ==={Environment.NewLine}simulated command{Environment.NewLine}{Environment.NewLine}", output);
         Assert.IsFalse(fileSystem.CreatedFiles[path].CanWrite, "Execute must dispose the output stream.");
+        Assert.ContainsSingle(messages.Where(message => message.Importance == MessageImportance.High
+            && message.Message == $"Tests succeeded: '{task.TargetPath.ItemSpec}' [{task.TargetFramework.ItemSpec}|{task.TestArchitecture.ItemSpec}]"));
+        Assert.DoesNotContain(message => message.Importance == MessageImportance.Low && message.Message!.Contains("=== COMMAND LINE ===", StringComparison.Ordinal), messages);
     }
 
     [TestMethod]
@@ -662,8 +669,10 @@ public sealed class InvokeTestingPlatformTaskTests
         task.SimulatedExitCode = exitCode;
         task.MirrorLoggedErrorExitCode = true;
         List<BuildErrorEventArgs> errors = [];
+        List<BuildMessageEventArgs> messages = [];
         var engine = new Mock<IBuildEngine>();
         engine.Setup(value => value.LogErrorEvent(It.IsAny<BuildErrorEventArgs>())).Callback<BuildErrorEventArgs>(errors.Add);
+        engine.Setup(value => value.LogMessageEvent(It.IsAny<BuildMessageEventArgs>())).Callback<BuildMessageEventArgs>(messages.Add);
         task.BuildEngine = engine.Object;
         task.OnSimulatedLaunch = hasModule ? current => current.DeliverRequest(new ModuleInfoRequest("framework", "x64", "results")) : null;
 
@@ -674,6 +683,24 @@ public sealed class InvokeTestingPlatformTaskTests
         Assert.ContainsSingle(error => error.Message!.Contains(message, StringComparison.Ordinal), errors);
         Assert.HasCount(1 + expectedRunFailedErrors, errors);
         Assert.AreEqual(expectedRunFailedErrors, errors.Count(error => error.Code == "run failed" && error.Message!.Contains("simulated output", StringComparison.Ordinal)));
+        BuildMessageEventArgs[] backupLogs = messages.Where(value => value.Importance == MessageImportance.Low
+            && value.Message!.Contains("=== COMMAND LINE ===", StringComparison.Ordinal)).ToArray();
+        if (hasModule && exitCode == 0)
+        {
+            Assert.AreEqual(
+                """
+                simulated output
+
+                === COMMAND LINE ===
+                simulated command
+
+                """.ReplaceLineEndings(),
+                Assert.ContainsSingle(backupLogs).Message!.ReplaceLineEndings());
+        }
+        else
+        {
+            Assert.IsEmpty(backupLogs);
+        }
     }
 
     [TestMethod]
@@ -684,8 +711,10 @@ public sealed class InvokeTestingPlatformTaskTests
         using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, fileSystem);
         task.TestingPlatformUseDirectExecutable = true;
         List<BuildErrorEventArgs> errors = [];
+        List<BuildMessageEventArgs> messages = [];
         var engine = new Mock<IBuildEngine>();
         engine.Setup(value => value.LogErrorEvent(It.IsAny<BuildErrorEventArgs>())).Callback<BuildErrorEventArgs>(errors.Add);
+        engine.Setup(value => value.LogMessageEvent(It.IsAny<BuildMessageEventArgs>())).Callback<BuildMessageEventArgs>(messages.Add);
         task.BuildEngine = engine.Object;
         RecordingDisposable failingServer = new(new InvalidOperationException("Cannot stop the pipe server."));
         RecordingDisposable otherServer = new(failure: null);
@@ -703,7 +732,10 @@ public sealed class InvokeTestingPlatformTaskTests
         Assert.IsTrue(failingServer.Disposed);
         Assert.IsTrue(otherServer.Disposed);
         Assert.IsFalse(Assert.ContainsSingle(fileSystem.CreatedFiles.Values).CanWrite);
-        Assert.Contains("Cannot stop the pipe server.", Assert.ContainsSingle(errors).Message!);
+        BuildErrorEventArgs error = Assert.ContainsSingle(errors);
+        Assert.Contains("Cannot stop the pipe server.", error.Message!);
+        Assert.Contains($"{nameof(RecordingDisposable)}.{nameof(RecordingDisposable.Dispose)}", error.Message!);
+        Assert.DoesNotContain(message => message.Importance == MessageImportance.Low && message.Message!.Contains("=== COMMAND LINE ===", StringComparison.Ordinal), messages);
     }
 
     [TestMethod]

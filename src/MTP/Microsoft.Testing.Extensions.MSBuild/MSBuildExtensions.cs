@@ -25,6 +25,7 @@ public static class MSBuildExtensions
     [UnsupportedOSPlatform("wasi")]
     public static void AddMSBuild(this ITestApplicationBuilder builder)
     {
+        // Stryker disable once Block: Only browser hosts enter this branch.
         if (OperatingSystem.IsBrowser())
         {
             // Stryker disable once Statement,String: The mutation test host does not run in a browser.
