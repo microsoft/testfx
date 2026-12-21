@@ -1,5 +1,11 @@
 # Test Improver Notes — microsoft/testfx
 
+## Run 2026-12-21 (50919389013)
+
+- Task 2: confirmed the unknown-control-message/missing-cleanup-defaults case is present in `DotnetTestConnectionTests.cs`. Reviewed current `Assert.ContainsEntry` diagnostics: 25-entry truncation and short lists are covered, but exact preview boundaries 9/10/11 are a low-priority static candidate for a future focused test; no mutation or coverage evidence collected.
+- Task 4: no open `[test-improver]`-prefixed PRs found. Task 5: #11698 and #5346 were integrity-filtered; readable #8761 has no newer activity since the earlier assessment. Cursor remains pending; no comment posted.
+- Task 7: monthly search returned integrity-filtered results, preventing safe reconciliation; no issue updated or created. No tests run or coverage measured.
+
 ## Run 2026-12-20 (50691383884)
 
 - Task 3 reconciliation: #13057 merged on 2026-12-20; the real-pipe unknown-message and missing-cleanup-defaults test is present on main. Do not duplicate the previous work.
