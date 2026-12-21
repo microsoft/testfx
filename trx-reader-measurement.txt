@@ -1,0 +1,138 @@
+using System.Collections;
+using System.Linq.Expressions;
+using System.Reflection;
+using System.Runtime.Loader;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+AssemblyLoadContext.Default.Resolving += (_, name) =>
+{
+    string path = Path.Combine(args[1], name.Name + ".dll");
+    return File.Exists(path) ? AssemblyLoadContext.Default.LoadFromAssemblyPath(path) : null;
+};
+Assembly assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.GetFullPath(args[0]));
+const string ns = "Microsoft.Testing.Extensions.TrxReport.Abstractions.Streaming.";
+Type serializer = assembly.GetType(ns + "TrxTestResultSerializer", throwOnError: true)!;
+Type resultType = assembly.GetType(ns + "TrxTestResult", throwOnError: true)!;
+Type outcomeType = assembly.GetType(ns + "TrxTestOutcome", throwOnError: true)!;
+ParameterExpression streamParameter = Expression.Parameter(typeof(Stream));
+MethodInfo readMethod = serializer.GetMethod("ReadAll")!;
+var read = Expression.Lambda<Func<Stream, IEnumerable>>(
+    Expression.Convert(Expression.Call(readMethod, streamParameter,
+        Expression.Constant(null, readMethod.GetParameters()[1].ParameterType)), typeof(IEnumerable)), streamParameter).Compile();
+ParameterExpression writerParameter = Expression.Parameter(typeof(BinaryWriter));
+ParameterExpression resultParameter = Expression.Parameter(typeof(object));
+var write = Expression.Lambda<Action<BinaryWriter, object>>(
+    Expression.Call(serializer.GetMethod("Write")!, writerParameter, Expression.Convert(resultParameter, resultType)),
+    writerParameter, resultParameter).Compile();
+Console.WriteLine($"runtime={Environment.Version}; mvid={assembly.ManifestModule.ModuleVersionId}");
+
+foreach ((int count, bool rich) in new[] { (0, false), (1, false), (1000, false), (10000, false), (1000, true), (10000, true) })
+{
+    using var buffer = new MemoryStream();
+    string[] expected = new string[count];
+    using (var writer = new BinaryWriter(buffer, Encoding.UTF8, leaveOpen: true))
+    {
+        for (int i = 0; i < count; i++)
+        {
+            object record = Activator.CreateInstance(resultType)!;
+            Set(record, "Uid", $"uid-{i}");
+            Set(record, "DisplayName", $"Test {i} <escaped> \uD83D\uDE00");
+            Set(record, "Outcome", Enum.ToObject(outcomeType, i % 4 + 1));
+            if (rich)
+            {
+                Set(record, "StartTime", new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.FromMinutes(345)));
+                Set(record, "EndTime", new DateTimeOffset(2025, 1, 2, 3, 4, 6, TimeSpan.FromMinutes(345)));
+                Set(record, "Duration", TimeSpan.FromSeconds(1));
+                Set(record, "ExceptionMessage", "Failure <>& \uD83D\uDE00");
+                Set(record, "ExceptionStackTrace", "at Fixture.Test()\nline 2");
+                Set(record, "Categories", new[] { "alpha", "beta" });
+                Set(record, "TrxFullyQualifiedTypeName", "Fixture.Tests");
+            }
+
+            expected[i] = Canonical(record);
+            write(writer, record);
+        }
+    }
+
+    byte[] bytes = buffer.ToArray();
+    Validate(new MemoryStream(bytes, writable: false), expected);
+    Validate(new ShortReadStream(bytes), expected);
+    if (count > 1)
+    {
+        using var left = new MemoryStream(bytes, writable: false);
+        using var right = new MemoryStream(bytes, writable: false);
+        IEnumerator a = read(left).GetEnumerator();
+        IEnumerator b = read(right).GetEnumerator();
+        try
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                if (!a.MoveNext() || !b.MoveNext() || Canonical(a.Current) != expected[i] || Canonical(b.Current) != expected[i])
+                {
+                    throw new InvalidOperationException("Interleaved enumeration mismatch.");
+                }
+            }
+        }
+        finally
+        {
+            (a as IDisposable)?.Dispose();
+            (b as IDisposable)?.Dispose();
+        }
+
+        Validate(new MemoryStream(bytes.AsSpan(0, bytes.Length - 1).ToArray()), expected[..^1]);
+    }
+
+    int iterations = count switch { 0 => 100, 1 => 50, 1000 => 10, _ => 3 };
+    for (int i = 0; i < 10; i++) Consume();
+    double[] allocated = new double[7];
+    for (int batch = 0; batch < allocated.Length; batch++)
+    {
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int iteration = 0; iteration < iterations; iteration++) Consume();
+        allocated[batch] = (GC.GetAllocatedBytesForCurrentThread() - before) / (double)iterations;
+    }
+
+    Array.Sort(allocated);
+    string digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", expected))));
+    Console.WriteLine(JsonSerializer.Serialize(new { count, rich, payloadBytes = bytes.Length, allocatedBytes = allocated[3], batches = allocated, digest }));
+
+    void Consume()
+    {
+        buffer.Position = 0;
+        int actualCount = 0;
+        foreach (object ignored in read(buffer)) actualCount++;
+        if (actualCount != count) throw new InvalidOperationException("Measured record count mismatch.");
+    }
+}
+
+foreach (byte[] bytes in new[] { Array.Empty<byte>(), new byte[] { 1, 2 }, BitConverter.GetBytes(-1), BitConverter.GetBytes(int.MaxValue), new byte[] { 100, 0, 0, 0, 1, 2 } })
+{
+    Validate(new ShortReadStream(bytes), []);
+}
+Console.WriteLine("All exact record, ordering, interleaving, short-read and truncated-tail checks passed.");
+
+string Canonical(object record) => JsonSerializer.Serialize(record, resultType);
+void Set(object record, string property, object value) => resultType.GetProperty(property)!.SetValue(record, value);
+void Validate(Stream stream, string[] expected)
+{
+    using (stream)
+    {
+        int index = 0;
+        foreach (object record in read(stream))
+        {
+            if (index >= expected.Length || Canonical(record) != expected[index++])
+            {
+                throw new InvalidOperationException("Exact record mismatch.");
+            }
+        }
+
+        if (index != expected.Length) throw new InvalidOperationException("Validation record count mismatch.");
+    }
+}
+
+sealed class ShortReadStream(byte[] bytes) : MemoryStream(bytes, writable: false)
+{
+    public override int Read(byte[] buffer, int offset, int count) => base.Read(buffer, offset, Math.Min(count, 1));
+}

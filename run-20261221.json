@@ -1,0 +1,13 @@
+{
+  "dateUtc":"2026-12-21","workflowRunId":"50905445501","tasksSelected":[2,3,5],
+  "roundRobinLastRunUtc":{"1":"2026-12-20","2":"2026-12-21","3":"2026-12-21","4":"2026-12-20","5":"2026-12-21","6":"2026-12-20","7":"2026-12-21"},
+  "source":{"base":"7281f1d5bffcbd2afca8572354d0eedeececb54a","commit":"49207f2cea3ce597b8191d1872233d738cf0af96","branch":"efficiency/reuse-trx-record-header-buffer","files":1,"worktreeClean":true},
+  "task2":"Bounded telemetry/TRX/HTML scan:already single-pass/batched;HTML grouped cap unmeasured.LOW TRX allocation selected.",
+  "task3":{"change":"One header byte[4]/enumeration.No API/format/TFM/lifecycle/dependency/infra/UI change.","method":"GC.GetAllocatedBytesForCurrentThread.Actual frozen Release net10 DLLs,SDK12.0.100-alpha.1.26609.104,runtime10.0.15,Linuxx64;A/B/A/B,no overlap.10warmups,7batches;100/50/10/3 iterations at0/1/1K/10K.Setup/validation excluded.","allocatedBytes":{"minimal0":[112,120],"minimal1":[632,608],"minimal1000":[528032,496040],"minimal10000":[5352032,5032040],"rich1000":[951952,919960],"rich10000":[9591952,9271960]},"proof":"All batches/processes identical.Exact savings32*n-8.6record hashes/payload sizes identical.Order,short reads,interleaving,truncated/corrupt tails pass.","limits":"Synthetic reader,not packaged/disk.No speed/CPU/energy/carbon/SCI claim.Empty+8B;buffer retained until enumerator release."},
+  "validation":"Release owning/test builds0warn/errors;library netstandard2/net10/net11.Tests net10/net11 A/B44pass,1skip,45identical outcomes SHA256ad1b3d4de64421d8b4bf662f592d9509c6a827a115097da3499383e22233d959.3filtered TRX classes,min44(A1).Format,pwsh whitespace/TODO,diff/BOM pass.No pack/acceptance/Windows/WASM/CI.",
+  "reproducer":"Save txt as BOM Program.cs;net10 console csproj,ImplicitUsings/Nullable.Local dotnet run -c Release -- <frozen DLL> <test DLL dir>.Commands in draft.",
+  "task5":"Open prefix/exact serializer PR searches0.Issue search0;area/performance2filtered.No alternate read/comment/cursor advance.",
+  "task7":"December title4matches,all filtered.Tracker/checkboxes untouched,no duplicate.Ancillary gap.",
+  "delivery":"Final draft submission;number assigned downstream,verify branch/title next run.Scratch cleaned;normal caches kept.",
+  "nextRoundRobinFocus":[4,6]
+}

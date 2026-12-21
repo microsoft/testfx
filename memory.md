@@ -1,14 +1,14 @@
 # Efficiency Improver — Persistent Memory for microsoft/testfx
 
 ## Last Updated
-2026-12-20 UTC (run50683661786): Tasks1/4/6. Clean main9c0171c unchanged. Scoped Release build/format pass; comparator7/7; five exact unordered-distribution Dry cases execute/export successfully. Host10.0.15, workers10.0.16: actual comparator projection loses worker runtime and job provenance. Infrastructure proposal retained, not published: safeoutputs lacks mandatory native Issue Type capability (reported). No optimization/energy claim. Three latest nightlies succeed; latest collection/comparison steps succeed and five artifacts exist, contents not audited. December tracker4 matches integrity-filtered, untouched. Scratch cleaned; normal caches kept. Details: run-20261220.json. Next2/5.
+2026-12-21 UTC (run50905445501): Tasks2/3/5. TRX reader header-buffer reuse committed49207f2 on efficiency/reuse-trx-record-header-buffer; draft submission is final action, number assigned downstream. Actual frozen DLL A/B/A/B:319992B saved per10K reads,5.98% minimal/3.34% rich;empty iterator+8B. Exact records/edge cases pass;45 identical test outcomes per state/TFM(44pass,1skip). Builds/format/checks pass. No energy/speed claim. Issue/tracker filtering respected. Reproducer:trx-reader-measurement.txt;details:run-20261221.json. Next4/6.
 
 ## Previous Run
 Dec19 Tasks2/3/5: ready-message batching improved synthetic bulk CPU but regressed sparse CPU; both variants discarded, main retained. Original/candidate/final each45 tests pass on net10/net11. No PR or savings claim. See run-20261219.json. Dec11 HTML allocation evidence remains in current-run.json; historical, not rerun today.
 
 ## Round-Robin Schedule
 
-Current task dates and next focus: `run-20261220.json`. This supersedes historical schedules below.
+Current task dates and next focus: `run-20261221.json`. This supersedes historical schedules below.
 
 2026-12-09 (run 48411654603): CTRF guard measured on base `3a14b95a45beff557227987b5407c36960236c77`; local commit `3766c64e305a28239e7dd34279988e907741ad5d`. Historical A/B/A/B allocation medians at 10K passing unique-ID results: 18,359,707.5 -> 17,417,660 B/report (-5.13%); not remeasured Dec 10. Same 312 passes/3 platform skips on net10/net11 before/after. Submitted optimization now verified merged as #12877. Retained reproducer: ctrf-serializer-measurement.txt. Do not reuse the merged head branch. Tasks 2/3/5/6; monthly access filtered.
 
