@@ -98,6 +98,7 @@ public abstract class SynchronizedSingleSessionVSTestBridgedTestFramework : VSTe
 
             // Free unmanaged resources (unmanaged objects) and override finalizer
             // Set large fields to null
+            // Stryker disable once Boolean: Repeating managed disposal only disposes the already-disposed, idempotent CountdownEvent.
             _isDisposed = true;
         }
     }
