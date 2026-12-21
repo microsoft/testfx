@@ -86,6 +86,59 @@ public sealed class TestAssemblyInfoMutationTests : TestContainer
         assembly.GetNameCalls.Should().Be(0);
     }
 
+    public async Task AssemblyFixtureHooksReportBothPhasesAndTheOwningAssembly()
+    {
+        var info = new TestAssemblyInfo(new TestableAssembly())
+        {
+            AssemblyInitializeMethod = GetFixtureMethod(nameof(Fixtures.AssemblyInitialize)),
+            AssemblyCleanupMethod = GetFixtureMethod(nameof(Fixtures.AssemblyCleanup)),
+        };
+        info.FixtureScopeStartingHooks.Add(GetFixtureMethod(nameof(Fixtures.RecordStarting)));
+        info.FixtureScopeCompletedHooks.Add(GetFixtureMethod(nameof(Fixtures.RecordCompleted)));
+        using TestContextImplementation testContext = CreateTestContext();
+        var events = new List<(string Phase, FixtureScopeContext Context)>();
+        List<(string Phase, FixtureScopeContext Context)>? previous = Fixtures.ScopeEvents.Value;
+        Fixtures.ScopeEvents.Value = events;
+        try
+        {
+            (await info.RunAssemblyInitializeAsync(testContext)).Outcome.Should().Be(UnitTestOutcome.Passed);
+            (await info.ExecuteAssemblyCleanupAsync(testContext)).Should().BeNull();
+        }
+        finally
+        {
+            Fixtures.ScopeEvents.Value = previous;
+        }
+
+        events.Select(e => (e.Phase, e.Context.Kind, e.Context.AssemblyName)).Should().Equal(
+            ("starting", FixtureScopeKind.AssemblyInitialize, "TestableAssembly"),
+            ("completed", FixtureScopeKind.AssemblyInitialize, "TestableAssembly"),
+            ("starting", FixtureScopeKind.AssemblyCleanup, "TestableAssembly"),
+            ("completed", FixtureScopeKind.AssemblyCleanup, "TestableAssembly"));
+        events[0].Context.ScopeId.Should().Be(events[1].Context.ScopeId);
+        events[2].Context.ScopeId.Should().Be(events[3].Context.ScopeId).And.NotBe(events[0].Context.ScopeId);
+    }
+
+    public async Task AssemblyFixtureHookUsesAnEmptyNameWhenNeitherAssemblyNameIsAvailable()
+    {
+        var info = new TestAssemblyInfo(new UnnamedAssembly());
+        info.FixtureScopeStartingHooks.Add(GetFixtureMethod(nameof(Fixtures.RecordStarting)));
+        using TestContextImplementation testContext = CreateTestContext();
+        var events = new List<(string Phase, FixtureScopeContext Context)>();
+        List<(string Phase, FixtureScopeContext Context)>? previous = Fixtures.ScopeEvents.Value;
+        Fixtures.ScopeEvents.Value = events;
+        try
+        {
+            await TestAssemblyInfo.InvokeFixtureScopeHooksAsync(
+                info, starting: true, FixtureScopeKind.AssemblyInitialize, className: null, Guid.NewGuid(), exception: null, testContext);
+        }
+        finally
+        {
+            Fixtures.ScopeEvents.Value = previous;
+        }
+
+        events.Should().ContainSingle().Which.Context.AssemblyName.Should().BeEmpty();
+    }
+
     public async Task RunAssemblyInitializeAsyncWaitsForCompletedHooksBeforePublishingInitialization()
     {
         var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -349,7 +402,15 @@ public sealed class TestAssemblyInfoMutationTests : TestContainer
 
     private static class Fixtures
     {
+        internal static readonly AsyncLocal<List<(string Phase, FixtureScopeContext Context)>?> ScopeEvents = new();
+
         internal static Func<Task>? CompletedHook { get; set; }
+
+        public static void RecordStarting(FixtureScopeContext context)
+            => ScopeEvents.Value!.Add(("starting", context));
+
+        public static void RecordCompleted(FixtureScopeContext context)
+            => ScopeEvents.Value!.Add(("completed", context));
 
         public static Task Completed(FixtureScopeContext context)
             => CompletedHook!();
@@ -378,6 +439,15 @@ public sealed class TestAssemblyInfoMutationTests : TestContainer
         // Attribute.GetCustomAttributes casts the result to Attribute[], so the runtime array type matters.
         public override object[] GetCustomAttributes(Type attributeType, bool inherit)
             => attributes.Where(attributeType.IsInstanceOfType).ToArray();
+    }
+
+    private sealed class UnnamedAssembly : Assembly
+    {
+        public override string? FullName => null;
+
+        public override AssemblyName GetName() => new();
+
+        public override object[] GetCustomAttributes(Type attributeType, bool inherit) => Array.Empty<Attribute>();
     }
 
     private sealed class RecordedActivity(string name, IEnumerable<KeyValuePair<string, object?>>? tags) : IMSTestActivity

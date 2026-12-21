@@ -76,6 +76,21 @@ public class TypeCacheProviderDiscoveryMetadataMutationTests : TestContainer
         references.Should().BeEmpty();
     }
 
+    public void MetadataFromAnAssemblyWithTheWrongVersionIsNotUsed()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = directory.WriteAssembly(
+            "Coverage.Provider",
+            ["Coverage.Dependency"],
+            [(true, MarkerNamespace, MarkerName)]);
+
+        (string result, bool hasMarker, AssemblyName[] references) = TryReadProviderMetadata(path, expectedVersion: "2.0.0.0");
+
+        result.Should().Be("NoMatchingImage");
+        hasMarker.Should().BeFalse();
+        references.Should().BeEmpty();
+    }
+
     public void AttributesDeclaredInTheAssemblyThatOnlyPartiallyMatchTheProviderMarkerAreNotDetected()
     {
         using var directory = new TemporaryDirectory();
@@ -281,10 +296,10 @@ public class TypeCacheProviderDiscoveryMetadataMutationTests : TestContainer
     }
 #endif
 
-    private static (string Result, bool HasMarker, AssemblyName[] References) TryReadProviderMetadata(string path)
+    private static (string Result, bool HasMarker, AssemblyName[] References) TryReadProviderMetadata(string path, string expectedVersion = "1.0.0.0")
     {
         MethodInfo tryReadProviderMetadata = typeof(TypeCache).GetMethod("TryReadProviderMetadata", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var expectedIdentity = new AssemblyName($"{Path.GetFileNameWithoutExtension(path)}, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null");
+        var expectedIdentity = new AssemblyName($"{Path.GetFileNameWithoutExtension(path)}, Version={expectedVersion}, Culture=neutral, PublicKeyToken=null");
         object?[] arguments = [path, expectedIdentity, false, null];
 
         var result = (Enum)tryReadProviderMetadata.Invoke(null, arguments)!;

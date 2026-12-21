@@ -151,6 +151,44 @@ public sealed class TestMethodInfoLifecycleMutationTests : TestContainer
         result.TestFailureException!.Message.Should().Be(expectedMessage);
     }
 
+    public async Task RunTestCleanupMethodAsyncReportsADisposalFailureWithoutAttributingItToAMethod()
+    {
+        using var harness = new LifecycleHarness();
+        var exception = new InvalidOperationException("lease dispose failed");
+        var lease = new RecordingLease(harness.Fixture, requiresCleanup: true) { DisposeException = exception };
+        object state = harness.CreateInvocationState(harness.Fixture, lease, testContextSetSuccessful: true);
+        TestResult result = CreatePassedResult();
+
+        (await harness.RunTestCleanupAsync(result, timeoutTokenSource: null, state)).Should().BeTrue();
+
+        result.Outcome.Should().Be(UnitTestOutcome.Failed);
+        result.TestFailureException!.InnerException.Should().BeSameAs(exception);
+        result.TestFailureException.Message.Should().Be(string.Format(
+            CultureInfo.CurrentCulture,
+            Resource.UTA_CleanupMethodThrowsGeneralError,
+            FixtureTypeName,
+            "System.InvalidOperationException: lease dispose failed"));
+    }
+
+    public async Task RunTestCleanupMethodAsyncNamesTheProviderWhenItsGlobalCleanupFails()
+    {
+        using var harness = new LifecycleHarness();
+        MethodInfo cleanup = typeof(CleanupProvider).GetMethod(nameof(CleanupProvider.Fail))!;
+        harness.AssemblyInfo.GlobalTestCleanups.Add((cleanup, null));
+        object state = harness.CreateInvocationState(harness.Fixture, lease: null, testContextSetSuccessful: true);
+        TestResult result = CreatePassedResult();
+
+        (await harness.RunTestCleanupAsync(result, timeoutTokenSource: null, state)).Should().BeTrue();
+
+        result.Outcome.Should().Be(UnitTestOutcome.Failed);
+        result.TestFailureException!.Message.Should().Be(string.Format(
+            CultureInfo.CurrentCulture,
+            Resource.UTA_CleanupMethodThrows,
+            typeof(CleanupProvider).FullName,
+            nameof(CleanupProvider.Fail),
+            "System.InvalidOperationException: global cleanup failed"));
+    }
+
     public async Task RunTestCleanupMethodAsyncReturnsTrueWithoutFailureWhenAllCleanupsSucceed()
     {
         using var harness = new LifecycleHarness();
@@ -574,6 +612,11 @@ public sealed class TestMethodInfoLifecycleMutationTests : TestContainer
 
         private static MethodInfo GetPrivateMethod(string name)
             => typeof(TestMethodInfo).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
+    }
+
+    private static class CleanupProvider
+    {
+        public static void Fail(TestContext _) => throw new InvalidOperationException("global cleanup failed");
     }
 
     private sealed class LifecycleFixture
