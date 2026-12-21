@@ -97,7 +97,8 @@ public class MSTestDiscovererTests : TestContainer
     public void DiscoverTestsShouldThrowIfDiscoverySinkIsNull()
     {
         Action action = () => _discoverer.DiscoverTests(new List<string>(), _mockDiscoveryContext.Object, _mockMessageLogger.Object, null!);
-        action.Should().Throw<ArgumentNullException>();
+        action.Should().ThrowExactly<ArgumentNullException>().WithParameterName("discoverySink");
+        _mockTestSourceHandler.VerifyNoOtherCalls();
     }
 
     public void DiscoverTestsShouldThrowIfLoggerIsNull()

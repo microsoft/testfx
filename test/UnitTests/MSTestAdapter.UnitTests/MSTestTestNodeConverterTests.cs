@@ -13,6 +13,7 @@ using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Extensions;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Helpers;
+using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Interface;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Moq;
@@ -980,6 +981,57 @@ public sealed class MSTestTestNodeConverterTests : TestContainer
         bool isFailed = await recorder.RecordResultAsync(CreateElement(), new FrameworkTestResult { Outcome = UnitTestOutcome.Passed }, DateTimeOffset.Now, DateTimeOffset.Now);
 
         isFailed.Should().BeFalse();
+    }
+
+    public async Task MtpTestResultRecorder_PublishesNotFoundWithItsIdentityDuringANormalRun()
+    {
+        var messageBus = new CapturingMessageBus();
+        List<FrameworkTestResult> staged = [];
+        var recorder = new MtpTestResultRecorder(
+            messageBus, new StubDataProducer(), new SessionUid("s"), isTrxEnabled: false, new MSTestSettings(), staged.Add);
+        UnitTestElement element = CreateElement();
+        var result = new FrameworkTestResult { Outcome = UnitTestOutcome.NotFound, ExceptionMessage = "Test was removed" };
+
+        (await recorder.RecordResultAsync(element, result, default, default)).Should().BeFalse();
+
+        staged.Should().Equal(result);
+        var message = (TestNodeUpdateMessage)messageBus.Published.Single();
+        message.TestNode.Uid.Value.Should().Be(element.GetTestId().ToString());
+        message.TestNode.Properties.Any<ErrorTestNodeStateProperty>().Should().BeTrue();
+    }
+
+    public async Task MtpTestResultRecorder_RetriesARejectedStartAndCreatesANewLeaseAfterCompletion()
+    {
+        var rejection = new InvalidOperationException("The first start was rejected");
+        int published = 0;
+        var messageBus = new CapturingMessageBus(() => ++published == 1 ? Task.FromException(rejection) : Task.CompletedTask);
+        var recorder = new MtpTestResultRecorder(
+            new ExecuteRequestContext(Mock.Of<IRequest>(), messageBus, Mock.Of<IExecuteRequestCompletionNotifier>(), CancellationToken.None, testExecutionActivityBroker: null),
+            new StubDataProducer(), new SessionUid("s"), isTrxEnabled: false, new MSTestSettings());
+        UnitTestElement element = CreateElement();
+
+        Func<Task> rejectedStart = () => recorder.RecordStartAsync(element);
+        (await rejectedStart.Should().ThrowExactlyAsync<InvalidOperationException>()).Which.Should().BeSameAs(rejection);
+        element.ExecutionActivityLease.Should().BeNull();
+
+        await recorder.RecordStartAsync(element);
+        ITestExecutionActivityLease? lease = element.ExecutionActivityLease;
+        lease.Should().NotBeNull();
+        await recorder.RecordStartAsync(element);
+        element.ExecutionActivityLease.Should().BeSameAs(lease);
+        await recorder.RecordEmptyResultAsync(element);
+        element.ExecutionActivityLease.Should().BeNull();
+
+        await recorder.RecordStartAsync(element);
+        element.ExecutionActivityLease.Should().NotBeNull().And.NotBeSameAs(lease);
+        await recorder.RecordEmptyResultAsync(element);
+
+        TestNodeUpdateMessage[] messages = [.. messageBus.Published.Cast<TestNodeUpdateMessage>()];
+        messages.Should().HaveCount(5).And.OnlyContain(message => message.TestNode.Uid.Value == element.GetTestId().ToString());
+        messages.Select(message => message.TestNode.Properties.Any<InProgressTestNodeStateProperty>())
+            .Should().Equal(true, true, false, true, false);
+        messages.Select(message => message.TestNode.Properties.Any<TestNodeExecutionCompletedProperty>())
+            .Should().Equal(false, false, true, false, true);
     }
 
     public async Task MtpTestResultRecorder_CleanupFailuresUseTheTestIdentity()
