@@ -27,9 +27,10 @@ public sealed partial class TestingPlatformEntryPointTask : Build.Utilities.Task
 
     internal TestingPlatformEntryPointTask(IFileSystem fileSystem)
     {
-        // Stryker disable once String: The opt-in debugger hook cannot be exercised safely by an automated unit test.
+        // Stryker disable once String,Equality: The opt-in debugger hook cannot be exercised safely by an automated unit test.
         if (Environment.GetEnvironmentVariable("TESTINGPLATFORM_MSBUILD_LAUNCH_ATTACH_DEBUGGER") == "1")
         {
+            // Stryker disable once Statement: Automated tests cannot attach a debugger.
             Debugger.Launch();
         }
 

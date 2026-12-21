@@ -34,8 +34,10 @@ public static class TestingPlatformBuilderHook
         // references Microsoft.Testing.Platform.MSBuild), so skip it on WebAssembly instead of throwing —
         // otherwise every browser-wasm test app crashes at startup. See
         // https://github.com/microsoft/testfx/issues/2196.
+        // Stryker disable once Logical: Neither WebAssembly runtime predicate is true in the mutation test host.
         if (OperatingSystem.IsBrowser() || OperatingSystem.IsWasi())
         {
+            // Stryker disable once Statement: Only WebAssembly hosts enter this branch.
             return;
         }
 
@@ -43,7 +45,9 @@ public static class TestingPlatformBuilderHook
         // still own the MSBuild lifecycle callbacks and must send module information and results.
         if (_.Contains(TestHostControllerPidOption, StringComparer.Ordinal) && IsAppContainer())
         {
+            // Stryker disable once Statement: Only Windows AppContainer hosts enter this branch.
             testApplicationBuilder.CommandLine.AddProvider(() => new MSBuildCommandLineProvider());
+            // Stryker disable once Statement: Only Windows AppContainer hosts enter this branch.
             return;
         }
 
@@ -52,6 +56,7 @@ public static class TestingPlatformBuilderHook
 
     private static bool IsAppContainer()
     {
+        // Stryker disable once Equality: The Windows version comparison is not evaluated on Linux.
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows) || Environment.OSVersion.Version < new Version(6, 2))
         {
             return false;
@@ -59,7 +64,9 @@ public static class TestingPlatformBuilderHook
 
         const int TokenIsAppContainer = 29;
         // GetCurrentProcessToken's borrowed pseudo-handle has TOKEN_QUERY access and needs no cleanup.
+        // Stryker disable once Unary: The process-token pseudo-handle only applies to Windows.
         IntPtr currentProcessToken = new(-4);
+        // Stryker disable once Equality: The native token result is only available on Windows.
         return GetTokenInformation(currentProcessToken, TokenIsAppContainer, out int isAppContainer, sizeof(int), out _)
             ? isAppContainer != 0
             : throw new Win32Exception(Marshal.GetLastWin32Error());

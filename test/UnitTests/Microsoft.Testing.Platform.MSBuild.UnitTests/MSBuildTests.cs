@@ -20,6 +20,56 @@ public sealed class MSBuildTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
+    public void Execute_UnsupportedLanguage_ReportsErrorWithoutGeneratingSource(bool entryPoint)
+    {
+        const string debuggerVariable = "TESTINGPLATFORM_MSBUILD_LAUNCH_ATTACH_DEBUGGER";
+        string? originalDebuggerSetting = Environment.GetEnvironmentVariable(debuggerVariable);
+        InMemoryFileSystem fileSystem = new();
+        CustomTaskItem output = new("Generated.Source");
+        CustomTaskItem language = new("UnsupportedLanguage");
+
+        try
+        {
+            Environment.SetEnvironmentVariable(debuggerVariable, null);
+            if (entryPoint)
+            {
+                TestingPlatformEntryPointTask task = new(fileSystem)
+                {
+                    BuildEngine = _buildEngine.Object,
+                    Language = language,
+                    TestingPlatformEntryPointSourcePath = output,
+                };
+
+                Assert.IsFalse(task.Execute());
+                Assert.IsNull(task.TestingPlatformEntryPointGeneratedFilePath);
+            }
+            else
+            {
+                TestingPlatformSelfRegisteredExtensions task = new(fileSystem)
+                {
+                    BuildEngine = _buildEngine.Object,
+                    Language = language,
+                    SelfRegisteredExtensionsSourcePath = output,
+                    SelfRegisteredExtensionsBuilderHook = [],
+                };
+
+                Assert.IsFalse(task.Execute());
+                Assert.IsNull(task.SelfRegisteredExtensionsGeneratedFilePath);
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(debuggerVariable, originalDebuggerSetting);
+        }
+
+        Assert.AreEqual("Language 'UnsupportedLanguage' is not supported.", Assert.ContainsSingle(_errors).Message);
+        Assert.IsEmpty(fileSystem.Files);
+    }
+
+    [TestMethod]
     [ResourceLock(WellKnownResources.EnvironmentVariables)]
     public void EntryPointTask_DefaultFileSystem_WritesReusableSourceToRequestedPath()
     {
