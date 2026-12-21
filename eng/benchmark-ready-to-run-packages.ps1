@@ -158,6 +158,8 @@ function Invoke-Probe($mode, [switch] $Trace) {
     $start.UseShellExecute = $false
     $start.RedirectStandardOutput = $true
     $start.Environment['TESTINGPLATFORM_TELEMETRY_OPTOUT'] = '1'
+    # The probe matches English output; MTP gives TESTINGPLATFORM_UI_LANGUAGE precedence over DOTNET_CLI_UI_LANGUAGE.
+    $start.Environment['TESTINGPLATFORM_UI_LANGUAGE'] = 'en-US'
     $start.Environment['DOTNET_CLI_UI_LANGUAGE'] = 'en-US'
     if ($mode -eq 'excluded') {
         $start.Environment['DOTNET_ReadyToRunExcludeList'] = 'Microsoft.Testing.Platform MSTest.TestFramework MSTest.TestAdapter MSTestAdapter.PlatformServices'

@@ -56,6 +56,8 @@ public class UnitTest1
     private const string PackageSwitchAssetName = "MSTestReadyToRunPackageSwitch";
     private const string DependencyPackageId = "MSTestReadyToRun.Dependency";
     private const string ScopeDependencyPackageId = "MSTestReadyToRun.ScopeDependency";
+    private const string ScopeTransitiveDependencyPackageId = "MSTestReadyToRun.ScopeTransitiveDependency";
+    private const string PublishDependencyPackageId = "MSTestReadyToRun.PublishDependency";
 
     private const string DependencySourceCode = """
 #file $DependencyPackageId$.csproj
@@ -64,9 +66,12 @@ public class UnitTest1
     <TargetFramework>$TargetFramework$</TargetFramework>
     <IsPackable>true</IsPackable>
   </PropertyGroup>
+$DependencyItems$
 </Project>
 
 #file DependencyType.cs
+namespace $DependencyPackageId$;
+
 public static class DependencyType
 {
     public static int Value => 1;
@@ -94,7 +99,7 @@ public class UnitTest1
     [TestMethod]
     public void ReadyToRunTest()
     {
-        Assert.AreEqual(1, DependencyType.Value);
+        Assert.AreEqual(1, global::$DependencyPackageId$.DependencyType.Value);
     }
 }
 """;
@@ -113,39 +118,39 @@ public class UnitTest1
     {
         using TestAsset testAsset = await GenerateDefaultAssetAsync();
 
-        string ilOutput = Path.Combine(testAsset.TargetAssetPath, "bin", "Release", TargetFrameworks.NetCurrent);
-        string r2rOutput = Path.Combine(ilOutput, RuntimeInformation.RuntimeIdentifier);
+        string ilOutput = Path.Join(testAsset.TargetAssetPath, "bin", "Release", TargetFrameworks.NetCurrent);
+        string r2rOutput = Path.Join(ilOutput, RuntimeInformation.RuntimeIdentifier);
 
         // Default: no ReadyToRun work and IL-only outputs.
         DotnetMuxerResult defaultBuild = await DotnetCli.RunAsync($"build -c Release {testAsset.TargetAssetPath}", cancellationToken: TestContext.CancellationToken);
         defaultBuild.AssertExitCodeIs(0);
-        Assert.IsFalse(IsReadyToRun(Path.Combine(ilOutput, "Microsoft.Testing.Platform.dll")), "Default build should not precompile Microsoft.Testing.Platform.");
-        Assert.IsFalse(IsReadyToRun(Path.Combine(ilOutput, "MSTest.TestFramework.dll")), "Default build should not precompile MSTest.TestFramework.");
+        Assert.IsFalse(IsReadyToRun(Path.Join(ilOutput, "Microsoft.Testing.Platform.dll")), "Default build should not precompile Microsoft.Testing.Platform.");
+        Assert.IsFalse(IsReadyToRun(Path.Join(ilOutput, "MSTest.TestFramework.dll")), "Default build should not precompile MSTest.TestFramework.");
         Assert.IsFalse(Directory.Exists(r2rOutput), $"Default build should not produce runtime-specific output '{r2rOutput}'.");
 
         // Opt-in: package assemblies are precompiled in the regular build output; the test assembly is not.
         await BuildReadyToRunAsync(testAsset);
         AssertOnlyMSTestAssembliesArePrecompiled(r2rOutput);
 
-        Assert.IsFalse(IsReadyToRun(Path.Combine(r2rOutput, $"{AssetName}.dll")), "The test assembly should stay IL-only.");
-        Assert.IsFalse(IsReadyToRun(Path.Combine(r2rOutput, "MSTestReadyToRunLibrary.dll")), "Project references should stay IL-only.");
+        Assert.IsFalse(IsReadyToRun(Path.Join(r2rOutput, $"{AssetName}.dll")), "The test assembly should stay IL-only.");
+        Assert.IsFalse(IsReadyToRun(Path.Join(r2rOutput, "MSTestReadyToRunLibrary.dll")), "Project references should stay IL-only.");
 
-        string intermediateImage = Directory.GetFiles(Path.Combine(testAsset.TargetAssetPath, "obj"), "Microsoft.Testing.Platform.dll", SearchOption.AllDirectories)
+        string intermediateImage = Directory.GetFiles(Path.Join(testAsset.TargetAssetPath, "obj"), "Microsoft.Testing.Platform.dll", SearchOption.AllDirectories)
             .Single(path => Path.GetFileName(Path.GetDirectoryName(path)) == "R2R");
-        string stampFile = Directory.GetFiles(Path.Combine(testAsset.TargetAssetPath, "obj"), $"{AssetName}.mstest.r2r.stamp", SearchOption.AllDirectories).Single();
+        string stampFile = Directory.GetFiles(Path.Join(testAsset.TargetAssetPath, "obj"), $"{AssetName}.mstest.r2r.stamp", SearchOption.AllDirectories).Single();
         DateTime firstCompilation = File.GetLastWriteTimeUtc(intermediateImage);
 
         // An unchanged rebuild reuses the existing images and still leaves them in the output.
         await BuildReadyToRunAsync(testAsset);
         Assert.AreEqual(firstCompilation, File.GetLastWriteTimeUtc(intermediateImage), "An unchanged build should not recompile ReadyToRun images.");
-        Assert.IsTrue(IsReadyToRun(Path.Combine(r2rOutput, "Microsoft.Testing.Platform.dll")));
+        Assert.IsTrue(IsReadyToRun(Path.Join(r2rOutput, "Microsoft.Testing.Platform.dll")));
 
         // A different toolchain identity (for example after an SDK update) discards and recompiles the images.
         File.WriteAllText(stampFile, "previous-toolchain");
         await BuildReadyToRunAsync(testAsset);
         Assert.IsGreaterThan(firstCompilation, File.GetLastWriteTimeUtc(intermediateImage), "A toolchain change should recompile ReadyToRun images.");
         Assert.AreNotEqual("previous-toolchain", File.ReadAllText(stampFile).Trim());
-        Assert.IsTrue(IsReadyToRun(Path.Combine(r2rOutput, "Microsoft.Testing.Platform.dll")));
+        Assert.IsTrue(IsReadyToRun(Path.Join(r2rOutput, "Microsoft.Testing.Platform.dll")));
 
         var testHost = TestHost.LocateFrom(testAsset.TargetAssetPath, AssetName, TargetFrameworks.NetCurrent, rid: RuntimeInformation.RuntimeIdentifier);
         TestHostResult testHostResult = await testHost.ExecuteAsync(cancellationToken: TestContext.CancellationToken);
@@ -156,22 +161,25 @@ public class UnitTest1
     [TestMethod]
     public async Task EnableMSTestReadyToRun_PrecompilesOnlyMSTestAndPlatformAssembliesUnlessScopeIsAll()
     {
-        await PackDependencyAsync(ScopeDependencyPackageId, "1.0.0");
+        await PackDependencyAsync(ScopeTransitiveDependencyPackageId, ["1.0.0"]);
+        await PackDependencyAsync(ScopeDependencyPackageId, ["1.0.0"], ScopeTransitiveDependencyPackageId);
         using TestAsset testAsset = await GeneratePackageSwitchAssetAsync(ScopeDependencyPackageId);
-        string output = Path.Combine(testAsset.TargetAssetPath, "bin", "Release", TargetFrameworks.NetCurrent, RuntimeInformation.RuntimeIdentifier);
-        string dependencyOutput = Path.Combine(output, $"{ScopeDependencyPackageId}.dll");
+        string output = Path.Join(testAsset.TargetAssetPath, "bin", "Release", TargetFrameworks.NetCurrent, RuntimeInformation.RuntimeIdentifier);
+        string dependencyOutput = Path.Join(output, $"{ScopeDependencyPackageId}.dll");
+        string transitiveDependencyOutput = Path.Join(output, $"{ScopeTransitiveDependencyPackageId}.dll");
         const string DependencyVersionArgument = "-p:DependencyVersion=1.0.0";
 
         // Default (Core): only MSTest and Microsoft.Testing.Platform are precompiled.
         await BuildReadyToRunAsync(testAsset, DependencyVersionArgument);
         AssertOnlyMSTestAssembliesArePrecompiled(output);
         Assert.IsFalse(IsReadyToRun(dependencyOutput), "The default scope should leave other package assemblies IL-only.");
+        Assert.IsFalse(IsReadyToRun(transitiveDependencyOutput), "The default scope should leave transitive package assemblies IL-only.");
         string coreStamp = ReadStamp(testAsset);
 
-        // All: every package assembly is precompiled, and the compiled set is recorded in the stamp.
+        // All: every package assembly, including transitive ones, is precompiled, and the compiled set is recorded in the stamp.
         await BuildReadyToRunAsync(testAsset, $"{DependencyVersionArgument} -p:MSTestReadyToRunScope=All");
         string[] precompiled = GetPrecompiledAssemblies(output);
-        foreach (string assembly in CoreAssemblies.Append(Path.GetFileName(dependencyOutput)))
+        foreach (string assembly in CoreAssemblies.Append(Path.GetFileName(dependencyOutput)).Append(Path.GetFileName(transitiveDependencyOutput)))
         {
             Assert.Contains(assembly, precompiled, $"The 'All' scope should precompile '{assembly}'.");
         }
@@ -183,11 +191,32 @@ public class UnitTest1
         testHostResult.AssertExitCodeIs(0);
         testHostResult.AssertOutputContainsSummary(failed: 0, passed: 1, skipped: 0);
 
-        // Going back to Core restores the IL assembly and keeps the MSTest images.
+        // Going back to Core restores the IL assemblies and keeps the MSTest images.
         await BuildReadyToRunAsync(testAsset, DependencyVersionArgument);
         AssertOnlyMSTestAssembliesArePrecompiled(output);
         Assert.IsFalse(IsReadyToRun(dependencyOutput), "Switching back to the default scope should leave other package assemblies IL-only.");
+        Assert.IsFalse(IsReadyToRun(transitiveDependencyOutput), "Switching back to the default scope should leave transitive package assemblies IL-only.");
         Assert.AreEqual(coreStamp, ReadStamp(testAsset), "The same scope and packages should produce the same stamp.");
+    }
+
+    [TestMethod]
+    public async Task EnableMSTestReadyToRun_PublishIgnoresTheScopeAndPrecompilesEveryAssembly()
+    {
+        await PackDependencyAsync(PublishDependencyPackageId, ["1.0.0"]);
+        using TestAsset testAsset = await GeneratePackageSwitchAssetAsync(PublishDependencyPackageId);
+        string publishOutput = Path.Join(testAsset.TargetAssetPath, "bin", "Release", TargetFrameworks.NetCurrent, RuntimeInformation.RuntimeIdentifier, "publish");
+
+        // 'dotnet publish' uses the SDK's own ReadyToRun step, so the build-time scope, even an invalid one, does not apply.
+        DotnetMuxerResult publish = await DotnetCli.RunAsync(
+            $"publish -c Release {testAsset.TargetAssetPath} -p:EnableMSTestReadyToRun=true -p:MSTestReadyToRunScope=Everything -p:DependencyVersion=1.0.0",
+            failIfReturnValueIsNotZero: false,
+            cancellationToken: TestContext.CancellationToken);
+        publish.AssertExitCodeIs(0);
+
+        foreach (string assembly in CoreAssemblies.Append($"{PublishDependencyPackageId}.dll").Append($"{PackageSwitchAssetName}.dll"))
+        {
+            Assert.IsTrue(IsReadyToRun(Path.Join(publishOutput, assembly)), $"'dotnet publish' should precompile '{assembly}'.");
+        }
     }
 
     [TestMethod]
@@ -204,11 +233,32 @@ public class UnitTest1
     }
 
     [TestMethod]
+    public async Task EnableMSTestReadyToRun_CompilesOneImagePerAssemblyWhenCompositeIsRequested()
+    {
+        using TestAsset testAsset = await GenerateDefaultAssetAsync();
+        string output = Path.Join(testAsset.TargetAssetPath, "bin", "Release", TargetFrameworks.NetCurrent, RuntimeInformation.RuntimeIdentifier);
+
+        // In composite mode the SDK ignores the scope's exclusions (and fails with the Core ones), so the build turns it off.
+        await BuildReadyToRunAsync(testAsset, "-p:SelfContained=true -p:PublishReadyToRunComposite=true");
+
+        // A self-contained output also contains framework assemblies that are ReadyToRun already, so compare the compiled images instead.
+        string[] compiledImages = Directory.GetFiles(Path.Join(testAsset.TargetAssetPath, "obj"), "*.dll", SearchOption.AllDirectories)
+            .Where(path => Path.GetFileName(Path.GetDirectoryName(path)) == "R2R")
+            .Select(path => Path.GetFileName(path))
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+        Assert.AreEqual(string.Join(", ", CoreAssemblies), string.Join(", ", compiledImages), "The build should compile one image per MSTest and Microsoft.Testing.Platform assembly.");
+        Assert.IsEmpty(Directory.GetFiles(output, "*.r2r.dll"), "The build should not produce a composite image.");
+        Assert.IsTrue(IsReadyToRun(Path.Join(output, "Microsoft.Testing.Platform.dll")));
+        Assert.IsFalse(IsReadyToRun(Path.Join(output, $"{AssetName}.dll")), "The test assembly should stay IL-only.");
+    }
+
+    [TestMethod]
     public async Task EnableMSTestReadyToRun_RecompilesWhenSwitchingBetweenCachedPackageVersions()
     {
-        await PackDependencyAsync(DependencyPackageId, "1.0.0", "2.0.0");
+        await PackDependencyAsync(DependencyPackageId, ["1.0.0", "2.0.0"]);
         using TestAsset testAsset = await GeneratePackageSwitchAssetAsync(DependencyPackageId);
-        string dependencyOutput = Path.Combine(testAsset.TargetAssetPath, "bin", "Release", TargetFrameworks.NetCurrent, RuntimeInformation.RuntimeIdentifier, $"{DependencyPackageId}.dll");
+        string dependencyOutput = Path.Join(testAsset.TargetAssetPath, "bin", "Release", TargetFrameworks.NetCurrent, RuntimeInformation.RuntimeIdentifier, $"{DependencyPackageId}.dll");
 
         // Extract both versions into the package cache before any image exists, so the version 2.0.0
         // assembly is older than the version 1.0.0 image and a timestamp-only check would reuse it.
@@ -227,12 +277,20 @@ public class UnitTest1
         Assert.IsTrue(IsReadyToRun(dependencyOutput));
     }
 
-    private async Task PackDependencyAsync(string packageId, params string[] versions)
+    private async Task PackDependencyAsync(string packageId, string[] versions, string? dependsOnPackageId = null)
     {
+        string dependencyItems = dependsOnPackageId is null
+            ? string.Empty
+            : $"""
+              <ItemGroup>
+                <PackageReference Include="{dependsOnPackageId}" Version="1.0.0" />
+              </ItemGroup>
+            """;
         using TestAsset dependency = await TestAsset.GenerateAssetAsync(
             packageId,
             DependencySourceCode
             .PatchCodeWithReplace("$DependencyPackageId$", packageId)
+            .PatchCodeWithReplace("$DependencyItems$", dependencyItems)
             .PatchCodeWithReplace("$TargetFramework$", TargetFrameworks.NetCurrent));
         foreach (string version in versions)
         {
@@ -259,7 +317,7 @@ public class UnitTest1
             .PatchCodeWithReplace("$TargetFramework$", TargetFrameworks.NetCurrent));
 
     private static string ReadStamp(TestAsset testAsset)
-        => File.ReadAllText(Directory.GetFiles(Path.Combine(testAsset.TargetAssetPath, "obj"), $"{PackageSwitchAssetName}.mstest.r2r.stamp", SearchOption.AllDirectories).Single()).Trim();
+        => File.ReadAllText(Directory.GetFiles(Path.Join(testAsset.TargetAssetPath, "obj"), $"{PackageSwitchAssetName}.mstest.r2r.stamp", SearchOption.AllDirectories).Single()).Trim();
 
     private static string[] GetPrecompiledAssemblies(string output)
         => Directory.GetFiles(output, "*.dll", SearchOption.TopDirectoryOnly)
