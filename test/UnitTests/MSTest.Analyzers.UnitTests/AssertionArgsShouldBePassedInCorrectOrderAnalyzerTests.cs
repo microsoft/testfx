@@ -1168,4 +1168,27 @@ public sealed class AssertionArgsShouldBePassedInCorrectOrderAnalyzerTests
             code,
             fixedCode);
     }
+
+    [TestMethod]
+    public async Task UnsupportedAssertMethodWithExpectedAndActualParameters_NoDiagnostic()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void Compliant()
+                {
+                    int[] actual = new[] { 1 };
+                    int[] other = new[] { 1 };
+                    Assert.AreSequenceEqual(actual, other);
+                    Assert.AreNotSequenceEqual(actual, other);
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
 }

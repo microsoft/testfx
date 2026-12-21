@@ -31,6 +31,7 @@ public sealed class AvoidAssertAreEqualOnCollectionsAnalyzer : DiagnosticAnalyze
         Description,
         Category.Usage,
         DiagnosticSeverity.Warning,
+        // Stryker disable once Boolean : static descriptor initializers run once per process, so per-test mutant activation cannot reach them; release tracking (AnalyzerReleases.*.md) validates the default enablement at build time.
         isEnabledByDefault: true);
 
     /// <inheritdoc />
@@ -40,6 +41,7 @@ public sealed class AvoidAssertAreEqualOnCollectionsAnalyzer : DiagnosticAnalyze
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)
     {
+        // Stryker disable once Statement : concurrent execution only lets Roslyn schedule callbacks in parallel; serial analysis reports the same diagnostics.
         context.EnableConcurrentExecution();
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
 
@@ -48,10 +50,13 @@ public sealed class AvoidAssertAreEqualOnCollectionsAnalyzer : DiagnosticAnalyze
             Compilation compilation = context.Compilation;
             INamedTypeSymbol? assertSymbol = compilation.GetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingAssert);
             INamedTypeSymbol? genericEnumerableSymbol = compilation.GetOrCreateTypeByMetadataName(WellKnownTypeNames.SystemCollectionsGenericIEnumerable1);
+            // Stryker disable Logical,Statement : IEnumerable<T> is always available when MSTest is referenced, and without the Assert type no invocation can match AnalyzeInvocation's containing-type check.
             if (assertSymbol is null || genericEnumerableSymbol is null)
             {
                 return;
             }
+
+            // Stryker restore Logical,Statement
 
             // May be null on very old target frameworks; when it is, only the IEquatable&lt;self&gt; check becomes a
             // no-op — the object.Equals override detection still runs.
@@ -66,8 +71,8 @@ public sealed class AvoidAssertAreEqualOnCollectionsAnalyzer : DiagnosticAnalyze
     {
         var invocation = (IInvocationOperation)context.Operation;
         IMethodSymbol targetMethod = invocation.TargetMethod;
-        if (!targetMethod.IsGenericMethod ||
-            targetMethod.TypeArguments.Length != 1 ||
+        // Non-generic methods have no type arguments, so the length check also filters them out.
+        if (targetMethod.TypeArguments.Length != 1 ||
             targetMethod.Name is not ("AreEqual" or "AreNotEqual") ||
             !SymbolEqualityComparer.Default.Equals(targetMethod.ContainingType, assertSymbol))
         {
@@ -294,6 +299,7 @@ public sealed class AvoidAssertAreEqualOnCollectionsAnalyzer : DiagnosticAnalyze
 
     private static bool HasNullLiteralArgument(IInvocationOperation invocation, string parameterName)
     {
+        // Stryker disable once Equality : arguments follow parameter order, so the first argument not named after one compared parameter is the other compared parameter, which the caller also checks.
         IArgumentOperation? argument = invocation.Arguments.FirstOrDefault(arg => arg.Parameter?.Name == parameterName);
         return argument?.Value.WalkDownConversion() is ILiteralOperation { ConstantValue: { HasValue: true, Value: null } };
     }

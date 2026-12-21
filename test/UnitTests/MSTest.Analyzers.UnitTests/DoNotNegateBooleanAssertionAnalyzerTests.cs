@@ -1,6 +1,9 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CodeActions;
+
 using VerifyCS = MSTest.Analyzers.Test.CSharpCodeFixVerifier<
     MSTest.Analyzers.DoNotNegateBooleanAssertionAnalyzer,
     MSTest.Analyzers.DoNotNegateBooleanAssertionFixer>;
@@ -797,5 +800,34 @@ public sealed class DoNotNegateBooleanAssertionAnalyzerTests
             """;
 
         await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    [DataRow("IsTrue", "IsFalse")]
+    [DataRow("IsFalse", "IsTrue")]
+    public async Task WhenAssertionIsNegated_CodeActionTitleNamesOppositeAssertion(string method, string expectedMethod)
+    {
+        string source = $$"""
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Tests
+            {
+                public void Check(bool flag)
+                {
+                    Assert.{{method}}(!flag, "context");
+                }
+            }
+            """;
+        using var workspace = new AdhocWorkspace();
+        Document document = await AnalyzerContinuationTestHelpers.CreateDocumentAsync(workspace, source);
+        System.Collections.Immutable.ImmutableArray<Diagnostic> diagnostics = await AnalyzerContinuationTestHelpers.AnalyzeAsync(document, new DoNotNegateBooleanAssertionAnalyzer());
+
+        Assert.HasCount(1, diagnostics);
+        Assert.AreEqual(expectedMethod, diagnostics[0].Properties["ProperAssertMethodNameKey"]);
+        List<CodeAction> actions = await AnalyzerContinuationTestHelpers.GetActionsAsync(document, diagnostics[0], new DoNotNegateBooleanAssertionFixer());
+        Assert.HasCount(1, actions);
+        Assert.AreEqual($"Use 'Assert.{expectedMethod}' instead", actions[0].Title);
+        Document changed = await AnalyzerContinuationTestHelpers.ApplyAsync(document, actions[0]);
+        await AnalyzerContinuationTestHelpers.AssertSourceAsync(changed, source.Replace($"Assert.{method}(!flag", $"Assert.{expectedMethod}(flag"));
     }
 }
