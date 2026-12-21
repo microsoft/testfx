@@ -200,6 +200,19 @@ def extension_libraries():
         deps = [":platform"] + testfx_nuget(["system.text.json"], compatibility_group = "compatibility_extensions"),
     )
     _extension(
+        name = "reproduction",
+        product = "Microsoft.Testing.Extensions.Reproduction",
+        linked_srcs = [
+            _PLATFORM + "/Helpers/RoslynString.cs",
+            _PLATFORM + "/Helpers/ApplicationStateGuard.cs",
+            _PLATFORM + "/Helpers/ExitCodes.cs",
+            _PLATFORM + "/Helpers/PasteArguments.cs",
+            _PLATFORM + "/Helpers/TimeSpanParser.cs",
+        ],
+        internals_visible_to = ["Microsoft.Testing.Extensions.UnitTests", "DynamicProxyGenAssembly2"],
+        deps = [":platform"] + testfx_nuget(["system.text.json"], compatibility_group = "compatibility_extensions"),
+    )
+    _extension(
         name = "packaged_app",
         product = "Microsoft.Testing.Extensions.PackagedApp",
         target_frameworks = PORTABLE_FRAMEWORKS,

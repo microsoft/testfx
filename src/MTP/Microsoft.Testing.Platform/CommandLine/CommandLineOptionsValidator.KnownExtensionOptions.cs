@@ -84,6 +84,14 @@ internal static partial class CommandLineOptionsValidator
             "report-junit",
             "report-junit-filename",
         ],
+        ["Microsoft.Testing.Extensions.Reproduction"] =
+        [
+            "find-polluter",
+            "repro",
+            "repro-max-runs",
+            "repro-test",
+            "repro-timeout",
+        ],
         ["Microsoft.Testing.Extensions.Retry"] =
         [
             "retry-failed-tests",

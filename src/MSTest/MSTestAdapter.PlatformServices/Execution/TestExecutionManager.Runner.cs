@@ -100,6 +100,7 @@ internal partial class TestExecutionManager
         // which took name order as its tie-breaker, so the setting is honored there rather than bypassed -
         // and re-sorting here would undo it.
         IEnumerable<UnitTestElement> orderedTests = dependencyCoordinator is null
+            && ExplicitTestPosition is null
             && MSTestSettings.CurrentSettings.OrderTestsByNameInClass && !MSTestSettings.CurrentSettings.RandomizeTestOrder
             ? tests.OrderBy(t => t.TestMethod.HasManagedMethodAndTypeProperties ? t.TestMethod.ManagedTypeName : null)
                 .ThenBy(t => t.TestMethod.HasManagedMethodAndTypeProperties ? t.TestMethod.ManagedMethodName : null)

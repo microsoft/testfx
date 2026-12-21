@@ -1,0 +1,183 @@
+﻿// Copyright (c) Microsoft Corporation. All rights reserved.
+// Licensed under the MIT license. See LICENSE file in the project root for full license information.
+
+using Microsoft.Testing.Extensions.Reproduction.Resources;
+using Microsoft.Testing.Platform.CommandLine;
+using Microsoft.Testing.Platform.Extensions.OutputDevice;
+using Microsoft.Testing.Platform.Helpers;
+using Microsoft.Testing.Platform.OutputDevice;
+using Microsoft.Testing.Platform.Services;
+
+namespace Microsoft.Testing.Extensions.Reproduction;
+
+/// <summary>
+/// Launches the current test application as a replay test host that runs an explicit, ordered list of tests.
+/// </summary>
+[UnsupportedOSPlatform("browser")]
+[UnsupportedOSPlatform("wasi")]
+[UnsupportedOSPlatform("ios")]
+[UnsupportedOSPlatform("tvos")]
+internal sealed class ReproductionProbeRunner(IServiceProvider serviceProvider, IOutputDeviceDataProducer producer, string rootDirectory)
+{
+    private static readonly string[] OwnedOptionsWithValue =
+    [
+        ReproductionCommandLineOptionsProvider.ReproOptionName,
+        ReproductionCommandLineOptionsProvider.ReproTestOptionName,
+        ReproductionCommandLineOptionsProvider.ReproMaxRunsOptionName,
+        ReproductionCommandLineOptionsProvider.ReproTimeoutOptionName,
+        ReproductionCommandLineOptionsProvider.ObservationOptionName,
+        PlatformCommandLineProvider.ResultDirectoryOptionKey,
+    ];
+
+    private static readonly string[] OwnedOptionsWithoutValue =
+    [
+        ReproductionCommandLineOptionsProvider.FindPolluterOptionName,
+    ];
+
+    public async Task<ReproductionProbeObservation> RunAsync(
+        int run, IReadOnlyList<ReproductionTest> selection, bool forwardOutput, CancellationToken cancellationToken)
+    {
+        string directory = Path.Combine(rootDirectory, $"run-{run.ToString(CultureInfo.InvariantCulture)}");
+        Directory.CreateDirectory(directory);
+        string observationPath = Path.Combine(directory, "observation.json");
+        string responseFile = Path.Combine(directory, "selection.rsp");
+
+        // A response file carries the selection so that long prefixes do not exceed the OS command-line limit.
+        List<string> lines =
+        [
+            "--" + ReproductionCommandLineOptionsProvider.ObservationOptionName, observationPath,
+            "--" + PlatformCommandLineProvider.ResultDirectoryOptionKey, directory,
+            "--" + PlatformCommandLineProvider.FilterUidOptionKey,
+            .. selection.Select(test => test.Uid!),
+        ];
+        if (lines.Any(line => line.IndexOfAny(['"', '\r', '\n']) >= 0))
+        {
+            throw new ReproductionInfrastructureException(string.Format(CultureInfo.CurrentCulture, ExtensionResources.ProbeUnsupportedPath, directory));
+        }
+
+        using (var writer = new StreamWriter(responseFile))
+        {
+            foreach (string line in lines)
+            {
+                await writer.WriteLineAsync($"\"{line}\"").ConfigureAwait(false);
+            }
+        }
+
+        ExecutableInfo executable = serviceProvider.GetTestApplicationModuleInfo().GetCurrentExecutableInfo();
+        var arguments = new StringBuilder();
+        foreach (string argument in RemoveOwnedArguments([.. executable.ExpandedArguments]))
+        {
+            PasteArguments.AppendArgument(arguments, argument);
+        }
+
+        PasteArguments.AppendArgument(arguments, "@" + responseFile);
+        int exitCode = await RunProcessAsync(executable.FilePath, arguments.ToString(), forwardOutput, cancellationToken).ConfigureAwait(false);
+        if (!File.Exists(observationPath))
+        {
+            throw new ReproductionInfrastructureException(string.Format(CultureInfo.CurrentCulture, ExtensionResources.ProbeNoObservation, run, exitCode));
+        }
+
+        (ReproductionRecipe? observed, string? error) = ReproductionRecipe.Read(observationPath, ReproductionRecipe.ObservationKind);
+        return observed is null
+            ? throw new ReproductionInfrastructureException(string.Format(CultureInfo.CurrentCulture, ExtensionResources.ProbeInvalidObservation, run, error))
+            : new ReproductionProbeObservation(exitCode, observed.Tests!);
+    }
+
+    internal static string[] RemoveOwnedArguments(string[] arguments)
+    {
+        List<string> forwarded = [];
+        for (int i = 0; i < arguments.Length; i++)
+        {
+            string argument = arguments[i];
+            if (argument.StartsWith("-", StringComparison.Ordinal) && !argument.StartsWith("---", StringComparison.Ordinal))
+            {
+                string option = argument.TrimStart('-');
+                int separator = option.IndexOfAny(['=', ':']);
+                string name = separator < 0 ? option : option.Substring(0, separator);
+                if (OwnedOptionsWithValue.Contains(name, StringComparer.OrdinalIgnoreCase))
+                {
+                    if (separator < 0)
+                    {
+                        i++;
+                    }
+
+                    continue;
+                }
+
+                if (OwnedOptionsWithoutValue.Contains(name, StringComparer.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+            }
+
+            forwarded.Add(argument);
+        }
+
+        return [.. forwarded];
+    }
+
+    private async Task<int> RunProcessAsync(string fileName, string arguments, bool forwardOutput, CancellationToken cancellationToken)
+    {
+        using Process process = new()
+        {
+            StartInfo = new ProcessStartInfo(fileName, arguments)
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            },
+        };
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!process.Start())
+        {
+            throw new ReproductionInfrastructureException(string.Format(CultureInfo.CurrentCulture, ExtensionResources.ProbeNoObservation, 0, -1));
+        }
+
+        using SystemProcess child = new(process);
+        Task stdout = PumpAsync(process.StandardOutput);
+        Task stderr = PumpAsync(process.StandardError);
+        try
+        {
+            await child.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (!child.HasExited)
+            {
+                try
+                {
+                    child.Kill();
+                }
+                catch (InvalidOperationException) when (child.HasExited)
+                {
+                    // The child exited while being terminated.
+                }
+
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                await child.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+            }
+
+            await serviceProvider.GetTask().WhenAll(stdout, stderr).ConfigureAwait(false);
+        }
+
+        return child.ExitCode;
+
+        // Search probes drain the child output: it can contain test data and would bury the verdict.
+        // A plain replay forwards it so that the user sees the failure details.
+        async Task PumpAsync(StreamReader reader)
+        {
+#if NET8_0_OR_GREATER
+            while (await reader.ReadLineAsync(CancellationToken.None).ConfigureAwait(false) is { } line)
+#else
+            while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
+#endif
+            {
+                if (forwardOutput)
+                {
+                    await serviceProvider.GetOutputDevice().DisplayAsync(producer, new TextOutputDeviceData(line), CancellationToken.None).ConfigureAwait(false);
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,201 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+    <xsd:import namespace="http://www.w3.org/XML/1998/namespace" />
+    <xsd:element name="root" msdata:IsDataSet="true">
+      <xsd:complexType>
+        <xsd:choice maxOccurs="unbounded">
+          <xsd:element name="metadata">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" />
+              </xsd:sequence>
+              <xsd:attribute name="name" use="required" type="xsd:string" />
+              <xsd:attribute name="type" type="xsd:string" />
+              <xsd:attribute name="mimetype" type="xsd:string" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="assembly">
+            <xsd:complexType>
+              <xsd:attribute name="alias" type="xsd:string" />
+              <xsd:attribute name="name" type="xsd:string" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="data">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+                <xsd:element name="comment" type="xsd:string" minOccurs="0" msdata:Ordinal="2" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" msdata:Ordinal="1" />
+              <xsd:attribute name="type" type="xsd:string" msdata:Ordinal="3" />
+              <xsd:attribute name="mimetype" type="xsd:string" msdata:Ordinal="4" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="resheader">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" />
+            </xsd:complexType>
+          </xsd:element>
+        </xsd:choice>
+      </xsd:complexType>
+    </xsd:element>
+  </xsd:schema>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="ExtensionDisplayName" xml:space="preserve">
+    <value>Test failure reproduction</value>
+  </data>
+  <data name="ExtensionDescription" xml:space="preserve">
+    <value>Records a reproduction recipe when tests fail, replays a recorded failure, and searches for the test that pollutes it.</value>
+  </data>
+  <data name="ReproOptionDescription" xml:space="preserve">
+    <value>Replays a failure recorded in the specified reproduction recipe file by running the tests that preceded it serially, in their recorded order.</value>
+  </data>
+  <data name="ReproTestOptionDescription" xml:space="preserve">
+    <value>Selects which recorded failure to replay, by test UID. Defaults to the first failure in the recipe.</value>
+    <comment>Do not localize {Locked=&quot;UID&quot;}.</comment>
+  </data>
+  <data name="FindPolluterOptionDescription" xml:space="preserve">
+    <value>Searches the tests that ran before the replayed failure for a single test whose earlier execution makes it fail.</value>
+  </data>
+  <data name="ReproMaxRunsOptionDescription" xml:space="preserve">
+    <value>Sets the maximum number of test host processes that a replay or polluter search can launch. Defaults to 64.</value>
+  </data>
+  <data name="ReproTimeoutOptionDescription" xml:space="preserve">
+    <value>Sets the overall time limit of a replay or polluter search, for example 90s or 30m. Defaults to 30m.</value>
+  </data>
+  <data name="OptionRequiresMainOption" xml:space="preserve">
+    <value>Option &apos;--{0}&apos; requires option &apos;--{1}&apos;.</value>
+  </data>
+  <data name="OptionsCannotBeCombined" xml:space="preserve">
+    <value>Option &apos;--{0}&apos; cannot be combined with option &apos;--{1}&apos;.</value>
+  </data>
+  <data name="PositiveIntegerExpected" xml:space="preserve">
+    <value>Option &apos;--{0}&apos; expects a positive integer.</value>
+  </data>
+  <data name="PositiveDurationExpected" xml:space="preserve">
+    <value>Option &apos;--{0}&apos; expects a positive duration, for example 90s or 30m.</value>
+  </data>
+  <data name="RecipeWritten" xml:space="preserve">
+    <value>{0} failed test(s) recorded in reproduction recipe &apos;{1}&apos;. To replay the first failure, rerun the test application with --repro &quot;{1}&quot;; add --repro-test followed by a test UID to select another failure, or --find-polluter to search for a polluting test.</value>
+    <comment>Do not localize {Locked=&quot;--repro&quot;}, {Locked=&quot;--repro-test&quot;}, {Locked=&quot;--find-polluter&quot;} or {Locked=&quot;UID&quot;}.</comment>
+  </data>
+  <data name="RecipeTooLarge" xml:space="preserve">
+    <value>No reproduction recipe was written because more than {0} tests ran in this test host process.</value>
+  </data>
+  <data name="RecipeArtifactDisplayName" xml:space="preserve">
+    <value>Reproduction recipe</value>
+  </data>
+  <data name="RecipeArtifactDescription" xml:space="preserve">
+    <value>Execution order, timing and outcome of the tests that ran in a test host process, used to replay failures.</value>
+  </data>
+  <data name="PolluterRecipeArtifactDisplayName" xml:space="preserve">
+    <value>Minimal reproduction recipe</value>
+  </data>
+  <data name="OrderedExecutionUnsupported" xml:space="preserve">
+    <value>Replaying a reproduction recipe requires a test framework that can run an ordered list of tests serially. The current test framework does not support it.</value>
+  </data>
+  <data name="InvalidRecipe" xml:space="preserve">
+    <value>Reproduction recipe &apos;{0}&apos; cannot be used: {1}</value>
+  </data>
+  <data name="RecipeModuleMismatch" xml:space="preserve">
+    <value>The reproduction recipe was recorded for test module &apos;{0}&apos;, but this test application is &apos;{1}&apos;.</value>
+  </data>
+  <data name="RecipeModuleChanged" xml:space="preserve">
+    <value>The test module changed since the reproduction recipe was recorded. The replay uses the current build.</value>
+  </data>
+  <data name="TargetNotRecordedFailure" xml:space="preserve">
+    <value>Test UID &apos;{0}&apos; is not a recorded failure in the reproduction recipe.</value>
+    <comment>Do not localize {Locked=&quot;UID&quot;}.</comment>
+  </data>
+  <data name="ConcurrentRecordingWarning" xml:space="preserve">
+    <value>Tests ran concurrently in the recorded run. The replay runs them serially, so timing-dependent interactions might not reproduce.</value>
+  </data>
+  <data name="ReplayReproduced" xml:space="preserve">
+    <value>Reproduced: &apos;{0}&apos; failed again after the {1} test(s) that preceded it in the recording.</value>
+  </data>
+  <data name="ReplayNotReproduced" xml:space="preserve">
+    <value>Not reproduced: &apos;{0}&apos; passed after the {1} test(s) that preceded it in the recording. Timing, concurrency or external state might differ.</value>
+  </data>
+  <data name="ReplayDiverged" xml:space="preserve">
+    <value>Some preceding tests ended differently than in the recording: {0}.</value>
+  </data>
+  <data name="SearchFailsAlone" xml:space="preserve">
+    <value>Inconclusive: &apos;{0}&apos; fails when it runs alone, so the failure does not depend on the tests that preceded it.</value>
+  </data>
+  <data name="SearchPrefixPassed" xml:space="preserve">
+    <value>Inconclusive: &apos;{0}&apos; passed after the executed tests that preceded it. The failure is likely timing, concurrency or environment dependent.</value>
+  </data>
+  <data name="SearchNoSingleCandidate" xml:space="preserve">
+    <value>Inconclusive: neither half of the remaining {0} candidate test(s) reproduces the failure. The failure might need several tests together, or be nondeterministic.</value>
+  </data>
+  <data name="SearchNoCandidate" xml:space="preserve">
+    <value>Inconclusive: no executed test preceded the failure.</value>
+  </data>
+  <data name="SearchControlsDisagreed" xml:space="preserve">
+    <value>Inconclusive: repeated pair and standalone runs disagreed. The failure is likely nondeterministic.</value>
+  </data>
+  <data name="SearchCandidateOutcomeChanged" xml:space="preserve">
+    <value>Inconclusive: &apos;{0}&apos; was recorded as {1} but ended as {2} when paired with the failing test, so a different mechanism might be involved.</value>
+  </data>
+  <data name="SearchFound" xml:space="preserve">
+    <value>Polluter found: &apos;{0}&apos; fails after &apos;{1}&apos;. The pair failed in 2 of 2 runs, and &apos;{0}&apos; passed alone in 2 of 2 runs. This shows a consistent interaction, not that it is the only cause.</value>
+  </data>
+  <data name="SearchMinimalRecipe" xml:space="preserve">
+    <value>Minimal two-test reproduction recipe written to &apos;{0}&apos;. Rerun the test application with --repro &quot;{0}&quot; to replay it.</value>
+    <comment>Do not localize {Locked=&quot;--repro&quot;}.</comment>
+  </data>
+  <data name="SearchRunCount" xml:space="preserve">
+    <value>The search launched {0} test host process(es).</value>
+  </data>
+  <data name="ProbeStarted" xml:space="preserve">
+    <value>Run {0}: {1} test(s) selected.</value>
+  </data>
+  <data name="ProbeCompleted" xml:space="preserve">
+    <value>Run {0}: the failing test {1}.</value>
+    <comment>{1} is a test outcome such as passed or failed.</comment>
+  </data>
+  <data name="ProbeNoObservation" xml:space="preserve">
+    <value>Test host run {0} exited with code {1} without reporting the tests it ran.</value>
+  </data>
+  <data name="ProbeUnsupportedPath" xml:space="preserve">
+    <value>The replay directory '{0}' contains a quotation mark or line break, which cannot be passed to a replay test host.</value>
+  </data>
+  <data name="ProbeInvalidObservation" xml:space="preserve">
+    <value>Test host run {0} reported invalid observations: {1}</value>
+  </data>
+  <data name="ProbeSelectionMismatch" xml:space="preserve">
+    <value>Test host run {0} did not run exactly the requested tests in the requested order (exit code {1}).</value>
+  </data>
+  <data name="ProbeExitCodeMismatch" xml:space="preserve">
+    <value>Test host run {0} exited with code {1}, which does not match the test outcomes it reported.</value>
+  </data>
+  <data name="ProbeSkipMismatch" xml:space="preserve">
+    <value>Inconclusive: in run {0}, some preceding tests were skipped or executed differently than in the recording.</value>
+  </data>
+  <data name="ProbeTargetOutcome" xml:space="preserve">
+    <value>Inconclusive: in run {0}, the failing test ended as {1} rather than passing or failing.</value>
+  </data>
+  <data name="RunBudgetExhausted" xml:space="preserve">
+    <value>The limit of {0} test host process(es) was reached before a verdict.</value>
+  </data>
+  <data name="TimeBudgetExhausted" xml:space="preserve">
+    <value>The time limit of {0} was reached before a verdict.</value>
+  </data>
+</root>

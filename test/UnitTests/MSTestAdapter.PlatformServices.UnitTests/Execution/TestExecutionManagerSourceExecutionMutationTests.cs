@@ -285,6 +285,38 @@ public sealed class TestExecutionManagerSourceExecutionMutationTests : TestConta
         StartedTests().Should().Equal("Zulu", "Alpha", "Third");
     }
 
+    public async Task RunTests_ExplicitTestPosition_RunsOnlyRequestedTestsSeriallyInRequestedOrder()
+    {
+        string source = CreateSourcePath("explicit-order");
+        UnitTestElement alpha = CreateElement(typeof(ClassQ), "Alpha", source, "Alpha");
+        UnitTestElement zulu = CreateElement(typeof(ClassP), "Zulu", source, "Zulu");
+        UnitTestElement third = CreateElement(typeof(ClassR), "Third", source, "Third");
+        TestExecutionManager manager = CreateManager();
+        manager.ExplicitTestPosition = element => element == third ? 0 : element == alpha ? 1 : null;
+
+        await RunAsync(
+            manager,
+            [alpha, zulu, third],
+            """
+            <RunSettings>
+              <RunConfiguration>
+                <DisableAppDomain>True</DisableAppDomain>
+              </RunConfiguration>
+              <MSTest>
+                <OrderTestsByNameInClass>true</OrderTestsByNameInClass>
+                <Parallelize>
+                  <Workers>2</Workers>
+                  <Scope>MethodLevel</Scope>
+                </Parallelize>
+              </MSTest>
+            </RunSettings>
+            """,
+            new TestRunCancellationToken());
+
+        StartedTests().Should().Equal("Third", "Alpha");
+        _messageLogger.Messages.Should().NotContain((MessageLevel.Informational, DescribeParallelization(source, workers: 2, ExecutionScope.MethodLevel)));
+    }
+
     public async Task RunTests_OrderedByNameWithoutManagedMethodNames_KeepsTheSuppliedOrder()
     {
         string source = CreateSourcePath("ordered-unmanaged");

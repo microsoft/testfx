@@ -141,7 +141,20 @@ internal partial class TestExecutionManager
         int parallelWorkers = sourceSettings.Workers;
         ExecutionScope parallelScope = sourceSettings.Scope;
         UnitTestElement[] testsToRun = [.. tests.Where(t => MatchTestFilter(filter, t, source))];
-        if (_testOrderRandom is { } sourceRandom)
+        Func<UnitTestElement, int?>? explicitPosition = ExplicitTestPosition;
+        if (explicitPosition is not null)
+        {
+            // An explicit order replays a recorded sequence: it replaces every other ordering and runs serially.
+            testsToRun =
+            [
+                .. testsToRun
+                    .Select(test => (Test: test, Position: explicitPosition(test)))
+                    .Where(entry => entry.Position is not null)
+                    .OrderBy(entry => entry.Position!.Value)
+                    .Select(entry => entry.Test),
+            ];
+        }
+        else if (_testOrderRandom is { } sourceRandom)
         {
             Shuffle(sourceRandom, testsToRun);
         }
@@ -173,7 +186,7 @@ internal partial class TestExecutionManager
             parallelScope = MSTestSettings.CurrentSettings.ParallelizationScope.Value;
         }
 
-        bool parallelizationEnabled = !MSTestSettings.CurrentSettings.DisableParallelization && sourceSettings.CanParallelizeAssembly && parallelWorkers > 0;
+        bool parallelizationEnabled = explicitPosition is null && !MSTestSettings.CurrentSettings.DisableParallelization && sourceSettings.CanParallelizeAssembly && parallelWorkers > 0;
 
         // Sorting the graph's input by name is what makes name order the *tie-breaker* within the dependency
         // order, rather than something the graph overrides: OrderTopologically breaks ties by position in this
@@ -181,7 +194,7 @@ internal partial class TestExecutionManager
         // the runner is deliberate - re-sorting a chunk after the topological pass would undo the ordering the
         // graph just established. Ordering keys mirror the historical VSTest ManagedType/ManagedMethod
         // test-case properties, which are only populated when the test method carries managed method metadata.
-        if (MSTestSettings.CurrentSettings.OrderTestsByNameInClass && !MSTestSettings.CurrentSettings.RandomizeTestOrder)
+        if (explicitPosition is null && MSTestSettings.CurrentSettings.OrderTestsByNameInClass && !MSTestSettings.CurrentSettings.RandomizeTestOrder)
         {
             testsToRun =
             [
@@ -200,7 +213,7 @@ internal partial class TestExecutionManager
 
         // Returns null - and so leaves every run that does not use [DependsOn] on exactly the path it uses
         // today - unless at least one test in this source declares a dependency.
-        var dependencyGraph = TestDependencyGraph.Build(testsToRun, parallelScope, parallelizationEnabled);
+        TestDependencyGraph? dependencyGraph = explicitPosition is null ? TestDependencyGraph.Build(testsToRun, parallelScope, parallelizationEnabled) : null;
         if (parallelizationEnabled)
         {
             // Parallelization is enabled. Let's do further classification for sets.

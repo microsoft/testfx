@@ -1,5 +1,11 @@
 # Flaky reproduction and polluter search: research and decisions
 
+Status (2026-12-21): the sample prototype was promoted into the experimental
+`Microsoft.Testing.Extensions.Reproduction` package, backed by a new experimental
+platform capability. The sections before
+[Promotion to an MTP extension](#promotion-to-an-mtp-extension) describe the
+sample and are kept as the record of what was tried.
+
 ## Problem and contract
 
 Explore a single per-process recipe, recorded during ordinary execution and
@@ -7,7 +13,9 @@ written only on failure, followed by explicit replay and on-demand polluter
 search. This is a feasibility prototype, not a shipping CLI or compatibility
 commitment. No existing production settings or public APIs change.
 
-The prototype lives in `samples/public/FlakyRepro`. An MTP data consumer owns
+The prototype lived in `samples/public/FlakyRepro` (removed when it was promoted;
+see [Promotion to an MTP extension](#promotion-to-an-mtp-extension) and commit
+`d57ea45` for the last sample revision). An MTP data consumer owns
 the in-memory test-node timeline. One completed host invocation writes at most
 one recipe, containing all terminal results and failed UIDs. No environment
 values, test arguments, exception messages, or arbitrary command lines are
@@ -414,6 +422,7 @@ One independent read-only code review of commit `925fee65` with a third model
 | RRR2 | Probes compared prefix names but not the target's name, so a UID now naming a different failing test (E/F swapped) gave a successful replay. | Fixed. The whole observed name sequence, target included, must match the recording. Case `swapped-target-uid` (43); the `f66257e` host returns 2, a false replay. |
 | RRR3 | Error messages interpolated up to 2,000 characters of child stderr, contradicting "child output is never echoed". | Fixed. Stderr is drained to `Stream.Null`; messages carry exit codes only. No automated assertion checks absence of child output. |
 | RRR4 | The deadline case could pass through the independent 30-second per-child cap even if the overall deadline were disconnected. | Fixed. The overall deadline reports `Search deadline of N seconds reached`; the case asserts that text and the absence of `per-child cap`. The `f66257e` host fails this assertion. |
+
 ### 2026-12-20: review, round 4
 
 An independent read-only code review of the round-3 fix commit `d6ba5c60` with
@@ -439,6 +448,7 @@ The earlier final run on `f66257e` (143 assertions, green on both package sets,
 red at `4 failures recorded`) is superseded by this table.
 
 All `.cs` files in the sample start with a UTF-8 BOM.
+
 ### Rendered demonstration and remaining gaps
 
 On 2026-12-13, on revision `718c238b0` (before round 1, so with the old
@@ -458,6 +468,120 @@ explicit-order capability before promoting switches into MTP/SDK; then design
 attempt-aware capture, sanitized config/failure fingerprints, statistical
 confirmation, and real packaged SDK/Retry/isolation acceptance cases. Do not
 enable downstream CI search based only on this bounded sample.
+
+## Promotion to an MTP extension
+
+On 2026-12-21 the user approved moving the prototype into MTP "either core or
+part of an extension". The sample was removed in the same change; its
+validation script and mutation matrix above remain the evidence for the search
+algorithm, which was ported unchanged in behavior.
+
+### Shape decision
+
+| Option | Outcome |
+| --- | --- |
+| Feature in MTP core | Rejected. Recording, two CLI options families and a child-process orchestrator would ship in every test application, and an experimental feature would share the platform's versioning and compatibility bar. |
+| MSTest-only feature | Rejected. MTP owns process orchestration, artifacts and the command line; other frameworks could not participate. |
+| Keep the sample | Rejected. It reimplemented ordering through MSTest's by-name sort and could not replay a random order or a subset. |
+| Opt-in extension plus a core capability | Chosen. `Microsoft.Testing.Extensions.Reproduction` (auto-registered through the MSBuild hook, like Retry) owns recording, `--repro` and `--find-polluter`. The only core addition is the experimental `IOrderedTestExecutionCapability`, so any framework can opt in and the extension rejects frameworks that do not. |
+
+The name "Reproduction" was preferred to "FlakyRepro": the feature also helps
+deterministic order-dependent failures, and "flaky" is already used by the
+reporters for "failed then passed on retry".
+
+### Contracts
+
+- **Capability.** `IOrderedTestExecutionCapability` has `IsSupported` and
+  `Enable()`, both `[Experimental("TPEXP")]` with the required remarks
+  sentence. After `Enable()`, a run request with a `TestNodeUidListFilter` runs
+  exactly the listed tests, serially, in list order. Randomization, by-name
+  ordering and parallelization do not apply, and declared test dependencies are
+  not used to reorder (MSTest builds no dependency graph in this mode, so a
+  dependent test runs even if its prerequisite is absent). Without the
+  capability the list is only a selection, and `--repro` exits with 4
+  (`InvalidPlatformSetup`) and an explicit "unsupported" message.
+- **MSTest implementation.** `MSTestCapabilities` implements the capability.
+  `MSTestTestFramework` maps each UID in the filter to its first position and
+  sets the internal `TestExecutionManager.ExplicitTestPosition`;
+  `SourceExecution` then drops unlisted tests, orders by position, disables
+  parallelization and skips the by-name sort and dependency graph.
+- **Filter composition caveat.** `TestExecutionFilterComposer` reorders UIDs
+  ordinally when another `ITestExecutionFilterProvider` contributes a filter.
+  The orchestrator verifies every child's executed UIDs and names against the
+  requested order and reports an infrastructure failure (exit 1) instead of a
+  wrong verdict.
+- **Recording.** An `IDataConsumer` records each test node's start and final
+  state in the test-host process. A session lifetime handler writes
+  `<results>/<module>_<yyyyMMddHHmmssfff>_<pid>.repro.json` only if at least one
+  test failed, errored or timed out, publishes it as a `SessionFileArtifact`,
+  and prints the replay hint. Recording stops (with a warning and no recipe)
+  after 100,000 tests. The recipe (`kind`
+  `microsoft.testing.reproduction.recipe`, `schemaVersion` 1) contains module
+  name and SHA-256, process ID, framework identity, a `concurrent` flag, the
+  ordered tests (UID, display name, outcome, start and end offsets) and the
+  failed UIDs. It captures no environment variables, arguments or output.
+- **Replay and search.** `--repro` is handled by an
+  `ITestHostExecutionOrchestrator`. It validates the recipe (invalid: exit 5),
+  rejects a different module, warns when the module hash changed, then launches
+  the current test application with the original arguments minus the owned
+  options, plus a response file with `--filter-uid` and a hidden observation
+  option. Each child writes an observation file that the orchestrator checks
+  before trusting any verdict.
+
+| Outcome | Exit code |
+| --- | --- |
+| Replay: the target failed again | 2 |
+| Replay: the target passed | 0 |
+| Search: polluter found | 0 |
+| Inconclusive or infrastructure failure | 1 |
+| Ordered execution unsupported | 4 |
+| Invalid recipe or option combination | 5 |
+| Run or time budget exhausted | 15 |
+
+### Behavior by mode
+
+| Mode | Behavior | Evidence |
+| --- | --- | --- |
+| Retry | Each attempt is a separate process and writes its own recipe under `Retries/<id>/<attempt>/`; Retry also copies the final attempt's recipe to the results root. Attempts are never merged. `--repro` rejects `--retry-failed-tests`. | Acceptance `RetriedRun_WritesOneRecipePerAttempt`. |
+| Sharding and partitions | One recipe per shard process. `--repro` rejects `--shard-count` and `--partition`; the recipe already holds the shard's exact selection. | Static (option validation unit test). |
+| Parallel runs | Recorded with `concurrent: true` when any intervals overlap. Replay is serial and warns that timing-dependent interactions may not reproduce. | Unit tests for overlap detection; parallel replay not run end to end. |
+| Random order | The actual order is recorded; replay and search follow it and ignore the shuffle, even if the same settings are passed. | Acceptance `RandomizedRun_RecordsTheActualOrderAndReplaysItInsteadOfTheShuffle`. |
+| IDE / JSON-RPC server | Not recorded. | Static (`IsRecordingEnabled` unit test). |
+| `dotnet test` (`--server dotnettestcli`) | Recorded; `--repro` is rejected with `--server`, so replay runs the test application directly. | Static; not run end to end. |
+| Test filters | `--repro` rejects `--filter-uid`, `--treenode-filter`, `--list-tests`, `--ignore-exit-code` and `--minimum-expected-tests`. | Acceptance `Repro_WithATestFilter_IsRejected` and unit tests. |
+
+The recipe is a session artifact, not an attachment on the failed result: it is
+only known at session end, after reporters have consumed the per-test results.
+Reporters that list session artifacts show it; per-result links remain a gap.
+
+### Promotion evidence
+
+All commands ran on Windows x64 against SDK `12.0.100-alpha.1.26609.104`.
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Extension unit tests | `dotnet run --project test\UnitTests\Microsoft.Testing.Extensions.UnitTests -f net10.0 --no-build -- --filter "FullyQualifiedName~Reproduction"` | 39 passed. |
+| MSTest explicit order | `dotnet run --project test\UnitTests\MSTestAdapter.PlatformServices.UnitTests -f net10.0 --no-build -- --treenode-filter "/*/*/TestExecutionManagerSourceExecutionMutationTests/*"` | 22 passed, including `RunTests_ExplicitTestPosition_RunsOnlyRequestedTestsSeriallyInRequestedOrder`. |
+| MSTest explicit order, red | Same test with `explicitPosition` forced to `null` | Failed: `Expected StartedTests() to be equal to {"Third", "Alpha"}, but {"Zulu", "Alpha", "Third"} contains 1 item(s) too many.` |
+| Packages | `.\build.cmd -pack` | Exit 0; `Microsoft.Testing.Extensions.Reproduction.3.0.0-dev.nupkg` produced. |
+| Acceptance, packed packages | `dotnet run --project test\IntegrationTests\MSTest.Acceptance.IntegrationTests -f net12.0 --no-build -- --filter "FullyQualifiedName~ReproductionTests"` | 10 passed. |
+| Acceptance red 1: adapter ignores the order | Ordering wiring in `MSTestTestFramework` disabled, adapter repacked | 1 failed: the randomized-order test, with `Test host run 1 did not run exactly the requested tests in the requested order (exit code 0).` The other 9 passed because the asset's declared order equals its recorded order. |
+| Acceptance red 2: no recording | Recorder registration removed, extension repacked | 7 failed (every recipe-dependent test); the passing-run, invalid-recipe and rejected-filter tests passed, as expected. |
+| Help and info | `dotnet run --project test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests -f net12.0 --no-build -- --filter "FullyQualifiedName~HelpInfoAllExtensionsTests"` | 10 passed. |
+
+The packed `--find-polluter` run on the acceptance asset printed seven probe
+runs and `Polluter found: 'E_Victim' fails after 'C_Polluter'. The pair failed
+in 2 of 2 runs, and 'E_Victim' passed alone in 2 of 2 runs.`, then wrote a
+minimal recipe that replays with exit 2.
+
+### Remaining gaps after promotion
+
+- Per-result recipe links in TRX, CTRF, HTML, Azure DevOps and GitHub Actions.
+- `dotnet test` end to end, IDE sessions, .NET Framework and non-Windows hosts.
+- Bazel targets were added but not built locally.
+- Display names of data-driven tests can be ambiguous in messages; UIDs remain
+  the identity.
+- Only single-test pollution is searched.
 
 ## Open questions
 

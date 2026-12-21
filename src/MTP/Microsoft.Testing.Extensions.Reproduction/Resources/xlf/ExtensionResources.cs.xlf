@@ -1,0 +1,232 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="1.2" xsi:schemaLocation="urn:oasis:names:tc:xliff:document:1.2 xliff-core-1.2-transitional.xsd">
+  <file datatype="xml" source-language="en" target-language="cs" original="../ExtensionResources.resx">
+    <body>
+      <trans-unit id="ConcurrentRecordingWarning">
+        <source>Tests ran concurrently in the recorded run. The replay runs them serially, so timing-dependent interactions might not reproduce.</source>
+        <target state="new">Tests ran concurrently in the recorded run. The replay runs them serially, so timing-dependent interactions might not reproduce.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="ExtensionDescription">
+        <source>Records a reproduction recipe when tests fail, replays a recorded failure, and searches for the test that pollutes it.</source>
+        <target state="new">Records a reproduction recipe when tests fail, replays a recorded failure, and searches for the test that pollutes it.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="ExtensionDisplayName">
+        <source>Test failure reproduction</source>
+        <target state="new">Test failure reproduction</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="FindPolluterOptionDescription">
+        <source>Searches the tests that ran before the replayed failure for a single test whose earlier execution makes it fail.</source>
+        <target state="new">Searches the tests that ran before the replayed failure for a single test whose earlier execution makes it fail.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="InvalidRecipe">
+        <source>Reproduction recipe '{0}' cannot be used: {1}</source>
+        <target state="new">Reproduction recipe '{0}' cannot be used: {1}</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="OptionRequiresMainOption">
+        <source>Option '--{0}' requires option '--{1}'.</source>
+        <target state="new">Option '--{0}' requires option '--{1}'.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="OptionsCannotBeCombined">
+        <source>Option '--{0}' cannot be combined with option '--{1}'.</source>
+        <target state="new">Option '--{0}' cannot be combined with option '--{1}'.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="OrderedExecutionUnsupported">
+        <source>Replaying a reproduction recipe requires a test framework that can run an ordered list of tests serially. The current test framework does not support it.</source>
+        <target state="new">Replaying a reproduction recipe requires a test framework that can run an ordered list of tests serially. The current test framework does not support it.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="PolluterRecipeArtifactDisplayName">
+        <source>Minimal reproduction recipe</source>
+        <target state="new">Minimal reproduction recipe</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="PositiveDurationExpected">
+        <source>Option '--{0}' expects a positive duration, for example 90s or 30m.</source>
+        <target state="new">Option '--{0}' expects a positive duration, for example 90s or 30m.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="PositiveIntegerExpected">
+        <source>Option '--{0}' expects a positive integer.</source>
+        <target state="new">Option '--{0}' expects a positive integer.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="ProbeCompleted">
+        <source>Run {0}: the failing test {1}.</source>
+        <target state="new">Run {0}: the failing test {1}.</target>
+        <note>{1} is a test outcome such as passed or failed.</note>
+      </trans-unit>
+      <trans-unit id="ProbeExitCodeMismatch">
+        <source>Test host run {0} exited with code {1}, which does not match the test outcomes it reported.</source>
+        <target state="new">Test host run {0} exited with code {1}, which does not match the test outcomes it reported.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="ProbeInvalidObservation">
+        <source>Test host run {0} reported invalid observations: {1}</source>
+        <target state="new">Test host run {0} reported invalid observations: {1}</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="ProbeNoObservation">
+        <source>Test host run {0} exited with code {1} without reporting the tests it ran.</source>
+        <target state="new">Test host run {0} exited with code {1} without reporting the tests it ran.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="ProbeSelectionMismatch">
+        <source>Test host run {0} did not run exactly the requested tests in the requested order (exit code {1}).</source>
+        <target state="new">Test host run {0} did not run exactly the requested tests in the requested order (exit code {1}).</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="ProbeSkipMismatch">
+        <source>Inconclusive: in run {0}, some preceding tests were skipped or executed differently than in the recording.</source>
+        <target state="new">Inconclusive: in run {0}, some preceding tests were skipped or executed differently than in the recording.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="ProbeStarted">
+        <source>Run {0}: {1} test(s) selected.</source>
+        <target state="new">Run {0}: {1} test(s) selected.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="ProbeTargetOutcome">
+        <source>Inconclusive: in run {0}, the failing test ended as {1} rather than passing or failing.</source>
+        <target state="new">Inconclusive: in run {0}, the failing test ended as {1} rather than passing or failing.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="ProbeUnsupportedPath">
+        <source>The replay directory '{0}' contains a quotation mark or line break, which cannot be passed to a replay test host.</source>
+        <target state="new">The replay directory '{0}' contains a quotation mark or line break, which cannot be passed to a replay test host.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="RecipeArtifactDescription">
+        <source>Execution order, timing and outcome of the tests that ran in a test host process, used to replay failures.</source>
+        <target state="new">Execution order, timing and outcome of the tests that ran in a test host process, used to replay failures.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="RecipeArtifactDisplayName">
+        <source>Reproduction recipe</source>
+        <target state="new">Reproduction recipe</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="RecipeModuleChanged">
+        <source>The test module changed since the reproduction recipe was recorded. The replay uses the current build.</source>
+        <target state="new">The test module changed since the reproduction recipe was recorded. The replay uses the current build.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="RecipeModuleMismatch">
+        <source>The reproduction recipe was recorded for test module '{0}', but this test application is '{1}'.</source>
+        <target state="new">The reproduction recipe was recorded for test module '{0}', but this test application is '{1}'.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="RecipeTooLarge">
+        <source>No reproduction recipe was written because more than {0} tests ran in this test host process.</source>
+        <target state="new">No reproduction recipe was written because more than {0} tests ran in this test host process.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="RecipeWritten">
+        <source>{0} failed test(s) recorded in reproduction recipe '{1}'. To replay the first failure, rerun the test application with --repro "{1}"; add --repro-test followed by a test UID to select another failure, or --find-polluter to search for a polluting test.</source>
+        <target state="new">{0} failed test(s) recorded in reproduction recipe '{1}'. To replay the first failure, rerun the test application with --repro "{1}"; add --repro-test followed by a test UID to select another failure, or --find-polluter to search for a polluting test.</target>
+        <note>Do not localize {Locked="--repro"}, {Locked="--repro-test"}, {Locked="--find-polluter"} or {Locked="UID"}.</note>
+      </trans-unit>
+      <trans-unit id="ReplayDiverged">
+        <source>Some preceding tests ended differently than in the recording: {0}.</source>
+        <target state="new">Some preceding tests ended differently than in the recording: {0}.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="ReplayNotReproduced">
+        <source>Not reproduced: '{0}' passed after the {1} test(s) that preceded it in the recording. Timing, concurrency or external state might differ.</source>
+        <target state="new">Not reproduced: '{0}' passed after the {1} test(s) that preceded it in the recording. Timing, concurrency or external state might differ.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="ReplayReproduced">
+        <source>Reproduced: '{0}' failed again after the {1} test(s) that preceded it in the recording.</source>
+        <target state="new">Reproduced: '{0}' failed again after the {1} test(s) that preceded it in the recording.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="ReproMaxRunsOptionDescription">
+        <source>Sets the maximum number of test host processes that a replay or polluter search can launch. Defaults to 64.</source>
+        <target state="new">Sets the maximum number of test host processes that a replay or polluter search can launch. Defaults to 64.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="ReproOptionDescription">
+        <source>Replays a failure recorded in the specified reproduction recipe file by running the tests that preceded it serially, in their recorded order.</source>
+        <target state="new">Replays a failure recorded in the specified reproduction recipe file by running the tests that preceded it serially, in their recorded order.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="ReproTestOptionDescription">
+        <source>Selects which recorded failure to replay, by test UID. Defaults to the first failure in the recipe.</source>
+        <target state="new">Selects which recorded failure to replay, by test UID. Defaults to the first failure in the recipe.</target>
+        <note>Do not localize {Locked="UID"}.</note>
+      </trans-unit>
+      <trans-unit id="ReproTimeoutOptionDescription">
+        <source>Sets the overall time limit of a replay or polluter search, for example 90s or 30m. Defaults to 30m.</source>
+        <target state="new">Sets the overall time limit of a replay or polluter search, for example 90s or 30m. Defaults to 30m.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="RunBudgetExhausted">
+        <source>The limit of {0} test host process(es) was reached before a verdict.</source>
+        <target state="new">The limit of {0} test host process(es) was reached before a verdict.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="SearchCandidateOutcomeChanged">
+        <source>Inconclusive: '{0}' was recorded as {1} but ended as {2} when paired with the failing test, so a different mechanism might be involved.</source>
+        <target state="new">Inconclusive: '{0}' was recorded as {1} but ended as {2} when paired with the failing test, so a different mechanism might be involved.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="SearchControlsDisagreed">
+        <source>Inconclusive: repeated pair and standalone runs disagreed. The failure is likely nondeterministic.</source>
+        <target state="new">Inconclusive: repeated pair and standalone runs disagreed. The failure is likely nondeterministic.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="SearchFailsAlone">
+        <source>Inconclusive: '{0}' fails when it runs alone, so the failure does not depend on the tests that preceded it.</source>
+        <target state="new">Inconclusive: '{0}' fails when it runs alone, so the failure does not depend on the tests that preceded it.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="SearchFound">
+        <source>Polluter found: '{0}' fails after '{1}'. The pair failed in 2 of 2 runs, and '{0}' passed alone in 2 of 2 runs. This shows a consistent interaction, not that it is the only cause.</source>
+        <target state="new">Polluter found: '{0}' fails after '{1}'. The pair failed in 2 of 2 runs, and '{0}' passed alone in 2 of 2 runs. This shows a consistent interaction, not that it is the only cause.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="SearchMinimalRecipe">
+        <source>Minimal two-test reproduction recipe written to '{0}'. Rerun the test application with --repro "{0}" to replay it.</source>
+        <target state="new">Minimal two-test reproduction recipe written to '{0}'. Rerun the test application with --repro "{0}" to replay it.</target>
+        <note>Do not localize {Locked="--repro"}.</note>
+      </trans-unit>
+      <trans-unit id="SearchNoCandidate">
+        <source>Inconclusive: no executed test preceded the failure.</source>
+        <target state="new">Inconclusive: no executed test preceded the failure.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="SearchNoSingleCandidate">
+        <source>Inconclusive: neither half of the remaining {0} candidate test(s) reproduces the failure. The failure might need several tests together, or be nondeterministic.</source>
+        <target state="new">Inconclusive: neither half of the remaining {0} candidate test(s) reproduces the failure. The failure might need several tests together, or be nondeterministic.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="SearchPrefixPassed">
+        <source>Inconclusive: '{0}' passed after the executed tests that preceded it. The failure is likely timing, concurrency or environment dependent.</source>
+        <target state="new">Inconclusive: '{0}' passed after the executed tests that preceded it. The failure is likely timing, concurrency or environment dependent.</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="SearchRunCount">
+        <source>The search launched {0} test host process(es).</source>
+        <target state="new">The search launched {0} test host process(es).</target>
+        <note />
+      </trans-unit>
+      <trans-unit id="TargetNotRecordedFailure">
+        <source>Test UID '{0}' is not a recorded failure in the reproduction recipe.</source>
+        <target state="new">Test UID '{0}' is not a recorded failure in the reproduction recipe.</target>
+        <note>Do not localize {Locked="UID"}.</note>
+      </trans-unit>
+      <trans-unit id="TimeBudgetExhausted">
+        <source>The time limit of {0} was reached before a verdict.</source>
+        <target state="new">The time limit of {0} was reached before a verdict.</target>
+        <note />
+      </trans-unit>
+    </body>
+  </file>
+</xliff>

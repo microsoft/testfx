@@ -1,7 +1,0 @@
-{
-  "mstest": {
-    "execution": {
-      "orderTestsByNameInClass": true
-    }
-  }
-}

@@ -1,0 +1,139 @@
+#nullable enable
+const Microsoft.Testing.Extensions.Reproduction.ReproductionCommandLineOptionsProvider.DefaultMaxRuns = 64 -> int
+const Microsoft.Testing.Extensions.Reproduction.ReproductionCommandLineOptionsProvider.FindPolluterOptionName = "find-polluter" -> string!
+const Microsoft.Testing.Extensions.Reproduction.ReproductionCommandLineOptionsProvider.ObservationOptionName = "internal-reproduction-observation" -> string!
+const Microsoft.Testing.Extensions.Reproduction.ReproductionCommandLineOptionsProvider.ReproMaxRunsOptionName = "repro-max-runs" -> string!
+const Microsoft.Testing.Extensions.Reproduction.ReproductionCommandLineOptionsProvider.ReproOptionName = "repro" -> string!
+const Microsoft.Testing.Extensions.Reproduction.ReproductionCommandLineOptionsProvider.ReproTestOptionName = "repro-test" -> string!
+const Microsoft.Testing.Extensions.Reproduction.ReproductionCommandLineOptionsProvider.ReproTimeoutOptionName = "repro-timeout" -> string!
+const Microsoft.Testing.Extensions.Reproduction.ReproductionOutcomes.Cancelled = "cancelled" -> string!
+const Microsoft.Testing.Extensions.Reproduction.ReproductionOutcomes.Error = "error" -> string!
+const Microsoft.Testing.Extensions.Reproduction.ReproductionOutcomes.Failed = "failed" -> string!
+const Microsoft.Testing.Extensions.Reproduction.ReproductionOutcomes.Passed = "passed" -> string!
+const Microsoft.Testing.Extensions.Reproduction.ReproductionOutcomes.Skipped = "skipped" -> string!
+const Microsoft.Testing.Extensions.Reproduction.ReproductionOutcomes.Timeout = "timeout" -> string!
+const Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.CurrentSchemaVersion = 1 -> int
+const Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.MaxBytes = 67108864 -> long
+const Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.MaxTests = 100000 -> int
+const Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.ObservationKind = "microsoft.testing.reproduction.observation" -> string!
+const Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.RecipeKind = "microsoft.testing.reproduction.recipe" -> string!
+Microsoft.CodeAnalysis.EmbeddedAttribute
+Microsoft.CodeAnalysis.EmbeddedAttribute.EmbeddedAttribute() -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionCommandLineOptionsProvider
+Microsoft.Testing.Extensions.Reproduction.ReproductionCommandLineOptionsProvider.ReproductionCommandLineOptionsProvider() -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionInfrastructureException
+Microsoft.Testing.Extensions.Reproduction.ReproductionInfrastructureException.ReproductionInfrastructureException(string! message) -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionOrchestrator
+Microsoft.Testing.Extensions.Reproduction.ReproductionOrchestrator.Description.get -> string!
+Microsoft.Testing.Extensions.Reproduction.ReproductionOrchestrator.DisplayName.get -> string!
+Microsoft.Testing.Extensions.Reproduction.ReproductionOrchestrator.IsEnabledAsync() -> System.Threading.Tasks.Task<bool>!
+Microsoft.Testing.Extensions.Reproduction.ReproductionOrchestrator.OrchestrateTestHostExecutionAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
+Microsoft.Testing.Extensions.Reproduction.ReproductionOrchestrator.ReproductionOrchestrator(System.IServiceProvider! serviceProvider) -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionOrchestrator.Uid.get -> string!
+Microsoft.Testing.Extensions.Reproduction.ReproductionOrchestrator.Version.get -> string!
+Microsoft.Testing.Extensions.Reproduction.ReproductionOutcomes
+Microsoft.Testing.Extensions.Reproduction.ReproductionProbe
+Microsoft.Testing.Extensions.Reproduction.ReproductionProbeObservation
+Microsoft.Testing.Extensions.Reproduction.ReproductionProbeObservation.ExitCode.get -> int
+Microsoft.Testing.Extensions.Reproduction.ReproductionProbeObservation.ReproductionProbeObservation(int exitCode, System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Extensions.Reproduction.ReproductionTest!>! tests) -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionProbeObservation.Tests.get -> System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Extensions.Reproduction.ReproductionTest!>!
+Microsoft.Testing.Extensions.Reproduction.ReproductionProbeRunner
+Microsoft.Testing.Extensions.Reproduction.ReproductionProbeRunner.ReproductionProbeRunner(System.IServiceProvider! serviceProvider, Microsoft.Testing.Platform.Extensions.OutputDevice.IOutputDeviceDataProducer! producer, string! rootDirectory) -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionProbeRunner.RunAsync(int run, System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Extensions.Reproduction.ReproductionTest!>! selection, bool forwardOutput, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Microsoft.Testing.Extensions.Reproduction.ReproductionProbeObservation!>!
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.Concurrent.get -> bool?
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.Concurrent.set -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.FailedUids.get -> System.Collections.Generic.List<string!>?
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.FailedUids.set -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.FrameworkUid.get -> string?
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.FrameworkUid.set -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.FrameworkVersion.get -> string?
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.FrameworkVersion.set -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.Kind.get -> string?
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.Kind.set -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.ModuleName.get -> string?
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.ModuleName.set -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.ModuleSha256.get -> string?
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.ModuleSha256.set -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.ProcessId.get -> int
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.ProcessId.set -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.ReproductionRecipe() -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.SchemaVersion.get -> int
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.SchemaVersion.set -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.Tests.get -> System.Collections.Generic.List<Microsoft.Testing.Extensions.Reproduction.ReproductionTest!>?
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.Tests.set -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.Validate(string! expectedKind) -> string?
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.Write(string! path) -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipeJsonContext
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipeWriter
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipeWriter.DataTypesProduced.get -> System.Type![]!
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipeWriter.Description.get -> string!
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipeWriter.DisplayName.get -> string!
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipeWriter.IsEnabledAsync() -> System.Threading.Tasks.Task<bool>!
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipeWriter.OnTestSessionFinishingAsync(Microsoft.Testing.Platform.Services.ITestSessionContext! testSessionContext) -> System.Threading.Tasks.Task!
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipeWriter.OnTestSessionStartingAsync(Microsoft.Testing.Platform.Services.ITestSessionContext! testSessionContext) -> System.Threading.Tasks.Task!
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipeWriter.ReproductionRecipeWriter(System.IServiceProvider! serviceProvider, Microsoft.Testing.Extensions.Reproduction.ReproductionTimeline! timeline) -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipeWriter.Uid.get -> string!
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecipeWriter.Version.get -> string!
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecorder
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecorder.ConsumeAsync(Microsoft.Testing.Platform.Extensions.Messages.IDataProducer! dataProducer, Microsoft.Testing.Platform.Extensions.Messages.IData! value, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecorder.DataTypesConsumed.get -> System.Type![]!
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecorder.Description.get -> string!
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecorder.DisplayName.get -> string!
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecorder.IsEnabledAsync() -> System.Threading.Tasks.Task<bool>!
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecorder.ReproductionRecorder(System.IServiceProvider! serviceProvider, Microsoft.Testing.Extensions.Reproduction.ReproductionTimeline! timeline) -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecorder.Uid.get -> string!
+Microsoft.Testing.Extensions.Reproduction.ReproductionRecorder.Version.get -> string!
+Microsoft.Testing.Extensions.Reproduction.ReproductionResult
+Microsoft.Testing.Extensions.Reproduction.ReproductionResult.ExitCode.get -> int
+Microsoft.Testing.Extensions.Reproduction.ReproductionResult.Message.get -> string!
+Microsoft.Testing.Extensions.Reproduction.ReproductionResult.Polluter.get -> Microsoft.Testing.Extensions.Reproduction.ReproductionTest?
+Microsoft.Testing.Extensions.Reproduction.ReproductionResult.ReproductionResult(Microsoft.Testing.Extensions.Reproduction.ReproductionVerdict verdict, int exitCode, string! message, Microsoft.Testing.Extensions.Reproduction.ReproductionTest? polluter = null) -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionResult.Verdict.get -> Microsoft.Testing.Extensions.Reproduction.ReproductionVerdict
+Microsoft.Testing.Extensions.Reproduction.ReproductionResult.Warnings.get -> System.Collections.Generic.List<string!>!
+Microsoft.Testing.Extensions.Reproduction.ReproductionSearch
+Microsoft.Testing.Extensions.Reproduction.ReproductionSearch.FindPolluterAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Microsoft.Testing.Extensions.Reproduction.ReproductionResult!>!
+Microsoft.Testing.Extensions.Reproduction.ReproductionSearch.ReplayAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Microsoft.Testing.Extensions.Reproduction.ReproductionResult!>!
+Microsoft.Testing.Extensions.Reproduction.ReproductionSearch.ReproductionSearch(Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe! recipe, Microsoft.Testing.Extensions.Reproduction.ReproductionTest! target, int maxRuns, Microsoft.Testing.Extensions.Reproduction.ReproductionProbe! probe, System.Func<string!, System.Threading.Tasks.Task!>! progress) -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionSearch.Runs.get -> int
+Microsoft.Testing.Extensions.Reproduction.ReproductionTest
+Microsoft.Testing.Extensions.Reproduction.ReproductionTest.DisplayName.get -> string?
+Microsoft.Testing.Extensions.Reproduction.ReproductionTest.DisplayName.set -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionTest.EndMilliseconds.get -> double
+Microsoft.Testing.Extensions.Reproduction.ReproductionTest.EndMilliseconds.set -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionTest.Outcome.get -> string?
+Microsoft.Testing.Extensions.Reproduction.ReproductionTest.Outcome.set -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionTest.ReproductionTest() -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionTest.StartMilliseconds.get -> double
+Microsoft.Testing.Extensions.Reproduction.ReproductionTest.StartMilliseconds.set -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionTest.Uid.get -> string?
+Microsoft.Testing.Extensions.Reproduction.ReproductionTest.Uid.set -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionTimeline
+Microsoft.Testing.Extensions.Reproduction.ReproductionTimeline.CreateRecipe(string! kind, string! moduleName, string? moduleSha256, int processId) -> Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe!
+Microsoft.Testing.Extensions.Reproduction.ReproductionTimeline.FrameworkUid.get -> string?
+Microsoft.Testing.Extensions.Reproduction.ReproductionTimeline.FrameworkVersion.get -> string?
+Microsoft.Testing.Extensions.Reproduction.ReproductionTimeline.Overflowed.get -> bool
+Microsoft.Testing.Extensions.Reproduction.ReproductionTimeline.Record(Microsoft.Testing.Platform.Extensions.Messages.IDataProducer! producer, string! uid, string! displayName, string? outcome, System.DateTimeOffset now, Microsoft.Testing.Platform.Extensions.Messages.TimingInfo? timing) -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionTimeline.ReproductionTimeline() -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionTimeline.Start(System.DateTimeOffset origin) -> void
+Microsoft.Testing.Extensions.Reproduction.ReproductionVerdict
+Microsoft.Testing.Extensions.Reproduction.ReproductionVerdict.BudgetExhausted = 5 -> Microsoft.Testing.Extensions.Reproduction.ReproductionVerdict
+Microsoft.Testing.Extensions.Reproduction.ReproductionVerdict.Inconclusive = 3 -> Microsoft.Testing.Extensions.Reproduction.ReproductionVerdict
+Microsoft.Testing.Extensions.Reproduction.ReproductionVerdict.InfrastructureFailure = 4 -> Microsoft.Testing.Extensions.Reproduction.ReproductionVerdict
+Microsoft.Testing.Extensions.Reproduction.ReproductionVerdict.NotReproduced = 1 -> Microsoft.Testing.Extensions.Reproduction.ReproductionVerdict
+Microsoft.Testing.Extensions.Reproduction.ReproductionVerdict.PolluterFound = 2 -> Microsoft.Testing.Extensions.Reproduction.ReproductionVerdict
+Microsoft.Testing.Extensions.Reproduction.ReproductionVerdict.Reproduced = 0 -> Microsoft.Testing.Extensions.Reproduction.ReproductionVerdict
+override Microsoft.Testing.Extensions.Reproduction.ReproductionCommandLineOptionsProvider.ValidateCommandLineOptionsAsync(Microsoft.Testing.Platform.CommandLine.ICommandLineOptions! commandLineOptions) -> System.Threading.Tasks.Task<Microsoft.Testing.Platform.Extensions.ValidationResult>!
+override Microsoft.Testing.Extensions.Reproduction.ReproductionCommandLineOptionsProvider.ValidateOptionArgumentsAsync(Microsoft.Testing.Platform.Extensions.CommandLine.CommandLineOption! commandOption, string![]! arguments) -> System.Threading.Tasks.Task<Microsoft.Testing.Platform.Extensions.ValidationResult>!
+static Microsoft.Testing.Extensions.Reproduction.ReproductionCommandLineOptionsProvider.IsRecordingEnabled(Microsoft.Testing.Platform.CommandLine.ICommandLineOptions! commandLineOptions) -> bool
+static Microsoft.Testing.Extensions.Reproduction.ReproductionCommandLineOptionsProvider.TryParseMaxRuns(string! value, out int maxRuns) -> bool
+static Microsoft.Testing.Extensions.Reproduction.ReproductionCommandLineOptionsProvider.TryParseTimeout(string! value, out System.TimeSpan timeout) -> bool
+static Microsoft.Testing.Extensions.Reproduction.ReproductionProbeRunner.RemoveOwnedArguments(string![]! arguments) -> string![]!
+static Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.IsFailure(string? outcome) -> bool
+static Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.IsValidUid(string? uid) -> bool
+static Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe.Read(string! path, string! expectedKind) -> (Microsoft.Testing.Extensions.Reproduction.ReproductionRecipe? Recipe, string? Error)
+static Microsoft.Testing.Extensions.Reproduction.ReproductionRecipeWriter.ComputeSha256(string! path) -> string?
+static Microsoft.Testing.Extensions.Reproduction.ReproductionTimeline.HasOverlap(System.Collections.Generic.IEnumerable<Microsoft.Testing.Extensions.Reproduction.ReproductionTest!>! tests) -> bool
+static readonly Microsoft.Testing.Extensions.Reproduction.ReproductionCommandLineOptionsProvider.DefaultTimeout -> System.TimeSpan
+static readonly Microsoft.Testing.Extensions.Reproduction.ReproductionCommandLineOptionsProvider.IncompatibleOptionNames -> string![]!
+virtual Microsoft.Testing.Extensions.Reproduction.ReproductionProbe.Invoke(int run, System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Extensions.Reproduction.ReproductionTest!>! selection, bool forwardOutput, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Microsoft.Testing.Extensions.Reproduction.ReproductionProbeObservation!>!
