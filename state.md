@@ -1,5 +1,8 @@
 # Perf Improver State
 
+Latest run: see `latest-run.json` (2026-12-21). Historical entries below are not
+current issue/PR state; integrity-filtered evaluations remain pending.
+
 ## Validated Commands
 Last targeted Release build/comparator validation: 2026-12-20, main `afe8d8dc`.
 Last normal BenchmarkDotNet matrix run: 2026-12-18; infrastructure is merged.
@@ -64,16 +67,18 @@ Revalidated on 2026-12-16 at main
 
 ## Task Schedule (last run dates)
 - Task 1 (Discover Commands): 2026-12-20 (pinned Release build 0 warnings/errors; comparator tests 7/7)
-- Task 2 (Identify Opportunities): 2026-12-19 (17 summaries, four selected inventories/current contracts; measurement candidates only, old cursor unchanged)
+- Task 2 (Identify Opportunities): 2026-12-21 (24 new summaries, three selected source inventories; console-contention measurement candidate in latest-run.json)
 - Task 3 (Implement): 2026-12-20 (eager sizing prototype rejected; production unchanged)
-- Task 4 (Maintain PRs): 2026-12-19 (no open prefixed PRs; live #13049 is merged, so no branch maintenance or duplicate proposal)
-- Task 5 (Comment Issues): 2026-12-19 screening (two filtered results; three other queries empty; hidden evaluations/cursor pending)
+- Task 4 (Maintain PRs): 2026-12-21 (complete open prefixed PR lookup: 0)
+- Task 5 (Comment Issues): 2026-12-21 screening (two filtered results; performance/slow title queries empty; hidden evaluations/cursor pending)
 - Task 6 (Infrastructure): 2026-12-20 (nightly metadata, comparator 7/7, isolated sizing measurements)
-- Task 7 (Monthly Summary): 2026-12-20 four results filtered; summary/check-offs untouched; ancillary gap.
+- Task 7 (Monthly Summary): 2026-12-21 four results filtered; summary/check-offs untouched; ancillary gap.
 
 Full history of individual PRs/fixes from July-August 2026 and early September 2026 is condensed in the "September 2026 Runs" and "August 2026 Runs Summary" sections below (all cross-referenced by PR number).
 
 ## Monthly Activity Issue
+- 2026-12-21: Four current-month results integrity-filtered; no alternate reads,
+  blind update or duplicate. Summary/check-offs untouched; ancillary gap.
 - 2026-12-20: Four current-month results integrity-filtered; no alternate read,
   blind update or duplicate. Independent Tasks 1/3/6 complete; terminal noop.
 - 2026-12-19: Four exact current-month title results entirely integrity-filtered.
@@ -125,6 +130,10 @@ Full history of individual PRs/fixes from July-August 2026 and early September 2
 - Issue #11691 (October 2026, open) — kept updated every run (updated 2026-10-01, 2026-10-02). No duplication-bug recurrence observed since the September append-vs-replace issue.
 
 ## Work In Progress
+2026-12-21: No local WIP; clean main `c634ef88`. Discovery and maintenance
+complete; hidden issue evaluations pending. No source changes or measurements.
+Next rotate to Tasks 1/6; console-burst measurement candidate in latest-run.json.
+
 2026-12-20: No local WIP; clean main `afe8d8dc`. Eager dictionary sizing rejected
 after three sequential matched helper experiments (see run notes). No PR,
 source change, or speedup claim. Open prefixed/relevant PR queries returned 0.
