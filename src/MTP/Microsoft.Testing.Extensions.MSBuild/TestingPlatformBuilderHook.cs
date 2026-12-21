@@ -34,7 +34,7 @@ public static class TestingPlatformBuilderHook
         // references Microsoft.Testing.Platform.MSBuild), so skip it on WebAssembly instead of throwing —
         // otherwise every browser-wasm test app crashes at startup. See
         // https://github.com/microsoft/testfx/issues/2196.
-        // Stryker disable once Logical: Neither WebAssembly runtime predicate is true in the mutation test host.
+        // Stryker disable once Logical,Block: Neither WebAssembly runtime predicate is true in the mutation test host.
         if (OperatingSystem.IsBrowser() || OperatingSystem.IsWasi())
         {
             // Stryker disable once Statement: Only WebAssembly hosts enter this branch.
@@ -43,6 +43,7 @@ public static class TestingPlatformBuilderHook
 
         // Only sandboxed children must avoid the outer build pipe. Ordinary controller children
         // still own the MSBuild lifecycle callbacks and must send module information and results.
+        // Stryker disable once Block: Only Windows AppContainer hosts enter this branch.
         if (_.Contains(TestHostControllerPidOption, StringComparer.Ordinal) && IsAppContainer())
         {
             // Stryker disable once Statement: Only Windows AppContainer hosts enter this branch.

@@ -11,14 +11,23 @@ internal sealed partial class DotnetMuxerLocator
     private readonly string _muxerName;
     private readonly Action<string> _resolutionLog;
     private readonly string _currentProcessFileName;
+    private readonly string _unixRegistrationDirectory;
+    private readonly string _unixDefaultInstallDirectory;
 
     internal DotnetMuxerLocator(Action<string> resolutionLog)
+        : this(resolutionLog, "/etc/dotnet/", "/usr/share/dotnet")
+    {
+    }
+
+    internal DotnetMuxerLocator(Action<string> resolutionLog, string unixRegistrationDirectory, string unixDefaultInstallDirectory)
     {
         // Stryker disable once Conditional: Forcing the branch that matches the current operating system is equivalent.
         _muxerName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "dotnet.exe" : "dotnet";
         using var currentProcess = Process.GetCurrentProcess();
         _currentProcessFileName = currentProcess.MainModule!.FileName!;
         _resolutionLog = resolutionLog;
+        _unixRegistrationDirectory = unixRegistrationDirectory;
+        _unixDefaultInstallDirectory = unixDefaultInstallDirectory;
     }
 
     private static PlatformArchitecture GetCurrentProcessArchitecture()
@@ -84,6 +93,7 @@ internal sealed partial class DotnetMuxerLocator
         if ((envVar is null || !Directory.Exists(envVar)) &&
             targetArchitecture == PlatformArchitecture.X86 && isWinOs)
         {
+            // Stryker disable once String: The virtualized environment variable is only used on Windows.
             envKey = "DOTNET_ROOT(x86)";
             envVar = Environment.GetEnvironmentVariable(envKey);
         }
@@ -172,6 +182,7 @@ internal sealed partial class DotnetMuxerLocator
         if (isWinOs)
         {
             // If we're on x64/arm64 SDK and target is x86 we need to search on non virtualized windows folder
+            // Stryker disable once Conditional,Equality,Logical,Block: The Windows architecture check is not evaluated on Linux.
             if ((GetOSArchitecture() == PlatformArchitecture.X64 || GetOSArchitecture() == PlatformArchitecture.ARM64) &&
                  targetArchitecture == PlatformArchitecture.X86)
             {
@@ -190,13 +201,14 @@ internal sealed partial class DotnetMuxerLocator
             if (GetOperatingSystem() == PlatformOperatingSystem.OSX)
             {
                 // If we're on ARM and target is x64 we expect correct installation inside x64 folder
+                // Stryker disable once Conditional,Equality,Logical,String: Only macOS resolves this installation path.
                 muxerPath = GetOSArchitecture() == PlatformArchitecture.ARM64 && targetArchitecture == PlatformArchitecture.X64
                     ? Path.Combine("/usr/local/share/dotnet/x64", _muxerName)
                     : Path.Combine("/usr/local/share/dotnet", _muxerName);
             }
             else
             {
-                muxerPath = Path.Combine("/usr/share/dotnet", _muxerName);
+                muxerPath = Path.Combine(_unixDefaultInstallDirectory, _muxerName);
             }
         }
 
@@ -271,15 +283,13 @@ internal sealed partial class DotnetMuxerLocator
 
     private string? GetMuxerFromGlobalRegistrationOnUnix(PlatformArchitecture targetArchitecture)
     {
-        string baseInstallLocation = "/etc/dotnet/";
-
         // We search for architecture specific installation
-        string installLocation = $"{baseInstallLocation}install_location_{targetArchitecture.ToString().ToLowerInvariant()}";
+        string installLocation = Path.Combine(_unixRegistrationDirectory, $"install_location_{targetArchitecture.ToString().ToLowerInvariant()}");
 
         // We try to load archless install location file
         if (!File.Exists(installLocation))
         {
-            installLocation = $"{baseInstallLocation}install_location";
+            installLocation = Path.Combine(_unixRegistrationDirectory, "install_location");
         }
 
         if (!File.Exists(installLocation))

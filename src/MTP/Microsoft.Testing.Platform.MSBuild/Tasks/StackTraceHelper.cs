@@ -23,6 +23,7 @@ internal static class StackTraceHelper
         }
 
         string[] stackFrames = errorStackTrace.Split(NewLineSeparator, StringSplitOptions.None);
+        // Stryker disable once Block: Split with StringSplitOptions.None always returns at least one entry.
         if (stackFrames.Length == 0)
         {
             // Stryker disable once Boolean: Split with StringSplitOptions.None always returns at least one entry.

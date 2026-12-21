@@ -10,7 +10,7 @@ using Moq;
 namespace Microsoft.Testing.Platform.MSBuild.UnitTests;
 
 [TestClass]
-// All six tests in this class read or write MSBuildCompatibilityHelper's process-wide static caches
+// These tests read or write MSBuildCompatibilityHelper's process-wide static caches
 // (s_msBuildVersion, s_supportsMultiline, s_supportsTerminalLoggerWithExtendedMessages), either directly
 // through the public SupportsMultiLine/SupportsTerminalLoggerWithExtendedMessages/TryWriteExtendedMessage
 // methods or by replacing the backing fields via reflection in WithMSBuildVersion. Task tests also read
@@ -25,11 +25,11 @@ public sealed class MSBuildCompatibilityHelperTests
     // The pinned MSBuild package is newer than the 17.10 feature thresholds.
     [TestMethod]
     public void SupportsMultiLine_WithCurrentMSBuildVersion_ReturnsTrue()
-        => Assert.IsTrue(MSBuildCompatibilityHelper.SupportsMultiLine());
+        => WithMSBuildVersion(null, () => Assert.IsTrue(MSBuildCompatibilityHelper.SupportsMultiLine()));
 
     [TestMethod]
     public void SupportsTerminalLoggerWithExtendedMessages_WithCurrentMSBuildVersion_ReturnsTrue()
-        => Assert.IsTrue(MSBuildCompatibilityHelper.SupportsTerminalLoggerWithExtendedMessages());
+        => WithMSBuildVersion(null, () => Assert.IsTrue(MSBuildCompatibilityHelper.SupportsTerminalLoggerWithExtendedMessages()));
 
     [TestMethod]
     [DataRow("17.9.999", false)]
@@ -77,7 +77,7 @@ public sealed class MSBuildCompatibilityHelperTests
             engine.Verify(x => x.LogMessageEvent(It.IsAny<BuildMessageEventArgs>()), Times.Never);
         });
 
-    private static void WithMSBuildVersion(string version, Action action)
+    private static void WithMSBuildVersion(string? version, Action action)
     {
         FieldInfo versionField = GetCacheField("s_msBuildVersion");
         FieldInfo multilineField = GetCacheField("s_supportsMultiline");
@@ -88,7 +88,7 @@ public sealed class MSBuildCompatibilityHelperTests
 
         try
         {
-            versionField.SetValue(null, new Version(version));
+            versionField.SetValue(null, version is null ? null : new Version(version));
             multilineField.SetValue(null, null);
             extendedMessagesField.SetValue(null, null);
             action();
