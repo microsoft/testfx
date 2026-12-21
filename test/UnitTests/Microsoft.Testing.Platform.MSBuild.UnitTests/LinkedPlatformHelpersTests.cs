@@ -4,9 +4,11 @@
 extern alias PlatformMSBuild;
 
 using System.Reflection;
+using System.Text.RegularExpressions;
 
 using Microsoft.Testing.Extensions.MSBuild;
 
+using StackTraceRegexHelper = PlatformMSBuild::Microsoft.Testing.Platform.Helpers.StackTraceRegexHelper;
 using SystemTask = PlatformMSBuild::Microsoft.Testing.Platform.Helpers.SystemTask;
 
 namespace Microsoft.Testing.Platform.MSBuild.UnitTests;
@@ -98,6 +100,40 @@ public sealed class LinkedPlatformHelpersTests(TestContext testContext)
             ensureWithLocation(true, "Handler.cs", 27);
             error = Assert.ThrowsExactly<InvalidOperationException>(() => ensureWithLocation(false, "Handler.cs", 27));
             Assert.AreEqual("Unexpected state in file 'Handler.cs' at line '27'", error.Message);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void CreateFrameRegexPattern_PreservesCodeAndOptionalSourceLocation(bool matchFramesWithoutLocation)
+    {
+        CultureInfo savedCulture = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture;
+            string pattern = StackTraceRegexHelper.CreateFrameRegexPattern(matchFramesWithoutLocation);
+            Regex regex = new(pattern, RegexOptions.CultureInvariant, StackTraceRegexHelper.MatchTimeout);
+
+            Match locatedFrame = regex.Match("   at Test.Run() in /work/my source.cs:line 42");
+            Assert.IsTrue(locatedFrame.Success);
+            Assert.AreEqual(
+                ("Test.Run()", "/work/my source.cs", "42"),
+                (locatedFrame.Groups["code"].Value, locatedFrame.Groups["file"].Value, locatedFrame.Groups["line"].Value));
+
+            Match locationlessFrame = regex.Match("   at Test.Run()");
+            Assert.AreEqual(matchFramesWithoutLocation, locationlessFrame.Success);
+            if (matchFramesWithoutLocation)
+            {
+                Assert.AreEqual("Test.Run()", locationlessFrame.Groups["code1"].Value);
+                Assert.IsFalse(locationlessFrame.Groups["file"].Success);
+            }
+
+            Assert.IsFalse(regex.IsMatch("note:    at Test.Run() in /work/my source.cs:line 42"));
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = savedCulture;
         }
     }
 

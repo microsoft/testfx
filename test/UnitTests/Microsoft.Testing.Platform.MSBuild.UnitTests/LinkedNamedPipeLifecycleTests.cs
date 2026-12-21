@@ -38,7 +38,7 @@ public sealed class LinkedNamedPipeLifecycleTests(TestContext testContext)
             Assert.IsFalse(await pair.WaitForDisconnectAsync(TimeSpan.Zero));
 
             object first = pair.CreateRequest("first");
-            object second = pair.CreateRequest(new string('x', 128 * 1024));
+            object second = pair.CreateRequest(new string('x', 512 * 1024));
             Assert.AreSame(pair.Response, await pair.RequestAsync(first, pair.Token));
             Assert.AreSame(pair.Response, await pair.RequestAsync(second, pair.Token));
 
