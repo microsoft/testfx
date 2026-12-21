@@ -203,9 +203,11 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
         cache.Dispose();
 
         fixture.Discover(cache, selection, out int total).Select(test => test.TestMethod.Name).Should().Equal("A", "B");
+        fixture.Discover(cache, selection, out int repeatedTotal).Select(test => test.TestMethod.Name).Should().Equal("A", "B");
 
         total.Should().Be(2);
-        fixture.FullScans.Should().Be(2);
+        repeatedTotal.Should().Be(2);
+        fixture.FullScans.Should().Be(3);
     }
 
     public void FirstSelectionDoesNotPoisonCatalogForLaterSelection()

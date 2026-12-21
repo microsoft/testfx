@@ -3,9 +3,14 @@
 
 using AwesomeAssertions;
 
+using Microsoft.Testing.Extensions.TrxReport.Abstractions;
 using Microsoft.Testing.Platform.Builder;
+using Microsoft.Testing.Platform.Capabilities.TestFramework;
 using Microsoft.Testing.Platform.CommandLine;
 using Microsoft.Testing.Platform.Extensions.CommandLine;
+using Microsoft.Testing.Platform.Extensions.TestFramework;
+using Microsoft.Testing.Platform.Extensions.TestHostControllers;
+using Microsoft.Testing.Platform.Services;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Resources;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.TestingPlatformAdapter;
@@ -52,6 +57,36 @@ public sealed class MSTestPartitionCommandLineOptionsProviderTests : TestContain
         providers.SelectMany(provider => provider.GetCommandLineOptions()).Select(option => option.Name)
             .Should().Equal("settings", "filter", "partition", "test-parameter", "maximum-failed-tests");
         providers.OfType<MSTestPartitionCommandLineOptionsProvider>().Should().ContainSingle();
+    }
+
+    public void AddMSTest_RegistersCapabilitiesAndRunSettingsEnvironmentProvider()
+    {
+        var builder = new Mock<ITestApplicationBuilder> { DefaultValue = DefaultValue.Mock };
+        Func<IServiceProvider, ITestFrameworkCapabilities>? capabilitiesFactory = null;
+        builder.Setup(value => value.RegisterTestFramework(
+                It.IsAny<Func<IServiceProvider, ITestFrameworkCapabilities>>(),
+                It.IsAny<Func<ITestFrameworkCapabilities, IServiceProvider, ITestFramework>>()))
+            .Callback<Func<IServiceProvider, ITestFrameworkCapabilities>, Func<ITestFrameworkCapabilities, IServiceProvider, ITestFramework>>(
+                (capabilities, _) => capabilitiesFactory = capabilities)
+            .Returns(builder.Object);
+
+        builder.Object.AddMSTest(() => []);
+
+        Mock.Get(builder.Object.TestHostControllers).Verify(
+            value => value.AddEnvironmentVariableProvider(It.IsAny<Func<IServiceProvider, ITestHostEnvironmentVariableProvider>>()),
+            Times.Once);
+        capabilitiesFactory.Should().NotBeNull();
+        var services = new ServiceProvider();
+        services.AddService(Mock.Of<IPlatformInformation>());
+        ITestFrameworkCapabilities capabilities = capabilitiesFactory!(services);
+        using MSTestDiscoveryCache discoveryCache = services.GetRequiredService<MSTestDiscoveryCache>();
+        capabilities.Capabilities.OfType<ITestPartitioningCapability>().Should().ContainSingle().Which.IsSupported.Should().BeTrue();
+        ITrxReportCapability trx = capabilities.Capabilities.OfType<ITrxReportCapability>().Should().ContainSingle().Which;
+        trx.IsSupported.Should().BeTrue();
+        IMSTestTrxReportCapability mstestTrx = trx.Should().BeAssignableTo<IMSTestTrxReportCapability>().Which;
+        mstestTrx.IsTrxEnabled.Should().BeFalse();
+        trx.Enable();
+        mstestTrx.IsTrxEnabled.Should().BeTrue();
     }
 
     public async Task ValidateOptionArguments_UsesPartitionGrammar()

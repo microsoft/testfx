@@ -129,6 +129,22 @@ public sealed class MSTestTestNodeConverterTests : TestContainer
         location.Should().NotBeNull();
         location!.FilePath.Should().Be("C:\\src\\MyClass.cs");
         location.LineSpan.Start.Line.Should().Be(42);
+        location.LineSpan.Start.Column.Should().Be(-1);
+        location.LineSpan.End.Should().Be(location.LineSpan.Start);
+    }
+
+    public void ToDiscoveredTestNode_UsesUnknownCoordinatesWhenOnlyFilePathIsKnown()
+    {
+        UnitTestElement element = CreateElement();
+        element.DeclaringFilePath = "MyClass.cs";
+
+        TestNode node = MSTestTestNodeConverter.ToDiscoveredTestNode(element, isTrxEnabled: false);
+
+        TestFileLocationProperty location = node.Properties.Single<TestFileLocationProperty>();
+        location.FilePath.Should().Be("MyClass.cs");
+        location.LineSpan.Start.Line.Should().Be(-1);
+        location.LineSpan.Start.Column.Should().Be(-1);
+        location.LineSpan.End.Should().Be(location.LineSpan.Start);
     }
 
     public void ToDiscoveredTestNode_DoesNotAddFileLocation_WhenDeclaringFileUnknown()
@@ -488,7 +504,13 @@ public sealed class MSTestTestNodeConverterTests : TestContainer
 
     public void ToResultTestNode_NotFoundErrorUsesExceptionMessageOrNotFoundFallback()
     {
-        var notFoundWithMessage = new FrameworkTestResult { Outcome = UnitTestOutcome.NotFound, ExceptionMessage = "Method was removed", ExceptionStackTrace = "at Discovery()" };
+        var notFoundWithMessage = new FrameworkTestResult
+        {
+            Outcome = UnitTestOutcome.NotFound,
+            ExceptionMessage = "Method was removed",
+            ExceptionStackTrace = "at Discovery()",
+            IgnoreReason = "Fallback reason",
+        };
 
         TestNode withMessage = MSTestTestNodeConverter.ToResultTestNode(CreateElement(), notFoundWithMessage, DateTimeOffset.Now, DateTimeOffset.Now, isTrxEnabled: false, new MSTestSettings());
         TestNode withoutMessage = ResultNode(UnitTestOutcome.NotFound);
@@ -497,6 +519,29 @@ public sealed class MSTestTestNodeConverterTests : TestContainer
         withMessageException.Message.Should().Be("Method was removed");
         withMessageException.StackTrace.Should().Be("at Discovery()");
         withoutMessage.Properties.Single<ErrorTestNodeStateProperty>().Exception!.Message.Should().Be("Not found");
+    }
+
+    public void ToResultTestNode_ReportsGlobalNamespaceIdentityInTestNodeAndTrx()
+    {
+        UnitTestElement element = CreateElement("MyMethod(System.Int32)", fullClassName: "GlobalTestClass");
+
+        TestNode node = MSTestTestNodeConverter.ToResultTestNode(
+            element,
+            new FrameworkTestResult { Outcome = UnitTestOutcome.Passed },
+            default,
+            default,
+            isTrxEnabled: true,
+            new MSTestSettings());
+
+        TestMethodIdentifierProperty identifier = node.Properties.Single<TestMethodIdentifierProperty>();
+        identifier.Namespace.Should().BeEmpty();
+        identifier.TypeName.Should().Be("GlobalTestClass");
+        identifier.MethodName.Should().Be("MyMethod");
+        identifier.ParameterTypeFullNames.Should().Equal("System.Int32");
+        identifier.AssemblyFullName.Should().BeEmpty();
+        identifier.ReturnTypeFullName.Should().BeEmpty();
+        node.Properties.Single<Testing.Extensions.TrxReport.Abstractions.TrxFullyQualifiedTypeNameProperty>()
+            .FullyQualifiedTypeName.Should().Be("GlobalTestClass");
     }
 
     public void ToResultTestNode_ReportsRetryAttemptOnlyForRetriedOrSupersededResults()

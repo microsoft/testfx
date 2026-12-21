@@ -137,6 +137,7 @@ public sealed class MSTestFilterContextTests : TestContainer
         <RunSettings>
             <RunConfiguration>
                 <TestCaseFilter>Category=Fast</TestCaseFilter>
+                <ResultsDirectory>filtered-results</ResultsDirectory>
             </RunConfiguration>
         </RunSettings>
         """;
@@ -149,6 +150,7 @@ public sealed class MSTestFilterContextTests : TestContainer
 
         GetFilterValue(context).Should().Be(
             "(Category=Fast) & (Priority=1) & (FullyQualifiedName=A.B.Test)");
+        context.TestRunDirectory.Should().Be("filtered-results");
     }
 
     public void TreeNodeFilterThrowsActionableError()

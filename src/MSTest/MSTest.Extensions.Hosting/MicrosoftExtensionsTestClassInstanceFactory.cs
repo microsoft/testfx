@@ -90,6 +90,7 @@ internal sealed class MicrosoftExtensionsTestClassInstanceFactory(IServiceScopeF
         ConstructorInfo[] preferredConstructors =
             [
                 .. constructors.Where(static constructor =>
+                // Stryker disable once Boolean: MemberInfo.IsDefined ignores inheritance for constructors.
                 constructor.IsDefined(typeof(ActivatorUtilitiesConstructorAttribute), inherit: false)),
             ];
         if (preferredConstructors.Length > 1)
