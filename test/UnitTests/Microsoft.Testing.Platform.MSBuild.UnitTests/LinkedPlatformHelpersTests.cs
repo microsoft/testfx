@@ -121,19 +121,17 @@ public sealed class LinkedPlatformHelpersTests(TestContext testContext)
     public async Task RunLongRunning_ActiveRequest_CompletesOnNamedBackgroundThreadAsync()
     {
         const string ThreadName = "MSBuild worker";
-        Thread? worker = null;
+        (string? Name, bool IsBackground) worker = default;
         await new SystemTask().RunLongRunning(
             () =>
             {
-                worker = Thread.CurrentThread;
+                worker = (Thread.CurrentThread.Name, Thread.CurrentThread.IsBackground);
                 return Task.CompletedTask;
             },
             ThreadName,
             testContext.CancellationToken).WaitAsync(TimeSpan.FromSeconds(10), testContext.CancellationToken);
 
-        Assert.IsNotNull(worker);
-        Assert.AreEqual(ThreadName, worker.Name);
-        Assert.IsTrue(worker.IsBackground);
+        Assert.AreEqual((ThreadName, true), worker);
     }
 
     internal static IEnumerable<Type> GetLinkedTypes(string name)
