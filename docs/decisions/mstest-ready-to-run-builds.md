@@ -33,10 +33,13 @@ Selected contract (`EnableMSTestReadyToRun=true` in an MSTest.Sdk project):
   consumer); `All` compiles every package assembly (about 50 runs). Any other
   value is a build error. Assemblies left as IL are excluded by file name
   through `PublishReadyToRunExclude` and are still passed to Crossgen2 as
-  references. `dotnet publish` is unaffected by the scope: the SDK compiles
-  everything there. The build-time step always compiles one image per assembly:
+  references. `dotnet publish` is unaffected by the scope: it follows the SDK's
+  ReadyToRun settings, which by default compile every assembly, including the
+  test assembly and project references. The build-time step always compiles one image per assembly:
   it turns `PublishReadyToRunComposite` off because the SDK ignores the
-  exclusions in composite mode (see review round 3 below).
+  exclusions in composite mode (see review round 3 below), and discards the
+  images that a composite `dotnet publish` left in the shared intermediate
+  folder (review round 5).
   `dotnet msbuild -t:Publish` without `-p:_IsPublishing=true` runs the
   build-time step first and publishes its images.
 - A stamp file records SDK version, RID, Crossgen2/runtime pack versions,
@@ -826,10 +829,15 @@ from 2026-12-20 with the targets at `HEAD`; `new` and `new-all` use the
 `MSTest.Sdk` package from `.\build.cmd -pack -c Release -bl` (SHA-256
 `6A5F7F46E0802CB7AF7498F34124B3A08FDEEB3C0470FEE4FFFD6E24BD6AB6A3`, packed
 `ReadyToRun.targets` byte-identical to the worktree file at that time) and are
-otherwise the same packages. Review afterwards changed only XML comments in the
-targets file (verified by comparing the packed measured file with the final one
-after removing comments and whitespace), so the measurements still describe the
-final behavior. `new-all` is `MSTestReadyToRunScope=All`.
+otherwise the same packages. The review rounds that followed changed only XML
+comments in the targets file until round 3 (verified by comparing the packed
+measured file with the one at commit `d01ea967`, the last before round 3, after
+removing comments and whitespace).
+Rounds 3 and 5 changed behavior only in configurations these benchmarks do not
+use: a build with `PublishReadyToRunComposite`, and a build after a composite
+`dotnet publish`. So the timings still describe the default `Core` and `All`
+builds; the composite and publish probes used later packages (see review rounds
+3 and 5). `new-all` is `MSTestReadyToRunScope=All`.
 
 | Measure | IL | Old (all, `HEAD`) | New, `Core` | New, `All` |
 | --- | ---: | ---: | ---: | ---: |
@@ -976,6 +984,42 @@ recompiles instead of reusing the per-assembly images. It also noted a
 limitation that predates this change; it is listed under
 [open questions](#open-questions).
 
+#### Review round 5: build after a composite publish (2026-12-21)
+
+The automated review of `4796720ec` raised four points.
+
+| Finding | Evidence | Outcome |
+| --- | --- | --- |
+| A build after a composite `dotnet publish` reuses its images | Probe with the installed SDK `10.0.116` (its `_CreateR2RImages` only compares timestamps) and the packed `MSTest.Sdk` `2797103C…`: a self-contained `net10.0` consumer with `PublishReadyToRunComposite=true` was built, published with `--no-build` and built again. The publish wrote `Probe.r2r.dll` and component stubs (`READYTORUN_FLAG_COMPONENT`) to `obj\Release\net10.0\win-x64\R2R`. The second build reused them and copied the stubs to `bin` without their composite image, and the test host exited with `-1073740286` (`0xC0000602`, fail fast). A `dotnet publish` that builds first only avoided it by accident: its inner build skips the build-time step, so `IncrementalClean` deleted the stamp and the next build discarded the folder. The repository SDK `12.0.100-alpha.1.26609.104` adds `Composite=` to `.ReadyToRunCompilerArguments.cache`, an input of `_CreateR2RImages`, so it recompiles either way. | Fixed. `_MSTestReadyToRunInvalidateOnToolchainChange` also discards the folder when it holds a `*.r2r.dll`, which the build-time step never produces. Separate folders were rejected: `_PrepareForReadyToRunCompilation` sets `_ReadyToRunOutputPath` to `$(IntermediateOutputPath)R2R` unconditionally. |
+| The benchmark inherits `EnableMSTestReadyToRun=true` from the environment | MSBuild reads environment variables as properties, and the generated project did not set it, so the portable modes would produce runtime-specific output. | The generated project sets it to `false`. The `sdk` mode's `-p:` global property still overrides it. |
+| The measurement provenance predates round 3 | The record said review only changed comments afterwards, but round 3 changed the composite path. | Reworded: the measured targets match `d01ea967` without comments, and later behavior changes only affect configurations the benchmark does not use. |
+| "`dotnet publish` always precompiles every assembly" overstates | Publish honors `PublishReadyToRun=false`, `PublishReadyToRunExclude` outside composite mode, and composite. | Reworded in the targets header, README, glossary and this record. |
+
+Probe of the round trip with SDK `10.0.116`: a self-contained `net10.0`
+consumer with `PublishReadyToRunComposite=true` in the project, an isolated feed
+and package cache, and a `global.json` that pins `10.0.116` with
+`rollForward: disable`. The first attempt ran from the repository directory and
+silently used the repository SDK, so only the pinned runs count.
+
+| Packed `MSTest.Sdk` | Core images in `bin` after build, `dotnet publish --no-build`, build | Test host after the second build |
+| --- | --- | --- |
+| `2797103C…` (before) | Composite components, without `Probe.r2r.dll` | Exit `-1073740286` (`0xC0000602`) |
+| `8FBA34BE…` (after) | Standalone | Exit 0 |
+
+In both runs the publish wrote `Probe.r2r.dll` and component stubs to the
+intermediate `R2R` folder.
+
+| Change under test | Without behavior (mutation, packed SDK SHA-256, outcome) | With behavior |
+| --- | --- | --- |
+| `EnableMSTestReadyToRun_CompilesOneImagePerAssemblyWhenCompositeIsRequested`: after a composite `dotnet publish --no-build`, the next build recompiles standalone images and the test host passes | Composite-image clause pointed at a nonexistent item (`_RedMutationNoCompositeCheck`), `96156D2317A22381583AEBED2A6B9A65184428BC6C3B50CF632F527F0D6E9C8D`: 1 executed, 1 failed at `Assert.IsFalse(IsCompositeComponent(...))` (`ReadyToRunSdkTests.cs:278`) with `The build after a composite publish should recompile 'MSTest.TestAdapter.dll' instead of copying its composite component.`, exit 2. | All six `ReadyToRunSdkTests`: 6 planned, 6 executed, 6 passed, 0 skipped, exit 0, checked with `verify_execution.py` (packed SDK SHA-256 `8FBA34BE05A0C09AB4986F96D2C031F014797F9C9237C3300FE678F3EA59AFAF`). |
+
+The first green attempt had one failure after every product assertion passed:
+`TestHost.LocateFrom` found two test hosts because the publish output contains
+one too. The test now deletes the publish folder after checking it; only the
+rerun counts. Line numbers refer to commit `edd5668c7`. The mutation was
+checked inside the packed targets file, the file was restored with
+`git checkout --`, and the green package was restored byte for byte.
+
 ### Recommendation
 
 1. **Do not add R2R images to the NuGet packages now.** They do not start tests
@@ -1031,3 +1075,7 @@ No release pipeline or default was changed.
   image. Not reproduced; found by review. Adding the stamp to
   `@(_ReadyToRunCompilerInputs)` from a target that also runs when
   `_IsPublishing` is `true` would close it.
+- A `dotnet publish` that builds first deletes the stamp: its inner build skips
+  the build-time step, so `IncrementalClean` removes the stamp that the
+  previous build recorded, and the next build recompiles every image. Observed
+  in review round 5 with SDK `10.0.116`; `main` has the same guard and stamp.
