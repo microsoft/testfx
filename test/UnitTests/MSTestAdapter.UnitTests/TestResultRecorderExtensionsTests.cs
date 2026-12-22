@@ -206,6 +206,72 @@ public sealed class TestResultRecorderExtensionsTests : TestContainer
         superseded.ResultFiles.Should().Equal("attempt.log");
     }
 
+    public void VSTestRecorderUsesProjectedDisplayNameAndLeavesUnmatchedFinalAttachmentsUnset()
+    {
+        ITestResultRecorder recorder = Mock.Of<ITestExecutionRecorder>().ToTestResultRecorder("test-host", new MSTestSettings());
+        var element = new UnitTestElement(new TestMethod("TestMethod", "Tests.TestClass", "Tests.dll", "Default display name"));
+        var matched = new FrameworkTestResult { DisplayName = "Default display name", RetryAttemptNumber = 2 };
+        var unmatched = new FrameworkTestResult { DisplayName = "Other row", RetryAttemptNumber = 2 };
+
+        recorder.PrepareResults(
+            element,
+            [
+                new() { RetryAttemptNumber = 1, IsSupersededRetryAttempt = true, ResultFiles = ["attempt.log"] },
+                matched,
+                unmatched,
+            ]);
+
+        matched.ResultFiles.Should().Equal("attempt.log");
+        unmatched.ResultFiles.Should().BeNull();
+    }
+
+    public void VSTestRecorderPreservesPlatformPathCaseSemanticsWhenMergingRetryAttachments()
+    {
+        ITestResultRecorder recorder = Mock.Of<ITestExecutionRecorder>().ToTestResultRecorder("test-host", new MSTestSettings());
+        var final = new FrameworkTestResult { RetryAttemptNumber = 2, ResultFiles = ["summary.log"] };
+
+        recorder.PrepareResults(
+            CreateElement(),
+            [
+                new() { RetryAttemptNumber = 1, IsSupersededRetryAttempt = true, ResultFiles = ["Summary.log", "summary.log"] },
+                final,
+            ]);
+
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            final.ResultFiles.Should().Equal("summary.log");
+        }
+        else
+        {
+            final.ResultFiles.Should().BeEquivalentTo("summary.log", "Summary.log");
+        }
+    }
+
+    public async Task VSTestRecorderTracesOnlyFailedResultsWhenInformationLoggingIsEnabled()
+    {
+        ITestResultRecorder recorder = Mock.Of<ITestExecutionRecorder>().ToTestResultRecorder("test-host", new MSTestSettings());
+        var messages = new List<string>();
+        _platformServiceProvider.MockTraceLogger
+            .Setup(logger => logger.Info(It.IsAny<string>(), It.IsAny<object?[]>()))
+            .Callback((string format, object?[] arguments) => messages.Add(string.Format(CultureInfo.InvariantCulture, format, arguments)));
+        UnitTestElement element = CreateElement();
+        var failure = new FrameworkTestResult
+        {
+            Outcome = UnitTestOutcome.Failed,
+            ExceptionMessage = "Assertion failed",
+            ExceptionStackTrace = "Test stack",
+        };
+
+        _platformServiceProvider.MockTraceLogger.SetupGet(logger => logger.IsInfoEnabled).Returns(false);
+        (await recorder.RecordResultAsync(element, failure, default, default)).Should().BeTrue();
+
+        _platformServiceProvider.MockTraceLogger.SetupGet(logger => logger.IsInfoEnabled).Returns(true);
+        (await recorder.RecordResultAsync(element, new FrameworkTestResult { Outcome = UnitTestOutcome.Passed }, default, default)).Should().BeFalse();
+        (await recorder.RecordResultAsync(element, failure, default, default)).Should().BeTrue();
+
+        messages.Should().Equal("MSTestExecutor:Test Tests.TestClass.TestMethod failed. ErrorMessage:Assertion failed, ErrorStackTrace:Test stack.");
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (!IsDisposed)
