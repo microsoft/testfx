@@ -258,7 +258,7 @@ An MTP extension (`Microsoft.Testing.Extensions.HangDump`) that captures a proce
 
 ### Helix acceptance tests
 
-The public pipeline's default way of running the Windows and Linux acceptance integration tests (`MSTest.Acceptance.IntegrationTests` and `Microsoft.Testing.Platform.Acceptance.IntegrationTests`) on [Helix](https://github.com/dotnet/arcade/tree/main/src/Microsoft.DotNet.Helix). Each Release leg queues one work item per class-preserving `--partition` of each acceptance assembly (`eng/helix`), reusing the build's packed output, and runs the remaining test projects on its own agent. Controlled by the `RunAcceptanceTestsOnHelix` pipeline parameter, which defaults to `true`. Tests that cannot run on Helix are listed in [acceptance tests not supported on Helix](acceptance-tests-not-on-helix.md). See the [Helix decision record](decisions/helix-acceptance-tests.md).
+The public pipeline's default way of running the Windows and Linux acceptance integration tests (`MSTest.Acceptance.IntegrationTests` and `Microsoft.Testing.Platform.Acceptance.IntegrationTests`) on [Helix](https://github.com/dotnet/arcade/tree/main/src/Microsoft.DotNet.Helix). Each Release leg queues one work item per class-preserving `--partition` of each acceptance assembly (`eng/helix`), reusing the build's packed output, and runs the remaining test projects on its own agent. Controlled by the `RunAcceptanceTestsOnHelix` pipeline parameter, which defaults to `true`; fork PRs always run them on the agents because fork jobs lack the token the Helix Job Monitor needs. Tests that cannot run on Helix are listed in [acceptance tests not supported on Helix](acceptance-tests-not-on-helix.md). See the [Helix decision record](decisions/helix-acceptance-tests.md).
 
 ### HtmlReport
 
