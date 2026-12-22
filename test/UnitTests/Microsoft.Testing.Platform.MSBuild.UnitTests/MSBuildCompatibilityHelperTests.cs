@@ -22,6 +22,12 @@ public sealed class MSBuildCompatibilityHelperTests
 {
     internal const string MSBuildCompatibilityHelperCacheResource = nameof(MSBuildCompatibilityHelperCacheResource);
 
+    [TestMethod]
+    [DataRow("17.10.3.4", "17.10.3.4")]
+    [DataRow(null, "0.0")]
+    public void ParseFileVersion_UsesTheDeclaredVersionOrFallsBackToZero(string? declaredVersion, string expected)
+        => Assert.AreEqual(new Version(expected), MSBuildCompatibilityHelper.ParseFileVersion(declaredVersion));
+
     // The pinned MSBuild package is newer than the 17.10 feature thresholds.
     [TestMethod]
     public void SupportsMultiLine_WithCurrentMSBuildVersion_ReturnsTrue()
@@ -44,6 +50,10 @@ public sealed class MSBuildCompatibilityHelperTests
     [DataRow("17.10.1", true)]
     public void SupportsTerminalLoggerWithExtendedMessages_AtVersionBoundary_ReturnsExpectedSupport(string version, bool expectedSupport)
         => WithMSBuildVersion(version, () => Assert.AreEqual(expectedSupport, MSBuildCompatibilityHelper.SupportsTerminalLoggerWithExtendedMessages()));
+
+    [TestMethod]
+    public void Execute_WithLegacyMSBuild_LogsFailureDetailsAndSummaryAsPlainMessages()
+        => WithMSBuildVersion("17.9.999", InvokeTestingPlatformTaskTests.AssertLegacyRunLogs);
 
     [TestMethod]
     public void TryWriteExtendedMessage_WhenSupported_LogsExtendedMessageAndReturnsTrue()
