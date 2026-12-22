@@ -1044,6 +1044,47 @@ stronger composite checks (`:288` to `:295`) have no separate counterfactual:
 the round 5 red run already covers that path. The red targets were restored
 with `git checkout --` and the green package was restored byte for byte.
 
+#### Review round 7: inspect the cached ReadyToRun components (2026-12-22)
+
+The round 6 filename check misses the old composite after an `AssemblyName`
+change and invalidates a legitimate cached package image with the exact same
+name in `All` scope. The build now uses the SDK's prepared
+`OutputR2RImage` paths before its incremental compilation target and tests the
+ReadyToRun header's component flag. A matching component invalidates the shared
+cache; a standalone image does not. This avoids inferring ownership from file
+names or scanning unrelated outputs. The opt-in incurs one inline task load per
+MSBuild process that checks a warm cache; cold builds and toolchain changes
+skip the scan.
+
+The packed consumer tests exercise a build after a composite `publish
+--no-build` with and without renaming the test assembly, and an unchanged
+`All` build with a transitive package named exactly like the app's composite
+image. The former verifies the rebuilt images and executes the renamed host;
+the latter checks that the package image's compilation timestamp is preserved.
+
+On Windows, the counterfactual used the same compiled acceptance host and a
+separate package feed/cache with only `ReadyToRun.targets` replaced by the file
+from `206373380e768a1abdced26d2de72d65055ae7a3`. Three cases executed:
+the renamed case failed because the old composite image remained, the collision
+case failed because the compilation timestamp changed, and the same-name case
+passed. The pinned SDK can recompile component stubs for other incremental
+inputs, so the renamed case also checks that the old composite was removed
+instead of relying on a host crash.
+
+The final `MSTest.Sdk.5.0.0-dev.nupkg`
+(`702AEF0B8AE27244BB64FC711039A2EB1958A95A761ED931BFF93628B03015E2`)
+was packed in Release with `dotnet pack src\MSTest\MSTest.Sdk\MSTest.Sdk.csproj
+-c Release --no-build --no-restore` after a full Release pack succeeded and a
+later full repack hit file contention in the unrelated MTP MSBuild packaging
+target. The pinned SDK's `dotnet test --project
+test\IntegrationTests\MSTest.Acceptance.IntegrationTests -c Release --no-build
+--filter FullyQualifiedName~ReadyToRunSdkTests -p:UsingDotNetTest=true` ran all
+seven planned cases (7 passed, 0 skipped, exit 0; verified from TRX). A separate
+self-contained `net10.0/win-x64` consumer on SDK `10.0.116` confirmed that the
+same build/publish/rename sequence left the old composite with the original
+targets and removed it with the final package. The renamed host executed one
+passing test in both runs; the probe did not reproduce a host crash.
+
 ### Recommendation
 
 1. **Do not add R2R images to the NuGet packages now.** They do not start tests
