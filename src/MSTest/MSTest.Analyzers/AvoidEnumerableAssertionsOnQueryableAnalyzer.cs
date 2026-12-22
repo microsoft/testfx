@@ -48,13 +48,13 @@ public sealed class AvoidEnumerableAssertionsOnQueryableAnalyzer : DiagnosticAna
         {
             INamedTypeSymbol? assertSymbol = context.Compilation.GetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingAssert);
             INamedTypeSymbol? queryableSymbol = context.Compilation.GetOrCreateTypeByMetadataName(WellKnownTypeNames.SystemLinqIQueryable);
-            // Stryker disable Logical,Statement : IQueryable is always available when MSTest is referenced, and without the Assert type no invocation can match AnalyzeInvocation's containing-type check.
+            // Stryker disable Logical,Statement,Block : IQueryable is always available when MSTest is referenced, and without the Assert type no invocation can match AnalyzeInvocation's containing-type check.
             if (assertSymbol is null || queryableSymbol is null)
             {
                 return;
             }
 
-            // Stryker restore Logical,Statement
+            // Stryker restore Logical,Statement,Block
             INamedTypeSymbol? enumerableSymbol = context.Compilation.GetOrCreateTypeByMetadataName(WellKnownTypeNames.SystemLinqEnumerable);
             INamedTypeSymbol? collectionSymbol = context.Compilation.GetOrCreateTypeByMetadataName(WellKnownTypeNames.SystemCollectionsICollection);
             INamedTypeSymbol genericCollectionSymbol = context.Compilation.GetSpecialType(SpecialType.System_Collections_Generic_ICollection_T);

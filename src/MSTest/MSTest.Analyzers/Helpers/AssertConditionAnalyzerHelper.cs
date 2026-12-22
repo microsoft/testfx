@@ -107,9 +107,9 @@ internal static class AssertConditionAnalyzerHelper
     private static bool IsProvablyReflexiveSelfEquality(ITypeSymbol? type)
     {
         // Type parameters are rejected below: they are neither arrays nor sealed when reference-constrained, and have no special type otherwise.
+        // Stryker disable once Block,Boolean : defensive guard; the only caller first requires both expected and actual arguments, so the compared parameter (and its type) always exists.
         if (type is null)
         {
-            // Stryker disable once Boolean : defensive guard; the only caller first requires both expected and actual arguments, so the compared parameter (and its type) always exists.
             return false;
         }
 
