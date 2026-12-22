@@ -503,17 +503,34 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         lease.Verify(value => value.DisposeAsync(), Times.Once);
     }
 
-    internal static NativeServiceProvider CreateServices(string resultsDirectory, ICommandLineOptions options, IFileSystem fileSystem)
+    public void AdapterTraceUsesTheMSTestLogCategory()
+    {
+        var logger = new Mock<ILogger>();
+        var loggerFactory = new Mock<ILoggerFactory>();
+        loggerFactory.Setup(value => value.CreateLogger(It.IsAny<string>())).Returns(logger.Object);
+
+        using var harness = new NativeHarness(loggerFactory: loggerFactory.Object);
+        PlatformServiceProvider.Instance.AdapterTraceLogger.Info("adapter trace");
+
+        loggerFactory.Verify(value => value.CreateLogger("mstest-trace"), Times.Once);
+        logger.Invocations.Should().ContainSingle(invocation => invocation.Method.Name == nameof(ILogger.Log));
+    }
+
+    internal static NativeServiceProvider CreateServices(string resultsDirectory, ICommandLineOptions options, IFileSystem fileSystem, ILoggerFactory? loggerFactory = null)
     {
         var configuration = new Mock<NativeConfiguration>();
         configuration.Setup(value => value[PlatformConfigurationConstants.PlatformResultDirectory]).Returns(resultsDirectory);
         configuration.Setup(value => value[PlatformConfigurationConstants.PlatformCurrentWorkingDirectory]).Returns(resultsDirectory);
-        var logger = new Mock<ILogger>();
-        var loggerFactory = new Mock<ILoggerFactory>();
-        loggerFactory.Setup(value => value.CreateLogger(It.IsAny<string>())).Returns(logger.Object);
+        if (loggerFactory is null)
+        {
+            var fallbackLoggerFactory = new Mock<ILoggerFactory>();
+            fallbackLoggerFactory.Setup(value => value.CreateLogger(It.IsAny<string>())).Returns(Mock.Of<ILogger>());
+            loggerFactory = fallbackLoggerFactory.Object;
+        }
+
         var services = new NativeServiceProvider();
         services.AddServices([
-            configuration.Object, options, fileSystem, loggerFactory.Object,
+            configuration.Object, options, fileSystem, loggerFactory,
             Mock.Of<IOutputDevice>(), new ClientInfoService("unit-client", "1.0", new ClientCapabilitiesService(false)),
             Mock.Of<ITelemetryInformation>(), Mock.Of<IPlatformInformation>(),
         ]);
@@ -529,7 +546,8 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         internal NativeHarness(
             Func<IEnumerable<Assembly>>? assemblies = null,
             ITrxReportCapability? trx = null,
-            MSTestGracefulStopTestExecutionCapability? stopCapability = null)
+            MSTestGracefulStopTestExecutionCapability? stopCapability = null,
+            ILoggerFactory? loggerFactory = null)
         {
             Directory = Path.Combine(Path.GetTempPath(), "native-adapter-" + Guid.NewGuid().ToString("N"));
             System.IO.Directory.CreateDirectory(Directory);
@@ -537,7 +555,7 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
             PlatformServiceProvider.Instance = null!;
             string[]? noArguments = null;
             _options.Setup(value => value.TryGetOptionArgumentList(It.IsAny<string>(), out noArguments)).Returns(false);
-            Services = CreateServices(Directory, _options.Object, _files.Object);
+            Services = CreateServices(Directory, _options.Object, _files.Object, loggerFactory);
             StopCapability = stopCapability ?? MSTestGracefulStopTestExecutionCapability.Create();
             Framework = new(new MSTestExtension(), assemblies ?? (() => [typeof(NativeCoverageFixture).Assembly]), Services,
                 trx is null ? new TestFrameworkCapabilities(StopCapability) : new TestFrameworkCapabilities(StopCapability, trx));
