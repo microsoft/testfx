@@ -24,9 +24,9 @@ public sealed partial class Assert
 
         StructuredAssertionMessage structured = new(FrameworkMessages.AreEqualStringsFailedSummary);
 
-        // Callers only report a failing comparison, so a case-insensitive match implies a case-sensitive
-        // comparison that differs only by case (and implies both values are non-null).
-        if (CompareInternal(expected, actual, ignoreCase: true, culture) == 0)
+        // The guards avoid a second culture comparison (and a second CultureInfo.CompareInfo read) when the
+        // failure cannot be a case-only difference.
+        if (!ignoreCase && expected is not null && actual is not null && CompareInternal(expected, actual, ignoreCase: true, culture) == 0)
         {
             structured.WithAdditionalSummaryLine(FrameworkMessages.AreEqualStringsCaseOnlyDifferenceMsg);
         }

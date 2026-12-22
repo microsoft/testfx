@@ -2550,6 +2550,17 @@ public partial class AssertTests : TestContainer
         exception.Message.Should().NotContain("Strings differ only in case.");
     }
 
+    public void AreEqualStringSpecificNullOperand_DoesNotReadCultureCompareInfoAgainWhileFormatting()
+    {
+        AssertFailedException expectedNull = CaptureAreEqualFailure(
+            () => Assert.AreEqual(null, "x", false, new SingleCompareInfoReadCulture()));
+        AssertFailedException actualNull = CaptureAreEqualFailure(
+            () => Assert.AreEqual("x", null, false, new SingleCompareInfoReadCulture()));
+
+        expectedNull.Message.Should().NotContain("Strings differ only in case.");
+        actualNull.Message.Should().NotContain("Strings differ only in case.");
+    }
+
     public void AreEqualStringSpecificInvariantCultureCaseSensitive_ReportsOrdinalDifferenceBeforeCanonicalForm()
     {
         string expected = "caféX";
@@ -3165,5 +3176,20 @@ public partial class AssertTests : TestContainer
         public bool Equals(string? x, string? y) => ReferenceEquals(x, y);
 
         public int GetHashCode(string obj) => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj);
+    }
+
+    private sealed class SingleCompareInfoReadCulture : CultureInfo
+    {
+        private int _compareInfoReads;
+
+        public SingleCompareInfoReadCulture()
+            : base("en-US")
+        {
+        }
+
+        public override CompareInfo CompareInfo
+            => ++_compareInfoReads == 1
+                ? base.CompareInfo
+                : throw new InvalidOperationException("CompareInfo was read more than once.");
     }
 }
