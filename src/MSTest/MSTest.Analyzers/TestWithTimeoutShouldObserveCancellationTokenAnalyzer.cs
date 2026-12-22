@@ -96,7 +96,6 @@ public sealed partial class TestWithTimeoutShouldObserveCancellationTokenAnalyze
         var analysis = new ObservationAnalysis(method, testContextSymbol, cancellationTokenSymbol, cancellationTokenSourceSymbol);
         analysis.ComputeKnownUnrelatedParameterReads(operations, context.CancellationToken);
         analysis.ComputePossibleRefOrOutTokenReads(operations, context.CancellationToken);
-        analysis.ComputeLocalsCarryingTestToken(operations);
 
         foreach (IOperation operation in operations)
         {
@@ -152,10 +151,16 @@ public sealed partial class TestWithTimeoutShouldObserveCancellationTokenAnalyze
 
         AnalyzerConfigOptions options = provider.GetOptions(syntaxTree);
         AnalyzerConfigOptions globalOptions = provider.GlobalOptions;
-        string? severity = GetSeverity(options, $"dotnet_analyzer_diagnostic.category-{rule.Category}.severity")
-            ?? GetSeverity(globalOptions, $"dotnet_analyzer_diagnostic.category-{rule.Category}.severity");
-        severity ??= GetSeverity(options, "dotnet_analyzer_diagnostic.severity")
-            ?? GetSeverity(globalOptions, "dotnet_analyzer_diagnostic.severity");
+        string categoryKey = $"dotnet_analyzer_diagnostic.category-{rule.Category}.severity";
+        string? severity = GetSeverity(options, categoryKey);
+
+        // The compiler merges the global config into every tree's options, so the global fallbacks only matter for hosts that expose them separately.
+        // Stryker disable once all : not observable with the compiler's options provider (see above).
+        severity ??= GetSeverity(globalOptions, categoryKey);
+        severity ??= GetSeverity(options, "dotnet_analyzer_diagnostic.severity");
+
+        // Stryker disable once all : not observable with the compiler's options provider (see above).
+        severity ??= GetSeverity(globalOptions, "dotnet_analyzer_diagnostic.severity");
         return !string.Equals(severity, "none", StringComparison.OrdinalIgnoreCase);
 
         static string? GetSeverity(AnalyzerConfigOptions options, string key)

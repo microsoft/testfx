@@ -153,6 +153,7 @@ public sealed partial class DependsOnShouldBeValidAnalyzer
         builder.Append('`').Append(method.Arity).Append('(');
         for (int i = 0; i < method.Parameters.Length; i++)
         {
+            // Stryker disable once all : each parameter key starts with its RefKind, so the keys stay distinct without (or with an extra) separator.
             if (i > 0)
             {
                 builder.Append(',');
@@ -172,6 +173,7 @@ public sealed partial class DependsOnShouldBeValidAnalyzer
         {
             // The name a method type parameter is given is not part of the signature; its position is.
             case ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Method } methodTypeParameter:
+                // Stryker disable once String : the bare ordinal is still distinct from every other type key.
                 builder.Append("!!").Append(methodTypeParameter.Ordinal);
                 return;
 
@@ -196,6 +198,7 @@ public sealed partial class DependsOnShouldBeValidAnalyzer
                 builder.Append(named.OriginalDefinition.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Append('<');
                 for (int i = 0; i < named.TypeArguments.Length; i++)
                 {
+                    // Stryker disable once all : the definition's display string fixes the argument count, so the argument keys stay distinct without (or with an extra) separator.
                     if (i > 0)
                     {
                         builder.Append(',');
@@ -204,6 +207,7 @@ public sealed partial class DependsOnShouldBeValidAnalyzer
                     AppendTypeKey(builder, named.TypeArguments[i]);
                 }
 
+                // Stryker disable once Statement : the definition's display string fixes the argument count, so the closing bracket adds no information.
                 builder.Append('>');
                 return;
 

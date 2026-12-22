@@ -37,6 +37,7 @@ public sealed class UseCooperativeCancellationForTimeoutFixer : CodeFixProvider
     /// <inheritdoc />
     public sealed override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
+        // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; code fixes run without a synchronization context, so the result is identical.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
         Diagnostic diagnostic = context.Diagnostics[0];
         TextSpan diagnosticSpan = diagnostic.Location.SourceSpan;
@@ -59,6 +60,7 @@ public sealed class UseCooperativeCancellationForTimeoutFixer : CodeFixProvider
 
     private static async Task<Document> AddCooperativeCancellationAsync(Document document, AttributeSyntax attributeSyntax, CancellationToken cancellationToken)
     {
+        // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; code fixes run without a synchronization context, so the result is identical.
         DocumentEditor editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
 
         AttributeSyntax newAttributeSyntax;
