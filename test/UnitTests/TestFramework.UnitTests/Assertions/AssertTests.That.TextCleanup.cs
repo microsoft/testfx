@@ -68,6 +68,7 @@ public partial class AssertTests : TestContainer
         InvokeThatHelper("RemoveAnonymousTypeWrappers", "new <>f__AnonymousType0`1(a = 1)new <>f__AnonymousType1`1(b = 2)").Should().Be("new { a = 1 }new { b = 2 }");
         InvokeThatHelper("RemoveAnonymousTypeWrappers", "new <>f__AnonymousType0").Should().Be("new <>f__AnonymousType0");
         InvokeThatHelper("RemoveAnonymousTypeWrappers", "new <>f__AnonymousType0(a").Should().Be("new <>f__AnonymousType0(a");
+        InvokeThatHelper("RemoveAnonymousTypeWrappers", "new <>f__AnonymousType0)").Should().Be("new <>f__AnonymousType0)");
         InvokeThatHelper("RemoveAnonymousTypeWrappers", "new Foo(a)").Should().Be("new Foo(a)");
         InvokeThatHelper("RemoveAnonymousTypeWrappers", string.Empty).Should().Be(string.Empty);
         InvokeThatHelper("RemoveAnonymousTypeWrappers", [null]).Should().BeNull();
