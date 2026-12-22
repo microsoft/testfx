@@ -261,7 +261,7 @@ internal sealed class CiReporterFixture : IDisposable
         Variables["SYSTEM_TEAMPROJECT"] = "project";
         Variables["SYSTEM_ACCESSTOKEN"] = "owned-token";
         Variables["BUILD_BUILDID"] = "123";
-        Variables["BUILD_DEFINITIONID"] = "17";
+        Variables["SYSTEM_DEFINITIONID"] = "17";
         Options[AzureDevOpsCommandLineOptions.AzureDevOpsOptionName] = [];
     }
 

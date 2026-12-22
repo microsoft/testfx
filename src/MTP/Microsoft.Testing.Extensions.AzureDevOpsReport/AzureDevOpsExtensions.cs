@@ -189,6 +189,7 @@ public static class AzureDevOpsExtensions
             serviceProvider.GetClock(),
             new AzureDevOpsHistoryClient(serviceProvider.GetTask(), serviceProvider.GetClock()),
             serviceProvider.GetTask(),
+            serviceProvider.GetOutputDevice(),
             serviceProvider.GetLoggerFactory());
 
     private static bool ShouldDeferToArtifactPostProcessing(IServiceProvider serviceProvider)

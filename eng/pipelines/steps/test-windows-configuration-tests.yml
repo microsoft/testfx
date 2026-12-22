@@ -87,7 +87,7 @@ steps:
     condition: and(succeeded(), eq(variables._BuildConfig, 'Release'), ne(variables._XmlDocsOnly, 'true'))
     env:
       # Secret variables are not automatically exposed to scripts. Fork PR builds do not receive this token,
-      # so report-azdo history queries no-op there; trusted branch builds exercise them end-to-end.
+      # so report-azdo history queries are skipped there with a warning; trusted branch builds exercise them end-to-end.
       SYSTEM_ACCESSTOKEN: $(System.AccessToken)
 
 # These branches share affected-test execution with the non-Windows template.

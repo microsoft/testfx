@@ -130,7 +130,7 @@ variables:
   #   --hangdump --hangdump-timeout 15m — dump a module that hangs past 15 minutes.
   # The report-azdo history options (slow-test-history, flaky-history) authenticate via the SYSTEM_ACCESSTOKEN
   # secret. It is mapped onto the public Test/TestDebug steps below; fork PR builds don't receive the
-  # secret so the history service silently no-ops there, while trusted-branch builds exercise it end-to-end.
+  # secret so the history service skips history there with a console warning, while trusted-branch builds exercise it end-to-end.
   # Live publishing is dogfooded only on the macOS main/nightly leg when the job receives an OAuth token. A
   # unique per-job/attempt run name lets the post-test step verify the extension-created runs; creation or
   # publication failures retain the TRX fallback. Long parallel solution runs on both Windows and Linux left

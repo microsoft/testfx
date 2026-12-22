@@ -5,14 +5,16 @@ using Microsoft.Testing.Extensions.AzureDevOpsReport.Resources;
 using Microsoft.Testing.Extensions.Reporting;
 using Microsoft.Testing.Platform;
 using Microsoft.Testing.Platform.CommandLine;
+using Microsoft.Testing.Platform.Extensions.OutputDevice;
 using Microsoft.Testing.Platform.Extensions.TestHost;
 using Microsoft.Testing.Platform.Helpers;
 using Microsoft.Testing.Platform.Logging;
+using Microsoft.Testing.Platform.OutputDevice;
 using Microsoft.Testing.Platform.Services;
 
 namespace Microsoft.Testing.Extensions.AzureDevOpsReport;
 
-internal sealed class AzureDevOpsHistoryService : ITestSessionLifetimeHandler, IAzureDevOpsHistoryService
+internal sealed class AzureDevOpsHistoryService : ITestSessionLifetimeHandler, IOutputDeviceDataProducer, IAzureDevOpsHistoryService
 {
     // NOTE: Inspect one extra run so the reporter can log when Azure DevOps history exceeds the inspection cap.
     private const int MaxRunsToInspect = 500;
@@ -36,6 +38,7 @@ internal sealed class AzureDevOpsHistoryService : ITestSessionLifetimeHandler, I
     private readonly IClock _clock;
     private readonly IAzureDevOpsHistoryClient _historyClient;
     private readonly ITask _task;
+    private readonly IOutputDevice _outputDevice;
     private readonly ILogger _logger;
     private int _historyWindowInDays;
     private bool _collectDurations;
@@ -48,6 +51,7 @@ internal sealed class AzureDevOpsHistoryService : ITestSessionLifetimeHandler, I
         IClock clock,
         IAzureDevOpsHistoryClient historyClient,
         ITask task,
+        IOutputDevice outputDevice,
         ILoggerFactory loggerFactory)
     {
         _commandLineOptions = commandLineOptions;
@@ -55,6 +59,7 @@ internal sealed class AzureDevOpsHistoryService : ITestSessionLifetimeHandler, I
         _clock = clock;
         _historyClient = historyClient;
         _task = task;
+        _outputDevice = outputDevice;
         _logger = loggerFactory.CreateLogger<AzureDevOpsHistoryService>();
     }
 
@@ -88,9 +93,9 @@ internal sealed class AzureDevOpsHistoryService : ITestSessionLifetimeHandler, I
             return;
         }
 
-        if (!TryCreateQuery(historyWindowInDays, out AzureDevOpsHistoryQuery? query))
+        if (!TryCreateQuery(historyWindowInDays, out AzureDevOpsHistoryQuery? query, out string? missingVariables))
         {
-            await _logger.LogWarningAsync(AzureDevOpsResources.FlakyHistoryMissingEnvironmentWarning).ConfigureAwait(false);
+            await WarnAsync(string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.FlakyHistoryMissingEnvironmentWarning, missingVariables), testSessionContext.CancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -138,7 +143,7 @@ internal sealed class AzureDevOpsHistoryService : ITestSessionLifetimeHandler, I
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             ResetHistoryState();
-            await _logger.LogWarningAsync(string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.FlakyHistoryLoadFailedWarning, ex.Message)).ConfigureAwait(false);
+            await WarnAsync(string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.FlakyHistoryLoadFailedWarning, ex.Message), testSessionContext.CancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -369,23 +374,66 @@ internal sealed class AzureDevOpsHistoryService : ITestSessionLifetimeHandler, I
             && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out windowInDays);
     }
 
-    private bool TryCreateQuery(int historyWindowInDays, [NotNullWhen(true)] out AzureDevOpsHistoryQuery? query)
+    private bool TryCreateQuery(int historyWindowInDays, [NotNullWhen(true)] out AzureDevOpsHistoryQuery? query, [NotNullWhen(false)] out string? missingVariables)
     {
-        string? collectionUri = _environment.GetEnvironmentVariable("SYSTEM_COLLECTIONURI");
-        string? teamProject = _environment.GetEnvironmentVariable("SYSTEM_TEAMPROJECT");
-        string? accessToken = _environment.GetEnvironmentVariable("SYSTEM_ACCESSTOKEN");
-        string? buildDefinitionId = _environment.GetEnvironmentVariable("BUILD_DEFINITIONID");
-        if (RoslynString.IsNullOrWhiteSpace(collectionUri)
-            || RoslynString.IsNullOrWhiteSpace(teamProject)
-            || RoslynString.IsNullOrWhiteSpace(accessToken)
-            || RoslynString.IsNullOrWhiteSpace(buildDefinitionId))
+        List<string> missing = [];
+        string? collectionUri = GetRequiredEnvironmentVariable("SYSTEM_COLLECTIONURI", missing);
+        string? teamProject = GetRequiredEnvironmentVariable("SYSTEM_TEAMPROJECT", missing);
+        string? accessToken = GetRequiredEnvironmentVariable("SYSTEM_ACCESSTOKEN", missing);
+
+        // NOTE: Azure Pipelines predefines System.DefinitionId (SYSTEM_DEFINITIONID) but no Build.DefinitionId. The
+        // BUILD_DEFINITIONID fallback keeps working for pipelines that defined it explicitly for earlier versions.
+        string? buildDefinitionId = _environment.GetEnvironmentVariable("SYSTEM_DEFINITIONID");
+        if (RoslynString.IsNullOrWhiteSpace(buildDefinitionId))
+        {
+            buildDefinitionId = _environment.GetEnvironmentVariable("BUILD_DEFINITIONID");
+        }
+
+        if (RoslynString.IsNullOrWhiteSpace(buildDefinitionId))
+        {
+            missing.Add("SYSTEM_DEFINITIONID");
+        }
+
+        if (missing.Count > 0)
         {
             query = null;
+            missingVariables = string.Join(", ", missing);
             return false;
         }
 
         DateTimeOffset now = _clock.UtcNow;
-        query = new AzureDevOpsHistoryQuery(collectionUri, teamProject, accessToken, buildDefinitionId, now.AddDays(-historyWindowInDays), now);
+        query = new AzureDevOpsHistoryQuery(collectionUri!, teamProject!, accessToken!, buildDefinitionId!, now.AddDays(-historyWindowInDays), now);
+        missingVariables = null;
         return true;
+    }
+
+    private string? GetRequiredEnvironmentVariable(string variableName, List<string> missingVariables)
+    {
+        string? value = _environment.GetEnvironmentVariable(variableName);
+        if (RoslynString.IsNullOrWhiteSpace(value))
+        {
+            missingVariables.Add(variableName);
+        }
+
+        return value;
+    }
+
+    /// <summary>
+    /// Reports a history problem both to the diagnostic log and to the output device, so that users can see why
+    /// failures are not annotated without having to enable diagnostic logging.
+    /// </summary>
+    private async Task WarnAsync(string message, CancellationToken cancellationToken)
+    {
+        await _logger.LogWarningAsync(message).ConfigureAwait(false);
+        try
+        {
+            await _outputDevice.DisplayAsync(this, new WarningMessageOutputDeviceData(message), cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // History is best-effort: losing the console copy of a warning that is already in the diagnostic log is
+            // preferable to failing the test session.
+            await _logger.LogWarningAsync(ex.ToString()).ConfigureAwait(false);
+        }
     }
 }
