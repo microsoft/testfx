@@ -1,27 +1,36 @@
 {
-  "timestamp": "2026-12-21T13:31:24Z",
-  "run_url": "https://github.com/microsoft/testfx/actions/runs/50811369718",
-  "revision": "c634ef8890ed8c196adc009d4ef83a4745385375",
-  "tasks": [2, 4, 5],
+  "timestamp": "2026-12-22T13:31:55Z",
+  "run_url": "https://github.com/microsoft/testfx/actions/runs/51069736908",
+  "revision": "d7fa7802617fd332e9eac4ecb48b469db3670db6",
+  "tasks": [1, 6, 4],
   "activity": {
-    "discovery": "24 commit summaries since Dec 19 13:31; selected inventories and current sources for #13087, #13056 and #13066. Read console tests, property decision and performance inventory. No measured optimization ready.",
+    "commands": "Build-script help and both comparator help commands exit 0. Allocation comparator tests 7/7, no failures/errors/skips. Targeted pinned Release build exit 0, 0 warnings/errors, MSBuild 1:44.81; not a build-performance baseline. SDK installer normal fallback to ci.dot.net succeeded. No pack, process runner or full .NET unit suite this cycle.",
+    "infrastructure": "Cross-checked current performance README, nightly and comparator-test workflows, benchmark project, unordered matrix and global.json. Latest three nightlies 50987377646/50740927324/50589385879 success. Latest revision 581b7e58; both jobs success, Linux allocation collection/comparison/upload steps success, five nonexpired artifacts. Metadata does not prove per-case measurements; job logs integrity-filtered, no alternate retrieval.",
     "maintenance": "Complete open [perf-improver] title query returned total_count=0. No branch maintenance required.",
-    "issue_screening": "Two area/performance results integrity-filtered; performance and slow title queries empty. Hidden evaluations and historical cursor remain pending; no alternate access or comments.",
+    "issue_screening": "Three area/performance results integrity-filtered. Hidden evaluations and historical cursor remain pending; no alternate access or comments.",
     "monthly_summary": "Four current-month results integrity-filtered; no read, update or replacement. Ancillary reporting gap.",
-    "validation": "Analysis only: no build, test or benchmark execution; repository worktree remains clean. No performance improvement claim. Memory-only changes."
+    "formatting": "Pinned dotnet format benchmark project --no-restore --verify-no-changes --verbosity quiet exits 2 for pre-existing IDE0005 at TestDataSourceUtilitiesBenchmarks.cs:4, also recorded Dec 12. No unrelated cleanup or redundant issue.",
+    "validation": "Normal BenchmarkDotNet job executed 5/5 cases, all benchmark processes exit 0. Actual JSON accepted by nightly loader with exactly five expected FullName identities and complete finite metrics/sample counts. High-priority setup denied; no permission or host changes. Current-revision baseline only, no before/after or speedup claim. Repository worktree remains clean; memory-only changes."
   },
-  "candidate": {
-    "name": "Console deferred-burst measurement",
-    "priority": "low; unmeasured",
-    "source": "src/MSTest/MSTestAdapter.PlatformServices/Execution/ConsoleRouter.cs",
-    "observed": "Nonblocking Unix original-writer acquisition; bounded ordered queue; dedicated thread per drain episode; deferred char/string records and accepted buffer-slice copies. No matching case in performance C# inventory.",
-    "method": "Compare uncontended forwarding, rendezvous-controlled bursts and repeated drained episodes at fixed output volume with varied char/string/buffer granularity. Measure caller latency, complete drain latency, total allocations and peak memory separately; caller thread allocation alone misses forwarder costs.",
-    "contracts": "Reuse ConsoleRouterTests rendezvous; verify overload identity, order, caller buffer reuse and overflow notices. Preserve Windows synchronous path, reused-host capture mode, lock inversion avoidance and async-local isolation. No thread-pool or blocking-lock shortcut without lifecycle evidence."
+  "commands": {
+    "build": "TMPDIR=/tmp/gh-aw/agent ./build.sh -c Release --projects /home/runner/work/testfx/testfx/test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --disablePipelineSetResult -v quiet",
+    "tests": "TMPDIR=/tmp/gh-aw/agent python -B .github/scripts/test_compare_benchmark_allocations.py -v",
+    "benchmarks": "TMPDIR=/tmp/gh-aw/agent ./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Benchmarks -c Release --no-build -- --filter '*UnorderedSequenceEqualBenchmarks*' --exporters JSON --buildTimeout 600 --cli /home/runner/work/testfx/testfx/.dotnet/dotnet --artifacts /tmp/gh-aw/agent/unordered-validation-51069736908"
   },
-  "other_findings": [
-    "ContainsAll uses comparer-aware quota counting; DoesNotContainAll exits on first missing element without a missing-list allocation, after counting collection. No optimization proposed.",
-    "Multi-property traits use cached attributes, exact output-array sizing and indexed flattening. No optimization proposed."
-  ],
-  "next": "Rotate to Tasks 1/6; preserve pending hidden cursors and do not repeat rejected eager sizing.",
-  "resources": "No task-created temporary resources. Memory retained."
+  "baseline": {
+    "benchmark": "MSTest.Performance.Benchmarks.UnorderedSequenceEqualBenchmarks.AreSequenceEqual(Input: <kind>)",
+    "workload": "Distinct prebuilt reversed arrays of 1000 nullable integers; setup outside measured assertion.",
+    "environment": "Linux X64, AMD EPYC 9V74, 4 logical/2 physical cores, BenchmarkDotNet 0.15.8, SDK 12.0.100-alpha.1.26609.104, net10.0/10.0.15, Release, normal job.",
+    "rows": [
+      {"kind": "AllNull", "mean_ns": 3949.621174, "allocated_bytes_per_op": 16192, "samples": 28},
+      {"kind": "AllEqual", "mean_ns": 14552.524334, "allocated_bytes_per_op": 16320, "samples": 15},
+      {"kind": "TenDistinct", "mean_ns": 14948.588106, "allocated_bytes_per_op": 17008, "samples": 19},
+      {"kind": "MixedNull", "mean_ns": 9684.871307, "allocated_bytes_per_op": 17008, "samples": 15},
+      {"kind": "AllDistinct", "mean_ns": 22548.759276, "allocated_bytes_per_op": 103842, "samples": 15}
+    ],
+    "interpretation": "Allocation varies strongly with distinct non-null count at fixed total length. No matched previous-revision run in this cycle; do not compare distribution timings as optimization evidence or infer a regression from historical unmatched runs. Preserve rejected eager-sizing finding from Dec 20."
+  },
+  "carryover_candidate": "Dec 21 console deferred-burst measurement remains low-priority/unmeasured: ConsoleRouter.cs Unix nonblocking ordered bounded queue, per-drain dedicated thread. Measure complete drain and caller latency, total allocations/peak memory at fixed volume with varied write granularity; preserve overload identity/order/buffer reuse, overflow notices, Windows synchronous/reused-host paths and async-local isolation. No threading shortcut without lifecycle evidence.",
+  "next": "Rotate to Tasks 2/3/5 using readable priorities; preserve hidden cursors/check-offs, do not repeat rejected eager sizing or merged benchmark proposals.",
+  "resources": "Removed exact task-owned unordered-validation-51069736908 temporary artifact directory after recording/validating metrics; cleanup verified. Normal build outputs/caches and memory retained. No GitHub issue/comment/PR write needed."
 }
