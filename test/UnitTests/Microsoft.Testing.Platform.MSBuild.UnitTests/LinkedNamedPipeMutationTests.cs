@@ -455,6 +455,7 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
     }
 
     [TestMethod]
+    [ResourceLock(WellKnownResources.EnvironmentVariables, Mode = ResourceAccessMode.Read)]
     public async Task Server_RejectsUnixConnectionsFromAnotherUserAsync()
     {
         if (!OperatingSystem.IsLinux() || Environment.GetEnvironmentVariable(UnixRejectionChildEnvironmentVariable) == "1")
