@@ -109,4 +109,30 @@ public sealed class VSTestTestCaseProjectionTests : TestContainer
         projected.TestCase.FullyQualifiedName.Should().Be("Example.TestClass.TestRow");
         projected.TestCase.DisplayName.Should().Be("Test row");
     }
+
+    public void ResultProjectionPrefersTheExceptionAndFallsBackToTheIgnoreReason()
+    {
+        var element = new UnitTestElement(new TestMethod("Test", "Example.TestClass", "Tests.dll", "Test"));
+        var hostCase = element.ToTestCase();
+        var settings = new MSTestSettings();
+        var failed = new FrameworkTestResult
+        {
+            Outcome = UnitTestOutcome.Failed,
+            ExceptionMessage = "Test threw",
+            IgnoreReason = "Fallback reason",
+        };
+        var ignored = new FrameworkTestResult
+        {
+            Outcome = UnitTestOutcome.Ignored,
+            IgnoreReason = "Unavailable on this host",
+            ResultFiles = [],
+        };
+
+        var failedResult = failed.ToTestResult(hostCase, default, default, "test-host", settings);
+        var ignoredResult = ignored.ToTestResult(hostCase, default, default, "test-host", settings);
+
+        failedResult.ErrorMessage.Should().Be("Test threw");
+        ignoredResult.ErrorMessage.Should().Be("Unavailable on this host");
+        ignoredResult.Attachments.Should().BeEmpty();
+    }
 }

@@ -31,6 +31,7 @@ internal static class TestResultExtensions
     /// <param name="currentSettings">Current MSTest settings.</param>
     internal static VSTestTestResult ToTestResult(this TestResult frameworkTestResult, VSTestTestCase testCase, DateTimeOffset startTime, DateTimeOffset endTime, string computerName, MSTestSettings currentSettings)
     {
+        // Stryker disable once Statement,String: All callers pass a test case; the Debug-only assertion does not affect valid results.
         DebugEx.Assert(testCase is not null, "testCase");
         if (frameworkTestResult.AssociatedUnitTestElement is UnitTestElement unitTestElement)
         {
