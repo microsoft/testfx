@@ -135,10 +135,12 @@
     produced from the previous inputs. Record the toolchain identity and the resolved paths of the
     package assemblies being compiled, and discard the intermediate images whenever they change.
     Changing MSTestReadyToRunScope changes the compiled set, so it is covered as well.
-    A composite 'dotnet publish' writes component stubs that depend on its composite image to the same
-    folder. Inspect the SDK's DLL output paths before its incremental check: a component header
-    identifies a stub even after the test assembly is renamed, without treating a package DLL named
-    <name>.r2r.dll as a composite image.
+    A composite 'dotnet publish' writes its composite image and component stubs that depend on it to the
+    same folder. The SDK names that image after the test assembly (<name>.r2r.dll), which this path never
+    compiles, so a *.r2r.dll that is not one of the images prepared for this build comes from such a
+    publish, possibly under a previous assembly name: discard the folder too, or an SDK that only compares
+    timestamps could copy the stubs without their image and the test host would fail to start. Excluding
+    the prepared images keeps a package assembly named <name>.r2r.dll from invalidating its own image.
   -->
   <Target Name="_MSTestReadyToRunInvalidateCache" DependsOnTargets="_PrepareForReadyToRunCompilation">
     <Hash ItemsToHash="@(_MSTestReadyToRunInput)" IgnoreCase="false">
@@ -155,14 +157,14 @@
       <Output TaskParameter="Lines" PropertyName="_MSTestReadyToRunPreviousToolchain" />
     </ReadLinesFromFile>
 
-    <MSTestHasReadyToRunCompositeComponent Images="@(_ReadyToRunCompileList->'%(OutputR2RImage)')"
-                                           Condition=" '$(_MSTestReadyToRunPreviousToolchain)' == '$(_MSTestReadyToRunToolchain)' AND '@(_ReadyToRunCompileList)' != '' AND Exists('$(_ReadyToRunOutputPath)') ">
-      <Output TaskParameter="HasComponent" PropertyName="_MSTestReadyToRunHasComponent" />
-    </MSTestHasReadyToRunCompositeComponent>
+    <ItemGroup>
+      <_MSTestReadyToRunCompositeImage Include="$(_ReadyToRunOutputPath)\*.r2r.dll"
+                                       Exclude="@(_ReadyToRunCompileList->'%(OutputR2RImage)')" />
+    </ItemGroup>
 
     <RemoveDir Directories="$(_ReadyToRunOutputPath)"
                Condition=" Exists('$(_ReadyToRunOutputPath)')
-                           AND ('$(_MSTestReadyToRunPreviousToolchain)' != '$(_MSTestReadyToRunToolchain)' OR '$(_MSTestReadyToRunHasComponent)' == 'true') " />
+                           AND ('$(_MSTestReadyToRunPreviousToolchain)' != '$(_MSTestReadyToRunToolchain)' OR '@(_MSTestReadyToRunCompositeImage)' != '') " />
 
     <WriteLinesToFile File="$(_MSTestReadyToRunStampFile)"
                       Lines="$(_MSTestReadyToRunToolchain)"
@@ -173,55 +175,5 @@
       <FileWrites Include="$(_MSTestReadyToRunStampFile)" />
     </ItemGroup>
   </Target>
-
-  <UsingTask TaskName="MSTestHasReadyToRunCompositeComponent" TaskFactory="RoslynCodeTaskFactory"
-             AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
-    <ParameterGroup>
-      <Images ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
-      <HasComponent ParameterType="System.Boolean" Output="true" />
-    </ParameterGroup>
-    <Task>
-      <!-- Resolve compile-time references from the SDK, even when they aren't next to MSBuild. -->
-      <Reference Include="$(MSBuildSDKsPath)\Microsoft.NET.Sdk\tools\net472\System.Collections.Immutable.dll" />
-      <Reference Include="$(MSBuildSDKsPath)\Microsoft.NET.Sdk\tools\net472\System.Reflection.Metadata.dll" />
-      <Using Namespace="System.IO" />
-      <Using Namespace="System.Reflection.PortableExecutable" />
-      <Code Type="Fragment" Language="cs"><![CDATA[
-        const uint ReadyToRunSignature = 0x00525452;
-        const uint ComponentFlag = 0x20;
-        const int HeaderSize = 12;
-
-        foreach (var image in Images)
-        {
-            string path = image.GetMetadata("FullPath");
-            if (!string.Equals(Path.GetExtension(path), ".dll", StringComparison.OrdinalIgnoreCase) || !File.Exists(path))
-            {
-                continue;
-            }
-
-            using (var stream = File.OpenRead(path))
-            using (var pe = new PEReader(stream))
-            {
-                var header = pe.PEHeaders.CorHeader?.ManagedNativeHeaderDirectory;
-                if (!header.HasValue || header.Value.Size < HeaderSize)
-                {
-                    continue;
-                }
-
-                var reader = pe.GetSectionData(header.Value.RelativeVirtualAddress).GetReader(0, HeaderSize);
-                if (reader.ReadUInt32() == ReadyToRunSignature)
-                {
-                    reader.Offset += 2 * sizeof(ushort);
-                    if ((reader.ReadUInt32() & ComponentFlag) != 0)
-                    {
-                        HasComponent = true;
-                        break;
-                    }
-                }
-            }
-        }
-      ]]></Code>
-    </Task>
-  </UsingTask>
 
 </Project>

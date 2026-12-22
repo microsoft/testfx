@@ -833,19 +833,25 @@ otherwise the same packages. The review rounds that followed changed only XML
 comments in the targets file until round 3 (verified by comparing the packed
 measured file with the one at commit `d01ea967`, the last before round 3, after
 removing comments and whitespace).
-Rounds 3 and 5 changed behavior only in configurations these benchmarks do not
-use: a build with `PublishReadyToRunComposite`, and a build after a composite
-`dotnet publish`. So the timings still describe the default `Core` and `All`
-builds; the composite and publish probes used later packages (see review rounds
-3 and 5). `new-all` is `MSTestReadyToRunScope=All`.
+Rounds 3 to 8 changed which images are compiled or reused only in
+configurations these benchmarks do not use: a build with
+`PublishReadyToRunComposite`, a build after a composite `dotnet publish`, and a
+package assembly whose name ends in `.r2r`. So the clean-build and startup rows
+still describe the default `Core` and `All` builds; the composite and publish
+probes used later packages (see review rounds 3 and 5). The no-op and test-edit
+rows predate the check for composite leftovers that rounds 5 to 8 added to every
+build with a warm cache. Since round 8 that check is one wildcard match in the
+intermediate `R2R` folder and reads no image; its cost was not measured, nor was
+the round 7 header inspection it replaced. `new-all` is
+`MSTestReadyToRunScope=All`.
 
 | Measure | IL | Old (all, `HEAD`) | New, `Core` | New, `All` |
 | --- | ---: | ---: | ---: | ---: |
 | First build including restore (shared HTTP cache, not comparable) | 8.66 s | 38.75 s | 10.58 s | 26.98 s |
 | Clean build with a warm cache, median of 3 | 3.95 s | 21.14 s | 6.71 s | 20.59 s |
 | Crossgen2 runs in a clean build | 0 | 53 | 4 | 53 |
-| No-op build, median of 5 | 2.75 s | 3.15 s | 3.06 s | 3.11 s |
-| Build after a test edit | 2.83 s | 3.39 s | 3.22 s | 3.22 s |
+| No-op build, median of 5 (before rounds 5 to 8) | 2.75 s | 3.15 s | 3.06 s | 3.11 s |
+| Build after a test edit (before rounds 5 to 8) | 2.83 s | 3.39 s | 3.22 s | 3.22 s |
 | Median startup, telemetry off | 678 ms | 361 ms | 375 ms | 352 ms |
 | Paired saving vs IL, telemetry off | n/a | 321 ms (15/15) | 300 ms (15/15) | not paired |
 | Median startup, telemetry on | 949 ms | 529 ms | 661 ms | 539 ms |
@@ -990,7 +996,7 @@ The automated review of `4796720ec` raised four points.
 
 | Finding | Evidence | Outcome |
 | --- | --- | --- |
-| A build after a composite `dotnet publish` reuses its images | Probe with the installed SDK `10.0.116` (its `_CreateR2RImages` only compares timestamps) and the packed `MSTest.Sdk` `2797103C…`: a self-contained `net10.0` consumer with `PublishReadyToRunComposite=true` was built, published with `--no-build` and built again. The publish wrote `Probe.r2r.dll` and component stubs (`READYTORUN_FLAG_COMPONENT`) to `obj\Release\net10.0\win-x64\R2R`. The second build reused them and copied the stubs to `bin` without their composite image, and the test host exited with `-1073740286` (`0xC0000602`, fail fast). A `dotnet publish` that builds first only avoided it by accident: its inner build skips the build-time step, so `IncrementalClean` deleted the stamp and the next build discarded the folder. The repository SDK `12.0.100-alpha.1.26609.104` adds `Composite=` to `.ReadyToRunCompilerArguments.cache`, an input of `_CreateR2RImages`, so it recompiles either way. | Fixed. `_MSTestReadyToRunInvalidateOnToolchainChange` also discards the folder when it holds the composite image, which the build-time step never produces (round 6 narrowed this check from `*.r2r.dll` to that image's name). Separate folders were rejected: `_PrepareForReadyToRunCompilation` sets `_ReadyToRunOutputPath` to `$(IntermediateOutputPath)R2R` unconditionally. |
+| A build after a composite `dotnet publish` reuses its images | Probe with the installed SDK `10.0.116` (its `_CreateR2RImages` only compares timestamps) and the packed `MSTest.Sdk` `2797103C…`: a self-contained `net10.0` consumer with `PublishReadyToRunComposite=true` was built, published with `--no-build` and built again. The publish wrote `Probe.r2r.dll` and component stubs (`READYTORUN_FLAG_COMPONENT`) to `obj\Release\net10.0\win-x64\R2R`. The second build reused them and copied the stubs to `bin` without their composite image, and the test host exited with `-1073740286` (`0xC0000602`, fail fast). A `dotnet publish` that builds first only avoided it by accident: its inner build skips the build-time step, so `IncrementalClean` deleted the stamp and the next build discarded the folder. The repository SDK `12.0.100-alpha.1.26609.104` adds `Composite=` to `.ReadyToRunCompilerArguments.cache`, an input of `_CreateR2RImages`, so it recompiles either way. | Fixed. `_MSTestReadyToRunInvalidateOnToolchainChange` also discards the folder when it holds the composite image, which the build-time step never produces (round 6 narrowed this check from `*.r2r.dll` to that image's name, round 7 read component headers instead, and round 8 checks every `*.r2r.dll` except the images prepared for the build). Separate folders were rejected: `_PrepareForReadyToRunCompilation` sets `_ReadyToRunOutputPath` to `$(IntermediateOutputPath)R2R` unconditionally. |
 | The benchmark inherits `EnableMSTestReadyToRun=true` from the environment | MSBuild reads environment variables as properties, and the generated project did not set it, so the portable modes would produce runtime-specific output. | The generated project sets it to `false`. The `sdk` mode's `-p:` global property still overrides it. |
 | The measurement provenance predates round 3 | The record said review only changed comments afterwards, but round 3 changed the composite path. | Reworded: the measured targets match `d01ea967` without comments, and later behavior changes only affect configurations the benchmark does not use. |
 | "`dotnet publish` always precompiles every assembly" overstates | Publish honors `PublishReadyToRun=false`, `PublishReadyToRunExclude` outside composite mode, and composite. | Reworded in the targets header, README, glossary and this record. |
@@ -1084,6 +1090,55 @@ self-contained `net10.0/win-x64` consumer on SDK `10.0.116` confirmed that the
 same build/publish/rename sequence left the old composite with the original
 targets and removed it with the final package. The renamed host executed one
 passing test in both runs; the probe did not reproduce a host crash.
+
+#### Review round 8: composite leftovers without reading images (2026-12-22)
+
+The automated review of `9659c9348` raised four points.
+
+| Finding | Evidence | Outcome |
+| --- | --- | --- |
+| The inline task's references break on Linux and macOS | `RoslynCodeTaskFactory` takes the `<Reference Include>` paths as written, and they used `\` separators. | Fixed by removing the task (below). |
+| A partial cached image fails every build | An interrupted Crossgen2 run can leave a partial DLL. `PEReader` throws `BadImageFormatException` on it, and since the task ran before the SDK could replace the file, every later build would fail the same way. | Fixed by removing the task: the build no longer reads images. A partial image is left to the SDK's incremental check, as in any ReadyToRun build without this opt-in, so no truncation test was added. |
+| The no-op and test-edit timings predate the image inspection | The benchmark used the targets from before round 3. | Those rows are labeled as measured before rounds 5 to 8, and the cost of the current check is stated as unmeasured. |
+| The PR description still described round 6 | It named `14ed00d9a` and six tests. | Updated for round 8 and its validation. |
+
+`_MSTestReadyToRunInvalidateCache` now discards the intermediate `R2R` folder
+when it holds a `*.r2r.dll` that is not one of the
+`%(_ReadyToRunCompileList.OutputR2RImage)` paths prepared for the build.
+Standalone images keep the file name of their assembly, so the build-time step
+only writes a `.r2r.dll` for a compiled assembly whose name already ends in
+`.r2r`, and that image is excluded. A composite image, under the current or a
+previous assembly name, is not excluded, so it is found without being read.
+Round 5's wildcard missed the collision, and round 6's exact name missed the
+rename and a package named exactly like the composite image; this check
+handles both with one wildcard match and no task to load. The removal is
+self-limiting: the rebuilt folder holds only the prepared images, so the next
+build reuses them.
+
+One false positive remains. A non-composite `dotnet publish` also compiles
+package assemblies outside the `Core` scope into the same folder, so if one of
+them is named `*.r2r.dll`, the next `Core` build discards the folder and
+recompiles the four `Core` images once. Round 7 did not have this, but such
+package names are rare and the cost is a recompilation, against a task that
+could fail every build.
+
+Evidence on Windows x64, Release, with the repository SDK
+`12.0.100-alpha.1.26609.104`. The tests are the round 7 tests, so the round 7
+counterfactual (the `206373380` targets, which check only the current composite
+image name and exclude nothing) still shows what each case protects. The
+package was repacked with `dotnet pack src\MSTest\MSTest.Sdk\MSTest.Sdk.csproj
+-c Release`, and the packed `ReadyToRun.targets` was byte-identical to the
+worktree file. Each run started the acceptance host directly with
+`--filter "FullyQualifiedName~<test>" --report-trx --hangdump
+--hangdump-timeout 60m`.
+
+| Test | Red | Green |
+| --- | --- | --- |
+| `EnableMSTestReadyToRun_PrecompilesOnlyMSTestAndPlatformAssembliesUnlessScopeIsAll`: an unchanged `All` build reuses the image of `MSTestReadyToRunPackageSwitch.r2r.dll`, which has the name of the test assembly's composite image | `Exclude` removed from the new check, packed SDK SHA-256 `646F9697F8CBFA8DA4D735AE377E962A889A0BB3E58F9A657A5C3937C7C56BA1`: 1 executed, 1 failed at `Assert.AreEqual(allCompilation, File.GetLastWriteTimeUtc(transitiveDependencyImage))` (`ReadyToRunSdkTests.cs:198`) with `An unchanged build should not recompile ReadyToRun images.`, exit 2. | All seven `ReadyToRunSdkTests` cases: 7 planned, 7 executed, 7 passed, 0 skipped, exit 0, checked with `verify_execution.py` (packed SDK SHA-256 `F953AE1DB1856C4F273B1D856EFCCDCCE84A1063EA81925D24EB22FBD76AA3A6`). |
+| `EnableMSTestReadyToRun_CompilesOneImagePerAssemblyWhenCompositeIsRequested (True)`: after a composite publish, a build under a new assembly name discards the old composite image and recompiles standalone images | Round 7: the `206373380` targets left the old composite image. | Same run. |
+
+The red targets were restored from the green package, and the green package was
+restored byte for byte.
 
 ### Recommendation
 
