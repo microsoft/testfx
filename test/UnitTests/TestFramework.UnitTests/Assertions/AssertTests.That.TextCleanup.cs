@@ -198,6 +198,22 @@ public partial class AssertTests : TestContainer
         args[3].Should().Be(4);
     }
 
+    public void ThatHelpers_TryMatchListInitPattern_RequiresKnownCollectionGenericMarkerAndBrace()
+    {
+        object?[] args = ["x new  IList`1()  {", 2, null, null];
+        InvokeThatHelper("TryMatchListInitPattern", args).Should().Be(true);
+        args[2].Should().Be("IList");
+        args[3].Should().Be(18);
+
+        foreach (string input in new[] { "new ", "new Foo`1() {", "new `1() {", "new ListIEnumerable`1() {", "new List() {", "new List`1() x", "new List`1()" })
+        {
+            args = [input, 0, null, null];
+            InvokeThatHelper("TryMatchListInitPattern", args).Should().Be(false, input);
+            args[2].Should().Be(string.Empty, input);
+            args[3].Should().Be(0, input);
+        }
+    }
+
     private static object? InvokeThatHelper(string name, params object?[] args)
     {
         MethodInfo method = typeof(AssertExtensions).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static)!;

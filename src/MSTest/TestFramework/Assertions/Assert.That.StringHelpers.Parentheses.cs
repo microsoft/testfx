@@ -44,6 +44,7 @@ public static partial class AssertExtensions
     /// </summary>
     private static string RemoveOuterParentheses(string input)
     {
+        // Stryker disable once String : EndsWith("") is always true, but the balance scan below rejects any input whose last character is not the closing parenthesis.
         if (input.Length < 2 || !input.StartsWith("(", StringComparison.Ordinal) || !input.EndsWith(")", StringComparison.Ordinal))
         {
             return input;

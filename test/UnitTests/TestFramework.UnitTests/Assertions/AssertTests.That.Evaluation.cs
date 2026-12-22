@@ -62,8 +62,8 @@ public partial class AssertTests : TestContainer
 
     public void ThatHelpers_ReplaceChildWithConstant_OnlySubstitutesCompatibleCachedValues()
     {
-        ParameterExpression missing = Expression.Parameter(typeof(int));
-        ParameterExpression failed = Expression.Parameter(typeof(int));
+        ParameterExpression missing = Expression.Parameter(typeof(string));
+        ParameterExpression failed = Expression.Parameter(typeof(object));
         ParameterExpression nullString = Expression.Parameter(typeof(string));
         ParameterExpression nullInt = Expression.Parameter(typeof(int));
         ParameterExpression nullNullableInt = Expression.Parameter(typeof(int?));
@@ -335,6 +335,13 @@ public partial class AssertTests : TestContainer
         act.Should().Throw<AssertFailedException>().WithMessage("format failure");
     }
 
+    public void ThatHelpers_GetIndexArgumentDisplay_PropagatesOutOfMemoryFromFormatting()
+    {
+        Action act = () => InvokeThatHelper("GetIndexArgumentDisplay", Expression.Constant(new OutOfMemoryFormattable()));
+
+        act.Should().Throw<OutOfMemoryException>().WithMessage("format oom");
+    }
+
     public void ThatHelpers_AddMemberExpressionToDetails_KeepsTheFirstValueForAName()
     {
         MemberExpression member = Expression.Field(Expression.Constant(new MutableBox()), nameof(MutableBox.Value));
@@ -489,5 +496,13 @@ public partial class AssertTests : TestContainer
             => throw new AssertFailedException("format failure");
 
         public override string ToString() => "assert-failing";
+    }
+
+    private sealed class OutOfMemoryFormattable : IFormattable
+    {
+        public string ToString(string? format, IFormatProvider? formatProvider)
+            => throw new OutOfMemoryException("format oom");
+
+        public override string ToString() => "oom-failing";
     }
 }
