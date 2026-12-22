@@ -80,8 +80,7 @@ internal static class AnalyzerSeverityDecider
             return (DiagnosticSeverity)Math.Max((int)rule.DefaultSeverity, (int)DiagnosticSeverity.Warning);
         }
 
-        // Stryker disable once Equality : defensive only, Program evaluates Default mode before Recommended and DecideForModeDefault already rejects every disabled rule with severity >= Warning.
-        if (rule.DefaultSeverity >= DiagnosticSeverity.Warning)
+        if (rule.DefaultSeverity > DiagnosticSeverity.Info)
         {
             // Stryker disable once Statement,String : see the guard above, this throw is unreachable through Program.
             throw new InvalidOperationException($"Rule '{rule.Id}' with severity >= Warning is expected to be enabled by default.");

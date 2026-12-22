@@ -181,9 +181,8 @@ public static partial class AssertExtensions
     /// </summary>
     private static bool TryFindStringOperandEnd(string input, int quoteIndex, out int operandEnd)
     {
-        // Stryker disable once Equality : the search starts at quoteIndex + 1, so a match is never at index 0.
         for (int closingQuote = input.IndexOf(StringOperandSuffix, quoteIndex + 1, StringComparison.Ordinal);
-            closingQuote >= 0;
+            closingQuote != -1;
             closingQuote = input.IndexOf(StringOperandSuffix, closingQuote + 1, StringComparison.Ordinal))
         {
             int next = closingQuote + StringOperandSuffix.Length;
@@ -206,8 +205,7 @@ public static partial class AssertExtensions
     private static int SkipRenderedStringConstant(string input, int quoteIndex)
     {
         int closingQuote = input.IndexOf('"', quoteIndex + 1);
-        // Stryker disable once Equality : the search starts at quoteIndex + 1, so a match is never at index 0.
-        return closingQuote < 0 ? quoteIndex + 1 : closingQuote + 1;
+        return closingQuote == -1 ? quoteIndex + 1 : closingQuote + 1;
     }
 
     private static bool TryMatchListInitPattern(string input, int startIndex, out string collectionType, out int patternEnd)

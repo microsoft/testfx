@@ -112,8 +112,14 @@ public sealed class SingleThreadedSTASynchronizationContextTests : TestContainer
         finally
         {
             gate.Set();
-            send?.Wait(TimeSpan.FromSeconds(30));
-            context.Complete();
+            try
+            {
+                send?.Wait(TimeSpan.FromSeconds(30));
+            }
+            finally
+            {
+                context.Complete();
+            }
         }
 
         send.IsCompleted.Should().BeTrue();
