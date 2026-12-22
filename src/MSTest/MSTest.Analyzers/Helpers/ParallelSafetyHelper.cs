@@ -178,6 +178,7 @@ internal static class ParallelSafetyHelper
         foreach (AttributeData attribute in testMethod.GetAttributes())
         {
             INamedTypeSymbol? attributeClass = attribute.AttributeClass;
+            // Stryker disable once Block: C# attributes always bind to a non-null (possibly error) AttributeClass.
             if (attributeClass is null)
             {
                 // Stryker disable once Statement: C# attributes always bind to a non-null (possibly error) AttributeClass.
@@ -217,6 +218,7 @@ internal static class ParallelSafetyHelper
             foreach (AttributeData attribute in method.GetAttributes())
             {
                 INamedTypeSymbol? attributeClass = attribute.AttributeClass;
+                // Stryker disable once Block: C# attributes always bind to a non-null (possibly error) AttributeClass.
                 if (attributeClass is null)
                 {
                     // Stryker disable once Statement: C# attributes always bind to a non-null (possibly error) AttributeClass.

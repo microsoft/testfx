@@ -75,6 +75,7 @@ public sealed class ParallelAsyncAnalyzerMutationTests
                 new SharedFileSystemPathInTestAnalyzer(),
                 new UndeclaredProcessGlobalStateMutationAnalyzer(),
                 new AvoidThreadSleepAndTaskWaitInTestsAnalyzer(),
+                new AssertThrowsShouldContainSingleStatementAnalyzer(),
             }.Select(analyzer => $"{analyzer.GetType().Name}={analyzer.SupportedDiagnostics[0].IsEnabledByDefault}"),
         ];
 
@@ -88,6 +89,7 @@ public sealed class ParallelAsyncAnalyzerMutationTests
                 "SharedFileSystemPathInTestAnalyzer=True",
                 "UndeclaredProcessGlobalStateMutationAnalyzer=True",
                 "AvoidThreadSleepAndTaskWaitInTestsAnalyzer=False",
+                "AssertThrowsShouldContainSingleStatementAnalyzer=True",
             },
             actual);
     }
