@@ -249,6 +249,7 @@ internal sealed class MSTestEngine
             () => 0,
             entryPointThread => Task.Run(entryPointThread.Join, _cancellationToken),
             (_, ex) =>
+            // Stryker disable once Block: Only the Windows apartment-thread wait can invoke this handler.
             {
                 // Stryker disable once Statement: Only the Windows apartment-thread wait can report this error.
                 logger.SendMessage(MessageLevel.Error, ex.ToString());

@@ -216,6 +216,7 @@ internal sealed partial class MSTestDiscoveryCache : IDisposable
         if (liveSlices.Count != catalog.UnsafeTypes.Length || liveSlices.Sum(slice => slice.Count) != fresh.Count)
         {
             lock (_gate)
+            // Stryker disable once Block: The enumerator's observer and aggregate cannot disagree.
             {
                 // Stryker disable once all: AssemblyEnumerator adds exactly the same per-type results to the observer and aggregate.
                 if (_catalogs.TryGetValue(source, out Catalog? current) && ReferenceEquals(current, catalog))
@@ -229,8 +230,8 @@ internal sealed partial class MSTestDiscoveryCache : IDisposable
             PlatformServiceProvider.Instance.AdapterTraceLogger.Error(
                 // Stryker disable once String: The enumerator's observer and aggregate cannot disagree.
                 "MSTest discovery cache: live type slices do not match discovery results for '{0}'. Rediscovering the full source.", source);
+            // Stryker disable once Boolean: The enumerator's observer and aggregate cannot disagree.
             ICollection<UnitTestElement>? baseline = AssemblyEnumeratorWrapper.GetTests(
-                // Stryker disable once Boolean: The enumerator's observer and aggregate cannot disagree.
                 source, settingsXml, sourceHandler, isMTP: true, out warnings);
             // Stryker disable once NullCoalescing: The enumerator's observer and aggregate cannot disagree.
             discoveredTestCount = baseline?.Count ?? 0;
