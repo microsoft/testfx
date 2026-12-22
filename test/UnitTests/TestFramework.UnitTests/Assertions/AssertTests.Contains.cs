@@ -2052,4 +2052,269 @@ public partial class AssertTests : TestContainer
 
         int IEqualityComparer.GetHashCode(object obj) => StringComparer.OrdinalIgnoreCase.GetHashCode((string)obj);
     }
+
+    public void ContainmentAssertions_WithMultilineExpressions_UseParameterPlaceholders()
+    {
+        const string multiline = "a\nb";
+
+        Action containsExpected = () => Assert.Contains("x", new[] { "a" }, string.Empty, multiline, "c");
+        containsExpected.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected collection to contain the specified element.
+
+            expected:   "x"
+            collection: ["a"]
+
+            Assert.Contains(<expected>, c)
+            """);
+
+        Action containsCollection = () => Assert.Contains("x", new[] { "a" }, string.Empty, "e", multiline);
+        containsCollection.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected collection to contain the specified element.
+
+            expected:   "x"
+            collection: ["a"]
+
+            Assert.Contains(e, <collection>)
+            """);
+
+        Action containsPredicate = () => Assert.Contains<string>(_ => false, new[] { "a" }, string.Empty, multiline, "c");
+        containsPredicate.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected collection to contain an element matching the predicate.
+
+            collection: ["a"]
+
+            Assert.Contains(<predicate>, c)
+            """);
+
+        Action containsPredicateCollection = () => Assert.Contains<string>(_ => false, new[] { "a" }, string.Empty, "p", multiline);
+        containsPredicateCollection.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected collection to contain an element matching the predicate.
+
+            collection: ["a"]
+
+            Assert.Contains(p, <collection>)
+            """);
+
+        Action doesNotContainExpected = () => Assert.DoesNotContain("a", new[] { "a" }, string.Empty, multiline, "c");
+        doesNotContainExpected.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected collection to not contain the specified element.
+
+            unexpected: "a"
+            collection: ["a"]
+
+            Assert.DoesNotContain(<notExpected>, c)
+            """);
+
+        Action doesNotContainCollection = () => Assert.DoesNotContain("a", new[] { "a" }, string.Empty, "e", multiline);
+        doesNotContainCollection.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected collection to not contain the specified element.
+
+            unexpected: "a"
+            collection: ["a"]
+
+            Assert.DoesNotContain(e, <collection>)
+            """);
+    }
+
+    public void SubstringAssertions_WithMultilineExpressions_UseParameterPlaceholdersAndExposeValues()
+    {
+        const string multiline = "a\nb";
+
+        Action containsSubstring = () => Assert.Contains("zz", "abc", string.Empty, multiline, "v");
+        AssertFailedException containsFailure = containsSubstring.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected string to contain the specified substring.
+
+            expected substring: "zz"
+            actual:             "abc"
+            comparison:         Ordinal
+
+            Assert.Contains(<substring>, v)
+            """).Which;
+        containsFailure.ExpectedText.Should().Be("\"zz\"");
+        containsFailure.ActualText.Should().Be("\"abc\"");
+
+        Action containsValue = () => Assert.Contains("zz", "abc", string.Empty, "s", multiline);
+        containsValue.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected string to contain the specified substring.
+
+            expected substring: "zz"
+            actual:             "abc"
+            comparison:         Ordinal
+
+            Assert.Contains(s, <value>)
+            """);
+
+        Action doesNotContainSubstring = () => Assert.DoesNotContain("b", "abc", string.Empty, multiline, "v");
+        AssertFailedException doesNotContainFailure = doesNotContainSubstring.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected string to not contain the specified substring.
+
+            unexpected substring: "b"
+            actual:               "abc"
+            comparison:           Ordinal
+
+            Assert.DoesNotContain(<substring>, v)
+            """).Which;
+        doesNotContainFailure.ExpectedText.Should().Be("\"b\"");
+        doesNotContainFailure.ActualText.Should().Be("\"abc\"");
+
+        Action doesNotContainValue = () => Assert.DoesNotContain("b", "abc", string.Empty, "s", multiline);
+        doesNotContainValue.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected string to not contain the specified substring.
+
+            unexpected substring: "b"
+            actual:               "abc"
+            comparison:           Ordinal
+
+            Assert.DoesNotContain(s, <value>)
+            """);
+    }
+
+    public void DoesNotContain_WithComparerOrComparison_ReportsTheComparison()
+    {
+        Action withComparer = () => Assert.DoesNotContain("A", new[] { "a", "b" }, StringComparer.OrdinalIgnoreCase);
+        withComparer.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected collection to not contain the specified element.
+
+            unexpected: "A"
+            collection: ["a", "b"]
+            comparer:   OrdinalIgnoreCaseComparer
+
+            Assert.DoesNotContain("A", new[] { "a", "b" })
+            """);
+
+        Action withComparison = () => Assert.DoesNotContain("B", "abc", StringComparison.OrdinalIgnoreCase);
+        withComparison.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected string to not contain the specified substring.
+
+            unexpected substring: "B"
+            actual:               "abc"
+            comparison:           OrdinalIgnoreCase
+
+            Assert.DoesNotContain("B", "abc")
+            """);
+    }
+
+    public void ContainmentAssertions_OnLazySequences_EnumerateAndRenderConsumedItems()
+    {
+        Action nonGenericMissing = () => Assert.Contains("z", NonGenericSequence("a", "b"));
+        nonGenericMissing.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected collection to contain the specified element.
+
+            expected:   "z"
+            collection: ["a", "b"]
+
+            Assert.Contains("z", NonGenericSequence("a", "b"))
+            """);
+
+        Action nonGenericPresent = () => Assert.DoesNotContain("b", NonGenericSequence("a", "b", "c"));
+        nonGenericPresent.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected collection to not contain the specified element.
+
+            unexpected: "b"
+
+            Assert.DoesNotContain("b", NonGenericSequence("a", "b", "c"))
+            """);
+
+        Assert.Contains("B", GenericSequence("a", "b"), StringComparer.OrdinalIgnoreCase);
+        Action comparerMissing = () => Assert.Contains("z", GenericSequence("a", "b"), StringComparer.OrdinalIgnoreCase);
+        comparerMissing.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected collection to contain the specified element.
+
+            expected:   "z"
+            collection: ["a", "b"]
+            comparer:   OrdinalIgnoreCaseComparer
+
+            Assert.Contains("z", GenericSequence("a", "b"))
+            """);
+
+        Assert.Contains<string>(s => s == "b", GenericSequence("a", "b"));
+        Action predicateMissing = () => Assert.Contains<string>(s => s == "z", GenericSequence("a", "b"));
+        predicateMissing.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected collection to contain an element matching the predicate.
+
+            collection: ["a", "b"]
+
+            Assert.Contains(s => s == "z", GenericSequence("a", "b"))
+            """);
+    }
+
+    public void Contains_OnLazySequenceWithNullComparerOrPredicate_Throws()
+    {
+        Action nullPredicate = () => Assert.Contains((Func<string, bool>)null!, GenericSequence("a"));
+        nullPredicate.Should().ThrowExactly<ArgumentNullException>().WithParameterName("predicate");
+
+        Action nullCollection = () => Assert.Contains("a", (IEnumerable<string>)null!, StringComparer.Ordinal);
+        nullCollection.Should().ThrowExactly<ArgumentNullException>();
+    }
+
+    public void Contains_OnLongLazySequence_TruncatesPreviewWithRemainingCount()
+    {
+        string[] items = [.. Enumerable.Range(0, 34).Select(i => i.ToString(System.Globalization.CultureInfo.InvariantCulture))];
+        string preview = $"[{string.Join(", ", items.Take(32).Select(i => $"\"{i}\""))}, ... (+2)]";
+
+        Action nonGenericMissing = () => Assert.Contains("z", NonGenericSequence(items));
+        nonGenericMissing.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            $$"""
+            Assertion failed. Expected collection to contain the specified element.
+
+            expected:   "z"
+            collection: {{preview}}
+
+            Assert.Contains("z", NonGenericSequence(items))
+            """);
+
+        Action comparerMissing = () => Assert.Contains("z", GenericSequence(items), StringComparer.OrdinalIgnoreCase);
+        comparerMissing.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            $$"""
+            Assertion failed. Expected collection to contain the specified element.
+
+            expected:   "z"
+            collection: {{preview}}
+            comparer:   OrdinalIgnoreCaseComparer
+
+            Assert.Contains("z", GenericSequence(items))
+            """);
+
+        Action predicateMissing = () => Assert.Contains<string>(s => s == "z", GenericSequence(items));
+        predicateMissing.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            $$"""
+            Assertion failed. Expected collection to contain an element matching the predicate.
+
+            collection: {{preview}}
+
+            Assert.Contains(s => s == "z", GenericSequence(items))
+            """);
+    }
+
+    private static IEnumerable<string> GenericSequence(params string[] items)
+    {
+        foreach (string item in items)
+        {
+            yield return item;
+        }
+    }
+
+    private static System.Collections.IEnumerable NonGenericSequence(params object[] items)
+    {
+        foreach (object item in items)
+        {
+            yield return item;
+        }
+    }
 }

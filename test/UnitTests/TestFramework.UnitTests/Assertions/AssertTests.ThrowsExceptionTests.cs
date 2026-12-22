@@ -609,6 +609,51 @@ public partial class AssertTests
         (await Assert.ThrowsExactlyAsync<ArgumentNullException>(throwing, "exception context"))
             .Should().BeSameAs(original);
     }
+
+    public void Throws_WithMultilineActionExpression_UsesActionPlaceholder()
+    {
+        Action action = () => Assert.Throws<Exception>(() => { }, string.Empty, "a\nb");
+        action.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected exception of type Exception (or derived) but no exception was thrown.
+
+            Assert.Throws<Exception>(<action>)
+            """);
+    }
+
+    public async Task ThrowsAsync_InterpolatedHandlers_ReturnExceptionOrFormatFailure()
+    {
+        string note = "note";
+        var derived = new ArgumentException("x");
+
+        (await Assert.ThrowsAsync<Exception>(() => Task.FromException(derived), $"{note}"))
+            .Should().BeSameAs(derived);
+        var exact = new InvalidOperationException("y");
+        (await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => Task.FromException(exact), $"{note}"))
+            .Should().BeSameAs(exact);
+
+        Func<Task> noThrow = () => Assert.ThrowsAsync<Exception>(() => Task.CompletedTask, $"{note}");
+        await noThrow.Should().ThrowExactlyAsync<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected exception of type Exception (or derived) but no exception was thrown.
+            note
+
+            Assert.ThrowsAsync<Exception>(() => Task.CompletedTask)
+            """);
+
+        Func<Task> noThrowExactly = () => Assert.ThrowsExactlyAsync<Exception>(() => Task.CompletedTask, $"{note}");
+        await noThrowExactly.Should().ThrowExactlyAsync<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected exception of exact type Exception but no exception was thrown.
+            note
+
+            Assert.ThrowsExactlyAsync<Exception>(() => Task.CompletedTask)
+            """);
+
+        Func<Task> derivedExactly = () => Assert.ThrowsExactlyAsync<Exception>(() => Task.FromException(derived), $"{note}");
+        await derivedExactly.Should().ThrowExactlyAsync<AssertFailedException>().WithMessage(
+            "Assertion failed. Expected exception of exact type Exception but caught ArgumentException.*");
+    }
 }
 
 internal sealed class ThrowsTestGenericException<T> : Exception

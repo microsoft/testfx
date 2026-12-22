@@ -510,4 +510,46 @@ public partial class AssertTests
 
         throw new AssertFailedException("Expected AssertFailedException was not thrown.");
     }
+
+    public void IsExactInstanceOfType_HoleOnlyInterpolatedStrings_IncludeUserMessage()
+    {
+        string note = "note";
+        const string expectedMessage =
+            """
+            Assertion failed. Expected value to be exactly of type String.
+            note
+
+            expected type: System.String
+            actual type:   System.Int32
+
+            Assert.IsExactInstanceOfType(5)
+            """;
+
+        Action typeOverload = () => Assert.IsExactInstanceOfType(5, typeof(string), $"{note}");
+        Action genericOverload = () => Assert.IsExactInstanceOfType<string>(5, $"{note}");
+
+        typeOverload.Should().ThrowExactly<AssertFailedException>().WithMessage(expectedMessage);
+        genericOverload.Should().ThrowExactly<AssertFailedException>().WithMessage(expectedMessage);
+    }
+
+    public void IsNotExactInstanceOfType_HoleOnlyInterpolatedStrings_IncludeUserMessage()
+    {
+        string note = "note";
+        const string expectedMessage =
+            """
+            Assertion failed. Expected value to not be exactly of type Int32.
+            note
+
+            not expected type: System.Int32
+            actual type:       System.Int32
+
+            Assert.IsNotExactInstanceOfType(5)
+            """;
+
+        Action typeOverload = () => Assert.IsNotExactInstanceOfType(5, typeof(int), $"{note}");
+        Action genericOverload = () => Assert.IsNotExactInstanceOfType<int>(5, $"{note}");
+
+        typeOverload.Should().ThrowExactly<AssertFailedException>().WithMessage(expectedMessage);
+        genericOverload.Should().ThrowExactly<AssertFailedException>().WithMessage(expectedMessage);
+    }
 }

@@ -23,7 +23,10 @@ public sealed partial class Assert
         string actualRendered = AssertionValueRenderer.RenderValue(actual);
 
         StructuredAssertionMessage structured = new(FrameworkMessages.AreEqualStringsFailedSummary);
-        if (!ignoreCase && expected is not null && actual is not null && CompareInternal(expected, actual, ignoreCase: true, culture) == 0)
+
+        // Callers only report a failing comparison, so a case-insensitive match implies a case-sensitive
+        // comparison that differs only by case (and implies both values are non-null).
+        if (CompareInternal(expected, actual, ignoreCase: true, culture) == 0)
         {
             structured.WithAdditionalSummaryLine(FrameworkMessages.AreEqualStringsCaseOnlyDifferenceMsg);
         }
@@ -142,6 +145,7 @@ public sealed partial class Assert
             return new StringDifference(expectedIndex, actualIndex);
         }
 
+        // Stryker disable once Conditional: only failing comparisons reach this method, so both strings cannot be fully consumed.
         return expectedIndex != expected.Length || actualIndex != actual.Length
             ? new StringDifference(expectedIndex, actualIndex)
             : StringDifference.None;
@@ -155,8 +159,10 @@ public sealed partial class Assert
         {
             for (int actualWindow = 1; actualWindow <= MaxWindowLength && actualIndex + actualWindow <= actual.Length; actualWindow++)
             {
+                // Stryker disable once Block: the single-character pair was already compared unequal by the caller.
                 if (expectedWindow == 1 && actualWindow == 1)
                 {
+                    // Stryker disable once Statement: the single-character pair was already compared unequal by the caller.
                     continue;
                 }
 

@@ -303,6 +303,8 @@ public sealed partial class Assert
         if (collection is null)
         {
             _ = collection!.Cast<object>();
+
+            // Stryker disable once Statement: Cast<object>() always throws for a null source.
             return;
         }
 
@@ -342,7 +344,7 @@ public sealed partial class Assert
         {
             "HasCount" => "Assert.HasCount",
             "IsEmpty" => "Assert.IsEmpty",
-            _ => string.Concat("Assert.", assertionName),
+            _ => throw ApplicationStateGuard.Unreachable(),
         };
 
     [DoesNotReturn]

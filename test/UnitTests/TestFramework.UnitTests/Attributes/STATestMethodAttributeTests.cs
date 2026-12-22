@@ -155,6 +155,14 @@ public sealed class STATestMethodAttributeTests : TestContainer
         method.VerifyNoOtherCalls();
     }
 
+    public void Constructor_WrappingAttributeWithoutLineNumber_KeepsLineNumberUnset()
+    {
+        var attribute = new STATestMethodAttribute(new CallbackTestMethodAttribute(_ => Task.FromResult(Array.Empty<TestResult>()), "wrapped.cs", -1));
+
+        attribute.DeclaringFilePath.Should().Be("wrapped.cs");
+        attribute.DeclaringLineNumber.Should().BeNull();
+    }
+
     public void ExecuteAsync_StaSynchronizationContext_FailurePropagatesAndDisposesQueue()
     {
         if (!SupportsSta)
@@ -201,6 +209,40 @@ public sealed class STATestMethodAttributeTests : TestContainer
             () => new STATestMethodAttribute().ExecuteAsync(method.Object).GetAwaiter().GetResult());
         actual.Should().ContainSingle().Which.Should().BeSameAs(result);
         method.Verify(test => test.InvokeAsync(null), Times.Once);
+    }
+
+    public void ExecuteAsync_FromMtaThread_WaitsForStaThreadResults()
+    {
+        if (!SupportsSta)
+        {
+            VerifyNonWindowsRejection(useContext: false);
+            return;
+        }
+
+        using var gate = new ManualResetEventSlim();
+        TestResult[] expected = [new() { Outcome = UnitTestOutcome.Passed, DisplayName = "gated result" }];
+        var wrapped = new CallbackTestMethodAttribute(_ =>
+        {
+            gate.Wait();
+            return Task.FromResult(expected);
+        });
+        var attribute = new STATestMethodAttribute(wrapped);
+        Task<TestResult[]> execution = Task.Run(() => RunInApartment(
+            ApartmentState.MTA,
+            () => attribute.ExecuteAsync(new Mock<ITestMethod>().Object).GetAwaiter().GetResult()));
+        try
+        {
+            // The STA thread is blocked on the gate, so ExecuteAsync cannot have produced results yet.
+            execution.Wait(TimeSpan.FromMilliseconds(200)).Should().BeFalse();
+        }
+        finally
+        {
+            gate.Set();
+        }
+
+        execution.Wait(TimeSpan.FromSeconds(30)).Should().BeTrue();
+        execution.Result.Should().BeSameAs(expected);
+        wrapped.Calls.Should().Be(1);
     }
 
     private const string NonWindowsMessage =

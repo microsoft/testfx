@@ -147,8 +147,10 @@ public sealed partial class Assert
 
     private static void AppendStringDiffSummary(StructuredAssertionMessage structured, string expected, string actual, int diffIndex)
     {
+        // Stryker disable once Block: callers only pass an existing difference.
         if (diffIndex == -1)
         {
+            // Stryker disable once Statement: callers only pass an existing difference.
             throw ApplicationStateGuard.Unreachable();
         }
 

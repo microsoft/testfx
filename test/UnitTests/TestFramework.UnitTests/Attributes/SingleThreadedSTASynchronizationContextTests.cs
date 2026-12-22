@@ -79,4 +79,79 @@ public sealed class SingleThreadedSTASynchronizationContextTests : TestContainer
             => observations.Add((stage, state, Environment.CurrentManagedThreadId, Thread.CurrentThread.GetApartmentState(),
                 Thread.CurrentThread.IsBackground, SynchronizationContext.Current));
     }
+
+    public void Send_FromAnotherThread_BlocksUntilCallbackCompletes()
+    {
+#if !NETFRAMEWORK
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            return;
+        }
+#endif
+
+        using var gate = new ManualResetEventSlim();
+        bool callbackFinished = false;
+        var context = new SingleThreadedSTASynchronizationContext();
+        try
+        {
+            var send = Task.Run(() => context.Send(
+                _ =>
+                {
+                    gate.Wait();
+                    Volatile.Write(ref callbackFinished, true);
+                }, null));
+            try
+            {
+                // Send cannot return while its callback is blocked on the gate, so this negative wait is deterministic.
+                send.Wait(TimeSpan.FromMilliseconds(200)).Should().BeFalse();
+            }
+            finally
+            {
+                gate.Set();
+            }
+
+            send.Wait(TimeSpan.FromSeconds(30)).Should().BeTrue();
+            Volatile.Read(ref callbackFinished).Should().BeTrue();
+        }
+        finally
+        {
+            context.Complete();
+            context.Dispose();
+        }
+    }
+
+    public void Dispose_WaitsForQueuedCallbacksToFinish()
+    {
+#if !NETFRAMEWORK
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            return;
+        }
+#endif
+
+        using var gate = new ManualResetEventSlim();
+        bool callbackFinished = false;
+        var context = new SingleThreadedSTASynchronizationContext();
+        context.Post(
+            _ =>
+            {
+                gate.Wait();
+                Volatile.Write(ref callbackFinished, true);
+            }, null);
+        context.Complete();
+
+        var dispose = Task.Run(context.Dispose);
+        try
+        {
+            // Dispose cannot finish while the callback is blocked on the gate, so this negative wait is deterministic.
+            dispose.Wait(TimeSpan.FromMilliseconds(200)).Should().BeFalse();
+        }
+        finally
+        {
+            gate.Set();
+        }
+
+        dispose.Wait(TimeSpan.FromSeconds(30)).Should().BeTrue();
+        Volatile.Read(ref callbackFinished).Should().BeTrue();
+    }
 }
