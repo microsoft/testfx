@@ -290,7 +290,9 @@ if ($AdditionalTargets) {
     }
 }
 
-# Keep the Linux package pin in sync with eng/pipelines/steps/build-linux-buildxl-pilot.yml.
+# This version applies to win-x64 and linux-x64. Keep it and the linux-x64 SHA-256
+# in sync with eng/pipelines/steps/build-linux-buildxl-pilot.yml.
+# See the 2026-12-22 entry in docs/decisions/buildxl-build.md for the pin rationale.
 $version = '0.1.0-20261211.9.2'
 $rid = if ($IsWindows) { 'win-x64' } else { 'linux-x64' }
 $packageHash = @{
