@@ -4,10 +4,12 @@
 using AwesomeAssertions;
 
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
+using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Helpers;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Interface;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.TestableImplementations;
+using Microsoft.VisualStudio.TestPlatform.ObjectModel;
 using Microsoft.VisualStudio.TestPlatform.ObjectModel.Adapter;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -270,6 +272,26 @@ public sealed class TestResultRecorderExtensionsTests : TestContainer
         (await recorder.RecordResultAsync(element, failure, default, default)).Should().BeTrue();
 
         messages.Should().Equal("MSTestExecutor:Test Tests.TestClass.TestMethod failed. ErrorMessage:Assertion failed, ErrorStackTrace:Test stack.");
+    }
+
+    public async Task VSTestRecorderEndsMissingTestsAndOnlySuppressesTheirResultDuringHotReload()
+    {
+        var host = new Mock<ITestExecutionRecorder>();
+        ITestResultRecorder recorder = host.Object.ToTestResultRecorder("test-host", new MSTestSettings());
+        UnitTestElement element = CreateElement();
+
+        (await recorder.RecordResultAsync(element, new FrameworkTestResult { Outcome = UnitTestOutcome.NotFound }, default, default)).Should().BeFalse();
+        (await recorder.RecordResultAsync(element, new FrameworkTestResult { Outcome = UnitTestOutcome.Passed }, default, default)).Should().BeFalse();
+
+        host.Verify(
+            value => value.RecordEnd(It.IsAny<TestCase>(), TestOutcome.NotFound),
+            Times.Once());
+        host.Verify(
+            value => value.RecordResult(It.Is<VSTestTestResult>(result => result.Outcome == TestOutcome.NotFound)),
+            RuntimeContext.IsHotReloadEnabled ? Times.Never() : Times.Once());
+        host.Verify(
+            value => value.RecordResult(It.Is<VSTestTestResult>(result => result.Outcome == TestOutcome.Passed)),
+            Times.Once());
     }
 
     protected override void Dispose(bool disposing)
