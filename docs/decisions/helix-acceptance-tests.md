@@ -53,7 +53,7 @@ that also rejected a TRX without the exact expected passing test. Commit
   run prebuilt test hosts, use correlation payloads for common inputs and
   produce TRX. This is the closest starting point for TestFx; our generated
   applications also need the pinned SDK and local package feeds.
-- [Roslyn](https://github.com/dotnet/roslyn/blob/main/src/Tools/RunTests/HelixTestRunner.cs)
+- [Roslyn](https://github.com/dotnet/roslyn/blob/main/src/Tools/RunHelix/HelixTestRunner.cs)
   schedules tests using duration history and deduplicates common files. That is
   a useful second step if per-assembly items leave a long tail, not a
   prerequisite for the transport pilot.
