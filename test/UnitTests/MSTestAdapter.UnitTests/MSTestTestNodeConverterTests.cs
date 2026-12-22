@@ -1208,6 +1208,81 @@ public sealed class MSTestTestNodeConverterTests : TestContainer
             Times.Never);
     }
 
+    public async Task MtpTestResultRecorder_AwaitsDirectMessagePublicationWithoutCapturingContext()
+    {
+        TaskCompletionSource<bool> releasePublication = NewPublicationGate();
+        var messageBus = new CapturingMessageBus(() => releasePublication.Task);
+        var recorder = new MtpTestResultRecorder(messageBus, new StubDataProducer(), new SessionUid("s"), isTrxEnabled: false, new MSTestSettings());
+        UnitTestElement element = CreateElement();
+
+        await CompletePublicationWithoutPostingAsync(() => recorder.RecordStartAsync(element), releasePublication);
+        releasePublication = NewPublicationGate();
+        await CompletePublicationWithoutPostingAsync(() => recorder.RecordEmptyResultAsync(element), releasePublication);
+        releasePublication = NewPublicationGate();
+        var result = new FrameworkTestResult { Outcome = UnitTestOutcome.Passed };
+        await CompletePublicationWithoutPostingAsync(() => recorder.RecordResultAsync(element, result, default, default), releasePublication);
+
+        TestNodeUpdateMessage[] messages = [.. messageBus.Published.Cast<TestNodeUpdateMessage>()];
+        messages.Select(message => message.TestNode.Uid.Value).Should().Equal(Enumerable.Repeat(element.GetTestId().ToString(), 3));
+        messages[0].TestNode.Properties.Any<InProgressTestNodeStateProperty>().Should().BeTrue();
+        messages[1].TestNode.Properties.Any<TestNodeExecutionCompletedProperty>().Should().BeTrue();
+        messages[2].TestNode.Properties.Any<PassedTestNodeStateProperty>().Should().BeTrue();
+    }
+
+    public async Task MtpTestResultRecorder_AwaitsLeasedPublicationWithoutCapturingContext()
+    {
+        foreach (bool empty in new[] { false, true })
+        {
+            TaskCompletionSource<bool> releasePublication = NewPublicationGate();
+            var messageBus = new CapturingMessageBus(() => releasePublication.Task);
+            var recorder = new MtpTestResultRecorder(
+                new ExecuteRequestContext(Mock.Of<IRequest>(), messageBus, Mock.Of<IExecuteRequestCompletionNotifier>(), CancellationToken.None, testExecutionActivityBroker: null),
+                new StubDataProducer(), new SessionUid("s"), isTrxEnabled: false, new MSTestSettings());
+            UnitTestElement element = CreateElement();
+
+            await CompletePublicationWithoutPostingAsync(() => recorder.RecordStartAsync(element), releasePublication);
+            element.ExecutionActivityLease.Should().NotBeNull();
+
+            releasePublication = NewPublicationGate();
+            Func<Task> complete = empty
+                ? () => recorder.RecordEmptyResultAsync(element)
+                : () => recorder.RecordResultAsync(element, new FrameworkTestResult { Outcome = UnitTestOutcome.Passed }, default, default);
+            await CompletePublicationWithoutPostingAsync(complete, releasePublication);
+
+            messageBus.Published.Should().HaveCount(2);
+            var resultMessage = (TestNodeUpdateMessage)messageBus.Published[1];
+            resultMessage.TestNode.Uid.Value.Should().Be(element.GetTestId().ToString());
+            resultMessage.TestNode.Properties.Any<TestNodeExecutionCompletedProperty>().Should().Be(empty);
+            resultMessage.TestNode.Properties.Any<PassedTestNodeStateProperty>().Should().Be(!empty);
+            element.ExecutionActivityLease.Should().BeNull();
+        }
+    }
+
+    private static TaskCompletionSource<bool> NewPublicationGate() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private static async Task CompletePublicationWithoutPostingAsync(Func<Task> publish, TaskCompletionSource<bool> releasePublication)
+    {
+        var context = new Mock<SynchronizationContext> { CallBase = true };
+        SynchronizationContext? previousContext = SynchronizationContext.Current;
+        Task operation;
+        bool wasPending;
+        SynchronizationContext.SetSynchronizationContext(context.Object);
+        try
+        {
+            operation = publish();
+            wasPending = !operation.IsCompleted;
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+            releasePublication.SetResult(true);
+        }
+
+        await operation;
+        wasPending.Should().BeTrue("the recorder must await message publication");
+        context.Invocations.Select(invocation => invocation.Method.Name).Should().NotContain(nameof(SynchronizationContext.Post));
+    }
+
     private static TestNode ResultNode(UnitTestOutcome outcome)
         => MSTestTestNodeConverter.ToResultTestNode(CreateElement(), new FrameworkTestResult { Outcome = outcome }, DateTimeOffset.Now, DateTimeOffset.Now, isTrxEnabled: false, new MSTestSettings());
 
@@ -1230,7 +1305,7 @@ public sealed class MSTestTestNodeConverterTests : TestContainer
             Published.Add(data);
             if (onPublish is not null)
             {
-                await onPublish();
+                await onPublish().ConfigureAwait(false);
             }
         }
     }
