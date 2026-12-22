@@ -38,13 +38,13 @@ public sealed class AreEquivalentComparerDictionaryViewTests : TestContainer
         Action compare = () => Assert.AreEquivalent<object>(expected, actual);
 
         compare.Should().ThrowExactly<AssertFailedException>()
-            .Which.Message.Should().Be(
+            .Which.Message.Replace("\r\n", "\n").Should().Be(
                 """
                 Assertion failed. Expected values to be structurally equivalent.
                 Mismatch at '[1]': key 1 present on expected is missing from actual.
 
                 Assert.AreEquivalent(expected, actual)
-                """);
+                """.Replace("\r\n", "\n"));
     }
 
     public void AreEquivalent_NonGenericDictionaryDisposesEnumerators()

@@ -71,7 +71,6 @@ public class STATestMethodAttribute : TestMethodAttribute
 
         if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
         {
-            // Stryker disable once Boolean : Nothing runs after this await, so the context it resumes on is irrelevant.
             return await ExecuteCoreAsync(testMethod).ConfigureAwait(false);
         }
 

@@ -178,7 +178,7 @@ public partial class AssertTests : TestContainer
         Action action = () => Assert.AreAllOfType<string, object>(memory);
 
         action.Should().ThrowExactly<AssertFailedException>()
-            .WithMessage(
+            .Which.Message.Replace("\r\n", "\n").Should().Be(
                 """
                 Assertion failed. Expected all items in collection to be of the specified type.
 
@@ -187,7 +187,7 @@ public partial class AssertTests : TestContainer
                 collection:    ["a", 1]
 
                 Assert.AreAllOfType<TExpected>(memory)
-                """);
+                """.Replace("\r\n", "\n"));
     }
 
     public void AreAllOfType_Generic_ReadOnlySpan_MixedTypes_ReportsGenericCallSite()
@@ -204,7 +204,7 @@ public partial class AssertTests : TestContainer
         }
 
         exception.Should().NotBeNull();
-        exception!.Message.Should().Be(
+        exception!.Message.Replace("\r\n", "\n").Should().Be(
             """
             Assertion failed. Expected all items in collection to be of the specified type.
 
@@ -213,7 +213,7 @@ public partial class AssertTests : TestContainer
             collection:    [1, "b"]
 
             Assert.AreAllOfType<TExpected>(span)
-            """);
+            """.Replace("\r\n", "\n"));
     }
 
     public void AreAllOfType_Type_Array_BindsWithoutAmbiguity_DoesNotThrow()

@@ -80,27 +80,77 @@ public class RetryAttributeTests : TestContainer
 
     public async Task ExecuteAsync_WaitsConfiguredDelayBeforeRetrying()
     {
-        // Lower bounds only: Task.Delay never completes meaningfully early, while slow agents can only make it later.
-        var attribute = new RetryAttribute(1) { MillisecondsDelayBetweenRetries = 100 };
-        var context = new RetryContext(() => Task.FromResult(new[] { new TestResult { Outcome = UnitTestOutcome.Passed } }), [new TestResult { Outcome = UnitTestOutcome.Failed }]);
-        var stopwatch = Stopwatch.StartNew();
+        var delay = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requestedDelays = new List<int>();
+        int calls = 0;
+        var attribute = new RetryAttribute(1)
+        {
+            MillisecondsDelayBetweenRetries = 100,
+            DelayAsync = milliseconds =>
+            {
+                requestedDelays.Add(milliseconds);
+                return delay.Task;
+            },
+        };
+        var context = new RetryContext(
+            () =>
+            {
+                Interlocked.Increment(ref calls);
+                return Task.FromResult(new[] { new TestResult { Outcome = UnitTestOutcome.Passed } });
+            },
+            [new TestResult { Outcome = UnitTestOutcome.Failed }]);
 
-        await attribute.ExecuteAsync(context);
+        Task<RetryResult> execution = attribute.ExecuteAsync(context);
 
-        stopwatch.Elapsed.Should().BeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(90));
+        execution.IsCompleted.Should().BeFalse();
+        requestedDelays.Should().Equal(100);
+        Volatile.Read(ref calls).Should().Be(0);
+
+        delay.SetResult(true);
+        RetryResult result = await execution;
+
+        Volatile.Read(ref calls).Should().Be(1);
+        result.TryGetLast().Should().ContainSingle().Which.Outcome.Should().Be(UnitTestOutcome.Passed);
     }
 
     public async Task ExecuteAsync_WithExponentialBackoff_DoublesDelayAfterEachAttempt()
     {
-        // 40 + 80 + 160 = 280ms with doubling, versus 120ms for a constant delay.
-        var attribute = new RetryAttribute(3) { MillisecondsDelayBetweenRetries = 40, BackoffType = DelayBackoffType.Exponential };
+        var requestedDelays = new List<int>();
+        var attribute = new RetryAttribute(3)
+        {
+            MillisecondsDelayBetweenRetries = 40,
+            BackoffType = DelayBackoffType.Exponential,
+            DelayAsync = milliseconds =>
+            {
+                requestedDelays.Add(milliseconds);
+                return Task.CompletedTask;
+            },
+        };
         var context = new RetryContext(() => Task.FromResult(new[] { new TestResult { Outcome = UnitTestOutcome.Failed } }), [new TestResult { Outcome = UnitTestOutcome.Failed }]);
-        var stopwatch = Stopwatch.StartNew();
 
         RetryResult result = await attribute.ExecuteAsync(context);
 
+        requestedDelays.Should().Equal(40, 80, 160);
         result.AllResults.Should().HaveCount(3);
-        stopwatch.Elapsed.Should().BeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(250));
+    }
+
+    public async Task ExecuteAsync_WithConstantBackoff_KeepsDelayUnchanged()
+    {
+        var requestedDelays = new List<int>();
+        var attribute = new RetryAttribute(3)
+        {
+            MillisecondsDelayBetweenRetries = 40,
+            DelayAsync = milliseconds =>
+            {
+                requestedDelays.Add(milliseconds);
+                return Task.CompletedTask;
+            },
+        };
+        var context = new RetryContext(() => Task.FromResult(new[] { new TestResult { Outcome = UnitTestOutcome.Failed } }), [new TestResult { Outcome = UnitTestOutcome.Failed }]);
+
+        await attribute.ExecuteAsync(context);
+
+        requestedDelays.Should().Equal(40, 40, 40);
     }
 
     public void MillisecondsDelayBetweenRetries_DefaultsToZero()
