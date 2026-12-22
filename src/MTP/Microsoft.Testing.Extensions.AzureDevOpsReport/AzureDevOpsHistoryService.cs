@@ -40,6 +40,7 @@ internal sealed class AzureDevOpsHistoryService : ITestSessionLifetimeHandler, I
     private readonly ITask _task;
     private readonly IOutputDevice _outputDevice;
     private readonly ILogger _logger;
+    private readonly string? _analyticsAssemblyName;
     private int _historyWindowInDays;
     private bool _collectDurations;
     private IReadOnlyDictionary<string, FlakyStats> _statsByTest = EmptyStatsByTest;
@@ -53,6 +54,19 @@ internal sealed class AzureDevOpsHistoryService : ITestSessionLifetimeHandler, I
         ITask task,
         IOutputDevice outputDevice,
         ILoggerFactory loggerFactory)
+        : this(commandLineOptions, environment, clock, historyClient, task, outputDevice, loggerFactory, analyticsAssemblyName: null)
+    {
+    }
+
+    internal AzureDevOpsHistoryService(
+        ICommandLineOptions commandLineOptions,
+        IEnvironment environment,
+        IClock clock,
+        IAzureDevOpsHistoryClient historyClient,
+        ITask task,
+        IOutputDevice outputDevice,
+        ILoggerFactory loggerFactory,
+        string? analyticsAssemblyName)
     {
         _commandLineOptions = commandLineOptions;
         _environment = environment;
@@ -61,6 +75,7 @@ internal sealed class AzureDevOpsHistoryService : ITestSessionLifetimeHandler, I
         _task = task;
         _outputDevice = outputDevice;
         _logger = loggerFactory.CreateLogger<AzureDevOpsHistoryService>();
+        _analyticsAssemblyName = analyticsAssemblyName;
     }
 
     public string Uid => nameof(AzureDevOpsHistoryService);
@@ -205,6 +220,19 @@ internal sealed class AzureDevOpsHistoryService : ITestSessionLifetimeHandler, I
 
     private async Task LoadHistoryAsync(AzureDevOpsHistoryQuery query, int historyWindowInDays, CancellationToken cancellationToken)
     {
+        if (_analyticsAssemblyName is not null && _historyClient is AzureDevOpsHistoryClient analyticsClient)
+        {
+            (Dictionary<string, FlakyStats> flaky, Dictionary<string, DurationHistoryStats> durationsByTest) =
+                await analyticsClient.GetAnalyticsHistoryAsync(query, _analyticsAssemblyName, _collectDurations, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            Volatile.Write(ref _statsByTest, flaky);
+            Volatile.Write(ref _durationStatsByTest, durationsByTest);
+            Volatile.Write(ref _historyWindowInDays, historyWindowInDays);
+            await _logger.LogInformationAsync(FormattableString.Invariant(
+                $"Loaded Azure DevOps Analytics history for {_analyticsAssemblyName}: {flaky.Count} tests with outcomes, {durationsByTest.Count} with durations.")).ConfigureAwait(false);
+            return;
+        }
+
         IReadOnlyList<AzureDevOpsTestRun> runs = await _historyClient.GetRunsAsync(query, MaxRunsToInspect + 1, cancellationToken).ConfigureAwait(false);
         if (runs.Count > MaxRunsToInspect)
         {

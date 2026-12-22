@@ -183,14 +183,21 @@ public static class AzureDevOpsExtensions
     }
 
     private static AzureDevOpsHistoryService CreateHistoryService(IServiceProvider serviceProvider)
-        => new(
+    {
+        IEnvironment environment = serviceProvider.GetEnvironment();
+        string? assemblyName = string.Equals(environment.GetEnvironmentVariable("TESTINGPLATFORM_AZDO_HISTORY_SOURCE"), "analytics", StringComparison.OrdinalIgnoreCase)
+            ? serviceProvider.GetTestApplicationModuleInfo().TryGetAssemblyName()
+            : null;
+        return new(
             serviceProvider.GetCommandLineOptions(),
-            serviceProvider.GetEnvironment(),
+            environment,
             serviceProvider.GetClock(),
             new AzureDevOpsHistoryClient(serviceProvider.GetTask(), serviceProvider.GetClock()),
             serviceProvider.GetTask(),
             serviceProvider.GetOutputDevice(),
-            serviceProvider.GetLoggerFactory());
+            serviceProvider.GetLoggerFactory(),
+            assemblyName);
+    }
 
     private static bool ShouldDeferToArtifactPostProcessing(IServiceProvider serviceProvider)
         => serviceProvider.GetService<IPushOnlyProtocol>() is DotnetTestConnection { IsRequiredArtifactPostProcessingSupported: true }

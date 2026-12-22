@@ -17,7 +17,7 @@ internal interface IAzureDevOpsHistoryClient
     Task<AzureDevOpsTestResultsPage> GetResultsAsync(AzureDevOpsHistoryQuery query, string runUrl, int skip, int top, string? continuationToken, CancellationToken cancellationToken);
 }
 
-internal sealed class AzureDevOpsHistoryClient : IAzureDevOpsHistoryClient
+internal sealed partial class AzureDevOpsHistoryClient : IAzureDevOpsHistoryClient
 {
     private const int BaseDelayMs = 500;
     private const int ErrorContentMaxLength = 500;
