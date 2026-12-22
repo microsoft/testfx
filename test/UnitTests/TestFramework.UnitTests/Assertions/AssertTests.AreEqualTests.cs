@@ -2089,6 +2089,46 @@ public partial class AssertTests : TestContainer
         }
     }
 
+    public void AreEqualStringDifferenceUsesPreviewWhenOnlyOneSideExceedsBudget()
+    {
+        string longValue = "abc" + new string('z', 120);
+        const string shortValue = "abd";
+
+        AssertFailedException longExpected = CaptureAreEqualFailure(() => Assert.AreEqual(longValue, shortValue));
+        AssertFailedException longActual = CaptureAreEqualFailure(() => Assert.AreEqual(shortValue, longValue));
+
+        // Only one side exceeds the inline budget, yet both sides switch to the preview layout.
+        string longPreview = $"\"abc{new string('z', 93)}...\"";
+        longExpected.Message.Should().Be(
+            $"""
+            Assertion failed. Expected strings to be equal.
+            Strings have different lengths (expected: 123, actual: 3) and differ at 1 location(s). First difference at index 2.
+
+            expected near: {longPreview}
+            actual near:   "abd"
+            difference:    ---^
+
+            expected: "{longValue}"
+            actual:   "abd"
+
+            Assert.AreEqual(longValue, shortValue)
+            """);
+        longActual.Message.Should().Be(
+            $"""
+            Assertion failed. Expected strings to be equal.
+            Strings have different lengths (expected: 3, actual: 123) and differ at 1 location(s). First difference at index 2.
+
+            expected near: "abd"
+            actual near:   {longPreview}
+            difference:    ---^
+
+            expected: "abd"
+            actual:   "{longValue}"
+
+            Assert.AreEqual(shortValue, longValue)
+            """);
+    }
+
     public void AreEqualStringDifferenceWhitespaceInLongValueUsesVisibleInlineMarkers()
     {
         string expected = """

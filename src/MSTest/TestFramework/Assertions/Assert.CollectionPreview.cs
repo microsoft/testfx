@@ -46,7 +46,6 @@ public sealed partial class Assert
     /// </summary>
     private static void RetainCollectionPreviewItem<T>(ref List<T>? retainedItems, int index, T item)
     {
-        // Stryker disable once Equality : Retaining one extra item is unobservable because rendering stops at the preview limit and derives the remainder from the total count.
         if (index < MaxCollectionPreviewItems)
         {
             (retainedItems ??= []).Add(item);
@@ -76,7 +75,8 @@ public sealed partial class Assert
 
         if (retainedItems is not null)
         {
-            return RenderCollectionPreviewItems(retainedItems, totalCount);
+            // Retention already applied the preview limit, so render every retained item.
+            return RenderCollectionPreviewItems(retainedItems, totalCount, retainedItems.Count);
         }
 
         if (!IsMaterializedCollection(items) && formatterTarget is not ICollection)
@@ -86,7 +86,7 @@ public sealed partial class Assert
 
         if (!AssertionValueFormatterRegistry.HasFormatters)
         {
-            return RenderCollectionPreviewItems(items, totalCount);
+            return RenderCollectionPreviewItems(items, totalCount, MaxCollectionPreviewItems);
         }
 
         object original = formatterTarget ?? items;
@@ -101,7 +101,7 @@ public sealed partial class Assert
 
             if (!rendered)
             {
-                preview = RenderCollectionPreviewItems(items, totalCount);
+                preview = RenderCollectionPreviewItems(items, totalCount, MaxCollectionPreviewItems);
                 rendered = true;
             }
 
@@ -111,7 +111,7 @@ public sealed partial class Assert
         return rendered && preview is null ? null : result;
     }
 
-    private static string? RenderCollectionPreviewItems<T>(IEnumerable<T> items, int totalCount)
+    private static string? RenderCollectionPreviewItems<T>(IEnumerable<T> items, int totalCount, int previewLimit)
     {
         StringBuilder builder = new();
         int renderedCount = 0;
@@ -120,7 +120,7 @@ public sealed partial class Assert
             using IEnumerator<T> enumerator = items.GetEnumerator();
 
             // Check the limit before MoveNext so an item beyond the preview is never requested.
-            while (renderedCount < MaxCollectionPreviewItems && enumerator.MoveNext())
+            while (renderedCount < previewLimit && enumerator.MoveNext())
             {
                 AppendCollectionPreviewItem(builder, renderedCount++, enumerator.Current);
             }

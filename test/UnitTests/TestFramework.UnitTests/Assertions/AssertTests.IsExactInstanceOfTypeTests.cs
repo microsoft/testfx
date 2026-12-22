@@ -528,8 +528,8 @@ public partial class AssertTests
         Action typeOverload = () => Assert.IsExactInstanceOfType(5, typeof(string), $"{note}");
         Action genericOverload = () => Assert.IsExactInstanceOfType<string>(5, $"{note}");
 
-        typeOverload.Should().ThrowExactly<AssertFailedException>().WithMessage(expectedMessage);
-        genericOverload.Should().ThrowExactly<AssertFailedException>().WithMessage(expectedMessage);
+        typeOverload.Should().ThrowExactly<AssertFailedException>().Which.Message.Replace("\r\n", "\n").Should().Be(expectedMessage.Replace("\r\n", "\n"));
+        genericOverload.Should().ThrowExactly<AssertFailedException>().Which.Message.Replace("\r\n", "\n").Should().Be(expectedMessage.Replace("\r\n", "\n"));
     }
 
     public void IsNotExactInstanceOfType_HoleOnlyInterpolatedStrings_IncludeUserMessage()
@@ -549,7 +549,7 @@ public partial class AssertTests
         Action typeOverload = () => Assert.IsNotExactInstanceOfType(5, typeof(int), $"{note}");
         Action genericOverload = () => Assert.IsNotExactInstanceOfType<int>(5, $"{note}");
 
-        typeOverload.Should().ThrowExactly<AssertFailedException>().WithMessage(expectedMessage);
-        genericOverload.Should().ThrowExactly<AssertFailedException>().WithMessage(expectedMessage);
+        typeOverload.Should().ThrowExactly<AssertFailedException>().Which.Message.Replace("\r\n", "\n").Should().Be(expectedMessage.Replace("\r\n", "\n"));
+        genericOverload.Should().ThrowExactly<AssertFailedException>().Which.Message.Replace("\r\n", "\n").Should().Be(expectedMessage.Replace("\r\n", "\n"));
     }
 }

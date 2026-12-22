@@ -75,6 +75,20 @@ public sealed class TestMethodAttributeTests : TestContainer
         ignored.IgnoreReason.Should().Be("policy contract");
     }
 
+    public void ExecuteAsync_PendingInvocationUnderNonPumpingSynchronizationContext_CompletesWithoutPostingContinuations()
+    {
+        var invocation = new TaskCompletionSource<TestResult>();
+        var result = new TestResult { Outcome = UnitTestOutcome.Passed };
+        var method = new Mock<ITestMethod>();
+        method.Setup(test => test.InvokeAsync(null)).Returns(invocation.Task);
+
+        TestResult[] actual = PostRecordingSynchronizationContext.CompleteWithoutPumping(
+            () => new TestMethodAttribute().ExecuteAsync(method.Object),
+            () => invocation.SetResult(result));
+
+        actual.Should().ContainSingle().Which.Should().BeSameAs(result);
+    }
+
     public async Task DerivedTestMethod_PropagatesSourceAndRetainsBaseExecutionContract()
     {
         var attribute = new DerivedTestMethodAttribute("derived-source.cs", 47);

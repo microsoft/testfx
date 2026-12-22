@@ -126,6 +126,19 @@ public class CombinatorialValueAttributeTests : TestContainer
         exception.Message.Should().StartWith(FrameworkMessages.CombinatorialRangeTooManyValues);
     }
 
+    public void RangeAllowsExactlyIntMaxValueValuesPastTheCountGuard()
+    {
+        // The count guard rejects only counts above int.MaxValue, so exactly int.MaxValue values reaches the array allocation,
+        // which rejects it with OutOfMemoryException before allocating any memory.
+        Action signedStep = () => _ = new CombinatorialRangeAttribute(0, int.MaxValue - 1, 1);
+        Action unsignedCount = () => _ = new CombinatorialRangeAttribute(0u, int.MaxValue);
+        Action unsignedStep = () => _ = new CombinatorialRangeAttribute(0u, (uint)int.MaxValue - 1, 1u);
+
+        signedStep.Should().ThrowExactly<OutOfMemoryException>();
+        unsignedCount.Should().ThrowExactly<OutOfMemoryException>();
+        unsignedStep.Should().ThrowExactly<OutOfMemoryException>();
+    }
+
     public void RangeHandlesBoundaryArithmeticWithoutWrapping()
     {
         new CombinatorialRangeAttribute(int.MinValue, int.MaxValue, int.MaxValue)

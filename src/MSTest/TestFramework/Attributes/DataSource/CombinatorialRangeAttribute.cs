@@ -63,7 +63,6 @@ public sealed class CombinatorialRangeAttribute : Attribute, ICombinatorialValue
         }
 
         long valueCount = (((long)to - from) / step) + 1;
-        // Stryker disable once Equality : exactly int.MaxValue values already exceeds the maximum array length, so the allocation fails either way.
         if (valueCount > int.MaxValue)
         {
             throw new ArgumentOutOfRangeException(nameof(to), FrameworkMessages.CombinatorialRangeTooManyValues);
@@ -96,7 +95,6 @@ public sealed class CombinatorialRangeAttribute : Attribute, ICombinatorialValue
             throw new ArgumentOutOfRangeException(nameof(count), FrameworkMessages.CombinatorialRangeExceedsUInt32);
         }
 
-        // Stryker disable once Equality : exactly int.MaxValue values already exceeds the maximum array length, so the allocation fails either way.
         if (count > int.MaxValue)
         {
             throw new ArgumentOutOfRangeException(nameof(count), FrameworkMessages.CombinatorialRangeTooManyValues);
@@ -124,11 +122,9 @@ public sealed class CombinatorialRangeAttribute : Attribute, ICombinatorialValue
             throw new ArgumentOutOfRangeException(nameof(step));
         }
 
-        // Stryker disable once Equality : when from equals to, both directions produce the single value from.
         bool ascending = from < to;
         ulong difference = ascending ? (ulong)to - from : (ulong)from - to;
         ulong count = (difference / step) + 1;
-        // Stryker disable once Equality : exactly int.MaxValue values already exceeds the maximum array length, so the allocation fails either way.
         if (count > int.MaxValue)
         {
             throw new ArgumentOutOfRangeException(nameof(to), FrameworkMessages.CombinatorialRangeTooManyValues);

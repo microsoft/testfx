@@ -207,7 +207,8 @@ public partial class AssertTests : TestContainer
         string note = "note";
         Action action = () => Assert.IsNull(new object(), $"{note}");
 
-        AssertFailedException ex = action.Should().ThrowExactly<AssertFailedException>().WithMessage(
+        AssertFailedException ex = action.Should().ThrowExactly<AssertFailedException>().Which;
+        ex.Message.Replace("\r\n", "\n").Should().Be(
             """
             Assertion failed. Expected value to be null.
             note
@@ -215,7 +216,7 @@ public partial class AssertTests : TestContainer
             actual: System.Object
 
             Assert.IsNull(new object())
-            """).Which;
+            """.Replace("\r\n", "\n"));
         ex.ExpectedText.Should().Be("null");
         ex.ActualText.Should().Be("System.Object");
     }
@@ -225,7 +226,8 @@ public partial class AssertTests : TestContainer
         string note = "note";
         Action action = () => Assert.IsNotNull(null, $"{note}");
 
-        AssertFailedException ex = action.Should().ThrowExactly<AssertFailedException>().WithMessage(
+        AssertFailedException ex = action.Should().ThrowExactly<AssertFailedException>().Which;
+        ex.Message.Replace("\r\n", "\n").Should().Be(
             """
             Assertion failed. Expected value to not be null.
             note
@@ -233,7 +235,7 @@ public partial class AssertTests : TestContainer
             actual: null
 
             Assert.IsNotNull(null)
-            """).Which;
+            """.Replace("\r\n", "\n"));
         ex.ExpectedText.Should().Be("not null");
         ex.ActualText.Should().Be("null");
     }
@@ -243,7 +245,7 @@ public partial class AssertTests : TestContainer
         string note = "note";
         Action action = () => Assert.IsNotNull(null, $"{note}", "a\nb");
 
-        action.Should().ThrowExactly<AssertFailedException>().WithMessage(
+        action.Should().ThrowExactly<AssertFailedException>().Which.Message.Replace("\r\n", "\n").Should().Be(
             """
             Assertion failed. Expected value to not be null.
             note
@@ -251,6 +253,6 @@ public partial class AssertTests : TestContainer
             actual: null
 
             Assert.IsNotNull(<value>)
-            """);
+            """.Replace("\r\n", "\n"));
     }
 }
