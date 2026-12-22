@@ -663,6 +663,10 @@ An experimental MSTest class (`Microsoft.VisualStudio.TestTools.UnitTesting.Retr
 
 Request for Comments document in the `docs/RFCs/` folder. RFCs describe design decisions, proposed features, and implementation details for MSTest and MTP.
 
+### Runner policy
+
+The authoritative final exit verdict of a test invocation, shown separately from the raw test counts in the GitHub Actions step summary and the Azure DevOps summary. The shared renderer prints it as `**Runner policy:** ✅ accepted · exit code **0**` when the exit code is `Success` (for example, because `--ignore-exit-code` mapped a failing code to `0`), or `❌ failed` for any other code, followed by the exit-code name and its reason. The line is omitted unless the SDK supplies an authoritative run summary. An accepted policy describes only the exit: failed tests remain in the counts and failure details. See [CI diagnostic context](decisions/ci-diagnostic-context.md#authoritative-policy-follow-up).
+
 ## S
 
 ### SequenceOrder
