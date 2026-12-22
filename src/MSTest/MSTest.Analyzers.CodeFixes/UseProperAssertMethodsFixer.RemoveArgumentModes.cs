@@ -172,6 +172,7 @@ public sealed partial class UseProperAssertMethodsFixer
         // Calculate where to insert the collection argument
         // After removing the first argument, if the replaced argument was after it, its index decreases by 1
         // We want to insert after the predicate (which is now at the adjusted index)
+        // Stryker disable once Equality: both arguments are distinct nodes of the same list, so their indices are never equal and '>' and '>=' agree.
         int adjustedInsertionIndex = argumentIndexToReplace > argumentIndexToRemove ? argumentIndexToReplace - 1 : argumentIndexToReplace;
         newArgumentList = newArgumentList.WithArguments(newArgumentList.Arguments.Insert(adjustedInsertionIndex + 1, SyntaxFactory.Argument(additionalArgument).WithAdditionalAnnotations(Formatter.Annotation)));
 
