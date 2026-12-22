@@ -146,6 +146,6 @@ public sealed partial class Assert
             // "Assert.ContainsAll(<expected>, <collection>, <comparer>)" or
             // "Assert.DoesNotContainAll(<notExpected>, <collection>, <comparer>)") even when callers
             // do not support [CallerArgumentExpression] and the other expressions are also empty.
-            ? FormatCallSiteExpression(assertionMethodName, firstArgExpression, secondArgExpression, expression3: "<comparer>", firstArgPlaceholder, "<collection>", "<comparer>")
+            ? FormatCallSiteExpression(assertionMethodName, firstArgExpression, secondArgExpression, expression3: "<comparer>", firstArgPlaceholder, "<collection>")
             : FormatCallSiteExpression(assertionMethodName, firstArgExpression, secondArgExpression, firstArgPlaceholder, "<collection>");
 }

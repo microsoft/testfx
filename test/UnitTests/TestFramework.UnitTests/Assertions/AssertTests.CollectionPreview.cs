@@ -215,6 +215,16 @@ public partial class AssertTests
         assertion.Should().ThrowExactly<OperationCanceledException>().Which.Message.Should().Be("canceled");
     }
 
+    public void CollectionPreview_EnumerationThrowsOutOfMemory_PropagatesException()
+    {
+        OutOfMemoryException fatal = new("fatal sentinel");
+        PreviewProbeCollection collection = new(count: 2, () => throw fatal);
+
+        Action assertion = () => Assert.HasCount(1, collection);
+
+        assertion.Should().ThrowExactly<OutOfMemoryException>().Which.Should().BeSameAs(fatal);
+    }
+
     public void CollectionPreview_CountExceedsEnumeratedItems_RendersOnlyRemainder()
     {
         PreviewProbeCollection collection = new(count: 2, () => Enumerable.Empty<int>().GetEnumerator());
