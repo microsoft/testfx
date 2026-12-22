@@ -145,9 +145,12 @@ public class TestAsset : IDisposable
         </packageSource>
         <packageSource key="local-tmp-packages">
             <package pattern="*" />
+            <!-- Match the specificity of the repository's mapping for the staged package. -->
+            <package pattern="YamlDotNet" />
         </packageSource>
         <packageSource key="dotnet-public">
             <package pattern="*" />
+            <package pattern="YamlDotNet" />
         </packageSource>
         <packageSource key="dotnet10">
             <package pattern="*" />

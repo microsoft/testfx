@@ -58,6 +58,8 @@ public sealed class AspireSdkTests : AcceptanceTestBase<AspireSdkTests.TestAsset
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="$(MicrosoftNETTestSdkVersion)" />
     <!-- Keep Aspire's transitive MessagePack dependency on the patched 2.5.x line. -->
     <PackageReference Include="MessagePack" Version="2.5.307" />
+    <!-- Use the patched version staged by the acceptance test project. -->
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 </Project>
 

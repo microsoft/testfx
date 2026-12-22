@@ -9,6 +9,7 @@
     <NoWarn>$(NoWarn);CS8618</NoWarn>
     <OutputType>Exe</OutputType>
     <DefineConstants Condition=" '$(FastAcceptanceTest)' == 'true'">$(DefineConstants);SKIP_INTERMEDIATE_TARGET_FRAMEWORKS</DefineConstants>
+    <AspireFixtureYamlDotNetVersion>18.1.2</AspireFixtureYamlDotNetVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -58,6 +59,7 @@
   <ItemGroup>
     <PackageDownload Include="Aspire.Hosting.Testing" Version="[$(AspireHostingTestingVersion)]" />
     <PackageDownload Include="Microsoft.Testing.Extensions.CodeCoverage" Version="[$(MicrosoftTestingExtensionsCodeCoverageVersion)]" />
+    <PackageDownload Include="YamlDotNet" Version="[$(AspireFixtureYamlDotNetVersion)]" />
   </ItemGroup>
 
   <Target Name="CopyNuGetPackagesForTestAssets" BeforeTargets="BeforeBuild">
@@ -70,6 +72,7 @@
     <Copy SkipUnchangedFiles="true" SourceFiles="@(MicrosoftTestingExtensionsCodeCoveragePackage)" DestinationFiles="$(ArtifactsTmpDir)/packages/%(Filename)%(Extension)" />
 
     <Copy SkipUnchangedFiles="true" SourceFiles="$(NuGetPackageRoot)aspire.hosting.testing\$(AspireHostingTestingVersion)\aspire.hosting.testing.$(AspireHostingTestingVersion).nupkg" DestinationFiles="$(ArtifactsTmpDir)/packages/aspire.hosting.testing.$(AspireHostingTestingVersion).nupkg" />
+    <Copy SkipUnchangedFiles="true" SourceFiles="$(NuGetPackageRoot)yamldotnet\$(AspireFixtureYamlDotNetVersion)\yamldotnet.$(AspireFixtureYamlDotNetVersion).nupkg" DestinationFolder="$(ArtifactsTmpDir)/packages" />
   </Target>
 
 </Project>
