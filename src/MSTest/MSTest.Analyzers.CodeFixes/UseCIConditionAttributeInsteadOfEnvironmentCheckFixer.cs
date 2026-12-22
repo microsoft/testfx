@@ -33,6 +33,7 @@ public sealed class UseCIConditionAttributeInsteadOfEnvironmentCheckFixer : Code
     /// <inheritdoc />
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
+        // Stryker disable once Boolean: ConfigureAwait only controls SynchronizationContext capture; the code fix result is identical.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
         Diagnostic diagnostic = context.Diagnostics[0];
 
@@ -42,12 +43,10 @@ public sealed class UseCIConditionAttributeInsteadOfEnvironmentCheckFixer : Code
             return;
         }
 
+        // Stryker disable once Boolean: the innermost and outermost nodes sharing the diagnostic span have the same enclosing if statement and method.
         SyntaxNode diagnosticNode = root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true);
-
-        MethodDeclarationSyntax? methodDeclaration = diagnosticNode.FirstAncestorOrSelf<MethodDeclarationSyntax>();
-        IfStatementSyntax? ifStatement = diagnosticNode.FirstAncestorOrSelf<IfStatementSyntax>();
-
-        if (methodDeclaration is null || ifStatement is null)
+        if (diagnosticNode.FirstAncestorOrSelf<MethodDeclarationSyntax>() is not { } methodDeclaration
+            || diagnosticNode.FirstAncestorOrSelf<IfStatementSyntax>() is not { } ifStatement)
         {
             return;
         }

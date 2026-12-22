@@ -81,6 +81,7 @@ public sealed class TestFilterProviderShouldBeValidAnalyzer : DiagnosticAnalyzer
     public override void Initialize(AnalysisContext context)
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        // Stryker disable once Statement: concurrent execution is a scheduling hint and does not change the reported diagnostics.
         context.EnableConcurrentExecution();
 
         context.RegisterCompilationAction(AnalyzeCompilation);
@@ -229,6 +230,7 @@ public sealed class TestFilterProviderShouldBeValidAnalyzer : DiagnosticAnalyzer
     /// <c>[assembly: TestFilterProvider()]</c> or <c>[assembly: TestFilterProvider(1)]</c> (already a
     /// compiler error, so MSTEST0081 must stay quiet).
     /// </remarks>
+    // Stryker disable once Logical: only the non-generic attribute can fail TryGetFilterType, and Roslyn exposes no constructor arguments when overload resolution fails, so these checks only differ on unreachable states.
     private static bool IsExplicitNullFilterType(AttributeData provider, INamedTypeSymbol testFilterProviderAttributeSymbol)
         => SymbolEqualityComparer.Default.Equals(provider.AttributeClass, testFilterProviderAttributeSymbol)
             && provider.AttributeConstructor is not null

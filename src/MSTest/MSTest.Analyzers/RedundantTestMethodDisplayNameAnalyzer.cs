@@ -39,12 +39,15 @@ public sealed class RedundantTestMethodDisplayNameAnalyzer : DiagnosticAnalyzer
     public override void Initialize(AnalysisContext context)
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        // Stryker disable once Statement: concurrent execution is a scheduling hint and does not change the reported diagnostics.
         context.EnableConcurrentExecution();
 
         context.RegisterCompilationStartAction(context =>
         {
+            // Stryker disable once Block: without the attribute type no attribute can inherit from it, so registering the action reports nothing.
             if (!context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingTestMethodAttribute, out INamedTypeSymbol? testMethodAttributeSymbol))
             {
+                // Stryker disable once Statement: without the attribute type no attribute can inherit from it, so registering the action reports nothing.
                 return;
             }
 
