@@ -310,6 +310,22 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
         fixture.FullScans.Should().Be(3);
     }
 
+    public void DisposeReleasesTheRetainedDiscoveryCatalog()
+    {
+        using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(StaticB));
+        using var cache = new MSTestDiscoveryCache();
+        fixture.Discover(cache, [fixture.Uid<StaticA>(nameof(StaticA.A))], out _);
+
+        // A disposed cache always falls back to live discovery, so discovery output cannot show whether it retained the old catalog.
+        FieldInfo field = typeof(MSTestDiscoveryCache).GetField("_catalogs", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var catalogs = (System.Collections.IDictionary)field.GetValue(cache)!;
+        catalogs.Count.Should().Be(1);
+
+        cache.Dispose();
+
+        catalogs.Count.Should().Be(0);
+    }
+
     public void FirstSelectionDoesNotPoisonCatalogForLaterSelection()
     {
         using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(StaticB));
