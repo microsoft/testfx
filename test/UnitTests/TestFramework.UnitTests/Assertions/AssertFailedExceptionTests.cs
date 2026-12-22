@@ -188,7 +188,40 @@ public class AssertFailedExceptionTests : TestContainer
     {
         Assert.ShouldLaunchDebugger(DebuggerLaunchMode.Disabled).Should().BeFalse();
         Assert.ShouldLaunchDebugger(DebuggerLaunchMode.Enabled).Should().BeTrue();
-        Assert.ShouldLaunchDebugger(DebuggerLaunchMode.EnabledExcludingCI).Should().Be(!CIEnvironmentDetector.Instance.IsCIEnvironment());
+    }
+
+    // CIEnvironmentDetector.Instance reads the live process environment, so both CI and non-CI inputs are exercised
+    // explicitly instead of depending on the host the tests happen to run on.
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
+    public void ShouldLaunchDebugger_EnabledExcludingCI_LaunchesOnlyOutsideCI()
+    {
+        string[] ciVariables =
+        [
+            "TF_BUILD", "GITHUB_ACTIONS", "APPVEYOR", "CI", "TRAVIS", "CIRCLECI", "CODEBUILD_BUILD_ID", "AWS_REGION",
+            "BUILD_ID", "BUILD_URL", "PROJECT_ID", "TEAMCITY_VERSION", "JB_SPACE_API_URL",
+        ];
+        Dictionary<string, string?> original = ciVariables.ToDictionary(name => name, Environment.GetEnvironmentVariable);
+        try
+        {
+            foreach (string name in ciVariables)
+            {
+                Environment.SetEnvironmentVariable(name, null);
+            }
+
+            CIEnvironmentDetector.Instance.IsCIEnvironment().Should().BeFalse();
+            Assert.ShouldLaunchDebugger(DebuggerLaunchMode.EnabledExcludingCI).Should().BeTrue();
+
+            Environment.SetEnvironmentVariable("CI", "true");
+            CIEnvironmentDetector.Instance.IsCIEnvironment().Should().BeTrue();
+            Assert.ShouldLaunchDebugger(DebuggerLaunchMode.EnabledExcludingCI).Should().BeFalse();
+        }
+        finally
+        {
+            foreach (KeyValuePair<string, string?> variable in original)
+            {
+                Environment.SetEnvironmentVariable(variable.Key, variable.Value);
+            }
+        }
     }
 
     public void BuildUserMessage_NullFormat_ReturnsEmptyString()

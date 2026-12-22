@@ -172,7 +172,7 @@ public partial class AssertTests
 
         Action assertion = () => Assert.HasCount(1, collection);
 
-        assertion.Should().ThrowExactly<AssertFailedException>().Which.Message.Should().Be(
+        assertion.Should().ThrowExactly<AssertFailedException>().Which.Message.Replace("\r\n", "\n").Should().Be(
             """
             Assertion failed. Expected collection to contain a specific number of elements.
 
@@ -180,7 +180,7 @@ public partial class AssertTests
             actual count:   2
 
             Assert.HasCount(1, collection)
-            """);
+            """.Replace("\r\n", "\n"));
         collection.EnumerationCount.Should().Be(1);
     }
 
@@ -241,7 +241,7 @@ public partial class AssertTests
 
         Action assertion = () => Assert.ContainsSingle(collection);
 
-        assertion.Should().ThrowExactly<AssertFailedException>().Which.Message.Should().Be(
+        assertion.Should().ThrowExactly<AssertFailedException>().Which.Message.Replace("\r\n", "\n").Should().Be(
             """
             Assertion failed. Expected collection to contain exactly one element.
 
@@ -250,7 +250,7 @@ public partial class AssertTests
             collection:     [1, 2]
 
             Assert.ContainsSingle(collection)
-            """);
+            """.Replace("\r\n", "\n"));
         collection.EnumerationCount.Should().Be(1);
     }
 
@@ -261,7 +261,7 @@ public partial class AssertTests
         Action assertion = () => Assert.ContainsSingle(item => item is int, collection);
 
         string expectedPreview = $"[{string.Join(", ", Enumerable.Range(0, 32))}, ... (+1)]";
-        assertion.Should().ThrowExactly<AssertFailedException>().Which.Message.Should().Be(
+        assertion.Should().ThrowExactly<AssertFailedException>().Which.Message.Replace("\r\n", "\n").Should().Be(
             $"""
             Assertion failed. Expected collection to contain exactly one element matching the predicate.
 
@@ -270,7 +270,7 @@ public partial class AssertTests
             collection:       {expectedPreview}
 
             Assert.ContainsSingle(item => item is int, collection)
-            """);
+            """.Replace("\r\n", "\n"));
         collection.EnumerationCount.Should().Be(1);
     }
 

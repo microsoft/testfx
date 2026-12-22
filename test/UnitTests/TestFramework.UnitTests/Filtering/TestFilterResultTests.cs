@@ -61,18 +61,25 @@ public class TestFilterResultTests : TestContainer
         act.Should().Throw<ArgumentException>().Which.Message.Should().StartWith("Value cannot be empty or whitespace.");
     }
 
-    public void GetHashCode_DistinguishesActionAndSkipReason()
+    public void GetHashCode_IsConsistentWithEqualityInHashedCollections()
     {
-        int[] hashes =
-        [
-            TestFilterResult.Run.GetHashCode(),
-            TestFilterResult.Drop.GetHashCode(),
-            TestFilterResult.Skip("reason A").GetHashCode(),
-            TestFilterResult.Skip("reason B").GetHashCode(),
-        ];
-
-        hashes.Should().OnlyHaveUniqueItems();
+        // Unequal values may legitimately share a hash code, so only equal values are required to hash alike;
+        // a hashed set must still keep every distinct result.
         TestFilterResult.Run.GetHashCode().Should().Be(default(TestFilterResult).GetHashCode());
+        TestFilterResult.Skip("reason A").GetHashCode().Should().Be(TestFilterResult.Skip("reason A").GetHashCode());
+
+        var set = new HashSet<TestFilterResult>
+        {
+            TestFilterResult.Run,
+            TestFilterResult.Drop,
+            TestFilterResult.Skip("reason A"),
+            TestFilterResult.Skip("reason B"),
+            default,
+            TestFilterResult.Skip("reason A"),
+        };
+
+        set.Should().HaveCount(4);
+        set.Should().Contain([TestFilterResult.Run, TestFilterResult.Drop, TestFilterResult.Skip("reason A"), TestFilterResult.Skip("reason B")]);
     }
 
     public void Skip_WhenReasonIsWhitespace_ThrowsArgumentException()

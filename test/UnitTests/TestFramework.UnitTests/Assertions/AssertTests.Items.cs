@@ -883,7 +883,7 @@ public partial class AssertTests
         }
 
         exception.Should().BeOfType<AssertFailedException>();
-        exception!.Message.Should().Be(
+        exception!.Message.Replace("\r\n", "\n").Should().Be(
             """
             Assertion failed. Expected collection to not be empty.
             User-provided message: DummyClassTrackingToStringCalls
@@ -891,7 +891,7 @@ public partial class AssertTests
             actual count: 0
 
             Assert.IsNotEmpty(span)
-            """);
+            """.Replace("\r\n", "\n"));
         o.WasToStringCalled.Should().BeTrue();
     }
 
@@ -910,7 +910,7 @@ public partial class AssertTests
         }
 
         exception.Should().BeOfType<AssertFailedException>();
-        exception!.Message.Should().Be(
+        exception!.Message.Replace("\r\n", "\n").Should().Be(
             """
             Assertion failed. Expected collection to not be empty.
             User-provided message: DummyClassTrackingToStringCalls
@@ -918,7 +918,7 @@ public partial class AssertTests
             actual count: 0
 
             Assert.IsNotEmpty(span)
-            """);
+            """.Replace("\r\n", "\n"));
         o.WasToStringCalled.Should().BeTrue();
     }
 

@@ -201,7 +201,7 @@ public partial class AssertTests : TestContainer
         MethodCallExpression objectOnlyCall = Expression.Call(getBox, nameof(ToString), Type.EmptyTypes);
         var objectOnlyCache = new Dictionary<Expression, object?>();
         InvokeThatHelper("EvaluateAllSubExpressions", objectOnlyCall, objectOnlyCache);
-        objectOnlyCache[objectOnlyCall].Should().Be(provider.Box.ToString());
+        objectOnlyCache[objectOnlyCall].Should().Be(typeof(MutableBox).ToString());
         provider.Calls.Should().Be(1);
 
         var counter = new SideEffectCounter();

@@ -248,26 +248,35 @@ public class ExecutableConditionAttributeTests : TestContainer
 #if NET
     public void IsConditionMet_WhenCommandExceedsTimeout_KillsTheWholeProcessTree()
     {
-        // The probe starts a shell whose child shell writes a marker after ~3 seconds. Once the 1-second probe times
-        // out, killing only the root shell would leave the child to write the marker, so its absence afterwards proves
-        // the entire process tree was terminated. On Windows, '^' keeps the outer cmd from interpreting the operators
-        // meant for the inner one.
-        string marker = Path.Combine(Path.GetTempPath(), $"ExecutableConditionKill_{Guid.NewGuid():N}.txt");
-        ExecutableConditionAttribute attribute = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-            ? new ExecutableConditionAttribute("cmd", "/c", "cmd", "/c", "ping", "-n", "4", "127.0.0.1", "^>nul", "^&", "type", "nul", "^>", marker) { TimeoutSeconds = 1 }
-            : new ExecutableConditionAttribute("sh", "-c", $"sh -c 'sleep 3; touch \"{marker}\"'; true") { TimeoutSeconds = 1 };
-
+        // The probe starts a shell whose child shell writes a 'started' marker, waits ~5 seconds, then writes a 'done'
+        // marker. Once the 3-second probe times out, killing only the root shell would leave the child to write the
+        // 'done' marker, so its absence afterwards (with 'started' present) proves the entire process tree was
+        // terminated. The same command with a long timeout is a positive control showing it can write both markers.
+        // On Windows, '^' keeps the outer cmd from interpreting the operators meant for the inner one.
+        string directory = CreateTemporaryDirectory();
         try
         {
-            attribute.IsConditionMet.Should().BeFalse();
+            (string started, string done) = (JoinPath(directory, "killed-started.txt"), JoinPath(directory, "killed-done.txt"));
+            CreateTreeCommand(started, done, timeoutSeconds: 3).IsConditionMet.Should().BeFalse();
+            File.Exists(started).Should().BeTrue("the child shell started before the probe timed out");
 
-            Thread.Sleep(TimeSpan.FromSeconds(5));
-            File.Exists(marker).Should().BeFalse();
+            Thread.Sleep(TimeSpan.FromSeconds(6));
+            File.Exists(done).Should().BeFalse("the child shell was killed with its parent");
+
+            (started, done) = (JoinPath(directory, "control-started.txt"), JoinPath(directory, "control-done.txt"));
+            CreateTreeCommand(started, done, timeoutSeconds: 60).IsConditionMet.Should().BeTrue();
+            File.Exists(started).Should().BeTrue();
+            File.Exists(done).Should().BeTrue();
         }
         finally
         {
-            File.Delete(marker);
+            Directory.Delete(directory, recursive: true);
         }
+
+        static ExecutableConditionAttribute CreateTreeCommand(string started, string done, int timeoutSeconds)
+            => RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                ? new ExecutableConditionAttribute("cmd", "/c", "cmd", "/c", "type", "nul", "^>", started, "^&", "ping", "-n", "6", "127.0.0.1", "^>nul", "^&", "type", "nul", "^>", done) { TimeoutSeconds = timeoutSeconds }
+                : new ExecutableConditionAttribute("sh", "-c", $"sh -c 'touch \"{started}\"; sleep 5; touch \"{done}\"'; true") { TimeoutSeconds = timeoutSeconds };
     }
 #endif
 
@@ -314,14 +323,14 @@ public class ExecutableConditionAttributeTests : TestContainer
 
     public void IsConditionMet_WithPositiveTimeout_WaitsInSecondsForCommandToExit()
     {
-        // The successful child takes about two seconds: longer than a sub-second unit-multiplier regression allows, while
-        // the generous timeout keeps the success path reliable on loaded machines.
+        // The successful child takes about three seconds. A 15-second timeout comfortably allows it, while a
+        // unit-conversion regression such as 100 ms per second would only allow 1.5 seconds and time out.
         string tag = Guid.NewGuid().ToString("N");
         (string executable, string[] arguments) = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-            ? ("cmd", new[] { "/c", $"set \"TIMEOUT_TEST_{tag}=1\" & ping -n 3 127.0.0.1 >nul" })
-            : ("sh", new[] { "-c", "sleep 1; exit 0", tag });
+            ? ("cmd", new[] { "/c", $"set \"TIMEOUT_TEST_{tag}=1\" & ping -n 4 127.0.0.1 >nul" })
+            : ("sh", new[] { "-c", "sleep 3; exit 0", tag });
 
-        new ExecutableConditionAttribute(executable, arguments) { TimeoutSeconds = 30 }.IsConditionMet.Should().BeTrue();
+        new ExecutableConditionAttribute(executable, arguments) { TimeoutSeconds = 15 }.IsConditionMet.Should().BeTrue();
 
         (executable, arguments) = ExitCommand(0);
         new ExecutableConditionAttribute(executable, arguments) { TimeoutSeconds = int.MaxValue }.IsConditionMet.Should().BeTrue();
@@ -331,7 +340,7 @@ public class ExecutableConditionAttributeTests : TestContainer
     public void IsConditionMet_ResolvesBareNameThroughCustomPathExtOnlyOnWindows()
         => WithToolDirectory(".FOO", (directory, commandName) =>
         {
-            File.WriteAllText(Path.Combine(directory, Path.GetFileName(commandName) + ".foo"), string.Empty);
+            File.WriteAllText(JoinPath(directory, Path.GetFileName(commandName) + ".foo"), string.Empty);
 
             new ExecutableConditionAttribute(commandName).IsConditionMet
                 .Should().Be(RuntimeInformation.IsOSPlatform(OSPlatform.Windows));
@@ -340,7 +349,7 @@ public class ExecutableConditionAttributeTests : TestContainer
     public void IsConditionMet_CustomPathExtReplacesDefaultExtensions()
         => WithToolDirectory(".FOO", (directory, commandName) =>
         {
-            File.WriteAllText(Path.Combine(directory, Path.GetFileName(commandName) + ".cmd"), string.Empty);
+            File.WriteAllText(JoinPath(directory, Path.GetFileName(commandName) + ".cmd"), string.Empty);
 
             new ExecutableConditionAttribute(commandName).IsConditionMet.Should().BeFalse();
         });
@@ -348,7 +357,7 @@ public class ExecutableConditionAttributeTests : TestContainer
     public void IsConditionMet_EmptyPathExtFallsBackToDefaultExtensionsOnWindows()
         => WithToolDirectory(string.Empty, (directory, commandName) =>
         {
-            File.WriteAllText(Path.Combine(directory, Path.GetFileName(commandName) + ".bat"), string.Empty);
+            File.WriteAllText(JoinPath(directory, Path.GetFileName(commandName) + ".bat"), string.Empty);
 
             new ExecutableConditionAttribute(commandName).IsConditionMet
                 .Should().Be(RuntimeInformation.IsOSPlatform(OSPlatform.Windows));
@@ -357,7 +366,7 @@ public class ExecutableConditionAttributeTests : TestContainer
     public void IsConditionMet_NameWithExtensionRequiresExactFile()
         => WithToolDirectory(".FOO", (directory, commandName) =>
         {
-            File.WriteAllText(Path.Combine(directory, Path.GetFileName(commandName) + ".cmd"), string.Empty);
+            File.WriteAllText(JoinPath(directory, Path.GetFileName(commandName) + ".cmd"), string.Empty);
 
             new ExecutableConditionAttribute(commandName + ".cmd").IsConditionMet.Should().BeTrue();
             new ExecutableConditionAttribute(commandName + ".bat").IsConditionMet.Should().BeFalse();
@@ -367,7 +376,7 @@ public class ExecutableConditionAttributeTests : TestContainer
     public void IsConditionMet_NameWithExtensionIgnoresPathExt()
         => WithToolDirectory(".FOO", (directory, commandName) =>
         {
-            File.WriteAllText(Path.Combine(directory, Path.GetFileName(commandName) + ".v2.foo"), string.Empty);
+            File.WriteAllText(JoinPath(directory, Path.GetFileName(commandName) + ".v2.foo"), string.Empty);
 
             new ExecutableConditionAttribute(commandName + ".v2").IsConditionMet.Should().BeFalse();
         });
@@ -380,7 +389,7 @@ public class ExecutableConditionAttributeTests : TestContainer
         {
             WithToolDirectory(string.Empty, (directory, commandName) =>
             {
-                File.WriteAllText(Path.Combine(directory, Path.GetFileName(commandName) + extension), string.Empty);
+                File.WriteAllText(JoinPath(directory, Path.GetFileName(commandName) + extension), string.Empty);
 
                 new ExecutableConditionAttribute(commandName).IsConditionMet
                     .Should().Be(isWindows || extension.Length == 0, $"a tool with extension '{extension}' exists");
@@ -394,7 +403,7 @@ public class ExecutableConditionAttributeTests : TestContainer
         string directory = CreateTemporaryDirectory();
         try
         {
-            string toolPath = Path.Combine(directory, "tool.cmd");
+            string toolPath = JoinPath(directory, "tool.cmd");
             File.WriteAllText(toolPath, string.Empty);
             new ExecutableConditionAttribute(toolPath) { TimeoutSeconds = 30 }.IsConditionMet.Should().BeTrue();
 
@@ -415,7 +424,7 @@ public class ExecutableConditionAttributeTests : TestContainer
         string directory = CreateTemporaryDirectory();
         try
         {
-            string payloadPath = Path.Combine(directory, "payload.txt");
+            string payloadPath = JoinPath(directory, "payload.txt");
             File.WriteAllText(payloadPath, new string('x', 1024 * 1024));
 
             foreach (bool toStandardError in new[] { false, true })
@@ -468,6 +477,15 @@ public class ExecutableConditionAttributeTests : TestContainer
         => RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
             ? ("cmd", toStandardError ? ["/c", "type", path, "1>&2"] : ["/c", "type", path])
             : ("sh", ["-c", toStandardError ? "cat \"$1\" 1>&2" : "cat \"$1\"", "sh", path]);
+
+    // Path.Combine silently discards earlier segments when a later one is rooted; the segments here are always
+    // relative file names, so join them explicitly.
+    private static string JoinPath(string directory, string fileName)
+#if NETFRAMEWORK
+        => string.Concat(directory, Path.DirectorySeparatorChar.ToString(), fileName);
+#else
+        => Path.Join(directory, fileName);
+#endif
 
     private static string CreateTemporaryDirectory()
     {
