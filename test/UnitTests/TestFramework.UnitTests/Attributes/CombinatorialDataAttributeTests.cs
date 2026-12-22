@@ -4,6 +4,7 @@
 using AwesomeAssertions;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial;
+using Microsoft.VisualStudio.TestTools.UnitTesting.Internal;
 
 using TestFramework.ForTestingMSTest;
 
@@ -142,7 +143,24 @@ public class CombinatorialDataAttributeTests : TestContainer
         Action action = () => GetData(nameof(ConflictingValueProviders));
 
         action.Should().Throw<ArgumentException>()
-            .WithMessage($"*'value'*multiple combinatorial value providers*{nameof(CombinatorialValuesAttribute)}*{nameof(CombinatorialRangeAttribute)}*{nameof(ICombinatorialValuesProvider)}*");
+            .WithMessage($"*'value'*multiple combinatorial value providers*{nameof(CombinatorialValuesAttribute)}, {nameof(CombinatorialRangeAttribute)}*{nameof(ICombinatorialValuesProvider)}*");
+    }
+
+    public void GetDataWithAnEmptyValueDimensionProducesNoRows()
+        => GetData(nameof(EmptyValueDimension)).Should().BeEmpty();
+
+    public void GetDataRejectsNullMethod()
+    {
+        Action action = () => new CombinatorialDataAttribute().GetData(null!);
+
+        action.Should().ThrowExactly<ArgumentNullException>().WithParameterName("methodInfo");
+    }
+
+    public void GetValuesForRejectsNullParameter()
+    {
+        Action action = () => CombinatorialValuesUtilities.GetValuesFor(null!);
+
+        action.Should().ThrowExactly<ArgumentNullException>().WithParameterName("parameter");
     }
 
     public void ValueProviderAttributeIsResolvedOnce()
@@ -253,6 +271,10 @@ public class CombinatorialDataAttributeTests : TestContainer
         [CombinatorialValues(1)]
         [CombinatorialRange(1, 2)]
         int value)
+    {
+    }
+
+    private static void EmptyValueDimension(bool flag, [CombinatorialValues] int value)
     {
     }
 

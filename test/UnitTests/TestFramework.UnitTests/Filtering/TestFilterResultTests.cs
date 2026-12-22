@@ -55,6 +55,26 @@ public class TestFilterResultTests : TestContainer
         act.Should().Throw<ArgumentException>().WithParameterName("reason");
     }
 
+    public void Skip_WhenReasonIsBlank_ExplainsTheProblem()
+    {
+        Action act = static () => TestFilterResult.Skip(" ");
+        act.Should().Throw<ArgumentException>().Which.Message.Should().StartWith("Value cannot be empty or whitespace.");
+    }
+
+    public void GetHashCode_DistinguishesActionAndSkipReason()
+    {
+        int[] hashes =
+        [
+            TestFilterResult.Run.GetHashCode(),
+            TestFilterResult.Drop.GetHashCode(),
+            TestFilterResult.Skip("reason A").GetHashCode(),
+            TestFilterResult.Skip("reason B").GetHashCode(),
+        ];
+
+        hashes.Should().OnlyHaveUniqueItems();
+        TestFilterResult.Run.GetHashCode().Should().Be(default(TestFilterResult).GetHashCode());
+    }
+
     public void Skip_WhenReasonIsWhitespace_ThrowsArgumentException()
     {
         Action act = static () => TestFilterResult.Skip("   ");

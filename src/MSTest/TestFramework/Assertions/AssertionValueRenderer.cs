@@ -58,12 +58,15 @@ internal static class AssertionValueRenderer
             char c => RenderChar(c),
             DateTime dt => dt.ToString("O", CultureInfo.InvariantCulture),
             DateTimeOffset dto => dto.ToString("O", CultureInfo.InvariantCulture),
+            // Stryker disable once String : the invariant "c" format is the format TimeSpan.ToString uses for an empty format string.
             TimeSpan ts => ts.ToString("c", CultureInfo.InvariantCulture),
 #if NET6_0_OR_GREATER
             DateOnly d => d.ToString("O", CultureInfo.InvariantCulture),
             TimeOnly t => t.ToString("O", CultureInfo.InvariantCulture),
 #endif
+            // Stryker disable once String : "R" is equivalent to the default on .NET Core but preserves round-trip formatting on .NET Framework.
             float f => f.ToString("R", CultureInfo.InvariantCulture),
+            // Stryker disable once String : "R" is equivalent to the default on .NET Core but preserves round-trip formatting on .NET Framework.
             double d => d.ToString("R", CultureInfo.InvariantCulture),
             decimal m => m.ToString(CultureInfo.InvariantCulture),
             IEnumerable enumerable => RenderCollection(enumerable),

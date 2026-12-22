@@ -70,5 +70,6 @@ public class TestMethodAttribute : Attribute
     /// <returns>An array of TestResult objects that represent the outcome(s) of the test.</returns>
     /// <remarks>Extensions can override this method to customize running a TestMethod.</remarks>
     public virtual async Task<TestResult[]> ExecuteAsync(ITestMethod testMethod)
+        // Stryker disable once Boolean : ConfigureAwait only selects the continuation context, which the framework does not observe.
         => [await testMethod.InvokeAsync(null).ConfigureAwait(false)];
 }

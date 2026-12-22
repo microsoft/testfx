@@ -60,6 +60,49 @@ public class RetryAttributeTests : TestContainer
         attribute.BackoffType.Should().Be(DelayBackoffType.Exponential);
     }
 
+    public void BackoffType_CanBeSetBackToConstant()
+    {
+        RetryAttribute attribute = new(2) { BackoffType = DelayBackoffType.Exponential };
+
+        attribute.BackoffType = DelayBackoffType.Constant;
+
+        attribute.BackoffType.Should().Be(DelayBackoffType.Constant);
+    }
+
+    public void RetryResult_WithoutAttempts_HasNoLastResultAndACachedEmptyView()
+    {
+        var result = new RetryResult();
+
+        result.TryGetLast().Should().BeNull();
+        result.AllResults.Should().BeEmpty();
+        result.AllResults.Should().BeSameAs(result.AllResults);
+    }
+
+    public async Task ExecuteAsync_WaitsConfiguredDelayBeforeRetrying()
+    {
+        // Lower bounds only: Task.Delay never completes meaningfully early, while slow agents can only make it later.
+        var attribute = new RetryAttribute(1) { MillisecondsDelayBetweenRetries = 100 };
+        var context = new RetryContext(() => Task.FromResult(new[] { new TestResult { Outcome = UnitTestOutcome.Passed } }), [new TestResult { Outcome = UnitTestOutcome.Failed }]);
+        var stopwatch = Stopwatch.StartNew();
+
+        await attribute.ExecuteAsync(context);
+
+        stopwatch.Elapsed.Should().BeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(90));
+    }
+
+    public async Task ExecuteAsync_WithExponentialBackoff_DoublesDelayAfterEachAttempt()
+    {
+        // 40 + 80 + 160 = 280ms with doubling, versus 120ms for a constant delay.
+        var attribute = new RetryAttribute(3) { MillisecondsDelayBetweenRetries = 40, BackoffType = DelayBackoffType.Exponential };
+        var context = new RetryContext(() => Task.FromResult(new[] { new TestResult { Outcome = UnitTestOutcome.Failed } }), [new TestResult { Outcome = UnitTestOutcome.Failed }]);
+        var stopwatch = Stopwatch.StartNew();
+
+        RetryResult result = await attribute.ExecuteAsync(context);
+
+        result.AllResults.Should().HaveCount(3);
+        stopwatch.Elapsed.Should().BeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(250));
+    }
+
     public void MillisecondsDelayBetweenRetries_DefaultsToZero()
     {
         var attribute = new RetryAttribute(2);
