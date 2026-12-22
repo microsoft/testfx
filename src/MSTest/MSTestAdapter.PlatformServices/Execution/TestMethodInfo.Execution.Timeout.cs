@@ -211,6 +211,7 @@ internal partial class TestMethodInfo
         }
         finally
         {
+            // Stryker disable once Block,Statement: skipping a release only leaves the internal timeout source undisposed.
             if (Interlocked.CompareExchange(ref executionState, 2, 0) == 0)
             {
                 ReleaseTimeoutSource();

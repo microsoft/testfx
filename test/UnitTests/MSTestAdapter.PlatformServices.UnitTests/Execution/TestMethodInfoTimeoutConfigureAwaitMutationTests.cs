@@ -89,6 +89,58 @@ public sealed class TestMethodInfoTimeoutConfigureAwaitMutationTests : TestConta
         await WaitFor(context.ContinuationCompleted);
     }
 
+    public async Task InvokeAsync_WithCooperativeTimeoutElapsing_ReportsTheTimeoutMessage()
+    {
+        using var runCancellation = new RunCancellationIsolation();
+        using var harness = new Harness(typeof(CooperativeDeadlineFixture), nameof(CooperativeDeadlineFixture.Run), TimeoutInfo.FromTimeoutAttribute(new TimeoutAttribute(50) { CooperativeCancellation = true }));
+
+        // Only the grace period path reports the deadline through the timeout result factory.
+        typeof(MSTestSettings).GetProperty(nameof(MSTestSettings.TestTimeoutGracePeriod), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+            .SetValue(MSTestSettings.CurrentSettings, 30_000);
+        TestResult result;
+        try
+        {
+            result = await harness.MethodInfo.InvokeAsync(null);
+        }
+        finally
+        {
+            MSTestSettings.Reset();
+        }
+
+        result.Outcome.Should().Be(UnitTestOutcome.Timeout);
+        result.IsUnresponsive.Should().BeFalse("the test observed the cancellation within the grace period");
+        result.TestFailureException.Should().BeOfType<TestFailedException>()
+            .Which.Message.Should().Be(string.Format(CultureInfo.CurrentCulture, Resource.Execution_Test_Timeout, harness.MethodInfo.TestMethodName, 50));
+    }
+
+    public async Task InvokeAsync_WithTimeoutOnASynchronizationContextAndNoCleanups_ReplacesTheCancelledTestContextToken()
+    {
+        var context = new InlineSynchronizationContext();
+        var bodyGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        PendingTestFixture.BodyGate = bodyGate;
+        using var runCancellation = new RunCancellationIsolation();
+        using var harness = new Harness(typeof(PendingTestFixture), nameof(PendingTestFixture.Run), TimeoutInfo.FromTimeout(100));
+        CancellationTokenSource original = harness.MethodInfo.TestContext!.Context.CancellationTokenSource;
+
+        // The test never completes, so the monitor times out and does the cancellation bookkeeping itself.
+        Task<TestResult> runner = StartOnContextThread(context, () => harness.MethodInfo.InvokeAsync(null));
+        try
+        {
+            await WaitFor(runner);
+
+            (await runner).Outcome.Should().Be(UnitTestOutcome.Timeout);
+            original.IsCancellationRequested.Should().BeTrue("the deadline cancels the test's token");
+            CancellationTokenSource current = harness.MethodInfo.TestContext.Context.CancellationTokenSource;
+            current.Should().NotBeSameAs(original, "the monitor hands later fixtures a fresh token");
+            current.IsCancellationRequested.Should().BeFalse();
+        }
+        finally
+        {
+            // Let the abandoned test unwind so that nothing outlives this test.
+            bodyGate.SetResult(true);
+            await WaitFor(context.ContinuationCompleted);
+        }
+    }
     private static async Task WaitFor(Task task)
     {
         Task completed = await Task.WhenAny(task, Task.Delay(WaitTimeout));
@@ -231,6 +283,21 @@ public sealed class TestMethodInfoTimeoutConfigureAwaitMutationTests : TestConta
         }
     }
 
+    private sealed class PendingTestFixture
+    {
+        public static TaskCompletionSource<bool>? BodyGate { get; set; }
+
+        public async Task Run()
+            => await BodyGate!.Task;
+    }
+
+    private sealed class CooperativeDeadlineFixture
+    {
+        public TestContext? TestContext { get; set; }
+
+        public Task Run()
+            => Task.Delay(Timeout.Infinite, TestContext!.CancellationToken);
+    }
     private sealed class CancelledTestFixture
     {
         public static TaskCompletionSource<bool>? CleanupGate { get; set; }

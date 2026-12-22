@@ -68,6 +68,7 @@ internal sealed partial class TestDependencyGraph
             int current = queue.Dequeue();
             foreach (int prerequisite in prerequisites[current])
             {
+                // Stryker disable once Block,Statement: a node reachable from the component but outside it can never lead back to the root, so exploring it cannot change the walk.
                 if (!inComponent.Contains(prerequisite))
                 {
                     continue;
