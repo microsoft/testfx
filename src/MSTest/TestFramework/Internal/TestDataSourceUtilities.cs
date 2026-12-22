@@ -100,6 +100,7 @@ internal static class TestDataSourceUtilities
         return builder;
     }
 
+    // Stryker disable all : caching or dropping the builder only affects allocations, never the returned string.
     private static string GetStringAndReleaseBuilder(StringBuilder builder)
     {
         string result = builder.ToString();

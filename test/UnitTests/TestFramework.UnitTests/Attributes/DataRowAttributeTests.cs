@@ -4,6 +4,7 @@
 using AwesomeAssertions;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting.Internal;
+using Microsoft.VisualStudio.TestTools.UnitTesting.Resources;
 
 using Moq;
 
@@ -134,6 +135,10 @@ public class DataRowAttributeTests : TestContainer
 
         attribute.GetDisplayName(method, [new object?[] { 7, "array" }, null]).Should().Be("SingleArrayAndToken ([7,\"array\"],null)");
         attribute.GetDisplayName(method, [new object?[] { 7, "array" }, "not a token"]).Should().Be("SingleArrayAndToken ([[7,\"array\"],\"not a token\"])");
+
+        // A null first argument fits the array parameter; a non-array first argument does not.
+        attribute.GetDisplayName(method, [null, null]).Should().Be("SingleArrayAndToken (null,null)");
+        attribute.GetDisplayName(method, [42, null]).Should().Be("SingleArrayAndToken ([42,null])");
     }
 
     public void GetDisplayNameWithInjectedTokenKeepsOrdinaryDataFormatting()
@@ -142,6 +147,25 @@ public class DataRowAttributeTests : TestContainer
         DataRowAttribute attribute = new();
 
         attribute.GetDisplayName(method, [7, "array"]).Should().Be("OrdinaryDataAndToken (7,\"array\")");
+    }
+
+    public void GetDisplayNameOnlyWrapsRowForSingleObjectArrayParameter()
+    {
+        // Fresh ReflectionTestMethodInfo instances bypass the per-MethodInfo parameter cache.
+        DataRowAttribute attribute = new();
+        var singleInt = new ReflectionTestMethodInfo(
+            typeof(DataRowAttributeTests).GetMethod(nameof(SingleIntParameter), BindingFlags.Static | BindingFlags.NonPublic)!,
+            "Single int");
+        var singleArray = new ReflectionTestMethodInfo(
+            typeof(DataRowAttributeTests).GetMethod(nameof(SingleArrayAndToken), BindingFlags.Static | BindingFlags.NonPublic)!,
+            "Single array");
+
+        attribute.GetDisplayName(singleInt, [5]).Should().Be("Single int (5)");
+        attribute.GetDisplayName(singleArray, [7, "array"]).Should().Be("Single array ([7,\"array\"])");
+    }
+
+    private static void SingleIntParameter(int value)
+    {
     }
 
     private static void SingleArrayAndToken(object?[] data, CancellationToken token)
@@ -439,6 +463,25 @@ public class DataRowAttributeTests : TestContainer
         }
         finally
         {
+            CultureInfo.CurrentUICulture = previousUICulture;
+        }
+    }
+
+    public void GetDisplayNamePrefersFrameworkMessagesCultureOverUICulture()
+    {
+        CultureInfo previousUICulture = CultureInfo.CurrentUICulture;
+        CultureInfo? previousResourceCulture = FrameworkMessages.Culture;
+        try
+        {
+            MethodInfo methodInfo = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DataRowTestMethod))!;
+            CultureInfo.CurrentUICulture = new CultureInfo("en-US");
+            FrameworkMessages.Culture = new CultureInfo("ko-KR");
+
+            new DataRowAttribute().GetDisplayName(methodInfo, ["value"]).Should().Be("DataRowTestMethod(\"value\")");
+        }
+        finally
+        {
+            FrameworkMessages.Culture = previousResourceCulture;
             CultureInfo.CurrentUICulture = previousUICulture;
         }
     }

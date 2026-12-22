@@ -123,9 +123,9 @@ public sealed partial class Assert
 
     private static void LaunchDebuggerIfNeeded()
     {
+        // Stryker disable all : breaking into or launching a debugger cannot be observed by an in-process unit test; ShouldLaunchDebugger is tested directly.
         if (ShouldLaunchDebugger(AssertionFailureSettings.LaunchDebuggerOnAssertionFailure))
         {
-            // Stryker disable all : breaking into or launching a debugger cannot be observed by an in-process unit test.
             if (Debugger.IsAttached)
             {
                 Debugger.Break();
@@ -134,9 +134,9 @@ public sealed partial class Assert
             {
                 Debugger.Launch();
             }
-
-            // Stryker restore all
         }
+
+        // Stryker restore all
     }
 
     internal static bool ShouldLaunchDebugger(DebuggerLaunchMode launchMode)
