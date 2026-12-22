@@ -292,8 +292,8 @@ public sealed class FrameworkHandlerAdapterTests
         var handle = new Mock<IFrameworkHandle>();
 #pragma warning disable CS0618 // The legacy adapter still forwards the obsolete VSTest property.
         handle.SetupProperty(x => x.EnableShutdownAfterTestRun);
-        FrameworkHandlerAdapter withHandle = fixture.CreateFrameworkHandler(handle.Object);
-        FrameworkHandlerAdapter withoutHandle = fixture.CreateFrameworkHandler();
+        FrameworkHandlerAdapter withHandle = fixture.CreateFrameworkHandler(handle.Object, TestContext.CancellationToken);
+        FrameworkHandlerAdapter withoutHandle = fixture.CreateFrameworkHandler(cancellationToken: TestContext.CancellationToken);
 
         withHandle.EnableShutdownAfterTestRun = true;
         withoutHandle.EnableShutdownAfterTestRun = true;
