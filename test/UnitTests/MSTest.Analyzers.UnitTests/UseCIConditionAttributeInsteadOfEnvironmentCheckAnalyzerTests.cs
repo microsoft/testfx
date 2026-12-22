@@ -184,6 +184,30 @@ public sealed class UseCIConditionAttributeInsteadOfEnvironmentCheckAnalyzerTest
     }
 
     [TestMethod]
+    public async Task WhenVariableIsComparedToConstantPattern_NoDiagnostic()
+    {
+        string code = """
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void TestMethod()
+                {
+                    if (Environment.GetEnvironmentVariable("CI") is "true")
+                    {
+                        Assert.Inconclusive("Not supported in CI");
+                    }
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
+
+    [TestMethod]
     public async Task WhenVariableIsNotNullPatternWithAssertInconclusive_ExcludeMode()
     {
         string code = """

@@ -325,6 +325,7 @@ public sealed class OSPlatformAttributesShouldBeConsistentAnalyzer : DiagnosticA
                 || !TryMapPlatform(platformName, allowVersion: isSupportedAttribute, out int operatingSystem))
             {
                 allowedOperatingSystems = 0;
+                // Stryker disable once Boolean: callers ignore the out values when the method returns false.
                 allowsUnknownOperatingSystems = false;
                 return false;
             }
@@ -487,6 +488,7 @@ public sealed class OSPlatformAttributesShouldBeConsistentAnalyzer : DiagnosticA
 
             default:
                 allowedOperatingSystems = 0;
+                // Stryker disable once Boolean: callers ignore the out values when the method returns false.
                 allowsUnknownOperatingSystems = false;
                 return false;
         }

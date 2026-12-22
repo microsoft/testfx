@@ -424,6 +424,16 @@ public sealed class TestFilterProviderShouldBeValidAnalyzerTests
         await VerifyCS.VerifyAnalyzerAsync(code);
     }
 
+    [TestMethod]
+    public async Task WhenFilterTypeDoesNotBind_NoAnalyzerDiagnostic()
+    {
+        string code = Header + """
+            [assembly: TestFilterProvider(typeof({|CS0246:MissingFilter|}))]
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
     // Reflection treats a type nested in a generic container as generic, so the adapter rejects it with
     // UTA074. Roslyn agrees -- IsGenericType is documented as "this type or some containing type has type
     // parameters" -- so no ContainingType walk is needed here; these two tests pin that equivalence, which

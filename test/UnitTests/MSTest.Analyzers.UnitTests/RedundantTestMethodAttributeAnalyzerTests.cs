@@ -1083,4 +1083,194 @@ public sealed class RedundantTestMethodAttributeAnalyzerTests
 
         await VerifyCS.VerifyCodeFixAsync(code, code);
     }
+
+#if NET
+    [TestMethod]
+    public async Task WhenMethodArchitectureIncludeMatchesClassExclude_RemovesMethodCondition()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            [ArchitectureCondition(ConditionMode.Exclude, TestArchitectures.X64)]
+            public sealed class MyTestClass
+            {
+                [TestMethod]
+                [{|#0:ArchitectureCondition(TestArchitectures.X86 | TestArchitectures.Arm | TestArchitectures.Arm64 | TestArchitectures.Wasm | TestArchitectures.S390x | TestArchitectures.LoongArch64 | TestArchitectures.Armv6 | TestArchitectures.Ppc64le | TestArchitectures.RiscV64)|}]
+                public void TestMethod()
+                {
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            [ArchitectureCondition(ConditionMode.Exclude, TestArchitectures.X64)]
+            public sealed class MyTestClass
+            {
+                [TestMethod]
+                public void TestMethod()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(
+            code,
+            VerifyCS.Diagnostic().WithLocation(0).WithArguments("[ArchitectureCondition]", "TestMethod"),
+            fixedCode);
+    }
+#endif
+
+    [TestMethod]
+    public async Task WhenSealedClassCIConditionIsMalformed_NoDiagnostic()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            [{|CS7036:CICondition|}]
+            public sealed class MyTestClass
+            {
+                [TestMethod]
+                [CICondition(ConditionMode.Exclude)]
+                public void TestMethod()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
+
+    [TestMethod]
+    public async Task WhenDeploymentItemsHaveNullOutputDirectory_NoDiagnostic()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            [DeploymentItem("TestData", null)]
+            public sealed class MyTestClass
+            {
+                [TestMethod]
+                [DeploymentItem("TestData", null)]
+                public void TestMethod()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
+
+    [TestMethod]
+    public async Task WhenDependenciesHaveNullMethodName_NoDiagnostic()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            [DependsOn((string)null)]
+            public sealed class MyTestClass
+            {
+                [TestMethod]
+                [DependsOn((string)null)]
+                public void TestMethod()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
+
+    [TestMethod]
+    public async Task WhenMethodDependencyStrengthensSealedClassDependency_NoDiagnostic()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            [DependsOn(nameof(Setup), ProceedOnFailure = true)]
+            public sealed class MyTestClass
+            {
+                [TestMethod]
+                public void Setup()
+                {
+                }
+
+                [TestMethod]
+                [DependsOn(nameof(Setup))]
+                public void TestMethod()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
+
+    [TestMethod]
+    public async Task WhenMethodHasDefaultRetryAndSealedClassHasNoRetry_NoDiagnostic()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public sealed class MyTestClass
+            {
+                [TestMethod]
+                [Retry(0)]
+                public void TestMethod()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
+
+    [TestMethod]
+    public async Task WhenMethodHasNullIgnoreMessageAndSealedClassHasNoIgnore_NoDiagnostic()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public sealed class MyTestClass
+            {
+                [TestMethod]
+                [Ignore(null)]
+                public void TestMethod()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
+
+    [TestMethod]
+    public async Task WhenClassNamedIgnoreMessageOverridesConstructorMessage_NoDiagnostic()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            [Ignore("Class reason", IgnoreMessage = "")]
+            public sealed class MyTestClass
+            {
+                [TestMethod]
+                [Ignore("Method reason")]
+                public void TestMethod()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
 }

@@ -46,7 +46,7 @@ public sealed class RedundantTestMethodDisplayNameAnalyzer : DiagnosticAnalyzer
         {
             if (!context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingTestMethodAttribute, out INamedTypeSymbol? testMethodAttributeSymbol))
             {
-                // Stryker disable once Statement: without the attribute type no attribute can inherit from it, so registering the action reports nothing.
+                // Stryker disable once Statement,Block: without the attribute type no attribute can inherit from it, so registering the action reports nothing.
                 return;
             }
 
