@@ -250,23 +250,24 @@ public class ExecutableConditionAttributeTests : TestContainer
     {
         // The probe starts a shell whose child shell writes a 'started' marker, waits ~5 seconds, then writes a 'done'
         // marker. Once the 3-second probe times out, killing only the root shell would leave the child to write the
-        // 'done' marker, so its absence afterwards (with 'started' present) proves the entire process tree was
-        // terminated. The same command with a long timeout is a positive control showing it can write both markers.
+        // 'done' marker. The same command with a long timeout is a positive control showing it can write both markers;
+        // because it starts after the killed probe returns, a surviving child from the killed tree (which began its
+        // identical wait earlier) would have written its own 'done' marker before the control writes its marker. The
+        // killed tree's marker is therefore checked after the control rather than after an absolute delay.
         // On Windows, '^' keeps the outer cmd from interpreting the operators meant for the inner one.
         string directory = CreateTemporaryDirectory();
         try
         {
-            (string started, string done) = (JoinPath(directory, "killed-started.txt"), JoinPath(directory, "killed-done.txt"));
-            CreateTreeCommand(started, done, timeoutSeconds: 3).IsConditionMet.Should().BeFalse();
-            File.Exists(started).Should().BeTrue("the child shell started before the probe timed out");
+            (string killedStarted, string killedDone) = (JoinPath(directory, "killed-started.txt"), JoinPath(directory, "killed-done.txt"));
+            CreateTreeCommand(killedStarted, killedDone, timeoutSeconds: 3).IsConditionMet.Should().BeFalse();
+            File.Exists(killedStarted).Should().BeTrue("the child shell started before the probe timed out");
 
-            Thread.Sleep(TimeSpan.FromSeconds(6));
-            File.Exists(done).Should().BeFalse("the child shell was killed with its parent");
+            (string controlStarted, string controlDone) = (JoinPath(directory, "control-started.txt"), JoinPath(directory, "control-done.txt"));
+            CreateTreeCommand(controlStarted, controlDone, timeoutSeconds: 60).IsConditionMet.Should().BeTrue();
+            File.Exists(controlStarted).Should().BeTrue();
+            File.Exists(controlDone).Should().BeTrue();
 
-            (started, done) = (JoinPath(directory, "control-started.txt"), JoinPath(directory, "control-done.txt"));
-            CreateTreeCommand(started, done, timeoutSeconds: 60).IsConditionMet.Should().BeTrue();
-            File.Exists(started).Should().BeTrue();
-            File.Exists(done).Should().BeTrue();
+            File.Exists(killedDone).Should().BeFalse("the child shell was killed with its parent");
         }
         finally
         {
