@@ -35,17 +35,20 @@ public sealed partial class UseProperAssertMethodsFixer
             return document;
         }
 
+        // Stryker disable once Boolean: ConfigureAwait only selects the continuation context; the produced document is identical.
         DocumentEditor editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
         FixInvocationMethodName(editor, simpleNameSyntax, properAssertMethodName);
 
         int argumentIndexToRemove = argumentList.Arguments.IndexOf(expectedArgumentToRemove);
+        // Stryker disable once Linq: IsNotNull is only proposed for AreNotEqual(expected, actual), which always binds an argument to ordinal 1, so First and FirstOrDefault agree.
         IArgumentOperation? collectionArgument = properAssertMethodName == "IsNotNull" &&
             argumentList.Parent is { } invocationSyntax &&
             editor.SemanticModel.GetOperation(invocationSyntax, cancellationToken) is IInvocationOperation invocation
                 ? invocation.Arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == 1)
                 : null;
         ArgumentListSyntax newArgumentList;
-        if (additionalLocations.Count > 1 && needsNullableBoolCast &&
+        // The analyzer only sets the cast key together with a second additional location pointing to the actual argument.
+        if (needsNullableBoolCast &&
             root.FindNode(additionalLocations[1].SourceSpan) is ArgumentSyntax actualArgument)
         {
             Compilation compilation = editor.SemanticModel.Compilation;
@@ -103,6 +106,7 @@ public sealed partial class UseProperAssertMethodsFixer
             return document;
         }
 
+        // Stryker disable once Boolean: ConfigureAwait only selects the continuation context; the produced document is identical.
         DocumentEditor editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
         FixInvocationMethodName(editor, simpleNameSyntax, properAssertMethodName);
 
@@ -141,6 +145,7 @@ public sealed partial class UseProperAssertMethodsFixer
             return document;
         }
 
+        // Stryker disable once Boolean: ConfigureAwait only selects the continuation context; the produced document is identical.
         DocumentEditor editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
         FixInvocationMethodName(editor, simpleNameSyntax, properAssertMethodName);
 
@@ -148,6 +153,7 @@ public sealed partial class UseProperAssertMethodsFixer
         int argumentIndexToRemove = argumentList.Arguments.IndexOf(expectedArgumentToRemove);
         int argumentIndexToReplace = argumentList.Arguments.IndexOf(argumentToBeReplaced);
         // Validate that both arguments were found
+        // Stryker disable once Equality: the analyzer always reports both locations inside this argument list, so neither index can be -1; this is a defensive guard.
         if (argumentIndexToRemove == -1 || argumentIndexToReplace == -1)
         {
             return document;
@@ -166,6 +172,7 @@ public sealed partial class UseProperAssertMethodsFixer
         // Calculate where to insert the collection argument
         // After removing the first argument, if the replaced argument was after it, its index decreases by 1
         // We want to insert after the predicate (which is now at the adjusted index)
+        // Stryker disable once Equality: both arguments are distinct nodes of the same list, so their indices are never equal and '>' and '>=' agree.
         int adjustedInsertionIndex = argumentIndexToReplace > argumentIndexToRemove ? argumentIndexToReplace - 1 : argumentIndexToReplace;
         newArgumentList = newArgumentList.WithArguments(newArgumentList.Arguments.Insert(adjustedInsertionIndex + 1, SyntaxFactory.Argument(additionalArgument).WithAdditionalAnnotations(Formatter.Annotation)));
 
