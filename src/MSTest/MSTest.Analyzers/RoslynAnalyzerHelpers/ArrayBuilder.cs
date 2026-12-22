@@ -76,6 +76,7 @@ internal sealed partial class ArrayBuilder<T> : IReadOnlyList<T>, IDisposable
     /// </summary>
     public void SetItem(int index, T value)
     {
+        // Stryker disable once Equality : filling slot index with default before overwriting it yields the same contents as appending value there.
         while (index > _builder.Count)
         {
             _builder.Add(default!);
@@ -97,6 +98,7 @@ internal sealed partial class ArrayBuilder<T> : IReadOnlyList<T>, IDisposable
 
     public void EnsureCapacity(int capacity)
     {
+        // Stryker disable once Equality : assigning the current capacity is a no-op.
         if (_builder.Capacity < capacity)
         {
             _builder.Capacity = capacity;
@@ -172,6 +174,7 @@ internal sealed partial class ArrayBuilder<T> : IReadOnlyList<T>, IDisposable
     public ImmutableArray<U> ToDowncastedImmutable<U>()
         where U : T
     {
+        // Stryker disable once Block : the general path also returns a non-default empty array; this shortcut only avoids pool traffic.
         if (Count == 0)
         {
             return [];
@@ -191,6 +194,7 @@ internal sealed partial class ArrayBuilder<T> : IReadOnlyList<T>, IDisposable
     /// </summary>
     public ImmutableArray<T> ToImmutableAndFree()
     {
+        // Stryker disable once Conditional : MoveToImmutable is an allocation optimization with the same contents as ToImmutable.
         ImmutableArray<T> result = _builder.Capacity == Count
             ? _builder.MoveToImmutable()
             : ToImmutable();
@@ -233,10 +237,10 @@ internal sealed partial class ArrayBuilder<T> : IReadOnlyList<T>, IDisposable
                 }
 
                 pool.Free(this, CancellationToken.None);
-                return;
             }
             else
             {
+                // Stryker disable once Statement : only affects debug leak tracking of discarded builders.
                 ObjectPool<ArrayBuilder<T>>.ForgetTrackedObject(this);
             }
         }
@@ -248,6 +252,7 @@ internal sealed partial class ArrayBuilder<T> : IReadOnlyList<T>, IDisposable
     public static ArrayBuilder<T> GetInstance()
     {
         ArrayBuilder<T> builder = s_poolInstance.Allocate();
+        // Stryker disable once Statement : debug-only invariant check.
         Debug.Assert(builder.Count == 0);
         return builder;
     }
@@ -255,6 +260,8 @@ internal sealed partial class ArrayBuilder<T> : IReadOnlyList<T>, IDisposable
     public static ArrayBuilder<T> GetInstance(int capacity)
     {
         ArrayBuilder<T> builder = GetInstance();
+
+        // Stryker disable once Statement : capacity pre-sizing is a performance hint only.
         builder.EnsureCapacity(capacity);
         return builder;
     }
@@ -262,6 +269,8 @@ internal sealed partial class ArrayBuilder<T> : IReadOnlyList<T>, IDisposable
     public static ArrayBuilder<T> GetInstance(int capacity, T fillWithValue)
     {
         ArrayBuilder<T> builder = GetInstance();
+
+        // Stryker disable once Statement : capacity pre-sizing is a performance hint only.
         builder.EnsureCapacity(capacity);
 
         for (int i = 0; i < capacity; i++)
@@ -300,6 +309,7 @@ internal sealed partial class ArrayBuilder<T> : IReadOnlyList<T>, IDisposable
             return dictionary1;
         }
 
+        // Stryker disable once Block : the bucketizing path also returns an empty dictionary with the same comparer.
         if (Count == 0)
         {
             return [with(comparer)];
@@ -358,6 +368,7 @@ internal sealed partial class ArrayBuilder<T> : IReadOnlyList<T>, IDisposable
 
     public void Clip(int limit)
     {
+        // Stryker disable once all : debug-only invariant check.
         Debug.Assert(limit <= Count);
         _builder.Count = limit;
     }

@@ -53,6 +53,7 @@ public sealed class ArrayBuilderTests
         Predicate<string> match = value => value == "ONE";
         Assert.AreEqual(2, builder.Call("FindIndex", [typeof(Predicate<string>)], match));
         Assert.AreEqual(2, builder.Call("FindIndex", [typeof(int), typeof(Predicate<string>)], 1, match));
+        Assert.AreEqual(-1, builder.Call("FindIndex", [typeof(int), typeof(Predicate<string>)], 2, (Predicate<string>)(value => value == "absent")));
         Assert.AreEqual(-1, builder.Call("FindIndex", [typeof(int), typeof(int), typeof(Predicate<string>)], 0, 2, match));
         Assert.AreEqual(2, builder.Call("FindIndex", [typeof(int), typeof(int), typeof(Predicate<string>)], 2, 1, match));
         Assert.IsTrue((bool)builder.Call("Contains", [typeof(string)], "last")!);
@@ -149,7 +150,9 @@ public sealed class ArrayBuilderTests
             }
 
             var frozen = (ImmutableArray<int>)builder.Call("ToImmutableAndFree", [])!;
-            using Builder<int> next = new(allocate.Invoke(pool, null)!);
+            object nextInstance = allocate.Invoke(pool, null)!;
+            using Builder<int> next = new(nextInstance);
+            Assert.AreSame(instance, nextInstance);
             next.Add(99);
             Assert.AreSequenceEqual([1, 2, 3, 4, 5, 6, 7, 8], frozen);
             Assert.AreSequenceEqual([99], next.Items);
@@ -183,8 +186,8 @@ public sealed class ArrayBuilderTests
         builder.Call("RemoveDuplicates", []);
         Assert.AreSequenceEqual([3, 1, 2, 4], builder.Items);
         MethodInfo select = Builder<int>.BuilderType.GetMethods().Single(method => method.Name == "SelectDistinct").MakeGenericMethod(typeof(int));
-        var result = (ImmutableArray<int>)select.Invoke(builder.Instance, [(Func<int, int>)(value => value % 2)])!;
-        Assert.AreSequenceEqual([1, 0], result);
+        var result = (ImmutableArray<int>)select.Invoke(builder.Instance, [(Func<int, int>)(value => value % 3)])!;
+        Assert.AreSequenceEqual([0, 1, 2], result);
         Assert.AreSequenceEqual([3, 1, 2, 4], builder.Items);
     }
 
@@ -269,6 +272,22 @@ public sealed class ArrayBuilderTests
         Assert.HasCount(0, next.Items);
         next.Add(99);
         Assert.AreSequenceEqual([7, 7, 7], snapshot);
+    }
+
+    [TestMethod]
+    public void ToArrayAndFree_ReturnsTheBuilderToItsPool()
+    {
+        object pool = Builder<int>.BuilderType.GetMethod("CreatePool", BindingFlags.Static | BindingFlags.NonPublic, null, [typeof(int)], null)!.Invoke(null, [2])!;
+        MethodInfo allocate = pool.GetType().GetMethod("Allocate", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        object instance = allocate.Invoke(pool, null)!;
+        var builder = new Builder<int>(instance);
+        builder.Add(5, 6);
+        int[] array = (int[])builder.Call("ToArrayAndFree", [])!;
+        object nextInstance = allocate.Invoke(pool, null)!;
+        using Builder<int> next = new(nextInstance);
+        Assert.AreSequenceEqual([5, 6], array);
+        Assert.AreSame(instance, nextInstance);
+        Assert.HasCount(0, next.Items);
     }
 
     [TestMethod]

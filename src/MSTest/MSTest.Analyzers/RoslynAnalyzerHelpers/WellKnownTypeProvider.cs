@@ -101,6 +101,7 @@ internal sealed class WellKnownTypeProvider
 
                 INamedTypeSymbol? type = null;
 
+                // Stryker disable once all : caching only avoids recomputing the same namespace names.
                 ImmutableArray<string> namespaceNames = string.IsInterned(fullTypeName) is not null
                     ? _fullTypeNameToNamespaceNames.GetOrAdd(
                         fullTypeName,
@@ -116,6 +117,7 @@ internal sealed class WellKnownTypeProvider
                 if (type is null)
                 {
 #pragma warning disable CSIsNull002 // Preserve ImmutableArray's overloaded comparison with null.
+                    // Stryker disable once Statement : debug-only invariant check.
                     RoslynDebug.Assert(namespaceNames != null);
 #pragma warning restore CSIsNull002 // Use an is expression for non-null checks
 
@@ -123,6 +125,7 @@ internal sealed class WellKnownTypeProvider
                     {
                         if (!IsSubsetOfCollection(namespaceNames, referencedAssembly.NamespaceNames))
                         {
+                            // Stryker disable once Statement : the namespace prefilter is a performance shortcut; the metadata lookup returns null for such assemblies.
                             continue;
                         }
 
@@ -189,6 +192,7 @@ internal sealed class WellKnownTypeProvider
     private static ImmutableArray<string> GetNamespaceNamesFromFullTypeName(string fullTypeName)
     {
         using var namespaceNamesBuilder = ArrayBuilder<string>.GetInstance();
+        // Stryker disable once Statement : debug-only invariant check.
         RoslynDebug.Assert(namespaceNamesBuilder is not null);
 
         int prevStartIndex = 0;
@@ -201,6 +205,7 @@ internal sealed class WellKnownTypeProvider
             }
             else if (!IsIdentifierPartCharacter(fullTypeName[i]))
             {
+                // Stryker disable once Statement : metadata names never contain '.' after a non-identifier character such as '`' or '+'.
                 break;
             }
         }
@@ -238,6 +243,7 @@ internal sealed class WellKnownTypeProvider
             return true;
         }
 
+        // Stryker disable once Equality : U+007F is a control character, so it is not an identifier part either way.
         if (ch <= '\u007F') // max ASCII
         {
             return false;
@@ -265,11 +271,13 @@ internal sealed class WellKnownTypeProvider
 
     private static bool IsSubsetOfCollection<T>(ImmutableArray<T> set1, ICollection<T> set2)
     {
+        // Stryker disable once Boolean : a wrongly passing namespace prefilter only costs a metadata lookup that still returns null.
         if (set1.Length > set2.Count)
         {
             return false;
         }
 
+        // Stryker disable once Equality,Boolean : a wrongly passing namespace prefilter only costs a metadata lookup that still returns null.
         for (int i = 0; i < set1.Length; i++)
         {
             if (!set2.Contains(set1[i]))
