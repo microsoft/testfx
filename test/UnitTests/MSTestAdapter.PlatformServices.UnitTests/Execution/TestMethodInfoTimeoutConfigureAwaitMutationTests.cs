@@ -299,6 +299,7 @@ public sealed class TestMethodInfoTimeoutConfigureAwaitMutationTests : TestConta
         public Task Run()
             => Task.Delay(Timeout.Infinite, TestContext!.CancellationToken);
     }
+
     private sealed class CancelledTestFixture
     {
         public static TaskCompletionSource<bool>? CleanupGate { get; set; }

@@ -166,6 +166,7 @@ public sealed class LinkedNamedPipeLifecycleTests(TestContext testContext)
                 _mockEnvironment = (Mock)Activator.CreateInstance(typeof(Mock<>).MakeGenericType(environmentType))!;
                 environment = _mockEnvironment.Object;
             }
+
             Environment = environment;
 
             Type taskType = parameters[4].ParameterType.Assembly.GetType("Microsoft.Testing.Platform.Helpers.SystemTask", throwOnError: true)!;
