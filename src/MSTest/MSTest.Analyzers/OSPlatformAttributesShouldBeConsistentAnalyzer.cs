@@ -327,6 +327,7 @@ public sealed class OSPlatformAttributesShouldBeConsistentAnalyzer : DiagnosticA
                 allowedOperatingSystems = 0;
                 // Stryker disable once Boolean: callers ignore the out values when the method returns false.
                 allowsUnknownOperatingSystems = false;
+                // Stryker disable once Boolean: no allowed and no unknown operating systems intersect to an empty include set, so TryGetExpectedCondition still returns false.
                 return false;
             }
 
