@@ -113,6 +113,34 @@ public class RetryAttributeTests : TestContainer
         result.TryGetLast().Should().ContainSingle().Which.Outcome.Should().Be(UnitTestOutcome.Passed);
     }
 
+    public void ExecuteAsync_PendingDelayUnderNonPumpingSynchronizationContext_CompletesWithoutPostingContinuations()
+    {
+        var delay = new TaskCompletionSource<bool>();
+        var passed = new TestResult { Outcome = UnitTestOutcome.Passed };
+        var attribute = new RetryAttribute(1) { DelayAsync = _ => delay.Task };
+        var context = new RetryContext(() => Task.FromResult(new[] { passed }), [new TestResult { Outcome = UnitTestOutcome.Failed }]);
+
+        RetryResult result = PostRecordingSynchronizationContext.CompleteWithoutPumping(
+            () => attribute.ExecuteAsync(context),
+            () => delay.SetResult(true));
+
+        result.TryGetLast().Should().ContainSingle().Which.Should().BeSameAs(passed);
+    }
+
+    public void ExecuteAsync_PendingAttemptUnderNonPumpingSynchronizationContext_CompletesWithoutPostingContinuations()
+    {
+        var attempt = new TaskCompletionSource<TestResult[]>();
+        var passed = new TestResult { Outcome = UnitTestOutcome.Passed };
+        var attribute = new RetryAttribute(1) { DelayAsync = _ => Task.CompletedTask };
+        var context = new RetryContext(() => attempt.Task, [new TestResult { Outcome = UnitTestOutcome.Failed }]);
+
+        RetryResult result = PostRecordingSynchronizationContext.CompleteWithoutPumping(
+            () => attribute.ExecuteAsync(context),
+            () => attempt.SetResult([passed]));
+
+        result.TryGetLast().Should().ContainSingle().Which.Should().BeSameAs(passed);
+    }
+
     public async Task ExecuteAsync_WithExponentialBackoff_DoublesDelayAfterEachAttempt()
     {
         var requestedDelays = new List<int>();

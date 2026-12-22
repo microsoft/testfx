@@ -64,9 +64,7 @@ internal static class AssertionValueRenderer
             DateOnly d => d.ToString("O", CultureInfo.InvariantCulture),
             TimeOnly t => t.ToString("O", CultureInfo.InvariantCulture),
 #endif
-            // Stryker disable once String : "R" is equivalent to the default on .NET Core but preserves round-trip formatting on .NET Framework.
             float f => f.ToString("R", CultureInfo.InvariantCulture),
-            // Stryker disable once String : "R" is equivalent to the default on .NET Core but preserves round-trip formatting on .NET Framework.
             double d => d.ToString("R", CultureInfo.InvariantCulture),
             decimal m => m.ToString(CultureInfo.InvariantCulture),
             IEnumerable enumerable => RenderCollection(enumerable),
