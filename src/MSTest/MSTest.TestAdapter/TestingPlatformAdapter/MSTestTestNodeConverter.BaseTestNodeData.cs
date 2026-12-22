@@ -166,7 +166,8 @@ internal static partial class MSTestTestNodeConverter
             }
 
             var created = new TrxTestDefinitionName(DisplayName);
-            return Interlocked.CompareExchange(ref _trxTestDefinitionName, created, null) ?? created;
+            Interlocked.CompareExchange(ref _trxTestDefinitionName, created, null);
+            return _trxTestDefinitionName!;
         }
 
         public TrxFullyQualifiedTypeNameProperty GetTrxFullyQualifiedTypeNameProperty()
@@ -183,7 +184,8 @@ internal static partial class MSTestTestNodeConverter
                     : throw new InvalidOperationException($"The test method '{_testMethodName}' does not have a fully qualified class name.");
 
             var created = new TrxFullyQualifiedTypeNameProperty(fullyQualifiedTypeName);
-            return Interlocked.CompareExchange(ref _trxFullyQualifiedTypeNameProperty, created, null) ?? created;
+            Interlocked.CompareExchange(ref _trxFullyQualifiedTypeNameProperty, created, null);
+            return _trxFullyQualifiedTypeNameProperty!;
         }
     }
 }
