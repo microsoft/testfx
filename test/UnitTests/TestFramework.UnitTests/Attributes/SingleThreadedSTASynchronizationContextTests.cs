@@ -80,6 +80,46 @@ public sealed class SingleThreadedSTASynchronizationContextTests : TestContainer
                 Thread.CurrentThread.IsBackground, SynchronizationContext.Current));
     }
 
+    public void Send_FromAnotherThread_BlocksUntilCallbackCompletes()
+    {
+#if !NETFRAMEWORK
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            return;
+        }
+#endif
+
+        using var gate = new ManualResetEventSlim();
+        bool callbackFinished = false;
+        var context = new SingleThreadedSTASynchronizationContext();
+        try
+        {
+            var send = Task.Run(() => context.Send(
+                _ =>
+                {
+                    gate.Wait();
+                    Volatile.Write(ref callbackFinished, true);
+                }, null));
+            try
+            {
+                // Send cannot return while its callback is blocked on the gate, so this negative wait is deterministic.
+                send.Wait(TimeSpan.FromMilliseconds(200)).Should().BeFalse();
+            }
+            finally
+            {
+                gate.Set();
+            }
+
+            send.Wait(TimeSpan.FromSeconds(30)).Should().BeTrue();
+            Volatile.Read(ref callbackFinished).Should().BeTrue();
+        }
+        finally
+        {
+            context.Complete();
+            context.Dispose();
+        }
+    }
+
     public void Dispose_WaitsForQueuedCallbacksToFinish()
     {
 #if !NETFRAMEWORK

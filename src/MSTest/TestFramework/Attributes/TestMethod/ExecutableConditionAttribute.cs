@@ -227,9 +227,10 @@ public sealed class ExecutableConditionAttribute : ConditionBaseAttribute
 #endif
 
             using var process = Process.Start(startInfo);
+
+            // Stryker disable once Block,Boolean : Process.Start only returns null when reusing a shell-executed process, which UseShellExecute = false rules out.
             if (process is null)
             {
-                // Stryker disable once Boolean : Process.Start only returns null when reusing a shell-executed process, which UseShellExecute = false rules out.
                 return false;
             }
 
@@ -250,7 +251,6 @@ public sealed class ExecutableConditionAttribute : ConditionBaseAttribute
                 try
                 {
 #if NET
-                    // Stryker disable once Statement,Boolean : Cleanup only; the timed-out probe returns false whether or not the process is killed.
                     process.Kill(entireProcessTree: true);
 #else
                     process.Kill();

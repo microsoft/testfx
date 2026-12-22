@@ -167,11 +167,13 @@ internal static class TelemetryCollector
             return !string.Equals(cliTelemetryOptOut, "1", StringComparison.Ordinal)
                 && !string.Equals(cliTelemetryOptOut, "true", StringComparison.OrdinalIgnoreCase);
         }
+
+        // Reading environment variables only throws under partial trust, which tests cannot simulate.
+        // Stryker disable once Block,Boolean : See above.
         catch
         {
             // If we cannot read environment variables (e.g. partial-trust scenarios), treat
             // that as opted out — telemetry must never affect test behavior.
-            // Stryker disable once Boolean : Reading environment variables only throws under partial trust, which tests cannot simulate.
             return false;
         }
     }

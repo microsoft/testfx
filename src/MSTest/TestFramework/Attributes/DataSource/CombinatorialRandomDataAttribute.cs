@@ -110,6 +110,8 @@ public sealed class CombinatorialRandomDataAttribute : Attribute, ICombinatorial
         ulong range = (ulong)maximumExclusive;
         ulong rejectionLimit = uintRange - (uintRange % range);
         uint sample;
+
+        // Stryker disable once Equality : Accepting the single sample equal to rejectionLimit only biases the distribution by 2^-32 and still yields a value in range.
         do
         {
             random.NextBytes(randomBytes);
@@ -118,7 +120,6 @@ public sealed class CombinatorialRandomDataAttribute : Attribute, ICombinatorial
                 | (randomBytes[2] << 16)
                 | (randomBytes[3] << 24));
         }
-        // Stryker disable once Equality : Accepting the single sample equal to rejectionLimit only biases the distribution by 2^-32 and still yields a value in range.
         while (sample >= rejectionLimit);
 
         return (long)(sample % range);

@@ -211,6 +211,40 @@ public sealed class STATestMethodAttributeTests : TestContainer
         method.Verify(test => test.InvokeAsync(null), Times.Once);
     }
 
+    public void ExecuteAsync_FromMtaThread_WaitsForStaThreadResults()
+    {
+        if (!SupportsSta)
+        {
+            VerifyNonWindowsRejection(useContext: false);
+            return;
+        }
+
+        using var gate = new ManualResetEventSlim();
+        TestResult[] expected = [new() { Outcome = UnitTestOutcome.Passed, DisplayName = "gated result" }];
+        var wrapped = new CallbackTestMethodAttribute(_ =>
+        {
+            gate.Wait();
+            return Task.FromResult(expected);
+        });
+        var attribute = new STATestMethodAttribute(wrapped);
+        Task<TestResult[]> execution = Task.Run(() => RunInApartment(
+            ApartmentState.MTA,
+            () => attribute.ExecuteAsync(new Mock<ITestMethod>().Object).GetAwaiter().GetResult()));
+        try
+        {
+            // The STA thread is blocked on the gate, so ExecuteAsync cannot have produced results yet.
+            execution.Wait(TimeSpan.FromMilliseconds(200)).Should().BeFalse();
+        }
+        finally
+        {
+            gate.Set();
+        }
+
+        execution.Wait(TimeSpan.FromSeconds(30)).Should().BeTrue();
+        execution.Result.Should().BeSameAs(expected);
+        wrapped.Calls.Should().Be(1);
+    }
+
     private const string NonWindowsMessage =
         "[STATestMethod] is not supported on non-Windows platforms. STA (Single Threaded Apartment) is a Windows-only COM threading concept. Use [OSCondition(OperatingSystems.Windows)] to skip this test on non-Windows platforms.";
 

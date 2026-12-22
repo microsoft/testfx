@@ -245,6 +245,32 @@ public class ExecutableConditionAttributeTests : TestContainer
         attribute.IsConditionMet.Should().BeFalse();
     }
 
+#if NET
+    public void IsConditionMet_WhenCommandExceedsTimeout_KillsTheWholeProcessTree()
+    {
+        // The probe starts a shell whose child shell writes a marker after ~3 seconds. Once the 1-second probe times
+        // out, killing only the root shell would leave the child to write the marker, so its absence afterwards proves
+        // the entire process tree was terminated. On Windows, '^' keeps the outer cmd from interpreting the operators
+        // meant for the inner one.
+        string marker = Path.Combine(Path.GetTempPath(), $"ExecutableConditionKill_{Guid.NewGuid():N}.txt");
+        ExecutableConditionAttribute attribute = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+            ? new ExecutableConditionAttribute("cmd", "/c", "cmd", "/c", "ping", "-n", "4", "127.0.0.1", "^>nul", "^&", "type", "nul", "^>", marker) { TimeoutSeconds = 1 }
+            : new ExecutableConditionAttribute("sh", "-c", $"sh -c 'sleep 3; touch \"{marker}\"'; true") { TimeoutSeconds = 1 };
+
+        try
+        {
+            attribute.IsConditionMet.Should().BeFalse();
+
+            Thread.Sleep(TimeSpan.FromSeconds(5));
+            File.Exists(marker).Should().BeFalse();
+        }
+        finally
+        {
+            File.Delete(marker);
+        }
+    }
+#endif
+
     public void IgnoreMessage_WithSeveralArguments_SeparatesArgumentsWithSpaces()
         => new ExecutableConditionAttribute(ConditionMode.Exclude, "docker", "version", "--format").IgnoreMessage
             .Should().Be("Test is not supported when command 'docker version --format' succeeds");

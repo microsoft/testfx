@@ -209,9 +209,13 @@ internal static class StringEscapeHelper
     {
         // Only C0/C1 control characters (at most U+009F) are matched here, so every shifted value is non-negative and
         // its upper nibbles are zero: shifting left or with '>>>' yields the same hex digits.
+        // A looser bound only reaches the closing quote, which never matches the escape prefix or a hex digit.
+        // Stryker disable once Arithmetic : See above.
+        int escapeEndIndex = renderedIndex + 6;
+
         // Stryker disable once Bitwise : See above.
-        if (renderedIndex + 6 >
-                // Stryker disable once Arithmetic : A looser bound only reaches the closing quote, which never matches the escape prefix or a hex digit.
+        if (escapeEndIndex >
+                // Stryker disable once Arithmetic : See above.
                 rendered.Length - 1
             || rendered[renderedIndex] != '\\'
             || rendered[renderedIndex + 1] != 'u'

@@ -325,9 +325,10 @@ public class TestResult
                     foreach (Exception innerException in aggregateException.InnerExceptions)
                     {
                         Visit(innerException, depth + 1, ref comparisonCount, ref expectedText, ref actualText);
+
+                        // Stryker disable once Block,Statement : Further siblings stop immediately because the walk loop requires fewer than two comparisons.
                         if (comparisonCount > 1)
                         {
-                            // Stryker disable once Statement : Further siblings stop immediately because the walk loop requires fewer than two comparisons.
                             return;
                         }
                     }
