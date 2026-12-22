@@ -9,6 +9,7 @@ internal sealed partial class NamedPipeServer
 {
     [SupportedOSPlatformGuard("windows")]
     private static bool RequiresExplicitSecurity(IReadOnlyList<string>? authorizedSecurityIdentities)
+        // Stryker disable once Equality: This predicate only selects Windows ACL setup, unavailable on the scheduled Linux run.
         => authorizedSecurityIdentities is { Count: > 0 } && NamedPipeServerSecurity.IsSupported;
 
     /// <summary>
@@ -18,6 +19,7 @@ internal sealed partial class NamedPipeServer
     private static NamedPipeServerStream CreateServerStream(string name, int maxNumberOfServerInstances, IReadOnlyList<string>? authorizedSecurityIdentities)
     {
         if (RequiresExplicitSecurity(authorizedSecurityIdentities))
+        // Stryker disable once Block: This explicit ACL branch requires Windows and is unreachable on the scheduled Linux run.
         {
             // Snapshot before validating. The sequence comes from an extension, so re-enumerating it is not
             // guaranteed to yield the same values; validating one enumeration and composing the descriptor
