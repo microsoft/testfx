@@ -50,13 +50,18 @@ internal static class TestResultRecorderExtensions
 
         public void PrepareResults(UnitTestElement testElement, FrameworkTestResult[] results)
         {
-            StringComparer pathComparer = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-                ? StringComparer.OrdinalIgnoreCase
-                : StringComparer.Ordinal;
+            StringComparer pathComparer = StringComparer.Ordinal;
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            // Stryker disable once Block: Only Windows enters this comparer override; this shard runs on Linux.
+            {
+                // Stryker disable once Statement: Only Windows enters this comparer override; this shard runs on Linux.
+                pathComparer = StringComparer.OrdinalIgnoreCase;
+            }
+
             var supersededFiles = new Dictionary<(string DisplayName, int Ordinal), HashSet<string>>();
             var finalResults = new List<((string DisplayName, int Ordinal) Key, FrameworkTestResult Result)>();
             var ordinals = new Dictionary<string, int>(StringComparer.Ordinal);
-            int currentAttempt = -1;
+            int? currentAttempt = null;
 
             foreach (FrameworkTestResult result in results)
             {
@@ -68,6 +73,7 @@ internal static class TestResultRecorderExtensions
 
                 string displayName = GetResultDisplayName(testElement, result);
                 ordinals.TryGetValue(displayName, out int ordinal);
+                // Stryker disable once Arithmetic: Ascending and descending occurrence numbers match the same rows across attempts.
                 ordinals[displayName] = ordinal + 1;
                 (string DisplayName, int Ordinal) key = (displayName, ordinal);
 

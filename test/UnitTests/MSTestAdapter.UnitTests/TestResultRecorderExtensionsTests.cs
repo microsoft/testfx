@@ -24,6 +24,10 @@ namespace Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests;
 
 public sealed class TestResultRecorderExtensionsTests : TestContainer
 {
+#if NETCOREAPP
+    private const string HotReloadChildVariable = "TESTFX_RECORDER_HOT_RELOAD_CHILD";
+#endif
+
     private readonly TestablePlatformServiceProvider _platformServiceProvider = new();
 
     public TestResultRecorderExtensionsTests()
@@ -292,7 +296,72 @@ public sealed class TestResultRecorderExtensionsTests : TestContainer
         host.Verify(
             value => value.RecordResult(It.Is<VSTestTestResult>(result => result.Outcome == TestOutcome.Passed)),
             Times.Once());
+
+#if NETCOREAPP
+        if (Environment.GetEnvironmentVariable(HotReloadChildVariable) == "1")
+        {
+            RuntimeContext.IsHotReloadEnabled.Should().BeTrue("the isolated run must exercise hot-reload result suppression");
+        }
+        else if (!RuntimeContext.IsHotReloadEnabled)
+        {
+            await VerifyHotReloadInChildProcessAsync();
+        }
+#endif
     }
+
+#if NETCOREAPP
+    private static async Task VerifyHotReloadInChildProcessAsync()
+    {
+        string host = Environment.ProcessPath!;
+        var startInfo = new ProcessStartInfo(host)
+        {
+            WorkingDirectory = AppContext.BaseDirectory,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        if (Path.GetFileNameWithoutExtension(host).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+        {
+            startInfo.ArgumentList.Add(typeof(TestResultRecorderExtensionsTests).Assembly.Location);
+        }
+
+        startInfo.ArgumentList.Add("--filter-uid");
+        startInfo.ArgumentList.Add($"{typeof(TestResultRecorderExtensionsTests).FullName}.{nameof(VSTestRecorderEndsMissingTestsAndOnlySuppressesTheirResultDuringHotReload)}");
+        startInfo.ArgumentList.Add("--minimum-expected-tests");
+        startInfo.ArgumentList.Add("1");
+        startInfo.Environment[HotReloadChildVariable] = "1";
+        startInfo.Environment["TESTINGPLATFORM_HOTRELOAD_ENABLED"] = "1";
+        startInfo.Environment.Remove("DOTNET_CLI_ENABLE_AFFECTED_TESTS");
+        startInfo.Environment.Remove("DOTNET_CLI_TEST_AFFECTED_TESTS_MODE");
+        startInfo.Environment.Remove("MTP_AFFECTED_TESTS_CHILD_PROCESS");
+        startInfo.Environment.Remove("MTP_AFFECTED_TESTS_BATCH_FEEDBACK_ID");
+        startInfo.Environment.Remove("MTP_AFFECTED_TESTS_BATCH_FEEDBACK_PATH");
+        // Keep mutant activation inherited, but do not let the child write to the parent's coverage relay.
+        startInfo.Environment.Remove("STRYKER_COVERAGE_EPOCH_FILE");
+        startInfo.Environment.Remove("STRYKER_COVERAGE_FILE");
+
+        using Process child = Process.Start(startInfo)!;
+        using var exitTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        Task<string> stdout = child.StandardOutput.ReadToEndAsync(exitTimeout.Token);
+        Task<string> stderr = child.StandardError.ReadToEndAsync(exitTimeout.Token);
+        try
+        {
+            await child.WaitForExitAsync(exitTimeout.Token);
+            string output = await stdout;
+            string error = await stderr;
+            child.ExitCode.Should().Be(0, "the isolated hot-reload case must pass: {0}{1}", output, error);
+        }
+        finally
+        {
+            if (!child.HasExited)
+            {
+                child.Kill(entireProcessTree: true);
+                using var cleanupTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                await child.WaitForExitAsync(cleanupTimeout.Token);
+            }
+        }
+    }
+#endif
 
     protected override void Dispose(bool disposing)
     {
