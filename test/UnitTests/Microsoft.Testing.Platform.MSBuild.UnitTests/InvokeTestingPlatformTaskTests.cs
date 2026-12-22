@@ -132,7 +132,7 @@ public sealed class InvokeTestingPlatformTaskTests
 
         Assert.IsTrue(task.Execute());
         Assert.AreEqual(1, task.SimulatedLaunches);
-        Assert.AreEqual(2, task.GetConnections().Count);
+        Assert.HasCount(2, task.GetConnections());
         Assert.IsEmpty(errors);
         Assert.AreEqual(2, messages.Count(message => message.Importance == MessageImportance.Low && message.Message == $"Client connected to '{task.GetPipeName()}'"));
         string outputPath = Assert.ContainsSingle(fileSystem.CreatedFiles.Keys);
@@ -1923,7 +1923,7 @@ public sealed class InvokeTestingPlatformTaskTests
                 $"message:Low:Target path is a dll '{task.TargetPath.ItemSpec}'",
                 $"message:Low:Tool name: '{muxerName}'",
                 $"message:Low:Current process architecture '{RuntimeInformation.ProcessArchitecture}'. Requested test architecture '{task.TestArchitecture.ItemSpec}'",
-                $"message:Low:DotnetHostHelper.TryGetDotnetPathByArchitecture: Target architecture is the same as the current process architecture '{task.TestArchitecture.ItemSpec}', and the current process is a muxer, using that: '{processPath}'{Environment.NewLine}",
+                $"message:Low:DotnetHostHelper.TryGetDotnetPathByArchitecture: Target architecture is the same as the current process architecture '{task.TestArchitecture.ItemSpec.ToUpperInvariant()}', and the current process is a muxer, using that: '{processPath}'{Environment.NewLine}",
                 $"message:Low:dotnet muxer tool path found using architecture: '{task.TestArchitecture.ItemSpec}' '{processPath}'",
             ],
             events);
@@ -2023,16 +2023,22 @@ public sealed class InvokeTestingPlatformTaskTests
         string? actual = task.GetFullToolPath();
 
         Assert.IsNull(actual);
-        string[] resolutionMessages = containsIncompatibleMuxer
-            ? [
-                $"DotnetHostHelper.TryGetDotnetPathByArchitecture: Searching for muxer named '{muxerName}'",
-                $"DotnetHostHelper.IsValidArchitectureMuxer: Incompatible architecture muxer, target architecture '{architecture}', actual '{actualArchitecture}'",
-                $"DotnetHostHelper: Invalid muxer resolved using env var key '{variable}' in '{configuredRoot}'",
-            ]
-            : [
-                $"DotnetHostHelper.TryGetDotnetPathByArchitecture: Searching for muxer named '{muxerName}'",
-                $"DotnetHostHelper.TryGetDotnetPathByArchitecture: Folder specified by env variable does not contain any muxer: '{configuredRoot}={variable}'",
-            ];
+        List<string> resolutionMessages = [$"DotnetHostHelper.TryGetDotnetPathByArchitecture: Searching for muxer named '{muxerName}'"];
+        if (containsIncompatibleMuxer)
+        {
+            if (OperatingSystem.IsMacOS())
+            {
+                resolutionMessages.Add("DotnetHostHelper.GetMuxerArchitectureByMachoOnMac: Invalid Mach-O magic bytes: 0x00000000");
+            }
+
+            resolutionMessages.Add($"DotnetHostHelper.IsValidArchitectureMuxer: Incompatible architecture muxer, target architecture '{architecture}', actual '{actualArchitecture}'");
+            resolutionMessages.Add($"DotnetHostHelper: Invalid muxer resolved using env var key '{variable}' in '{configuredRoot}'");
+        }
+        else
+        {
+            resolutionMessages.Add($"DotnetHostHelper.TryGetDotnetPathByArchitecture: Folder specified by env variable does not contain any muxer: '{configuredRoot}={variable}'");
+        }
+
         string resolutionLog = string.Join(Environment.NewLine, resolutionMessages) + Environment.NewLine;
         string expectedError = string.Format(
             CultureInfo.InvariantCulture,
