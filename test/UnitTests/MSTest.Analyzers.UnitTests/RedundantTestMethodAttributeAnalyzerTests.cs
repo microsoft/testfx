@@ -1,6 +1,7 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Testing;
 
 using VerifyCS = MSTest.Analyzers.Test.CSharpCodeFixVerifier<
@@ -12,6 +13,16 @@ namespace MSTest.Analyzers.Test;
 [TestClass]
 public sealed class RedundantTestMethodAttributeAnalyzerTests
 {
+    [TestMethod]
+    public void Rule_IsEnabledByDefaultAsUsageSuggestion()
+    {
+        DiagnosticDescriptor rule = Assert.ContainsSingle(new RedundantTestMethodAttributeAnalyzer().SupportedDiagnostics);
+        Assert.AreEqual("MSTEST0086", rule.Id);
+        Assert.AreEqual("Usage", rule.Category);
+        Assert.AreEqual(DiagnosticSeverity.Info, rule.DefaultSeverity);
+        Assert.IsTrue(rule.IsEnabledByDefault);
+    }
+
     [TestMethod]
     public async Task WhenMethodConditionMatchesClassCondition_RemovesMethodCondition()
     {
@@ -315,6 +326,43 @@ public sealed class RedundantTestMethodAttributeAnalyzerTests
             public sealed class MyTestClass
             {
                 [TestMethod]
+                public void TestMethod()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(
+            code,
+            VerifyCS.Diagnostic().WithLocation(0).WithArguments("[OSCondition]", "TestMethod"),
+            fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenRedundantAttributeInSharedListHasComment_KeepsComment()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            [OSCondition(OperatingSystems.Windows)]
+            public sealed class MyTestClass
+            {
+                [TestMethod, /* Windows only. */ {|#0:OSCondition(OperatingSystems.Windows)|}]
+                public void TestMethod()
+                {
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            [OSCondition(OperatingSystems.Windows)]
+            public sealed class MyTestClass
+            {
+                [TestMethod /* Windows only. */ ]
                 public void TestMethod()
                 {
                 }

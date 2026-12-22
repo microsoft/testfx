@@ -35,6 +35,7 @@ public sealed class RedundantTestMethodDisplayNameFixer : CodeFixProvider
     /// <inheritdoc />
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
+        // Stryker disable once Boolean: ConfigureAwait only controls SynchronizationContext capture; the code fix result is identical.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
 
         Diagnostic diagnostic = context.Diagnostics[0];
@@ -59,6 +60,7 @@ public sealed class RedundantTestMethodDisplayNameFixer : CodeFixProvider
 
     private static async Task<Document> RemoveDisplayNameArgumentAsync(Document document, AttributeArgumentSyntax displayNameArgument, CancellationToken cancellationToken)
     {
+        // Stryker disable once Boolean: ConfigureAwait only controls SynchronizationContext capture; the code fix result is identical.
         SyntaxNode root = await document.GetRequiredSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
 
         if (displayNameArgument.Parent is not AttributeArgumentListSyntax argumentList)

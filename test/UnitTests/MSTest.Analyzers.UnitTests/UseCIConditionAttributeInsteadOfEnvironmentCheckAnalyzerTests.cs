@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Microsoft.CodeAnalysis;
+
 using VerifyCS = MSTest.Analyzers.Test.CSharpCodeFixVerifier<
     MSTest.Analyzers.UseCIConditionAttributeInsteadOfEnvironmentCheckAnalyzer,
     MSTest.Analyzers.UseCIConditionAttributeInsteadOfEnvironmentCheckFixer>;
@@ -10,6 +12,16 @@ namespace MSTest.Analyzers.Test;
 [TestClass]
 public sealed class UseCIConditionAttributeInsteadOfEnvironmentCheckAnalyzerTests
 {
+    [TestMethod]
+    public void Rule_IsEnabledByDefaultAsUsageSuggestion()
+    {
+        DiagnosticDescriptor rule = Assert.ContainsSingle(new UseCIConditionAttributeInsteadOfEnvironmentCheckAnalyzer().SupportedDiagnostics);
+        Assert.AreEqual("MSTEST0080", rule.Id);
+        Assert.AreEqual("Usage", rule.Category);
+        Assert.AreEqual(DiagnosticSeverity.Info, rule.DefaultSeverity);
+        Assert.IsTrue(rule.IsEnabledByDefault);
+    }
+
     [TestMethod]
     [DataRow("Environment.GetEnvironmentVariable(\"TF_BUILD\") == \"false\"", DisplayName = "ValueComparison")]
     [DataRow("Environment.GetEnvironmentVariable(\"TF_BUILD\") is \"true\"", DisplayName = "ValuePattern")]
