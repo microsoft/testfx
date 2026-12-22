@@ -1,5 +1,31 @@
 # BuildXL build: research and decisions
 
+## 2026-12-22: BuildXL package refresh does not resolve Linux slowness
+
+Pin `0.1.0-20261211.9.2`, the newest version published for both `win-x64`
+and `linux-x64` on the public `BuildXL.External` feed. The extracted Linux
+payload is byte-for-byte identical to `0.1.0-20261211.9` apart from the BuildXL
+version manifest and NuGet metadata. It does not contain a new compiler-server
+fix.
+
+A focused WSL2 Ubuntu 24.04 trial used strict eBPF, four jobs, the pinned SDK
+`12.0.100-alpha.1.26609.104`, and TestFx source
+`91a9d159c5a71b771ec2f38f046d577b59f52b40`. It ran
+`eng/buildxl.ps1 -Project src/MTP/Microsoft.Testing.Platform/Microsoft.Testing.Platform.csproj -Configuration Release -CI -Jobs 4`
+with a fresh output and action cache for each invocation. The new pin passed
+all four pips with the default Linux settings. With shared compilation forced
+on in the disposable checkout, both pins failed with DX0041 naming the
+surviving `VBCSCompiler` apphost. Keep shared compilation and the Linux
+replacement pilot disabled.
+
+The previous pin's three cache-cold hosted runs
+([1742750](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1742750),
+[1742444](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1742444),
+[1742146](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1742146))
+took a median of 1,362 s (range 1,331–1,470 s) for the Linux BuildXL producer
+step versus 491 s (474–535 s) for the matched Arcade producer step. These
+are pre-bump hosted timings, not a hosted benchmark of the new pin.
+
 ## 2026-12-16: side-by-side build and pack on Windows and Linux
 
 Run full BuildXL build and pack next to the Arcade jobs on every eligible PR,

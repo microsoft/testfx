@@ -290,13 +290,12 @@ if ($AdditionalTargets) {
     }
 }
 
-# Newer than the public LKG (0.1.0-20261208.5): it includes BuildXL PR 983815, which fixes the Linux eBPF sandbox failing
-# to load on kernels that inline do_readlinkat.
-$version = '0.1.0-20261211.9'
+# Keep the Linux package pin in sync with eng/pipelines/steps/build-linux-buildxl-pilot.yml.
+$version = '0.1.0-20261211.9.2'
 $rid = if ($IsWindows) { 'win-x64' } else { 'linux-x64' }
 $packageHash = @{
-    'win-x64' = 'EB1C11B82416D56091C03BE9EDD14E2E93C15E48B3DFD43DA502B8C581209EEA'
-    'linux-x64' = 'C71C52E5926D9EB459914C13B84B3231286C9B24C163C81151A82DDA293A5048'
+    'win-x64' = '8D36CA5A42E0875F98137B34BFA1F12842A1F8FC40BF92E2085C1C775F1466C5'
+    'linux-x64' = 'ACF632E4595D02B02CE3E99993C2B80C7A3D85FDB8F69E339C4B8D1CCD8850CC'
 }[$rid]
 $bxlName = if ($IsWindows) { 'bxl.exe' } else { 'bxl' }
 $toolsRoot = if ($ToolsDirectory) { [IO.Path]::GetFullPath($ToolsDirectory) } else { Join-Path $repo 'artifacts' 'buildxl-tools' }
