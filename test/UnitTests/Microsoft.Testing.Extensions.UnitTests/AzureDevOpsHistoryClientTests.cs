@@ -15,6 +15,67 @@ namespace Microsoft.Testing.Extensions.UnitTests;
 public sealed class AzureDevOpsHistoryClientTests
 {
     [TestMethod]
+    public async Task GetAnalyticsHistoryAsync_CombinesPagedOutcomeCountsAndWeightedDurationsByTest()
+    {
+        const string Endpoint = "https://analytics.dev.azure.com/example/testfx/_odata/v4.0-preview/TestResults";
+        ScriptedHandler handler = new(
+            () => Response(HttpStatusCode.OK, """
+                {
+                  "value": [
+                    {"Test":{"FullyQualifiedTestName":"Suite.First"},"Outcome":"Passed","Bucket":0,"Count":8},
+                    {"Test":{"FullyQualifiedTestName":"Suite.First"},"Outcome":"Passed","Bucket":1.0,"Count":95},
+                    {"Test":{"FullyQualifiedTestName":"Suite.Second"},"Outcome":"Failed","Bucket":12,"Count":2}
+                  ],
+                  "@odata.nextLink": "?$skiptoken=page2"
+                }
+                """),
+            () => Response(HttpStatusCode.OK, """
+                {"value":[
+                    {"Test":{"FullyQualifiedTestName":"Suite.First"},"Outcome":"Failed","Bucket":4,"Count":4},
+                    {"Test":{"FullyQualifiedTestName":"Suite.First"},"Outcome":"Failed","Bucket":9,"Count":1}
+                ]}
+                """));
+        using HttpClient http = new(handler);
+        AzureDevOpsHistoryClient client = new(new TestTask(), new TestClock(), http);
+        DateTimeOffset end = new(2026, 12, 22, 12, 0, 0, TimeSpan.Zero);
+        AzureDevOpsHistoryQuery query = new("https://dev.azure.com/example/", "testfx", "token", "209", end.AddDays(-1), end);
+
+        (Dictionary<string, FlakyStats> flaky, Dictionary<string, DurationHistoryStats> durations) =
+            await client.GetAnalyticsHistoryAsync(query, "Tests'Name", collectDurations: true, CancellationToken.None);
+
+        Assert.AreSequenceEqual(
+            [("Suite.First", 103, 5), ("Suite.Second", 0, 2)],
+            flaky.OrderBy(static pair => pair.Key, StringComparer.Ordinal).Select(static pair => (pair.Key, pair.Value.PassCount, pair.Value.FailCount)));
+        Assert.AreSequenceEqual(
+            [("Suite.First", 100, 100d, 400d), ("Suite.Second", 2, 1200d, 1200d)],
+            durations.OrderBy(static pair => pair.Key, StringComparer.Ordinal).Select(static pair => (pair.Key, pair.Value.SampleCount, pair.Value.P95Milliseconds, pair.Value.P99Milliseconds)));
+        Assert.HasCount(2, handler.Requests);
+        Assert.AreEqual(Endpoint, handler.Requests[0].RequestUri!.GetLeftPart(UriPartial.Path));
+        Assert.AreEqual(Endpoint + "?$skiptoken=page2", handler.Requests[1].RequestUri!.AbsoluteUri);
+        Assert.AreEqual("Bearer", handler.Requests[0].Headers.Authorization!.Scheme);
+        Assert.AreEqual("token", handler.Requests[0].Headers.Authorization!.Parameter);
+        Assert.AreEqual(
+            "filter(Pipeline/PipelineId eq 209 and (Test/ContainerName eq 'Tests''Name.dll' or Test/ContainerName eq 'Tests''Name.exe') and CompletedDate ge 2026-12-21T12:00:00.0000000Z and CompletedDate lt 2026-12-22T12:00:00.0000000Z and (Outcome eq 'Passed' or Outcome eq 'Failed'))/compute(ceiling(DurationSeconds mul 10) as Bucket)/groupby((Test/FullyQualifiedTestName,Outcome,Bucket),aggregate($count as Count))",
+            GetQueryParameter(handler.Requests[0], "$apply"));
+    }
+
+    [TestMethod]
+    [DataRow("https://analytics.dev.azure.com/other/testfx/_odata/v4.0-preview/TestResults")]
+    [DataRow("https://unrelated.example/example/testfx/_odata/v4.0-preview/TestResults")]
+    public async Task GetAnalyticsHistoryAsync_DoesNotSendJobTokenOutsideQueryEndpoint(string continuation)
+    {
+        ScriptedHandler handler = new(() => Response(HttpStatusCode.OK, $$"""{"value":[],"@odata.nextLink":"{{continuation}}"}"""));
+        using HttpClient http = new(handler);
+        AzureDevOpsHistoryClient client = new(new TestTask(), new TestClock(), http);
+        DateTimeOffset end = new(2026, 12, 22, 12, 0, 0, TimeSpan.Zero);
+        AzureDevOpsHistoryQuery query = new("https://dev.azure.com/example/", "testfx", "token", "209", end.AddDays(-1), end);
+
+        await Assert.ThrowsExactlyAsync<FormatException>(() => client.GetAnalyticsHistoryAsync(query, "Tests", collectDurations: false, CancellationToken.None));
+
+        Assert.HasCount(1, handler.Requests);
+    }
+
+    [TestMethod]
     public async Task GetRunsAsync_UsesDefinitionsQueryParameterAndExpectedHeadersAsync()
     {
         Queue<HttpResponseMessage> responses = new([
