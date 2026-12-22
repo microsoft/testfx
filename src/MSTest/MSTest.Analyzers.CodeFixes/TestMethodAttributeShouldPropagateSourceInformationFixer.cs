@@ -198,6 +198,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
         bool addCallerFilePath,
         bool addCallerLineNumber)
     {
+        // Stryker disable once Block : Callers only invoke this method when the initializer exists.
         if (constructor.Initializer is null)
         {
             // Stryker disable once Statement : Callers only invoke this method when the initializer exists.

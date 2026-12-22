@@ -53,6 +53,13 @@ public sealed class TestAttributeValuesShouldBeValidAnalyzer : DiagnosticAnalyze
             INamedTypeSymbol? duration = compilation.GetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingExpectedDurationAttribute);
             INamedTypeSymbol? testMethod = compilation.GetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingTestMethodAttribute);
             INamedTypeSymbol? testClass = compilation.GetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingTestClassAttribute);
+
+            // Stryker disable once all : Performance-only early exit; without these attribute types AnalyzeSymbol reports nothing.
+            if (timeout is null && retry is null && duration is null)
+            {
+                return;
+            }
+
             ImmutableHashSet<INamedTypeSymbol> fixtures = ParallelSafetyHelper.GetFixtureAttributeSymbols(compilation);
             INamedTypeSymbol? assemblyInitialize = compilation.GetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingAssemblyInitializeAttribute);
             INamedTypeSymbol? assemblyCleanup = compilation.GetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingAssemblyCleanupAttribute);

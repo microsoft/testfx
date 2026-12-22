@@ -80,6 +80,8 @@ public sealed class DuplicateTestMethodAttributeFixer : CodeFixProvider
             foreach (AttributeSyntax attribute in attributeList.Attributes)
             {
                 SymbolInfo symbolInfo = semanticModel.GetSymbolInfo(attribute, cancellationToken);
+
+                // Stryker disable once NullCoalescing : Roslyn leaves CandidateSymbols empty whenever Symbol is resolved, so the operand order is irrelevant.
                 ISymbol? attributeSymbol = symbolInfo.Symbol ?? symbolInfo.CandidateSymbols.FirstOrDefault();
                 INamedTypeSymbol? attributeTypeSymbol = attributeSymbol?.ContainingType;
 
@@ -96,7 +98,7 @@ public sealed class DuplicateTestMethodAttributeFixer : CodeFixProvider
                 }
             }
 
-            // Stryker disable once Statement : Falling through is equivalent: an empty duplicate list only adds nothing, as attribute lists are never empty.
+            // Stryker disable once Statement,Block : Falling through is equivalent: an empty duplicate list only adds nothing, as attribute lists are never empty.
             if (duplicatesInList.Count == 0)
             {
                 continue;
