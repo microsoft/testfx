@@ -36,7 +36,7 @@ foreach (DiagnosticDescriptor rule in analyzers.SelectMany(analyzer => analyzer.
         {
             // Builders are sorted from the weaker to the stronger.
             // If the current builder produces smaller severity, then something is wrong.
-            // Stryker disable once Statement,String : defensive only, AnalyzerSeverityDecider yields non-decreasing severities across None, Default, Recommended and All for every rule it accepts.
+            // Stryker disable once Statement,String,Arithmetic : defensive only, AnalyzerSeverityDecider yields non-decreasing severities across None, Default, Recommended and All for every rule it accepts.
             throw new InvalidOperationException($"Rule '{rule.Id}' produces severity '{severity}' for mode '{builder.Mode}', and severity '{previousSeverity}' for mode '{builder.Mode - 1}'");
         }
 
@@ -57,10 +57,10 @@ static bool IsGreaterThanOrEqual(DiagnosticSeverity? left, DiagnosticSeverity? r
         return true;
     }
 
+    // Stryker disable once Block,Boolean : unreachable, AnalyzerSeverityDecider never disables a rule in a stronger mode after enabling it in a weaker one.
     if (!left.HasValue)
     {
         // left is "none", and right is a value greater than none.
-        // Stryker disable once Boolean : unreachable, AnalyzerSeverityDecider never disables a rule in a stronger mode after enabling it in a weaker one.
         return false;
     }
 

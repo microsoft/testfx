@@ -42,6 +42,7 @@ internal static class AnalyzerSeverityDecider
             }
             else if (severity is not null)
             {
+                // Stryker disable once Statement,String : unreachable, every mode returns null for a disabled Info-or-lower rule and EscalateToError rejects non-Warning rules first.
                 throw new InvalidOperationException("Rules with DisableInAllMode custom tag are expected to be disabled.");
             }
         }
@@ -82,7 +83,7 @@ internal static class AnalyzerSeverityDecider
         // Stryker disable once Equality : defensive only, Program evaluates Default mode before Recommended and DecideForModeDefault already rejects every disabled rule with severity >= Warning.
         if (rule.DefaultSeverity >= DiagnosticSeverity.Warning)
         {
-            // Stryker disable once Statement : see the guard above, this throw is unreachable through Program.
+            // Stryker disable once Statement,String : see the guard above, this throw is unreachable through Program.
             throw new InvalidOperationException($"Rule '{rule.Id}' with severity >= Warning is expected to be enabled by default.");
         }
 
