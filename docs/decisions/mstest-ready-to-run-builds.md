@@ -990,7 +990,7 @@ The automated review of `4796720ec` raised four points.
 
 | Finding | Evidence | Outcome |
 | --- | --- | --- |
-| A build after a composite `dotnet publish` reuses its images | Probe with the installed SDK `10.0.116` (its `_CreateR2RImages` only compares timestamps) and the packed `MSTest.Sdk` `2797103C…`: a self-contained `net10.0` consumer with `PublishReadyToRunComposite=true` was built, published with `--no-build` and built again. The publish wrote `Probe.r2r.dll` and component stubs (`READYTORUN_FLAG_COMPONENT`) to `obj\Release\net10.0\win-x64\R2R`. The second build reused them and copied the stubs to `bin` without their composite image, and the test host exited with `-1073740286` (`0xC0000602`, fail fast). A `dotnet publish` that builds first only avoided it by accident: its inner build skips the build-time step, so `IncrementalClean` deleted the stamp and the next build discarded the folder. The repository SDK `12.0.100-alpha.1.26609.104` adds `Composite=` to `.ReadyToRunCompilerArguments.cache`, an input of `_CreateR2RImages`, so it recompiles either way. | Fixed. `_MSTestReadyToRunInvalidateOnToolchainChange` also discards the folder when it holds a `*.r2r.dll`, which the build-time step never produces. Separate folders were rejected: `_PrepareForReadyToRunCompilation` sets `_ReadyToRunOutputPath` to `$(IntermediateOutputPath)R2R` unconditionally. |
+| A build after a composite `dotnet publish` reuses its images | Probe with the installed SDK `10.0.116` (its `_CreateR2RImages` only compares timestamps) and the packed `MSTest.Sdk` `2797103C…`: a self-contained `net10.0` consumer with `PublishReadyToRunComposite=true` was built, published with `--no-build` and built again. The publish wrote `Probe.r2r.dll` and component stubs (`READYTORUN_FLAG_COMPONENT`) to `obj\Release\net10.0\win-x64\R2R`. The second build reused them and copied the stubs to `bin` without their composite image, and the test host exited with `-1073740286` (`0xC0000602`, fail fast). A `dotnet publish` that builds first only avoided it by accident: its inner build skips the build-time step, so `IncrementalClean` deleted the stamp and the next build discarded the folder. The repository SDK `12.0.100-alpha.1.26609.104` adds `Composite=` to `.ReadyToRunCompilerArguments.cache`, an input of `_CreateR2RImages`, so it recompiles either way. | Fixed. `_MSTestReadyToRunInvalidateOnToolchainChange` also discards the folder when it holds the composite image, which the build-time step never produces (round 6 narrowed this check from `*.r2r.dll` to that image's name). Separate folders were rejected: `_PrepareForReadyToRunCompilation` sets `_ReadyToRunOutputPath` to `$(IntermediateOutputPath)R2R` unconditionally. |
 | The benchmark inherits `EnableMSTestReadyToRun=true` from the environment | MSBuild reads environment variables as properties, and the generated project did not set it, so the portable modes would produce runtime-specific output. | The generated project sets it to `false`. The `sdk` mode's `-p:` global property still overrides it. |
 | The measurement provenance predates round 3 | The record said review only changed comments afterwards, but round 3 changed the composite path. | Reworded: the measured targets match `d01ea967` without comments, and later behavior changes only affect configurations the benchmark does not use. |
 | "`dotnet publish` always precompiles every assembly" overstates | Publish honors `PublishReadyToRun=false`, `PublishReadyToRunExclude` outside composite mode, and composite. | Reworded in the targets header, README, glossary and this record. |
@@ -1019,6 +1019,30 @@ one too. The test now deletes the publish folder after checking it; only the
 rerun counts. Line numbers refer to commit `edd5668c7`. The mutation was
 checked inside the packed targets file, the file was restored with
 `git checkout --`, and the green package was restored byte for byte.
+
+#### Review round 6: composite image detection (2026-12-22)
+
+The automated review of `fbe9af927` raised two points about round 5.
+
+| Finding | Evidence | Outcome |
+| --- | --- | --- |
+| The `*.r2r.dll` check also matches package assemblies | `PrepareForReadyToRunCompilation` keeps the file name of standalone images, so in `All` scope a package assembly named `Contoso.Tools.r2r.dll` gets an image with that name and every build would discard the folder and recompile. The SDK names the composite image after `MainAssembly`, which `_PrepareForReadyToRunCompilation` sets to `@(IntermediateAssembly)`: `Path.ChangeExtension(name, "r2r" + extension)` at the root of `_ReadyToRunOutputPath`. | Fixed. Only `R2R\<test assembly name>.r2r.dll` is checked. The build-time step never compiles the test assembly, so that file can only come from a composite publish. The transitive package of the scope test now has an assembly name ending in `.r2r`, and the test checks that an unchanged `All` build reuses its image. |
+| The round trip did not prove recompilation | `IsCompositeComponent` is also `false` for IL. | The test now checks that the composite image is gone from the intermediate folder and that every `Core` image in that folder and in the output is ReadyToRun and not a component. |
+
+| Test | Red | Green |
+| --- | --- | --- |
+| `EnableMSTestReadyToRun_PrecompilesOnlyMSTestAndPlatformAssembliesUnlessScopeIsAll`: an unchanged `All` build reuses the image of a package assembly named `MSTestReadyToRun.ScopeTransitiveDependency.r2r.dll` | Targets from `fbe9af927` (the `*.r2r.dll` wildcard) with the new tests, `CF70D0ABE7CCB5117470427D0E2E4A6D5742F39E1F11AFE69A2F66A146A24711`: 1 executed, 1 failed at `Assert.AreEqual(allCompilation, File.GetLastWriteTimeUtc(transitiveDependencyImage))` (`ReadyToRunSdkTests.cs:197`) with `An unchanged build should not recompile ReadyToRun images.`, exit 2. | All six `ReadyToRunSdkTests`: 6 planned, 6 executed, 6 passed, 0 skipped, exit 0, checked with `verify_execution.py` (packed SDK SHA-256 `7AE8EE3738DC364518B272B2C074F21BCEFAAD764C08FF2FACA63BA91C0171AB`). |
+
+Line numbers refer to commit `14ed00d9a`; the targets check is at
+`ReadyToRun.targets:154` and `:163`. The first red attempt through
+`dotnet test` reached the repository's 15-minute hang-dump limit
+(`test/Directory.Build.targets:37`) on a heavily loaded machine before any
+assertion ran, so it does not count. The counted red run started the test host
+directly with `--hangdump-timeout 60m` and took 14 minutes 22 seconds; the
+green run of the same test took 10 minutes 27 seconds. The
+stronger composite checks (`:288` to `:295`) have no separate counterfactual:
+the round 5 red run already covers that path. The red targets were restored
+with `git checkout --` and the green package was restored byte for byte.
 
 ### Recommendation
 
