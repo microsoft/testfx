@@ -37,10 +37,11 @@ public sealed class MSTestEngineContinuationTests : TestContainer
         sourceHandler.Setup(value => value.GetTestSources(It.IsAny<IEnumerable<string>>())).Returns(Array.Empty<string>());
         IAdapterMessageLogger logger = Mock.Of<IAdapterMessageLogger>();
         List<string> eventNames = [];
+        TaskCompletionSource<bool>? pendingTelemetry = null;
         var engine = new MSTestEngine(CancellationToken.None, (name, _) =>
         {
             eventNames.Add(name);
-            return Task.CompletedTask;
+            return pendingTelemetry!.Task;
         });
 
         try
@@ -49,11 +50,14 @@ public sealed class MSTestEngineContinuationTests : TestContainer
             Environment.SetEnvironmentVariable(CliOptOut, null);
             PlatformServiceProvider.Instance = services;
             MSTestTelemetryDataCollector.Current = null;
-            await engine.DiscoverAsync(["source.dll"], Settings, logger, Mock.Of<IUnitTestElementSink>(), null, null, sourceHandler.Object, isMTP: false);
+            await VerifyTelemetryDoesNotCaptureContextAsync(() =>
+                engine.DiscoverAsync(["source.dll"], Settings, logger, Mock.Of<IUnitTestElementSink>(), null, null, sourceHandler.Object, isMTP: false));
             MSTestTelemetryDataCollector.Current.Should().BeNull();
-            await engine.RunFromSourcesAsync(["source.dll"], Settings, null, logger, CreateRecorder, null, null, sourceHandler.Object, isMTP: false);
+            await VerifyTelemetryDoesNotCaptureContextAsync(() =>
+                engine.RunFromSourcesAsync(["source.dll"], Settings, null, logger, CreateRecorder, null, null, sourceHandler.Object, isMTP: false));
             MSTestTelemetryDataCollector.Current.Should().BeNull();
-            await engine.RunFromTestElementsAsync(() => [], ["source.dll"], Settings, null, logger, CreateRecorder, null, null, sourceHandler.Object);
+            await VerifyTelemetryDoesNotCaptureContextAsync(() =>
+                engine.RunFromTestElementsAsync(() => [], ["source.dll"], Settings, null, logger, CreateRecorder, null, null, sourceHandler.Object));
             MSTestTelemetryDataCollector.Current.Should().BeNull();
 
             eventNames.Should().Equal(
@@ -69,6 +73,31 @@ public sealed class MSTestEngineContinuationTests : TestContainer
             PlatformServiceProvider.Instance = previous;
             Environment.SetEnvironmentVariable(CliOptOut, previousCliOptOut);
             Environment.SetEnvironmentVariable(PlatformOptOut, previousPlatformOptOut);
+        }
+
+        async Task VerifyTelemetryDoesNotCaptureContextAsync(Func<Task> action)
+        {
+            var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            pendingTelemetry = release;
+            var context = new Mock<SynchronizationContext> { CallBase = true };
+            SynchronizationContext? previousContext = SynchronizationContext.Current;
+            Task operation;
+            bool wasPending;
+            SynchronizationContext.SetSynchronizationContext(context.Object);
+            try
+            {
+                operation = action();
+                wasPending = !operation.IsCompleted;
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previousContext);
+                release.SetResult(true);
+            }
+
+            await operation;
+            wasPending.Should().BeTrue("the engine must finish sending telemetry before completing the request");
+            context.Invocations.Select(invocation => invocation.Method.Name).Should().NotContain(nameof(SynchronizationContext.Post));
         }
 
         static ITestResultRecorder CreateRecorder(MSTestSettings _)

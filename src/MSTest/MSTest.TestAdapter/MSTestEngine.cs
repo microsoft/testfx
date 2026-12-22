@@ -198,6 +198,7 @@ internal sealed class MSTestEngine
 #if !WINDOWS_UWP
         if (!AppModelCapabilities.SupportsTelemetry)
         {
+            // Stryker disable once Statement: Only UI app-model builds can enter this branch; this shard runs the desktop build.
             return;
         }
 
@@ -208,6 +209,7 @@ internal sealed class MSTestEngine
         // already skips its own SHA256-based telemetry on wasi for the same reason.
         if (OperatingSystem.IsWasi())
         {
+            // Stryker disable once Statement: Only WASI can enter this branch; this shard runs on native Linux.
             return;
         }
 #endif
