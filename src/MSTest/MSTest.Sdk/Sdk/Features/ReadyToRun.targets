@@ -135,10 +135,11 @@
     produced from the previous inputs. Record the toolchain identity and the resolved paths of the
     package assemblies being compiled, and discard the intermediate images whenever they change.
     Changing MSTestReadyToRunScope changes the compiled set, so it is covered as well.
-    A composite 'dotnet publish' writes its composite image (*.r2r.dll) and component stubs that depend on
-    it to the same folder. This path never produces a composite image, so finding one means the folder holds
-    stubs: discard them too, or an SDK that only compares timestamps would copy them without their image and
-    the test host would fail to start.
+    A composite 'dotnet publish' writes its composite image and component stubs that depend on it to the
+    same folder. The SDK names that image after the test assembly (<name>.r2r.dll), which this path never
+    compiles, so finding it means the folder holds stubs: discard them too, or an SDK that only compares
+    timestamps would copy them without their image and the test host would fail to start. Package
+    assemblies can also end in .r2r.dll, so only that exact name is checked.
   -->
   <Target Name="_MSTestReadyToRunInvalidateOnToolchainChange" DependsOnTargets="_MSTestReadyToRunSelectAssemblies">
     <Hash ItemsToHash="@(_MSTestReadyToRunInput)" IgnoreCase="false">
@@ -150,19 +151,16 @@
       <_MSTestReadyToRunStampFile>$(IntermediateOutputPath)$(MSBuildProjectName).mstest.r2r.stamp</_MSTestReadyToRunStampFile>
       <_MSTestReadyToRunToolchain>$(NETCoreSdkVersion)|$(RuntimeIdentifier)|@(ResolvedCrossgen2Pack->'%(NuGetPackageVersion)')|@(ResolvedRuntimePack->'%(NuGetPackageVersion)')|@(Crossgen2Tool)|$(_MSTestReadyToRunInputsHash)</_MSTestReadyToRunToolchain>
       <_MSTestReadyToRunPreviousToolchain />
+      <_MSTestReadyToRunCompositeImage>$(_MSTestReadyToRunOutputPath)\@(IntermediateAssembly->'%(Filename).r2r%(Extension)')</_MSTestReadyToRunCompositeImage>
     </PropertyGroup>
 
     <ReadLinesFromFile File="$(_MSTestReadyToRunStampFile)" Condition=" Exists('$(_MSTestReadyToRunStampFile)') ">
       <Output TaskParameter="Lines" PropertyName="_MSTestReadyToRunPreviousToolchain" />
     </ReadLinesFromFile>
 
-    <ItemGroup>
-      <_MSTestReadyToRunCompositeImage Include="$(_MSTestReadyToRunOutputPath)\*.r2r.dll" />
-    </ItemGroup>
-
     <RemoveDir Directories="$(_MSTestReadyToRunOutputPath)"
                Condition=" Exists('$(_MSTestReadyToRunOutputPath)')
-                           AND ('$(_MSTestReadyToRunPreviousToolchain)' != '$(_MSTestReadyToRunToolchain)' OR '@(_MSTestReadyToRunCompositeImage)' != '') " />
+                           AND ('$(_MSTestReadyToRunPreviousToolchain)' != '$(_MSTestReadyToRunToolchain)' OR Exists('$(_MSTestReadyToRunCompositeImage)')) " />
 
     <WriteLinesToFile File="$(_MSTestReadyToRunStampFile)"
                       Lines="$(_MSTestReadyToRunToolchain)"

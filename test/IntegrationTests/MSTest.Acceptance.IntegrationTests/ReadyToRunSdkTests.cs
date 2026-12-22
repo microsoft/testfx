@@ -57,7 +57,9 @@ public class UnitTest1
     private const string PackageSwitchAssetName = "MSTestReadyToRunPackageSwitch";
     private const string DependencyPackageId = "MSTestReadyToRun.Dependency";
     private const string ScopeDependencyPackageId = "MSTestReadyToRun.ScopeDependency";
-    private const string ScopeTransitiveDependencyPackageId = "MSTestReadyToRun.ScopeTransitiveDependency";
+
+    // Its assembly name ends in '.r2r.dll', like the composite image that a composite 'dotnet publish' leaves in the intermediate folder.
+    private const string ScopeTransitiveDependencyPackageId = "MSTestReadyToRun.ScopeTransitiveDependency.r2r";
     private const string PublishDependencyPackageId = "MSTestReadyToRun.PublishDependency";
 
     private const string DependencySourceCode = """
@@ -187,6 +189,14 @@ public class UnitTest1
 
         Assert.AreNotEqual(coreStamp, ReadStamp(testAsset), "Changing the scope changes the compiled set, so it should change the stamp.");
 
+        // An unchanged build reuses the images, including the one of a package assembly whose name ends in '.r2r.dll'.
+        string transitiveDependencyImage = Directory.GetFiles(Path.Join(testAsset.TargetAssetPath, "obj"), Path.GetFileName(transitiveDependencyOutput), SearchOption.AllDirectories)
+            .Single(path => Path.GetFileName(Path.GetDirectoryName(path)) == "R2R");
+        DateTime allCompilation = File.GetLastWriteTimeUtc(transitiveDependencyImage);
+        await BuildReadyToRunAsync(testAsset, $"{DependencyVersionArgument} -p:MSTestReadyToRunScope=All");
+        Assert.AreEqual(allCompilation, File.GetLastWriteTimeUtc(transitiveDependencyImage), "An unchanged build should not recompile ReadyToRun images.");
+        Assert.IsTrue(IsReadyToRun(transitiveDependencyOutput));
+
         var testHost = TestHost.LocateFrom(testAsset.TargetAssetPath, PackageSwitchAssetName, TargetFrameworks.NetCurrent, rid: RuntimeInformation.RuntimeIdentifier);
         TestHostResult testHostResult = await testHost.ExecuteAsync(cancellationToken: TestContext.CancellationToken);
         testHostResult.AssertExitCodeIs(0);
@@ -273,9 +283,17 @@ public class UnitTest1
         File.SetLastWriteTimeUtc(argumentsCache, buildArgumentsTime);
 
         await BuildReadyToRunAsync(testAsset, CompositeArguments);
+
+        // Checking the intermediate images proves that they were recompiled, not only that the output was not overwritten.
+        string intermediateImages = Path.Join(Path.GetDirectoryName(argumentsCache), "R2R");
+        Assert.IsFalse(File.Exists(Path.Join(intermediateImages, $"{AssetName}.r2r.dll")), "The build after a composite publish should discard the composite image.");
         foreach (string assembly in CoreAssemblies)
         {
-            Assert.IsFalse(IsCompositeComponent(Path.Join(output, assembly)), $"The build after a composite publish should recompile '{assembly}' instead of copying its composite component.");
+            foreach (string image in new[] { Path.Join(intermediateImages, assembly), Path.Join(output, assembly) })
+            {
+                Assert.IsTrue(IsReadyToRun(image), $"The build after a composite publish should produce a ReadyToRun '{image}'.");
+                Assert.IsFalse(IsCompositeComponent(image), $"The build after a composite publish should recompile '{image}' instead of reusing its composite component.");
+            }
         }
 
         var testHost = TestHost.LocateFrom(testAsset.TargetAssetPath, AssetName, TargetFrameworks.NetCurrent, rid: RuntimeInformation.RuntimeIdentifier);
