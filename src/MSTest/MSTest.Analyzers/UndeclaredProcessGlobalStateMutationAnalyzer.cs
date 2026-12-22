@@ -97,6 +97,7 @@ public sealed class UndeclaredProcessGlobalStateMutationAnalyzer : DiagnosticAna
         IMethodSymbol targetMethod = invocation.TargetMethod;
         if (!targetMethod.IsStatic)
         {
+            // Stryker disable once Statement: Environment and Console are static classes, so an instance method can never match the analyzed APIs below.
             return;
         }
 

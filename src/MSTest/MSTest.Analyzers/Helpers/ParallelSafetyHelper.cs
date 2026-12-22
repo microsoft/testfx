@@ -180,6 +180,7 @@ internal static class ParallelSafetyHelper
             INamedTypeSymbol? attributeClass = attribute.AttributeClass;
             if (attributeClass is null)
             {
+                // Stryker disable once Statement: C# attributes always bind to a non-null (possibly error) AttributeClass.
                 continue;
             }
 
@@ -218,6 +219,7 @@ internal static class ParallelSafetyHelper
                 INamedTypeSymbol? attributeClass = attribute.AttributeClass;
                 if (attributeClass is null)
                 {
+                    // Stryker disable once Statement: C# attributes always bind to a non-null (possibly error) AttributeClass.
                     continue;
                 }
 
