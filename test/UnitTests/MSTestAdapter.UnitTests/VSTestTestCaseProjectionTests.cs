@@ -6,6 +6,7 @@ using AwesomeAssertions;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Extensions;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using TestFramework.ForTestingMSTest;
 
@@ -34,6 +35,67 @@ public sealed class VSTestTestCaseProjectionTests : TestContainer
         received.TestMethod.DataType.Should().Be(DynamicDataType.ITestDataSource);
         received.TestMethod.TestCaseIndex.Should().Be(2);
         received.TestMethod.TestDataSourceIgnoreMessage.Should().Be("Unavailable on this host");
+    }
+
+    public void DiscoveryProjectionRoundTripsOverloadAndDataRowMetadata()
+    {
+        string[] hierarchy = ["namespace", "container", "group", "case"];
+        var method = new TestMethod("TestRow(System.Int32)", hierarchy, "TestRow", "Example.TestClass", "Tests.dll", "Test row", "System.Int32")
+        {
+            DataType = DynamicDataType.ITestDataSource,
+            SerializedData = ["serialized row"],
+            TestCaseIndex = 2,
+        };
+        var discovered = new UnitTestElement(method)
+        {
+            DeclaringFilePath = "TestClass.cs",
+            DeclaringLineNumber = 42,
+            UnfoldingStrategy = TestDataSourceUnfoldingStrategy.Fold,
+        };
+
+        var hostCase = discovered.ToTestCase();
+        hostCase.LocalExtensionData = null;
+        UnitTestElement received = hostCase.ToUnitTestElementWithUpdatedSource("Tests.dll");
+
+        hostCase.CodeFilePath.Should().Be("TestClass.cs");
+        hostCase.LineNumber.Should().Be(42);
+        received.TestMethod.ParameterTypes.Should().Be("System.Int32");
+        received.TestMethod.Hierarchy.Should().Equal(hierarchy);
+        received.TestMethod.SerializedData.Should().Equal("serialized row");
+        received.UnfoldingStrategy.Should().Be(TestDataSourceUnfoldingStrategy.Fold);
+    }
+
+    public void DiscoveryProjectionOmitsEmptyHierarchyAndUsesUnknownLineNumber()
+    {
+        var element = new UnitTestElement(new TestMethod(null, [], "Test", "Example.TestClass", "Tests.dll", null, null));
+
+        var hostCase = element.ToTestCase();
+
+        hostCase.GetHierarchy().Should().BeNull();
+        hostCase.LineNumber.Should().Be(-1);
+    }
+
+    public void OverloadedDataRowsKeepTheirStableIdsAcrossSourceRelocation()
+    {
+        AssertStableId("System.Int32", "17a9d5e7-f8bd-84c1-8ed2-818823598d7a");
+        AssertStableId("System.String", "1c8e2f17-3836-8bf8-a301-73cba9fce98e");
+
+        static void AssertStableId(string parameterTypes, string expectedId)
+        {
+            foreach (string source in new[] { "Tests.dll", Path.Combine("deployment", "Tests.dll") })
+            {
+                var method = new TestMethod(null, null, "TestRow", "Example.TestClass", source, null, parameterTypes)
+                {
+                    DataType = DynamicDataType.ITestDataSource,
+                    SerializedData = [],
+                    TestCaseIndex = 2,
+                };
+                var element = new UnitTestElement(method);
+
+                element.ToTestCase().Id.Should().Be(Guid.Parse(expectedId));
+                element.GetTestId().Should().Be(Guid.Parse(expectedId));
+            }
+        }
     }
 
     public void ResultProjectionUsesAssociatedRowRatherThanInvokingTestCase()

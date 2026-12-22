@@ -98,6 +98,17 @@ public sealed class MSTestTestNodeConverterTests : TestContainer
         node.Properties.Any<TestMethodIdentifierProperty>().Should().BeFalse();
     }
 
+    public void ToDiscoveredTestNode_PreservesTypeNameInGlobalNamespace()
+    {
+        TestNode node = MSTestTestNodeConverter.ToDiscoveredTestNode(CreateElement(fullClassName: "GlobalTests"), isTrxEnabled: false);
+
+        TestMethodIdentifierProperty? identifier = node.Properties.SingleOrDefault<TestMethodIdentifierProperty>();
+        identifier.Should().NotBeNull();
+        identifier!.Namespace.Should().BeEmpty();
+        identifier.TypeName.Should().Be("GlobalTests");
+        identifier.MethodName.Should().Be("MyMethod");
+    }
+
     public void ToDiscoveredTestNode_DoesNotAddTestMethodIdentifier_WhenManagedTypeNameIsEmpty()
     {
         // ManagedTypeName is derived from FullClassName, so an empty class name leaves no usable type identity.
