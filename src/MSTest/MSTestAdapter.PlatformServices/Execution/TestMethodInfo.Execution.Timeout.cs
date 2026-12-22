@@ -92,6 +92,7 @@ internal partial class TestMethodInfo
                 Task completedTask = await Task.WhenAny(executionTask, timeoutTask).ConfigureAwait(false);
                 executionCompleted = completedTask == executionTask && !executionTask.IsCanceled;
 #pragma warning disable VSTHRD103 // CancelAsync is not available on all supported target frameworks.
+                // Stryker disable once Statement: only releases the losing Task.Delay timer early; the outcome is already decided.
                 timeoutCancellation.Cancel();
 #pragma warning restore VSTHRD103 // CancelAsync is not available on all supported target frameworks.
             }
@@ -178,6 +179,7 @@ internal partial class TestMethodInfo
                         cleanupTask,
                         Task.Delay(CleanupDispatchTimeoutMilliseconds, dispatchTimeoutCancellation.Token)).ConfigureAwait(false);
 #pragma warning disable VSTHRD103 // CancelAsync is not available on all supported target frameworks.
+                    // Stryker disable once Statement: only releases the losing Task.Delay timer early; the outcome is already decided.
                     dispatchTimeoutCancellation.Cancel();
 #pragma warning restore VSTHRD103 // CancelAsync is not available on all supported target frameworks.
                     if (Interlocked.CompareExchange(ref cleanupDispatchClaimed, 1, 0) != 0)
@@ -203,6 +205,7 @@ internal partial class TestMethodInfo
                     executionCompletion.Task,
                     Task.Delay(Timeout.Infinite, cleanupWaitCancellation.Token)).ConfigureAwait(false);
 #pragma warning disable VSTHRD103 // CancelAsync is not available on all supported target frameworks.
+                // Stryker disable once Statement: only releases the losing Task.Delay timer early; the outcome is already decided.
                 cleanupWaitCancellation.Cancel();
 #pragma warning restore VSTHRD103 // CancelAsync is not available on all supported target frameworks.
             }
@@ -261,6 +264,8 @@ internal partial class TestMethodInfo
             finally
             {
                 ReleaseTimeoutSource();
+
+                // Stryker disable once Boolean: the completion value is never read; only the completion itself is awaited.
                 executionCompletion.TrySetResult(true);
             }
         }

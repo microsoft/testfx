@@ -70,6 +70,7 @@ internal static unsafe partial class XxHashShared
         fixed (byte* buffer = &state.Buffer[0])
         {
             byte* accumulateData;
+            // Stryker disable once Equality: with exactly one stripe buffered, both branches accumulate the same 64 bytes (ConsumeStripes would process zero stripes).
             if (state.BufferedCount >= StripeLengthBytes)
             {
                 uint stripes = (state.BufferedCount - 1) / StripeLengthBytes;

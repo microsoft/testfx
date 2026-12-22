@@ -115,6 +115,7 @@ internal partial class TestMethodInfo
             timeout = localTimeout;
         }
 
+        // Stryker disable once Conditional: StartFixtureActivity already returns null without an activity factory; the IsEnabled check only avoids evaluating its arguments.
         using IMSTestActivity? activity = MSTestInstrumentation.IsEnabled
             ? MSTestInstrumentation.StartFixtureActivity(
                 MSTestInstrumentation.ActivityNames.TestInitialize,

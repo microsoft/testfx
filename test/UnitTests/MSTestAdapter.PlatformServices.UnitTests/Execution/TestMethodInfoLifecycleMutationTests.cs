@@ -3,6 +3,9 @@
 
 using AwesomeAssertions;
 
+#if DEBUG && !NETFRAMEWORK
+using Microsoft.Testing.TestInfrastructure;
+#endif
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel;
@@ -10,6 +13,8 @@ using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Execution;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Resources;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.TestableImplementations;
+
+using MSTestAdapter.PlatformServices.UnitTests.Helpers;
 
 using TestFramework.ForTestingMSTest;
 
@@ -466,6 +471,127 @@ public sealed class TestMethodInfoLifecycleMutationTests : TestContainer
         harness.GetExecutionContext().Should().BeSameAs(previous, because: "a flow-suppressed capture returns null and must not erase the previously captured context");
     }
 
+    public async Task RunTestCleanupMethodAsyncNamesTheTestClassWhenACleanupDeclaredElsewhereFails()
+    {
+        using var harness = new LifecycleHarness();
+        harness.ClassInfo.TestCleanupMethod = typeof(ForeignCleanup).GetMethod(nameof(ForeignCleanup.Fail))!;
+        object state = harness.CreateInvocationState(harness.Fixture, lease: null, testContextSetSuccessful: true);
+        TestResult result = CreatePassedResult();
+
+        (await harness.RunTestCleanupAsync(result, timeoutTokenSource: null, state)).Should().BeTrue();
+
+        result.Outcome.Should().Be(UnitTestOutcome.Failed);
+        result.TestFailureException!.Message.Should().Be(
+            string.Format(
+                CultureInfo.CurrentCulture,
+                Resource.UTA_CleanupMethodThrows,
+                FixtureTypeName,
+                nameof(ForeignCleanup.Fail),
+                "System.InvalidOperationException: foreign cleanup failed"),
+            because: "only a failing global test cleanup is attributed to its declaring type; a test cleanup is reported against the test class");
+    }
+
+#if !WINDOWS_UWP && !WIN_UI
+    public async Task RunTestInitializeMethodAsyncRecordsAFailingTestInitializeInTelemetry()
+    {
+        using var harness = new LifecycleHarness();
+        harness.ClassInfo.TestInitializeMethod = harness.FixtureMethod(nameof(LifecycleFixture.Init));
+        harness.Fixture.Behaviors[nameof(LifecycleFixture.Init)] = () => throw new InvalidOperationException("init failed");
+        var collector = new MSTestTelemetryDataCollector();
+        MSTestTelemetryDataCollector? previousCollector = MSTestTelemetryDataCollector.Current;
+
+        try
+        {
+            MSTestTelemetryDataCollector.Current = collector;
+
+            bool initialized = await harness.RunTestInitializeAsync(harness.Fixture, CreatePassedResult(), timeoutTokenSource: null);
+
+            initialized.Should().BeFalse();
+            collector.BuildExecutionMetrics([], [], includeDiscoveryPayload: false)["mstest.execution.fixture_failures"]
+                .Should().Be("""{"test_initialize_failed":1}""");
+        }
+        finally
+        {
+            MSTestTelemetryDataCollector.Current = previousCollector;
+        }
+    }
+#endif
+
+#if DEBUG && !NETFRAMEWORK
+    public async Task RunTestInitializeMethodAsyncReportsAMissingInstanceAndResult()
+    {
+        using var harness = new LifecycleHarness();
+        var assertions = new List<string?>();
+
+        using (new DiagnosticAssertionObserver(assertions.Add))
+        {
+            try
+            {
+                await harness.RunTestInitializeAsync(classInstance: null, result: null!, timeoutTokenSource: null);
+            }
+            catch (NullReferenceException)
+            {
+                // Only the reported diagnostics are under test.
+            }
+        }
+
+        assertions.Should().Equal("classInstance is null for a non-module test", "result != null");
+    }
+
+    public void SetTestContextReportsAMissingInstanceAndResult()
+    {
+        using var harness = new LifecycleHarness();
+        var assertions = new List<string?>();
+
+        using (new DiagnosticAssertionObserver(assertions.Add))
+        {
+            typeof(TestMethodInfo).GetMethod("SetTestContext", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(harness.Subject, [null, null]);
+        }
+
+        assertions.Should().Equal("classInstance != null", "result != null");
+    }
+#endif
+
+    public async Task InvokeCleanupMethodAsyncReportsATimeoutWhenTheTestDeadlineCancelledTheCleanup()
+    {
+        using var harness = new LifecycleHarness();
+        using var testTimeoutSource = new CancellationTokenSource();
+        harness.Fixture.Behaviors[nameof(LifecycleFixture.Cleanup)] = () =>
+        {
+            testTimeoutSource.Cancel();
+            harness.Fixture.CancelContextAndThrow();
+        };
+
+        TestFailedException? failure = await harness.InvokeCleanupAsync(harness.FixtureMethod(nameof(LifecycleFixture.Cleanup)), harness.Fixture, testTimeoutSource);
+
+        failure.Should().NotBeNull();
+        failure!.Outcome.Should().Be(UnitTestOutcome.Timeout);
+        failure.Message.Should().Be(
+            string.Format(CultureInfo.InvariantCulture, Resource.TestCleanupTimedOut, FixtureTypeName, nameof(LifecycleFixture.Cleanup), harness.Subject.TimeoutInfo.Timeout),
+            because: "a cleanup cancelled by the test's own deadline is reported as a timeout, not as a cancellation");
+    }
+
+    public async Task RunTestCleanupMethodAsyncDoesNotResumeAPendingGlobalCleanupOnTheCallerContext()
+    {
+        using var harness = new LifecycleHarness();
+        var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        LifecycleFixture.PendingGlobalCleanupGate = gate;
+        harness.AssemblyInfo.GlobalTestCleanups.Add((harness.FixtureMethod(nameof(LifecycleFixture.PendingGlobalCleanup)), null));
+        object state = harness.CreateInvocationState(harness.Fixture, lease: null, testContextSetSuccessful: true);
+        var probe = new ContinuationProbe();
+
+        Task<bool> cleanup = probe.Run(() => harness.RunTestCleanupAsync(CreatePassedResult(), timeoutTokenSource: null, state));
+
+        cleanup.IsCompleted.Should().BeFalse("the global cleanup is still pending");
+        gate.SetResult(true);
+        (await Task.WhenAny(cleanup, Task.Delay(TimeSpan.FromSeconds(30)))).Should().BeSameAs(cleanup);
+        (await cleanup).Should().BeTrue();
+
+        // Only the harness' own await resumes on the caller's context; the global cleanup itself must not capture it.
+        probe.PostCount.Should().Be(1);
+    }
+
     private static TestResult CreatePassedResult() => new() { Outcome = UnitTestOutcome.Passed };
 
     private static TimeoutInfo CreateImmediateCooperativeTimeout()
@@ -614,6 +740,11 @@ public sealed class TestMethodInfoLifecycleMutationTests : TestContainer
             => typeof(TestMethodInfo).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!;
     }
 
+    private static class ForeignCleanup
+    {
+        public static void Fail() => throw new InvalidOperationException("foreign cleanup failed");
+    }
+
     private static class CleanupProvider
     {
         public static void Fail(TestContext _) => throw new InvalidOperationException("global cleanup failed");
@@ -629,6 +760,10 @@ public sealed class TestMethodInfoLifecycleMutationTests : TestContainer
 
         public static void GlobalCleanup(TestContext context)
             => ((List<string>)context.Properties["calls"]!).Add(nameof(GlobalCleanup));
+
+        public static TaskCompletionSource<bool>? PendingGlobalCleanupGate { get; set; }
+
+        public static Task PendingGlobalCleanup(TestContext context) => PendingGlobalCleanupGate!.Task;
 
 #if !WINDOWS_UWP && !WIN_UI
         public static void GlobalInitFailure(TestContext context)

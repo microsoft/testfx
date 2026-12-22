@@ -99,6 +99,7 @@ internal static partial class ManagedNameHelper
             return escapedString;
         }
 
+        // Stryker disable once Equality,Logical: end is at least 2 and never exceeds the length once a quoted segment was parsed, so the guard only skips an empty append.
         if (end != 0 && end < escapedString.Length)
         {
             stringBuilder.Append(escapedString, end, escapedString.Length - end);

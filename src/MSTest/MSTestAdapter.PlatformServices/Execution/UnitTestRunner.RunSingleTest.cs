@@ -185,6 +185,7 @@ internal sealed partial class UnitTestRunner
             }
             else
             {
+                // Stryker disable once Statement,String: IsTestMethodRunnable returns false for a missing method, so this assertion can never fire.
                 DebugEx.Assert(testMethodInfo is not null, "testMethodInfo should not be null.");
 
                 TestAssemblyInfo assemblyInfo = testMethodInfo.Parent.Parent;

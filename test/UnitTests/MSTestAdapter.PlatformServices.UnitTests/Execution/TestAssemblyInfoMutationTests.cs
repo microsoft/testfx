@@ -139,6 +139,54 @@ public sealed class TestAssemblyInfoMutationTests : TestContainer
         events.Should().ContainSingle().Which.Context.AssemblyName.Should().BeEmpty();
     }
 
+    public async Task AssemblyFixtureHookFallsBackToTheFullNameWhenTheSimpleNameIsMissing()
+    {
+        var info = new TestAssemblyInfo(new FullNameOnlyAssembly());
+        info.FixtureScopeStartingHooks.Add(GetFixtureMethod(nameof(Fixtures.RecordStarting)));
+        using TestContextImplementation testContext = CreateTestContext();
+        var events = new List<(string Phase, FixtureScopeContext Context)>();
+        List<(string Phase, FixtureScopeContext Context)>? previous = Fixtures.ScopeEvents.Value;
+        Fixtures.ScopeEvents.Value = events;
+        try
+        {
+            await TestAssemblyInfo.InvokeFixtureScopeHooksAsync(
+                info, starting: true, FixtureScopeKind.AssemblyInitialize, className: null, Guid.NewGuid(), exception: null, testContext);
+        }
+        finally
+        {
+            Fixtures.ScopeEvents.Value = previous;
+        }
+
+        events.Should().ContainSingle().Which.Context.AssemblyName.Should().Be(FullNameOnlyAssembly.DisplayName);
+    }
+
+#if !WINDOWS_UWP
+    public async Task ExecuteAssemblyCleanupAsyncRecordsAFailingAssemblyCleanupInTelemetry()
+    {
+        var info = new TestAssemblyInfo(typeof(Fixtures).Assembly)
+        {
+            AssemblyCleanupMethod = GetFixtureMethod(nameof(Fixtures.FailingAssemblyCleanup)),
+        };
+        using TestContextImplementation testContext = CreateTestContext();
+        var collector = new MSTestTelemetryDataCollector();
+        MSTestTelemetryDataCollector? previousCollector = MSTestTelemetryDataCollector.Current;
+        try
+        {
+            MSTestTelemetryDataCollector.Current = collector;
+
+            TestFailedException? failure = await info.ExecuteAssemblyCleanupAsync(testContext);
+
+            failure.Should().NotBeNull();
+            collector.BuildExecutionMetrics([], [], includeDiscoveryPayload: false)["mstest.execution.fixture_failures"]
+                .Should().Be("""{"assembly_cleanup_failed":1}""");
+        }
+        finally
+        {
+            MSTestTelemetryDataCollector.Current = previousCollector;
+        }
+    }
+#endif
+
     public async Task RunAssemblyInitializeAsyncWaitsForCompletedHooksBeforePublishingInitialization()
     {
         var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -424,6 +472,19 @@ public sealed class TestAssemblyInfoMutationTests : TestContainer
         public static void AssemblyCleanup()
         {
         }
+
+        public static void FailingAssemblyCleanup() => throw new InvalidOperationException("cleanup failed");
+    }
+
+    private sealed class FullNameOnlyAssembly : Assembly
+    {
+        public const string DisplayName = "Contoso.FullNameOnly, Version=1.2.3.4, Culture=neutral, PublicKeyToken=null";
+
+        public override string? FullName => DisplayName;
+
+        public override AssemblyName GetName() => new();
+
+        public override object[] GetCustomAttributes(Type attributeType, bool inherit) => Array.Empty<Attribute>();
     }
 
     private sealed class TestableAssembly(params Attribute[] attributes) : Assembly

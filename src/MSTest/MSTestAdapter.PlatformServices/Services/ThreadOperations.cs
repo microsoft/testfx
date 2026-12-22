@@ -45,6 +45,7 @@ internal sealed class ThreadOperations : IThreadOperations
     }
 #endif
 
+    // Stryker disable once all: on .NET this method only runs on Windows STA threads; the mutation run targets .NET on Linux, where it is unreachable.
     [SupportedOSPlatform("windows")]
     private static bool ExecuteWithCustomThread(Action action, int timeout, CancellationToken cancellationToken)
     {

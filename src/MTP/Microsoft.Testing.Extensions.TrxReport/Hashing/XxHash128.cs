@@ -256,9 +256,13 @@ internal sealed unsafe class XxHash128
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static ulong XxHash64Avalanche(ulong hash)
     {
-        hash ^= hash >> 33;
+        // Stryker disable once Bitwise: hash is unsigned, so >> and >>> are the same logical shift.
+        ulong shifted = hash >> 33;
+        hash ^= shifted;
         hash *= Prime64_2;
-        hash ^= hash >> 29;
+        // Stryker disable once Bitwise: hash is unsigned, so >> and >>> are the same logical shift.
+        shifted = hash >> 29;
+        hash ^= shifted;
         hash *= Prime64_3;
         hash ^= hash >> 32;
         return hash;
@@ -273,6 +277,7 @@ internal sealed unsafe class XxHash128
         // When source.Length == 2, c1 == source[0], c2 == source[1], c3 == source[1]
         // When source.Length == 3, c1 == source[0], c2 == source[1], c3 == source[2]
         byte c1 = *source;
+        // Stryker disable once Bitwise: length is unsigned, so >> and >>> are the same logical shift.
         byte c2 = source[length >> 1];
         byte c3 = source[length - 1];
 
@@ -328,6 +333,7 @@ internal sealed unsafe class XxHash128
         m128Low += (ulong)(length - 1) << 54;
         inputHi ^= bitfliph;
 
+        // Stryker disable once Conditional,Equality: both arms are equal modulo 2^64 ((hi & mask) + lo * P == hi + lo * (P - 1)); the 32-bit form only avoids a 64-bit multiply.
         m128High += sizeof(void*) < sizeof(ulong) ?
             (inputHi & 0xFFFFFFFF00000000UL) + Multiply32To64((uint)inputHi, Prime32_2) :
             inputHi + Multiply32To64((uint)inputHi, Prime32_2 - 1);
@@ -375,10 +381,10 @@ internal sealed unsafe class XxHash128
         ulong accLow = length * Prime64_1;
         ulong accHigh = 0;
 
-        Mix32Bytes(ref accLow, ref accHigh, source + (32 * 0), source + (32 * 0) + 16, DefaultSecretUInt64_0, DefaultSecretUInt64_1, DefaultSecretUInt64_2, DefaultSecretUInt64_3, seed);
-        Mix32Bytes(ref accLow, ref accHigh, source + (32 * 1), source + (32 * 1) + 16, DefaultSecretUInt64_4, DefaultSecretUInt64_5, DefaultSecretUInt64_6, DefaultSecretUInt64_7, seed);
-        Mix32Bytes(ref accLow, ref accHigh, source + (32 * 2), source + (32 * 2) + 16, DefaultSecretUInt64_8, DefaultSecretUInt64_9, DefaultSecretUInt64_10, DefaultSecretUInt64_11, seed);
-        Mix32Bytes(ref accLow, ref accHigh, source + (32 * 3), source + (32 * 3) + 16, DefaultSecretUInt64_12, DefaultSecretUInt64_13, DefaultSecretUInt64_14, DefaultSecretUInt64_15, seed);
+        Mix32Bytes(ref accLow, ref accHigh, source, source + 16, DefaultSecretUInt64_0, DefaultSecretUInt64_1, DefaultSecretUInt64_2, DefaultSecretUInt64_3, seed);
+        Mix32Bytes(ref accLow, ref accHigh, source + 32, source + 48, DefaultSecretUInt64_4, DefaultSecretUInt64_5, DefaultSecretUInt64_6, DefaultSecretUInt64_7, seed);
+        Mix32Bytes(ref accLow, ref accHigh, source + 64, source + 80, DefaultSecretUInt64_8, DefaultSecretUInt64_9, DefaultSecretUInt64_10, DefaultSecretUInt64_11, seed);
+        Mix32Bytes(ref accLow, ref accHigh, source + 96, source + 112, DefaultSecretUInt64_12, DefaultSecretUInt64_13, DefaultSecretUInt64_14, DefaultSecretUInt64_15, seed);
 
         accLow = Avalanche(accLow);
         accHigh = Avalanche(accHigh);
