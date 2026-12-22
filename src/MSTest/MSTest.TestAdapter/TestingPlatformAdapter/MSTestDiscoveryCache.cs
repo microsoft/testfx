@@ -94,6 +94,7 @@ internal sealed partial class MSTestDiscoveryCache : IDisposable
             MSTestSettings.CurrentSettings.TreatDiscoveryWarningsAsErrors,
             MSTestSettings.CurrentSettings.ConsiderEmptyDataSourceAsInconclusive,
 #if !WINDOWS_UWP
+            // Stryker disable once Equality: Inverting telemetry presence for both cache keys preserves their equality.
             MSTestTelemetryDataCollector.Current is not null);
 #else
             false);
