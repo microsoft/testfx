@@ -95,6 +95,7 @@ public class TestMethodFilterTests : TestContainer
 
         filterExpression.Should().BeNull();
         filterHasError.Should().BeFalse();
+        recorder.Message.Should().BeNull("an absent discovery context does not require filtering");
     }
 
     public void GetFilterExpressionForValidRunContextReturnsValidTestCaseFilterExpression()
