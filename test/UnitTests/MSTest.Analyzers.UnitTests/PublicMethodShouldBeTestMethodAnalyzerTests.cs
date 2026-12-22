@@ -330,6 +330,56 @@ public sealed class PublicMethodShouldBeTestMethodAnalyzerTests
     }
 
     [TestMethod]
+    [DataRow("PublicMethodShouldBeTestMethodFixer_Add '[TestMethod]'", true)]
+    [DataRow("PublicMethodShouldBeTestMethodFixer_Change method accessibility to 'private'", false)]
+    public async Task WhenMethodIsPublicAndNotMarkedAsTestMethod_EachFixHasDistinctEquivalenceKey(string equivalenceKey, bool addsTestMethodAttribute)
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                public void [|MyTestMethod|]()
+                {
+                }
+            }
+            """;
+
+        string fixedCode = addsTestMethodAttribute
+            ? """
+                using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+                [TestClass]
+                public class MyTestClass
+                {
+                    [TestMethod]
+                    public void MyTestMethod()
+                    {
+                    }
+                }
+                """
+            : """
+                using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+                [TestClass]
+                public class MyTestClass
+                {
+                    private void MyTestMethod()
+                    {
+                    }
+                }
+                """;
+
+        await new VerifyCS.Test
+        {
+            TestCode = code,
+            FixedCode = fixedCode,
+            CodeActionEquivalenceKey = equivalenceKey,
+        }.RunAsync();
+    }
+
+    [TestMethod]
     public async Task WhenMethodIsPublicAndImplementsDispose_NoDiagnostic()
     {
         string code = """

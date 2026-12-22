@@ -35,20 +35,6 @@ public sealed class TestContextPropertyUsageAnalyzer : DiagnosticAnalyzer
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } = [Rule];
 
-    // Properties that cannot be accessed in assembly initialize, class initialize, class cleanup, or assembly cleanup
-    private static readonly ImmutableHashSet<string> RestrictedInAllFixtureMethods = ImmutableHashSet.Create(
-        StringComparer.Ordinal,
-        "TestData",
-        "TestDisplayName",
-        "DataRow",
-        "DataConnection",
-        "TestName");
-
-    // Properties that cannot be accessed in assembly initialize or assembly cleanup
-    private static readonly ImmutableHashSet<string> RestrictedInAssemblyMethods = ImmutableHashSet.Create(
-        StringComparer.Ordinal,
-        "FullyQualifiedTestClassName");
-
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)
     {
@@ -115,21 +101,21 @@ public sealed class TestContextPropertyUsageAnalyzer : DiagnosticAnalyzer
         bool isInFixtureMethod = isInAssemblyMethod || isClassInitialize || isClassCleanup;
 
         // Check if the property is restricted in the current context
-        if (isInFixtureMethod && RestrictedInAllFixtureMethods.Contains(propertyName))
+        if (isInFixtureMethod && IsRestrictedInAllFixtureMethods(propertyName))
         {
-            context.ReportDiagnostic(propertyReference.CreateDiagnostic(Rule, propertyName, GetMethodType(isAssemblyInitialize, isAssemblyCleanup, isClassInitialize, isClassCleanup)));
+            context.ReportDiagnostic(propertyReference.CreateDiagnostic(Rule, propertyName, GetMethodType(isAssemblyInitialize, isAssemblyCleanup, isClassInitialize)));
         }
-        else if (isInAssemblyMethod && RestrictedInAssemblyMethods.Contains(propertyName))
+        else if (isInAssemblyMethod && IsRestrictedInAssemblyMethods(propertyName))
         {
-            context.ReportDiagnostic(propertyReference.CreateDiagnostic(Rule, propertyName, GetMethodType(isAssemblyInitialize, isAssemblyCleanup, isClassInitialize, isClassCleanup)));
+            context.ReportDiagnostic(propertyReference.CreateDiagnostic(Rule, propertyName, GetMethodType(isAssemblyInitialize, isAssemblyCleanup, isClassInitialize)));
         }
     }
 
     private static string? TryGetRestrictedPropertiesIndexerKey(IPropertyReferenceOperation propertyReference, IPropertySymbol? propertiesSymbol)
     {
         // We only care about indexer access such as testContext.Properties["TestName"].
+        // Only indexers take arguments, so the argument count check also excludes plain property accesses.
         if (propertiesSymbol is null
-            || !propertyReference.Property.IsIndexer
             || propertyReference.Arguments.Length != 1
             || propertyReference.Instance is not IPropertyReferenceOperation instanceReference
             || !IsTestContextPropertiesReference(instanceReference.Property, propertiesSymbol))
@@ -157,13 +143,21 @@ public sealed class TestContextPropertyUsageAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
-    private static string GetMethodType(bool isAssemblyInitialize, bool isAssemblyCleanup, bool isClassInitialize, bool isClassCleanup)
-        => (isAssemblyInitialize, isAssemblyCleanup, isClassInitialize, isClassCleanup) switch
+    // Properties that cannot be accessed in assembly initialize, class initialize, class cleanup, or assembly cleanup
+    private static bool IsRestrictedInAllFixtureMethods(string propertyName)
+        => propertyName is "TestData" or "TestDisplayName" or "DataRow" or "DataConnection" or "TestName";
+
+    // Properties that cannot be accessed in assembly initialize or assembly cleanup
+    private static bool IsRestrictedInAssemblyMethods(string propertyName)
+        => propertyName is "FullyQualifiedTestClassName";
+
+    // Only called for fixture methods, so when none of the other kinds match the method is a class cleanup.
+    private static string GetMethodType(bool isAssemblyInitialize, bool isAssemblyCleanup, bool isClassInitialize)
+        => (isAssemblyInitialize, isAssemblyCleanup, isClassInitialize) switch
         {
-            (true, _, _, _) => "AssemblyInitialize",
-            (_, true, _, _) => "AssemblyCleanup",
-            (_, _, true, _) => "ClassInitialize",
-            (_, _, _, true) => "ClassCleanup",
-            _ => "unknown",
+            (true, _, _) => "AssemblyInitialize",
+            (_, true, _) => "AssemblyCleanup",
+            (_, _, true) => "ClassInitialize",
+            _ => "ClassCleanup",
         };
 }
