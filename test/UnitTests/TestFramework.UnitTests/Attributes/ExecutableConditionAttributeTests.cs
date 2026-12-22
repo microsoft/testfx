@@ -239,7 +239,7 @@ public class ExecutableConditionAttributeTests : TestContainer
         // Results are cached for the lifetime of the process, so each run uses a distinct command line: a random
         // per-reply wait (irrelevant for loopback replies) on Windows, and an ignored $0 for 'sh -c exec'.
         ExecutableConditionAttribute attribute = isWindows
-            ? new ExecutableConditionAttribute("ping", "-n", "30", "-w", Random.Shared.Next(1000, int.MaxValue).ToString(CultureInfo.InvariantCulture), "127.0.0.1") { TimeoutSeconds = 1 }
+            ? new ExecutableConditionAttribute("ping", "-n", "30", "-w", new Random().Next(1000, int.MaxValue).ToString(CultureInfo.InvariantCulture), "127.0.0.1") { TimeoutSeconds = 1 }
             : new ExecutableConditionAttribute("sh", "-c", "exec sleep 30", Guid.NewGuid().ToString("N")) { TimeoutSeconds = 1 };
 
         attribute.IsConditionMet.Should().BeFalse();

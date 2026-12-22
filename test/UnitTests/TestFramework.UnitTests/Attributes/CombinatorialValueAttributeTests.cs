@@ -190,12 +190,15 @@ public class CombinatorialValueAttributeTests : TestContainer
             Seed = 7,
         }.GetValues(null!).Should().Equal([-387882347, 805417503, -1925664415, -134240196, -2077596030, -1808602839, -1319402977, -446718872]);
 
+#if NETCOREAPP
+    // .NET Framework seeds new Random() from Environment.TickCount, so two back-to-back unseeded instances can match.
     public void RandomDataWithoutSeedIsNotRepeatable()
     {
         static object[] Generate() => new CombinatorialRandomDataAttribute { Count = 5, Minimum = int.MinValue, Maximum = int.MaxValue }.GetValues(null!);
 
         Generate().Should().NotEqual(Generate());
     }
+#endif
 
     public void RandomDataSupportsDenseAndFullIntegerRanges()
     {

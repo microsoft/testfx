@@ -12,6 +12,9 @@ namespace Microsoft.VisualStudio.TestTools.UnitTesting.UnitTests;
 /// </summary>
 public partial class AssertTests : TestContainer
 {
+    // The runtime type name differs between .NET Framework (OrdinalComparer) and .NET (OrdinalIgnoreCaseComparer).
+    private static readonly string OrdinalIgnoreCaseComparerName = StringComparer.OrdinalIgnoreCase.GetType().Name;
+
     #region Helper Methods
 
     /// <summary>
@@ -2183,12 +2186,12 @@ public partial class AssertTests : TestContainer
     {
         Action withComparer = () => Assert.DoesNotContain("A", new[] { "a", "b" }, StringComparer.OrdinalIgnoreCase);
         withComparer.Should().ThrowExactly<AssertFailedException>().WithMessage(
-            """
+            $$"""
             Assertion failed. Expected collection to not contain the specified element.
 
             unexpected: "A"
             collection: ["a", "b"]
-            comparer:   OrdinalIgnoreCaseComparer
+            comparer:   {{OrdinalIgnoreCaseComparerName}}
 
             Assert.DoesNotContain("A", new[] { "a", "b" })
             """);
@@ -2232,12 +2235,12 @@ public partial class AssertTests : TestContainer
         Assert.Contains("B", GenericSequence("a", "b"), StringComparer.OrdinalIgnoreCase);
         Action comparerMissing = () => Assert.Contains("z", GenericSequence("a", "b"), StringComparer.OrdinalIgnoreCase);
         comparerMissing.Should().ThrowExactly<AssertFailedException>().WithMessage(
-            """
+            $$"""
             Assertion failed. Expected collection to contain the specified element.
 
             expected:   "z"
             collection: ["a", "b"]
-            comparer:   OrdinalIgnoreCaseComparer
+            comparer:   {{OrdinalIgnoreCaseComparerName}}
 
             Assert.Contains("z", GenericSequence("a", "b"))
             """);
@@ -2259,7 +2262,8 @@ public partial class AssertTests : TestContainer
         Action nullPredicate = () => Assert.Contains((Func<string, bool>)null!, GenericSequence("a"));
         nullPredicate.Should().ThrowExactly<ArgumentNullException>().WithParameterName("predicate");
 
-        Action nullCollection = () => Assert.Contains("a", (IEnumerable<string>)null!, StringComparer.Ordinal);
+        IEnumerable<string>? nullSequence = null;
+        Action nullCollection = () => Assert.Contains("a", nullSequence!, StringComparer.Ordinal);
         nullCollection.Should().ThrowExactly<ArgumentNullException>();
     }
 
@@ -2286,7 +2290,7 @@ public partial class AssertTests : TestContainer
 
             expected:   "z"
             collection: {{preview}}
-            comparer:   OrdinalIgnoreCaseComparer
+            comparer:   {{OrdinalIgnoreCaseComparerName}}
 
             Assert.Contains("z", GenericSequence(items))
             """);
