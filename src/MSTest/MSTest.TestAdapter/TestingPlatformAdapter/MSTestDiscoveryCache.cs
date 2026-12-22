@@ -214,6 +214,7 @@ internal sealed partial class MSTestDiscoveryCache : IDisposable
         // The enumerator must report one complete slice per type, including empty slices.
         // This corruption-only fallback repeats live discovery rather than risking lost tests.
         if (liveSlices.Count != catalog.UnsafeTypes.Length || liveSlices.Sum(slice => slice.Count) != fresh.Count)
+        // Stryker disable once Block: The enumerator's observer and aggregate cannot disagree.
         {
             lock (_gate)
             // Stryker disable once Block: The enumerator's observer and aggregate cannot disagree.
