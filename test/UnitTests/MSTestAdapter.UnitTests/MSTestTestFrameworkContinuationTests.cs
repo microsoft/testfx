@@ -20,6 +20,9 @@ using Microsoft.Testing.Platform.Telemetry;
 using Microsoft.Testing.Platform.TestHost;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Resources;
+#if NETCOREAPP && !WIN_UI
+using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.TestingPlatformAdapter;
+#endif
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Interface;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -185,6 +188,47 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
             Times.Once);
         await harness.CloseAsync();
     }
+
+#if NETCOREAPP && !WIN_UI
+    public async Task NativeJsonRpcRunsInspectCacheMetadataOnlyWhenCacheIsEnabled()
+    {
+        string? previousEnable = Environment.GetEnvironmentVariable(MSTestDiscoveryCache.EnableEnvironmentVariable);
+        string? previousDisable = Environment.GetEnvironmentVariable(MSTestDiscoveryCache.DisableEnvironmentVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(MSTestDiscoveryCache.DisableEnvironmentVariable, null);
+            foreach (bool enableCache in new[] { false, true })
+            {
+                Environment.SetEnvironmentVariable(MSTestDiscoveryCache.EnableEnvironmentVariable, enableCache ? "1" : null);
+                var assembly = new Mock<Assembly>();
+                assembly.SetupGet(value => value.Location).Returns(typeof(NativeCoverageFixture).Assembly.Location);
+                assembly.Setup(value => value.GetCustomAttributesData()).Returns(Array.Empty<CustomAttributeData>());
+                using var cache = new MSTestDiscoveryCache();
+                using var harness = new NativeHarness(assemblies: () => [assembly.Object]);
+                harness.SetServerProtocol("jsonrpc");
+                harness.Framework.DiscoveryCache = cache;
+                await harness.OpenAsync();
+                await harness.DiscoverAsync(nameof(NativeCoverageFixture.Succeeds));
+                TestNodeUid discoveredUid = harness.Messages.OfType<TestNodeUpdateMessage>().Single().TestNode.Uid;
+                Guid.TryParse(discoveredUid.Value, out _).Should().BeTrue();
+                harness.Messages.Clear();
+
+                await harness.RunAsync(new TestNodeUidListFilter([discoveredUid]));
+
+                TestNode passed = harness.Messages.OfType<TestNodeUpdateMessage>()
+                    .Single(message => message.TestNode.Properties.Any<PassedTestNodeStateProperty>()).TestNode;
+                passed.Uid.Should().Be(discoveredUid);
+                assembly.Verify(value => value.GetCustomAttributesData(), enableCache ? Times.Once() : Times.Never());
+                await harness.CloseAsync();
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(MSTestDiscoveryCache.EnableEnvironmentVariable, previousEnable);
+            Environment.SetEnvironmentVariable(MSTestDiscoveryCache.DisableEnvironmentVariable, previousDisable);
+        }
+    }
+#endif
 
     public async Task RunPublishesSealedProgressForSelectedTests()
     {
@@ -579,6 +623,14 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         internal Mock<IExecuteRequestCompletionNotifier> Notifier { get; } = new();
 
         internal List<IData> Messages { get; } = [];
+
+#if NETCOREAPP && !WIN_UI
+        internal void SetServerProtocol(string protocol)
+        {
+            string[]? arguments = [protocol];
+            _options.Setup(value => value.TryGetOptionArgumentList("server", out arguments)).Returns(true);
+        }
+#endif
 
         internal void SetRunSettings(string xml)
         {
