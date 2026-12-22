@@ -58,10 +58,9 @@ internal static unsafe partial class XxHashShared
             Vector256.Store(acc2, accumulators + Vector256<ulong>.Count);
         }
         else if (
-            // Stryker disable once all: hardware dispatch; every branch computes the same result, so forcing another branch is equivalent.
+            // Stryker disable all: hardware dispatch; the x64 mutation runners always take the Vector256 path, so this condition is equivalent and the Vector128 and scalar fallbacks below are unreachable.
             Vector128.IsHardwareAccelerated && BitConverter.IsLittleEndian)
         {
-            // Stryker disable once all: the Vector128 and scalar fallbacks only run without AVX2 or on big-endian hardware; the x64 mutation runners always take the Vector256 path.
             var acc1 = Vector128.Load(accumulators);
             var acc2 = Vector128.Load(accumulators + Vector128<ulong>.Count);
             var acc3 = Vector128.Load(accumulators + (Vector128<ulong>.Count * 2));
@@ -108,7 +107,6 @@ internal static unsafe partial class XxHashShared
         else
 #endif
         {
-            // Stryker disable once all: the Vector128 and scalar fallbacks only run without AVX2 or on big-endian hardware; the x64 mutation runners always take the Vector256 path.
             for (int j = 0; j < blockCount; j++)
             {
                 for (int i = 0; i < stripesToProcess; i++)
@@ -125,6 +123,7 @@ internal static unsafe partial class XxHashShared
         }
     }
 
+    // Stryker restore all
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static void Accumulate512(ulong* accumulators, byte* source, byte* secret)
         => Accumulate512Inlined(accumulators, source, secret);
@@ -148,10 +147,9 @@ internal static unsafe partial class XxHashShared
             }
         }
         else if (
-            // Stryker disable once all: hardware dispatch; every branch computes the same result, so forcing another branch is equivalent.
+            // Stryker disable all: hardware dispatch; the x64 mutation runners always take the Vector256 path, so this condition is equivalent and the Vector128 and scalar fallbacks below are unreachable.
             Vector128.IsHardwareAccelerated && BitConverter.IsLittleEndian)
         {
-            // Stryker disable once all: the Vector128 and scalar fallbacks only run without AVX2 or on big-endian hardware; the x64 mutation runners always take the Vector256 path.
             for (int i = 0; i < AccumulatorCount / Vector128<ulong>.Count; i++)
             {
                 Vector128<ulong> accVec = Accumulate128(Vector128.Load(accumulators), source, Vector128.Load((uint*)secret));
@@ -165,7 +163,6 @@ internal static unsafe partial class XxHashShared
         else
 #endif
         {
-            // Stryker disable once all: the Vector128 and scalar fallbacks only run without AVX2 or on big-endian hardware; the x64 mutation runners always take the Vector256 path.
             for (int i = 0; i < AccumulatorCount; i++)
             {
                 ulong sourceVal = ReadUInt64LE(source + (8 * i));
@@ -177,6 +174,7 @@ internal static unsafe partial class XxHashShared
         }
     }
 
+    // Stryker restore all
 #if NET
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<ulong> Accumulate256(Vector256<ulong> accVec, byte* source, Vector256<uint> secret)
@@ -262,10 +260,9 @@ internal static unsafe partial class XxHashShared
             }
         }
         else if (
-            // Stryker disable once all: hardware dispatch; every branch computes the same result, so forcing another branch is equivalent.
+            // Stryker disable all: hardware dispatch; the x64 mutation runners always take the Vector256 path, so this condition is equivalent and the Vector128 and scalar fallbacks below are unreachable.
             Vector128.IsHardwareAccelerated && BitConverter.IsLittleEndian)
         {
-            // Stryker disable once all: the Vector128 and scalar fallbacks only run without AVX2 or on big-endian hardware; the x64 mutation runners always take the Vector256 path.
             for (int i = 0; i < AccumulatorCount / Vector128<ulong>.Count; i++)
             {
                 Vector128<ulong> accVec = ScrambleAccumulator128(Vector128.Load(accumulators), Vector128.Load((ulong*)secret));
@@ -278,7 +275,6 @@ internal static unsafe partial class XxHashShared
         else
 #endif
         {
-            // Stryker disable once all: the Vector128 and scalar fallbacks only run without AVX2 or on big-endian hardware; the x64 mutation runners always take the Vector256 path.
             for (int i = 0; i < AccumulatorCount; i++)
             {
                 ulong xorShift = XorShift(*accumulators, 47);
@@ -291,6 +287,7 @@ internal static unsafe partial class XxHashShared
         }
     }
 
+    // Stryker restore all
 #if NET
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<ulong> ScrambleAccumulator256(Vector256<ulong> accVec, Vector256<ulong> secret)

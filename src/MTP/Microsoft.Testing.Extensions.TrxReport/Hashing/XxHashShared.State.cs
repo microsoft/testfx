@@ -195,10 +195,9 @@ internal static unsafe partial class XxHashShared
                 Vector256.Store(Vector256.Load(stateAccumulators + 4), accumulators + 4);
             }
             else if (
-                // Stryker disable once all: hardware dispatch; every branch computes the same result, so forcing another branch is equivalent.
+                // Stryker disable all: hardware dispatch; the x64 mutation runners always take the Vector256 path, so this condition is equivalent and the Vector128 and scalar fallbacks below are unreachable.
                 Vector128.IsHardwareAccelerated)
             {
-                // Stryker disable once all: the Vector128 and scalar fallbacks only run without AVX2 or on big-endian hardware; the x64 mutation runners always take the Vector256 path.
                 Vector128.Store(Vector128.Load(stateAccumulators), accumulators);
                 Vector128.Store(Vector128.Load(stateAccumulators + 2), accumulators + 2);
                 Vector128.Store(Vector128.Load(stateAccumulators + 4), accumulators + 4);
@@ -207,7 +206,6 @@ internal static unsafe partial class XxHashShared
             else
 #endif
             {
-                // Stryker disable once all: the Vector128 and scalar fallbacks only run without AVX2 or on big-endian hardware; the x64 mutation runners always take the Vector256 path.
                 for (int i = 0; i < 8; i++)
                 {
                     accumulators[i] = stateAccumulators[i];
@@ -216,6 +214,7 @@ internal static unsafe partial class XxHashShared
         }
     }
 
+    // Stryker restore all
     [StructLayout(LayoutKind.Auto)]
     public struct State
     {

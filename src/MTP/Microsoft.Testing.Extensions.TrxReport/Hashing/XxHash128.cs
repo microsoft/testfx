@@ -337,14 +337,15 @@ internal sealed unsafe class XxHash128
         m128Low += (ulong)(length - 1) << 54;
         inputHi ^= bitfliph;
 
-        // Stryker disable once Equality,Negate: both arms are equal modulo 2^64 ((hi & mask) + lo * P == hi + lo * (P - 1)); the 32-bit form only avoids a 64-bit multiply.
-        if (sizeof(void*) < sizeof(ulong))
+        if (
+            // Stryker disable all: both arms are equal modulo 2^64 ((hi & mask) + lo * P == hi + lo * (P - 1)); only 32-bit processes run the first arm, which avoids a 64-bit multiply.
+            sizeof(void*) < sizeof(ulong))
         {
-            // Stryker disable once all: only 32-bit processes run this arm; the mutation runners are 64-bit.
             m128High += (inputHi & 0xFFFFFFFF00000000UL) + Multiply32To64((uint)inputHi, Prime32_2);
         }
         else
         {
+            // Stryker restore all
             m128High += inputHi + Multiply32To64((uint)inputHi, Prime32_2 - 1);
         }
 

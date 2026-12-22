@@ -113,10 +113,9 @@ internal static unsafe partial class XxHashShared
             Vector256.Store(Vector256.Create(Prime64_4, Prime32_2, Prime64_5, Prime32_1), accumulators + 4);
         }
         else if (
-            // Stryker disable once all: hardware dispatch; every branch computes the same result, so forcing another branch is equivalent.
+            // Stryker disable all: hardware dispatch; the x64 mutation runners always take the Vector256 path, so this condition is equivalent and the Vector128 and scalar fallbacks below are unreachable.
             Vector128.IsHardwareAccelerated)
         {
-            // Stryker disable once all: the Vector128 and scalar fallbacks only run without AVX2 or on big-endian hardware; the x64 mutation runners always take the Vector256 path.
             Vector128.Store(Vector128.Create(Prime32_3, Prime64_1), accumulators);
             Vector128.Store(Vector128.Create(Prime64_2, Prime64_3), accumulators + 2);
             Vector128.Store(Vector128.Create(Prime64_4, Prime32_2), accumulators + 4);
@@ -125,7 +124,6 @@ internal static unsafe partial class XxHashShared
         else
 #endif
         {
-            // Stryker disable once all: the Vector128 and scalar fallbacks only run without AVX2 or on big-endian hardware; the x64 mutation runners always take the Vector256 path.
             accumulators[0] = Prime32_3;
             accumulators[1] = Prime64_1;
             accumulators[2] = Prime64_2;
@@ -137,6 +135,7 @@ internal static unsafe partial class XxHashShared
         }
     }
 
+    // Stryker restore all
     public static ulong MergeAccumulators(ulong* accumulators, byte* secret, ulong start)
     {
         ulong result64 = start;
@@ -215,10 +214,9 @@ internal static unsafe partial class XxHashShared
                 }
             }
             else if (
-                // Stryker disable once all: hardware dispatch; every branch computes the same result, so forcing another branch is equivalent.
+                // Stryker disable all: hardware dispatch; the x64 mutation runners always take the Vector256 path, so this condition is equivalent and the Vector128 and scalar fallbacks below are unreachable.
                 Vector128.IsHardwareAccelerated && BitConverter.IsLittleEndian)
             {
-                // Stryker disable once all: the Vector128 and scalar fallbacks only run without AVX2 or on big-endian hardware; the x64 mutation runners always take the Vector256 path.
                 var seedVec = Vector128.Create(seed, 0u - seed);
                 for (int i = 0; i < SecretLengthBytes; i += Vector128<byte>.Count)
                 {
@@ -228,7 +226,6 @@ internal static unsafe partial class XxHashShared
             else
 #endif
             {
-                // Stryker disable once all: the Vector128 and scalar fallbacks only run without AVX2 or on big-endian hardware; the x64 mutation runners always take the Vector256 path.
                 for (int i = 0; i < SecretLengthBytes; i += sizeof(ulong) * 2)
                 {
                     WriteUInt64LE(destinationSecret + i, ReadUInt64LE(defaultSecret + i) + seed);
