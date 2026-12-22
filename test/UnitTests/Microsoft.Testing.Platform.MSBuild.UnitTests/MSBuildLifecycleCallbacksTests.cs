@@ -305,7 +305,15 @@ public sealed class MSBuildLifecycleCallbacksTests
         catch
         {
             await operation.CancelAsync();
-            await Assert.ThrowsAsync<OperationCanceledException>(() => beforeRun);
+            try
+            {
+                await beforeRun;
+            }
+            catch (OperationCanceledException) when (beforeRun.IsCanceled)
+            {
+                // The connection was canceled during setup cleanup; report the original setup failure.
+            }
+
             throw;
         }
 
