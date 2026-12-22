@@ -118,8 +118,51 @@ Cancellation must not be reported as successful coverage.
   finished. Adding shards cannot help because each shard repeats the capture.
   Stryker 5.0.0's MTP runner offers `perTestInIsolation`, which restarts the
   host per test and reads coverage without the relay. Both modules now set the
-  manifest's `coverageAnalysis` to that mode; its cost and the resulting
-  partitioning still need a fresh calibration run.
+  manifest's `coverageAnalysis` to that mode.
+- In the [December 14](https://github.com/microsoft/testfx/actions/runs/49217300599)
+  and [December 21](https://github.com/microsoft/testfx/actions/runs/50732833376)
+  scheduled runs, core shards 1-4 completed coverage capture but hit the
+  340-minute mutation deadline without reports; shards 5-8 finished. The
+  December 21 shard artifacts recorded exit 124. Shards 1 and 2 had fewer
+  eligible mutants (1,209 and 1,213) than any successful shard, and their logs
+  contained JSON-RPC disconnects while stopping mutated test hosts. Shard 2
+  also logged invalid JSON frames. Pin Stryker 5.2.0 to replace its
+  [handwritten RPC client](https://github.com/stryker-mutator/stryker-net/pull/3837),
+  remove [contention when reading the active mutant](https://github.com/stryker-mutator/stryker-net/pull/3917),
+  and base [timeouts on individual tests' durations](https://github.com/stryker-mutator/stryker-net/pull/3957)
+  instead of the suite average. Keep the existing eight shards, coverage mode,
+  test projects, and deadlines. The smaller failed shards show that mutant
+  count alone does not explain the stalls.
+- A wire replay confirmed that MTP ignores `testCases`, but a paired probe
+  against the Linux `net10.0` mutation build of `MSTest.SelfRealExamples.UnitTests`
+  at `c634ef8890ed8c196adc009d4ef83a4745385375` did not reproduce that behavior
+  with the published 5.0.0 runner. Both versions discovered 24 tests and ran
+  only the requested base `VirtualTestMethodInBaseAndDerived` case (exit 0).
+- A paired duration probe used the published runner assemblies and the same
+  Linux `net10.0` mutation build of `Microsoft.Testing.Platform.UnitTests`.
+  Both versions discovered 5,124 tests and passed the two selected
+  `TaskExtensionsTests` cases. Stryker 5.0.0 assigned the same 1,479 ms estimate
+  to `TimeoutAfterAsync_Succeeds` and `CancellationAsync_Cancellation_Succeeds`
+  (probe exit 1); 5.2.0 retained their individual durations of 2,061 ms and
+  45 ms (probe exit 0). This verifies the changed duration input to Stryker's
+  timeout calculation, not the cause of every hosted stall.
+- A scoped Linux `platform-core-2` run used the generated solution and both
+  real `net10.0` hosts with `perTestInIsolation`. Using only
+  `CompositeTestExecutionFilter.cs` and three related test classes, Stryker
+  5.2.0 captured 31 tests and finished in 419 seconds (exit 0). The workflow's
+  `record-module` and `check-module` accepted its report: all 11 executed
+  mutants were killed, each with a killing test ID, and none timed out. The
+  source and test filters were local validation overrides, not CI changes.
+- The full `platform-core-2` configuration, with both test projects and
+  eight local workers, captured all 5,148 tests in 48 minutes and finished in
+  5,389 seconds (exit 0) on the same Linux build. The shard gate accepted the
+  JSON report. It recorded 801 killed, 295 survived, 30 timeouts, 92 runtime
+  errors, and five pending mutants. Mutated test hosts still produced
+  transport errors, but the campaign finished and reported them instead of
+  hitting the overall deadline without a report. This comparison uses the
+  current base and a local Linux runner, not the exact December 21 checkout
+  and runner. Shards 1, 3, and 4 and the hosted aggregate remain unverified
+  with this pin.
 
 ## Alternatives and decision
 
