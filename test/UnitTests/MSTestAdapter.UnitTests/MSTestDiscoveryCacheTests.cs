@@ -25,7 +25,7 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
 {
     public void CatalogAndHitTracingDistinguishReusableLiveAndEmptyTypes()
     {
-        using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(LiveDeployment), typeof(LiveEmpty), typeof(LiveData));
+        using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(LiveDeployment), typeof(LiveEmpty), typeof(LiveData), typeof(LiveCategoryAttribute));
         using var cache = new MSTestDiscoveryCache();
         Mock<ITraceLogger> trace = fixture.Provider.MockTraceLogger;
         const string Catalog = "MSTest discovery cache catalog: {0}/{1} reusable types, {2} reusable tests, {3} live zero-test types.";
@@ -40,7 +40,7 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
         coldTotal.Should().Be(3);
         hitTotal.Should().Be(3);
         fixture.FullScans.Should().Be(1);
-        trace.Verify(logger => logger.Info(Catalog, 1, 4, 1, 1), Times.Once);
+        trace.Verify(logger => logger.Info(Catalog, 2, 5, 1, 1), Times.Once);
         trace.Verify(logger => logger.Info(Hit, 1, 3, 3), Times.Once);
 
         trace.Invocations.Clear();
@@ -256,7 +256,9 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
             .Single(attribute => attribute.AttributeType == typeof(System.Resources.NeutralResourcesLanguageAttribute));
         var obsoleteAttribute = new Mock<CustomAttributeData>();
         obsoleteAttribute.SetupGet(attribute => attribute.AttributeType).Returns(typeof(ObsoleteAttribute));
-        fixture.AssemblyAttributes = [resourceAttribute, obsoleteAttribute.Object];
+        var clsCompliantAttribute = new Mock<CustomAttributeData>();
+        clsCompliantAttribute.SetupGet(attribute => attribute.AttributeType).Returns(typeof(CLSCompliantAttribute));
+        fixture.AssemblyAttributes = [resourceAttribute, obsoleteAttribute.Object, clsCompliantAttribute.Object];
         using var cache = new MSTestDiscoveryCache();
         TestNodeUid[] selection = [fixture.Uid<StaticB>(nameof(StaticB.B))];
 
