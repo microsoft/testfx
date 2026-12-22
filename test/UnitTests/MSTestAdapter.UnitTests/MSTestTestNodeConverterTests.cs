@@ -667,6 +667,29 @@ public sealed class MSTestTestNodeConverterTests : TestContainer
         typeName!.FullyQualifiedTypeName.Should().Be("MyNamespace.MyClass");
     }
 
+    public void ToResultTestNode_UsesManagedGenericDefinitionNameInTrx()
+    {
+        UnitTestElement element = CreateElement(fullClassName: "MyNamespace.MyClass`1[System.Int32]");
+        var result = new FrameworkTestResult { Outcome = UnitTestOutcome.Passed };
+
+        TestNode node = MSTestTestNodeConverter.ToResultTestNode(element, result, default, default, isTrxEnabled: true, new MSTestSettings());
+
+        node.Properties.Single<TestMethodIdentifierProperty>().TypeName.Should().Be("MyClass`1");
+        node.Properties.Single<Testing.Extensions.TrxReport.Abstractions.TrxFullyQualifiedTypeNameProperty>()
+            .FullyQualifiedTypeName.Should().Be("MyNamespace.MyClass`1");
+    }
+
+    public void ToResultTestNode_RejectsMissingTrxClassNameAndIdentifiesTheTest()
+    {
+        UnitTestElement element = CreateElement(managedMethodName: null, fullClassName: string.Empty, name: "MissingClassTest");
+        var result = new FrameworkTestResult { Outcome = UnitTestOutcome.Passed };
+
+        Action convert = () => MSTestTestNodeConverter.ToResultTestNode(element, result, default, default, isTrxEnabled: true, new MSTestSettings());
+
+        convert.Should().ThrowExactly<InvalidOperationException>().Which.Message
+            .Should().Be("The test method 'MissingClassTest' does not have a fully qualified class name.");
+    }
+
     public void ToResultTestNode_DoesNotAddTrxProperties_WhenTrxDisabled()
     {
         TestNode node = ResultNode(UnitTestOutcome.Passed);
