@@ -4,11 +4,14 @@
 using AwesomeAssertions;
 
 using Microsoft.Testing.Extensions;
+using Microsoft.Testing.Platform.Builder;
 using Microsoft.Testing.Platform.CommandLine;
 using Microsoft.Testing.Platform.Configurations;
+using Microsoft.Testing.Platform.Extensions;
 using Microsoft.Testing.Platform.Extensions.CommandLine;
 using Microsoft.Testing.Platform.Extensions.TestHostControllers;
 using Microsoft.Testing.Platform.Helpers;
+using Microsoft.Testing.Platform.Services;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Resources;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.TestingPlatformAdapter;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -24,6 +27,39 @@ namespace Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests;
 
 public sealed class MSTestRunSettingsProviderTests : TestContainer
 {
+    public async Task NativeBuilderUsesRunSettingsResultsDirectory()
+    {
+        string settingsPath = Path.GetTempFileName();
+        string resultsDirectory = Path.ChangeExtension(settingsPath, ".results");
+        try
+        {
+            var runSettings = new XDocument(
+                new XElement("RunSettings", new XElement("RunConfiguration", new XElement("ResultsDirectory", resultsDirectory))));
+            runSettings.Save(settingsPath);
+            ITestApplicationBuilder builder = await TestApplication.CreateBuilderAsync([]);
+            try
+            {
+                builder.AddMSTest(() => []);
+                var module = new Mock<ITestApplicationModuleInfo>();
+                module.Setup(info => info.GetCurrentTestApplicationFullPath()).Returns(settingsPath);
+                builder.Configuration.AddConfigurationSource(() => new JsonConfigurationSource(module.Object, Mock.Of<IFileSystem>(), null));
+                var settingsOption = new CommandLineParseResult(null, [new("settings", [settingsPath])], []);
+
+                IConfiguration configuration = await ((ConfigurationManager)builder.Configuration).BuildAsync(null, settingsOption);
+
+                configuration[PlatformConfigurationConstants.PlatformResultDirectory].Should().Be(resultsDirectory);
+            }
+            finally
+            {
+                await ((IAsyncCleanableExtension)builder).CleanupAsync();
+            }
+        }
+        finally
+        {
+            File.Delete(settingsPath);
+        }
+    }
+
     public async Task ConfigurationBuildLoadsResultsDirectoryAndRejectsOtherKeys()
     {
         var fileSystem = new Mock<IFileSystem>(MockBehavior.Strict);
