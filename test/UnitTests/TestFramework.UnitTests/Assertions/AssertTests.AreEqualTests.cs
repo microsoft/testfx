@@ -2229,6 +2229,99 @@ public partial class AssertTests : TestContainer
             .Should().Be("expected U+1F1E6; actual U+1F1E7");
     }
 
+    public void AreEqualStringDifferenceExtendersAfterLineFeedJoinTheMismatchedTextElement()
+    {
+        // Grapheme segmentation breaks after a line feed, so these scalars only stay with it through the explicit extender rules.
+        (string Extender, string CodePoint)[] cases =
+        [
+            ("\U0001F3FB", "U+1F3FB"),
+            ("\U0001F3FF", "U+1F3FF"),
+            ("\U000E0020", "U+E0020"),
+            ("\U000E007F", "U+E007F"),
+            ("\u0301", "U+0301"),
+            ("\u0903", "U+0903"),
+            ("\u20DD", "U+20DD"),
+            ("\U0001D165", "U+1D165"),
+        ];
+
+        foreach ((string extender, string codePoint) in cases)
+        {
+            AssertFailedException exception = CaptureAreEqualFailure(
+                () => Assert.AreEqual("\n" + extender, "\nx"));
+
+            GetEvidenceValue(exception.Message, "code points:")
+                .Should().Be($"expected U+000A {codePoint}; actual U+0078", codePoint);
+        }
+    }
+
+    public void AreEqualStringDifferenceScalarsOutsideJoiningRangesStaySeparateTextElements()
+    {
+        (string Prefix, string ExpectedScalar, string ActualScalar, string ExpectedCodePoints, string ActualCodePoints)[] cases =
+        [
+            ("a", "\U000F0000", "\U000F0001", "U+F0000", "U+F0001"),
+            ("a", "\U0001F1E6", "\U0001F1E7", "U+1F1E6", "U+1F1E7"),
+            ("\U0001F600", "\U0001F600", "\U0001F601", "U+1F600", "U+1F601"),
+        ];
+
+        foreach ((string prefix, string expectedScalar, string actualScalar, string expectedCodePoints, string actualCodePoints) in cases)
+        {
+            AssertFailedException exception = CaptureAreEqualFailure(
+                () => Assert.AreEqual(prefix + expectedScalar, prefix + actualScalar));
+
+            GetEvidenceValue(exception.Message, "code points:")
+                .Should().Be($"expected {expectedCodePoints}; actual {actualCodePoints}", expectedCodePoints);
+        }
+    }
+
+    public void AreEqualStringDifferenceShortValueWithOversizedTextElementOnOneSideUsesFragments()
+    {
+        string expected = "a" + new string('\u0301', 50);
+
+        AssertFailedException exception = CaptureAreEqualFailure(() => Assert.AreEqual(expected, "b"));
+
+        GetEvidenceValue(exception.Message, "difference:")
+            .Should().Be("expected [[<text element>]]; actual [[b]]");
+        exception.Message.Should().NotContain("expected near:");
+    }
+
+    public void AreEqualStringDifferenceRenderedLengthAtPreviewBudgetUsesShortDiagnostic()
+    {
+        // 99 characters plus the surrounding quotes render to exactly the 101-character preview budget.
+        string prefix = new('a', 98);
+
+        AssertFailedException exception = CaptureAreEqualFailure(() => Assert.AreEqual(prefix + "X", prefix + "Y"));
+
+        GetEvidenceValue(exception.Message, "difference:").Should().Be(new string('-', 99) + "^");
+        exception.Message.Should().NotContain("expected near:");
+    }
+
+    public void AreEqualStringDifferenceFormatterChangingOnlyOneValueSuppressesLocatorDiagnostics()
+    {
+        using (Assert.AddValueFormatter<string>(value => value == "secret" ? "<redacted>" : null))
+        {
+            AssertFailedException exception = CaptureAreEqualFailure(() => Assert.AreEqual("secret", "public"));
+
+            exception.Message.Should().Be(
+                """
+                Assertion failed. Expected strings to be equal.
+                Strings have same length (6) and differ at 1 location(s). First difference at index 0.
+
+                expected: <redacted>
+                actual:   "public"
+
+                Assert.AreEqual("secret", "public")
+                """);
+        }
+
+        using (Assert.AddValueFormatter<string>(value => value == "public" ? "<redacted>" : null))
+        {
+            AssertFailedException exception = CaptureAreEqualFailure(() => Assert.AreEqual("secret", "public"));
+
+            GetEvidenceValue(exception.Message, "actual:").Should().Be("<redacted>");
+            exception.Message.Should().NotContain("difference:");
+        }
+    }
+
     public void AreEqualStringDifferenceLeadingUnpairedLowSurrogateKeepsFollowingMismatchSafe()
     {
         AssertFailedException exception = CaptureAreEqualFailure(
