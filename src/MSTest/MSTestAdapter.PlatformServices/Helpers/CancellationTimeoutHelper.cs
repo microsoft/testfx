@@ -28,11 +28,13 @@ internal static class CancellationTimeoutHelper
         {
             try
             {
+                // Stryker disable once Statement: The source is already cancelled or never handed out, so only its timer resources are released.
                 timeoutTokenSource.Dispose();
                 return failureFactory(true);
             }
             finally
             {
+                // Stryker disable once Statement: The registration has already run or can no longer fire once the source is disposed.
                 DisposeRegistration(registration);
             }
         }
@@ -53,8 +55,11 @@ internal static class CancellationTimeoutHelper
                 if (!timeoutTokenSource.IsCancellationRequested)
                 {
 #pragma warning disable VSTHRD103 // CancelAsync is not available on all supported target frameworks.
+                    // Stryker disable once Statement: This only releases the unobserved deadline wait.
                     deadlineWaitCancellation.Cancel();
 #pragma warning restore VSTHRD103
+
+                    // Stryker disable once Boolean: The action has already completed, so the await never resumes on a captured context.
                     return await actionTask.ConfigureAwait(false);
                 }
             }
@@ -66,13 +71,17 @@ internal static class CancellationTimeoutHelper
             if (actionTask.IsCompleted)
             {
 #pragma warning disable VSTHRD103 // CancelAsync is not available on all supported target frameworks.
+                // Stryker disable once Statement: This only releases the unobserved grace-period timer.
                 graceCancellation.Cancel();
 #pragma warning restore VSTHRD103
+
+                // Stryker disable once Boolean: The action has already completed, so the await never resumes on a captured context.
                 await actionTask.ConfigureAwait(false);
                 return failureFactory(true);
             }
 
             // Observe any later fault so it is not reported as an unobserved task exception.
+            // Stryker disable once Bitwise: Running the continuation for every completion still only reads the exception, if any.
             _ = actionTask.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             return unresponsiveFactory();
         }
@@ -93,6 +102,7 @@ internal static class CancellationTimeoutHelper
                 _ = actionTask.ContinueWith(
                     _ =>
                     {
+                        // Stryker disable once Statement: The deadline already cancelled the source, so the registration has already run.
                         DisposeRegistration(registration);
                         timeoutTokenSource.Dispose();
                     },
