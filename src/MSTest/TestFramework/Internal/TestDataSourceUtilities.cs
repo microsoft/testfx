@@ -86,7 +86,6 @@ internal static class TestDataSourceUtilities
         return s_cachedDisplayNameFormat!;
     }
 
-    // Stryker disable all : the cached StringBuilder is a pure allocation optimization; reusing or discarding it yields identical strings.
     private static StringBuilder AcquireBuilder()
     {
         StringBuilder? builder = s_cachedBuilder;
@@ -95,15 +94,17 @@ internal static class TestDataSourceUtilities
             return new StringBuilder();
         }
 
+        // Detach the cached builder so a nested display-name computation (e.g. from an argument's ToString) cannot share it.
         s_cachedBuilder = null;
         builder.Clear();
         return builder;
     }
 
-    // Stryker disable all : caching or dropping the builder only affects allocations, never the returned string.
     private static string GetStringAndReleaseBuilder(StringBuilder builder)
     {
         string result = builder.ToString();
+
+        // Stryker disable once Equality,Block,Statement : Caching or dropping the builder only affects allocations, never the returned string.
         if (builder.Capacity <= MaxCachedBuilderCapacity)
         {
             s_cachedBuilder = builder;
@@ -111,8 +112,6 @@ internal static class TestDataSourceUtilities
 
         return result;
     }
-
-    // Stryker restore all
 
     /// <summary>
     /// Appends a collection of objects using their display-name representation.

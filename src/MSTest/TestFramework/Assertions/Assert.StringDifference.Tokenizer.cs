@@ -98,10 +98,17 @@ public sealed partial class Assert
     {
         int start = end - 1;
 
-        // Stryker disable once all : The full previous scalar only matters for regional indicator pairing, which .NET Core grapheme segmentation already performs; BMP checks (ZWJ, CR) see the same value either way.
-        if (start > 0 && char.IsLowSurrogate(value[start]) && char.IsHighSurrogate(value[start - 1]))
+        // The full previous scalar only matters for regional indicator pairing, which .NET Core grapheme segmentation
+        // already performs; BMP checks (ZWJ, CR) see the same value either way. The bound check stays mutable because
+        // it is what keeps a leading low surrogate from reading before the start of the string.
+        // Stryker disable once Block : Dropping the adjustment is unobservable on .NET Core, see above.
+        if (start > 0)
         {
-            start--;
+            // Stryker disable once all : See above.
+            if (char.IsLowSurrogate(value[start]) && char.IsHighSurrogate(value[start - 1]))
+            {
+                start--;
+            }
         }
 
         return GetScalar(value, start);
