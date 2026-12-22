@@ -8,6 +8,9 @@ namespace Microsoft.Testing.Platform.MSBuild.Tasks;
 
 internal sealed partial class DotnetMuxerLocator
 {
+    // Stryker disable once String: Only Windows uses the executable extension for the muxer name.
+    private const string WindowsMuxerName = "dotnet.exe";
+
     private readonly string _muxerName;
     private readonly Action<string> _resolutionLog;
     private readonly string _currentProcessFileName;
@@ -28,7 +31,7 @@ internal sealed partial class DotnetMuxerLocator
         Func<string, PlatformArchitecture?>? readMuxerArchitecture = null)
     {
         // Stryker disable once Conditional: Forcing the branch that matches the current operating system is equivalent.
-        _muxerName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "dotnet.exe" : "dotnet";
+        _muxerName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? WindowsMuxerName : "dotnet";
         using var currentProcess = Process.GetCurrentProcess();
         _currentProcessFileName = currentProcess.MainModule!.FileName!;
         _resolutionLog = resolutionLog;
@@ -96,13 +99,17 @@ internal sealed partial class DotnetMuxerLocator
         // Try on arch specific env var
         string? envVar = Environment.GetEnvironmentVariable(envKey);
 
-        // Try on non virtualized x86 var(should happen only on non-x86 architecture)
-        if ((envVar is null || !Directory.Exists(envVar)) &&
-            targetArchitecture == PlatformArchitecture.X86 && isWinOs)
+        // Try the non-virtualized x86 variable only on Windows.
+        // Stryker disable once Block,Equality,Logical,Unary: The x86 environment fallback is Windows-only.
+        if (isWinOs)
         {
-            // Stryker disable once String: The virtualized environment variable is only used on Windows.
-            envKey = "DOTNET_ROOT(x86)";
-            envVar = Environment.GetEnvironmentVariable(envKey);
+            // Stryker disable once Block,Boolean,Equality,Logical,Unary: Linux does not evaluate the x86 environment fallback.
+            if ((envVar is null || !Directory.Exists(envVar)) && targetArchitecture == PlatformArchitecture.X86)
+            {
+                // Stryker disable once String: The virtualized environment variable is only used on Windows.
+                envKey = "DOTNET_ROOT(x86)";
+                envVar = Environment.GetEnvironmentVariable(envKey);
+            }
         }
 
         // Try on default DOTNET_ROOT
@@ -159,6 +166,7 @@ internal sealed partial class DotnetMuxerLocator
         }
 
         // Try to search for global registration
+        // Stryker disable once Conditional: The CI host is Linux and naturally selects the Unix registration lookup.
         muxerPath = isWinOs ? GetMuxerFromGlobalRegistrationWin(targetArchitecture) : GetMuxerFromGlobalRegistrationOnUnix(targetArchitecture);
 
         if (muxerPath is not null)
@@ -187,6 +195,7 @@ internal sealed partial class DotnetMuxerLocator
 
         // Try searching in default installation location if it exists
         if (isWinOs)
+        // Stryker disable once Block: Only Windows resolves the default location through Program Files.
         {
             // If we're on x64/arm64 SDK and target is x86 we need to search on non virtualized windows folder
             // Stryker disable once Block,Boolean,Conditional,Equality,Logical,String,Unary: Only Windows resolves the default location through Program Files.
@@ -206,6 +215,7 @@ internal sealed partial class DotnetMuxerLocator
         else
         {
             if (GetOperatingSystem() == PlatformOperatingSystem.OSX)
+            // Stryker disable once Block: Only macOS resolves this default installation location.
             {
                 // If we're on ARM and target is x64 we expect correct installation inside x64 folder
                 // Stryker disable once Conditional,Equality,Logical,String: Only macOS resolves this installation path.
@@ -255,7 +265,7 @@ internal sealed partial class DotnetMuxerLocator
         return null;
     }
 
-    // Stryker disable once Boolean,Equality,Logical,Statement,String,Unary: Linux never consults Windows registry keys.
+    // Stryker disable once Block,Boolean,Equality,Logical,Statement,String,Unary: Linux never consults Windows registry keys.
     private string? GetMuxerFromGlobalRegistrationWin(PlatformArchitecture targetArchitecture)
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -334,17 +344,14 @@ internal sealed partial class DotnetMuxerLocator
         return true;
     }
 
-    private PlatformArchitecture? ReadMuxerArchitecture(string path)
-    {
-        if (GetOperatingSystem() == PlatformOperatingSystem.Windows)
-        {
-            return GetMuxerArchitectureByPEHeaderOnWin(path, _resolutionLog);
-        }
-
-        return GetOperatingSystem() == PlatformOperatingSystem.OSX
-            ? GetMuxerArchitectureByMachoOnMac(path)
-            : null;
-    }
+    private PlatformArchitecture? ReadMuxerArchitecture(string path) =>
+        // Stryker disable once Conditional: The Windows PE-header branch is unavailable on the Linux CI host.
+        GetOperatingSystem() == PlatformOperatingSystem.Windows
+            ? GetMuxerArchitectureByPEHeaderOnWin(path, _resolutionLog)
+            // Stryker disable once Conditional: The macOS Mach-O branch is unavailable on the Linux CI host.
+            : GetOperatingSystem() == PlatformOperatingSystem.OSX
+                ? GetMuxerArchitectureByMachoOnMac(path)
+                : null;
 
     public enum PlatformArchitecture
     {

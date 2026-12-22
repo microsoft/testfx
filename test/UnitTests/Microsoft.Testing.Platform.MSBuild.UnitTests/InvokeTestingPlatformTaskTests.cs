@@ -104,7 +104,7 @@ public sealed class InvokeTestingPlatformTaskTests
     }
 
     [TestMethod]
-    public async System.Threading.Tasks.Task ProcessStarted_ReceivesSerializedHandshakeAndSummary_ThenStopsCleanly()
+    public async System.Threading.Tasks.Task ProcessStarted_HandlesRequestsFromTwoConnectedClients()
     {
         using AppHostTaskFixture fixture = new();
         StubFileSystem fileSystem = new();
@@ -120,33 +120,21 @@ public sealed class InvokeTestingPlatformTaskTests
         task.StartConnectionLoop();
         Type clientType = GetEmbeddedPipeType("Microsoft.Testing.Platform.IPC.NamedPipeClient");
         Type responseType = GetEmbeddedPipeType("Microsoft.Testing.Platform.IPC.Models.VoidResponse");
-        using (var client = (IDisposable)Activator.CreateInstance(clientType, task.GetPipeName(), new TaskSystemEnvironment(), false)!)
+        using (IDisposable firstClient = CreateClient())
+        using (IDisposable secondClient = CreateClient())
         {
-            MethodInfo register = clientType.GetMethod("RegisterSerializer")!;
-            register.Invoke(client, [new ModuleInfoRequestSerializer(), typeof(ModuleInfoRequest)]);
-            register.Invoke(client, [new FailedTestInfoRequestSerializer(), typeof(FailedTestInfoRequest)]);
-            register.Invoke(client, [new RunSummaryInfoRequestSerializer(), typeof(RunSummaryInfoRequest)]);
-            register.Invoke(client, [Activator.CreateInstance(GetEmbeddedPipeType("Microsoft.Testing.Platform.IPC.Serializers.VoidResponseSerializer")), responseType]);
-            await (System.Threading.Tasks.Task)clientType.GetMethod("ConnectAsync")!.Invoke(client, [cancellation.Token])!;
-            object[] requests =
-            [
-                new ModuleInfoRequest("framework", "x64", "wire-results"),
-                new FailedTestInfoRequest("wire-failure", false, "1s", "wire failure message", "source stack", null, null, "wire.cs", 42),
-                new RunSummaryInfoRequest(1, 0, 1, 0, "1s", AllowSkipped: true),
-            ];
-            foreach (object request in requests)
-            {
-                MethodInfo send = clientType.GetMethod("RequestReplyAsync")!.MakeGenericMethod(request.GetType(), responseType);
-                await (System.Threading.Tasks.Task)send.Invoke(client, [request, cancellation.Token])!;
-            }
+            await (Task)clientType.GetMethod("ConnectAsync")!.Invoke(firstClient, [cancellation.Token])!;
+            await SendAsync(firstClient, new ModuleInfoRequest("framework", "x64", "wire-results"));
+            await (Task)clientType.GetMethod("ConnectAsync")!.Invoke(secondClient, [cancellation.Token])!;
+            await SendAsync(secondClient, new RunSummaryInfoRequest(1, 0, 1, 0, "1s", AllowSkipped: true));
+            await SendAsync(firstClient, new FailedTestInfoRequest("wire-failure", false, "1s", "wire failure message", "source stack", null, null, "wire.cs", 42));
         }
 
         Assert.IsTrue(task.Execute());
         Assert.AreEqual(1, task.SimulatedLaunches);
+        Assert.AreEqual(2, task.GetConnections().Count);
         Assert.IsEmpty(errors);
-        Assert.ContainsSingle(
-            message => message.Importance == MessageImportance.Low && message.Message == $"Client connected to '{task.GetPipeName()}'",
-            messages);
+        Assert.AreEqual(2, messages.Count(message => message.Importance == MessageImportance.Low && message.Message == $"Client connected to '{task.GetPipeName()}'"));
         string outputPath = Assert.ContainsSingle(fileSystem.CreatedFiles.Keys);
         Assert.AreEqual(Path.Combine("wire-results", "apphost_net9.0_x64.log"), outputPath);
         Assert.IsFalse(fileSystem.CreatedFiles[outputPath].CanWrite);
@@ -160,6 +148,50 @@ public sealed class InvokeTestingPlatformTaskTests
 
             """.ReplaceLineEndings(),
             Encoding.Unicode.GetString(fileSystem.CreatedFiles[outputPath].ToArray()).TrimStart('\uFEFF').ReplaceLineEndings());
+
+        IDisposable CreateClient()
+        {
+            var client = (IDisposable)Activator.CreateInstance(clientType, task.GetPipeName(), new TaskSystemEnvironment(), false)!;
+            MethodInfo register = clientType.GetMethod("RegisterSerializer")!;
+            register.Invoke(client, [new ModuleInfoRequestSerializer(), typeof(ModuleInfoRequest)]);
+            register.Invoke(client, [new FailedTestInfoRequestSerializer(), typeof(FailedTestInfoRequest)]);
+            register.Invoke(client, [new RunSummaryInfoRequestSerializer(), typeof(RunSummaryInfoRequest)]);
+            register.Invoke(client, [Activator.CreateInstance(GetEmbeddedPipeType("Microsoft.Testing.Platform.IPC.Serializers.VoidResponseSerializer")), responseType]);
+            return client;
+        }
+
+        Task SendAsync(IDisposable client, object request)
+        {
+            MethodInfo send = clientType.GetMethod("RequestReplyAsync")!.MakeGenericMethod(request.GetType(), responseType);
+            return (Task)send.Invoke(client, [request, cancellation.Token])!;
+        }
+    }
+
+    [TestMethod]
+    public async Task ProcessStarted_UnexpectedConnectionFailureIsReportedWithItsStackTrace()
+    {
+        using AppHostTaskFixture fixture = new();
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, new StubFileSystem());
+        task.TestingPlatformUseDirectExecutable = true;
+        List<BuildErrorEventArgs> errors = [];
+        var engine = new Mock<IBuildEngine>();
+        engine.Setup(value => value.LogMessageEvent(It.Is<BuildMessageEventArgs>(message => message.Message == $"Client connected to '{task.GetPipeName()}'")))
+            .Throws(new InvalidOperationException("The listener could not log the accepted connection."));
+        engine.Setup(value => value.LogErrorEvent(It.IsAny<BuildErrorEventArgs>())).Callback<BuildErrorEventArgs>(errors.Add);
+        task.BuildEngine = engine.Object;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+        cancellation.CancelAfter(TimeSpan.FromSeconds(30));
+
+        task.StartConnectionLoop();
+        Type clientType = GetEmbeddedPipeType("Microsoft.Testing.Platform.IPC.NamedPipeClient");
+        using var client = (IDisposable)Activator.CreateInstance(clientType, task.GetPipeName(), new TaskSystemEnvironment(), false)!;
+        await (Task)clientType.GetMethod("ConnectAsync")!.Invoke(client, [cancellation.Token])!;
+        await task.GetConnectionLoop().WaitAsync(cancellation.Token);
+
+        Assert.IsFalse(task.Execute());
+        string message = Assert.ContainsSingle(errors).Message!;
+        Assert.Contains("The listener could not log the accepted connection.", message);
+        Assert.Contains("ProcessStarted", message);
     }
 
     [TestMethod]
@@ -964,6 +996,82 @@ public sealed class InvokeTestingPlatformTaskTests
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.Linux | OperatingSystems.OSX)]
+    public async Task Dispose_RemovesTheUnixListenerEvenIfNoClientConnected()
+    {
+        using AppHostTaskFixture fixture = new();
+        using TestableInvokeTestingPlatformTask task = fixture.CreateTask();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+        cancellation.CancelAfter(TimeSpan.FromSeconds(30));
+        string socketPath = task.GetPipeName();
+        var listenerCreated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var watcher = new FileSystemWatcher(Path.GetDirectoryName(socketPath)!, Path.GetFileName(socketPath))
+        {
+            NotifyFilter = NotifyFilters.FileName,
+        };
+        watcher.Created += (_, _) => listenerCreated.TrySetResult();
+        watcher.Error += (_, eventArgs) => listenerCreated.TrySetException(eventArgs.GetException());
+        watcher.EnableRaisingEvents = true;
+
+        task.StartConnectionLoop();
+        if (File.Exists(socketPath))
+        {
+            listenerCreated.TrySetResult();
+        }
+
+        await listenerCreated.Task.WaitAsync(cancellation.Token);
+        task.Dispose();
+
+        Assert.IsFalse(File.Exists(socketPath), $"The unaccepted listener still owns '{socketPath}'.");
+    }
+
+    [TestMethod]
+    public void Dispose_ReportsAConnectionLoopFailureAndReleasesConnectedServers()
+    {
+        using AppHostTaskFixture fixture = new();
+        using TestableInvokeTestingPlatformTask task = fixture.CreateTask();
+        var failure = new InvalidOperationException("The listener failed.");
+        var otherServer = new RecordingDisposable(failure: null);
+        task.SetConnectionLoop(Task.FromException(failure));
+        task.AddConnection(otherServer);
+
+        AggregateException error = Assert.ThrowsExactly<AggregateException>(task.Dispose);
+
+        Assert.AreSame(failure, Assert.ContainsSingle(error.InnerExceptions));
+        Assert.IsTrue(otherServer.Disposed);
+    }
+
+    [TestMethod]
+    public void Dispose_SuppressesFinalizationOfADerivedTask()
+    {
+        TaskCompletionSource finalized = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        WeakReference task = CreateAndDispose(finalized);
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+
+        Assert.IsFalse(task.IsAlive);
+        Assert.IsFalse(finalized.Task.IsCompleted);
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static WeakReference CreateAndDispose(TaskCompletionSource finalized)
+        {
+            FinalizableInvokeTestingPlatformTask task = new(finalized)
+            {
+                TargetPath = new TaskItem("test.dll"),
+                TargetFramework = new TaskItem("net10.0"),
+                TestArchitecture = new TaskItem("AnyCPU"),
+                TargetFrameworkIdentifier = new TaskItem(".NETCoreApp"),
+                TestingPlatformShowTestsFailure = new TaskItem("false"),
+                TestingPlatformCaptureOutput = new TaskItem("false"),
+                ProjectFullPath = new TaskItem("test.csproj"),
+            };
+            task.Dispose();
+            return new WeakReference(task);
+        }
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     [ResourceLock(StackTraceHelperTests.RegexCacheResource, Mode = ResourceAccessMode.Read)]
@@ -994,6 +1102,34 @@ public sealed class InvokeTestingPlatformTaskTests
         {
             Assert.IsEmpty(errors);
         }
+    }
+
+    internal static void AssertLegacyRunLogs()
+    {
+        using AppHostTaskFixture fixture = new();
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, new StubFileSystem());
+        task.TestingPlatformShowTestsFailure = new TaskItem("true");
+        List<BuildMessageEventArgs> messages = [];
+        List<BuildErrorEventArgs> errors = [];
+        var engine = new Mock<IBuildEngine>();
+        engine.Setup(value => value.LogMessageEvent(It.IsAny<BuildMessageEventArgs>())).Callback<BuildMessageEventArgs>(messages.Add);
+        engine.Setup(value => value.LogErrorEvent(It.IsAny<BuildErrorEventArgs>())).Callback<BuildErrorEventArgs>(errors.Add);
+        task.BuildEngine = engine.Object;
+        task.OnSimulatedLaunch = current =>
+        {
+            current.DeliverRequest(new ModuleInfoRequest("framework", "x64", "results"));
+            current.DeliverRequest(new FailedTestInfoRequest("legacy failure", false, "1s", "failure details", null, null, null, "legacy.cs", 27));
+            current.DeliverRequest(new RunSummaryInfoRequest(1, 1, 0, 0, "1s", AllowSkipped: true));
+        };
+
+        Assert.IsTrue(task.Execute());
+
+        Assert.AreEqual("legacy.cs", Assert.ContainsSingle(errors).File);
+        Assert.ContainsSingle(message => message.Importance == MessageImportance.Low && message.Message == $"legacy failure (1s): failure details{Environment.NewLine}", messages);
+        BuildMessageEventArgs summary = Assert.ContainsSingle(messages.Where(message => message.Importance == MessageImportance.High
+            && message.Message!.StartsWith("Failed!", StringComparison.Ordinal)));
+        Assert.AreEqual(typeof(BuildMessageEventArgs), summary.GetType());
+        Assert.Contains("Failed: 1", summary.Message!);
     }
 
     [TestMethod]
@@ -1332,6 +1468,31 @@ public sealed class InvokeTestingPlatformTaskTests
     }
 
     [TestMethod]
+    public void AddAppHostDotnetRootEnvironmentVariable_SkipsAnExplicitHostWithoutDirectory()
+    {
+        using AppHostTaskFixture fixture = new();
+        using TestableInvokeTestingPlatformTask task = fixture.CreateTask();
+        string host = $"testfx-relative-host-{Guid.NewGuid():N}";
+        using (File.Open(host, FileMode.CreateNew))
+        {
+        }
+
+        try
+        {
+            task.DotnetHostPath = new TaskItem(host);
+            task.EnvironmentVariables = ["CUSTOM_VARIABLE=value"];
+
+            task.InvokeAddAppHostDotnetRootEnvironmentVariable();
+
+            Assert.AreSequenceEqual(["CUSTOM_VARIABLE=value"], task.EnvironmentVariables);
+        }
+        finally
+        {
+            File.Delete(host);
+        }
+    }
+
+    [TestMethod]
     public void AddAppHostDotnetRootEnvironmentVariable_AddsArchitectureSpecificVariableBeforeUserVariables()
     {
         using AppHostTaskFixture fixture = new();
@@ -1567,6 +1728,12 @@ public sealed class InvokeTestingPlatformTaskTests
 
         public void StartConnectionLoop() => ProcessStarted();
 
+        public Task GetConnectionLoop()
+            => (Task)typeof(InvokeTestingPlatformTask).GetField("_connectionLoopTask", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(this)!;
+
+        public void SetConnectionLoop(Task connectionLoop)
+            => typeof(InvokeTestingPlatformTask).GetField("_connectionLoopTask", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(this, connectionLoop);
+
         public int? SimulatedExitCode { get; set; }
 
         public bool MirrorLoggedErrorExitCode { get; set; }
@@ -1603,10 +1770,12 @@ public sealed class InvokeTestingPlatformTaskTests
                 .Invoke(this, [request])!).GetAwaiter().GetResult();
 
         // Adds a connection that Dispose() must release, as the connection loop does for each connected client.
-        public void AddConnection(IDisposable connection)
-            => ((List<IDisposable>)typeof(InvokeTestingPlatformTask)
+        public List<IDisposable> GetConnections()
+            => (List<IDisposable>)typeof(InvokeTestingPlatformTask)
                 .GetField("_connections", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .GetValue(this)!).Add(connection);
+                .GetValue(this)!;
+
+        public void AddConnection(IDisposable connection) => GetConnections().Add(connection);
 
         public void InvokeAddAppHostDotnetRootEnvironmentVariable()
             => AddAppHostDotnetRootEnvironmentVariable();
@@ -1674,6 +1843,11 @@ public sealed class InvokeTestingPlatformTaskTests
         }
     }
 
+    private sealed class FinalizableInvokeTestingPlatformTask(TaskCompletionSource finalized) : InvokeTestingPlatformTask
+    {
+        ~FinalizableInvokeTestingPlatformTask() => finalized.TrySetResult();
+    }
+
     private sealed class StubFileSystem : IFileSystem
     {
         public HashSet<string> ExistingPaths { get; } = [];
@@ -1723,6 +1897,36 @@ public sealed class InvokeTestingPlatformTaskTests
         public string ReadAllText(string path) => throw new NotSupportedException();
 
         public void WriteAllText(string path, string? contents) => throw new NotSupportedException();
+    }
+
+    [TestMethod]
+    public void ToolResolution_MissingExplicitHostReportsTheCurrentDotnetMuxer()
+    {
+        string? processPath = Environment.ProcessPath;
+        string muxerName = OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet";
+        if (Path.GetFileName(processPath) != muxerName)
+        {
+            Assert.Inconclusive("This case requires the test host to be launched by the dotnet muxer.");
+        }
+
+        using AppHostTaskFixture fixture = new();
+        using TestableInvokeTestingPlatformTask task = fixture.CreateTask();
+        task.UseAppHost = new TaskItem("false");
+        task.TargetPath = new TaskItem(Path.Combine(fixture.DotnetRoot, "assembly.dll"));
+        task.DotnetHostPath = new TaskItem(Path.Combine(fixture.DotnetRoot, "missing-host"));
+        List<string> events = [];
+        task.BuildEngine = CreateToolResolutionEngine(events);
+
+        Assert.AreEqual(processPath, task.GetFullToolPath());
+        Assert.AreSequenceEqual(
+            [
+                $"message:Low:Target path is a dll '{task.TargetPath.ItemSpec}'",
+                $"message:Low:Tool name: '{muxerName}'",
+                $"message:Low:Current process architecture '{RuntimeInformation.ProcessArchitecture}'. Requested test architecture '{task.TestArchitecture.ItemSpec}'",
+                $"message:Low:DotnetHostHelper.TryGetDotnetPathByArchitecture: Target architecture is the same as the current process architecture '{task.TestArchitecture.ItemSpec}', and the current process is a muxer, using that: '{processPath}'{Environment.NewLine}",
+                $"message:Low:dotnet muxer tool path found using architecture: '{task.TestArchitecture.ItemSpec}' '{processPath}'",
+            ],
+            events);
     }
 
     [TestMethod]

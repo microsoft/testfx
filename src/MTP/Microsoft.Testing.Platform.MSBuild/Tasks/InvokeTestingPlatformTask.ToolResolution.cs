@@ -62,6 +62,7 @@ public partial class InvokeTestingPlatformTask
         }
 
         // If it's not netcore and we're on Windows we expect the TargetPath to be the executable, otherwise we try with mono.
+        // Stryker disable once Block,Boolean,Statement,String,Unary: Only Windows directly executes .NET Framework test applications.
         if (!IsNetCoreApp && RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
             Log.LogMessage(MessageImportance.Low, $"Test application is not a .NETCoreApp, tool path: '{TargetPath.ItemSpec}'");
@@ -263,6 +264,7 @@ public partial class InvokeTestingPlatformTask
             builder.AppendTextUnquoted($" {TestingPlatformCommandLineArguments.ItemSpec} ");
         }
 
+        // Stryker disable once Equality: Entering the foreach for an empty array appends no settings.
         if (VSTestCLIRunSettings?.Length > 0)
         {
             foreach (ITaskItem taskItem in VSTestCLIRunSettings)
