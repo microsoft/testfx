@@ -39,6 +39,7 @@ public sealed class UseCooperativeCancellationForTimeoutAnalyzer : DiagnosticAna
     public override void Initialize(AnalysisContext context)
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        // Stryker disable once Statement: concurrent execution only affects scheduling, not the reported diagnostics.
         context.EnableConcurrentExecution();
 
         context.RegisterCompilationStartAction(context =>
@@ -56,15 +57,8 @@ public sealed class UseCooperativeCancellationForTimeoutAnalyzer : DiagnosticAna
     {
         var methodSymbol = (IMethodSymbol)context.Symbol;
 
-        AttributeData? timeoutAttribute = null;
-        foreach (AttributeData attribute in methodSymbol.GetAttributes())
-        {
-            if (SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, timeoutAttributeSymbol))
-            {
-                timeoutAttribute = attribute;
-                break;
-            }
-        }
+        AttributeData? timeoutAttribute = methodSymbol.GetAttributes().FirstOrDefault(
+            attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, timeoutAttributeSymbol));
 
         // Report diagnostic if CooperativeCancellation is not explicitly set to true
         if (timeoutAttribute is not null

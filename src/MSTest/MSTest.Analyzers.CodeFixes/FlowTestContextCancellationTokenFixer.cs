@@ -37,6 +37,7 @@ public sealed class FlowTestContextCancellationTokenFixer : CodeFixProvider
     /// <inheritdoc />
     public sealed override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
+        // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; code fixes run without a synchronization context, so the result is identical.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
         Diagnostic diagnostic = context.Diagnostics[0];
         TextSpan diagnosticSpan = diagnostic.Location.SourceSpan;
@@ -58,6 +59,7 @@ public sealed class FlowTestContextCancellationTokenFixer : CodeFixProvider
                 title: CodeFixResources.PassCancellationTokenFix,
                 createChangedDocument: async c =>
                 {
+                    // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; code fixes run without a synchronization context, so the result is identical.
                     DocumentEditor editor = await DocumentEditor.CreateAsync(context.Document, context.CancellationToken).ConfigureAwait(false);
                     return ApplyFix(editor, invocationExpression, testContextMemberName, testContextState, cancellationTokenParameterName, adjustedSymbols: null, c);
                 },
@@ -76,6 +78,7 @@ public sealed class FlowTestContextCancellationTokenFixer : CodeFixProvider
     {
         if (testContextState == nameof(FlowTestContextCancellationTokenAnalyzer.TestContextState.CouldBeInScopeAsProperty))
         {
+            // Stryker disable once Statement,String : the state and member name properties are mutually exclusive by construction in the analyzer, so this debug-only assertion never fails.
             Debug.Assert(testContextMemberName is null, "TestContext member name should be null when state is CouldBeInScopeAsProperty");
             AddCancellationTokenArgument(editor, invocationExpression, "TestContext", cancellationTokenParameterName);
             TypeDeclarationSyntax? containingTypeDeclaration = invocationExpression.FirstAncestorOrSelf<TypeDeclarationSyntax>();
@@ -95,6 +98,7 @@ public sealed class FlowTestContextCancellationTokenFixer : CodeFixProvider
         }
         else if (testContextState == nameof(FlowTestContextCancellationTokenAnalyzer.TestContextState.CouldBeInScopeAsParameter))
         {
+            // Stryker disable once Statement,String : the state and member name properties are mutually exclusive by construction in the analyzer, so this debug-only assertion never fails.
             Debug.Assert(testContextMemberName is null, "TestContext member name should be null when state is CouldBeInScopeAsParameter");
             AddCancellationTokenArgument(editor, invocationExpression, "testContext", cancellationTokenParameterName);
             MethodDeclarationSyntax? containingMethodDeclaration = invocationExpression.FirstAncestorOrSelf<MethodDeclarationSyntax>();
@@ -158,9 +162,7 @@ public sealed class FlowTestContextCancellationTokenFixer : CodeFixProvider
             .WithType(SyntaxFactory.IdentifierName("TestContext"));
 
         // Add the parameter to the method
-        SeparatedSyntaxList<ParameterSyntax> updatedParameterList = method.ParameterList.Parameters.Count == 0
-            ? SyntaxFactory.SingletonSeparatedList(testContextParameter)
-            : method.ParameterList.Parameters.Add(testContextParameter);
+        SeparatedSyntaxList<ParameterSyntax> updatedParameterList = method.ParameterList.Parameters.Add(testContextParameter);
 
         return method.WithParameterList(method.ParameterList.WithParameters(updatedParameterList));
     }
@@ -218,7 +220,9 @@ internal sealed class FlowTestContextCancellationTokenFixAllProvider : FixAllPro
 
             if (fixAllContext.Scope == FixAllScope.Document)
             {
+                // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; code fixes run without a synchronization context, so the result is identical.
                 DocumentEditor documentEditor = await editor.GetDocumentEditorAsync(fixAllContext.Document!.Id, cancellationToken).ConfigureAwait(false);
+                // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; code fixes run without a synchronization context, so the result is identical.
                 foreach (Diagnostic diagnostic in await fixAllContext.GetDocumentDiagnosticsAsync(fixAllContext.Document!).ConfigureAwait(false))
                 {
                     FixOneDiagnostic(documentEditor, diagnostic, fixedSymbols, cancellationToken);
@@ -226,12 +230,14 @@ internal sealed class FlowTestContextCancellationTokenFixAllProvider : FixAllPro
             }
             else if (fixAllContext.Scope == FixAllScope.Project)
             {
+                // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; code fixes run without a synchronization context, so the result is identical.
                 await FixAllInProjectAsync(fixAllContext, fixAllContext.Project, editor, fixedSymbols, cancellationToken).ConfigureAwait(false);
             }
             else if (fixAllContext.Scope == FixAllScope.Solution)
             {
                 foreach (Project project in fixAllContext.Solution.Projects)
                 {
+                    // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; code fixes run without a synchronization context, so the result is identical.
                     await FixAllInProjectAsync(fixAllContext, project, editor, fixedSymbols, cancellationToken).ConfigureAwait(false);
                 }
             }
@@ -241,9 +247,11 @@ internal sealed class FlowTestContextCancellationTokenFixAllProvider : FixAllPro
 
         private static async Task FixAllInProjectAsync(FixAllContext fixAllContext, Project project, SolutionEditor editor, HashSet<ISymbol> fixedSymbols, CancellationToken cancellationToken)
         {
+            // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; code fixes run without a synchronization context, so the result is identical.
             foreach (Diagnostic diagnostic in await fixAllContext.GetAllDiagnosticsAsync(project).ConfigureAwait(false))
             {
                 DocumentId documentId = editor.OriginalSolution.GetDocumentId(diagnostic.Location.SourceTree)!;
+                // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; code fixes run without a synchronization context, so the result is identical.
                 DocumentEditor documentEditor = await editor.GetDocumentEditorAsync(documentId, cancellationToken).ConfigureAwait(false);
                 FixOneDiagnostic(documentEditor, diagnostic, fixedSymbols, cancellationToken);
             }

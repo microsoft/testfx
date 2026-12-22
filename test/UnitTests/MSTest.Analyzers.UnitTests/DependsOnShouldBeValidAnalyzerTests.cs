@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Testing;
 
 using VerifyCS = MSTest.Analyzers.Test.CSharpCodeFixVerifier<
@@ -1338,6 +1339,395 @@ public sealed class DependsOnShouldBeValidAnalyzerTests
                 .WithArguments("SetupTests"));
 
         await test.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task WhenAppliedToNonTestClassWithMissingTarget_OnlyNoEffect()
+    {
+        // The application has no effect, so its target is not validated: only the "no effect" diagnostic is
+        // reported, not a "method not found" one on top of it.
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class SetupTests
+            {
+                [TestMethod]
+                public void CreateCart() { }
+            }
+
+            [{|#0:DependsOn(typeof(SetupTests), "Missing")|}]
+            public class Helper
+            {
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(
+            code,
+            VerifyCS.Diagnostic(DependsOnShouldBeValidAnalyzer.NoEffectOnClassRule)
+                .WithLocation(0)
+                .WithArguments("Helper"));
+    }
+
+    [TestMethod]
+    public async Task WhenAppliedToNonTestMethodWithMissingTarget_OnlyNoEffect()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void CreateCart() { }
+
+                [{|#0:DependsOn("Missing")|}]
+                public void Helper() { }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(
+            code,
+            VerifyCS.Diagnostic(DependsOnShouldBeValidAnalyzer.NoEffectRule)
+                .WithLocation(0)
+                .WithArguments("Helper"));
+    }
+
+    [TestMethod]
+    public async Task WhenMethodNameArgumentIsNull_NoCycle()
+    {
+        // The constructor throws for a null name, so 'A' has no dependency at all. Reading the application as
+        // an argument-less one would turn it into "every other test of my class" and close 'A > B > A'.
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [DependsOn((string)null!)]
+                public void A() { }
+
+                [TestMethod]
+                [DependsOn(nameof(A))]
+                public void B() { }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
+    [TestMethod]
+    public async Task WhenReferencedTypeIsArray_NoCycle()
+    {
+        // An array target is reported and contributes no edge; it must not fall back to the declaring class.
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [{|#0:DependsOn(typeof(int[]))|}]
+                public void A() { }
+
+                [TestMethod]
+                [DependsOn(nameof(A))]
+                public void B() { }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(
+            code,
+            VerifyCS.Diagnostic(DependsOnShouldBeValidAnalyzer.NotATestClassRule)
+                .WithLocation(0)
+                .WithArguments("int[]"));
+    }
+
+    [TestMethod]
+    public async Task WhenEdgeGoesThroughNonTestClass_NoCycle()
+    {
+        // 'Helper' is not a test class, so discovery never runs 'Helper.Run' and the edge to it does not exist,
+        // even though 'Run' carries '[TestMethod]' and depends back on 'A'.
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Helper
+            {
+                [TestMethod]
+                [DependsOn(typeof(MyTestClass), nameof(MyTestClass.A))]
+                public void Run() { }
+            }
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [{|#0:DependsOn(typeof(Helper), nameof(Helper.Run))|}]
+                public void A() { }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(
+            code,
+            VerifyCS.Diagnostic(DependsOnShouldBeValidAnalyzer.NotATestClassRule)
+                .WithLocation(0)
+                .WithArguments("Helper"));
+    }
+
+    [TestMethod]
+    public async Task WhenEdgeTargetsNonTestMethodOfClassWithClassLevelDependency_NoCycle()
+    {
+        // 'OtherTests.Helper' is not a test, so the edge to it does not exist. If it did, the class-level
+        // dependency of 'OtherTests' would apply to it and close 'A > OtherTests.Helper > A'.
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            [DependsOn(typeof(MyTestClass), nameof(MyTestClass.A))]
+            public class OtherTests
+            {
+                [TestMethod]
+                public void B() { }
+
+                public void Helper() { }
+            }
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [{|#0:DependsOn(typeof(OtherTests), nameof(OtherTests.Helper))|}]
+                public void A() { }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(
+            code,
+            VerifyCS.Diagnostic(DependsOnShouldBeValidAnalyzer.NotATestMethodRule)
+                .WithLocation(0)
+                .WithArguments("OtherTests", "Helper"));
+    }
+
+    [TestMethod]
+    public async Task WhenNonRunnableOverloadCarriesTheDependency_NoCycle()
+    {
+        // Discovery ignores the private 'A(int)' overload, so its dependency on 'B' does not exist and 'A'
+        // (the public overload) has no prerequisite.
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void A() { }
+
+                [TestMethod]
+                [DependsOn(nameof(B))]
+                private void A(int value) { }
+
+                [TestMethod]
+                [DependsOn(nameof(A))]
+                public void B() { }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
+    [TestMethod]
+    public async Task WhenInternalTestMethodWithoutDiscoverInternals_NoCycle()
+    {
+        // Without '[assembly: DiscoverInternals]' an internal test method is not discovered, so the cycle
+        // through it does not exist.
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [DependsOn(nameof(AddItem))]
+                internal void CreateCart() { }
+
+                [TestMethod]
+                [DependsOn(nameof(CreateCart))]
+                public void AddItem() { }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
+    [TestMethod]
+    public async Task WhenOtherAssemblyTargetHasManyTests_StillFindsCycle()
+    {
+        // The edge into another assembly does not exist at run time, so the walk must not spend its node
+        // budget on the referenced class's tests before reaching the real 'A > B > A' cycle.
+        string libraryCode = "using Microsoft.VisualStudio.TestTools.UnitTesting;\r\n\r\n[TestClass]\r\npublic class LibraryTests\r\n{\r\n"
+            + string.Concat(Enumerable.Range(0, 600).Select(i => $"    [TestMethod] public void Test{i}() {{ }}\r\n"))
+            + "}\r\n";
+
+        string consumerCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [{|#0:DependsOn(typeof(LibraryTests))|}]
+                [{|#1:DependsOn(nameof(B))|}]
+                public void A() { }
+
+                [TestMethod]
+                [{|#2:DependsOn(nameof(A))|}]
+                public void B() { }
+            }
+            """;
+
+        var test = new VerifyCS.Test
+        {
+            TestCode = consumerCode,
+        };
+
+        AddTestLibraryProject(test, libraryCode);
+
+        test.ExpectedDiagnostics.Add(
+            VerifyCS.Diagnostic(DependsOnShouldBeValidAnalyzer.OtherAssemblyRule)
+                .WithLocation(0)
+                .WithArguments("LibraryTests"));
+        test.ExpectedDiagnostics.Add(
+            VerifyCS.Diagnostic(DependsOnShouldBeValidAnalyzer.CycleRule)
+                .WithLocation(1)
+                .WithArguments("MyTestClass.A > MyTestClass.B > MyTestClass.A"));
+        test.ExpectedDiagnostics.Add(
+            VerifyCS.Diagnostic(DependsOnShouldBeValidAnalyzer.CycleRule)
+                .WithLocation(2)
+                .WithArguments("MyTestClass.B > MyTestClass.A > MyTestClass.B"));
+
+        await test.RunAsync();
+    }
+
+    [TestMethod]
+    [DataRow("Run() { }", "Run<T>() { }", DisplayName = "Arity")]
+    [DataRow("Run(int value) { }", "Run(ref int value) { }", DisplayName = "RefKind")]
+    [DataRow("Run<T, U>(T value) { }", "Run<T, U>(U value) { }", DisplayName = "MethodTypeParameterOrdinal")]
+    [DataRow("Run(int[] values) { }", "Run(string[] values) { }", DisplayName = "ArrayElementType")]
+    [DataRow("Run(System.Collections.Generic.List<int> values) { }", "Run(System.Collections.Generic.IEnumerable<int> values) { }", DisplayName = "GenericDefinition")]
+    [DataRow("Run(System.Collections.Generic.List<int> values) { }", "Run(System.Collections.Generic.List<string> values) { }", DisplayName = "GenericArgument")]
+    public async Task WhenTestOverloadsHaveDistinctSignatures_Cycle(string firstOverload, string secondOverload)
+    {
+        // Overloads with different CLR signatures are distinct tests, not duplicates, so cycle analysis stays
+        // on for the class and reports the 'A > B > A' cycle.
+        string code = $$"""
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void {{firstOverload}}
+
+                [TestMethod]
+                public void {{secondOverload}}
+
+                [TestMethod]
+                [{|#0:DependsOn(nameof(B))|}]
+                public void A() { }
+
+                [TestMethod]
+                [{|#1:DependsOn(nameof(A))|}]
+                public void B() { }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(
+            code,
+            VerifyCS.Diagnostic(DependsOnShouldBeValidAnalyzer.CycleRule)
+                .WithLocation(0)
+                .WithArguments("MyTestClass.A > MyTestClass.B > MyTestClass.A"),
+            VerifyCS.Diagnostic(DependsOnShouldBeValidAnalyzer.CycleRule)
+                .WithLocation(1)
+                .WithArguments("MyTestClass.B > MyTestClass.A > MyTestClass.B"));
+    }
+
+    [TestMethod]
+    public async Task WhenTestOverloadsDifferByPointer_Cycle()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void Run(int value) { }
+
+                [TestMethod]
+                public unsafe void Run(int* value) { }
+
+                [TestMethod]
+                [{|#0:DependsOn(nameof(B))|}]
+                public void A() { }
+
+                [TestMethod]
+                [{|#1:DependsOn(nameof(A))|}]
+                public void B() { }
+            }
+            """;
+
+        var test = new VerifyCS.Test
+        {
+            TestCode = code,
+        };
+        test.SolutionTransforms.Add((solution, projectId) =>
+        {
+            var options = (CSharpCompilationOptions)solution.GetProject(projectId)!.CompilationOptions!;
+            return solution.WithProjectCompilationOptions(projectId, options.WithAllowUnsafe(true));
+        });
+        test.ExpectedDiagnostics.Add(
+            VerifyCS.Diagnostic(DependsOnShouldBeValidAnalyzer.CycleRule)
+                .WithLocation(0)
+                .WithArguments("MyTestClass.A > MyTestClass.B > MyTestClass.A"));
+        test.ExpectedDiagnostics.Add(
+            VerifyCS.Diagnostic(DependsOnShouldBeValidAnalyzer.CycleRule)
+                .WithLocation(1)
+                .WithArguments("MyTestClass.B > MyTestClass.A > MyTestClass.B"));
+
+        await test.RunAsync();
+    }
+
+    [TestMethod]
+    [DataRow("Run(object value)", "Run(dynamic value)", DisplayName = "ObjectAndDynamic")]
+    [DataRow("Run<T>(System.Collections.Generic.List<T> values)", "Run<U>(System.Collections.Generic.List<U> values)", DisplayName = "RenamedTypeParameterInGenericArgument")]
+    public async Task WhenNewHidesTheBaseDependencyWithEquivalentSignature_NoDiagnostic(string baseSignature, string derivedSignature)
+    {
+        // The two declarations have the same CLR signature, so the derived one hides the base one: the base
+        // declaration's dependency on 'Other' is gone and 'Run > Other > Run' is not a cycle.
+        string code = $$"""
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class BaseTests
+            {
+                [TestMethod]
+                [DependsOn("Other")]
+                public void {{baseSignature}} { }
+            }
+
+            [TestClass]
+            public class MyTestClass : BaseTests
+            {
+                [TestMethod]
+                public new void {{derivedSignature}} { }
+
+                [TestMethod]
+                [DependsOn(nameof(Run))]
+                public void Other() { }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
     }
 
     private static void AddTestLibraryProject(VerifyCS.Test test, string libraryCode)
