@@ -304,9 +304,16 @@ were built, a binlogs zip. Setting the parameter to false restores
 in-agent acceptance runs (no sharding) on both legs. macOS PR-excluded runs,
 the Windows App Model job and the official pipeline are unchanged.
 
-Fork PRs use the same anonymous public queues as same-repository PRs; the
-submit step strips the Azure Pipelines token and the monitor only needs the
-build's own `System.AccessToken`, as in dotnet/sdk. The step no longer checks
+Fork PRs run the acceptance tests on the Release agents instead of Helix. Fork
+jobs never receive `System.AccessToken`, so `$(System.AccessToken)` stays an
+unexpanded literal and the monitor's Azure DevOps calls are rejected: build
+1742039 (fork PR #13077) crashed with a `TerminalError` on its first request,
+and even a monitor that started could not read or create test runs
+(dotnet/arcade#17889). The pipeline therefore derives `_RunAcceptanceTestsOnHelix`
+from the parameter and `System.PullRequest.IsFork`, which also omits the Monitor
+Helix Jobs job for forks. Same-repository PRs, CI and scheduled builds still use
+Helix on the anonymous public queues; the submit step strips the Azure
+Pipelines token. The step no longer checks
 `System.TeamProject`: this file only runs in the public project, and a silent
 skip there would drop acceptance coverage unnoticed.
 
