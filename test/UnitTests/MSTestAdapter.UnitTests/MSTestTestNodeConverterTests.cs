@@ -679,7 +679,13 @@ public sealed class MSTestTestNodeConverterTests : TestContainer
     {
         var messageOnly = new FrameworkTestResult { Outcome = UnitTestOutcome.Failed, ExceptionMessage = "Only message" };
         var stackTraceOnly = new FrameworkTestResult { Outcome = UnitTestOutcome.Failed, ExceptionStackTrace = "at Only.StackTrace()" };
-        var neither = new FrameworkTestResult { Outcome = UnitTestOutcome.Failed };
+        var neither = new FrameworkTestResult
+        {
+            Outcome = UnitTestOutcome.Failed,
+            LogOutput = string.Empty,
+            LogError = string.Empty,
+            ResultFiles = [],
+        };
 
         TestNode messageOnlyNode = MSTestTestNodeConverter.ToResultTestNode(CreateElement(), messageOnly, DateTimeOffset.Now, DateTimeOffset.Now, isTrxEnabled: true, new MSTestSettings());
         TestNode stackTraceOnlyNode = MSTestTestNodeConverter.ToResultTestNode(CreateElement(), stackTraceOnly, DateTimeOffset.Now, DateTimeOffset.Now, isTrxEnabled: true, new MSTestSettings());
@@ -697,6 +703,7 @@ public sealed class MSTestTestNodeConverterTests : TestContainer
         neitherNode.Properties.Single<Testing.Extensions.TrxReport.Abstractions.TrxMessagesProperty>().Messages.Should().BeEmpty();
         neitherNode.Properties.Any<StandardOutputProperty>().Should().BeFalse();
         neitherNode.Properties.Any<StandardErrorProperty>().Should().BeFalse();
+        neitherNode.Properties.Any<FileArtifactProperty>().Should().BeFalse();
     }
 
     public void ToResultTestNode_PreservesStandardStreamAndTrxMessageOrder()
