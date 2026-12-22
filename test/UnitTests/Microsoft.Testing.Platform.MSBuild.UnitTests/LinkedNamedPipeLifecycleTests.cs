@@ -4,6 +4,7 @@
 extern alias PlatformMSBuild;
 
 using System.Collections;
+using System.IO.Pipes;
 using System.Reflection;
 
 using Microsoft.Testing.Platform.Logging;
@@ -25,11 +26,12 @@ public sealed class LinkedNamedPipeLifecycleTests(TestContext testContext)
         foreach (Type server in LinkedPlatformHelpersTests.GetLinkedTypes("IPC.NamedPipeServer"))
         {
             List<object> received = [];
+            var logger = new Mock<ILogger>();
             await using var pair = new PipePair(server, request =>
             {
                 received.Add(request);
                 return Task.CompletedTask;
-            }, testContext.CancellationToken);
+            }, testContext.CancellationToken, logger.Object);
 
             Assert.IsFalse(pair.WasConnected);
             Assert.IsTrue(await pair.WaitForDisconnectAsync(TimeSpan.Zero));
@@ -45,6 +47,15 @@ public sealed class LinkedNamedPipeLifecycleTests(TestContext testContext)
             pair.Client.Dispose();
             Assert.IsTrue(await pair.WaitForDisconnectAsync(TimeSpan.FromSeconds(10)));
             Assert.AreSequenceEqual(new[] { first, second }, received);
+            Assert.AreSequenceEqual(
+                new[]
+                {
+                    $"Waiting for connection for the pipe name {pair.PipeName}",
+                    $"Client connected to {pair.PipeName}",
+                    $"Client disconnected from pipe '{pair.PipeName}', exiting read loop",
+                },
+                logger.Invocations.Where(invocation => invocation.Method.Name == nameof(ILogger.LogAsync)
+                    && invocation.Arguments[0] is LogLevel.Debug).Select(invocation => (string)invocation.Arguments[1]).ToArray());
             if (disposeAsynchronously)
             {
                 await pair.DisposeAsync();
@@ -112,6 +123,33 @@ public sealed class LinkedNamedPipeLifecycleTests(TestContext testContext)
         }
     }
 
+    [TestMethod]
+    public async Task Server_CallbackCanceledWithDifferentToken_ReportsTheFailureAsync()
+    {
+        using CancellationTokenSource callbackCancellation = new();
+        await callbackCancellation.CancelAsync();
+        OperationCanceledException callbackError = new(callbackCancellation.Token);
+        foreach (Type server in LinkedPlatformHelpersTests.GetLinkedTypes("IPC.NamedPipeServer"))
+        {
+            var logger = new Mock<ILogger>();
+            await using var pair = new PipePair(server, _ => Task.FromException(callbackError), testContext.CancellationToken, logger.Object);
+            using var requestCancellation = CancellationTokenSource.CreateLinkedTokenSource(pair.Token);
+            await pair.ConnectAsync();
+            Task<object?> pending = pair.RequestAsync(pair.CreateRequest("callback-cancellation"), requestCancellation.Token);
+            try
+            {
+                Assert.IsTrue(await pair.WaitForDisconnectAsync(TimeSpan.FromSeconds(10)));
+                logger.Verify(x => x.LogAsync(LogLevel.Error, $"Exception on pipe: {pair.PipeName}", callbackError, It.IsAny<Func<string, Exception?, string>>()), Times.Once);
+                pair.AssertFailFast(callbackError);
+            }
+            finally
+            {
+                await requestCancellation.CancelAsync();
+                await Assert.ThrowsAsync<OperationCanceledException>(() => pending);
+            }
+        }
+    }
+
     private static Func<TRequest, Task<TResponse>> AdaptCallback<TRequest, TResponse>(Func<object, Task> handle, object response)
         where TRequest : notnull
         => async request =>
@@ -120,7 +158,7 @@ public sealed class LinkedNamedPipeLifecycleTests(TestContext testContext)
             return (TResponse)response;
         };
 
-    private sealed class PipePair : IAsyncDisposable
+    internal sealed class PipePair : IAsyncDisposable
     {
         private readonly Type _serverType;
         private readonly Type _requestType;
@@ -131,7 +169,12 @@ public sealed class LinkedNamedPipeLifecycleTests(TestContext testContext)
         private readonly Mock? _mockEnvironment;
         private bool _disposed;
 
-        public PipePair(Type serverType, Func<object, Task> handle, CancellationToken testCancellation)
+        public PipePair(
+            Type serverType,
+            Func<object, Task> handle,
+            CancellationToken testCancellation,
+            ILogger? logger = null,
+            bool exitProcessOnConnectionLoss = false)
         {
             _serverType = serverType;
             Assembly assembly = serverType.Assembly;
@@ -161,14 +204,17 @@ public sealed class LinkedNamedPipeLifecycleTests(TestContext testContext)
                 environment = _mockEnvironment.Object;
             }
 
+            Environment = environment;
             Type taskType = parameters[4].ParameterType.Assembly.GetType("Microsoft.Testing.Platform.Helpers.SystemTask", throwOnError: true)!;
             _deadline = CancellationTokenSource.CreateLinkedTokenSource(testCancellation);
             _deadline.CancelAfter(TimeSpan.FromSeconds(10));
             _serverLifetime = CancellationTokenSource.CreateLinkedTokenSource(_deadline.Token);
-            Server = (IDisposable)constructor.Invoke([Guid.NewGuid().ToString("N"), callback, environment, new Mock<ILogger>().Object, Activator.CreateInstance(taskType), _serverLifetime.Token]);
+            Server = (IDisposable)constructor.Invoke([Guid.NewGuid().ToString("N"), callback, environment, logger ?? new Mock<ILogger>().Object, Activator.CreateInstance(taskType), _serverLifetime.Token]);
             object description = _serverType.GetProperty("PipeName")!.GetValue(Server)!;
             PipeName = (string)description.GetType().GetProperty("Name")!.GetValue(description)!;
-            Client = (IDisposable)Activator.CreateInstance(client, PipeName, environment, false)!;
+            Client = (IDisposable)(exitProcessOnConnectionLoss
+                ? Activator.CreateInstance(client, PipeName, environment)!
+                : Activator.CreateInstance(client, PipeName, environment, false)!);
 
             foreach (IDisposable endpoint in new[] { Server, Client })
             {
@@ -183,6 +229,8 @@ public sealed class LinkedNamedPipeLifecycleTests(TestContext testContext)
         public IDisposable Server { get; }
 
         public object Response { get; }
+
+        public object Environment { get; }
 
         public string PipeName { get; }
 
@@ -211,6 +259,9 @@ public sealed class LinkedNamedPipeLifecycleTests(TestContext testContext)
 
         public void CancelServer() => _serverLifetime.Cancel();
 
+        public void DisconnectServerStream()
+            => ((NamedPipeServerStream)_serverType.GetField("_namedPipeServerStream", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Server)!).Dispose();
+
         public void AssertNoProcessTermination()
         {
             if (_recordingEnvironment is not null)
@@ -220,6 +271,33 @@ public sealed class LinkedNamedPipeLifecycleTests(TestContext testContext)
             else
             {
                 Assert.IsEmpty(_mockEnvironment!.Invocations.Where(invocation => invocation.Method.Name is "Exit" or "FailFast"));
+            }
+        }
+
+        public void AssertExitCode(int exitCode)
+        {
+            if (_recordingEnvironment is not null)
+            {
+                Assert.AreEqual(exitCode.ToString(CultureInfo.InvariantCulture), Assert.ContainsSingle(_recordingEnvironment.TerminationCalls));
+            }
+            else
+            {
+                IInvocation call = Assert.ContainsSingle(_mockEnvironment!.Invocations.Where(invocation => invocation.Method.Name == "Exit"));
+                Assert.AreEqual(exitCode, call.Arguments[0]);
+            }
+        }
+
+        public void AssertFailFast(Exception error)
+        {
+            if (_recordingEnvironment is not null)
+            {
+                Assert.StartsWith("[NamedPipeServer] Unhandled exception:", Assert.ContainsSingle(_recordingEnvironment.TerminationCalls));
+            }
+            else
+            {
+                IInvocation call = Assert.ContainsSingle(_mockEnvironment!.Invocations.Where(invocation => invocation.Method.Name is "Exit" or "FailFast"));
+                Assert.AreEqual("FailFast", call.Method.Name);
+                Assert.AreSame(error, call.Arguments[1]);
             }
         }
 

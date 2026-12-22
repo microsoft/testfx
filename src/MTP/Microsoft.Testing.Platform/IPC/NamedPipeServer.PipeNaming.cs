@@ -24,6 +24,7 @@ internal sealed partial class NamedPipeServer
     {
         if (!IsUnix)
         {
+            // Stryker disable once String: The scheduled Linux run never uses the Windows pipe-name format.
             return new PipeNameDescription($"testingplatform.pipe.{name.Replace('\\', '.')}");
         }
 

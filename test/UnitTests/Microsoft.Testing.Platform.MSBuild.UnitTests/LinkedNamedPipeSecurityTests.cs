@@ -1,7 +1,10 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.IO.Pipes;
 using System.Reflection;
+
+using Microsoft.Win32.SafeHandles;
 
 namespace Microsoft.Testing.Platform.MSBuild.UnitTests;
 
@@ -79,6 +82,85 @@ public sealed class LinkedNamedPipeSecurityTests
             Func<string, string> qualifyName = GetSecurityMethod<Func<string, string>>(security, "GetPipeNameForSandboxedApplication");
 
             Assert.AreEqual(expected, qualifyName(pipeName), security.Assembly.GetName().Name);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(-1, false, 255u)]
+    [DataRow(1, true, 1u)]
+    [DataRow(2, false, 2u)]
+    public void GetPipeCreationOptions_RequiresLocalDuplexIoAndLimitsInstances(int limit, bool firstInstance, uint expectedLimit)
+    {
+        uint expectedOpenMode = firstInstance ? 0x40080003u : 0x40000003u;
+        foreach (Type security in LinkedPlatformHelpersTests.GetLinkedTypes("IPC.NamedPipeServerSecurity"))
+        {
+            Func<int, (uint OpenMode, uint PipeMode, uint MaxInstances)> getOptions =
+                GetSecurityMethod<Func<int, (uint, uint, uint)>>(security, "GetPipeCreationOptions");
+
+            Assert.AreEqual((expectedOpenMode, 0x8u, expectedLimit), getOptions(limit), security.Assembly.GetName().Name);
+        }
+    }
+
+    [TestMethod]
+    public void RuntimeSupportsCurrentUserOnly_NetRuntimeReportsBuiltInEnforcement()
+    {
+        foreach (Type security in LinkedPlatformHelpersTests.GetLinkedTypes("IPC.NamedPipeServerSecurity"))
+        {
+            var supportsCurrentUserOnly = (Func<bool>)security.GetProperty("RuntimeSupportsCurrentUserOnly", BindingFlags.Static | BindingFlags.NonPublic)!
+                .GetMethod!.CreateDelegate(typeof(Func<bool>));
+
+            Assert.IsTrue(supportsCurrentUserOnly(), security.Assembly.GetName().Name);
+        }
+    }
+
+    [TestMethod]
+    public void RequiresExplicitSecurity_UsesWindowsAclOnlyForNonemptyIdentitiesOnWindows()
+    {
+        foreach (Type server in LinkedPlatformHelpersTests.GetLinkedTypes("IPC.NamedPipeServer"))
+        {
+            Func<IReadOnlyList<string>?, bool> requiresExplicitSecurity =
+                GetSecurityMethod<Func<IReadOnlyList<string>?, bool>>(server, "RequiresExplicitSecurity");
+
+            Assert.IsFalse(requiresExplicitSecurity(null));
+            Assert.IsFalse(requiresExplicitSecurity([]));
+            Assert.AreEqual(OperatingSystem.IsWindows(), requiresExplicitSecurity([PackageSid]));
+        }
+    }
+
+    [TestMethod]
+    public void GetNativePipePath_UsesWindowsNamespaceAndRejectsAnAmbiguousLocalIdentityBeforeNativeCalls()
+    {
+        foreach (Type security in LinkedPlatformHelpersTests.GetLinkedTypes("IPC.NamedPipeServerSecurity"))
+        {
+            Func<string, IReadOnlyList<string>, string> getPath = GetSecurityMethod<Func<string, IReadOnlyList<string>, string>>(security, "GetNativePipePath");
+            Assert.AreEqual(@"\\.\pipe\session", getPath("session", []));
+
+            foreach (string[] identities in new[] { Array.Empty<string>(), [PackageSid, ChildSid] })
+            {
+                InvalidOperationException error = Assert.ThrowsExactly<InvalidOperationException>(() => getPath(@"LOCAL\session", identities));
+                Assert.AreEqual($@"AppContainer-local pipe 'LOCAL\session' requires exactly one authorized package SID, but received {identities.Length}.", error.Message);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void CreateStreamWithOwnedHandle_FactoryFailureDisposesTheHandleAndPreservesTheError()
+    {
+        foreach (Type security in LinkedPlatformHelpersTests.GetLinkedTypes("IPC.NamedPipeServerSecurity"))
+        {
+            Func<SafePipeHandle, Func<SafePipeHandle, NamedPipeServerStream>, NamedPipeServerStream> createStream =
+                GetSecurityMethod<Func<SafePipeHandle, Func<SafePipeHandle, NamedPipeServerStream>, NamedPipeServerStream>>(security, "CreateStreamWithOwnedHandle");
+            using SafePipeHandle handle = new(new nint(-1), ownsHandle: true);
+            IOException factoryError = new("The stream factory failed.");
+
+            IOException error = Assert.ThrowsExactly<IOException>(() => createStream(handle, actualHandle =>
+            {
+                Assert.AreSame(handle, actualHandle);
+                throw factoryError;
+            }));
+
+            Assert.AreSame(factoryError, error);
+            Assert.IsTrue(handle.IsClosed);
         }
     }
 

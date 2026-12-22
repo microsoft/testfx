@@ -43,6 +43,7 @@ internal static partial class NamedPipeServerSecurity
 
     private sealed class SafeHGlobalHandle : CriticalHandleZeroOrMinusOneIsInvalid
     {
+        // Stryker disable once Statement: Only the Windows process-token query allocates this buffer; the scheduled run is Linux-only.
         private SafeHGlobalHandle(int byteCount)
         {
             SetHandle(Marshal.AllocHGlobal(byteCount));
@@ -53,6 +54,7 @@ internal static partial class NamedPipeServerSecurity
         public static SafeHGlobalHandle Allocate(int byteCount)
             => new(byteCount);
 
+        // Stryker disable once Statement,Boolean: Only the Windows process-token query owns this buffer; the scheduled run is Linux-only.
         protected override bool ReleaseHandle()
         {
             Marshal.FreeHGlobal(handle);

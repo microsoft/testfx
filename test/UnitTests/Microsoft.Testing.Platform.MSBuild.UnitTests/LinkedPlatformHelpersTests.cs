@@ -4,6 +4,7 @@
 extern alias PlatformMSBuild;
 
 using System.Reflection;
+using System.Resources;
 using System.Text.RegularExpressions;
 
 using Microsoft.Testing.Extensions.MSBuild;
@@ -104,6 +105,35 @@ public sealed class LinkedPlatformHelpersTests(TestContext testContext)
     }
 
     [TestMethod]
+    public void LinkedPipeShutdownMessage_UsesTheSameCoreResourceManagerForRepeatedLookups()
+    {
+        foreach (Type resources in GetLinkedTypes("Resources.PlatformResources"))
+        {
+            const BindingFlags Flags = BindingFlags.Static | BindingFlags.NonPublic;
+            PropertyInfo resourceManager = resources.GetProperty("ResourceManager", Flags)!;
+            ResourceManager manager = Assert.IsInstanceOfType<ResourceManager>(resourceManager.GetValue(null));
+            Assert.AreEqual("Microsoft.Testing.Platform.Resources.PlatformResources", manager.BaseName);
+            Assert.AreSame(manager, resourceManager.GetValue(null));
+            Assert.AreEqual(
+                "Method '{0}' did not exit successfully",
+                manager.GetString("InternalLoopAsyncDidNotExitSuccessfullyErrorMessage", CultureInfo.InvariantCulture));
+
+            CultureInfo savedCulture = CultureInfo.CurrentUICulture;
+            try
+            {
+                CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture;
+                Assert.AreEqual(
+                    "Method '{0}' did not exit successfully",
+                    resources.GetProperty("InternalLoopAsyncDidNotExitSuccessfullyErrorMessage", Flags)!.GetValue(null));
+            }
+            finally
+            {
+                CultureInfo.CurrentUICulture = savedCulture;
+            }
+        }
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void CreateFrameRegexPattern_PreservesCodeAndOptionalSourceLocation(bool matchFramesWithoutLocation)
@@ -129,7 +159,7 @@ public sealed class LinkedPlatformHelpersTests(TestContext testContext)
                 Assert.IsFalse(locationlessFrame.Groups["file"].Success);
             }
 
-            Assert.IsFalse(regex.IsMatch("note:    at Test.Run() in /work/my source.cs:line 42"));
+            Assert.DoesNotMatchRegex(regex, "note:    at Test.Run() in /work/my source.cs:line 42");
         }
         finally
         {
