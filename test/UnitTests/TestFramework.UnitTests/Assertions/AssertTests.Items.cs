@@ -850,6 +850,117 @@ public partial class AssertTests
             """);
     }
 
+    public void IsNotEmpty_Array_InterpolatedString_WhenEmpty_ShouldEvaluateMessageAndFail()
+    {
+        int[] array = [];
+        DummyClassTrackingToStringCalls o = new();
+        Action action = () => Assert.IsNotEmpty(array, $"User-provided message: {o}");
+        action.Should().ThrowExactly<AssertFailedException>()
+            .WithMessage(
+                """
+                Assertion failed. Expected collection to not be empty.
+                User-provided message: DummyClassTrackingToStringCalls
+
+                actual count: 0
+
+                Assert.IsNotEmpty(array)
+                """);
+        o.WasToStringCalled.Should().BeTrue();
+    }
+
+    public void IsNotEmpty_ReadOnlySpan_InterpolatedString_WhenEmpty_ShouldEvaluateMessageAndFail()
+    {
+        ReadOnlySpan<int> span = [];
+        DummyClassTrackingToStringCalls o = new();
+        Exception? exception = null;
+        try
+        {
+            Assert.IsNotEmpty(span, $"User-provided message: {o}");
+        }
+        catch (Exception ex)
+        {
+            exception = ex;
+        }
+
+        exception.Should().BeOfType<AssertFailedException>();
+        exception!.Message.Should().Be(
+            """
+            Assertion failed. Expected collection to not be empty.
+            User-provided message: DummyClassTrackingToStringCalls
+
+            actual count: 0
+
+            Assert.IsNotEmpty(span)
+            """);
+        o.WasToStringCalled.Should().BeTrue();
+    }
+
+    public void IsNotEmpty_Span_InterpolatedString_WhenEmpty_ShouldEvaluateMessageAndFail()
+    {
+        Span<int> span = [];
+        DummyClassTrackingToStringCalls o = new();
+        Exception? exception = null;
+        try
+        {
+            Assert.IsNotEmpty(span, $"User-provided message: {o}");
+        }
+        catch (Exception ex)
+        {
+            exception = ex;
+        }
+
+        exception.Should().BeOfType<AssertFailedException>();
+        exception!.Message.Should().Be(
+            """
+            Assertion failed. Expected collection to not be empty.
+            User-provided message: DummyClassTrackingToStringCalls
+
+            actual count: 0
+
+            Assert.IsNotEmpty(span)
+            """);
+        o.WasToStringCalled.Should().BeTrue();
+    }
+
+    public void IsNotEmpty_ReadOnlyMemory_InterpolatedString_WhenEmpty_ShouldEvaluateMessageAndFail()
+    {
+        ReadOnlyMemory<int> memory = Array.Empty<int>();
+        DummyClassTrackingToStringCalls o = new();
+        Action action = () => Assert.IsNotEmpty(memory, $"User-provided message: {o}");
+        action.Should().ThrowExactly<AssertFailedException>()
+            .WithMessage(
+                """
+                Assertion failed. Expected collection to not be empty.
+                User-provided message: DummyClassTrackingToStringCalls
+
+                actual count: 0
+
+                Assert.IsNotEmpty(memory)
+                """);
+        o.WasToStringCalled.Should().BeTrue();
+    }
+
+    public void IsEmpty_ReadOnlyMemory_InterpolatedString_WhenNotEmpty_ShouldEvaluateMessageAndFail()
+    {
+        int[] array = [1];
+        ReadOnlyMemory<int> memory = array;
+        DummyClassTrackingToStringCalls o = new();
+        Action action = () => Assert.IsEmpty(memory, $"User-provided message: {o}");
+        action.Should().ThrowExactly<AssertFailedException>()
+            .WithMessage(
+                """
+                Assertion failed. Expected collection to be empty.
+                User-provided message: DummyClassTrackingToStringCalls
+
+                expected count: 0
+                actual count:   1
+                collection:     [1]
+
+                Assert.IsEmpty(memory)
+                """);
+        o.WasToStringCalled.Should().BeTrue();
+    }
+
     public void IsNotEmpty_Memory_WhenEmpty_ShouldFail()
     {
         Memory<int> memory = Array.Empty<int>();
@@ -1525,6 +1636,26 @@ public partial class AssertTests
                 """);
         query.Provider.ScalarOperations.Should().Equal(nameof(Queryable.Any));
         query.EnumerationCount.Should().Be(0);
+    }
+
+    public void CountHandlers_WithOnlyFormattedMessage_FormatFailure()
+    {
+        DummyClassTrackingToStringCalls o = new();
+        IQueryable<int> nonEmptyQuery = new[] { 1 }.AsQueryable();
+        IQueryable<int> emptyQuery = Array.Empty<int>().AsQueryable();
+        List<int> emptyList = [];
+
+        Action hasCount = () => Assert.HasCount(2, nonEmptyQuery, $"{o}");
+        hasCount.Should().ThrowExactly<AssertFailedException>().WithMessage("*DummyClassTrackingToStringCalls*actual count:*1*");
+
+        Action isEmpty = () => Assert.IsEmpty(nonEmptyQuery, $"{o}");
+        isEmpty.Should().ThrowExactly<AssertFailedException>().WithMessage("*DummyClassTrackingToStringCalls*actual count:*1*");
+
+        Action isNotEmptyQuery = () => Assert.IsNotEmpty(emptyQuery, $"{o}");
+        isNotEmptyQuery.Should().ThrowExactly<AssertFailedException>().WithMessage("*DummyClassTrackingToStringCalls*actual count: 0*");
+
+        Action isNotEmptyList = () => Assert.IsNotEmpty(emptyList, $"{o}");
+        isNotEmptyList.Should().ThrowExactly<AssertFailedException>().WithMessage("*DummyClassTrackingToStringCalls*actual count: 0*");
     }
 
     public void IsNotEmpty_IQueryable_InterpolatedStringHandler_IsLazyOnSuccessAndFormatsFailure()

@@ -159,6 +159,7 @@ public sealed partial class Assert
         {
             for (int actualWindow = 1; actualWindow <= MaxWindowLength && actualIndex + actualWindow <= actual.Length; actualWindow++)
             {
+                // Stryker disable once Block: the single-character pair was already compared unequal by the caller.
                 if (expectedWindow == 1 && actualWindow == 1)
                 {
                     // Stryker disable once Statement: the single-character pair was already compared unequal by the caller.

@@ -275,6 +275,19 @@ public sealed partial class AssertTelemetryTrackingTests
         AssertTracked("Assert.IsNotEmpty", () => Assert.IsNotEmpty(nonGenericItems));
     }
 
+    public void CountAssertions_OnNullNonGenericCollection_ThrowBeforeTracking()
+    {
+        _ = TelemetryCollector.DrainAssertionCallCounts();
+        System.Collections.IEnumerable source = null!;
+
+        Action hasCount = () => Assert.HasCount(0, source);
+        hasCount.Should().ThrowExactly<ArgumentNullException>().WithParameterName("source");
+        Action isEmpty = () => Assert.IsEmpty(source);
+        isEmpty.Should().ThrowExactly<ArgumentNullException>().WithParameterName("source");
+
+        TelemetryCollector.DrainAssertionCallCounts().Should().BeEmpty();
+    }
+
     public void CountAssertions_OnQueryables_AreTracked()
     {
         using var assertions = new AssertionScope();

@@ -2263,6 +2263,45 @@ public partial class AssertTests : TestContainer
         nullCollection.Should().ThrowExactly<ArgumentNullException>();
     }
 
+    public void Contains_OnLongLazySequence_TruncatesPreviewWithRemainingCount()
+    {
+        string[] items = [.. Enumerable.Range(0, 34).Select(i => i.ToString(System.Globalization.CultureInfo.InvariantCulture))];
+        string preview = $"[{string.Join(", ", items.Take(32).Select(i => $"\"{i}\""))}, ... (+2)]";
+
+        Action nonGenericMissing = () => Assert.Contains("z", NonGenericSequence(items));
+        nonGenericMissing.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            $$"""
+            Assertion failed. Expected collection to contain the specified element.
+
+            expected:   "z"
+            collection: {{preview}}
+
+            Assert.Contains("z", NonGenericSequence(items))
+            """);
+
+        Action comparerMissing = () => Assert.Contains("z", GenericSequence(items), StringComparer.OrdinalIgnoreCase);
+        comparerMissing.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            $$"""
+            Assertion failed. Expected collection to contain the specified element.
+
+            expected:   "z"
+            collection: {{preview}}
+            comparer:   OrdinalIgnoreCaseComparer
+
+            Assert.Contains("z", GenericSequence(items))
+            """);
+
+        Action predicateMissing = () => Assert.Contains<string>(s => s == "z", GenericSequence(items));
+        predicateMissing.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            $$"""
+            Assertion failed. Expected collection to contain an element matching the predicate.
+
+            collection: {{preview}}
+
+            Assert.Contains(s => s == "z", GenericSequence(items))
+            """);
+    }
+
     private static IEnumerable<string> GenericSequence(params string[] items)
     {
         foreach (string item in items)
