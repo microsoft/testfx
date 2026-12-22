@@ -173,6 +173,25 @@ public sealed class TestResultRecorderExtensionsTests : TestContainer
         final.ResultFiles.Should().BeNull();
     }
 
+    public void VSTestRecorderMatchesRetryAttachmentsByResultDisplayNameWhenRowsReorder()
+    {
+        ITestResultRecorder recorder = Mock.Of<ITestExecutionRecorder>().ToTestResultRecorder("test-host", new MSTestSettings());
+        var finalDefaultName = new FrameworkTestResult { RetryAttemptNumber = 2 };
+        var finalCustomName = new FrameworkTestResult { DisplayName = "Custom row", RetryAttemptNumber = 2 };
+
+        recorder.PrepareResults(
+            CreateElement(),
+            [
+                new() { DisplayName = "Custom row", RetryAttemptNumber = 1, IsSupersededRetryAttempt = true, ResultFiles = ["custom.log"] },
+                new() { RetryAttemptNumber = 1, IsSupersededRetryAttempt = true, ResultFiles = ["default.log"] },
+                finalDefaultName,
+                finalCustomName,
+            ]);
+
+        finalDefaultName.ResultFiles.Should().Equal("default.log");
+        finalCustomName.ResultFiles.Should().Equal("custom.log");
+    }
+
     public void VSTestRecorderHandlesSupersededAttachmentsWithoutAFinalAttempt()
     {
         ITestResultRecorder recorder = Mock.Of<ITestExecutionRecorder>().ToTestResultRecorder("test-host", new MSTestSettings());

@@ -79,6 +79,26 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         await harness.CloseAsync();
     }
 
+    public async Task DiscoveryAndRunWarnAboutRunSettingsMigrationOnlyOnFirstRequest()
+    {
+        using var harness = new NativeHarness();
+        await harness.OpenAsync();
+        await harness.DiscoverAsync(nameof(NativeCoverageFixture.Succeeds));
+        VerifyMigrationWarningWasReportedOnce();
+
+        await harness.RunAsync(harness.Filter(nameof(NativeCoverageFixture.Succeeds)));
+        VerifyMigrationWarningWasReportedOnce();
+        await harness.CloseAsync();
+
+        void VerifyMigrationWarningWasReportedOnce()
+            => Mock.Get(harness.Services.GetOutputDevice()).Verify(
+                output => output.DisplayAsync(
+                    It.IsAny<IOutputDeviceDataProducer>(),
+                    It.Is<WarningMessageOutputDeviceData>(data => data.Message == PlatformAdapterResources.RunSettingsMigrationWarning),
+                    It.IsAny<CancellationToken>()),
+                Times.Once);
+    }
+
     public async Task DisposingAFrameworkReleasesItsPendingStop()
     {
         var stopCapability = MSTestGracefulStopTestExecutionCapability.Create();
