@@ -284,7 +284,6 @@ public sealed class TestMethodInfoTimeoutConfigureAwaitMutationTests : TestConta
         }
     }
 
-<<<<<<< HEAD
     private sealed class PendingTestFixture
     {
         public static TaskCompletionSource<bool>? BodyGate { get; set; }
@@ -293,8 +292,6 @@ public sealed class TestMethodInfoTimeoutConfigureAwaitMutationTests : TestConta
             => await BodyGate!.Task;
     }
 
-=======
->>>>>>> fe2d6088c (Kill remaining PlatformServices shard 3/4 mutants)
     private sealed class CooperativeDeadlineFixture
     {
         public TestContext? TestContext { get; set; }
@@ -302,10 +299,6 @@ public sealed class TestMethodInfoTimeoutConfigureAwaitMutationTests : TestConta
         public Task Run()
             => Task.Delay(Timeout.Infinite, TestContext!.CancellationToken);
     }
-<<<<<<< HEAD
-=======
-
->>>>>>> fe2d6088c (Kill remaining PlatformServices shard 3/4 mutants)
     private sealed class CancelledTestFixture
     {
         public static TaskCompletionSource<bool>? CleanupGate { get; set; }
