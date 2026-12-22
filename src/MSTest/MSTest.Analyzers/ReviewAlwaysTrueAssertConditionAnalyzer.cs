@@ -206,6 +206,7 @@ public sealed class ReviewAlwaysTrueAssertConditionAnalyzer : DiagnosticAnalyzer
     private static bool IsReferencedConstantContractAssertion(IInvocationOperation operation, IAssemblySymbol currentAssembly)
         => IsSymmetricAssertionPair(operation, IsContractLiteral, argument => IsReferencedConstant(argument, currentAssembly));
 
+    // Stryker disable once Linq : only reached for Assert.AreEqual, whose overloads always declare both expected and actual parameters, so First never throws here.
     private static bool IsSymmetricAssertionPair(IInvocationOperation operation, Func<IOperation, bool> first, Func<IOperation, bool> second)
         => operation.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == AssertConditionAnalyzerHelper.ExpectedParameterName)?.Value is { } expectedArgument
             && operation.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == AssertConditionAnalyzerHelper.ActualParameterName)?.Value is { } actualArgument

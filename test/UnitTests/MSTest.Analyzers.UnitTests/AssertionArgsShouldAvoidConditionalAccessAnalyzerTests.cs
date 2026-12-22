@@ -726,6 +726,34 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessAnalyzerTests
     }
 
     [TestMethod]
+    public async Task WhenUsingConditionalAccess_In_UnsupportedStringAssertMethod_NoDiagnostic()
+    {
+        string code = """
+            #nullable enable
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class A
+            {
+                public string? S { get; set; }
+            }
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void Compliant()
+                {
+                    A? a = new A();
+
+                    {|CS0619:StringAssert.ReferenceEquals(a?.S, a?.S)|};
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code, useMSTestV4: true);
+    }
+
+    [TestMethod]
     public async Task WhenExpressionBody()
     {
         string code = """

@@ -50,13 +50,13 @@ public sealed class AvoidAssertAreEqualOnCollectionsAnalyzer : DiagnosticAnalyze
             Compilation compilation = context.Compilation;
             INamedTypeSymbol? assertSymbol = compilation.GetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingAssert);
             INamedTypeSymbol? genericEnumerableSymbol = compilation.GetOrCreateTypeByMetadataName(WellKnownTypeNames.SystemCollectionsGenericIEnumerable1);
-            // Stryker disable Logical,Statement : IEnumerable<T> is always available when MSTest is referenced, and without the Assert type no invocation can match AnalyzeInvocation's containing-type check.
+            // Stryker disable Logical,Statement,Block : IEnumerable<T> is always available when MSTest is referenced, and without the Assert type no invocation can match AnalyzeInvocation's containing-type check.
             if (assertSymbol is null || genericEnumerableSymbol is null)
             {
                 return;
             }
 
-            // Stryker restore Logical,Statement
+            // Stryker restore Logical,Statement,Block
 
             // May be null on very old target frameworks; when it is, only the IEquatable&lt;self&gt; check becomes a
             // no-op — the object.Equals override detection still runs.
