@@ -217,16 +217,22 @@ internal sealed partial class MSTestDiscoveryCache : IDisposable
         {
             lock (_gate)
             {
+                // Stryker disable once all: AssemblyEnumerator adds exactly the same per-type results to the observer and aggregate.
                 if (_catalogs.TryGetValue(source, out Catalog? current) && ReferenceEquals(current, catalog))
                 {
+                    // Stryker disable once Statement: Matching observer slices and aggregate results make this recovery path unreachable.
                     _catalogs.Remove(source);
                 }
             }
 
+            // Stryker disable once Statement: The enumerator's observer and aggregate cannot disagree.
             PlatformServiceProvider.Instance.AdapterTraceLogger.Error(
+                // Stryker disable once String: The enumerator's observer and aggregate cannot disagree.
                 "MSTest discovery cache: live type slices do not match discovery results for '{0}'. Rediscovering the full source.", source);
             ICollection<UnitTestElement>? baseline = AssemblyEnumeratorWrapper.GetTests(
+                // Stryker disable once Boolean: The enumerator's observer and aggregate cannot disagree.
                 source, settingsXml, sourceHandler, isMTP: true, out warnings);
+            // Stryker disable once NullCoalescing: The enumerator's observer and aggregate cannot disagree.
             discoveredTestCount = baseline?.Count ?? 0;
             return baseline;
         }

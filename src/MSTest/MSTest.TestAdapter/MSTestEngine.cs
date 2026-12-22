@@ -197,6 +197,7 @@ internal sealed class MSTestEngine
     {
 #if !WINDOWS_UWP
         if (!AppModelCapabilities.SupportsTelemetry)
+        // Stryker disable once Block: Only UI app-model builds can enter this branch; this shard runs the desktop build.
         {
             // Stryker disable once Statement: Only UI app-model builds can enter this branch; this shard runs the desktop build.
             return;
@@ -208,6 +209,7 @@ internal sealed class MSTestEngine
         // there so discovery does not throw a PlatformNotSupportedException; the platform side
         // already skips its own SHA256-based telemetry on wasi for the same reason.
         if (OperatingSystem.IsWasi())
+        // Stryker disable once Block: Only WASI can enter this branch; this shard runs on native Linux.
         {
             // Stryker disable once Statement: Only WASI can enter this branch; this shard runs on native Linux.
             return;
@@ -248,6 +250,7 @@ internal sealed class MSTestEngine
             entryPointThread => Task.Run(entryPointThread.Join, _cancellationToken),
             (_, ex) =>
             {
+                // Stryker disable once Statement: Only the Windows apartment-thread wait can report this error.
                 logger.SendMessage(MessageLevel.Error, ex.ToString());
                 return 0;
             },
