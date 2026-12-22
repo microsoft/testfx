@@ -152,10 +152,16 @@ public sealed class DuplicateDataRowAnalyzer : DiagnosticAnalyzer
             var hashCode = default(RoslynHashCode);
             foreach (TypedConstant typedConstant in obj)
             {
-                // Equals decides whether two rows are duplicates. Values that Equals considers equal always share a hash
-                // (including zero and negative zero), and arrays are left to Equals since Value throws for them.
-                // Stryker disable once Statement,Conditional : The hash only spreads rows across buckets; dropping or nulling a value still yields a hash consistent with Equals.
-                hashCode.Add(typedConstant.Kind == TypedConstantKind.Array ? null : typedConstant.Value);
+                if (typedConstant.Kind == TypedConstantKind.Array)
+                {
+                    // Values is a default ImmutableArray for null arrays, so null arrays hash as a constant.
+                    hashCode.Add(typedConstant.IsNull ? 0 : GetHashCode(typedConstant.Values));
+                }
+                else
+                {
+                    // Values that Equals considers equal always share a hash (bit-equal floating-point values are object.Equals).
+                    hashCode.Add(typedConstant.Value);
+                }
             }
 
             return hashCode.ToHashCode();

@@ -150,6 +150,10 @@ public sealed class ArrayBuilderTests
             }
 
             var frozen = (ImmutableArray<int>)builder.Call("ToImmutableAndFree", [])!;
+            var buffer = (ImmutableArray<int>.Builder)Builder<int>.BuilderType.GetField("_builder", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(instance)!;
+
+            // An exactly sized buffer is handed over without copying; a buffer with spare capacity is copied and kept for reuse.
+            Assert.AreEqual(capacity == 8 ? 16 : 0, buffer.Capacity);
             object nextInstance = allocate.Invoke(pool, null)!;
             using Builder<int> next = new(nextInstance);
             Assert.AreSame(instance, nextInstance);

@@ -169,8 +169,10 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
     {
         for (int i = 0; i < constructor.ParameterList.Parameters.Count; i++)
         {
-            if (constructor.ParameterList.Parameters[i].AttributeLists.SelectMany(al => al.Attributes)
-                .Any(attr => attr.Name.ToString() is "CallerFilePath" or "CallerFilePathAttribute"))
+            // CallerFilePath has no effect on a parameter that also has CallerLineNumber (CS7082).
+            IEnumerable<AttributeSyntax> attributes = constructor.ParameterList.Parameters[i].AttributeLists.SelectMany(al => al.Attributes);
+            if (attributes.Any(attr => attr.Name.ToString() is "CallerFilePath" or "CallerFilePathAttribute")
+                && !attributes.Any(attr => attr.Name.ToString() is "CallerLineNumber" or "CallerLineNumberAttribute"))
             {
                 return i;
             }

@@ -54,7 +54,7 @@ public sealed class TestAttributeValuesShouldBeValidAnalyzer : DiagnosticAnalyze
             INamedTypeSymbol? testMethod = compilation.GetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingTestMethodAttribute);
             INamedTypeSymbol? testClass = compilation.GetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingTestClassAttribute);
 
-            // Stryker disable once all : Performance-only early exit; without these attribute types AnalyzeSymbol reports nothing.
+            // Stryker disable once Statement,Block : Removing this early exit only costs performance; without these attribute types AnalyzeSymbol reports nothing.
             if (timeout is null && retry is null && duration is null)
             {
                 return;

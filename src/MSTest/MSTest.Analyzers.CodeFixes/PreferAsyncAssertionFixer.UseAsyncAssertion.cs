@@ -225,6 +225,8 @@ public sealed partial class PreferAsyncAssertionFixer
                 newMethodDeclaration = ConvertExpressionBodyToBlock(newMethodDeclaration, expressionBody);
             }
         }
+
+        // Stryker disable once Logical : async Task methods have no value returns to rewrite, and for a non-async method returning neither void nor Task/ValueTask the fix already yields an invalid 'async' signature (CS1983), so rewriting or keeping its returns are both invalid outputs.
         else if (!isAsync && IsTaskOrValueTaskReturnType(originalMethodDeclaration, semanticModel, cancellationToken) && newMethodDeclaration.Body is { } body)
         {
             newMethodDeclaration = newMethodDeclaration.WithBody((BlockSyntax)new AwaitableReturnStatementRewriter(body).Visit(body)!);

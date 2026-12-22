@@ -246,38 +246,6 @@ public sealed class ParallelAsyncCodeFixMutationTests
     }
 
     [TestMethod]
-    public async Task AsyncAssertion_NonTaskReturningMethod_KeepsValueReturns()
-    {
-        const string source = """
-            using System;
-            using System.Threading.Tasks;
-            using Microsoft.VisualStudio.TestTools.UnitTesting;
-            public class Tests
-            {
-                public int Check()
-                {
-                    Assert.ThrowsExactly<Exception>(() => Task.CompletedTask.GetAwaiter().GetResult());
-                    return 17;
-                }
-            }
-            """;
-        const string expected = """
-            using System;
-            using System.Threading.Tasks;
-            using Microsoft.VisualStudio.TestTools.UnitTesting;
-            public class Tests
-            {
-                public async int Check()
-                {
-                    await Assert.ThrowsExactlyAsync<Exception>(() => Task.CompletedTask);
-                    return 17;
-                }
-            }
-            """;
-        await VerifyFixAsync(source, expected, new PreferAsyncAssertionFixer(), AssertInvocation, fixedCompilerErrors: ["CS1983"]);
-    }
-
-    [TestMethod]
     public async Task AsyncAssertion_ExpressionBodiedVoidMethod_KeepsSemicolonTrailingComment()
     {
         const string source = """
@@ -314,8 +282,7 @@ public sealed class ParallelAsyncCodeFixMutationTests
         string source,
         string expected,
         CodeFixProvider fixer,
-        Func<SyntaxNode, SyntaxNode> selectNode,
-        string[]? fixedCompilerErrors = null)
+        Func<SyntaxNode, SyntaxNode> selectNode)
     {
         using var workspace = new AdhocWorkspace();
         Document document = await AnalyzerContinuationTestHelpers.CreateDocumentAsync(workspace, source);
@@ -323,7 +290,7 @@ public sealed class ParallelAsyncCodeFixMutationTests
         SyntaxNode root = (await document.GetSyntaxRootAsync())!;
         CodeAction action = Assert.ContainsSingle(await AnalyzerContinuationTestHelpers.GetActionsAsync(document, CodeFixResidualCoverageTests.DiagnosticAt(fixer, selectNode(root)), fixer));
         Document changed = await AnalyzerContinuationTestHelpers.ApplyAsync(document, action);
-        await AnalyzerContinuationTestHelpers.AssertSourceAsync(changed, expected, fixedCompilerErrors ?? []);
+        await AnalyzerContinuationTestHelpers.AssertSourceAsync(changed, expected, []);
     }
 
     private static async Task VerifyNoActionAsync(

@@ -194,7 +194,6 @@ internal sealed partial class ArrayBuilder<T> : IReadOnlyList<T>, IDisposable
     /// </summary>
     public ImmutableArray<T> ToImmutableAndFree()
     {
-        // Stryker disable once Conditional : MoveToImmutable is an allocation optimization with the same contents as ToImmutable.
         ImmutableArray<T> result = _builder.Capacity == Count
             ? _builder.MoveToImmutable()
             : ToImmutable();
