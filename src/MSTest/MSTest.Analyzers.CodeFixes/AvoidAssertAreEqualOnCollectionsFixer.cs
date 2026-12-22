@@ -37,15 +37,19 @@ public sealed class AvoidAssertAreEqualOnCollectionsFixer : CodeFixProvider
     /// <inheritdoc />
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
+        // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
         Diagnostic diagnostic = context.Diagnostics[0];
+        // Stryker disable once Boolean : the diagnostic span is an invocation statement expression, and no ancestor or descendant node shares that exact span.
         SyntaxNode diagnosticNode = root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true);
         if (diagnosticNode is not InvocationExpressionSyntax invocation)
         {
+            // Stryker disable once Statement,String : debug-only diagnostic for an unreachable shape; it has no effect on the fix result.
             Debug.Fail($"Is this an interesting scenario where IInvocationOperation for Assert call isn't associated with InvocationExpressionSyntax? SyntaxNode type: '{diagnosticNode.GetType()}', Text: '{diagnosticNode.GetText()}'");
             return;
         }
 
+        // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
         SemanticModel semanticModel = await context.Document.GetRequiredSemanticModelAsync(context.CancellationToken).ConfigureAwait(false);
         if (semanticModel.GetOperation(invocation, context.CancellationToken) is not IInvocationOperation invocationOperation ||
             !TryCreateReplacementContext(invocationOperation, semanticModel, out ReplacementContext replacementContext))
@@ -58,56 +62,48 @@ public sealed class AvoidAssertAreEqualOnCollectionsFixer : CodeFixProvider
         // An 'Assert.AreSequenceEqual(..., SequenceOrder.InAnyOrder)' action is NOT offered because
         // order-insensitive comparison is a behavior change rather than a fidelity-preserving fix;
         // users who want that semantic should opt in to it explicitly. See issue #8765.
-        if (replacementContext.CanOfferSequenceFixes)
-        {
-            context.RegisterCodeFix(
-                CodeAction.Create(
-                    title: string.Format(CultureInfo.InvariantCulture, CodeFixResources.AvoidAssertAreEqualOnCollectionsOrderedFix, replacementContext.SequenceMethodName),
-                    ct => ApplyFixAsync(context.Document, invocation, replacementContext, preserveGenericTypeArguments: false, useEquivalentMethod: false, ct),
-                    equivalenceKey: $"{nameof(AvoidAssertAreEqualOnCollectionsFixer)}.Ordered"),
-                diagnostic);
-        }
+        context.RegisterCodeFix(
+            CodeAction.Create(
+                title: string.Format(CultureInfo.InvariantCulture, CodeFixResources.AvoidAssertAreEqualOnCollectionsOrderedFix, replacementContext.SequenceMethodName),
+                ct => ApplyFixAsync(context.Document, invocation, replacementContext, preserveGenericTypeArguments: false, useEquivalentMethod: false, ct),
+                equivalenceKey: $"{nameof(AvoidAssertAreEqualOnCollectionsFixer)}.Ordered"),
+            diagnostic);
 
-        if (replacementContext.CanOfferEquivalentFix)
-        {
-            context.RegisterCodeFix(
-                CodeAction.Create(
-                    title: string.Format(CultureInfo.InvariantCulture, CodeFixResources.AvoidAssertAreEqualOnCollectionsEquivalentFix, replacementContext.EquivalentMethodName),
-                    ct => ApplyFixAsync(context.Document, invocation, replacementContext, preserveGenericTypeArguments: true, useEquivalentMethod: true, ct),
-                    equivalenceKey: $"{nameof(AvoidAssertAreEqualOnCollectionsFixer)}.Equivalent"),
-                diagnostic);
-        }
+        context.RegisterCodeFix(
+            CodeAction.Create(
+                title: string.Format(CultureInfo.InvariantCulture, CodeFixResources.AvoidAssertAreEqualOnCollectionsEquivalentFix, replacementContext.EquivalentMethodName),
+                ct => ApplyFixAsync(context.Document, invocation, replacementContext, preserveGenericTypeArguments: true, useEquivalentMethod: true, ct),
+                equivalenceKey: $"{nameof(AvoidAssertAreEqualOnCollectionsFixer)}.Equivalent"),
+            diagnostic);
     }
 
     private static bool TryCreateReplacementContext(IInvocationOperation invocationOperation, SemanticModel semanticModel, out ReplacementContext replacementContext)
     {
         IArgumentOperation? expectedArgumentOperation = invocationOperation.Arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == 0);
         IArgumentOperation? actualArgumentOperation = invocationOperation.Arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == 1);
+        IArgumentOperation? comparerArgumentOperation = invocationOperation.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == "comparer");
+
+        // A user-supplied comparer defines the equality semantics, so neither replacement would preserve it.
         if (expectedArgumentOperation?.Syntax is not ArgumentSyntax expectedArgument ||
-            actualArgumentOperation?.Syntax is not ArgumentSyntax actualArgument)
+            actualArgumentOperation?.Syntax is not ArgumentSyntax actualArgument ||
+            comparerArgumentOperation?.Syntax is ArgumentSyntax)
         {
             replacementContext = default;
             return false;
         }
 
-        IArgumentOperation? comparerArgumentOperation = invocationOperation.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == "comparer");
+        // Stryker disable once Linq : every Assert.AreEqual/AreNotEqual overload declares an optional 'message' parameter, so the operation always has a (possibly implicit) message argument and First cannot throw.
         IArgumentOperation? messageArgumentOperation = invocationOperation.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == "message");
-        var comparerArgument = comparerArgumentOperation?.Syntax as ArgumentSyntax;
         var messageArgument = messageArgumentOperation?.Syntax as ArgumentSyntax;
 
         bool isAreEqual = invocationOperation.TargetMethod.Name == "AreEqual";
-        bool canOfferEquivalentFix = comparerArgument is null;
-        bool canOfferSequenceFixes = comparerArgument is null;
 
         replacementContext = new ReplacementContext(
             expectedArgument,
             actualArgument,
-            comparerArgument,
             messageArgument,
             isAreEqual ? "AreSequenceEqual" : "AreNotSequenceEqual",
-            isAreEqual ? "AreEquivalent" : "AreNotEquivalent",
-            canOfferSequenceFixes,
-            canOfferEquivalentFix);
+            isAreEqual ? "AreEquivalent" : "AreNotEquivalent");
         return true;
     }
 
@@ -119,6 +115,7 @@ public sealed class AvoidAssertAreEqualOnCollectionsFixer : CodeFixProvider
         bool useEquivalentMethod,
         CancellationToken cancellationToken)
     {
+        // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
         DocumentEditor editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
 
         string replacementMethodName = useEquivalentMethod ? replacementContext.EquivalentMethodName : replacementContext.SequenceMethodName;
@@ -129,11 +126,6 @@ public sealed class AvoidAssertAreEqualOnCollectionsFixer : CodeFixProvider
             StripArgumentName(replacementContext.ExpectedArgument),
             StripArgumentName(replacementContext.ActualArgument),
         };
-
-        if (!useEquivalentMethod && replacementContext.ComparerArgument is not null)
-        {
-            arguments.Add(StripArgumentName(replacementContext.ComparerArgument));
-        }
 
         if (replacementContext.MessageArgument is not null)
         {
@@ -168,10 +160,7 @@ public sealed class AvoidAssertAreEqualOnCollectionsFixer : CodeFixProvider
     private readonly record struct ReplacementContext(
         ArgumentSyntax ExpectedArgument,
         ArgumentSyntax ActualArgument,
-        ArgumentSyntax? ComparerArgument,
         ArgumentSyntax? MessageArgument,
         string SequenceMethodName,
-        string EquivalentMethodName,
-        bool CanOfferSequenceFixes,
-        bool CanOfferEquivalentFix);
+        string EquivalentMethodName);
 }
