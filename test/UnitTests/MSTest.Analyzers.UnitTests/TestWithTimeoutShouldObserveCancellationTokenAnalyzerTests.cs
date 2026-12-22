@@ -368,6 +368,7 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests
     [DataRow("token = default; (CancellationToken copy, int number) = (token, 1); _ = number; await Task.Delay(5000, copy);", DisplayName = "DeconstructedAfterOverwrite")]
     [DataRow("if (Environment.TickCount > 0) { token = default; } else { token = CancellationToken.None; } await Task.Delay(5000, token);", DisplayName = "BothBranches")]
     [DataRow("while (Environment.TickCount > 0) { token = default; await Task.Delay(5000, token); }", DisplayName = "OverwriteInsideLoop")]
+    [DataRow("token = default; token = new CancellationToken(token.IsCancellationRequested); await Task.Yield();", DisplayName = "ReadInReassignmentAfterOverwrite")]
     public async Task Timeout_OverwrittenTokenParameter_Reports(string body)
     {
         string code = $$"""
@@ -401,6 +402,7 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests
     [DataRow("token = default; void Reset() => token = GetToken(); Reset(); await Task.Delay(5000, token);", DisplayName = "CapturedReplacement")]
     [DataRow("token = default; GetToken(out var replacement); while (Environment.TickCount > 0) { await Task.Delay(10, token); token = replacement; }", DisplayName = "LoopPossibleReplacement")]
     [DataRow("token = default; (token, _) = GetTokenPair(); await Task.Delay(5000, token);", DisplayName = "TupleReplacement")]
+    [DataRow("token = default; token = new DerivedTokenSource().Token; await Task.Delay(5000, token);", DisplayName = "TokenFromDerivedSource")]
     public async Task Timeout_TokenParameterMayStillBeObserved_DoesNotReport(string body)
     {
         string code = $$"""
@@ -424,6 +426,10 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests
                 private static CancellationToken GetToken() => default;
                 private void GetToken(out CancellationToken token) => token = TestContext.CancellationToken;
                 private (CancellationToken, int) GetTokenPair() => (TestContext.CancellationToken, 0);
+
+                private sealed class DerivedTokenSource : CancellationTokenSource
+                {
+                }
             }
             """;
 
@@ -1270,6 +1276,10 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests
         test.ExpectedDiagnostics.AddRange(expected);
         await test.RunAsync();
     }
+
+    [TestMethod]
+    public void Rule_IsEnabledByDefault()
+        => Assert.IsTrue(new TestWithTimeoutShouldObserveCancellationTokenAnalyzer().SupportedDiagnostics.Single().IsEnabledByDefault);
 
     private static DiagnosticResult Diagnostic(string methodName, int location = 0, DiagnosticSeverity severity = DiagnosticSeverity.Info)
         => new DiagnosticResult("MSTEST0094", severity)

@@ -18,9 +18,9 @@ public sealed partial class DependsOnShouldBeValidAnalyzer
     /// </summary>
     private static bool DiscoversInternals(Compilation compilation)
     {
+        // Stryker disable once Boolean,Block : unreachable - analysis only starts when '[DependsOn]' resolves, and every framework that ships it also ships '[DiscoverInternals]'.
         if (!compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingDiscoverInternalsAttribute, out INamedTypeSymbol? discoverInternalsAttributeSymbol))
         {
-            // Stryker disable once Boolean : unreachable - analysis only starts when '[DependsOn]' resolves, and every framework that ships it also ships '[DiscoverInternals]'.
             return false;
         }
 

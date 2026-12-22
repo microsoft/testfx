@@ -208,6 +208,7 @@ public sealed class TestClassConstructorShouldBeValidAnalyzer : DiagnosticAnalyz
             }
         }
 
+        // Stryker disable once Logical : publicConstructors is only populated when host injection is enabled, and then hasValidConstructor is true exactly when it is non-empty, so either operand alone leaves the block a no-op.
         if (hostInjectionEnabled && hasValidConstructor)
         {
             IMethodSymbol[] preferredConstructors =
