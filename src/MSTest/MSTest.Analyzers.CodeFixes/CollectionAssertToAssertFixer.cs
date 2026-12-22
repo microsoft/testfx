@@ -172,9 +172,11 @@ public sealed class CollectionAssertToAssertFixer : CodeFixProvider
     {
         var rewritten = new List<ArgumentSyntax>(invocation.Arguments.Length);
         ITypeSymbol enumerableType = semanticModel.Compilation.GetSpecialType(SpecialType.System_Collections_IEnumerable)
-            .WithNullableAnnotation((semanticModel.GetNullableContext(invocation.Syntax.SpanStart) & NullableContext.AnnotationsEnabled) != 0
-                ? NullableAnnotation.Annotated
-                : NullableAnnotation.NotAnnotated);
+            .WithNullableAnnotation(
+                // Stryker disable once Conditional,Bitwise : the generated cast omits '?' wherever nullable annotations are disabled, so forcing Annotated there produces the same fix.
+                (semanticModel.GetNullableContext(invocation.Syntax.SpanStart) & NullableContext.AnnotationsEnabled) != 0
+                    ? NullableAnnotation.Annotated
+                    : NullableAnnotation.NotAnnotated);
 
         // Keep source evaluation order and force the object-equality overload used by the legacy API.
         foreach (IArgumentOperation argument in invocation.Arguments.OrderBy(argument => argument.Syntax.SpanStart))
