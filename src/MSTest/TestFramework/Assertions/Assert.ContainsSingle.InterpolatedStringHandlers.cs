@@ -46,7 +46,6 @@ public sealed partial class Assert
             }
             else
             {
-                // Stryker disable once Linq : The count was just computed as exactly one, so First and FirstOrDefault return the same element.
                 _item = collection is IList<TItem> list ? list[0] : collection.First();
             }
         }

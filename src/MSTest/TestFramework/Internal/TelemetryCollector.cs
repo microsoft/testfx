@@ -140,8 +140,9 @@ internal static class TelemetryCollector
         {
             long count = Volatile.Read(ref counter.Value);
 
-            // Stryker disable once Equality : A zero counter only exists in the race window between GetOrAdd and Increment.
-            if (count > 0)
+            // Counters are only ever incremented, so a non-zero count is positive; zero only exists in the race
+            // window between GetOrAdd and Increment.
+            if (count != 0)
             {
                 snapshot[assertionName] = count;
             }

@@ -274,6 +274,17 @@ public class CombinatorialDataAttributeTests : TestContainer
     {
     }
 
+    public void RandomNextInt64RejectsSampleEqualToRejectionLimit()
+    {
+        // 2^32 % 7 == 4, so the rejection limit is 0xFFFFFFFC. A sample equal to the limit would bias toward 0.
+        var random = new SequenceRandom([0xFC, 0xFF, 0xFF, 0xFF], [0x01, 0x00, 0x00, 0x00]);
+
+        long value = CombinatorialRandomDataAttribute.NextInt64(random, 7, new byte[4]);
+
+        value.Should().Be(1);
+        random.NextBytesCallCount.Should().Be(2);
+    }
+
     private static void EmptyValueDimension(bool flag, [CombinatorialValues] int value)
     {
     }
@@ -300,5 +311,20 @@ public class CombinatorialDataAttributeTests : TestContainer
         public static int ConstructionCount { get; set; }
 
         public object?[] GetValues(ParameterInfo parameter) => [1, 2];
+    }
+
+    private sealed class SequenceRandom : Random
+    {
+        private readonly byte[][] _samples;
+
+        public SequenceRandom(params byte[][] samples) => _samples = samples;
+
+        public int NextBytesCallCount { get; private set; }
+
+        public override void NextBytes(byte[] buffer)
+        {
+            _samples[NextBytesCallCount].CopyTo(buffer, 0);
+            NextBytesCallCount++;
+        }
     }
 }

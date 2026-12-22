@@ -299,11 +299,14 @@ public sealed partial class Assert
             {
                 before.Enqueue(token);
 
-                // Stryker disable once all : Trimming only bounds retained context; previews use at most StringDifferencePreviewBudget rendered characters and compute omission markers from token positions.
+                // Stryker disable once all : Undercounting only retains more context; previews use at most StringDifferencePreviewBudget rendered characters and compute omission markers from token positions.
                 beforeLength += token.RenderedLength;
 
-                // Stryker disable once all : Trimming only bounds retained context; previews use at most StringDifferencePreviewBudget rendered characters and compute omission markers from token positions.
-                while (beforeLength > StringDifferenceContextBudget && before.Count > 1)
+                // Only trimming too early is observable. Trimming at exactly the budget, or never trimming, only changes
+                // how much context beyond the preview budget is retained.
+                while (beforeLength > StringDifferenceContextBudget
+                    // Stryker disable once Equality : At least one token stays retained either way, and a single token beyond the context budget never fits in a preview.
+                    && before.Count > 1)
                 {
                     beforeLength -= before.Dequeue().RenderedLength;
                 }
@@ -319,12 +322,12 @@ public sealed partial class Assert
 
             after.Add(token);
 
-            // Stryker disable once all : Stopping early only bounds retained context; previews use at most StringDifferencePreviewBudget rendered characters and compute omission markers from token positions.
+            // Stryker disable once all : Undercounting only retains more context; previews use at most StringDifferencePreviewBudget rendered characters and compute omission markers from token positions.
             afterLength += token.RenderedLength;
 
-            // Stryker disable once all : Stopping early only bounds retained context; previews use at most StringDifferencePreviewBudget rendered characters and compute omission markers from token positions.
             if (afterLength > StringDifferenceContextBudget)
             {
+                // Stryker disable once Statement : Not stopping only retains more context than any preview can use.
                 break;
             }
         }

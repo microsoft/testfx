@@ -102,17 +102,15 @@ public sealed partial class Assert
         {
             // Throw and catch to capture the stack trace at the point of failure,
             // so the exception has a meaningful stack trace when reported from the scope.
-            // Stryker disable Block,Statement : the caught exception is the thrown instance, and the only frame captured between throw and catch is hidden by [StackTraceHidden], so neither the throw nor the assignment changes the reported exception.
             try
             {
                 throw assertionFailedException;
             }
-            catch (AssertFailedException ex)
+            catch (AssertFailedException)
             {
-                assertionFailedException = ex;
+                // The caught exception is the thrown instance, which now carries the captured stack trace.
             }
 
-            // Stryker restore Block,Statement
             scope.AddError(assertionFailedException);
             return;
         }
@@ -190,17 +188,15 @@ public sealed partial class Assert
         LaunchDebuggerIfNeeded();
         if (AssertScope.Current is { } scope)
         {
-            // Stryker disable Block,Statement : the caught exception is the thrown instance, and the only frame captured between throw and catch is hidden by [StackTraceHidden], so neither the throw nor the assignment changes the reported exception.
             try
             {
                 throw assertionFailedException;
             }
-            catch (AssertFailedException ex)
+            catch (AssertFailedException)
             {
-                assertionFailedException = ex;
+                // The caught exception is the thrown instance, which now carries the captured stack trace.
             }
 
-            // Stryker restore Block,Statement
             scope.AddError(assertionFailedException);
             return;
         }

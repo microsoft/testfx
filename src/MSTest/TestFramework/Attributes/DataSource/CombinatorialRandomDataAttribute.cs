@@ -104,14 +104,13 @@ public sealed class CombinatorialRandomDataAttribute : Attribute, ICombinatorial
         return values;
     }
 
-    private static long NextInt64(Random random, long maximumExclusive, byte[] randomBytes)
+    internal static long NextInt64(Random random, long maximumExclusive, byte[] randomBytes)
     {
         const ulong uintRange = (ulong)uint.MaxValue + 1;
         ulong range = (ulong)maximumExclusive;
         ulong rejectionLimit = uintRange - (uintRange % range);
         uint sample;
 
-        // Stryker disable once Equality : Accepting the single sample equal to rejectionLimit only biases the distribution by 2^-32 and still yields a value in range.
         do
         {
             random.NextBytes(randomBytes);

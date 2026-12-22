@@ -109,8 +109,8 @@ public class TestResult
             // Only an unambiguous single comparison is surfaced. This setter can be called more than once
             // (e.g. a TestInitialize failure followed by a TestCleanup failure) and a single exception can
             // itself report several failures, so the count is accumulated across both.
-            // Stryker disable once Equality : At the cap of 2, any further comparisons still yield null texts and keep the count at 2.
-            if (_assertionComparisonCount < 2)
+            // The count is capped at 2 by Math.Min below, so '!= 2' means 'below the cap'.
+            if (_assertionComparisonCount != 2)
             {
                 int newComparisons = FindAssertionTexts(value, out string? expectedText, out string? actualText);
                 if (newComparisons > 0)
@@ -304,9 +304,8 @@ public class TestResult
             // carried into the recursion so nesting cannot escape the bound.
             const int MaxDepth = 10;
 
-            while (exception is not null && depth < MaxDepth &&
-                // Stryker disable once Equality : Walking past the second comparison only raises a count that is already treated as ambiguous.
-                comparisonCount < 2)
+            // The walk stops as soon as a second comparison is found, so the count never exceeds 2.
+            while (exception is not null && depth < MaxDepth && comparisonCount != 2)
             {
                 if (exception is AssertFailedException assertFailedException
                     && (assertFailedException.ExpectedText is not null || assertFailedException.ActualText is not null))

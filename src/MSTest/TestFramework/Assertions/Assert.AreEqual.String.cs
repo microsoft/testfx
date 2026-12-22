@@ -145,10 +145,15 @@ public sealed partial class Assert
             return new StringDifference(expectedIndex, actualIndex);
         }
 
-        // Stryker disable once Conditional: only failing comparisons reach this method, so both strings cannot be fully consumed.
-        return expectedIndex != expected.Length || actualIndex != actual.Length
-            ? new StringDifference(expectedIndex, actualIndex)
-            : StringDifference.None;
+#pragma warning disable IDE0046 // Convert to conditional expression - an if statement lets Stryker suppress only the equivalent 'always report a difference' variant.
+        // Stryker disable once Block,Statement : Only failing comparisons reach this method, so both strings are never fully consumed together.
+        if (expectedIndex == expected.Length && actualIndex == actual.Length)
+        {
+            return StringDifference.None;
+        }
+#pragma warning restore IDE0046
+
+        return new StringDifference(expectedIndex, actualIndex);
     }
 
     private static bool TryAdvanceMatchingWindow(string expected, string actual, ref int expectedIndex, ref int actualIndex, bool ignoreCase, CultureInfo culture)
