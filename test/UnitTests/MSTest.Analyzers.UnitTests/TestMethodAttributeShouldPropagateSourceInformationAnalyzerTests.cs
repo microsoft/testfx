@@ -195,6 +195,70 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
     }
 
     [TestMethod]
+    public async Task WhenOnlyCallerFilePathAttributeIsWrittenWithFullName_CodeFixAddsOnlyCallerLineNumber()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            using System.Runtime.CompilerServices;
+
+            public class MyTestMethodAttribute : TestMethodAttribute
+            {
+                public [|MyTestMethodAttribute|]([CallerFilePathAttribute] string callerFilePath = "")
+                    : base(callerFilePath)
+                {
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            using System.Runtime.CompilerServices;
+
+            public class MyTestMethodAttribute : TestMethodAttribute
+            {
+                public MyTestMethodAttribute([CallerFilePathAttribute] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1)
+                    : base(callerFilePath, callerLineNumber)
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenOnlyCallerLineNumberAttributeIsWrittenWithFullName_CodeFixAddsOnlyCallerFilePath()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            using System.Runtime.CompilerServices;
+
+            public class MyTestMethodAttribute : TestMethodAttribute
+            {
+                public [|MyTestMethodAttribute|]([CallerLineNumberAttribute] int callerLineNumber = -1)
+                    : base(callerLineNumber: callerLineNumber)
+                {
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            using System.Runtime.CompilerServices;
+
+            public class MyTestMethodAttribute : TestMethodAttribute
+            {
+                public MyTestMethodAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumberAttribute] int callerLineNumber = -1)
+                    : base(callerFilePath, callerLineNumber: callerLineNumber)
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
     public async Task WhenDerivedTestMethodAttributeWithOnlyCallerLineNumber_Diagnostic()
     {
         string code = """

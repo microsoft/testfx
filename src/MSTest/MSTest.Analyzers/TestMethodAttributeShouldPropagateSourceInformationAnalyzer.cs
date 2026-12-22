@@ -78,17 +78,8 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzer 
                 // Check for CallerFilePath attribute
                 foreach (AttributeData attribute in parameter.GetAttributes())
                 {
-                    if (SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, callerFilePathAttributeSymbol))
-                    {
-                        hasCallerFilePath = true;
-                        break;
-                    }
-
-                    if (SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, callerLineNumberAttributeSymbol))
-                    {
-                        hasCallerLineNumber = true;
-                        break;
-                    }
+                    hasCallerFilePath |= SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, callerFilePathAttributeSymbol);
+                    hasCallerLineNumber |= SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, callerLineNumberAttributeSymbol);
                 }
             }
 

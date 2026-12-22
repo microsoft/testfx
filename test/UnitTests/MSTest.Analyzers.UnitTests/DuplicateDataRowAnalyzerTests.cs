@@ -326,6 +326,40 @@ public sealed class DuplicateDataRowAnalyzerTests
     }
 
     [TestMethod]
+    public async Task WhenDuplicateDataRowSharesAttributeListAndHasComment_CodeFixKeepsComment()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [DataRow(5), /* duplicate */ [|DataRow(5)|]]
+                public static void TestMethod(int x)
+                {
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [DataRow(5) /* duplicate */ ]
+                public static void TestMethod(int x)
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
     public async Task WhenDuplicateDataRowParameterless_CodeFixRemovesDuplicate()
     {
         string code = """
@@ -591,6 +625,105 @@ public sealed class DuplicateDataRowAnalyzerTests
                 [DataRow(float.NaN)]
                 [DataRow(1.0f)]
                 public static void TestMethod2(float x)
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
+    [TestMethod]
+    public async Task WhenOtherAttributeHasSameArguments_NoDiagnostic()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [Description("a")]
+                [DataRow("a")]
+                public static void TestMethod(string s)
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
+    [TestMethod]
+    public async Task WhenRowIsRepeatedThreeTimes_EachDuplicateReferencesFirstRow()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [DataRow(1)]
+                [{|#0:DataRow(1)|}]
+                [{|#1:DataRow(1)|}]
+                public static void TestMethod(int i)
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(
+            code,
+            VerifyCS.Diagnostic().WithLocation(0).WithArguments(1, 2),
+            VerifyCS.Diagnostic().WithLocation(1).WithArguments(1, 3));
+    }
+
+    [TestMethod]
+    public async Task WhenEnumsOfDifferentTypesHaveSameValue_NoDiagnostic()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public enum First { A }
+
+            public enum Second { A }
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [DataRow(First.A)]
+                [DataRow(Second.A)]
+                public static void TestMethod(object o)
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
+    [TestMethod]
+    public async Task WhenNullAndNonNullOfSameType_NoDiagnostic()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [DataRow((string)null)]
+                [DataRow("a")]
+                public static void TestMethod1(string s)
+                {
+                }
+
+                [TestMethod]
+                [DataRow(1, (string[])null, 2)]
+                [DataRow(1, new string[] { "a" }, 2)]
+                public static void TestMethod2(int i, string[] s, int j)
                 {
                 }
             }
