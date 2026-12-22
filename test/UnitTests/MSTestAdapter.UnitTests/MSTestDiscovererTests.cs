@@ -99,6 +99,8 @@ public class MSTestDiscovererTests : TestContainer
     {
         Action action = () => _discoverer.DiscoverTests(new List<string>(), _mockDiscoveryContext.Object, _mockMessageLogger.Object, null!);
         action.Should().ThrowExactly<ArgumentNullException>().WithParameterName("discoverySink");
+        Action bothMissing = () => _discoverer.DiscoverTests(null!, _mockDiscoveryContext.Object, _mockMessageLogger.Object, null!);
+        bothMissing.Should().ThrowExactly<ArgumentNullException>().WithParameterName("discoverySink");
         _mockTestSourceHandler.VerifyNoOtherCalls();
     }
 
