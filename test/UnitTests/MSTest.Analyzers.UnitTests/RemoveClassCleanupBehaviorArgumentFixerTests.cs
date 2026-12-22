@@ -159,6 +159,34 @@ public sealed class RemoveClassCleanupBehaviorArgumentFixerTests
     }
 
     [TestMethod]
+    public async Task WhenOtherUndefinedNameUsedInAttributeArgument_NoFix()
+    {
+        // Only CS0103 diagnostics about ClassCleanupBehavior are fixable; other unknown names inside an
+        // attribute argument must be left untouched.
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            namespace TestProject;
+
+            [TestClass]
+            public class UnitTest1
+            {
+                [TestMethod]
+                public void TestMethod1()
+                {
+                }
+
+                [{|CS1729:ClassCleanup(InheritanceBehavior.None, {|CS0103:UnknownBehavior|}.EndOfClass)|}]
+                public static void ClassClean()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
+
+    [TestMethod]
     public async Task WhenClassCleanupBehaviorWithMultiLineBody_PreservesIndentation()
     {
         string code = """
