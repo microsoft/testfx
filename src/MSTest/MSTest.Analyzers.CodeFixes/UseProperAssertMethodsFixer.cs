@@ -34,6 +34,7 @@ public sealed partial class UseProperAssertMethodsFixer : CodeFixProvider
     /// <inheritdoc />
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
+        // Stryker disable once Boolean : ConfigureAwait only affects the continuation context, not the registered fixes.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
         Diagnostic diagnostic = context.Diagnostics[0];
         string? mode = diagnostic.Properties[UseProperAssertMethodsAnalyzer.CodeFixModeKey];
@@ -44,6 +45,7 @@ public sealed partial class UseProperAssertMethodsFixer : CodeFixProvider
             return;
         }
 
+        // Stryker disable once Boolean : The diagnostic is located on a void Assert invocation, whose span no other node shares.
         SyntaxNode diagnosticNode = root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true);
         if (diagnosticNode is not InvocationExpressionSyntax invocation)
         {
