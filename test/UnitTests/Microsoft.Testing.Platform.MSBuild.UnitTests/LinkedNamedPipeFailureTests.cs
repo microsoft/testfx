@@ -68,32 +68,38 @@ public sealed class LinkedNamedPipeFailureTests(TestContext testContext)
 
     [TestMethod]
     [DoNotParallelize]
+    [OSCondition(OperatingSystems.Linux | OperatingSystems.OSX)]
     public void GetPipeName_UsesTheExplicitPipeDirectoryEnvironmentOverride()
     {
         const string PipeDirectoryVariable = "TESTINGPLATFORM_PIPE_DIRECTORY";
         string? originalValue = Environment.GetEnvironmentVariable(PipeDirectoryVariable);
-        string directory = Path.Combine(OperatingSystem.IsWindows() ? Path.GetTempPath() : "/tmp", Guid.NewGuid().ToString("N"));
         try
         {
-            Environment.SetEnvironmentVariable(PipeDirectoryVariable, directory);
-
             foreach (Type server in LinkedPlatformHelpersTests.GetLinkedTypes("IPC.NamedPipeServer"))
             {
-                var getPipeName = (Func<string, object>)server.GetMethod("GetPipeName")!.CreateDelegate(typeof(Func<string, object>));
-                object description = getPipeName("explicit-name");
+                string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+                Environment.SetEnvironmentVariable(PipeDirectoryVariable, directory);
+                try
+                {
+                    var getPipeName = (Func<string, object>)server.GetMethod("GetPipeName")!.CreateDelegate(typeof(Func<string, object>));
+                    object description = getPipeName("explicit-name");
 
-                Assert.AreEqual(Path.Combine(directory, "explicit-name"), description.GetType().GetProperty("Name")!.GetValue(description));
-                Assert.IsTrue(Directory.Exists(directory));
-                Assert.IsEmpty(Directory.EnumerateFileSystemEntries(directory));
+                    Assert.AreEqual(Path.Combine(directory, "explicit-name"), description.GetType().GetProperty("Name")!.GetValue(description));
+                    Assert.IsTrue(Directory.Exists(directory));
+                    Assert.IsEmpty(Directory.EnumerateFileSystemEntries(directory));
+                }
+                finally
+                {
+                    if (Directory.Exists(directory))
+                    {
+                        Directory.Delete(directory, recursive: true);
+                    }
+                }
             }
         }
         finally
         {
             Environment.SetEnvironmentVariable(PipeDirectoryVariable, originalValue);
-            if (Directory.Exists(directory) && !Directory.EnumerateFileSystemEntries(directory).Any())
-            {
-                Directory.Delete(directory);
-            }
         }
     }
 

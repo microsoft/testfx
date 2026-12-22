@@ -108,6 +108,7 @@ public sealed class LinkedNamedPipeProtocolTests(TestContext testContext)
                 testContext.CancellationToken,
                 exitProcessOnConnectionLoss: true))
             {
+                await exitingPair.ConnectAsync();
                 DisposeClientStream(exitingPair.Client);
                 await Assert.ThrowsExactlyAsync<ObjectDisposedException>(
                     () => exitingPair.RequestAsync(exitingPair.CreateRequest("write-failure"), exitingPair.Token));
@@ -119,6 +120,7 @@ public sealed class LinkedNamedPipeProtocolTests(TestContext testContext)
                 _ => Task.CompletedTask,
                 testContext.CancellationToken,
                 exitProcessOnConnectionLoss: false);
+            await cooperativePair.ConnectAsync();
             DisposeClientStream(cooperativePair.Client);
             await Assert.ThrowsExactlyAsync<ObjectDisposedException>(
                 () => cooperativePair.RequestAsync(cooperativePair.CreateRequest("cooperative-write-failure"), cooperativePair.Token));

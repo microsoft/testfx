@@ -22,6 +22,7 @@ internal sealed partial class NamedPipeServer
     /// </remarks>
     public static PipeNameDescription GetPipeName(string name)
     {
+        // Stryker disable once Block: This Windows-only branch is not executed in the scheduled Linux mutation run.
         if (!IsUnix)
         {
             // Stryker disable once String: The scheduled Linux run never uses the Windows pipe-name format.

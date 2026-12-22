@@ -1,8 +1,6 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Reflection;
-
 using Microsoft.Testing.Platform.Logging;
 
 using Moq;
@@ -63,7 +61,7 @@ public sealed class LinkedNamedPipeServerLoopTests(TestContext testContext)
                 server,
                 _ =>
                 {
-                    ((IDisposable)pair!.Client.GetType().GetField("_namedPipeClientStream", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(pair.Client)!).Dispose();
+                    pair!.DisconnectServerStream();
                     return Task.CompletedTask;
                 },
                 testContext.CancellationToken,
@@ -102,7 +100,7 @@ public sealed class LinkedNamedPipeServerLoopTests(TestContext testContext)
                 server,
                 _ =>
                 {
-                    ((IDisposable)pair!.Client.GetType().GetField("_namedPipeClientStream", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(pair.Client)!).Dispose();
+                    pair!.DisconnectServerStream();
                     return Task.CompletedTask;
                 },
                 testContext.CancellationToken,

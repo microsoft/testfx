@@ -60,8 +60,10 @@ internal static partial class NamedPipeServerSecurity
     /// cannot. This is the case for .NET Framework on Windows.
     /// </summary>
     [SupportedOSPlatformGuard("windows")]
-    // Stryker disable once Logical: Manual current-user enforcement requires Windows and is unreachable on the scheduled Linux runtime.
-    internal static bool RequiresManualCurrentUserOnlyEnforcement => !RuntimeSupportsCurrentUserOnly && IsSupported;
+    internal static bool RequiresManualCurrentUserOnlyEnforcement
+        =>
+            // Stryker disable once all: On net10/Linux, the runtime supports CurrentUserOnly while this Windows-only predicate is false.
+            !RuntimeSupportsCurrentUserOnly && IsSupported;
 
 #if !NET
     /// <summary>
