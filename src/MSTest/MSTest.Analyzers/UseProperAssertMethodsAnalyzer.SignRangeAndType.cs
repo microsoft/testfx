@@ -261,6 +261,8 @@ public sealed partial class UseProperAssertMethodsAnalyzer
         }
 
         ITypeSymbol checkedType = isTypeOperation.TypeOperand;
+
+        // Stryker disable once Logical : An unresolved type in the lambda makes the enclosing LINQ call fail to bind, so an error type never reaches this check.
         if (checkedType is IPointerTypeSymbol or IFunctionPointerTypeSymbol or IErrorTypeSymbol ||
             checkedType.IsRefLikeType ||
             checkedType.IsStatic ||
@@ -321,10 +323,9 @@ public sealed partial class UseProperAssertMethodsAnalyzer
             or SpecialType.System_Single or SpecialType.System_Double
             or SpecialType.System_Decimal;
 
+    // Built-in comparison operands are promoted to at least int, so smaller integral types and char are never seen here.
     private static bool IsRangeComparableType(SpecialType specialType)
-        => specialType is SpecialType.System_SByte or SpecialType.System_Byte
-            or SpecialType.System_Int16 or SpecialType.System_UInt16
-            or SpecialType.System_Int32 or SpecialType.System_UInt32
+        => specialType is SpecialType.System_Int32 or SpecialType.System_UInt32
             or SpecialType.System_Int64 or SpecialType.System_UInt64
-            or SpecialType.System_Char or SpecialType.System_Decimal;
+            or SpecialType.System_Decimal;
 }
