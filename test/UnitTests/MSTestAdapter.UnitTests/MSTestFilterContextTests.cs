@@ -130,6 +130,13 @@ public sealed class MSTestFilterContextTests : TestContainer
             "(FullyQualifiedName=A.B.Test1|FullyQualifiedName=A.B.Test2) & (FullyQualifiedName=A.B.Test2|FullyQualifiedName=A.B.Test3)");
     }
 
+    public void CompositeOfNoOpFiltersDoesNotCreateAnEmptyExpression()
+    {
+        CompositeTestExecutionFilter filter = new(TestExecutionFilterOperator.And, new NopFilter(), new NopFilter());
+
+        CreateContext(EmptyRunSettings, filter).GetTestCaseFilter(null, _ => null).Should().BeNull();
+    }
+
     public void RunSettingsCommandLineAndCompositePreserveAndSemantics()
     {
         const string RunSettings =
