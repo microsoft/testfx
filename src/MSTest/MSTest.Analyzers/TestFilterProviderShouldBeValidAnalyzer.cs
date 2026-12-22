@@ -230,11 +230,9 @@ public sealed class TestFilterProviderShouldBeValidAnalyzer : DiagnosticAnalyzer
     /// <c>[assembly: TestFilterProvider()]</c> or <c>[assembly: TestFilterProvider(1)]</c> (already a
     /// compiler error, so MSTEST0081 must stay quiet).
     /// </remarks>
-    // Stryker disable once Logical: only the non-generic attribute can fail TryGetFilterType, and Roslyn exposes no constructor arguments when overload resolution fails, so these checks only differ on unreachable states.
     private static bool IsExplicitNullFilterType(AttributeData provider, INamedTypeSymbol testFilterProviderAttributeSymbol)
         => SymbolEqualityComparer.Default.Equals(provider.AttributeClass, testFilterProviderAttributeSymbol)
-            && provider.AttributeConstructor is not null
-            && provider.ConstructorArguments is [{ Kind: TypedConstantKind.Type, Value: null }];
+            && provider is { AttributeConstructor: not null, ConstructorArguments: [{ Kind: TypedConstantKind.Type, Value: null }] };
 
     private static bool TryGetFilterType(
         AttributeData provider,
