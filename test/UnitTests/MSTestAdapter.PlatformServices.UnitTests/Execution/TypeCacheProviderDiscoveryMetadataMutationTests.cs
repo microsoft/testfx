@@ -106,6 +106,33 @@ public class TypeCacheProviderDiscoveryMetadataMutationTests : TestContainer
         hasMarkerForNamespace.Should().BeFalse("only the attribute namespace matches the provider marker");
     }
 
+    public void AttributesReferencedFromAnotherAssemblyThatOnlyPartiallyMatchTheProviderMarkerAreNotDetected()
+    {
+        using var directory = new TemporaryDirectory();
+        string sameNameOtherNamespace = directory.WriteAssembly("Coverage.SameNameReference", [], [(false, OtherNamespace, MarkerName)]);
+        string sameNamespaceOtherName = directory.WriteAssembly("Coverage.SameNamespaceReference", [], [(false, MarkerNamespace, "OtherAttribute")]);
+
+        (string resultForName, bool hasMarkerForName, _) = TryReadProviderMetadata(sameNameOtherNamespace);
+        (string resultForNamespace, bool hasMarkerForNamespace, _) = TryReadProviderMetadata(sameNamespaceOtherName);
+
+        resultForName.Should().Be("Read");
+        hasMarkerForName.Should().BeFalse("only the attribute name matches the provider marker");
+        resultForNamespace.Should().Be("Read");
+        hasMarkerForNamespace.Should().BeFalse("only the attribute namespace matches the provider marker");
+    }
+
+    public void AnAssemblyThatIsOpenForWritingElsewhereIsStillRead()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = directory.WriteAssembly("Coverage.OpenForWriting", [], [(false, MarkerNamespace, MarkerName)]);
+        using var writer = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+
+        (string result, bool hasMarker, _) = TryReadProviderMetadata(path);
+
+        result.Should().Be("Read", "reading the metadata must share the file with writers");
+        hasMarker.Should().BeTrue();
+    }
+
     public void ProviderMarkerIsStillDetectedWhenOtherAttributesFollowIt()
     {
         using var directory = new TemporaryDirectory();
@@ -203,6 +230,31 @@ public class TypeCacheProviderDiscoveryMetadataMutationTests : TestContainer
         List<Assembly> discovered = EnumerateCandidateAssemblies(root);
 
         discovered.Should().ContainSingle().Which.Should().BeSameAs(root);
+        _testablePlatformServiceProvider.MockTraceLogger.Verify(value => value.Warning(It.IsAny<string>(), It.IsAny<object?[]>()), Times.Never);
+    }
+
+    public void AReferenceWhoseMetadataPathCannotBeResolvedIsReportedAndLeftToTheRuntime()
+    {
+        List<(string Format, object?[] Arguments)> warnings = CaptureWarnings();
+        using var trustedAssemblies = new TrustedPlatformAssembliesOverride(Path.Combine(Path.GetTempPath(), "Coverage.Unnamed.dll"));
+        var unnamedReference = new AssemblyName();
+
+        Resolve(CreateResolver(), new RootAssembly(), unnamedReference).Should().BeNull();
+
+        (string format, object?[] arguments) = warnings.Should().ContainSingle().Subject;
+        format.Should().Be("TypeCache: Could not resolve a metadata path for {0}; using runtime resolution for AssemblyFixtureProvider discovery. {1}");
+        arguments.Should().HaveCount(2);
+        arguments[0].Should().Be(unnamedReference.FullName);
+        arguments[1].Should().BeOfType<ArgumentNullException>();
+    }
+
+    public void AReferenceWhoseMetadataPathCannotBeResolvedIsNotReportedWhenWarningsAreDisabled()
+    {
+        _testablePlatformServiceProvider.MockTraceLogger.SetupGet(value => value.IsWarningEnabled).Returns(false);
+        using var trustedAssemblies = new TrustedPlatformAssembliesOverride(Path.Combine(Path.GetTempPath(), "Coverage.Unnamed.dll"));
+
+        Resolve(CreateResolver(), new RootAssembly(), new AssemblyName()).Should().BeNull();
+
         _testablePlatformServiceProvider.MockTraceLogger.Verify(value => value.Warning(It.IsAny<string>(), It.IsAny<object?[]>()), Times.Never);
     }
 

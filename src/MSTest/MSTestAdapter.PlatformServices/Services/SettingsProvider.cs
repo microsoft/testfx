@@ -52,9 +52,9 @@ internal sealed class MSTestSettingsProvider : ISettingsProvider
     public void Load(XmlReader reader)
     {
 #if !WINDOWS_UWP
+        // Stryker disable once Block,Statement: MSTestAdapterSettings.ToSettings throws the same ArgumentNullException for this parameter.
         if (reader is null)
         {
-            // Stryker disable once Statement: MSTestAdapterSettings.ToSettings throws the same ArgumentNullException for this parameter.
             throw new ArgumentNullException(nameof(reader));
         }
 

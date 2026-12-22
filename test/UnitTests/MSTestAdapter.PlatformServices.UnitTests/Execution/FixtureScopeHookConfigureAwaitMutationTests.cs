@@ -84,6 +84,27 @@ public sealed class FixtureScopeHookConfigureAwaitMutationTests : TestContainer
         probe.PostCount.Should().Be(0, "the assembly cleanup must not resume on the caller's synchronization context after the completed hook");
     }
 
+    public async Task ExecuteAssemblyCleanupAsync_WithPendingStartingHook_NeverResumesOnTheCapturedSynchronizationContext()
+    {
+        var probe = new ContinuationProbe();
+        TaskCompletionSource<bool> gate = Hooks.Arm();
+        var assemblyInfo = new TestAssemblyInfo(typeof(Hooks).Assembly)
+        {
+            AssemblyCleanupMethod = Method(nameof(Hooks.NoOp)),
+        };
+        assemblyInfo.FixtureScopeStartingHooks.Add(Method(nameof(Hooks.Pending)));
+        using TestContextImplementation testContext = CreateContext();
+
+        Task<TestFailedException?> runner = probe.Run(() => assemblyInfo.ExecuteAssemblyCleanupAsync(testContext));
+
+        runner.IsCompleted.Should().BeFalse("the starting hook is still pending");
+        gate.SetResult(true);
+        await WaitFor(runner);
+
+        (await runner).Should().BeNull();
+        probe.PostCount.Should().Be(0, "the assembly cleanup must not resume on the caller's synchronization context after the starting hook");
+    }
+
     public async Task RunClassInitializeAsync_WithPendingStartingHook_NeverResumesOnTheCapturedSynchronizationContext()
     {
         var probe = new ContinuationProbe();

@@ -14,6 +14,7 @@ internal sealed partial class UnitTestRunner
 
     private QuiescentPointGate? GetQuiescentPointGate(TestAssemblyInfo assemblyInfo, IDictionary<string, object?> lifecycleContextProperties, IAdapterMessageLogger messageLogger)
     {
+        // Stryker disable once Block: QuiescentPointGate.Create also returns null without quiescent points; this only skips the shared-field access.
         if (assemblyInfo.QuiescentPoints.Count == 0)
         {
             return null;
@@ -406,6 +407,7 @@ internal sealed partial class UnitTestRunner
         {
             if (quiescentGateEntered)
             {
+                // Stryker disable once Boolean: the method returns right after this block, so the flag is never read again.
                 quiescentGateEntered = false;
                 await quiescentGate!.ExitAsync(messageLogger, testExecutionCompleted).ConfigureAwait(false);
             }

@@ -264,7 +264,9 @@ internal sealed unsafe class XxHash128
         shifted = hash >> 29;
         hash ^= shifted;
         hash *= Prime64_3;
-        hash ^= hash >> 32;
+        // Stryker disable once Bitwise: hash is unsigned, so >> and >>> are the same logical shift.
+        shifted = hash >> 32;
+        hash ^= shifted;
         return hash;
     }
 
@@ -310,7 +312,9 @@ internal sealed unsafe class XxHash128
         ulong m128High = Multiply64To128(keyed, Prime64_1 + (length << 2), out ulong m128Low);
 
         m128High += m128Low << 1;
-        m128Low ^= m128High >> 3;
+        // Stryker disable once Bitwise: m128High is unsigned, so >> and >>> are the same logical shift.
+        ulong shiftedHigh = m128High >> 3;
+        m128Low ^= shiftedHigh;
 
         m128Low = XorShift(m128Low, 35);
         m128Low *= 0x9FB21C651E98DF25UL;
@@ -333,10 +337,16 @@ internal sealed unsafe class XxHash128
         m128Low += (ulong)(length - 1) << 54;
         inputHi ^= bitfliph;
 
-        // Stryker disable once Conditional,Equality: both arms are equal modulo 2^64 ((hi & mask) + lo * P == hi + lo * (P - 1)); the 32-bit form only avoids a 64-bit multiply.
-        m128High += sizeof(void*) < sizeof(ulong) ?
-            (inputHi & 0xFFFFFFFF00000000UL) + Multiply32To64((uint)inputHi, Prime32_2) :
-            inputHi + Multiply32To64((uint)inputHi, Prime32_2 - 1);
+        // Stryker disable once Equality,Negate: both arms are equal modulo 2^64 ((hi & mask) + lo * P == hi + lo * (P - 1)); the 32-bit form only avoids a 64-bit multiply.
+        if (sizeof(void*) < sizeof(ulong))
+        {
+            // Stryker disable once all: only 32-bit processes run this arm; the mutation runners are 64-bit.
+            m128High += (inputHi & 0xFFFFFFFF00000000UL) + Multiply32To64((uint)inputHi, Prime32_2);
+        }
+        else
+        {
+            m128High += inputHi + Multiply32To64((uint)inputHi, Prime32_2 - 1);
+        }
 
         m128Low ^= BinaryPrimitives.ReverseEndianness(m128High);
 

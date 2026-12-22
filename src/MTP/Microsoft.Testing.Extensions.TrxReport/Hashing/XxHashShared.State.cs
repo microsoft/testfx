@@ -187,13 +187,18 @@ internal static unsafe partial class XxHashShared
         fixed (ulong* stateAccumulators = &state.Accumulators[0])
         {
 #if NET
-            if (Vector256.IsHardwareAccelerated)
+            if (
+                // Stryker disable once all: hardware dispatch; every branch computes the same result, so forcing another branch is equivalent.
+                Vector256.IsHardwareAccelerated)
             {
                 Vector256.Store(Vector256.Load(stateAccumulators), accumulators);
                 Vector256.Store(Vector256.Load(stateAccumulators + 4), accumulators + 4);
             }
-            else if (Vector128.IsHardwareAccelerated)
+            else if (
+                // Stryker disable once all: hardware dispatch; every branch computes the same result, so forcing another branch is equivalent.
+                Vector128.IsHardwareAccelerated)
             {
+                // Stryker disable once all: the Vector128 and scalar fallbacks only run without AVX2 or on big-endian hardware; the x64 mutation runners always take the Vector256 path.
                 Vector128.Store(Vector128.Load(stateAccumulators), accumulators);
                 Vector128.Store(Vector128.Load(stateAccumulators + 2), accumulators + 2);
                 Vector128.Store(Vector128.Load(stateAccumulators + 4), accumulators + 4);
@@ -202,6 +207,7 @@ internal static unsafe partial class XxHashShared
             else
 #endif
             {
+                // Stryker disable once all: the Vector128 and scalar fallbacks only run without AVX2 or on big-endian hardware; the x64 mutation runners always take the Vector256 path.
                 for (int i = 0; i < 8; i++)
                 {
                     accumulators[i] = stateAccumulators[i];

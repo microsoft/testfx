@@ -22,6 +22,7 @@ internal sealed class ThreadOperations : IThreadOperations
 #if NETFRAMEWORK
         ExecuteWithCustomThread(action, timeout, cancelToken);
 #else
+        // Stryker disable once Conditional,Logical,Equality: only Windows threads can be STA, so on the Linux mutation runners every variant selects the thread pool.
         RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && Thread.CurrentThread.GetApartmentState() == ApartmentState.STA
             ? ExecuteWithCustomThread(action, timeout, cancelToken)
             : ExecuteWithThreadPool(action, timeout, cancelToken);

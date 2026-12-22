@@ -236,6 +236,41 @@ public sealed class UnitTestRunnerQuiescentGateMutationTests : TestContainer
         CallCount(nameof(GateProbe.Test1)).Should().Be(3);
     }
 
+    public async Task WithRecycleOnUnresponsiveTest_AFailingRunWithOneUnresponsiveResultIsNotRetried()
+    {
+        var attempts = new ScriptedResultsTestMethodAttribute(
+            () => [new TestResult { Outcome = UnitTestOutcome.Passed }, new TestResult { Outcome = UnitTestOutcome.Timeout, IsUnresponsive = true }]);
+        RegisterProbe(attempts, new RetryAttribute(3));
+        UnitTestElement element = CreateElement(nameof(GateProbe.Test1));
+        UnitTestRunner runner = CreateRunner(null, recycleOnUnresponsiveTest: true, element);
+
+        TestResult[] results = await runner.RunSingleTestAsync(element, NewProperties(), NewProperties(), _logger);
+
+        results.Select(result => result.Outcome).Should().Equal(UnitTestOutcome.Passed, UnitTestOutcome.Timeout);
+        attempts.Calls.Should().Be(1, "a run containing an unresponsive result must not be retried");
+    }
+
+    public async Task WithRecycleOnUnresponsiveTest_ARetryAttemptWithOneUnresponsiveResultStopsTheRetriesAndTheFollowingTests()
+    {
+        var attempts = new ScriptedResultsTestMethodAttribute(
+            () => [new TestResult { Outcome = UnitTestOutcome.Failed }],
+            () => [new TestResult { Outcome = UnitTestOutcome.Passed }, new TestResult { Outcome = UnitTestOutcome.Timeout, IsUnresponsive = true }],
+            () => [new TestResult { Outcome = UnitTestOutcome.Passed }]);
+        RegisterProbe(attempts, new RetryAttribute(3));
+        UnitTestElement first = CreateElement(nameof(GateProbe.Test1));
+        UnitTestElement second = CreateElement(nameof(GateProbe.Test2));
+        UnitTestRunner runner = CreateRunner(null, recycleOnUnresponsiveTest: true, first, second);
+
+        await runner.RunSingleTestAsync(first, NewProperties(), NewProperties(), _logger);
+        attempts.Calls.Should().Be(2, "the retry attempt with an unresponsive result must be the last one");
+        TestResult[] results = await runner.RunSingleTestAsync(second, NewProperties(), NewProperties(), _logger);
+
+        TestResult skipped = results.Should().ContainSingle().Subject;
+        skipped.Outcome.Should().Be(UnitTestOutcome.Ignored);
+        skipped.IgnoreReason.Should().Contain(nameof(GateProbe.Test1));
+        CallCount(nameof(GateProbe.Test2)).Should().Be(0);
+    }
+
     public async Task AdmissionWaitingForAPausedGate_NeverResumesOnTheCapturedSynchronizationContext()
     {
         RegisterProbe();
@@ -596,6 +631,14 @@ public sealed class UnitTestRunnerQuiescentGateMutationTests : TestContainer
                 new TestResult { Outcome = UnitTestOutcome.Passed },
                 new TestResult { Outcome = UnitTestOutcome.Timeout, IsUnresponsive = true },
             ]);
+    }
+
+    private sealed class ScriptedResultsTestMethodAttribute(params Func<TestResult[]>[] attempts) : TestMethodAttribute
+    {
+        public int Calls { get; private set; }
+
+        public override Task<TestResult[]> ExecuteAsync(Microsoft.VisualStudio.TestTools.UnitTesting.ITestMethod testMethod)
+            => Task.FromResult(attempts[Math.Min(Calls++, attempts.Length - 1)]());
     }
 
     private sealed class HookingPlatformServiceProvider : TestablePlatformServiceProvider, IPlatformServiceProvider
