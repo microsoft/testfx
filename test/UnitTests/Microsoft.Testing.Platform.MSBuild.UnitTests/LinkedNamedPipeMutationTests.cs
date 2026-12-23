@@ -211,7 +211,6 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
         {
             TaskCompletionSource loggingStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
             TaskCompletionSource releaseLogging = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            long loggingStartedAt = 0;
             var logger = new Mock<ILogger>();
             logger.Setup(x => x.LogAsync(
                     LogLevel.Debug,
@@ -220,7 +219,6 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
                     It.IsAny<Func<string, Exception?, string>>()))
                 .Returns(() =>
                 {
-                    Interlocked.Exchange(ref loggingStartedAt, Stopwatch.GetTimestamp());
                     loggingStarted.SetResult();
                     return releaseLogging.Task;
                 });
@@ -239,13 +237,17 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
                 try
                 {
                     await pair.ConnectAsync();
+
+                    // Taken before the request so it precedes the server's one-second logging delay, which starts once the
+                    // logging worker is queued; a late-scheduled worker therefore cannot make a legitimate exit look early.
+                    long requestSentAt = Stopwatch.GetTimestamp();
                     Task<object?> request = pair.RequestAsync(pair.CreateRequest("logging"), pair.Token);
                     await loggingStarted.Task.WaitAsync(pair.Token);
 
                     // The server bounds best-effort logging to one second, so an early disconnect is only a fault when it is
                     // observed before that bound could have elapsed; a delayed observer under load legitimately sees the loop exit.
                     bool disconnectedWhileLogging = await pair.WaitForDisconnectAsync(TimeSpan.Zero);
-                    TimeSpan observedAfter = Stopwatch.GetElapsedTime(Interlocked.Read(ref loggingStartedAt));
+                    TimeSpan observedAfter = Stopwatch.GetElapsedTime(requestSentAt);
                     if (disconnectedWhileLogging)
                     {
                         Assert.IsGreaterThanOrEqualTo(MinimumLoggingBound, observedAfter, "The reply-failure path stopped waiting for its best-effort log before the one-second bound.");
