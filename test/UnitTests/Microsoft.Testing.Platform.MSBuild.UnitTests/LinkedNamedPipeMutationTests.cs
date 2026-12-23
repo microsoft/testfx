@@ -501,14 +501,11 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.Linux)]
+    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
     [ResourceLock(WellKnownResources.EnvironmentVariables, Mode = ResourceAccessMode.Read)]
     public async Task Server_RejectsUnixConnectionsFromAnotherUserAsync()
     {
-        if (!OperatingSystem.IsLinux())
-        {
-            return;
-        }
-
         foreach (Type server in LinkedPlatformHelpersTests.GetLinkedTypes("IPC.NamedPipeServer"))
         {
             var logger = new Mock<ILogger>();
