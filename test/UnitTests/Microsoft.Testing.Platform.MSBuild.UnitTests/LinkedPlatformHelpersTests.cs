@@ -159,7 +159,7 @@ public sealed class LinkedPlatformHelpersTests(TestContext testContext)
                 Assert.IsFalse(locationlessFrame.Groups["file"].Success);
             }
 
-            Assert.IsFalse(regex.IsMatch("note:    at Test.Run() in /work/my source.cs:line 42"));
+            Assert.DoesNotMatchRegex(regex, "note:    at Test.Run() in /work/my source.cs:line 42");
         }
         finally
         {
