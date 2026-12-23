@@ -731,9 +731,7 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-
-            // Keep the parent's working directory: Bazel resolves relative runtime probing paths against it.
-            WorkingDirectory = Environment.CurrentDirectory,
+            WorkingDirectory = LinkedPlatformHelpersTests.GetChildProcessWorkingDirectory(),
         };
         string runtimeDirectory = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
         string dotnetRoot = Path.GetFullPath(Path.Combine(runtimeDirectory, "..", "..", ".."));
@@ -803,7 +801,7 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            WorkingDirectory = AppContext.BaseDirectory,
+            WorkingDirectory = LinkedPlatformHelpersTests.GetChildProcessWorkingDirectory(),
         };
         sudo.ArgumentList.Add("-n");
         sudo.ArgumentList.Add("-u");

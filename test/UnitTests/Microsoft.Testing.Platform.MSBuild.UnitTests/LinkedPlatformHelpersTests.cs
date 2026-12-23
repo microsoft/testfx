@@ -200,6 +200,15 @@ public sealed class LinkedPlatformHelpersTests(TestContext testContext)
         Assert.AreEqual((ThreadName, true), worker);
     }
 
+    // Bazel-built hosts resolve dependencies through runtimeconfig probing paths relative to Bazel's test
+    // directory, but MSTest moves this process to the module directory. Start child hosts from the directory
+    // those probes expect.
+    internal static string GetChildProcessWorkingDirectory()
+        => Environment.GetEnvironmentVariable("TEST_SRCDIR") is { Length: > 0 } runfiles
+            && Environment.GetEnvironmentVariable("TEST_WORKSPACE") is { Length: > 0 } workspace
+                ? Path.Combine(runfiles, workspace)
+                : AppContext.BaseDirectory;
+
     internal static IEnumerable<Type> GetLinkedTypes(string name)
     {
         string fullName = $"Microsoft.Testing.Platform.{name}";
