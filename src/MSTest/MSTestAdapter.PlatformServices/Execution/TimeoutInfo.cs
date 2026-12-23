@@ -50,8 +50,8 @@ internal readonly struct TimeoutInfo
 
     public static TimeoutInfo FromTestTimeoutSettings()
         => new(
-            // Stryker disable once Equality: At the zero boundary, both branches return zero.
-            MSTestSettings.CurrentSettings.TestTimeout > 0 ? MSTestSettings.CurrentSettings.TestTimeout : TestMethodInfo.TimeoutWhenNotSet,
+            // TimeoutWhenNotSet is zero, so this keeps positive timeouts and maps anything else to "not set".
+            Math.Max(MSTestSettings.CurrentSettings.TestTimeout, TestMethodInfo.TimeoutWhenNotSet),
             MSTestSettings.CurrentSettings.CooperativeCancellationTimeout);
 
     internal /* for testing purpose */ static TimeoutInfo FromTimeout(int timeout)

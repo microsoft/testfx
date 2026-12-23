@@ -136,8 +136,8 @@ internal sealed partial class TypeCache
 #endif
             }
             catch (Exception ex) when (
-                // Stryker disable once Logical: on .NET only the ArgumentException alternative is reachable; the others guard the .NET Framework probing path.
-                ex is IOException or BadImageFormatException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or SecurityException or XmlException)
+                // ArgumentException comes first: it is the only alternative reachable on .NET, so every 'or' keeps it in scope.
+                ex is ArgumentException or IOException or BadImageFormatException or UnauthorizedAccessException or InvalidOperationException or SecurityException or XmlException)
             {
                 if (PlatformServiceProvider.Instance.AdapterTraceLogger.IsWarningEnabled)
                 {

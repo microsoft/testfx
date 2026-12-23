@@ -20,7 +20,7 @@ internal static unsafe partial class XxHashShared
     {
         hash ^= BitOperations.RotateLeft(hash, 49) ^ BitOperations.RotateLeft(hash, 24);
         hash *= 0x9FB21C651E98DF25;
-        // Stryker disable once Bitwise: hash is unsigned, so >> and >>> are the same logical shift.
+        // Stryker disable once Bitwise: hash is unsigned, so the >>> variant is equivalent; Stryker cannot separate it from the << variant, which the XxHash128 known-answer tests kill.
         ulong shifted = hash >> 35;
         hash ^= shifted + length;
         hash *= 0x9FB21C651E98DF25;
@@ -72,7 +72,7 @@ internal static unsafe partial class XxHashShared
         fixed (byte* buffer = &state.Buffer[0])
         {
             byte* accumulateData;
-            // Stryker disable once Equality: with exactly one stripe buffered, both branches accumulate the same 64 bytes (ConsumeStripes would process zero stripes).
+            // Stryker disable once Equality: with exactly one stripe buffered, both branches accumulate the same 64 bytes, so the > variant is equivalent; Stryker cannot separate it from the < variant, which the XxHash128 tests kill.
             if (state.BufferedCount >= StripeLengthBytes)
             {
                 uint stripes = (state.BufferedCount - 1) / StripeLengthBytes;

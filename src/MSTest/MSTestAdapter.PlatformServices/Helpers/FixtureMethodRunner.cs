@@ -84,10 +84,17 @@ internal static class FixtureMethodRunner
         }
 
         // We need to start a thread to handle "cancellation" and "timeout" scenarios.
-        // Stryker disable once Logical,Conditional,Equality: a thread can only be STA on Windows; the mutation run targets Linux, where every variant picks the thread pool.
-        return RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && Thread.CurrentThread.GetApartmentState() == ApartmentState.STA
-            ? RunWithTimeoutAndCancellationWithSTAThread(action, executionContext, cancellationTokenSource, timeout.Timeout, methodInfo, methodCanceledMessageFormat, methodTimedOutMessageFormat)
-            : RunWithTimeoutAndCancellationWithThreadPool(action, executionContext, cancellationTokenSource, timeout.Timeout, methodInfo, methodCanceledMessageFormat, methodTimedOutMessageFormat);
+        // IDE0046 is suppressed on purpose: a conditional expression's forced-false mutant would be equivalent on the
+        // Linux mutation run, so the guard stays an 'if' whose negation is measured.
+#pragma warning disable IDE0046 // Convert to conditional expression
+        // Stryker disable once Logical,Equality,Block: a thread can only be STA on Windows; on the Linux mutation run these variants still pick the thread pool and the STA body never runs.
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
+        {
+            return RunWithTimeoutAndCancellationWithSTAThread(action, executionContext, cancellationTokenSource, timeout.Timeout, methodInfo, methodCanceledMessageFormat, methodTimedOutMessageFormat);
+        }
+#pragma warning restore IDE0046 // Convert to conditional expression
+
+        return RunWithTimeoutAndCancellationWithThreadPool(action, executionContext, cancellationTokenSource, timeout.Timeout, methodInfo, methodCanceledMessageFormat, methodTimedOutMessageFormat);
     }
 
     private static TestFailedException? RunWithTimeoutAndCancellationWithThreadPool(

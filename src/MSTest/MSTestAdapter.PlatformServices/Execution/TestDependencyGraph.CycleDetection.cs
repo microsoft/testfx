@@ -58,10 +58,8 @@ internal sealed partial class TestDependencyGraph
         var queue = new Queue<int>();
         queue.Enqueue(root);
 
-        // Stryker disable Equality: the component is strongly connected, so the search always returns before the queue drains.
-        while (queue.Count > 0)
+        while (queue.Count != 0)
         {
-            // Stryker restore Equality
             int current = queue.Dequeue();
             foreach (int prerequisite in prerequisites[current])
             {

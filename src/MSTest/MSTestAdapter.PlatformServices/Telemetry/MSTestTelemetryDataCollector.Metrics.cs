@@ -89,16 +89,15 @@ internal sealed partial class MSTestTelemetryDataCollector
         // modification while serializing.
         string[]? customMethodTypesSnapshot = SnapshotCustomTypes(_customTestMethodTypes);
 
-        // Stryker disable once Equality: SnapshotCustomTypes returns null instead of an empty array, so the length is never 0.
-        if (customMethodTypesSnapshot is { Length: > 0 })
+        // SnapshotCustomTypes returns null instead of an empty array.
+        if (customMethodTypesSnapshot is not null)
         {
             metrics["mstest.custom_test_method_types"] = SerializeCollection(customMethodTypesSnapshot);
         }
 
         string[]? customClassTypesSnapshot = SnapshotCustomTypes(_customTestClassTypes);
 
-        // Stryker disable once Equality: SnapshotCustomTypes returns null instead of an empty array, so the length is never 0.
-        if (customClassTypesSnapshot is { Length: > 0 })
+        if (customClassTypesSnapshot is not null)
         {
             metrics["mstest.custom_test_class_types"] = SerializeCollection(customClassTypesSnapshot);
         }
@@ -108,7 +107,6 @@ internal sealed partial class MSTestTelemetryDataCollector
     {
         lock (_customTypesGate)
         {
-            // Stryker disable once Conditional: both callers treat null and an empty snapshot alike and skip the metric.
             return set.Count == 0 ? null : [.. set];
         }
     }

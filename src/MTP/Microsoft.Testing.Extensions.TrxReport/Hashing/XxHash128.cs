@@ -256,15 +256,15 @@ internal sealed unsafe class XxHash128
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static ulong XxHash64Avalanche(ulong hash)
     {
-        // Stryker disable once Bitwise: hash is unsigned, so >> and >>> are the same logical shift.
+        // Stryker disable once Bitwise: hash is unsigned, so the >>> variant is equivalent; Stryker cannot separate it from the << variant, which the XxHash128 known-answer tests kill.
         ulong shifted = hash >> 33;
         hash ^= shifted;
         hash *= Prime64_2;
-        // Stryker disable once Bitwise: hash is unsigned, so >> and >>> are the same logical shift.
+        // Stryker disable once Bitwise: hash is unsigned, so the >>> variant is equivalent; Stryker cannot separate it from the << variant, which the XxHash128 known-answer tests kill.
         shifted = hash >> 29;
         hash ^= shifted;
         hash *= Prime64_3;
-        // Stryker disable once Bitwise: hash is unsigned, so >> and >>> are the same logical shift.
+        // Stryker disable once Bitwise: hash is unsigned, so the >>> variant is equivalent; Stryker cannot separate it from the << variant, which the XxHash128 known-answer tests kill.
         shifted = hash >> 32;
         hash ^= shifted;
         return hash;
@@ -279,7 +279,7 @@ internal sealed unsafe class XxHash128
         // When source.Length == 2, c1 == source[0], c2 == source[1], c3 == source[1]
         // When source.Length == 3, c1 == source[0], c2 == source[1], c3 == source[2]
         byte c1 = *source;
-        // Stryker disable once Bitwise: length is unsigned, so >> and >>> are the same logical shift.
+        // Stryker disable once Bitwise: length is unsigned, so the >>> variant is equivalent; Stryker cannot separate it from the << variant, which the XxHash128 known-answer tests kill.
         byte c2 = source[length >> 1];
         byte c3 = source[length - 1];
 
@@ -312,7 +312,7 @@ internal sealed unsafe class XxHash128
         ulong m128High = Multiply64To128(keyed, Prime64_1 + (length << 2), out ulong m128Low);
 
         m128High += m128Low << 1;
-        // Stryker disable once Bitwise: m128High is unsigned, so >> and >>> are the same logical shift.
+        // Stryker disable once Bitwise: m128High is unsigned, so the >>> variant is equivalent; Stryker cannot separate it from the << variant, which the XxHash128 known-answer tests kill.
         ulong shiftedHigh = m128High >> 3;
         m128Low ^= shiftedHigh;
 

@@ -167,9 +167,8 @@ internal static partial class ManagedNameHelper
         return (MethodInfo?)(methods.Length switch
         {
             1 => methods[0],
-            // Stryker disable once Equality: The preceding arm already handles exactly one matching method.
-            > 1 => methods.SingleOrDefault(i => i.DeclaringType == type),
-            _ => null,
+            // With no candidate, SingleOrDefault returns null.
+            _ => methods.SingleOrDefault(i => i.DeclaringType == type),
         });
     }
 }

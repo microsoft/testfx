@@ -24,11 +24,20 @@ internal sealed class FileSystem : IFileSystem
     // truncated. On Unix, it also fails for any symbolic link, even one whose target does not exist. On Windows, it
     // follows such a dangling link and creates the link's target, so it goes through CreateFileW with
     // FILE_FLAG_OPEN_REPARSE_POINT instead. In both cases, the existence check and the creation are one atomic step.
-    // Stryker disable once Conditional: The forced Unix branch is equivalent on the Linux mutation host.
     public Stream CreateNew(string path)
-        => RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-            ? CreateNewWithoutFollowingLinks(path)
-            : new FileStream(path, FileMode.CreateNew);
+    {
+        // IDE0046 is suppressed on purpose: a conditional expression's forced-false mutant would be equivalent on the
+        // Linux mutation host, so the guard stays an 'if' whose negation is measured.
+#pragma warning disable IDE0046 // Convert to conditional expression
+        // Stryker disable once Block: This Windows-only body never runs on the Linux mutation host.
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            return CreateNewWithoutFollowingLinks(path);
+        }
+#pragma warning restore IDE0046 // Convert to conditional expression
+
+        return new FileStream(path, FileMode.CreateNew);
+    }
 
     public bool Exist(string path) => File.Exists(path);
 

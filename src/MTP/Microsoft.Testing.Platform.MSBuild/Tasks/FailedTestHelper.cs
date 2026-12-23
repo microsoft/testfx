@@ -83,6 +83,5 @@ internal static class FailedTestHelper
             : SingleLineAndShorten(first) + " " + SingleLineAndShorten(second);
 
     private static string SingleLineAndShorten(string text) =>
-        // Stryker disable once Equality: At 1000 characters the full string and the 1000-character slice are identical.
-        (text.Length <= 1000 ? text : text[..1000]).Replace('\r', ' ').Replace('\n', ' ');
+        text[..Math.Min(text.Length, 1000)].Replace('\r', ' ').Replace('\n', ' ');
 }
