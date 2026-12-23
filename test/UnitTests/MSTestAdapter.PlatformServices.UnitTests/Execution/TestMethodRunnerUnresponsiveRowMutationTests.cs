@@ -7,6 +7,7 @@ using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices;
+using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Interface;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.TestableImplementations;
 
 using TestFramework.ForTestingMSTest;
@@ -49,6 +50,30 @@ public sealed class TestMethodRunnerUnresponsiveRowMutationTests : TestContainer
 
         executions.Should().Be(1);
         results.Select(r => r.IsUnresponsive).Should().Equal(true, false);
+    }
+
+    public async Task ExecuteDataDrivenIteration_StopsWhenAnyResultIsUnresponsive()
+    {
+        PopulateSettings(recycleOnUnresponsiveTest: true);
+        var classInfo = new TestClassInfo(typeof(RowSubject), typeof(RowSubject).GetConstructor([])!, isParameterlessConstructor: true, new TestClassAttribute(), new TestAssemblyInfo(typeof(RowSubject).Assembly));
+        var testMethodInfo = new TestMethodInfo(_method, classInfo);
+        var testMethod = new TestMethod(nameof(RowSubject.WithRows), typeof(RowSubject).FullName!, "dummyAssemblyName", displayName: null);
+        using var context = new TestContextImplementation(testMethod, null, new Dictionary<string, object?>(), null, null);
+        var results = new List<TestResult>();
+        Func<ITestContext, TestMethodInfo, Task<TestResult[]>> executeRow = (_, _) => Task.FromResult(
+            new[]
+            {
+                new TestResult { Outcome = UnitTestOutcome.Timeout, IsUnresponsive = true },
+                new TestResult { Outcome = UnitTestOutcome.Passed },
+            });
+        MethodInfo executeIteration = typeof(TestMethodRunner).GetMethod("ExecuteDataDrivenIterationAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
+
+        var next = (Task<TestMethodInfo?>)executeIteration.Invoke(
+            null,
+            [context, testMethodInfo, results, executeRow, true])!;
+
+        (await next).Should().BeNull();
+        results.Select(result => result.IsUnresponsive).Should().Equal(true, false);
     }
 
     public async Task ArgumentsAreOnlyResetAfterResponsiveRows()

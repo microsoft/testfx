@@ -242,6 +242,7 @@ internal partial class TestMethodInfo
                 {
                     // This block should not throw. If it needs to throw, then handling of
                     // ThreadAbortException will need to be revisited. See comment in RunTestMethod.
+                    // Stryker disable once Assignment: This non-cancellation catch creates the first failure; cancellation assigns its failure and bypasses this line.
                     result.TestFailureException ??= HandleMethodException(
                         ex,
                         realException,
@@ -254,8 +255,12 @@ internal partial class TestMethodInfo
                 {
                     result.Outcome = testFailedException.Outcome;
                 }
+
+                // Stryker disable once Equality: HandleMethodException always returns TestFailedException, so the preceding branch always handles this result.
+                // Stryker disable once Block: HandleMethodException returns TestFailedException, so the preceding branch handles this result.
                 else if (result.Outcome != UnitTestOutcome.Passed)
                 {
+                    // Stryker disable once Conditional,Logical: This fallback is unreachable because HandleMethodException always returns TestFailedException.
                     result.Outcome = ex is AssertInconclusiveException || ex.InnerException is AssertInconclusiveException
                         ? UnitTestOutcome.Inconclusive
                         : UnitTestOutcome.Failed;

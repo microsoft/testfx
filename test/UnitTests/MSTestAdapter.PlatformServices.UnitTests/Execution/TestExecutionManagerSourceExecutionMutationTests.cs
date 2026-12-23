@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Reflection;
+
 using AwesomeAssertions;
 
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
@@ -270,6 +272,81 @@ public sealed class TestExecutionManagerSourceExecutionMutationTests : TestConta
         _messageLogger.Messages.Should().NotContain((MessageLevel.Informational, DescribeParallelization(source, workers: 2, ExecutionScope.ClassLevel)));
     }
 
+    public async Task RunTests_MissingAssemblySettingsProvider_FallsBackToDefaultSettings()
+    {
+        string source = CreateSourcePath("missing-assembly-settings-provider");
+        _provider.MockTestSourceHost.Setup(host => host.CreateInstanceForType(
+                typeof(TestAssemblySettingsProvider),
+                It.IsAny<object[]>()))
+            .Returns((object?)null);
+
+        await RunAsync(
+            CreateManager(),
+            [CreateElement(typeof(FixtureA), "A", source, "A")],
+            CreateSequentialRunSettings(),
+            new TestRunCancellationToken());
+
+        _recorder.Events.Should().Equal("start:A", "result:A:Passed");
+    }
+
+    public async Task RunTests_RecordsAssemblyParallelizationMetadataInTelemetry()
+    {
+        string source = CreateSourcePath("parallelization-telemetry");
+        MSTestTelemetryDataCollector? previousCollector = MSTestTelemetryDataCollector.Current;
+        var collector = new MSTestTelemetryDataCollector();
+        MSTestTelemetryDataCollector.Current = collector;
+
+        try
+        {
+            await RunAsync(
+                CreateManager(),
+                [CreateElement(typeof(FixtureA), "A", source, "A")],
+                CreateSequentialRunSettings(),
+                new TestRunCancellationToken());
+
+            Dictionary<string, object> metrics = collector.BuildExecutionMetrics([], [], includeDiscoveryPayload: false);
+
+            metrics["mstest.attribute.parallelize_present"].Should().Be("false");
+            metrics["mstest.attribute.assembly_do_not_parallelize"].Should().Be("false");
+            metrics.Should().NotContainKey("mstest.attribute.parallelize_workers");
+            metrics.Should().NotContainKey("mstest.attribute.parallelize_scope");
+        }
+        finally
+        {
+            MSTestTelemetryDataCollector.Current = previousCollector;
+        }
+    }
+
+    public async Task RunTests_DefaultAssemblyWorkerCount_DoesNotEnableParallelization()
+    {
+        string source = CreateSourcePath("default-worker-count");
+
+        await RunAsync(
+            CreateManager(),
+            [CreateElement(typeof(FixtureA), "A", source, "A")],
+            CreateSequentialRunSettings(),
+            new TestRunCancellationToken());
+
+        _messageLogger.Messages.Should().NotContain(
+            (MessageLevel.Informational, DescribeParallelization(source, workers: -1, ExecutionScope.ClassLevel)));
+        _recorder.Events.Should().Equal("start:A", "result:A:Passed");
+    }
+
+    public async Task RunTests_ZeroWorkerCount_UsesProcessorCount()
+    {
+        string source = CreateSourcePath("zero-worker-count");
+
+        await RunAsync(
+            CreateManager(),
+            [CreateElement(typeof(FixtureA), "A", source, "A")],
+            CreateParallelRunSettings(workers: 0, ExecutionScope.ClassLevel),
+            new TestRunCancellationToken());
+
+        _messageLogger.Messages.Should().Contain(
+            (MessageLevel.Informational, DescribeParallelization(source, workers: Environment.ProcessorCount, ExecutionScope.ClassLevel)));
+        _recorder.Events.Should().Equal("start:A", "result:A:Passed");
+    }
+
     public async Task RunTests_OrderedByName_SortsTheTestsByManagedTypeNameFirst()
     {
         string source = CreateSourcePath("ordered-types");
@@ -369,6 +446,28 @@ public sealed class TestExecutionManagerSourceExecutionMutationTests : TestConta
 
         _messageLogger.Messages.Count(IsPreloadSummary).Should().Be(0);
         _recorder.Events.Should().Equal("start:A", "result:A:Passed");
+    }
+
+    public async Task RunTests_PreloadEnabledButEveryTestIsFiltered_DoesNotPreloadReferencedAssemblies()
+    {
+        const string source = "FilteredSourceExecution.dll";
+        var filterProvider = new Mock<ITestElementFilterProvider>();
+        var filter = new Mock<ITestElementFilter>();
+        filter.Setup(value => value.Matches(It.IsAny<UnitTestElement>())).Returns(false);
+        bool filterHasError = false;
+        filterProvider.Setup(value => value.GetTestElementFilter(It.IsAny<IAdapterMessageLogger>(), out filterHasError))
+            .Returns(filter.Object);
+
+        await RunAsync(
+            CreateManager(),
+            [CreateElement(typeof(FixtureA), "A", source, "A")],
+            CreatePreloadRunSettings("true"),
+            new TestRunCancellationToken(),
+            filterProvider.Object);
+
+        _messageLogger.Messages.Count(IsPreloadSummary).Should().Be(0);
+        _recorder.Events.Should().BeEmpty();
+        filter.Verify(value => value.Matches(It.Is<UnitTestElement>(element => element.TestMethod.Name == "A")), Times.Once);
     }
 
     private static bool IsPreloadSummary((MessageLevel Level, string Message) entry)
@@ -518,10 +617,15 @@ public sealed class TestExecutionManagerSourceExecutionMutationTests : TestConta
         MSTestSettings.PopulateSettings(null, logger: null, configuration.Object);
     }
 
-    private Task RunAsync(TestExecutionManager manager, UnitTestElement[] tests, string runSettingsXml, TestRunCancellationToken token)
+    private Task RunAsync(
+        TestExecutionManager manager,
+        UnitTestElement[] tests,
+        string runSettingsXml,
+        TestRunCancellationToken token,
+        ITestElementFilterProvider? filterProvider = null)
     {
         MSTestSettings.PopulateSettings(runSettingsXml, logger: null, configuration: null);
-        return manager.RunTestsAsync(tests, new DeploymentContext(null, runSettingsXml), _messageLogger, _recorder, null, token);
+        return manager.RunTestsAsync(tests, new DeploymentContext(null, runSettingsXml), _messageLogger, _recorder, filterProvider, token);
     }
 
     private string[] StartedTests() => [.. _recorder.Starts.Select(start => start.Test)];

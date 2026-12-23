@@ -305,6 +305,8 @@ internal class TestSourceHost : ITestSourceHost
         {
             setWorkingDirectoryException = ex;
         }
+
+        // Stryker disable once Block: CoreCLR on Linux does not use Code Access Security for current-directory changes.
         catch (System.Security.SecurityException ex)
         {
             setWorkingDirectoryException = ex;
@@ -343,6 +345,7 @@ internal class TestSourceHost : ITestSourceHost
             }
             catch (System.Security.SecurityException ex)
             {
+                // Stryker disable once Statement,String: CoreCLR on Linux does not use Code Access Security for current-directory changes.
                 PlatformServiceProvider.Instance.AdapterTraceLogger.Error(
                     "MSTestExecutor.ResetWorkingDirectory: Failed to restore the working directory to '{0}'. {1}",
                     _currentDirectory,

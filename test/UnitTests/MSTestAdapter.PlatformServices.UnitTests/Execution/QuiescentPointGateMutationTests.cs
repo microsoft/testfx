@@ -121,6 +121,81 @@ public sealed class QuiescentPointGateMutationTests : TestContainer
         gate.CompletedTests.Should().Be(2);
     }
 
+    public async Task EnterWaitsForTheRunningCallbackWithoutCapturingTheCallingContext()
+    {
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        CallbackRecorder? previousRecorder = CallbackRecorder.Current.Value;
+        var recorder = new CallbackRecorder { CallbackCompletion = completion.Task };
+        var gate = new QuiescentPointGate(
+            [(typeof(CallbackRecorder).GetMethod(nameof(CallbackRecorder.PendingCallback))!, 1)],
+            () => new Mock<TestContext>().Object);
+        var probe = new ContinuationProbe();
+        Task? exit = null;
+        Task? admission = null;
+        bool waitedForCallback = false;
+        ExceptionDispatchInfo? failure = null;
+
+        try
+        {
+            CallbackRecorder.Current.Value = recorder;
+            await gate.EnterAsync();
+            exit = gate.ExitAsync(_logger.Object);
+            admission = probe.Run(gate.EnterAsync);
+            waitedForCallback = !admission.IsCompleted;
+        }
+        catch (Exception ex)
+        {
+            failure = ExceptionDispatchInfo.Capture(ex);
+        }
+        finally
+        {
+            completion.TrySetResult(true);
+        }
+
+        if (exit is not null)
+        {
+            try
+            {
+                await WaitAsync(exit);
+            }
+            catch (Exception ex)
+            {
+                failure ??= ExceptionDispatchInfo.Capture(ex);
+            }
+        }
+
+        if (admission is not null)
+        {
+            try
+            {
+                await WaitAsync(admission);
+            }
+            catch (Exception ex)
+            {
+                failure ??= ExceptionDispatchInfo.Capture(ex);
+            }
+        }
+
+        if (admission?.Status == TaskStatus.RanToCompletion)
+        {
+            try
+            {
+                await WaitAsync(gate.ExitAsync(_logger.Object));
+            }
+            catch (Exception ex)
+            {
+                failure ??= ExceptionDispatchInfo.Capture(ex);
+            }
+        }
+
+        CallbackRecorder.Current.Value = previousRecorder;
+        failure?.Throw();
+
+        waitedForCallback.Should().BeTrue();
+        probe.PostCount.Should().Be(0);
+        gate.CompletedTests.Should().Be(2);
+    }
+
     public async Task FailingCallbackWarningNamesTheCallbackDeclaringType()
     {
         CallbackRecorder.Current.Value = new CallbackRecorder { Exception = new InvalidOperationException("boom") };

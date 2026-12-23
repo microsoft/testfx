@@ -28,9 +28,10 @@ public sealed class MSTestTelemetryDataCollectorMutationTests : TestContainer
 
     public MSTestTelemetryDataCollectorMutationTests()
     {
-        MSTestTelemetryDataCollector.SendExecutionTelemetryAndResetAsync(null).GetAwaiter().GetResult();
         Environment.SetEnvironmentVariable(PlatformOptOut, null);
         Environment.SetEnvironmentVariable(CliOptOut, null);
+        MSTestTelemetryDataCollector.SendExecutionTelemetryAndResetAsync(null).GetAwaiter().GetResult();
+        MSTestTelemetryDataCollector.Current = null;
         MSTestSettings.Reset();
     }
 
@@ -166,6 +167,52 @@ public sealed class MSTestTelemetryDataCollectorMutationTests : TestContainer
         // A throwaway collector per call would allocate well over 100 KB here.
         allocated.Should().BeLessThan(16 * 1024);
         MSTestTelemetryDataCollector.EnsureInitialized().Should().BeSameAs(published);
+    }
+
+    public async Task EnsureInitializedReturnsThePublishedCollectorWhenCallersRace()
+    {
+        const int callers = 16;
+        const int attempts = 10;
+        var rendezvousLimit = TimeSpan.FromSeconds(10);
+        var completionLimit = TimeSpan.FromSeconds(30);
+
+        for (int attempt = 0; attempt < attempts; attempt++)
+        {
+            MSTestTelemetryDataCollector.Current = null;
+            using var ready = new CountdownEvent(callers);
+            using var start = new ManualResetEventSlim();
+
+            MSTestTelemetryDataCollector InitializeAfterStart()
+            {
+                ready.Signal();
+                start.Wait();
+                return MSTestTelemetryDataCollector.EnsureInitialized();
+            }
+
+            Task<MSTestTelemetryDataCollector>[] workers = Enumerable.Range(0, callers)
+                .Select(_ => Task.Factory.StartNew(
+                    InitializeAfterStart,
+                    CancellationToken.None,
+                    TaskCreationOptions.LongRunning,
+                    TaskScheduler.Default))
+                .ToArray();
+
+            try
+            {
+                ready.Wait(rendezvousLimit).Should().BeTrue("every worker must reach the start gate");
+                start.Set();
+                MSTestTelemetryDataCollector[] returned = await Task.WhenAll(workers).WaitAsync(completionLimit);
+                MSTestTelemetryDataCollector? published = MSTestTelemetryDataCollector.Current;
+
+                published.Should().NotBeNull();
+                returned.Should().OnlyContain(collector => ReferenceEquals(collector, published));
+            }
+            finally
+            {
+                start.Set();
+                await Task.WhenAll(workers).WaitAsync(completionLimit);
+            }
+        }
     }
 #endif
 

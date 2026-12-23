@@ -142,6 +142,7 @@ internal sealed class QuiescentPointGate
                 return;
             }
 
+            // Stryker disable once Boolean: The last paired exit starts the drain, and the resume signal blocks new entries until it finishes.
             _isRunningCallbacks = true;
             callbacks = [.. _dueCallbacks];
             _dueCallbacks.Clear();

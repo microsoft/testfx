@@ -26,6 +26,7 @@ internal static class StaThreadHelper
             T threadResult = default!;
             // Stryker disable once Boolean: Only Windows starts the requested apartment thread.
             bool hasThreadResult = false;
+            // Stryker disable once Block: Only Windows starts the requested apartment thread.
             Thread entryPointThread = new(() =>
             {
                 threadResult = action().GetAwaiter().GetResult();
@@ -41,6 +42,7 @@ internal static class StaThreadHelper
             // Stryker disable once Statement: Only Windows starts the requested apartment thread.
             entryPointThread.Start();
 
+            // Stryker disable once Block: Only Windows waits for the requested apartment thread.
             try
             {
                 // Stryker disable once Statement,Boolean: Only Windows waits for the requested apartment thread.
@@ -72,16 +74,20 @@ internal static class StaThreadHelper
             try
             {
                 Task task = action();
+                // Stryker disable once Statement: This helper is called only on Windows.
                 task.GetAwaiter().GetResult();
+                // Stryker disable once Statement: This helper is called only on Windows.
                 tcs.SetResult(0);
             }
             catch (Exception ex)
             {
+                // Stryker disable once Statement: This helper is called only on Windows.
                 tcs.SetException(ex);
             }
         });
 
         entryPointThread.SetApartmentState(ApartmentState.STA);
+        // Stryker disable once Statement: This helper is called only on Windows.
         entryPointThread.Start();
         return tcs.Task;
     }

@@ -99,6 +99,21 @@ public class TypeCacheProviderDiscoveryMutationTests : TestContainer
         warnings[0].Arguments[1].Should().BeOfType<FileNotFoundException>();
     }
 
+    public void UnreadableAssemblyNameDoesNotMaskReferenceEnumerationWarning()
+    {
+        List<(string Format, object?[] Arguments)> warnings = CaptureWarnings();
+        var referenceFailure = new FileNotFoundException("Referenced assemblies are unavailable.");
+        var root = new UnreadableNameAssembly(RootAssemblyFullName, referenceFailure);
+
+        List<Assembly> discovered = EnumerateCandidateAssemblies(root);
+
+        discovered.Should().ContainSingle().Which.Should().BeSameAs(root);
+        warnings.Should().ContainSingle();
+        warnings[0].Arguments.Should().HaveCount(2);
+        warnings[0].Arguments[0].Should().BeNull();
+        warnings[0].Arguments[1].Should().BeSameAs(referenceFailure);
+    }
+
     // The assembly being walked is already visited under its own full name, so a reference back to it is neither resolved nor loaded again.
     public void ReferenceBackToTheAssemblyBeingWalkedIsNotLoadedAgain()
     {
@@ -109,6 +124,25 @@ public class TypeCacheProviderDiscoveryMutationTests : TestContainer
 
         discovered.Should().ContainSingle().Which.Should().BeSameAs(root);
         warnings.Should().BeEmpty();
+    }
+
+    public void DisabledReferencedAssemblyDiscoveryOnlyReturnsTheCurrentAssembly()
+    {
+        MSTestSettings.PopulateSettings(
+            """
+            <RunSettings>
+              <MSTest>
+                <DiscoverReferencedAssemblyFixtureProviders>false</DiscoverReferencedAssemblyFixtureProviders>
+              </MSTest>
+            </RunSettings>
+            """,
+            logger: null,
+            configuration: null);
+        var root = new RootAssembly(RootAssemblyFullName, typeof(Mock).Assembly.GetName());
+
+        List<Assembly> discovered = EnumerateCandidateAssemblies(root);
+
+        discovered.Should().ContainSingle().Which.Should().BeSameAs(root);
     }
 
     public void ReferencedAssemblyThatCannotBeLoadedIsNotReportedWhenWarningsAreDisabled()
@@ -203,5 +237,14 @@ public class TypeCacheProviderDiscoveryMutationTests : TestContainer
         public override string? FullName => fullName;
 
         public override AssemblyName[] GetReferencedAssemblies() => references;
+    }
+
+    private sealed class UnreadableNameAssembly(string fullName, Exception referenceFailure) : Assembly
+    {
+        public override string? FullName => fullName;
+
+        public override AssemblyName[] GetReferencedAssemblies() => throw referenceFailure;
+
+        public override AssemblyName GetName(bool copiedName) => throw new FileLoadException("The assembly name is unavailable.");
     }
 }

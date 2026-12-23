@@ -94,6 +94,7 @@ internal class TypeEnumerator
         bool foundDuplicateTests = false;
         var foundTests = new HashSet<string>();
         var tests = new List<UnitTestElement>(descriptorMethods.Length);
+        // Stryker disable once Conditional: The runtime-method loop is skipped for complete descriptors; for an empty incomplete descriptor, an empty set is equivalent to null.
         HashSet<MethodInfo>? descriptorMethodSet = areAllTestMethodsSupported || descriptorMethods.Length == 0
             ? null
             : [.. descriptorMethods];
@@ -158,6 +159,7 @@ internal class TypeEnumerator
                 // The GetTestFromMethod call above guarantees that it's non-null.
                 // The null suppression for DeclaringType is also safe, there is no reason for a test method to have null declaring type.
                 // FullName is also guaranteed to be non-null.
+                // Stryker disable once Linq: GroupBy always supplies a non-empty group, so FirstOrDefault is equivalent to First.
                 elements.OrderBy(t => inheritanceDepths[t.TestMethod.MethodInfo!.DeclaringType!.FullName!]).First()),
         ];
     }
@@ -192,7 +194,7 @@ internal class TypeEnumerator
         ManagedNameHelper.GetManagedNameAndHierarchy(method, out _, out string managedMethod, out string?[] hierarchyValues);
         ParameterInfo[] parameters = method.GetParameters();
         var testMethod = new TestMethod(managedMethod, hierarchyValues, method.Name, _type.FullName!, _assemblyFilePath, null,
-            parameters.Length == 0 ? string.Empty : string.Join(",", Array.ConvertAll(parameters, static p => p.ParameterType.ToString())))
+            string.Join(",", Array.ConvertAll(parameters, static p => p.ParameterType.ToString())))
         {
             MethodInfo = method,
         };
