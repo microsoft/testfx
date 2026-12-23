@@ -26,11 +26,12 @@ public sealed class LinkedNamedPipeLifecycleTests(TestContext testContext)
         foreach (Type server in LinkedPlatformHelpersTests.GetLinkedTypes("IPC.NamedPipeServer"))
         {
             List<object> received = [];
+            var logger = new Mock<ILogger>();
             await using var pair = new PipePair(server, request =>
             {
                 received.Add(request);
                 return Task.CompletedTask;
-            }, testContext.CancellationToken);
+            }, testContext.CancellationToken, logger.Object);
 
             Assert.IsFalse(pair.WasConnected);
             Assert.IsTrue(await pair.WaitForDisconnectAsync(TimeSpan.Zero));
@@ -46,6 +47,15 @@ public sealed class LinkedNamedPipeLifecycleTests(TestContext testContext)
             pair.Client.Dispose();
             Assert.IsTrue(await pair.WaitForDisconnectAsync(TimeSpan.FromSeconds(10)));
             Assert.AreSequenceEqual(new[] { first, second }, received);
+            Assert.AreSequenceEqual(
+                new[]
+                {
+                    $"Waiting for connection for the pipe name {pair.PipeName}",
+                    $"Client connected to {pair.PipeName}",
+                    $"Client disconnected from pipe '{pair.PipeName}', exiting read loop",
+                },
+                logger.Invocations.Where(invocation => invocation.Method.Name == nameof(ILogger.LogAsync)
+                    && invocation.Arguments[0] is LogLevel.Debug).Select(invocation => (string)invocation.Arguments[1]).ToArray());
             if (disposeAsynchronously)
             {
                 await pair.DisposeAsync();
@@ -110,6 +120,33 @@ public sealed class LinkedNamedPipeLifecycleTests(TestContext testContext)
             pair.Server.Dispose();
             await Assert.ThrowsAsync<IOException>(() => pair.RequestAsync(pair.CreateRequest("after shutdown"), pair.Token));
             pair.AssertNoProcessTermination();
+        }
+    }
+
+    [TestMethod]
+    public async Task Server_CallbackCanceledWithDifferentToken_ReportsTheFailureAsync()
+    {
+        using CancellationTokenSource callbackCancellation = new();
+        await callbackCancellation.CancelAsync();
+        OperationCanceledException callbackError = new(callbackCancellation.Token);
+        foreach (Type server in LinkedPlatformHelpersTests.GetLinkedTypes("IPC.NamedPipeServer"))
+        {
+            var logger = new Mock<ILogger>();
+            await using var pair = new PipePair(server, _ => Task.FromException(callbackError), testContext.CancellationToken, logger.Object);
+            using var requestCancellation = CancellationTokenSource.CreateLinkedTokenSource(pair.Token);
+            await pair.ConnectAsync();
+            Task<object?> pending = pair.RequestAsync(pair.CreateRequest("callback-cancellation"), requestCancellation.Token);
+            try
+            {
+                Assert.IsTrue(await pair.WaitForDisconnectAsync(TimeSpan.FromSeconds(10)));
+                logger.Verify(x => x.LogAsync(LogLevel.Error, $"Exception on pipe: {pair.PipeName}", callbackError, It.IsAny<Func<string, Exception?, string>>()), Times.Once);
+                pair.AssertFailFast(callbackError);
+            }
+            finally
+            {
+                await requestCancellation.CancelAsync();
+                await Assert.ThrowsAsync<OperationCanceledException>(() => pending);
+            }
         }
     }
 

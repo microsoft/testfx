@@ -4,6 +4,7 @@
 extern alias PlatformMSBuild;
 
 using System.Reflection;
+using System.Resources;
 using System.Text.RegularExpressions;
 
 using Microsoft.Testing.Extensions.MSBuild;
@@ -100,6 +101,35 @@ public sealed class LinkedPlatformHelpersTests(TestContext testContext)
             ensureWithLocation(true, "Handler.cs", 27);
             error = Assert.ThrowsExactly<InvalidOperationException>(() => ensureWithLocation(false, "Handler.cs", 27));
             Assert.AreEqual("Unexpected state in file 'Handler.cs' at line '27'", error.Message);
+        }
+    }
+
+    [TestMethod]
+    public void LinkedPipeShutdownMessage_UsesTheSameCoreResourceManagerForRepeatedLookups()
+    {
+        foreach (Type resources in GetLinkedTypes("Resources.PlatformResources"))
+        {
+            const BindingFlags Flags = BindingFlags.Static | BindingFlags.NonPublic;
+            PropertyInfo resourceManager = resources.GetProperty("ResourceManager", Flags)!;
+            ResourceManager manager = Assert.IsInstanceOfType<ResourceManager>(resourceManager.GetValue(null));
+            Assert.AreEqual("Microsoft.Testing.Platform.Resources.PlatformResources", manager.BaseName);
+            Assert.AreSame(manager, resourceManager.GetValue(null));
+            Assert.AreEqual(
+                "Method '{0}' did not exit successfully",
+                manager.GetString("InternalLoopAsyncDidNotExitSuccessfullyErrorMessage", CultureInfo.InvariantCulture));
+
+            CultureInfo savedCulture = CultureInfo.CurrentUICulture;
+            try
+            {
+                CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture;
+                Assert.AreEqual(
+                    "Method '{0}' did not exit successfully",
+                    resources.GetProperty("InternalLoopAsyncDidNotExitSuccessfullyErrorMessage", Flags)!.GetValue(null));
+            }
+            finally
+            {
+                CultureInfo.CurrentUICulture = savedCulture;
+            }
         }
     }
 

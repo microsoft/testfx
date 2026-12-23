@@ -82,6 +82,7 @@ internal static partial class NamedPipeServerSecurity
     /// <param name="maxNumberOfServerInstances">The maximum number of concurrent server instances.</param>
     /// <returns>An asynchronous, not-yet-connected server stream.</returns>
     /// <exception cref="IOException">The pipe could not be created, for example because all instances are busy.</exception>
+    // Stryker disable once all: Owner-only pipe creation calls native Windows APIs; the scheduled run is Linux-only.
     [SupportedOSPlatform("windows")]
     internal static NamedPipeServerStream CreateCurrentUserOnlyServerStream(string pipeName, int maxNumberOfServerInstances)
     {
@@ -109,6 +110,7 @@ internal static partial class NamedPipeServerSecurity
     internal static void EnsurePipeIsOwnedByCurrentUser(SafePipeHandle pipeHandle, string pipeName)
         => EnsurePipeIsOwnedBy(pipeHandle, pipeName, GetCurrentProcessOwnerSid());
 
+    // Stryker disable once all: Owner verification reads a native Windows pipe handle; the scheduled run is Linux-only.
     [SupportedOSPlatform("windows")]
     internal static void EnsurePipeIsOwnedBy(SafeHandle pipeHandle, string pipeName, string expectedOwnerSid)
     {
@@ -120,6 +122,7 @@ internal static partial class NamedPipeServerSecurity
         }
     }
 
+    // Stryker disable once all: Reading a pipe security descriptor requires Windows GetSecurityInfo; the scheduled run is Linux-only.
     [SupportedOSPlatform("windows")]
     internal static string GetPipeOwnerSid(SafeHandle pipeHandle)
     {
