@@ -50,6 +50,7 @@ internal static partial class NamedPipeServerSecurity
     /// </summary>
     internal static bool RuntimeSupportsCurrentUserOnly { get; } =
 #if NET
+        // Stryker disable once Boolean: On net10/Linux this only feeds RequiresManualCurrentUserOnlyEnforcement, which is false because IsSupported is Windows-only.
         true;
 #else
         Enum.IsDefined(typeof(PipeOptions), CurrentUserOnlyPipeOption);
