@@ -1705,12 +1705,9 @@ public class TestExecutionManagerTests : TestContainer
     [DummyTestClass]
     private sealed class DummyTestClassForAdaptiveSta
     {
+        // Keep the admitted workers busy long enough for the others to queue on the gate.
         [TestMethod]
-        public void TestMethod1()
-        {
-            // Keep the admitted workers busy long enough for the others to queue on the gate.
-            Thread.Sleep(20);
-        }
+        public void TestMethod1() => Thread.Sleep(20);
     }
 
     [DummyTestClass]
