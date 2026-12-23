@@ -15,9 +15,8 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
 {
     private const string DisposalTimeoutChildEnvironmentVariable = "TESTFX_LINKED_PIPE_TIMEOUT_CHILD";
     private const string DisconnectLoopChildEnvironmentVariable = "TESTFX_LINKED_PIPE_DISCONNECT_CHILD";
-    private const string UnixRejectionChildEnvironmentVariable = "TESTFX_UNIX_PIPE_REJECTION_CHILD";
-    private const string UnixRejectionPipeEnvironmentVariable = "TESTFX_UNIX_PIPE_REJECTION_PIPE";
     private const string ChildResultsDirectoryEnvironmentVariable = "TESTFX_LINKED_PIPE_CHILD_RESULTS_DIRECTORY";
+    private const string UnprivilegedPeerUser = "nobody";
 
     [TestMethod]
     public async Task Server_DisposeAsyncWaitsForTheInFlightRequestAsync()
@@ -505,13 +504,8 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
     [ResourceLock(WellKnownResources.EnvironmentVariables, Mode = ResourceAccessMode.Read)]
     public async Task Server_RejectsUnixConnectionsFromAnotherUserAsync()
     {
-        if (!OperatingSystem.IsLinux() || Environment.GetEnvironmentVariable(UnixRejectionChildEnvironmentVariable) == "1")
+        if (!OperatingSystem.IsLinux())
         {
-            if (Environment.GetEnvironmentVariable(UnixRejectionChildEnvironmentVariable) == "1")
-            {
-                await RunUnixRejectionChildAsync();
-            }
-
             return;
         }
 
@@ -532,6 +526,11 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
             {
                 ProcessStartInfo startInfo = CreateUnixRejectionChildStartInfo(pair.PipeName);
                 (int exitCode, string output) = await RunChildProcessAsync(startInfo);
+                if (exitCode != 0 && output.Contains("sudo:", StringComparison.Ordinal))
+                {
+                    Assert.Inconclusive($"Connecting as the unprivileged '{UnprivilegedPeerUser}' account requires passwordless sudo: {output}");
+                }
+
                 Assert.AreEqual(0, exitCode, output);
 
                 var connect = (Task)pair.Client.GetType().GetMethod("ConnectAsync")!.Invoke(pair.Client, [pair.Token])!;
@@ -784,59 +783,40 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
 
     private static ProcessStartInfo CreateUnixRejectionChildStartInfo(string pipeName)
     {
-        ProcessStartInfo normal = CreateTestRunnerStartInfo(nameof(Server_RejectsUnixConnectionsFromAnotherUserAsync));
-        string processPath = normal.FileName;
-        string dotnetRoot = normal.Environment["DOTNET_ROOT"]!;
-        string resultsDirectory = normal.Environment[ChildResultsDirectoryEnvironmentVariable]!;
-        string targetUser = GetEffectiveUserId() == 0 ? "nobody" : "root";
+        // The peer only needs to open the socket as another user, so a tiny script avoids running the test assembly under a different (and possibly privileged) account.
+        const string ConnectTwiceScript = """
+            import socket, sys
+            for _ in range(2):
+                peer = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                peer.settimeout(5)
+                try:
+                    peer.connect(sys.argv[1])
+                    peer.recv(1)
+                except OSError:
+                    pass
+                finally:
+                    peer.close()
+            """;
+        string resultsDirectory = Path.Combine(Path.GetTempPath(), $"testfx-linked-pipe-peer-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(resultsDirectory);
         var sudo = new ProcessStartInfo("sudo")
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            WorkingDirectory = AppContext.BaseDirectory,
+            WorkingDirectory = resultsDirectory,
         };
         sudo.ArgumentList.Add("-n");
         sudo.ArgumentList.Add("-u");
-        sudo.ArgumentList.Add(targetUser);
+        sudo.ArgumentList.Add(UnprivilegedPeerUser);
         sudo.ArgumentList.Add("--");
         sudo.ArgumentList.Add("/usr/bin/env");
-        sudo.ArgumentList.Add($"{UnixRejectionChildEnvironmentVariable}=1");
-        sudo.ArgumentList.Add($"{UnixRejectionPipeEnvironmentVariable}={pipeName}");
-        sudo.ArgumentList.Add($"DOTNET_ROOT={dotnetRoot}");
-        sudo.ArgumentList.Add($"DOTNET_ROOT_X64={dotnetRoot}");
-        sudo.ArgumentList.Add($"DOTNET_HOST_PATH={Path.Combine(dotnetRoot, "dotnet")}");
+        sudo.ArgumentList.Add("python3");
+        sudo.ArgumentList.Add("-c");
+        sudo.ArgumentList.Add(ConnectTwiceScript);
+        sudo.ArgumentList.Add(pipeName);
         sudo.Environment[ChildResultsDirectoryEnvironmentVariable] = resultsDirectory;
-        sudo.ArgumentList.Add(processPath);
-
-        if (Path.GetFileNameWithoutExtension(processPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
-        {
-            sudo.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
-        }
-
-        sudo.ArgumentList.Add("--results-directory");
-        sudo.ArgumentList.Add(resultsDirectory);
-        sudo.ArgumentList.Add("--filter");
-        sudo.ArgumentList.Add($"FullyQualifiedName~{nameof(LinkedNamedPipeMutationTests)}.{nameof(Server_RejectsUnixConnectionsFromAnotherUserAsync)}");
         return sudo;
-    }
-
-    private static async Task RunUnixRejectionChildAsync()
-    {
-        string pipeName = Environment.GetEnvironmentVariable(UnixRejectionPipeEnvironmentVariable)
-            ?? throw new InvalidOperationException("The Unix named-pipe test did not receive its pipe name.");
-
-        for (int attempt = 0; attempt < 2; attempt++)
-        {
-            using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
-            try
-            {
-                await client.ConnectAsync(5_000, CancellationToken.None);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SocketException)
-            {
-            }
-        }
     }
 
     private static Exception CreateCapturedException()
@@ -850,9 +830,6 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
             return exception;
         }
     }
-
-    private static uint GetEffectiveUserId()
-        => OperatingSystem.IsLinux() ? GetEffectiveUserIdNative() : 0;
 
     private static void WithLifecycleLock(object lifecycleSync, Action action)
     {
@@ -868,9 +845,6 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
         }
 #endif
     }
-
-    [DllImport("libc", EntryPoint = "geteuid")]
-    private static extern uint GetEffectiveUserIdNative();
 
     private static void DisposeClientStream(IDisposable client)
         => ((IDisposable)client.GetType().GetField("_namedPipeClientStream", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(client)!).Dispose();
