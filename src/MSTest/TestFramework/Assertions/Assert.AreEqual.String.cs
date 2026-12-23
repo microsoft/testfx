@@ -23,6 +23,9 @@ public sealed partial class Assert
         string actualRendered = AssertionValueRenderer.RenderValue(actual);
 
         StructuredAssertionMessage structured = new(FrameworkMessages.AreEqualStringsFailedSummary);
+
+        // The guards avoid a second culture comparison (and a second CultureInfo.CompareInfo read) when the
+        // failure cannot be a case-only difference.
         if (!ignoreCase && expected is not null && actual is not null && CompareInternal(expected, actual, ignoreCase: true, culture) == 0)
         {
             structured.WithAdditionalSummaryLine(FrameworkMessages.AreEqualStringsCaseOnlyDifferenceMsg);
@@ -142,9 +145,15 @@ public sealed partial class Assert
             return new StringDifference(expectedIndex, actualIndex);
         }
 
-        return expectedIndex != expected.Length || actualIndex != actual.Length
-            ? new StringDifference(expectedIndex, actualIndex)
-            : StringDifference.None;
+#pragma warning disable IDE0046 // Convert to conditional expression - an if statement lets Stryker suppress only the equivalent 'always report a difference' variant.
+        // Stryker disable once Block,Statement : Only failing comparisons reach this method, so both strings are never fully consumed together.
+        if (expectedIndex == expected.Length && actualIndex == actual.Length)
+        {
+            return StringDifference.None;
+        }
+#pragma warning restore IDE0046
+
+        return new StringDifference(expectedIndex, actualIndex);
     }
 
     private static bool TryAdvanceMatchingWindow(string expected, string actual, ref int expectedIndex, ref int actualIndex, bool ignoreCase, CultureInfo culture)
@@ -155,8 +164,10 @@ public sealed partial class Assert
         {
             for (int actualWindow = 1; actualWindow <= MaxWindowLength && actualIndex + actualWindow <= actual.Length; actualWindow++)
             {
+                // Stryker disable once Block: the single-character pair was already compared unequal by the caller.
                 if (expectedWindow == 1 && actualWindow == 1)
                 {
+                    // Stryker disable once Statement: the single-character pair was already compared unequal by the caller.
                     continue;
                 }
 

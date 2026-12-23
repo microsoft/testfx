@@ -110,6 +110,8 @@ public sealed class AnalyzerRoslynHelperTests
         Assert.IsFalse((bool)ProductReflection.Call(extensions, null, "DerivesFrom", [typeof(ITypeSymbol), typeof(ITypeSymbol), typeof(bool), typeof(bool)], derived, null, false, true)!);
         Assert.IsTrue((bool)ProductReflection.Call(extensions, null, "DerivesFrom", [typeof(ITypeSymbol), typeof(ITypeSymbol), typeof(bool), typeof(bool)], holder.TypeParameters[0], baseType, false, true)!);
         Assert.IsFalse((bool)ProductReflection.Call(extensions, null, "DerivesFrom", [typeof(ITypeSymbol), typeof(ITypeSymbol), typeof(bool), typeof(bool)], holder.TypeParameters[0], baseType, false, false)!);
+        Assert.IsTrue((bool)ProductReflection.Call(extensions, null, "DerivesFrom", [typeof(ITypeSymbol), typeof(ITypeSymbol), typeof(bool), typeof(bool)], derived, iface, false, true)!);
+        Assert.IsFalse((bool)ProductReflection.Call(extensions, null, "DerivesFrom", [typeof(ITypeSymbol), typeof(ITypeSymbol), typeof(bool), typeof(bool)], derived, iface, true, true)!);
         ITypeSymbol flag = ((IFieldSymbol)holder.GetMembers("Flag").Single()).Type;
         ITypeSymbol number = ((IFieldSymbol)holder.GetMembers("Number").Single()).Type;
         Assert.IsTrue((bool)ProductReflection.Call(extensions, null, "IsNullableOfBoolean", [typeof(ITypeSymbol)], flag)!);

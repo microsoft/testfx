@@ -271,14 +271,8 @@ public sealed partial class Assert
 
         var zero = default(T);
 
-        // Handle special case for floating point NaN values
-        if (value is float.NaN or double.NaN)
-        {
-            ReportAssertIsNegativeFailed(value, message, valueExpression);
-            return;
-        }
-
-        if (value.CompareTo(zero) < 0)
+        // Floating point NaN compares as less than zero, so it must be rejected explicitly.
+        if (value is not (float.NaN or double.NaN) && value.CompareTo(zero) < 0)
         {
             return;
         }

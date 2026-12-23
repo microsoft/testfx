@@ -47,6 +47,7 @@ internal sealed class PooledHashSet<T> : HashSet<T>, IDisposable
             s_poolInstance :
             s_poolInstancesByComparer.GetOrAdd(comparer, CreatePool);
         PooledHashSet<T> instance = pool.Allocate();
+        // Stryker disable once Statement : debug-only invariant check.
         Debug.Assert(instance.Count == 0);
         return instance;
     }

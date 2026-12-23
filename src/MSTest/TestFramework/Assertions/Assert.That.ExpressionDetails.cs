@@ -45,11 +45,7 @@ public static partial class AssertExtensions
     [UnconditionalSuppressMessage("Aot", "IL3050", Justification = "The public Assert.That API declares that expression evaluation requires dynamic code.")]
     private static void ExtractVariablesFromExpression(Expression? expr, Dictionary<string, object?> details, Dictionary<Expression, object?> evaluationCache, bool suppressIntermediateValues = false)
     {
-        if (expr is null)
-        {
-            return;
-        }
-
+        // A null expression (e.g., the receiver of a static member) matches none of the type patterns below.
         switch (expr)
         {
             // Special handling for array indexing (myArray[index])

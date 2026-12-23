@@ -163,6 +163,7 @@ public sealed partial class RedundantTestMethodAttributeAnalyzer
                 break;
 
             default:
+                // Stryker disable once Boolean: callers ignore the out value when the method returns false.
                 proceedOnFailure = false;
                 return false;
         }

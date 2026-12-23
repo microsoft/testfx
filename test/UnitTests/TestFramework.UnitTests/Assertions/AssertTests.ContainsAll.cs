@@ -443,6 +443,41 @@ public partial class AssertTests : TestContainer
                 """);
     }
 
+    public void ContainsAll_GenericEnumerable_WithComparer_MissingElement_ShouldFail()
+    {
+        IEnumerable<string> expected = new List<string> { "A", "C" };
+        IEnumerable<string> collection = new List<string> { "a", "b" };
+        Action action = () => Assert.ContainsAll(expected, collection, new CaseInsensitiveStringComparer());
+        action.Should().Throw<AssertFailedException>()
+            .Which.Message.Replace("\r\n", "\n").Should().Be(
+                """
+                Assertion failed. Expected collection to contain all specified items.
+
+                missing:    ["C"]
+                expected:   ["A", "C"]
+                collection: ["a", "b"]
+                comparer:   CaseInsensitiveStringComparer
+
+                Assert.ContainsAll(expected, collection, <comparer>)
+                """.Replace("\r\n", "\n"));
+    }
+
+    public void ContainsAll_GenericEnumerable_WithComparer_NoCallerArgumentExpression_ShouldRenderPlaceholderCallSite()
+    {
+        IEnumerable<string> expected = new List<string> { "A", "C" };
+        IEnumerable<string> collection = new List<string> { "a", "b" };
+        Action action = () => Assert.ContainsAll(expected, collection, new CaseInsensitiveStringComparer(), message: null, expectedExpression: string.Empty, collectionExpression: string.Empty);
+        action.Should().Throw<AssertFailedException>().Which.Message.Should().EndWith("Assert.ContainsAll(<expected>, <collection>, <comparer>)");
+    }
+
+    public void ContainsAll_GenericEnumerable_MissingCollectionExpression_ShouldRenderCollectionPlaceholder()
+    {
+        IEnumerable<int> expected = new List<int> { 1, 3 };
+        IEnumerable<int> collection = new List<int> { 1, 2 };
+        Action action = () => Assert.ContainsAll(expected, collection, message: null, expectedExpression: "expected", collectionExpression: string.Empty);
+        action.Should().Throw<AssertFailedException>().Which.Message.Should().EndWith("Assert.ContainsAll(expected, <collection>)");
+    }
+
     public void ContainsAll_AssertFailedException_PopulatesExpectedAndActual()
     {
         Action action = () => Assert.ContainsAll([1, 2, 3], [1, 2]);

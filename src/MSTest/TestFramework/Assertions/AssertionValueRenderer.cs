@@ -58,6 +58,7 @@ internal static class AssertionValueRenderer
             char c => RenderChar(c),
             DateTime dt => dt.ToString("O", CultureInfo.InvariantCulture),
             DateTimeOffset dto => dto.ToString("O", CultureInfo.InvariantCulture),
+            // Stryker disable once String : the invariant "c" format is the format TimeSpan.ToString uses for an empty format string.
             TimeSpan ts => ts.ToString("c", CultureInfo.InvariantCulture),
 #if NET6_0_OR_GREATER
             DateOnly d => d.ToString("O", CultureInfo.InvariantCulture),

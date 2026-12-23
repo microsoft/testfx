@@ -155,6 +155,14 @@ public sealed class STATestMethodAttributeTests : TestContainer
         method.VerifyNoOtherCalls();
     }
 
+    public void Constructor_WrappingAttributeWithoutLineNumber_KeepsLineNumberUnset()
+    {
+        var attribute = new STATestMethodAttribute(new CallbackTestMethodAttribute(_ => Task.FromResult(Array.Empty<TestResult>()), "wrapped.cs", -1));
+
+        attribute.DeclaringFilePath.Should().Be("wrapped.cs");
+        attribute.DeclaringLineNumber.Should().BeNull();
+    }
+
     public void ExecuteAsync_StaSynchronizationContext_FailurePropagatesAndDisposesQueue()
     {
         if (!SupportsSta)
@@ -201,6 +209,81 @@ public sealed class STATestMethodAttributeTests : TestContainer
             () => new STATestMethodAttribute().ExecuteAsync(method.Object).GetAwaiter().GetResult());
         actual.Should().ContainSingle().Which.Should().BeSameAs(result);
         method.Verify(test => test.InvokeAsync(null), Times.Once);
+    }
+
+    public void ExecuteAsync_FromStaThread_CompletesWithoutResumingOnCallersContext()
+    {
+        if (!SupportsSta)
+        {
+            VerifyNonWindowsRejection(useContext: false);
+            return;
+        }
+
+        var core = new TaskCompletionSource<TestResult[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestResult[] expected = [new() { Outcome = UnitTestOutcome.Passed, DisplayName = "late result" }];
+        var attribute = new STATestMethodAttribute(new CallbackTestMethodAttribute(_ => core.Task));
+        var callerContext = new NonPumpingSynchronizationContext();
+
+        // The caller's context never runs posted callbacks, as when its thread is blocked waiting on the result.
+        // Resuming on that context would leave the returned task incomplete forever.
+        Task<TestResult[]> execution = RunInApartment(ApartmentState.STA, () =>
+        {
+            SynchronizationContext? previous = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(callerContext);
+            try
+            {
+                return attribute.ExecuteAsync(new Mock<ITestMethod>().Object);
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previous);
+            }
+        });
+
+        execution.IsCompleted.Should().BeFalse();
+        core.SetResult(expected);
+
+        execution.Wait(TimeSpan.FromSeconds(30)).Should().BeTrue();
+        execution.Result.Should().BeSameAs(expected);
+        callerContext.PostCount.Should().Be(0);
+    }
+
+    public void ExecuteAsync_FromMtaThread_WaitsForStaThreadResults()
+    {
+        if (!SupportsSta)
+        {
+            VerifyNonWindowsRejection(useContext: false);
+            return;
+        }
+
+        using var entered = new ManualResetEventSlim();
+        using var gate = new ManualResetEventSlim();
+        TestResult[] expected = [new() { Outcome = UnitTestOutcome.Passed, DisplayName = "gated result" }];
+        var wrapped = new CallbackTestMethodAttribute(_ =>
+        {
+            entered.Set();
+            gate.Wait();
+            return Task.FromResult(expected);
+        });
+        var attribute = new STATestMethodAttribute(wrapped);
+        Task<TestResult[]> execution = Task.Run(() => RunInApartment(
+            ApartmentState.MTA,
+            () => attribute.ExecuteAsync(new Mock<ITestMethod>().Object).GetAwaiter().GetResult()));
+        try
+        {
+            // Once the STA thread is inside the gated callback, ExecuteAsync cannot have produced results yet.
+            entered.Wait(TimeSpan.FromSeconds(30)).Should().BeTrue();
+            execution.Wait(TimeSpan.FromMilliseconds(200)).Should().BeFalse();
+        }
+        finally
+        {
+            gate.Set();
+            execution.Wait(TimeSpan.FromSeconds(30));
+        }
+
+        execution.IsCompleted.Should().BeTrue();
+        execution.Result.Should().BeSameAs(expected);
+        wrapped.Calls.Should().Be(1);
     }
 
     private const string NonWindowsMessage =
@@ -265,6 +348,17 @@ public sealed class STATestMethodAttributeTests : TestContainer
         }
 
         return result!;
+    }
+
+    private sealed class NonPumpingSynchronizationContext : SynchronizationContext
+    {
+        private int _postCount;
+
+        public int PostCount => Volatile.Read(ref _postCount);
+
+        public override void Post(SendOrPostCallback d, object? state) => Interlocked.Increment(ref _postCount);
+
+        public override void Send(SendOrPostCallback d, object? state) => Interlocked.Increment(ref _postCount);
     }
 
     private sealed class CallbackTestMethodAttribute : TestMethodAttribute

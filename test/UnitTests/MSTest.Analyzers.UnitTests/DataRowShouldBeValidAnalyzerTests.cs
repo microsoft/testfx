@@ -1185,4 +1185,127 @@ public sealed class DataRowShouldBeValidAnalyzerTests
 
         await VerifyCS.VerifyAnalyzerAsync(code);
     }
+
+    [TestMethod]
+    public async Task WhenNonTestMethodHasNoDataRow_NoDiagnostic()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class TestClass
+            {
+                public void Helper(int i)
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
+    [TestMethod]
+    public async Task WhenNonTestMethodHasInvalidDataRow_OnlyReportsMissingTestMethod()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class TestClass
+            {
+                [DataRow(1, 2)]
+                public void {|#0:Helper|}(int i)
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(
+            code,
+            VerifyCS.Diagnostic(DataRowShouldBeValidAnalyzer.DataRowOnTestMethodRule).WithLocation(0));
+    }
+
+    [TestMethod]
+    public async Task WhenGenericMethodHasNonGenericParametersWithDifferentArgumentTypes_NoConflict()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class TestClass
+            {
+                [TestMethod]
+                [DataRow(1, 1, "a")]
+                public void TestMethod<T>(T t, object a, object b)
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
+    [TestMethod]
+    public async Task WhenGenericParameterReceivesArrayAndScalar_ReportsArrayConflict()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class TestClass
+            {
+                [TestMethod]
+                [{|#0:DataRow(new object[] { 1 }, "a")|}]
+                public void TestMethod<T>(T a, T b)
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(
+            code,
+            VerifyCS.Diagnostic(DataRowShouldBeValidAnalyzer.GenericTypeArgumentConflictingTypesRule).WithLocation(0).WithArguments("T", "object[]", "String"));
+    }
+
+    [TestMethod]
+    public async Task WhenGenericArrayParametersReceiveConflictingElementTypes_ReportsElementTypes()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class TestClass
+            {
+                [TestMethod]
+                [{|#0:DataRow(new int[] { 1 }, new string[] { "a" })|}]
+                public void TestMethod<T>(T[] a, T[] b)
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(
+            code,
+            VerifyCS.Diagnostic(DataRowShouldBeValidAnalyzer.GenericTypeArgumentConflictingTypesRule).WithLocation(0).WithArguments("T", "Int32", "String"));
+    }
+
+    [TestMethod]
+    public async Task WhenGenericArgumentWidensInferredType_LaterArgumentsUseWidenedType()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class TestClass
+            {
+                [TestMethod]
+                [DataRow(new string[] { "a" }, new object[] { 1 }, new int[] { 1 })]
+                public void TestMethod<T>(T[] a, T[] b, T[] c)
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
 }

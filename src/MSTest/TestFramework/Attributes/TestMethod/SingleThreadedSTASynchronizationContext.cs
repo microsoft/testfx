@@ -76,6 +76,8 @@ internal sealed class SingleThreadedSTASynchronizationContext : SynchronizationC
         // 5. Thread completion is signaled
         // 6. Dispose is unblocked, and disposes the queue.
         _threadCompleteSignal.Wait();
+
+        // Stryker disable once Statement : ManualResetEventSlim only holds a lazily created wait handle; skipping its disposal is not observable.
         _threadCompleteSignal.Dispose();
         _queue.Dispose();
     }

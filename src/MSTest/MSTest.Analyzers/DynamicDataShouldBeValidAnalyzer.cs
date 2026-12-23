@@ -94,6 +94,8 @@ public sealed class DynamicDataShouldBeValidAnalyzer : DiagnosticAnalyzer
     public override void Initialize(AnalysisContext context)
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+
+        // Stryker disable once Statement : Concurrent execution only changes scheduling, not the reported diagnostics.
         context.EnableConcurrentExecution();
 
         context.RegisterCompilationStartAction(context =>
@@ -206,6 +208,7 @@ public sealed class DynamicDataShouldBeValidAnalyzer : DiagnosticAnalyzer
             }
 
             // If there are multiple methods with the same name, report a diagnostic. This is not a supported scenario.
+            // Stryker disable once NullCoalescing : C# forbids a method sharing its name with a non-method member of the same type, so when a method exists it is potentialMembers[0].
             return hasMultipleMethods
                 ? (null, true)
                 : (firstMethod ?? potentialMembers[0], false);
@@ -221,12 +224,7 @@ public sealed class DynamicDataShouldBeValidAnalyzer : DiagnosticAnalyzer
         INamedTypeSymbol declaringType = methodSymbol.ContainingType;
         foreach (TypedConstant argument in attributeData.ConstructorArguments)
         {
-            if (argument.Type is null)
-            {
-                continue;
-            }
-
-            if (argument.Type.SpecialType == SpecialType.System_String
+            if (argument.Type is { SpecialType: SpecialType.System_String }
                 && argument.Value is string name)
             {
                 memberName = name;
@@ -341,11 +339,6 @@ public sealed class DynamicDataShouldBeValidAnalyzer : DiagnosticAnalyzer
         INamedTypeSymbol declaringType = methodSymbol.ContainingType;
         foreach (KeyValuePair<string, TypedConstant> namedArgument in attributeData.NamedArguments)
         {
-            if (namedArgument.Value.Type is null)
-            {
-                continue;
-            }
-
             if (namedArgument.Key == "DynamicDataDisplayName"
                 && namedArgument.Value.Value is string name)
             {
