@@ -104,7 +104,7 @@ Inspect these current sources before adapting commands:
 | `global.json`, `eng\Versions.props`, `Directory.Packages.props` | Pinned repository SDK/runtime and dependency versions. Do not substitute a globally installed SDK. |
 | `test\Utilities\Microsoft.Testing.TestInfrastructure\Constants.cs` | Configuration-matched `artifacts\packages\<Configuration>\Shipping`, `NonShipping`, and `artifacts\tmp\<Configuration>\packages` feeds. |
 | `test\Utilities\Microsoft.Testing.TestInfrastructure\TestAsset.cs` | Generated `NuGet.config`, local feeds, and public-feed/source-mapping behavior. A local feed in the config alone does not prove the resolved package came from it. |
-| `test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests\Helpers\AcceptanceFixture.cs` | A fresh random `.packages` cache for generated consumers each assembly run. The fixture also links into MSTest acceptance. |
+| `test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests\Helpers\AcceptanceFixture.cs` | A fresh random `.packages` cache for generated consumers by default. An explicit `TESTFX_COLLECTION_NUGET_CACHE` can instead select a marked, parent-owned collection-run cache through `CollectionPackageCache.Select`. The fixture also links into MSTest acceptance. |
 | `test\Utilities\Microsoft.Testing.TestInfrastructure\TestAssetFixtureBase.cs`, `AcceptanceSourceGen.cs`, `TestHost.cs` | Generated builds and separate reflection/source-generation outputs. Building a variant is not evidence that a test executed that variant. |
 | `test\Directory.Build.targets` | MTP diagnostics/reporting and `UsingDotNetTest=true` wiring for TRX/results directories. |
 
@@ -133,7 +133,9 @@ For CLI descriptions, update the corresponding `HelpInfoTests` and
 
 For an independently constructed consumer, use a unique run-owned `NUGET_PACKAGES`
 cache and explicit feeds; do not clear shared/global caches. The existing acceptance
-fixture already isolates generated-consumer restores. CI's outer runner uses
+fixture isolates generated-consumer restores by default; explicitly configured
+collection batches share only immutable packages within a parent-owned run.
+CI's outer runner uses
 `eng\pipelines\variables\test-env-vars.yml` (`DOTNET_ROOT=.dotnet`,
 `NUGET_PACKAGES=.packages`); distinguish that cache from the inner fixture's cache.
 
@@ -295,7 +297,9 @@ Generated assets normally live under
 `artifacts\tmp\<Configuration>\testsuite\<random-id>`. Setting
 `Microsoft_Testing_TestInfrastructure_TempDirectory_Cleanup=0` retains asset
 directories for diagnostics, but `AcceptanceFixture.AssemblyCleanup` still removes
-its cache. Capture provenance before fixture cleanup if the cache is needed.
+its own random directory and default cache. It does not remove an explicitly
+selected parent-owned collection cache. Capture default-cache provenance before
+fixture cleanup if needed; leave shared-cache cleanup to its owner.
 Prefer `finally` cleanup and existing cancellation tokens/bounded command helpers.
 Terminate only owned PIDs, unregister only exact run-owned package identities,
 and restore modified environment/state. Never remove broad shared caches,
