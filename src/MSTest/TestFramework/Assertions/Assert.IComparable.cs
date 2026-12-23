@@ -307,13 +307,13 @@ public sealed partial class Assert
             .AddLine(boundLabel, boundText)
             .AddLine("actual:", actualText);
 
-        StructuredAssertionMessage structured = new(summary);
-        structured.WithUserMessage(userMessage);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(boundText, actualText);
-        structured.WithCallSiteExpression(FormatCallSiteExpression(assertionName, boundExpression, valueExpression, boundPlaceholder, "<value>"));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            summary,
+            userMessage,
+            evidence,
+            boundText,
+            actualText,
+            FormatCallSiteExpression(assertionName, boundExpression, valueExpression, boundPlaceholder, "<value>")));
     }
 
     [DoesNotReturn]
@@ -332,12 +332,12 @@ public sealed partial class Assert
             .AddLine("expected:", expectedText)
             .AddLine("actual:", actualText);
 
-        StructuredAssertionMessage structured = new(summary);
-        structured.WithUserMessage(userMessage);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(expectedText, actualText);
-        structured.WithCallSiteExpression(FormatCallSiteExpression(assertionName, valueExpression, nameof(value)));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            summary,
+            userMessage,
+            evidence,
+            expectedText,
+            actualText,
+            FormatCallSiteExpression(assertionName, valueExpression, nameof(value))));
     }
 }

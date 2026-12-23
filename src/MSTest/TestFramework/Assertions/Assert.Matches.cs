@@ -65,13 +65,13 @@ public sealed partial class Assert
             .AddLine("expected pattern:", patternText)
             .AddLine("actual:", actualText);
 
-        StructuredAssertionMessage structured = new(FrameworkMessages.MatchesRegexFailedSummary);
-        structured.WithUserMessage(userMessage);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(patternText, actualText);
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.MatchesRegex", patternExpression, valueExpression, "<pattern>", "<value>"));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.MatchesRegexFailedSummary,
+            userMessage,
+            evidence,
+            patternText,
+            actualText,
+            FormatCallSiteExpression("Assert.MatchesRegex", patternExpression, valueExpression, "<pattern>", "<value>")));
     }
 
     /// <summary>
@@ -159,13 +159,13 @@ public sealed partial class Assert
             .AddLine("unexpected pattern:", patternText)
             .AddLine("actual:", actualText);
 
-        StructuredAssertionMessage structured = new(FrameworkMessages.DoesNotMatchRegexFailedSummary);
-        structured.WithUserMessage(userMessage);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(patternText, actualText);
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.DoesNotMatchRegex", patternExpression, valueExpression, "<pattern>", "<value>"));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.DoesNotMatchRegexFailedSummary,
+            userMessage,
+            evidence,
+            patternText,
+            actualText,
+            FormatCallSiteExpression("Assert.DoesNotMatchRegex", patternExpression, valueExpression, "<pattern>", "<value>")));
     }
 
     /// <summary>

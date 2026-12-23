@@ -340,13 +340,13 @@ public sealed partial class Assert
             .AddLine("notExpected:", notExpectedRendered)
             .AddLine("actual:", actualRendered);
 
-        StructuredAssertionMessage structured = new(FrameworkMessages.AreNotEqualFailedSummary);
-        structured.WithUserMessage(message);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual($"not {notExpectedRendered}", actualRendered);
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.AreNotEqual", notExpectedExpression, actualExpression, "<notExpected>", "<actual>"));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.AreNotEqualFailedSummary,
+            message,
+            evidence,
+            $"not {notExpectedRendered}",
+            actualRendered,
+            FormatCallSiteExpression("Assert.AreNotEqual", notExpectedExpression, actualExpression, "<notExpected>", "<actual>")));
     }
 
 #pragma warning restore RS0026 // Do not add multiple public overloads with optional parameters

@@ -68,15 +68,15 @@ public sealed partial class Assert
         string notExpectedRendered = AssertionValueRenderer.RenderValue(notExpected);
         string actualRendered = AssertionValueRenderer.RenderValue(actual);
 
-        StructuredAssertionMessage structured = new(ignoreCase
-            ? FrameworkMessages.AreNotEqualStringsCaseInsensitiveFailedSummary
-            : FrameworkMessages.AreNotEqualStringsFailedSummary);
-        structured.WithUserMessage(message);
-        structured.WithEvidence(CreateStringComparisonEvidence("not expected:", notExpectedRendered, actualRendered, ignoreCase, culture, cultureExplicit));
-        structured.WithExpectedAndActual($"not {notExpectedRendered}", actualRendered);
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.AreNotEqual", notExpectedExpression, actualExpression, "<notExpected>", "<actual>"));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            ignoreCase
+                ? FrameworkMessages.AreNotEqualStringsCaseInsensitiveFailedSummary
+                : FrameworkMessages.AreNotEqualStringsFailedSummary,
+            message,
+            CreateStringComparisonEvidence("not expected:", notExpectedRendered, actualRendered, ignoreCase, culture, cultureExplicit),
+            $"not {notExpectedRendered}",
+            actualRendered,
+            FormatCallSiteExpression("Assert.AreNotEqual", notExpectedExpression, actualExpression, "<notExpected>", "<actual>")));
     }
 
     private static EvidenceBlock CreateStringComparisonEvidence(

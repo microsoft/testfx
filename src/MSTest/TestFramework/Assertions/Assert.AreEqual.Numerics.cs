@@ -49,13 +49,13 @@ public sealed partial class Assert
             .AddLine("actual:", actualRendered)
             .AddLine("delta:", deltaRendered);
 
-        StructuredAssertionMessage structured = new(FrameworkMessages.AreEqualDeltaFailedSummary);
-        structured.WithUserMessage(userMessage);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(expectedRendered, actualRendered);
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.AreEqual", expectedExpression, actualExpression, string.Empty, "<expected>", "<actual>", "<delta>"));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.AreEqualDeltaFailedSummary,
+            userMessage,
+            evidence,
+            expectedRendered,
+            actualRendered,
+            FormatCallSiteExpression("Assert.AreEqual", expectedExpression, actualExpression, string.Empty, "<expected>", "<actual>", "<delta>")));
     }
 
     [DoesNotReturn]
@@ -70,12 +70,12 @@ public sealed partial class Assert
             .AddLine("actual:", actualRendered)
             .AddLine("delta:", deltaRendered);
 
-        StructuredAssertionMessage structured = new(FrameworkMessages.AreNotEqualDeltaFailedSummary);
-        structured.WithUserMessage(userMessage);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual($"not {notExpectedRendered}", actualRendered);
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.AreNotEqual", notExpectedExpression, actualExpression, string.Empty, "<notExpected>", "<actual>", "<delta>"));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.AreNotEqualDeltaFailedSummary,
+            userMessage,
+            evidence,
+            $"not {notExpectedRendered}",
+            actualRendered,
+            FormatCallSiteExpression("Assert.AreNotEqual", notExpectedExpression, actualExpression, string.Empty, "<notExpected>", "<actual>", "<delta>")));
     }
 }

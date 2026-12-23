@@ -1,4 +1,8 @@
 #nullable enable
+abstract Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.ConsoleRouter.GetTargetBuilder(Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.TestContextImplementation! testContext) -> Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.TestContextImplementation.SynchronizedStringBuilder!
+*REMOVED*abstract Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.ConsoleRouter.WriteToTestContext(Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.TestContextImplementation! testContext, char value) -> void
+*REMOVED*abstract Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.ConsoleRouter.WriteToTestContext(Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.TestContextImplementation! testContext, char[]! buffer, int index, int count) -> void
+*REMOVED*abstract Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.ConsoleRouter.WriteToTestContext(Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.TestContextImplementation! testContext, string? value) -> void
 const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestInstrumentation.ActivityNames.TestAttempt = "MSTest.TestAttempt" -> string!
 const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestInstrumentation.Attributes.AttemptId = "test.case.attempt.id" -> string!
 const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestInstrumentation.Attributes.AttemptOutcome = "test.case.attempt.outcome" -> string!
