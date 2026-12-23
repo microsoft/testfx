@@ -1,5 +1,37 @@
 # BuildXL build: research and decisions
 
+## 2026-12-22: BuildXL package refresh does not resolve Linux slowness
+
+Pin `0.1.0-20261211.9.2`, the newest version published for both `win-x64`
+and `linux-x64` on the public `BuildXL.External` feed. TestFx chose the previous
+pin, `0.1.0-20261211.9`, over the [public BuildXL LKG](#public-feed-migration-december-2026)
+`0.1.0-20261208.5` to pick up an eBPF sandbox startup fix for kernels that
+inline `do_readlinkat`. The extracted Linux payload is byte-for-byte identical
+to `0.1.0-20261211.9` apart from the BuildXL version manifest and NuGet metadata.
+It does not contain a new compiler-server fix.
+
+A focused WSL2 Ubuntu 24.04 trial on kernel `6.18.64.2-microsoft-standard-WSL2`
+used strict eBPF, four jobs, the pinned SDK `12.0.100-alpha.1.26609.104`, and
+TestFx source `91a9d159c5a71b771ec2f38f046d577b59f52b40`. It ran
+`eng/buildxl.ps1 -Project src/MTP/Microsoft.Testing.Platform/Microsoft.Testing.Platform.csproj -Configuration Release -CI -Jobs 4`
+with a fresh output and action cache for each invocation. The new pin passed
+all four pips with Linux shared compilation disabled (the default). With shared
+compilation forced on in the disposable checkout, both pins failed with DX0041
+naming the surviving `VBCSCompiler` apphost. Keep shared compilation and the
+Linux replacement pilot disabled.
+
+The earlier eBPF attach failure used BuildXL `0.1.0-20261030.6` on
+`6.18.58.1-microsoft-standard-WSL2`. We did not retest that kernel; the successful
+trial used both a different kernel and a different BuildXL version.
+
+The previous pin's three cache-cold hosted runs
+([1742750](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1742750),
+[1742444](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1742444),
+[1742146](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1742146))
+took a median of 1,362 s (range 1,331–1,470 s) for the Linux BuildXL producer
+step versus 491 s (474–535 s) for the matched Arcade producer step. These
+are pre-bump hosted timings, not a hosted benchmark of the new pin.
+
 ## 2026-12-16: side-by-side build and pack on Windows and Linux
 
 Run full BuildXL build and pack next to the Arcade jobs on every eligible PR,
@@ -517,8 +549,8 @@ triggers warning DX15010.
   - `UseAppHost=false` breaks graph construction (DX11415) when passed as a
     global property. The packaged-app controller ships its own apphost, so
     disabling it would drop payload anyway.
-  - The eBPF sandbox cannot load on WSL kernels (`do_readlink_entry: -ENOENT`),
-    so it remains untested on a real Ubuntu agent.
+  - With BuildXL `0.1.0-20261030.6`, eBPF failed to load under WSL2
+    (`do_readlink_entry: -ENOENT`). This was not a hosted Ubuntu trial.
 - **Non-blocking mode works.** `/unsafe_UnexpectedFileAccessesAreErrors-` gives:
   - Exit 0, 153 pips, 33 packages in 603 s cold. Arcade's cold
     `cibuild.sh --pack` baseline took 363 s on the same machine.
@@ -726,10 +758,11 @@ must not share unqualified output or cache identities.
   capabilities were insufficient: the daemon executable's file capabilities
   require DAC_OVERRIDE/SYS_ADMIN/SYS_NICE. Adding SYS_ADMIN/SYS_NICE allowed
   launch; mounting bpffs **inside the private container namespace** allowed
-  loading to proceed. The final eBPF attempt still exited 255:
+  loading to proceed. The eBPF attempt with BuildXL `0.1.0-20261030.6` still
+  exited 255:
   `libbpf: prog 'do_readlink_entry': BPF program load failed: -ENOENT`,
   followed by DX14311/DX0059. The host kernel is
-  `6.18.58.1-microsoft-standard-WSL2`. This is a BuildXL eBPF/kernel-boundary
+  `6.18.58.1-microsoft-standard-WSL2`. This was a BuildXL eBPF/kernel-boundary
   failure, not a command-sandbox restriction or proof that native Ubuntu CI
   cannot work. No shared kernel, sysctl, WSL setting, or service was changed.
 - The exact engine's verbose help also advertises its alternate Linux
