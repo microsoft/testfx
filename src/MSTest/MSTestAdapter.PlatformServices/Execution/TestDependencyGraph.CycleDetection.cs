@@ -54,13 +54,6 @@ internal sealed partial class TestDependencyGraph
     {
         var inComponent = new HashSet<int>(component);
 
-        // Self-reference: the whole cycle is the one node.
-        // Stryker disable once all: shortcut only; the first breadth-first step from the root finds the same one-node cycle.
-        if (Array.IndexOf(prerequisites[root], root) >= 0)
-        {
-            return [root];
-        }
-
         var parent = new Dictionary<int, int>();
         var queue = new Queue<int>();
         queue.Enqueue(root);

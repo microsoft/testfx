@@ -113,6 +113,7 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
     }
 
     [TestMethod]
+    [ResourceLock(WellKnownResources.EnvironmentVariables, Mode = ResourceAccessMode.Read)]
     public async Task Server_DisconnectReturnsFromTheReadLoopInAChildProcessAsync()
     {
         if (Environment.GetEnvironmentVariable(DisconnectLoopChildEnvironmentVariable) == "1")
@@ -362,6 +363,51 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
     }
 
     [TestMethod]
+    public async Task ReadNextMessage_AfterWrite_DeserializesOnlyTheIncomingPayloadAsync()
+    {
+        byte[] outgoingPayload = Enumerable.Repeat((byte)0xAB, 64).ToArray();
+        byte[] incomingPayload = [1, 2];
+        foreach (Type client in LinkedPlatformHelpersTests.GetLinkedTypes("IPC.NamedPipeClient"))
+        {
+            Type serializerInterface = client.Assembly.GetType("Microsoft.Testing.Platform.IPC.INamedPipeSerializer", throwOnError: true)!;
+            var serializer = (PayloadCapturingSerializerProxy)DispatchProxy.Create(serializerInterface, typeof(PayloadCapturingSerializerProxy));
+            serializer.SerializerId = 318;
+            serializer.OutgoingPayload = outgoingPayload;
+
+            object endpoint = Activator.CreateInstance(client, $"unused-{Guid.NewGuid():N}")!;
+            using var disposableEndpoint = (IDisposable)endpoint;
+            client.GetMethod("RegisterSerializer", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+                .Invoke(endpoint, [serializer, typeof(object)]);
+
+            MethodInfo writeMessage = client.GetMethod(
+                "WriteMessageAsync",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                binder: null,
+                [typeof(Stream), serializerInterface, typeof(object), typeof(CancellationToken), typeof(bool)],
+                modifiers: null)!;
+            using var sink = new MemoryStream();
+            await (Task)writeMessage.Invoke(endpoint, [sink, serializer, new object(), testContext.CancellationToken, false])!;
+            Assert.AreEqual((2 * sizeof(int)) + outgoingPayload.Length, sink.Length);
+
+            using var frame = new MemoryStream();
+            frame.Write(BitConverter.GetBytes(sizeof(int) + incomingPayload.Length));
+            frame.Write(BitConverter.GetBytes(serializer.SerializerId));
+            frame.Write(incomingPayload);
+            frame.Position = 0;
+
+            MethodInfo readMessage = client.GetMethod(
+                "ReadNextMessageAsync",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                binder: null,
+                [typeof(Stream), typeof(CancellationToken), typeof(int)],
+                modifiers: null)!;
+            object? received = await (Task<object?>)readMessage.Invoke(endpoint, [frame, testContext.CancellationToken, int.MaxValue])!;
+
+            Assert.AreSequenceEqual(incomingPayload, (byte[])received!, client.Assembly.GetName().Name);
+        }
+    }
+
+    [TestMethod]
     public async Task Server_DisposeAsyncClosesTheUnconnectedListenerAsync()
     {
         foreach (Type server in LinkedPlatformHelpersTests.GetLinkedTypes("IPC.NamedPipeServer"))
@@ -435,6 +481,7 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
     }
 
     [TestMethod]
+    [ResourceLock(WellKnownResources.EnvironmentVariables, Mode = ResourceAccessMode.Read)]
     public async Task Server_DisposeTimeoutLogsAndThrowsAsync()
     {
         if (Environment.GetEnvironmentVariable(DisposalTimeoutChildEnvironmentVariable) == "1")
@@ -842,5 +889,33 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
                 "Deserialize" => throw DeserializationException!,
                 _ => throw new NotSupportedException($"Unexpected serializer method: {targetMethod.Name}."),
             };
+    }
+
+    public class PayloadCapturingSerializerProxy : DispatchProxy
+    {
+        public int SerializerId { get; set; }
+
+        public byte[] OutgoingPayload { get; set; } = [];
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            switch (targetMethod!.Name)
+            {
+                case "get_Id":
+                    return SerializerId;
+                case "Serialize":
+                    ((Stream)args![1]!).Write(OutgoingPayload);
+                    return null;
+                case "Deserialize":
+                    using (var remaining = new MemoryStream())
+                    {
+                        ((Stream)args![0]!).CopyTo(remaining);
+                        return remaining.ToArray();
+                    }
+
+                default:
+                    throw new NotSupportedException($"Unexpected serializer method: {targetMethod.Name}.");
+            }
+        }
     }
 }

@@ -142,7 +142,6 @@ internal abstract class NamedPipeConnectionBase : NamedPipeBase
         CancellationToken cancellationToken,
         int maximumFrameSize = int.MaxValue)
     {
-        // Stryker disable once Statement: The previous read always clears this buffer in its finally block.
         _messageBuffer.SetLength(0);
         bool frameComplete = false;
 

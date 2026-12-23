@@ -92,7 +92,11 @@ public sealed class LinkedSharedHelperMutationTests(TestContext testContext)
             {
                 InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
                     async () => await ((IAsyncDisposable)pair.Server).DisposeAsync());
-                Assert.AreEqual("Method 'InternalLoopAsync' did not exit successfully", error.Message);
+                string messageTemplate = (string)server.Assembly
+                    .GetType("Microsoft.Testing.Platform.Resources.PlatformResources", throwOnError: true)!
+                    .GetProperty("InternalLoopAsyncDidNotExitSuccessfullyErrorMessage", BindingFlags.Static | BindingFlags.NonPublic)!
+                    .GetValue(null)!;
+                Assert.AreEqual(string.Format(CultureInfo.InvariantCulture, messageTemplate, "InternalLoopAsync"), error.Message);
 
                 IInvocation[] errors = logger.Invocations
                     .Where(invocation => invocation.Method.Name == nameof(ILogger.LogAsync)
