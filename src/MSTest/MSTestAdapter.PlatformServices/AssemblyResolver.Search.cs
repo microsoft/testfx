@@ -85,6 +85,7 @@ internal partial class AssemblyResolver
             return null;
         }
 
+        // Stryker disable once String: The message is only observable if this debug-only invariant fails.
         DebugEx.Assert(!StringEx.IsNullOrEmpty(requestedName.Name), "MSTest.AssemblyResolver.OnResolve: requested name is empty!");
 
         foreach (string dir in searchDirectorypaths)

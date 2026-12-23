@@ -71,10 +71,13 @@ internal abstract class RunSettingsCommandLineOptionsProviderBase : CommandLineO
         // OperatingSystem.IsBrowser is a built-in since .NET 8, so no polyfill is needed). See
         // https://github.com/microsoft/testfx/issues/2196.
 #if NETCOREAPP
+        // Stryker disable once Block: The body of this branch is unreachable on the desktop mutation test host.
         if (OperatingSystem.IsBrowser())
         {
+            // Stryker disable once Boolean: This await runs only on browser/WASM, outside the desktop mutation test host.
             XDocument? runSettings = await RunSettingsProviderHelper.TryLoadRunSettingsAsync(
                 commandLineOptions, _fileSystem, new SystemEnvironment(), RunSettingsOptionName).ConfigureAwait(false);
+            // Stryker disable once Logical,Boolean,Equality,Block: Environment-variable validation here is browser/WASM-only.
             if (runSettings is not null && RunSettingsProviderHelper.HasEnvironmentVariables(runSettings))
             {
                 return ValidationResult.Invalid(EnvironmentVariablesNotSupportedOnBrowserError);

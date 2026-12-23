@@ -103,7 +103,6 @@ internal static partial class NamedPipeServerSecurity
     /// non-elevated process of the same user, and vice versa.
     /// </remarks>
     /// <returns>The owner SID.</returns>
-    // Stryker disable once all: Querying the process token requires native Windows APIs; the scheduled run is Linux-only.
     [SupportedOSPlatform("windows")]
     internal static string GetCurrentProcessOwnerSid()
     {
@@ -136,7 +135,6 @@ internal static partial class NamedPipeServerSecurity
         }
     }
 
-    // Stryker disable once all: This converts a native Windows SID pointer; the scheduled run is Linux-only.
     [SupportedOSPlatform("windows")]
     private static string ConvertSidToString(IntPtr sid)
     {

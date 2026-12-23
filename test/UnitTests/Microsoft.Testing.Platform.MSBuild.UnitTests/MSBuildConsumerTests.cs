@@ -310,6 +310,35 @@ public sealed class MSBuildConsumerTests
     }
 
     [TestMethod]
+    [DataRow("failed")]
+    [DataRow("error")]
+    [DataRow("timeout")]
+    [DataRow("summary")]
+    public async Task Reporting_WhenAcknowledgementIsPending_DoesNotPostToCallingContext(string reportKind)
+    {
+        TaskCompletionSource releaseReply = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using MSBuildPipeFixture peer = new(beforeReply: (request, token) => request is MSBuildModuleInfo
+            ? Task.CompletedTask
+            : releaseReply.Task.WaitAsync(token));
+        using CancellationTokenSource operation = new(MSBuildPipeFixture.OperationLimit);
+        using MSBuildTestApplicationLifecycleCallbacks lifecycle = CreateConnectedLifecycle(peer.PipeName);
+        await lifecycle.BeforeRunAsync(operation.Token);
+        MSBuildConsumer consumer = CreateConsumer(lifecycle, Mock.Of<ICommandLineOptions>());
+        await consumer.OnTestSessionStartingAsync(Mock.Of<ITestSessionContext>());
+        RecordingSynchronizationContext context = new();
+
+        Task reporting = context.Start(() => reportKind == "summary"
+            ? consumer.OnTestSessionFinishingAsync(Mock.Of<ITestSessionContext>(x => x.CancellationToken == operation.Token))
+            : consumer.ConsumeAsync(null!, CreateUpdate(CreateState(reportKind)), operation.Token));
+        bool wasPendingBeforeAcknowledgement = !reporting.IsCompleted;
+        releaseReply.SetResult();
+        await reporting;
+
+        Assert.IsTrue(wasPendingBeforeAcknowledgement);
+        Assert.AreEqual(0, context.PostCount);
+    }
+
+    [TestMethod]
     [DataRow(false, DisplayName = "Exception assertion data fallback")]
     [DataRow(true, DisplayName = "Assertion property overrides exception data")]
     public async Task ConsumeAsync_FailedAssertion_PreservesStackAndExpectedActualPrecedence(bool assertionProperty)

@@ -101,7 +101,8 @@ public sealed class TestResultRecorderExtensionsTests : TestContainer
         recorder.PrepareResults(element, results);
         foreach (FrameworkTestResult result in results)
         {
-            await recorder.RecordResultAsync(element, result, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+            (await recorder.RecordResultAsync(element, result, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow))
+                .Should().BeFalse("superseded failures and final passes do not count as final failures");
         }
 
         reportedResults.Should().HaveCount(2);
@@ -154,6 +155,36 @@ public sealed class TestResultRecorderExtensionsTests : TestContainer
 
         survivingResult.ResultFiles.Should().ContainSingle()
             .Which.Should().Be(removedRowPath);
+    }
+
+    public void VSTestRecorderDoesNotCreateAnAttachmentListForEmptySupersededAttempts()
+    {
+        ITestResultRecorder recorder = Mock.Of<ITestExecutionRecorder>().ToTestResultRecorder("test-host", new MSTestSettings());
+        var final = new FrameworkTestResult { RetryAttemptNumber = 2 };
+        var superseded = new FrameworkTestResult
+        {
+            RetryAttemptNumber = 1,
+            IsSupersededRetryAttempt = true,
+            ResultFiles = [],
+        };
+
+        recorder.PrepareResults(CreateElement(), [superseded, final]);
+
+        final.ResultFiles.Should().BeNull();
+    }
+
+    public void VSTestRecorderHandlesSupersededAttachmentsWithoutAFinalAttempt()
+    {
+        ITestResultRecorder recorder = Mock.Of<ITestExecutionRecorder>().ToTestResultRecorder("test-host", new MSTestSettings());
+        var superseded = new FrameworkTestResult
+        {
+            IsSupersededRetryAttempt = true,
+            ResultFiles = ["attempt.log"],
+        };
+
+        recorder.PrepareResults(CreateElement(), [superseded]);
+
+        superseded.ResultFiles.Should().Equal("attempt.log");
     }
 
     protected override void Dispose(bool disposing)

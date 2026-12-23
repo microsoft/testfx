@@ -50,12 +50,10 @@ internal static partial class NamedPipeServerSecurity
     /// <param name="maxNumberOfServerInstances">The maximum number of concurrent server instances.</param>
     /// <param name="securityDescriptorSddl">The security descriptor in SDDL form.</param>
     /// <returns>An asynchronous, not-yet-connected server stream.</returns>
-    // Stryker disable once String: Converting the explicit descriptor requires native Windows APIs; the scheduled run is Linux-only.
     [SupportedOSPlatform("windows")]
     internal static NamedPipeServerStream CreateServerStreamWithExplicitSecurityDescriptor(string pipeName, int maxNumberOfServerInstances, string securityDescriptorSddl)
         => CreateServerStreamCore($@"\\.\pipe\{pipeName}", maxNumberOfServerInstances, securityDescriptorSddl);
 
-    // Stryker disable once all: Creating a Windows pipe with a native security descriptor cannot run in the scheduled Linux job.
     [SupportedOSPlatform("windows")]
     private static NamedPipeServerStream CreateServerStreamCore(string nativePipePath, int maxNumberOfServerInstances, string securityDescriptorSddl)
     {
@@ -139,7 +137,6 @@ internal static partial class NamedPipeServerSecurity
                 $"AppContainer-local pipe '{pipeName}' requires exactly one authorized package SID, but received {authorizedSecurityIdentities.Count}.");
         }
 
-        // Stryker disable once all: SID conversion calls a native Windows API; the scheduled run is Linux-only.
         if (!ConvertStringSidToSid(authorizedSecurityIdentities[0], out SafeLocalAllocHandle appContainerSid))
         {
             throw new Win32Exception(
@@ -147,7 +144,6 @@ internal static partial class NamedPipeServerSecurity
                 $"Failed to parse the AppContainer SID '{authorizedSecurityIdentities[0]}'.");
         }
 
-        // Stryker disable once all: Resolving an AppContainer's named-object path requires Windows; the scheduled run is Linux-only.
         using (appContainerSid)
         {
             _ = GetAppContainerNamedObjectPath(
@@ -189,7 +185,6 @@ internal static partial class NamedPipeServerSecurity
             ? namedObjectPath
             : $@"Sessions\{sessionIdProvider()}\{namedObjectPath}";
 
-    // Stryker disable once all: Session lookup calls a native Windows API; the scheduled run is Linux-only.
     [SupportedOSPlatform("windows")]
     private static uint GetCurrentSessionId()
         => ProcessIdToSessionId(GetCurrentProcessId(), out uint sessionId)

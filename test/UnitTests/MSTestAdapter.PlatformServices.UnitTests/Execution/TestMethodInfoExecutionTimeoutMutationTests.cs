@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Runtime.ExceptionServices;
+
 using AwesomeAssertions;
 
 #if DEBUG && !NETFRAMEWORK
@@ -23,6 +25,7 @@ namespace Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.Execution;
 public sealed class TestMethodInfoExecutionTimeoutMutationTests : TestContainer
 {
     private const string TestMethodName = "TestMethod";
+    private const int WorkerCleanupTimeoutSeconds = 30;
 
     public async Task InvokeAsyncReportsATestWhoseOriginalCancellationSourceWasCancelledEvenWhenCleanupReplacedIt()
     {
@@ -61,6 +64,28 @@ public sealed class TestMethodInfoExecutionTimeoutMutationTests : TestContainer
         await invoke.Should().ThrowAsync<NullReferenceException>();
         assertions.Should().Equal("result is not null");
     }
+
+    public async Task ExecuteInternalWithTimeoutAsyncAssertsThatATimeoutIsSet()
+    {
+        using var harness = new TimeoutHarness(typeof(SelfCancelingFixture));
+        var subject = new TestMethodInfo(typeof(SelfCancelingFixture).GetMethod(TestMethodName)!, harness.Subject.Parent)
+        {
+            TestContext = harness.Context,
+        };
+        subject.IsTimeoutSet.Should().BeFalse();
+        var assertions = new List<string?>();
+        TestResult result;
+
+        using (new DiagnosticAssertionObserver(assertions.Add))
+        {
+            result = await (Task<TestResult>)typeof(TestMethodInfo)
+                .GetMethod("ExecuteInternalWithTimeoutAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(subject, [Array.Empty<object?>()])!;
+        }
+
+        assertions.Should().Equal("Timeout should be set");
+        result.Outcome.Should().Be(UnitTestOutcome.Timeout);
+    }
 #endif
 
     public async Task InvokeAsyncCancelsTheTestCancellationSourceWhenTheTestRunIsCancelledWhileTheTestIsRunning()
@@ -69,6 +94,7 @@ public sealed class TestMethodInfoExecutionTimeoutMutationTests : TestContainer
         var runCancellation = new TestRunCancellationToken();
         harness.Services.TestRunCancellationToken = runCancellation;
         var workerCompleted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Exception? workerFailure = null;
         harness.Services.MockThreadOperations
             .Setup(operations => operations.Execute(It.IsAny<Action>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .Returns<Action, int, CancellationToken>((action, timeout, token) => new ThreadOperations().Execute(
@@ -77,6 +103,11 @@ public sealed class TestMethodInfoExecutionTimeoutMutationTests : TestContainer
                     try
                     {
                         action();
+                    }
+                    catch (Exception exception)
+                    {
+                        workerFailure = exception;
+                        throw;
                     }
                     finally
                     {
@@ -88,6 +119,7 @@ public sealed class TestMethodInfoExecutionTimeoutMutationTests : TestContainer
         using var releaseTest = new ManualResetEventSlim();
         RunCancelingFixture.ReleaseTest = releaseTest;
         CancellationTokenSource originalSource = harness.Context.CancellationTokenSource;
+        Exception? testFailure = null;
 
         try
         {
@@ -99,11 +131,59 @@ public sealed class TestMethodInfoExecutionTimeoutMutationTests : TestContainer
                 string.Format(CultureInfo.CurrentCulture, Resource.Execution_Test_Cancelled, TestMethodName));
             originalSource.IsCancellationRequested.Should().BeTrue(because: "the cancellation of the run is propagated to the test that is still running");
         }
+        catch (Exception exception)
+        {
+            testFailure = exception;
+        }
         finally
         {
             releaseTest.Set();
-            await workerCompleted.Task;
         }
+
+        Exception? cleanupFailure = null;
+        try
+        {
+            await WaitForWorkerCompletionAsync(workerCompleted.Task);
+        }
+        catch (Exception exception)
+        {
+            cleanupFailure = exception;
+        }
+
+        if (workerFailure is not null)
+        {
+            cleanupFailure = cleanupFailure is null
+                ? workerFailure
+                : new AggregateException("The worker failed while cleanup was waiting for it.", cleanupFailure, workerFailure);
+        }
+
+        if (testFailure is not null && cleanupFailure is not null)
+        {
+            throw new AggregateException("The timeout assertion and worker cleanup both failed.", testFailure, cleanupFailure);
+        }
+
+        if (testFailure is not null)
+        {
+            ExceptionDispatchInfo.Capture(testFailure).Throw();
+        }
+
+        if (cleanupFailure is not null)
+        {
+            ExceptionDispatchInfo.Capture(cleanupFailure).Throw();
+        }
+
+        if (workerFailure is not null)
+        {
+            ExceptionDispatchInfo.Capture(workerFailure).Throw();
+        }
+    }
+
+    private static async Task WaitForWorkerCompletionAsync(Task workerCompleted)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(WorkerCleanupTimeoutSeconds));
+        Task completed = await Task.WhenAny(workerCompleted, Task.Delay(Timeout.Infinite, timeout.Token));
+        completed.Should().BeSameAs(workerCompleted, "the test worker must terminate before shared test state is disposed");
+        await workerCompleted;
     }
 
     private sealed class TimeoutHarness : IDisposable

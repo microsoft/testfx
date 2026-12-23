@@ -5,6 +5,8 @@ using AwesomeAssertions;
 
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices;
+using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Interface;
+using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.TestableImplementations;
 using Microsoft.VisualStudio.TestPlatform.ObjectModel;
 using Microsoft.VisualStudio.TestPlatform.ObjectModel.Adapter;
 
@@ -36,6 +38,35 @@ public class MSTestExecutorTests : TestContainer
         var extensionUriString = (ExtensionUriAttribute)testExecutor.GetType().GetCustomAttributes(typeof(ExtensionUriAttribute), false).Single();
 
         extensionUriString.ExtensionUri.Should().Be(EngineConstants.ExecutorUriString);
+    }
+
+    public void ExecutorTracesTheEntryPointOnlyWhenInformationalTracingIsEnabled()
+    {
+        IPlatformServiceProvider previous = PlatformServiceProvider.Instance;
+        try
+        {
+            foreach (bool infoEnabled in new[] { false, true })
+            {
+                var services = new TestablePlatformServiceProvider();
+                services.MockTraceLogger.SetupGet(value => value.IsInfoEnabled).Returns(infoEnabled);
+                PlatformServiceProvider.Instance = services;
+                var executor = (ITestExecutor)_mstestExecutor;
+                Action runCases = () => executor.RunTests(Array.Empty<TestCase>(), _mockRunContext.Object, _mockFrameworkHandle.Object);
+                Action runSources = () => executor.RunTests(Array.Empty<string>(), _mockRunContext.Object, _mockFrameworkHandle.Object);
+
+                runCases.Should().ThrowExactly<ArgumentException>().WithParameterName("tests");
+                runSources.Should().ThrowExactly<ArgumentException>().WithParameterName("sources");
+
+                services.MockTraceLogger.Verify(value => value.Info("MSTestExecutor.RunTests: Running tests from testcases."), infoEnabled ? Times.Once() : Times.Never());
+                services.MockTraceLogger.Verify(value => value.Info("MSTestExecutor.RunTests: Running tests from sources."), infoEnabled ? Times.Once() : Times.Never());
+                services.MockTraceLogger.VerifyGet(value => value.IsInfoEnabled, Times.Exactly(2));
+                services.MockTraceLogger.VerifyNoOtherCalls();
+            }
+        }
+        finally
+        {
+            PlatformServiceProvider.Instance = previous;
+        }
     }
 
     public async Task RunTestsShouldReportErrorAndBailOutOnSettingsException()

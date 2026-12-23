@@ -181,11 +181,14 @@ internal partial class TestMethodInfo
         catch (Exception ex)
         {
             testCleanupException = ex;
+
+            // Stryker disable once all: defensive; failing global cleanups are caught inside the loop, so this outer catch only sees lease-disposal or enumeration errors raised while no global cleanup is current.
             if (globalTestCleanupFailingMethod is null && currentGlobalTestCleanupMethod is not null)
             {
                 globalTestCleanupFailingMethod = currentGlobalTestCleanupMethod;
             }
 
+            // Stryker disable once all: defensive; a failing global cleanup breaks out of the loop before anything else can throw, so no failing method is recorded here.
             if (globalTestCleanupFailingMethod is not null)
             {
                 testCleanupMethod = globalTestCleanupFailingMethod;

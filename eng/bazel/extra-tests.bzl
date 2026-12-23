@@ -27,7 +27,10 @@ def extra_unit_tests():
         defines = ["TESTFX_CRASHDUMP_IGNORE_UNSUPPORTED"],
         generate_documentation_file = False,
         appsetting_files = native.glob([directory + "/Properties/*.json"]),
-        reference_aliases = {"Microsoft.Testing.Platform.MSBuild": ["global", "PlatformMSBuild"]},
+        reference_aliases = {
+            "Microsoft.Testing.Extensions.MSBuild": ["global", "ExtensionsMSBuild"],
+            "Microsoft.Testing.Platform.MSBuild": ["global", "PlatformMSBuild"],
+        },
         deps = native_unit_test_deps() + [
             ":platform_msbuild",
             ":msbuild_extension",

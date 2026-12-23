@@ -24,7 +24,9 @@ internal static unsafe partial class XxHashShared
         byte* secretForScramble = secret + (SecretLengthBytes - StripeLengthBytes);
 
 #if NET
-        if (Vector256.IsHardwareAccelerated && BitConverter.IsLittleEndian)
+        if (
+            // Stryker disable once all: hardware dispatch; every branch computes the same result, so forcing another branch is equivalent.
+            Vector256.IsHardwareAccelerated && BitConverter.IsLittleEndian)
         {
             var acc1 = Vector256.Load(accumulators);
             var acc2 = Vector256.Load(accumulators + Vector256<ulong>.Count);
@@ -55,7 +57,9 @@ internal static unsafe partial class XxHashShared
             Vector256.Store(acc1, accumulators);
             Vector256.Store(acc2, accumulators + Vector256<ulong>.Count);
         }
-        else if (Vector128.IsHardwareAccelerated && BitConverter.IsLittleEndian)
+        else if (
+            // Stryker disable all: hardware dispatch; the x64 mutation runners always take the Vector256 path, so this condition is equivalent and the Vector128 and scalar fallbacks below are unreachable.
+            Vector128.IsHardwareAccelerated && BitConverter.IsLittleEndian)
         {
             var acc1 = Vector128.Load(accumulators);
             var acc2 = Vector128.Load(accumulators + Vector128<ulong>.Count);
@@ -119,6 +123,7 @@ internal static unsafe partial class XxHashShared
         }
     }
 
+    // Stryker restore all
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static void Accumulate512(ulong* accumulators, byte* source, byte* secret)
         => Accumulate512Inlined(accumulators, source, secret);
@@ -127,7 +132,9 @@ internal static unsafe partial class XxHashShared
     private static void Accumulate512Inlined(ulong* accumulators, byte* source, byte* secret)
     {
 #if NET
-        if (Vector256.IsHardwareAccelerated && BitConverter.IsLittleEndian)
+        if (
+            // Stryker disable once all: hardware dispatch; every branch computes the same result, so forcing another branch is equivalent.
+            Vector256.IsHardwareAccelerated && BitConverter.IsLittleEndian)
         {
             for (int i = 0; i < AccumulatorCount / Vector256<ulong>.Count; i++)
             {
@@ -139,7 +146,9 @@ internal static unsafe partial class XxHashShared
                 source += Vector256<byte>.Count;
             }
         }
-        else if (Vector128.IsHardwareAccelerated && BitConverter.IsLittleEndian)
+        else if (
+            // Stryker disable all: hardware dispatch; the x64 mutation runners always take the Vector256 path, so this condition is equivalent and the Vector128 and scalar fallbacks below are unreachable.
+            Vector128.IsHardwareAccelerated && BitConverter.IsLittleEndian)
         {
             for (int i = 0; i < AccumulatorCount / Vector128<ulong>.Count; i++)
             {
@@ -165,6 +174,7 @@ internal static unsafe partial class XxHashShared
         }
     }
 
+    // Stryker restore all
 #if NET
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<ulong> Accumulate256(Vector256<ulong> accVec, byte* source, Vector256<uint> secret)
@@ -176,6 +186,7 @@ internal static unsafe partial class XxHashShared
         var sourceKeyLow = Vector256.Shuffle(sourceKey, Vector256.Create(1u, 0, 3, 0, 5, 0, 7, 0));
         var sourceSwap = Vector256.Shuffle(sourceVec, Vector256.Create(2u, 3, 0, 1, 6, 7, 4, 5));
         Vector256<ulong> sum = accVec + sourceSwap.AsUInt64();
+        // Stryker disable once all: every x64 CPU with accelerated Vector256 supports AVX2, so the portable arm never runs; both arms compute the same widening multiply.
         Vector256<ulong> product = Avx2.IsSupported ?
             Avx2.Multiply(sourceKey, sourceKeyLow) :
             (sourceKey & Vector256.Create(~0u, 0u, ~0u, 0u, ~0u, 0u, ~0u, 0u)).AsUInt64() * (sourceKeyLow & Vector256.Create(~0u, 0u, ~0u, 0u, ~0u, 0u, ~0u, 0u)).AsUInt64();
@@ -199,6 +210,7 @@ internal static unsafe partial class XxHashShared
         return accVec;
     }
 
+    // Stryker disable once all: only the SSE2 arm runs on x64; the AdvSimd, PackedSimd, and portable arms compute the same products on other hardware.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<ulong> MultiplyWideningLower(Vector128<uint> source)
     {
@@ -234,7 +246,9 @@ internal static unsafe partial class XxHashShared
     private static void ScrambleAccumulators(ulong* accumulators, byte* secret)
     {
 #if NET
-        if (Vector256.IsHardwareAccelerated && BitConverter.IsLittleEndian)
+        if (
+            // Stryker disable once all: hardware dispatch; every branch computes the same result, so forcing another branch is equivalent.
+            Vector256.IsHardwareAccelerated && BitConverter.IsLittleEndian)
         {
             for (int i = 0; i < AccumulatorCount / Vector256<ulong>.Count; i++)
             {
@@ -245,7 +259,9 @@ internal static unsafe partial class XxHashShared
                 secret += Vector256<byte>.Count;
             }
         }
-        else if (Vector128.IsHardwareAccelerated && BitConverter.IsLittleEndian)
+        else if (
+            // Stryker disable all: hardware dispatch; the x64 mutation runners always take the Vector256 path, so this condition is equivalent and the Vector128 and scalar fallbacks below are unreachable.
+            Vector128.IsHardwareAccelerated && BitConverter.IsLittleEndian)
         {
             for (int i = 0; i < AccumulatorCount / Vector128<ulong>.Count; i++)
             {
@@ -271,6 +287,7 @@ internal static unsafe partial class XxHashShared
         }
     }
 
+    // Stryker restore all
 #if NET
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<ulong> ScrambleAccumulator256(Vector256<ulong> accVec, Vector256<ulong> secret)

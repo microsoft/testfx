@@ -10,11 +10,14 @@ internal static class SynchronousAwaiter
 {
     public static void Await(this Task valueTask, bool busyWait = false)
     {
+        // Stryker disable once Boolean: The strategy changes how the thread waits, not the task outcome.
         if (busyWait)
         {
             var spin = default(SpinWait);
+            // Stryker disable once Block: Omitting the spin backoff changes CPU usage, not the task outcome.
             while (!valueTask.IsCompleted)
             {
+                // Stryker disable once Statement: Omitting the spin backoff changes CPU usage, not the task outcome.
                 spin.SpinOnce();
             }
 

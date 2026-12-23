@@ -100,6 +100,7 @@ internal static unsafe partial class XxHashShared
                     state.BufferedCount = 0;
                 }
 
+                // Stryker disable once Statement,String,Equality: Debug.Assert only documents an invariant the callers never violate, so weakening, removing, or rewording it is unobservable.
                 Debug.Assert(sourceIndex < source.Length, "Expected sourceIndex to be less than source.Length");
 
                 // Large input to consume: ingest per full block.
@@ -129,6 +130,7 @@ internal static unsafe partial class XxHashShared
                     // Consume complete stripes in the last partial block.
                     Accumulate(accumulators, sourcePtr + sourceIndex, secret, (int)stripes);
                     sourceIndex += (int)stripes * StripeLengthBytes;
+                    // Stryker disable once Statement,String,Equality: Debug.Assert only documents an invariant the callers never violate, so weakening, removing, or rewording it is unobservable.
                     Debug.Assert(sourceIndex < source.Length, "Expected sourceIndex to be smaller than source.Length");  // at least some bytes left
                     state.StripesProcessedInCurrentBlock = stripes;
 
@@ -160,8 +162,11 @@ internal static unsafe partial class XxHashShared
                 // Buffer the remaining input.
 #if NET
                 var remaining = new Span<byte>(buffer, source.Length - sourceIndex);
+                // Stryker disable once Statement,String,Equality: Debug.Assert only documents an invariant the callers never violate, so weakening, removing, or rewording it is unobservable.
                 Debug.Assert(sourceIndex < source.Length, "Expected sourceIndex to be less than source.Length");
+                // Stryker disable once Statement,String: Debug.Assert only documents an invariant the callers never violate, so weakening, removing, or rewording it is unobservable.
                 Debug.Assert(remaining.Length <= InternalBufferLengthBytes, "Expected remaining.Length to be less than or equals InternalBufferLengthBytes");
+                // Stryker disable once Statement,String: Debug.Assert only documents an invariant the callers never violate, so weakening, removing, or rewording it is unobservable.
                 Debug.Assert(state.BufferedCount == 0, "Expected BufferedCount to be zero.");
                 source.AsSpan().Slice(sourceIndex).CopyTo(remaining);
                 state.BufferedCount = (uint)remaining.Length;
@@ -182,12 +187,16 @@ internal static unsafe partial class XxHashShared
         fixed (ulong* stateAccumulators = &state.Accumulators[0])
         {
 #if NET
-            if (Vector256.IsHardwareAccelerated)
+            if (
+                // Stryker disable once all: hardware dispatch; every branch computes the same result, so forcing another branch is equivalent.
+                Vector256.IsHardwareAccelerated)
             {
                 Vector256.Store(Vector256.Load(stateAccumulators), accumulators);
                 Vector256.Store(Vector256.Load(stateAccumulators + 4), accumulators + 4);
             }
-            else if (Vector128.IsHardwareAccelerated)
+            else if (
+                // Stryker disable all: hardware dispatch; the x64 mutation runners always take the Vector256 path, so this condition is equivalent and the Vector128 and scalar fallbacks below are unreachable.
+                Vector128.IsHardwareAccelerated)
             {
                 Vector128.Store(Vector128.Load(stateAccumulators), accumulators);
                 Vector128.Store(Vector128.Load(stateAccumulators + 2), accumulators + 2);
@@ -205,6 +214,7 @@ internal static unsafe partial class XxHashShared
         }
     }
 
+    // Stryker restore all
     [StructLayout(LayoutKind.Auto)]
     public struct State
     {

@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 using Microsoft.Testing.Extensions.VSTestBridge.Requests;
 using Microsoft.Testing.Extensions.VSTestBridge.UnitTests.Helpers;
@@ -64,11 +65,17 @@ public sealed class SynchronizedSingleSessionLifecycleTests
     {
         var fixture = new BridgeTestFixture();
         var extension = new Mock<IExtension>();
-        extension.Setup(x => x.IsEnabledAsync()).ReturnsAsync(enabled);
+        var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        extension.Setup(x => x.IsEnabledAsync()).Returns(result.Task);
         using var framework = new SessionFramework(fixture, extension.Object);
+        var callerContext = new RecordingSynchronizationContext();
 
-        Assert.AreEqual(enabled, await framework.IsEnabledAsync());
+        Task<bool> enabledTask = callerContext.Invoke(framework.IsEnabledAsync);
+        result.SetResult(enabled);
 
+        await VSTestBridgedTestFrameworkBaseTests.AwaitWithinAsync(enabledTask, RendezvousTimeout);
+        Assert.AreEqual(enabled, await enabledTask);
+        Assert.AreEqual(0, callerContext.PostCount);
         extension.Verify(x => x.IsEnabledAsync(), Times.Once);
     }
 
@@ -83,6 +90,35 @@ public sealed class SynchronizedSingleSessionLifecycleTests
 
         await Assert.ThrowsExactlyAsync<ObjectDisposedException>(() =>
             framework.RunDirectAsync(CreateRunRequest(fixture), fixture.MessageBus.Object, CancellationToken.None));
+    }
+
+    [TestMethod]
+    public void Dispose_SuppressesFinalizationOfDerivedFramework()
+    {
+        int disposedFinalizations = 0;
+        int undisposedFinalizations = 0;
+        WeakReference disposed = CreateFramework(dispose: true, () => Interlocked.Increment(ref disposedFinalizations));
+        WeakReference undisposed = CreateFramework(dispose: false, () => Interlocked.Increment(ref undisposedFinalizations));
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+
+        Assert.IsFalse(disposed.IsAlive);
+        Assert.IsFalse(undisposed.IsAlive);
+        Assert.AreEqual(1, Volatile.Read(ref undisposedFinalizations));
+        Assert.AreEqual(0, Volatile.Read(ref disposedFinalizations));
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static WeakReference CreateFramework(bool dispose, Action onFinalized)
+        {
+            var framework = new FinalizableSessionFramework(new BridgeTestFixture(), onFinalized);
+            if (dispose)
+            {
+                framework.Dispose();
+            }
+
+            return new WeakReference(framework);
+        }
     }
 
     [TestMethod]
@@ -105,15 +141,16 @@ public sealed class SynchronizedSingleSessionLifecycleTests
             discoveryStarted.SetResult(true);
             return releaseDiscovery.Task;
         };
-        Task run = framework.RunDirectAsync(CreateRunRequest(fixture), fixture.MessageBus.Object, CancellationToken.None);
-        Task discovery = framework.DiscoverDirectAsync(CreateDiscoverRequest(fixture), fixture.MessageBus.Object, CancellationToken.None);
+        var callerContext = new RecordingSynchronizationContext();
+        Task run = callerContext.Invoke(() => framework.RunDirectAsync(CreateRunRequest(fixture), fixture.MessageBus.Object, CancellationToken.None));
+        Task discovery = callerContext.Invoke(() => framework.DiscoverDirectAsync(CreateDiscoverRequest(fixture), fixture.MessageBus.Object, CancellationToken.None));
         Task<CloseTestSessionResult>? close = null;
         using var closeCancellation = new CancellationTokenSource();
         Exception? testFailure = null;
         try
         {
             await VSTestBridgedTestFrameworkBaseTests.AwaitWithinAsync(Task.WhenAll(runStarted.Task, discoveryStarted.Task), RendezvousTimeout);
-            close = framework.CloseTestSessionAsync(new CloseTestSessionContext(fixture.Session.SessionUid, closeCancellation.Token));
+            close = callerContext.Invoke(() => framework.CloseTestSessionAsync(new CloseTestSessionContext(fixture.Session.SessionUid, closeCancellation.Token)));
             Assert.IsFalse(close.IsCompleted);
             Assert.ThrowsExactly<InvalidOperationException>(() =>
                 framework.CreateTestSessionAsync(new CreateTestSessionContext(new SessionUid("too-early"), CancellationToken.None)));
@@ -125,6 +162,7 @@ public sealed class SynchronizedSingleSessionLifecycleTests
             releaseDiscovery.SetResult(true);
             await VSTestBridgedTestFrameworkBaseTests.AwaitWithinAsync(Task.WhenAll(discovery, close), RendezvousTimeout);
             Assert.IsTrue((await close).IsSuccess);
+            Assert.AreEqual(0, callerContext.PostCount);
         }
         catch (Exception exception)
         {
@@ -215,23 +253,28 @@ public sealed class SynchronizedSingleSessionLifecycleTests
         TestExecutionRequest? captured = null;
         IMessageBus? capturedBus = null;
         CancellationToken capturedToken = default;
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         framework.OnRun = (converted, bus, token) =>
         {
             captured = converted;
             capturedBus = bus;
             capturedToken = token;
-            return Task.CompletedTask;
+            return release.Task;
         };
         framework.OnDiscover = (converted, bus, token) =>
         {
             captured = converted;
             capturedBus = bus;
             capturedToken = token;
-            return Task.CompletedTask;
+            return release.Task;
         };
 
-        await framework.DispatchAsync(request, fixture.MessageBus.Object, cancellation.Token);
+        var callerContext = new RecordingSynchronizationContext();
+        Task dispatch = callerContext.Invoke(() => framework.DispatchAsync(request, fixture.MessageBus.Object, cancellation.Token));
+        release.SetResult(true);
+        await VSTestBridgedTestFrameworkBaseTests.AwaitWithinAsync(dispatch, RendezvousTimeout);
 
+        Assert.AreEqual(0, callerContext.PostCount);
         Assert.IsNotNull(captured);
         Assert.AreSame(fixture.Session, captured.Session);
         Assert.AreSame(filter, captured.Filter);
@@ -305,7 +348,12 @@ public sealed class SynchronizedSingleSessionLifecycleTests
 
     private sealed class UnsupportedExecutionRequest(TestSessionContext session) : TestExecutionRequest(session, new NopFilter());
 
-    private sealed class SessionFramework(BridgeTestFixture fixture, IExtension? extension = null)
+    private sealed class FinalizableSessionFramework(BridgeTestFixture fixture, Action onFinalized) : SessionFramework(fixture)
+    {
+        ~FinalizableSessionFramework() => onFinalized();
+    }
+
+    private class SessionFramework(BridgeTestFixture fixture, IExtension? extension = null)
         : SynchronizedSingleSessionVSTestBridgedTestFramework(
             extension ?? new TestExtension(),
             static () => new Assembly[] { typeof(SynchronizedSingleSessionLifecycleTests).Assembly },

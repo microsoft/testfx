@@ -22,6 +22,7 @@ internal sealed class ThreadOperations : IThreadOperations
 #if NETFRAMEWORK
         ExecuteWithCustomThread(action, timeout, cancelToken);
 #else
+        // Stryker disable once Conditional,Logical,Equality: only Windows threads can be STA, so on the Linux mutation runners every variant selects the thread pool.
         RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && Thread.CurrentThread.GetApartmentState() == ApartmentState.STA
             ? ExecuteWithCustomThread(action, timeout, cancelToken)
             : ExecuteWithThreadPool(action, timeout, cancelToken);
@@ -45,6 +46,7 @@ internal sealed class ThreadOperations : IThreadOperations
     }
 #endif
 
+    // Stryker disable once all: on .NET this method only runs on Windows STA threads; the mutation run targets .NET on Linux, where it is unreachable.
     [SupportedOSPlatform("windows")]
     private static bool ExecuteWithCustomThread(Action action, int timeout, CancellationToken cancellationToken)
     {

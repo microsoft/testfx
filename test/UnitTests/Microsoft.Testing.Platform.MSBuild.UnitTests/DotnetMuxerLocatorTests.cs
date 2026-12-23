@@ -560,9 +560,11 @@ public sealed class DotnetMuxerLocatorTests
             return muxer;
         }
 
-        public DotnetMuxerLocator CreateAppHostLocator(List<string> logs)
+        public DotnetMuxerLocator CreateAppHostLocator(List<string> logs, string? unixRegistrationDirectory = null, string? unixDefaultInstallDirectory = null)
         {
-            DotnetMuxerLocator locator = new(logs.Add);
+            DotnetMuxerLocator locator = unixRegistrationDirectory is not null && unixDefaultInstallDirectory is not null
+                ? new(logs.Add, unixRegistrationDirectory, unixDefaultInstallDirectory)
+                : new(logs.Add);
             typeof(DotnetMuxerLocator).GetField("_currentProcessFileName", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(locator, Path.Combine(Root, "application.exe"));
             return locator;
@@ -717,5 +719,260 @@ public sealed class DotnetMuxerLocatorTests
                 $"DotnetHostHelper: Invalid muxer resolved using env var key '{variable}' in '{configuredRoot}'",
             ]);
         Assert.AreSequenceEqual(expectedLogs, logs);
+    }
+
+    [TestMethod]
+    [OSCondition(OperatingSystems.Linux)]
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
+    public void TryGetDotnetPathByArchitecture_LinuxMissingSpecificRoot_ReportsDefaultRootWithoutMuxer()
+    {
+        using LocatorEnvironment environment = new();
+        DotnetMuxerLocator.PlatformArchitecture architecture = RuntimeInformation.ProcessArchitecture == Architecture.X64
+            ? DotnetMuxerLocator.PlatformArchitecture.ARM64
+            : DotnetMuxerLocator.PlatformArchitecture.X64;
+        Environment.SetEnvironmentVariable($"DOTNET_ROOT_{architecture}", Path.Combine(environment.Root, "absent"));
+        Environment.SetEnvironmentVariable("DOTNET_ROOT", environment.Root);
+        List<string> logs = [];
+        DotnetMuxerLocator locator = environment.CreateAppHostLocator(logs);
+
+        Assert.IsFalse(locator.TryGetDotnetPathByArchitecture(architecture, out string? path));
+        Assert.IsNull(path);
+        Assert.AreSequenceEqual(
+            [
+                "DotnetHostHelper.TryGetDotnetPathByArchitecture: Searching for muxer named 'dotnet'",
+                $"DotnetHostHelper.TryGetDotnetPathByArchitecture: Folder specified by env variable does not contain any muxer: '{environment.Root}=DOTNET_ROOT'",
+            ],
+            logs);
+    }
+
+    [TestMethod]
+    [OSCondition(OperatingSystems.Linux)]
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
+    public void TryGetDotnetPathByArchitecture_LinuxMissingX86Root_IgnoresWindowsOnlyVariable()
+    {
+        using LocatorEnvironment environment = new();
+        string fallback = Directory.CreateDirectory(Path.Combine(environment.Root, "default")).FullName;
+        Environment.SetEnvironmentVariable("DOTNET_ROOT_X86", Path.Combine(environment.Root, "absent"));
+        Environment.SetEnvironmentVariable("DOTNET_ROOT(x86)", environment.Root);
+        Environment.SetEnvironmentVariable("DOTNET_ROOT", fallback);
+        List<string> logs = [];
+        DotnetMuxerLocator locator = environment.CreateAppHostLocator(logs);
+
+        Assert.IsFalse(locator.TryGetDotnetPathByArchitecture(DotnetMuxerLocator.PlatformArchitecture.X86, out string? path));
+        Assert.IsNull(path);
+        Assert.AreSequenceEqual(
+            [
+                "DotnetHostHelper.TryGetDotnetPathByArchitecture: Searching for muxer named 'dotnet'",
+                $"DotnetHostHelper.TryGetDotnetPathByArchitecture: Folder specified by env variable does not contain any muxer: '{fallback}=DOTNET_ROOT'",
+            ],
+            logs);
+    }
+
+    [TestMethod]
+    [OSCondition(OperatingSystems.Linux)]
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
+    public void TryGetDotnetPathByArchitecture_LinuxMissingDefaultRoot_ReportsFailureBeforeSearchingPath()
+    {
+        using LocatorEnvironment environment = new();
+        string missingRoot = Path.Combine(environment.Root, "absent");
+        string muxer = Path.Combine(environment.Root, "dotnet");
+        File.WriteAllText(muxer, string.Empty);
+        Environment.SetEnvironmentVariable("DOTNET_ROOT", missingRoot);
+        DotnetMuxerLocator.PlatformArchitecture architecture = RuntimeInformation.ProcessArchitecture == Architecture.X64
+            ? DotnetMuxerLocator.PlatformArchitecture.ARM64
+            : DotnetMuxerLocator.PlatformArchitecture.X64;
+        List<string> logs = [];
+        DotnetMuxerLocator locator = environment.CreateAppHostLocator(logs);
+
+        Assert.IsFalse(locator.TryGetDotnetPathByArchitecture(architecture, out string? path));
+        Assert.IsNull(path);
+        Assert.AreSequenceEqual(
+            [
+                "DotnetHostHelper.TryGetDotnetPathByArchitecture: Searching for muxer named 'dotnet'",
+                $"DotnetHostHelper.TryGetDotnetPathByArchitecture: Folder specified by env variable does not exist: '{missingRoot}=DOTNET_ROOT'",
+                "DotnetHostHelper.TryGetDotnetPathByArchitecture: Muxer was not found using DOTNET_ROOT* env variables.",
+                $"DotnetMuxerLocator.GetMuxerFromPath: Found dotnet using PATH environment variable: '{muxer}'",
+            ],
+            logs.Take(4).ToArray());
+    }
+
+    [TestMethod]
+    [OSCondition(OperatingSystems.Linux)]
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
+    [DataRow(true, true)]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    [DataRow(false, false)]
+    public void TryGetDotnetPathByArchitecture_LinuxRegistration_UsesSpecificFileThenGenericWithoutDefaultFallback(bool specific, bool muxerExists)
+    {
+        using LocatorEnvironment environment = new();
+        string registered = Directory.CreateDirectory(Path.Combine(environment.Root, "registered")).FullName;
+        string registrationFile = Path.Combine(environment.Root, specific ? "install_location_arm64" : "install_location");
+        string muxer = Path.Combine(registered, "dotnet");
+        File.WriteAllText(registrationFile, $" {registered} ");
+        if (specific)
+        {
+            File.WriteAllText(Path.Combine(environment.Root, "install_location"), environment.Root);
+        }
+
+        if (muxerExists)
+        {
+            File.WriteAllText(muxer, string.Empty);
+        }
+
+        List<string> logs = [];
+        DotnetMuxerLocator locator = environment.CreateAppHostLocator(logs, environment.Root, environment.Root);
+        Assert.IsFalse(locator.TryGetDotnetPathByArchitecture(DotnetMuxerLocator.PlatformArchitecture.ARM64, out string? path));
+        Assert.IsNull(path);
+        string[] resolutionLogs =
+        [
+            $"DotnetHostHelper: '{registrationFile}' content '{registered}'",
+            $"DotnetHostHelper: Muxer resolved using '{registrationFile}' in '{muxer}'",
+            .. muxerExists
+                ? new[]
+                {
+                    "DotnetHostHelper.IsValidArchitectureMuxer: Incompatible architecture muxer, target architecture 'ARM64', actual ''",
+                    $"DotnetHostHelper.TryGetDotnetPathByArchitecture: Muxer resolved using global registration is not compatible with the target architecture: '{muxer}'",
+                }
+                : [$"DotnetHostHelper.TryGetDotnetPathByArchitecture: Muxer file not found for global registration '{muxer}'"],
+        ];
+        Assert.AreSequenceEqual(resolutionLogs, logs.TakeLast(resolutionLogs.Length).ToArray());
+    }
+
+    [TestMethod]
+    [OSCondition(OperatingSystems.Linux)]
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void TryGetDotnetPathByArchitecture_LinuxNoRegistration_ChecksDefaultInstallation(bool muxerExists)
+    {
+        using LocatorEnvironment environment = new();
+        string defaultRoot = Directory.CreateDirectory(Path.Combine(environment.Root, "default")).FullName;
+        string muxer = Path.Combine(defaultRoot, "dotnet");
+        if (muxerExists)
+        {
+            File.WriteAllText(muxer, string.Empty);
+        }
+
+        List<string> logs = [];
+        DotnetMuxerLocator locator = environment.CreateAppHostLocator(logs, environment.Root, defaultRoot);
+        Assert.IsFalse(locator.TryGetDotnetPathByArchitecture(DotnetMuxerLocator.PlatformArchitecture.ARM64, out string? path));
+        Assert.IsNull(path);
+        string[] resolutionLogs =
+        [
+            "DotnetHostHelper.TryGetDotnetPathByArchitecture: Muxer not found using global registrations",
+            .. muxerExists
+                ? new[]
+                {
+                    "DotnetHostHelper.IsValidArchitectureMuxer: Incompatible architecture muxer, target architecture 'ARM64', actual ''",
+                    $"DotnetHostHelper.TryGetDotnetPathByArchitecture: Muxer resolved in default installation path is not compatible with the target architecture: '{muxer}'",
+                }
+                : [$"DotnetHostHelper.TryGetDotnetPathByArchitecture: Muxer was not found in default installation location: '{muxer}'"],
+        ];
+        Assert.AreSequenceEqual(resolutionLogs, logs.TakeLast(resolutionLogs.Length).ToArray());
+        Assert.DoesNotContain(log => log.Contains("Exception during", StringComparison.Ordinal), logs);
+    }
+
+    [TestMethod]
+    [OSCondition(OperatingSystems.Linux)]
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
+    public void TryGetDotnetPathByArchitecture_UnreadableRegistrationFallsBackToDefault()
+    {
+        using LocatorEnvironment environment = new();
+        string registrationFile = Path.Combine(environment.Root, "install_location");
+        string defaultRoot = Directory.CreateDirectory(Path.Combine(environment.Root, "fallback")).FullName;
+        string expected = Path.Combine(defaultRoot, "dotnet");
+        File.WriteAllText(expected, string.Empty);
+        using FileStream lockedFile = new(registrationFile, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        DotnetMuxerLocator.PlatformArchitecture target = RuntimeInformation.ProcessArchitecture == Architecture.X64
+            ? DotnetMuxerLocator.PlatformArchitecture.ARM64
+            : DotnetMuxerLocator.PlatformArchitecture.X64;
+        List<string> logs = [];
+        DotnetMuxerLocator locator = new(logs.Add, environment.Root, defaultRoot, _ => target);
+
+        Assert.IsTrue(locator.TryGetDotnetPathByArchitecture(target, out string? actual));
+        Assert.AreEqual(expected, actual);
+        Assert.ContainsSingle(log => log.StartsWith($"DotnetHostHelper.GetMuxerFromGlobalRegistrationOnUnix: Exception during '{registrationFile}' muxer resolution.", StringComparison.Ordinal), logs);
+    }
+
+    [TestMethod]
+    [OSCondition(OperatingSystems.Linux)]
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
+    [DataRow("environment", "resolved from env variable 'DOTNET_ROOT' in")]
+    [DataRow("path", "resolved from PATH:")]
+    [DataRow("registration", "resolved from global registration:")]
+    [DataRow("default", "resolved from default installation path:")]
+    public void TryGetDotnetPathByArchitecture_UnixSearchReturnsTheFirstCompatibleCandidate(string source, string resolution)
+    {
+        using LocatorEnvironment environment = new();
+        string candidateDirectory = Directory.CreateDirectory(Path.Combine(environment.Root, source)).FullName;
+        string candidate = Path.Combine(candidateDirectory, "dotnet");
+        File.WriteAllText(candidate, string.Empty);
+        string registrationDirectory = Directory.CreateDirectory(Path.Combine(environment.Root, "locations")).FullName;
+        string defaultRoot = source == "default" ? candidateDirectory : Path.Combine(environment.Root, "fallback");
+        switch (source)
+        {
+            case "environment":
+                Environment.SetEnvironmentVariable("DOTNET_ROOT", candidateDirectory);
+                break;
+            case "path":
+                Environment.SetEnvironmentVariable("PATH", candidateDirectory);
+                break;
+            case "registration":
+                File.WriteAllText(Path.Combine(registrationDirectory, "install_location"), candidateDirectory);
+                break;
+        }
+
+        DotnetMuxerLocator.PlatformArchitecture target = RuntimeInformation.ProcessArchitecture == Architecture.X64
+            ? DotnetMuxerLocator.PlatformArchitecture.ARM64
+            : DotnetMuxerLocator.PlatformArchitecture.X64;
+        List<string> logs = [];
+        List<string> inspected = [];
+        DotnetMuxerLocator locator = new(logs.Add, registrationDirectory, defaultRoot, path =>
+        {
+            inspected.Add(path);
+            return target;
+        });
+
+        Assert.IsTrue(locator.TryGetDotnetPathByArchitecture(target, out string? actual));
+        Assert.AreEqual(candidate, actual);
+        Assert.AreEqual(candidate, Assert.ContainsSingle(inspected));
+        Assert.AreSequenceEqual(
+            [
+                $"DotnetHostHelper.IsValidArchitectureMuxer: Compatible architecture muxer, target architecture '{target}', actual '{target}'",
+                $"DotnetHostHelper.TryGetDotnetPathByArchitecture: Muxer compatible with '{target}' {resolution} '{candidate}'",
+            ],
+            logs.TakeLast(2).ToArray());
+    }
+
+    [TestMethod]
+    [OSCondition(OperatingSystems.Linux)]
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
+    public void TryGetDotnetPathByArchitecture_LinuxPathStopsAtFirstMuxerBeforeArchitectureCheck()
+    {
+        using LocatorEnvironment environment = new();
+        string firstDirectory = Directory.CreateDirectory(Path.Combine(environment.Root, "first")).FullName;
+        string secondDirectory = Directory.CreateDirectory(Path.Combine(environment.Root, "second")).FullName;
+        string firstMuxer = Path.Combine(firstDirectory, "dotnet");
+        File.WriteAllText(firstMuxer, string.Empty);
+        File.WriteAllText(Path.Combine(secondDirectory, "dotnet"), string.Empty);
+        Environment.SetEnvironmentVariable("PATH", string.Join(Path.PathSeparator, environment.Root, firstDirectory, secondDirectory));
+        DotnetMuxerLocator.PlatformArchitecture architecture = RuntimeInformation.ProcessArchitecture == Architecture.X64
+            ? DotnetMuxerLocator.PlatformArchitecture.ARM64
+            : DotnetMuxerLocator.PlatformArchitecture.X64;
+        List<string> logs = [];
+        DotnetMuxerLocator locator = environment.CreateAppHostLocator(logs);
+
+        Assert.IsFalse(locator.TryGetDotnetPathByArchitecture(architecture, out string? path));
+        Assert.IsNull(path);
+        Assert.AreSequenceEqual(
+            [
+                "DotnetHostHelper.TryGetDotnetPathByArchitecture: Searching for muxer named 'dotnet'",
+                "DotnetHostHelper.TryGetDotnetPathByArchitecture: Muxer was not found using DOTNET_ROOT* env variables.",
+                $"DotnetMuxerLocator.GetMuxerFromPath: Found dotnet using PATH environment variable: '{firstMuxer}'",
+                $"DotnetHostHelper.IsValidArchitectureMuxer: Incompatible architecture muxer, target architecture '{architecture}', actual ''",
+                $"DotnetHostHelper.TryGetDotnetPathByArchitecture: Muxer resolved using PATH is not compatible with the target architecture: '{firstMuxer}'",
+            ],
+            logs.Take(5).ToArray());
     }
 }

@@ -1,6 +1,10 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+#if NET6_0_OR_GREATER
+using System.Threading.Tasks.Sources;
+#endif
+
 using AwesomeAssertions;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -248,6 +252,26 @@ public sealed class MSTestHostingServiceCollectionExtensionsTests : TestContaine
         scope.DisposalSynchronizationContext.Should().BeNull();
     }
 
+#if NET6_0_OR_GREATER
+    public void CreateInstanceFailureDoesNotRequestContextCaptureFromAsyncScope()
+    {
+        var disposal = new RecordingDisposalSource();
+        var scope = new Mock<IServiceScope>();
+        scope.SetupGet(value => value.ServiceProvider).Returns(new StubServiceProvider(new ScopedService()));
+        scope.As<IAsyncDisposable>().Setup(value => value.DisposeAsync()).Returns(disposal.Task);
+        var scopeFactory = new Mock<IServiceScopeFactory>();
+        scopeFactory.Setup(value => value.CreateScope()).Returns(scope.Object);
+        var factory = new MicrosoftExtensionsTestClassInstanceFactory(scopeFactory.Object);
+
+        Action create = () => factory.CreateInstance(typeof(ThrowingServiceConstructorTestClass), CreateTestContext());
+
+        create.Should().ThrowExactly<InvalidOperationException>().Which.GetBaseException().Message.Should().Be("activation failure");
+        disposal.ContinuationRegistrations.Should().Be(1);
+        disposal.Completed.Should().BeTrue();
+        (disposal.Flags & ValueTaskSourceOnCompletedFlags.UseSchedulingContext).Should().Be(ValueTaskSourceOnCompletedFlags.None);
+    }
+#endif
+
     public async Task DisposeAsyncDisposesTestInstanceThenScopeExactlyOnce()
     {
         var tracker = new DisposalTracker();
@@ -477,6 +501,37 @@ public sealed class MSTestHostingServiceCollectionExtensionsTests : TestContaine
         wasPending.Should().BeTrue();
         context.PostCount.Should().Be(0);
     }
+
+#if NET6_0_OR_GREATER
+    private sealed class RecordingDisposalSource : IValueTaskSource
+    {
+        private ManualResetValueTaskSourceCore<bool> _source = new() { RunContinuationsAsynchronously = true };
+
+        public ValueTask Task => new(this, _source.Version);
+
+        public int ContinuationRegistrations { get; private set; }
+
+        public bool Completed { get; private set; }
+
+        public ValueTaskSourceOnCompletedFlags Flags { get; private set; }
+
+        public ValueTaskSourceStatus GetStatus(short token) => _source.GetStatus(token);
+
+        public void GetResult(short token)
+        {
+            _source.GetResult(token);
+            Completed = true;
+        }
+
+        public void OnCompleted(Action<object?> continuation, object? state, short token, ValueTaskSourceOnCompletedFlags flags)
+        {
+            ContinuationRegistrations++;
+            Flags = flags;
+            _source.OnCompleted(continuation, state, token, flags);
+            _source.SetResult(true);
+        }
+    }
+#endif
 
     private sealed class RecordingSynchronizationContext : SynchronizationContext
     {
