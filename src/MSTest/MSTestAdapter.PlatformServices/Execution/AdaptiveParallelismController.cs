@@ -258,6 +258,17 @@ internal sealed class AdaptiveParallelismController
 
             _triedUp = true;
             int candidate = _origin + 1;
+
+            // The processor count is inserted into the ladder and can sit just below a standard rung (10 then 12).
+            // A step that small cannot clear the oversubscription threshold even when throughput scales linearly, so
+            // probe the next rung that is at least a standard ladder step away instead.
+            while (candidate + 1 < _ladder.Length
+                && _ladder[candidate] > _processorCount
+                && _ladder[candidate] * 3 < _ladder[_origin] * 4)
+            {
+                candidate++;
+            }
+
             if (candidate >= _ladder.Length
                 || (_ladder[candidate] > _processorCount && !(cpuUtilization < CpuSaturationThreshold)))
             {

@@ -338,9 +338,9 @@ ancak '{5}' türünde {4} bağımsız değişken alındı.</target>
         <target state="translated">'Scope' için geçersiz '{0}' değeri belirtildi. Desteklenen kapsamlar {1}.</target>
         <note>{0} is the invalid scope value. {1} is the supported scope list. {Locked="Scope"}</note>
       </trans-unit>
-      <trans-unit id="InvalidParallelWorkersValue">
+      <trans-unit id="InvalidParallelWorkersOrAutoValue">
         <source>Invalid value '{0}' specified for 'Workers'. The value should be a non-negative integer or 'auto'.</source>
-        <target state="needs-review-translation">'Workers' için geçersiz '{0}' değeri belirtildi. Değer negatif olmayan bir tamsayı olmalıdır.</target>
+        <target state="new">Invalid value '{0}' specified for 'Workers'. The value should be a non-negative integer or 'auto'.</target>
         <note>{0} is the invalid worker count. {Locked="Workers"}{Locked="auto"}</note>
       </trans-unit>
       <trans-unit id="InvalidSettingsXml">

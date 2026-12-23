@@ -338,9 +338,9 @@ mas recebeu {4} argumento(s), com tipos '{5}'.</target>
         <target state="translated">Valor inválido '{0}' especificado para 'Scope'. Os escopos compatíveis são {1}.</target>
         <note>{0} is the invalid scope value. {1} is the supported scope list. {Locked="Scope"}</note>
       </trans-unit>
-      <trans-unit id="InvalidParallelWorkersValue">
+      <trans-unit id="InvalidParallelWorkersOrAutoValue">
         <source>Invalid value '{0}' specified for 'Workers'. The value should be a non-negative integer or 'auto'.</source>
-        <target state="needs-review-translation">Valor inválido '{0}' especificado para 'Workers'. O valor deve ser um inteiro não negativo.</target>
+        <target state="new">Invalid value '{0}' specified for 'Workers'. The value should be a non-negative integer or 'auto'.</target>
         <note>{0} is the invalid worker count. {Locked="Workers"}{Locked="auto"}</note>
       </trans-unit>
       <trans-unit id="InvalidSettingsXml">

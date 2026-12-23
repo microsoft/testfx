@@ -370,7 +370,7 @@ internal sealed partial class MSTestSettings
             }
             else if (!int.TryParse(workers, out int parallelWorkers) || parallelWorkers < 0)
             {
-                throw new AdapterSettingsException(string.Format(CultureInfo.CurrentCulture, Resource.InvalidParallelWorkersValue, workers));
+                throw new AdapterSettingsException(string.Format(CultureInfo.CurrentCulture, Resource.InvalidParallelWorkersOrAutoValue, workers));
             }
             else
             {

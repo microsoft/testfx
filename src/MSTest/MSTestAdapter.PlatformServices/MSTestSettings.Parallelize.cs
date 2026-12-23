@@ -41,8 +41,8 @@ internal sealed partial class MSTestSettings
                                 ? Environment.ProcessorCount
                                 : parallelWorkers > 0
                                     ? parallelWorkers
-                                    : throw new AdapterSettingsException(string.Format(CultureInfo.CurrentCulture, Resource.InvalidParallelWorkersValue, workers))
-                            : throw new AdapterSettingsException(string.Format(CultureInfo.CurrentCulture, Resource.InvalidParallelWorkersValue, workers));
+                                    : throw new AdapterSettingsException(string.Format(CultureInfo.CurrentCulture, Resource.InvalidParallelWorkersOrAutoValue, workers))
+                            : throw new AdapterSettingsException(string.Format(CultureInfo.CurrentCulture, Resource.InvalidParallelWorkersOrAutoValue, workers));
                         break;
                     case "SCOPE":
                         string scopeValue = reader.ReadInnerXml();

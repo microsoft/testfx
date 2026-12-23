@@ -104,6 +104,10 @@ public class AdaptiveParallelismControllerTests : TestContainer
         limits.Should().OnlyContain(limit => limit >= 1 && limit <= 64);
     }
 
+    public void WaitingWorkloadRampsUpAboveTenProcessors() => AssertWaitingWorkloadRampsUpAboveANonLadderProcessorCount(10, 40, expectedSettledLimit: 32);
+
+    public void WaitingWorkloadRampsUpAboveTwentyProcessors() => AssertWaitingWorkloadRampsUpAboveANonLadderProcessorCount(20, 80, expectedSettledLimit: 64);
+
     public void CpuBoundWorkloadNeverGoesAboveTheProcessorCount()
     {
         // Throughput keeps (slightly) rising with concurrency, but the CPUs are saturated: oversubscribing cannot help.
@@ -231,6 +235,23 @@ public class AdaptiveParallelismControllerTests : TestContainer
     // The level the controller spends most of the second half of the run on: probes are short excursions from it.
     private static int SettledLimit(List<int> limits)
         => limits.Skip(limits.Count / 2).GroupBy(limit => limit).OrderByDescending(group => group.Count()).First().Key;
+
+    private static void AssertWaitingWorkloadRampsUpAboveANonLadderProcessorCount(int processorCount, int maxConcurrency, int expectedSettledLimit)
+    {
+        // The processor count is inserted into the ladder just below a standard rung (10 then 12, 20 then 24). That
+        // step is too small for a linear gain to clear the oversubscription threshold, so the search must look
+        // further up instead of always falling back to the processor count. (The final rung is clamped to the maximum,
+        // only 1.25 times the previous one, so a linear gain stops just below it.)
+        List<int> limits = Simulate(
+            processorCount,
+            maxConcurrency,
+            throughput: limit => 10.0 * limit,
+            cpuPerSecond: _ => 0.2,
+            duration: TimeSpan.FromSeconds(120));
+
+        limits[0].Should().Be(processorCount);
+        SettledLimit(limits).Should().Be(expectedSettledLimit);
+    }
 
     private static List<int> Simulate(
         int processorCount,

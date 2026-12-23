@@ -137,7 +137,7 @@ public sealed class MSTestSettingsConfigurationMutationTests : TestContainer
 
             AdapterSettingsException exception = act.Should().ThrowExactly<AdapterSettingsException>(because: workers).Which;
 
-            exception.Message.Should().Be(string.Format(CultureInfo.CurrentCulture, Resource.InvalidParallelWorkersValue, workers));
+            exception.Message.Should().Be(string.Format(CultureInfo.CurrentCulture, Resource.InvalidParallelWorkersOrAutoValue, workers));
         }
     }
 

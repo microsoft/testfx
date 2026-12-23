@@ -364,7 +364,7 @@ but received {4} argument(s), with types '{5}'.</value>
     <value>Invalid value '{0}' specified for 'Scope'. Supported scopes are {1}.</value>
     <comment>{0} is the invalid scope value. {1} is the supported scope list. {Locked="Scope"}</comment>
   </data>
-  <data name="InvalidParallelWorkersValue" xml:space="preserve">
+  <data name="InvalidParallelWorkersOrAutoValue" xml:space="preserve">
     <value>Invalid value '{0}' specified for 'Workers'. The value should be a non-negative integer or 'auto'.</value>
     <comment>{0} is the invalid worker count. {Locked="Workers"}{Locked="auto"}</comment>
   </data>

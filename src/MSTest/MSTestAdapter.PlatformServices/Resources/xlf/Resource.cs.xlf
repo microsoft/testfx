@@ -338,9 +338,9 @@ ale obdržel {4} argumentů s typy '{5}'.</target>
         <target state="translated">Pro procesy 'Scope' je zadaná neplatná hodnota {0}. Podporované obory jsou {1}.</target>
         <note>{0} is the invalid scope value. {1} is the supported scope list. {Locked="Scope"}</note>
       </trans-unit>
-      <trans-unit id="InvalidParallelWorkersValue">
+      <trans-unit id="InvalidParallelWorkersOrAutoValue">
         <source>Invalid value '{0}' specified for 'Workers'. The value should be a non-negative integer or 'auto'.</source>
-        <target state="needs-review-translation">Pro procesy 'Workers' je zadaná neplatná hodnota {0}. Hodnota by měla být nezáporné celé číslo.</target>
+        <target state="new">Invalid value '{0}' specified for 'Workers'. The value should be a non-negative integer or 'auto'.</target>
         <note>{0} is the invalid worker count. {Locked="Workers"}{Locked="auto"}</note>
       </trans-unit>
       <trans-unit id="InvalidSettingsXml">
