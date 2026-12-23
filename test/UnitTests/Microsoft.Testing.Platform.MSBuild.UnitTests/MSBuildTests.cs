@@ -920,6 +920,11 @@ namespace SomeNamespace
                     300d,
                     timeoutHelper.GetProperty("DefaultHangTimeoutSeconds", BindingFlags.Static | BindingFlags.Public)!.GetValue(null),
                     linkedAssembly.GetName().Name);
+
+                Type pipeSecurity = linkedAssembly.GetType("Microsoft.Testing.Platform.IPC.NamedPipeServerSecurity", throwOnError: true)!;
+                Assert.IsTrue(
+                    (bool)pipeSecurity.GetProperty("RuntimeSupportsCurrentUserOnly", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!,
+                    linkedAssembly.GetName().Name);
             }
 
             Type invokeTask = assembly.GetType("Microsoft.Testing.Platform.MSBuild.InvokeTestingPlatformTask", throwOnError: true)!;
