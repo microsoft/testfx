@@ -90,6 +90,7 @@ $(CommonProductDescription)]]></PackageDescription>
          filter expressions via the Filter source package. It flows in transitively via the VSTestBridge today
          (PrivateAssets=all there), so reference it explicitly here. -->
     <PackageReference Include="Microsoft.TestPlatform.Filter.Source" PrivateAssets="all" />
+    <PackageReference Include="OpenTelemetry" VersionOverride="1.22.0" />
   </ItemGroup>
 
   <ItemGroup>

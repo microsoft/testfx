@@ -54,7 +54,7 @@
     <MicrosoftTestingExtensionsFakesVersion>18.1.1</MicrosoftTestingExtensionsFakesVersion>
     <!-- OpenTelemetry and OpenTelemetry.Exporter.OpenTelemetryProtocol ship in lockstep: the exporter
          requires the matching OpenTelemetry version, so bumping only one fails restore with NU1605. -->
-    <OpenTelemetryVersion>1.21.0</OpenTelemetryVersion>
+    <OpenTelemetryVersion>1.22.0</OpenTelemetryVersion>
     <!-- Microsoft.Testing.Internal.Framework is an internal-only NuGet (consumed by tests that
          opt into UseInternalTestFramework via TestFramework.ForTestingMSTest); there is no public
          stable release on nuget.org. Promote when the internal feed ships a non-preview version.
