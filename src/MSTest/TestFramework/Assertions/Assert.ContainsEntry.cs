@@ -181,13 +181,7 @@ public sealed partial class Assert
             evidence.AddLine("keys:", keysText);
         }
 
-        StructuredAssertionMessage structured = new(FrameworkMessages.ContainsEntryKeyNotFoundSummary);
-        structured.WithUserMessage(message);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(expectedText, null);
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.ContainsEntry", keyExpression, expectedValueExpression, dictionaryExpression, "<key>", "<expectedValue>", "<dictionary>"));
-        TelemetryCollector.SetCurrentAssertion("Assert.ContainsEntry");
-        ReportAssertFailed(structured);
+        ReportAssertFailed(PrepareContainsEntryFailure(FrameworkMessages.ContainsEntryKeyNotFoundSummary, message, evidence, expectedText, null, keyExpression, expectedValueExpression, dictionaryExpression));
     }
 
     private static void ReportAssertContainsEntryValueMismatch<TKey, TValue>(TKey key, TValue expectedValue, string actualText, Type? actualType, string? message, string keyExpression, string expectedValueExpression, string dictionaryExpression, bool singleMismatch = true)
@@ -210,13 +204,18 @@ public sealed partial class Assert
             evidence.AddLine(singleMismatch ? "actual:" : "actual values:", actualText);
         }
 
-        StructuredAssertionMessage structured = new(FrameworkMessages.ContainsEntryValueMismatchSummary);
+        ReportAssertFailed(PrepareContainsEntryFailure(FrameworkMessages.ContainsEntryValueMismatchSummary, message, evidence, expectedText, actualText, keyExpression, expectedValueExpression, dictionaryExpression));
+    }
+
+    private static StructuredAssertionMessage PrepareContainsEntryFailure(string summary, string? message, EvidenceBlock evidence, string expectedText, string? actualText, string keyExpression, string expectedValueExpression, string dictionaryExpression)
+    {
+        StructuredAssertionMessage structured = new(summary);
         structured.WithUserMessage(message);
         structured.WithEvidence(evidence);
         structured.WithExpectedAndActual(expectedText, actualText);
         structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.ContainsEntry", keyExpression, expectedValueExpression, dictionaryExpression, "<key>", "<expectedValue>", "<dictionary>"));
         TelemetryCollector.SetCurrentAssertion("Assert.ContainsEntry");
-        ReportAssertFailed(structured);
+        return structured;
     }
 
     private static string RenderEntryValue(object? value)
@@ -225,16 +224,7 @@ public sealed partial class Assert
     private static string RenderValueList(List<string> values, long totalCount)
     {
         StringBuilder sb = new();
-        sb.Append('[');
-        for (int i = 0; i < values.Count; i++)
-        {
-            if (i > 0)
-            {
-                sb.Append(", ");
-            }
-
-            sb.Append(values[i]);
-        }
+        sb.Append('[').Append(string.Join(", ", values));
 
         if (totalCount > values.Count)
         {
