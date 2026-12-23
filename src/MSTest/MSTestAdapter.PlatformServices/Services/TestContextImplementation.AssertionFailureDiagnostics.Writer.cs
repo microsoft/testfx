@@ -177,7 +177,7 @@ internal sealed partial class TestContextImplementation
 
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
-                // Stryker disable all: Windows-only volume query; this branch is never executed in the Linux mutation job.
+                // Stryker disable once all: Windows-only volume query; this branch is never executed in the Linux mutation job.
                 if (!NativeMethods.GetDiskFreeSpaceEx(
                     outputDirectory,
                     out ulong availableFreeBytes,
@@ -188,15 +188,20 @@ internal sealed partial class TestContextImplementation
                 }
 
                 var volumePath = new StringBuilder(capacity: 32_768);
+
+                // Stryker disable once all: Windows-only volume query; this branch is never executed in the Linux mutation job.
                 outputVolumePath = NativeMethods.GetVolumePathName(outputDirectory, volumePath, volumePath.Capacity)
                     ? Truncate(volumePath.ToString(), MaximumIdentityLength)
                     : Truncate(outputDirectory, MaximumIdentityLength);
+
+                // Stryker disable once all: Windows-only volume query; this branch is never executed in the Linux mutation job.
                 outputVolumeAvailableFreeBytes = checked((long)availableFreeBytes);
+
+                // Stryker disable once all: Windows-only volume query; this branch is never executed in the Linux mutation job.
                 outputVolumeTotalBytes = checked((long)totalBytes);
             }
             else
             {
-                // Stryker restore all
                 var drive = new DriveInfo(outputDirectory);
                 outputVolumePath = Truncate(drive.Name, MaximumIdentityLength);
                 outputVolumeAvailableFreeBytes = drive.AvailableFreeSpace;
