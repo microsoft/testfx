@@ -114,6 +114,7 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
     }
 
     [TestMethod]
+    [ResourceLock(WellKnownResources.EnvironmentVariables, Mode = ResourceAccessMode.Read)]
     public async Task Server_DisconnectReturnsFromTheReadLoopInAChildProcessAsync()
     {
         if (Environment.GetEnvironmentVariable(DisconnectLoopChildEnvironmentVariable) == "1")
@@ -451,6 +452,7 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
     }
 
     [TestMethod]
+    [ResourceLock(WellKnownResources.EnvironmentVariables, Mode = ResourceAccessMode.Read)]
     public async Task Server_DisposeTimeoutLogsAndThrowsAsync()
     {
         if (Environment.GetEnvironmentVariable(DisposalTimeoutChildEnvironmentVariable) == "1")

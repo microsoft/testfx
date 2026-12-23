@@ -149,6 +149,7 @@ public sealed class LinkedNamedPipeProtocolTests(TestContext testContext)
     }
 
     [TestMethod]
+    [ResourceLock(WellKnownResources.EnvironmentVariables, Mode = ResourceAccessMode.Read)]
     public async Task RunLongRunning_PropagatesCallbackFaultAsUnhandledInChildProcessAsync()
     {
         if (Environment.GetEnvironmentVariable(ChildProcessEnvironmentVariable) == "1")
