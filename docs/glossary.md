@@ -258,7 +258,7 @@ An MTP extension (`Microsoft.Testing.Extensions.HangDump`) that captures a proce
 
 ### Helix acceptance tests
 
-The public pipeline's default way of running the Windows and Linux acceptance integration tests (`MSTest.Acceptance.IntegrationTests` and `Microsoft.Testing.Platform.Acceptance.IntegrationTests`) on [Helix](https://github.com/dotnet/arcade/tree/main/src/Microsoft.DotNet.Helix). Each Release leg queues one work item per class-preserving `--partition` of each acceptance assembly (`eng/helix`), reusing the build's packed output, and runs the remaining test projects on its own agent. Controlled by the `RunAcceptanceTestsOnHelix` pipeline parameter, which defaults to `true`. Tests that cannot run on Helix are listed in [acceptance tests not supported on Helix](acceptance-tests-not-on-helix.md). See the [Helix decision record](decisions/helix-acceptance-tests.md).
+The public pipeline's default way of running the Windows and Linux acceptance integration tests (`MSTest.Acceptance.IntegrationTests` and `Microsoft.Testing.Platform.Acceptance.IntegrationTests`) on [Helix](https://github.com/dotnet/arcade/tree/main/src/Microsoft.DotNet.Helix). Each Release leg queues one work item per class-preserving `--partition` of each acceptance assembly (`eng/helix`), reusing the build's packed output, and runs the remaining test projects on its own agent. Controlled by the `RunAcceptanceTestsOnHelix` pipeline parameter, which defaults to `true`; fork PRs always run them on the agents because fork jobs lack the token the Helix Job Monitor needs. Tests that cannot run on Helix are listed in [acceptance tests not supported on Helix](acceptance-tests-not-on-helix.md). See the [Helix decision record](decisions/helix-acceptance-tests.md).
 
 ### HtmlReport
 
@@ -662,6 +662,10 @@ An experimental MSTest class (`Microsoft.VisualStudio.TestTools.UnitTesting.Retr
 ### RFC
 
 Request for Comments document in the `docs/RFCs/` folder. RFCs describe design decisions, proposed features, and implementation details for MSTest and MTP.
+
+### Runner policy
+
+The authoritative final exit verdict of a test invocation, shown separately from the raw test counts in the GitHub Actions step summary and the Azure DevOps summary. The shared renderer prints it as `**Runner policy:** ✅ accepted · exit code **0**` when the exit code is `Success` (for example, because `--ignore-exit-code` mapped a failing code to `0`), or `❌ failed` for any other code, followed by the exit-code name and its reason. The line is omitted unless the SDK supplies an authoritative run summary. An accepted policy describes only the exit: failed tests remain in the counts and failure details. See [CI diagnostic context](decisions/ci-diagnostic-context.md#authoritative-policy-follow-up).
 
 ## S
 
