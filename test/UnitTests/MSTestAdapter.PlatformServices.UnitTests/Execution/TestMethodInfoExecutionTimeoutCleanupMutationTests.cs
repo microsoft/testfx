@@ -189,6 +189,59 @@ public sealed class TestMethodInfoExecutionTimeoutCleanupMutationTests : TestCon
         probe.CleanupCount.Should().Be(1);
     }
 
+    public async Task InvokeAsyncReportsTheCleanupOfACancelledTestThatReachesTheOriginalDeadlineAsTimedOut()
+    {
+        using var probe = new FixtureProbe();
+        DeadlineCleanupFixture.Probe = probe;
+        using var harness = new CleanupHarness(typeof(DeadlineCleanupFixture), timeout: 3_000);
+        var runCancellation = new TestRunCancellationToken();
+        harness.Services.TestRunCancellationToken = runCancellation;
+        var workerCompleted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Services.MockThreadOperations
+            .Setup(operations => operations.Execute(It.IsAny<Action>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Returns<Action, int, CancellationToken>((action, timeout, token) => new ThreadOperations().Execute(
+                () =>
+                {
+                    try
+                    {
+                        action();
+                    }
+                    finally
+                    {
+                        workerCompleted.TrySetResult(true);
+                    }
+                },
+                timeout,
+                token));
+        // The monitor blocks while it waits for the worker, so it must not run on the thread that cancels the run.
+        Task<TestResult> invocation = Task.Run(() => harness.Subject.InvokeAsync(null));
+
+        try
+        {
+            await WaitAsync(probe.TestStarted.Task);
+
+            // The run is cancelled long before the deadline: the cleanup ignores the run but not the test's own deadline.
+            runCancellation.Cancel();
+            TestResult result = await WaitAsync(invocation);
+
+            result.Outcome.Should().Be(UnitTestOutcome.Timeout);
+            probe.CleanupCount.Should().Be(1);
+            probe.CleanupFinished.Should().BeTrue(because: "the cleanup of a cancelled test is still cancelled when the original timeout elapses");
+            AggregateException failures = result.TestFailureException.Should().BeOfType<AggregateException>().Subject;
+            failures.InnerExceptions.Should().HaveCount(2);
+            failures.InnerExceptions[0].Should().BeOfType<TestFailedException>().Which.Message.Should().Be(
+                string.Format(CultureInfo.CurrentCulture, Resource.Execution_Test_Cancelled, TestMethodName));
+            failures.InnerExceptions[1].Should().BeOfType<TestFailedException>().Which.InnerException.Should().BeOfType<TestFailedException>().Which.Message.Should().Be(
+                string.Format(CultureInfo.InvariantCulture, Resource.TestCleanupTimedOut, typeof(DeadlineCleanupFixture).FullName, TestCleanupMethodName, 3_000),
+                because: "the cleanup receives the test's timeout source, so its cancellation is reported as the test timeout");
+        }
+        finally
+        {
+            probe.ReleaseTest.Set();
+            await WaitAsync(workerCompleted.Task);
+        }
+    }
+
     public async Task InvokeAsyncPropagatesTheExceptionThatEscapedTheTestRunningOnTheSynchronizationContext()
     {
         using var harness = new CleanupHarness(typeof(DisposingFixture));
@@ -460,6 +513,29 @@ public sealed class TestMethodInfoExecutionTimeoutCleanupMutationTests : TestCon
 
         public void TestCleanup()
             => Probe!.CleanupStarted();
+    }
+
+    private sealed class DeadlineCleanupFixture
+    {
+        public static FixtureProbe? Probe { get; set; }
+
+        public TestContext? TestContext { get; set; }
+
+        public void TestMethod()
+        {
+            Probe!.TestStarted.TrySetResult(true);
+            Probe.ReleaseTest.Wait();
+        }
+
+        public void TestCleanup()
+        {
+            Probe!.CleanupStarted();
+            if (TestContext!.CancellationToken.WaitHandle.WaitOne(TimeSpan.FromSeconds(15)))
+            {
+                Probe.CleanupCompleted();
+                TestContext.CancellationToken.ThrowIfCancellationRequested();
+            }
+        }
     }
 
     private sealed class DisposingFixture

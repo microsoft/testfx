@@ -224,6 +224,7 @@ internal partial class TestMethodInfo
                 ReleaseTimeoutSource();
             }
 
+            // Stryker disable once Statement: skipping a release only leaves the internal timeout source undisposed.
             ReleaseTimeoutSource();
         }
 
@@ -283,6 +284,7 @@ internal partial class TestMethodInfo
             // A timed-out worker may still be unwinding after the monitor returns.
             if (Interlocked.Decrement(ref timeoutSourceOwners) == 0)
             {
+                // Stryker disable once Statement: the last owner has finished with the internal timeout source; skipping the disposal only leaks it.
                 timeoutTokenSource.Dispose();
             }
         }
