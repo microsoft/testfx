@@ -6,6 +6,8 @@ using AwesomeAssertions;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Extensions;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel;
+using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices;
+using Microsoft.VisualStudio.TestPlatform.ObjectModel;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using TestFramework.ForTestingMSTest;
@@ -73,6 +75,20 @@ public sealed class VSTestTestCaseProjectionTests : TestContainer
 
         hostCase.GetHierarchy().Should().BeNull();
         hostCase.LineNumber.Should().Be(-1);
+    }
+
+    public void ExecutionProjectionPrefersManagedTypeWhenNeitherClassMatchesTheFullyQualifiedName()
+    {
+        const string fullyQualifiedName = "Reported.Type.Test";
+        const string managedTypeName = "Managed.Type";
+        var hostCase = new TestCase(fullyQualifiedName, EngineConstants.ExecutorUri, "Tests.dll");
+        hostCase.SetPropertyValue(TestCaseExtensions.ManagedTypeProperty, managedTypeName);
+        hostCase.SetPropertyValue(AdapterTestProperties.TestClassNameProperty, "Legacy.Type");
+
+        UnitTestElement received = hostCase.ToUnitTestElementWithUpdatedSource("Tests.dll");
+
+        received.TestMethod.FullClassName.Should().Be(managedTypeName);
+        received.TestMethod.Name.Should().Be(fullyQualifiedName);
     }
 
     public void OverloadedDataRowsKeepTheirStableIdsAcrossSourceRelocation()
