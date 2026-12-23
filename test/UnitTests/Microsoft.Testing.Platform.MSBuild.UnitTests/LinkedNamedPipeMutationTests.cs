@@ -731,7 +731,9 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            WorkingDirectory = AppContext.BaseDirectory,
+
+            // Keep the parent's working directory: Bazel resolves relative runtime probing paths against it.
+            WorkingDirectory = Environment.CurrentDirectory,
         };
         string runtimeDirectory = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
         string dotnetRoot = Path.GetFullPath(Path.Combine(runtimeDirectory, "..", "..", ".."));
@@ -750,6 +752,9 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
         startInfo.Environment["DOTNET_ROOT_X64"] = dotnetRoot;
         startInfo.Environment[ChildResultsDirectoryEnvironmentVariable] = resultsDirectory;
         startInfo.Environment.Remove("TESTINGPLATFORM_CRASHDUMP_SEQUENCE_FILE");
+
+        // Child fixture runs must not add their own (possibly intentionally aborted) trace archives to the CI set.
+        startInfo.Environment.Remove("TESTFX_OTEL_TRACE_DIRECTORY");
 
         if (Path.GetFileNameWithoutExtension(processPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
         {

@@ -163,12 +163,17 @@ public sealed class LinkedNamedPipeProtocolTests(TestContext testContext)
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            WorkingDirectory = AppContext.BaseDirectory,
+
+            // Keep the parent's working directory: Bazel resolves relative runtime probing paths against it.
+            WorkingDirectory = Environment.CurrentDirectory,
         };
         string runtimeDirectory = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
         string dotnetRoot = Path.GetFullPath(Path.Combine(runtimeDirectory, "..", "..", ".."));
         startInfo.Environment["DOTNET_ROOT"] = dotnetRoot;
         startInfo.Environment["DOTNET_ROOT_X64"] = dotnetRoot;
+
+        // The child intentionally crashes, so it must not leave an incomplete trace archive in the CI set.
+        startInfo.Environment.Remove("TESTFX_OTEL_TRACE_DIRECTORY");
 
         if (Path.GetFileNameWithoutExtension(processPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
         {
