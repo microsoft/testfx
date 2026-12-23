@@ -125,6 +125,7 @@ internal sealed partial class MSTestDiscoveryCache : IDisposable
         {
             var slices = new List<TypeSlice>();
             bool safeAssembly = IsMetadataSafe(() => AreAttributesSafe(assembly.GetCustomAttributesData()));
+            // Stryker disable once Boolean: The enumerator always signals the start of a type before reporting its tests.
             bool safeType = false;
             int liveEmptyTypeCount = 0;
 #if !WINDOWS_UWP

@@ -254,11 +254,15 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
         using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(StaticB));
         CustomAttributeData resourceAttribute = typeof(MSTestDiscoveryCacheTests).Assembly.GetCustomAttributesData()
             .Single(attribute => attribute.AttributeType == typeof(System.Resources.NeutralResourcesLanguageAttribute));
-        var obsoleteAttribute = new Mock<CustomAttributeData>();
-        obsoleteAttribute.SetupGet(attribute => attribute.AttributeType).Returns(typeof(ObsoleteAttribute));
-        var clsCompliantAttribute = new Mock<CustomAttributeData>();
-        clsCompliantAttribute.SetupGet(attribute => attribute.AttributeType).Returns(typeof(CLSCompliantAttribute));
-        fixture.AssemblyAttributes = [resourceAttribute, obsoleteAttribute.Object, clsCompliantAttribute.Object];
+        fixture.AssemblyAttributes =
+        [
+            resourceAttribute,
+            AttributeDataFor(typeof(ObsoleteAttribute)),
+            AttributeDataFor(typeof(CLSCompliantAttribute)),
+            AttributeDataFor(typeof(System.Runtime.Versioning.UnsupportedOSPlatformAttribute)),
+            AttributeDataFor(typeof(object).Assembly.GetType("System.Runtime.Versioning.NonVersionableAttribute", throwOnError: true)!),
+            AttributeDataFor(typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute)),
+        ];
         using var cache = new MSTestDiscoveryCache();
         TestNodeUid[] selection = [fixture.Uid<StaticB>(nameof(StaticB.B))];
 
@@ -267,6 +271,13 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
 
         total.Should().Be(2);
         fixture.FullScans.Should().Be(1);
+
+        static CustomAttributeData AttributeDataFor(Type type)
+        {
+            var attribute = new Mock<CustomAttributeData>();
+            attribute.SetupGet(data => data.AttributeType).Returns(type);
+            return attribute.Object;
+        }
     }
 
     public void MetadataInspectionFailureRetainsBaselineDiscoveryAndRecovery()
@@ -316,14 +327,24 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
         using var cache = new MSTestDiscoveryCache();
         fixture.Discover(cache, [fixture.Uid<StaticA>(nameof(StaticA.A))], out _);
 
-        // A disposed cache always falls back to live discovery, so discovery output cannot show whether it retained the old catalog.
-        FieldInfo field = typeof(MSTestDiscoveryCache).GetField("_catalogs", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var catalogs = (System.Collections.IDictionary)field.GetValue(cache)!;
-        catalogs.Count.Should().Be(1);
+        GetRetainedCatalogCount(cache).Should().Be(1);
 
         cache.Dispose();
 
-        catalogs.Count.Should().Be(0);
+        GetRetainedCatalogCount(cache).Should().Be(0);
+    }
+
+    public void DisposingDuringDiscoveryDoesNotPublishTheInFlightCatalog()
+    {
+        using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(StaticB));
+        using var cache = new MSTestDiscoveryCache();
+        fixture.OnFullScan = cache.Dispose;
+
+        fixture.Discover(cache, [], out int total).Select(test => test.TestMethod.Name).Should().Equal("A", "B");
+
+        total.Should().Be(2);
+        fixture.FullScans.Should().Be(1);
+        GetRetainedCatalogCount(cache).Should().Be(0);
     }
 
     public void FirstSelectionDoesNotPoisonCatalogForLaterSelection()
@@ -808,6 +829,13 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
     }
 
     private static TestNodeUid UnknownUid() => new("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+
+    private static int GetRetainedCatalogCount(MSTestDiscoveryCache cache)
+    {
+        // A disposed cache always falls back to live discovery, regardless of retained catalogs.
+        FieldInfo field = typeof(MSTestDiscoveryCache).GetField("_catalogs", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        return ((System.Collections.IDictionary)field.GetValue(cache)!).Count;
+    }
 
     private static void MutateMetadata(UnitTestElement element)
     {
