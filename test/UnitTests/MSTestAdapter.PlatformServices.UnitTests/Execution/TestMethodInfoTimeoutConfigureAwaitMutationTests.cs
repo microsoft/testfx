@@ -142,6 +142,7 @@ public sealed class TestMethodInfoTimeoutConfigureAwaitMutationTests : TestConta
             await WaitFor(context.ContinuationCompleted);
         }
     }
+
     private static async Task WaitFor(Task task)
     {
         Task completed = await Task.WhenAny(task, Task.Delay(WaitTimeout));
