@@ -129,6 +129,17 @@ class ReviewInputTests(unittest.TestCase):
         self.assertIn(head, task["prompt"])
         self.assertIn("parallel-safety-reviewer.agent.md", task["prompt"])
         self.assertIn("review-inputs.json", task["prompt"])
+        batches = manifest.pop("grading_batches")
+        self.assertEqual(
+            [{
+                "id": "01",
+                "path": (self.inputs_root / "grading-batch-01.tsv").as_posix(),
+                "rows": 1,
+                "changed_lines": 1,
+            }],
+            batches,
+        )
+        self.assertEqual([], manifest.pop("grading_tasks"))
         self.assertEqual(
             {
                 "schema_version": 1,
@@ -147,8 +158,92 @@ class ReviewInputTests(unittest.TestCase):
                 "test_regions_path": (self.inputs_root / "changed-test-regions.tsv").as_posix(),
                 "src_files_path": (self.inputs_root / "changed-src-files.txt").as_posix(),
                 "config_files_path": (self.inputs_root / "changed-config-files.txt").as_posix(),
+                "grading_batches_path": (self.inputs_root / "grading-batches.tsv").as_posix(),
             },
             manifest,
+        )
+
+    def test_large_changed_test_set_is_partitioned_into_bounded_grading_tasks(self):
+        for index in range(20):
+            body = "".join(f"    void Test{line}() {{ }}\n" for line in range(10))
+            self.write(f"test/Many{index:02}Tests.cs", f"class Many{index:02}Tests\n{{\n{body}}}\n")
+        self.write("test/LargeATests.cs", "class LargeATests\n{\n" + "    int A;\n" * 450 + "}\n")
+        self.write("test/LargeBTests.cs", "class LargeBTests\n{\n" + "    int B;\n" * 450 + "}\n")
+        head = self.commit()
+        outputs = self.extract()
+        manifest = self.inputs_manifest()
+        regions = outputs["test_regions_path"]
+        self.assertEqual(22, len(regions))
+        batches = manifest["grading_batches"]
+        batched_rows = []
+        for number, batch in enumerate(batches, start=1):
+            with self.subTest(batch=batch["id"]):
+                self.assertEqual(f"{number:02}", batch["id"])
+                rows = Path(batch["path"]).read_text().splitlines()
+                self.assertEqual(batch["rows"], len(rows))
+                lines = sum(
+                    int(end) - int(start) + 1
+                    for row in rows for span in row.split("\t")[1].split(",")
+                    for start, end in [span.split("-")]
+                )
+                self.assertEqual(batch["changed_lines"], lines)
+                self.assertLessEqual(batch["rows"], 8)
+                self.assertTrue(batch["rows"] == 1 or lines <= 600, batch)
+                batched_rows.extend(rows)
+        self.assertEqual(regions, batched_rows, "Every row must appear once, in order.")
+        self.assertEqual(
+            [f"{b['id']}\t{b['path']}\t{b['rows']}\t{b['changed_lines']}" for b in batches],
+            outputs["grading_batches_path"],
+        )
+        self.assertEqual(
+            ["test/LargeATests.cs", "test/LargeBTests.cs"],
+            [Path(b["path"]).read_text().split("\t", 1)[0] for b in batches[:2]],
+            "Rows that exceed the line budget together must be split across batches.",
+        )
+        tasks = manifest["grading_tasks"]
+        self.assertEqual(len(batches), len(tasks))
+        for batch, task in zip(batches, tasks):
+            with self.subTest(task=task["name"]):
+                self.assertEqual(f"grade-batch-{batch['id']}", task["name"])
+                self.assertEqual("general-purpose", task["agent_type"])
+                self.assertEqual("sync", task["mode"])
+                prompt = task["prompt"]
+                self.assertIn(batch["path"], prompt)
+                self.assertIn(f"batch {batch['id']} of {len(batches)}", prompt)
+                self.assertIn(f"git show {self.base}:.github/workflows/shared/test-reviewer-shared.md", prompt)
+                self.assertIn(head, prompt)
+                self.assertIn("launch another task", prompt)
+                self.assertIn("Never call safe outputs", prompt)
+                self.assertIn("Grade every kept method in every assigned row", prompt)
+                self.assertIn("GRADING RESULT", prompt)
+                self.assertIn("END GRADING RESULT", prompt)
+
+    def test_rerun_does_not_keep_stale_grading_batches(self):
+        stale = self.root / "runner-temp" / "test-review" / "grading-batch-09.tsv"
+        stale.parent.mkdir(parents=True)
+        stale.write_text("test/Stale.cs\t1-1\n")
+        self.write("test/ProductTests.cs", "class ProductTests { void ChangedTest() { } }\n")
+        self.commit()
+        output = self.root / "outputs.txt"
+        env = {
+            **self.env,
+            "BASE_SHA": self.base,
+            "HEAD_SHA": self.git("rev-parse", "HEAD"),
+            "PR_NUMBER": "11927",
+            "GITHUB_REPOSITORY": "microsoft/testfx",
+            "INPUTS_DIR": stale.parent.as_posix(),
+            "GITHUB_OUTPUT": output.as_posix(),
+        }
+        result = subprocess.run(
+            [self.bash, "--noprofile", "--norc", "-s"],
+            input=production_extractor(), cwd=self.root, env=env,
+            text=True, capture_output=True, timeout=30,
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertFalse(stale.exists())
+        self.assertEqual(
+            ["grading-batch-01.tsv"],
+            sorted(p.name for p in stale.parent.glob("grading-batch-*.tsv")),
         )
 
     def test_inputs_remain_readable_when_prompt_is_rendered_before_extraction(self):
@@ -442,6 +537,18 @@ class ReportingContractTests(unittest.TestCase):
             source.index("### Coverage contract"),
             source.index("### Step 0"),
         )
+
+    def test_large_scopes_are_graded_by_dispatched_batch_workers(self):
+        source = " ".join(SOURCE.read_text(encoding="utf-8").split())
+        self.assertIn("plus `task` with each `grading_tasks` entry's exact arguments", source)
+        self.assertIn("A nonempty `grading_tasks` list requires every worker", source)
+        self.assertIn("An empty list means you perform Steps 1–3 yourself for every row", source)
+        self.assertIn("Reviews of earlier heads never cover this head", source)
+        self.assertIn("### Step 3B — Validate grading worker results", source)
+        self.assertIn("Dispatch that batch's manifest task once more", source)
+        self.assertIn("a grading worker never launches another task", source)
+        self.assertNotIn("edit files, or delegate a grading/audit task", source)
+        self.assertLess(source.index("### Step 3B"), source.index("### Step 4 —"))
 
     def test_pass_improvements_are_not_discarded_by_the_scorecard(self):
         source = " ".join(SOURCE.read_text(encoding="utf-8").split())
