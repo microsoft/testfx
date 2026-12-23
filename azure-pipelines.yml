@@ -106,6 +106,10 @@ variables:
     value: ${{ and(parameters.EnableWindowsBuildXLPilot, eq(variables['Build.Reason'], 'Manual'), startsWith(variables['Build.SourceBranch'], 'refs/heads/dev/')) }}
   - name: _UseLinuxBuildXLPilot
     value: ${{ and(parameters.EnableLinuxBuildXLPilot, eq(variables['Build.Reason'], 'Manual'), startsWith(variables['Build.SourceBranch'], 'refs/heads/dev/')) }}
+  # Fork PR jobs don't receive System.AccessToken, so the Helix Job Monitor can't read or publish test runs
+  # (dotnet/arcade#17889). Run the acceptance tests on the Release agents for fork PRs instead.
+  - name: _RunAcceptanceTestsOnHelix
+    value: ${{ and(parameters.RunAcceptanceTestsOnHelix, ne(variables['System.PullRequest.IsFork'], 'True')) }}
   # Microsoft.Testing.Platform report/dump arguments for the Windows Debug unit-test command that uses
   # --test-modules. That mode bypasses test/Directory.Build.targets, so the command must restore these options
   # explicitly. The full Release runs evaluate the test projects and receive the same options from that targets file.
@@ -307,7 +311,7 @@ stages:
           parameters:
             SkipTests: ${{ parameters.SkipTests }}
             EnableAffectedTests: ${{ parameters.EnableAffectedTests }}
-            RunAcceptanceTestsOnHelix: ${{ parameters.RunAcceptanceTestsOnHelix }}
+            RunAcceptanceTestsOnHelix: ${{ eq(variables._RunAcceptanceTestsOnHelix, 'true') }}
             ${{ if eq(variables._UseWindowsBuildXLPilot, 'true') }}:
               UseBuildXLPilot: true
 
@@ -438,7 +442,7 @@ stages:
             displayName: Build
 
         # Queue first so Helix runs the acceptance tests while this agent runs every other test project.
-        - ${{ if and(not(parameters.SkipTests), parameters.RunAcceptanceTestsOnHelix) }}:
+        - ${{ if and(not(parameters.SkipTests), eq(variables._RunAcceptanceTestsOnHelix, 'true')) }}:
           - template: /eng/pipelines/steps/test-acceptance-helix.yml
             parameters:
               osName: Linux
@@ -453,7 +457,7 @@ stages:
                 affectedTestsMode: collect
               ${{ else }}:
                 affectedTestsMode: run
-              ${{ if parameters.RunAcceptanceTestsOnHelix }}:
+              ${{ if eq(variables._RunAcceptanceTestsOnHelix, 'true') }}:
                 solution: NonWindowsNonAcceptanceTests.slnf
 
       - job: MacOS
@@ -513,7 +517,7 @@ stages:
               ${{ else }}:
                 affectedTestsMode: run
 
-  - ${{ if and(not(parameters.SkipTests), parameters.RunAcceptanceTestsOnHelix) }}:
+  - ${{ if and(not(parameters.SkipTests), eq(variables._RunAcceptanceTestsOnHelix, 'true')) }}:
     # Like dotnet/sdk and dotnet/runtime, the monitor runs alongside the producers instead of depending on them: it
     # polls this stage's timeline and Helix until every other job and submitted work item completes, and cancels
     # in-flight Helix jobs when the run is canceled. It also fails if another job in the stage fails or is canceled.
