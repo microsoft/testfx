@@ -48,12 +48,18 @@ internal abstract class MSBuildLifecycleCallbacksBase
         return pipeClient;
     }
 
-    protected async Task ConnectAndSendModuleInfoAsync(NamedPipeClient pipeClient, CancellationToken cancellationToken)
+    protected Task ConnectAndSendModuleInfoAsync(NamedPipeClient pipeClient, CancellationToken cancellationToken)
+        => ConnectAndSendModuleInfoAsync(pipeClient.ConnectAsync, pipeClient.RequestReplyAsync<ModuleInfoRequest, VoidResponse>, cancellationToken);
+
+    protected async Task ConnectAndSendModuleInfoAsync(
+        Func<CancellationToken, Task> connectAsync,
+        Func<ModuleInfoRequest, CancellationToken, Task> sendModuleInfoAsync,
+        CancellationToken cancellationToken)
     {
         using var cancellationTokenSource = new CancellationTokenSource(TimeoutHelper.DefaultHangTimeSpanTimeout);
         using var linkedCancellationToken = CancellationTokenSource.CreateLinkedTokenSource(cancellationTokenSource.Token, cancellationToken);
-        await pipeClient.ConnectAsync(linkedCancellationToken.Token).ConfigureAwait(false);
-        await pipeClient.RequestReplyAsync<ModuleInfoRequest, VoidResponse>(
+        await connectAsync(linkedCancellationToken.Token).ConfigureAwait(false);
+        await sendModuleInfoAsync(
             new ModuleInfoRequest(
             RuntimeInformation.FrameworkDescription,
             RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(),

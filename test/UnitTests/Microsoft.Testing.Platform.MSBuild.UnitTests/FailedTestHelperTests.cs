@@ -99,7 +99,7 @@ public sealed class FailedTestHelperTests
             {Resources.MSBuildResources.StackTrace}
             {errorStackTrace}
 
-            """, message);
+            """.ReplaceLineEndings(), message.ReplaceLineEndings());
         Assert.IsNull(lowPriorityMessage);
     }
 
@@ -121,7 +121,7 @@ public sealed class FailedTestHelperTests
             Stack Trace:
                at Program.Main() in /repo/Program.cs:line 42
 
-            """, lowPriorityMessage?.ReplaceLineEndings());
+            """.ReplaceLineEndings(), lowPriorityMessage?.ReplaceLineEndings());
     }
 
     [TestMethod]
@@ -142,7 +142,7 @@ public sealed class FailedTestHelperTests
             Stack Trace:
                at Program.Main()
 
-            """, lowPriorityMessage?.ReplaceLineEndings());
+            """.ReplaceLineEndings(), lowPriorityMessage?.ReplaceLineEndings());
     }
 
     [TestMethod]
