@@ -148,6 +148,7 @@ internal partial class TestMethodInfo
             // then at this point we will run the cleanup on an execution context that doesn't have any state set by the test initialize.
             if (synchronizationContextScheduler is null)
             {
+                // Stryker disable once Boolean: no synchronization context is current on this branch and the continuation only updates locals, so where it resumes is unobservable.
                 cleanupCompleted = await RunTestCleanupMethodAsync(timeoutResult, cleanupTimeoutSource, invocationState).ConfigureAwait(false);
             }
             else if (!invocationState.IsCleanupStarted
