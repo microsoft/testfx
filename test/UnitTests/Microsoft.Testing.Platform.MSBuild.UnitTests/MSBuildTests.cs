@@ -5,6 +5,7 @@ using System.Runtime.Loader;
 using System.Text.Json;
 
 using Microsoft.Build.Framework;
+using Microsoft.Testing.Extensions.MSBuild;
 
 using Moq;
 
@@ -907,13 +908,19 @@ namespace SomeNamespace
         {
             Assembly assembly = loadContext.LoadFromAssemblyPath(typeof(ConfigurationFileTask).Assembly.Location);
 
-            Type timeoutHelper = assembly.GetType("Microsoft.Testing.Platform.Helpers.TimeoutHelper", throwOnError: true)!;
-            Assert.AreEqual(
-                TimeSpan.FromMinutes(5),
-                timeoutHelper.GetProperty("DefaultHangTimeSpanTimeout", BindingFlags.Static | BindingFlags.Public)!.GetValue(null));
-            Assert.AreEqual(
-                300d,
-                timeoutHelper.GetProperty("DefaultHangTimeoutSeconds", BindingFlags.Static | BindingFlags.Public)!.GetValue(null));
+            Assembly extension = loadContext.LoadFromAssemblyPath(typeof(MSBuildCommandLineProvider).Assembly.Location);
+            foreach (Assembly linkedAssembly in new[] { assembly, extension })
+            {
+                Type timeoutHelper = linkedAssembly.GetType("Microsoft.Testing.Platform.Helpers.TimeoutHelper", throwOnError: true)!;
+                Assert.AreEqual(
+                    TimeSpan.FromMinutes(5),
+                    timeoutHelper.GetProperty("DefaultHangTimeSpanTimeout", BindingFlags.Static | BindingFlags.Public)!.GetValue(null),
+                    linkedAssembly.GetName().Name);
+                Assert.AreEqual(
+                    300d,
+                    timeoutHelper.GetProperty("DefaultHangTimeoutSeconds", BindingFlags.Static | BindingFlags.Public)!.GetValue(null),
+                    linkedAssembly.GetName().Name);
+            }
 
             Type invokeTask = assembly.GetType("Microsoft.Testing.Platform.MSBuild.InvokeTestingPlatformTask", throwOnError: true)!;
             Assert.AreEqual(
