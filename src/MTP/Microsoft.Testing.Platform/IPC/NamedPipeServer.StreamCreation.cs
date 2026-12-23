@@ -28,6 +28,7 @@ internal sealed partial class NamedPipeServer
             // point of concatenation as well.
             string[] securityIdentities = [.. authorizedSecurityIdentities!];
 
+            // Stryker disable once all: Explicit ACL setup is called only on Windows; portable SID validation is tested separately.
             foreach (string securityIdentity in securityIdentities)
             {
                 if (!NamedPipeServerSecurity.IsAuthorizableSandboxedApplicationIdentity(securityIdentity))
