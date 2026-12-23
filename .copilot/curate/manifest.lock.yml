@@ -3,7 +3,7 @@
 version: 1
 managedBy: gh-copilot-curate
 toolVersion: 0.6.0 (commit 87f35bd, built 2026-06-04T11:24:56Z)
-generatedAt: 2026-12-14T06:33:00.218100085Z
+generatedAt: 2026-12-21T06:25:03.224212369Z
 manifestHash: sha256:23c2106a64bb5d28c7bb28ed98e20b0fb3f44f649ded58bd941a9f9e6da5e8b0
 plugins:
     - id: dotnet
@@ -13,7 +13,7 @@ plugins:
         owner: dotnet
         repo: skills
       requestedRef: main
-      resolvedRef: bac663610e88e2dfa560f0b050d5c20f510cc9d9
+      resolvedRef: 33c0c744b09ba5c8c0f73b0ec12cbedbc8806412
       layout: dotnet-skills
       install:
         mode: summary
@@ -65,8 +65,8 @@ plugins:
           mode: "0644"
         - path: .agents/skills/msbuild/SKILL.md
           upstreamPath: plugins/dotnet/skills/msbuild/SKILL.md
-          upstreamHash: sha256:21a2d7feed0edbe5e1e2c9be7938f0f77f4b779a8526c0c362c9100ef8a97fe2
-          localHash: sha256:21a2d7feed0edbe5e1e2c9be7938f0f77f4b779a8526c0c362c9100ef8a97fe2
+          upstreamHash: sha256:d150a72155746fd2d9198f00596755763c503f2a26057e5141c0c295106fa5a8
+          localHash: sha256:d150a72155746fd2d9198f00596755763c503f2a26057e5141c0c295106fa5a8
           mode: "0644"
         - path: .agents/skills/msbuild/references/antipatterns/additional-antipatterns.md
           upstreamPath: plugins/dotnet/skills/msbuild/references/antipatterns/additional-antipatterns.md
@@ -82,6 +82,11 @@ plugins:
           upstreamPath: plugins/dotnet/skills/msbuild/references/antipatterns/private-assets.md
           upstreamHash: sha256:76ff2c88d729494b21fe3f12078b10e10ffcbc41857161defeb79487b97d829c
           localHash: sha256:76ff2c88d729494b21fe3f12078b10e10ffcbc41857161defeb79487b97d829c
+          mode: "0644"
+        - path: .agents/skills/msbuild/references/authoring-review.md
+          upstreamPath: plugins/dotnet/skills/msbuild/references/authoring-review.md
+          upstreamHash: sha256:3b4186bf599b72eb1cf450e224df65ca6a3d94c4e80868fc9c82ad791572f4ff
+          localHash: sha256:3b4186bf599b72eb1cf450e224df65ca6a3d94c4e80868fc9c82ad791572f4ff
           mode: "0644"
         - path: .agents/skills/msbuild/references/binlog-failure-analysis.md
           upstreamPath: plugins/dotnet/skills/msbuild/references/binlog-failure-analysis.md
@@ -103,6 +108,11 @@ plugins:
           upstreamHash: sha256:c715b1dfa297f898b45e893937e40d96e02f6f44c9c3f508dc4442c6dc7cc2f8
           localHash: sha256:c715b1dfa297f898b45e893937e40d96e02f6f44c9c3f508dc4442c6dc7cc2f8
           mode: "0644"
+        - path: .agents/skills/msbuild/references/build-performance.md
+          upstreamPath: plugins/dotnet/skills/msbuild/references/build-performance.md
+          upstreamHash: sha256:2dd08d907255f9de6d6f845307141f357f0cc10557bd2c4ffbdba820035fd8ca
+          localHash: sha256:2dd08d907255f9de6d6f845307141f357f0cc10557bd2c4ffbdba820035fd8ca
+          mode: "0644"
         - path: .agents/skills/msbuild/references/copy-to-output-directory.md
           upstreamPath: plugins/dotnet/skills/msbuild/references/copy-to-output-directory.md
           upstreamHash: sha256:01409f41fd8df30189d544d82dd20556690e5b2c0f16993625f1492d7bff09b2
@@ -115,18 +125,28 @@ plugins:
           mode: "0644"
         - path: .agents/skills/msbuild/references/extension-points.md
           upstreamPath: plugins/dotnet/skills/msbuild/references/extension-points.md
-          upstreamHash: sha256:d7f6f7068366f893eecaf43a02f6d7a4fe8e2dd4933140f789560d81c58b40a5
-          localHash: sha256:d7f6f7068366f893eecaf43a02f6d7a4fe8e2dd4933140f789560d81c58b40a5
+          upstreamHash: sha256:0ef66b35392a5c1fe84f41e63b6f74c52b8bbbe35dc0c66b311186c7a2c2fcc0
+          localHash: sha256:0ef66b35392a5c1fe84f41e63b6f74c52b8bbbe35dc0c66b311186c7a2c2fcc0
           mode: "0644"
         - path: .agents/skills/msbuild/references/incremental-build.md
           upstreamPath: plugins/dotnet/skills/msbuild/references/incremental-build.md
           upstreamHash: sha256:d5a177edfd5010837c799ec15d98930b43d28dd41b5095337a447bdef8236818
           localHash: sha256:d5a177edfd5010837c799ec15d98930b43d28dd41b5095337a447bdef8236818
           mode: "0644"
+        - path: .agents/skills/msbuild/references/incremental-repair.md
+          upstreamPath: plugins/dotnet/skills/msbuild/references/incremental-repair.md
+          upstreamHash: sha256:c5daa9541e38c5925959f405307b48b52a889e3fb2fe7e68803fcb63770e0b96
+          localHash: sha256:c5daa9541e38c5925959f405307b48b52a889e3fb2fe7e68803fcb63770e0b96
+          mode: "0644"
         - path: .agents/skills/msbuild/references/msbuild-antipatterns.md
           upstreamPath: plugins/dotnet/skills/msbuild/references/msbuild-antipatterns.md
-          upstreamHash: sha256:841b9a256840ebfd822401c32ac53efdfb4e3ad5d7790863f8031a8da237924e
-          localHash: sha256:841b9a256840ebfd822401c32ac53efdfb4e3ad5d7790863f8031a8da237924e
+          upstreamHash: sha256:a75ca759541f72519c8cf22cffadbde461c8c6d711c8de2f0ed5877aeee2f2be
+          localHash: sha256:a75ca759541f72519c8cf22cffadbde461c8c6d711c8de2f0ed5877aeee2f2be
+          mode: "0644"
+        - path: .agents/skills/msbuild/references/scratch-copy-verification.md
+          upstreamPath: plugins/dotnet/skills/msbuild/references/scratch-copy-verification.md
+          upstreamHash: sha256:4bb237817db29f84ec294dad3676b7593567e542f07d90878b00c92d71c074c4
+          localHash: sha256:4bb237817db29f84ec294dad3676b7593567e542f07d90878b00c92d71c074c4
           mode: "0644"
         - path: .agents/skills/setup-local-sdk/SKILL.md
           upstreamPath: plugins/dotnet/skills/setup-local-sdk/SKILL.md
@@ -140,7 +160,7 @@ plugins:
         owner: dotnet
         repo: skills
       requestedRef: main
-      resolvedRef: bac663610e88e2dfa560f0b050d5c20f510cc9d9
+      resolvedRef: 33c0c744b09ba5c8c0f73b0ec12cbedbc8806412
       layout: dotnet-skills
       install:
         mode: summary
@@ -157,8 +177,8 @@ plugins:
           mode: "0644"
         - path: .agents/skills/directory-build-organization/SKILL.md
           upstreamPath: plugins/dotnet-msbuild/skills/directory-build-organization/SKILL.md
-          upstreamHash: sha256:747e01fe8e1e78f65b52527b066d7e195375351749996c8e03dbed21e4720af4
-          localHash: sha256:747e01fe8e1e78f65b52527b066d7e195375351749996c8e03dbed21e4720af4
+          upstreamHash: sha256:51326483f0addb983fecafaf0e345d9f5da830d6092af4f3a4697cf52706d97e
+          localHash: sha256:51326483f0addb983fecafaf0e345d9f5da830d6092af4f3a4697cf52706d97e
           mode: "0644"
         - path: .agents/skills/directory-build-organization/references/common-patterns.md
           upstreamPath: plugins/dotnet-msbuild/skills/directory-build-organization/references/common-patterns.md
@@ -172,8 +192,8 @@ plugins:
           mode: "0644"
         - path: .agents/skills/directory-build-organization/references/targetframework-props-pitfall.md
           upstreamPath: plugins/dotnet-msbuild/skills/directory-build-organization/references/targetframework-props-pitfall.md
-          upstreamHash: sha256:a5f0b84a3138e5fdf1fdf103268493006756a1c86312952926f3a10c3e5dd738
-          localHash: sha256:a5f0b84a3138e5fdf1fdf103268493006756a1c86312952926f3a10c3e5dd738
+          upstreamHash: sha256:467cf00867258b3a26c0cd5e521293d15e2dc401db1e92c94aa9904c99c75cd7
+          localHash: sha256:467cf00867258b3a26c0cd5e521293d15e2dc401db1e92c94aa9904c99c75cd7
           mode: "0644"
         - path: .agents/skills/eliminate-redundant-restores/SKILL.md
           upstreamPath: plugins/dotnet-msbuild/skills/eliminate-redundant-restores/SKILL.md
@@ -192,8 +212,8 @@ plugins:
           mode: "0644"
         - path: .agents/skills/msbuild-antipatterns/references/additional-antipatterns.md
           upstreamPath: plugins/dotnet-msbuild/skills/msbuild-antipatterns/references/additional-antipatterns.md
-          upstreamHash: sha256:4a62a12ba5173eb5c3d8b66e2ec4a9f0248e815aacd065664175b6db72adb6d9
-          localHash: sha256:4a62a12ba5173eb5c3d8b66e2ec4a9f0248e815aacd065664175b6db72adb6d9
+          upstreamHash: sha256:4206f4da7b0c5632d4f3088e9d45a025daff66beab595243e7e0ab6b7640e978
+          localHash: sha256:4206f4da7b0c5632d4f3088e9d45a025daff66beab595243e7e0ab6b7640e978
           mode: "0644"
         - path: .agents/skills/msbuild-antipatterns/references/incremental-build-inputs-outputs.md
           upstreamPath: plugins/dotnet-msbuild/skills/msbuild-antipatterns/references/incremental-build-inputs-outputs.md
@@ -207,8 +227,8 @@ plugins:
           mode: "0644"
         - path: .agents/skills/msbuild-modernization/SKILL.md
           upstreamPath: plugins/dotnet-msbuild/skills/msbuild-modernization/SKILL.md
-          upstreamHash: sha256:5329062e9a28f072771f5a36b17a36c9c7db894ad32eb20dfe7bd3bb8370b74a
-          localHash: sha256:5329062e9a28f072771f5a36b17a36c9c7db894ad32eb20dfe7bd3bb8370b74a
+          upstreamHash: sha256:b9cb07abfffb74560e7de0d62f3754ff2e950abb1c66bd7498428b1f93a7d2f2
+          localHash: sha256:b9cb07abfffb74560e7de0d62f3754ff2e950abb1c66bd7498428b1f93a7d2f2
           mode: "0644"
         - path: .agents/skills/property-patterns/SKILL.md
           upstreamPath: plugins/dotnet-msbuild/skills/property-patterns/SKILL.md
@@ -242,8 +262,8 @@ plugins:
           mode: "0644"
         - path: .github/agents/msbuild.agent.md
           upstreamPath: plugins/dotnet-msbuild/agents/msbuild.agent.md
-          upstreamHash: sha256:293f2733cdb64bba7c281b4cfa78c19b35e4fa0605f7804e8b6b110204e75709
-          localHash: sha256:293f2733cdb64bba7c281b4cfa78c19b35e4fa0605f7804e8b6b110204e75709
+          upstreamHash: sha256:ffc352868eed8ad9d3337b353a67b4391c268e2c8d6652916e4e514a31fef03f
+          localHash: sha256:ffc352868eed8ad9d3337b353a67b4391c268e2c8d6652916e4e514a31fef03f
           mode: "0644"
     - id: dotnet-test
       source:
