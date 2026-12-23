@@ -895,6 +895,16 @@ Bu metotları bildiren türün ayrıca aşağıdaki kurallara uyması gerekir:
         <target state="new">Prefer async assertion methods</target>
         <note>{Locked="async"}</note>
       </trans-unit>
+      <trans-unit id="PreferCombinatorialDataDescription">
+        <source>CombinatorialData can infer all the combinations declared by these DataRow attributes.</source>
+        <target state="new">CombinatorialData can infer all the combinations declared by these DataRow attributes.</target>
+        <note>{Locked="CombinatorialData"}{Locked="DataRow"}</note>
+      </trans-unit>
+      <trans-unit id="PreferCombinatorialDataTitle">
+        <source>Use CombinatorialData instead of exhaustive DataRow attributes</source>
+        <target state="new">Use CombinatorialData instead of exhaustive DataRow attributes</target>
+        <note>{Locked="CombinatorialData"}{Locked="DataRow"}</note>
+      </trans-unit>
       <trans-unit id="PreferConstantForResourceLockDescription">
         <source>'[ResourceLock]' matches tests by exact string equality of the resource key. A bare string literal fails open: a typo produces a different key, so conflicting tests are no longer serialized and race silently instead of failing with an error. Referencing a shared constant makes typos a compile error and lets the compiler enforce that every test contending on the same resource uses the same key.</source>
         <target state="translated">'[ResourceLock]', kaynak anahtarının tam dize eşitliğine göre testleri eşleştirir. Düz bir sabit değerli dize açık hata verir: Bir yazım hatası farklı bir anahtar oluşturur, bu nedenle çakışan testler artık serileştirilmez ve hata vermek yerine sessizce yarışır. Paylaşılan bir sabit değere başvurmak, yazım hatalarını derleme hatasına dönüştürür ve derleyicinin aynı kaynak için yarışan her testin aynı anahtarı kullanmasını zorunlu kılmasını sağlar.</target>
@@ -949,6 +959,16 @@ Bu metotları bildiren türün ayrıca aşağıdaki kurallara uyması gerekir:
         <source>MSTest test classes should remain public for test discovery.</source>
         <target state="translated">Test bulma için MSTest test sınıfları public (ortak) olarak kalmalıdır.</target>
         <note>{Locked="MSTest"}</note>
+      </trans-unit>
+      <trans-unit id="RedundantCombinatorialValuesDescription">
+        <source>CombinatorialData already infers the same values for this parameter.</source>
+        <target state="new">CombinatorialData already infers the same values for this parameter.</target>
+        <note>{Locked="CombinatorialData"}</note>
+      </trans-unit>
+      <trans-unit id="RedundantCombinatorialValuesTitle">
+        <source>Remove redundant CombinatorialValues attribute</source>
+        <target state="new">Remove redundant CombinatorialValues attribute</target>
+        <note>{Locked="CombinatorialValues"}</note>
       </trans-unit>
       <trans-unit id="RedundantTestMethodAttributeDescription">
         <source>A method-level attribute should be removed when the containing test class already establishes equivalent or more restrictive behavior.</source>
