@@ -139,10 +139,14 @@ internal sealed partial class NamedPipeServer : NamedPipeConnectionBase, IServer
             throw new ArgumentNullException(nameof(pipeNameDescription));
         }
 
-        // Stryker disable once Conditional: Explicit pipe naming is only used by the Windows ACL path, unavailable on the scheduled Linux run.
-        PipeName = RequiresExplicitSecurity(authorizedSecurityIdentities)
-            ? new PipeNameDescription(NamedPipeServerSecurity.GetPipeNameForSandboxedApplication(pipeNameDescription.Name))
-            : pipeNameDescription;
+        PipeName = pipeNameDescription;
+
+        // Stryker disable once Block: Explicit pipe naming is only used by the Windows ACL path, unavailable on the scheduled Linux run.
+        if (RequiresExplicitSecurity(authorizedSecurityIdentities))
+        {
+            PipeName = new PipeNameDescription(NamedPipeServerSecurity.GetPipeNameForSandboxedApplication(pipeNameDescription.Name));
+        }
+
         _namedPipeServerStream = CreateServerStream(PipeName.Name, maxNumberOfServerInstances, authorizedSecurityIdentities);
         _callback = callback;
         _environment = environment;

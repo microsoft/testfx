@@ -164,8 +164,8 @@ public sealed class LinkedNamedPipeProtocolTests(TestContext testContext)
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            WorkingDirectory = AppContext.BaseDirectory,
         };
+        LinkedNamedPipeMutationTests.ConfigureChildTestHost(startInfo);
         string runtimeDirectory = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
         string dotnetRoot = Path.GetFullPath(Path.Combine(runtimeDirectory, "..", "..", ".."));
         startInfo.Environment["DOTNET_ROOT"] = dotnetRoot;

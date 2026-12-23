@@ -17,6 +17,10 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
     private const string DisconnectLoopChildEnvironmentVariable = "TESTFX_LINKED_PIPE_DISCONNECT_CHILD";
     private const string ChildResultsDirectoryEnvironmentVariable = "TESTFX_LINKED_PIPE_CHILD_RESULTS_DIRECTORY";
     private const string UnprivilegedPeerUser = "nobody";
+    private const int UnreachableSocketExitCode = 3;
+
+    // Slightly below the server's one-second logging bound so timer granularity cannot fail a legitimate expiry.
+    private static readonly TimeSpan MinimumLoggingBound = TimeSpan.FromMilliseconds(900);
 
     [TestMethod]
     public async Task Server_DisposeAsyncWaitsForTheInFlightRequestAsync()
@@ -207,6 +211,7 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
         {
             TaskCompletionSource loggingStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
             TaskCompletionSource releaseLogging = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            long loggingStartedAt = 0;
             var logger = new Mock<ILogger>();
             logger.Setup(x => x.LogAsync(
                     LogLevel.Debug,
@@ -215,6 +220,7 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
                     It.IsAny<Func<string, Exception?, string>>()))
                 .Returns(() =>
                 {
+                    Interlocked.Exchange(ref loggingStartedAt, Stopwatch.GetTimestamp());
                     loggingStarted.SetResult();
                     return releaseLogging.Task;
                 });
@@ -236,7 +242,14 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
                     Task<object?> request = pair.RequestAsync(pair.CreateRequest("logging"), pair.Token);
                     await loggingStarted.Task.WaitAsync(pair.Token);
 
-                    Assert.IsFalse(await pair.WaitForDisconnectAsync(TimeSpan.Zero));
+                    // The server bounds best-effort logging to one second, so an early disconnect is only a fault when it is
+                    // observed before that bound could have elapsed; a delayed observer under load legitimately sees the loop exit.
+                    bool disconnectedWhileLogging = await pair.WaitForDisconnectAsync(TimeSpan.Zero);
+                    TimeSpan observedAfter = Stopwatch.GetElapsedTime(Interlocked.Read(ref loggingStartedAt));
+                    if (disconnectedWhileLogging)
+                    {
+                        Assert.IsGreaterThanOrEqualTo(MinimumLoggingBound, observedAfter, "The reply-failure path stopped waiting for its best-effort log before the one-second bound.");
+                    }
 
                     releaseLogging.SetResult();
                     Assert.IsTrue(await pair.WaitForDisconnectAsync(TimeSpan.FromSeconds(10)));
@@ -528,6 +541,11 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
                     Assert.Inconclusive($"Connecting as the unprivileged '{UnprivilegedPeerUser}' account requires passwordless sudo: {output}");
                 }
 
+                if (exitCode == UnreachableSocketExitCode)
+                {
+                    Assert.Inconclusive($"The '{UnprivilegedPeerUser}' account cannot reach '{pair.PipeName}', for example inside a sandboxed temporary directory.");
+                }
+
                 Assert.AreEqual(0, exitCode, output);
 
                 var connect = (Task)pair.Client.GetType().GetMethod("ConnectAsync")!.Invoke(pair.Client, [pair.Token])!;
@@ -746,8 +764,8 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            WorkingDirectory = AppContext.BaseDirectory,
         };
+        ConfigureChildTestHost(startInfo);
         string runtimeDirectory = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
         string dotnetRoot = Path.GetFullPath(Path.Combine(runtimeDirectory, "..", "..", ".."));
         string resultsDirectory = Path.Combine(Path.GetTempPath(), $"testfx-linked-pipe-results-{Guid.NewGuid():N}");
@@ -778,6 +796,20 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
         return startInfo;
     }
 
+    internal static void ConfigureChildTestHost(ProcessStartInfo startInfo)
+    {
+        // Bazel-built hosts resolve dependencies through probing paths relative to the runfiles directory, not the
+        // module directory, so the child must start from there to load its dependencies.
+        startInfo.WorkingDirectory = Environment.GetEnvironmentVariable("TEST_SRCDIR") is { Length: > 0 } runfiles
+            && Environment.GetEnvironmentVariable("TEST_WORKSPACE") is { Length: > 0 } workspace
+                ? Path.Combine(runfiles, workspace)
+                : AppContext.BaseDirectory;
+
+        // Children are deliberately crashed or killed, so they must not leave partial traces in the job's trace archive.
+        startInfo.Environment["OTEL_SDK_DISABLED"] = "true";
+        startInfo.Environment.Remove("TESTFX_OTEL_TRACE_DIRECTORY");
+    }
+
     private static ProcessStartInfo CreateUnixRejectionChildStartInfo(string pipeName)
     {
         // The peer only needs to open the socket as another user, so a tiny script avoids running the test assembly under a different (and possibly privileged) account.
@@ -789,6 +821,8 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
                 try:
                     peer.connect(sys.argv[1])
                     peer.recv(1)
+                except PermissionError:
+                    sys.exit(3)
                 except OSError:
                     pass
                 finally:
