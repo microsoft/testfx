@@ -160,6 +160,35 @@ public sealed class TestMethodInfoExecutionTimeoutCleanupMutationTests : TestCon
         }
     }
 
+    public async Task InvokeAsyncLeavesTheDeferredCleanupItsTimeoutSourceUntilTheTestReleasesTheSynchronizationContext()
+    {
+        using var probe = new FixtureProbe();
+        BusyDispatcherFixture.Probe = probe;
+        using var harness = new CleanupHarness(typeof(BusyDispatcherFixture));
+        var runCancellation = new TestRunCancellationToken();
+        harness.Services.TestRunCancellationToken = runCancellation;
+        using var dispatcher = new DispatcherContext();
+        Task<TestResult> invocation = dispatcher.InvokeAsync(() => harness.Subject.InvokeAsync(null));
+
+        try
+        {
+            await WaitAsync(probe.TestStarted.Task);
+            runCancellation.Cancel();
+            TestResult result = await WaitAsync(invocation);
+
+            result.Outcome.Should().Be(UnitTestOutcome.Timeout);
+            probe.CleanupCount.Should().Be(0, because: "the test still blocks its synchronization context, so the cleanup is deferred to it");
+        }
+        finally
+        {
+            probe.ReleaseTest.Set();
+        }
+
+        // The test still owns the timeout source: the deferred cleanup reads it once the test returns.
+        await WaitAsync(probe.CleanupInvoked.Task, guardSeconds: 10);
+        probe.CleanupCount.Should().Be(1);
+    }
+
     public async Task InvokeAsyncPropagatesTheExceptionThatEscapedTheTestRunningOnTheSynchronizationContext()
     {
         using var harness = new CleanupHarness(typeof(DisposingFixture));
@@ -328,6 +357,8 @@ public sealed class TestMethodInfoExecutionTimeoutCleanupMutationTests : TestCon
 
         public ManualResetEventSlim ReleaseTest { get; } = new();
 
+        public TaskCompletionSource<bool> CleanupInvoked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public int InstanceCount => Volatile.Read(ref _instanceCount);
 
         public int CleanupCount => Volatile.Read(ref _cleanupCount);
@@ -338,7 +369,10 @@ public sealed class TestMethodInfoExecutionTimeoutCleanupMutationTests : TestCon
             => Interlocked.Increment(ref _instanceCount);
 
         public void CleanupStarted()
-            => Interlocked.Increment(ref _cleanupCount);
+        {
+            Interlocked.Increment(ref _cleanupCount);
+            CleanupInvoked.TrySetResult(true);
+        }
 
         public void CleanupCompleted()
             => Volatile.Write(ref _cleanupFinished, 1);

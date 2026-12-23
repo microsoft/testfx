@@ -270,6 +270,7 @@ internal partial class TestMethodInfo
             }
             finally
             {
+                // Stryker disable once Statement: the monitor already released its share, so skipping the worker's release only leaves the internal timeout source undisposed after its last reader finished.
                 ReleaseTimeoutSource();
 
                 // Stryker disable once Boolean: the completion value is never read; only the completion itself is awaited.
