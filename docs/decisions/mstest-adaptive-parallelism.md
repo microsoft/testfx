@@ -1,6 +1,6 @@
 # MSTest adaptive parallelism (`Workers=auto`)
 
-Status: experimental, opt-in, proposed in a draft PR.
+Status: not pursued. Evaluated in a draft PR; the second evaluation round (below) did not justify continuing.
 
 ## Problem
 
@@ -103,7 +103,47 @@ to 32 takes a significant part of a 10-second run).
 - Roslyn was not run with this branch; its landscape suggests that within-run hill climbing cannot reliably find
   the best level when run-to-run variance exceeds the differences between levels.
 
+### Second evaluation round (after review fixes)
+
+After fixing three review findings (a slot leak when cancellation raced a grant, adaptive workers losing the STA
+apartment after queuing, and a ladder that skipped non-ladder processor counts such as 10), the evaluation was
+repeated with real MSTest suites from this repository and more kinds of synthetic tests. 285 runs, all with the
+expected test count and exit code 0. Median wall seconds, default is `Workers=0`:
+
+| Workload | CPUs | Default | `auto` | `auto` vs default | Best fixed measured |
+|---|---|---|---|---|---|
+| MSTest.Analyzers.UnitTests (real, 3346 Roslyn compile-heavy tests) | 32 | 46.4 | 51.5 | +11 % | default |
+| MSTest.Analyzers.UnitTests | 8 | 70.9 | 73.1 | +3 % (runs spread 57-110 s) | default |
+| MSTest.SourceGeneration.UnitTests (real, 331 generator tests) | 32 | 6.96 | 6.89 | -1 % | default |
+| MSTest.SourceGeneration.UnitTests | 8 | 8.85 | 9.16 | +3 % | default |
+| cpu | 32 / 8 | 4.00 / 10.25 | 3.94 / 10.29 | about 0 % | |
+| alloc | 32 / 8 | 9.33 / 9.80 | 9.50 / 9.87 | +1-2 % | |
+| tiny (scheduling overhead) | 32 / 8 | 0.78 / 0.82 | 0.78 / 0.83 | +1-2 % | |
+| file I/O (write-through) | 32 / 8 | 3.17 / 4.22 | 3.14 / 4.30 | about 0 % | 3.62 (32 workers, 8 CPUs) |
+| process spawn | 32 / 8 | 10.7 / 14.1 | 10.4 / 13.9 | -2-3 % | |
+| async | 32 / 8 | 8.22 / 26.8 | 5.22 / 11.4 | -37 % / -57 % | 5.4 (64) / 8.4 (32), first round |
+| sync-over-async | 32 / 8 | 4.83 / 15.2 | 3.88 / 10.6 | -20 % / -30 % | 3.16 (64) / 5.74 (32) |
+| blocking sleeps, method scope | 32 / 8 | 7.47 / 26.4 | 7.43 / 18.8 | -1 % / -29 % | 18.5 (32, 8 CPUs), first round |
+| mixed CPU + blocking | 32 / 8 | 5.87 / 16.9 | 6.02 / 14.7 | +3 % / -13 % | 11.8 (32, 8 CPUs), first round |
+| phase change (CPU classes, then async classes) | 32 / 8 | 5.81 / 16.7 | 5.35 / 10.7 | -8 % / -36 % | 4.08 (64) / 7.16 (32) |
+
+Findings:
+
+- On the real, Roslyn-based suites, the closest available proxy for the motivating Roslyn `Rebuild` scenario,
+  `auto` never beat `Workers=0` and was slower in every Analyzers run on 32 CPUs.
+- `auto` wins only for suites dominated by waiting (async, sync-over-async, sleeps). There a fixed `Workers` of two
+  to four times the processor count is faster still, and `auto` varies much more between runs.
+- Everywhere else it is within a few percent of `Workers=0`.
+
 ## Decision
 
-Ship as an opt-in, experimental, process-local mode in a draft PR, positioned as "good for waiting workloads,
-close to `Workers=0` elsewhere", and gather feedback before considering it as a default.
+Do not continue the within-run adaptive controller. Its only clear benefit, for waiting-dominated suites, is
+available today and larger by setting a fixed `Workers` above the processor count, while it adds non-trivial
+concurrency code (three correctness issues were found in review) and gives nothing for compile-heavy suites like
+Roslyn. More promising directions for "the best count on every machine":
+
+- Document that waiting-dominated suites benefit from `Workers` greater than the processor count.
+- Cross-run tuning: record per-assembly wall time per worker count and pick the best on later runs on the same
+  machine, which tolerates the run-to-run noise that defeats a search inside one run.
+- A parent-coordinated budget in `dotnet test` / orchestrators, so concurrently running modules do not
+  oversubscribe the machine together.
