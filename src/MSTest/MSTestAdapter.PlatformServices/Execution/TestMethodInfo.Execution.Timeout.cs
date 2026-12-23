@@ -282,9 +282,9 @@ internal partial class TestMethodInfo
         void ReleaseTimeoutSource()
         {
             // A timed-out worker may still be unwinding after the monitor returns.
+            // Stryker disable once Block,Statement: the last owner has finished with the internal timeout source; skipping the disposal only leaks it.
             if (Interlocked.Decrement(ref timeoutSourceOwners) == 0)
             {
-                // Stryker disable once Statement: the last owner has finished with the internal timeout source; skipping the disposal only leaks it.
                 timeoutTokenSource.Dispose();
             }
         }

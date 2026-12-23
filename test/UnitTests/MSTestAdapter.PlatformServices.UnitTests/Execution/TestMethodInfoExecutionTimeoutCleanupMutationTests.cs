@@ -196,23 +196,8 @@ public sealed class TestMethodInfoExecutionTimeoutCleanupMutationTests : TestCon
         using var harness = new CleanupHarness(typeof(DeadlineCleanupFixture), timeout: 3_000);
         var runCancellation = new TestRunCancellationToken();
         harness.Services.TestRunCancellationToken = runCancellation;
-        var workerCompleted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        harness.Services.MockThreadOperations
-            .Setup(operations => operations.Execute(It.IsAny<Action>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .Returns<Action, int, CancellationToken>((action, timeout, token) => new ThreadOperations().Execute(
-                () =>
-                {
-                    try
-                    {
-                        action();
-                    }
-                    finally
-                    {
-                        workerCompleted.TrySetResult(true);
-                    }
-                },
-                timeout,
-                token));
+        Task<bool> workerCompleted = UseThreadPoolWorker(harness);
+
         // The monitor blocks while it waits for the worker, so it must not run on the thread that cancels the run.
         Task<TestResult> invocation = Task.Run(() => harness.Subject.InvokeAsync(null));
 
@@ -238,7 +223,43 @@ public sealed class TestMethodInfoExecutionTimeoutCleanupMutationTests : TestCon
         finally
         {
             probe.ReleaseTest.Set();
-            await WaitAsync(workerCompleted.Task);
+            await WaitAsync(workerCompleted);
+        }
+    }
+
+    public async Task InvokeAsyncReportsTheCleanupOfATimedOutTestThatIsCancelledWithTheRunAsCanceled()
+    {
+        using var probe = new FixtureProbe();
+        DeadlineCleanupFixture.Probe = probe;
+        using var harness = new CleanupHarness(typeof(DeadlineCleanupFixture), timeout: 1_000);
+        var runCancellation = new TestRunCancellationToken();
+        harness.Services.TestRunCancellationToken = runCancellation;
+        Task<bool> workerCompleted = UseThreadPoolWorker(harness);
+
+        // The monitor blocks while it waits for the worker, so it must not run on the thread that cancels the run.
+        Task<TestResult> invocation = Task.Run(() => harness.Subject.InvokeAsync(null));
+
+        try
+        {
+            // The test outlives its timeout; its cleanup then gets a fresh context that only the run can cancel.
+            await WaitAsync(probe.CleanupInvoked.Task);
+            runCancellation.Cancel();
+            TestResult result = await WaitAsync(invocation);
+
+            result.Outcome.Should().Be(UnitTestOutcome.Timeout);
+            probe.CleanupFinished.Should().BeTrue(because: "the cleanup observes the run cancellation");
+            AggregateException failures = result.TestFailureException.Should().BeOfType<AggregateException>().Subject;
+            failures.InnerExceptions.Should().HaveCount(2);
+            failures.InnerExceptions[0].Should().BeOfType<TestFailedException>().Which.Message.Should().Be(
+                string.Format(CultureInfo.CurrentCulture, Resource.Execution_Test_Timeout, TestMethodName, 1_000));
+            failures.InnerExceptions[1].Should().BeOfType<TestFailedException>().Which.InnerException.Should().BeOfType<TestFailedException>().Which.Message.Should().Be(
+                string.Format(CultureInfo.InvariantCulture, Resource.TestCleanupWasCancelled, typeof(DeadlineCleanupFixture).FullName, TestCleanupMethodName),
+                because: "the expired test deadline is not handed to the fresh cleanup, so its cancellation comes from the run");
+        }
+        finally
+        {
+            probe.ReleaseTest.Set();
+            await WaitAsync(workerCompleted);
         }
     }
 
@@ -274,6 +295,29 @@ public sealed class TestMethodInfoExecutionTimeoutCleanupMutationTests : TestCon
         await dispatcher.DrainAsync();
 
         probe.InstanceCount.Should().Be(0, because: "the queued test must find the invocation closed instead of running after it was left");
+    }
+
+    private static Task<bool> UseThreadPoolWorker(CleanupHarness harness)
+    {
+        var workerCompleted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Services.MockThreadOperations
+            .Setup(operations => operations.Execute(It.IsAny<Action>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Returns<Action, int, CancellationToken>((action, timeout, token) => new ThreadOperations().Execute(
+                () =>
+                {
+                    try
+                    {
+                        action();
+                    }
+                    finally
+                    {
+                        workerCompleted.TrySetResult(true);
+                    }
+                },
+                timeout,
+                token));
+
+        return workerCompleted.Task;
     }
 
     private static async Task<TResult> WaitAsync<TResult>(Task<TResult> task, int guardSeconds = 30)
