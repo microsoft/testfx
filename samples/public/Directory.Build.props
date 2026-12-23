@@ -3,6 +3,8 @@
   <PropertyGroup>
     <AspireTestingVersion>13.6.5</AspireTestingVersion>
     <AspireHostingTestingVersion>$(AspireTestingVersion)</AspireHostingTestingVersion>
+    <!-- Override Aspire's transitive version to keep NuGet audit passing. -->
+    <AspireYamlDotNetVersion>18.1.2</AspireYamlDotNetVersion>
     <CodeCoverageVersion>18.12.0</CodeCoverageVersion>
     <MSTestVersion>4.5.3</MSTestVersion>
     <MSTestPreviewVersion>4.5.3-preview.26560.5</MSTestPreviewVersion>

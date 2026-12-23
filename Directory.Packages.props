@@ -94,7 +94,8 @@
     <PackageVersion Include="Microsoft.Extensions.AI" Version="$(DotNetExtensionsPackagesVersion)" />
     <PackageVersion Include="Microsoft.Extensions.AI.OpenAI" Version="$(DotNetExtensionsPackagesVersion)" />
     <PackageVersion Include="Microsoft.Extensions.Configuration.Abstractions" Version="$(DotNetRuntimePackagesVersion)" />
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="$(DotNetRuntimePackagesVersion)" />
+    <!-- Match the minimum required by OpenTelemetry.Api.ProviderBuilderExtensions. -->
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="11.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="$(DotNetRuntimePackagesVersion)" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="$(DotNetRuntimePackagesVersion)" />
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="$(DotNetRuntimePackagesVersion)" />
