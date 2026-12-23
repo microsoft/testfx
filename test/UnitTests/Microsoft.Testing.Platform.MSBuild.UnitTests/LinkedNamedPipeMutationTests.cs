@@ -468,6 +468,13 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
             return;
         }
 
+        if (GetEffectiveUserId() != 0)
+        {
+            // The other-user client is started by dropping root privileges to 'nobody'. Never elevate an
+            // unprivileged test run to root through sudo just to obtain a different user.
+            Assert.Inconclusive("The cross-user rejection check requires running as root.");
+        }
+
         foreach (Type server in LinkedPlatformHelpersTests.GetLinkedTypes("IPC.NamedPipeServer"))
         {
             var logger = new Mock<ILogger>();
@@ -741,7 +748,7 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
         string processPath = normal.FileName;
         string dotnetRoot = normal.Environment["DOTNET_ROOT"]!;
         string resultsDirectory = normal.Environment[ChildResultsDirectoryEnvironmentVariable]!;
-        string targetUser = GetEffectiveUserId() == 0 ? "nobody" : "root";
+        const string targetUser = "nobody";
         var sudo = new ProcessStartInfo("sudo")
         {
             UseShellExecute = false,
