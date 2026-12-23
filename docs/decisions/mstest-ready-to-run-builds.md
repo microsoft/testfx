@@ -794,9 +794,11 @@ telemetry off (about 130 ms behind it with telemetry on).
   `MSTestAdapter.PlatformServices`) and adds every other package assembly to
   `PublishReadyToRunExclude`. The SDK compares that list by file name and still
   passes excluded assemblies to Crossgen2 as references.
-- The stamp hash covers only the package assemblies that are compiled, so a
-  change of scope or of a compiled package invalidates the intermediate images
-  and switching back to `Core` restores the IL copies.
+- The stamp hashes the paths of the package assemblies that the scope selects,
+  so a change of scope or of a selected package invalidates the intermediate
+  images and switching back to `Core` restores the IL copies. An assembly that
+  the project's own `PublishReadyToRunExclude` keeps as IL is still selected,
+  so a version change of its package also discards the images (review round 9).
 - The selection is built from three literal
   `WithMetadataValue('NuGetPackageId', ...)` includes. A first attempt used
   `AnyHaveMetadataValue('Identity', '%(...)')` with batching inside the
@@ -891,7 +893,7 @@ the packed `Sdk/Features/ReadyToRun.targets`, and restored the file with
 | Change under test | Without behavior (mutation, packed SDK SHA-256, outcome) | With behavior |
 | --- | --- | --- |
 | `EnableMSTestReadyToRun_PrecompilesOnlyMSTestAndPlatformAssembliesUnlessScopeIsAll`: `Core` compiles exactly `MSTest.TestAdapter`, `MSTest.TestFramework`, `MSTestAdapter.PlatformServices` and `Microsoft.Testing.Platform`; a dependency stays IL; `All` also compiles it; the test host runs | `Core` skip disabled (`AND 'false' == 'true'` on the skipped-assembly selection), `7BAF31BDC3F6BC6B02A1A7064DE0640CBCBAEAE827AB99E025982A760F2E5A93`: 1 executed, 1 failed at the exact-set `Assert.AreEqual(string.Join(", ", CoreAssemblies), …)` (`ReadyToRunSdkTests.cs:273`, called from `:167`); the actual list contained every compiled assembly (1311 characters), exit 2. | 4 planned, 4 executed, 4 passed, exit 0 (below). |
-| Same test: the stamp differs between `Core` and `All` and returns to the original value when switching back | Stamp hash over every package assembly instead of the compiled ones, `A2A85E2582FC969E2503157A5167FC16B0D7EDF414E81C0F6B41CAD909A74CB0`: 1 executed, 1 failed at `Assert.AreNotEqual(coreStamp, ReadStamp(testAsset))` (`ReadyToRunSdkTests.cs:179`) after the exact-set assertions had passed, exit 2. | Same run. |
+| Same test: the stamp differs between `Core` and `All` and returns to the original value when switching back | Stamp hash over every package assembly instead of the scope-selected ones, `A2A85E2582FC969E2503157A5167FC16B0D7EDF414E81C0F6B41CAD909A74CB0`: 1 executed, 1 failed at `Assert.AreNotEqual(coreStamp, ReadStamp(testAsset))` (`ReadyToRunSdkTests.cs:179`) after the exact-set assertions had passed, exit 2. | Same run. |
 | `EnableMSTestReadyToRun_FailsTheBuildWhenScopeIsNotCoreOrAll`: an invalid `MSTestReadyToRunScope` fails the build with the scope error | Scope validation disabled (`AND 'false' == 'true'` on the `Error` condition), `DBE49BD0F3E3ECCB6357F6DC55CFD7DB9D650269A9A7B3546BC0D77EC579B7F3`: 1 executed, 1 failed at `AssertExitCodeIs(1)` (`ReadyToRunSdkTests.cs:202`), expected 1, actual 0, exit 2. | Same run. |
 
 Green run on the final source: packed `MSTest.Sdk` SHA-256
@@ -1139,6 +1141,19 @@ worktree file. Each run started the acceptance host directly with
 
 The red targets were restored from the green package, and the green package was
 restored byte for byte.
+
+#### Review round 9: stamp wording and benchmark environment (2026-12-23)
+
+The automated review of `049bea537` (round 8 merged with `main`) raised four
+points. No product behavior changed; `ReadyToRun.targets` only changed in
+comments.
+
+| Finding | Evidence | Outcome |
+| --- | --- | --- |
+| The stamp is described as covering only compiled assemblies | `_MSTestReadyToRunInput` removes only the assemblies that the `Core` scope skips, so a package assembly that the project itself adds to `PublishReadyToRunExclude` is still hashed. | Reworded here, in the targets comments and in the PR description: the stamp tracks the package assemblies that the scope selects. A version change of such an excluded package discards the images once. |
+| Inherited diagnostic variables add I/O to timed runs | `ProcessStartInfo.Environment` starts as a copy of the caller's environment, so an inherited `DOTNET_ReadyToRunLogFile` or `PROBE_JIT_COUNT` would make every timed launch write a file. | Fixed: the benchmark removes both, and only the traced launches set them. |
+| The trace check does not verify the RID and TFM path | The RID-less `il`, `core`, `group` and `net11` builds copy the unmodified IL from `lib/<tfm>` to the app root (`Microsoft.Testing.Platform.dll` is 1,880,576 bytes there and 4,050,944 bytes under `runtimes/win-x64/lib/net10.0`), so the only ReadyToRun copies are the RID assets. An IL file on `DOTNET_ReadyToRunExcludeList` still logs `Ready to Run header not found` (checked on the `il` app), so `excluded` can only match a ReadyToRun image as well. The recorded traces show every packaged DLL loading from `runtimes\win-x64\lib\net10.0` (`net11.0` for `net11`) in those modes. | Not changed: each expected status already implies the RID asset. |
+| The agent guide limited the output to the build machine | ReadyToRun output depends on the runtime identifier and a compatible runtime, not on the machine. | Reworded in `docs/mtp-for-agents.md`. |
 
 ### Recommendation
 

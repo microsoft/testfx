@@ -163,6 +163,9 @@ function Invoke-Probe($mode, [switch] $Trace) {
     # The probe matches English output; MTP gives TESTINGPLATFORM_UI_LANGUAGE precedence over DOTNET_CLI_UI_LANGUAGE.
     $start.Environment['TESTINGPLATFORM_UI_LANGUAGE'] = 'en-US'
     $start.Environment['DOTNET_CLI_UI_LANGUAGE'] = 'en-US'
+    # The environment is copied from the caller; only traced launches may write diagnostics.
+    $start.Environment.Remove('DOTNET_ReadyToRunLogFile') | Out-Null
+    $start.Environment.Remove('PROBE_JIT_COUNT') | Out-Null
     if ($mode -eq 'excluded') {
         $start.Environment['DOTNET_ReadyToRunExcludeList'] = 'Microsoft.Testing.Platform MSTest.TestFramework MSTest.TestAdapter MSTestAdapter.PlatformServices'
     }

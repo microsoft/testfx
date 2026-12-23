@@ -244,8 +244,8 @@ or worktree, a cleared `obj` folder, and a package, SDK, runtime-pack, runtime
 identifier or scope change recompile, so enable it in persistent checkouts that
 run many tests, not in short-lived CI jobs or cloud agent sessions. Linux, macOS,
 Arm64 and the real telemetry endpoint were not measured. The output is specific
-to the machine's runtime identifier, so enable it only where the tests run on
-the machine that built them.
+to the runtime identifier it was built for, so run it on the build machine or on
+another machine with the same runtime identifier and a compatible .NET runtime.
 
 ## Use OTel for live observability
 

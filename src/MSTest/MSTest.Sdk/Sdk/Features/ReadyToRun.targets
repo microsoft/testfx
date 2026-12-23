@@ -88,7 +88,8 @@
     and in Core scope only MSTest and Microsoft.Testing.Platform are compiled. Everything else is
     excluded by file name and left as IL (it is still passed to the compiler as a reference).
     PostprocessAssembly is only set by _ComputeAssembliesToPostprocessOnPublish, so it must run first.
-    _MSTestReadyToRunInput lists the package assemblies that will be compiled.
+    _MSTestReadyToRunInput lists the package assemblies that the scope selects; a PublishReadyToRunExclude
+    entry of the project itself can still keep one of them as IL.
   -->
   <Target Name="_MSTestReadyToRunSelectAssemblies" DependsOnTargets="_ComputeAssembliesToPostprocessOnPublish">
     <!--
@@ -133,8 +134,10 @@
     The SDK's incremental check compares timestamps only, so a new SDK, compiler or runtime pack, or a
     switch to a different (possibly older) cached package version, would otherwise keep reusing images
     produced from the previous inputs. Record the toolchain identity and the resolved paths of the
-    package assemblies being compiled, and discard the intermediate images whenever they change.
-    Changing MSTestReadyToRunScope changes the compiled set, so it is covered as well.
+    package assemblies that the scope selects, and discard the intermediate images whenever they change.
+    Changing MSTestReadyToRunScope changes the selected set, so it is covered as well. An assembly that the
+    project's own PublishReadyToRunExclude keeps as IL is still in that set, so a version change of its
+    package also discards the images.
     A composite 'dotnet publish' writes its composite image and component stubs that depend on it to the
     same folder. The SDK names that image after the test assembly (<name>.r2r.dll), which this path never
     compiles, so a *.r2r.dll that is not one of the images prepared for this build comes from such a
