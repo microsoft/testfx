@@ -37,8 +37,8 @@ internal static class CiRunSummaryExitCode
 
     // ExitCodeReason{ExitCodeName} keys are looked up dynamically by name.
     public static string GetReason(int exitCode, ResourceManager resources)
-        => resources.GetString($"ExitCodeReason{GetName(exitCode)}", System.Globalization.CultureInfo.CurrentUICulture)
-            ?? resources.GetString("ExitCodeReasonUnknown", System.Globalization.CultureInfo.CurrentUICulture)
+        => resources.GetString($"ExitCodeReason{GetName(exitCode)}", CultureInfo.CurrentUICulture)
+            ?? resources.GetString("ExitCodeReasonUnknown", CultureInfo.CurrentUICulture)
             ?? "The test run reported a non-success exit code.";
 }
 #pragma warning restore RS0051
