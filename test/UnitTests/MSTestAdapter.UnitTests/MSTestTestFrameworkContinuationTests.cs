@@ -50,14 +50,14 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
 
             TestNode node = harness.Messages.OfType<TestNodeUpdateMessage>().Single().TestNode;
             node.DisplayName.Should().Be(nameof(NativeCoverageFixture.Succeeds));
-            TrxCategoriesProperty? categories = node.Properties.SingleOrDefault<TrxCategoriesProperty>();
             if (supportsTrx)
             {
-                (categories?.Categories).Should().Equal("native");
+                TrxCategoriesProperty categories = node.Properties.Single<TrxCategoriesProperty>();
+                categories.Categories.Should().Equal("native");
             }
             else
             {
-                categories.Should().BeNull();
+                node.Properties.SingleOrDefault<TrxCategoriesProperty>().Should().BeNull();
             }
 
             await harness.CloseAsync();
@@ -444,7 +444,12 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         }
 
         close.Should().NotBeNull("discovery must reach the publication gate before it completes");
-        (await close!).IsSuccess.Should().BeTrue();
+        if (close is null)
+        {
+            throw new InvalidOperationException("Discovery did not reach the publication gate before it completed.");
+        }
+
+        (await close).IsSuccess.Should().BeTrue();
         closeWaited.Should().BeTrue("closing the session must wait for outstanding publication");
         harness.Notifier.Verify(value => value.Complete(), Times.Once);
     }
