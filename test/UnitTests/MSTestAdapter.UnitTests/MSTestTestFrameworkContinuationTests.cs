@@ -197,18 +197,19 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         try
         {
             Environment.SetEnvironmentVariable(MSTestDiscoveryCache.DisableEnvironmentVariable, null);
-            (bool EnableCache, string[]? ServerArguments, bool IncludeLegacyUid, bool ExpectCache)[] cases =
+            (string? EnableCacheValue, string[]? ServerArguments, bool IncludeLegacyUid, bool ExpectCache)[] cases =
             [
-                (false, ["jsonrpc"], false, false),
-                (true, ["jsonrpc"], false, true),
-                (true, ["dotnettestcli"], false, false),
-                (true, null, false, true),
-                (true, [], false, true),
-                (true, ["jsonrpc"], true, false),
+                (null, ["jsonrpc"], false, false),
+                ("1", ["jsonrpc"], false, true),
+                ("true", ["jsonrpc"], false, true),
+                ("1", ["dotnettestcli"], false, false),
+                ("1", null, false, true),
+                ("1", [], false, true),
+                ("1", ["jsonrpc"], true, false),
             ];
-            foreach ((bool enableCache, string[]? serverArguments, bool includeLegacyUid, bool expectCache) in cases)
+            foreach ((string? enableCacheValue, string[]? serverArguments, bool includeLegacyUid, bool expectCache) in cases)
             {
-                Environment.SetEnvironmentVariable(MSTestDiscoveryCache.EnableEnvironmentVariable, enableCache ? "1" : null);
+                Environment.SetEnvironmentVariable(MSTestDiscoveryCache.EnableEnvironmentVariable, enableCacheValue);
                 var assembly = new Mock<Assembly>();
                 assembly.SetupGet(value => value.Location).Returns(typeof(NativeCoverageFixture).Assembly.Location);
                 assembly.Setup(value => value.GetCustomAttributesData()).Returns(Array.Empty<CustomAttributeData>());
