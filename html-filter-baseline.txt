@@ -1,0 +1,65 @@
+const fs = require('node:fs');
+const { performance } = require('node:perf_hooks');
+const assert = require('node:assert/strict');
+
+const templatePath = 'src/MTP/Microsoft.Testing.Extensions.HtmlReport/Templates/report-template.html';
+const template = fs.readFileSync(templatePath, 'utf8');
+const start = template.indexOf('  function applyFilters() {');
+const end = template.indexOf('  function renderRows() {', start);
+assert.ok(start >= 0 && end > start);
+const source = template.slice(start, end);
+const outcomes = ['failed', 'errored', 'timedOut', 'skipped', 'passed'];
+const outcomeOrder = Object.fromEntries(outcomes.map((value, index) => [value, index]));
+const makeFilter = new Function('tests', 'state', 'OUTCOME_ORDER', source + '\nreturn applyFilters;');
+const results = [];
+const countCases = [];
+for (const count of [0, 1, 1000, 10000]) {
+  const tests = Array.from({ length: count }, (_, index) => ({
+    rowKey: index,
+    displayName: 'Suite.MixedCase.' + String((index * 7919) % Math.max(count, 1)).padStart(5, '0') + '.<tag>&' + 'LongLabel'.repeat(12),
+    className: 'Class' + (index % 100),
+    methodName: 'Method' + index,
+    outcome: outcomes[index % outcomes.length],
+  }));
+  for (const sort of ['name', 'outcome']) {
+    for (const search of ['', 'mixedcase']) {
+      const state = { search, filter: 'all', sort, sortDir: 'asc' };
+      const filter = makeFilter(tests, state, outcomeOrder);
+      const expected = [...tests].sort((left, right) => {
+        if (sort === 'outcome' && outcomeOrder[left.outcome] !== outcomeOrder[right.outcome]) {
+          return outcomeOrder[left.outcome] - outcomeOrder[right.outcome];
+        }
+        const leftName = left.displayName.toLowerCase();
+        const rightName = right.displayName.toLowerCase();
+        return leftName < rightName ? -1 : leftName > rightName ? 1 : 0;
+      }).map(test => test.rowKey);
+      assert.deepEqual(Array.from(filter(), test => test.rowKey), expected);
+      for (let warmup = 0; warmup < 10; warmup++) filter();
+      const iterations = count < 2 ? 10000 : count === 1000 ? 50 : 10;
+      const samples = [];
+      for (let batch = 0; batch < 7; batch++) {
+        const before = performance.now();
+        for (let iteration = 0; iteration < iterations; iteration++) filter();
+        samples.push((performance.now() - before) / iterations);
+      }
+      samples.sort((left, right) => left - right);
+      const result = { count, sort, search: search || '(none)', medianMs: samples[3], minMs: samples[0], maxMs: samples[6] };
+      results.push(result);
+      countCases.push({ filter, expected, result });
+    }
+  }
+}
+const originalLowerCase = String.prototype.toLowerCase;
+try {
+  let lowercaseCalls = 0;
+  String.prototype.toLowerCase = function () { lowercaseCalls++; return originalLowerCase.call(this); };
+  for (const { filter, expected, result } of countCases) {
+    lowercaseCalls = 0;
+    const counted = filter();
+    result.lowercaseCalls = lowercaseCalls;
+    assert.deepEqual(Array.from(counted, test => test.rowKey), expected);
+  }
+} finally {
+  String.prototype.toLowerCase = originalLowerCase;
+}
+console.log(JSON.stringify({ source: templatePath, node: process.version, methodology: 'Actual applyFilters source with lexical tests/state/outcome bindings matching the template IIFE; Node V8, ASCII synthetic labels ~140 characters, interleaved outcomes; 10 warmups, 7 batches. Fixture/validation excluded; lowercase instrumentation performed only after every timed sample. All result row identities/order checked. Baseline only; not browser, DOM, allocation, energy or carbon measurement.', results }, null, 2));
