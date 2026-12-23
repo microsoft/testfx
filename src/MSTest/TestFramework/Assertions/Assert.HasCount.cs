@@ -361,14 +361,14 @@ public sealed partial class Assert
             .AddLine("actual count:", actualText);
         AddCollectionPreview(evidence, collectionPreview);
 
-        StructuredAssertionMessage structured = new(summary);
-        structured.WithUserMessage(userMessage);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(expectedEvidenceText, actualText);
-        structured.WithCallSiteExpression(isEmptyAssertion
-            ? FormatCallSiteExpression($"Assert.{assertionName}", collectionExpression, "<collection>")
-            : FormatCallSiteExpression($"Assert.{assertionName}", expectedCallSiteText, collectionExpression, "<expected>", "<collection>"));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            summary,
+            userMessage,
+            evidence,
+            expectedEvidenceText,
+            actualText,
+            isEmptyAssertion
+                ? FormatCallSiteExpression($"Assert.{assertionName}", collectionExpression, "<collection>")
+                : FormatCallSiteExpression($"Assert.{assertionName}", expectedCallSiteText, collectionExpression, "<expected>", "<collection>")));
     }
 }

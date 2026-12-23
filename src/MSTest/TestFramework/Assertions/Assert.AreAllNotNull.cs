@@ -94,13 +94,13 @@ public sealed partial class Assert
             .AddLine("null indices:", nullIndicesText)
             .AddLine("collection:", collectionText);
 
-        StructuredAssertionMessage structured = new(FrameworkMessages.AreAllNotNullFailedSummary);
-        structured.WithUserMessage(message);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(expectedText: null, actualText: collectionText);
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.AreAllNotNull", collectionExpression, "<collection>"));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.AreAllNotNullFailedSummary,
+            message,
+            evidence,
+            expectedText: null,
+            actualText: collectionText,
+            FormatCallSiteExpression("Assert.AreAllNotNull", collectionExpression, "<collection>")));
     }
 
     #endregion // AreAllNotNull

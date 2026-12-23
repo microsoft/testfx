@@ -64,11 +64,13 @@ public sealed partial class Assert
         EvidenceBlock evidence = EvidenceBlock.Create()
             .AddLine(FrameworkMessages.PredicateMismatchIndexLabel, index.ToString(CultureInfo.CurrentCulture))
             .AddLine(FrameworkMessages.PredicateMismatchItemLabel, itemText);
-        StructuredAssertionMessage structured = new(summary);
-        structured.WithUserMessage(userMessage);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(expectedPredicateResult ? "true" : "false", expectedPredicateResult ? "false" : "true");
-        structured.WithCallSiteExpression(FormatCallSiteExpression(assertMethodName, predicateExpression, collectionExpression, "<predicate>", "<collection>"));
+        StructuredAssertionMessage structured = CreateStructuredFailure(
+            summary,
+            userMessage,
+            evidence,
+            expectedPredicateResult ? "true" : "false",
+            expectedPredicateResult ? "false" : "true",
+            FormatCallSiteExpression(assertMethodName, predicateExpression, collectionExpression, "<predicate>", "<collection>"));
         TelemetryCollector.SetCurrentAssertion(assertMethodName);
         ReportAssertFailed(structured);
     }

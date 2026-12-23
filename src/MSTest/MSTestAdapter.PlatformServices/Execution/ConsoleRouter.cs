@@ -53,7 +53,7 @@ internal abstract class ConsoleRouter : TextWriter
         bool forwardToConsole = ShouldForwardToOriginalConsole(out TestContextImplementation? testContext);
         if (testContext is not null)
         {
-            WriteToTestContext(testContext, value);
+            GetTargetBuilder(testContext).Append(value);
         }
 
         if (forwardToConsole)
@@ -67,7 +67,7 @@ internal abstract class ConsoleRouter : TextWriter
         bool forwardToConsole = ShouldForwardToOriginalConsole(out TestContextImplementation? testContext);
         if (testContext is not null)
         {
-            WriteToTestContext(testContext, value);
+            GetTargetBuilder(testContext).Append(value);
         }
 
         if (forwardToConsole)
@@ -81,7 +81,7 @@ internal abstract class ConsoleRouter : TextWriter
         bool forwardToConsole = ShouldForwardToOriginalConsole(out TestContextImplementation? testContext);
         if (testContext is not null)
         {
-            WriteToTestContext(testContext, buffer, index, count);
+            GetTargetBuilder(testContext).Append(buffer, index, count);
         }
 
         if (forwardToConsole)
@@ -346,11 +346,7 @@ internal abstract class ConsoleRouter : TextWriter
         }
     }
 
-    protected abstract void WriteToTestContext(TestContextImplementation testContext, char value);
-
-    protected abstract void WriteToTestContext(TestContextImplementation testContext, string? value);
-
-    protected abstract void WriteToTestContext(TestContextImplementation testContext, char[] buffer, int index, int count);
+    protected abstract TestContextImplementation.SynchronizedStringBuilder GetTargetBuilder(TestContextImplementation testContext);
 
     private readonly struct OriginalConsoleLease(TextWriter? writer) : IDisposable
     {

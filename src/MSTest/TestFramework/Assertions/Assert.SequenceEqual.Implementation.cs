@@ -351,13 +351,13 @@ public sealed partial class Assert
             evidence.AddLine("comparer:", comparerName);
         }
 
-        StructuredAssertionMessage structured = new(order == SequenceOrder.InAnyOrder ? FrameworkMessages.AreNotSequenceEqualInAnyOrderFailedSummary : FrameworkMessages.AreNotSequenceEqualInOrderFailedSummary);
-        structured.WithUserMessage(message);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(notExpectedText, actualText);
-        structured.WithCallSiteExpression(BuildSequenceEqualCallSite("Assert.AreNotSequenceEqual", notExpectedExpression, actualExpression, "<notExpected>", hasComparerArgument, hasOrderArgument));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            order == SequenceOrder.InAnyOrder ? FrameworkMessages.AreNotSequenceEqualInAnyOrderFailedSummary : FrameworkMessages.AreNotSequenceEqualInOrderFailedSummary,
+            message,
+            evidence,
+            notExpectedText,
+            actualText,
+            BuildSequenceEqualCallSite("Assert.AreNotSequenceEqual", notExpectedExpression, actualExpression, "<notExpected>", hasComparerArgument, hasOrderArgument)));
     }
 
     private static string? BuildSequenceEqualCallSite(string assertionMethodName, string leftExpression, string rightExpression, string leftPlaceholder, bool hasComparerArgument, bool hasOrderArgument)

@@ -144,6 +144,19 @@ public sealed partial class Assert
     private static AssertFailedException CreateAssertFailedException(string assertionName, string? message)
         => new(FormatAssertionFailed(assertionName, message));
 
+    private static StructuredAssertionMessage CreateStructuredFailure(
+        string summary,
+        string? userMessage,
+        EvidenceBlock evidence,
+        string? expectedText,
+        string? actualText,
+        string? callSiteExpression)
+        => new StructuredAssertionMessage(summary)
+            .WithUserMessage(userMessage)
+            .WithEvidence(evidence)
+            .WithExpectedAndActual(expectedText, actualText)
+            .WithCallSiteExpression(callSiteExpression);
+
     private static AssertFailedException CreateAssertFailedException(StructuredAssertionMessage structuredMessage)
     {
         AssertFailedException exception = new(structuredMessage.Format())

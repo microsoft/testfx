@@ -235,11 +235,12 @@ public sealed partial class Assert
             evidence.AddLine("comparer:", comparer.GetType().Name);
         }
 
-        StructuredAssertionMessage structured = new(FrameworkMessages.DoesNotContainItemFailedSummary);
-        structured.WithUserMessage(userMessage);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(notExpectedText, null);
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.DoesNotContain", notExpectedExpression, collectionExpression, "<notExpected>", "<collection>"));
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.DoesNotContainItemFailedSummary,
+            userMessage,
+            evidence,
+            notExpectedText,
+            null,
+            FormatCallSiteExpression("Assert.DoesNotContain", notExpectedExpression, collectionExpression, "<notExpected>", "<collection>")));
     }
 }

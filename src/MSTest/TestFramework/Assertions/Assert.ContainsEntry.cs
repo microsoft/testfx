@@ -209,11 +209,13 @@ public sealed partial class Assert
 
     private static StructuredAssertionMessage PrepareContainsEntryFailure(string summary, string? message, EvidenceBlock evidence, string expectedText, string? actualText, string keyExpression, string expectedValueExpression, string dictionaryExpression)
     {
-        StructuredAssertionMessage structured = new(summary);
-        structured.WithUserMessage(message);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(expectedText, actualText);
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.ContainsEntry", keyExpression, expectedValueExpression, dictionaryExpression, "<key>", "<expectedValue>", "<dictionary>"));
+        StructuredAssertionMessage structured = CreateStructuredFailure(
+            summary,
+            message,
+            evidence,
+            expectedText,
+            actualText,
+            FormatCallSiteExpression("Assert.ContainsEntry", keyExpression, expectedValueExpression, dictionaryExpression, "<key>", "<expectedValue>", "<dictionary>"));
         TelemetryCollector.SetCurrentAssertion("Assert.ContainsEntry");
         return structured;
     }
