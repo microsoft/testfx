@@ -339,9 +339,9 @@ but received {4} argument(s), with types '{5}'.</source>
         <note>{0} is the invalid scope value. {1} is the supported scope list. {Locked="Scope"}</note>
       </trans-unit>
       <trans-unit id="InvalidParallelWorkersValue">
-        <source>Invalid value '{0}' specified for 'Workers'. The value should be a non-negative integer.</source>
-        <target state="translated">為 'Workers' 的值 '{0}' 無效。值應為非負整數。</target>
-        <note>{0} is the invalid worker count. {Locked="Workers"}</note>
+        <source>Invalid value '{0}' specified for 'Workers'. The value should be a non-negative integer or 'auto'.</source>
+        <target state="needs-review-translation">為 'Workers' 的值 '{0}' 無效。值應為非負整數。</target>
+        <note>{0} is the invalid worker count. {Locked="Workers"}{Locked="auto"}</note>
       </trans-unit>
       <trans-unit id="InvalidSettingsXml">
         <source>MSTestAdapter failed to parse the runsettings XML.</source>
@@ -445,8 +445,8 @@ but received {4} argument(s), with types '{5}'.</source>
       </trans-unit>
       <trans-unit id="TestParallelizationBanner">
         <source>Test Parallelization enabled for {0} (Workers: {1}, Scope: {2})</source>
-        <target state="translated">已為 {0} 啟用平行測試 (Workers: {1}, Scope: {2})</target>
-        <note>{0} is the test source path. {1} is the worker count. {2} is the parallelization scope. {Locked="Workers"}{Locked="Scope"}</note>
+        <target state="needs-review-translation">已為 {0} 啟用平行測試 (Workers: {1}, Scope: {2})</target>
+        <note>{0} is the test source path. {1} is the worker count, or "auto" when the worker count is chosen adaptively. {2} is the parallelization scope. {Locked="Workers"}{Locked="Scope"}</note>
       </trans-unit>
       <trans-unit id="TestRunName">
         <source>{0}_{1} {2}</source>

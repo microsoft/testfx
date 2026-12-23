@@ -512,7 +512,10 @@ public class TestExecutionManagerTests : TestContainer
     public Task RunTests_CancelledWhileStartingDependencyWorkers_WaitsForScheduledWorkers()
         => RunTestsCancelledWhileStartingWorkersAsync(withDependencies: true);
 
-    private async Task RunTestsCancelledWhileStartingWorkersAsync(bool withDependencies)
+    public Task RunTests_CancelledWhileStartingAdaptiveWorkers_WaitsForScheduledWorkers()
+        => RunTestsCancelledWhileStartingWorkersAsync(withDependencies: false, workers: MSTestSettings.AdaptiveWorkersValue);
+
+    private async Task RunTestsCancelledWhileStartingWorkersAsync(bool withDependencies, string workers = "2")
     {
         UnitTestElement[] tests = ToUnitTestElements(
             GetTestCase(typeof(DummyTestClassForParallelize), nameof(DummyTestClassForParallelize.TestMethod1)),
@@ -526,14 +529,14 @@ public class TestExecutionManagerTests : TestContainer
         }
 
         _runContext.MockRunSettings.Setup(rs => rs.SettingsXml).Returns(
-            """
+            $"""
             <RunSettings>
               <RunConfiguration>
                 <DisableAppDomain>True</DisableAppDomain>
               </RunConfiguration>
               <MSTest>
                 <Parallelize>
-                  <Workers>2</Workers>
+                  <Workers>{workers}</Workers>
                   <Scope>MethodLevel</Scope>
                 </Parallelize>
               </MSTest>
@@ -872,6 +875,103 @@ public class TestExecutionManagerTests : TestContainer
             DummyTestClassWithDoNotParallelizeMethods.ParallelizableTestsThreadIds.Count.Should().BeOneOf(1, 2);
             DummyTestClassWithDoNotParallelizeMethods.UnParallelizableTestsThreadIds.Count.Should().Be(1);
             (DummyTestClassWithDoNotParallelizeMethods.LastParallelizableTestRun.TimeOfDay.TotalMilliseconds <= DummyTestClassWithDoNotParallelizeMethods.FirstUnParallelizableTestRun.TimeOfDay.TotalMilliseconds).Should().BeTrue();
+        }
+        finally
+        {
+            DummyTestClassWithDoNotParallelizeMethods.Cleanup();
+        }
+    }
+
+    public async Task RunTestsWithAdaptiveWorkersShouldRunEveryTestExactlyOnceAndReportOutcomes()
+    {
+        TestCase[] tests =
+        [
+            GetTestCase(typeof(DummyTestClass), "PassingTest"),
+            GetTestCase(typeof(DummyTestClass), "FailingTest"),
+            GetTestCase(typeof(DummyTestClassForParallelize), "TestMethod1"),
+            GetTestCase(typeof(DummyTestClassForParallelize), "TestMethod2"),
+            GetTestCase(typeof(DummyTestClassForParallelize2), "TestMethod1"),
+            GetTestCase(typeof(DummyTestClassForParallelize2), "TestMethod2"),
+            GetTestCase(typeof(DummyTestClassForParallelize3), "TestMethod1"),
+        ];
+        _runContext.MockRunSettings.Setup(rs => rs.SettingsXml).Returns(
+            """
+            <RunSettings>
+              <RunConfiguration>
+                <DisableAppDomain>True</DisableAppDomain>
+              </RunConfiguration>
+              <MSTest>
+                <Parallelize>
+                  <Workers>auto</Workers>
+                  <Scope>MethodLevel</Scope>
+                </Parallelize>
+              </MSTest>
+            </RunSettings>
+            """);
+
+        try
+        {
+            MSTestSettings.PopulateSettings(_runContext.RunSettings?.SettingsXml, _mockMessageLogger.Object.ToAdapterMessageLogger(), null);
+            await _testExecutionManager.RunTestsAsync(ToUnitTestElements(tests), CurrentDeploymentContext, _frameworkHandle.ToAdapterMessageLogger(), TestResultRecorder, new TestElementFilterProvider(_runContext), new TestRunCancellationToken());
+
+            // Every test is started, ended and reported exactly once, with its own outcome.
+            _frameworkHandle.TestCaseStartList.OrderBy(name => name, StringComparer.Ordinal).Should().Equal(
+                "FailingTest", "PassingTest", "TestMethod1", "TestMethod1", "TestMethod1", "TestMethod2", "TestMethod2");
+            _frameworkHandle.TestCaseEndList.OrderBy(name => name, StringComparer.Ordinal).Should().Equal(
+                "FailingTest:Failed", "PassingTest:Passed", "TestMethod1:Passed", "TestMethod1:Passed", "TestMethod1:Passed", "TestMethod2:Passed", "TestMethod2:Passed");
+            _frameworkHandle.ResultsList.Should().HaveCount(7);
+            _frameworkHandle.ResultsList.Should().ContainSingle(result => result.StartsWith("FailingTest  Failed", StringComparison.Ordinal));
+
+            // One potential worker per method-level chunk (well below the per-processor ceiling), gated by the controller.
+            _enqueuedParallelTestsCount.Should().Be(Math.Min(tests.Length, Environment.ProcessorCount * AdaptiveParallelismSession.MaxConcurrencyPerProcessor));
+            _frameworkHandle.MessageList.Should().Contain(
+                $"{TestMessageLevel.Informational}:{string.Format(CultureInfo.CurrentCulture, Resource.TestParallelizationBanner, Assembly.GetExecutingAssembly().Location, MSTestSettings.AdaptiveWorkersValue, ExecutionScope.MethodLevel)}");
+        }
+        finally
+        {
+            DummyTestClassForParallelize.Cleanup();
+            DummyTestClassForParallelize2.Cleanup();
+            DummyTestClassForParallelize3.Cleanup();
+        }
+    }
+
+    public async Task RunTestsWithAdaptiveWorkersShouldStillRunNonParallelizableTestsSeparatelyAfterwards()
+    {
+        TestCase testCase1 = GetTestCase(typeof(DummyTestClassWithDoNotParallelizeMethods), "TestMethod1");
+        TestCase testCase2 = GetTestCase(typeof(DummyTestClassWithDoNotParallelizeMethods), "TestMethod2");
+        TestCase testCase3 = GetTestCase(typeof(DummyTestClassWithDoNotParallelizeMethods), "TestMethod3");
+        TestCase testCase4 = GetTestCase(typeof(DummyTestClassWithDoNotParallelizeMethods), "TestMethod4");
+
+        // The converted elements keep the discovery-time element, so mark them directly rather than through the
+        // test case property.
+        UnitTestElement[] tests = ToUnitTestElements(testCase1, testCase2, testCase3, testCase4);
+        tests[2].DoNotParallelize = true;
+        tests[3].DoNotParallelize = true;
+        _runContext.MockRunSettings.Setup(rs => rs.SettingsXml).Returns(
+            """
+            <RunSettings>
+              <RunConfiguration>
+                <DisableAppDomain>True</DisableAppDomain>
+              </RunConfiguration>
+              <MSTest>
+                <Parallelize>
+                  <Workers>auto</Workers>
+                  <Scope>MethodLevel</Scope>
+                </Parallelize>
+              </MSTest>
+            </RunSettings>
+            """);
+
+        try
+        {
+            MSTestSettings.PopulateSettings(_runContext.RunSettings?.SettingsXml, _mockMessageLogger.Object.ToAdapterMessageLogger(), null);
+            await _testExecutionManager.RunTestsAsync(tests, CurrentDeploymentContext, _frameworkHandle.ToAdapterMessageLogger(), TestResultRecorder, new TestElementFilterProvider(_runContext), new TestRunCancellationToken());
+
+            // Only the two parallelizable tests become chunks for the adaptive workers.
+            _enqueuedParallelTestsCount.Should().Be(2);
+            DummyTestClassWithDoNotParallelizeMethods.UnParallelizableTestsThreadIds.Count.Should().Be(1);
+            (DummyTestClassWithDoNotParallelizeMethods.LastParallelizableTestRun.TimeOfDay.TotalMilliseconds <= DummyTestClassWithDoNotParallelizeMethods.FirstUnParallelizableTestRun.TimeOfDay.TotalMilliseconds).Should().BeTrue();
+            _frameworkHandle.TestCaseStartList.Should().HaveCount(4);
         }
         finally
         {

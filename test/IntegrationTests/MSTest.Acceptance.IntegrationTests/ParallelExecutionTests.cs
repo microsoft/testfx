@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 using Microsoft.Testing.Platform.Acceptance.IntegrationTests;
 using Microsoft.Testing.TestInfrastructure;
@@ -25,6 +26,7 @@ public sealed class ParallelExecutionTests : AcceptanceTestBase<ParallelExecutio
     private const string ClassParallelProjectName = "ParallelClassesTestProject";
     private const string DoNotParallelizeProjectName = "DoNotParallelizeTestProject";
     private const string DoNotParallelizeOrderingProjectName = "DoNotParallelizeOrderingTestProject";
+    private const string AdaptiveParallelProjectName = "AdaptiveParallelTestProject";
 
     public TestContext TestContext { get; set; } = default!;
 
@@ -113,6 +115,38 @@ public sealed class ParallelExecutionTests : AcceptanceTestBase<ParallelExecutio
         Assert.DoesNotContain(BannerPrefix, minimalResult.StandardOutput);
     }
 
+    [TestMethod]
+    [DynamicData(nameof(TargetFrameworks.AllForDynamicData), typeof(TargetFrameworks))]
+    public async Task AdaptiveWorkersRunEveryTestOnceAndKeepDoNotParallelizeSerial(string tfm)
+    {
+        TestHost testHost = AssetFixture.GetTestHost(AdaptiveParallelProjectName, tfm);
+
+        string settingsPath = AssetFixture.GetRunSettingsPath(AdaptiveParallelProjectName);
+        TestHostResult result = await testHost.ExecuteAsync($"--settings \"{settingsPath}\" --output detailed", cancellationToken: TestContext.CancellationToken);
+
+        // Failures are still reported, with the usual failed-tests exit code.
+        Assert.AreEqual(2, result.ExitCode, result.StandardOutput);
+        Assert.Contains("total: 9", result.StandardOutput);
+        Assert.Contains("failed: 2", result.StandardOutput);
+        Assert.Contains("succeeded: 7", result.StandardOutput);
+        Assert.Contains("Workers: auto, Scope: MethodLevel", result.StandardOutput);
+
+        // Every test is reported exactly once, with its own outcome.
+        foreach ((string test, string outcome) in new[]
+        {
+            ("Waiting1", "passed"), ("Waiting2", "passed"), ("Waiting3", "passed"), ("Waiting4", "passed"),
+            ("WaitingAsync1", "passed"), ("WaitingAsync2", "passed"), ("FailingWaiting", "failed"), ("FailingAsync", "failed"),
+            ("IsolatedRunsLast", "passed"),
+        })
+        {
+            Assert.HasCount(1, Regex.Matches(result.StandardOutput, $@"^\s*(passed|failed|skipped) {test} \(", RegexOptions.Multiline), test);
+            Assert.HasCount(1, Regex.Matches(result.StandardOutput, $@"^\s*{outcome} {test} \(", RegexOptions.Multiline), test);
+        }
+
+        // The adaptive gate starts at the processor count, so waiting tests overlap on any multi-core agent.
+        Assert.IsGreaterThanOrEqualTo(Math.Min(2, Environment.ProcessorCount), AssetFixture.ReadMaximumConcurrency(AdaptiveParallelProjectName, tfm));
+    }
+
     public sealed class TestAssetFixture : ITestAssetFixture
     {
         private readonly TempDirectory _tempDirectory = new();
@@ -138,6 +172,7 @@ public sealed class ParallelExecutionTests : AcceptanceTestBase<ParallelExecutio
                 (ClassParallelProjectName, ClassParallelSourceCode),
                 (DoNotParallelizeProjectName, DoNotParallelizeSourceCode),
                 (DoNotParallelizeOrderingProjectName, DoNotParallelizeOrderingSourceCode),
+                (AdaptiveParallelProjectName, AdaptiveParallelSourceCode),
             })
             {
                 string patched = code
@@ -154,6 +189,7 @@ public sealed class ParallelExecutionTests : AcceptanceTestBase<ParallelExecutio
   <Project Path="{ClassParallelProjectName}/{ClassParallelProjectName}.csproj" />
   <Project Path="{DoNotParallelizeProjectName}/{DoNotParallelizeProjectName}.csproj" />
   <Project Path="{DoNotParallelizeOrderingProjectName}/{DoNotParallelizeOrderingProjectName}.csproj" />
+  <Project Path="{AdaptiveParallelProjectName}/{AdaptiveParallelProjectName}.csproj" />
 </Solution>
 """);
             string solutionPath = Path.Combine(_tempDirectory.Path, SolutionFileName);
@@ -533,6 +569,76 @@ public class DeferredTests
             OrderTracker.CompletedParallelizable,
             "The [DoNotParallelize] test must run only after every parallelizable test has completed.");
 }
+""";
+
+        private static readonly string AdaptiveParallelSourceCode = ProjectFile.Replace("$ProjectName$", AdaptiveParallelProjectName) + ParallelProbeSourceCode + """
+
+#file Tests.cs
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace AdaptiveParallelTestProject;
+
+internal static class Completed
+{
+    private static int s_parallelizable;
+
+    internal static void Mark() => Interlocked.Increment(ref s_parallelizable);
+
+    internal static int Parallelizable => Volatile.Read(ref s_parallelizable);
+}
+
+[TestClass]
+public class WaitingTests
+{
+    [AssemblyCleanup]
+    public static void AssemblyCleanup()
+        => ParallelProbe.WriteResult();
+
+    [TestMethod]
+    public void Waiting1() => ParallelProbe.Run(Completed.Mark);
+
+    [TestMethod]
+    public void Waiting2() => ParallelProbe.Run(Completed.Mark);
+
+    [TestMethod]
+    public void Waiting3() => ParallelProbe.Run(Completed.Mark);
+
+    [TestMethod]
+    public void Waiting4() => ParallelProbe.Run(Completed.Mark);
+
+    [TestMethod]
+    public void FailingWaiting() => ParallelProbe.Run(() => { Completed.Mark(); Assert.Fail("Expected failure."); });
+}
+
+[TestClass]
+public class AsyncTests
+{
+    [TestMethod]
+    public async Task WaitingAsync1() { await Task.Delay(500); Completed.Mark(); }
+
+    [TestMethod]
+    public async Task WaitingAsync2() { await Task.Delay(500); Completed.Mark(); }
+
+    [TestMethod]
+    public async Task FailingAsync() { await Task.Delay(500); Completed.Mark(); Assert.Fail("Expected failure."); }
+
+    [TestMethod]
+    [DoNotParallelize]
+    public void IsolatedRunsLast()
+        => Assert.AreEqual(8, Completed.Parallelizable, "The [DoNotParallelize] test must run after every parallelizable test.");
+}
+
+#file parallel.runsettings
+<RunSettings>
+  <MSTest>
+    <Parallelize>
+      <Workers>auto</Workers>
+      <Scope>MethodLevel</Scope>
+    </Parallelize>
+  </MSTest>
+</RunSettings>
 """;
     }
 }

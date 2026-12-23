@@ -196,6 +196,7 @@ internal partial class TestExecutionManager
             }
 
             await SendTestResultsAsync(currentTest, unitTestResult, startTime, endTime, _testResultRecorder).ConfigureAwait(false);
+            Interlocked.Increment(ref _completedTestCount);
         }
     }
 

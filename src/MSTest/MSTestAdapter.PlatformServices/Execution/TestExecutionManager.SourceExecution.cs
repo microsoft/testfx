@@ -139,6 +139,7 @@ internal partial class TestExecutionManager
 #endif
 
         int parallelWorkers = sourceSettings.Workers;
+        bool adaptiveWorkers = false;
         ExecutionScope parallelScope = sourceSettings.Scope;
         UnitTestElement[] testsToRun = [.. tests.Where(t => MatchTestFilter(filter, t, source))];
         if (_testOrderRandom is { } sourceRandom)
@@ -165,6 +166,7 @@ internal partial class TestExecutionManager
         {
             // The runsettings value takes precedence over an assembly level setting. Reset the level.
             parallelWorkers = MSTestSettings.CurrentSettings.ParallelizationWorkers.Value;
+            adaptiveWorkers = MSTestSettings.CurrentSettings.AdaptiveParallelizationWorkers;
         }
 
         if (MSTestSettings.CurrentSettings.ParallelizationScope.HasValue)
@@ -208,7 +210,7 @@ internal partial class TestExecutionManager
             {
                 adapterMessageLogger.SendMessage(
                     MessageLevel.Informational,
-                    string.Format(CultureInfo.CurrentCulture, Resource.TestParallelizationBanner, source, parallelWorkers, parallelScope));
+                    string.Format(CultureInfo.CurrentCulture, Resource.TestParallelizationBanner, source, adaptiveWorkers ? MSTestSettings.AdaptiveWorkersValue : parallelWorkers, parallelScope));
             }
 
             if (dependencyGraph is not null)
@@ -217,7 +219,7 @@ internal partial class TestExecutionManager
             }
             else
             {
-                await ExecuteParallelizedTestsAsync(testsToRun, adapterMessageLogger, source, sourceLevelParameters, testRunner, usesAppDomains, parallelWorkers, parallelScope).ConfigureAwait(false);
+                await ExecuteParallelizedTestsAsync(testsToRun, adapterMessageLogger, source, sourceLevelParameters, testRunner, usesAppDomains, parallelWorkers, parallelScope, adaptiveWorkers).ConfigureAwait(false);
             }
         }
         else if (dependencyGraph is not null)

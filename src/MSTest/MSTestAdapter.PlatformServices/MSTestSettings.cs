@@ -126,6 +126,12 @@ internal sealed partial class MSTestSettings
     public int? ParallelizationWorkers { get; private set; }
 
     /// <summary>
+    /// Gets a value indicating whether the number of concurrently running parallel chunks is chosen at run time
+    /// from the measured test throughput (<c>Workers</c> set to <c>auto</c>) instead of being fixed.
+    /// </summary>
+    internal bool AdaptiveParallelizationWorkers { get; private set; }
+
+    /// <summary>
     /// Gets the scope of parallelization.
     /// </summary>
     public ExecutionScope? ParallelizationScope { get; private set; }
