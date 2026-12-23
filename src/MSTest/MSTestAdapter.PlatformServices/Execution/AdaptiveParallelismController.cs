@@ -5,9 +5,9 @@ namespace Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution;
 
 /// <summary>
 /// Chooses how many parallel chunks may run at once by measuring the test completion rate the run actually
-/// achieves (a hill-climbing search over a geometric ladder of concurrency levels). It optimizes wall-clock time
-/// rather than CPU saturation: a level is only adopted when it completes tests measurably faster than the current
-/// one, and the search never goes above the processor count while the process already saturates the CPUs.
+/// achieves (a hill-climbing search over a geometric ladder of concurrency levels that also contains the processor
+/// count). It optimizes wall-clock time rather than CPU saturation: a level is only adopted when it completes tests
+/// measurably faster than the current one, and the search never goes above the processor count while the process already saturates the CPUs.
 /// </summary>
 /// <remarks>
 /// The controller is deliberately free of clocks, threads and process APIs: the caller feeds it cumulative samples,
@@ -46,6 +46,10 @@ internal sealed class AdaptiveParallelismController
 
     private int _current;
     private int _origin;
+
+    // CPU utilization measured while running the origin level. A rejected probe is measured at another level, so its
+    // utilization must not decide where the search goes next from the origin.
+    private double _originCpuUtilization = double.NaN;
     private ProbeState _state;
     private bool _triedUp;
     private bool _triedDown;
@@ -62,7 +66,7 @@ internal sealed class AdaptiveParallelismController
     public AdaptiveParallelismController(int processorCount, int maxConcurrency)
     {
         _processorCount = Math.Max(1, processorCount);
-        _ladder = BuildLadder(Math.Max(1, maxConcurrency));
+        _ladder = BuildLadder(Math.Max(1, maxConcurrency), _processorCount);
         _throughput = new double[_ladder.Length];
         _current = IndexAtMost(Math.Min(_processorCount, _ladder[_ladder.Length - 1]));
         _origin = _current;
@@ -86,10 +90,10 @@ internal sealed class AdaptiveParallelismController
     /// </summary>
     public int Limit => _ladder[_current];
 
-    internal static int[] BuildLadder(int maxConcurrency)
+    internal static int[] BuildLadder(int maxConcurrency, int processorCount)
     {
         // 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, ...: roughly x1.5 per step, so that the search can both double quickly
-        // and settle between powers of two.
+        // and settle between powers of two. The ladder is sorted, which the processor count insertion below relies on.
         var ladder = new List<int>();
         for (int power = 1; power <= maxConcurrency; power *= 2)
         {
@@ -109,6 +113,16 @@ internal sealed class AdaptiveParallelismController
         if (ladder[ladder.Count - 1] != maxConcurrency)
         {
             ladder.Add(maxConcurrency);
+        }
+
+        // The processor count is the starting level and the boundary above which the CPU gating applies, so it has to
+        // be a rung even when it is not geometric (for example 10 or 20). Otherwise a CPU-bound run would start, and
+        // stay, on the rung below it.
+        int clampedProcessorCount = Math.Min(Math.Max(1, processorCount), maxConcurrency);
+        int index = ladder.BinarySearch(clampedProcessorCount);
+        if (index < 0)
+        {
+            ladder.Insert(~index, clampedProcessorCount);
         }
 
         return [.. ladder];
@@ -172,6 +186,7 @@ internal sealed class AdaptiveParallelismController
             case ProbeState.Measuring:
                 _throughput[_current] = throughput;
                 _origin = _current;
+                _originCpuUtilization = cpuUtilization;
                 _triedUp = false;
                 _triedDown = false;
                 ProbeNext(cpuUtilization);
@@ -188,6 +203,7 @@ internal sealed class AdaptiveParallelismController
                     _improvedSinceSettled = true;
                     bool wentUp = _current > _origin;
                     _origin = _current;
+                    _originCpuUtilization = cpuUtilization;
                     _triedUp = !wentUp;
                     _triedDown = wentUp;
                     if (!TryProbe(wentUp, cpuUtilization))
@@ -198,7 +214,7 @@ internal sealed class AdaptiveParallelismController
                 else
                 {
                     _current = _origin;
-                    ProbeNext(cpuUtilization);
+                    ProbeNext(_originCpuUtilization);
                 }
 
                 break;
@@ -210,6 +226,7 @@ internal sealed class AdaptiveParallelismController
                 if (++_settledWindows >= _reprobeInterval)
                 {
                     _origin = _current;
+                    _originCpuUtilization = cpuUtilization;
                     _triedUp = false;
                     _triedDown = false;
                     ProbeNext(cpuUtilization);

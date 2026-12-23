@@ -133,6 +133,6 @@ Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParalle
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParallelismSession.StartSampling() -> void
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParallelismSession.StopAsync() -> System.Threading.Tasks.Task!
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestSettings.AdaptiveParallelizationWorkers.get -> bool
-static Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParallelismController.BuildLadder(int maxConcurrency) -> int[]!
+static Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParallelismController.BuildLadder(int maxConcurrency, int processorCount) -> int[]!
 static readonly Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParallelismController.MinWindowDuration -> System.TimeSpan
 const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParallelismController.MaxSettledWindowsBeforeReprobe = 32 -> int

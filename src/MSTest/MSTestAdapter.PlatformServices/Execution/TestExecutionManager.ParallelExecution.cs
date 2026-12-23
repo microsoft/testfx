@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel;
+using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Helpers;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Interface;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -119,7 +120,18 @@ internal partial class TestExecutionManager
                             await adaptiveSession.Limiter.WaitAsync(cancellationToken).ConfigureAwait(false);
                             try
                             {
-                                await ExecuteNextChunkAsync().ConfigureAwait(false);
+                                // A worker that had to wait for its slot resumes on a thread-pool (MTA) thread, so
+                                // run the admitted chunk on a new STA thread when the run requires one.
+                                if (MSTestSettings.RunConfigurationSettings.ExecutionApartmentState == ApartmentState.STA
+                                    && RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                                    && Thread.CurrentThread.GetApartmentState() != ApartmentState.STA)
+                                {
+                                    await StaThreadHelper.RunOnStaThreadAsync(ExecuteNextChunkAsync).ConfigureAwait(false);
+                                }
+                                else
+                                {
+                                    await ExecuteNextChunkAsync().ConfigureAwait(false);
+                                }
                             }
                             finally
                             {

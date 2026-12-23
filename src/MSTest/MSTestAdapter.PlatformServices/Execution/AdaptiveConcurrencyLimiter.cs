@@ -71,59 +71,27 @@ internal sealed class AdaptiveConcurrencyLimiter
 
     public void Release()
     {
-        List<TaskCompletionSource<bool>>? toGrant;
         lock (_lock)
         {
             _inUse--;
-            toGrant = DequeueGrantsLocked();
+            GrantWaitersLocked();
         }
-
-        Grant(toGrant);
     }
 
     public void SetLimit(int limit)
     {
-        List<TaskCompletionSource<bool>>? toGrant;
         lock (_lock)
         {
             _limit = Math.Max(1, limit);
-            toGrant = DequeueGrantsLocked();
-        }
-
-        Grant(toGrant);
-    }
-
-    private static void Grant(List<TaskCompletionSource<bool>>? toGrant)
-    {
-        if (toGrant is null)
-        {
-            return;
-        }
-
-        foreach (TaskCompletionSource<bool> waiter in toGrant)
-        {
-            waiter.TrySetResult(true);
+            GrantWaitersLocked();
         }
     }
 
-    private async Task AwaitAndUnregisterAsync(TaskCompletionSource<bool> waiter, CancellationTokenRegistration registration)
+    private static async Task AwaitAndUnregisterAsync(TaskCompletionSource<bool> waiter, CancellationTokenRegistration registration)
     {
         try
         {
             await waiter.Task.ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            lock (_lock)
-            {
-                // A waiter canceled after it was granted a slot still owns that slot: give it back.
-                if (!waiter.Task.IsCanceled)
-                {
-                    _inUse--;
-                }
-            }
-
-            throw;
         }
         finally
         {
@@ -133,22 +101,17 @@ internal sealed class AdaptiveConcurrencyLimiter
         }
     }
 
-    private List<TaskCompletionSource<bool>>? DequeueGrantsLocked()
+    private void GrantWaitersLocked()
     {
-        List<TaskCompletionSource<bool>>? toGrant = null;
         while (_inUse < _limit && _waiters.Count > 0)
         {
-            TaskCompletionSource<bool> waiter = _waiters.Dequeue();
-            if (waiter.Task.IsCompleted)
+            // Completing the waiter under the lock makes the grant atomic with the slot reservation: if a racing
+            // cancellation already completed it, TrySetResult fails and no slot is consumed. Continuations run
+            // asynchronously, so no user code executes while the lock is held.
+            if (_waiters.Dequeue().TrySetResult(true))
             {
-                // Canceled while queued.
-                continue;
+                _inUse++;
             }
-
-            _inUse++;
-            (toGrant ??= []).Add(waiter);
         }
-
-        return toGrant;
     }
 }

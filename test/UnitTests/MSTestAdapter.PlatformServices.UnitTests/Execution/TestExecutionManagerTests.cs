@@ -935,6 +935,43 @@ public class TestExecutionManagerTests : TestContainer
         }
     }
 
+    public async Task RunTestsWithAdaptiveWorkersAndStaApartmentShouldStartEveryTestOnAnStaThread()
+    {
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            return;
+        }
+
+        // The controller admits about one chunk per processor at first, so with twice as many chunks (and workers)
+        // as processors the extra workers queue on the gate and resume on a thread-pool thread once admitted.
+        int chunkCount = (Environment.ProcessorCount * 2) + 1;
+        TestCase[] tests = [.. Enumerable.Range(0, chunkCount).Select(_ => GetTestCase(typeof(DummyTestClassForAdaptiveSta), nameof(DummyTestClassForAdaptiveSta.TestMethod1)))];
+        _runContext.MockRunSettings.Setup(rs => rs.SettingsXml).Returns(
+            """
+            <RunSettings>
+              <RunConfiguration>
+                <DisableAppDomain>True</DisableAppDomain>
+                <ExecutionThreadApartmentState>STA</ExecutionThreadApartmentState>
+              </RunConfiguration>
+              <MSTest>
+                <Parallelize>
+                  <Workers>auto</Workers>
+                  <Scope>MethodLevel</Scope>
+                </Parallelize>
+              </MSTest>
+            </RunSettings>
+            """);
+
+        MSTestSettings.PopulateSettings(_runContext.RunSettings?.SettingsXml, _mockMessageLogger.Object.ToAdapterMessageLogger(), null);
+        var manager = new TestExecutionManager();
+        var recorder = new ApartmentRecordingTestResultRecorder();
+        await manager.RunTestsAsync(ToUnitTestElements(tests), CurrentDeploymentContext, _frameworkHandle.ToAdapterMessageLogger(), recorder, new TestElementFilterProvider(_runContext), new TestRunCancellationToken());
+
+        // The apartment is observed when the runner starts each test, which is where it decides to run the test
+        // synchronously to stay on the STA thread.
+        recorder.StartApartmentStates.Should().HaveCount(chunkCount).And.OnlyContain(state => state == ApartmentState.STA);
+    }
+
     public async Task RunTestsWithAdaptiveWorkersShouldStillRunNonParallelizableTestsSeparatelyAfterwards()
     {
         TestCase testCase1 = GetTestCase(typeof(DummyTestClassWithDoNotParallelizeMethods), "TestMethod1");
@@ -1666,6 +1703,17 @@ public class TestExecutionManagerTests : TestContainer
     }
 
     [DummyTestClass]
+    private sealed class DummyTestClassForAdaptiveSta
+    {
+        [TestMethod]
+        public void TestMethod1()
+        {
+            // Keep the admitted workers busy long enough for the others to queue on the gate.
+            Thread.Sleep(20);
+        }
+    }
+
+    [DummyTestClass]
     private sealed class DummyTestClassForOrder
     {
         [TestMethod]
@@ -1886,6 +1934,31 @@ internal class TestableTestExecutionManager : TestExecutionManager
     }
 
     internal override UnitTestDiscoverer GetUnitTestDiscoverer(ITestSourceHandler testSourceHandler) => new TestableUnitTestDiscoverer(testSourceHandler);
+}
+
+internal sealed class ApartmentRecordingTestResultRecorder : ITestResultRecorder
+{
+    public ConcurrentQueue<ApartmentState> StartApartmentStates { get; } = new();
+
+    public void PrepareResults(UnitTestElement testElement, Microsoft.VisualStudio.TestTools.UnitTesting.TestResult[] results)
+    {
+    }
+
+    public Task RecordStartAsync(UnitTestElement testElement)
+    {
+        StartApartmentStates.Enqueue(Thread.CurrentThread.GetApartmentState());
+        return Task.CompletedTask;
+    }
+
+    public Task RecordEmptyResultAsync(UnitTestElement testElement)
+        => Task.CompletedTask;
+
+    public Task<bool> RecordResultAsync(
+        UnitTestElement testElement,
+        Microsoft.VisualStudio.TestTools.UnitTesting.TestResult unitTestResult,
+        DateTimeOffset startTime,
+        DateTimeOffset endTime)
+        => Task.FromResult(false);
 }
 
 internal sealed class CancellingTestResultRecorder(TestRunCancellationToken cancellationToken) : ITestResultRecorder

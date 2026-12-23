@@ -85,6 +85,46 @@ public class AdaptiveConcurrencyLimiterTests : TestContainer
         limiter.InUse.Should().Be(1, "the canceled waiter must not have consumed the released slot");
     }
 
+    public async Task CancellationRacingWithReleaseNeverLeaksASlot()
+    {
+        for (int iteration = 0; iteration < 5_000; iteration++)
+        {
+            var limiter = new AdaptiveConcurrencyLimiter(1);
+            await limiter.WaitAsync(CancellationToken.None);
+            using var cancellation = new CancellationTokenSource();
+            Task waiter = limiter.WaitAsync(cancellation.Token);
+
+            using var start = new Barrier(2);
+            var release = Task.Run(() =>
+            {
+                start.SignalAndWait();
+                limiter.Release();
+            });
+            var cancel = Task.Run(() =>
+            {
+                start.SignalAndWait();
+                cancellation.Cancel();
+            });
+            await Task.WhenAll(release, cancel);
+
+            try
+            {
+                await waiter;
+
+                // The waiter won the race and owns the slot.
+                limiter.Release();
+            }
+            catch (OperationCanceledException)
+            {
+                // The cancellation won the race; the waiter must not own a slot.
+            }
+
+            limiter.InUse.Should().Be(0, $"every slot was released (iteration {iteration})");
+            Task fresh = limiter.WaitAsync(CancellationToken.None);
+            fresh.IsCompleted.Should().BeTrue($"no holder remains, so a new waiter must be admitted immediately (iteration {iteration})");
+        }
+    }
+
     public void LimitIsAtLeastOne()
     {
         new AdaptiveConcurrencyLimiter(0).Limit.Should().Be(1);

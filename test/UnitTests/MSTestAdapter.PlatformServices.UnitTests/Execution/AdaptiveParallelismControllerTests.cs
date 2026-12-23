@@ -15,10 +15,10 @@ public class AdaptiveParallelismControllerTests : TestContainer
 
     public void LadderGrowsGeometricallyAndEndsAtTheMaximum()
     {
-        AdaptiveParallelismController.BuildLadder(1).Should().Equal(1);
-        AdaptiveParallelismController.BuildLadder(10).Should().Equal(1, 2, 3, 4, 6, 8, 10);
-        AdaptiveParallelismController.BuildLadder(32).Should().Equal(1, 2, 3, 4, 6, 8, 12, 16, 24, 32);
-        AdaptiveParallelismController.BuildLadder(128).Should().Equal(1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128);
+        AdaptiveParallelismController.BuildLadder(maxConcurrency: 1, processorCount: 1).Should().Equal(1);
+        AdaptiveParallelismController.BuildLadder(maxConcurrency: 10, processorCount: 1).Should().Equal(1, 2, 3, 4, 6, 8, 10);
+        AdaptiveParallelismController.BuildLadder(maxConcurrency: 32, processorCount: 1).Should().Equal(1, 2, 3, 4, 6, 8, 12, 16, 24, 32);
+        AdaptiveParallelismController.BuildLadder(maxConcurrency: 128, processorCount: 1).Should().Equal(1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128);
     }
 
     public void StartsAtTheProcessorCountClampedToTheMaximum()
@@ -26,6 +26,36 @@ public class AdaptiveParallelismControllerTests : TestContainer
         new AdaptiveParallelismController(processorCount: 8, maxConcurrency: 32).Limit.Should().Be(8);
         new AdaptiveParallelismController(processorCount: 32, maxConcurrency: 5).Limit.Should().Be(5);
         new AdaptiveParallelismController(processorCount: 0, maxConcurrency: 0).Limit.Should().Be(1);
+    }
+
+    public void LadderContainsAProcessorCountThatIsNotAGeometricRung()
+    {
+        AdaptiveParallelismController.BuildLadder(maxConcurrency: 40, processorCount: 10).Should().Equal(1, 2, 3, 4, 6, 8, 10, 12, 16, 24, 32, 40);
+        AdaptiveParallelismController.BuildLadder(maxConcurrency: 64, processorCount: 20).Should().Equal(1, 2, 3, 4, 6, 8, 12, 16, 20, 24, 32, 48, 64);
+
+        // A processor count above the maximum is clamped, so it adds no rung.
+        AdaptiveParallelismController.BuildLadder(maxConcurrency: 5, processorCount: 32).Should().Equal(1, 2, 3, 4, 5);
+    }
+
+    public void StartsExactlyAtAProcessorCountThatIsNotAGeometricRung()
+    {
+        new AdaptiveParallelismController(processorCount: 10, maxConcurrency: 40).Limit.Should().Be(10);
+        new AdaptiveParallelismController(processorCount: 20, maxConcurrency: 64).Limit.Should().Be(20);
+    }
+
+    public void CpuBoundWorkloadSettlesOnAProcessorCountThatIsNotAGeometricRung()
+    {
+        // Throughput scales linearly up to the 10 processors and the CPUs saturate there. Settling on 8 would leave
+        // 20% of the machine idle.
+        List<int> limits = Simulate(
+            processorCount: 10,
+            maxConcurrency: 40,
+            throughput: limit => 100.0 * Math.Min(limit, 10),
+            cpuPerSecond: limit => Math.Min(limit, 10),
+            duration: TimeSpan.FromSeconds(120));
+
+        limits.Should().OnlyContain(limit => limit <= 10);
+        SettledLimit(limits).Should().Be(10);
     }
 
     public void NoDecisionIsTakenBeforeAWindowHasEnoughCompletedTestsAndTime()
@@ -84,6 +114,23 @@ public class AdaptiveParallelismControllerTests : TestContainer
             cpuPerSecond: limit => Math.Min(limit, 8),
             duration: TimeSpan.FromSeconds(120));
 
+        limits.Should().OnlyContain(limit => limit <= 8);
+        SettledLimit(limits).Should().Be(8);
+    }
+
+    public void RejectedDownwardProbeDoesNotUnlockOversubscription()
+    {
+        // At the processor count the CPUs are saturated (80%), so the search first probes downward. The lower level
+        // leaves the CPUs partly idle (60%), but that utilization belongs to the probed level: after rejecting it,
+        // the search must not use it to justify going above the processor count.
+        List<int> limits = Simulate(
+            processorCount: 8,
+            maxConcurrency: 32,
+            throughput: limit => 100.0 * Math.Min(limit, 8),
+            cpuPerSecond: limit => Math.Min(limit, 8) * 0.8,
+            duration: TimeSpan.FromSeconds(120));
+
+        limits.Should().Contain(6, "the level below the processor count is probed first while the CPU is saturated");
         limits.Should().OnlyContain(limit => limit <= 8);
         SettledLimit(limits).Should().Be(8);
     }
