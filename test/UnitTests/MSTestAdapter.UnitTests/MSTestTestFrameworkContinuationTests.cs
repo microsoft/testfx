@@ -367,6 +367,55 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         }
     }
 
+    public async Task NativeRunDoesNotCaptureTheCallerSynchronizationContext()
+    {
+        var publicationTimeout = TimeSpan.FromSeconds(15);
+        var requestCleanupTimeout = TimeSpan.FromSeconds(30);
+        using var harness = new NativeHarness();
+        await harness.OpenAsync();
+        var published = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Bus.Setup(value => value.PublishAsync(It.IsAny<IDataProducer>(), It.IsAny<IData>()))
+            .Returns<IDataProducer, IData>((_, message) =>
+            {
+                if (message is TestNodeUpdateMessage)
+                {
+                    published.TrySetResult(true);
+                    return release.Task;
+                }
+
+                return Task.CompletedTask;
+            });
+
+        var context = new RecordingSynchronizationContext();
+        SynchronizationContext? previousContext = SynchronizationContext.Current;
+        Task request;
+        SynchronizationContext.SetSynchronizationContext(context);
+        try
+        {
+            request = harness.RunAsync(harness.Filter(nameof(NativeCoverageFixture.Succeeds)));
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+        }
+
+        try
+        {
+            Task completed = await Task.WhenAny(published.Task, request).WaitAsync(publicationTimeout);
+            completed.Should().BeSameAs(published.Task);
+            request.IsCompleted.Should().BeFalse("result publication has not been released");
+        }
+        finally
+        {
+            release.TrySetResult(true);
+            await request.WaitAsync(requestCleanupTimeout);
+        }
+
+        harness.Notifier.Verify(value => value.Complete(), Times.Once);
+        context.PostCount.Should().Be(0);
+    }
+
     public async Task ClosingSessionWaitsForTheOutstandingRequest()
     {
         using var harness = new NativeHarness();
@@ -686,6 +735,19 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
             {
                 System.IO.Directory.Delete(Directory, recursive: true);
             }
+        }
+    }
+
+    private sealed class RecordingSynchronizationContext : SynchronizationContext
+    {
+        private int _postCount;
+
+        internal int PostCount => Volatile.Read(ref _postCount);
+
+        public override void Post(SendOrPostCallback callback, object? state)
+        {
+            Interlocked.Increment(ref _postCount);
+            ThreadPool.QueueUserWorkItem(_ => callback(state));
         }
     }
 
