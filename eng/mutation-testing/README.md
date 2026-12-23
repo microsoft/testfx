@@ -55,9 +55,7 @@ The self-contained Windows App SDK registers its WinRT classes through the
 apphost manifest, so tests that activate those classes fail under Stryker even
 though they pass in normal runs. Mutation builds define `MUTATION_TESTING` in
 test projects; wrap only such host-dependent tests in `#if !MUTATION_TESTING`.
-Stryker's `test-case-filter` is not honored by its MTP runner, and tolerating
-initial failures is not an option (Stryker 5.0.0 reports the run as more than
-50% failing).
+Keep the initial-test failure check enabled and the rest of the suite selected.
 
 Stryker keeps each test host alive across mutants. On Linux, glibc's dynamic
 mmap threshold can retain the large native buffers that Roslyn metadata references
@@ -73,6 +71,12 @@ that module only. Stryker's reused-process `perTest` capture can stall on
 10-second coverage relay timeouts for large MTP suites; `perTestInIsolation`
 restarts the test host per test and avoids the relay. Platform core and the
 ServerMode client use it.
+
+The pinned Stryker release uses the official MTP ServerMode client and each
+test's reported duration to estimate timeouts. It also avoids contention when
+parallel tests read the active mutant ID. Keep `perTestInIsolation` for the
+platform core and ServerMode client unless a full shard run demonstrates that
+another mode reliably produces complete reports.
 
 ## Projects without a referencing test project
 
