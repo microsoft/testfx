@@ -643,9 +643,11 @@ that survives and contradicts the independently established contract.
 
 ### Step 1 — Identify changed test methods
 
-When `grading_tasks` is nonempty, Steps 1–3 run inside the grading workers for
-their batch rows; skip to Step 3B to validate their results. A grading worker
-applies Steps 1–3 to the rows of its assigned batch file only.
+When `grading_tasks` is nonempty, Steps 2–3 run inside the grading workers for
+their batch rows. You still perform this step's method identification for
+every row, without grading, as the independent inventory Step 3B checks worker
+coverage against. A grading worker applies Steps 1–3 to the rows of its
+assigned batch file only.
 
 Track `test_region_rows` TSV rows, not `test_count` files (deletions can
 have no HEAD ranges). Work one file at a time, returning to any truncated
@@ -888,13 +890,18 @@ Validate each returned envelope before merging it:
   batch `id`.
 - `COVERAGE` accounts for every row in that batch's TSV `path` (read it with
   `cat`), and every kept method named there has exactly one `RESULTS` record.
+- Every kept method in your own Step 1 inventory for that batch's rows has a
+  `RESULTS` record. A worker's self-reported `ROWS` and `METHODS` totals cannot
+  prove completeness: a method the worker omitted from its inventory is an
+  uncovered method. Resolve disagreements by rereading the source span; do not
+  re-derive grades for methods the worker covered.
 - `ROWS` and `METHODS` are complete, or each gap names an observed blocker:
   a tool error, unreadable input, or explicit runtime limit notice.
 
 A missing, malformed, or incomplete envelope without such a blocker does not
 justify a `PARTIAL` review. Dispatch that batch's manifest task once more,
-appending one sentence that names its uncovered rows. If the retry is still
-incomplete without an observed blocker, grade the uncovered rows yourself
+appending one sentence that names its uncovered rows and methods. If the retry is still
+incomplete without an observed blocker, grade the uncovered rows and methods yourself
 under Steps 1–3. Never invent results for a batch.
 
 Merge the validated `RESULTS` into the scorecard and the `CANDIDATES` into the

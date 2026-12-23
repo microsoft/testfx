@@ -216,9 +216,11 @@ The extractor now partitions changed-test rows, in TSV order, into batches of at
 most 8 rows and 600 changed HEAD lines (a larger single row is its own batch).
 When more than one batch exists, the manifest carries one synchronous read-only
 `grading_tasks` entry per batch. The coordinator dispatches them with the
-parallel-safety specialist in one response, validates each `GRADING RESULT`
-envelope's row coverage and per-method records, retries an incomplete batch once
-for its uncovered rows, and then grades any remainder itself. Single-batch
+parallel-safety specialist in one response, independently identifies kept test
+methods in every changed row (Step 1 without grading), and checks each
+`GRADING RESULT` envelope against that inventory rather than the worker's own
+totals. It retries an incomplete batch once for its uncovered rows and methods,
+and then grades any remainder itself. Single-batch
 scopes keep direct coordinator grading to avoid subagent overhead. Workers read
 guidance from the PR base, never delegate or publish, and apply the unchanged
 upstream rubric; the coordinator still owns test-value evidence, deduplication,
