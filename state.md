@@ -1,6 +1,6 @@
 # Perf Improver State
 
-Latest run: see `latest-run.json` (2026-12-22). Historical entries below are not
+Latest run: see `run-2026-12-23.json`; `latest-run.json` retains Dec 22. Entries below are not
 current issue/PR state; integrity-filtered evaluations remain pending.
 
 ## Validated Commands
@@ -67,12 +67,12 @@ Revalidated on 2026-12-16 at main
 
 ## Task Schedule (last run dates)
 - Task 1 (Discover Commands): 2026-12-22 (Release build 0 warnings/errors; comparator tests 7/7; existing IDE0005)
-- Task 2 (Identify Opportunities): 2026-12-21 (24 new summaries, three selected source inventories; console-contention measurement candidate in latest-run.json)
-- Task 3 (Implement): 2026-12-20 (eager sizing prototype rejected; production unchanged)
-- Task 4 (Maintain PRs): 2026-12-22 (complete open prefixed PR lookup: 0)
-- Task 5 (Comment Issues): 2026-12-21 screening (two filtered results; performance/slow title queries empty; hidden evaluations/cursor pending)
+- Task 2 (Identify Opportunities): 2026-12-23 (console/combinatorial inventory; shallow history, old complete-scan cursor unchanged)
+- Task 3 (Implement): 2026-12-23 (console burst baseline measured; no safe optimization selected, production unchanged)
+- Task 4 (Maintain PRs): 2026-12-23 (complete open prefixed PR lookup: 0)
+- Task 5 (Comment Issues): 2026-12-23 screening (two filtered results; broad search empty; hidden evaluations/cursor pending)
 - Task 6 (Infrastructure): 2026-12-22 (normal matrix 5/5; JSON identities/metrics validated; nightly metadata)
-- Task 7 (Monthly Summary): 2026-12-22 four results filtered; summary/check-offs untouched; ancillary gap.
+- Task 7 (Monthly Summary): 2026-12-23 four results filtered; summary/check-offs untouched; ancillary gap.
 
 Full history of individual PRs/fixes from July-August 2026 and early September 2026 is condensed in the "September 2026 Runs" and "August 2026 Runs Summary" sections below (all cross-referenced by PR number).
 

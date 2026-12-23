@@ -1,0 +1,36 @@
+{
+  "timestamp": "2026-12-23T13:40:25Z",
+  "run_url": "https://github.com/microsoft/testfx/actions/runs/51344109078",
+  "revision": "e595d7a958567fbe5d0ca740fbb4655438a23fa5",
+  "tasks": [2, 3, 5],
+  "discovery": "Read current ConsoleRouter/ConsoleOutRouter and existing console tests, CombinatorialDataAttribute/CombinatorialValuesUtilities. Cartesian rows already lazy and independent; reflection/value inference once per dimension, not per row. No measured combinatorial optimization. Checkout shallow with one commit; no historical diff-scan claim or cursor advance. LSP unavailable; direct current-source reads used.",
+  "build": {
+    "command": "TMPDIR=/tmp/gh-aw/agent ./build.sh -c Release --projects /home/runner/work/testfx/testfx/test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --disablePipelineSetResult -v quiet",
+    "result": "Exit 0, 0 warnings/errors, MSBuild 1:36.61; not a build-time baseline. Normal pinned SDK fallback succeeded. No pack/full .NET unit suite.",
+    "format": "Pinned dotnet format benchmark project --no-restore --verify-no-changes --verbosity quiet: exit 2, pre-existing IDE0005 TestDataSourceUtilitiesBenchmarks.cs:4. No unrelated fix."
+  },
+  "measurement": {
+    "target": "Actual Release/net10.0 MSTestAdapter.PlatformServices.dll, internal ConsoleOutRouter, None mode, deferral enabled, default 1048576-character cap.",
+    "producer_loaded_sha256": "F44FEA90D6082C01AE1DC3415AD07D159555C067A4B85A9EF5A36A3DF4500402",
+    "environment": "Linux, pinned SDK 12.0.100-alpha.1.26609.104, .NET 10.0.15, optimized temporary dependency-free executable. Synthetic current-revision baseline, not BenchmarkDotNet or real terminal I/O.",
+    "method": "Three sequential processes. Each case prebuilds 65536 cyclic A-Z characters and string chunks. Reflection constructor/mode delegate/wait binding and recorder buffers outside timing. Synchronized current/original writers; separate holder thread takes original lock before burst, releases after caller finishes. Record Stopwatch caller/release-to-drain/total and process GC.GetTotalAllocatedBytes. 20 warmups per mode then 9 timing samples per mode; separate forced-GC retained-memory sample. Wait/drain/join bounded 30s. Assert exact full content, order, character count and each overload call count for all samples. 300 checks/process, 900 total. Three-warmup preliminary timings discarded for tier drift.",
+    "columns": ["kind", "chunk", "busy", "caller_ms", "release_to_drain_ms", "total_ms", "allocated_bytes", "retained_bytes"],
+    "median_of_process_medians": [
+      ["char", 1, false, 3.046, 0.0, 3.046, 0, -104],
+      ["char", 1, true, 3.959, 2.419, 6.702, 4194880, 3669992],
+      ["string", 16, false, 0.631, 0.0, 0.632, 0, -104],
+      ["string", 16, true, 0.391, 0.64, 1.031, 262624, 228632],
+      ["string", 256, false, 0.459, 0.0, 0.46, 0, 0],
+      ["string", 256, true, 0.14, 0.485, 0.639, 16768, 14336],
+      ["slice", 16, false, 0.684, 0.0, 0.684, 0, -104],
+      ["slice", 16, true, 0.535, 0.67, 1.202, 492000, 457312],
+      ["slice", 256, false, 0.431, 0.0, 0.431, 0, 0],
+      ["slice", 256, true, 0.153, 0.462, 0.621, 153984, 151096]
+    ],
+    "limitations": "Allocations identical across all three process medians; char busy total medians 6.494/6.702/7.741 ms. Timing scheduler-sensitive; retained memory one sample/process, small negatives GC noise. Different overload/granularity cases are different caller workloads, NOT before/after optimization evidence. No extrapolated maximum-memory claim.",
+    "decision": "Low-priority measured console queue candidate, not a verified user complaint. Do not batch original writer calls: overload identity/order contractual. Do not replace dedicated forwarder with ThreadPool without lock/lifecycle/starvation evidence. Struct queue may increase resize allocation. No safe prototype selected, no shipping edits or PR. Preserve previous rejection of eager unordered dictionary sizing."
+  },
+  "github": "Complete open prefixed PR query: 0. Two area/performance results filtered; broad performance/slow/latency/benchmark query empty. Hidden issue evaluations pending; no alternate reads or comments. Four monthly results filtered; no read/update/replacement, check-offs unchanged. Reporting gap ancillary.",
+  "delivery": "Clean main, no source/commit/GitHub mutation. Exact task-owned console-burst-51344109078 temporary directory removed after metrics validation; normal build outputs/caches retained. Results and schedule persisted in memory only.",
+  "next": "Rotate to Tasks 6/1 or readable new priorities. Keep console optimization low-priority until safe design and matched evidence; do not repeat merged unordered/ordered benchmark proposals. Prior normal unordered baseline remains in latest-run.json."
+}
