@@ -449,7 +449,7 @@ public partial class AssertTests : TestContainer
         IEnumerable<string> collection = new List<string> { "a", "b" };
         Action action = () => Assert.ContainsAll(expected, collection, new CaseInsensitiveStringComparer());
         action.Should().Throw<AssertFailedException>()
-            .WithMessage(
+            .Which.Message.Replace("\r\n", "\n").Should().Be(
                 """
                 Assertion failed. Expected collection to contain all specified items.
 
@@ -459,7 +459,7 @@ public partial class AssertTests : TestContainer
                 comparer:   CaseInsensitiveStringComparer
 
                 Assert.ContainsAll(expected, collection, <comparer>)
-                """);
+                """.Replace("\r\n", "\n"));
     }
 
     public void ContainsAll_GenericEnumerable_WithComparer_NoCallerArgumentExpression_ShouldRenderPlaceholderCallSite()

@@ -152,6 +152,8 @@ public sealed class DuplicateDataRowAnalyzer : DiagnosticAnalyzer
             var hashCode = default(RoslynHashCode);
             foreach (TypedConstant typedConstant in obj)
             {
+                hashCode.Add(SymbolEqualityComparer.Default.GetHashCode(typedConstant.Type));
+
                 if (typedConstant.Kind == TypedConstantKind.Array)
                 {
                     // Values is a default ImmutableArray for null arrays, so null arrays hash as a constant.

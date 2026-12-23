@@ -1616,6 +1616,7 @@ public sealed class DependsOnShouldBeValidAnalyzerTests
     [DataRow("Run(int[] values) { }", "Run(string[] values) { }", DisplayName = "ArrayElementType")]
     [DataRow("Run(System.Collections.Generic.List<int> values) { }", "Run(System.Collections.Generic.IEnumerable<int> values) { }", DisplayName = "GenericDefinition")]
     [DataRow("Run(System.Collections.Generic.List<int> values) { }", "Run(System.Collections.Generic.List<string> values) { }", DisplayName = "GenericArgument")]
+    [DataRow("Run(System.Collections.Generic.List<int[]> values) { }", "Run(System.Collections.Generic.List<int>[] values) { }", DisplayName = "ArrayInsideAndOutsideGeneric")]
     public async Task WhenTestOverloadsHaveDistinctSignatures_Cycle(string firstOverload, string secondOverload)
     {
         // Overloads with different CLR signatures are distinct tests, not duplicates, so cycle analysis stays

@@ -193,9 +193,7 @@ internal static class StringEscapeHelper
 
     private static bool TryMatch(string rendered, ref int renderedIndex, char first, char second)
     {
-        if (renderedIndex + 2 >
-                // Stryker disable once Arithmetic : A looser bound only reaches the closing quote, which never matches the backslash, or consumes it, after which IsEscapedString still rejects the length.
-                rendered.Length - 1
+        if (renderedIndex + 2 > rendered.Length - 1
             || rendered[renderedIndex] != first
             || rendered[renderedIndex + 1] != second)
         {

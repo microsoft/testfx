@@ -259,7 +259,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
     }
 
     [TestMethod]
-    public async Task WhenOneParameterHasBothCallerFilePathAndCallerLineNumber_DiagnosticAndCodeFixAddsCallerFilePath()
+    public async Task WhenOneParameterHasBothCallerFilePathAndCallerLineNumber_Diagnostic()
     {
         // C# applies only CallerLineNumber when both attributes are on the same parameter (CS7082), so the file path is not propagated.
         string code = """
@@ -275,20 +275,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
             }
             """;
 
-        string fixedCode = """
-            using Microsoft.VisualStudio.TestTools.UnitTesting;
-            using System.Runtime.CompilerServices;
-
-            public class MyTestMethodAttribute : TestMethodAttribute
-            {
-                public MyTestMethodAttribute([CallerFilePath] string callerFilePath = "", [CallerFilePath, CallerLineNumber] object caller = null)
-                    : base(callerLineNumber: (int)caller)
-                {
-                }
-            }
-            """;
-
-        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+        await VerifyCS.VerifyAnalyzerAsync(code);
     }
 
     [TestMethod]

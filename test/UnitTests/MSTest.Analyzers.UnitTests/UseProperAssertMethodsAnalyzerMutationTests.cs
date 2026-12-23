@@ -220,7 +220,7 @@ public sealed class UseProperAssertMethodsAnalyzerMutationTests
             {
                 public void MyTestMethod(List<int> list)
                 {
-                    {|#0:Assert.AreEqual(1, Enumerable.Count(list, x => x == 1))|};
+                    {|#0:Assert.AreEqual(1, Enumerable.Count(list, x => x == 1), "context")|};
                 }
             }
             """;
@@ -234,7 +234,7 @@ public sealed class UseProperAssertMethodsAnalyzerMutationTests
             {
                 public void MyTestMethod(List<int> list)
                 {
-                    Assert.ContainsSingle(x => x == 1, list);
+                    Assert.ContainsSingle(x => x == 1, list, "context");
                 }
             }
             """;

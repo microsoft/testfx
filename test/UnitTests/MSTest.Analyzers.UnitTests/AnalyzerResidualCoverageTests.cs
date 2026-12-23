@@ -1829,6 +1829,40 @@ public sealed class AnalyzerResidualCoverageTests
         return diagnostic;
     }
 
+    [TestMethod]
+    [DataRow("dotnet_analyzer_diagnostic.category-Usage.severity")]
+    [DataRow("dotnet_analyzer_diagnostic.severity")]
+    public async Task TimeoutAnalyzer_GlobalOnlyFlowSeverityNone_ReportsTimeoutWarning(string key)
+    {
+        const string Source = """
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class Fixture
+            {
+                [TestMethod]
+                [Timeout(1000)]
+                public async Task Waits() => await Task.Delay(5000);
+            }
+            """;
+
+        using var workspace = new AdhocWorkspace();
+        var analyzer = new TestWithTimeoutShouldObserveCancellationTokenAnalyzer();
+        CSharpCompilationOptions compilationOptions = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+            .WithSpecificDiagnosticOptions(new Dictionary<string, ReportDiagnostic> { ["MSTEST0094"] = ReportDiagnostic.Warn });
+        Document document = await AnalyzerContinuationTestHelpers.CreateDocumentAsync(workspace, Source, options: compilationOptions);
+        Assert.IsEmpty(await AnalyzerContinuationTestHelpers.AnalyzeAsync(document, analyzer));
+
+        Diagnostic diagnostic = Assert.ContainsSingle(await AnalyzerContinuationTestHelpers.AnalyzeAsync(
+            document,
+            analyzer,
+            new AnalyzerOptions([], new FixedOptionsProvider((key, "none")))));
+        Assert.AreEqual("MSTEST0094", diagnostic.Id);
+        Assert.AreEqual(DiagnosticSeverity.Warning, diagnostic.Severity);
+        Assert.AreEqual("Waits", Source.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length));
+    }
+
     private sealed class FixedOptionsProvider(params (string Key, string Value)[] entries) : AnalyzerConfigOptionsProvider
     {
         public override AnalyzerConfigOptions GlobalOptions { get; } = new FixedOptions(entries);

@@ -153,7 +153,6 @@ public sealed partial class UseProperAssertMethodsFixer
         int argumentIndexToRemove = argumentList.Arguments.IndexOf(expectedArgumentToRemove);
         int argumentIndexToReplace = argumentList.Arguments.IndexOf(argumentToBeReplaced);
         // Validate that both arguments were found
-        // Stryker disable once Equality: the analyzer always reports both locations inside this argument list, so neither index can be -1; this is a defensive guard.
         if (argumentIndexToRemove == -1 || argumentIndexToReplace == -1)
         {
             return document;
@@ -172,7 +171,6 @@ public sealed partial class UseProperAssertMethodsFixer
         // Calculate where to insert the collection argument
         // After removing the first argument, if the replaced argument was after it, its index decreases by 1
         // We want to insert after the predicate (which is now at the adjusted index)
-        // Stryker disable once Equality: both arguments are distinct nodes of the same list, so their indices are never equal and '>' and '>=' agree.
         int adjustedInsertionIndex = argumentIndexToReplace > argumentIndexToRemove ? argumentIndexToReplace - 1 : argumentIndexToReplace;
         newArgumentList = newArgumentList.WithArguments(newArgumentList.Arguments.Insert(adjustedInsertionIndex + 1, SyntaxFactory.Argument(additionalArgument).WithAdditionalAnnotations(Formatter.Annotation)));
 

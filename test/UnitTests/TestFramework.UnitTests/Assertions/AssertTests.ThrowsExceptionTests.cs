@@ -613,12 +613,12 @@ public partial class AssertTests
     public void Throws_WithMultilineActionExpression_UsesActionPlaceholder()
     {
         Action action = () => Assert.Throws<Exception>(() => { }, string.Empty, "a\nb");
-        action.Should().ThrowExactly<AssertFailedException>().WithMessage(
+        action.Should().ThrowExactly<AssertFailedException>().Which.Message.Replace("\r\n", "\n").Should().Be(
             """
             Assertion failed. Expected exception of type Exception (or derived) but no exception was thrown.
 
             Assert.Throws<Exception>(<action>)
-            """);
+            """.Replace("\r\n", "\n"));
     }
 
     public async Task ThrowsAsync_InterpolatedHandlers_ReturnExceptionOrFormatFailure()
@@ -633,22 +633,22 @@ public partial class AssertTests
             .Should().BeSameAs(exact);
 
         Func<Task> noThrow = () => Assert.ThrowsAsync<Exception>(() => Task.CompletedTask, $"{note}");
-        await noThrow.Should().ThrowExactlyAsync<AssertFailedException>().WithMessage(
+        (await noThrow.Should().ThrowExactlyAsync<AssertFailedException>()).Which.Message.Replace("\r\n", "\n").Should().Be(
             """
             Assertion failed. Expected exception of type Exception (or derived) but no exception was thrown.
             note
 
             Assert.ThrowsAsync<Exception>(() => Task.CompletedTask)
-            """);
+            """.Replace("\r\n", "\n"));
 
         Func<Task> noThrowExactly = () => Assert.ThrowsExactlyAsync<Exception>(() => Task.CompletedTask, $"{note}");
-        await noThrowExactly.Should().ThrowExactlyAsync<AssertFailedException>().WithMessage(
+        (await noThrowExactly.Should().ThrowExactlyAsync<AssertFailedException>()).Which.Message.Replace("\r\n", "\n").Should().Be(
             """
             Assertion failed. Expected exception of exact type Exception but no exception was thrown.
             note
 
             Assert.ThrowsExactlyAsync<Exception>(() => Task.CompletedTask)
-            """);
+            """.Replace("\r\n", "\n"));
 
         Func<Task> derivedExactly = () => Assert.ThrowsExactlyAsync<Exception>(() => Task.FromException(derived), $"{note}");
         await derivedExactly.Should().ThrowExactlyAsync<AssertFailedException>().WithMessage(

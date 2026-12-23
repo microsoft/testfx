@@ -77,12 +77,11 @@ public class StringEscapeHelperTests : TestContainer
         StringEscapeHelper.IsEscapedString("\u0001", "\"\"").Should().BeFalse();
     }
 
-    // A rendered quote escape can consume the closing quote; any following character must then be rejected without
-    // reading past the end of the rendering.
     public void IsEscapedString_EscapeAfterClosingQuoteWasConsumed_ReturnsFalse()
     {
         StringEscapeHelper.IsEscapedString("\"\"", "\"\\\"").Should().BeFalse();
         StringEscapeHelper.IsEscapedString("\"\u0001", "\"\\\"").Should().BeFalse();
+        StringEscapeHelper.IsEscapedString("\"a", "\"\\\"").Should().BeFalse();
     }
 
     public void GetEscapedCharacterLength_UsesStandardEscapesOnly()

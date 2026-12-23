@@ -207,7 +207,6 @@ public sealed partial class DependsOnShouldBeValidAnalyzer
                     AppendTypeKey(builder, named.TypeArguments[i]);
                 }
 
-                // Stryker disable once Statement : the definition's display string fixes the argument count, so the closing bracket adds no information.
                 builder.Append('>');
                 return;
 

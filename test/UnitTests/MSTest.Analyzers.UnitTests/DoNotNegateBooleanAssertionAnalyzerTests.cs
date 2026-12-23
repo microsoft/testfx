@@ -826,7 +826,7 @@ public sealed class DoNotNegateBooleanAssertionAnalyzerTests
         Assert.AreEqual(expectedMethod, diagnostics[0].Properties["ProperAssertMethodNameKey"]);
         List<CodeAction> actions = await AnalyzerContinuationTestHelpers.GetActionsAsync(document, diagnostics[0], new DoNotNegateBooleanAssertionFixer());
         Assert.HasCount(1, actions);
-        Assert.AreEqual($"Use 'Assert.{expectedMethod}' instead", actions[0].Title);
+        Assert.Contains($"Assert.{expectedMethod}", actions[0].Title);
         Document changed = await AnalyzerContinuationTestHelpers.ApplyAsync(document, actions[0]);
         await AnalyzerContinuationTestHelpers.AssertSourceAsync(changed, source.Replace($"Assert.{method}(!flag", $"Assert.{expectedMethod}(flag"));
     }

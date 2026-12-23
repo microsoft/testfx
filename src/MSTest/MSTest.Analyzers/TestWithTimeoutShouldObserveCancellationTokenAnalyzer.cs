@@ -155,11 +155,8 @@ public sealed partial class TestWithTimeoutShouldObserveCancellationTokenAnalyze
         string? severity = GetSeverity(options, categoryKey);
 
         // The compiler merges the global config into every tree's options, so the global fallbacks only matter for hosts that expose them separately.
-        // Stryker disable once all : not observable with the compiler's options provider (see above).
         severity ??= GetSeverity(globalOptions, categoryKey);
         severity ??= GetSeverity(options, "dotnet_analyzer_diagnostic.severity");
-
-        // Stryker disable once all : not observable with the compiler's options provider (see above).
         severity ??= GetSeverity(globalOptions, "dotnet_analyzer_diagnostic.severity");
         return !string.Equals(severity, "none", StringComparison.OrdinalIgnoreCase);
 

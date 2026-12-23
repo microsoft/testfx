@@ -57,8 +57,15 @@ public sealed class UseCooperativeCancellationForTimeoutAnalyzer : DiagnosticAna
     {
         var methodSymbol = (IMethodSymbol)context.Symbol;
 
-        AttributeData? timeoutAttribute = methodSymbol.GetAttributes().FirstOrDefault(
-            attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, timeoutAttributeSymbol));
+        AttributeData? timeoutAttribute = null;
+        foreach (AttributeData attribute in methodSymbol.GetAttributes())
+        {
+            if (SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, timeoutAttributeSymbol))
+            {
+                timeoutAttribute = attribute;
+                break;
+            }
+        }
 
         // Report diagnostic if CooperativeCancellation is not explicitly set to true
         if (timeoutAttribute is not null
