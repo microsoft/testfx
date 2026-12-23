@@ -113,6 +113,16 @@ losing changes that were later reverted. Extraction failure stops the agent;
 unreviewed batches remain an incomplete scan, not a clean result. Alert
 publication still goes through the existing safe-output and detection jobs.
 
+### Instructions Janitor verification
+
+The [Instructions Janitor](./instructions-janitor.md) uses native file reads
+to compare proposed edit ranges with the prepared audit record, then verifies
+the staged files and branch with separate, allowed Git calls before requesting
+a draft PR. In [#13124](https://github.com/microsoft/testfx/issues/13124), denied
+optional shell checks generated missing-tool reports even though supported
+checks were available. Keep the tool allowlist narrow and report incomplete
+work when a required check cannot be verified.
+
 ### Test-quality skill contract
 
 The [automatic test reviewer](./test-reviewer-on-pr.agent.md) and
