@@ -16,14 +16,16 @@ internal sealed class MSBuildPipeFixture : IAsyncDisposable
     internal static readonly TimeSpan OperationLimit = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan CleanupLimit = TimeSpan.FromSeconds(30);
     private readonly NamedPipeServerStream _server;
+    private readonly Func<object, CancellationToken, Task>? _beforeReply;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly ConcurrentQueue<object> _requests = new();
     private readonly TaskCompletionSource _disconnected = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Task _worker;
 
-    public MSBuildPipeFixture()
+    public MSBuildPipeFixture(string? pipeName = null, Func<object, CancellationToken, Task>? beforeReply = null)
     {
-        PipeName = Guid.NewGuid().ToString("N");
+        PipeName = pipeName ?? Guid.NewGuid().ToString("N");
+        _beforeReply = beforeReply;
         _server = new(PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         _worker = ServeAsync();
     }
@@ -100,6 +102,11 @@ internal sealed class MSBuildPipeFixture : IAsyncDisposable
                 }
 
                 _requests.Enqueue(request);
+
+                if (_beforeReply is not null)
+                {
+                    await _beforeReply(request, _lifetime.Token);
+                }
 
                 // VoidResponse's frame has a four-byte payload containing serializer ID zero.
                 byte[] response = [4, 0, 0, 0, 0, 0, 0, 0];
