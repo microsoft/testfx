@@ -51,6 +51,10 @@ public sealed class AspireSdkTests : AcceptanceTestBase<AspireSdkTests.TestAsset
     <!-- Disable all extensions by default -->
     <TestingExtensionsProfile>None</TestingExtensionsProfile>
     <EnableAspireTesting>true</EnableAspireTesting>
+    <!-- TODO(#13119): Keep NuGet audit advisories as warnings, matching the repository's non-official
+         builds, until a patched Aspire transitive dependency is available on the approved feeds. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
+    <MSBuildWarningsNotAsErrors>$(MSBuildWarningsNotAsErrors);NU1901;NU1902;NU1903;NU1904</MSBuildWarningsNotAsErrors>
   </PropertyGroup>
 
   <ItemGroup>
