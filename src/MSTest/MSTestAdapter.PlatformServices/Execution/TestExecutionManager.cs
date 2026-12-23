@@ -93,6 +93,13 @@ internal partial class TestExecutionManager
 
     internal TestPartition? Partition { get; set; }
 
+    /// <summary>
+    /// Gets or sets a function returning the requested execution position of a test, or <see langword="null"/> when
+    /// the test was not requested. When set, the selected tests of each source run serially in ascending position;
+    /// unrequested tests, parallelization, randomization, name ordering and dependency scheduling do not apply.
+    /// </summary>
+    internal Func<UnitTestElement, int?>? ExplicitTestPosition { get; set; }
+
     internal Func<long, long, bool, Task>? ProgressReporter { get; set; }
 
     /// <summary>

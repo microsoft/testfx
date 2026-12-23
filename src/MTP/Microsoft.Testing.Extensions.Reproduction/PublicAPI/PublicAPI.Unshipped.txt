@@ -1,0 +1,5 @@
+#nullable enable
+[TPEXP]Microsoft.Testing.Extensions.ReproductionExtensions
+[TPEXP]static Microsoft.Testing.Extensions.ReproductionExtensions.AddReproduction(this Microsoft.Testing.Platform.Builder.ITestApplicationBuilder! builder) -> void
+Microsoft.Testing.Extensions.Reproduction.TestingPlatformBuilderHook
+static Microsoft.Testing.Extensions.Reproduction.TestingPlatformBuilderHook.AddExtensions(Microsoft.Testing.Platform.Builder.ITestApplicationBuilder! testApplicationBuilder, string![]! _) -> void

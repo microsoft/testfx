@@ -141,6 +141,8 @@ Extension options:
         Specify the type of the dump.
         Valid values are 'Mini', 'Heap', 'Triage' or 'Full'. Default type is 'Full'.
         For more information visit https://learn.microsoft.com/dotnet/core/diagnostics/collect-dumps-crash#types-of-mini-dumps.
+    --find-polluter
+        Searches the tests that ran before the replayed failure for a single test whose earlier execution makes it fail.
     --hangdump
         Generate a dump file if the test process hangs.
     --hangdump-filename
@@ -252,6 +254,14 @@ Extension options:
         The name of the generated TRX report. May include a relative or absolute path; relative paths are resolved against the test results directory and missing directories are created.
         Supports the following placeholders: {pname} (test application name), {pid} (process ID), {asm} (entry assembly name), {tfm} (target framework moniker), {arch} (process architecture), {time} (timestamp).
         Example: 'MyReport_{tfm}.trx'.
+    --repro
+        Replays a failure recorded in the specified reproduction recipe file by running the tests that preceded it serially, in their recorded order.
+    --repro-max-runs
+        Sets the maximum number of test host processes that a replay or polluter search can launch. Defaults to 64.
+    --repro-test
+        Selects which recorded failure to replay, by test UID. Defaults to the first failure in the recipe.
+    --repro-timeout
+        Sets the overall time limit of a replay or polluter search, for example 90s or 30m. Defaults to 30m.
     --retry-failed-tests
         Retry failed tests the given number of times.
     --retry-failed-tests-delay
@@ -764,6 +774,35 @@ Registered command line providers:
         Arity: 1
         Hidden: True
         Description: Used to pass the MSBuild node handle.
+  ReproductionCommandLineOptionsProvider
+    Name: Test failure reproduction
+    Version: *
+    Description: Records a reproduction recipe when tests fail, replays a recorded failure, and searches for the test that pollutes it.
+    Options:
+      --find-polluter
+        Arity: 0
+        Hidden: False
+        Description: Searches the tests that ran before the replayed failure for a single test whose earlier execution makes it fail.
+      --internal-reproduction-observation
+        Arity: 1
+        Hidden: True
+        Description: *
+      --repro
+        Arity: 1
+        Hidden: False
+        Description: Replays a failure recorded in the specified reproduction recipe file by running the tests that preceded it serially, in their recorded order.
+      --repro-max-runs
+        Arity: 1
+        Hidden: False
+        Description: Sets the maximum number of test host processes that a replay or polluter search can launch. Defaults to 64.
+      --repro-test
+        Arity: 1
+        Hidden: False
+        Description: Selects which recorded failure to replay, by test UID. Defaults to the first failure in the recipe.
+      --repro-timeout
+        Arity: 1
+        Hidden: False
+        Description: Sets the overall time limit of a replay or polluter search, for example 90s or 30m. Defaults to 30m.
   RetryCommandLineOptionsProvider
     Name: Retry failed tests
     Version: *
@@ -934,6 +973,7 @@ Registered tools:
         <PackageReference Include="Microsoft.Testing.Extensions.JUnitReport" Version="$MicrosoftTestingExtensionsJUnitReportVersion$" />
         <!-- PackagedApp ships only for .NET (no netstandard2.0 / net462 asset), so exclude it on .NET Framework. -->
         <PackageReference Include="Microsoft.Testing.Extensions.PackagedApp" Version="$MicrosoftTestingExtensionsPackagedAppVersion$" Condition=" '$(TargetFramework)' != 'net462' " />
+        <PackageReference Include="Microsoft.Testing.Extensions.Reproduction" Version="$MicrosoftTestingPlatformVersion$" />
         <PackageReference Include="Microsoft.Testing.Extensions.Retry" Version="$MicrosoftTestingPlatformVersion$" />
         <PackageReference Include="Microsoft.Testing.Extensions.Telemetry" Version="$MicrosoftTestingPlatformVersion$" />
         <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" Version="$MicrosoftTestingPlatformVersion$" />

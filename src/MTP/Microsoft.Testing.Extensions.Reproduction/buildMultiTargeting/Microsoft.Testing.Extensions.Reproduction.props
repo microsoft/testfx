@@ -1,0 +1,9 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<Project>
+  <ItemGroup>
+    <TestingPlatformBuilderHook Include="1977BB3A-C06D-419C-8D7E-51C438819315" >
+      <DisplayName>Microsoft.Testing.Extensions.Reproduction</DisplayName>
+      <TypeFullName>Microsoft.Testing.Extensions.Reproduction.TestingPlatformBuilderHook</TypeFullName>
+    </TestingPlatformBuilderHook>
+  </ItemGroup>
+</Project>

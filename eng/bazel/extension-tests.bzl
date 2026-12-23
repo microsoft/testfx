@@ -46,6 +46,7 @@ def extension_unit_tests():
             ":hotreload",
             ":html",
             ":retry",
+            ":reproduction",
             ":github_report",
             ":trx_abstractions",
             ":video",

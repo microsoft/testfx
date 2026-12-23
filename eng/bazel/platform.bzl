@@ -86,6 +86,7 @@ def platform_libraries():
             "Microsoft.Testing.Extensions.HtmlReport",
             "Microsoft.Testing.Extensions.JUnitReport",
             "Microsoft.Testing.Extensions.MSBuild",
+            "Microsoft.Testing.Extensions.Reproduction",
             "Microsoft.Testing.Extensions.Retry",
             "Microsoft.Testing.Extensions.Telemetry",
             "Microsoft.Testing.Extensions.TrxReport",

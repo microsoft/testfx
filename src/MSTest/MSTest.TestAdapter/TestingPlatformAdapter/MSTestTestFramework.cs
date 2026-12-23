@@ -15,6 +15,7 @@ using Microsoft.Testing.Platform.Telemetry;
 using Microsoft.Testing.Platform.TestHost;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution;
+using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Extensions;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Resources;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.TestingPlatformAdapter;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices;
@@ -45,6 +46,7 @@ internal sealed class MSTestTestFramework : ITestFramework, IDataProducer, IDisp
     private readonly IServiceProvider _serviceProvider;
     private readonly RunSettingsWarningState _runSettingsWarningState;
     private readonly ITrxReportCapability? _trxReportCapability;
+    private readonly IMSTestOrderedTestExecutionCapability? _orderedExecutionCapability;
     private readonly PlatformServicesConfigurationAdapter _configuration;
     private readonly ILoggerFactory _loggerFactory;
     private readonly MSTestGracefulStopTestExecutionCapability _gracefulStopCapability;
@@ -65,6 +67,7 @@ internal sealed class MSTestTestFramework : ITestFramework, IDataProducer, IDisp
         _getTestAssemblies = getTestAssemblies;
         _serviceProvider = serviceProvider;
         _trxReportCapability = capabilities.GetCapability<ITrxReportCapability>();
+        _orderedExecutionCapability = capabilities.GetCapability<IOrderedTestExecutionCapability>() as IMSTestOrderedTestExecutionCapability;
         _configuration = new(serviceProvider.GetConfiguration());
         _loggerFactory = serviceProvider.GetRequiredService<ILoggerFactory>();
         _gracefulStopCapability = (MSTestGracefulStopTestExecutionCapability)capabilities.GetCapability<IGracefulStopTestExecutionCapability>()!;
@@ -172,7 +175,7 @@ internal sealed class MSTestTestFramework : ITestFramework, IDataProducer, IDisp
         // Call the platform-agnostic engine directly with neutral inputs; the native MTP path no longer routes
         // through the VSTest MSTestDiscoverer class. The MTP-specific filter provider evaluates the filter from the
         // neutral UnitTestElement model so this path never materializes a vstest TestCase (see #9769).
-        var engine = new MSTestEngine(cancellationToken, CreateTelemetrySender(), CreateExecutionManager())
+        var engine = new MSTestEngine(cancellationToken, CreateTelemetrySender(), CreateExecutionManager(filter: null))
         {
             TestClassInstanceFactory = TestClassInstanceFactory,
         };
@@ -210,7 +213,7 @@ internal sealed class MSTestTestFramework : ITestFramework, IDataProducer, IDisp
         _gracefulStopCapability.NotifyTestExecutionStarting();
         try
         {
-            TestExecutionManager executionManager = CreateExecutionManager();
+            TestExecutionManager executionManager = CreateExecutionManager(request.Filter);
             string? enableCache = Environment.GetEnvironmentVariable(MSTestDiscoveryCache.EnableEnvironmentVariable);
             string? disableCache = Environment.GetEnvironmentVariable(MSTestDiscoveryCache.DisableEnvironmentVariable);
             if (executionManager.Partition is null
@@ -264,9 +267,26 @@ internal sealed class MSTestTestFramework : ITestFramework, IDataProducer, IDisp
         }
     }
 
-    private TestExecutionManager CreateExecutionManager()
+    private TestExecutionManager CreateExecutionManager(ITestExecutionFilter? filter)
     {
         var executionManager = new TestExecutionManager();
+        if (_orderedExecutionCapability is { IsEnabled: true } && filter is TestNodeUidListFilter orderedFilter)
+        {
+            // Replay of a recorded sequence: run exactly the listed tests, one at a time, in list order.
+            var positions = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (int i = 0; i < orderedFilter.TestNodeUids.Length; i++)
+            {
+                string uid = orderedFilter.TestNodeUids[i].Value;
+                if (!positions.ContainsKey(uid))
+                {
+                    positions[uid] = i;
+                }
+            }
+
+            executionManager.ExplicitTestPosition = element
+                => positions.TryGetValue(element.GetTestId().ToString(), out int position) ? position : null;
+        }
+
         if (_serviceProvider.GetCommandLineOptions().TryGetOptionArgumentList(MSTestPartitionCommandLineOptionsProvider.PartitionOptionName, out string[]? arguments))
         {
             if (arguments is not [string value] || !TestPartition.TryParse(value, out TestPartition? partition))

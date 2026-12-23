@@ -14,3 +14,5 @@ Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.TestingPlatformAdapter.MS
 Microsoft.VisualStudio.TestTools.UnitTesting.MSTestTestFramework.DiscoveryCache.get -> Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.TestingPlatformAdapter.MSTestDiscoveryCache?
 Microsoft.VisualStudio.TestTools.UnitTesting.MSTestTestFramework.DiscoveryCache.set -> void
 static Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.TestingPlatformAdapter.MSTestDiscoveryCache.IsSupported(System.Reflection.Assembly! assembly) -> bool
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.TestingPlatformAdapter.IMSTestOrderedTestExecutionCapability
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.TestingPlatformAdapter.IMSTestOrderedTestExecutionCapability.IsEnabled.get -> bool

@@ -1,4 +1,7 @@
 #nullable enable
+[TPEXP]Microsoft.Testing.Platform.Capabilities.TestFramework.IOrderedTestExecutionCapability
+[TPEXP]Microsoft.Testing.Platform.Capabilities.TestFramework.IOrderedTestExecutionCapability.Enable() -> void
+[TPEXP]Microsoft.Testing.Platform.Capabilities.TestFramework.IOrderedTestExecutionCapability.IsSupported.get -> bool
 [TPEXP]Microsoft.Testing.Platform.Extensions.TestHostOrchestrator.IComposableTestHostExecutionOrchestrator
 [TPEXP]Microsoft.Testing.Platform.Extensions.TestHostOrchestrator.IComposableTestHostExecutionOrchestrator.Stage.get -> Microsoft.Testing.Platform.Extensions.TestHostOrchestrator.TestHostExecutionOrchestratorStage
 [TPEXP]Microsoft.Testing.Platform.Extensions.TestHostOrchestrator.TestHostExecutionOrchestratorStage
