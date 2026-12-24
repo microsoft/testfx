@@ -1,6 +1,6 @@
 # MSTest adaptive parallelism (`Workers=auto`)
 
-Status: not pursued. Evaluated in a draft PR; the second evaluation round (below) did not justify continuing.
+Status: not pursued. Evaluated in a draft PR over four evaluation rounds (below); none justified continuing.
 
 ## Problem
 
@@ -167,15 +167,104 @@ suite was a discarded warm-up. Every run exited with code 2 because of the failu
   214 s, `TrxTests` about 124 s, `AzureDevOpsLivePublishingTests` about 74 s). No worker-count policy can shorten it.
   Narrowing those classes' isolation, for example per shared asset, is a larger lever for these suites.
 
+### Fourth evaluation round: thread-pool interference and variants
+
+Question: does the .NET thread pool's own thread injection (it adds threads gradually above its minimum, which
+starts at the processor count) hide the benefit of higher limits from the controller? Variants were switched by
+internal environment variables on the same binaries (patches kept outside the repository):
+
+- V0: the controller as described above.
+- V1: V0, plus `ThreadPool.SetMinThreads(limit + P)` whenever the limit rises, restored at the end.
+- V2: V1, plus discarding the first window after each limit change (settling).
+- V3: V2, plus remembering the best level per assembly and processor count in a file. The next run starts there,
+  settled, and re-probes after 16 windows. "Cold" is the first run, "warm" the next.
+- V4 (added after V1 cost about 5 % on Roslyn `Rebuild`): V1, but the minimum is raised only while the limit is
+  above the processor count.
+- Controls: fixed 2×P and 4×P, and 4×P with the thread-pool minimum raised to the worker count plus P ("4×P+min").
+
+The method was the same as above (median and range of 3 interleaved runs, Windows, 32 logical CPUs, 8 by affinity).
+The real suites were MSTest.Analyzers.UnitTests, MSTest.SourceGeneration.UnitTests and Roslyn `Rebuild`. `Rebuild`
+was run as a copy of its net10.0 test output with this branch's MSTest and MTP assemblies swapped in, using method
+scope like its `[assembly: Parallelize]`. Every run of a suite reported the same test count and outcome except for
+three: one analyzers V1 run and one shipped-V4 analyzers run (one and two failures), described below.
+
+Median wall seconds (range); P = processor count:
+
+| Workload | P | `Workers=0` | 2×P | 4×P | 4×P+min | V0 | V1 | V2 | V3 cold | V3 warm |
+|---|---|---|---|---|---|---|---|---|---|---|
+| block | 32 | 7.45 | 7.25 | 7.25 | **2.79** | 7.25 | 4.04 | 4.64 | 4.67 | 4.37 |
+| block | 8 | 27.8 | 18.2 | 18.7 | **7.54** | 21.8 | 9.35 | 9.55 | 9.88 | 7.47 |
+| async | 32 | 8.23 | 5.33 | **3.64** | 3.58 | 6.45 | 5.38 | 6.24 | 5.87 | 5.31 |
+| async | 8 | 27.5 | 15.3 | **8.26** | 8.23 | 14.2 | 13.6 | 14.6 | 11.3 | 9.02 |
+| mixed | 32 | 5.86 | 5.46 | 4.49 | **3.43** | 6.08 | 4.22 | 5.66 | 5.61 | 5.82 |
+| mixed | 8 | 16.9 | 11.7 | 11.3 | **6.07** | 11.9 | 7.93 | 11.3 | 11.3 | 8.76 |
+| cpu | 32 / 8 | 7.04 / 10.5 | 4.86 / 10.4 | 5.35 / 10.4 | 4.91 / 10.2 | 5.38 / 10.5 | 6.73 / 10.7 | 4.43 / 13.8 | 5.02 / 13.8 | 5.17 / 10.5 |
+| alloc | 32 | **9.43** | 9.36 | 9.61 | 10.87 | 9.55 | 9.50 | 9.44 | 9.51 | 9.43 |
+| SourceGeneration | 32 | **6.32** | 6.59 | 6.34 | 8.12 | 6.42 | 6.20 | 6.29 | 6.32 | 6.60 |
+| Analyzers | 32 | 50.6 (44.5-57.3) | 52.5 | 50.0 | 59.9 | 46.4 | 54.2 (50.8-69.5) | 59.5 | 51.7 | 51.5 |
+| Roslyn `Rebuild` | 32 | **35.1** (34.4-35.4) | 39.0 | 38.4 | 53.1 | 34.9 | 36.9 (36.4-37.0) | 36.3 | 35.5 | 35.6 |
+
+The `cpu` cells at 8 CPUs and the Analyzers cells had outliers of up to 3× from host noise. Compare the minima and
+the paired runs there, not single values.
+
+V4 compared with V1 on the same binaries: block 4.12 / 9.73 (P = 32 / 8), mixed 4.79 / 7.36, async 6.38 / 11.6,
+SourceGeneration 6.43, `Rebuild` 35.7 (V0 36.0, V1 36.5). A clean V4 implementation (no knobs, with deterministic
+unit tests for the thread-pool scope) was then validated as `Workers=auto`. It reproduced those wins (block 4.18 /
+10.3 against 7.48 / 26.4 for `Workers=0`) but not on MSTest.Analyzers.UnitTests:
+
+| MSTest.Analyzers.UnitTests, 32 CPUs, 5 interleaved runs | Median | Runs |
+|---|---|---|
+| `Workers=0` | 48.3 | 45.3, 46.0, 48.3, 51.2, 66.9 |
+| V0 (this PR) | 47.8 | 46.5, 47.0, 47.8, 50.6, 54.1 |
+| V4 | 53.0 | 50.4, 51.9, 53.0, 53.5, 59.1 |
+
+In an earlier 3-run validation, V4 measured 64.6 s against 49.1 s for `Workers=0`. In this suite the controller
+climbs to 48-96 because CPU utilization stays under 75 %. Without the thread pool's throttling, that
+oversubscription now really happens, and it costs time.
+
+Findings:
+
+- **The interference is real and large for synchronously blocking tests.** Without raising the thread-pool minimum,
+  even a fixed 4×P is no faster than `Workers=0` for blocking tests (7.25 against 7.45 s); with it, 2.6× faster.
+  This also means that today a fixed `Workers` above the processor count barely helps blocking tests. Users can get
+  the benefit without any MSTest change: the `ThreadPoolMinThreads` MSBuild property,
+  `System.Threading.ThreadPool.MinThreads` in runtimeconfig, or `DOTNET_ThreadPool_ForceMinWorkerThreads`. Verified
+  on the blocking workload with `Workers=128` on P = 32: 7.41 s without the minimum and 3.47 s with 160 (two runs
+  each).
+- Async waits do not hold threads, so they are unaffected: fixed 4×P is the best there, with or without the minimum.
+- Settling (V2) never helped and slowed the climb (mixed: 5.66 against V1 4.22). Cross-run memory (V3) helps only
+  when the cold run already found the right level, and it copies the cold run's mistakes (mixed at 32: warm 5.82
+  against V1 4.22). It also adds persisted state.
+- A fixed oversubscription default is ruled out: 4×P+min is the fastest on every waiting workload, but costs 15 %
+  (alloc), 28 % (SourceGeneration) and 51 % (`Rebuild`) on CPU-heavy suites.
+- No variant beat `Workers=0` on any real suite measured (Analyzers, SourceGeneration, `Rebuild`, and earlier the
+  acceptance suites). V4 has the largest wins of any adaptive variant on waiting workloads, but it regresses the
+  compile-heavy Analyzers suite by about 10-30 %, so no variant clearly wins.
+- Failures seen: one analyzers V1 run (8 CPUs) and one shipped-V4 analyzers run (32 CPUs) failed one and two tests.
+  The V4 failures were `GlobalConfigGeneratorContinuationTests` cleanup races (`UnauthorizedAccessException` deleting
+  a directory that still holds `MSTest.Analyzers.dll`); the V1 failure output was not kept. Neither recurred in
+  repeated runs, and test counts were unchanged. Higher concurrency exposes test-isolation races like these, which
+  is a risk for any oversubscribing default.
+
 ## Decision
 
-Do not continue the within-run adaptive controller. Its only clear benefit, for waiting-dominated suites, is
-available today and larger by setting a fixed `Workers` above the processor count, while it adds non-trivial
-concurrency code (three correctness issues were found in review) and gives nothing for compile-heavy suites like
-Roslyn. More promising directions for "the best count on every machine":
+Drop `Workers=auto`, the within-run adaptive controller. After four rounds, no variant beat `Workers=0` on any real
+suite. The variant that fixes the thread-pool interference (V4) is 1.8-2.6× faster on waiting workloads, but
+regresses the compile-heavy Analyzers suite by about 10-30 %, so making the throttling go away also makes wrong
+climbs expensive. The controller also adds non-trivial concurrency code (three correctness issues were found in
+review). Settling and cross-run memory did not change this.
 
-- Document that waiting-dominated suites benefit from `Workers` greater than the processor count.
-- Cross-run tuning: record per-assembly wall time per worker count and pick the best on later runs on the same
-  machine, which tolerates the run-to-run noise that defeats a search inside one run.
-- A parent-coordinated budget in `dotnet test` / orchestrators, so concurrently running modules do not
-  oversubscribe the machine together.
+A fixed oversubscription default (2×P or 4×P) is also rejected: it costs CPU-heavy suites 15-51 %.
+
+Simpler directions for waiting-dominated suites, in order of cost:
+
+- Document today's recipe: set `Workers` to two to four times the processor count. For synchronously blocking
+  tests, also raise the thread-pool minimum to about the worker count plus the processor count (`ThreadPoolMinThreads`
+  MSBuild property, `System.Threading.ThreadPool.MinThreads`, or `DOTNET_ThreadPool_ForceMinWorkerThreads`).
+  Without the minimum, a higher `Workers` barely helps blocking tests.
+- Optionally, a follow-up opt-in setting that makes MSTest raise the thread-pool minimum to the fixed worker count
+  when it exceeds the processor count. It must stay opt-in, because it changes what an existing positive `Workers`
+  value costs (4×P+min was 51 % slower on `Rebuild`).
+- Cross-run tuning (best count per assembly and machine from recorded wall times) and a parent-coordinated budget in
+  `dotnet test` and orchestrators remain the only candidates for "best count on every machine". Each is a separate
+  design with its own state or protocol contract.
