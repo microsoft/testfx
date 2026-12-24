@@ -261,6 +261,15 @@ public sealed partial class TestExecutionManagerRunnerLoopMutationTests : TestCo
         observations.Should().Equal(true);
     }
 
+    public void TheTestRunnerIsAwaitedWhenAppDomainsAreNotUsedOffAnStaThread()
+    {
+        // The yielding test completes on a pool thread: only the awaited runner lets the loop record its result there.
+        (RecordedEvent passed, List<bool> observations) = RunYieldingTest(usesAppDomains: false, apartmentState: ApartmentState.Unknown);
+
+        passed.OnPoolThread.Should().BeTrue();
+        observations.Should().Equal(true);
+    }
+
     public void TheCleanupOfASkippedDependentIsRunSynchronouslyWhenAppDomainsAreUsed()
     {
         (RecordedEvent ignored, List<bool> observations) = RunSkippedDependent(usesAppDomains: true, gated: false, apartmentState: ApartmentState.Unknown);
