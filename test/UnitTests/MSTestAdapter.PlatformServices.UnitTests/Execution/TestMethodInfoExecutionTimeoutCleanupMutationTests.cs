@@ -13,6 +13,7 @@ using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices;
+using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Interface;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Resources;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.TestableImplementations;
 
@@ -160,6 +161,31 @@ public sealed class TestMethodInfoExecutionTimeoutCleanupMutationTests : TestCon
         }
     }
 
+    public async Task InvokeAsyncCleansUpANonDisposableTestWithoutCleanupsInlineWhileTheSynchronizationContextIsBusy()
+    {
+        Mock<ITraceLogger> logger = await CancelWhileTheDispatcherIsBusyAsync(typeof(BusyDispatcherWithoutCleanupFixture));
+
+        // Without a disposable instance there is nothing to run on the busy context, so no dispatch is attempted.
+        logger.Verify(
+            l => l.Verbose(
+                "MSTest.TestMethodInfo: Cleanup for timed out test '{0}' is deferred because its synchronization context did not become available within {1}ms.",
+                It.IsAny<object[]>()),
+            Times.Never);
+    }
+
+    public async Task InvokeAsyncDefersTheDisposalOfADisposableTestWithoutCleanupsWhileTheSynchronizationContextIsBusy()
+    {
+        Mock<ITraceLogger> logger = await CancelWhileTheDispatcherIsBusyAsync(typeof(BusyDispatcherDisposableFixture));
+
+        // Disposing the instance is a cleanup that must run on the busy context, so it is deferred.
+        logger.Verify(
+            l => l.Verbose(
+                "MSTest.TestMethodInfo: Cleanup for timed out test '{0}' is deferred because its synchronization context did not become available within {1}ms.",
+                TestMethodName,
+                1_000),
+            Times.Once);
+    }
+
     public async Task InvokeAsyncPropagatesTheExceptionThatEscapedTheTestRunningOnTheSynchronizationContext()
     {
         using var harness = new CleanupHarness(typeof(DisposingFixture));
@@ -192,6 +218,36 @@ public sealed class TestMethodInfoExecutionTimeoutCleanupMutationTests : TestCon
         await dispatcher.DrainAsync();
 
         probe.InstanceCount.Should().Be(0, because: "the queued test must find the invocation closed instead of running after it was left");
+    }
+
+    private static async Task<Mock<ITraceLogger>> CancelWhileTheDispatcherIsBusyAsync(Type fixtureType)
+    {
+        using var probe = new FixtureProbe();
+        BusyDispatcherProbe.Current = probe;
+        using var harness = new CleanupHarness(fixtureType);
+        harness.Services.MockTraceLogger.Setup(logger => logger.IsVerboseEnabled).Returns(true);
+        var runCancellation = new TestRunCancellationToken();
+        harness.Services.TestRunCancellationToken = runCancellation;
+        using var dispatcher = new DispatcherContext();
+        Task<TestResult> invocation = dispatcher.InvokeAsync(() => harness.Subject.InvokeAsync(null));
+
+        try
+        {
+            await WaitAsync(probe.TestStarted.Task);
+
+            runCancellation.Cancel();
+            TestResult result = await WaitAsync(invocation);
+
+            result.Outcome.Should().Be(UnitTestOutcome.Timeout);
+            result.TestFailureException.Should().BeOfType<TestFailedException>().Which.Message.Should().Be(
+                string.Format(CultureInfo.CurrentCulture, Resource.Execution_Test_Cancelled, TestMethodName));
+            return harness.Services.MockTraceLogger;
+        }
+        finally
+        {
+            probe.ReleaseTest.Set();
+            BusyDispatcherProbe.Current = null;
+        }
     }
 
     private static async Task<TResult> WaitAsync<TResult>(Task<TResult> task, int guardSeconds = 30)
@@ -426,6 +482,37 @@ public sealed class TestMethodInfoExecutionTimeoutCleanupMutationTests : TestCon
 
         public void TestCleanup()
             => Probe!.CleanupStarted();
+    }
+
+    private static class BusyDispatcherProbe
+    {
+        public static FixtureProbe? Current { get; set; }
+    }
+
+    private sealed class BusyDispatcherWithoutCleanupFixture
+    {
+        public TestContext? TestContext { get; set; }
+
+        public void TestMethod()
+        {
+            BusyDispatcherProbe.Current!.TestStarted.TrySetResult(true);
+            BusyDispatcherProbe.Current.ReleaseTest.Wait();
+        }
+    }
+
+    private sealed class BusyDispatcherDisposableFixture : IDisposable
+    {
+        public TestContext? TestContext { get; set; }
+
+        public void TestMethod()
+        {
+            BusyDispatcherProbe.Current!.TestStarted.TrySetResult(true);
+            BusyDispatcherProbe.Current.ReleaseTest.Wait();
+        }
+
+        public void Dispose()
+        {
+        }
     }
 
     private sealed class DisposingFixture
