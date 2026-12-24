@@ -19,10 +19,10 @@ internal static class StaThreadHelper
     {
         bool isWindowsOS = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
         // Stryker disable once Block: Only Windows enters the apartment-thread branch.
+        // Stryker disable once Equality: The Windows guard makes this check unreachable on Linux.
+        // Stryker disable once Equality: The Windows guard makes this check unreachable on Linux.
         if (isWindowsOS
-            // Stryker disable once Equality: The Windows guard makes this check unreachable on Linux.
             && requestedApartmentState is not null
-            // Stryker disable once Equality: The Windows guard makes this check unreachable on Linux.
             && Thread.CurrentThread.GetApartmentState() != requestedApartmentState)
         {
             T threadResult = default!;
@@ -73,8 +73,8 @@ internal static class StaThreadHelper
     {
         TaskCompletionSource<int> tcs = new();
         Thread entryPointThread = new(() =>
+        // Stryker disable once Block: This callback is started only by the Windows-only STA helper.
         {
-            // Stryker disable once Block: This callback is started only by the Windows-only STA helper.
             try
             {
                 Task task = action();
