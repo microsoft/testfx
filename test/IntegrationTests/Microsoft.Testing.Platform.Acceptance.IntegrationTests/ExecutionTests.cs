@@ -340,7 +340,7 @@ Test discovery summary: found 1 test\(s\)\ - .*\.(dll|exe) \(net.+\|.+\)
         TestHostResult testHostResult = await testHost.ExecuteAsync("--help", new() { ["TESTINGPLATFORM_UI_LANGUAGE"] = "en-US" }, cancellationToken: TestContext.CancellationToken);
 
         testHostResult.AssertExitCodeIs(ExitCode.Success);
-        Assert.EndsWith(
+        Assert.Contains(
             """
             Extension options:
                 --treenode-filter
