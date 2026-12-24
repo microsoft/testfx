@@ -126,9 +126,15 @@ internal sealed partial class TestContextImplementation
         string normalizedDirectory = Path.GetFullPath(directory)
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
         string normalizedFile = Path.GetFullPath(filePath);
-        return normalizedFile.StartsWith(
-            normalizedDirectory,
-            RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        StringComparison comparison = StringComparison.Ordinal;
+
+        // Stryker disable once Block,Statement: Windows-only case-insensitive comparison; the Linux mutation job never runs this branch.
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            comparison = StringComparison.OrdinalIgnoreCase;
+        }
+
+        return normalizedFile.StartsWith(normalizedDirectory, comparison);
     }
 
     /// <summary>

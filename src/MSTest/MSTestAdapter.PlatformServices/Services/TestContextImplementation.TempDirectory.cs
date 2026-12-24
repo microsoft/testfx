@@ -149,6 +149,8 @@ internal sealed partial class TestContextImplementation
         // operating systems path length is effectively a non-issue (per-component limit is 255 and
         // our whole segment is well under that), so the readable name simply gets the full cap.
         int nameBudget = TestTempDirectoryNameMaxLength;
+
+        // Stryker disable once Block: Windows-only MAX_PATH budget; the Linux mutation job never runs this block.
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
             // Stryker disable all: Windows-only MAX_PATH budget; the Linux mutation job never runs this block.
@@ -179,6 +181,8 @@ internal sealed partial class TestContextImplementation
         {
             string tempBase = Path.GetTempPath();
             int tempBudget = TestTempDirectoryNameMaxLength;
+
+            // Stryker disable once Block: Windows-only MAX_PATH budget; the Linux mutation job never runs this block.
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
                 // Stryker disable once all: Windows-only MAX_PATH budget; the Linux mutation job never runs this statement.
@@ -213,6 +217,7 @@ internal sealed partial class TestContextImplementation
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
+            // Stryker disable once String: The caller ignores the out value whenever this method returns false.
             createdPath = string.Empty;
             return false;
         }
@@ -221,14 +226,17 @@ internal sealed partial class TestContextImplementation
         // cryptographically negligible. Exists + CreateDirectory is not an atomic exclusive create,
         // so the retry loop below is a belt-and-braces guard rather than a real necessity.
         const int maxAttempts = 10;
-        for (int attempt = 0; attempt < maxAttempts; attempt++)
+
+        // Stryker disable once Update: Counting down instead only differs after random 128-bit suffixes collide.
+        for (int attempt = 0; attempt != maxAttempts; attempt++)
         {
             string suffix = Guid.NewGuid().ToString("N").Substring(0, TestTempDirectoryUniqueSuffixLength);
             string candidateName = namePart.Length == 0 ? suffix : $"{namePart}_{suffix}";
             string candidate = Path.Combine(baseDirectory, candidateName);
+
+            // Stryker disable once Block,Statement: Reached only if a fresh random 128-bit suffix collides with an existing directory.
             if (Directory.Exists(candidate))
             {
-                // Stryker disable once all: Reached only if a fresh random 128-bit suffix collides with an existing directory.
                 continue;
             }
 
@@ -260,18 +268,17 @@ internal sealed partial class TestContextImplementation
     private static void CreateDirectoryWithRestrictedPermissions(string path)
     {
 #if NETCOREAPP
+        // Stryker disable once Logical,Block,Statement: Browser and WASI only; on Linux both checks are false, so the Linux mutation job never runs this block.
         if (OperatingSystem.IsBrowser() || OperatingSystem.IsWasi())
         {
-            // Stryker disable all: Browser and WASI only; the Linux mutation job never runs this block.
             Directory.CreateDirectory(path);
             return;
-
-            // Stryker restore all
         }
 #endif
 
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
+            // Stryker disable once String: Without the terminator, mkdir reads past the array into GC heap padding that is normally zero, so the outcome is not deterministically observable.
             byte[] nullTerminatedUtf8Path = System.Text.Encoding.UTF8.GetBytes(path + "\0");
             int result = MkDir(nullTerminatedUtf8Path, TestTempDirectoryUnixCreateMode);
             if (result != 0)
@@ -281,6 +288,8 @@ internal sealed partial class TestContextImplementation
             }
 
             result = ChMod(nullTerminatedUtf8Path, TestTempDirectoryUnixCreateMode);
+
+            // Stryker disable once Block: chmod of a directory this process has just created and owns does not fail.
             if (result != 0)
             {
                 // Stryker disable all: chmod of a directory this process has just created and owns does not fail, so this block is unreachable in tests.
@@ -302,6 +311,7 @@ internal sealed partial class TestContextImplementation
                 // Stryker restore all
             }
 
+            // Stryker disable once Statement: Without it, the Windows path below re-creates the directory just created, which is a no-op.
             return;
         }
 

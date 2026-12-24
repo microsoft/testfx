@@ -51,6 +51,32 @@ public sealed class TestContextTempDirectoryMutationTests : TestContainer
         Directory.Exists(created).Should().BeFalse();
     }
 
+    public void LastResortFailureOnUnixReportsTheUnhyphenatedGuidPathItTried()
+    {
+        // Windows is covered by LastResortDirectoryIsNamedWithAnUnhyphenatedGuid.
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            return;
+        }
+
+        using ContextDirectory directory = new();
+        string deep = CreateDirectoryNearPathMax(directory.Path);
+        using TestContextImplementation context = CreateContext(deep);
+
+        IOException failure;
+        using (new TemporaryDirectoryRedirection(deep))
+        {
+            // Both the results directory and the system temporary directory leave no room under PATH_MAX,
+            // so the last attempt, which has no readable name, fails and reports the path it tried.
+            Func<string?> readTempDirectory = () => context.TestTempDirectory;
+            failure = readTempDirectory.Should().ThrowExactly<IOException>().Which;
+        }
+
+        failure.Message.Should().MatchRegex($"^Could not create test temporary directory '{System.Text.RegularExpressions.Regex.Escape(deep)}/[0-9a-f]{{32}}'\\.$");
+        failure.InnerException.Should().BeOfType<System.ComponentModel.Win32Exception>();
+        Directory.GetDirectories(deep).Should().BeEmpty();
+    }
+
     public void ReadableNameIsSizedFromTheSystemTemporaryDirectoryWhenTheResultsDirectoryFails()
     {
         using ContextDirectory directory = new();

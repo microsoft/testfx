@@ -69,6 +69,8 @@ internal sealed partial class UnitTestRunner
 
         // Bridge the adapter setting to the TestFramework for assertion failure behavior.
         AssertionFailureSettings.LaunchDebuggerOnAssertionFailure = MSTestSettings.CurrentSettings.LaunchDebuggerOnAssertionFailure;
+
+        // Stryker disable once Block: The UWP and WinUI branch is compile-time unreachable in the net10.0 build the Linux mutation job mutates.
         if (!AppModelCapabilities.SupportsAssertionFailureDiagnostics)
         {
             // Stryker disable once all: Only UWP and WinUI builds reach this branch; AppModelCapabilities is a compile-time constant and the Linux mutation job builds net10.0.
@@ -144,6 +146,7 @@ internal sealed partial class UnitTestRunner
 
             // Console output written while the original console was busy is forwarded from a background thread. Give it
             // a bounded chance to reach the console on a normal exit; this handler holds no console lock.
+            // Stryker disable once Assignment: The handler only runs when the test host exits, after every test has completed.
             AppDomain.CurrentDomain.ProcessExit += (_, _) => WaitForPendingConsoleOutput(outRouter, errorRouter, PendingConsoleOutputExitTimeout);
 #endif
 
