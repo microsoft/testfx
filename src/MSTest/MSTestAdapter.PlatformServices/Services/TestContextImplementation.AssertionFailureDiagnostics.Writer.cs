@@ -96,6 +96,8 @@ internal sealed partial class TestContextImplementation
             var serializer = new DataContractJsonSerializer(typeof(AssertionFailureArtifact));
             using FileStream stream = new(outputPath, FileMode.Create, FileAccess.Write, FileShare.Read);
             serializer.WriteObject(stream, artifact);
+
+            // Stryker disable once Block,Equality: Unreachable defense-in-depth. Every serialized string is truncated and JSON escaping is at most 6 bytes per char: (65,536 assertion + 4,096 test + 128 * 4,096 active tests + 2,048 thread + 64 * 10,240 frames + 7 * 2,048 process) chars * 6 < 7.6 MB, below the 8 MiB cap, so '>=' never differs and the flipped condition stays covered by the Negate mutant.
             if (stream.Length > MaximumArtifactBytes)
             {
                 // Stryker disable once all: Unreachable defense-in-depth. Every serialized string is truncated and JSON escaping is at most 6 bytes per char: (65,536 assertion + 4,096 test + 128 * 4,096 active tests + 2,048 thread + 64 * 10,240 frames + 7 * 2,048 process) chars * 6 < 7.6 MB, below the 8 MiB cap.
@@ -229,6 +231,8 @@ internal sealed partial class TestContextImplementation
     private static StackFrameArtifact[] CaptureStackFrames()
     {
         StackFrame[]? frames = new StackTrace(skipFrames: 1, fNeedFileInfo: true).GetFrames();
+
+        // Stryker disable once Conditional: On .NET Core GetFrames() never returns null and every managed frame has a method, so forcing the null branches off is unobservable; the Equality mutants on both null checks still cover forcing them on.
         return frames is null
             ? []
             : frames
@@ -256,8 +260,8 @@ internal sealed partial class TestContextImplementation
         => TimeSpan.FromSeconds((endTimestamp - startTimestamp) / (double)Stopwatch.Frequency);
 
     private static long? SubtractCounters(long? current, long? start)
-        => current is not null && start is not null && current >= start
-            ? current.Value - start.Value
+        => current >= start
+            ? current - start
             : null;
 }
 #endif

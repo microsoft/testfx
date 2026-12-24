@@ -245,13 +245,10 @@ public sealed class TestContextAssertionFailureDiagnosticsWriterMutationTests : 
 
         object artifact = CreateProcessArtifact(missingDirectory);
 
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-        {
-            GetValue<string?>(artifact, "OutputVolumeError").Should().NotBeNullOrWhiteSpace();
-            GetValue<string?>(artifact, "OutputVolumePath").Should().BeNull();
-            GetValue<long?>(artifact, "OutputVolumeAvailableFreeBytes").Should().BeNull();
-            GetValue<long?>(artifact, "OutputVolumeTotalBytes").Should().BeNull();
-        }
+        GetValue<string?>(artifact, "OutputVolumeError").Should().NotBeNullOrWhiteSpace();
+        GetValue<string?>(artifact, "OutputVolumePath").Should().BeNull();
+        GetValue<long?>(artifact, "OutputVolumeAvailableFreeBytes").Should().BeNull();
+        GetValue<long?>(artifact, "OutputVolumeTotalBytes").Should().BeNull();
     }
 
     public void StackFramesCarrySourceFileAndLineInformationWhenSymbolsAreAvailable()
