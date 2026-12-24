@@ -13,6 +13,8 @@ using Moq;
 
 using TestFramework.ForTestingMSTest;
 
+using TestFailedException = Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel.TestFailedException;
+
 namespace Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.Execution;
 
 public sealed class TestMethodInfoInvokeMutationTests : TestContainer
@@ -62,6 +64,21 @@ public sealed class TestMethodInfoInvokeMutationTests : TestContainer
 
         result.Outcome.Should().Be(UnitTestOutcome.Passed);
         activity.Tags.Should().ContainSingle().Which.Should().Be(new KeyValuePair<string, object?>(MSTestInstrumentation.Attributes.AttemptOutcome, nameof(UnitTestOutcome.Passed)));
+    }
+
+    // Cleanup code reads TestContext.TestException, which must be the user exception rather than the internal TestFailedException wrapper.
+    public async Task InvokeAsyncExposesTheUnwrappedTestExceptionToTheTestContext()
+    {
+        using var harness = new InvokeHarness(nameof(Fixture.FailingTestMethod));
+
+        TestResult result = await harness.Subject.InvokeAsync(null);
+
+        result.Outcome.Should().Be(UnitTestOutcome.Failed);
+        result.TestFailureException.Should().BeOfType<TestFailedException>().Which.InnerException.Should().BeOfType<InvalidOperationException>();
+        harness.Context.Verify(
+            context => context.SetException(It.Is<Exception?>(exception => exception is InvalidOperationException && exception.Message == Fixture.FailureMessage)),
+            Times.Once());
+        harness.Context.Verify(context => context.SetException(It.IsAny<Exception?>()), Times.Once());
     }
 
     private sealed class InvokeHarness : IDisposable
@@ -118,8 +135,13 @@ public sealed class TestMethodInfoInvokeMutationTests : TestContainer
 
     private sealed class Fixture
     {
+        public const string FailureMessage = "user failure";
+
         public void TestMethod()
             => Thread.Sleep(BodyDuration);
+
+        public void FailingTestMethod()
+            => throw new InvalidOperationException(FailureMessage);
 
         public void TestMethodWithParameter(int value)
         {

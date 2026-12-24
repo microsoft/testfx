@@ -111,6 +111,7 @@ internal partial class TestMethodInfo
                 }
 
                 // This duplicates logic in TestMethodRunner (DRY violation).
+                // Stryker disable once Boolean: Every path overwrites this value before it is read: SetTestContext catches all exceptions, and a constructor failure skips the read.
                 bool setTestContextSucessful = false;
                 if (Parent.IsFSharpModule)
                 {

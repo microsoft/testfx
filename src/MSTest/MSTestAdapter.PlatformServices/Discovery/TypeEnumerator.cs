@@ -94,7 +94,7 @@ internal class TypeEnumerator
         bool foundDuplicateTests = false;
         var foundTests = new HashSet<string>();
         var tests = new List<UnitTestElement>(descriptorMethods.Length);
-        // Stryker disable once Conditional: The runtime-method loop is skipped for complete descriptors; for an empty incomplete descriptor, an empty set is equivalent to null.
+        // Stryker disable once Conditional,Logical: The runtime-method loop is skipped for complete descriptors; for an empty incomplete descriptor, an empty set is equivalent to null.
         HashSet<MethodInfo>? descriptorMethodSet = areAllTestMethodsSupported || descriptorMethods.Length == 0
             ? null
             : [.. descriptorMethods];
@@ -334,6 +334,7 @@ internal class TypeEnumerator
     /// </summary>
     private static TestDependencyInfo[]? MergeDependencies(List<TestDependencyInfo>? classDependencies, List<TestDependencyInfo>? methodDependencies, string declaringClassFullName, string methodName)
     {
+        // Stryker disable once Block: Without the shortcut the empty merge also returns null; it only avoids allocations.
         if (classDependencies is null && methodDependencies is null)
         {
             return null;

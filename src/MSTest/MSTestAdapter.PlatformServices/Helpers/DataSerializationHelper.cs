@@ -18,7 +18,9 @@ internal static class DataSerializationHelper
         "https://github.com/dotnet/runtime/issues/71350#issuecomment-1168140551";
 
     private static readonly ConcurrentDictionary<string, DataContractJsonSerializer> SerializerCache = new();
-    private static readonly DataContractJsonSerializerSettings SerializerSettings = new()
+
+    // Settings are created for each new serializer (serializers are cached per type), so no shared settings instance is needed.
+    private static DataContractJsonSerializerSettings CreateSerializerSettings() => new()
     {
         UseSimpleDictionaryFormat = true,
         EmitTypeInformation = System.Runtime.Serialization.EmitTypeInformation.Always,
@@ -189,12 +191,12 @@ internal static class DataSerializationHelper
     [UnconditionalSuppressMessage("ReflectionAnalysis", "IL2026:Members attributed with RequiresUnreferencedCode may break when trimming", Justification = DataContractSerializationJustification)]
     [UnconditionalSuppressMessage("Aot", "IL3050:Avoid calling members annotated with 'RequiresDynamicCodeAttribute' when publishing as Native AOT", Justification = DataContractSerializationJustification)]
     private static DataContractJsonSerializer CreateSerializerForAssemblyQualifiedName(string assemblyQualifiedName)
-        => new(PlatformServiceProvider.Instance.ReflectionOperations.GetType(assemblyQualifiedName) ?? typeof(object), SerializerSettings);
+        => new(PlatformServiceProvider.Instance.ReflectionOperations.GetType(assemblyQualifiedName) ?? typeof(object), CreateSerializerSettings());
 
     [UnconditionalSuppressMessage("ReflectionAnalysis", "IL2026:Members attributed with RequiresUnreferencedCode may break when trimming", Justification = DataContractSerializationJustification)]
     [UnconditionalSuppressMessage("Aot", "IL3050:Avoid calling members annotated with 'RequiresDynamicCodeAttribute' when publishing as Native AOT", Justification = DataContractSerializationJustification)]
     private static DataContractJsonSerializer CreateSerializerForType(Type type)
-        => new(type, SerializerSettings);
+        => new(type, CreateSerializerSettings());
 
     [DataContract]
     private sealed class SurrogatedDateOnly
