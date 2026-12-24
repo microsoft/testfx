@@ -234,3 +234,9 @@ section ([#13084](https://github.com/microsoft/testfx/issues/13084)) adds fallba
 when a variable is not inherited, so committed placeholders no longer replace CI values. See the
 [decision record](../decisions/testconfig-environment-variable-defaults.md) and
 [MTP-006](../specifications/mtp.md#mtp-006--configured-child-environment).
+
+Like `environmentVariables`, defaults are ignored on browser WebAssembly, unsupported on WASI, not
+forwarded by packaged MSIX activation, and neither applied nor validated by `--list-tests`. They are
+not secret: diagnostic trace logs include the configuration file content. "Inherited" means present in
+the environment of whatever launched the run (shell, CI agent, IDE), and an inherited empty value
+counts as set. Quote values so they match what CI provides on both .NET and .NET Framework.

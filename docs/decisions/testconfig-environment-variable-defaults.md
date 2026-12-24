@@ -23,7 +23,16 @@ Contract of the new `environmentVariableDefaults` section:
   so controller-side extensions and environment-based configuration there do not observe them. The
   entries remain readable as ordinary JSON configuration keys (for example
   `environmentVariableDefaults:FOO`) in both processes. `--list-tests` skips the controller path, so
-  discovery through the CLI does not see them either (same as `environmentVariables`).
+  discovery through the CLI neither sees nor validates them (same as `environmentVariables`); a
+  successful `--list-tests` run does not prove the section is valid.
+- Defaults reach only children that receive the controller-built environment. Browser WebAssembly
+  does not register the provider and ignores both sections; WASI fails because it cannot restart into
+  a child process; packaged MSIX activation forwards only platform protocol variables, so neither
+  section reaches the activated app. All three limitations are shared with `environmentVariables`.
+- A name in both sections is an error even though `commandLineOptions` plus `commandLineOptionDefaults`
+  silently lets the explicit value win. This is deliberate: an environment default shadowed by a forced
+  value is dead configuration, the error names the fix, and relaxing it later is not breaking. Tools that
+  generate configuration must drop the default when promoting a variable to `environmentVariables`.
 - Configuration errors fail the run before the child is launched:
   - JSON `null` values (a default without a value is meaningless; it also avoids the existing
     System.Text.Json/Jsonite `null` divergence);
@@ -33,8 +42,26 @@ Contract of the new `environmentVariableDefaults` section:
   - a name also declared in `environmentVariables` (the default could never apply).
 - Name matching against the inherited environment follows the OS: case-insensitive on Windows,
   case-sensitive elsewhere. JSON keys themselves are case-insensitive in both parsers, so a section
-  cannot declare both `FOO` and `foo` on any OS.
-- Values must not be secrets; they are stored in plain text in a committed file.
+  cannot declare both `FOO` and `foo` on any OS; for the same reason a name in both sections is
+  detected case-insensitively on every OS, so a committed file is valid everywhere or nowhere.
+- "Inherited" means present in the environment of whatever launched the run: a shell, CI agent,
+  `dotnet test -e`, a launch profile, or an IDE (which does not load shell profiles and keeps the
+  environment it started with). An empty inherited value counts as set, so `export X=` in bash, a
+  GitHub Actions `${{ secrets.X }}` withheld on a fork PR, or docker compose `X: ${X}` with `X` unset
+  give the child `""`, not the default. PowerShell `$env:X=''` and cmd `set X=` remove the variable,
+  so the default applies. Prefer placeholders that fail fast over plausible values.
+- CLI `--list-tests` skips the controller, while IDE discovery over JSON-RPC goes through it, so
+  environment-dependent dynamic data can list differently in the two.
+- Variables the platform writes itself are outside the contract: UI-language variables written into
+  the controller when Visual Studio sets `VSLANG` count as inherited, and variables added after the
+  environment is assembled (`TRACEPARENT`, Retry's orchestrator chain) override any default. Locked
+  VSTest bridge runsettings values (IDE only) win as documented.
+- Values are passed as JSON scalars like `environmentVariables`: booleans become `True`/`False`, and
+  Jsonite (.NET Framework) normalizes numbers (`8.0` becomes `8`). Quote values to keep them identical
+  to what CI provides.
+- Values must not be secrets; they are stored in plain text in a committed file, and diagnostic
+  (`--diagnostic`) trace logs include the configuration file content, so a default appears there even
+  when the inherited value wins.
 
 Non-goals: a user-local overlay file, `${VAR:-default}` expansion, an MSBuild item for defaults,
 required-variable validation, and changing the existing trace logging of overwritten values.
@@ -76,7 +103,7 @@ All runs on Windows from this branch, with the repo-pinned SDK (12.0.100-alpha.1
 
 | Run | Command (abridged) | Result |
 | --- | --- | --- |
-| Focused unit tests, System.Text.Json parser | `dotnet run --project test\UnitTests\Microsoft.Testing.Platform.UnitTests -f net10.0 -- --filter "FullyQualifiedName~TestConfigurationEnvironmentVariableProviderTests"` (also `-f net462`) | 20/20 passed on each TFM (after review fixes) |
+| Focused unit tests (net10.0 = System.Text.Json parser, net462 = Jsonite parser) | `dotnet run --project test\UnitTests\Microsoft.Testing.Platform.UnitTests -f net10.0 -- --filter "FullyQualifiedName~TestConfigurationEnvironmentVariableProviderTests"` (also `-f net462`) | 22/22 passed on each TFM (after review fixes) |
 | Full platform unit tests (initial commit) | same project, no filter, `net10.0` / `net462` (Jsonite parser) | 5126 passed, 5 skipped / 5006 passed, 4 skipped; 0 failed |
 | Acceptance, packaged MTP (`eng\build.ps1 -pack` first) | `dotnet run --project test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests -f net12.0 -- --filter "FullyQualifiedName~TestConfigEnvironmentVariablesTests"` | 21/21 passed (7 cases × net462, net10.0, net11.0 assets, after review fixes) |
 | Mutation (a): defaults always override (`TryGetVariable` guard replaced by `true`) | focused unit tests, net10.0 | exit 2; `UpdateAsync_DefaultsApplyOnlyToVariablesThatWereNotInherited` and `UpdateAsync_InheritedEmptyValueCountsAsSet` fail at value equality |
@@ -98,6 +125,9 @@ the unchanged controller path and inherited-environment seeding.
 
 ## Open questions
 
+- The Learn page for testconfig.json still needs the precedence clarification and the new section that
+  the issue asks for; that lives in dotnet/docs and needs a follow-up there once this ships.
+
 - Pre-existing parser behavior shared by every `testconfig.json` section, left unchanged here
   (code review, 2026-12-24):
   - the netstandard (Jsonite) parser trims `"` characters from both ends of decoded string values, so
@@ -110,7 +140,16 @@ the unchanged controller path and inherited-environment seeding.
   numeric literals (`9007199254740993.0` becomes `9007199254740992`); quote numeric values to keep
   them exact. A value containing a NUL character cannot be assigned to a process environment, so the
   launch fails when the default is applied (and the default is silently unused when the variable is
-  inherited).
+  inherited). On .NET Framework, Jsonite also collapses duplicate JSON keys (last wins) before the
+  provider sees them, so `{"FOO":null,"FOO":"x"}` is accepted there but rejected as a duplicate on .NET.
+- Final review follow-ups not taken in this change (product calls, all relaxable or addable later):
+  - restricting defaults to JSON strings to remove the bool/number formatting divergence (kept
+    scalar parity with `environmentVariables`; documented "quote values" instead);
+  - treating an inherited empty value as unset (kept presence semantics, matching how the OS and
+    `environmentVariables` treat the variable; documented the CI cases above);
+  - name-only trace lines for applied and skipped defaults to ease `--diagnostic` troubleshooting;
+  - on Windows, .NET's `OrdinalIgnoreCase` folds some non-ASCII names (for example final sigma) that
+    the OS keeps distinct, so such a default can be skipped; `ProcessStartInfo` merges them anyway.
 - Should the platform stop tracing overwritten values in plain text (`EnvironmentVariables` logs the old
   and new value)? Pre-existing and independent of this feature; worth a separate issue.
 - MSBuild item symmetry with `TestingPlatformCommandLineOptionDefault`: wait for demand.

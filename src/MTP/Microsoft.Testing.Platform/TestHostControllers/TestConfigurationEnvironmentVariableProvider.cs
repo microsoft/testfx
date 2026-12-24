@@ -75,7 +75,10 @@ internal sealed class TestConfigurationEnvironmentVariableProvider : ITestHostEn
         // launched. ProcessStartInfo.EnvironmentVariables would otherwise throw later with a
         // less actionable error.
         StringComparer comparer = GetEnvironmentVariableComparer();
-        var forcedNames = new HashSet<string>(comparer);
+
+        // JSON keys are already case-insensitive within a section on every OS, so overlap between the
+        // two sections is checked the same way to keep a committed file valid on all platforms.
+        var forcedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (KeyValuePair<string, string?> entry in entries)
         {
             ValidateName(entry.Key);

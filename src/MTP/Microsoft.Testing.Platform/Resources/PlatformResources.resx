@@ -374,7 +374,7 @@
     <comment>{0} is the reserved environment variable name. {Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</comment>
   </data>
   <data name="TestConfigurationEnvironmentVariableDefaultAlsoForcedErrorMessage" xml:space="preserve">
-    <value>Environment variable '{0}' is declared in both the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file. The 'environmentVariables' value always wins, so remove the default.</value>
+    <value>Environment variable '{0}' is declared in both the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file. Declare it in only one of the two sections.</value>
     <comment>{0} is the environment variable name. {Locked="environmentVariables"}{Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</comment>
   </data>
   <data name="JsonConfigurationSectionEntryMustNotBeNullErrorMessage" xml:space="preserve">

@@ -1273,8 +1273,8 @@ Microsoft 测试平台会收集使用数据，帮助我们改善体验。该数�
         <note />
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableDefaultAlsoForcedErrorMessage">
-        <source>Environment variable '{0}' is declared in both the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file. The 'environmentVariables' value always wins, so remove the default.</source>
-        <target state="new">Environment variable '{0}' is declared in both the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file. The 'environmentVariables' value always wins, so remove the default.</target>
+        <source>Environment variable '{0}' is declared in both the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file. Declare it in only one of the two sections.</source>
+        <target state="new">Environment variable '{0}' is declared in both the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file. Declare it in only one of the two sections.</target>
         <note>{0} is the environment variable name. {Locked="environmentVariables"}{Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableDefaultInvalidNameErrorMessage">

@@ -394,7 +394,36 @@ public sealed class TestConfigurationEnvironmentVariableProviderTests
 
         FormatException exception = await Assert.ThrowsExactlyAsync<FormatException>(provider.IsEnabledAsync);
         Assert.AreEqual(
-            "Environment variable 'FOO' is declared in both the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file. The 'environmentVariables' value always wins, so remove the default.",
+            "Environment variable 'FOO' is declared in both the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file. Declare it in only one of the two sections.",
+            exception.Message);
+    }
+
+    [TestMethod]
+    public async Task UpdateAsync_InheritedNameDifferentCase_FollowsOperatingSystemCasing()
+    {
+        EnvironmentVariables variables = await CreateInheritedBagAsync(new Hashtable { ["foo"] = "from-ci" });
+        TestConfigurationEnvironmentVariableProvider provider = await CreateProviderAsync(
+            """{"environmentVariableDefaults":{"FOO":"fallback"}}""");
+        Assert.IsTrue(await provider.IsEnabledAsync());
+        variables.CurrentProvider = provider;
+
+        await provider.UpdateAsync(variables);
+
+        Assert.IsTrue(variables.TryGetVariable("FOO", out OwnedEnvironmentVariable? upper));
+        Assert.IsTrue(variables.TryGetVariable("foo", out OwnedEnvironmentVariable? lower));
+        Assert.AreEqual("from-ci", lower!.Value);
+        Assert.AreEqual(RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "from-ci" : "fallback", upper!.Value);
+    }
+
+    [TestMethod]
+    public async Task IsEnabledAsync_NameInBothSectionsDifferentCase_ThrowsOnEveryOperatingSystem()
+    {
+        TestConfigurationEnvironmentVariableProvider provider = await CreateProviderAsync(
+            """{"environmentVariables":{"FOO":"forced"},"environmentVariableDefaults":{"foo":"fallback"}}""");
+
+        FormatException exception = await Assert.ThrowsExactlyAsync<FormatException>(provider.IsEnabledAsync);
+        Assert.AreEqual(
+            "Environment variable 'foo' is declared in both the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file. Declare it in only one of the two sections.",
             exception.Message);
     }
 
