@@ -44,6 +44,23 @@ public partial class AssertTests
            .WithMessage("*Assert.ReferenceEquals should not be used for Assertions*");
     }
 #endif
+
+    public void ObsoleteEqualsMethodsExposeDiagnosticIdAndHelpLinkOnEveryTargetFramework()
+    {
+        GetObsoleteDiagnosticMetadata(nameof(object.Equals)).Should().Be(("MSTEST0100", "https://aka.ms/mstest/diagnostics#{0}"));
+        GetObsoleteDiagnosticMetadata(nameof(object.ReferenceEquals)).Should().Be(("MSTEST0101", "https://aka.ms/mstest/diagnostics#{0}"));
+
+        static (string? DiagnosticId, string? UrlFormat) GetObsoleteDiagnosticMetadata(string methodName)
+        {
+            MethodInfo method = typeof(Assert).GetMethod(methodName, BindingFlags.Public | BindingFlags.Static, null, [typeof(object), typeof(object)], null)!;
+
+            // Down-level builds use an internal ObsoleteAttribute shim, so match the attribute by name as compilers do.
+            CustomAttributeData obsolete = method.GetCustomAttributesData().Single(a => a.AttributeType.FullName == "System.ObsoleteAttribute");
+            return (
+                obsolete.NamedArguments.SingleOrDefault(a => a.MemberName == "DiagnosticId").TypedValue.Value as string,
+                obsolete.NamedArguments.SingleOrDefault(a => a.MemberName == "UrlFormat").TypedValue.Value as string);
+        }
+    }
     #endregion
 
     private static Task<string> GetHelloStringAsync()
