@@ -77,6 +77,7 @@ internal sealed partial class TestMethodRunner
                         testMethodInfo,
                         results,
                         (iterationContext, iterationTestMethodInfo) => ExecuteTestWithDataRowAsync(iterationContext, dataRow, currentRowIndex, iterationTestMethodInfo),
+                        // Stryker disable once Boolean: This legacy path exposes rows through TestContext and never assigns method arguments.
                         resetArgumentsAfterResponsiveIteration: false).ConfigureAwait(false);
                     if (nextTestMethodInfo is null)
                     {
