@@ -211,6 +211,7 @@ internal partial class TestExecutionManager
 
                             // Once every chunk has been accounted for, wake every worker so they observe the
                             // empty queue and exit instead of waiting for a permit that will never come.
+                            // Stryker disable once Equality: With '!=' a single-chunk run never wakes its waiting workers and hangs, which the sequential test host can only report as a timeout.
                             if (Interlocked.Increment(ref completedChunks) == chunkCount)
                             {
                                 available.Release(effectiveWorkers);

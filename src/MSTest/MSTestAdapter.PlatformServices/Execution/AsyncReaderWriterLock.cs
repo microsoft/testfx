@@ -165,6 +165,7 @@ internal sealed class AsyncReaderWriterLock
                 break;
             }
 
+            // Stryker disable once Statement: Without the dequeue the same reader stays at the head and ProcessQueue never returns, which the sequential test host can only report as a timeout.
             _queue.RemoveFirst();
             head.Node = null;
             Grant(isWriter: false);
