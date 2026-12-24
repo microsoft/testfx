@@ -13,8 +13,12 @@ CI passes as a pipeline variable. They need a committed fallback that never wins
 Contract of the new `environmentVariableDefaults` section:
 
 - Same flat, scalar-only object schema and name rules as `environmentVariables`.
-- A default is written to the child environment only when the variable is absent from the environment
-  the controller inherited. An inherited empty value counts as set.
+- A default is written to the child environment when the variable is absent from the environment the
+  controller inherited, or inherited with an empty value (`${VAR:-default}` semantics). An empty value
+  is what CI typically passes for a withheld secret or an unset compose variable, and most tests read
+  it like a missing one, so the committed fallback is more useful than `""`.
+- A default must have a non-empty value; `""` is rejected because it could not be told apart from the
+  inherited empty value it replaces. Use `environmentVariables` to force an empty value.
 - Resulting precedence (highest first): later providers (user providers, VSTest bridge runsettings,
   locked extension values), `environmentVariables`, the inherited environment, `environmentVariableDefaults`.
 - A non-empty section enables the test host controller exactly like `environmentVariables`, whether or
@@ -34,8 +38,9 @@ Contract of the new `environmentVariableDefaults` section:
   value is dead configuration, the error names the fix, and relaxing it later is not breaking. Tools that
   generate configuration must drop the default when promoting a variable to `environmentVariables`.
 - Configuration errors fail the run before the child is launched:
-  - JSON `null` values (a default without a value is meaningless; it also avoids the existing
-    System.Text.Json/Jsonite `null` divergence);
+  - JSON `null` and empty string values (a default without a value is meaningless; rejecting `null`
+    also avoids the existing System.Text.Json/Jsonite divergence, where `null` becomes `""` or
+    `"null"`);
   - the reserved `TESTINGPLATFORM_DEADLINE`, `TESTINGPLATFORM_DEADLINE_STOP_MARGIN` and
     `TESTINGPLATFORM_DEADLINE_DUMP_MARGIN` names (the controller always reserves and locks them, so a
     default could never apply);
@@ -46,19 +51,19 @@ Contract of the new `environmentVariableDefaults` section:
   detected case-insensitively on every OS, so a committed file is valid everywhere or nowhere.
 - "Inherited" means present in the environment of whatever launched the run: a shell, CI agent,
   `dotnet test -e`, a launch profile, or an IDE (which does not load shell profiles and keeps the
-  environment it started with). An empty inherited value counts as set, so `export X=` in bash, a
-  GitHub Actions `${{ secrets.X }}` withheld on a fork PR, or docker compose `X: ${X}` with `X` unset
-  give the child `""`, not the default. PowerShell `$env:X=''` and cmd `set X=` remove the variable,
-  so the default applies. Prefer placeholders that fail fast over plausible values.
+  environment it started with). `export X=` in bash, a GitHub Actions `${{ secrets.X }}` withheld on a
+  fork PR, docker compose `X: ${X}` with `X` unset, PowerShell `$env:X=''` and cmd `set X=` all end up
+  applying the default, so the result no longer depends on the shell. Prefer placeholders that fail
+  fast over plausible values.
 - CLI `--list-tests` skips the controller, while IDE discovery over JSON-RPC goes through it, so
   environment-dependent dynamic data can list differently in the two.
 - Variables the platform writes itself are outside the contract: UI-language variables written into
   the controller when Visual Studio sets `VSLANG` count as inherited, and variables added after the
   environment is assembled (`TRACEPARENT`, Retry's orchestrator chain) override any default. Locked
   VSTest bridge runsettings values (IDE only) win as documented.
-- Values are passed as JSON scalars like `environmentVariables`: booleans become `True`/`False`, and
-  Jsonite (.NET Framework) normalizes numbers (`8.0` becomes `8`). Quote values to keep them identical
-  to what CI provides.
+- Values accept the same JSON scalars as `environmentVariables` (string, number, boolean), deliberately
+  keeping the same constraints and quirks: booleans become `True`/`False`, and Jsonite (.NET Framework)
+  normalizes numbers (`8.0` becomes `8`). Quote values to keep them identical to what CI provides.
 - Values must not be secrets; they are stored in plain text in a committed file, and diagnostic
   (`--diagnostic`) trace logs include the configuration file content, so a default appears there even
   when the inherited value wins.
@@ -92,6 +97,8 @@ required-variable validation, and changing the existing trace logging of overwri
 | Separate provider for defaults | Rejected: ordering depends on reverse insertion; one provider with two passes is explicit. |
 | Start the controller only when a default is missing | Rejected: nondeterministic process topology. Can be revisited with measurements. |
 | Same key in both sections: forced value wins silently | Rejected in favor of an error, because the default is dead configuration. Relaxing later is non-breaking. |
+| Inherited empty value counts as set (presence semantics) | Initially chosen, then reversed on 2026-12-24 after the adversarial review: an empty value usually comes from a withheld CI secret, bash and Windows shells disagree on whether `X=` sets or removes, and `${VAR:-default}` is the familiar model. Changing it after shipping would be breaking. |
+| Restrict defaults to JSON strings | Rejected: keep the exact value constraints of `environmentVariables` so both sections behave the same, including their formatting quirks. |
 | **Chosen:** `environmentVariableDefaults` handled by the existing provider in a second pass | Smallest change, mirrors `commandLineOptionDefaults`. |
 
 Reconsider if users ask for per-developer values without editing a committed file (an overlay file or
@@ -103,10 +110,11 @@ All runs on Windows from this branch, with the repo-pinned SDK (12.0.100-alpha.1
 
 | Run | Command (abridged) | Result |
 | --- | --- | --- |
-| Focused unit tests (net10.0 = System.Text.Json parser, net462 = Jsonite parser) | `dotnet run --project test\UnitTests\Microsoft.Testing.Platform.UnitTests -f net10.0 -- --filter "FullyQualifiedName~TestConfigurationEnvironmentVariableProviderTests"` (also `-f net462`) | 22/22 passed on each TFM (after review fixes) |
+| Focused unit tests (net10.0 = System.Text.Json parser, net462 = Jsonite parser) | `dotnet run --project test\UnitTests\Microsoft.Testing.Platform.UnitTests -f net10.0 -- --filter "FullyQualifiedName~TestConfigurationEnvironmentVariableProviderTests"` (also `-f net462`) | 23/23 passed on each TFM (after review fixes and the empty-value change) |
 | Full platform unit tests (initial commit) | same project, no filter, `net10.0` / `net462` (Jsonite parser) | 5126 passed, 5 skipped / 5006 passed, 4 skipped; 0 failed |
-| Acceptance, packaged MTP (`eng\build.ps1 -pack` first) | `dotnet run --project test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests -f net12.0 -- --filter "FullyQualifiedName~TestConfigEnvironmentVariablesTests"` | 21/21 passed (7 cases × net462, net10.0, net11.0 assets, after review fixes) |
-| Mutation (a): defaults always override (`TryGetVariable` guard replaced by `true`) | focused unit tests, net10.0 | exit 2; `UpdateAsync_DefaultsApplyOnlyToVariablesThatWereNotInherited` and `UpdateAsync_InheritedEmptyValueCountsAsSet` fail at value equality |
+| Acceptance, packaged MTP (`eng\build.ps1 -pack` first) | `dotnet run --project test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests -f net12.0 -- --filter "FullyQualifiedName~TestConfigEnvironmentVariablesTests"` | 24/24 passed (8 cases × net462, net10.0, net11.0 assets, after review fixes and the empty-value change) |
+| Mutation (a): defaults always override (`TryGetVariable` guard replaced by `true`) | focused unit tests, net10.0 | exit 2; `UpdateAsync_DefaultsApplyOnlyToVariablesThatWereNotInherited` and `UpdateAsync_InheritedEmptyValueCountsAsSet` (since replaced by `UpdateAsync_InheritedEmptyValueIsReplacedByDefault`) fail at value equality |
+| Mutation (c): inherited-empty check removed (only `!TryGetVariable` kept) | focused unit tests, net10.0 | exit 2; `UpdateAsync_InheritedEmptyValueIsReplacedByDefault` fails at value equality |
 | Mutation (b): defaults pass removed | focused unit tests, net10.0 | exit 2; `UpdateAsync_DefaultsApplyOnlyToVariablesThatWereNotInherited` fails at the missing-default assertion |
 
 The mutations are behavior-removal checks on the new code, not a pristine pre-feature baseline: before
@@ -114,7 +122,7 @@ this change the section did not exist, so the new tests cannot express a behavio
 the old code beyond "section ignored", which mutation (b) represents. The acceptance tests were not
 run against a mutated package.
 
-Acceptance coverage: the default reaches the child when not inherited; with the variable inherited,
+Acceptance coverage: the default reaches the child when not inherited and when inherited empty; with the variable inherited,
 the child sees the inherited value while an `environmentVariables` entry still overrides another
 inherited variable; the controller is used in both cases; a name in both sections fails the run with
 the documented message and the child never runs.
@@ -143,10 +151,7 @@ the unchanged controller path and inherited-environment seeding.
   inherited). On .NET Framework, Jsonite also collapses duplicate JSON keys (last wins) before the
   provider sees them, so `{"FOO":null,"FOO":"x"}` is accepted there but rejected as a duplicate on .NET.
 - Final review follow-ups not taken in this change (product calls, all relaxable or addable later):
-  - restricting defaults to JSON strings to remove the bool/number formatting divergence (kept
-    scalar parity with `environmentVariables`; documented "quote values" instead);
-  - treating an inherited empty value as unset (kept presence semantics, matching how the OS and
-    `environmentVariables` treat the variable; documented the CI cases above);
+
   - name-only trace lines for applied and skipped defaults to ease `--diagnostic` troubleshooting;
   - on Windows, .NET's `OrdinalIgnoreCase` folds some non-ASCII names (for example final sigma) that
     the OS keeps distinct, so such a default can be skipped; `ProcessStartInfo` merges them anyway.

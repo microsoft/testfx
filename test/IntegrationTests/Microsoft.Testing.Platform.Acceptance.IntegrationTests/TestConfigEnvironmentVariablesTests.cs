@@ -119,6 +119,31 @@ public sealed class TestConfigEnvironmentVariablesTests : AcceptanceTestBase<Tes
 
     [DynamicData(nameof(TargetFrameworks.AllForDynamicData), typeof(TargetFrameworks))]
     [TestMethod]
+    public async Task EnvironmentVariableDefaults_InheritedEmpty_DefaultIsVisibleToTestHostProcess(string tfm)
+    {
+        using TempDirectory clone = new();
+        TestInfrastructure.TestHost testHost = await CloneWithConfigurationAsync(
+            tfm,
+            clone,
+            """
+            {
+              "environmentVariableDefaults": {
+                "TEST_CONFIG_VAR_FROM_FILE": "from-default"
+              }
+            }
+            """);
+
+        TestHostResult testHostResult = await testHost.ExecuteAsync(
+            // An empty value is what CI typically passes for a withheld secret.
+            environmentVariables: CreateOuterEnvironment(fromFile: string.Empty, other: null),
+            cancellationToken: TestContext.CancellationToken);
+
+        testHostResult.AssertExitCodeIs(ExitCode.Success);
+        AssertChildEnvironment(testHostResult, fromFile: "from-default", other: "<unset>");
+    }
+
+    [DynamicData(nameof(TargetFrameworks.AllForDynamicData), typeof(TargetFrameworks))]
+    [TestMethod]
     public async Task EnvironmentVariableDefaults_OnlyDefaultsAndAllInherited_InheritedValueWinsAndControllerIsStillUsed(string tfm)
     {
         using TempDirectory clone = new();

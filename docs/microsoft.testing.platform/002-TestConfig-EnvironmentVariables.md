@@ -239,4 +239,4 @@ Like `environmentVariables`, defaults are ignored on browser WebAssembly, unsupp
 forwarded by packaged MSIX activation, and neither applied nor validated by `--list-tests`. They are
 not secret: diagnostic trace logs include the configuration file content. "Inherited" means present in
 the environment of whatever launched the run (shell, CI agent, IDE), and an inherited empty value
-counts as set. Quote values so they match what CI provides on both .NET and .NET Framework.
+is replaced by the default. Defaults must not be empty. Quote values so they match what CI provides on both .NET and .NET Framework.

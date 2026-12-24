@@ -96,9 +96,9 @@ Absent/empty declarations do not themselves force a child; `--list-tests` skips 
 
 A non-empty `environmentVariableDefaults` section enables the same provider, whether or not any default
 is applied. After the forced pass, each default is written, unlocked, only when the variable was not
-inherited; an inherited empty value counts as set. Inherited names match with OS casing rules, while
+inherited or was inherited empty. Inherited names match with OS casing rules, while
 JSON keys stay case-insensitively unique and a name in both sections is detected case-insensitively on
-every OS. JSON `null` values,
+every OS. JSON `null` and empty values,
 the reserved `TESTINGPLATFORM_DEADLINE*` names, and names also declared in `environmentVariables` fail
 before the child is launched. Defaults change only the child's environment, never the controller's.
 

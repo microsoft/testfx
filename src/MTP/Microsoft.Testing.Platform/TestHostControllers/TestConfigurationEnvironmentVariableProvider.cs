@@ -24,8 +24,8 @@ namespace Microsoft.Testing.Platform.TestHostControllers;
 /// </para>
 /// <para>
 /// <c>environmentVariables</c> entries always override the inherited environment.
-/// <c>environmentVariableDefaults</c> entries are applied only when the variable was not inherited
-/// (an inherited empty value counts as set).
+/// <c>environmentVariableDefaults</c> entries are applied only when the variable was not inherited or
+/// was inherited with an empty value, and must themselves have a non-empty value.
 /// </para>
 /// </remarks>
 [UnsupportedOSPlatform("browser")]
@@ -104,6 +104,16 @@ internal sealed class TestConfigurationEnvironmentVariableProvider : ITestHostEn
                     PlatformResources.TestConfigurationEnvironmentVariableDefaultAlsoForcedErrorMessage,
                     entry.Key));
             }
+
+            // An empty default could never be told apart from an inherited empty value, which the
+            // default replaces, so it is a configuration error rather than a silent no-op.
+            if (RoslynString.IsNullOrEmpty(entry.Value))
+            {
+                throw new FormatException(string.Format(
+                    CultureInfo.InvariantCulture,
+                    PlatformResources.TestConfigurationEnvironmentVariableDefaultEmptyValueErrorMessage,
+                    entry.Key));
+            }
         }
 
         _entries = entries;
@@ -132,10 +142,12 @@ internal sealed class TestConfigurationEnvironmentVariableProvider : ITestHostEn
 
         // This provider runs first among configured providers, so at this point the bag holds only
         // the inherited environment and the reserved names rejected above. Forced names are rejected
-        // too, so a miss here means the variable was not inherited.
+        // too, so an entry here was inherited. Like ${VAR:-default}, an inherited empty value is
+        // treated as missing: it usually comes from an unset CI secret rather than a deliberate choice.
         foreach (KeyValuePair<string, string?> entry in _defaults)
         {
-            if (!environmentVariables.TryGetVariable(entry.Key, out _))
+            if (!environmentVariables.TryGetVariable(entry.Key, out OwnedEnvironmentVariable? inherited)
+                || RoslynString.IsNullOrEmpty(inherited.Value))
             {
                 environmentVariables.SetVariable(new EnvironmentVariable(
                     entry.Key,

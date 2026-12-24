@@ -285,7 +285,7 @@ public sealed class TestConfigurationEnvironmentVariableProviderTests
             """
             {
               "environmentVariables": { "FORCED": "from-config" },
-              "environmentVariableDefaults": { "INHERITED": "fallback", "MISSING": "fallback", "MISSING_EMPTY": "" }
+              "environmentVariableDefaults": { "INHERITED": "fallback", "MISSING": "fallback" }
             }
             """);
         Assert.IsTrue(await provider.IsEnabledAsync());
@@ -306,13 +306,10 @@ public sealed class TestConfigurationEnvironmentVariableProviderTests
         Assert.AreSame(provider, missing.Owner);
         Assert.IsFalse(missing.IsLocked, "Defaults must stay overridable by later providers.");
         Assert.IsFalse(missing.IsSecret);
-
-        Assert.IsTrue(variables.TryGetVariable("MISSING_EMPTY", out OwnedEnvironmentVariable? missingEmpty));
-        Assert.AreEqual(string.Empty, missingEmpty!.Value);
     }
 
     [TestMethod]
-    public async Task UpdateAsync_InheritedEmptyValueCountsAsSet()
+    public async Task UpdateAsync_InheritedEmptyValueIsReplacedByDefault()
     {
         EnvironmentVariables variables = await CreateInheritedBagAsync(new Hashtable { ["EMPTY"] = string.Empty });
         TestConfigurationEnvironmentVariableProvider provider = await CreateProviderAsync(
@@ -323,8 +320,21 @@ public sealed class TestConfigurationEnvironmentVariableProviderTests
         await provider.UpdateAsync(variables);
 
         Assert.IsTrue(variables.TryGetVariable("EMPTY", out OwnedEnvironmentVariable? value));
-        Assert.AreEqual(string.Empty, value!.Value);
-        Assert.AreEqual("System", value.Owner.Uid);
+        Assert.AreEqual("fallback", value!.Value);
+        Assert.AreSame(provider, value.Owner);
+        Assert.IsFalse(value.IsLocked);
+    }
+
+    [TestMethod]
+    public async Task IsEnabledAsync_DefaultsSectionEmptyValue_Throws()
+    {
+        TestConfigurationEnvironmentVariableProvider provider = await CreateProviderAsync(
+            """{"environmentVariableDefaults":{"FOO":""}}""");
+
+        FormatException exception = await Assert.ThrowsExactlyAsync<FormatException>(provider.IsEnabledAsync);
+        Assert.AreEqual(
+            "Environment variable 'FOO' declared in the 'environmentVariableDefaults' section of the testconfig.json file must have a non-empty value.",
+            exception.Message);
     }
 
     [TestMethod]

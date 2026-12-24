@@ -1277,6 +1277,11 @@ Leia mais sobre a telemetria da Plataforma de Testes da Microsoft: https://aka.m
         <target state="new">Environment variable '{0}' is declared in both the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file. Declare it in only one of the two sections.</target>
         <note>{0} is the environment variable name. {Locked="environmentVariables"}{Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
       </trans-unit>
+      <trans-unit id="TestConfigurationEnvironmentVariableDefaultEmptyValueErrorMessage">
+        <source>Environment variable '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file must have a non-empty value.</source>
+        <target state="new">Environment variable '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file must have a non-empty value.</target>
+        <note>{0} is the environment variable name. {Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
+      </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableDefaultInvalidNameErrorMessage">
         <source>Environment variable name '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file is invalid. Names must not contain '=' or null characters.</source>
         <target state="new">Environment variable name '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file is invalid. Names must not contain '=' or null characters.</target>

@@ -24,9 +24,10 @@
     },
     "environmentVariableDefaults": {
       "type": "object",
-      "description": "Fallback environment variables for the test host process. A default applies only when the variable is not already set in the inherited environment (an inherited empty value counts as set); environmentVariables entries and inherited values take precedence. A name cannot appear in both sections, and the reserved TESTINGPLATFORM_DEADLINE, TESTINGPLATFORM_DEADLINE_STOP_MARGIN and TESTINGPLATFORM_DEADLINE_DUMP_MARGIN names are not allowed. Declaring at least one entry opts the run into the test host controller process model, whether or not a default is applied. Do not store secrets here.",
+      "description": "Fallback environment variables for the test host process. A default applies when the variable is not set in the inherited environment or is set to an empty value; defaults themselves must not be empty; environmentVariables entries and inherited values take precedence. A name cannot appear in both sections, and the reserved TESTINGPLATFORM_DEADLINE, TESTINGPLATFORM_DEADLINE_STOP_MARGIN and TESTINGPLATFORM_DEADLINE_DUMP_MARGIN names are not allowed. Declaring at least one entry opts the run into the test host controller process model, whether or not a default is applied. Do not store secrets here.",
       "additionalProperties": {
-        "type": ["string", "number", "boolean"]
+        "type": ["string", "number", "boolean"],
+        "minLength": 1
       },
       "propertyNames": {
         "minLength": 1,
