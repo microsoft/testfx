@@ -142,7 +142,7 @@ internal sealed partial class MSTestTelemetryDataCollector
             long previous = compareExchange(ref maximum, rowCount, currentMax);
             if (previous == currentMax)
             {
-                // Stryker disable once Statement: Without this break, one extra compare-exchange observes the same maximum.
+                // Stryker disable once Block,Statement: Without this break, one extra compare-exchange observes the same maximum.
                 break;
             }
 
@@ -161,7 +161,9 @@ internal sealed partial class MSTestTelemetryDataCollector
     {
         var info = new AssemblyParallelizationInfo(
             parallelizePresent,
+            // Stryker disable once Conditional: Worker count is emitted only when parallelizePresent is true.
             parallelizePresent ? workers : 0,
+            // Stryker disable once Conditional: Scope is emitted only when parallelizePresent is true.
             parallelizePresent ? scope.ToString() : null,
             hasDoNotParallelize);
         Interlocked.CompareExchange(ref _assemblyParallelization, info, null);
@@ -196,6 +198,7 @@ internal sealed partial class MSTestTelemetryDataCollector
         }
 
         string name = attributeType.Name;
+        // Stryker disable once Conditional: All in-assembly ITestDataSource attributes end with Attribute; custom attributes are bucketed above.
         return name.EndsWith("Attribute", StringComparison.Ordinal)
             ? name.Substring(0, name.Length - "Attribute".Length)
             : name;

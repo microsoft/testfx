@@ -102,6 +102,7 @@ internal partial class TestExecutionManager
     [SuppressMessage("Microsoft.Design", "CA1031:DoNotCatchGeneralExceptionTypes", Justification = "Requirement is to handle errors in user specified run parameters")]
     private void CacheSessionParameters(string? settingsXml, IAdapterMessageLogger messageLogger)
     {
+        // Stryker disable once Block: GetTestRunParameters returns null for empty settings without changing session parameters.
         if (StringEx.IsNullOrEmpty(settingsXml))
         {
             // Stryker disable once Statement: GetTestRunParameters returns null for empty settings without changing session parameters.

@@ -296,6 +296,7 @@ internal static class MethodInfoExtensions
             return;
         }
 
+        // Stryker disable once Block: Traversing a non-generic type cannot add generic substitutions.
         if (!parameterType.ContainsGenericParameters)
         {
             // We don't have any generics.

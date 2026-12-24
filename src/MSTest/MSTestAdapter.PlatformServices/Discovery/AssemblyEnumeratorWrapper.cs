@@ -104,7 +104,7 @@ internal sealed class AssemblyEnumeratorWrapper
         Action<Type, IReadOnlyList<UnitTestElement>?>? typeObserver)
     {
         using ITestSourceHost isolationHost = PlatformServiceProvider.Instance.CreateTestSourceHost(fullFilePath, settingsXml);
-        // Stryker disable once Equality: AppDomain isolation is unavailable on the scheduled Linux net10.0 mutation host.
+        // Stryker disable once Equality,Block: AppDomain isolation is unavailable on the scheduled Linux net10.0 mutation host.
         if (isolationHost is TestSourceHost { UsesAppDomain: true }
             && TestClassInstanceFactoryProvider.Current is not null)
         {

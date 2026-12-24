@@ -53,6 +53,7 @@ internal static class DataSerializationHelper
         }
 
 #if NET
+        // Stryker disable once Block: The scheduled Linux net10.0 mutation host supports dynamic code.
         if (!RuntimeFeature.IsDynamicCodeSupported)
         {
             // Cross-process data serialization is not used when dynamic code generation is
@@ -129,6 +130,7 @@ internal static class DataSerializationHelper
         }
 
 #if NET
+        // Stryker disable once Block: The scheduled Linux net10.0 mutation host supports dynamic code.
         if (!RuntimeFeature.IsDynamicCodeSupported)
         {
             // See note on Serialize: when dynamic code generation is unavailable

@@ -95,6 +95,7 @@ internal sealed partial class TestContextImplementation
         {
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
+                // Stryker disable once Block: The Windows-only process-I/O path is not reached on Linux net10.0.
                 try
                 {
                     // Stryker disable once all: This Windows-only process-I/O path is not reached on Linux net10.0.
@@ -102,7 +103,8 @@ internal sealed partial class TestContextImplementation
                         ? (checked((long)counters.ReadTransferCount), checked((long)counters.WriteTransferCount))
                         : default;
                 }
-                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or OverflowException) // Stryker disable once Equality,Block: This Windows-only process-I/O failure handler is not reached on Linux.
+                // Stryker disable once Equality,Block: The Windows-only process-I/O failure handler is not reached on Linux.
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or OverflowException)
                 {
                     return default;
                 }
