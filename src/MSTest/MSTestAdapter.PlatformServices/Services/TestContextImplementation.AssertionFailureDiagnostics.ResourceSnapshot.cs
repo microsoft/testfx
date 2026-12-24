@@ -103,6 +103,7 @@ internal sealed partial class TestContextImplementation
                         ? (checked((long)counters.ReadTransferCount), checked((long)counters.WriteTransferCount))
                         : default;
                 }
+
                 // Stryker disable once Equality,Block: The Windows-only process-I/O failure handler is not reached on Linux.
                 catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or OverflowException)
                 {
