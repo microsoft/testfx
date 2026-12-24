@@ -93,6 +93,7 @@ internal sealed partial class TestContextImplementation
 
         private static (long? ReadBytes, long? WriteBytes) TryCaptureProcessIo(Process process)
         {
+            // Stryker disable once Block: The Windows-only process-I/O path is not reached on Linux net10.0.
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
                 // Stryker disable once Block: The Windows-only process-I/O path is not reached on Linux net10.0.
@@ -111,11 +112,11 @@ internal sealed partial class TestContextImplementation
                 }
             }
 
-            return File.Exists("/proc/self/io") ? TryCaptureProcIo("/proc/self/io") : default;
+            return TryCaptureProcIoIfPresent("/proc/self/io", static filePath => File.Exists(filePath), static filePath => File.ReadLines(filePath));
         }
 
-        private static (long? ReadBytes, long? WriteBytes) TryCaptureProcIo(string path)
-            => TryCaptureProcIo(path, static filePath => File.ReadLines(filePath));
+        private static (long? ReadBytes, long? WriteBytes) TryCaptureProcIoIfPresent(string path, Func<string, bool> fileExists, Func<string, IEnumerable<string>> readLines)
+            => fileExists(path) ? TryCaptureProcIo(path, readLines) : default;
 
         private static (long? ReadBytes, long? WriteBytes) TryCaptureProcIo(string path, Func<string, IEnumerable<string>> readLines)
         {
@@ -137,6 +138,8 @@ internal sealed partial class TestContextImplementation
 
                 return (readBytes, writeBytes);
             }
+
+            // Stryker disable once Block: Stryker replaces this non-void block with 'return default;', which is the original body.
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 return default;

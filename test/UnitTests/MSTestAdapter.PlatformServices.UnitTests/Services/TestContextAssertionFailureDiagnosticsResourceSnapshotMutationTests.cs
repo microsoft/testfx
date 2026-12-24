@@ -135,6 +135,31 @@ public sealed class TestContextAssertionFailureDiagnosticsResourceSnapshotMutati
         observed.InnerException.Should().BeSameAs(expectedOtherException);
     }
 
+    public void ProcIoIsReadOnlyWhenTheProcFileExists()
+    {
+        string? checkedPath = null;
+        int reads = 0;
+        Func<string, IEnumerable<string>> readLines = path =>
+        {
+            reads++;
+            path.Should().Be(ProcSelfIoPath);
+            return ["rchar: 11", "wchar: 22"];
+        };
+
+        TryCaptureProcIoIfPresent(
+            path =>
+            {
+                checkedPath = path;
+                return false;
+            },
+            readLines).Should().Be((null, null), because: "a missing proc file means process I/O is unavailable");
+        checkedPath.Should().Be(ProcSelfIoPath);
+        reads.Should().Be(0, because: "the proc file must not be read when it does not exist");
+
+        TryCaptureProcIoIfPresent(_ => true, readLines).Should().Be((11, 22));
+        reads.Should().Be(1);
+    }
+
     private static long? ParseCounter(string line)
         => (long?)ResourceSnapshotType.GetMethod("ParseCounter", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [line]);
 
@@ -156,6 +181,15 @@ public sealed class TestContextAssertionFailureDiagnosticsResourceSnapshotMutati
             types: [typeof(string), typeof(Func<string, IEnumerable<string>>)],
             modifiers: null)!;
         object result = method.Invoke(null, [ProcSelfIoPath, readLines])!;
+        Type resultType = result.GetType();
+
+        return ((long?)resultType.GetField("Item1")!.GetValue(result), (long?)resultType.GetField("Item2")!.GetValue(result));
+    }
+
+    private static (long? ReadBytes, long? WriteBytes) TryCaptureProcIoIfPresent(Func<string, bool> fileExists, Func<string, IEnumerable<string>> readLines)
+    {
+        MethodInfo method = ResourceSnapshotType.GetMethod("TryCaptureProcIoIfPresent", BindingFlags.NonPublic | BindingFlags.Static)!;
+        object result = method.Invoke(null, [ProcSelfIoPath, fileExists, readLines])!;
         Type resultType = result.GetType();
 
         return ((long?)resultType.GetField("Item1")!.GetValue(result), (long?)resultType.GetField("Item2")!.GetValue(result));
