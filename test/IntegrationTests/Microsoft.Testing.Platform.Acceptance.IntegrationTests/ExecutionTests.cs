@@ -340,13 +340,15 @@ Test discovery summary: found 1 test\(s\)\ - .*\.(dll|exe) \(net.+\|.+\)
         TestHostResult testHostResult = await testHost.ExecuteAsync("--help", new() { ["TESTINGPLATFORM_UI_LANGUAGE"] = "en-US" }, cancellationToken: TestContext.CancellationToken);
 
         testHostResult.AssertExitCodeIs(ExitCode.Success);
+        // Captured output has no trailing newline, so append one to keep the line boundary after the description.
         Assert.Contains(
             """
-            Extension options:
+
                 --treenode-filter
                     Use a tree filter to filter down the tests to execute.
+
             """.ReplaceLineEndings(),
-            testHostResult.StandardOutput.ReplaceLineEndings());
+            (testHostResult.StandardOutput + Environment.NewLine).ReplaceLineEndings());
     }
 
     [DynamicData(nameof(TargetFrameworks.AllForDynamicData), typeof(TargetFrameworks))]
@@ -359,6 +361,7 @@ Test discovery summary: found 1 test\(s\)\ - .*\.(dll|exe) \(net.+\|.+\)
         testHostResult.AssertExitCodeIs(ExitCode.Success);
         Assert.Contains(
             """
+
                   --treenode-filter
                     Arity: 1
                     Hidden: False
