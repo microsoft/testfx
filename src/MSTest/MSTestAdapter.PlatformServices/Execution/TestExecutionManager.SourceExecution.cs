@@ -205,6 +205,9 @@ internal partial class TestExecutionManager
         var dependencyGraph = TestDependencyGraph.Build(testsToRun, parallelScope, parallelizationEnabled);
         if (parallelizationEnabled)
         {
+            // The dependency-graph scheduler always uses the fixed worker count, so only report adaptive when it applies.
+            adaptiveWorkers &= dependencyGraph is null;
+
             // Parallelization is enabled. Let's do further classification for sets.
             if (ShowParallelizationBanner)
             {

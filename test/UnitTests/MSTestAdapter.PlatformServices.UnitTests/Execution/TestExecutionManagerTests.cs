@@ -935,6 +935,49 @@ public class TestExecutionManagerTests : TestContainer
         }
     }
 
+    public async Task RunTestsWithAdaptiveWorkersAndDependenciesShouldReportFixedWorkerCountInBanner()
+    {
+        UnitTestElement[] tests = ToUnitTestElements(
+            GetTestCase(typeof(DummyTestClassForParallelize), nameof(DummyTestClassForParallelize.TestMethod1)),
+            GetTestCase(typeof(DummyTestClassForParallelize2), nameof(DummyTestClassForParallelize2.TestMethod1)));
+        tests[1].Dependencies =
+        [
+            new TestDependencyInfo(typeof(DummyTestClassForParallelize).FullName, nameof(DummyTestClassForParallelize.TestMethod1), proceedOnFailure: false),
+        ];
+        _runContext.MockRunSettings.Setup(rs => rs.SettingsXml).Returns(
+            """
+            <RunSettings>
+              <RunConfiguration>
+                <DisableAppDomain>True</DisableAppDomain>
+              </RunConfiguration>
+              <MSTest>
+                <Parallelize>
+                  <Workers>auto</Workers>
+                  <Scope>MethodLevel</Scope>
+                </Parallelize>
+              </MSTest>
+            </RunSettings>
+            """);
+
+        try
+        {
+            MSTestSettings.PopulateSettings(_runContext.RunSettings?.SettingsXml, _mockMessageLogger.Object.ToAdapterMessageLogger(), null);
+            await _testExecutionManager.RunTestsAsync(tests, CurrentDeploymentContext, _frameworkHandle.ToAdapterMessageLogger(), TestResultRecorder, new TestElementFilterProvider(_runContext), new TestRunCancellationToken());
+
+            // The dependency-graph scheduler ignores adaptive mode, so the banner must report the fixed count it uses.
+            _frameworkHandle.TestCaseEndList.Should().Equal("TestMethod1:Passed", "TestMethod1:Passed");
+            _frameworkHandle.MessageList.Should().Contain(
+                $"{TestMessageLevel.Informational}:{string.Format(CultureInfo.CurrentCulture, Resource.TestParallelizationBanner, Assembly.GetExecutingAssembly().Location, Environment.ProcessorCount, ExecutionScope.MethodLevel)}");
+            _frameworkHandle.MessageList.Should().NotContain(
+                $"{TestMessageLevel.Informational}:{string.Format(CultureInfo.CurrentCulture, Resource.TestParallelizationBanner, Assembly.GetExecutingAssembly().Location, MSTestSettings.AdaptiveWorkersValue, ExecutionScope.MethodLevel)}");
+        }
+        finally
+        {
+            DummyTestClassForParallelize.Cleanup();
+            DummyTestClassForParallelize2.Cleanup();
+        }
+    }
+
     public async Task RunTestsWithAdaptiveWorkersAndStaApartmentShouldStartEveryTestOnAnStaThread()
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))

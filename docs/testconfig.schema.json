@@ -223,9 +223,17 @@
               "description": "When true, enables test parallelization. Defaults to false."
             },
             "workers": {
-              "type": "integer",
-              "minimum": 0,
-              "description": "Number of worker threads used for parallelization. 0 means use the number of logical processors."
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "string",
+                  "enum": ["auto"]
+                }
+              ],
+              "description": "Number of worker threads used for parallelization. 0 means use the number of logical processors. 'auto' adapts the number of concurrently running tests within the run."
             },
             "scope": {
               "type": "string",
