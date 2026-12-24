@@ -51,6 +51,9 @@ internal sealed partial class MSTestTelemetryDataCollector
     }
 
     internal static MSTestTelemetryDataCollector EnsureInitialized()
+        => EnsureInitialized(static () => new MSTestTelemetryDataCollector());
+
+    private static MSTestTelemetryDataCollector EnsureInitialized(Func<MSTestTelemetryDataCollector> createCollector)
     {
         MSTestTelemetryDataCollector? collector = Current;
         if (collector is not null)
@@ -58,7 +61,7 @@ internal sealed partial class MSTestTelemetryDataCollector
             return collector;
         }
 
-        collector = new MSTestTelemetryDataCollector();
+        collector = createCollector();
         MSTestTelemetryDataCollector? existingCollector = Interlocked.CompareExchange(ref s_current, collector, null);
 
         return existingCollector ?? collector;

@@ -292,12 +292,15 @@ internal static class MethodInfoExtensions
         {
             // We found a generic parameter. The argument type should be the substitution for it.
             result.Add((parameterType, argumentType));
+            // Stryker disable once Statement: A generic parameter has no generic descendants to add after its substitution.
             return;
         }
 
+        // Stryker disable once Block: Traversing a non-generic type cannot add generic substitutions.
         if (!parameterType.ContainsGenericParameters)
         {
             // We don't have any generics.
+            // Stryker disable once Statement: Traversing a non-generic type cannot add generic substitutions.
             return;
         }
 

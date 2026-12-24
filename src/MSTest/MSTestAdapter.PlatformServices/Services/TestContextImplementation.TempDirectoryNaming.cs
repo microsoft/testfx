@@ -89,9 +89,11 @@ internal sealed partial class TestContextImplementation
 
         char[] invalidChars = InvalidFileNameChars;
         var builder = new StringBuilder(name.Length);
+        // Stryker disable once Boolean: An initial underscore flag only changes a leading underscore that is trimmed below.
         bool lastWasUnderscore = false;
         foreach (char c in name)
         {
+            // Stryker disable once Equality: On Linux, NUL at index zero is already caught by char.IsControl, and '/' is caught by the reserved-character set.
             if (char.IsWhiteSpace(c) || char.IsControl(c)
                 || Array.IndexOf(invalidChars, c) >= 0
                 || WindowsReservedFileNameChars.IndexOf(c) >= 0)

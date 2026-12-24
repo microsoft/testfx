@@ -253,6 +253,38 @@ public sealed class AssemblyPreloaderTests : TestContainer
     }
 
 #if NET
+    public void Preload_PreservesAnOuterPreloadingStateDuringNestedLoads()
+    {
+        var context = new TrackingLoadContext();
+        Assembly root = context.LoadFromAssemblyPath(typeof(AssemblyPreloaderTests).Assembly.Location);
+        bool observedPreloadingDuringLoad = false;
+        bool preservedOuterStateAfterNestedPreload = false;
+        context.OnLoad = () =>
+        {
+            if (observedPreloadingDuringLoad)
+            {
+                return;
+            }
+
+            observedPreloadingDuringLoad = AssemblyPreloader.IsPreloading;
+            AssemblyPreloader.Preload(typeof(object).Assembly);
+            preservedOuterStateAfterNestedPreload = AssemblyPreloader.IsPreloading;
+        };
+
+        try
+        {
+            _ = AssemblyPreloader.Preload(root);
+
+            observedPreloadingDuringLoad.Should().BeTrue();
+            preservedOuterStateAfterNestedPreload.Should().BeTrue();
+            AssemblyPreloader.IsPreloading.Should().BeFalse();
+        }
+        finally
+        {
+            context.Unload();
+        }
+    }
+
     public void Preload_ResolvesDependenciesThroughTheReferringAssemblyLoadContext()
     {
         var context = new TrackingLoadContext();
@@ -276,9 +308,12 @@ public sealed class AssemblyPreloaderTests : TestContainer
     {
         public List<string> Requests { get; } = [];
 
+        public Action? OnLoad { get; set; }
+
         protected override Assembly? Load(AssemblyName assemblyName)
         {
             Requests.Add(assemblyName.Name!);
+            OnLoad?.Invoke();
             return null;
         }
     }

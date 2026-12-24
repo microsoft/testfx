@@ -109,12 +109,14 @@ internal partial class AssemblyResolver
             {
                 string assemblyPath = Path.Combine(dir, requestedName.Name + extension);
 
+                // Stryker disable once Boolean: Non-resource paths never read this flag, and resource paths set it before use.
                 bool isPushed = false;
                 bool isResource = requestedName.Name.EndsWith(".resources", StringComparison.InvariantCulture);
                 if (isResource)
                 {
                     // Are we recursively looking up the same resource?  Note - our backout code will set
                     // the ResourceHelper's currentlyLoading stack to null if an exception occurs.
+                    // Stryker disable once Equality: List.Count is nonnegative, and LastIndexOf returns -1 for an empty list.
                     if (s_currentlyLoading is not null && s_currentlyLoading.Count > 0 && s_currentlyLoading.LastIndexOf(assemblyPath) != -1)
                     {
                         SafeLog(
@@ -136,6 +138,7 @@ internal partial class AssemblyResolver
                 }
 
                 Assembly? assembly = SearchAndLoadAssembly(assemblyPath, name, requestedName, isReflectionOnly);
+                // Stryker disable once Logical: isPushed is true exactly when the resource path was pushed.
                 if (isResource && isPushed)
                 {
                     DebugEx.Assert(s_currentlyLoading is not null, "_currentlyLoading should not be null");

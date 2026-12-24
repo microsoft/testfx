@@ -174,6 +174,31 @@ public sealed class TestClassInfoCleanupMutationTests : TestContainer
         harness.Events.Should().BeEmpty();
     }
 
+    public async Task ClassCleanupFailure_IsRecordedInFixtureFailureTelemetry()
+    {
+        using var harness = new CleanupHarness();
+        MethodInfo cleanup = Method(nameof(CleanupFixture.CleanupClass));
+        harness.Class.ClassCleanupMethod = cleanup;
+        harness.Class.ClassCleanupMethodTimeoutMilliseconds[cleanup] = ZeroCooperativeTimeout();
+        harness.Class.IsClassInitializeExecuted = true;
+        MSTestTelemetryDataCollector? previousCollector = MSTestTelemetryDataCollector.Current;
+        var collector = new MSTestTelemetryDataCollector();
+        MSTestTelemetryDataCollector.Current = collector;
+
+        try
+        {
+            TestFailedException? failure = await harness.Class.ExecuteClassCleanupAsync(harness.CreateContext());
+
+            failure.Should().NotBeNull();
+            Dictionary<string, object> metrics = collector.BuildExecutionMetrics([], [], includeDiscoveryPayload: false);
+            metrics["mstest.execution.fixture_failures"].Should().Be("""{"class_cleanup_timeout":1}""");
+        }
+        finally
+        {
+            MSTestTelemetryDataCollector.Current = previousCollector;
+        }
+    }
+
     public async Task ClassCleanupActivity_IsStartedWithTheFixtureKindTheOwningTypeAndTheAssembly()
     {
         using var harness = new CleanupHarness();

@@ -230,6 +230,7 @@ internal partial class TestMethodInfo : ITestMethod
             ? MSTestInstrumentation.StartActivity(
                 MSTestInstrumentation.ActivityNames.TestAttempt,
                 [
+                    // Stryker disable once String: Guid.ToString() uses the same default D format.
                     new(MSTestInstrumentation.Attributes.AttemptId, attemptId.ToString("D")),
                     new(MSTestInstrumentation.Attributes.TestMethod, context.TestDisplayName ?? MethodInfo.Name),
                     new(MSTestInstrumentation.Attributes.RetryAttempt, context.TestRunCount),

@@ -142,6 +142,24 @@ public sealed class TestDeploymentMutationTests : TestContainer
         TestDeployment.GetDeploymentInformation(string.Empty).Should().BeEquivalentTo(CreateDeploymentInformation(string.Empty));
     }
 
+#if !NETFRAMEWORK
+    public void ResetClearsTheFlagForDirectoriesCreatedWithoutDeploymentItems()
+    {
+        LoadSettings("<CreateDeploymentDirectoriesWithoutDeploymentItems>True</CreateDeploymentDirectoriesWithoutDeploymentItems>");
+        TestDeployment testDeployment = CreateTestDeployment(out TestRunDirectories testRunDirectories);
+
+        testDeployment.Deploy(
+            [CreateTestWithoutDeploymentItems()],
+            new DeploymentContext(testRunDirectories.RootDeploymentDirectory, null),
+            new Mock<IAdapterMessageLogger>().Object).Should().BeFalse();
+        TestDeployment.DeploymentDirectoriesCreatedWithoutDeploymentItems.Should().BeTrue();
+
+        TestDeployment.Reset();
+
+        TestDeployment.DeploymentDirectoriesCreatedWithoutDeploymentItems.Should().BeFalse();
+    }
+#endif
+
 #if DEBUG && !NETFRAMEWORK
     public void DeployShouldReportMissingTests()
     {

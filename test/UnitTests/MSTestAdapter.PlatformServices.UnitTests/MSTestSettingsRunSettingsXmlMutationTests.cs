@@ -55,6 +55,15 @@ public sealed class MSTestSettingsRunSettingsXmlMutationTests : TestContainer
         settings.DiscoverReferencedAssemblyFixtureProviders.Should().BeTrue();
     }
 
+    public void ReferencedAssemblyFixtureProviderDiscoveryCanBeDisabledInRunSettings()
+    {
+        MSTestSettings settings = Parse(
+            "<DiscoverReferencedAssemblyFixtureProviders>false</DiscoverReferencedAssemblyFixtureProviders>",
+            logger: null);
+
+        settings.DiscoverReferencedAssemblyFixtureProviders.Should().BeFalse();
+    }
+
     public void InvalidUnresponsiveTestSettingsWarnWithTheirSettingNames()
     {
         const string invalidValue = "invalid";

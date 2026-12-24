@@ -27,7 +27,7 @@ using ITestMethod = Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformSe
 
 namespace Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.Execution;
 
-public sealed class TestExecutionManagerRunnerLoopMutationTests : TestContainer
+public sealed partial class TestExecutionManagerRunnerLoopMutationTests : TestContainer
 {
     private const string Source = "loop-source";
     private const string OrderByName = "<OrderTestsByNameInClass>true</OrderTestsByNameInClass>";
@@ -443,7 +443,7 @@ public sealed class TestExecutionManagerRunnerLoopMutationTests : TestContainer
             {
                 Assembly = typeof(AlphaFixture).Assembly,
                 AssemblyName = typeof(AlphaFixture).Assembly.GetName().Name!,
-                Types = [typeof(AlphaFixture), typeof(BetaFixture), typeof(YieldingFixture), typeof(CleanupFixture), typeof(UnresponsiveFixture), typeof(ObserverFixture)],
+                Types = [typeof(AlphaFixture), typeof(BetaFixture), typeof(YieldingFixture), typeof(CleanupFixture), typeof(UnresponsiveFixture), typeof(ObserverFixture), typeof(PartiallyUnresponsiveFixture)],
                 AssemblyAttributes = [],
             }));
             Services.MockFileOperations.Setup(value => value.LoadAssembly(It.IsAny<string>())).Returns(typeof(AlphaFixture).Assembly);

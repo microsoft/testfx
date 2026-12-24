@@ -23,6 +23,7 @@ internal partial class TestExecutionManager
         UnitTestElement unitTestElement)
     {
         // If we only have sourceLevelParameters, we create a new dictionary with just those.
+        // Stryker disable once Block: The general path creates the same dictionary entries and only adds sizing and empty loops.
         if (tcmProperties is null &&
             unitTestElement.Traits is null or { Length: 0 } &&
             unitTestElement.TestCategory is null or { Length: 0 })
@@ -48,6 +49,7 @@ internal partial class TestExecutionManager
             testContextProperties[kvp.Key] = kvp.Value;
         }
 
+        // Stryker disable once Equality: An empty trait array contributes no entries to the loop.
         if (unitTestElement.Traits is { Length: > 0 })
         {
             foreach (TestTrait trait in unitTestElement.Traits)
@@ -56,6 +58,7 @@ internal partial class TestExecutionManager
             }
         }
 
+        // Stryker disable once Equality: An empty category array contributes no entries to the loop.
         if (unitTestElement.TestCategory is { Length: > 0 })
         {
             foreach (string category in unitTestElement.TestCategory)
@@ -99,8 +102,10 @@ internal partial class TestExecutionManager
     [SuppressMessage("Microsoft.Design", "CA1031:DoNotCatchGeneralExceptionTypes", Justification = "Requirement is to handle errors in user specified run parameters")]
     private void CacheSessionParameters(string? settingsXml, IAdapterMessageLogger messageLogger)
     {
+        // Stryker disable once Block: GetTestRunParameters returns null for empty settings without changing session parameters.
         if (StringEx.IsNullOrEmpty(settingsXml))
         {
+            // Stryker disable once Statement: GetTestRunParameters returns null for empty settings without changing session parameters.
             return;
         }
 

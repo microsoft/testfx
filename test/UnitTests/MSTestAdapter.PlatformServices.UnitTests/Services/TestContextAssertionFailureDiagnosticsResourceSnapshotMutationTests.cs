@@ -118,6 +118,23 @@ public sealed class TestContextAssertionFailureDiagnosticsResourceSnapshotMutati
         }
     }
 
+    public void ProcIoReadFailuresAreHandledForIoAndAccessExceptions()
+    {
+        IOException expectedIoException = new("The proc file could not be read.");
+
+        TryCaptureProcIo(_ => throw expectedIoException).Should().Be((null, null));
+
+        UnauthorizedAccessException expectedAccessException = new("The proc file is not accessible.");
+        TryCaptureProcIo(_ => throw expectedAccessException).Should().Be((null, null));
+
+        InvalidOperationException expectedOtherException = new("Unexpected reader failure.");
+        TargetInvocationException observed = ((Action)(() => TryCaptureProcIo(_ => throw expectedOtherException)))
+            .Should()
+            .ThrowExactly<TargetInvocationException>()
+            .Which;
+        observed.InnerException.Should().BeSameAs(expectedOtherException);
+    }
+
     private static long? ParseCounter(string line)
         => (long?)ResourceSnapshotType.GetMethod("ParseCounter", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [line]);
 
@@ -127,6 +144,20 @@ public sealed class TestContextAssertionFailureDiagnosticsResourceSnapshotMutati
         Type resultType = result.GetType();
 
         // On .NET Framework the adapter declares its own internal ValueTuple, which is not the type the tests were compiled against, so the fields are read by name instead of casting.
+        return ((long?)resultType.GetField("Item1")!.GetValue(result), (long?)resultType.GetField("Item2")!.GetValue(result));
+    }
+
+    private static (long? ReadBytes, long? WriteBytes) TryCaptureProcIo(Func<string, IEnumerable<string>> readLines)
+    {
+        MethodInfo method = ResourceSnapshotType.GetMethod(
+            "TryCaptureProcIo",
+            BindingFlags.NonPublic | BindingFlags.Static,
+            binder: null,
+            types: [typeof(string), typeof(Func<string, IEnumerable<string>>)],
+            modifiers: null)!;
+        object result = method.Invoke(null, [ProcSelfIoPath, readLines])!;
+        Type resultType = result.GetType();
+
         return ((long?)resultType.GetField("Item1")!.GetValue(result), (long?)resultType.GetField("Item2")!.GetValue(result));
     }
 
