@@ -1,0 +1,41 @@
+{
+  "timestamp": "2026-12-24T13:40:26Z",
+  "run_url": "https://github.com/microsoft/testfx/actions/runs/51594967114",
+  "revision": "82654234d0cae9cd20f1ff2a4e1d6449435b4f82",
+  "tasks": [1, 6, 4],
+  "commands": {
+    "build": "TMPDIR=/tmp/gh-aw/agent ./build.sh -c Release --projects /home/runner/work/testfx/testfx/test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --disablePipelineSetResult -v quiet",
+    "tests": "TMPDIR=/tmp/gh-aw/agent python -B .github/scripts/test_compare_benchmark_allocations.py -v",
+    "benchmarks": "TMPDIR=/tmp/gh-aw/agent ./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Benchmarks -c Release --no-build -- --filter 'MSTest.Performance.Benchmarks.SequenceEqualBenchmarks.*' --exporters JSON --buildTimeout 600 --cli /home/runner/work/testfx/testfx/.dotnet/dotnet --artifacts /tmp/gh-aw/agent/ordered-validation-51594967114",
+    "format": "TMPDIR=/tmp/gh-aw/agent ./.dotnet/dotnet format test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --no-restore --verify-no-changes --verbosity quiet",
+    "parser": "python -B .github/scripts/compare_benchmark_allocations.py --current-dir /tmp/gh-aw/agent/ordered-validation-51594967114/results --baseline /tmp/gh-aw/agent/ordered-validation-51594967114/missing-baseline.json --output /tmp/gh-aw/agent/ordered-validation-51594967114/Baseline.json --summary /tmp/gh-aw/agent/ordered-validation-51594967114/Summary.md --run-id 51594967114"
+  },
+  "validation": {
+    "build": "Exit 0, 0 warnings/errors; MSBuild 1:41.42. Normal SDK installer fallback succeeded. Not a build-performance baseline.",
+    "tests": "Exit 0, 7/7, no failures/errors/skips. Both comparator help commands exit 0. Cross-checked current README, nightly workflow, comparator-test workflow, global.json and benchmark project.",
+    "format": "Exit 2, pre-existing IDE0005 TestDataSourceUtilitiesBenchmarks.cs:4; already recorded Dec 12/22/23. No unrelated cleanup or redundant issue.",
+    "measurement": "Normal BenchmarkDotNet job completed 6/6 cases and six successful benchmark subprocesses; runner exit 0. 162.58s measurement, 298.02s total. Exact six FullName identities and finite metrics/sample counts independently asserted against actual reports, then accepted by nightly loader and CLI. Summary has exactly six Collecting baseline (0/3) rows; no matched prior run.",
+    "scope": "No pack, end-to-end process runner or full .NET unit suite. No source changes, new dependencies or performance PR. Current baseline only, not a speedup or regression claim. Empty-List timing near overhead; multimodal warnings for empty List and large array. High-priority setup denied; no permission or host changes. Historical runs on different processors are not matched comparisons."
+  },
+  "baseline": {
+    "workload": "Distinct prebuilt arrays/Lists of 0, 5, 1000 integers; successful ordered Assert.AreSequenceEqual, setup outside measurement.",
+    "environment": "Linux X64, INTEL XEON PLATINUM 8573C, 4 logical/2 physical cores, BDN 0.15.8, pinned SDK 12.0.100-alpha.1.26609.104, net10.0/10.0.15, Release, normal job.",
+    "columns": ["kind", "count", "mean_ns", "bytes_per_op", "samples", "standard_error_ns"],
+    "rows": [
+      ["Array", 0, 10.777982, 64, 17, 0.063396],
+      ["List", 0, 0.621297, 0, 18, 0.013455],
+      ["Array", 5, 31.373174, 160, 14, 0.135142],
+      ["List", 5, 5.853604, 0, 15, 0.037981],
+      ["Array", 1000, 1487.039491, 8112, 35, 8.195982],
+      ["List", 1000, 894.160588, 0, 15, 3.498640]
+    ],
+    "interpretation": "Different representations are different caller workloads, not before/after optimization. Snapshot removal requires preserving enumeration, mutable/comparer timing and failure diagnostic contracts; do not infer a safe optimization solely from allocation differences."
+  },
+  "github": {
+    "maintenance": "Complete open [perf-improver] title query returned 0; nothing to maintain.",
+    "nightly": "Latest three completed main runs 51523752929/51262740414/50987377646 success. Latest exactly matches current SHA; both jobs and Linux collect/compare/upload steps successful, five nonexpired artifacts. Metadata is not proof of individual measurements or absence of regressions; artifact contents not downloaded.",
+    "visibility": "Two area/performance results filtered. Evaluations and cursor pending; no alternate retrieval or comments. Four monthly-summary results filtered; summary/check-offs untouched, no replacement. Ancillary reporting gap does not invalidate completed independent work."
+  },
+  "delivery": "Clean main and empty staged/unstaged diff; memory-only result. Exact task-owned ordered-validation-51594967114 directory removed and absence verified. Normal build caches/outputs retained.",
+  "next": "Rotate to Tasks 2/3/5 using readable current priorities. Preserve historical full-scan cursor/check-offs. Do not repeat merged benchmark proposals or rejected eager dictionary sizing. Dec 23 console burst baseline remains low-priority; no safe design selected."
+}
