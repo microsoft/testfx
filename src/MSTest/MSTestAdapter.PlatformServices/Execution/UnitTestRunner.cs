@@ -71,6 +71,7 @@ internal sealed partial class UnitTestRunner
         AssertionFailureSettings.LaunchDebuggerOnAssertionFailure = MSTestSettings.CurrentSettings.LaunchDebuggerOnAssertionFailure;
         if (!AppModelCapabilities.SupportsAssertionFailureDiagnostics)
         {
+            // Stryker disable once all: Only UWP and WinUI builds reach this branch; AppModelCapabilities is a compile-time constant and the Linux mutation job builds net10.0.
             if (MSTestSettings.CurrentSettings.CaptureAssertionFailureDiagnostics)
             {
                 PlatformServiceProvider.Instance.AdapterTraceLogger.Warning(
@@ -143,20 +144,27 @@ internal sealed partial class UnitTestRunner
 
             // Console output written while the original console was busy is forwarded from a background thread. Give it
             // a bounded chance to reach the console on a normal exit; this handler holds no console lock.
-            AppDomain.CurrentDomain.ProcessExit += (_, _) =>
-            {
-                var stopwatch = Stopwatch.StartNew();
-                if (outRouter.WaitForPendingWrites(PendingConsoleOutputExitTimeout))
-                {
-                    TimeSpan remaining = PendingConsoleOutputExitTimeout - stopwatch.Elapsed;
-                    errorRouter.WaitForPendingWrites(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
-                }
-            };
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => WaitForPendingConsoleOutput(outRouter, errorRouter, PendingConsoleOutputExitTimeout);
 #endif
 
             s_outputRoutingInstalled = true;
         }
     }
+
+#if !WINDOWS_UWP
+    // Waits, within one overall timeout, for the output both routers deferred while the original console was busy.
+    internal static bool WaitForPendingConsoleOutput(ConsoleRouter outRouter, ConsoleRouter errorRouter, TimeSpan timeout)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        if (!outRouter.WaitForPendingWrites(timeout))
+        {
+            return false;
+        }
+
+        var remaining = TimeSpan.FromTicks(Math.Max(0, (timeout - stopwatch.Elapsed).Ticks));
+        return errorRouter.WaitForPendingWrites(remaining);
+    }
+#endif
 
     internal static TextWriter CreateLiveOutputWriter(Stream standardOutput, Encoding encoding)
     {

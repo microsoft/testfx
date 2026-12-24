@@ -111,6 +111,7 @@ internal sealed partial class TestContextImplementation
         {
             // Environment access is restricted (possible on .NET Framework). Treat the retention
             // override as unset so cleanup does not throw out of Dispose.
+            // Stryker disable once all: .NET (Core) never throws SecurityException from GetEnvironmentVariable; the Linux mutation job builds net10.0.
             return false;
         }
 

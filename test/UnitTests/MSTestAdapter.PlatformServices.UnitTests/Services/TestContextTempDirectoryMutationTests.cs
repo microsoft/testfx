@@ -116,6 +116,30 @@ public sealed class TestContextTempDirectoryMutationTests : TestContainer
         }
     }
 
+    public void FallsBackToTheSystemTemporaryDirectoryWhenNoTestDirectoryFitsUnderTheResultsDirectory()
+    {
+        // Windows is covered by FallsBackToTheSystemTemporaryDirectoryWhenTheResultsDirectoryRejectsNewSubdirectories.
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            return;
+        }
+
+        using ContextDirectory directory = new();
+        string results = CreateDirectoryNearPathMax(directory.Path);
+        using TestContextImplementation context = CreateContext(results);
+        Action createChild = () => Directory.CreateDirectory(Path.Combine(results, "Scratch_" + new string('0', 32)));
+        createChild.Should().Throw<IOException>("even root cannot create a child whose path exceeds PATH_MAX");
+
+        string created = context.TestTempDirectory!;
+
+        Path.GetDirectoryName(created).Should().Be(TemporaryRoot());
+        Path.GetFileName(created).Should().MatchRegex("^Scratch_[0-9a-f]{32}$");
+        Directory.Exists(created).Should().BeTrue();
+        Directory.GetDirectories(results).Should().BeEmpty();
+        context.Dispose();
+        Directory.Exists(created).Should().BeFalse();
+    }
+
     public void MissingResultsDirectoryIsCreatedAndUsedAsTheBase()
     {
         using ContextDirectory directory = new();
@@ -219,6 +243,20 @@ public sealed class TestContextTempDirectoryMutationTests : TestContainer
 
     private static string TemporaryRoot()
         => Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+    // Creates a directory whose own path fits within PATH_MAX but leaves no room for "/Scratch_" plus a 32-character suffix.
+    private static string CreateDirectoryNearPathMax(string root)
+    {
+        int pathMax = RuntimeInformation.IsOSPlatform(OSPlatform.OSX) ? 1024 : 4096;
+        int targetLength = pathMax - 20;
+        string path = root;
+        while (path.Length < targetLength - 1)
+        {
+            path = Path.Combine(path, new string('p', Math.Min(200, targetLength - path.Length - 1)));
+        }
+
+        return Directory.CreateDirectory(path).FullName;
+    }
 
     private static void EnterLock(object gate)
 #if NET9_0_OR_GREATER

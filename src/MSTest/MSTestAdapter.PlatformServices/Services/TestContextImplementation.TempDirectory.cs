@@ -151,6 +151,7 @@ internal sealed partial class TestContextImplementation
         int nameBudget = TestTempDirectoryNameMaxLength;
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
+            // Stryker disable all: Windows-only MAX_PATH budget; the Linux mutation job never runs this block.
             int available = ComputeReadableNameBudget(baseDirectory);
             if (available < TestTempDirectoryNameMinLength && !baseIsTemp)
             {
@@ -162,6 +163,8 @@ internal sealed partial class TestContextImplementation
             }
 
             nameBudget = available < 0 ? 0 : Math.Min(available, TestTempDirectoryNameMaxLength);
+
+            // Stryker restore all
         }
 
         if (TryCreateTestTempDirectoryUnder(baseDirectory, nameBudget, out string created))
@@ -175,9 +178,13 @@ internal sealed partial class TestContextImplementation
         if (!baseIsTemp)
         {
             string tempBase = Path.GetTempPath();
-            int tempBudget = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-                ? Math.Max(0, Math.Min(ComputeReadableNameBudget(tempBase), TestTempDirectoryNameMaxLength))
-                : TestTempDirectoryNameMaxLength;
+            int tempBudget = TestTempDirectoryNameMaxLength;
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                // Stryker disable once all: Windows-only MAX_PATH budget; the Linux mutation job never runs this statement.
+                tempBudget = Math.Max(0, Math.Min(ComputeReadableNameBudget(tempBase), TestTempDirectoryNameMaxLength));
+            }
+
             if (TryCreateTestTempDirectoryUnder(tempBase, tempBudget, out created))
             {
                 return created;
@@ -221,6 +228,7 @@ internal sealed partial class TestContextImplementation
             string candidate = Path.Combine(baseDirectory, candidateName);
             if (Directory.Exists(candidate))
             {
+                // Stryker disable once all: Reached only if a fresh random 128-bit suffix collides with an existing directory.
                 continue;
             }
 
@@ -236,13 +244,17 @@ internal sealed partial class TestContextImplementation
                 // Framework) a denied filesystem permission surfaced as SecurityException. Signal
                 // failure so the caller can fall back to the system temporary directory. Retrying a
                 // different name under the same base would not help, so bail out immediately.
+                // Stryker disable once String: The caller ignores the out value whenever this method returns false.
                 createdPath = string.Empty;
                 return false;
             }
         }
 
+        // Stryker disable all: Reached only if ten fresh random 128-bit suffixes all collide with existing directories.
         createdPath = string.Empty;
         return false;
+
+        // Stryker restore all
     }
 
     private static void CreateDirectoryWithRestrictedPermissions(string path)
@@ -250,8 +262,11 @@ internal sealed partial class TestContextImplementation
 #if NETCOREAPP
         if (OperatingSystem.IsBrowser() || OperatingSystem.IsWasi())
         {
+            // Stryker disable all: Browser and WASI only; the Linux mutation job never runs this block.
             Directory.CreateDirectory(path);
             return;
+
+            // Stryker restore all
         }
 #endif
 
@@ -268,6 +283,7 @@ internal sealed partial class TestContextImplementation
             result = ChMod(nullTerminatedUtf8Path, TestTempDirectoryUnixCreateMode);
             if (result != 0)
             {
+                // Stryker disable all: chmod of a directory this process has just created and owns does not fail, so this block is unreachable in tests.
                 int error = Marshal.GetLastWin32Error();
                 var permissionException = new System.ComponentModel.Win32Exception(error);
                 try
@@ -282,11 +298,14 @@ internal sealed partial class TestContextImplementation
                 }
 
                 throw new IOException($"Could not set permissions on test temporary directory '{path}'.", permissionException);
+
+                // Stryker restore all
             }
 
             return;
         }
 
+        // Stryker disable once all: Windows-only; the Linux mutation job never runs this statement.
         Directory.CreateDirectory(path);
     }
 }
