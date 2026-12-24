@@ -97,7 +97,7 @@ internal sealed partial class TestContextImplementation
             using FileStream stream = new(outputPath, FileMode.Create, FileAccess.Write, FileShare.Read);
             serializer.WriteObject(stream, artifact);
 
-            // Stryker disable once Block: Unreachable defense-in-depth. Every serialized string is truncated and JSON escaping is at most 6 bytes per char: (65,536 assertion + 4,096 test + 128 * 4,096 active tests + 2,048 thread + 64 * 10,240 frames + 7 * 2,048 process) chars * 6 < 7.6 MB, below the 8 MiB cap.
+            // Stryker disable once Block,Equality: Unreachable defense-in-depth. Every serialized string is truncated and JSON escaping is at most 6 bytes per char: (65,536 assertion + 4,096 test + 128 * 4,096 active tests + 2,048 thread + 64 * 10,240 frames + 7 * 2,048 process) chars * 6 < 7.6 MB, below the 8 MiB cap, so '>=' can never differ from '>'; the Negate mutant still covers flipping the condition.
             if (stream.Length > MaximumArtifactBytes)
             {
                 // Stryker disable once all: Unreachable defense-in-depth. Every serialized string is truncated and JSON escaping is at most 6 bytes per char: (65,536 assertion + 4,096 test + 128 * 4,096 active tests + 2,048 thread + 64 * 10,240 frames + 7 * 2,048 process) chars * 6 < 7.6 MB, below the 8 MiB cap.

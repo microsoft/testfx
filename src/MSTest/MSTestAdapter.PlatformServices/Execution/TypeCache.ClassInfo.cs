@@ -193,7 +193,12 @@ internal sealed partial class TypeCache
         // which is used to decide whether TestInitialize/TestCleanup methods
         // present in the base type should be used or not. They are not used if
         // the method is overridden in the derived type.
-        HashSet<string>? instanceMethods = classType.BaseType == typeof(object) ? null : [];
+        // The set is only read for base-type methods, so it is not needed when the base type is object.
+        HashSet<string>? instanceMethods = null;
+        if (classType.BaseType != typeof(object))
+        {
+            instanceMethods = [];
+        }
 
         foreach (MethodInfo methodInfo in PlatformServiceProvider.Instance.ReflectionOperations.GetDeclaredMethods(classType))
         {

@@ -274,6 +274,41 @@ public class TypeCacheProviderDiscoveryMetadataMutationTests : TestContainer
         paths.Should().ContainKey("Coverage.Second").WhoseValue.Should().Be(second);
     }
 
+    public void TrustedPlatformAssemblyNamesListedWithDifferentPathsAreAmbiguousButRepeatedIdenticalPathsAreNot()
+    {
+        string separator = Path.PathSeparator.ToString();
+        string ambiguousFirst = Path.Combine(Path.GetTempPath(), "first", "Coverage.Ambiguous.dll");
+        string ambiguousSecond = Path.Combine(Path.GetTempPath(), "second", "Coverage.Ambiguous.dll");
+        string repeated = Path.Combine(Path.GetTempPath(), "Coverage.Repeated.dll");
+        using var trustedAssemblies = new TrustedPlatformAssembliesOverride(ambiguousFirst + separator + ambiguousSecond + separator + repeated + separator + repeated);
+        MethodInfo readTrustedAssemblyPaths = CreateResolver().GetType().GetMethod("ReadTrustedAssemblyPaths", BindingFlags.NonPublic | BindingFlags.Static)!;
+        object?[] arguments = [];
+
+        var paths = (Dictionary<string, string?>)readTrustedAssemblyPaths.Invoke(null, arguments)!;
+
+        paths.Should().HaveCount(2);
+        paths.Should().ContainKey("Coverage.Ambiguous").WhoseValue.Should().BeNull();
+        paths.Should().ContainKey("Coverage.Repeated").WhoseValue.Should().Be(repeated);
+    }
+
+    public void TrustedPlatformAssembliesAreReadOnceByAResolver()
+    {
+        string name = "Coverage.Cached." + Guid.NewGuid().ToString("N");
+        string path = Path.Combine(Path.GetTempPath(), name + ".dll");
+        object resolver = CreateResolver();
+        var referenceName = new AssemblyName(name);
+        using (new TrustedPlatformAssembliesOverride(path))
+        {
+            Resolve(resolver, new RootAssembly(), referenceName).Should().Be(path);
+        }
+
+        using (new TrustedPlatformAssembliesOverride(Path.Combine(Path.GetTempPath(), "Coverage.Other.dll")))
+        {
+            Resolve(resolver, new RootAssembly(), referenceName).Should().Be(path, "the resolver keeps the trusted platform assemblies it read first");
+            Resolve(CreateResolver(), new RootAssembly(), referenceName).Should().BeNull("a new resolver reads the current trusted platform assemblies");
+        }
+    }
+
     // An assembly loaded in a custom load context binds through that context, which the default context's trusted platform assemblies do not describe.
     public void ReferrerLoadedInACustomLoadContextIsNotResolvedThroughTheTrustedPlatformAssemblies()
     {
