@@ -144,6 +144,18 @@ public sealed class ManagedNameHelperTests : TestContainer
         method.Should().Be("Pointer(System.Int32**,'1namespace'.'quoted space'.'Type Name',GlobalParameter)");
     }
 
+    // Parity with Microsoft.TestPlatform.AdapterUtilities: its star-stripping loop stops before index 0, so a
+    // pointer to a type with a one-character name keeps its '*' in the name, which is then quoted.
+    public void GetManagedNameAndHierarchy_QuotesPointersToTypesWithASingleCharacterNameLikeVSTest()
+    {
+        Type singleCharacter = EmitType("P", "Unused");
+        Type type = EmitType("SignatureFixture", "Pointer", singleCharacter.MakePointerType());
+
+        ManagedNameHelper.GetManagedNameAndHierarchy(type.GetMethod("Pointer")!, out _, out string method, out _);
+
+        method.Should().Be("Pointer('P*')");
+    }
+
     private static Type EmitType(string typeName, string methodName, params Type[] parameterTypes)
     {
         var name = new AssemblyName("ManagedNameFixture" + Guid.NewGuid().ToString("N"));
