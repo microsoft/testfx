@@ -67,10 +67,26 @@ internal sealed class PlatformServiceProvider : IPlatformServiceProvider
 #if WINDOWS_UWP
         get => field ??= new UnsupportedTestDeployment();
 #else
-        get => field ??= AppModelCapabilities.SupportsDeployment ? new TestDeployment() : new UnsupportedTestDeployment();
+        get => field ??= CreateTestDeployment();
 #endif
         private set;
     }
+
+#if !WINDOWS_UWP
+    private static ITestDeployment CreateTestDeployment()
+    {
+        // Kept as an if statement so only the UI-only branch is excluded from mutation testing.
+#pragma warning disable IDE0046 // Convert to conditional expression
+        // Stryker disable once Block,Statement: Only UI application model builds take this branch, and they are not mutation tested.
+        if (!AppModelCapabilities.SupportsDeployment)
+        {
+            return new UnsupportedTestDeployment();
+        }
+#pragma warning restore IDE0046 // Convert to conditional expression
+
+        return new TestDeployment();
+    }
+#endif
 
     /// <summary>
     /// Gets an instance to the platform service for a Settings Provider.

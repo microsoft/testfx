@@ -83,6 +83,17 @@ public class TypeCacheProviderDiscoveryMutationTests : TestContainer
         }
     }
 
+    public void AssemblyWithOnlyOtherAttributesHasNoProviderMarker()
+    {
+        MethodInfo hasMarker = typeof(TypeCache).GetMethod("HasAssemblyFixtureProviderMarker", BindingFlags.NonPublic | BindingFlags.Static)!;
+        Assembly assembly = typeof(object).Assembly;
+        assembly.GetCustomAttributesData().Should().NotBeEmpty();
+
+        bool actual = (bool)hasMarker.Invoke(null, [assembly])!;
+
+        actual.Should().BeFalse();
+    }
+
     public void ReferencedAssemblyThatCannotBeLoadedIsReportedOnceAndIsNotDiscovered()
     {
         List<(string Format, object?[] Arguments)> warnings = CaptureWarnings();

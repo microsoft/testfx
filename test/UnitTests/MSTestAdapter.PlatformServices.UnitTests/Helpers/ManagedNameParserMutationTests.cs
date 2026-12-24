@@ -49,6 +49,18 @@ public sealed class ManagedNameParserMutationTests : TestContainer
         parameterType.Should().BeEmpty(because: "only a ',' or ')' delimiter completes a parameter type");
     }
 
+    public void BracketSteps_RejectBracketsThatAreNeverClosed()
+    {
+        Func<string, int, int> parseArrayBrackets = GetStep<Func<string, int, int>>("ParseArrayBrackets");
+        Func<string, int, int> parseGenericBrackets = GetStep<Func<string, int, int>>("ParseGenericBrackets");
+
+        Action parseArray = () => parseArrayBrackets("Type[", 5);
+        Action parseGeneric = () => parseGenericBrackets("Generic<System.String", 8);
+
+        parseArray.Should().Throw<InvalidManagedNameException>(because: "the array brackets are never closed");
+        parseGeneric.Should().Throw<InvalidManagedNameException>(because: "the generic brackets are never closed");
+    }
+
 #if DEBUG && !NETFRAMEWORK
     public void ParseArity_ReportsATextThatDoesNotStartWithABacktick()
     {

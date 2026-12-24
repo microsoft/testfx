@@ -57,12 +57,42 @@ public sealed class DataSerializationHelperMutationTests : TestContainer
     public void Serialize_WritesADictionaryAsAPlainJsonObject()
     {
         var dictionary = new Dictionary<string, int> { ["answer"] = 42 };
+        string assemblyQualifiedName = typeof(Dictionary<string, int>).AssemblyQualifiedName!;
+        ConcurrentDictionary<string, DataContractJsonSerializer> cache = GetSerializerCache();
+        cache.TryRemove(assemblyQualifiedName, out _);
 
-        string?[]? serialized = DataSerializationHelper.Serialize([dictionary]);
+        try
+        {
+            string?[]? serialized = DataSerializationHelper.Serialize([dictionary]);
 
-        serialized.Should().Equal(typeof(Dictionary<string, int>).AssemblyQualifiedName, "{\"answer\":42}");
-        object?[]? deserialized = DataSerializationHelper.Deserialize(serialized);
-        deserialized.Should().ContainSingle().Which.Should().BeOfType<Dictionary<string, int>>().Which.Should().Equal(dictionary);
+            serialized.Should().Equal(assemblyQualifiedName, "{\"answer\":42}");
+            object?[]? deserialized = DataSerializationHelper.Deserialize(serialized);
+            deserialized.Should().ContainSingle().Which.Should().BeOfType<Dictionary<string, int>>().Which.Should().Equal(dictionary);
+        }
+        finally
+        {
+            cache.TryRemove(assemblyQualifiedName, out _);
+        }
+    }
+
+    // DateTime values use the round-trip ("O") format instead of the data contract default "\/Date(ticks)\/" format.
+    public void Serialize_WritesADateTimeInTheRoundTripFormat()
+    {
+        var value = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        string assemblyQualifiedName = typeof(DateTime).AssemblyQualifiedName!;
+        ConcurrentDictionary<string, DataContractJsonSerializer> cache = GetSerializerCache();
+        cache.TryRemove(assemblyQualifiedName, out _);
+
+        try
+        {
+            string?[]? serialized = DataSerializationHelper.Serialize([value]);
+
+            serialized.Should().Equal(assemblyQualifiedName, "\"2026-01-02T03:04:05.0000000Z\"");
+        }
+        finally
+        {
+            cache.TryRemove(assemblyQualifiedName, out _);
+        }
     }
 
 #if NET6_0_OR_GREATER
