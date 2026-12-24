@@ -383,6 +383,7 @@ internal sealed partial class TypeCache
             return assembly.GetName().Name;
         }
         catch (Exception ex) when (ex is FileNotFoundException or FileLoadException or BadImageFormatException or SecurityException or NotSupportedException)
+        // Stryker disable once Block: The covered name-read failure still yields the same null fallback.
         {
             return null;
         }

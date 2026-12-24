@@ -18,12 +18,12 @@ internal static class StaThreadHelper
         Action warningHandler)
     {
         bool isWindowsOS = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
-        // Stryker disable once Block: Only Windows enters the apartment-thread branch.
         // Stryker disable once Equality: The Windows guard makes this check unreachable on Linux.
         // Stryker disable once Equality: The Windows guard makes this check unreachable on Linux.
         if (isWindowsOS
             && requestedApartmentState is not null
             && Thread.CurrentThread.GetApartmentState() != requestedApartmentState)
+        // Stryker disable once Block: Only Windows enters the apartment-thread branch.
         {
             T threadResult = default!;
             // Stryker disable once Boolean: Only Windows starts the requested apartment thread.
