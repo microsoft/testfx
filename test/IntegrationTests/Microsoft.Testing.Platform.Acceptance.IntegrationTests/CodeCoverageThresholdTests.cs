@@ -4,7 +4,6 @@
 namespace Microsoft.Testing.Platform.Acceptance.IntegrationTests;
 
 [TestClass]
-[DoNotParallelize]
 public sealed class CodeCoverageThresholdTests : AcceptanceTestBase<CodeCoverageThresholdTests.TestAssetFixture>
 {
     private const string AssetName = "CodeCoverageThresholdConsumer";
