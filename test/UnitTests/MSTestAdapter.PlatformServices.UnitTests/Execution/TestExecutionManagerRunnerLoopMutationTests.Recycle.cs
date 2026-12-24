@@ -27,7 +27,7 @@ public sealed partial class TestExecutionManagerRunnerLoopMutationTests
     {
         const int CleanupTimeoutMilliseconds = 30_000;
         var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        PartiallyUnresponsiveFixture.Release = release.Task;
+        PartiallyUnresponsiveFixture.BeginRun(release.Task);
         using var harness = new LoopHarness(
             """
             <TestTimeoutGracePeriod>50</TestTimeoutGracePeriod>
@@ -65,14 +65,14 @@ public sealed partial class TestExecutionManagerRunnerLoopMutationTests
 
         try
         {
-            await WaitWithTimeoutAsync(release.Task, TimeSpan.FromMilliseconds(CleanupTimeoutMilliseconds));
+            await WaitWithTimeoutAsync(PartiallyUnresponsiveFixture.AllRowsCleanedUp!, TimeSpan.FromMilliseconds(CleanupTimeoutMilliseconds));
         }
         catch (Exception ex)
         {
             runFailure ??= ExceptionDispatchInfo.Capture(ex);
         }
 
-        PartiallyUnresponsiveFixture.Release = null;
+        PartiallyUnresponsiveFixture.EndRun();
         runFailure?.Throw();
         harness.Recorder.Events.Where(e => e.Kind.StartsWith("RecordResult:", StringComparison.Ordinal)).Select(e => $"{e.Test} {e.Kind}")
             .Should().Equal(
@@ -84,7 +84,26 @@ public sealed partial class TestExecutionManagerRunnerLoopMutationTests
     [TestClass]
     public sealed class PartiallyUnresponsiveFixture
     {
-        internal static Task? Release { get; set; }
+        private const int RowCount = 2;
+        private static TaskCompletionSource<bool>? s_allRowsCleanedUp;
+        private static int s_cleanupCount;
+
+        internal static Task? Release { get; private set; }
+
+        internal static Task? AllRowsCleanedUp => s_allRowsCleanedUp?.Task;
+
+        internal static void BeginRun(Task release)
+        {
+            s_cleanupCount = 0;
+            s_allRowsCleanedUp = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Release = release;
+        }
+
+        internal static void EndRun()
+        {
+            Release = null;
+            s_allRowsCleanedUp = null;
+        }
 
         [TestMethod]
         [DataRow(1)]
@@ -92,5 +111,14 @@ public sealed partial class TestExecutionManagerRunnerLoopMutationTests
         [Timeout(1_000, CooperativeCancellation = true)]
         public Task HangsOnSecondRow(int row)
             => row == 1 ? Task.CompletedTask : Release!;
+
+        [TestCleanup]
+        public void Cleanup()
+        {
+            if (Interlocked.Increment(ref s_cleanupCount) == RowCount)
+            {
+                s_allRowsCleanedUp?.TrySetResult(true);
+            }
+        }
     }
 }

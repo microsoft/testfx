@@ -101,42 +101,38 @@ public sealed class MSTestTelemetryDataCollectorExecutionMutationTests : TestCon
     public void TrackTestResultsUsesEveryBoundedOutcomeKey()
     {
         var collector = new MSTestTelemetryDataCollector();
-        UnitTestOutcome[] outcomes =
+        (UnitTestOutcome Outcome, string Key)[] mappings =
         [
-            UnitTestOutcome.Passed,
-            UnitTestOutcome.Failed,
-            UnitTestOutcome.Inconclusive,
-            UnitTestOutcome.Timeout,
-            UnitTestOutcome.Ignored,
-            UnitTestOutcome.NotRunnable,
-            UnitTestOutcome.Error,
-            UnitTestOutcome.Aborted,
-            UnitTestOutcome.InProgress,
-            (UnitTestOutcome)int.MaxValue,
+            (UnitTestOutcome.Passed, "passed"),
+            (UnitTestOutcome.Failed, "failed"),
+            (UnitTestOutcome.Inconclusive, "inconclusive"),
+            (UnitTestOutcome.Timeout, "timeout"),
+            (UnitTestOutcome.Ignored, "ignored"),
+            (UnitTestOutcome.NotRunnable, "not_runnable"),
+            (UnitTestOutcome.Error, "error"),
+            (UnitTestOutcome.Aborted, "aborted"),
+            (UnitTestOutcome.InProgress, "in_progress"),
+            ((UnitTestOutcome)int.MaxValue, "unknown"),
         ];
+        var expected = new Dictionary<string, long>();
 
-        foreach (UnitTestOutcome outcome in outcomes)
+        // Each outcome is recorded a distinct number of times, so swapping any two outcome mappings changes the counts.
+        for (int i = 0; i < mappings.Length; i++)
         {
-            collector.TrackTestResults([new TestResult { Outcome = outcome }]);
+            long count = i + 1;
+            for (long recorded = 0; recorded < count; recorded++)
+            {
+                collector.TrackTestResults([new TestResult { Outcome = mappings[i].Outcome }]);
+            }
+
+            expected[mappings[i].Key] = count;
         }
 
         Dictionary<string, object> metrics = collector.BuildExecutionMetrics([], [], includeDiscoveryPayload: false);
         Dictionary<string, long> actual = JsonSerializer.Deserialize<Dictionary<string, long>>(
             (string)metrics["mstest.execution.outcomes"])!;
 
-        actual.Should().BeEquivalentTo(new Dictionary<string, long>
-        {
-            ["passed"] = 1,
-            ["failed"] = 1,
-            ["inconclusive"] = 1,
-            ["timeout"] = 1,
-            ["ignored"] = 1,
-            ["not_runnable"] = 1,
-            ["error"] = 1,
-            ["aborted"] = 1,
-            ["in_progress"] = 1,
-            ["unknown"] = 1,
-        });
+        actual.Should().BeEquivalentTo(expected);
     }
 
     public async Task TrackDataDrivenTestKeepsTheMaximumRowCountAcrossConcurrentUpdates()
