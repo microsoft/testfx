@@ -18,6 +18,7 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
     private const string UnixRejectionChildEnvironmentVariable = "TESTFX_UNIX_PIPE_REJECTION_CHILD";
     private const string UnixRejectionPipeEnvironmentVariable = "TESTFX_UNIX_PIPE_REJECTION_PIPE";
     private const string ChildResultsDirectoryEnvironmentVariable = "TESTFX_LINKED_PIPE_CHILD_RESULTS_DIRECTORY";
+    private const string UnixRejectionTargetUser = "nobody";
 
     [TestMethod]
     public async Task Server_DisposeAsyncWaitsForTheInFlightRequestAsync()
@@ -113,6 +114,7 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
     }
 
     [TestMethod]
+    [ResourceLock(WellKnownResources.EnvironmentVariables, Mode = ResourceAccessMode.Read)]
     public async Task Server_DisconnectReturnsFromTheReadLoopInAChildProcessAsync()
     {
         if (Environment.GetEnvironmentVariable(DisconnectLoopChildEnvironmentVariable) == "1")
@@ -219,11 +221,13 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
                     return releaseLogging.Task;
                 });
 
+            long replyStartedTimestamp = 0;
             LinkedNamedPipeLifecycleTests.PipePair? pair = null;
             await using (pair = new LinkedNamedPipeLifecycleTests.PipePair(
                 server,
                 _ =>
                 {
+                    Volatile.Write(ref replyStartedTimestamp, Stopwatch.GetTimestamp());
                     DisposeClientStream(pair!.Client);
                     return Task.CompletedTask;
                 },
@@ -233,13 +237,26 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
                 try
                 {
                     await pair.ConnectAsync();
+                    var loopTask = (Task)server.GetField("_loopTask", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(pair.Server)!;
+
+                    // Timestamp the loop exit on the server side so a delayed test continuation cannot affect the measurement.
+                    Task<long> loopCompleted = loopTask.ContinueWith(
+                        _ => Stopwatch.GetTimestamp(),
+                        CancellationToken.None,
+                        TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default);
                     Task<object?> request = pair.RequestAsync(pair.CreateRequest("logging"), pair.Token);
                     await loggingStarted.Task.WaitAsync(pair.Token);
 
-                    Assert.IsFalse(await pair.WaitForDisconnectAsync(TimeSpan.Zero));
-
-                    releaseLogging.SetResult();
+                    // The logger never completes here, so the loop can only exit through the bounded logging wait.
                     Assert.IsTrue(await pair.WaitForDisconnectAsync(TimeSpan.FromSeconds(10)));
+                    long loopCompletedTimestamp = await loopCompleted.WaitAsync(pair.Token);
+                    Assert.IsFalse(releaseLogging.Task.IsCompleted);
+
+                    // The production bound is one second; the lower margin absorbs coarse timer resolution while
+                    // still rejecting a loop that exits without waiting for the pending logger.
+                    var loggingWait = TimeSpan.FromSeconds((loopCompletedTimestamp - Volatile.Read(ref replyStartedTimestamp)) / (double)Stopwatch.Frequency);
+                    Assert.IsGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(750), loggingWait);
                     await Assert.ThrowsAsync<Exception>(() => request);
                     pair.AssertNoProcessTermination();
                 }
@@ -435,6 +452,7 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
     }
 
     [TestMethod]
+    [ResourceLock(WellKnownResources.EnvironmentVariables, Mode = ResourceAccessMode.Read)]
     public async Task Server_DisposeTimeoutLogsAndThrowsAsync()
     {
         if (Environment.GetEnvironmentVariable(DisposalTimeoutChildEnvironmentVariable) == "1")
@@ -466,6 +484,18 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
             }
 
             return;
+        }
+
+        if (GetEffectiveUserId() != 0)
+        {
+            // The other-user client is started by dropping root privileges to 'nobody'. Never elevate an
+            // unprivileged test run to root through sudo just to obtain a different user.
+            Assert.Inconclusive("The cross-user rejection check requires running as root.");
+        }
+
+        if (!await CanRunAsUserAsync(UnixRejectionTargetUser))
+        {
+            Assert.Inconclusive($"The cross-user rejection check requires 'sudo -n -u {UnixRejectionTargetUser}' to be available.");
         }
 
         foreach (Type server in LinkedPlatformHelpersTests.GetLinkedTypes("IPC.NamedPipeServer"))
@@ -703,7 +733,7 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            WorkingDirectory = AppContext.BaseDirectory,
+            WorkingDirectory = LinkedPlatformHelpersTests.GetChildProcessWorkingDirectory(),
         };
         string runtimeDirectory = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
         string dotnetRoot = Path.GetFullPath(Path.Combine(runtimeDirectory, "..", "..", ".."));
@@ -723,6 +753,9 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
         startInfo.Environment[ChildResultsDirectoryEnvironmentVariable] = resultsDirectory;
         startInfo.Environment.Remove("TESTINGPLATFORM_CRASHDUMP_SEQUENCE_FILE");
 
+        // Child fixture runs must not add their own (possibly intentionally aborted) trace archives to the CI set.
+        startInfo.Environment.Remove("TESTFX_OTEL_TRACE_DIRECTORY");
+
         if (Path.GetFileNameWithoutExtension(processPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
         {
             startInfo.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
@@ -741,18 +774,7 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
         string processPath = normal.FileName;
         string dotnetRoot = normal.Environment["DOTNET_ROOT"]!;
         string resultsDirectory = normal.Environment[ChildResultsDirectoryEnvironmentVariable]!;
-        string targetUser = GetEffectiveUserId() == 0 ? "nobody" : "root";
-        var sudo = new ProcessStartInfo("sudo")
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            WorkingDirectory = AppContext.BaseDirectory,
-        };
-        sudo.ArgumentList.Add("-n");
-        sudo.ArgumentList.Add("-u");
-        sudo.ArgumentList.Add(targetUser);
-        sudo.ArgumentList.Add("--");
+        ProcessStartInfo sudo = CreateRunAsUserStartInfo(UnixRejectionTargetUser);
         sudo.ArgumentList.Add("/usr/bin/env");
         sudo.ArgumentList.Add($"{UnixRejectionChildEnvironmentVariable}=1");
         sudo.ArgumentList.Add($"{UnixRejectionPipeEnvironmentVariable}={pipeName}");
@@ -772,6 +794,76 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
         sudo.ArgumentList.Add("--filter");
         sudo.ArgumentList.Add($"FullyQualifiedName~{nameof(LinkedNamedPipeMutationTests)}.{nameof(Server_RejectsUnixConnectionsFromAnotherUserAsync)}");
         return sudo;
+    }
+
+    private static ProcessStartInfo CreateRunAsUserStartInfo(string user)
+    {
+        var sudo = new ProcessStartInfo("sudo")
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            WorkingDirectory = LinkedPlatformHelpersTests.GetChildProcessWorkingDirectory(),
+        };
+        sudo.ArgumentList.Add("-n");
+        sudo.ArgumentList.Add("-u");
+        sudo.ArgumentList.Add(user);
+        sudo.ArgumentList.Add("--");
+        return sudo;
+    }
+
+    private async Task<bool> CanRunAsUserAsync(string user)
+    {
+        ProcessStartInfo probe = CreateRunAsUserStartInfo(user);
+        probe.ArgumentList.Add("true");
+        Process? process;
+        try
+        {
+            process = Process.Start(probe);
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            // sudo is not installed.
+            return false;
+        }
+
+        if (process is null)
+        {
+            return false;
+        }
+
+        using (process)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, testContext.CancellationToken);
+            Task<string> standardOutput = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
+            Task<string> standardError = process.StandardError.ReadToEndAsync(CancellationToken.None);
+            try
+            {
+                await process.WaitForExitAsync(cancellation.Token);
+            }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested && !testContext.CancellationToken.IsCancellationRequested)
+            {
+            }
+            finally
+            {
+                if (!process.HasExited)
+                {
+                    try
+                    {
+                        process.Kill(entireProcessTree: true);
+                    }
+                    catch (InvalidOperationException) when (process.HasExited)
+                    {
+                    }
+
+                    await process.WaitForExitAsync(CancellationToken.None);
+                }
+            }
+
+            await Task.WhenAll(standardOutput, standardError);
+            return !timeout.IsCancellationRequested && process.ExitCode == 0;
+        }
     }
 
     private static async Task RunUnixRejectionChildAsync()

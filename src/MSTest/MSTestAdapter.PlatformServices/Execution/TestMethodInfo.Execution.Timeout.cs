@@ -148,6 +148,7 @@ internal partial class TestMethodInfo
             // then at this point we will run the cleanup on an execution context that doesn't have any state set by the test initialize.
             if (synchronizationContextScheduler is null)
             {
+                // Stryker disable once Boolean: no synchronization context is current on this branch and the continuation only updates locals, so where it resumes is unobservable.
                 cleanupCompleted = await RunTestCleanupMethodAsync(timeoutResult, cleanupTimeoutSource, invocationState).ConfigureAwait(false);
             }
             else if (!invocationState.IsCleanupStarted
@@ -224,6 +225,7 @@ internal partial class TestMethodInfo
                 ReleaseTimeoutSource();
             }
 
+            // Stryker disable once Statement: skipping a release only leaves the internal timeout source undisposed.
             ReleaseTimeoutSource();
         }
 
@@ -270,6 +272,7 @@ internal partial class TestMethodInfo
             }
             finally
             {
+                // Stryker disable once Statement: the monitor already released its share, so skipping the worker's release only leaves the internal timeout source undisposed after its last reader finished.
                 ReleaseTimeoutSource();
 
                 // Stryker disable once Boolean: the completion value is never read; only the completion itself is awaited.
@@ -280,6 +283,7 @@ internal partial class TestMethodInfo
         void ReleaseTimeoutSource()
         {
             // A timed-out worker may still be unwinding after the monitor returns.
+            // Stryker disable once Block,Statement: the last owner has finished with the internal timeout source; skipping the disposal only leaks it.
             if (Interlocked.Decrement(ref timeoutSourceOwners) == 0)
             {
                 timeoutTokenSource.Dispose();

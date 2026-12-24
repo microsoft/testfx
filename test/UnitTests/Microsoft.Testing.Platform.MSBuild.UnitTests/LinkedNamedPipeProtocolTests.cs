@@ -149,6 +149,7 @@ public sealed class LinkedNamedPipeProtocolTests(TestContext testContext)
     }
 
     [TestMethod]
+    [ResourceLock(WellKnownResources.EnvironmentVariables, Mode = ResourceAccessMode.Read)]
     public async Task RunLongRunning_PropagatesCallbackFaultAsUnhandledInChildProcessAsync()
     {
         if (Environment.GetEnvironmentVariable(ChildProcessEnvironmentVariable) == "1")
@@ -163,12 +164,15 @@ public sealed class LinkedNamedPipeProtocolTests(TestContext testContext)
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            WorkingDirectory = AppContext.BaseDirectory,
+            WorkingDirectory = LinkedPlatformHelpersTests.GetChildProcessWorkingDirectory(),
         };
         string runtimeDirectory = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
         string dotnetRoot = Path.GetFullPath(Path.Combine(runtimeDirectory, "..", "..", ".."));
         startInfo.Environment["DOTNET_ROOT"] = dotnetRoot;
         startInfo.Environment["DOTNET_ROOT_X64"] = dotnetRoot;
+
+        // The child intentionally crashes, so it must not leave an incomplete trace archive in the CI set.
+        startInfo.Environment.Remove("TESTFX_OTEL_TRACE_DIRECTORY");
 
         if (Path.GetFileNameWithoutExtension(processPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
         {

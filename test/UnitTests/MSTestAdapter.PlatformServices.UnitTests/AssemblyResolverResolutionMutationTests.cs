@@ -6,6 +6,7 @@
 using AwesomeAssertions;
 
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
+using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.TestableImplementations;
 
@@ -135,6 +136,31 @@ public sealed class AssemblyResolverResolutionMutationTests : TestContainer
             Entry("Verbose", SearchingFormat, missing, childDirectory));
     }
 
+    public void ASpeculativeMissWhilePreloadingDoesNotPreventALaterResolution()
+    {
+        using ResolverDirectory directory = new();
+        Assembly testAssembly = typeof(AssemblyResolverResolutionMutationTests).Assembly;
+        string name = "P14.Preload." + Guid.NewGuid().ToString("N");
+        using AssemblyResolver resolver = CreateDetachedResolver(directory.Root);
+
+        SetPreloading(true);
+        try
+        {
+            resolver.OnResolve(null, new ResolveEventArgs(name)).Should().BeNull();
+        }
+        finally
+        {
+            SetPreloading(false);
+        }
+
+        GetCache(resolver, "_resolvedAssemblies").Should().NotContainKey(name, "a miss while preloading is speculative and must not be remembered");
+
+        // The dependency becomes available later, for example once a fixture deployed it.
+        File.Copy(testAssembly.Location, Path.Combine(directory.Root, name + ".dll"));
+
+        resolver.OnResolve(null, new ResolveEventArgs(name)).Should().BeSameAs(testAssembly);
+    }
+
     public void TraceLoggingFailuresAreReportedOnStandardErrorOnlyOncePerResolver()
     {
         using ResolverDirectory directory = new();
@@ -170,6 +196,10 @@ public sealed class AssemblyResolverResolutionMutationTests : TestContainer
         AppDomain.CurrentDomain.AssemblyResolve -= resolver.OnResolve;
         return resolver;
     }
+
+    // The flag is thread-static, so setting it only affects the resolution running on this thread.
+    private static void SetPreloading(bool value)
+        => typeof(AssemblyPreloader).GetProperty(nameof(AssemblyPreloader.IsPreloading), BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, value);
 
     private static string NewMissingName()
         => "TestFx.P14.Missing." + Guid.NewGuid().ToString("N");
