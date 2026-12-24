@@ -4,6 +4,7 @@
 using AwesomeAssertions;
 
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
+using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.VSTestAdapter;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Interface;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.TestableImplementations;
@@ -39,6 +40,88 @@ public class MSTestExecutorTests : TestContainer
 
         extensionUriString.ExtensionUri.Should().Be(EngineConstants.ExecutorUriString);
     }
+
+    public void ModuleInitializerInstallsTheVSTestLogger()
+    {
+        IPlatformServiceProvider previous = PlatformServiceProvider.Instance;
+        var services = new Mock<IPlatformServiceProvider>();
+        try
+        {
+            PlatformServiceProvider.Instance = services.Object;
+
+            MSTestExecutor.MSTestModuleInitializer();
+
+            services.VerifySet(provider => provider.AdapterTraceLogger = EqtTraceLogger.Instance, Times.Once());
+        }
+        finally
+        {
+            PlatformServiceProvider.Instance = previous;
+        }
+    }
+
+#if !WIN_UI && !WINDOWS_UWP
+    public async Task ExecutorAwaitsTelemetryWithoutPostingFromEitherEntryPoint()
+    {
+        const string PlatformOptOut = "TESTINGPLATFORM_TELEMETRY_OPTOUT";
+        const string CliOptOut = "DOTNET_CLI_TELEMETRY_OPTOUT";
+        string? previousPlatformOptOut = Environment.GetEnvironmentVariable(PlatformOptOut);
+        string? previousCliOptOut = Environment.GetEnvironmentVariable(CliOptOut);
+        MSTestTelemetryDataCollector? previousCollector = MSTestTelemetryDataCollector.Current;
+        string source = Assembly.GetExecutingAssembly().Location;
+        var testCase = new TestCase("Example.Type.Method", EngineConstants.ExecutorUri, source);
+        _mockRunContext.SetupGet(context => context.RunSettings).Returns(_mockRunSettings.Object);
+        _mockRunSettings.SetupGet(settings => settings.SettingsXml)
+            .Returns("<RunSettings><MSTest><Parallelize><Scope>Pond</Scope></Parallelize></MSTest></RunSettings>");
+
+        try
+        {
+            Environment.SetEnvironmentVariable(PlatformOptOut, null);
+            Environment.SetEnvironmentVariable(CliOptOut, null);
+            await VerifyEntryPointAsync(executor => executor.RunTestsAsync([testCase], _mockRunContext.Object, _mockFrameworkHandle.Object, configuration: null));
+            await VerifyEntryPointAsync(executor => executor.RunTestsAsync([source], _mockRunContext.Object, _mockFrameworkHandle.Object, configuration: null, isMTP: false));
+        }
+        finally
+        {
+            MSTestTelemetryDataCollector.Current = previousCollector;
+            MSTestSettings.Reset();
+            Environment.SetEnvironmentVariable(PlatformOptOut, previousPlatformOptOut);
+            Environment.SetEnvironmentVariable(CliOptOut, previousCliOptOut);
+        }
+
+        async Task VerifyEntryPointAsync(Func<MSTestExecutor, Task> invoke)
+        {
+            MSTestTelemetryDataCollector.Current = null;
+            MSTestTelemetryDataCollector.EnsureInitialized().TrackTestExecution();
+            var telemetry = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            string? eventName = null;
+            var executor = new MSTestExecutor(CancellationToken.None, (name, _) =>
+            {
+                eventName = name;
+                return telemetry.Task;
+            });
+            var context = new Mock<SynchronizationContext> { CallBase = true };
+            SynchronizationContext? previousContext = SynchronizationContext.Current;
+            Task operation;
+            bool wasPending;
+            SynchronizationContext.SetSynchronizationContext(context.Object);
+            try
+            {
+                operation = invoke(executor);
+                wasPending = !operation.IsCompleted;
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previousContext);
+                telemetry.SetResult(true);
+            }
+
+            await operation;
+            eventName.Should().Be("dotnet/testingplatform/mstest/sessionexit");
+            wasPending.Should().BeTrue("the executor must await session telemetry");
+            context.Invocations.Select(invocation => invocation.Method.Name).Should().NotContain(nameof(SynchronizationContext.Post));
+        }
+    }
+#endif
 
     public void ExecutorTracesTheEntryPointOnlyWhenInformationalTracingIsEnabled()
     {

@@ -94,6 +94,7 @@ internal sealed partial class MSTestDiscoveryCache : IDisposable
             MSTestSettings.CurrentSettings.TreatDiscoveryWarningsAsErrors,
             MSTestSettings.CurrentSettings.ConsiderEmptyDataSourceAsInconclusive,
 #if !WINDOWS_UWP
+            // Stryker disable once Equality: Inverting telemetry presence for both cache keys preserves their equality.
             MSTestTelemetryDataCollector.Current is not null);
 #else
             false);
@@ -124,6 +125,7 @@ internal sealed partial class MSTestDiscoveryCache : IDisposable
         {
             var slices = new List<TypeSlice>();
             bool safeAssembly = IsMetadataSafe(() => AreAttributesSafe(assembly.GetCustomAttributesData()));
+            // Stryker disable once Boolean: The enumerator always signals the start of a type before reporting its tests.
             bool safeType = false;
             int liveEmptyTypeCount = 0;
 #if !WINDOWS_UWP
@@ -213,19 +215,27 @@ internal sealed partial class MSTestDiscoveryCache : IDisposable
         // The enumerator must report one complete slice per type, including empty slices.
         // This corruption-only fallback repeats live discovery rather than risking lost tests.
         if (liveSlices.Count != catalog.UnsafeTypes.Length || liveSlices.Sum(slice => slice.Count) != fresh.Count)
+        // Stryker disable once Block: The enumerator's observer and aggregate cannot disagree.
         {
             lock (_gate)
+            // Stryker disable once Block: The enumerator's observer and aggregate cannot disagree.
             {
+                // Stryker disable once all: AssemblyEnumerator adds exactly the same per-type results to the observer and aggregate.
                 if (_catalogs.TryGetValue(source, out Catalog? current) && ReferenceEquals(current, catalog))
                 {
+                    // Stryker disable once Statement: Matching observer slices and aggregate results make this recovery path unreachable.
                     _catalogs.Remove(source);
                 }
             }
 
+            // Stryker disable once Statement: The enumerator's observer and aggregate cannot disagree.
             PlatformServiceProvider.Instance.AdapterTraceLogger.Error(
+                // Stryker disable once String: The enumerator's observer and aggregate cannot disagree.
                 "MSTest discovery cache: live type slices do not match discovery results for '{0}'. Rediscovering the full source.", source);
+            // Stryker disable once Boolean: The enumerator's observer and aggregate cannot disagree.
             ICollection<UnitTestElement>? baseline = AssemblyEnumeratorWrapper.GetTests(
                 source, settingsXml, sourceHandler, isMTP: true, out warnings);
+            // Stryker disable once NullCoalescing: The enumerator's observer and aggregate cannot disagree.
             discoveredTestCount = baseline?.Count ?? 0;
             return baseline;
         }

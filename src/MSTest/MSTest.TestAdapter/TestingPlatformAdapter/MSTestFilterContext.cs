@@ -94,7 +94,9 @@ internal abstract class MSTestFilterContextBase
         if (filter is null or NopFilter
             && filterFromRunsettings is null
             && filterFromCommandLineOption is null)
+        // Stryker disable once Block: Falling through with no constraints only allocates an unused builder.
         {
+            // Stryker disable once Statement: Falling through with no constraints only allocates an unused builder.
             return;
         }
 

@@ -37,6 +37,7 @@ internal static partial class MSTestTestNodeConverter
                 break;
 
             default:
+                // Stryker disable once String: UnitTestOutcomeHelper maps every framework outcome to one of the cases above.
                 throw new NotSupportedException($"Unsupported test outcome value '{outcome}'");
         }
     }
@@ -58,19 +59,19 @@ internal static partial class MSTestTestNodeConverter
         // pushes onto the VSTest result and that ObjectModelConverters.ToTestNode then re-groups: LogOutput and
         // (banner-prefixed) DebugTrace / TestContextMessages are standard-out; LogError is standard-error.
         List<string>? standardOutputMessages = null;
-        List<string>? standardErrorMessages = null;
+        string? standardError = null;
         List<TrxMessage>? trxMessages = isTrxEnabled ? [] : null;
 
         if (!StringEx.IsNullOrEmpty(result.LogOutput))
         {
-            (standardOutputMessages ??= []).Add(result.LogOutput!);
+            standardOutputMessages = [result.LogOutput!];
             trxMessages?.Add(new StandardOutputTrxMessage(result.LogOutput));
         }
 
         if (!StringEx.IsNullOrEmpty(result.LogError))
         {
-            (standardErrorMessages ??= []).Add(result.LogError!);
-            trxMessages?.Add(new StandardErrorTrxMessage(result.LogError));
+            standardError = result.LogError;
+            trxMessages?.Add(new StandardErrorTrxMessage(standardError));
         }
 
         if (!StringEx.IsNullOrEmpty(result.DebugTrace))
@@ -99,17 +100,17 @@ internal static partial class MSTestTestNodeConverter
             trxMessages?.Add(new StandardOutputTrxMessage(testContextMessagesInStdOut));
         }
 
-        if (isTrxEnabled)
+        if (trxMessages is not null)
         {
-            testNode.Properties.Add(new TrxMessagesProperty(trxMessages is { Count: > 0 } ? [.. trxMessages] : []));
+            testNode.Properties.Add(new TrxMessagesProperty([.. trxMessages]));
         }
 
-        if (standardErrorMessages is { Count: > 0 })
+        if (standardError is not null)
         {
-            testNode.Properties.Add(new StandardErrorProperty(string.Join(Environment.NewLine, standardErrorMessages)));
+            testNode.Properties.Add(new StandardErrorProperty(standardError));
         }
 
-        if (standardOutputMessages is { Count: > 0 })
+        if (standardOutputMessages is not null)
         {
             testNode.Properties.Add(new StandardOutputProperty(string.Join(Environment.NewLine, standardOutputMessages)));
         }
@@ -117,12 +118,12 @@ internal static partial class MSTestTestNodeConverter
 
     private static void AddAttachments(TestNode testNode, FrameworkTestResult result)
     {
-        if (result.ResultFiles is not { Count: > 0 })
+        if (result.ResultFiles is not { } resultFiles)
         {
             return;
         }
 
-        foreach (string resultFile in result.ResultFiles)
+        foreach (string resultFile in resultFiles)
         {
             string pathToResultFile = PlatformServiceProvider.Instance.FileOperations.GetFullFilePath(resultFile);
             testNode.Properties.Add(new FileArtifactProperty(new FileInfo(pathToResultFile), Resource.AttachmentSetDisplayName, resultFile));

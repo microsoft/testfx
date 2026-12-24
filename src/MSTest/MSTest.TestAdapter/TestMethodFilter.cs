@@ -84,6 +84,7 @@ internal sealed class TestMethodFilter
     internal TestProperty PropertyProvider(string propertyName)
     {
         _supportedProperties.TryGetValue(propertyName, out TestProperty? testProperty);
+        // Stryker disable once String: This Debug-only invariant diagnostic does not affect the filter result.
         DebugEx.Assert(testProperty is not null, "Invalid property queried");
         return testProperty;
     }
