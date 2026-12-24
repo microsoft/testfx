@@ -96,9 +96,10 @@ Absent/empty declarations do not themselves force a child; `--list-tests` skips 
 
 A non-empty `environmentVariableDefaults` section enables the same provider, whether or not any default
 is applied. After the forced pass, each default is written, unlocked, only when the variable was not
-inherited; an inherited empty value counts as set and names follow OS casing rules. JSON `null` values,
+inherited; an inherited empty value counts as set. Inherited names match with OS casing rules, while
+JSON keys stay case-insensitively unique. JSON `null` values,
 the reserved `TESTINGPLATFORM_DEADLINE*` names, and names also declared in `environmentVariables` fail
-before the child is launched. Defaults reach only the child, never the controller.
+before the child is launched. Defaults change only the child's environment, never the controller's.
 
 - Implementation: [`TestConfigurationEnvironmentVariableProvider`](../../src/MTP/Microsoft.Testing.Platform/TestHostControllers/TestConfigurationEnvironmentVariableProvider.cs),
   [`EnvironmentVariables`](../../src/MTP/Microsoft.Testing.Platform/TestHostControllers/EnvironmentVariables.cs),

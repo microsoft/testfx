@@ -328,6 +328,42 @@ public sealed class TestConfigurationEnvironmentVariableProviderTests
     }
 
     [TestMethod]
+    public async Task UpdateAsync_DefaultWithLiteralNullString_IsAccepted()
+    {
+        // Only a JSON null token is rejected; the string "null" is a legitimate value on both parsers.
+        EnvironmentVariables variables = await CreateInheritedBagAsync([]);
+        TestConfigurationEnvironmentVariableProvider provider = await CreateProviderAsync(
+            """{"environmentVariableDefaults":{"FOO":"null"}}""");
+        Assert.IsTrue(await provider.IsEnabledAsync());
+        variables.CurrentProvider = provider;
+
+        await provider.UpdateAsync(variables);
+
+        Assert.IsTrue(variables.TryGetVariable("FOO", out OwnedEnvironmentVariable? value));
+        Assert.AreEqual("null", value!.Value);
+    }
+
+    [TestMethod]
+    public async Task IsEnabledAsync_DefaultsSectionReservedNameDifferentCase_FollowsOperatingSystemCasing()
+    {
+        string lowerCaseName = EnvironmentVariableConstants.TESTINGPLATFORM_DEADLINE.ToLowerInvariant();
+        TestConfigurationEnvironmentVariableProvider provider = await CreateProviderAsync(
+            $$$"""{"environmentVariableDefaults":{"{{{lowerCaseName}}}":"2030-01-01T00:00:00Z"}}""");
+
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            FormatException exception = await Assert.ThrowsExactlyAsync<FormatException>(provider.IsEnabledAsync);
+            Assert.AreEqual(
+                "Environment variable 'testingplatform_deadline' cannot be declared in the 'environmentVariableDefaults' section of the testconfig.json file because the platform reserves it for the test host controller.",
+                exception.Message);
+        }
+        else
+        {
+            Assert.IsTrue(await provider.IsEnabledAsync());
+        }
+    }
+
+    [TestMethod]
     public async Task IsEnabledAsync_DefaultsSectionNullValue_Throws()
     {
         TestConfigurationEnvironmentVariableProvider provider = await CreateProviderAsync(

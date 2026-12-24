@@ -19,9 +19,11 @@ Contract of the new `environmentVariableDefaults` section:
   locked extension values), `environmentVariables`, the inherited environment, `environmentVariableDefaults`.
 - A non-empty section enables the test host controller exactly like `environmentVariables`, whether or
   not any default ends up being applied.
-- Defaults apply only to the test host child. The controller process, its `IConfiguration`, and
-  controller-side extensions do not see them. `--list-tests` skips the controller path, so discovery
-  through the CLI does not see them either (same as `environmentVariables`).
+- Defaults apply only to the test host child. They never change the controller's process environment,
+  so controller-side extensions and environment-based configuration there do not observe them. The
+  entries remain readable as ordinary JSON configuration keys (for example
+  `environmentVariableDefaults:FOO`) in both processes. `--list-tests` skips the controller path, so
+  discovery through the CLI does not see them either (same as `environmentVariables`).
 - Configuration errors fail the run before the child is launched:
   - JSON `null` values (a default without a value is meaningless; it also avoids the existing
     System.Text.Json/Jsonite `null` divergence);
@@ -29,7 +31,9 @@ Contract of the new `environmentVariableDefaults` section:
     `TESTINGPLATFORM_DEADLINE_DUMP_MARGIN` names (the controller always reserves and locks them, so a
     default could never apply);
   - a name also declared in `environmentVariables` (the default could never apply).
-- Name matching follows the OS: case-insensitive on Windows, case-sensitive elsewhere.
+- Name matching against the inherited environment follows the OS: case-insensitive on Windows,
+  case-sensitive elsewhere. JSON keys themselves are case-insensitive in both parsers, so a section
+  cannot declare both `FOO` and `foo` on any OS.
 - Values must not be secrets; they are stored in plain text in a committed file.
 
 Non-goals: a user-local overlay file, `${VAR:-default}` expansion, an MSBuild item for defaults,
@@ -94,6 +98,13 @@ the unchanged controller path and inherited-environment seeding.
 
 ## Open questions
 
+- Pre-existing parser behavior shared by every `testconfig.json` section, left unchanged here
+  (code review, 2026-12-24):
+  - the netstandard (Jsonite) parser trims `"` characters from both ends of decoded string values, so
+    `"\"quoted\""` reaches a .NET Framework child as `quoted` but a modern .NET child as `"quoted"`;
+  - `GetSection` enumerates flattened keys by prefix, so a root key literally named
+    `environmentVariableDefaults:B` is treated as an entry of the section.
+  Fixing either changes all configuration, so it needs its own change.
 - Should the platform stop tracing overwritten values in plain text (`EnvironmentVariables` logs the old
   and new value)? Pre-existing and independent of this feature; worth a separate issue.
 - MSBuild item symmetry with `TestingPlatformCommandLineOptionDefault`: wait for demand.

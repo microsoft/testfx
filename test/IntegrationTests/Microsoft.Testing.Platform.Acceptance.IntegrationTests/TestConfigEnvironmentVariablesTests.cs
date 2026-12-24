@@ -108,7 +108,14 @@ public sealed class TestConfigEnvironmentVariablesTests : AcceptanceTestBase<Tes
             }
             """);
 
-        TestHostResult testHostResult = await testHost.ExecuteAsync(cancellationToken: TestContext.CancellationToken);
+        TestHostResult testHostResult = await testHost.ExecuteAsync(
+            environmentVariables: new()
+            {
+                // Null removes the variable so a value set on the outer runner cannot turn this into the inherited case.
+                ["TEST_CONFIG_VAR_FROM_FILE"] = null,
+                ["TEST_CONFIG_VAR_OTHER"] = null,
+            },
+            cancellationToken: TestContext.CancellationToken);
 
         testHostResult.AssertExitCodeIs(ExitCode.Success);
         testHostResult.AssertOutputContains("TEST_CONFIG_VAR_FROM_FILE=from-default");
