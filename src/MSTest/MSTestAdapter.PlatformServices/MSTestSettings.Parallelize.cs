@@ -23,13 +23,10 @@ internal sealed partial class MSTestSettings
                 {
                     case "WORKERS":
                         string workers = reader.ReadInnerXml();
-                        settings.ParallelizationWorkers = int.TryParse(workers, out int parallelWorkers)
+                        settings.ParallelizationWorkers = int.TryParse(workers, out int parallelWorkers) && parallelWorkers >= 0
                             ? parallelWorkers == 0
                                 ? Environment.ProcessorCount
-                                // Stryker disable once Equality: Zero is handled by the preceding arm; nonzero values have the same sign test.
-                                : parallelWorkers > 0
-                                    ? parallelWorkers
-                                    : throw new AdapterSettingsException(string.Format(CultureInfo.CurrentCulture, Resource.InvalidParallelWorkersValue, workers))
+                                : parallelWorkers
                             : throw new AdapterSettingsException(string.Format(CultureInfo.CurrentCulture, Resource.InvalidParallelWorkersValue, workers));
                         break;
                     case "SCOPE":

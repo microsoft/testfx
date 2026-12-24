@@ -21,6 +21,8 @@ internal sealed partial class MSTestTelemetryDataCollector
     internal const string TestInitializeFixture = "test_initialize";
     internal const string TestCleanupFixture = "test_cleanup";
 
+    private const string AttributeSuffix = "Attribute";
+
     private readonly ConcurrentDictionary<string, long> _outcomeCounts = new();
     private readonly ConcurrentDictionary<string, long> _fixtureCounts = new();
     private readonly ConcurrentDictionary<string, long> _dataDrivenRowBuckets = new();
@@ -140,9 +142,9 @@ internal sealed partial class MSTestTelemetryDataCollector
         while (rowCount > currentMax)
         {
             long previous = compareExchange(ref maximum, rowCount, currentMax);
+            // Stryker disable once Block,Statement: Without this break, one extra compare-exchange observes the same maximum.
             if (previous == currentMax)
             {
-                // Stryker disable once Block,Statement: Without this break, one extra compare-exchange observes the same maximum.
                 break;
             }
 
@@ -199,8 +201,8 @@ internal sealed partial class MSTestTelemetryDataCollector
 
         string name = attributeType.Name;
         // Stryker disable once Conditional: All in-assembly ITestDataSource attributes end with Attribute; custom attributes are bucketed above.
-        return name.EndsWith("Attribute", StringComparison.Ordinal)
-            ? name.Substring(0, name.Length - "Attribute".Length)
+        return name.EndsWith(AttributeSuffix, StringComparison.Ordinal)
+            ? name.Substring(0, name.Length - AttributeSuffix.Length)
             : name;
     }
 
