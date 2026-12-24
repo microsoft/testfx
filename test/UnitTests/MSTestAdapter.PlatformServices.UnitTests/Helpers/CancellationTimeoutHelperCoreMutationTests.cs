@@ -230,7 +230,7 @@ public sealed class CancellationTimeoutHelperCoreMutationTests : TestContainer
     public async Task RunCore_WhenADeadlineCallbackIsStillRunning_KeepsTheTimeoutSourceAliveUntilItReturns()
     {
         using var outerCancellationTokenSource = new CancellationTokenSource();
-        var timeoutTokenSource = new CancellationTokenSource();
+        using var timeoutTokenSource = new CancellationTokenSource();
         var actionGate = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var callbackStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var releaseCallback = new ManualResetEventSlim();
