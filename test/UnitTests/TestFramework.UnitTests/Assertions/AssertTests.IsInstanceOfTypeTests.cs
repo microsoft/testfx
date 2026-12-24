@@ -458,4 +458,71 @@ public partial class AssertTests
     private Type? GetObjType() => typeof(object);
 
     private Type? GetIntType() => typeof(int);
+
+    public void IsInstanceOfType_HoleOnlyInterpolatedStrings_IncludeUserMessage()
+    {
+        string note = "note";
+        const string expectedMessage =
+            """
+            Assertion failed. Expected value to be of type String (or derived).
+            note
+
+            expected type: System.String (or derived)
+            actual type:   System.Int32
+
+            Assert.IsInstanceOfType(5)
+            """;
+
+        Action typeOverload = () => Assert.IsInstanceOfType(5, typeof(string), $"{note}");
+        Action genericOverload = () => Assert.IsInstanceOfType<string>(5, $"{note}");
+
+        typeOverload.Should().ThrowExactly<AssertFailedException>().WithMessage(expectedMessage);
+        genericOverload.Should().ThrowExactly<AssertFailedException>().WithMessage(expectedMessage);
+    }
+
+    public void IsNotInstanceOfType_HoleOnlyInterpolatedStrings_IncludeUserMessage()
+    {
+        string note = "note";
+        const string expectedMessage =
+            """
+            Assertion failed. Expected value to not be of type Int32 (or derived).
+            note
+
+            not expected type: System.Int32 (or derived)
+            actual type:       System.Int32
+
+            Assert.IsNotInstanceOfType(5)
+            """;
+
+        Action typeOverload = () => Assert.IsNotInstanceOfType(5, typeof(int), $"{note}");
+        Action genericOverload = () => Assert.IsNotInstanceOfType<int>(5, $"{note}");
+
+        typeOverload.Should().ThrowExactly<AssertFailedException>().WithMessage(expectedMessage);
+        genericOverload.Should().ThrowExactly<AssertFailedException>().WithMessage(expectedMessage);
+    }
+
+    public void InstanceOfTypeAssertions_WithMultilineExpression_UseValuePlaceholder()
+    {
+        Action isInstance = () => Assert.IsInstanceOfType(5, typeof(string), string.Empty, "a\nb");
+        isInstance.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected value to be of type String (or derived).
+
+            expected type: System.String (or derived)
+            actual type:   System.Int32
+
+            Assert.IsInstanceOfType(<value>)
+            """);
+
+        Action isNotInstance = () => Assert.IsNotInstanceOfType(5, typeof(int), string.Empty, "a\nb");
+        isNotInstance.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected value to not be of type Int32 (or derived).
+
+            not expected type: System.Int32 (or derived)
+            actual type:       System.Int32
+
+            Assert.IsNotInstanceOfType(<value>)
+            """);
+    }
 }

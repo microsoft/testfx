@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Microsoft.Testing.Platform;
+
 namespace Microsoft.VisualStudio.TestTools.UnitTesting;
 
 /// <summary>
@@ -76,15 +78,7 @@ public readonly struct TestFilterResult : IEquatable<TestFilterResult>
 
     /// <inheritdoc />
     public override int GetHashCode()
-    {
-        unchecked
-        {
-            int hash = 17;
-            hash = (hash * 31) + (int)Action;
-            hash = (hash * 31) + (SkipReason?.GetHashCode() ?? 0);
-            return hash;
-        }
-    }
+        => RoslynHashCode.Combine(Action, SkipReason);
 
     /// <summary>Equality operator.</summary>
     public static bool operator ==(TestFilterResult left, TestFilterResult right) => left.Equals(right);

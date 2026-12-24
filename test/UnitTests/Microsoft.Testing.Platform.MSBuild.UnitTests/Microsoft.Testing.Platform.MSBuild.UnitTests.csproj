@@ -30,7 +30,7 @@
                       ReferenceOutputAssembly="false"
                       OutputItemType="CompatibilityAssembly"
                       SetTargetFramework="TargetFramework=netstandard2.0" />
-    <ProjectReference Include="$(RepoRoot)src\MTP\Microsoft.Testing.Extensions.MSBuild\Microsoft.Testing.Extensions.MSBuild.csproj" />
+    <ProjectReference Include="$(RepoRoot)src\MTP\Microsoft.Testing.Extensions.MSBuild\Microsoft.Testing.Extensions.MSBuild.csproj" Aliases="global,ExtensionsMSBuild" />
   </ItemGroup>
 
   <Target Name="_CopyCompatibilityAssembly" AfterTargets="Build" Condition="'$(TargetFramework)' != ''">

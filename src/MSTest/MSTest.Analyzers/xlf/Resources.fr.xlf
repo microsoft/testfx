@@ -895,6 +895,16 @@ Le type déclarant ces méthodes doit également respecter les règles suivantes
         <target state="translated">Préférez les méthodes d’assertion asynchrones</target>
         <note>{Locked="async"}</note>
       </trans-unit>
+      <trans-unit id="PreferCombinatorialDataDescription">
+        <source>CombinatorialData can infer all the combinations declared by these DataRow attributes.</source>
+        <target state="new">CombinatorialData can infer all the combinations declared by these DataRow attributes.</target>
+        <note>{Locked="CombinatorialData"}{Locked="DataRow"}</note>
+      </trans-unit>
+      <trans-unit id="PreferCombinatorialDataTitle">
+        <source>Use CombinatorialData instead of exhaustive DataRow attributes</source>
+        <target state="new">Use CombinatorialData instead of exhaustive DataRow attributes</target>
+        <note>{Locked="CombinatorialData"}{Locked="DataRow"}</note>
+      </trans-unit>
       <trans-unit id="PreferConstantForResourceLockDescription">
         <source>'[ResourceLock]' matches tests by exact string equality of the resource key. A bare string literal fails open: a typo produces a different key, so conflicting tests are no longer serialized and race silently instead of failing with an error. Referencing a shared constant makes typos a compile error and lets the compiler enforce that every test contending on the same resource uses the same key.</source>
         <target state="translated">« [ResourceLock] » correspond aux tests par égalité de chaîne exacte de la clé de ressource. Un littéral de chaîne brut échoue de manière ouverte : une faute de frappe produit une clé différente, les tests en conflit ne sont donc plus sérialisés et sont en concurrence silencieuse au lieu d’échouer avec une erreur. Le fait de référencer une constante partagée transforme les fautes de frappe en erreur de compilation et permet au compilateur de veiller à ce que chaque test qui entre en concurrence sur la même ressource utilise la même clé.</target>
@@ -949,6 +959,16 @@ Le type déclarant ces méthodes doit également respecter les règles suivantes
         <source>MSTest test classes should remain public for test discovery.</source>
         <target state="translated">Les classes de test MSTest doivent rester publiques pour permettre la découverte de tests.</target>
         <note>{Locked="MSTest"}</note>
+      </trans-unit>
+      <trans-unit id="RedundantCombinatorialValuesDescription">
+        <source>CombinatorialData already infers the same values for this parameter.</source>
+        <target state="new">CombinatorialData already infers the same values for this parameter.</target>
+        <note>{Locked="CombinatorialData"}</note>
+      </trans-unit>
+      <trans-unit id="RedundantCombinatorialValuesTitle">
+        <source>Remove redundant CombinatorialValues attribute</source>
+        <target state="new">Remove redundant CombinatorialValues attribute</target>
+        <note>{Locked="CombinatorialValues"}</note>
       </trans-unit>
       <trans-unit id="RedundantTestMethodAttributeDescription">
         <source>A method-level attribute should be removed when the containing test class already establishes equivalent or more restrictive behavior.</source>

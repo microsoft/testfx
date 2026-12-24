@@ -39,14 +39,10 @@ internal static class SkipGuardCodeFixHelper
         CancellationToken cancellationToken,
         bool qualifyArguments = true)
     {
+        // Stryker disable once Boolean: ConfigureAwait only controls SynchronizationContext capture; the code fix result is identical.
         DocumentEditor editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
 
-        MethodDeclarationSyntax? modifiedMethod = RemoveIfStatementFromMethod(methodDeclaration, ifStatement);
-        if (modifiedMethod is null)
-        {
-            return document;
-        }
-
+        MethodDeclarationSyntax modifiedMethod = RemoveIfStatementFromMethod(methodDeclaration, ifStatement);
         editor.ReplaceNode(methodDeclaration, modifiedMethod.AddAttributeLists(CreateAttributeList(attributeTypeName, arguments, qualifyArguments)));
         return editor.GetChangedDocument();
     }
@@ -57,33 +53,26 @@ internal static class SkipGuardCodeFixHelper
         // fully qualified '[Microsoft.VisualStudio.TestTools.UnitTesting.TestMethod]' without importing the namespace,
         // or the file may declare a conflicting type or a 'Microsoft' alias, and anything less than a 'global::'
         // qualified name could bind to the wrong symbol or not compile at all.
+        // Every caller passes at least one argument, so the argument list is always emitted.
         AttributeSyntax attribute = SyntaxFactory.Attribute(
-            SyntaxFactory.ParseName($"{MSTestNamespace}.{attributeTypeName}").WithAdditionalAnnotations(Simplifier.Annotation));
-
-        if (arguments.Length > 0)
-        {
-            attribute = attribute.WithArgumentList(
-                SyntaxFactory.AttributeArgumentList(
-                    SyntaxFactory.SeparatedList(
-                        arguments.Select(argument => SyntaxFactory.AttributeArgument(
-                            SyntaxFactory.ParseExpression(qualifyArguments ? $"{MSTestNamespace}.{argument}" : argument)
-                                .WithAdditionalAnnotations(Simplifier.Annotation))))));
-        }
+            SyntaxFactory.ParseName($"{MSTestNamespace}.{attributeTypeName}").WithAdditionalAnnotations(Simplifier.Annotation),
+            SyntaxFactory.AttributeArgumentList(
+                SyntaxFactory.SeparatedList(
+                    arguments.Select(argument => SyntaxFactory.AttributeArgument(
+                        SyntaxFactory.ParseExpression(qualifyArguments ? $"{MSTestNamespace}.{argument}" : argument)
+                            .WithAdditionalAnnotations(Simplifier.Annotation))))));
 
         return SyntaxFactory.AttributeList(SyntaxFactory.SingletonSeparatedList(attribute));
     }
 
-    private static MethodDeclarationSyntax? RemoveIfStatementFromMethod(
+    private static MethodDeclarationSyntax RemoveIfStatementFromMethod(
         MethodDeclarationSyntax methodDeclaration,
         IfStatementSyntax ifStatement)
     {
+        // The guard is found by walking up from the diagnostic inside the method body, so it is always a descendant
+        // of the method and stays tracked across the replacements below.
         MethodDeclarationSyntax trackedMethod = methodDeclaration.TrackNodes(ifStatement);
-        IfStatementSyntax? trackedIfStatement = trackedMethod.GetCurrentNode(ifStatement);
-
-        if (trackedIfStatement is null)
-        {
-            return null;
-        }
+        IfStatementSyntax trackedIfStatement = trackedMethod.GetCurrentNode(ifStatement)!;
 
         // Remove the blank line that separated the guard from the rest of the body (if any).
         if (trackedIfStatement.Parent is BlockSyntax block)
@@ -95,13 +84,11 @@ internal static class SkipGuardCodeFixHelper
                 StatementSyntax newNextStatement = nextStatement.WithLeadingTrivia(
                     RemoveLeadingBlankLines(nextStatement.GetLeadingTrivia()));
                 trackedMethod = trackedMethod.ReplaceNode(nextStatement, newNextStatement);
-                trackedIfStatement = trackedMethod.GetCurrentNode(ifStatement);
+                trackedIfStatement = trackedMethod.GetCurrentNode(ifStatement)!;
             }
         }
 
-        return trackedIfStatement is not null
-            ? trackedMethod.RemoveNode(trackedIfStatement, SyntaxRemoveOptions.KeepNoTrivia)
-            : null;
+        return trackedMethod.RemoveNode(trackedIfStatement, SyntaxRemoveOptions.KeepNoTrivia)!;
     }
 
     private static SyntaxTriviaList RemoveLeadingBlankLines(SyntaxTriviaList leadingTrivia)

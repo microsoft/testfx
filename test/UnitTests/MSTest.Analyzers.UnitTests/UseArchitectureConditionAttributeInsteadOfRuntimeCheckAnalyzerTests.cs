@@ -19,6 +19,16 @@ namespace MSTest.Analyzers.Test;
 public sealed class UseArchitectureConditionAttributeInsteadOfRuntimeCheckAnalyzerTests
 {
     [TestMethod]
+    public void Rule_IsEnabledByDefaultAsUsageSuggestion()
+    {
+        DiagnosticDescriptor rule = Assert.ContainsSingle(new UseArchitectureConditionAttributeInsteadOfRuntimeCheckAnalyzer().SupportedDiagnostics);
+        Assert.AreEqual("MSTEST0079", rule.Id);
+        Assert.AreEqual("Usage", rule.Category);
+        Assert.AreEqual(DiagnosticSeverity.Info, rule.DefaultSeverity);
+        Assert.IsTrue(rule.IsEnabledByDefault);
+    }
+
+    [TestMethod]
     public async Task WhenNoArchitectureCheckUsed_NoDiagnostic()
     {
         string code = """
@@ -364,6 +374,29 @@ public sealed class UseArchitectureConditionAttributeInsteadOfRuntimeCheckAnalyz
                 public void Helper()
                 {
                     if (RuntimeInformation.ProcessArchitecture != Architecture.X64)
+                    {
+                        return;
+                    }
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
+
+    [TestMethod]
+    public async Task WhenGuardConditionIsNotAComparison_NoDiagnostic()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void TestMethod(bool skip)
+                {
+                    if (skip)
                     {
                         return;
                     }

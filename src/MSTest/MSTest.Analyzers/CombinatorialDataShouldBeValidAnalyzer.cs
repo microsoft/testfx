@@ -46,6 +46,7 @@ public sealed class CombinatorialDataShouldBeValidAnalyzer : DiagnosticAnalyzer
     public override void Initialize(AnalysisContext context)
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        // Stryker disable once Statement : Concurrent execution only changes scheduling, not the reported diagnostics.
         context.EnableConcurrentExecution();
         context.RegisterCompilationStartAction(context =>
         {
@@ -174,12 +175,16 @@ public sealed class CombinatorialDataShouldBeValidAnalyzer : DiagnosticAnalyzer
 
         if (arguments.Length == 3 && arguments[0].Value is int from && arguments[1].Value is int to && arguments[2].Value is int step)
         {
-            return step == 0 || (step > 0 && to < from) || (step < 0 && to > from) || ((((long)to - from) / step) + 1) > int.MaxValue;
+            long distance = (long)to - from;
+
+            // A step whose sign opposes the distance never reaches 'to'. The product cannot overflow because
+            // |distance| < 2^32 and |step| <= 2^31.
+            return step == 0 || distance * step < 0 || ((distance / step) + 1) > int.MaxValue;
         }
 
         if (arguments.Length == 3 && arguments[0].Value is uint start && arguments[1].Value is uint end && arguments[2].Value is uint increment)
         {
-            ulong difference = start < end ? (ulong)end - start : (ulong)start - end;
+            ulong difference = (ulong)Math.Abs((long)end - start);
             return increment == 0 || ((difference / increment) + 1) > int.MaxValue;
         }
 

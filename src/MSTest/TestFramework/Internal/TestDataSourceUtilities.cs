@@ -94,6 +94,7 @@ internal static class TestDataSourceUtilities
             return new StringBuilder();
         }
 
+        // Detach the cached builder so a nested display-name computation (e.g. from an argument's ToString) cannot share it.
         s_cachedBuilder = null;
         builder.Clear();
         return builder;
@@ -102,6 +103,8 @@ internal static class TestDataSourceUtilities
     private static string GetStringAndReleaseBuilder(StringBuilder builder)
     {
         string result = builder.ToString();
+
+        // Stryker disable once Equality,Block,Statement : Caching or dropping the builder only affects allocations, never the returned string.
         if (builder.Capacity <= MaxCachedBuilderCapacity)
         {
             s_cachedBuilder = builder;

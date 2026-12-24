@@ -31,6 +31,7 @@ public sealed class ReviewAlwaysTrueAssertConditionAnalyzer : DiagnosticAnalyzer
         Description,
         Category.Design,
         DiagnosticSeverity.Warning,
+        // Stryker disable once Boolean : static descriptor initializers run once per process, so per-test mutant activation cannot reach them; release tracking (AnalyzerReleases.*.md) validates the default enablement at build time.
         isEnabledByDefault: true);
 
     /// <inheritdoc />
@@ -40,6 +41,7 @@ public sealed class ReviewAlwaysTrueAssertConditionAnalyzer : DiagnosticAnalyzer
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)
     {
+        // Stryker disable once Statement : concurrent execution only lets Roslyn schedule callbacks in parallel; serial analysis reports the same diagnostics.
         context.EnableConcurrentExecution();
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.Analyze | GeneratedCodeAnalysisFlags.ReportDiagnostics);
 
@@ -162,6 +164,8 @@ public sealed class ReviewAlwaysTrueAssertConditionAnalyzer : DiagnosticAnalyzer
         }
 
         reference = condition;
+
+        // Stryker disable once Logical : the branch condition is only used when it is the same local or parameter as the bool assertion condition, so a non-reference or non-bool condition never matches.
         return condition.Type?.SpecialType == SpecialType.System_Boolean
             && condition is (ILocalReferenceOperation or IParameterReferenceOperation);
     }
@@ -202,16 +206,12 @@ public sealed class ReviewAlwaysTrueAssertConditionAnalyzer : DiagnosticAnalyzer
     private static bool IsReferencedConstantContractAssertion(IInvocationOperation operation, IAssemblySymbol currentAssembly)
         => IsSymmetricAssertionPair(operation, IsContractLiteral, argument => IsReferencedConstant(argument, currentAssembly));
 
+    // Stryker disable once Linq : only reached for Assert.AreEqual, whose overloads always declare both expected and actual parameters, so First never throws here.
     private static bool IsSymmetricAssertionPair(IInvocationOperation operation, Func<IOperation, bool> first, Func<IOperation, bool> second)
-    {
-        IOperation? expectedArgument = operation.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == AssertConditionAnalyzerHelper.ExpectedParameterName)?.Value;
-        IOperation? actualArgument = operation.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == AssertConditionAnalyzerHelper.ActualParameterName)?.Value;
-
-        return expectedArgument is not null
-            && actualArgument is not null
+        => operation.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == AssertConditionAnalyzerHelper.ExpectedParameterName)?.Value is { } expectedArgument
+            && operation.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == AssertConditionAnalyzerHelper.ActualParameterName)?.Value is { } actualArgument
             && ((first(expectedArgument) && second(actualArgument))
                 || (second(expectedArgument) && first(actualArgument)));
-    }
 
     private static bool IsContractLiteral(IOperation operation)
         => WalkDownImplicitBuiltInConversionsAndParentheses(operation) switch
@@ -246,12 +246,9 @@ public sealed class ReviewAlwaysTrueAssertConditionAnalyzer : DiagnosticAnalyzer
             _ => false,
         };
 
+    // C# integer literals are always typed as int, uint, long, or ulong; narrower types only appear through conversions.
     private static bool IsIntegralNumericType(SpecialType specialType)
-        => specialType is SpecialType.System_SByte
-            or SpecialType.System_Byte
-            or SpecialType.System_Int16
-            or SpecialType.System_UInt16
-            or SpecialType.System_Int32
+        => specialType is SpecialType.System_Int32
             or SpecialType.System_UInt32
             or SpecialType.System_Int64
             or SpecialType.System_UInt64;

@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Microsoft.CodeAnalysis;
+
 using VerifyCS = MSTest.Analyzers.Test.CSharpCodeFixVerifier<
     MSTest.Analyzers.RedundantTestMethodDisplayNameAnalyzer,
     MSTest.Analyzers.RedundantTestMethodDisplayNameFixer>;
@@ -10,6 +12,16 @@ namespace MSTest.Analyzers.Test;
 [TestClass]
 public sealed class RedundantTestMethodDisplayNameAnalyzerTests
 {
+    [TestMethod]
+    public void Rule_IsEnabledByDefaultAsUsageSuggestion()
+    {
+        DiagnosticDescriptor rule = Assert.ContainsSingle(new RedundantTestMethodDisplayNameAnalyzer().SupportedDiagnostics);
+        Assert.AreEqual("MSTEST0071", rule.Id);
+        Assert.AreEqual("Usage", rule.Category);
+        Assert.AreEqual(DiagnosticSeverity.Info, rule.DefaultSeverity);
+        Assert.IsTrue(rule.IsEnabledByDefault);
+    }
+
     [TestMethod]
     public async Task WhenTestMethodHasNoDisplayName_NoDiagnostic()
     {
@@ -144,6 +156,32 @@ public sealed class RedundantTestMethodDisplayNameAnalyzerTests
             """;
 
         await VerifyCS.VerifyCodeFixAsync(code, fixedCode, useMSTestV4: true);
+    }
+
+    [TestMethod]
+    public async Task WhenNonTestMethodAttributeDisplayNameEqualsMethodName_NoDiagnostic()
+    {
+        string code = """
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public sealed class InfoAttribute : Attribute
+            {
+                public string DisplayName { get; set; }
+            }
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [Info(DisplayName = "MyTestMethod")]
+                public void MyTestMethod()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
     }
 
     [TestMethod]

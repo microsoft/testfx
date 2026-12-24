@@ -48,6 +48,30 @@ public sealed class OSConditionAttributeTests : TestContainer
         usage.Inherited.Should().BeFalse();
     }
 
+#if !NETFRAMEWORK
+    public void IsConditionMetOnPlatform_MatchesOnlyTheDetectedPlatform()
+    {
+        (OSPlatform Platform, OperatingSystems OperatingSystem)[] platforms =
+        [
+            (OSPlatform.Windows, OperatingSystems.Windows),
+            (OSPlatform.Linux, OperatingSystems.Linux),
+            (OSPlatform.OSX, OperatingSystems.OSX),
+            (OSPlatform.FreeBSD, OperatingSystems.FreeBSD),
+        ];
+        const OperatingSystems All = OperatingSystems.Windows | OperatingSystems.Linux | OperatingSystems.OSX | OperatingSystems.FreeBSD;
+
+        foreach ((OSPlatform platform, OperatingSystems operatingSystem) in platforms)
+        {
+            Func<OSPlatform, bool> isOSPlatform = candidate => candidate == platform;
+            new OSConditionAttribute(operatingSystem).IsConditionMetOnPlatform(isOSPlatform).Should().BeTrue();
+            new OSConditionAttribute(All & ~operatingSystem).IsConditionMetOnPlatform(isOSPlatform).Should().BeFalse();
+            new OSConditionAttribute(default).IsConditionMetOnPlatform(isOSPlatform).Should().BeFalse();
+        }
+
+        new OSConditionAttribute(All).IsConditionMetOnPlatform(_ => false).Should().BeFalse();
+    }
+
+#endif
     private static OperatingSystems GetCurrentPlatform()
 #if NETFRAMEWORK
         => OperatingSystems.Windows;

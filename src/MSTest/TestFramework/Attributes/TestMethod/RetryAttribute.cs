@@ -78,6 +78,11 @@ public sealed class RetryAttribute : RetryBaseAttribute
     }
 
     /// <summary>
+    /// Gets or sets the delay used between attempts. Unit tests replace it to observe and control each requested delay.
+    /// </summary>
+    internal Func<int, Task> DelayAsync { get; set; } = Task.Delay;
+
+    /// <summary>
     /// Retries the test method <see cref="MaxRetryAttempts"/> times in case of failure.
     /// Note that a first run of the method was already executed and failed before this method is called.
     /// </summary>
@@ -95,7 +100,7 @@ public sealed class RetryAttribute : RetryBaseAttribute
         for (int i = 0; i < MaxRetryAttempts; i++)
         {
             // The caller already executed the test once. So we need to do the delay here.
-            await Task.Delay(currentDelay).ConfigureAwait(false);
+            await DelayAsync(currentDelay).ConfigureAwait(false);
             if (BackoffType == DelayBackoffType.Exponential)
             {
                 currentDelay *= 2;

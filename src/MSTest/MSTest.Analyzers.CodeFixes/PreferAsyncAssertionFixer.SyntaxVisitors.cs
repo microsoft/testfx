@@ -105,6 +105,7 @@ public sealed partial class PreferAsyncAssertionFixer
         {
             if (Found)
             {
+                // Stryker disable once Statement: visiting more nodes after a match only costs time; Found never resets.
                 return;
             }
 
@@ -141,9 +142,12 @@ public sealed partial class PreferAsyncAssertionFixer
             if (_unawaitableDepth > 0 && node.Expression is not null)
             {
                 Found = true;
+
+                // Stryker disable once Statement: the walker already stops once Found is set.
                 return;
             }
 
+            // Stryker disable once Statement: a return expression contains no statements outside the nested functions the walker skips.
             base.VisitReturnStatement(node);
         }
 

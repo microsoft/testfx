@@ -85,8 +85,10 @@ public sealed class SharedFileSystemPathInTestAnalyzer : DiagnosticAnalyzer
     {
         var invocation = (IInvocationOperation)context.Operation;
         IMethodSymbol targetMethod = invocation.TargetMethod;
+        // Stryker disable once Block: the analyzed types are static classes, so an instance method can never match the APIs below.
         if (!targetMethod.IsStatic)
         {
+            // Stryker disable once Statement: File and Directory are static classes, so an instance method can never match the analyzed APIs below.
             return;
         }
 
@@ -111,6 +113,7 @@ public sealed class SharedFileSystemPathInTestAnalyzer : DiagnosticAnalyzer
             return;
         }
 
+        // Stryker disable once Logical: TryGetConstantMutatedPathArgument only returns false with a null path, so both operands always agree.
         if (!TryGetConstantMutatedPathArgument(invocation, isFile, targetMethod.Name, out string? offendingPath) || offendingPath is null)
         {
             return;

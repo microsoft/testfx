@@ -51,16 +51,14 @@ internal static class DiagnosticDescriptorHelper
             extraTagsCount++;
         }
 
+        // Stryker disable once Block : allocation-only shortcut, falling through copies customTags into a new array with identical contents.
         if (extraTagsCount == 0)
         {
             return customTags;
         }
 
         string[] tags = new string[customTags.Length + extraTagsCount];
-        if (customTags.Length > 0)
-        {
-            customTags.CopyTo(tags, 0);
-        }
+        customTags.CopyTo(tags, 0);
 
         int index = customTags.Length;
         if (isReportedAtCompilationEnd)

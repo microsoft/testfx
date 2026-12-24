@@ -21,11 +21,14 @@ public sealed class ParallelizeAttribute : Attribute
     /// <summary>
     /// Initializes a new instance of the <see cref="ParallelizeAttribute"/> class.
     /// </summary>
+    // Stryker disable Block : both defaults are equal to default(T) (0 workers and ExecutionScope.ClassLevel), so removing the assignments is unobservable.
     public ParallelizeAttribute()
     {
         Workers = DefaultParallelWorkers;
         Scope = DefaultExecutionScope;
     }
+
+    // Stryker restore Block
 
     /// <summary>
     /// Gets or sets the number of workers to be used for the parallel run.

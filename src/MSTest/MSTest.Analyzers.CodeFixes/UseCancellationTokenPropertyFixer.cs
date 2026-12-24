@@ -34,10 +34,12 @@ public sealed class UseCancellationTokenPropertyFixer : CodeFixProvider
     /// <inheritdoc />
     public sealed override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
+        // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; code fixes run without a synchronization context, so the result is identical.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
         Diagnostic diagnostic = context.Diagnostics[0];
 
         // The node here is a the node accessing CancellationTokenSource property on testContext.
+        // Stryker disable once Boolean : the reported member access never shares its span with an enclosing member access, and in any tie (e.g. an argument) there is no '.Token' parent to fix.
         SyntaxNode node = root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true);
         if (node is not MemberAccessExpressionSyntax memberAccessExpression)
         {

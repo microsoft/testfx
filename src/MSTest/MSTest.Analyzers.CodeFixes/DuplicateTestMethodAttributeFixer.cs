@@ -36,18 +36,14 @@ public sealed class DuplicateTestMethodAttributeFixer : CodeFixProvider
     /// <inheritdoc />
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
+        // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; the produced fix is identical.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
 
         Diagnostic diagnostic = context.Diagnostics[0];
         TextSpan diagnosticSpan = diagnostic.Location.SourceSpan;
 
-        SyntaxToken identifierToken = root.FindToken(diagnosticSpan.Start);
-        if (identifierToken.Parent is null)
-        {
-            return;
-        }
+        MethodDeclarationSyntax? methodDeclaration = root.FindToken(diagnosticSpan.Start).Parent?.FirstAncestorOrSelf<MethodDeclarationSyntax>();
 
-        MethodDeclarationSyntax? methodDeclaration = identifierToken.Parent.AncestorsAndSelf().OfType<MethodDeclarationSyntax>().FirstOrDefault();
         if (methodDeclaration is null)
         {
             return;
@@ -63,8 +59,10 @@ public sealed class DuplicateTestMethodAttributeFixer : CodeFixProvider
 
     private static async Task<Document> RemoveDuplicateAttributesAsync(Document document, MethodDeclarationSyntax methodDeclaration, CancellationToken cancellationToken)
     {
+        // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; the produced fix is identical.
         SemanticModel semanticModel = await document.GetRequiredSemanticModelAsync(cancellationToken).ConfigureAwait(false);
 
+        // Stryker disable once Block : The analyzer only reports when TestMethodAttribute exists, so this fallback is unreachable from a diagnostic.
         if (!semanticModel.Compilation.TryGetOrCreateTypeByMetadataName(
             WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingTestMethodAttribute,
             out INamedTypeSymbol? testMethodAttributeSymbol))
@@ -82,6 +80,8 @@ public sealed class DuplicateTestMethodAttributeFixer : CodeFixProvider
             foreach (AttributeSyntax attribute in attributeList.Attributes)
             {
                 SymbolInfo symbolInfo = semanticModel.GetSymbolInfo(attribute, cancellationToken);
+
+                // Stryker disable once NullCoalescing : Roslyn leaves CandidateSymbols empty whenever Symbol is resolved, so the operand order is irrelevant.
                 ISymbol? attributeSymbol = symbolInfo.Symbol ?? symbolInfo.CandidateSymbols.FirstOrDefault();
                 INamedTypeSymbol? attributeTypeSymbol = attributeSymbol?.ContainingType;
 
@@ -98,6 +98,7 @@ public sealed class DuplicateTestMethodAttributeFixer : CodeFixProvider
                 }
             }
 
+            // Stryker disable once Statement,Block : Falling through is equivalent: an empty duplicate list only adds nothing, as attribute lists are never empty.
             if (duplicatesInList.Count == 0)
             {
                 continue;
@@ -114,11 +115,13 @@ public sealed class DuplicateTestMethodAttributeFixer : CodeFixProvider
             }
         }
 
+        // Stryker disable once Block : Removing an empty set of nodes leaves the document unchanged.
         if (nodesToRemove.Count == 0)
         {
             return document;
         }
 
+        // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; the produced fix is identical.
         SyntaxNode root = await document.GetRequiredSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
         SyntaxNode newRoot = root.RemoveNodes(nodesToRemove, SyntaxRemoveOptions.KeepNoTrivia)!;
 

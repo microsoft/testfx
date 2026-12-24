@@ -478,6 +478,32 @@ public sealed class AnalyzerResidualCoverageTests
     [DataRow("NullNested", "SameNullNested", true, DisplayName = "EqualNullArrays")]
     public async Task DataRowComparer_RealAttributeConstants_PreserveStructuralEquality(string left, string right, bool equal)
     {
+        (IEqualityComparer<ImmutableArray<TypedConstant>> comparer, Func<string, ImmutableArray<TypedConstant>> values) = await CreateDataRowComparerAsync();
+        ImmutableArray<TypedConstant> leftValues = values(left);
+        ImmutableArray<TypedConstant> rightValues = values(right);
+
+        Assert.AreEqual(equal, comparer.Equals(leftValues, rightValues));
+        Assert.AreEqual(equal, comparer.Equals(rightValues, leftValues));
+        if (equal)
+        {
+            Assert.AreEqual(comparer.GetHashCode(leftValues), comparer.GetHashCode(rightValues));
+        }
+    }
+
+    [TestMethod]
+    [DataRow("Nested", "Reordered", DisplayName = "ArrayElements")]
+    [DataRow("Nested", "NullNested", DisplayName = "NullVersusNonNullArray")]
+    [DataRow("One", "Other", DisplayName = "PrimitiveValues")]
+    public async Task DataRowComparer_DistinctRows_SpreadAcrossHashBuckets(string left, string right)
+    {
+        // A hash that ignores array elements or values puts every such row in one bucket and makes duplicate detection quadratic.
+        (IEqualityComparer<ImmutableArray<TypedConstant>> comparer, Func<string, ImmutableArray<TypedConstant>> values) = await CreateDataRowComparerAsync();
+
+        Assert.AreNotEqual(comparer.GetHashCode(values(left)), comparer.GetHashCode(values(right)));
+    }
+
+    private static async Task<(IEqualityComparer<ImmutableArray<TypedConstant>> Comparer, Func<string, ImmutableArray<TypedConstant>> Values)> CreateDataRowComparerAsync()
+    {
         const string source = """
             using System;
             public sealed class ValuesAttribute : Attribute { public ValuesAttribute(params object[] entries) { } }
@@ -498,18 +524,7 @@ public sealed class AnalyzerResidualCoverageTests
         AnalyzerContinuationTestHelpers.AssertCompilerErrors(compilation);
         Type comparerType = ProductReflection.Type(false, "MSTest.Analyzers.DuplicateDataRowAnalyzer+TypedConstantArrayComparer");
         var comparer = (IEqualityComparer<ImmutableArray<TypedConstant>>)comparerType.GetProperty("Instance", ProductReflection.AllMembers)!.GetValue(null)!;
-        ImmutableArray<TypedConstant> leftValues = Values(left);
-        ImmutableArray<TypedConstant> rightValues = Values(right);
-
-        Assert.AreEqual(equal, comparer.Equals(leftValues, rightValues));
-        Assert.AreEqual(equal, comparer.Equals(rightValues, leftValues));
-        if (equal)
-        {
-            Assert.AreEqual(comparer.GetHashCode(leftValues), comparer.GetHashCode(rightValues));
-        }
-
-        ImmutableArray<TypedConstant> Values(string name)
-            => compilation.GetTypeByMetadataName(name)!.GetAttributes().Single().ConstructorArguments.Single().Values;
+        return (comparer, name => compilation.GetTypeByMetadataName(name)!.GetAttributes().Single().ConstructorArguments.Single().Values);
     }
 
     [TestMethod]
@@ -560,6 +575,24 @@ public sealed class AnalyzerResidualCoverageTests
             => (bool)ProductReflection.Call(typeof(UseProperAssertMethodsAnalyzer), null, "IsNonGenericDictionaryContains",
                 [typeof(IMethodSymbol), typeof(INamedTypeSymbol)], method, contract)!;
     }
+
+    // Languages such as Visual Basic compare Byte, Short and Char operands without promoting them to int.
+    [TestMethod]
+    [DataRow(SpecialType.System_SByte, true)]
+    [DataRow(SpecialType.System_Byte, true)]
+    [DataRow(SpecialType.System_Int16, true)]
+    [DataRow(SpecialType.System_UInt16, true)]
+    [DataRow(SpecialType.System_Int32, true)]
+    [DataRow(SpecialType.System_UInt32, true)]
+    [DataRow(SpecialType.System_Int64, true)]
+    [DataRow(SpecialType.System_UInt64, true)]
+    [DataRow(SpecialType.System_Char, true)]
+    [DataRow(SpecialType.System_Decimal, true)]
+    [DataRow(SpecialType.System_Single, false)]
+    [DataRow(SpecialType.System_Double, false)]
+    [DataRow(SpecialType.System_Boolean, false)]
+    public void RangeComparableType_IncludesUnpromotedIntegralAndCharOperands(SpecialType specialType, bool expected)
+        => Assert.AreEqual(expected, (bool)ProductReflection.Call(typeof(UseProperAssertMethodsAnalyzer), null, "IsRangeComparableType", [typeof(SpecialType)], specialType)!);
 
     [TestMethod]
     public async Task CollectionEquality_MissingOptionalEquatableSymbol_DoesNotInventAnEqualityContract()
@@ -1794,6 +1827,40 @@ public sealed class AnalyzerResidualCoverageTests
             additionalSpans ?? [],
             diagnostic.AdditionalLocations.Select(location => source.Substring(location.SourceSpan.Start, location.SourceSpan.Length)).ToArray());
         return diagnostic;
+    }
+
+    [TestMethod]
+    [DataRow("dotnet_analyzer_diagnostic.category-Usage.severity")]
+    [DataRow("dotnet_analyzer_diagnostic.severity")]
+    public async Task TimeoutAnalyzer_GlobalOnlyFlowSeverityNone_ReportsTimeoutWarning(string key)
+    {
+        const string Source = """
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class Fixture
+            {
+                [TestMethod]
+                [Timeout(1000)]
+                public async Task Waits() => await Task.Delay(5000);
+            }
+            """;
+
+        using var workspace = new AdhocWorkspace();
+        var analyzer = new TestWithTimeoutShouldObserveCancellationTokenAnalyzer();
+        CSharpCompilationOptions compilationOptions = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+            .WithSpecificDiagnosticOptions(new Dictionary<string, ReportDiagnostic> { ["MSTEST0094"] = ReportDiagnostic.Warn });
+        Document document = await AnalyzerContinuationTestHelpers.CreateDocumentAsync(workspace, Source, options: compilationOptions);
+        Assert.IsEmpty(await AnalyzerContinuationTestHelpers.AnalyzeAsync(document, analyzer));
+
+        Diagnostic diagnostic = Assert.ContainsSingle(await AnalyzerContinuationTestHelpers.AnalyzeAsync(
+            document,
+            analyzer,
+            new AnalyzerOptions([], new FixedOptionsProvider((key, "none")))));
+        Assert.AreEqual("MSTEST0094", diagnostic.Id);
+        Assert.AreEqual(DiagnosticSeverity.Warning, diagnostic.Severity);
+        Assert.AreEqual("Waits", Source.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length));
     }
 
     private sealed class FixedOptionsProvider(params (string Key, string Value)[] entries) : AnalyzerConfigOptionsProvider

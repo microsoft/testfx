@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Microsoft.CodeAnalysis;
+
 using VerifyCS = MSTest.Analyzers.Test.CSharpCodeFixVerifier<
     MSTest.Analyzers.FlowTestContextCancellationTokenAnalyzer,
     MSTest.Analyzers.FlowTestContextCancellationTokenFixer>;
@@ -420,6 +422,98 @@ public sealed class FlowTestContextCancellationTokenAnalyzerTests
                 public async Task Test1()
                 {
                     await Task.Delay(1000, _testContext.CancellationToken);
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenOnlyStaticTestContextFieldAndOtherInstanceMembers_ShouldAddTestContextProperty()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                private static TestContext s_testContext;
+                private int _value;
+
+                [TestMethod]
+                public async Task Test1()
+                {
+                    _ = s_testContext;
+                    _ = _value;
+                    await [|Task.Delay(1000)|];
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                private static TestContext s_testContext;
+                private int _value;
+
+                [TestMethod]
+                public async Task Test1()
+                {
+                    _ = s_testContext;
+                    _ = _value;
+                    await Task.Delay(1000, TestContext.CancellationToken);
+                }
+
+                public TestContext TestContext { get; set; }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenInvocationIsAnArgumentOfAnotherCall_FixesTheNestedInvocations()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestMethod]
+                public async Task MyTestMethod()
+                {
+                    await Task.WhenAll([|Task.Delay(1000)|], [|Task.Delay(2000)|]);
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestMethod]
+                public async Task MyTestMethod()
+                {
+                    await Task.WhenAll(Task.Delay(1000, TestContext.CancellationToken), Task.Delay(2000, TestContext.CancellationToken));
                 }
             }
             """;
@@ -933,5 +1027,17 @@ public sealed class FlowTestContextCancellationTokenAnalyzerTests
             """;
 
         await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public void RuleIsAnEnabledUsageSuggestion()
+    {
+        var analyzer = new FlowTestContextCancellationTokenAnalyzer();
+        Assert.HasCount(1, analyzer.SupportedDiagnostics);
+        DiagnosticDescriptor rule = analyzer.SupportedDiagnostics[0];
+        Assert.AreEqual("MSTEST0049", rule.Id);
+        Assert.AreEqual("Usage", rule.Category);
+        Assert.AreEqual(DiagnosticSeverity.Info, rule.DefaultSeverity);
+        Assert.IsTrue(rule.IsEnabledByDefault);
     }
 }
