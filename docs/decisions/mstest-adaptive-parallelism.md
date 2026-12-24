@@ -207,7 +207,8 @@ Median wall seconds (range); P = processor count:
 The `cpu` cells at 8 CPUs and the Analyzers cells had outliers of up to 3× from host noise. Compare the minima and
 the paired runs there, not single values.
 
-V4 compared with V1 on the same binaries: block 4.12 / 9.73 (P = 32 / 8), mixed 4.79 / 7.36, async 6.38 / 11.6,
+V4 on the same binaries (`Workers=0` in parentheses): block 4.12 / 9.73 (7.48 / 26.4) at P = 32 / 8, mixed
+4.79 / 7.36 (5.84 / 16.8), async 6.38 / 11.6 (8.20 / 26.9),
 SourceGeneration 6.43, `Rebuild` 35.7 (V0 36.0, V1 36.5). A clean V4 implementation (no knobs, with deterministic
 unit tests for the thread-pool scope) was then validated as `Workers=auto`. It reproduced those wins (block 4.18 /
 10.3 against 7.48 / 26.4 for `Workers=0`) but not on MSTest.Analyzers.UnitTests:
@@ -249,7 +250,8 @@ Findings:
 ## Decision
 
 Drop `Workers=auto`, the within-run adaptive controller. After four rounds, no variant beat `Workers=0` on any real
-suite. The variant that fixes the thread-pool interference (V4) is 1.8-2.6× faster on waiting workloads, but
+suite. The variant that fixes the thread-pool interference (V4) is faster than `Workers=0` on waiting workloads
+(1.2-1.3× for mixed and async on 32 CPUs, 1.8× for blocking on 32 CPUs, 2.3-2.7× on 8 CPUs), but
 regresses the compile-heavy Analyzers suite by about 10-30 %, so making the throttling go away also makes wrong
 climbs expensive. The controller also adds non-trivial concurrency code (three correctness issues were found in
 review). Settling and cross-run memory did not change this.
