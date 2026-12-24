@@ -112,17 +112,16 @@ internal static unsafe partial class XxHashShared
     ];
 
 #if DEBUG && NET
+    // Stryker disable once Block: the body only validates invariants that hold for the hard-coded tables, so removing it is unobservable.
     static XxHashShared()
     {
         // Make sure DefaultSecret is the custom secret derived from a seed of 0.
         byte* secret = stackalloc byte[SecretLengthBytes];
         DeriveSecretFromSeed(secret, 0);
 
+        // Stryker disable Statement,String: these Debug.Assert checks guard invariants that hold for the hard-coded tables; removing one or changing its message is unobservable.
         Debug.Assert(DefaultSecret.Length == SecretLengthBytes, "DefaultSecret.Length was expected to be equal to SecretLengthBytes");
-        for (int i = 0; i < DefaultSecret.Length; i++)
-        {
-            Debug.Assert(DefaultSecret[i] == secret[i], "DefaultSecret was expected to be equal to secret.");
-        }
+        Debug.Assert(DefaultSecret.SequenceEqual(new ReadOnlySpan<byte>(secret, SecretLengthBytes)), "DefaultSecret was expected to be equal to secret.");
 
         // Validate some relationships.
         Debug.Assert(InternalBufferLengthBytes % StripeLengthBytes == 0, "InternalBufferLengthBytes % StripeLengthBytes was expected to be zero.");
@@ -160,7 +159,9 @@ internal static unsafe partial class XxHashShared
         Debug.Assert(ReadLE64(defaultSecret3UInt64[11]) == DefaultSecret3UInt64_11, "defaultSecret3UInt64[11] was expected to be equals to DefaultSecret3UInt64_11");
         Debug.Assert(ReadLE64(defaultSecret3UInt64[12]) == DefaultSecret3UInt64_12, "defaultSecret3UInt64[12] was expected to be equals to DefaultSecret3UInt64_12");
         Debug.Assert(ReadLE64(defaultSecret3UInt64[13]) == DefaultSecret3UInt64_13, "defaultSecret3UInt64[13] was expected to be equals to DefaultSecret3UInt64_13");
+        // Stryker restore Statement,String
 
+        // Stryker disable once Conditional: the big-endian branch is unreachable on the little-endian platforms that run the tests.
         static ulong ReadLE64(ulong data) => BitConverter.IsLittleEndian ? data : BinaryPrimitives.ReverseEndianness(data);
     }
 #endif
