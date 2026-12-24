@@ -419,6 +419,8 @@ internal struct RoslynHashCode
     //   implementation has to change in the future we don't want to worry
     //   about people who might have incorrectly used this type.
 
+    // MSTest.TestFramework links this file and shadows ObsoleteAttribute on down-level targets.
+#pragma warning disable CS0436 // Type conflicts with imported type
     [Obsolete("HashCode is a mutable struct and should not be compared with other HashCodes. Use ToHashCode to retrieve the computed hash code.", error: true)]
     [EditorBrowsable(EditorBrowsableState.Never)]
     public override readonly int GetHashCode() => throw new NotSupportedException(SR.HashCode_HashCodeNotSupported);
@@ -426,6 +428,7 @@ internal struct RoslynHashCode
     [Obsolete("HashCode is a mutable struct and should not be compared with other HashCodes.", error: true)]
     [EditorBrowsable(EditorBrowsableState.Never)]
     public override readonly bool Equals(object? obj) => throw new NotSupportedException(SR.HashCode_EqualityNotSupported);
+#pragma warning restore CS0436 // Type conflicts with imported type
 #pragma warning restore CA1065 // Do not raise exceptions in unexpected locations
 #pragma warning restore CS0809 // Obsolete member overrides non-obsolete member
 

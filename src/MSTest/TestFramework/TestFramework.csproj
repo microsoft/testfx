@@ -66,12 +66,6 @@ $(CommonProductDescription)]]></PackageDescription>
     <ImplicitlyExpandNETStandardFacades>false</ImplicitlyExpandNETStandardFacades>
   </PropertyGroup>
 
-  <PropertyGroup Condition=" !$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net5.0')) ">
-    <!-- Internal\ObsoleteAttribute.cs intentionally shadows the framework ObsoleteAttribute on down-level targets so
-         [Obsolete] can carry DiagnosticId/UrlFormat. Every [Obsolete] usage there is expected to bind to the shim. -->
-    <NoWarn>$(NoWarn);CS0436</NoWarn>
-  </PropertyGroup>
-
   <ItemGroup>
     <ProjectReference Include="$(RepoRoot)src\MSTest\MSTest.Analyzers.Package\MSTest.Analyzers.Package.csproj" PrivateAssets="none" ExcludeAssets="compile;runtime" />
     <None Include="MSTest.TestFramework.targets" Pack="true" PackagePath="buildTransitive\MSTest.TestFramework.targets" />
