@@ -1398,8 +1398,8 @@ Read more about Microsoft Testing Platform telemetry: https://aka.ms/testingplat
         <note>{0} is the filter expression string. {Locked="/"}</note>
       </trans-unit>
       <trans-unit id="TreeNodeFilterDescription">
-        <source>Use a tree filter to filter down the tests to execute</source>
-        <target state="translated">Используйте фильтр дерева для фильтрации выполняемых тестов</target>
+        <source>Use a tree filter to filter down the tests to execute.</source>
+        <target state="needs-review-translation">Используйте фильтр дерева для фильтрации выполняемых тестов</target>
         <note />
       </trans-unit>
       <trans-unit id="TreeNodeFilterEscapeCharacterShouldNotBeLastErrorMessage">

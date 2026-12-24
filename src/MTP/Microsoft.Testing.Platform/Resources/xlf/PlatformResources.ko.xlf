@@ -1398,8 +1398,8 @@ Microsoft 테스트 플랫폼 원격 분석에 대해 자세히 알아보기: ht
         <note>{0} is the filter expression string. {Locked="/"}</note>
       </trans-unit>
       <trans-unit id="TreeNodeFilterDescription">
-        <source>Use a tree filter to filter down the tests to execute</source>
-        <target state="translated">트리 필터를 사용하여 실행할 테스트를 필터링합니다.</target>
+        <source>Use a tree filter to filter down the tests to execute.</source>
+        <target state="needs-review-translation">트리 필터를 사용하여 실행할 테스트를 필터링합니다.</target>
         <note />
       </trans-unit>
       <trans-unit id="TreeNodeFilterEscapeCharacterShouldNotBeLastErrorMessage">

@@ -776,7 +776,7 @@ The default is TestResults in the directory that contains the test application.<
     <comment>{Locked="dotnet test"}{Locked="wasi-wasm"}{Locked="--dotnet-test-transport http"}</comment>
   </data>
   <data name="TreeNodeFilterDescription" xml:space="preserve">
-    <value>Use a tree filter to filter down the tests to execute</value>
+    <value>Use a tree filter to filter down the tests to execute.</value>
   </data>
   <data name="ConnectingToClientHost" xml:space="preserve">
     <value>Connecting to client host '{0}' port '{1}'</value>

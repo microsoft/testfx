@@ -1398,8 +1398,8 @@ Más información sobre la telemetría de la Plataforma de pruebas de Microsoft:
         <note>{0} is the filter expression string. {Locked="/"}</note>
       </trans-unit>
       <trans-unit id="TreeNodeFilterDescription">
-        <source>Use a tree filter to filter down the tests to execute</source>
-        <target state="translated">Usar un filtro de árbol para filtrar las pruebas que se van a ejecutar</target>
+        <source>Use a tree filter to filter down the tests to execute.</source>
+        <target state="needs-review-translation">Usar un filtro de árbol para filtrar las pruebas que se van a ejecutar</target>
         <note />
       </trans-unit>
       <trans-unit id="TreeNodeFilterEscapeCharacterShouldNotBeLastErrorMessage">

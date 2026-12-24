@@ -1398,8 +1398,8 @@ Microsoft 測試平台會收集使用量資料，以協助我們改善您的體�
         <note>{0} is the filter expression string. {Locked="/"}</note>
       </trans-unit>
       <trans-unit id="TreeNodeFilterDescription">
-        <source>Use a tree filter to filter down the tests to execute</source>
-        <target state="translated">使用樹狀篩選來篩選要執行的測試</target>
+        <source>Use a tree filter to filter down the tests to execute.</source>
+        <target state="needs-review-translation">使用樹狀篩選來篩選要執行的測試</target>
         <note />
       </trans-unit>
       <trans-unit id="TreeNodeFilterEscapeCharacterShouldNotBeLastErrorMessage">
