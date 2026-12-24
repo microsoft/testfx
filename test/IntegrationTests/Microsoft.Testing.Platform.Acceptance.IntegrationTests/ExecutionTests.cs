@@ -337,7 +337,7 @@ Test discovery summary: found 1 test\(s\)\ - .*\.(dll|exe) \(net.+\|.+\)
     public async Task Help_WhenTreeNodeFilterServiceIsRegistered_ShowsPunctuatedTreeNodeFilterDescription(string tfm)
     {
         var testHost = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, AssetName, tfm);
-        TestHostResult testHostResult = await testHost.ExecuteAsync("--help", cancellationToken: TestContext.CancellationToken);
+        TestHostResult testHostResult = await testHost.ExecuteAsync("--help", new() { ["TESTINGPLATFORM_UI_LANGUAGE"] = "en-US" }, cancellationToken: TestContext.CancellationToken);
 
         testHostResult.AssertExitCodeIs(ExitCode.Success);
         Assert.EndsWith(
@@ -354,7 +354,7 @@ Test discovery summary: found 1 test\(s\)\ - .*\.(dll|exe) \(net.+\|.+\)
     public async Task Info_WhenTreeNodeFilterServiceIsRegistered_ShowsPunctuatedTreeNodeFilterDescription(string tfm)
     {
         var testHost = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, AssetName, tfm);
-        TestHostResult testHostResult = await testHost.ExecuteAsync("--info", cancellationToken: TestContext.CancellationToken);
+        TestHostResult testHostResult = await testHost.ExecuteAsync("--info", new() { ["TESTINGPLATFORM_UI_LANGUAGE"] = "en-US" }, cancellationToken: TestContext.CancellationToken);
 
         testHostResult.AssertExitCodeIs(ExitCode.Success);
         Assert.Contains(
