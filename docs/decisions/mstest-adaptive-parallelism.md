@@ -135,6 +135,29 @@ Findings:
   to four times the processor count is faster still, and `auto` varies much more between runs.
 - Everywhere else it is within a few percent of `Workers=0`.
 
+### Third evaluation round: this repository's acceptance suites
+
+The MSTest and MTP acceptance hosts were built against this branch's adapter and run in full on one 32-logical-CPU
+Windows machine, interleaving configurations. Workers were set through `--config-file` (`mstest.parallelism.workers`).
+The first run of each suite was a discarded warm-up. `Invoke_TestTarget_With_Incompatible_Arch` was excluded from
+the MTP runs because it hangs on this x64 machine regardless of the configuration. Wall seconds per run:
+
+| Suite (tests) | `Workers=0` | `auto` | `Workers=64` (2 x P) | Parallel phase: 0 / auto / 64 | `[DoNotParallelize]` serial tail |
+|---|---|---|---|---|---|
+| MSTest acceptance (1683) | 1121, 1134 | 1148, 1108 | 1091 | 659-664 / 627-667 / 593 | 460-495 s (42 %) |
+| MTP acceptance (1336) | 815, 760 | 779, 764 | 745 | 360-383 / 359-373 / 322 | 398-430 s (53 %) |
+
+- Every run executed the same number of tests with the same outcomes, apart from one `auto` run that also hit two
+  pre-existing test-infrastructure races. Those races are `TestHost.LocateFrom` enumerating a folder while a sibling
+  case writes `Deploy_*`, and a PID-file race inside a generated WindowsUIAutomation asset.
+- `auto` is indistinguishable from `Workers=0` (within run-to-run noise of about 50 s). A single `Workers=64` run
+  was 3-5 % faster on wall time.
+- The acceptance hosts also cap concurrent child processes at the processor count (`CommandLine.MaxOutstandingCommands`),
+  which limits what any worker count above P can gain.
+- About half of the wall time is the serial phase for `[DoNotParallelize]` classes (largest: `PartitionTests` about
+  214 s, `TrxTests` about 124 s, `AzureDevOpsLivePublishingTests` about 74 s). No worker-count policy can shorten it.
+  Narrowing those classes' isolation, for example per shared asset, is a larger lever for these suites.
+
 ## Decision
 
 Do not continue the within-run adaptive controller. Its only clear benefit, for waiting-dominated suites, is
