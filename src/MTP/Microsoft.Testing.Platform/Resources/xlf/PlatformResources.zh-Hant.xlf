@@ -358,8 +358,8 @@
         <note>{0} is the client host name. {1} is the client port.</note>
       </trans-unit>
       <trans-unit id="ConsoleTestExecutionFilterFactoryDescription">
-        <source>Creates the right test execution filter for console mode</source>
-        <target state="translated">為主機模式建立正確的測試執行篩選條件</target>
+        <source>Creates the right test execution filter for console mode.</source>
+        <target state="needs-review-translation">為主機模式建立正確的測試執行篩選條件</target>
         <note />
       </trans-unit>
       <trans-unit id="ConsoleTestExecutionFilterFactoryDisplayName">
@@ -1128,8 +1128,8 @@ Valid values are 'allow-skipped' (the default) which counts skipped tests as run
         <note />
       </trans-unit>
       <trans-unit id="ServerTestExecutionFilterFactoryDescription">
-        <source>Creates the right test execution filter for server mode</source>
-        <target state="translated">為伺服器模式建立正確的測試執行篩選條件</target>
+        <source>Creates the right test execution filter for server mode.</source>
+        <target state="needs-review-translation">為伺服器模式建立正確的測試執行篩選條件</target>
         <note />
       </trans-unit>
       <trans-unit id="ServerTestExecutionFilterFactoryDisplayName">
@@ -1258,8 +1258,8 @@ Microsoft 測試平台會收集使用量資料，以協助我們改善您的體�
         <note>{Locked="ITestApplicationBuilder.RegisterTestFramework"}</note>
       </trans-unit>
       <trans-unit id="TestApplicationResultDescription">
-        <source>Determine the result of the test application execution</source>
-        <target state="translated">判斷測試應用程式執行的結果</target>
+        <source>Determine the result of the test application execution.</source>
+        <target state="needs-review-translation">判斷測試應用程式執行的結果</target>
         <note />
       </trans-unit>
       <trans-unit id="TestApplicationResultDisplayName">

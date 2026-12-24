@@ -358,8 +358,8 @@
         <note>{0} is the client host name. {1} is the client port.</note>
       </trans-unit>
       <trans-unit id="ConsoleTestExecutionFilterFactoryDescription">
-        <source>Creates the right test execution filter for console mode</source>
-        <target state="translated">Создает фильтр выполнения правильного теста для режима консоли</target>
+        <source>Creates the right test execution filter for console mode.</source>
+        <target state="needs-review-translation">Создает фильтр выполнения правильного теста для режима консоли</target>
         <note />
       </trans-unit>
       <trans-unit id="ConsoleTestExecutionFilterFactoryDisplayName">
@@ -1128,8 +1128,8 @@ Valid values are 'allow-skipped' (the default) which counts skipped tests as run
         <note />
       </trans-unit>
       <trans-unit id="ServerTestExecutionFilterFactoryDescription">
-        <source>Creates the right test execution filter for server mode</source>
-        <target state="translated">Создает фильтр выполнения правильного теста для режима сервера</target>
+        <source>Creates the right test execution filter for server mode.</source>
+        <target state="needs-review-translation">Создает фильтр выполнения правильного теста для режима сервера</target>
         <note />
       </trans-unit>
       <trans-unit id="ServerTestExecutionFilterFactoryDisplayName">
@@ -1258,8 +1258,8 @@ Read more about Microsoft Testing Platform telemetry: https://aka.ms/testingplat
         <note>{Locked="ITestApplicationBuilder.RegisterTestFramework"}</note>
       </trans-unit>
       <trans-unit id="TestApplicationResultDescription">
-        <source>Determine the result of the test application execution</source>
-        <target state="translated">Определить результат выполнения приложения для тестирования</target>
+        <source>Determine the result of the test application execution.</source>
+        <target state="needs-review-translation">Определить результат выполнения приложения для тестирования</target>
         <note />
       </trans-unit>
       <trans-unit id="TestApplicationResultDisplayName">

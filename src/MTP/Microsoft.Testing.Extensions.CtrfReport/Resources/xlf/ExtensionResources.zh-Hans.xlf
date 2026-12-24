@@ -3,8 +3,8 @@
   <file datatype="xml" source-language="en" target-language="zh-Hans" original="../ExtensionResources.resx">
     <body>
       <trans-unit id="CtrfArtifactPostProcessorDescription">
-        <source>Merges CTRF reports produced by Microsoft.Testing.Extensions.CtrfReport</source>
-        <target state="translated">合并由 Microsoft.Testing.Extensions.CtrfReport 生成的 CTRF 报表</target>
+        <source>Merges CTRF reports produced by Microsoft.Testing.Extensions.CtrfReport.</source>
+        <target state="needs-review-translation">合并由 Microsoft.Testing.Extensions.CtrfReport 生成的 CTRF 报表</target>
         <note>Do not localize format name {Locked="CTRF"} or assembly name {Locked="Microsoft.Testing.Extensions.CtrfReport"}.</note>
       </trans-unit>
       <trans-unit id="CtrfArtifactPostProcessorDisplayName">

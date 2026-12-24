@@ -292,7 +292,7 @@
     <value>Could not find the default json configuration</value>
   </data>
   <data name="ConsoleTestExecutionFilterFactoryDescription" xml:space="preserve">
-    <value>Creates the right test execution filter for console mode</value>
+    <value>Creates the right test execution filter for console mode.</value>
   </data>
   <data name="ConsoleTestExecutionFilterFactoryDisplayName" xml:space="preserve">
     <value>Console test execution filter factory</value>
@@ -362,7 +362,7 @@
     <comment>{0} is the invalid environment variable name. {Locked="environmentVariables"}{Locked="testconfig.json"}{Locked="="}</comment>
   </data>
   <data name="ServerTestExecutionFilterFactoryDescription" xml:space="preserve">
-    <value>Creates the right test execution filter for server mode</value>
+    <value>Creates the right test execution filter for server mode.</value>
   </data>
   <data name="ServerTestExecutionFilterFactoryDisplayName" xml:space="preserve">
     <value>Server test execution filter factory</value>
@@ -397,7 +397,7 @@
     <comment>{Locked="ITestApplicationBuilder.RegisterTestFramework"}</comment>
   </data>
   <data name="TestApplicationResultDescription" xml:space="preserve">
-    <value>Determine the result of the test application execution</value>
+    <value>Determine the result of the test application execution.</value>
   </data>
   <data name="TestApplicationResultDisplayName" xml:space="preserve">
     <value>Test application result</value>
