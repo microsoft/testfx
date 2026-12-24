@@ -25,4 +25,13 @@ public sealed class TestMethodRunnerAggregateOutcomeMutationTests : TestContaine
 
         actual.Should().Be("skipped");
     }
+
+    public void AggregateOutcomeIsPassedWhenAResultIsPassed()
+    {
+        string actual = (string)GetAggregateOutcomeNameMethod.Invoke(
+            null,
+            [new TestResult[] { new() { Outcome = UnitTestOutcome.Passed } }])!;
+
+        actual.Should().Be("pass");
+    }
 }

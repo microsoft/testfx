@@ -60,10 +60,15 @@ internal static class DataSerializationHelper
             // discovery sets ActualData (in-process reference) instead. Reaching this code
             // means a vstest-style code path is being exercised in an AOT build, which is
             // unsupported because DataContractJsonSerializer requires runtime code generation.
+            // Stryker disable once Statement: The scheduled Linux net10.0 mutation host supports dynamic code.
             throw new NotSupportedException(
+                // Stryker disable once String: The scheduled Linux net10.0 mutation host supports dynamic code.
                 "MSTest data-source argument serialization is not supported when the runtime " +
+                // Stryker disable once String: The scheduled Linux net10.0 mutation host supports dynamic code.
                 "does not support dynamic code generation (Native AOT, Mono iOS AOT, Blazor " +
+                // Stryker disable once String: The scheduled Linux net10.0 mutation host supports dynamic code.
                 "WebAssembly AOT, ...). Use Microsoft.Testing.Platform (MTP) mode, where " +
+                // Stryker disable once String: The scheduled Linux net10.0 mutation host supports dynamic code.
                 "parameterized test arguments are passed in-process.");
         }
 #endif
@@ -129,10 +134,15 @@ internal static class DataSerializationHelper
             // See note on Serialize: when dynamic code generation is unavailable
             // (Native AOT, Mono iOS AOT, Blazor WASM AOT, ...), the execution path uses
             // TestMethod.ActualData in MTP mode, so this branch should be unreachable.
+            // Stryker disable once Statement: The scheduled Linux net10.0 mutation host supports dynamic code.
             throw new NotSupportedException(
+                // Stryker disable once String: The scheduled Linux net10.0 mutation host supports dynamic code.
                 "MSTest data-source argument deserialization is not supported when the runtime " +
+                // Stryker disable once String: The scheduled Linux net10.0 mutation host supports dynamic code.
                 "does not support dynamic code generation (Native AOT, Mono iOS AOT, Blazor " +
+                // Stryker disable once String: The scheduled Linux net10.0 mutation host supports dynamic code.
                 "WebAssembly AOT, ...). Use Microsoft.Testing.Platform (MTP) mode, where " +
+                // Stryker disable once String: The scheduled Linux net10.0 mutation host supports dynamic code.
                 "parameterized test arguments are passed in-process.");
         }
 #endif

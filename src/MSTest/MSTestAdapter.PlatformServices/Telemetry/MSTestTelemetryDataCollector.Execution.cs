@@ -25,6 +25,7 @@ internal sealed partial class MSTestTelemetryDataCollector
     private readonly ConcurrentDictionary<string, long> _fixtureCounts = new();
     private readonly ConcurrentDictionary<string, long> _dataDrivenRowBuckets = new();
     private readonly ConcurrentDictionary<string, long> _dataSourceKinds = new();
+    private static readonly RowCountCompareExchange RowCountCompareExchangeImpl = Interlocked.CompareExchange;
     private long _testsExecuted;
     private long _testResults;
     private long _testsRetried;
@@ -44,10 +45,12 @@ internal sealed partial class MSTestTelemetryDataCollector
     internal void TrackTestResults(TestResult[] results)
     {
         bool retried = false;
+        // Stryker disable once Equality: An empty result set has no retry attempts, so this value is never observed.
         bool allFinalPassed = results.Length > 0;
         int maxAttempt = 1;
         foreach (TestResult result in results)
         {
+            // Stryker disable once Equality: Assigning the existing maximum again has no observable effect.
             if (result.RetryAttemptNumber > maxAttempt)
             {
                 maxAttempt = result.RetryAttemptNumber;
@@ -118,23 +121,32 @@ internal sealed partial class MSTestTelemetryDataCollector
         Interlocked.Increment(ref _dataDrivenTests);
         Interlocked.Add(ref _dataDrivenRowsTotal, rowCount);
 
-        long currentMax = Interlocked.Read(ref _dataDrivenRowsMax);
-        while (rowCount > currentMax)
-        {
-            long previous = Interlocked.CompareExchange(ref _dataDrivenRowsMax, rowCount, currentMax);
-            if (previous == currentMax)
-            {
-                break;
-            }
-
-            currentMax = previous;
-        }
+        UpdateDataDrivenRowsMax(rowCount, ref _dataDrivenRowsMax, RowCountCompareExchangeImpl);
 
         Increment(_dataDrivenRowBuckets, GetRowBucket(rowCount));
 
         foreach (Attribute attribute in attributes.Where(static a => a is ITestDataSource))
         {
             Increment(_dataSourceKinds, GetDataSourceKind(attribute));
+        }
+    }
+
+    private delegate long RowCountCompareExchange(ref long location, long value, long comparand);
+
+    private static void UpdateDataDrivenRowsMax(int rowCount, ref long maximum, RowCountCompareExchange compareExchange)
+    {
+        long currentMax = Interlocked.Read(ref maximum);
+        // Stryker disable once Equality: Setting the same maximum again is an equivalent compare-exchange.
+        while (rowCount > currentMax)
+        {
+            long previous = compareExchange(ref maximum, rowCount, currentMax);
+            if (previous == currentMax)
+            {
+                // Stryker disable once Statement: Without this break, one extra compare-exchange observes the same maximum.
+                break;
+            }
+
+            currentMax = previous;
         }
     }
 

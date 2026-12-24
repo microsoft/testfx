@@ -307,7 +307,7 @@ internal class TestSourceHost : ITestSourceHost
         }
 
         // Stryker disable once Block: CoreCLR on Linux does not use Code Access Security for current-directory changes.
-        catch (System.Security.SecurityException ex)
+        catch (System.Security.SecurityException ex) // Stryker disable once Block: CoreCLR on Linux does not use Code Access Security for current-directory changes.
         {
             setWorkingDirectoryException = ex;
         }
@@ -344,6 +344,7 @@ internal class TestSourceHost : ITestSourceHost
                     ex);
             }
             catch (System.Security.SecurityException ex)
+            // Stryker disable once Block: CoreCLR on Linux does not use Code Access Security for current-directory changes.
             {
                 // Stryker disable once Statement,String: CoreCLR on Linux does not use Code Access Security for current-directory changes.
                 PlatformServiceProvider.Instance.AdapterTraceLogger.Error(

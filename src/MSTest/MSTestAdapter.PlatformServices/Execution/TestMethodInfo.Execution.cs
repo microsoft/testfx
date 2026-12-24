@@ -256,8 +256,7 @@ internal partial class TestMethodInfo
                     result.Outcome = testFailedException.Outcome;
                 }
 
-                // Stryker disable once Equality: HandleMethodException always returns TestFailedException, so the preceding branch always handles this result.
-                // Stryker disable once Block: HandleMethodException returns TestFailedException, so the preceding branch handles this result.
+                // Stryker disable once Equality,Block: HandleMethodException returns TestFailedException, so the preceding branch always handles this result.
                 else if (result.Outcome != UnitTestOutcome.Passed)
                 {
                     // Stryker disable once Conditional,Logical: This fallback is unreachable because HandleMethodException always returns TestFailedException.

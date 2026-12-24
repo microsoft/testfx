@@ -6,7 +6,10 @@ using System.Reflection;
 using AwesomeAssertions;
 
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution;
+using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Helpers;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+using Moq;
 
 using TestFramework.ForTestingMSTest;
 
@@ -44,6 +47,30 @@ public sealed class TypeCacheDiagnosticHooksMutationTests : TestContainer
         TestAssemblyInfo assemblyInfo = Discover(nameof(HookFixtures.ZeroIntervalQuiescentPoint));
 
         assemblyInfo.QuiescentPoints.Should().BeEmpty();
+    }
+
+    public void DoesNotLoadMethodMetadataWhenNoDiagnosticHookExists()
+    {
+        var method = new Mock<MethodInfo>();
+        method.SetupGet(value => value.Attributes).Returns(MethodAttributes.Public | MethodAttributes.Static);
+        method.SetupGet(value => value.IsGenericMethod).Returns(false);
+        method.SetupGet(value => value.DeclaringType).Returns(typeof(HookFixtures));
+        method.SetupGet(value => value.ReturnType).Returns(typeof(Task));
+        method.Setup(value => value.GetParameters()).Throws(new TypeLoadException("A method parameter type is unavailable."));
+
+        var reflectionHelper = new Mock<ReflectHelper>();
+        reflectionHelper.Setup(helper => helper.GetFirstAttributeOrDefault<QuiescentPointAttribute>(method.Object))
+            .Returns((QuiescentPointAttribute?)null);
+        reflectionHelper.Setup(helper => helper.IsAttributeDefined<GlobalFixtureScopeStartingAttribute>(method.Object))
+            .Returns(false);
+        reflectionHelper.Setup(helper => helper.IsAttributeDefined<GlobalFixtureScopeCompletedAttribute>(method.Object))
+            .Returns(false);
+
+        DiscoverDiagnosticHooksMethod.Invoke(
+            null,
+            [new TypeCache(reflectionHelper.Object), method.Object, new TestAssemblyInfo(typeof(HookFixtures).Assembly)]);
+
+        method.Verify(value => value.GetParameters(), Times.Never);
     }
 
     private static TestAssemblyInfo Discover(string methodName)

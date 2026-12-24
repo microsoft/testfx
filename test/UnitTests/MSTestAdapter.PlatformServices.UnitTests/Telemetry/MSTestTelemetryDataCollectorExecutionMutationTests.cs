@@ -1,6 +1,7 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Reflection;
 using System.Text.Json;
 
 using AwesomeAssertions;
@@ -29,6 +30,19 @@ public sealed class MSTestTelemetryDataCollectorExecutionMutationTests : TestCon
         metrics["mstest.retry.tests_retried"].Should().Be(1d);
         metrics["mstest.retry.tests_passed_after_retry"].Should().Be(1d);
         metrics["mstest.execution.outcomes"].Should().Be("""{"passed":1}""");
+    }
+
+    public void TrackTestExecutionIsReportedBeforeAnyResultIsAvailable()
+    {
+        var collector = new MSTestTelemetryDataCollector();
+
+        collector.TrackTestExecution();
+
+        Dictionary<string, object> metrics = collector.BuildExecutionMetrics([], [], includeDiscoveryPayload: false);
+
+        metrics["mstest.execution.tests_executed"].Should().Be(1d);
+        metrics["mstest.execution.results"].Should().Be(0d);
+        metrics.Should().NotContainKey("mstest.execution.outcomes");
     }
 
     public void TrackTestResultsDoesNotCountFinalFailuresAsPassedAfterRetry()
@@ -201,6 +215,48 @@ public sealed class MSTestTelemetryDataCollectorExecutionMutationTests : TestCon
         cleanupExceeded.Should().BeFalse("all telemetry workers should stop within the cleanup limit");
         workerExceptions.Should().BeEmpty();
         maximumsPreserved.Should().OnlyContain(preserved => preserved);
+    }
+
+    public void TrackDataDrivenTestRetriesAfterAConcurrentMaximumUpdate()
+    {
+        MethodInfo updateMaximum = typeof(MSTestTelemetryDataCollector).GetMethod(
+            "UpdateDataDrivenRowsMax",
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+        Type compareExchangeType = updateMaximum.GetParameters()[2].ParameterType;
+        var simulatedCompareExchange = new SimulatedCompareExchange();
+        var compareExchange = Delegate.CreateDelegate(
+            compareExchangeType,
+            simulatedCompareExchange,
+            typeof(SimulatedCompareExchange).GetMethod(nameof(SimulatedCompareExchange.CompareExchange), BindingFlags.Public | BindingFlags.Instance)!);
+        object?[] arguments = [10, 5L, compareExchange];
+
+        updateMaximum.Invoke(null, arguments);
+
+        ((long)arguments[1]!).Should().Be(10);
+        simulatedCompareExchange.CallCount.Should().BeGreaterThanOrEqualTo(2);
+    }
+
+    private sealed class SimulatedCompareExchange
+    {
+        public int CallCount { get; private set; }
+
+        public long CompareExchange(ref long location, long value, long comparand)
+        {
+            CallCount++;
+            if (CallCount == 1)
+            {
+                location = comparand + 2;
+                return location;
+            }
+
+            long previous = location;
+            if (previous == comparand)
+            {
+                location = value;
+            }
+
+            return previous;
+        }
     }
 }
 #endif

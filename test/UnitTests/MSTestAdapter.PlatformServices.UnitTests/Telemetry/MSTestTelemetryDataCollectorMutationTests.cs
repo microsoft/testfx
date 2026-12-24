@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 #if !WINDOWS_UWP && !WIN_UI
+using System.Reflection;
 using System.Runtime.ExceptionServices;
 
 using AwesomeAssertions;
@@ -20,6 +21,15 @@ public sealed class MSTestTelemetryDataCollectorMutationTests : TestContainer
     private const string CliOptOut = "DOTNET_CLI_TELEMETRY_OPTOUT";
     private const string DiscoveryEvent = "dotnet/testingplatform/mstest/discovery";
     private const string ExecutionEvent = "dotnet/testingplatform/mstest/sessionexit";
+
+#if NET
+    private static readonly MethodInfo EnsureInitializedWithFactoryMethod = typeof(MSTestTelemetryDataCollector).GetMethod(
+        "EnsureInitialized",
+        BindingFlags.NonPublic | BindingFlags.Static,
+        binder: null,
+        types: [typeof(Func<MSTestTelemetryDataCollector>)],
+        modifiers: null)!;
+#endif
 
     private readonly string? _previousPlatformOptOut = Environment.GetEnvironmentVariable(PlatformOptOut);
     private readonly string? _previousCliOptOut = Environment.GetEnvironmentVariable(CliOptOut);
@@ -172,46 +182,46 @@ public sealed class MSTestTelemetryDataCollectorMutationTests : TestContainer
     public async Task EnsureInitializedReturnsThePublishedCollectorWhenCallersRace()
     {
         const int callers = 16;
-        const int attempts = 10;
         var rendezvousLimit = TimeSpan.FromSeconds(10);
         var completionLimit = TimeSpan.FromSeconds(30);
+        using var factoriesReady = new CountdownEvent(callers);
+        using var releaseFactories = new ManualResetEventSlim();
 
-        for (int attempt = 0; attempt < attempts; attempt++)
+        MSTestTelemetryDataCollector CreateCandidate()
         {
-            MSTestTelemetryDataCollector.Current = null;
-            using var ready = new CountdownEvent(callers);
-            using var start = new ManualResetEventSlim();
+            factoriesReady.Signal();
+            releaseFactories.Wait(rendezvousLimit).Should().BeTrue("every candidate factory must wait for the common release");
 
-            MSTestTelemetryDataCollector InitializeAfterStart()
-            {
-                ready.Signal();
-                start.Wait();
-                return MSTestTelemetryDataCollector.EnsureInitialized();
-            }
+            return new MSTestTelemetryDataCollector();
+        }
 
-            Task<MSTestTelemetryDataCollector>[] workers = Enumerable.Range(0, callers)
-                .Select(_ => Task.Factory.StartNew(
-                    InitializeAfterStart,
-                    CancellationToken.None,
-                    TaskCreationOptions.LongRunning,
-                    TaskScheduler.Default))
-                .ToArray();
+        MSTestTelemetryDataCollector.Current = null;
+        Task<MSTestTelemetryDataCollector>[] workers = Enumerable.Range(0, callers)
+            .Select(_ => Task.Factory.StartNew(
+                () => (MSTestTelemetryDataCollector)EnsureInitializedWithFactoryMethod.Invoke(
+                    null,
+                    [new Func<MSTestTelemetryDataCollector>(CreateCandidate)])!,
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default))
+            .ToArray();
 
-            try
-            {
-                ready.Wait(rendezvousLimit).Should().BeTrue("every worker must reach the start gate");
-                start.Set();
-                MSTestTelemetryDataCollector[] returned = await Task.WhenAll(workers).WaitAsync(completionLimit);
-                MSTestTelemetryDataCollector? published = MSTestTelemetryDataCollector.Current;
+        try
+        {
+            bool everyFactoryIsReady = factoriesReady.Wait(rendezvousLimit);
+            releaseFactories.Set();
+            everyFactoryIsReady.Should().BeTrue("every caller must pass the empty-state check before any collector is published");
 
-                published.Should().NotBeNull();
-                returned.Should().OnlyContain(collector => ReferenceEquals(collector, published));
-            }
-            finally
-            {
-                start.Set();
-                await Task.WhenAll(workers).WaitAsync(completionLimit);
-            }
+            MSTestTelemetryDataCollector[] returned = await Task.WhenAll(workers).WaitAsync(completionLimit);
+            MSTestTelemetryDataCollector? published = MSTestTelemetryDataCollector.Current;
+
+            published.Should().NotBeNull();
+            returned.Should().OnlyContain(collector => ReferenceEquals(collector, published));
+        }
+        finally
+        {
+            releaseFactories.Set();
+            await Task.WhenAll(workers).WaitAsync(completionLimit);
         }
     }
 #endif

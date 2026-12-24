@@ -18,9 +18,11 @@ internal static class StaThreadHelper
         Action warningHandler)
     {
         bool isWindowsOS = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
-        // Stryker disable once Equality: The apartment-state checks are short-circuited on the Linux mutation job.
+        // Stryker disable once Block: Only Windows enters the apartment-thread branch.
         if (isWindowsOS
+            // Stryker disable once Equality: The Windows guard makes this check unreachable on Linux.
             && requestedApartmentState is not null
+            // Stryker disable once Equality: The Windows guard makes this check unreachable on Linux.
             && Thread.CurrentThread.GetApartmentState() != requestedApartmentState)
         {
             T threadResult = default!;
@@ -28,11 +30,12 @@ internal static class StaThreadHelper
             bool hasThreadResult = false;
             // Stryker disable once Block: Only Windows starts the requested apartment thread.
             Thread entryPointThread = new(() =>
-            {
-                threadResult = action().GetAwaiter().GetResult();
-                // Stryker disable once Boolean: Only Windows starts the requested apartment thread.
-                hasThreadResult = true;
-            })
+            // Stryker disable once Block: Only Windows starts the requested apartment thread.
+                {
+                    threadResult = action().GetAwaiter().GetResult();
+                    // Stryker disable once Boolean: Only Windows starts the requested apartment thread.
+                    hasThreadResult = true;
+                })
             {
                 Name = threadName,
             };
@@ -71,6 +74,7 @@ internal static class StaThreadHelper
         TaskCompletionSource<int> tcs = new();
         Thread entryPointThread = new(() =>
         {
+            // Stryker disable once Block: This callback is started only by the Windows-only STA helper.
             try
             {
                 Task task = action();
@@ -79,6 +83,8 @@ internal static class StaThreadHelper
                 // Stryker disable once Statement: This helper is called only on Windows.
                 tcs.SetResult(0);
             }
+
+            // Stryker disable once Block: This callback is started only by the Windows-only STA helper.
             catch (Exception ex)
             {
                 // Stryker disable once Statement: This helper is called only on Windows.

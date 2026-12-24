@@ -99,6 +99,17 @@ public class TypeCacheProviderDiscoveryMutationTests : TestContainer
         warnings[0].Arguments[1].Should().BeOfType<FileNotFoundException>();
     }
 
+    public void SafeAssemblyNameReturnsNullWhenTheAssemblyNameCannotBeRead()
+    {
+        MethodInfo safeGetAssemblyName = typeof(TypeCache).GetMethod("SafeGetAssemblyName", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var assembly = new UnreadableNameAssembly(RootAssemblyFullName, new FileNotFoundException("Unused reference failure."));
+
+        ((Action)(() => assembly.GetName())).Should().ThrowExactly<FileLoadException>();
+        string? actual = (string?)safeGetAssemblyName.Invoke(null, [assembly])!;
+
+        actual.Should().BeNull();
+    }
+
     public void UnreadableAssemblyNameDoesNotMaskReferenceEnumerationWarning()
     {
         List<(string Format, object?[] Arguments)> warnings = CaptureWarnings();

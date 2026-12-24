@@ -97,43 +97,47 @@ internal sealed partial class TestContextImplementation
             {
                 try
                 {
+                    // Stryker disable once all: This Windows-only process-I/O path is not reached on Linux net10.0.
                     return NativeMethods.GetProcessIoCounters(process.Handle, out IoCounters counters)
                         ? (checked((long)counters.ReadTransferCount), checked((long)counters.WriteTransferCount))
                         : default;
                 }
-                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or OverflowException)
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or OverflowException) // Stryker disable once Equality,Block: This Windows-only process-I/O failure handler is not reached on Linux.
                 {
                     return default;
                 }
             }
 
-            if (File.Exists("/proc/self/io"))
+            return File.Exists("/proc/self/io") ? TryCaptureProcIo("/proc/self/io") : default;
+        }
+
+        private static (long? ReadBytes, long? WriteBytes) TryCaptureProcIo(string path)
+            => TryCaptureProcIo(path, static filePath => File.ReadLines(filePath));
+
+        private static (long? ReadBytes, long? WriteBytes) TryCaptureProcIo(string path, Func<string, IEnumerable<string>> readLines)
+        {
+            try
             {
-                try
+                long? readBytes = null;
+                long? writeBytes = null;
+                foreach (string line in readLines(path))
                 {
-                    long? readBytes = null;
-                    long? writeBytes = null;
-                    foreach (string line in File.ReadLines("/proc/self/io"))
+                    if (line.StartsWith("rchar:", StringComparison.Ordinal))
                     {
-                        if (line.StartsWith("rchar:", StringComparison.Ordinal))
-                        {
-                            readBytes = ParseCounter(line);
-                        }
-                        else if (line.StartsWith("wchar:", StringComparison.Ordinal))
-                        {
-                            writeBytes = ParseCounter(line);
-                        }
+                        readBytes = ParseCounter(line);
                     }
+                    else if (line.StartsWith("wchar:", StringComparison.Ordinal))
+                    {
+                        writeBytes = ParseCounter(line);
+                    }
+                }
 
-                    return (readBytes, writeBytes);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    return default;
-                }
+                return (readBytes, writeBytes);
             }
-
-            return default;
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return default;
+            }
         }
 
         private static long? ParseCounter(string line)

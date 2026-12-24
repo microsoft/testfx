@@ -176,11 +176,11 @@ public sealed class ConsoleRouterMutationBoundaryTests : TestContainer
         }
     }
 
-    public void DiscardNotice_IsClearedBeforeItIsForwarded()
+    public void DiscardedBytesAreAggregatedWhileAnEarlierWriteIsBlocked()
     {
-        using ManualResetEventSlim noticeStarted = new();
-        using ManualResetEventSlim releaseNotice = new();
-        BlockingNoticeWriter writer = new(noticeStarted, releaseNotice);
+        using ManualResetEventSlim writeStarted = new();
+        using ManualResetEventSlim releaseWrite = new();
+        BlockingFirstWriteWriter writer = new(writeStarted, releaseWrite);
         var originalConsole = TextWriter.Synchronized(writer);
         ConsoleOutRouter router = CreateDeferringRouter(originalConsole, maxPendingWriteLength: 4);
 
@@ -192,19 +192,19 @@ public sealed class ConsoleRouterMutationBoundaryTests : TestContainer
                 router.Write("12345");
             });
 
-            noticeStarted.Wait(WaitTimeout).Should().BeTrue();
+            writeStarted.Wait(WaitTimeout).Should().BeTrue();
             router.Write("67890");
         }
         finally
         {
-            releaseNotice.Set();
+            releaseWrite.Set();
             router.WaitForPendingWrites(WaitTimeout).Should().BeTrue();
             writer.ForwarderThread?.Join(WaitTimeout).Should().BeTrue();
         }
 
-        string notice = Environment.NewLine + string.Format(CultureInfo.CurrentCulture, Resource.ConsoleRouterOutputDiscarded, 5) + Environment.NewLine;
-        writer.Value.Should().Be("abcd" + notice + notice);
-        writer.NoticeWaitTimedOut.Should().BeFalse();
+        string notice = Environment.NewLine + string.Format(CultureInfo.CurrentCulture, Resource.ConsoleRouterOutputDiscarded, 10) + Environment.NewLine;
+        writer.Value.Should().Be("abcd" + notice);
+        writer.WriteWaitTimedOut.Should().BeFalse();
     }
 
     public void ForwarderStartFailure_IsPropagatedAndAllowsAnotherForwarder()
@@ -319,7 +319,7 @@ public sealed class ConsoleRouterMutationBoundaryTests : TestContainer
         }
     }
 
-    private sealed class BlockingNoticeWriter(ManualResetEventSlim noticeStarted, ManualResetEventSlim releaseNotice) : TextWriter
+    private sealed class BlockingFirstWriteWriter(ManualResetEventSlim writeStarted, ManualResetEventSlim releaseWrite) : TextWriter
     {
         private readonly StringBuilder _value = new();
         private int _writeCount;
@@ -328,17 +328,17 @@ public sealed class ConsoleRouterMutationBoundaryTests : TestContainer
 
         public string Value => _value.ToString();
 
-        public bool NoticeWaitTimedOut { get; private set; }
+        public bool WriteWaitTimedOut { get; private set; }
 
         public Thread? ForwarderThread { get; private set; }
 
         public override void Write(string? value)
         {
             ForwarderThread = Thread.CurrentThread;
-            if (Interlocked.Increment(ref _writeCount) == 2)
+            if (Interlocked.Increment(ref _writeCount) == 1)
             {
-                noticeStarted.Set();
-                NoticeWaitTimedOut = !releaseNotice.Wait(WaitTimeout);
+                writeStarted.Set();
+                WriteWaitTimedOut = !releaseWrite.Wait(WaitTimeout);
             }
 
             _value.Append(value);
