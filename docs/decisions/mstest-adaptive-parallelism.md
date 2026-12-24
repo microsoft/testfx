@@ -137,19 +137,28 @@ Findings:
 
 ### Third evaluation round: this repository's acceptance suites
 
-The MSTest and MTP acceptance hosts were built against this branch's adapter and run in full on one 32-logical-CPU
-Windows machine, interleaving configurations. Workers were set through `--config-file` (`mstest.parallelism.workers`).
-The first run of each suite was a discarded warm-up. `Invoke_TestTarget_With_Incompatible_Arch` was excluded from
-the MTP runs because it hangs on this x64 machine regardless of the configuration. Wall seconds per run:
+The MSTest and MTP acceptance hosts were built against this branch's adapter and run on one 32-logical-CPU Windows
+machine, interleaving configurations. The MSTest suite ran in full. The MTP suite ran in full except for
+`Invoke_TestTarget_With_Incompatible_Arch`, which was filtered out because it hangs on this x64 machine regardless of
+the configuration. Workers were set through `--config-file` (`mstest.parallelism.workers`). The first run of each
+suite was a discarded warm-up. Every run exited with code 2 because of the failures listed below. Wall seconds per run:
 
 | Suite (tests) | `Workers=0` | `auto` | `Workers=64` (2 x P) | Parallel phase: 0 / auto / 64 | `[DoNotParallelize]` serial tail |
 |---|---|---|---|---|---|
 | MSTest acceptance (1683) | 1121, 1134 | 1148, 1108 | 1091 | 659-664 / 627-667 / 593 | 460-495 s (42 %) |
 | MTP acceptance (1336) | 815, 760 | 779, 764 | 745 | 360-383 / 359-373 / 322 | 398-430 s (53 %) |
 
-- Every run executed the same number of tests with the same outcomes, apart from one `auto` run that also hit two
-  pre-existing test-infrastructure races. Those races are `TestHost.LocateFrom` enumerating a folder while a sibling
-  case writes `Deploy_*`, and a PID-file race inside a generated WindowsUIAutomation asset.
+- Every run executed the same tests (1683 MSTest, 1336 MTP). They were not all green:
+  - MSTest: `TestDataSourceFromAppConfig` failed in every run and every configuration (1 failed, 1626 passed,
+    56 skipped).
+  - MTP: `Trx_WhenReportTrxAndResultsDirectoryAreSpecifiedWithArtifact_ArtifactIsCopiedUnderRelativeResultsDirectory`
+    (net462) failed in every run and every configuration (1 failed, 1303 passed, 32 skipped).
+  - The second MSTest `auto` run had 5 failures instead of 1. The extra 4 were three
+    `TestOutcomeShouldBeRespectedCorrectly` cases (AotSourceGeneration) and
+    `WindowTest_WhenLauncherExitsBeforeChildWindow_DiscoversAndStopsChild` (net10.0-windows).
+  - Those extra 4 match two pre-existing test-infrastructure races: `TestHost.LocateFrom` enumerating a folder while
+    a sibling case writes `Deploy_*`, and a PID-file race inside a generated WindowsUIAutomation asset. Neither
+    involves the scheduler, but this is a single occurrence and was not reproduced further.
 - `auto` is indistinguishable from `Workers=0` (within run-to-run noise of about 50 s). A single `Workers=64` run
   was 3-5 % faster on wall time.
 - The acceptance hosts also cap concurrent child processes at the processor count (`CommandLine.MaxOutstandingCommands`),
