@@ -153,8 +153,10 @@ internal sealed partial class TestContextImplementation
         // Stryker disable once Block: Windows-only MAX_PATH budget; the Linux mutation job never runs this block.
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
-            // Stryker disable all: Windows-only MAX_PATH budget; the Linux mutation job never runs this block.
+            // Stryker disable once all: Windows-only MAX_PATH budget; the Linux mutation job never runs this statement.
             int available = ComputeReadableNameBudget(baseDirectory);
+
+            // Stryker disable once all: Windows-only MAX_PATH budget; the Linux mutation job never runs this statement.
             if (available < TestTempDirectoryNameMinLength && !baseIsTemp)
             {
                 // The results directory is too deep to leave usable headroom; fall back to the
@@ -164,9 +166,8 @@ internal sealed partial class TestContextImplementation
                 available = ComputeReadableNameBudget(baseDirectory);
             }
 
+            // Stryker disable once all: Windows-only MAX_PATH budget; the Linux mutation job never runs this statement.
             nameBudget = available < 0 ? 0 : Math.Min(available, TestTempDirectoryNameMaxLength);
-
-            // Stryker restore all
         }
 
         if (TryCreateTestTempDirectoryUnder(baseDirectory, nameBudget, out string created))
@@ -258,11 +259,11 @@ internal sealed partial class TestContextImplementation
             }
         }
 
-        // Stryker disable all: Reached only if ten fresh random 128-bit suffixes all collide with existing directories.
+        // Stryker disable once all: Reached only if ten fresh random 128-bit suffixes all collide with existing directories.
         createdPath = string.Empty;
-        return false;
 
-        // Stryker restore all
+        // Stryker disable once all: Reached only if ten fresh random 128-bit suffixes all collide with existing directories.
+        return false;
     }
 
     private static void CreateDirectoryWithRestrictedPermissions(string path)
@@ -292,9 +293,13 @@ internal sealed partial class TestContextImplementation
             // Stryker disable once Block: chmod of a directory this process has just created and owns does not fail.
             if (result != 0)
             {
-                // Stryker disable all: chmod of a directory this process has just created and owns does not fail, so this block is unreachable in tests.
+                // Stryker disable once all: chmod of a directory this process has just created and owns does not fail.
                 int error = Marshal.GetLastWin32Error();
+
+                // Stryker disable once all: chmod of a directory this process has just created and owns does not fail.
                 var permissionException = new System.ComponentModel.Win32Exception(error);
+
+                // Stryker disable once all: chmod of a directory this process has just created and owns does not fail.
                 try
                 {
                     Directory.Delete(path);
@@ -306,9 +311,8 @@ internal sealed partial class TestContextImplementation
                         new AggregateException(permissionException, cleanupException));
                 }
 
+                // Stryker disable once all: chmod of a directory this process has just created and owns does not fail.
                 throw new IOException($"Could not set permissions on test temporary directory '{path}'.", permissionException);
-
-                // Stryker restore all
             }
 
             // Stryker disable once Statement: Without it, the Windows path below re-creates the directory just created, which is a no-op.
