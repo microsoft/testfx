@@ -65,7 +65,7 @@ internal sealed class TestConfigurationEnvironmentVariableProvider : ITestHostEn
         _defaults = null;
 
         IReadOnlyList<KeyValuePair<string, string?>> entries = _configuration.GetTestConfigJsonSection(EnvironmentVariablesSectionName);
-        IReadOnlyList<KeyValuePair<string, string?>> defaults = _configuration.GetTestConfigJsonSection(EnvironmentVariableDefaultsSectionName, rejectNullValues: true);
+        IReadOnlyList<KeyValuePair<string, string?>> defaults = _configuration.GetTestConfigJsonSection(EnvironmentVariableDefaultsSectionName, rejectNullOrEmptyValues: true);
         if (entries.Count == 0 && defaults.Count == 0)
         {
             return Task.FromResult(false);
@@ -73,11 +73,10 @@ internal sealed class TestConfigurationEnvironmentVariableProvider : ITestHostEn
 
         // Validate names upfront to surface configuration errors before the test host process is
         // launched. ProcessStartInfo.EnvironmentVariables would otherwise throw later with a
-        // less actionable error.
-        StringComparer comparer = GetEnvironmentVariableComparer();
-
-        // JSON keys are already case-insensitive within a section on every OS, so overlap between the
-        // two sections is checked the same way to keep a committed file valid on all platforms.
+        // less actionable error. JSON keys are already case-insensitive within a section on every OS,
+        // so reserved names and overlap between the two sections are checked the same way to keep a
+        // committed file valid on every platform or on none. Lookups against the inherited environment
+        // in UpdateAsync still follow the OS casing rules.
         var forcedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (KeyValuePair<string, string?> entry in entries)
         {
@@ -85,7 +84,7 @@ internal sealed class TestConfigurationEnvironmentVariableProvider : ITestHostEn
             forcedNames.Add(entry.Key);
         }
 
-        var reservedNames = new HashSet<string>(ReservedVariableNames, comparer);
+        var reservedNames = new HashSet<string>(ReservedVariableNames, StringComparer.OrdinalIgnoreCase);
         foreach (KeyValuePair<string, string?> entry in defaults)
         {
             ValidateDefaultName(entry.Key);
@@ -105,13 +104,14 @@ internal sealed class TestConfigurationEnvironmentVariableProvider : ITestHostEn
                     entry.Key));
             }
 
-            // An empty default could never be told apart from an inherited empty value, which the
-            // default replaces, so it is a configuration error rather than a silent no-op.
-            if (RoslynString.IsNullOrEmpty(entry.Value))
+            // Empty and null values are rejected by the section reader. A NUL character cannot be
+            // represented in a process environment block: .NET throws at launch and .NET Framework
+            // silently truncates the child environment, so reject it upfront.
+            if (entry.Value?.IndexOf('\0') >= 0)
             {
                 throw new FormatException(string.Format(
                     CultureInfo.InvariantCulture,
-                    PlatformResources.TestConfigurationEnvironmentVariableDefaultEmptyValueErrorMessage,
+                    PlatformResources.TestConfigurationEnvironmentVariableDefaultInvalidValueErrorMessage,
                     entry.Key));
             }
         }
@@ -162,11 +162,6 @@ internal sealed class TestConfigurationEnvironmentVariableProvider : ITestHostEn
 
     public Task<ValidationResult> ValidateTestHostEnvironmentVariablesAsync(IReadOnlyEnvironmentVariables environmentVariables)
         => ValidationResult.ValidTask;
-
-    private static StringComparer GetEnvironmentVariableComparer()
-        => RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-            ? StringComparer.OrdinalIgnoreCase
-            : StringComparer.Ordinal;
 
     private static void ValidateName(string name)
     {

@@ -231,7 +231,7 @@ Rejected. `IConfigurationProvider` is `[Experimental("TPEXP")]` but still public
 
 `environmentVariables` always overrides the inherited environment. The `environmentVariableDefaults`
 section ([#13084](https://github.com/microsoft/testfx/issues/13084)) adds fallbacks that apply only
-when a variable is not inherited, so committed placeholders no longer replace CI values. See the
+when a variable is not inherited or is inherited empty, so committed placeholders no longer replace CI values. See the
 [decision record](../decisions/testconfig-environment-variable-defaults.md) and
 [MTP-006](../specifications/mtp.md#mtp-006--configured-child-environment).
 
@@ -239,4 +239,5 @@ Like `environmentVariables`, defaults are ignored on browser WebAssembly, unsupp
 forwarded by packaged MSIX activation, and neither applied nor validated by `--list-tests`. They are
 not secret: diagnostic trace logs include the configuration file content. "Inherited" means present in
 the environment of whatever launched the run (shell, CI agent, IDE), and an inherited empty value
-is replaced by the default. Defaults must not be empty. Quote values so they match what CI provides on both .NET and .NET Framework.
+is replaced by the default. Defaults must not be empty or contain null characters. Quote values so
+they match what CI provides on both .NET and .NET Framework.

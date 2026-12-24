@@ -332,8 +332,30 @@ public sealed class TestConfigurationEnvironmentVariableProviderTests
             """{"environmentVariableDefaults":{"FOO":""}}""");
 
         FormatException exception = await Assert.ThrowsExactlyAsync<FormatException>(provider.IsEnabledAsync);
+        Assert.StartsWith("The entry 'FOO' under section 'environmentVariableDefaults' in the testconfig.json file ('", exception.Message);
+        Assert.EndsWith("') must provide a non-null, non-empty scalar value.", exception.Message);
+    }
+
+    [TestMethod]
+    public async Task IsEnabledAsync_DefaultsSectionQuoteOnlyValue_IsAcceptedOnEveryParser()
+    {
+        // The .NET Framework parser trims quote characters from strings, so "\"" flattens to an empty
+        // string there. Emptiness is checked on the raw JSON token so both runtimes accept the file.
+        TestConfigurationEnvironmentVariableProvider provider = await CreateProviderAsync(
+            """{"environmentVariableDefaults":{"FOO":"\""}}""");
+
+        Assert.IsTrue(await provider.IsEnabledAsync());
+    }
+
+    [TestMethod]
+    public async Task IsEnabledAsync_DefaultsSectionValueWithNulCharacter_Throws()
+    {
+        TestConfigurationEnvironmentVariableProvider provider = await CreateProviderAsync(
+            """{"environmentVariableDefaults":{"FOO":"before\u0000after"}}""");
+
+        FormatException exception = await Assert.ThrowsExactlyAsync<FormatException>(provider.IsEnabledAsync);
         Assert.AreEqual(
-            "Environment variable 'FOO' declared in the 'environmentVariableDefaults' section of the testconfig.json file must have a non-empty value.",
+            "The value of environment variable 'FOO' declared in the 'environmentVariableDefaults' section of the testconfig.json file must not contain null characters.",
             exception.Message);
     }
 
@@ -354,23 +376,16 @@ public sealed class TestConfigurationEnvironmentVariableProviderTests
     }
 
     [TestMethod]
-    public async Task IsEnabledAsync_DefaultsSectionReservedNameDifferentCase_FollowsOperatingSystemCasing()
+    public async Task IsEnabledAsync_DefaultsSectionReservedNameDifferentCase_ThrowsOnEveryOperatingSystem()
     {
         string lowerCaseName = EnvironmentVariableConstants.TESTINGPLATFORM_DEADLINE.ToLowerInvariant();
         TestConfigurationEnvironmentVariableProvider provider = await CreateProviderAsync(
             $$$"""{"environmentVariableDefaults":{"{{{lowerCaseName}}}":"2030-01-01T00:00:00Z"}}""");
 
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-        {
-            FormatException exception = await Assert.ThrowsExactlyAsync<FormatException>(provider.IsEnabledAsync);
-            Assert.AreEqual(
-                "Environment variable 'testingplatform_deadline' cannot be declared in the 'environmentVariableDefaults' section of the testconfig.json file because the platform reserves it for the test host controller.",
-                exception.Message);
-        }
-        else
-        {
-            Assert.IsTrue(await provider.IsEnabledAsync());
-        }
+        FormatException exception = await Assert.ThrowsExactlyAsync<FormatException>(provider.IsEnabledAsync);
+        Assert.AreEqual(
+            "Environment variable 'testingplatform_deadline' cannot be declared in the 'environmentVariableDefaults' section of the testconfig.json file because the platform reserves it for the test host controller.",
+            exception.Message);
     }
 
     [TestMethod]
@@ -381,7 +396,7 @@ public sealed class TestConfigurationEnvironmentVariableProviderTests
 
         FormatException exception = await Assert.ThrowsExactlyAsync<FormatException>(provider.IsEnabledAsync);
         Assert.StartsWith("The entry 'FOO' under section 'environmentVariableDefaults' in the testconfig.json file ('", exception.Message);
-        Assert.EndsWith("') must provide a non-null scalar value.", exception.Message);
+        Assert.EndsWith("') must provide a non-null, non-empty scalar value.", exception.Message);
     }
 
     [TestMethod]

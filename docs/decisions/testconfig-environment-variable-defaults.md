@@ -8,7 +8,7 @@ Builds on [RFC 002](../microsoft.testing.platform/002-TestConfig-EnvironmentVari
 
 `environmentVariables` always overrides the inherited environment in the test host child. Teams that
 commit a placeholder for a local run (for example `"AZURE_WORKSPACE": "CHANGE_ME"`) overwrite the value
-CI passes as a pipeline variable. They need a committed fallback that never wins over an inherited value.
+CI passes as a pipeline variable. They need a committed fallback that never wins over a non-empty inherited value.
 
 Contract of the new `environmentVariableDefaults` section:
 
@@ -20,7 +20,8 @@ Contract of the new `environmentVariableDefaults` section:
 - A default must have a non-empty value; `""` is rejected because it could not be told apart from the
   inherited empty value it replaces. Use `environmentVariables` to force an empty value.
 - Resulting precedence (highest first): later providers (user providers, VSTest bridge runsettings,
-  locked extension values), `environmentVariables`, the inherited environment, `environmentVariableDefaults`.
+  locked extension values), `environmentVariables`, the non-empty inherited environment,
+  `environmentVariableDefaults`.
 - A non-empty section enables the test host controller exactly like `environmentVariables`, whether or
   not any default ends up being applied.
 - Defaults apply only to the test host child. They never change the controller's process environment,
@@ -40,7 +41,10 @@ Contract of the new `environmentVariableDefaults` section:
 - Configuration errors fail the run before the child is launched:
   - JSON `null` and empty string values (a default without a value is meaningless; rejecting `null`
     also avoids the existing System.Text.Json/Jsonite divergence, where `null` becomes `""` or
-    `"null"`);
+    `"null"`). Both are detected on the raw JSON token, because Jsonite trims quote characters and
+    would otherwise turn `"\""` into an empty value on .NET Framework only;
+  - values containing a NUL character (.NET throws at launch, and .NET Framework silently truncates
+    the child environment after that variable);
   - the reserved `TESTINGPLATFORM_DEADLINE`, `TESTINGPLATFORM_DEADLINE_STOP_MARGIN` and
     `TESTINGPLATFORM_DEADLINE_DUMP_MARGIN` names (the controller always reserves and locks them, so a
     default could never apply);
@@ -48,7 +52,8 @@ Contract of the new `environmentVariableDefaults` section:
 - Name matching against the inherited environment follows the OS: case-insensitive on Windows,
   case-sensitive elsewhere. JSON keys themselves are case-insensitive in both parsers, so a section
   cannot declare both `FOO` and `foo` on any OS; for the same reason a name in both sections is
-  detected case-insensitively on every OS, so a committed file is valid everywhere or nowhere.
+  detected case-insensitively on every OS. Reserved names are matched case-insensitively for the same
+  reason, so name validation gives the same result on every OS.
 - "Inherited" means present in the environment of whatever launched the run: a shell, CI agent,
   `dotnet test -e`, a launch profile, or an IDE (which does not load shell profiles and keeps the
   environment it started with). `export X=` in bash, a GitHub Actions `${{ secrets.X }}` withheld on a
@@ -110,9 +115,9 @@ All runs on Windows from this branch, with the repo-pinned SDK (12.0.100-alpha.1
 
 | Run | Command (abridged) | Result |
 | --- | --- | --- |
-| Focused unit tests (net10.0 = System.Text.Json parser, net462 = Jsonite parser) | `dotnet run --project test\UnitTests\Microsoft.Testing.Platform.UnitTests -f net10.0 -- --filter "FullyQualifiedName~TestConfigurationEnvironmentVariableProviderTests"` (also `-f net462`) | 23/23 passed on each TFM (after review fixes and the empty-value change) |
+| Focused unit tests (net10.0 = System.Text.Json parser, net462 = Jsonite parser) | `dotnet run --project test\UnitTests\Microsoft.Testing.Platform.UnitTests -f net10.0 -- --filter "FullyQualifiedName~TestConfigurationEnvironmentVariableProviderTests"` (also `-f net462`) | 25/25 passed on each TFM (final head; the wider `FullyQualifiedName~Configuration` selection also passed, 255/255 on each TFM) |
 | Full platform unit tests (initial commit) | same project, no filter, `net10.0` / `net462` (Jsonite parser) | 5126 passed, 5 skipped / 5006 passed, 4 skipped; 0 failed |
-| Acceptance, packaged MTP (`eng\build.ps1 -pack` first) | `dotnet run --project test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests -f net12.0 -- --filter "FullyQualifiedName~TestConfigEnvironmentVariablesTests"` | 24/24 passed (8 cases × net462, net10.0, net11.0 assets, after review fixes and the empty-value change) |
+| Acceptance, packaged MTP (`eng\build.ps1 -pack` first) | `dotnet run --project test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests -f net12.0 -- --filter "FullyQualifiedName~TestConfigEnvironmentVariablesTests"` | 24/24 passed (8 cases × net462, net10.0, net11.0 assets, final head) |
 | Mutation (a): defaults always override (`TryGetVariable` guard replaced by `true`) | focused unit tests, net10.0 | exit 2; `UpdateAsync_DefaultsApplyOnlyToVariablesThatWereNotInherited` and `UpdateAsync_InheritedEmptyValueCountsAsSet` (since replaced by `UpdateAsync_InheritedEmptyValueIsReplacedByDefault`) fail at value equality |
 | Mutation (c): inherited-empty check removed (only `!TryGetVariable` kept) | focused unit tests, net10.0 | exit 2; `UpdateAsync_InheritedEmptyValueIsReplacedByDefault` fails at value equality |
 | Mutation (b): defaults pass removed | focused unit tests, net10.0 | exit 2; `UpdateAsync_DefaultsApplyOnlyToVariablesThatWereNotInherited` fails at the missing-default assertion |
@@ -146,9 +151,9 @@ the unchanged controller path and inherited-environment seeding.
 - Also pre-existing and shared with `environmentVariables` (code review round 6): the Jsonite parser
   converts numbers through `double`, so a .NET Framework child can see a rounded value for large
   numeric literals (`9007199254740993.0` becomes `9007199254740992`); quote numeric values to keep
-  them exact. A value containing a NUL character cannot be assigned to a process environment, so the
-  launch fails when the default is applied (and the default is silently unused when the variable is
-  inherited). On .NET Framework, Jsonite also collapses duplicate JSON keys (last wins) before the
+  them exact. In `environmentVariables`, a value containing a NUL character fails the launch on .NET
+  and silently truncates the child environment on .NET Framework; defaults reject it upfront, and the
+  forced section deserves the same fix separately. On .NET Framework, Jsonite also collapses duplicate JSON keys (last wins) before the
   provider sees them, so `{"FOO":null,"FOO":"x"}` is accepted there but rejected as a duplicate on .NET.
 - Final review follow-ups not taken in this change (product calls, all relaxable or addable later):
 

@@ -21,10 +21,11 @@ internal sealed partial class JsonConfigurationSource
         ///   <item><description>Nested objects or arrays are rejected; an explicit empty object/array entry is also rejected.</description></item>
         /// </list>
         /// Throws <see cref="FormatException"/> with a descriptive message (including the configuration
-        /// file path) when the schema is violated. When <paramref name="rejectNullValues"/> is
-        /// <see langword="true"/>, JSON <c>null</c> entries are rejected as well.
+        /// file path) when the schema is violated. When <paramref name="rejectNullOrEmptyValues"/> is
+        /// <see langword="true"/>, JSON <c>null</c> and empty string entries are rejected as well, based on the
+        /// raw JSON token so both parsers agree.
         /// </remarks>
-        internal IReadOnlyList<KeyValuePair<string, string?>> GetSection(string sectionName, bool rejectNullValues = false)
+        internal IReadOnlyList<KeyValuePair<string, string?>> GetSection(string sectionName, bool rejectNullOrEmptyValues = false)
         {
             // Treat unloaded dictionaries as empty independently so a partially-populated state cannot
             // silently mask a malformed section (e.g. a scalar value should still throw even if
@@ -114,15 +115,16 @@ internal sealed partial class JsonConfigurationSource
                         ConfigurationFile ?? "<unknown>"));
                 }
 
-                // The parsers flatten a JSON null differently ("" or "null"), but both keep the raw
-                // "null" token for the property.
-                if (rejectNullValues
+                // The parsers flatten a JSON null differently ("" or "null") and Jsonite trims quote
+                // characters from strings (so "\"" flattens to ""), but both keep the raw token.
+                if (rejectNullOrEmptyValues
                     && propertyToAllChildren.TryGetValue(kvp.Key, out string? rawEntry)
-                    && string.Equals(rawEntry?.Trim(), "null", StringComparison.OrdinalIgnoreCase))
+                    && rawEntry?.Trim() is { } rawToken
+                    && (string.Equals(rawToken, "null", StringComparison.OrdinalIgnoreCase) || rawToken == "\"\""))
                 {
                     throw new FormatException(string.Format(
                         CultureInfo.InvariantCulture,
-                        PlatformResources.JsonConfigurationSectionEntryMustNotBeNullErrorMessage,
+                        PlatformResources.JsonConfigurationSectionEntryMustNotBeNullOrEmptyErrorMessage,
                         remainder,
                         sectionName,
                         ConfigurationFile ?? "<unknown>"));
