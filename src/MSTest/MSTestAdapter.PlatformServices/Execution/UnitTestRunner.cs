@@ -159,13 +159,18 @@ internal sealed partial class UnitTestRunner
     internal static bool WaitForPendingConsoleOutput(ConsoleRouter outRouter, ConsoleRouter errorRouter, TimeSpan timeout)
     {
         var stopwatch = Stopwatch.StartNew();
-        if (!outRouter.WaitForPendingWrites(timeout))
+        return WaitForPendingConsoleOutput(outRouter.WaitForPendingWrites, errorRouter.WaitForPendingWrites, timeout, () => stopwatch.Elapsed);
+    }
+
+    internal static bool WaitForPendingConsoleOutput(Func<TimeSpan, bool> waitForOut, Func<TimeSpan, bool> waitForError, TimeSpan timeout, Func<TimeSpan> elapsed)
+    {
+        if (!waitForOut(timeout))
         {
             return false;
         }
 
-        var remaining = TimeSpan.FromTicks(Math.Max(0, (timeout - stopwatch.Elapsed).Ticks));
-        return errorRouter.WaitForPendingWrites(remaining);
+        var remaining = TimeSpan.FromTicks(Math.Max(0, (timeout - elapsed()).Ticks));
+        return waitForError(remaining);
     }
 #endif
 

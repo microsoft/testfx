@@ -60,36 +60,48 @@ public sealed class UnitTestRunnerPendingConsoleOutputTests : TestContainer
 
     public void StandardErrorOnlyGetsTheTimeThatStandardOutputLeftOfTheOverallTimeout()
     {
-        using RouterConsole outConsole = new();
-        using RouterConsole errorConsole = new();
-        using BusyConsole busyOut = new(outConsole.Synchronized);
-        using BusyConsole busyError = new(errorConsole.Synchronized);
-        outConsole.Router.Write("out");
-        errorConsole.Router.Write("error");
+        TimeSpan elapsed = TimeSpan.Zero;
+        List<TimeSpan> outWaits = [];
+        List<TimeSpan> errorWaits = [];
 
-        using ManualResetEventSlim started = new();
-        bool result = true;
-        Thread waiting = new(() =>
-        {
-            started.Set();
-            result = UnitTestRunner.WaitForPendingConsoleOutput(outConsole.Router, errorConsole.Router, TimeSpan.FromSeconds(1));
-        })
-        {
-            IsBackground = true,
-        };
-        waiting.Start();
-        started.Wait();
+        bool result = UnitTestRunner.WaitForPendingConsoleOutput(
+            waitForOut: timeout =>
+            {
+                outWaits.Add(timeout);
 
-        // Standard output drains 0.9s into the 1s budget. Standard error drains 0.6s later: after the overall
-        // deadline, but before a deadline that wrongly granted standard error the full budget again.
-        Thread.Sleep(900);
-        busyOut.Release();
-        Thread.Sleep(600);
-        busyError.Release();
+                // Standard output drains 0.9s into the 1s budget, so the elapsed time must be read after this wait.
+                elapsed = TimeSpan.FromMilliseconds(900);
+                return true;
+            },
+            waitForError: timeout =>
+            {
+                errorWaits.Add(timeout);
+                return false;
+            },
+            TimeSpan.FromSeconds(1),
+            () => elapsed);
 
-        waiting.Join(GenerousTimeout).Should().BeTrue();
-        result.Should().BeFalse("the overall timeout had expired before standard error drained");
-        outConsole.Output.ToString().Should().Be("out");
+        result.Should().BeFalse("the result of the standard error wait is returned");
+        outWaits.Should().Equal(TimeSpan.FromSeconds(1));
+        errorWaits.Should().Equal(TimeSpan.FromMilliseconds(100));
+    }
+
+    public void StandardErrorGetsNoTimeWhenStandardOutputUsedTheWholeTimeout()
+    {
+        List<TimeSpan> errorWaits = [];
+
+        bool result = UnitTestRunner.WaitForPendingConsoleOutput(
+            waitForOut: _ => true,
+            waitForError: timeout =>
+            {
+                errorWaits.Add(timeout);
+                return true;
+            },
+            TimeSpan.FromSeconds(1),
+            () => TimeSpan.FromSeconds(3));
+
+        result.Should().BeTrue();
+        errorWaits.Should().Equal(TimeSpan.Zero);
     }
 
     private sealed class RouterConsole : IDisposable

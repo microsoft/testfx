@@ -271,14 +271,18 @@ public sealed class TestContextTempDirectoryMutationTests : TestContainer
         => Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
     // Creates a directory whose own path fits within PATH_MAX but leaves no room for "/Scratch_" plus a 32-character suffix.
+    // PATH_MAX counts UTF-8 bytes, so the budget starts from the root's encoded length; the appended segments are ASCII.
     private static string CreateDirectoryNearPathMax(string root)
     {
         int pathMax = RuntimeInformation.IsOSPlatform(OSPlatform.OSX) ? 1024 : 4096;
-        int targetLength = pathMax - 20;
+        int targetBytes = pathMax - 20;
         string path = root;
-        while (path.Length < targetLength - 1)
+        int pathBytes = Encoding.UTF8.GetByteCount(root);
+        while (pathBytes < targetBytes - 1)
         {
-            path = Path.Combine(path, new string('p', Math.Min(200, targetLength - path.Length - 1)));
+            int segmentLength = Math.Min(200, targetBytes - pathBytes - 1);
+            path = Path.Combine(path, new string('p', segmentLength));
+            pathBytes += segmentLength + 1;
         }
 
         return Directory.CreateDirectory(path).FullName;
