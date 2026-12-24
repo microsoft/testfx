@@ -4,27 +4,47 @@
 using Microsoft.Testing.Platform.Configurations;
 using Microsoft.Testing.Platform.Extensions;
 using Microsoft.Testing.Platform.Extensions.TestHostControllers;
+using Microsoft.Testing.Platform.Helpers;
 using Microsoft.Testing.Platform.Resources;
 
 namespace Microsoft.Testing.Platform.TestHostControllers;
 
 /// <summary>
 /// Built-in <see cref="ITestHostEnvironmentVariableProvider"/> that reads the
-/// <c>environmentVariables</c> section from the loaded <c>testconfig.json</c> file and applies the
-/// entries to the test host child process.
+/// <c>environmentVariables</c> and <c>environmentVariableDefaults</c> sections from the loaded
+/// <c>testconfig.json</c> file and applies the entries to the test host child process.
 /// </summary>
 /// <remarks>
-/// When the section is present and non-empty, this provider opts in to the test host controller
+/// <para>
+/// When either section is present and non-empty, this provider opts in to the test host controller
 /// process model: the current process becomes the controller and spawns the actual test host as a
-/// child process with the configured environment variables set on <c>ProcessStartInfo</c>.
+/// child process with the configured environment variables set on <c>ProcessStartInfo</c>. Activation
+/// does not depend on which variables are inherited, so the process topology is the same in every
+/// environment.
+/// </para>
+/// <para>
+/// <c>environmentVariables</c> entries always override the inherited environment.
+/// <c>environmentVariableDefaults</c> entries are applied only when the variable was not inherited
+/// (an inherited empty value counts as set).
+/// </para>
 /// </remarks>
 [UnsupportedOSPlatform("browser")]
 internal sealed class TestConfigurationEnvironmentVariableProvider : ITestHostEnvironmentVariableProvider
 {
     internal const string EnvironmentVariablesSectionName = "environmentVariables";
+    internal const string EnvironmentVariableDefaultsSectionName = "environmentVariableDefaults";
+
+    // The controller always reserves these names and locks them, so a default could never apply.
+    private static readonly string[] ReservedVariableNames =
+    [
+        EnvironmentVariableConstants.TESTINGPLATFORM_DEADLINE,
+        EnvironmentVariableConstants.TESTINGPLATFORM_DEADLINE_STOP_MARGIN,
+        EnvironmentVariableConstants.TESTINGPLATFORM_DEADLINE_DUMP_MARGIN,
+    ];
 
     private readonly AggregatedConfiguration _configuration;
     private IReadOnlyList<KeyValuePair<string, string?>>? _entries;
+    private IReadOnlyList<KeyValuePair<string, string?>>? _defaults;
 
     public TestConfigurationEnvironmentVariableProvider(IConfiguration configuration)
         => _configuration = (AggregatedConfiguration)configuration;
@@ -39,30 +59,58 @@ internal sealed class TestConfigurationEnvironmentVariableProvider : ITestHostEn
 
     public Task<bool> IsEnabledAsync()
     {
+        // Clear any cached entries from a previous call so we never apply stale state if the
+        // method is invoked more than once on the same instance.
+        _entries = null;
+        _defaults = null;
+
         IReadOnlyList<KeyValuePair<string, string?>> entries = _configuration.GetTestConfigJsonSection(EnvironmentVariablesSectionName);
-        if (entries.Count == 0)
+        IReadOnlyList<KeyValuePair<string, string?>> defaults = _configuration.GetTestConfigJsonSection(EnvironmentVariableDefaultsSectionName, rejectNullValues: true);
+        if (entries.Count == 0 && defaults.Count == 0)
         {
-            // Clear any cached entries from a previous call so we never apply stale state if the
-            // method is invoked more than once on the same instance.
-            _entries = null;
             return Task.FromResult(false);
         }
 
         // Validate names upfront to surface configuration errors before the test host process is
         // launched. ProcessStartInfo.EnvironmentVariables would otherwise throw later with a
         // less actionable error.
+        StringComparer comparer = GetEnvironmentVariableComparer();
+        var forcedNames = new HashSet<string>(comparer);
         foreach (KeyValuePair<string, string?> entry in entries)
         {
             ValidateName(entry.Key);
+            forcedNames.Add(entry.Key);
+        }
+
+        var reservedNames = new HashSet<string>(ReservedVariableNames, comparer);
+        foreach (KeyValuePair<string, string?> entry in defaults)
+        {
+            ValidateDefaultName(entry.Key);
+            if (reservedNames.Contains(entry.Key))
+            {
+                throw new FormatException(string.Format(
+                    CultureInfo.InvariantCulture,
+                    PlatformResources.TestConfigurationEnvironmentVariableDefaultReservedErrorMessage,
+                    entry.Key));
+            }
+
+            if (forcedNames.Contains(entry.Key))
+            {
+                throw new FormatException(string.Format(
+                    CultureInfo.InvariantCulture,
+                    PlatformResources.TestConfigurationEnvironmentVariableDefaultAlsoForcedErrorMessage,
+                    entry.Key));
+            }
         }
 
         _entries = entries;
+        _defaults = defaults;
         return Task.FromResult(true);
     }
 
     public Task UpdateAsync(IEnvironmentVariables environmentVariables)
     {
-        if (_entries is null)
+        if (_entries is null || _defaults is null)
         {
             return Task.CompletedTask;
         }
@@ -79,11 +127,31 @@ internal sealed class TestConfigurationEnvironmentVariableProvider : ITestHostEn
                 isLocked: false));
         }
 
+        // This provider runs first among configured providers, so at this point the bag holds only
+        // the inherited environment and the reserved names rejected above. Forced names are rejected
+        // too, so a miss here means the variable was not inherited.
+        foreach (KeyValuePair<string, string?> entry in _defaults)
+        {
+            if (!environmentVariables.TryGetVariable(entry.Key, out _))
+            {
+                environmentVariables.SetVariable(new EnvironmentVariable(
+                    entry.Key,
+                    entry.Value ?? string.Empty,
+                    isSecret: false,
+                    isLocked: false));
+            }
+        }
+
         return Task.CompletedTask;
     }
 
     public Task<ValidationResult> ValidateTestHostEnvironmentVariablesAsync(IReadOnlyEnvironmentVariables environmentVariables)
         => ValidationResult.ValidTask;
+
+    private static StringComparer GetEnvironmentVariableComparer()
+        => RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+            ? StringComparer.OrdinalIgnoreCase
+            : StringComparer.Ordinal;
 
     private static void ValidateName(string name)
     {
@@ -92,16 +160,41 @@ internal sealed class TestConfigurationEnvironmentVariableProvider : ITestHostEn
             throw new FormatException(PlatformResources.TestConfigurationEnvironmentVariableNameCannotBeEmptyErrorMessage);
         }
 
+        if (ContainsInvalidNameCharacter(name))
+        {
+            throw new FormatException(string.Format(
+                CultureInfo.InvariantCulture,
+                PlatformResources.TestConfigurationEnvironmentVariableInvalidNameErrorMessage,
+                name));
+        }
+    }
+
+    private static void ValidateDefaultName(string name)
+    {
+        if (RoslynString.IsNullOrEmpty(name))
+        {
+            throw new FormatException(PlatformResources.TestConfigurationEnvironmentVariableDefaultNameCannotBeEmptyErrorMessage);
+        }
+
+        if (ContainsInvalidNameCharacter(name))
+        {
+            throw new FormatException(string.Format(
+                CultureInfo.InvariantCulture,
+                PlatformResources.TestConfigurationEnvironmentVariableDefaultInvalidNameErrorMessage,
+                name));
+        }
+    }
+
+    private static bool ContainsInvalidNameCharacter(string name)
+    {
         for (int i = 0; i < name.Length; i++)
         {
-            char c = name[i];
-            if (c is '=' or '\0')
+            if (name[i] is '=' or '\0')
             {
-                throw new FormatException(string.Format(
-                    CultureInfo.InvariantCulture,
-                    PlatformResources.TestConfigurationEnvironmentVariableInvalidNameErrorMessage,
-                    name));
+                return true;
             }
         }
+
+        return false;
     }
 }

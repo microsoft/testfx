@@ -434,3 +434,8 @@ override Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.ToString() -
 override Microsoft.Testing.Platform.IPC.Serializers.TestProgressSnapshotSerializer.Id.get -> int
 static Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.operator !=(Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot? left, Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot? right) -> bool
 static Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.operator ==(Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot? left, Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot? right) -> bool
+*REMOVED*Microsoft.Testing.Platform.Configurations.AggregatedConfiguration.GetTestConfigJsonSection(string! sectionName) -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.KeyValuePair<string!, string?>>!
+*REMOVED*Microsoft.Testing.Platform.Configurations.JsonConfigurationSource.JsonConfigurationProvider.GetSection(string! sectionName) -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.KeyValuePair<string!, string?>>!
+Microsoft.Testing.Platform.Configurations.AggregatedConfiguration.GetTestConfigJsonSection(string! sectionName, bool rejectNullValues = false) -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.KeyValuePair<string!, string?>>!
+Microsoft.Testing.Platform.Configurations.JsonConfigurationSource.JsonConfigurationProvider.GetSection(string! sectionName, bool rejectNullValues = false) -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.KeyValuePair<string!, string?>>!
+const Microsoft.Testing.Platform.TestHostControllers.TestConfigurationEnvironmentVariableProvider.EnvironmentVariableDefaultsSectionName = "environmentVariableDefaults" -> string!

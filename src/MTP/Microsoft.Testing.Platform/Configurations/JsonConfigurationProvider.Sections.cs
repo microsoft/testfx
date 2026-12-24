@@ -21,9 +21,10 @@ internal sealed partial class JsonConfigurationSource
         ///   <item><description>Nested objects or arrays are rejected; an explicit empty object/array entry is also rejected.</description></item>
         /// </list>
         /// Throws <see cref="FormatException"/> with a descriptive message (including the configuration
-        /// file path) when the schema is violated.
+        /// file path) when the schema is violated. When <paramref name="rejectNullValues"/> is
+        /// <see langword="true"/>, JSON <c>null</c> entries are rejected as well.
         /// </remarks>
-        internal IReadOnlyList<KeyValuePair<string, string?>> GetSection(string sectionName)
+        internal IReadOnlyList<KeyValuePair<string, string?>> GetSection(string sectionName, bool rejectNullValues = false)
         {
             // Treat unloaded dictionaries as empty independently so a partially-populated state cannot
             // silently mask a malformed section (e.g. a scalar value should still throw even if
@@ -109,6 +110,20 @@ internal sealed partial class JsonConfigurationSource
                         CultureInfo.InvariantCulture,
                         PlatformResources.JsonConfigurationSectionEntryMustBeScalarErrorMessage,
                         kvp.Key,
+                        sectionName,
+                        ConfigurationFile ?? "<unknown>"));
+                }
+
+                // The parsers flatten a JSON null differently ("" or "null"), but both keep the raw
+                // "null" token for the property.
+                if (rejectNullValues
+                    && propertyToAllChildren.TryGetValue(kvp.Key, out string? rawEntry)
+                    && string.Equals(rawEntry?.Trim(), "null", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new FormatException(string.Format(
+                        CultureInfo.InvariantCulture,
+                        PlatformResources.JsonConfigurationSectionEntryMustNotBeNullErrorMessage,
+                        remainder,
                         sectionName,
                         ConfigurationFile ?? "<unknown>"));
                 }

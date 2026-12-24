@@ -92,6 +92,100 @@ public sealed class TestConfigEnvironmentVariablesTests : AcceptanceTestBase<Tes
             $"Expected the failure output to mention the offending section. Output was:\n{testHostResult}");
     }
 
+    [DynamicData(nameof(TargetFrameworks.AllForDynamicData), typeof(TargetFrameworks))]
+    [TestMethod]
+    public async Task EnvironmentVariableDefaults_NotInherited_DefaultIsVisibleToTestHostProcess(string tfm)
+    {
+        using TempDirectory clone = new();
+        TestInfrastructure.TestHost testHost = await CloneWithConfigurationAsync(
+            tfm,
+            clone,
+            """
+            {
+              "environmentVariableDefaults": {
+                "TEST_CONFIG_VAR_FROM_FILE": "from-default"
+              }
+            }
+            """);
+
+        TestHostResult testHostResult = await testHost.ExecuteAsync(cancellationToken: TestContext.CancellationToken);
+
+        testHostResult.AssertExitCodeIs(ExitCode.Success);
+        testHostResult.AssertOutputContains("TEST_CONFIG_VAR_FROM_FILE=from-default");
+        testHostResult.AssertOutputContains("TEST_CONFIG_VAR_OTHER=<unset>");
+        testHostResult.AssertOutputMatchesRegex(@"TESTHOSTCONTROLLER_PARENTPID=\d+");
+    }
+
+    [DynamicData(nameof(TargetFrameworks.AllForDynamicData), typeof(TargetFrameworks))]
+    [TestMethod]
+    public async Task EnvironmentVariableDefaults_Inherited_InheritedValueWinsAndForcedValueStillOverrides(string tfm)
+    {
+        using TempDirectory clone = new();
+        TestInfrastructure.TestHost testHost = await CloneWithConfigurationAsync(
+            tfm,
+            clone,
+            """
+            {
+              "environmentVariables": {
+                "TEST_CONFIG_VAR_OTHER": "from-testconfig"
+              },
+              "environmentVariableDefaults": {
+                "TEST_CONFIG_VAR_FROM_FILE": "from-default"
+              }
+            }
+            """);
+
+        TestHostResult testHostResult = await testHost.ExecuteAsync(
+            environmentVariables: new()
+            {
+                ["TEST_CONFIG_VAR_FROM_FILE"] = "from-ci",
+                ["TEST_CONFIG_VAR_OTHER"] = "from-ci",
+            },
+            cancellationToken: TestContext.CancellationToken);
+
+        testHostResult.AssertExitCodeIs(ExitCode.Success);
+        testHostResult.AssertOutputContains("TEST_CONFIG_VAR_FROM_FILE=from-ci");
+        testHostResult.AssertOutputContains("TEST_CONFIG_VAR_OTHER=from-testconfig");
+        // Every default is satisfied by the inherited environment, yet the controller is still used so
+        // the process topology does not depend on which variables happen to be set.
+        testHostResult.AssertOutputMatchesRegex(@"TESTHOSTCONTROLLER_PARENTPID=\d+");
+    }
+
+    [DynamicData(nameof(TargetFrameworks.AllForDynamicData), typeof(TargetFrameworks))]
+    [TestMethod]
+    public async Task EnvironmentVariableDefaults_NameAlsoForced_FailsWithClearError(string tfm)
+    {
+        using TempDirectory clone = new();
+        TestInfrastructure.TestHost testHost = await CloneWithConfigurationAsync(
+            tfm,
+            clone,
+            """
+            {
+              "environmentVariables": { "TEST_CONFIG_VAR_FROM_FILE": "forced" },
+              "environmentVariableDefaults": { "TEST_CONFIG_VAR_FROM_FILE": "fallback" }
+            }
+            """);
+
+        TestHostResult testHostResult = await testHost.ExecuteAsync(cancellationToken: TestContext.CancellationToken);
+
+        testHostResult.AssertExitCodeIsNot(ExitCode.Success);
+        testHostResult.AssertOutputDoesNotContain("TEST_CONFIG_VAR_FROM_FILE=");
+        Assert.Contains(
+            "Environment variable 'TEST_CONFIG_VAR_FROM_FILE' is declared in both the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file.",
+            testHostResult.StandardOutput + testHostResult.StandardError);
+    }
+
+    private async Task<TestInfrastructure.TestHost> CloneWithConfigurationAsync(string tfm, TempDirectory clone, string configuration)
+    {
+        var testHost = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, AssetName, tfm);
+        testHost = await CloneTestHostAsync(testHost, clone, AssetName);
+        await File.WriteAllTextAsync(
+            Path.Combine(testHost.DirectoryName, $"{AssetName}.testconfig.json"),
+            configuration,
+            TestContext.CancellationToken);
+        return testHost;
+    }
+
     internal const string AssetName = "TestConfigEnvironmentVariablesTests";
 
     public sealed class TestAssetFixture() : TestAssetFixtureBase()

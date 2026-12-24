@@ -714,6 +714,11 @@
         <target state="translated">testconfig.json ファイル ('{0}') の '{1}' セクション内のエントリ '{2}' は、スカラー文字列値である必要があります。入れ子になったオブジェクトと配列はサポートされていません。</target>
         <note>{0} is the full dotted/colon-separated key. {1} is the section name. {2} is the path to the testconfig.json file. {Locked="testconfig.json"}</note>
       </trans-unit>
+      <trans-unit id="JsonConfigurationSectionEntryMustNotBeNullErrorMessage">
+        <source>The entry '{0}' under section '{1}' in the testconfig.json file ('{2}') must provide a non-null scalar value.</source>
+        <target state="new">The entry '{0}' under section '{1}' in the testconfig.json file ('{2}') must provide a non-null scalar value.</target>
+        <note>{0} is the entry name relative to the section. {1} is the section name. {2} is the path to the testconfig.json file. {Locked="testconfig.json"}</note>
+      </trans-unit>
       <trans-unit id="JsonConfigurationSectionMustBeAnObjectErrorMessage">
         <source>The '{0}' section in the testconfig.json file ('{1}') must be a JSON object.</source>
         <target state="translated">testconfig.json ファイル ('{0}') の '{1}' セクションは JSON オブジェクトである必要があります。</target>
@@ -1267,6 +1272,26 @@ Microsoft Testing Platform テレメトリの詳細: https://aka.ms/testingplatf
         <target state="translated">テスト アプリケーションの結果</target>
         <note />
       </trans-unit>
+      <trans-unit id="TestConfigurationEnvironmentVariableDefaultAlsoForcedErrorMessage">
+        <source>Environment variable '{0}' is declared in both the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file. The 'environmentVariables' value always wins, so remove the default.</source>
+        <target state="new">Environment variable '{0}' is declared in both the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file. The 'environmentVariables' value always wins, so remove the default.</target>
+        <note>{0} is the environment variable name. {Locked="environmentVariables"}{Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
+      </trans-unit>
+      <trans-unit id="TestConfigurationEnvironmentVariableDefaultInvalidNameErrorMessage">
+        <source>Environment variable name '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file is invalid. Names must not contain '=' or null characters.</source>
+        <target state="new">Environment variable name '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file is invalid. Names must not contain '=' or null characters.</target>
+        <note>{0} is the invalid environment variable name. {Locked="environmentVariableDefaults"}{Locked="testconfig.json"}{Locked="="}</note>
+      </trans-unit>
+      <trans-unit id="TestConfigurationEnvironmentVariableDefaultNameCannotBeEmptyErrorMessage">
+        <source>Environment variable names declared in the 'environmentVariableDefaults' section of the testconfig.json file must not be empty.</source>
+        <target state="new">Environment variable names declared in the 'environmentVariableDefaults' section of the testconfig.json file must not be empty.</target>
+        <note>{Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
+      </trans-unit>
+      <trans-unit id="TestConfigurationEnvironmentVariableDefaultReservedErrorMessage">
+        <source>Environment variable '{0}' cannot be declared in the 'environmentVariableDefaults' section of the testconfig.json file because the platform reserves it for the test host controller.</source>
+        <target state="new">Environment variable '{0}' cannot be declared in the 'environmentVariableDefaults' section of the testconfig.json file because the platform reserves it for the test host controller.</target>
+        <note>{0} is the reserved environment variable name. {Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
+      </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableInvalidNameErrorMessage">
         <source>Environment variable name '{0}' declared in the 'environmentVariables' section of the testconfig.json file is invalid. Names must not contain '=' or null characters.</source>
         <target state="translated">testconfig.json ファイルの 'environmentVariables' セクションで宣言された環境変数名 '{0}' は無効です。名前に '=' または null 文字を含めることはできません。</target>
@@ -1278,9 +1303,9 @@ Microsoft Testing Platform テレメトリの詳細: https://aka.ms/testingplatf
         <note>{Locked="environmentVariables"}{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableProviderDescription">
-        <source>Applies environment variables declared in the 'environmentVariables' section of the testconfig.json file to the test host child process.</source>
-        <target state="translated">testconfig.json ファイルの 'environmentVariables' セクションで宣言された環境変数をテスト ホストの子プロセスに適用します。</target>
-        <note>{Locked="environmentVariables"}{Locked="testconfig.json"}</note>
+        <source>Applies environment variables declared in the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file to the test host child process.</source>
+        <target state="needs-review-translation">testconfig.json ファイルの 'environmentVariables' セクションで宣言された環境変数をテスト ホストの子プロセスに適用します。</target>
+        <note>{Locked="environmentVariables"}{Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableProviderDisplayName">
         <source>testconfig.json environment variables provider</source>

@@ -231,7 +231,7 @@ public sealed class TestConfigurationEnvironmentVariableProviderTests
         Assert.AreEqual("TestConfigurationEnvironmentVariableProvider", provider.Uid);
         Assert.AreEqual("testconfig.json environment variables provider", provider.DisplayName);
         Assert.AreEqual(
-            "Applies environment variables declared in the 'environmentVariables' section of the testconfig.json file to the test host child process.",
+            "Applies environment variables declared in the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file to the test host child process.",
             provider.Description);
         Assert.AreEqual(PlatformTestMetadata.Version, provider.Version);
         Mock<ITestHostEnvironmentVariableProvider> later = new();
@@ -260,5 +260,131 @@ public sealed class TestConfigurationEnvironmentVariableProviderTests
         EnvironmentVariables variables = new(new TestLoggerFactory()) { CurrentProvider = nul };
         await nul.UpdateAsync(variables);
         Assert.IsEmpty(variables.GetAll());
+    }
+
+    [TestMethod]
+    public async Task IsEnabledAsync_OnlyDefaultsSection_ReturnsTrueEvenWhenEveryDefaultIsInherited()
+    {
+        // Activation must not depend on the inherited environment so the process topology is the
+        // same on CI (variables set) and locally (variables missing).
+        TestConfigurationEnvironmentVariableProvider provider = await CreateProviderAsync(
+            """{"environmentVariableDefaults":{"PATH":"fallback"}}""");
+
+        Assert.IsTrue(await provider.IsEnabledAsync());
+    }
+
+    [TestMethod]
+    public async Task UpdateAsync_DefaultsApplyOnlyToVariablesThatWereNotInherited()
+    {
+        EnvironmentVariables variables = await CreateInheritedBagAsync(new Hashtable
+        {
+            ["INHERITED"] = "from-ci",
+            ["FORCED"] = "from-ci",
+        });
+        TestConfigurationEnvironmentVariableProvider provider = await CreateProviderAsync(
+            """
+            {
+              "environmentVariables": { "FORCED": "from-config" },
+              "environmentVariableDefaults": { "INHERITED": "fallback", "MISSING": "fallback", "MISSING_EMPTY": "" }
+            }
+            """);
+        Assert.IsTrue(await provider.IsEnabledAsync());
+        variables.CurrentProvider = provider;
+
+        await provider.UpdateAsync(variables);
+
+        Assert.IsTrue(variables.TryGetVariable("INHERITED", out OwnedEnvironmentVariable? inherited));
+        Assert.AreEqual("from-ci", inherited!.Value);
+        Assert.AreEqual("System", inherited.Owner.Uid);
+
+        Assert.IsTrue(variables.TryGetVariable("FORCED", out OwnedEnvironmentVariable? forced));
+        Assert.AreEqual("from-config", forced!.Value);
+        Assert.AreSame(provider, forced.Owner);
+
+        Assert.IsTrue(variables.TryGetVariable("MISSING", out OwnedEnvironmentVariable? missing));
+        Assert.AreEqual("fallback", missing!.Value);
+        Assert.AreSame(provider, missing.Owner);
+        Assert.IsFalse(missing.IsLocked, "Defaults must stay overridable by later providers.");
+        Assert.IsFalse(missing.IsSecret);
+
+        Assert.IsTrue(variables.TryGetVariable("MISSING_EMPTY", out OwnedEnvironmentVariable? missingEmpty));
+        Assert.AreEqual(string.Empty, missingEmpty!.Value);
+    }
+
+    [TestMethod]
+    public async Task UpdateAsync_InheritedEmptyValueCountsAsSet()
+    {
+        EnvironmentVariables variables = await CreateInheritedBagAsync(new Hashtable { ["EMPTY"] = string.Empty });
+        TestConfigurationEnvironmentVariableProvider provider = await CreateProviderAsync(
+            """{"environmentVariableDefaults":{"EMPTY":"fallback"}}""");
+        Assert.IsTrue(await provider.IsEnabledAsync());
+        variables.CurrentProvider = provider;
+
+        await provider.UpdateAsync(variables);
+
+        Assert.IsTrue(variables.TryGetVariable("EMPTY", out OwnedEnvironmentVariable? value));
+        Assert.AreEqual(string.Empty, value!.Value);
+        Assert.AreEqual("System", value.Owner.Uid);
+    }
+
+    [TestMethod]
+    public async Task IsEnabledAsync_DefaultsSectionNullValue_Throws()
+    {
+        TestConfigurationEnvironmentVariableProvider provider = await CreateProviderAsync(
+            """{"environmentVariableDefaults":{"FOO":null}}""");
+
+        FormatException exception = await Assert.ThrowsExactlyAsync<FormatException>(provider.IsEnabledAsync);
+        Assert.StartsWith("The entry 'FOO' under section 'environmentVariableDefaults' in the testconfig.json file ('", exception.Message);
+        Assert.EndsWith("') must provide a non-null scalar value.", exception.Message);
+    }
+
+    [TestMethod]
+    public async Task IsEnabledAsync_DefaultsSectionReservedName_Throws()
+    {
+        TestConfigurationEnvironmentVariableProvider provider = await CreateProviderAsync(
+            $$$"""{"environmentVariableDefaults":{"{{{EnvironmentVariableConstants.TESTINGPLATFORM_DEADLINE_STOP_MARGIN}}}":"00:00:10"}}""");
+
+        FormatException exception = await Assert.ThrowsExactlyAsync<FormatException>(provider.IsEnabledAsync);
+        Assert.AreEqual(
+            "Environment variable 'TESTINGPLATFORM_DEADLINE_STOP_MARGIN' cannot be declared in the 'environmentVariableDefaults' section of the testconfig.json file because the platform reserves it for the test host controller.",
+            exception.Message);
+    }
+
+    [TestMethod]
+    public async Task IsEnabledAsync_NameDeclaredInBothSections_Throws()
+    {
+        TestConfigurationEnvironmentVariableProvider provider = await CreateProviderAsync(
+            """{"environmentVariables":{"FOO":"forced"},"environmentVariableDefaults":{"FOO":"fallback"}}""");
+
+        FormatException exception = await Assert.ThrowsExactlyAsync<FormatException>(provider.IsEnabledAsync);
+        Assert.AreEqual(
+            "Environment variable 'FOO' is declared in both the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file. The 'environmentVariables' value always wins, so remove the default.",
+            exception.Message);
+    }
+
+    [TestMethod]
+    public async Task IsEnabledAsync_DefaultsSectionInvalidNames_Throw()
+    {
+        TestConfigurationEnvironmentVariableProvider empty = await CreateProviderAsync("""{"environmentVariableDefaults":{"":"value"}}""");
+        FormatException emptyFailure = await Assert.ThrowsExactlyAsync<FormatException>(empty.IsEnabledAsync);
+        Assert.AreEqual(
+            "Environment variable names declared in the 'environmentVariableDefaults' section of the testconfig.json file must not be empty.",
+            emptyFailure.Message);
+
+        TestConfigurationEnvironmentVariableProvider invalid = await CreateProviderAsync("""{"environmentVariableDefaults":{"FOO=BAR":"value"}}""");
+        FormatException invalidFailure = await Assert.ThrowsExactlyAsync<FormatException>(invalid.IsEnabledAsync);
+        Assert.AreEqual(
+            "Environment variable name 'FOO=BAR' declared in the 'environmentVariableDefaults' section of the testconfig.json file is invalid. Names must not contain '=' or null characters.",
+            invalidFailure.Message);
+    }
+
+    private static async Task<EnvironmentVariables> CreateInheritedBagAsync(Hashtable inherited)
+    {
+        Mock<IEnvironment> environment = new();
+        environment.Setup(e => e.GetEnvironmentVariables()).Returns(inherited);
+        SystemEnvironmentVariableProvider systemProvider = new(environment.Object);
+        EnvironmentVariables variables = new(new TestLoggerFactory()) { CurrentProvider = systemProvider };
+        await systemProvider.UpdateAsync(variables);
+        return variables;
     }
 }

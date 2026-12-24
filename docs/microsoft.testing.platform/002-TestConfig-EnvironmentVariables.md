@@ -226,3 +226,11 @@ Rejected. `IConfigurationProvider` is `[Experimental("TPEXP")]` but still public
 
 - Should the runsettings (VSTest bridge) provider be loosened to `isLocked: false` so that testconfig.json can also override runsettings in legacy multi-config projects? Not required by this RFC; out of scope.
 - Should we expose a CLI override (e.g. `--environment KEY=VALUE`) that wins over both files? Out of scope; can be added later without breaking changes.
+
+## Follow-up: passive defaults
+
+`environmentVariables` always overrides the inherited environment. The `environmentVariableDefaults`
+section ([#13084](https://github.com/microsoft/testfx/issues/13084)) adds fallbacks that apply only
+when a variable is not inherited, so committed placeholders no longer replace CI values. See the
+[decision record](../decisions/testconfig-environment-variable-defaults.md) and
+[MTP-006](../specifications/mtp.md#mtp-006--configured-child-environment).
