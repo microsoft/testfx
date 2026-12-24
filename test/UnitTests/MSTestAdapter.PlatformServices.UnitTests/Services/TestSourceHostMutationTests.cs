@@ -210,7 +210,8 @@ public sealed class TestSourceHostMutationTests : TestContainer
 #if NET
     public void DeniedWorkingDirectoryOnLinuxReportsUnauthorizedAccessWithoutChangingContext()
     {
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+        // Root bypasses Unix permission bits, so a privileged process cannot observe the denied directory.
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux) || Environment.IsPrivilegedProcess)
         {
             return;
         }
@@ -241,7 +242,8 @@ public sealed class TestSourceHostMutationTests : TestContainer
 
     public void DeniedOriginalWorkingDirectoryOnLinuxIsReportedAndRestoredOnceAccessReturns()
     {
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+        // Root bypasses Unix permission bits, so a privileged process cannot observe the denied directory.
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux) || Environment.IsPrivilegedProcess)
         {
             return;
         }
