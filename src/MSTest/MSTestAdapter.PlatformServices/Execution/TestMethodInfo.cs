@@ -259,6 +259,7 @@ internal partial class TestMethodInfo : ITestMethod
                 result.Duration = watch.Elapsed;
             }
 
+            // Stryker disable once Statement: ExecutionContext.Dispose is an empty compatibility method on .NET; clearing the field below is what matters.
             _executionContext?.Dispose();
             _executionContext = null;
 #if NETFRAMEWORK
