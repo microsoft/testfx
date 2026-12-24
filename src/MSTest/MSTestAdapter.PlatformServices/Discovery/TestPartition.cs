@@ -155,7 +155,6 @@ internal sealed class TestPartition
 
     private static int Find(int[] parents, int index)
     {
-        // Stryker disable once Equality,Block: Either mutation leaves Find looping forever on the same index, which the sequential test host can only report as a timeout.
         while (parents[index] != index)
         {
             parents[index] = parents[parents[index]];
