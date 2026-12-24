@@ -41,8 +41,10 @@ Contract of the new `environmentVariableDefaults` section:
 - Configuration errors fail the run before the child is launched:
   - JSON `null` and empty string values (a default without a value is meaningless; rejecting `null`
     also avoids the existing System.Text.Json/Jsonite divergence, where `null` becomes `""` or
-    `"null"`). Both are detected on the raw JSON token, because Jsonite trims quote characters and
-    would otherwise turn `"\""` into an empty value on .NET Framework only;
+    `"null"`). `null` is detected on the raw JSON token and emptiness on the flattened value, so no empty
+    default is ever applied. Because Jsonite trims quote characters, a quote-only string such as
+    `"\""` flattens to empty and is rejected on .NET Framework while .NET applies `"`
+    (the same Jsonite quirk affects `environmentVariables`);
   - values containing a NUL character (.NET throws at launch, and .NET Framework silently truncates
     the child environment after that variable);
   - the reserved `TESTINGPLATFORM_DEADLINE`, `TESTINGPLATFORM_DEADLINE_STOP_MARGIN` and

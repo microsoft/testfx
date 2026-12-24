@@ -337,14 +337,26 @@ public sealed class TestConfigurationEnvironmentVariableProviderTests
     }
 
     [TestMethod]
-    public async Task IsEnabledAsync_DefaultsSectionQuoteOnlyValue_IsAcceptedOnEveryParser()
+    public async Task UpdateAsync_DefaultsSectionQuoteOnlyValue_NeverAppliesAnEmptyDefault()
     {
         // The .NET Framework parser trims quote characters from strings, so "\"" flattens to an empty
-        // string there. Emptiness is checked on the raw JSON token so both runtimes accept the file.
+        // string there and is rejected rather than silently applied as an empty default.
         TestConfigurationEnvironmentVariableProvider provider = await CreateProviderAsync(
             """{"environmentVariableDefaults":{"FOO":"\""}}""");
 
+#if NETFRAMEWORK
+        FormatException exception = await Assert.ThrowsExactlyAsync<FormatException>(provider.IsEnabledAsync);
+        Assert.EndsWith("') must provide a non-null, non-empty scalar value.", exception.Message);
+#else
+        EnvironmentVariables variables = await CreateInheritedBagAsync([]);
         Assert.IsTrue(await provider.IsEnabledAsync());
+        variables.CurrentProvider = provider;
+
+        await provider.UpdateAsync(variables);
+
+        Assert.IsTrue(variables.TryGetVariable("FOO", out OwnedEnvironmentVariable? value));
+        Assert.AreEqual("\"", value!.Value);
+#endif
     }
 
     [TestMethod]

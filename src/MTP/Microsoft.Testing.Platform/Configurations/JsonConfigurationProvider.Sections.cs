@@ -22,8 +22,8 @@ internal sealed partial class JsonConfigurationSource
         /// </list>
         /// Throws <see cref="FormatException"/> with a descriptive message (including the configuration
         /// file path) when the schema is violated. When <paramref name="rejectNullOrEmptyValues"/> is
-        /// <see langword="true"/>, JSON <c>null</c> and empty string entries are rejected as well, based on the
-        /// raw JSON token so both parsers agree.
+        /// <see langword="true"/>, JSON <c>null</c> entries and entries whose flattened value is empty are
+        /// rejected as well.
         /// </remarks>
         internal IReadOnlyList<KeyValuePair<string, string?>> GetSection(string sectionName, bool rejectNullOrEmptyValues = false)
         {
@@ -115,12 +115,14 @@ internal sealed partial class JsonConfigurationSource
                         ConfigurationFile ?? "<unknown>"));
                 }
 
-                // The parsers flatten a JSON null differently ("" or "null") and Jsonite trims quote
-                // characters from strings (so "\"" flattens to ""), but both keep the raw token.
+                // The parsers flatten a JSON null differently ("" or "null"), but both keep the raw "null"
+                // token. Jsonite also trims quote characters from strings, so a quote-only string such as
+                // "\"" flattens to "" on .NET Framework; rejecting every empty flattened value guarantees
+                // no empty value is ever returned, at the cost of rejecting quote-only strings there.
                 if (rejectNullOrEmptyValues
-                    && propertyToAllChildren.TryGetValue(kvp.Key, out string? rawEntry)
-                    && rawEntry?.Trim() is { } rawToken
-                    && (string.Equals(rawToken, "null", StringComparison.OrdinalIgnoreCase) || rawToken == "\"\""))
+                    && (kvp.Value.Length == 0
+                        || (propertyToAllChildren.TryGetValue(kvp.Key, out string? rawEntry)
+                            && string.Equals(rawEntry?.Trim(), "null", StringComparison.OrdinalIgnoreCase))))
                 {
                     throw new FormatException(string.Format(
                         CultureInfo.InvariantCulture,
