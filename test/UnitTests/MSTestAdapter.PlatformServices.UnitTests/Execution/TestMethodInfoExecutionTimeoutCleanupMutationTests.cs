@@ -495,8 +495,10 @@ public sealed class TestMethodInfoExecutionTimeoutCleanupMutationTests : TestCon
 
         public void TestMethod()
         {
-            BusyDispatcherProbe.Current!.TestStarted.TrySetResult(true);
-            BusyDispatcherProbe.Current.ReleaseTest.Wait();
+            // Cancellation can clear the shared probe once the test has started, so read it only once.
+            FixtureProbe probe = BusyDispatcherProbe.Current!;
+            probe.TestStarted.TrySetResult(true);
+            probe.ReleaseTest.Wait();
         }
     }
 
@@ -506,8 +508,10 @@ public sealed class TestMethodInfoExecutionTimeoutCleanupMutationTests : TestCon
 
         public void TestMethod()
         {
-            BusyDispatcherProbe.Current!.TestStarted.TrySetResult(true);
-            BusyDispatcherProbe.Current.ReleaseTest.Wait();
+            // Cancellation can clear the shared probe once the test has started, so read it only once.
+            FixtureProbe probe = BusyDispatcherProbe.Current!;
+            probe.TestStarted.TrySetResult(true);
+            probe.ReleaseTest.Wait();
         }
 
         public void Dispose()

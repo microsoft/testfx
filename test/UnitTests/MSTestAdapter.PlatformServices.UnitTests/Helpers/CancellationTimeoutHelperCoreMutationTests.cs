@@ -227,6 +227,80 @@ public sealed class CancellationTimeoutHelperCoreMutationTests : TestContainer
         }
     }
 
+    public async Task RunCore_WhenADeadlineCallbackIsStillRunning_KeepsTheTimeoutSourceAliveUntilItReturns()
+    {
+        using var outerCancellationTokenSource = new CancellationTokenSource();
+        var timeoutTokenSource = new CancellationTokenSource();
+        var actionGate = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var callbackStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var releaseCallback = new ManualResetEventSlim();
+        bool? sourceUsableAfterCallbackRelease = null;
+        using CancellationTokenRegistration userCallback = outerCancellationTokenSource.Token.Register(() =>
+        {
+            callbackStarted.TrySetResult(true);
+            releaseCallback.Wait();
+            sourceUsableAfterCallbackRelease = TryReadToken(timeoutTokenSource);
+        });
+        Task<string>? execution = null;
+        Task? cancellation = null;
+
+        try
+        {
+            execution = RunCore(
+                action: _ => new SynchronizationContextPreservingTask<string>(actionGate.Task),
+                outerCancellationTokenSource: outerCancellationTokenSource,
+                timeout: 1,
+                failureFactory: isTimeout => isTimeout ? "timeout" : "cancelled",
+                gracePeriod: 1,
+                unresponsiveFactory: () => "unresponsive",
+                timeoutTokenSource: timeoutTokenSource,
+                delayAsync: static (delay, cancellationToken) => delay == System.Threading.Timeout.Infinite
+                    ? Task.Delay(delay, cancellationToken)
+                    : new TaskCompletionSource<bool>().Task);
+
+            // The deadline fires on another thread and blocks inside the user's cancellation callback.
+            cancellation = Task.Run(() => timeoutTokenSource.Cancel());
+            await WaitFor(callbackStarted.Task);
+            actionGate.SetResult("late result");
+
+            (await execution).Should().Be("timeout");
+            bool disposedWhileCallbackRuns = await Task.Run(() => SpinWait.SpinUntil(() => !TryReadToken(timeoutTokenSource), TimeSpan.FromMilliseconds(500)));
+            disposedWhileCallbackRuns.Should().BeFalse("disposing the registration waits for the running cancellation callback");
+
+            releaseCallback.Set();
+            await WaitFor(cancellation);
+            sourceUsableAfterCallbackRelease.Should().BeTrue("the timeout source outlives the cancellation callback");
+            await WaitForTimeoutSourceDisposalAsync(timeoutTokenSource);
+        }
+        finally
+        {
+            releaseCallback.Set();
+            actionGate.TrySetResult("late result");
+            if (cancellation is not null)
+            {
+                await WaitFor(cancellation);
+            }
+
+            if (execution is not null)
+            {
+                await WaitFor(execution);
+            }
+        }
+
+        static bool TryReadToken(CancellationTokenSource source)
+        {
+            try
+            {
+                _ = source.Token;
+                return true;
+            }
+            catch (ObjectDisposedException)
+            {
+                return false;
+            }
+        }
+    }
+
     private static Task<TResult> RunCore<TResult>(
         Func<CancellationTokenSource, SynchronizationContextPreservingTask<TResult>> action,
         CancellationTokenSource outerCancellationTokenSource,

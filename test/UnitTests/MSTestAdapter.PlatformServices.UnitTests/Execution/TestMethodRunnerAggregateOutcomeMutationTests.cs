@@ -30,7 +30,7 @@ public sealed class TestMethodRunnerAggregateOutcomeMutationTests : TestContaine
     {
         string actual = (string)GetAggregateOutcomeNameMethod.Invoke(
             null,
-            [new TestResult[] { new() { Outcome = UnitTestOutcome.Passed } }])!;
+            [new TestResult[] { new() { Outcome = UnitTestOutcome.Passed }, new() { Outcome = UnitTestOutcome.Ignored } }])!;
 
         actual.Should().Be("pass");
     }

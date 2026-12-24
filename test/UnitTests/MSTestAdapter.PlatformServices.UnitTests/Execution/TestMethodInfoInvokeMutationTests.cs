@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Diagnostics;
+
 using AwesomeAssertions;
 
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
@@ -42,8 +44,11 @@ public sealed class TestMethodInfoInvokeMutationTests : TestContainer
     public async Task InvokeAsyncStopsMeasuringTheDurationBeforeCollectingTheResultFiles()
     {
         using var harness = new InvokeHarness(nameof(Fixture.TestMethod));
+        var sinceInvocation = Stopwatch.StartNew();
+        TimeSpan? elapsedBeforeCollection = null;
         harness.Context.Setup(context => context.GetResultFiles()).Returns(() =>
         {
+            elapsedBeforeCollection = sinceInvocation.Elapsed;
             Thread.Sleep(ResultFilesDelay);
             return null;
         });
@@ -51,7 +56,8 @@ public sealed class TestMethodInfoInvokeMutationTests : TestContainer
         TestResult result = await harness.Subject.InvokeAsync(null);
 
         result.Outcome.Should().Be(UnitTestOutcome.Passed);
-        result.Duration.Should().BeLessThan(ResultFilesDelay, because: "collecting the result files happens after the test duration was measured");
+        elapsedBeforeCollection.Should().NotBeNull(because: "the result files are collected for every attempt");
+        result.Duration.Should().BeLessThanOrEqualTo(elapsedBeforeCollection!.Value, because: "collecting the result files happens after the test duration was measured");
     }
 
     public async Task InvokeAsyncTagsTheAttemptActivityWithTheOutcome()

@@ -198,18 +198,26 @@ public sealed class QuiescentPointGateMutationTests : TestContainer
 
     public async Task FailingCallbackWarningNamesTheCallbackDeclaringType()
     {
+        CallbackRecorder? previousRecorder = CallbackRecorder.Current.Value;
         CallbackRecorder.Current.Value = new CallbackRecorder { Exception = new InvalidOperationException("boom") };
-        var gate = new QuiescentPointGate(
-            [(typeof(CallbackRecorder).GetMethod(nameof(CallbackRecorder.Callback))!, 1)],
-            () => new Mock<TestContext>().Object);
-        var messages = new List<string>();
-        _logger.Setup(l => l.SendMessage(MessageLevel.Warning, It.IsAny<string>())).Callback<MessageLevel, string>((_, m) => messages.Add(m));
+        try
+        {
+            var gate = new QuiescentPointGate(
+                [(typeof(CallbackRecorder).GetMethod(nameof(CallbackRecorder.Callback))!, 1)],
+                () => new Mock<TestContext>().Object);
+            var messages = new List<string>();
+            _logger.Setup(l => l.SendMessage(MessageLevel.Warning, It.IsAny<string>())).Callback<MessageLevel, string>((_, m) => messages.Add(m));
 
-        await gate.EnterAsync();
-        await gate.ExitAsync(_logger.Object);
+            await gate.EnterAsync();
+            await gate.ExitAsync(_logger.Object);
 
-        // The nested type's full name uses '+', which never appears in the exception's stack trace.
-        messages.Should().ContainSingle().Which.Should().Contain($"{typeof(CallbackRecorder).FullName}.{nameof(CallbackRecorder.Callback)}");
+            // The nested type's full name uses '+', which never appears in the exception's stack trace.
+            messages.Should().ContainSingle().Which.Should().Contain($"{typeof(CallbackRecorder).FullName}.{nameof(CallbackRecorder.Callback)}");
+        }
+        finally
+        {
+            CallbackRecorder.Current.Value = previousRecorder;
+        }
     }
 
     private static async Task WaitAsync(Task task)
