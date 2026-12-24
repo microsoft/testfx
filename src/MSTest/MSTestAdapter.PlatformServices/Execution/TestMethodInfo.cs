@@ -226,16 +226,21 @@ internal partial class TestMethodInfo : ITestMethod
         // check if arguments are set for data driven tests
         arguments ??= Arguments;
 
-        using IMSTestActivity? attempt = MSTestInstrumentation.IsEnabled
-            ? MSTestInstrumentation.StartActivity(
+        // The guard avoids building the tags when instrumentation is disabled.
+        IMSTestActivity? attemptActivity = null;
+        if (MSTestInstrumentation.IsEnabled)
+        {
+            attemptActivity = MSTestInstrumentation.StartActivity(
                 MSTestInstrumentation.ActivityNames.TestAttempt,
                 [
                     // Stryker disable once String: Guid.ToString() uses the same default D format.
                     new(MSTestInstrumentation.Attributes.AttemptId, attemptId.ToString("D")),
                     new(MSTestInstrumentation.Attributes.TestMethod, context.TestDisplayName ?? MethodInfo.Name),
                     new(MSTestInstrumentation.Attributes.RetryAttempt, context.TestRunCount),
-                ])
-            : null;
+                ]);
+        }
+
+        using IMSTestActivity? attempt = attemptActivity;
 
         watch.Start();
 
