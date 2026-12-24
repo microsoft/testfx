@@ -76,9 +76,9 @@ All runs on Windows from this branch, with the repo-pinned SDK (12.0.100-alpha.1
 
 | Run | Command (abridged) | Result |
 | --- | --- | --- |
-| Focused unit tests, System.Text.Json parser | `dotnet run --project test\UnitTests\Microsoft.Testing.Platform.UnitTests -f net10.0 -- --filter "FullyQualifiedName~TestConfigurationEnvironmentVariableProviderTests"` | 18/18 passed |
-| Full platform unit tests | same project, no filter, `net10.0` / `net462` (Jsonite parser) | 5126 passed, 5 skipped / 5006 passed, 4 skipped; 0 failed |
-| Acceptance, packaged MTP (`eng\build.ps1 -pack` first) | `dotnet run --project test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests -f net12.0 -- --filter "FullyQualifiedName~TestConfigEnvironmentVariablesTests"` | 18/18 passed (6 cases × net462, net10.0, net11.0 assets) |
+| Focused unit tests, System.Text.Json parser | `dotnet run --project test\UnitTests\Microsoft.Testing.Platform.UnitTests -f net10.0 -- --filter "FullyQualifiedName~TestConfigurationEnvironmentVariableProviderTests"` (also `-f net462`) | 20/20 passed on each TFM (after review fixes) |
+| Full platform unit tests (initial commit) | same project, no filter, `net10.0` / `net462` (Jsonite parser) | 5126 passed, 5 skipped / 5006 passed, 4 skipped; 0 failed |
+| Acceptance, packaged MTP (`eng\build.ps1 -pack` first) | `dotnet run --project test\IntegrationTests\Microsoft.Testing.Platform.Acceptance.IntegrationTests -f net12.0 -- --filter "FullyQualifiedName~TestConfigEnvironmentVariablesTests"` | 21/21 passed (7 cases × net462, net10.0, net11.0 assets, after review fixes) |
 | Mutation (a): defaults always override (`TryGetVariable` guard replaced by `true`) | focused unit tests, net10.0 | exit 2; `UpdateAsync_DefaultsApplyOnlyToVariablesThatWereNotInherited` and `UpdateAsync_InheritedEmptyValueCountsAsSet` fail at value equality |
 | Mutation (b): defaults pass removed | focused unit tests, net10.0 | exit 2; `UpdateAsync_DefaultsApplyOnlyToVariablesThatWereNotInherited` fails at the missing-default assertion |
 
