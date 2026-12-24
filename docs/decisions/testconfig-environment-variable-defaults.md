@@ -105,6 +105,12 @@ the unchanged controller path and inherited-environment seeding.
   - `GetSection` enumerates flattened keys by prefix, so a root key literally named
     `environmentVariableDefaults:B` is treated as an entry of the section.
   Fixing either changes all configuration, so it needs its own change.
+- Also pre-existing and shared with `environmentVariables` (code review round 6): the Jsonite parser
+  converts numbers through `double`, so a .NET Framework child can see a rounded value for large
+  numeric literals (`9007199254740993.0` becomes `9007199254740992`); quote numeric values to keep
+  them exact. A value containing a NUL character cannot be assigned to a process environment, so the
+  launch fails when the default is applied (and the default is silently unused when the variable is
+  inherited).
 - Should the platform stop tracing overwritten values in plain text (`EnvironmentVariables` logs the old
   and new value)? Pre-existing and independent of this feature; worth a separate issue.
 - MSBuild item symmetry with `TestingPlatformCommandLineOptionDefault`: wait for demand.

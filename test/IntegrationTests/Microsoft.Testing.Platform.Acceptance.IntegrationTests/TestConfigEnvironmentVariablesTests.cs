@@ -109,18 +109,38 @@ public sealed class TestConfigEnvironmentVariablesTests : AcceptanceTestBase<Tes
             """);
 
         TestHostResult testHostResult = await testHost.ExecuteAsync(
-            environmentVariables: new()
-            {
-                // Null removes the variable so a value set on the outer runner cannot turn this into the inherited case.
-                ["TEST_CONFIG_VAR_FROM_FILE"] = null,
-                ["TEST_CONFIG_VAR_OTHER"] = null,
-            },
+            // Null removes the variable so a value set on the outer runner cannot turn this into the inherited case.
+            environmentVariables: CreateOuterEnvironment(fromFile: null, other: null),
             cancellationToken: TestContext.CancellationToken);
 
         testHostResult.AssertExitCodeIs(ExitCode.Success);
-        testHostResult.AssertOutputContains("TEST_CONFIG_VAR_FROM_FILE=from-default");
-        testHostResult.AssertOutputContains("TEST_CONFIG_VAR_OTHER=<unset>");
-        testHostResult.AssertOutputMatchesRegex(@"TESTHOSTCONTROLLER_PARENTPID=\d+");
+        AssertChildEnvironment(testHostResult, fromFile: "from-default", other: "<unset>");
+    }
+
+    [DynamicData(nameof(TargetFrameworks.AllForDynamicData), typeof(TargetFrameworks))]
+    [TestMethod]
+    public async Task EnvironmentVariableDefaults_OnlyDefaultsAndAllInherited_InheritedValueWinsAndControllerIsStillUsed(string tfm)
+    {
+        using TempDirectory clone = new();
+        TestInfrastructure.TestHost testHost = await CloneWithConfigurationAsync(
+            tfm,
+            clone,
+            """
+            {
+              "environmentVariableDefaults": {
+                "TEST_CONFIG_VAR_FROM_FILE": "from-default"
+              }
+            }
+            """);
+
+        TestHostResult testHostResult = await testHost.ExecuteAsync(
+            environmentVariables: CreateOuterEnvironment(fromFile: "from-ci", other: null),
+            cancellationToken: TestContext.CancellationToken);
+
+        testHostResult.AssertExitCodeIs(ExitCode.Success);
+        // Every default is satisfied by the inherited environment, yet the controller is still used so
+        // the process topology does not depend on which variables happen to be set.
+        AssertChildEnvironment(testHostResult, fromFile: "from-ci", other: "<unset>");
     }
 
     [DynamicData(nameof(TargetFrameworks.AllForDynamicData), typeof(TargetFrameworks))]
@@ -143,19 +163,11 @@ public sealed class TestConfigEnvironmentVariablesTests : AcceptanceTestBase<Tes
             """);
 
         TestHostResult testHostResult = await testHost.ExecuteAsync(
-            environmentVariables: new()
-            {
-                ["TEST_CONFIG_VAR_FROM_FILE"] = "from-ci",
-                ["TEST_CONFIG_VAR_OTHER"] = "from-ci",
-            },
+            environmentVariables: CreateOuterEnvironment(fromFile: "from-ci", other: "from-ci"),
             cancellationToken: TestContext.CancellationToken);
 
         testHostResult.AssertExitCodeIs(ExitCode.Success);
-        testHostResult.AssertOutputContains("TEST_CONFIG_VAR_FROM_FILE=from-ci");
-        testHostResult.AssertOutputContains("TEST_CONFIG_VAR_OTHER=from-testconfig");
-        // Every default is satisfied by the inherited environment, yet the controller is still used so
-        // the process topology does not depend on which variables happen to be set.
-        testHostResult.AssertOutputMatchesRegex(@"TESTHOSTCONTROLLER_PARENTPID=\d+");
+        AssertChildEnvironment(testHostResult, fromFile: "from-ci", other: "from-testconfig");
     }
 
     [DynamicData(nameof(TargetFrameworks.AllForDynamicData), typeof(TargetFrameworks))]
@@ -181,6 +193,21 @@ public sealed class TestConfigEnvironmentVariablesTests : AcceptanceTestBase<Tes
             "Environment variable 'TEST_CONFIG_VAR_FROM_FILE' is declared in both the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file.",
             testHostResult.StandardOutput + testHostResult.StandardError);
     }
+
+    // Uses the OS comparer so a differently cased variable on the outer runner cannot survive the merge
+    // performed by TestHost.ExecuteAsync and override these values on Windows.
+    private static Dictionary<string, string?> CreateOuterEnvironment(string? fromFile, string? other)
+        => new(RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
+        {
+            ["TEST_CONFIG_VAR_FROM_FILE"] = fromFile,
+            ["TEST_CONFIG_VAR_OTHER"] = other,
+        };
+
+    // The asset prints these lines consecutively; matching them as one anchored block makes each value
+    // exact and proves the run went through the test host controller.
+    private static void AssertChildEnvironment(TestHostResult testHostResult, string fromFile, string other)
+        => testHostResult.AssertOutputMatchesRegex(
+            $@"(?m)^TEST_CONFIG_VAR_FROM_FILE={Regex.Escape(fromFile)}\r?\nTEST_CONFIG_VAR_OTHER={Regex.Escape(other)}\r?\nTESTHOSTCONTROLLER_PARENTPID=\d+\r?$");
 
     private async Task<TestInfrastructure.TestHost> CloneWithConfigurationAsync(string tfm, TempDirectory clone, string configuration)
     {
