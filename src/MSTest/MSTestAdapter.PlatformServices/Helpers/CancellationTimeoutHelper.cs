@@ -115,7 +115,7 @@ internal static class CancellationTimeoutHelper
                 _ = actionTask.ContinueWith(
                     _ =>
                     {
-                        // Stryker disable once Statement: The deadline already cancelled the source, so the registration has already run.
+                        // Disposing the registration waits for a running user callback before the source is disposed.
                         DisposeRegistration(registration);
                         timeoutTokenSource.Dispose();
                     },

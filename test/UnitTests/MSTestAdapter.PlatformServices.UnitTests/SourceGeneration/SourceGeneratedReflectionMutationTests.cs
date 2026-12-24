@@ -206,7 +206,7 @@ public sealed class SourceGeneratedReflectionMutationTests : TestContainer
 
             var fileOperations = (SourceGeneratedFileOperations)PlatformServiceProvider.Instance.FileOperations;
 
-            fileOperations.DataProvider.TryGetAssembly(Path.Combine("bin", "AssemblyPublishedUnderItsSimpleName.dll"), out Assembly? resolved).Should().BeTrue();
+            fileOperations.DataProvider.TryGetAssembly("AssemblyPublishedUnderItsSimpleName.dll", out Assembly? resolved).Should().BeTrue();
             resolved.Should().BeSameAs(assembly);
         }
         finally

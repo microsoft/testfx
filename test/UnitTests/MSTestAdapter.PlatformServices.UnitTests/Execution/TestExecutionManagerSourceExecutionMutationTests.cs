@@ -327,8 +327,11 @@ public sealed class TestExecutionManagerSourceExecutionMutationTests : TestConta
             CreateSequentialRunSettings(),
             new TestRunCancellationToken());
 
+        string bannerPrefix = string.Format(CultureInfo.CurrentCulture, Resource.TestParallelizationBanner, source, "\u0001", "\u0002");
+        bannerPrefix = bannerPrefix.Substring(0, bannerPrefix.IndexOf('\u0001'));
         _messageLogger.Messages.Should().NotContain(
-            (MessageLevel.Informational, DescribeParallelization(source, workers: -1, ExecutionScope.ClassLevel)));
+            message => message.Level == MessageLevel.Informational && message.Message.StartsWith(bannerPrefix, StringComparison.Ordinal),
+            because: "no parallelization banner, whatever its worker count or scope, is logged for a sequential source");
         _recorder.Events.Should().Equal("start:A", "result:A:Passed");
     }
 
