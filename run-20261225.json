@@ -1,0 +1,45 @@
+{
+  "dateUtc": "2026-12-25",
+  "workflowRunId": "51851897018",
+  "tasksSelected": [1, 6],
+  "roundRobinLastRunUtc": {"1":"2026-12-25","2":"2026-12-24","3":"2026-12-21","4":"2026-12-24","5":"2026-12-23","6":"2026-12-25","7":"2026-12-25"},
+  "source": {"branch":"main","sha":"770605f02e6bf550b5f4b56c5fd1e009be2096b8","worktreeClean":true,"productChanges":0},
+  "task1": {
+    "status": "completed-scoped-command-refresh",
+    "crossReference": "AGENTS.md, .github/copilot-instructions.md, test/Performance/README.md, global.json, NuGet.config, .github/workflows/perf-timing-nightly.yml and test-benchmark-allocation-comparison.yml",
+    "prefix": "TMPDIR=/tmp/gh-aw/agent XDG_RUNTIME_DIR=/tmp/gh-aw/agent",
+    "build": "./build.sh --projects \"$PWD/test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj\" -c Release --verbosity quiet",
+    "buildResult": "Exit0, 0warnings/errors, build elapsed124.16s excluding toolchain bootstrap; NOT a performance baseline. Normal script fallback bootstrapped pinned SDK12.0.100-alpha.1.26609.104 and Arcade12.0.0-beta.26620.1. Approved feeds unchanged, no manual dependency/toolchain override.",
+    "tests": "TMPDIR=/tmp/gh-aw/agent PYTHONDONTWRITEBYTECODE=1 python .github/scripts/test_compare_benchmark_allocations.py",
+    "testResult": "Exit0, seven tests passed in0.004s; comparator tests, not product test suite or savings evidence.",
+    "format": "./.dotnet/dotnet format whitespace test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --no-restore --verify-no-changes --verbosity quiet",
+    "formatResult": "Exit0; source worktree and git diff --check clean.",
+    "benchmark": "./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Benchmarks -c Release --no-build --no-launch-profile -- --filter '*SequenceEqualBenchmarks.AreSequenceEqual_*' --job Dry --buildTimeout 600 --artifacts /tmp/gh-aw/agent/efficiency-20261225-ordered --exporters JSON",
+    "benchmarkResult": "Exit0; verified six unique identities, six successful worker exits, positive times, nonnegative allocations and N=1 for every export row. Build/run total169.4s; actual benchmarks2.21s. High priority unavailable; no privilege change attempted.",
+    "proxy": "BenchmarkDotNet wall-time ns/op and MemoryDiagnoser allocated B/op. Dry ColdStart smoke, one iteration/launch; NOT normal-job optimization baseline, before/after proof, reliable throughput or energy measurement.",
+    "samples": [
+      {"method":"AreSequenceEqual_Array","count":0,"meanNs":2943599,"allocatedBytes":64},
+      {"method":"AreSequenceEqual_List","count":0,"meanNs":2364421,"allocatedBytes":0},
+      {"method":"AreSequenceEqual_Array","count":5,"meanNs":2505101,"allocatedBytes":160},
+      {"method":"AreSequenceEqual_List","count":5,"meanNs":2731067,"allocatedBytes":0},
+      {"method":"AreSequenceEqual_Array","count":1000,"meanNs":2385707,"allocatedBytes":8112},
+      {"method":"AreSequenceEqual_List","count":1000,"meanNs":2398879,"allocatedBytes":0}
+    ],
+    "exportSha256": "d8b875e0db601aa9041086bfdc68d7268b7eecb2e6d68d9730175d5fd4e2b0b0",
+    "comparatorCli": "TMPDIR=/tmp/gh-aw/agent PYTHONDONTWRITEBYTECODE=1 python .github/scripts/compare_benchmark_allocations.py --current-dir /tmp/gh-aw/agent/efficiency-20261225-ordered/results --baseline /tmp/gh-aw/agent/efficiency-20261225-ordered/no-prior-baseline.zip --output /tmp/gh-aw/agent/efficiency-20261225-ordered/Baseline.json --summary /tmp/gh-aw/agent/efficiency-20261225-ordered/Summary.md --run-id 51851897018",
+    "comparatorResult": "Exit0; every projected metric equals actual export. Read final Baseline.json/summary: one schema1 run, six cases, all collecting baseline0/3. Intentional no-prior-baseline smoke, not trend/CI result. Scratch baseline never published or reused for normal-job comparisons.",
+    "limits": "Full build, pack, packaged process runner, product unit/acceptance tests, Windows, normal-job benchmarks and profilers not executed. No measured energy, CPU-cycle, carbon or SCI reduction. Array/List distributions are distinct caller workloads, not A/B revisions. Previous optimization evidence not rerun."
+  },
+  "task6": {
+    "status": "completed-assessment-no-new-infrastructure-change",
+    "inventory": "Eight MemoryDiagnoser classes. No named TRX/CTRF/JUnit/HTML reporter references in bounded test/Performance C#/csproj search; not proof of no indirect reporter coverage. Existing process runner validates exact expected passing counts and captures standalone CPU/peak memory; Unix CPU sampling omits final slice. PerfView/dotnet-trace/VS diagnostics configured, not run.",
+    "liveNightlies": "Latest3 all succeeded. Dec25 run51737036233 at5693eeddee9e210080c9e2895f5408f40b5c6dca: both jobs, collection/comparison/upload steps success, five nonexpired artifacts. Metadata/steps only, not artifact-content audit or current770605f CI.",
+    "provenance": "Fresh Dry log workers10.0.16 versus JSON host10.0.15. Comparator retains HostEnvironmentInfo and per-name metrics, not worker/runtime job metadata. Actual smoke Baseline.json confirms omission and accepts Dry metrics. Existing benchmark-provenance-proposal.txt updated; no evidence a nightly regression warning was incorrect.",
+    "priorityLookup": "Semantic issue search11matches, ten returned, eight integrity-filtered; two visible closed historical issues not pursued. No alternate reads, comments, reviewed marks or cursor advance. Not evidence of no matching open proposals.",
+    "decision": "No new significant independent opportunity, duplicate proposal or infrastructure commit. Retain existing provenance proposal and reporter-measurement lead. Safe-output schema still lacks native Issue Type setter; no fresh creation attempted. Trustworthy proxy provenance supports energy-aware decisions but provides no savings claim."
+  },
+  "incidentalStateChecks": {"openPrefixPRs":0,"newMainCommits":4,"action":"No PR maintenance required; commit metadata used only to refresh stale memory, no hot-path scan inferred."},
+  "task7": "Exact current-month open title lookup four matches, all integrity-filtered. Canonical tracker/body/comments/checkboxes unavailable; leave untouched, no alternate read/replacement. Ancillary reporting gap, not incomplete primary assessment. Maintainer checked-off state unchanged.",
+  "cleanup": "Seven named scratch result/log/baseline files removed after evidence recorded; empty results/root directories removed. BDN generated Dry-1 build directory already cleaned by runner. Normal toolchain/build caches retained. No source changes, commits, comments, issues or PRs. Memory only; terminal noop records completion and filtering limits.",
+  "nextRoundRobinFocus": [3, 5]
+}

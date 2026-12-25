@@ -1,6 +1,7 @@
 # Efficiency Improver — Persistent Memory for microsoft/testfx
 
 ## Last Updated
+2026-12-25 (run 51851897018): Tasks1/6 completed at clean main770605f. Pinned Release benchmark build, whitespace verification, comparator7/7, six ordered-sequence Dry workers/exports and actual comparator CLI all passed. Smoke only, no optimization/energy claim. Existing worker-runtime/job provenance gap reconfirmed (host10.0.15, workers10.0.16); no duplicate infrastructure issue or direct infrastructure edit. Latest3 nightlies succeeded; issue candidates8/10 and all4 monthly matches integrity-filtered, cursors/checkbox state unchanged. Details:run-20261225.json. Next3/5.
 2026-12-24 (run 51671677216): Light run, 0 prefix PRs, 0 new main commits; no action (noop). See run-20261224.json. Next 1/6.
 2026-12-23 UTC (run51444403175): Tasks2/5 completed, bounded fresh-code/reporting scan. #13106 verified merged; no open prefix PRs. New HTML filter/sort baseline: actual JavaScript, Node24.24.0, 10K long labels name-sort median11.491ms and239933 lowercases; no optimization or browser/energy claim. Reproducer:html-filter-baseline.txt. Issue candidates2 and monthly matches4 filtered; no comments, alternate access or tracker edits. Clean main8265423. Details:run-20261223.json. Next1/3.
 
@@ -9,7 +10,7 @@ Dec19 Tasks2/3/5: ready-message batching improved synthetic bulk CPU but regress
 
 ## Round-Robin Schedule
 
-Current task dates and next focus: `run-20261223.json`. This supersedes historical schedules below.
+Current task dates and next focus: `run-20261225.json`. This supersedes historical schedules below.
 
 2026-12-09 (run 48411654603): CTRF guard measured on base `3a14b95a45beff557227987b5407c36960236c77`; local commit `3766c64e305a28239e7dd34279988e907741ad5d`. Historical A/B/A/B allocation medians at 10K passing unique-ID results: 18,359,707.5 -> 17,417,660 B/report (-5.13%); not remeasured Dec 10. Same 312 passes/3 platform skips on net10/net11 before/after. Submitted optimization now verified merged as #12877. Retained reproducer: ctrf-serializer-measurement.txt. Do not reuse the merged head branch. Tasks 2/3/5/6; monthly access filtered.
 
