@@ -624,6 +624,46 @@ public sealed class TestClassShouldBeValidAnalyzerTests
     }
 
     [TestMethod]
+    public async Task WhenClassIsInternalStaticWithDiscoverInternals_FixKeepsInternalAccessibility()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [assembly: DiscoverInternals]
+
+            [TestClass]
+            internal static class {|#0:MyTestClass|}
+            {
+                [TestMethod]
+                public static void TestMethod()
+                {
+                }
+            }
+            """;
+        string fixedCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [assembly: DiscoverInternals]
+
+            [TestClass]
+            internal class MyTestClass
+            {
+                [TestMethod]
+                public static void TestMethod()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(
+            code,
+            VerifyCS.Diagnostic(TestClassShouldBeValidAnalyzer.TestClassShouldBeValidRule)
+                .WithLocation(0)
+                .WithArguments("MyTestClass"),
+            fixedCode);
+    }
+
+    [TestMethod]
     public async Task WhenStaticTestClassContainsDerivedTestMethodAttribute_Diagnostic()
     {
         // The static-class guard uses Inherits() for TestMethodAttribute subclasses,

@@ -75,21 +75,17 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzer 
 
             foreach (IParameterSymbol parameter in constructor.Parameters)
             {
-                // Check for CallerFilePath attribute
+                bool parameterHasCallerFilePath = false;
+                bool parameterHasCallerLineNumber = false;
                 foreach (AttributeData attribute in parameter.GetAttributes())
                 {
-                    if (SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, callerFilePathAttributeSymbol))
-                    {
-                        hasCallerFilePath = true;
-                        break;
-                    }
-
-                    if (SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, callerLineNumberAttributeSymbol))
-                    {
-                        hasCallerLineNumber = true;
-                        break;
-                    }
+                    parameterHasCallerFilePath |= SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, callerFilePathAttributeSymbol);
+                    parameterHasCallerLineNumber |= SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, callerLineNumberAttributeSymbol);
                 }
+
+                // When both attributes are on the same parameter, C# only applies CallerLineNumber (CS7082).
+                hasCallerFilePath |= parameterHasCallerFilePath && !parameterHasCallerLineNumber;
+                hasCallerLineNumber |= parameterHasCallerLineNumber;
             }
 
             if (!hasCallerFilePath || !hasCallerLineNumber)

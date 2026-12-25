@@ -34,14 +34,12 @@ internal static class AssertToAssertAnalyzerHelpers
         Action<OperationAnalysisContext, INamedTypeSymbol> analyzeInvocation)
         => context.RegisterCompilationStartAction(compilationStartContext =>
         {
-            if (!compilationStartContext.Compilation.TryGetOrCreateTypeByMetadataName(sourceAssertTypeMetadataName, out INamedTypeSymbol? sourceAssertTypeSymbol))
+            if (compilationStartContext.Compilation.TryGetOrCreateTypeByMetadataName(sourceAssertTypeMetadataName, out INamedTypeSymbol? sourceAssertTypeSymbol))
             {
-                return;
+                compilationStartContext.RegisterOperationAction(
+                    operationContext => analyzeInvocation(operationContext, sourceAssertTypeSymbol),
+                    OperationKind.Invocation);
             }
-
-            compilationStartContext.RegisterOperationAction(
-                operationContext => analyzeInvocation(operationContext, sourceAssertTypeSymbol),
-                OperationKind.Invocation);
         });
 
     /// <summary>

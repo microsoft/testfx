@@ -768,7 +768,8 @@ public class TestContextImplementationTests : TestContainer
 
     public void TestTempDirectoryShouldCreateDirectoryUnderResultsDirectoryOnFirstAccess()
     {
-        using TempDirectoryScope resultsDirectory = new();
+        string localApplicationData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        using TempDirectoryScope resultsDirectory = new(string.IsNullOrEmpty(localApplicationData) ? null : localApplicationData);
         _properties["TestResultsDirectory"] = resultsDirectory.Path;
         _testMethod.Setup(tm => tm.Name).Returns("MyTest");
         _testContextImplementation = CreateTestContextImplementation();
@@ -789,7 +790,8 @@ public class TestContextImplementationTests : TestContainer
     {
         TestDeployment.Reset();
         MSTestSettingsProvider.Reset();
-        using TempDirectoryScope resultsDirectory = new();
+        string localApplicationData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        using TempDirectoryScope resultsDirectory = new(string.IsNullOrEmpty(localApplicationData) ? null : localApplicationData);
 
         try
         {
@@ -1176,9 +1178,9 @@ public class TestContextImplementationTests : TestContainer
 
     private sealed class TempDirectoryScope : IDisposable
     {
-        public TempDirectoryScope()
+        public TempDirectoryScope(string? baseDirectory = null)
         {
-            Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "mstest_ut_" + Guid.NewGuid().ToString("N"));
+            Path = System.IO.Path.Combine(baseDirectory ?? System.IO.Path.GetTempPath(), "mstest_ut_" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Path);
         }
 

@@ -98,15 +98,10 @@ public sealed partial class DependsOnShouldBeValidAnalyzer
         out AttributeData? firstEdge)
     {
         firstEdge = null;
-        if (visited.Count >= MaxVisitedNodes)
-        {
-            return false;
-        }
-
         foreach ((TestNode target, AttributeData source) in GetPrerequisites(context, symbols, current))
         {
-            // Re-checked per target, not just on entry: a single high fan-out node would otherwise push
-            // 'visited' past the budget wholesale, since the entry check only stops the *next* call.
+            // Checked per target rather than on entry: a single high fan-out node would otherwise push
+            // 'visited' past the budget wholesale, and a call with nothing to iterate returns false anyway.
             // Bailing before 'path.Add' keeps the path balanced for the caller's own RemoveAt.
             if (visited.Count >= MaxVisitedNodes)
             {
@@ -183,6 +178,7 @@ public sealed partial class DependsOnShouldBeValidAnalyzer
         AttributeData attribute,
         bool isClassLevel)
     {
+        // Stryker disable once Statement : cancellation is not observable from the analyzer test harness.
         context.CancellationToken.ThrowIfCancellationRequested();
 
         (ITypeSymbol? explicitTarget, string? targetMethodName, bool isMalformed) = ReadTarget(attribute);
@@ -222,6 +218,7 @@ public sealed partial class DependsOnShouldBeValidAnalyzer
                 }
             }
 
+            // Stryker disable once Statement : falling through reaches 'IsNullOrWhiteSpace(null)', which ends the iteration too.
             yield break;
         }
 

@@ -65,9 +65,8 @@ that also rejected a TRX without the exact expected passing test. Commit
   default design later reintroduced `--partition`, one assembly per work item;
   see [VS2026 queue results](#vs2026-queue-results-and-work-item-design).)
 - [First public run](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1733771):
-  [Helix](https://helix.dot.net/api/jobs/f2f538f0-65c5-4e91-b421-72b44cf680df/details)
-  admitted both work items. Both exited 1 in setup because `git` was not on
-  their PATH. Initialize an empty repository on the producer instead of copying
+  Helix admitted both work items. Both exited 1 in setup because `git` was not
+  on their PATH. Initialize an empty repository on the producer instead of copying
   the real checkout's metadata, bundling Git, or relying on a different worker
   image. Arcade archives files but not empty directories; the worker recreates
   the empty Git object/ref directories before invoking the host.
@@ -130,9 +129,8 @@ Release-only queue output dependency. Arcade evaluation with
 test-run name and no legacy worker-side publisher.
 
 [Second public run](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1733938):
-[both Helix work items](https://helix.dot.net/api/jobs/0d346474-c46a-4cfd-a53d-1d775cc7a460/details)
-exited 0 and uploaded exactly one expected passing TRX result each. The Azure
-Pipelines monitor failed before launch: its restore step runs
+both Helix work items exited 0 and uploaded exactly one expected passing TRX
+result each. The Azure Pipelines monitor failed before launch: its restore step runs
 `./eng/common/dotnet.sh tool restore`, but TestFx checked out the script as
 `100644`. The fix restores the pinned Arcade revision's `100755` mode without
 changing the mirrored script's contents or forking the template.

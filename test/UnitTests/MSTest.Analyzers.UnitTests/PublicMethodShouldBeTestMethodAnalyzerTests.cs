@@ -330,6 +330,62 @@ public sealed class PublicMethodShouldBeTestMethodAnalyzerTests
     }
 
     [TestMethod]
+    [DataRow("AddTestMethodAttributeFix", true)]
+    [DataRow("ChangeMethodAccessibilityToPrivateFix", false)]
+    public async Task WhenMethodIsPublicAndNotMarkedAsTestMethod_EachFixHasDistinctEquivalenceKey(string fixTitleResourceName, bool addsTestMethodAttribute)
+    {
+        // Build the key from the localized resource so the test does not depend on the English title.
+        string fixTitle = (string)ProductReflection.Type(codeFix: true, "MSTest.Analyzers.CodeFixResources")
+            .GetProperty(fixTitleResourceName, ProductReflection.AllMembers)!
+            .GetValue(null)!;
+        string equivalenceKey = $"{nameof(PublicMethodShouldBeTestMethodFixer)}_{fixTitle}";
+
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                public void [|MyTestMethod|]()
+                {
+                }
+            }
+            """;
+
+        string fixedCode = addsTestMethodAttribute
+            ? """
+                using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+                [TestClass]
+                public class MyTestClass
+                {
+                    [TestMethod]
+                    public void MyTestMethod()
+                    {
+                    }
+                }
+                """
+            : """
+                using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+                [TestClass]
+                public class MyTestClass
+                {
+                    private void MyTestMethod()
+                    {
+                    }
+                }
+                """;
+
+        await new VerifyCS.Test
+        {
+            TestCode = code,
+            FixedCode = fixedCode,
+            CodeActionEquivalenceKey = equivalenceKey,
+        }.RunAsync();
+    }
+
+    [TestMethod]
     public async Task WhenMethodIsPublicAndImplementsDispose_NoDiagnostic()
     {
         string code = """

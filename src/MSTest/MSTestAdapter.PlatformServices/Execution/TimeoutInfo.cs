@@ -49,10 +49,8 @@ internal readonly struct TimeoutInfo
             MSTestSettings.CurrentSettings.CooperativeCancellationTimeout);
 
     public static TimeoutInfo FromTestTimeoutSettings()
-        => new(
-            // TimeoutWhenNotSet is zero, so this keeps positive timeouts and maps anything else to "not set".
-            Math.Max(MSTestSettings.CurrentSettings.TestTimeout, TestMethodInfo.TimeoutWhenNotSet),
-            MSTestSettings.CurrentSettings.CooperativeCancellationTimeout);
+        // Timeout settings are only ever stored when strictly positive, so an unset test timeout is already TimeoutWhenNotSet.
+        => new(MSTestSettings.CurrentSettings.TestTimeout, MSTestSettings.CurrentSettings.CooperativeCancellationTimeout);
 
     internal /* for testing purpose */ static TimeoutInfo FromTimeout(int timeout)
         => new(timeout, false);

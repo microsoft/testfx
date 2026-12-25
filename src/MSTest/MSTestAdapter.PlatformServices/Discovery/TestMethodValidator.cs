@@ -79,6 +79,7 @@ internal class TestMethodValidator
 
         // Check for out/ref parameters and add a warning (but still return true)
         ParameterInfo[] parameters = testMethodInfo.GetParameters();
+        // Stryker disable once Equality: ParameterInfo.Length cannot be negative, so both comparisons gate the same check.
         if (parameters.Length > 0 && parameters.Any(p => p.IsOut || p.ParameterType.IsByRef))
         {
             string warningMessage = string.Format(CultureInfo.CurrentCulture, Resource.UTA_OutRefParametersNotSupported, type.FullName, testMethodInfo.Name);

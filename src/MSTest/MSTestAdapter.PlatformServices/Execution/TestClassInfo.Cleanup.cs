@@ -141,19 +141,26 @@ internal sealed partial class TestClassInfo
             : null;
         return await StaThreadHelper.RunOnApartmentThreadIfNeededAsync<TestResult?>(
             requestedApartmentState,
+            // Stryker disable once String: The thread name is used only when Windows creates the STA thread.
             "MSTest STATestClass ClassCleanup",
             DoRunAsync,
             () => null,
+            // Stryker disable once Block: Only Windows invokes the STA thread wait callback.
             entryPointThread =>
             {
+                // Stryker disable once Statement: Only Windows invokes the STA thread wait callback.
                 entryPointThread.Join();
                 return Task.CompletedTask;
             },
+            // Stryker disable once Block: Only Windows invokes the STA join failure callback.
             (thread, ex) =>
             {
+                // Stryker disable once Boolean,Block: The STA join failure callback is not reached on the Linux mutation-test host.
                 if (PlatformServiceProvider.Instance.AdapterTraceLogger.IsErrorEnabled)
                 {
+                    // Stryker disable once Statement: The STA join failure callback is not reached on the Linux mutation-test host.
                     PlatformServiceProvider.Instance.AdapterTraceLogger.Error(
+                        // Stryker disable once String: This Windows-only diagnostic text is not emitted on the Linux mutation-test host.
                         $"Failed to join STA thread '{thread.Name}': {ex}");
                 }
 

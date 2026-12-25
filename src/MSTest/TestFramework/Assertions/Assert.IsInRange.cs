@@ -53,14 +53,13 @@ public sealed partial class Assert
         EvidenceBlock evidence = EvidenceBlock.Create()
             .AddLine("expected:", $"[{minText}, {maxText}]")
             .AddLine("actual:", actualText);
-        StructuredAssertionMessage structured = new(FrameworkMessages.IsInRangeFailedSummary);
-        structured.WithUserMessage(userMessage);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual($"[{minText}, {maxText}]", actualText);
-        // The middle "value" arg comes after minValue, maxValue — keep all three in the call-site for clarity.
-        string? callSite = FormatIsInRangeCallSite(minValueExpression, maxValueExpression, valueExpression);
-        structured.WithCallSiteExpression(callSite);
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.IsInRangeFailedSummary,
+            userMessage,
+            evidence,
+            $"[{minText}, {maxText}]",
+            actualText,
+            FormatIsInRangeCallSite(minValueExpression, maxValueExpression, valueExpression)));
     }
 
     private static string? FormatIsInRangeCallSite(string minValueExpression, string maxValueExpression, string valueExpression)

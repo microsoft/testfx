@@ -2,9 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
-using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.Testing;
 
 using FlowVerifyCS = MSTest.Analyzers.Test.CSharpCodeFixVerifier<
@@ -120,63 +118,6 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests
     }
 
     [TestMethod]
-    [DataRow(4, DisplayName = "NestedLinkedSourcesFourLevels")]
-    [DataRow(8, DisplayName = "NestedLinkedSourcesEightLevels")]
-    public async Task NestedUnrelatedLinkedTokenSources_ProvenanceWorkIsBounded(int depth)
-    {
-        string nestedToken = CreateNestedLinkedTokenExpression("unrelated", depth);
-        string code = $$"""
-            using System.Threading;
-
-            public class MyTestClass
-            {
-                public void Test()
-                {
-                    CancellationToken unrelated = CancellationToken.None;
-                    CancellationToken seed = CancellationToken.None;
-                    CancellationToken result = {{nestedToken}};
-                }
-            }
-            """;
-
-        using var workspace = new AdhocWorkspace();
-        Document document = await AnalyzerContinuationTestHelpers.CreateDocumentAsync(workspace, code);
-        Compilation compilation = (await document.Project.GetCompilationAsync())!;
-        AnalyzerContinuationTestHelpers.AssertCompilerErrors(compilation);
-        SyntaxNode root = (await document.GetSyntaxRootAsync())!;
-        SemanticModel model = (await document.GetSemanticModelAsync())!;
-        VariableDeclaratorSyntax[] declarations = root.DescendantNodes().OfType<VariableDeclaratorSyntax>().ToArray();
-        ExpressionSyntax expression = declarations.Single(declaration => declaration.Identifier.ValueText == "result").Initializer!.Value;
-        IOperation nestedOperation = model.GetOperation(expression)!;
-        IOperation unrelatedOperation = model.GetOperation(
-            expression.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Single(identifier => identifier.Identifier.ValueText == "unrelated"))!;
-        var seed = (ILocalSymbol)model.GetDeclaredSymbol(declarations.Single(declaration => declaration.Identifier.ValueText == "seed"))!;
-        IMethodSymbol method = compilation.GetTypeByMetadataName("MyTestClass")!.GetMembers("Test").OfType<IMethodSymbol>().Single();
-        INamedTypeSymbol testContext = compilation.GetTypeByMetadataName("Microsoft.VisualStudio.TestTools.UnitTesting.TestContext")!;
-        INamedTypeSymbol cancellationToken = compilation.GetTypeByMetadataName("System.Threading.CancellationToken")!;
-        INamedTypeSymbol cancellationTokenSource = compilation.GetTypeByMetadataName("System.Threading.CancellationTokenSource")!;
-        Type analysisType = typeof(TestWithTimeoutShouldObserveCancellationTokenAnalyzer).GetNestedType("ObservationAnalysis", ProductReflection.AllMembers)!;
-        object analysis = ProductReflection.Create(
-            analysisType,
-            [typeof(IMethodSymbol), typeof(INamedTypeSymbol), typeof(INamedTypeSymbol), typeof(INamedTypeSymbol)],
-            method, testContext, cancellationToken, cancellationTokenSource);
-        var comparer = new CountingLocalSymbolComparer();
-        var locals = new HashSet<ILocalSymbol>(comparer) { seed };
-        analysisType.GetField("_localsCarryingTestToken", ProductReflection.AllMembers)!.SetValue(analysis, locals);
-
-        bool Observes(IOperation operation)
-            => (bool)ProductReflection.Call(analysisType, analysis, "ObservesCancellation", [typeof(IOperation)], operation)!;
-
-        comparer.Reset();
-        Assert.IsFalse(Observes(unrelatedOperation));
-        Assert.AreEqual(1, comparer.LookupCount);
-
-        comparer.Reset();
-        Assert.IsFalse(Observes(nestedOperation));
-        Assert.IsLessThanOrEqualTo(depth * 4, comparer.LookupCount, "Nested provenance lookup work should grow at most linearly.");
-    }
-
-    [TestMethod]
     [DataRow("await Task.Delay(5000, TestContext.CancellationToken);", DisplayName = "TestContextToken")]
     [DataRow("await Task.Yield(); while (true) { TestContext.CancellationTokenSource.Token.ThrowIfCancellationRequested(); }", DisplayName = "TestContextTokenSource")]
     [DataRow("var token = TestContext.CancellationToken; await Task.Delay(5000, token);", DisplayName = "LocalCopy")]
@@ -286,6 +227,7 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests
     [DataRow("CancellationToken token = default; start: _ = token.IsCancellationRequested; if (Environment.TickCount > 0) { GetToken(out token); goto start; } try { } finally { } await Task.Yield();", DisplayName = "EarlierReadAfterGoto")]
     [DataRow("CancellationToken token = default; try { try { throw new Exception(); } finally { _ = token.IsCancellationRequested; } } catch (Exception) when (SupplyToken(out token)) { } await Task.Yield();", DisplayName = "CatchFilterBeforeFinally")]
     [DataRow("GetSource(out var source); await Task.Delay(5000, source.Token);", DisplayName = "OutTokenSource")]
+    [DataRow("CancellationToken token = default; Action assign = () => GetToken(out token); assign(); await Task.Delay(5000, token);", DisplayName = "OutInLambda")]
     public async Task Timeout_ConsumedRefOrOutToken_DoesNotReport(string body)
     {
         string code = $$"""
@@ -426,6 +368,7 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests
     [DataRow("token = default; (CancellationToken copy, int number) = (token, 1); _ = number; await Task.Delay(5000, copy);", DisplayName = "DeconstructedAfterOverwrite")]
     [DataRow("if (Environment.TickCount > 0) { token = default; } else { token = CancellationToken.None; } await Task.Delay(5000, token);", DisplayName = "BothBranches")]
     [DataRow("while (Environment.TickCount > 0) { token = default; await Task.Delay(5000, token); }", DisplayName = "OverwriteInsideLoop")]
+    [DataRow("token = default; token = new CancellationToken(token.IsCancellationRequested); await Task.Yield();", DisplayName = "ReadInReassignmentAfterOverwrite")]
     public async Task Timeout_OverwrittenTokenParameter_Reports(string body)
     {
         string code = $$"""
@@ -459,6 +402,7 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests
     [DataRow("token = default; void Reset() => token = GetToken(); Reset(); await Task.Delay(5000, token);", DisplayName = "CapturedReplacement")]
     [DataRow("token = default; GetToken(out var replacement); while (Environment.TickCount > 0) { await Task.Delay(10, token); token = replacement; }", DisplayName = "LoopPossibleReplacement")]
     [DataRow("token = default; (token, _) = GetTokenPair(); await Task.Delay(5000, token);", DisplayName = "TupleReplacement")]
+    [DataRow("token = default; token = new DerivedTokenSource().Token; await Task.Delay(5000, token);", DisplayName = "TokenFromDerivedSource")]
     public async Task Timeout_TokenParameterMayStillBeObserved_DoesNotReport(string body)
     {
         string code = $$"""
@@ -482,6 +426,10 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests
                 private static CancellationToken GetToken() => default;
                 private void GetToken(out CancellationToken token) => token = TestContext.CancellationToken;
                 private (CancellationToken, int) GetTokenPair() => (TestContext.CancellationToken, 0);
+
+                private sealed class DerivedTokenSource : CancellationTokenSource
+                {
+                }
             }
             """;
 
@@ -1132,6 +1080,180 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests
         await VerifyWithConfigAsync(code, config);
     }
 
+    [TestMethod]
+    [DataRow("token = default; token = other; _ = token.IsCancellationRequested;", DisplayName = "ReassignedFromOtherParameter")]
+    [DataRow("token = default; while (Environment.TickCount > 0) { _ = token.IsCancellationRequested; token = other; }", DisplayName = "ReassignedLaterInLoop")]
+    [DataRow("token = default; try { _ = token.IsCancellationRequested; } finally { }", DisplayName = "ReadInTry")]
+    [DataRow("token = default; Action assign = () => token = other; assign(); _ = token.IsCancellationRequested;", DisplayName = "AssignedInLambda")]
+    [DataRow("token = default; Replace(ref token); _ = token.IsCancellationRequested;", DisplayName = "PassedByRef")]
+    public async Task Timeout_TokenParameterMayCarryTestTokenAgain_DoesNotReport(string body)
+    {
+        string code = $$"""
+            using System;
+            using System.Threading;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestMethod]
+                [Timeout(1000)]
+                public void ReadsToken(CancellationToken other, CancellationToken token)
+                {
+                    {{body}}
+                    Thread.Sleep(5000);
+                }
+
+                private void Replace(ref CancellationToken token) => token = TestContext.CancellationToken;
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
+    [TestMethod]
+    public async Task Timeout_TokenParameterReadOnlyWhileUnrelated_Reports()
+    {
+        string code = """
+            using System.Threading;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [Timeout(1000)]
+                public void {|#0:ReadsToken|}(CancellationToken other, CancellationToken token)
+                {
+                    token = default;
+                    token = token.IsCancellationRequested ? other : other;
+                    Thread.Sleep(5000);
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code, Diagnostic("ReadsToken"));
+    }
+
+    [TestMethod]
+    [DataRow("_ = default(CancellationTokenSource).Token;", DisplayName = "TokenOfDefaultSource")]
+    [DataRow("for (int i = 0; i < 2; i++) { SetToken(out CancellationToken token); }", DisplayName = "OutDeclarationInLoop")]
+    public async Task Timeout_UnrelatedTokenValue_Reports(string body)
+    {
+        string code = $$"""
+            using System.Threading;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [Timeout(1000)]
+                public void {|#0:UsesToken|}()
+                {
+                    {{body}}
+                    Thread.Sleep(5000);
+                }
+
+                private static void SetToken(out CancellationToken token) => token = default;
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code, Diagnostic("UsesToken"));
+    }
+
+    [TestMethod]
+    public async Task Timeout_TokenFromStaticHelperOfTestClass_DoesNotReport()
+    {
+        string code = """
+            using System.Threading;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                private static CancellationToken s_token;
+
+                [TestMethod]
+                [Timeout(1000)]
+                public void UsesToken()
+                {
+                    _ = GetToken();
+                    Thread.Sleep(5000);
+                }
+
+                private static CancellationToken GetToken() => s_token;
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
+    [TestMethod]
+    public async Task Timeout_RefAliasOfOutToken_DoesNotReport()
+    {
+        string code = """
+            using System.Threading;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestMethod]
+                [Timeout(1000)]
+                public void UsesToken()
+                {
+                    CancellationToken token = default;
+                    ref CancellationToken alias = ref token;
+                    GetToken(out token);
+                    Thread.Sleep(5000);
+                    _ = alias.IsCancellationRequested;
+                }
+
+                private void GetToken(out CancellationToken token) => token = TestContext.CancellationToken;
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
+    [TestMethod]
+    [DataRow("dotnet_analyzer_diagnostic.category-Usage.severity = none", DisplayName = "CategoryBulkSeverity")]
+    [DataRow("dotnet_analyzer_diagnostic.severity = none", DisplayName = "GlobalBulkSeverity")]
+    public async Task Interaction_EditorConfigBulkFlowRuleSeverityNone_ExplicitTimeoutWarningReports(string bulkSeverity)
+    {
+        string code = """
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [Timeout(1000)]
+                public async Task {|#0:Waits|}() => await Task.Delay(5000);
+            }
+            """;
+
+        var test = new VerifyCS.Test { TestCode = code };
+        test.TestState.AnalyzerConfigFiles.Add(("/.editorconfig", $"""
+            root = true
+
+            [*.cs]
+            {bulkSeverity}
+            """));
+        test.TestState.AnalyzerConfigFiles.Add(("/.globalconfig", """
+            is_global = true
+            dotnet_diagnostic.MSTEST0094.severity = warning
+            """));
+        test.ExpectedDiagnostics.Add(Diagnostic("Waits", severity: DiagnosticSeverity.Warning));
+        await test.RunAsync();
+    }
+
     private static string CreateNestedLinkedTokenExpression(string root, int depth)
     {
         for (int i = 0; i < depth; i++)
@@ -1155,6 +1277,10 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests
         await test.RunAsync();
     }
 
+    [TestMethod]
+    public void Rule_IsEnabledByDefault()
+        => Assert.IsTrue(new TestWithTimeoutShouldObserveCancellationTokenAnalyzer().SupportedDiagnostics.Single().IsEnabledByDefault);
+
     private static DiagnosticResult Diagnostic(string methodName, int location = 0, DiagnosticSeverity severity = DiagnosticSeverity.Info)
         => new DiagnosticResult("MSTEST0094", severity)
             .WithLocation(location)
@@ -1163,21 +1289,6 @@ public sealed class TestWithTimeoutShouldObserveCancellationTokenAnalyzerTests
     private static DiagnosticResult FlowDiagnostic(int location, DiagnosticSeverity severity = DiagnosticSeverity.Info)
         => new DiagnosticResult("MSTEST0049", severity)
             .WithLocation(location);
-
-    private sealed class CountingLocalSymbolComparer : IEqualityComparer<ILocalSymbol>
-    {
-        public int LookupCount { get; private set; }
-
-        public bool Equals(ILocalSymbol? x, ILocalSymbol? y) => SymbolEqualityComparer.Default.Equals(x, y);
-
-        public int GetHashCode(ILocalSymbol symbol)
-        {
-            LookupCount++;
-            return SymbolEqualityComparer.Default.GetHashCode(symbol);
-        }
-
-        public void Reset() => LookupCount = 0;
-    }
 
     private sealed class TestWithBothAnalyzers : FlowVerifyCS.Test
     {

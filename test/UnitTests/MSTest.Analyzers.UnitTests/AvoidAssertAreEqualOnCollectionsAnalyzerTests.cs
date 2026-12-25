@@ -1564,6 +1564,81 @@ public sealed class AvoidAssertAreEqualOnCollectionsAnalyzerTests
         await VerifyCS.VerifyAnalyzerAsync(code, ExpectedDiagnostic("Assert.AreNotEqual", "MyCollection"));
     }
 
+    [TestMethod]
+    public async Task WhenOnlyActualArgumentIsCollectionAfterWidening_ReportsActualType()
+    {
+        string code = """
+            using System.Collections.Generic;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void MyTestMethod()
+                {
+                    object expected = new object();
+                    List<int> actual = [1, 2];
+                    {|#0:Assert.AreEqual<object>(expected, actual)|};
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code, ExpectedDiagnostic("Assert.AreEqual", "List<int>"));
+    }
+
+    [TestMethod]
+    public async Task WhenBothWidenedArgumentsAreDifferentCollections_ReportsExpectedType()
+    {
+        string code = """
+            using System.Collections.Generic;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void MyTestMethod()
+                {
+                    int[] expected = [1, 2];
+                    List<int> actual = [1, 2];
+                    {|#0:Assert.AreEqual<object>(expected, actual)|};
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code, ExpectedDiagnostic("Assert.AreEqual", "int[]"));
+    }
+
+    [TestMethod]
+    public async Task WhenCollectionImplementsNonEquatableSelfGenericInterface_ReportDiagnostic()
+    {
+        string code = """
+            using System;
+            using System.Collections.Generic;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class MyCollection : List<int>, IComparable<MyCollection>
+            {
+                public int CompareTo(MyCollection other) => 0;
+            }
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void MyTestMethod()
+                {
+                    var c1 = new MyCollection();
+                    var c2 = new MyCollection();
+                    {|#0:Assert.AreEqual(c1, c2)|};
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code, ExpectedDiagnostic("Assert.AreEqual", "MyCollection"));
+    }
+
     private static DiagnosticResult ExpectedDiagnostic(string methodName, string typeName)
         => VerifyCS.Diagnostic().WithLocation(0).WithArguments(methodName, typeName);
 

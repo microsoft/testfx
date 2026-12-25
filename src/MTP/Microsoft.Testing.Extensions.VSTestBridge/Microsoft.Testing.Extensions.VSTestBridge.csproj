@@ -29,6 +29,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.TestPlatform.ObjectModel" />
     <PackageReference Include="Microsoft.TestPlatform.Filter.Source" PrivateAssets="all" />
+    <PackageReference Include="OpenTelemetry" VersionOverride="1.22.0" />
   </ItemGroup>
 
   <ItemGroup>

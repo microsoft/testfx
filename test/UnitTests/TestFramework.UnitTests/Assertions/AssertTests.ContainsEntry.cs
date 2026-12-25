@@ -348,6 +348,159 @@ public partial class AssertTests : TestContainer
         action.Should().ThrowExactly<ArgumentNullException>();
     }
 
+    public void ContainsEntry_MissingKeyInScope_DoesNotAlsoReportValueMismatch()
+    {
+        Dictionary<string, int> dictionary = new() { ["a"] = 1 };
+
+        Action action = () =>
+        {
+            using (Assert.Scope())
+            {
+                Assert.ContainsEntry("b", 2, dictionary);
+            }
+        };
+
+        action.Should().ThrowExactly<AssertFailedException>().Which.Message.Replace("\r\n", "\n").Should().Be(
+            """
+            Assertion failed. Expected dictionary to contain the specified key.
+
+            key:      "b"
+            expected: 2
+            count:    1
+            keys:     ["a"]
+
+            Assert.ContainsEntry("b", 2, dictionary)
+            """.Replace("\r\n", "\n"));
+    }
+
+    public void ContainsEntry_PairSequenceWithManyKeys_PreviewsOnlyTheFirstTenKeys()
+    {
+        List<KeyValuePair<int, int>> pairs = [.. Enumerable.Range(0, 12).Select(static i => new KeyValuePair<int, int>(i, i))];
+
+        Action action = () => Assert.ContainsEntry(100, 0, pairs);
+
+        action.Should().ThrowExactly<AssertFailedException>().Which.Message.Replace("\r\n", "\n").Should().Be(
+            """
+            Assertion failed. Expected dictionary to contain the specified key.
+
+            key:      100
+            expected: 0
+            count:    12
+            keys:     [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, ... (2 more)]
+
+            Assert.ContainsEntry(100, 0, pairs)
+            """.Replace("\r\n", "\n"));
+    }
+
+    public void ContainsEntry_PairSequenceAfterValueMismatch_StopsRenderingOtherKeys()
+    {
+        RenderCountingKey target = new("target");
+        RenderCountingKey other = new("other");
+        List<KeyValuePair<RenderCountingKey, int>> pairs = [new(target, 1), new(other, 2)];
+
+        Action action = () => Assert.ContainsEntry(target, 5, pairs);
+
+        action.Should().ThrowExactly<AssertFailedException>();
+        other.RenderCount.Should().Be(0);
+    }
+
+    public void ContainsEntry_PairSequenceSingleMismatchOfDifferentRuntimeType_ReportsTypesAndSingleActual()
+    {
+        List<KeyValuePair<string, object>> pairs = [new("other", 0), new("count", 1L)];
+
+        Action action = () => Assert.ContainsEntry("count", 1, pairs);
+
+        AssertFailedException failure = action.Should().ThrowExactly<AssertFailedException>().Which;
+        failure.Message.Replace("\r\n", "\n").Should().Be(
+            """
+            Assertion failed. Expected dictionary to associate the specified key with the expected value.
+
+            key:           "count"
+            expected:      1
+            expected type: System.Int32
+            actual:        1
+            actual type:   System.Int64
+
+            Assert.ContainsEntry("count", 1, pairs)
+            """.Replace("\r\n", "\n"));
+        failure.ActualText.Should().Be("1");
+    }
+
+    public void ContainsEntry_EmptyReadOnlyDictionary_DoesNotReadKeys()
+    {
+        Mock<IReadOnlyDictionary<string, int>> mock = new(MockBehavior.Strict);
+        int unused = 0;
+        mock.Setup(d => d.TryGetValue("b", out unused)).Returns(false);
+        mock.SetupGet(d => d.Count).Returns(0);
+        IReadOnlyDictionary<string, int> dictionary = mock.Object;
+
+        Action action = () => Assert.ContainsEntry("b", 2, dictionary);
+
+        action.Should().ThrowExactly<AssertFailedException>().Which.Message.Replace("\r\n", "\n").Should().Be(
+            """
+            Assertion failed. Expected dictionary to contain the specified key.
+
+            key:      "b"
+            expected: 2
+            count:    0
+
+            Assert.ContainsEntry("b", 2, dictionary)
+            """.Replace("\r\n", "\n"));
+        mock.VerifyGet(d => d.Keys, Times.Never);
+    }
+
+    public void ContainsEntry_ReadOnlyDictionaryWithFewerKeysThanCount_RendersOnlyTheRemainder()
+    {
+        Mock<IReadOnlyDictionary<string, int>> mock = new(MockBehavior.Strict);
+        int unused = 0;
+        mock.Setup(d => d.TryGetValue("b", out unused)).Returns(false);
+        mock.SetupGet(d => d.Count).Returns(2);
+        mock.SetupGet(d => d.Keys).Returns([]);
+        IReadOnlyDictionary<string, int> dictionary = mock.Object;
+
+        Action action = () => Assert.ContainsEntry("b", 2, dictionary);
+
+        action.Should().ThrowExactly<AssertFailedException>().Which.Message.Replace("\r\n", "\n").Should().Be(
+            """
+            Assertion failed. Expected dictionary to contain the specified key.
+
+            key:      "b"
+            expected: 2
+            count:    2
+            keys:     [... (2 more)]
+
+            Assert.ContainsEntry("b", 2, dictionary)
+            """.Replace("\r\n", "\n"));
+    }
+
+    public void ContainsEntry_MissingCallerArgumentExpressions_UsePlaceholders()
+    {
+        Dictionary<string, int> dictionary = new() { ["a"] = 1 };
+
+        Action missingKeyAndValue = () => Assert.ContainsEntry("a", 2, dictionary, message: null, keyExpression: string.Empty, expectedValueExpression: string.Empty, dictionaryExpression: "dictionary");
+        Action missingDictionary = () => Assert.ContainsEntry("a", 2, dictionary, message: null, keyExpression: "key", expectedValueExpression: "value", dictionaryExpression: string.Empty);
+
+        missingKeyAndValue.Should().ThrowExactly<AssertFailedException>().Which.Message.Should().EndWith("Assert.ContainsEntry(<key>, <expectedValue>, dictionary)");
+        missingDictionary.Should().ThrowExactly<AssertFailedException>().Which.Message.Should().EndWith("Assert.ContainsEntry(key, value, <dictionary>)");
+    }
+
+    private sealed class RenderCountingKey(string name)
+    {
+        public int RenderCount { get; private set; }
+
+        public override bool Equals(object? obj) => obj is RenderCountingKey other && other.ToStringWithoutCounting() == ToStringWithoutCounting();
+
+        public override int GetHashCode() => StringComparer.Ordinal.GetHashCode(name);
+
+        public override string ToString()
+        {
+            RenderCount++;
+            return name;
+        }
+
+        private string ToStringWithoutCounting() => name;
+    }
+
     private sealed class MutableEntryPart
     {
         public int Number { get; set; }

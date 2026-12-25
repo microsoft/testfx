@@ -331,6 +331,67 @@ public partial class AssertTests : TestContainer
             }
         }
     }
+
+    public void Contains_OnSpanWithEarlyMatch_StopsAtFirstMatch()
+    {
+        int equalsCalls = 0;
+        var first = new CountingEquatable("a", () => equalsCalls++);
+        ReadOnlySpan<CountingEquatable> items = [first, new CountingEquatable("b", () => equalsCalls++), new CountingEquatable("c", () => equalsCalls++)];
+        Assert.Contains(new CountingEquatable("a", () => { }), items);
+        equalsCalls.Should().Be(1);
+
+        int comparerCalls = 0;
+        var comparer = new CountingComparer(() => comparerCalls++);
+        ReadOnlySpan<string> strings = ["a", "b", "c"];
+        Assert.Contains("a", strings, comparer);
+        comparerCalls.Should().Be(1);
+
+        int predicateCalls = 0;
+        Assert.Contains(
+            s =>
+            {
+                predicateCalls++;
+                return s == "a";
+            },
+            strings);
+        predicateCalls.Should().Be(1);
+    }
+
+    private sealed class CountingEquatable
+    {
+        private readonly Action _onEquals;
+
+        public CountingEquatable(string value, Action onEquals)
+        {
+            Value = value;
+            _onEquals = onEquals;
+        }
+
+        public string Value { get; }
+
+        public override bool Equals(object? obj)
+        {
+            _onEquals();
+            return obj is CountingEquatable other && other.Value == Value;
+        }
+
+        public override int GetHashCode() => Value.GetHashCode();
+    }
+
+    private sealed class CountingComparer : IEqualityComparer<string>
+    {
+        private readonly Action _onEquals;
+
+        public CountingComparer(Action onEquals) => _onEquals = onEquals;
+
+        public bool Equals(string? x, string? y)
+        {
+            _onEquals();
+            return x == y;
+        }
+
+        public int GetHashCode(string obj) => obj.GetHashCode();
+    }
 }
 
 #endif

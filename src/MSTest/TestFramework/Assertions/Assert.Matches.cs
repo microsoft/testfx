@@ -65,13 +65,13 @@ public sealed partial class Assert
             .AddLine("expected pattern:", patternText)
             .AddLine("actual:", actualText);
 
-        StructuredAssertionMessage structured = new(FrameworkMessages.MatchesRegexFailedSummary);
-        structured.WithUserMessage(userMessage);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(patternText, actualText);
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.MatchesRegex", patternExpression, valueExpression, "<pattern>", "<value>"));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.MatchesRegexFailedSummary,
+            userMessage,
+            evidence,
+            patternText,
+            actualText,
+            FormatCallSiteExpression("Assert.MatchesRegex", patternExpression, valueExpression, "<pattern>", "<value>")));
     }
 
     /// <summary>
@@ -159,13 +159,13 @@ public sealed partial class Assert
             .AddLine("unexpected pattern:", patternText)
             .AddLine("actual:", actualText);
 
-        StructuredAssertionMessage structured = new(FrameworkMessages.DoesNotMatchRegexFailedSummary);
-        structured.WithUserMessage(userMessage);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(patternText, actualText);
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.DoesNotMatchRegex", patternExpression, valueExpression, "<pattern>", "<value>"));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.DoesNotMatchRegexFailedSummary,
+            userMessage,
+            evidence,
+            patternText,
+            actualText,
+            FormatCallSiteExpression("Assert.DoesNotMatchRegex", patternExpression, valueExpression, "<pattern>", "<value>")));
     }
 
     /// <summary>
@@ -213,6 +213,7 @@ public sealed partial class Assert
         }
 
         string cultureName = CultureInfo.CurrentCulture.Name;
+        // Stryker disable once Block: a cache miss path returns the same cached instance through AddOrGetExisting.
         if (RegexCache.TryGet(pattern, cultureName, out Regex cachedRegex))
         {
             return cachedRegex;
@@ -239,7 +240,10 @@ public sealed partial class Assert
             int nextInsertionIndex = Volatile.Read(ref _nextInsertionIndex);
             for (int offset = 1; offset <= RegexCacheSize; offset++)
             {
-                int index = (nextInsertionIndex - offset + RegexCacheSize) % RegexCacheSize;
+                int newestFirstOffset =
+                    // Stryker disable once Arithmetic : Any traversal order visits every slot; newest-first is only a lookup optimization.
+                    nextInsertionIndex - offset;
+                int index = (newestFirstOffset + RegexCacheSize) % RegexCacheSize;
                 RegexCacheEntry? entry = Volatile.Read(ref _entries[index]);
                 if (entry is not null
                     && string.Equals(entry.Pattern, pattern, StringComparison.Ordinal)

@@ -113,6 +113,16 @@ losing changes that were later reverted. Extraction failure stops the agent;
 unreviewed batches remain an incomplete scan, not a clean result. Alert
 publication still goes through the existing safe-output and detection jobs.
 
+### Instructions Janitor verification
+
+The [Instructions Janitor](./instructions-janitor.md) uses native file reads
+to compare proposed edit ranges with the prepared audit record, then verifies
+the staged files and branch with separate, allowed Git calls before requesting
+a draft PR. In [#13124](https://github.com/microsoft/testfx/issues/13124), denied
+optional shell checks generated missing-tool reports even though supported
+checks were available. Keep the tool allowlist narrow and report incomplete
+work when a required check cannot be verified.
+
 ### Test-quality skill contract
 
 The [automatic test reviewer](./test-reviewer-on-pr.agent.md) and
@@ -201,6 +211,51 @@ paths to `/tmp/gh-aw/test-review/review-inputs.json`, alongside the input files
 inside the agent-visible tree. The agent reads this manifest after extraction.
 Do not interpolate custom-step outputs into the prompt: gh-aw renders it before
 those steps run. Missing inputs are incomplete analysis, not an empty scope.
+
+#### Batched per-test grading
+
+[#13122](https://github.com/microsoft/testfx/issues/13122) tracked five automatic
+runs on December 22, 2026 that queued `report_incomplete` after grading only
+part of 19–105 changed test rows (up to ~650 methods). Their artifacts show a
+self-imposed stop, not a limit: each agent ran about one to three minutes of a
+40-minute timeout, used 64–77 of 2,000 AI credits, and three reasons state that
+no tool blocker or limit notice was observed. The prompt-only coverage contract
+from [#13065](https://github.com/microsoft/testfx/pull/13065) was already active.
+
+The extractor now partitions changed-test rows, in TSV order, into batches of at
+most 8 rows and 600 changed HEAD lines (a larger single row is its own batch).
+When more than one batch exists, the manifest carries one synchronous read-only
+`grading_tasks` entry per batch. The coordinator dispatches them with the
+parallel-safety specialist in one response, independently identifies kept test
+methods in every changed row (Step 1 without grading), and checks each
+`GRADING RESULT` envelope against that inventory rather than the worker's own
+totals. It retries an incomplete batch once for its uncovered rows and methods,
+and then grades any remainder itself. Single-batch
+scopes keep direct coordinator grading to avoid subagent overhead. Workers read
+guidance from the PR base, never delegate or publish, and apply the unchanged
+upstream rubric; the coordinator still owns test-value evidence, deduplication,
+and the single review.
+
+Alternatives considered: a stronger prompt alone (already failed); a cap with
+an explicit not-graded list (contradicts complete per-test grading); raising
+credits or timeout (unused allowance was not the constraint); and
+`max-continuations` (the agent had already queued its single review and
+`report_incomplete`). Larger multi-batch reviews now spend more credits, and
+the daily allowance may be reached sooner on busy days. Running out of credits
+is an observed limit that still produces a visible `PARTIAL` review.
+
+`test_large_changed_test_set_is_partitioned_into_bounded_grading_tasks`,
+`test_rerun_does_not_keep_stale_grading_batches`,
+`test_manifest_preserves_revision_identity_and_review_paths`, and
+`test_large_scopes_are_graded_by_dispatched_batch_workers` fail against the
+previous prompt and pass with this change. They prove the deterministic
+partition and the prompt contract, not model compliance: confirm on the next
+large-PR runs that `report_incomplete` no longer cites self-limited grading.
+Replaying the production extractor on the real PR heads produced 22 batches for
+the 105 rows of [#13115](https://github.com/microsoft/testfx/pull/13115) and 4
+for the 16 current rows of [#13112](https://github.com/microsoft/testfx/pull/13112),
+each row exactly once. At 22 workers the 2,000-credit run allowance may become
+the binding limit; tune the batch bounds or allowance from observed worker cost.
 
 #### Safe-output review tables
 

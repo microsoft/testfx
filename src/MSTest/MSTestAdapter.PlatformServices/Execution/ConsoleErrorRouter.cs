@@ -12,12 +12,6 @@ internal sealed class ConsoleErrorRouter : ConsoleRouter
     {
     }
 
-    protected override void WriteToTestContext(TestContextImplementation testContext, char value)
-        => testContext.StandardErrorBuilder.Append(value);
-
-    protected override void WriteToTestContext(TestContextImplementation testContext, string? value)
-        => testContext.StandardErrorBuilder.Append(value);
-
-    protected override void WriteToTestContext(TestContextImplementation testContext, char[] buffer, int index, int count)
-        => testContext.StandardErrorBuilder.Append(buffer, index, count);
+    protected override TestContextImplementation.SynchronizedStringBuilder GetTargetBuilder(TestContextImplementation testContext)
+        => testContext.StandardErrorBuilder;
 }

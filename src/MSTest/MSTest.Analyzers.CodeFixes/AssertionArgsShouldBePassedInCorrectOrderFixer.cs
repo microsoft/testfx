@@ -39,12 +39,14 @@ public sealed class AssertionArgsShouldBePassedInCorrectOrderFixer : CodeFixProv
         Diagnostic diagnostic = context.Diagnostics[0];
         TextSpan diagnosticSpan = diagnostic.Location.SourceSpan;
 
+        // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
         if (root.FindNode(diagnosticSpan) is not InvocationExpressionSyntax invocationExpr)
         {
             return;
         }
 
+        // Stryker disable once Linq : the analyzer reports one diagnostic per invocation, so Any and All agree on the single-element collection.
         if (context.Diagnostics.Any(d => !d.Properties.ContainsKey(DiagnosticDescriptorHelper.CannotFixPropertyKey)))
         {
             context.RegisterCodeFix(
@@ -58,6 +60,7 @@ public sealed class AssertionArgsShouldBePassedInCorrectOrderFixer : CodeFixProv
 
     private static Task<Document> SwapArgumentsAsync(Document document, SyntaxNode root, InvocationExpressionSyntax invocationExpr, CancellationToken cancellationToken)
     {
+        // Stryker disable once Statement : cancellation check only; removing it does not change the produced document.
         cancellationToken.ThrowIfCancellationRequested();
 
         SeparatedSyntaxList<ArgumentSyntax> arguments = invocationExpr.ArgumentList.Arguments;

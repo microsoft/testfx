@@ -73,6 +73,7 @@ public sealed partial class Assert
         TelemetryCollector.TrackAssertionFailure();
         AssertFailedException assertionFailedException = CreateAssertFailedException(assertionName, message);
         AssertionFailureSettings.CaptureDiagnostics(assertionFailedException.Message, expected: null, actual: null);
+        // Stryker disable once Statement : the only effect is launching a debugger, which cannot be observed by an in-process unit test.
         LaunchDebuggerIfNeeded();
         throw assertionFailedException;
     }
@@ -95,6 +96,7 @@ public sealed partial class Assert
         TelemetryCollector.TrackAssertionFailure();
         AssertFailedException assertionFailedException = CreateAssertFailedException(assertionName, message);
         AssertionFailureSettings.CaptureDiagnostics(assertionFailedException.Message, expected: null, actual: null);
+        // Stryker disable once Statement : the only effect is launching a debugger, which cannot be observed by an in-process unit test.
         LaunchDebuggerIfNeeded();
         if (AssertScope.Current is { } scope)
         {
@@ -104,9 +106,9 @@ public sealed partial class Assert
             {
                 throw assertionFailedException;
             }
-            catch (AssertFailedException ex)
+            catch (AssertFailedException)
             {
-                assertionFailedException = ex;
+                // The caught exception is the thrown instance, which now carries the captured stack trace.
             }
 
             scope.AddError(assertionFailedException);
@@ -119,7 +121,8 @@ public sealed partial class Assert
 
     private static void LaunchDebuggerIfNeeded()
     {
-        if (ShouldLaunchDebugger())
+        // Stryker disable all : breaking into or launching a debugger cannot be observed by an in-process unit test; ShouldLaunchDebugger is tested directly.
+        if (ShouldLaunchDebugger(AssertionFailureSettings.LaunchDebuggerOnAssertionFailure))
         {
             if (Debugger.IsAttached)
             {
@@ -131,18 +134,32 @@ public sealed partial class Assert
             }
         }
 
-        // Local functions
-        static bool ShouldLaunchDebugger()
-            => AssertionFailureSettings.LaunchDebuggerOnAssertionFailure switch
-            {
-                DebuggerLaunchMode.Enabled => true,
-                DebuggerLaunchMode.EnabledExcludingCI => !CIEnvironmentDetector.Instance.IsCIEnvironment(),
-                _ => false,
-            };
+        // Stryker restore all
     }
+
+    internal static bool ShouldLaunchDebugger(DebuggerLaunchMode launchMode)
+        => launchMode switch
+        {
+            DebuggerLaunchMode.Enabled => true,
+            DebuggerLaunchMode.EnabledExcludingCI => !CIEnvironmentDetector.Instance.IsCIEnvironment(),
+            _ => false,
+        };
 
     private static AssertFailedException CreateAssertFailedException(string assertionName, string? message)
         => new(FormatAssertionFailed(assertionName, message));
+
+    private static StructuredAssertionMessage CreateStructuredFailure(
+        string summary,
+        string? userMessage,
+        EvidenceBlock evidence,
+        string? expectedText,
+        string? actualText,
+        string? callSiteExpression)
+        => new StructuredAssertionMessage(summary)
+            .WithUserMessage(userMessage)
+            .WithEvidence(evidence)
+            .WithExpectedAndActual(expectedText, actualText)
+            .WithCallSiteExpression(callSiteExpression);
 
     private static AssertFailedException CreateAssertFailedException(StructuredAssertionMessage structuredMessage)
     {
@@ -180,6 +197,7 @@ public sealed partial class Assert
         TelemetryCollector.TrackAssertionFailure();
         AssertFailedException assertionFailedException = CreateAssertFailedException(structuredMessage);
         AssertionFailureSettings.CaptureDiagnostics(assertionFailedException.Message, assertionFailedException.ExpectedText, assertionFailedException.ActualText);
+        // Stryker disable once Statement : the only effect is launching a debugger, which cannot be observed by an in-process unit test.
         LaunchDebuggerIfNeeded();
         if (AssertScope.Current is { } scope)
         {
@@ -187,9 +205,9 @@ public sealed partial class Assert
             {
                 throw assertionFailedException;
             }
-            catch (AssertFailedException ex)
+            catch (AssertFailedException)
             {
-                assertionFailedException = ex;
+                // The caught exception is the thrown instance, which now carries the captured stack trace.
             }
 
             scope.AddError(assertionFailedException);
@@ -214,6 +232,7 @@ public sealed partial class Assert
         TelemetryCollector.TrackAssertionFailure();
         AssertFailedException assertionFailedException = CreateAssertFailedException(structuredMessage);
         AssertionFailureSettings.CaptureDiagnostics(assertionFailedException.Message, assertionFailedException.ExpectedText, assertionFailedException.ActualText);
+        // Stryker disable once Statement : the only effect is launching a debugger, which cannot be observed by an in-process unit test.
         LaunchDebuggerIfNeeded();
         throw assertionFailedException;
     }
@@ -282,6 +301,7 @@ public sealed partial class Assert
     private static bool IsMultiline(string expression)
         => expression.IndexOf('\n') >= 0 || expression.IndexOf('\r') >= 0;
 
+    // Stryker disable once Equality : a one-character name cannot both start with '<' and end with '>', so '> 1' and '>= 1' select the same branch.
     private static string NormalizeCallSitePlaceholder(string placeholderOrParamName)
         => placeholderOrParamName.Length > 1 && placeholderOrParamName[0] == '<' && placeholderOrParamName[placeholderOrParamName.Length - 1] == '>'
             ? placeholderOrParamName
@@ -379,6 +399,8 @@ public sealed partial class Assert
     public static new bool Equals(object? objA, object? objB)
     {
         Fail(FrameworkMessages.DoNotUseAssertEquals);
+
+        // Stryker disable once Boolean : unreachable because Fail always throws.
         return false;
     }
 
@@ -416,6 +438,8 @@ public sealed partial class Assert
     public static new bool ReferenceEquals(object? objA, object? objB)
     {
         Fail(FrameworkMessages.DoNotUseAssertReferenceEquals);
+
+        // Stryker disable once Boolean : unreachable because Fail always throws.
         return false;
     }
 
