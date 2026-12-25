@@ -1,5 +1,11 @@
 # Test Improver Notes — microsoft/testfx
 
+## Run 2026-12-25 (51860496555)
+
+- Task 1: at `770605f`, `TMPDIR=/tmp/gh-aw/agent ./build.sh --projects /home/runner/work/testfx/testfx/test/UnitTests/Microsoft.Testing.Platform.UnitTests/Microsoft.Testing.Platform.UnitTests.csproj -test -v minimal` passed net10.0 and net11.0, with zero warnings/errors; aggregate counts were not printed. SDK: `12.0.100-alpha.1.26609.104`. Windows Release CI merges and publishes Cobertura; no coverage comparison was made.
+- Task 4: no open `[test-improver]`-matching PRs found. Task 5: #11698 and #5346 remained integrity-filtered; cursor remains pending. Readable #8761 has no newer activity since the earlier assessment; no comment posted.
+- No test change or substantive publication; monthly summary lookup skipped.
+
 ## Run 2026-12-24 (51681945571)
 
 - Task 2: rechecked `ContainsEntry` preview tests and implementation; 25-entry dictionary and 12-entry sequence truncation are covered, while exact 9/10/11 boundaries remain a low-priority static candidate, not an established gap.
