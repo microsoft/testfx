@@ -24,7 +24,7 @@
     },
     "environmentVariableDefaults": {
       "type": "object",
-      "description": "Fallback environment variables for the test host process. A default applies when the variable is not set in the inherited environment or is set to an empty value; defaults themselves must not be empty or contain null characters; environmentVariables entries and non-empty inherited values take precedence. A name cannot appear in both sections, and the reserved TESTINGPLATFORM_DEADLINE, TESTINGPLATFORM_DEADLINE_STOP_MARGIN and TESTINGPLATFORM_DEADLINE_DUMP_MARGIN names are not allowed. Declaring at least one entry opts the run into the test host controller process model, whether or not a default is applied. Do not store secrets here.",
+      "description": "Fallback environment variables for the test host process. A default applies when the variable is not set in the inherited environment or is set to an empty value; defaults themselves must not be empty or contain null characters; environmentVariables entries and non-empty inherited values take precedence. A name cannot appear in both sections, and the reserved TESTINGPLATFORM_DEADLINE, TESTINGPLATFORM_DEADLINE_STOP_MARGIN and TESTINGPLATFORM_DEADLINE_DUMP_MARGIN names are not allowed in any letter case. Declaring at least one entry opts the run into the test host controller process model, whether or not a default is applied. Do not store secrets here.",
       "additionalProperties": {
         "type": ["string", "number", "boolean"],
         "minLength": 1,
@@ -34,7 +34,8 @@
         "minLength": 1,
         "pattern": "^[^=:\\u0000]+$",
         "not": {
-          "enum": ["TESTINGPLATFORM_DEADLINE", "TESTINGPLATFORM_DEADLINE_STOP_MARGIN", "TESTINGPLATFORM_DEADLINE_DUMP_MARGIN"]
+          "$comment": "Case-insensitive match of TESTINGPLATFORM_DEADLINE, TESTINGPLATFORM_DEADLINE_STOP_MARGIN and TESTINGPLATFORM_DEADLINE_DUMP_MARGIN, mirroring the OrdinalIgnoreCase check in TestConfigurationEnvironmentVariableProvider.",
+          "pattern": "^[Tt][Ee][Ss][Tt][Ii][Nn][Gg][Pp][Ll][Aa][Tt][Ff][Oo][Rr][Mm]_[Dd][Ee][Aa][Dd][Ll][Ii][Nn][Ee](_([Ss][Tt][Oo][Pp]|[Dd][Uu][Mm][Pp])_[Mm][Aa][Rr][Gg][Ii][Nn])?$"
         }
       }
     },
