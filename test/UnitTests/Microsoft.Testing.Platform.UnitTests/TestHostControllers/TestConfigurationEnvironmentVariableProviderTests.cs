@@ -231,7 +231,7 @@ public sealed class TestConfigurationEnvironmentVariableProviderTests
         Assert.AreEqual("TestConfigurationEnvironmentVariableProvider", provider.Uid);
         Assert.AreEqual("testconfig.json environment variables provider", provider.DisplayName);
         Assert.AreEqual(
-            "Applies environment variables declared in the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file to the test host child process.",
+            "Applies environment variables and environment variable defaults declared in the testconfig.json file to the test host child process.",
             provider.Description);
         Assert.AreEqual(PlatformTestMetadata.Version, provider.Version);
         Mock<ITestHostEnvironmentVariableProvider> later = new();

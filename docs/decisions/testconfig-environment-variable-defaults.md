@@ -140,6 +140,13 @@ the unchanged controller path and inherited-environment seeding.
 
 ## Open questions
 
+- Translations: the six new resource strings add 72 unfinished targets (6 strings x 12 non-Czech
+  locales), so this change raises the `src/MTP/Microsoft.Testing.Platform` entry in
+  `.github/scripts/localization-untranslated-target-baseline.json` from 23 to 95 as an approved
+  addition. OneLoc provides the translations after merge, and the baseline should be lowered again
+  once they land. The provider description was reworded to lock only `testconfig.json`, so existing
+  translations of that string remain valid while they await review.
+
 - The Learn page for testconfig.json still needs the precedence clarification and the new section that
   the issue asks for; that lives in dotnet/docs and needs a follow-up there once this ships.
 

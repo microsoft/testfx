@@ -350,8 +350,8 @@
     <comment>{Locked="testconfig.json"}</comment>
   </data>
   <data name="TestConfigurationEnvironmentVariableProviderDescription" xml:space="preserve">
-    <value>Applies environment variables declared in the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file to the test host child process.</value>
-    <comment>{Locked="environmentVariables"}{Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</comment>
+    <value>Applies environment variables and environment variable defaults declared in the testconfig.json file to the test host child process.</value>
+    <comment>{Locked="testconfig.json"}</comment>
   </data>
   <data name="TestConfigurationEnvironmentVariableNameCannotBeEmptyErrorMessage" xml:space="preserve">
     <value>Environment variable names declared in the 'environmentVariables' section of the testconfig.json file must not be empty.</value>

@@ -1308,9 +1308,9 @@ En savoir plus sur la télémétrie de la plateforme de tests Microsoft : https
         <note>{Locked="environmentVariables"}{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableProviderDescription">
-        <source>Applies environment variables declared in the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file to the test host child process.</source>
+        <source>Applies environment variables and environment variable defaults declared in the testconfig.json file to the test host child process.</source>
         <target state="needs-review-translation">Permet d’appliquer les variables d’environnement déclarées dans la section « environmentVariables » du fichier testconfig.json au processus enfant de l’hôte de test.</target>
-        <note>{Locked="environmentVariables"}{Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
+        <note>{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableProviderDisplayName">
         <source>testconfig.json environment variables provider</source>
