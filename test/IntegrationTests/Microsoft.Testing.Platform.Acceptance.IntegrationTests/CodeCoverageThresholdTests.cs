@@ -3,7 +3,10 @@
 
 namespace Microsoft.Testing.Platform.Acceptance.IntegrationTests;
 
+// Overlapping coverage runs against the shared asset produced Cobertura reports without line data
+// on Linux CI, so runs against that asset must not overlap.
 [TestClass]
+[ResourceLock(AssetName)]
 public sealed class CodeCoverageThresholdTests : AcceptanceTestBase<CodeCoverageThresholdTests.TestAssetFixture>
 {
     private const string AssetName = "CodeCoverageThresholdConsumer";
