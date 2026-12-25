@@ -10,7 +10,6 @@ using Microsoft.Testing.Platform.Helpers;
 namespace MSTest.Acceptance.IntegrationTests;
 
 [TestClass]
-[DoNotParallelize] // The methods and metadata cases share one generated asset and its fixture lifecycle.
 public sealed class ExpectedDurationTests : AcceptanceTestBase<ExpectedDurationTests.TestAssetFixture>
 {
     private const string AssetName = "ExpectedDurationConsumer";

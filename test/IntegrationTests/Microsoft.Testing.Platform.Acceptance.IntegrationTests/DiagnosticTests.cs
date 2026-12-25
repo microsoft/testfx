@@ -6,7 +6,6 @@ using Microsoft.Testing.Platform.Configurations;
 namespace Microsoft.Testing.Platform.Acceptance.IntegrationTests;
 
 [TestClass]
-[DoNotParallelize]
 public class DiagnosticTests : AcceptanceTestBase<DiagnosticTests.TestAssetFixture>
 {
     private const string AssetName = "DiagnosticTest";
