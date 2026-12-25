@@ -63,6 +63,54 @@ public sealed class ConsoleRouterDiscardNoticeMutationTests : TestContainer
         writer.Value.Should().Be("abcd" + notice + notice);
     }
 
+    public void DiscardsAfterAnOrdinaryWriteIsPeekedAreAddedToTheNoticeQueuedBehindIt()
+    {
+        using ManualResetEventSlim writeStarted = new();
+        using ManualResetEventSlim releaseWrite = new();
+        var writer = new BlockingOrdinaryWriteWriter("cd", writeStarted, releaseWrite);
+        var originalConsole = TextWriter.Synchronized(writer);
+        Thread? forwarder = null;
+        Action<ThreadStart> startForwarder = start =>
+        {
+            forwarder = new Thread(start) { IsBackground = true };
+            forwarder.Start();
+        };
+        var router = new ConsoleOutRouter(
+            originalConsole,
+            () => TestOutputCaptureMode.None,
+            deferWritesWhenOriginalConsoleIsBusy: true,
+            maxPendingWriteLength: 4,
+            startForwarder: startForwarder);
+
+        try
+        {
+            // Queue "ab", "cd" and, behind them, a notice for the discarded "12345".
+            WriteWhileOriginalConsoleIsBusy(originalConsole, () =>
+            {
+                router.Write("ab");
+                router.Write("cd");
+                router.Write("12345");
+            });
+
+            // The forwarder has peeked "cd", an ordinary write with the notice still queued behind it.
+            writeStarted.Wait(WaitTimeout).Should().BeTrue("the forwarder must be writing the ordinary write");
+            router.Write("67890");
+        }
+        finally
+        {
+            releaseWrite.Set();
+            bool pendingWritesFinished = router.WaitForPendingWrites(WaitTimeout);
+            bool forwarderFinished = forwarder?.Join(WaitTimeout) ?? true;
+            pendingWritesFinished.Should().BeTrue("all queued writes and notices must finish");
+            forwarderFinished.Should().BeTrue("the forwarder must terminate before the test disposes its gates");
+        }
+
+        string notice = Environment.NewLine
+            + string.Format(CultureInfo.CurrentCulture, Resource.ConsoleRouterOutputDiscarded, 10)
+            + Environment.NewLine;
+        writer.Value.Should().Be("abcd" + notice);
+    }
+
     private static void WriteWhileOriginalConsoleIsBusy(TextWriter originalConsole, Action write)
     {
         Task? worker = null;
@@ -103,6 +151,29 @@ public sealed class ConsoleRouterDiscardNoticeMutationTests : TestContainer
                 if (!releaseNotice.Wait(WaitTimeout))
                 {
                     throw new TimeoutException("The test did not release the blocked discard notice.");
+                }
+            }
+
+            _output.Append(value);
+        }
+    }
+
+    private sealed class BlockingOrdinaryWriteWriter(string blockedValue, ManualResetEventSlim writeStarted, ManualResetEventSlim releaseWrite) : TextWriter
+    {
+        private readonly StringBuilder _output = new();
+
+        public override Encoding Encoding => Encoding.UTF8;
+
+        public string Value => _output.ToString();
+
+        public override void Write(string? value)
+        {
+            if (value == blockedValue)
+            {
+                writeStarted.Set();
+                if (!releaseWrite.Wait(WaitTimeout))
+                {
+                    throw new TimeoutException("The test did not release the blocked write.");
                 }
             }
 
