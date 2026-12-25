@@ -897,12 +897,12 @@ Der Typ, der diese Methoden deklariert, sollte auch die folgenden Regeln beachte
       </trans-unit>
       <trans-unit id="PreferCombinatorialDataDescription">
         <source>CombinatorialData can infer all the combinations declared by these DataRow attributes.</source>
-        <target state="new">CombinatorialData can infer all the combinations declared by these DataRow attributes.</target>
+        <target state="translated">CombinatorialData kann alle Kombinationen ableiten, die in diesen DataRow-Attributen angegeben sind.</target>
         <note>{Locked="CombinatorialData"}{Locked="DataRow"}</note>
       </trans-unit>
       <trans-unit id="PreferCombinatorialDataTitle">
         <source>Use CombinatorialData instead of exhaustive DataRow attributes</source>
-        <target state="new">Use CombinatorialData instead of exhaustive DataRow attributes</target>
+        <target state="translated">Verwenden Sie CombinatorialData anstelle einer vollständigen Auflistung von DataRow-Attributen.</target>
         <note>{Locked="CombinatorialData"}{Locked="DataRow"}</note>
       </trans-unit>
       <trans-unit id="PreferConstantForResourceLockDescription">
@@ -962,12 +962,12 @@ Der Typ, der diese Methoden deklariert, sollte auch die folgenden Regeln beachte
       </trans-unit>
       <trans-unit id="RedundantCombinatorialValuesDescription">
         <source>CombinatorialData already infers the same values for this parameter.</source>
-        <target state="new">CombinatorialData already infers the same values for this parameter.</target>
+        <target state="translated">CombinatorialData leitet für diesen Parameter bereits dieselben Werte ab.</target>
         <note>{Locked="CombinatorialData"}</note>
       </trans-unit>
       <trans-unit id="RedundantCombinatorialValuesTitle">
         <source>Remove redundant CombinatorialValues attribute</source>
-        <target state="new">Remove redundant CombinatorialValues attribute</target>
+        <target state="translated">Redundantes CombinatorialValues-Attribut entfernen</target>
         <note>{Locked="CombinatorialValues"}</note>
       </trans-unit>
       <trans-unit id="RedundantTestMethodAttributeDescription">
