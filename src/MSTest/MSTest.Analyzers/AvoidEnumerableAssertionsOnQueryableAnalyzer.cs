@@ -31,6 +31,7 @@ public sealed class AvoidEnumerableAssertionsOnQueryableAnalyzer : DiagnosticAna
         Description,
         Category.Performance,
         DiagnosticSeverity.Info,
+        // Stryker disable once Boolean : static descriptor initializers run once per process, so per-test mutant activation cannot reach them; release tracking (AnalyzerReleases.*.md) validates the default enablement at build time.
         isEnabledByDefault: true);
 
     /// <inheritdoc />
@@ -40,17 +41,20 @@ public sealed class AvoidEnumerableAssertionsOnQueryableAnalyzer : DiagnosticAna
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)
     {
+        // Stryker disable once Statement : concurrent execution only lets Roslyn schedule callbacks in parallel; serial analysis reports the same diagnostics.
         context.EnableConcurrentExecution();
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.RegisterCompilationStartAction(context =>
         {
             INamedTypeSymbol? assertSymbol = context.Compilation.GetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingAssert);
             INamedTypeSymbol? queryableSymbol = context.Compilation.GetOrCreateTypeByMetadataName(WellKnownTypeNames.SystemLinqIQueryable);
+            // Stryker disable Logical,Statement,Block : IQueryable is always available when MSTest is referenced, and without the Assert type no invocation can match AnalyzeInvocation's containing-type check.
             if (assertSymbol is null || queryableSymbol is null)
             {
                 return;
             }
 
+            // Stryker restore Logical,Statement,Block
             INamedTypeSymbol? enumerableSymbol = context.Compilation.GetOrCreateTypeByMetadataName(WellKnownTypeNames.SystemLinqEnumerable);
             INamedTypeSymbol? collectionSymbol = context.Compilation.GetOrCreateTypeByMetadataName(WellKnownTypeNames.SystemCollectionsICollection);
             INamedTypeSymbol genericCollectionSymbol = context.Compilation.GetSpecialType(SpecialType.System_Collections_Generic_ICollection_T);
@@ -79,6 +83,7 @@ public sealed class AvoidEnumerableAssertionsOnQueryableAnalyzer : DiagnosticAna
             return;
         }
 
+        // Stryker disable once String : no ContainsSingle overload accepts IQueryable<T>; the guard keeps ContainsSingle reported if one is added.
         if (method.Name is not "ContainsSingle"
             && method.Parameters.Any(parameter => parameter.Name == "collection" && parameter.Type.DerivesFrom(queryableSymbol)))
         {
@@ -123,11 +128,11 @@ public sealed class AvoidEnumerableAssertionsOnQueryableAnalyzer : DiagnosticAna
                 case IParenthesizedOperation parenthesized:
                     operation = parenthesized.Operand;
                     break;
-                case IInvocationOperation { TargetMethod.Name: "AsEnumerable" } invocation
-                    when SymbolEqualityComparer.Default.Equals((invocation.TargetMethod.ReducedFrom ?? invocation.TargetMethod).ContainingType, enumerableSymbol)
-                        && (invocation.Instance is not null || invocation.Arguments.Length == 1):
+                // IOperation always binds extension calls to the static method with the receiver as the first argument.
+                case IInvocationOperation { TargetMethod.Name: "AsEnumerable", Arguments.Length: 1 } invocation
+                    when SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingType, enumerableSymbol):
                     // AsEnumerable changes binding, but does not materialize or cache query results.
-                    operation = invocation.Instance ?? invocation.Arguments[0].Value;
+                    operation = invocation.Arguments[0].Value;
                     break;
                 default:
                     return operation.Type;

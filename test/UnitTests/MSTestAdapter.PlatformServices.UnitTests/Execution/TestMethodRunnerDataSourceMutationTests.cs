@@ -68,6 +68,34 @@ public sealed class TestMethodRunnerDataSourceMutationTests : TestContainer
         results.Select(r => r.DisplayName).Should().Equal("custom 1", "custom 3");
     }
 
+    public async Task ResponsiveIteration_ResetsArgumentsWhenRowExecutionThrows()
+    {
+        var testMethodInfo = new TestMethodInfo(
+            typeof(DataSourceSubject).GetMethod(nameof(DataSourceSubject.OneInt))!,
+            _testClassInfo);
+        testMethodInfo.SetArguments([5]);
+        var failure = new InvalidOperationException("row execution failed");
+        MethodInfo executeIteration = typeof(TestMethodRunner).GetMethod(
+            "ExecuteDataDrivenIterationAsync",
+            BindingFlags.Static | BindingFlags.NonPublic)!;
+
+        var iteration = (Task<TestMethodInfo?>)executeIteration.Invoke(
+            null,
+            [
+                _testContextImplementation,
+                testMethodInfo,
+                new List<TestResult>(),
+                (Func<ITestContext, TestMethodInfo, Task<TestResult[]>>)((_, _) => Task.FromException<TestResult[]>(failure)),
+                true,
+            ])!;
+
+        Func<Task> act = async () => await iteration;
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("row execution failed");
+        testMethodInfo.Arguments.Should().BeNull();
+    }
+
     public async Task FoldedTupleRow_IsExpandedIntoTheMethodArguments()
     {
         var observations = new List<Observation>();
@@ -330,6 +358,27 @@ public sealed class TestMethodRunnerDataSourceMutationTests : TestContainer
 
         testContext.Verify(c => c.SetDataConnection(null), Times.Once);
         testContext.Verify(c => c.SetDataRow(null), Times.Once);
+    }
+
+    public async Task LegacyDataSource_StopsAfterAnUnresponsiveRowWhenRecyclingIsEnabled()
+    {
+        MSTestSettings.PopulateSettings(
+            "<RunSettings><MSTest><RecycleOnUnresponsiveTest>true</RecycleOnUnresponsiveTest></MSTest></RunSettings>",
+            logger: null,
+            configuration: null);
+        SetupLegacyRows(rowCount: 2);
+        int executions = 0;
+        TestMethodRunner runner = CreateRunner(
+            nameof(DataSourceSubject.NoArgs),
+            [new DataSourceAttribute("DummyConnectionString", "DummyTableName")],
+            _ => ++executions == 1
+                ? [new TestResult { Outcome = UnitTestOutcome.Timeout, IsUnresponsive = true }]
+                : Passed());
+
+        TestResult[] results = await runner.RunTestMethodAsync();
+
+        executions.Should().Be(1);
+        results.Select(result => result.IsUnresponsive).Should().Equal(true);
     }
 
     protected override void Dispose(bool disposing)

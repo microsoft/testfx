@@ -191,6 +191,43 @@ public sealed class TestAttributeValuesShouldBeValidAnalyzerTests
         await VerifyCS.VerifyAnalyzerAsync(source, useMSTestV4: true, Diagnostic("'TimeoutAttribute' requires a positive 'timeout' value"));
     }
 
+    [TestMethod]
+    [DataRow("Timeout", "timeout", DisplayName = "OnlyTimeout")]
+    [DataRow("Retry", "maxRetryAttempts", DisplayName = "OnlyRetry")]
+    [DataRow("ExpectedDuration", "milliseconds", DisplayName = "OnlyExpectedDuration")]
+    public async Task FrameworkDefiningOnlyOneValidatedAttribute_StillValidatesIt(string attribute, string parameter)
+    {
+        string source = $$"""
+            using System;
+
+            namespace Microsoft.VisualStudio.TestTools.UnitTesting
+            {
+                public class TestMethodAttribute : Attribute { }
+
+                public sealed class {{attribute}}Attribute : Attribute
+                {
+                    public {{attribute}}Attribute(int {{parameter}}) { }
+                }
+
+                public class Tests
+                {
+                    [TestMethod]
+                    [{|#0:{{attribute}}(0)|}]
+                    public void Check() { }
+                }
+            }
+            """;
+
+        var test = new VerifyCS.Test
+        {
+            TestCode = source,
+            ExpectedDiagnostics = { Diagnostic($"'{attribute}Attribute' requires a positive '{parameter}' value") },
+        };
+        test.TestState.AdditionalReferences.Clear();
+
+        await test.RunAsync();
+    }
+
     private static DiagnosticResult Diagnostic(string message)
         => new DiagnosticResult("MSTEST0093", DiagnosticSeverity.Warning).WithLocation(0).WithMessage(message);
 }

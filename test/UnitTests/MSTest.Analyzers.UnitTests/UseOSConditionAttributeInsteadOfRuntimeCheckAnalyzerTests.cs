@@ -13,6 +13,16 @@ namespace MSTest.Analyzers.Test;
 public sealed class UseOSConditionAttributeInsteadOfRuntimeCheckAnalyzerTests
 {
     [TestMethod]
+    public void Rule_IsEnabledByDefaultAsUsageSuggestion()
+    {
+        DiagnosticDescriptor rule = Assert.ContainsSingle(new UseOSConditionAttributeInsteadOfRuntimeCheckAnalyzer().SupportedDiagnostics);
+        Assert.AreEqual("MSTEST0061", rule.Id);
+        Assert.AreEqual("Usage", rule.Category);
+        Assert.AreEqual(DiagnosticSeverity.Info, rule.DefaultSeverity);
+        Assert.IsTrue(rule.IsEnabledByDefault);
+    }
+
+    [TestMethod]
     [DataRow("IsAndroid", "Android")]
     [DataRow("IsIOS", "iOS")]
     [DataRow("IsTvOS", "tvOS")]
@@ -248,6 +258,34 @@ public sealed class UseOSConditionAttributeInsteadOfRuntimeCheckAnalyzerTests
             """;
 
         await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenUserDefinedIsWindowsIsChecked_NoDiagnostic()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public static class MyOperatingSystem
+            {
+                public static bool IsWindows() => true;
+            }
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void TestMethod()
+                {
+                    if (!MyOperatingSystem.IsWindows())
+                    {
+                        return;
+                    }
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
     }
 
     [TestMethod]
@@ -745,6 +783,46 @@ public sealed class UseOSConditionAttributeInsteadOfRuntimeCheckAnalyzerTests
             {
                 [TestMethod]
                 [OSCondition(OperatingSystems.Linux | OperatingSystems.Windows)]
+                public void TestMethod()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenMethodHasOSConditionAttributeLongName_Combines()
+    {
+        string code = """
+            using System.Runtime.InteropServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [OSConditionAttribute(ConditionMode.Exclude, OperatingSystems.Linux)]
+                public void TestMethod()
+                {
+                    [|if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+                    {
+                        return;
+                    }|]
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using System.Runtime.InteropServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [OSCondition(ConditionMode.Exclude, OperatingSystems.Linux | OperatingSystems.Windows)]
                 public void TestMethod()
                 {
                 }

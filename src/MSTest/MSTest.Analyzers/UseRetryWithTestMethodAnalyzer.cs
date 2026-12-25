@@ -39,6 +39,7 @@ public sealed class UseRetryWithTestMethodAnalyzer : DiagnosticAnalyzer
     public override void Initialize(AnalysisContext context)
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        // Stryker disable once Statement : Concurrent execution only changes scheduling, not the reported diagnostics.
         context.EnableConcurrentExecution();
 
         context.RegisterCompilationStartAction(context =>

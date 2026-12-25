@@ -160,6 +160,7 @@ public sealed class UseExecutableConditionAttributeInsteadOfProcessCheckAnalyzer
         }
 
         executable = null;
+        // Stryker disable once Boolean: a failed match leaves the executable null, and a null executable never equals a started constant executable, so no diagnostic is reported either way.
         return false;
     }
 
@@ -174,6 +175,7 @@ public sealed class UseExecutableConditionAttributeInsteadOfProcessCheckAnalyzer
             return true;
         }
 
+        // Stryker disable once Boolean: callers ignore the out value when the method returns false.
         value = false;
         return false;
     }
@@ -194,6 +196,7 @@ public sealed class UseExecutableConditionAttributeInsteadOfProcessCheckAnalyzer
         }
 
         executable = null;
+        // Stryker disable once Boolean: a failed match leaves the executable null, and a null executable never equals a started constant executable, so no diagnostic is reported either way.
         return false;
     }
 
@@ -269,6 +272,7 @@ public sealed class UseExecutableConditionAttributeInsteadOfProcessCheckAnalyzer
         }
 
         executable = null;
+        // Stryker disable once Boolean: a failed match leaves the executable null, and a null executable never equals a started constant executable, so no diagnostic is reported either way.
         return false;
     }
 

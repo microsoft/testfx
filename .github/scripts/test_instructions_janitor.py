@@ -160,6 +160,20 @@ class InstructionsJanitorTests(unittest.TestCase):
             allowed_files,
         )
 
+    def test_patch_verification_uses_available_standalone_git_commands(self) -> None:
+        workflow = SCRIPT_PATH.parent.parent / "workflows" / "instructions-janitor.md"
+        prompt = workflow.read_text(encoding="utf-8").split("---", 2)[2]
+        commands = [part for part in prompt.split("`")[1::2] if part.startswith("git ")]
+        # A plain status and the current branch are sufficient; the run has no
+        # interactive approval for additional commands or compound checks.
+        self.assertEqual(["git status", "git branch --show-current"], commands)
+
+        lock = workflow.with_suffix(".lock.yml").read_text(encoding="utf-8")
+        for command in commands:
+            subcommand, *args = shlex.split(command)[1:]
+            permission = f"git {subcommand}" + (":*" if args else "")
+            self.assertIn(f"--allow-tool shell({permission})", lock)
+
     def test_byte_limited_batches_cover_every_source_before_repeating(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)

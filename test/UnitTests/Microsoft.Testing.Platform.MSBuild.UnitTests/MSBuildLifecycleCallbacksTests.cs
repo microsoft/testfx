@@ -283,6 +283,50 @@ public sealed class MSBuildLifecycleCallbacksTests
     }
 
     [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task BeforeRunAsync_WhenConnectionIsPending_DoesNotPostToCallingContext(bool testApplication)
+    {
+        string pipeName = Guid.NewGuid().ToString("N");
+        using CancellationTokenSource operation = new(MSBuildPipeFixture.OperationLimit);
+        IConfiguration configuration = Mock.Of<IConfiguration>(x => x["platformOptions:resultDirectory"] == "results");
+        using MSBuildTestApplicationLifecycleCallbacks host = new(configuration, CreateOptions([pipeName]));
+        RecordingSynchronizationContext context = new();
+
+        Task beforeRun = context.Start(() => testApplication
+            ? host.BeforeRunAsync(operation.Token)
+            : new MSBuildOrchestratorLifetime(configuration, CreateOptions([pipeName])).BeforeRunAsync(operation.Token));
+        bool wasPendingBeforeConnection = !beforeRun.IsCompleted;
+        MSBuildPipeFixture peer;
+        try
+        {
+            peer = new(pipeName);
+        }
+        catch
+        {
+            await operation.CancelAsync();
+            try
+            {
+                await beforeRun;
+            }
+            catch (OperationCanceledException) when (beforeRun.IsCanceled)
+            {
+                // The connection was canceled during setup cleanup; report the original setup failure.
+            }
+
+            throw;
+        }
+
+        await using (peer)
+        {
+            await beforeRun;
+            Assert.IsTrue(wasPendingBeforeConnection);
+            Assert.ContainsSingle(peer.Received<MSBuildModuleInfo>());
+            Assert.AreEqual(0, context.PostCount);
+        }
+    }
+
+    [TestMethod]
     [DataRow(true, DisplayName = "Canceled application connection")]
     [DataRow(false, DisplayName = "Canceled orchestrator connection")]
     public async Task Lifecycle_BeforeRunAsync_CanceledConnection_DoesNotSendModuleInfo(bool testApplication)

@@ -111,6 +111,7 @@ internal sealed partial class TestContextImplementation
         {
             lock (_captureLock)
             {
+                // Stryker disable once Block: The first close clears the queue, and Capture ignores all later writes.
                 if (_closed)
                 {
                     return [];

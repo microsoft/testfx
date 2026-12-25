@@ -36,12 +36,10 @@ internal sealed partial class MSTestSettings
                         }
 
                         settings.AdaptiveParallelizationWorkers = false;
-                        settings.ParallelizationWorkers = int.TryParse(workers, out int parallelWorkers)
+                        settings.ParallelizationWorkers = int.TryParse(workers, out int parallelWorkers) && parallelWorkers >= 0
                             ? parallelWorkers == 0
                                 ? Environment.ProcessorCount
-                                : parallelWorkers > 0
-                                    ? parallelWorkers
-                                    : throw new AdapterSettingsException(string.Format(CultureInfo.CurrentCulture, Resource.InvalidParallelWorkersOrAutoValue, workers))
+                                : parallelWorkers
                             : throw new AdapterSettingsException(string.Format(CultureInfo.CurrentCulture, Resource.InvalidParallelWorkersOrAutoValue, workers));
                         break;
                     case "SCOPE":

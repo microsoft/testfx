@@ -18,6 +18,16 @@ namespace MSTest.Analyzers.Test;
 public sealed class OSPlatformAttributesShouldBeConsistentAnalyzerTests
 {
     [TestMethod]
+    public void Rule_IsEnabledByDefaultAsUsageSuggestion()
+    {
+        DiagnosticDescriptor rule = Assert.ContainsSingle(new OSPlatformAttributesShouldBeConsistentAnalyzer().SupportedDiagnostics);
+        Assert.AreEqual("MSTEST0084", rule.Id);
+        Assert.AreEqual("Usage", rule.Category);
+        Assert.AreEqual(DiagnosticSeverity.Info, rule.DefaultSeverity);
+        Assert.IsTrue(rule.IsEnabledByDefault);
+    }
+
+    [TestMethod]
     [DataRow("SupportedOSPlatform(\"windows\")", "OperatingSystems.Windows", DisplayName = "AssemblyGuard_DefaultIncludeMatches")]
     [DataRow("SupportedOSPlatform(\"windows\")", "ConditionMode.Include, OperatingSystems.Windows", DisplayName = "AssemblyGuard_ExplicitIncludeMatches")]
     [DataRow("UnsupportedOSPlatform(\"windows\")", "ConditionMode.Exclude, OperatingSystems.Windows", DisplayName = "AssemblyGuard_ExcludeMatches")]

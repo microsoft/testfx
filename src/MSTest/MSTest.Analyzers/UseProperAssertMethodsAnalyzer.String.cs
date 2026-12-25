@@ -27,7 +27,6 @@ public sealed partial class UseProperAssertMethodsAnalyzer
         {
             string methodName = invocation.TargetMethod.Name;
             if (methodName is "StartsWith" or "EndsWith" or "Contains" &&
-                invocation.Arguments.Length > 0 &&
                 invocation.Arguments[0].Parameter?.Type.SpecialType == SpecialType.System_String)
             {
                 stringExpression = invocation.Instance?.Syntax;

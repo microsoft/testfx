@@ -197,13 +197,13 @@ public sealed partial class Assert
             evidence.AddLine("comparer:", comparerTypeName);
         }
 
-        StructuredAssertionMessage structured = new(FrameworkMessages.AreAllDistinctFailedSummary);
-        structured.WithUserMessage(message);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(expectedText: null, actualText: collectionText);
-        structured.WithCallSiteExpression(BuildCallSiteWithComparerForCollection("Assert.AreAllDistinct", collectionExpression, comparerTypeName is not null));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.AreAllDistinctFailedSummary,
+            message,
+            evidence,
+            expectedText: null,
+            actualText: collectionText,
+            BuildCallSiteWithComparerForCollection("Assert.AreAllDistinct", collectionExpression, comparerTypeName is not null)));
     }
 
     private static string? BuildCallSiteWithComparerForCollection(string assertionMethodName, string collectionExpression, bool hasComparer)

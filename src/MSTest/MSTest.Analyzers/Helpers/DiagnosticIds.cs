@@ -99,4 +99,6 @@ internal static class DiagnosticIds
     public const string CombinatorialDataShouldBeValidRuleId = "MSTEST0092";
     public const string TestAttributeValuesShouldBeValidRuleId = "MSTEST0093";
     public const string TestWithTimeoutShouldObserveCancellationTokenRuleId = "MSTEST0094";
+    public const string PreferCombinatorialDataRuleId = "MSTEST0095";
+    public const string RedundantCombinatorialValuesRuleId = "MSTEST0096";
 }

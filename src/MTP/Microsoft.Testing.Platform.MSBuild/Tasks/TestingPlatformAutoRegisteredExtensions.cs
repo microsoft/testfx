@@ -325,6 +325,7 @@ type SelfRegisteredExtensions() =
 """;
         }
 
+        // Stryker disable once Statement,String: Execute rejects unsupported languages before reaching the generator.
         throw new InvalidOperationException($"Language not supported '{language}'");
     }
 }

@@ -20,6 +20,33 @@ public sealed class CancellationTimeoutHelperConfigureAwaitMutationTests : TestC
     public Task RunWithCooperativeCancellationAsync_WithGraceNeverResumesOnTheCapturedSynchronizationContext()
         => VerifyContextIsNotCapturedAsync(gracePeriod: 30_000);
 
+    public async Task GracePeriodDoesNotCaptureContextOrHideAnIndependentActionFailure()
+    {
+        var probe = new ContinuationProbe();
+        using var outerCancellation = new CancellationTokenSource();
+        var actionGate = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failure = new InvalidOperationException("Action failed during cancellation.");
+
+        Task<string> task = probe.Run(() => AsTask(CancellationTimeoutHelper.RunWithCooperativeCancellationAsync(
+            StartAction, outerCancellation, 60_000, _ => "timeout", 30_000, () => "unresponsive")));
+        bool wasWaiting = !task.IsCompleted;
+        actionGate.SetException(failure);
+        Func<Task> complete = () => WaitFor(task);
+
+        (await complete.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(failure);
+        wasWaiting.Should().BeTrue();
+        probe.PostCount.Should().Be(0);
+
+        SynchronizationContextPreservingTask<string> StartAction(CancellationTokenSource deadline)
+        {
+            deadline.Cancel();
+            return PendingAction();
+        }
+
+        async SynchronizationContextPreservingTask<string> PendingAction()
+            => await actionGate.Task.ConfigureAwait(false);
+    }
+
     private static async Task VerifyContextIsNotCapturedAsync(int gracePeriod)
     {
         var probe = new ContinuationProbe();

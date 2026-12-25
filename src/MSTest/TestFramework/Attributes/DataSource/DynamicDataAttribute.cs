@@ -172,6 +172,7 @@ public sealed class DynamicDataAttribute : Attribute, ITestDataSource, ITestData
         }
 
         Type? dynamicDisplayNameDeclaringType = DynamicDataDisplayNameDeclaringType ?? DynamicDataOperations.GetTestMethodDeclaringType(methodInfo);
+        // Stryker disable once all : debug-only invariant; the declaring type is always resolved here, so the assertion never fires.
         DebugEx.Assert(dynamicDisplayNameDeclaringType is not null, "Declaring type of test data cannot be null.");
 
         // Prefer the source-generated accessor when available, so the display-name method is invoked without
@@ -214,6 +215,7 @@ public sealed class DynamicDataAttribute : Attribute, ITestDataSource, ITestData
     string? ITestDataSourceEmptyDataSourceExceptionInfo.GetPropertyOrMethodContainerTypeNameForEmptyDataSourceException(MethodInfo testMethodInfo)
     {
         Type? type = _dynamicDataDeclaringType ?? testMethodInfo.DeclaringType;
+        // Stryker disable once all : debug-only invariant; the declaring type is always resolved here, so the assertion never fires.
         DebugEx.Assert(type is not null, "Declaring type of test data cannot be null.");
         return type.FullName;
     }

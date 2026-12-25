@@ -537,4 +537,58 @@ public sealed class TestMethodAttributeShouldSetDisplayNameCorrectlyAnalyzerTest
 
         await VerifyCS.VerifyCodeFixAsync(code, code);
     }
+
+    [TestMethod]
+    public async Task WhenNonTestMethodAttributePassesExplicitCallerFilePath_NoDiagnostic()
+    {
+        string code = """
+            using System;
+            using System.Runtime.CompilerServices;
+
+            public class MyAttribute : Attribute
+            {
+                public MyAttribute([CallerFilePath] string callerFilePath = "")
+                {
+                }
+            }
+
+            public class C
+            {
+                [My("Some name")]
+                public void M()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
+
+    [TestMethod]
+    public async Task WhenOptionalStringParameterWithoutCallerFilePathIsPassed_NoDiagnostic()
+    {
+        string code = """
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class MyTestMethodAttribute : TestMethodAttribute
+            {
+                public MyTestMethodAttribute(string name = null, [CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1)
+                    : base(callerFilePath, callerLineNumber)
+                {
+                }
+            }
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [MyTestMethod("Some name")]
+                public void MyTestMethod()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
 }

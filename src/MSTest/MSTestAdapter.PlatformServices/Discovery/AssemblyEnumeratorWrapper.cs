@@ -104,9 +104,11 @@ internal sealed class AssemblyEnumeratorWrapper
         Action<Type, IReadOnlyList<UnitTestElement>?>? typeObserver)
     {
         using ITestSourceHost isolationHost = PlatformServiceProvider.Instance.CreateTestSourceHost(fullFilePath, settingsXml);
+        // Stryker disable once Equality,Block: AppDomain isolation is unavailable on the scheduled Linux net10.0 mutation host.
         if (isolationHost is TestSourceHost { UsesAppDomain: true }
             && TestClassInstanceFactoryProvider.Current is not null)
         {
+            // Stryker disable once Statement: This guard only applies to the .NET Framework AppDomain isolation host.
             throw new InvalidOperationException(Resource.HostedTestClassInjectionRequiresNoAppDomain);
         }
 
@@ -126,6 +128,7 @@ internal sealed class AssemblyEnumeratorWrapper
         // Copy from https://stackoverflow.com/a/15608028/5108631
         using var fileStream = new FileStream(fileName, FileMode.Open, FileAccess.Read);
         using var binaryReader = new BinaryReader(fileStream);
+        // Stryker disable once Equality: A 64-byte file cannot contain the required trailing PE structures and still return true.
         if (fileStream.Length < 64)
         {
             return false;

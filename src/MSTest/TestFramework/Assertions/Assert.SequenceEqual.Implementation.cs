@@ -26,7 +26,9 @@ public sealed partial class Assert
         {
             case SequenceOrder.InOrder:
                 {
+                    // Stryker disable once NullCoalescing : Reusing an existing List<T> instead of copying it only avoids an allocation; the comparison reads the same elements.
                     List<T?> expectedList = expected as List<T?> ?? [.. expected];
+                    // Stryker disable once NullCoalescing : Reusing an existing List<T> instead of copying it only avoids an allocation; the comparison reads the same elements.
                     List<T?> actualList = actual as List<T?> ?? [.. actual];
                     if (expectedList.Count != actualList.Count)
                     {
@@ -57,7 +59,9 @@ public sealed partial class Assert
 
             case SequenceOrder.InAnyOrder:
                 {
+                    // Stryker disable once NullCoalescing : Reusing an existing List<T> instead of copying it only avoids an allocation; the comparison reads the same elements.
                     List<T?> expectedList = expected as List<T?> ?? [.. expected];
+                    // Stryker disable once NullCoalescing : Reusing an existing List<T> instead of copying it only avoids an allocation; the comparison reads the same elements.
                     List<T?> actualList = actual as List<T?> ?? [.. actual];
                     if (HasAnyOrderDifferences(expectedList, actualList, comparer, out List<T?>? missing, out List<T?>? unexpected))
                     {
@@ -91,7 +95,9 @@ public sealed partial class Assert
         {
             case SequenceOrder.InOrder:
                 {
+                    // Stryker disable once NullCoalescing : Reusing an existing List<T> instead of copying it only avoids an allocation; the comparison reads the same elements.
                     List<T?> notExpectedList = notExpected as List<T?> ?? [.. notExpected];
+                    // Stryker disable once NullCoalescing : Reusing an existing List<T> instead of copying it only avoids an allocation; the comparison reads the same elements.
                     List<T?> actualList = actual as List<T?> ?? [.. actual];
                     if (notExpectedList.Count != actualList.Count)
                     {
@@ -112,7 +118,9 @@ public sealed partial class Assert
 
             case SequenceOrder.InAnyOrder:
                 {
+                    // Stryker disable once NullCoalescing : Reusing an existing List<T> instead of copying it only avoids an allocation; the comparison reads the same elements.
                     List<T?> notExpectedList = notExpected as List<T?> ?? [.. notExpected];
+                    // Stryker disable once NullCoalescing : Reusing an existing List<T> instead of copying it only avoids an allocation; the comparison reads the same elements.
                     List<T?> actualList = actual as List<T?> ?? [.. actual];
                     if (!HasAnyOrderDifferences(notExpectedList, actualList, comparer, out _, out _))
                     {
@@ -171,7 +179,7 @@ public sealed partial class Assert
                 continue;
             }
 
-            if (expectedCounts.TryGetValue(element, out int remaining) && remaining > 0)
+            if (expectedCounts.TryGetValue(element, out int remaining))
             {
                 if (remaining == 1)
                 {
@@ -210,7 +218,7 @@ public sealed partial class Assert
                 continue;
             }
 
-            if (expectedCounts.TryGetValue(element, out int remaining) && remaining > 0)
+            if (expectedCounts.TryGetValue(element, out int remaining))
             {
                 missing ??= [];
                 missing.Add(element);
@@ -225,7 +233,8 @@ public sealed partial class Assert
             }
         }
 
-        return missing is not null || unexpected is not null;
+        // Every element left in expectedCounts, and every outstanding null, was added to missing above.
+        return true;
     }
 
     private static void ValidateSequenceOrder(SequenceOrder order)
@@ -252,14 +261,14 @@ public sealed partial class Assert
             evidence.AddLine("comparer:", comparerName);
         }
 
-        StructuredAssertionMessage structured = new(order == SequenceOrder.InAnyOrder ? FrameworkMessages.AreSequenceEqualInAnyOrderFailedSummary : FrameworkMessages.AreSequenceEqualInOrderFailedSummary);
-        structured.WithAdditionalSummaryLine(FrameworkMessages.AreEquivalentMismatchNull);
-        structured.WithUserMessage(message);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(expectedText, actualText);
-        structured.WithCallSiteExpression(BuildSequenceEqualCallSite("Assert.AreSequenceEqual", expectedExpression, actualExpression, "<expected>", hasComparerArgument, hasOrderArgument));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            order == SequenceOrder.InAnyOrder ? FrameworkMessages.AreSequenceEqualInAnyOrderFailedSummary : FrameworkMessages.AreSequenceEqualInOrderFailedSummary,
+            message,
+            evidence,
+            expectedText,
+            actualText,
+            BuildSequenceEqualCallSite("Assert.AreSequenceEqual", expectedExpression, actualExpression, "<expected>", hasComparerArgument, hasOrderArgument))
+            .WithAdditionalSummaryLine(FrameworkMessages.AreEquivalentMismatchNull));
     }
 
     [DoesNotReturn]
@@ -276,14 +285,14 @@ public sealed partial class Assert
             evidence.AddLine("comparer:", comparerName);
         }
 
-        StructuredAssertionMessage structured = new(FrameworkMessages.AreSequenceEqualInOrderFailedSummary);
-        structured.WithAdditionalSummaryLine(string.Format(CultureInfo.CurrentCulture, FrameworkMessages.AreSequenceEqualLengthDiffMsg, expected.Count, actual.Count));
-        structured.WithUserMessage(message);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(expectedText, actualText);
-        structured.WithCallSiteExpression(BuildSequenceEqualCallSite("Assert.AreSequenceEqual", expectedExpression, actualExpression, "<expected>", hasComparerArgument, hasOrderArgument));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.AreSequenceEqualInOrderFailedSummary,
+            message,
+            evidence,
+            expectedText,
+            actualText,
+            BuildSequenceEqualCallSite("Assert.AreSequenceEqual", expectedExpression, actualExpression, "<expected>", hasComparerArgument, hasOrderArgument))
+            .WithAdditionalSummaryLine(string.Format(CultureInfo.CurrentCulture, FrameworkMessages.AreSequenceEqualLengthDiffMsg, expected.Count, actual.Count)));
     }
 
     [DoesNotReturn]
@@ -300,14 +309,14 @@ public sealed partial class Assert
             evidence.AddLine("comparer:", comparerName);
         }
 
-        StructuredAssertionMessage structured = new(FrameworkMessages.AreSequenceEqualInOrderFailedSummary);
-        structured.WithAdditionalSummaryLine(string.Format(CultureInfo.CurrentCulture, FrameworkMessages.AreSequenceEqualSameLengthDiffMsg, expected.Count, differenceCount, firstDifferenceIndex));
-        structured.WithUserMessage(message);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(expectedText, actualText);
-        structured.WithCallSiteExpression(BuildSequenceEqualCallSite("Assert.AreSequenceEqual", expectedExpression, actualExpression, "<expected>", hasComparerArgument, hasOrderArgument));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.AreSequenceEqualInOrderFailedSummary,
+            message,
+            evidence,
+            expectedText,
+            actualText,
+            BuildSequenceEqualCallSite("Assert.AreSequenceEqual", expectedExpression, actualExpression, "<expected>", hasComparerArgument, hasOrderArgument))
+            .WithAdditionalSummaryLine(string.Format(CultureInfo.CurrentCulture, FrameworkMessages.AreSequenceEqualSameLengthDiffMsg, expected.Count, differenceCount, firstDifferenceIndex)));
     }
 
     [DoesNotReturn]
@@ -327,14 +336,14 @@ public sealed partial class Assert
         }
 
         // The summary already says "in any order", so repeating the order as an evidence line would add noise.
-        StructuredAssertionMessage structured = new(FrameworkMessages.AreSequenceEqualInAnyOrderFailedSummary);
-        structured.WithAdditionalSummaryLine(string.Format(CultureInfo.CurrentCulture, FrameworkMessages.AreSequenceEqualMissingUnexpectedMsg, missingItems.Count, unexpectedItems.Count));
-        structured.WithUserMessage(message);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(expectedText, actualText);
-        structured.WithCallSiteExpression(BuildSequenceEqualCallSite("Assert.AreSequenceEqual", expectedExpression, actualExpression, "<expected>", hasComparerArgument, hasOrderArgument));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.AreSequenceEqualInAnyOrderFailedSummary,
+            message,
+            evidence,
+            expectedText,
+            actualText,
+            BuildSequenceEqualCallSite("Assert.AreSequenceEqual", expectedExpression, actualExpression, "<expected>", hasComparerArgument, hasOrderArgument))
+            .WithAdditionalSummaryLine(string.Format(CultureInfo.CurrentCulture, FrameworkMessages.AreSequenceEqualMissingUnexpectedMsg, missingItems.Count, unexpectedItems.Count)));
     }
 
     [DoesNotReturn]
@@ -351,13 +360,13 @@ public sealed partial class Assert
             evidence.AddLine("comparer:", comparerName);
         }
 
-        StructuredAssertionMessage structured = new(order == SequenceOrder.InAnyOrder ? FrameworkMessages.AreNotSequenceEqualInAnyOrderFailedSummary : FrameworkMessages.AreNotSequenceEqualInOrderFailedSummary);
-        structured.WithUserMessage(message);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(notExpectedText, actualText);
-        structured.WithCallSiteExpression(BuildSequenceEqualCallSite("Assert.AreNotSequenceEqual", notExpectedExpression, actualExpression, "<notExpected>", hasComparerArgument, hasOrderArgument));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            order == SequenceOrder.InAnyOrder ? FrameworkMessages.AreNotSequenceEqualInAnyOrderFailedSummary : FrameworkMessages.AreNotSequenceEqualInOrderFailedSummary,
+            message,
+            evidence,
+            notExpectedText,
+            actualText,
+            BuildSequenceEqualCallSite("Assert.AreNotSequenceEqual", notExpectedExpression, actualExpression, "<notExpected>", hasComparerArgument, hasOrderArgument)));
     }
 
     private static string? BuildSequenceEqualCallSite(string assertionMethodName, string leftExpression, string rightExpression, string leftPlaceholder, bool hasComparerArgument, bool hasOrderArgument)
@@ -373,6 +382,7 @@ public sealed partial class Assert
             return callSite;
         }
 
+        // Stryker disable once all : Debug-only contract check with no observable effect on the produced call site.
         Debug.Assert(callSite.Length > 0 && callSite[callSite.Length - 1] == ')', "FormatCallSiteExpression contract: rendered call-site must end with ')'.");
 
         string suffix = hasComparerArgument && hasOrderArgument

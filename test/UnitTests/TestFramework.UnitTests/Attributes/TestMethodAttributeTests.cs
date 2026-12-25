@@ -11,6 +11,13 @@ namespace Microsoft.VisualStudio.TestPlatform.TestFramework.UnitTests.Attributes
 
 public sealed class TestMethodAttributeTests : TestContainer
 {
+    public void DeclaringLineNumber_IsNullOnlyForNonPositiveCallerLineNumbers()
+    {
+        new TestMethodAttribute("source.cs", -1).DeclaringLineNumber.Should().BeNull();
+        new TestMethodAttribute("source.cs", 0).DeclaringLineNumber.Should().BeNull();
+        new TestMethodAttribute("source.cs", 1).DeclaringLineNumber.Should().Be(1);
+    }
+
     public async Task ExecuteAsync_ConfiguredMetadataAndResultPayloadSurviveSuccessAndFailure()
     {
         object association = new();
@@ -66,6 +73,20 @@ public sealed class TestMethodAttributeTests : TestContainer
         var ignored = TestResult.CreateIgnoredResult("policy contract");
         ignored.Outcome.Should().Be(UnitTestOutcome.Ignored);
         ignored.IgnoreReason.Should().Be("policy contract");
+    }
+
+    public void ExecuteAsync_PendingInvocationUnderNonPumpingSynchronizationContext_CompletesWithoutPostingContinuations()
+    {
+        var invocation = new TaskCompletionSource<TestResult>();
+        var result = new TestResult { Outcome = UnitTestOutcome.Passed };
+        var method = new Mock<ITestMethod>();
+        method.Setup(test => test.InvokeAsync(null)).Returns(invocation.Task);
+
+        TestResult[] actual = PostRecordingSynchronizationContext.CompleteWithoutPumping(
+            () => new TestMethodAttribute().ExecuteAsync(method.Object),
+            () => invocation.SetResult(result));
+
+        actual.Should().ContainSingle().Which.Should().BeSameAs(result);
     }
 
     public async Task DerivedTestMethod_PropagatesSourceAndRetainsBaseExecutionContract()

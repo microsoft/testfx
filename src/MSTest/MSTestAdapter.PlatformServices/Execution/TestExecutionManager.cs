@@ -31,6 +31,7 @@ internal partial class TestExecutionManager
     // Tests that finished executing (skipped dependents excluded); the adaptive parallelism controller derives the
     // throughput it optimizes from it.
     private long _completedTestCount;
+    // Stryker disable once Unary: Sealing the progress plan resets this before the first progress report.
     private int _lastReportedProgressPercentage = -1;
 
     /// <summary>
@@ -66,8 +67,10 @@ internal partial class TestExecutionManager
 
     private static Task DefaultFactoryAsync(Func<Task> taskGetter)
     {
+        // Stryker disable once Equality: The STA branch also requires Windows and is never taken in the Linux mutation job.
         if (MSTestSettings.RunConfigurationSettings.ExecutionApartmentState == ApartmentState.STA
             && RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        // Stryker disable once Block: The Linux mutation job cannot use a Windows STA thread.
         {
             // This is best we can do to execute in STA thread.
             return StaThreadHelper.RunOnStaThreadAsync(taskGetter);
@@ -78,6 +81,7 @@ internal partial class TestExecutionManager
             // Task.Run would offload to a queue that never runs and the awaiting caller would hang.
             // Run inline instead; parallelism is irrelevant there since there is only one thread.
             if (!RuntimeContext.IsMultiThreaded)
+            // Stryker disable once Block: This branch requires a single-threaded WASM runtime.
             {
                 return taskGetter();
             }

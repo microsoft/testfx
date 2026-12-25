@@ -18,6 +18,7 @@ public sealed partial class UseProperAssertMethodsAnalyzer
 {
     private static void AnalyzeIsTrueOrIsFalseInvocation(OperationAnalysisContext context, IOperation conditionArgument, bool isTrueInvocation, INamedTypeSymbol assertTypeSymbol, INamedTypeSymbol objectTypeSymbol, INamedTypeSymbol? enumerableTypeSymbol, INamedTypeSymbol? iComparableOfTSymbol, INamedTypeSymbol? iDictionaryTypeSymbol)
     {
+        // Stryker disable once Statement,String : Debug-only assertion of an invariant; it has no effect on analyzer results.
         RoslynDebug.Assert(context.Operation is IInvocationOperation, "Expected IInvocationOperation.");
 
         var assertion = (IInvocationOperation)context.Operation;
@@ -35,7 +36,9 @@ public sealed partial class UseProperAssertMethodsAnalyzer
         if (nullCheckStatus != NullCheckStatus.Unknown &&
             CanUseTypeAsObject(context.Compilation, typeOfExpressionUnderTest))
         {
+            // Stryker disable once Statement,String : Debug-only assertion of an invariant; it has no effect on analyzer results.
             RoslynDebug.Assert(expressionUnderTest is not null, $"Unexpected null for '{nameof(expressionUnderTest)}'.");
+            // Stryker disable once Statement,String : Debug-only assertion of an invariant; it has no effect on analyzer results.
             RoslynDebug.Assert(nullCheckStatus is NullCheckStatus.IsNull or NullCheckStatus.IsNotNull, "Unexpected NullCheckStatus value.");
             bool shouldUseIsNull = isTrueInvocation
                 ? nullCheckStatus == NullCheckStatus.IsNull
@@ -133,6 +136,8 @@ public sealed partial class UseProperAssertMethodsAnalyzer
                 properties: properties.ToImmutable(),
                 properAssertMethod,
                 isTrueInvocation ? "IsTrue" : "IsFalse"));
+
+            // Stryker disable once Statement : A Regex.IsMatch call matches none of the remaining LINQ, string, collection, count, comparison or equality checks.
             return;
         }
 
@@ -200,6 +205,7 @@ public sealed partial class UseProperAssertMethodsAnalyzer
                 StringMethodCheckStatus.StartsWith => isTrueInvocation ? "StartsWith" : "DoesNotStartWith",
                 StringMethodCheckStatus.EndsWith => isTrueInvocation ? "EndsWith" : "DoesNotEndWith",
                 StringMethodCheckStatus.Contains => isTrueInvocation ? "Contains" : "DoesNotContain",
+                // Stryker disable once String : The message of an unreachable defensive exception is not observable.
                 _ => throw new InvalidOperationException("Unexpected StringMethodCheckStatus value."),
             };
 
@@ -290,6 +296,7 @@ public sealed partial class UseProperAssertMethodsAnalyzer
                 out SyntaxNode? countPredicateExpr,
                 out _);
 
+            // Stryker disable once Logical : The left operand is compared to an int, so it cannot be a bool-returning All/Any/WhereAny call; every other status leaves both nodes null.
             if ((countLinqStatus is LinqPredicateCheckStatus.Count or LinqPredicateCheckStatus.WhereCount) &&
                 countCollectionExpr is not null &&
                 countPredicateExpr is not null)
@@ -358,6 +365,7 @@ public sealed partial class UseProperAssertMethodsAnalyzer
                 (false, ComparisonCheckStatus.GreaterThanOrEqual) => "IsLessThan",
                 (false, ComparisonCheckStatus.LessThan) => "IsGreaterThanOrEqualTo",
                 (false, ComparisonCheckStatus.LessThanOrEqual) => "IsGreaterThan",
+                // Stryker disable once String : The message of an unreachable defensive exception is not observable.
                 _ => throw new InvalidOperationException("Unexpected ComparisonCheckStatus value."),
             };
 
@@ -391,6 +399,7 @@ public sealed partial class UseProperAssertMethodsAnalyzer
                     break;
 
                 default:
+                    // Stryker disable once String : The message of an unreachable defensive exception is not observable.
                     throw new InvalidOperationException("Unexpected comparison case.");
             }
 
@@ -403,6 +412,8 @@ public sealed partial class UseProperAssertMethodsAnalyzer
                 properties: properties.ToImmutable(),
                 properAssertMethod,
                 isTrueInvocation ? "IsTrue" : "IsFalse"));
+
+            // Stryker disable once Statement : A relational comparison is never also recognized by the remaining equality check.
             return;
         }
 
@@ -411,8 +422,11 @@ public sealed partial class UseProperAssertMethodsAnalyzer
             CanUseTypeAsObject(context.Compilation, leftType) &&
             CanUseTypeAsObject(context.Compilation, rightType))
         {
+            // Stryker disable once Statement,String : Debug-only assertion of an invariant; it has no effect on analyzer results.
             RoslynDebug.Assert(toBecomeExpected is not null, $"Unexpected null for '{nameof(toBecomeExpected)}'.");
+            // Stryker disable once Statement,String : Debug-only assertion of an invariant; it has no effect on analyzer results.
             RoslynDebug.Assert(toBecomeActual is not null, $"Unexpected null for '{nameof(toBecomeActual)}'.");
+            // Stryker disable once Statement,String : Debug-only assertion of an invariant; it has no effect on analyzer results.
             RoslynDebug.Assert(equalityCheckStatus is EqualityCheckStatus.Equals or EqualityCheckStatus.NotEquals, "Unexpected EqualityCheckStatus value.");
             bool shouldUseAreEqual = isTrueInvocation
                 ? equalityCheckStatus == EqualityCheckStatus.Equals

@@ -71,6 +71,19 @@ public class StringEscapeHelperTests : TestContainer
     public void IsEscapedString_TruncatedUnicodeEscape_ReturnsFalse()
         => StringEscapeHelper.IsEscapedString("\u0001", "\"\\u000\"").Should().BeFalse();
 
+    public void IsEscapedString_EscapedCharacterAgainstEmptyQuotes_ReturnsFalse()
+    {
+        StringEscapeHelper.IsEscapedString("\n", "\"\"").Should().BeFalse();
+        StringEscapeHelper.IsEscapedString("\u0001", "\"\"").Should().BeFalse();
+    }
+
+    public void IsEscapedString_EscapeAfterClosingQuoteWasConsumed_ReturnsFalse()
+    {
+        StringEscapeHelper.IsEscapedString("\"\"", "\"\\\"").Should().BeFalse();
+        StringEscapeHelper.IsEscapedString("\"\u0001", "\"\\\"").Should().BeFalse();
+        StringEscapeHelper.IsEscapedString("\"a", "\"\\\"").Should().BeFalse();
+    }
+
     public void GetEscapedCharacterLength_UsesStandardEscapesOnly()
     {
         StringEscapeHelper.GetEscapedCharacterLength("a", 0).Should().Be(1);
