@@ -919,6 +919,10 @@ public class TestExecutionManagerTests : TestContainer
                 "FailingTest", "PassingTest", "TestMethod1", "TestMethod1", "TestMethod1", "TestMethod2", "TestMethod2");
             _frameworkHandle.TestCaseEndList.OrderBy(name => name, StringComparer.Ordinal).Should().Equal(
                 "FailingTest:Failed", "PassingTest:Passed", "TestMethod1:Passed", "TestMethod1:Passed", "TestMethod1:Passed", "TestMethod2:Passed", "TestMethod2:Passed");
+
+            // Display names repeat across classes, so also pin each test's full identity with its outcome.
+            _frameworkHandle.TestCaseEndFullyQualifiedList.OrderBy(name => name, StringComparer.Ordinal).Should().Equal(
+                tests.Select(t => $"{t.FullyQualifiedName}:{(t.DisplayName == "FailingTest" ? TestOutcome.Failed : TestOutcome.Passed)}").OrderBy(name => name, StringComparer.Ordinal));
             _frameworkHandle.ResultsList.Should().HaveCount(7);
             _frameworkHandle.ResultsList.Should().ContainSingle(result => result.StartsWith("FailingTest  Failed", StringComparison.Ordinal));
 
@@ -1910,7 +1914,13 @@ internal sealed class TestableFrameworkHandle : IFrameworkHandle
         TestCaseStartList.Add(testCase.DisplayName);
     }
 
-    public void RecordEnd(TestCase testCase, TestOutcome outcome) => TestCaseEndList.Add($"{testCase.DisplayName}:{outcome}");
+    public void RecordEnd(TestCase testCase, TestOutcome outcome)
+    {
+        TestCaseEndList.Add($"{testCase.DisplayName}:{outcome}");
+        TestCaseEndFullyQualifiedList.Add($"{testCase.FullyQualifiedName}:{outcome}");
+    }
+
+    public List<string> TestCaseEndFullyQualifiedList { get; } = [];
 
     public void RecordAttachments(IList<AttachmentSet> attachmentSets) => throw new NotImplementedException();
 

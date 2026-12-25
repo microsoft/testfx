@@ -230,7 +230,7 @@
                 },
                 {
                   "type": "string",
-                  "enum": ["auto"]
+                  "pattern": "^\\s*[Aa][Uu][Tt][Oo]\\s*$"
                 }
               ],
               "description": "Number of worker threads used for parallelization. 0 means use the number of logical processors. 'auto' adapts the number of concurrently running tests within the run."

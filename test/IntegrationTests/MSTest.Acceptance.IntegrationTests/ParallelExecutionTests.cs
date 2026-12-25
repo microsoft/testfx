@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 
 using Microsoft.Testing.Platform.Acceptance.IntegrationTests;
+using Microsoft.Testing.Platform.Acceptance.IntegrationTests.Helpers;
 using Microsoft.Testing.TestInfrastructure;
 
 namespace MSTest.Acceptance.IntegrationTests;
@@ -126,10 +127,8 @@ public sealed class ParallelExecutionTests : AcceptanceTestBase<ParallelExecutio
 
         // Failures are still reported, with the usual failed-tests exit code.
         Assert.AreEqual(2, result.ExitCode, result.StandardOutput);
-        Assert.Contains("total: 9", result.StandardOutput);
-        Assert.Contains("failed: 2", result.StandardOutput);
-        Assert.Contains("succeeded: 7", result.StandardOutput);
         Assert.Contains("Workers: auto, Scope: MethodLevel", result.StandardOutput);
+        result.AssertOutputContainsSummary(failed: 2, passed: 7, skipped: 0);
 
         // Every test is reported exactly once, with its own outcome.
         foreach ((string test, string outcome) in new[]
