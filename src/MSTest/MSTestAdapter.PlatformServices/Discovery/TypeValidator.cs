@@ -203,6 +203,7 @@ internal class TypeValidator
 
             if (!declaringTypeIsPublicOrInternal)
             {
+                // Stryker disable once Statement: without the break the loop only visits further declaring types; parentsArePublicOrInternal is never set back to true, so the result is unchanged.
                 parentsArePublicOrInternal = false;
                 break;
             }

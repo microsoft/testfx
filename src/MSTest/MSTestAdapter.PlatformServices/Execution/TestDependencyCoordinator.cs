@@ -115,6 +115,7 @@ internal sealed class TestDependencyCoordinator
 
         lock (_lock)
         {
+            // Stryker disable once Boolean: ShouldSkip treats a prerequisite as not passed when it is either not completed or not passed, and _passed is set to false on the next line, so the completed flag is unobservable here.
             _completed[index] = true;
             _passed[index] = false;
         }

@@ -427,6 +427,58 @@ public sealed class UnitTestRunnerQuiescentGateMutationTests : TestContainer
         CallCount(nameof(GateProbe.Callback)).Should().Be(1);
     }
 
+    public async Task ATestReportedAsNotRun_LeavesTheGateWithoutCountingAsACompletedTest()
+    {
+        RegisterProbe();
+        QuiescentPointGate gate = CreateGate(interval: 1_000);
+        UnitTestElement element = CreateElement(nameof(GateProbe.Test1));
+        UnitTestRunner runner = CreateRunner(gate, element);
+        int admittedDuringRun = -1;
+        _provider.OnTestContextCreated = () => admittedDuringRun = InFlight(gate);
+
+        await runner.NotifyTestNotRunAsync(element, NewProperties(), NewProperties(), _logger);
+
+        admittedDuringRun.Should().Be(1, "reporting a test that did not run happens inside the gate");
+        gate.CompletedTests.Should().Be(0, "a test that did not run must not advance the quiescent point counter");
+        InFlight(gate).Should().Be(0, "the runner must leave the gate it entered");
+    }
+
+    public async Task ATestReportedAsNotRunWaitingForAPausedGate_NeverResumesOnTheCapturedSynchronizationContext()
+    {
+        RegisterProbe();
+        TaskCompletionSource<bool> callback = Pend(nameof(GateProbe.Callback));
+        QuiescentPointGate gate = CreateGate(interval: 1);
+        UnitTestElement element = CreateElement(nameof(GateProbe.Test1));
+        UnitTestRunner runner = CreateRunner(gate, element);
+        Task pause = PauseAsync(gate);
+
+        await RunProbedAsync(
+            () => runner.NotifyTestNotRunAsync(element, NewProperties(), NewProperties(), _logger),
+            callback,
+            "reporting a test that did not run while waiting for gate admission must not capture the caller's synchronization context");
+
+        await WaitFor(pause);
+        InFlight(gate).Should().Be(0);
+    }
+
+    public async Task ATestReportedAsNotRunRunningDueCallbacksOnExit_NeverResumesOnTheCapturedSynchronizationContext()
+    {
+        RegisterProbe();
+        TaskCompletionSource<bool> callback = Pend(nameof(GateProbe.Callback));
+        QuiescentPointGate gate = CreateGate(interval: 1);
+        UnitTestElement element = CreateElement(nameof(GateProbe.Test1));
+        UnitTestRunner runner = CreateRunner(gate, element);
+        _provider.OnTestContextCreated = () => CompleteAnotherTest(gate);
+
+        await RunProbedAsync(
+            () => runner.NotifyTestNotRunAsync(element, NewProperties(), NewProperties(), _logger),
+            callback,
+            "the quiescent callbacks run when reporting a test that did not run must not capture the caller's synchronization context");
+
+        CallCount(nameof(GateProbe.Callback)).Should().Be(1);
+        gate.CompletedTests.Should().Be(1, "only the other test completed");
+    }
+
     private static Dictionary<string, object?> NewProperties() => [];
 
     private static UnitTestElement CreateElement(string methodName, string source = Source)

@@ -99,6 +99,7 @@ internal partial class TestExecutionManager
                     {
                         while (!queue!.IsEmpty)
                         {
+                            // Stryker disable once Statement: a canceled worker still throws the same OperationCanceledException before any test runs, from ExecuteTestsWithTestRunnerAsync's per-test check or the lock acquisition; it only dequeues one chunk that is never used.
                             _testRunCancellationToken?.ThrowIfCancellationRequested();
 
                             if (queue.TryDequeue(out IEnumerable<UnitTestElement>? testSet))
