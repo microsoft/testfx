@@ -88,6 +88,19 @@ public sealed class SourceGeneratedReflectionMutationTests : TestContainer
             };
     }
 
+    public void CompositeSnapshotExposesTheConstructorsOfEveryRegisteredProvider()
+    {
+        ConstructorInfo constructor = typeof(Sample).GetConstructor(Type.EmptyTypes)!;
+        var composite = new CompositeSourceGeneratedReflectionDataProvider();
+        composite.Add(new SourceGeneratedReflectionDataProvider
+        {
+            AssemblyName = "constructors",
+            TypeConstructors = new Dictionary<Type, ConstructorInfo[]> { [typeof(Sample)] = [constructor] },
+        });
+
+        composite.GetSnapshot().TypeConstructors.Should().ContainKey(typeof(Sample)).WhoseValue.Should().Equal(constructor);
+    }
+
     public void GetDefinedTypesFallsBackToReflectionOnlyForAnAssemblyWithoutGeneratedTypes()
     {
         var otherAssemblyOnly = new SourceGeneratedReflectionOperations(new SourceGeneratedReflectionDataProvider { Types = [typeof(string)] });
