@@ -1,0 +1,40 @@
+{
+  "timestamp": "2026-12-25T13:44:05Z",
+  "run_url": "https://github.com/microsoft/testfx/actions/runs/51792512278",
+  "revision": "0e8f789c9b39c9ac11e73eb4ae4114cae64194db",
+  "tasks": [2, 3, 5],
+  "discovery": "Read current Contains/ContainsSingle, inverse assertion helpers, collection preview retention, interpolated handler and existing lazy-sequence tests. Non-predicate singleton already captures its first item but also retains a preview List on nonmaterialized input. Candidate only; predicate and interpolated handler have different contracts. One-commit shallow checkout; no complete historical diff scan or cursor advance. LSP unavailable; direct scoped reads used.",
+  "build": {
+    "command": "TMPDIR=/tmp/gh-aw/agent ./build.sh -c Release --projects /home/runner/work/testfx/testfx/test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --disablePipelineSetResult -v quiet",
+    "result": "Exit 0, 0 warnings/errors, MSBuild 2:08.04. Pinned SDK normal fallback succeeded. Not a build-performance baseline.",
+    "format": "TMPDIR=/tmp/gh-aw/agent ./.dotnet/dotnet format test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --no-restore --verify-no-changes --verbosity quiet: exit 0 this cycle, no edits. Historical IDE0005 failures are not this result."
+  },
+  "measurement": {
+    "target": "Actual Release/net10.0 MSTest.TestFramework.dll from the benchmark build, non-predicate ContainsSingle generic and nongeneric overloads; explicit empty string message.",
+    "loaded_sha256": "86833B5C3446055A48E6A1559E0728FBF15FFDDFCB7FCDC85C1069CA168BA555",
+    "environment": "Linux X64, 4 logical processors, SDK 12.0.100-alpha.1.26609.104, .NET 10.0.15, optimized temporary dependency-free executable, DOTNET_TieredCompilation=0 for all retained runs.",
+    "method": "Three sequential processes. Four prebuilt workloads: same singleton string in a custom nonmaterialized enumerable or List, each through generic/nongeneric IEnumerable. Delegates/input setup outside timing. 50000 warmups then 9 samples of 200000 calls per case. Forced GC before each sample. Stopwatch elapsed and GC.GetAllocatedBytesForCurrentThread; assert exact return reference on every call. Initial tiered run discarded because timings and allocations visibly changed mid-run. No host/permission changes.",
+    "columns": ["kind", "process_median_ns", "median_of_medians_ns", "bytes_per_op"],
+    "rows": [
+      ["generic-lazy", [106.9575, 101.7645, 96.5005], 101.7645, 120],
+      ["nongeneric-lazy", [93.3195, 97.1745, 93.256], 93.3195, 120],
+      ["generic-list", [76.342, 75.417, 76.164], 76.164, 40],
+      ["nongeneric-list", [84.725, 81.171, 80.8175], 81.171, 40]
+    ],
+    "contracts": "50 harness checks/process, 150 total; includes 36 measured batches and 14 behavioral cases per process. Generic/nongeneric single-use sequences at lengths 0/1/2/31/32/33 and null singleton. Exact full failure text/count/ordered preview/truncation; GetEnumerator=1, MoveNext=count+1, Current=count, Dispose=1. Dispose clears backing values, so diagnostics must use captured values. Final analysis asserted exact four identities, 9 metrics per case, stable binary/runtime/workload and allocation values across processes.",
+    "limits": "Current-revision baseline only. Different representations are different caller workloads, not before/after proof. Synthetic no-tiering microbenchmark, not BenchmarkDotNet normal job or full runner. No shipping optimization/prototype or gain claim. Timing scheduler-sensitive; allocations stable."
+  },
+  "unit_build_attempts": {
+    "prefix": "TMPDIR=/tmp/gh-aw/agent ./build.sh -c Release --projects /home/runner/work/testfx/testfx/test/UnitTests/TestFramework.UnitTests/TestFramework.UnitTests.csproj --disablePipelineSetResult -v quiet",
+    "results": [
+      "With -p:TargetFrameworks=net10.0: exit 1, NU1510 System.Text.Json in CTRF/JUnit report projects.",
+      "With -p:NetStandardNetFrameworkHolder=net10.0: exit 1, MSB3243 System.Configuration reference conflict; this override activates the holder-specific Reference and is not a recommended command.",
+      "With -p:TargetFramework=net10.0: exit 1, same NU1510 in CTRF/JUnit.",
+      "Without overrides: exit 1, MSB3030 missing MicrosoftInstrumentationEngine_x64.dll in net48 output, MSBuild 1:20.83. This Linux limitation is distinct from the targeting-override failures."
+    ],
+    "decision": "No green unit-test build baseline established; no .NET tests executed. Do not suppress diagnostics or fix unrelated projects. Defer singleton optimization rather than publish unsupported equivalence/performance claims. No pack or full solution test run."
+  },
+  "github": "Complete open prefixed PR query returned 0. Two area/performance results filtered; broader performance/latency/slow/benchmark query empty. Hidden issue evaluations/cursor pending. Four monthly results filtered; no alternate retrieval, summary mutation or replacement. Maintainer check-offs unchanged; reporting gap ancillary.",
+  "delivery": "No source edits, branch/commit, issue/comment/PR. Main worktree and staged diff clean. Exact task-owned singleton-screen-51792512278 temporary directory removed after metrics validation; normal build outputs/caches retained. Memory-only outcome.",
+  "next": "Rotate to Tasks 6/1 or readable new priorities. Keep singleton candidate low-priority until safe focused baseline and matched actual implementation measurements. Preserve historical cursors, console baseline and rejected eager dictionary sizing."
+}
