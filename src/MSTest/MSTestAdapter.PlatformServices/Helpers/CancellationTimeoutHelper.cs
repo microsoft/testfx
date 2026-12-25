@@ -15,15 +15,29 @@ internal static class CancellationTimeoutHelper
         Func<bool, TResult> failureFactory,
         int gracePeriod = 0,
         Func<TResult>? unresponsiveFactory = null)
+        => await RunWithCooperativeCancellationAsyncCoreAsync(
+            action,
+            outerCancellationTokenSource,
+            timeout,
+            failureFactory,
+            gracePeriod,
+            unresponsiveFactory,
+            new CancellationTokenSource(timeout),
+            static (delay, cancellationToken) => Task.Delay(delay, cancellationToken)).ConfigureAwait(false);
+
+    private static async SynchronizationContextPreservingTask<TResult> RunWithCooperativeCancellationAsyncCoreAsync<TResult>(
+        Func<CancellationTokenSource, SynchronizationContextPreservingTask<TResult>> action,
+        CancellationTokenSource outerCancellationTokenSource,
+        int timeout,
+        Func<bool, TResult> failureFactory,
+        int gracePeriod,
+        Func<TResult>? unresponsiveFactory,
+        CancellationTokenSource timeoutTokenSource,
+        Func<int, CancellationToken, Task> delayAsync)
     {
-        CancellationTokenSource timeoutTokenSource = new(timeout);
         Task<TResult>? actionTask = null;
         CancellationTokenRegistration registration = timeoutTokenSource.Token.Register(outerCancellationTokenSource.Cancel);
 
-        // A timeout of 0 means "no time to run", so fail immediately without invoking the action. We can't rely on
-        // timeoutTokenSource.Token.IsCancellationRequested here: new CancellationTokenSource(0) schedules the
-        // cancellation on a timer rather than cancelling synchronously, so the token may not be cancelled yet at
-        // this point (a race that intermittently let the action run).
         if (timeout == 0 || timeoutTokenSource.Token.IsCancellationRequested)
         {
             try
@@ -31,8 +45,11 @@ internal static class CancellationTimeoutHelper
                 timeoutTokenSource.Dispose();
                 return failureFactory(true);
             }
+
+            // Stryker disable once Block: The source is disposed above, so this only releases registration resources.
             finally
             {
+                // Stryker disable once Statement: The source is disposed above, so the registration cannot fire again.
                 DisposeRegistration(registration);
             }
         }
@@ -48,31 +65,36 @@ internal static class CancellationTimeoutHelper
             using var deadlineWaitCancellation = new CancellationTokenSource();
             using (var deadlineOrCompletion = CancellationTokenSource.CreateLinkedTokenSource(timeoutTokenSource.Token, deadlineWaitCancellation.Token))
             {
-                var deadline = Task.Delay(Timeout.Infinite, deadlineOrCompletion.Token);
+                Task deadline = delayAsync(Timeout.Infinite, deadlineOrCompletion.Token);
                 await Task.WhenAny(actionTask, deadline).ConfigureAwait(false);
                 if (!timeoutTokenSource.IsCancellationRequested)
                 {
 #pragma warning disable VSTHRD103 // CancelAsync is not available on all supported target frameworks.
                     deadlineWaitCancellation.Cancel();
 #pragma warning restore VSTHRD103
+
+                    // Stryker disable once Boolean: The action has already completed, so the await never resumes on a captured context.
                     return await actionTask.ConfigureAwait(false);
                 }
             }
 
             // The soft deadline fired: give the test a bounded grace period to observe cancellation instead of waiting forever.
             using var graceCancellation = new CancellationTokenSource();
-            var grace = Task.Delay(gracePeriod, graceCancellation.Token);
+            Task grace = delayAsync(gracePeriod, graceCancellation.Token);
             await Task.WhenAny(actionTask, grace).ConfigureAwait(false);
             if (actionTask.IsCompleted)
             {
 #pragma warning disable VSTHRD103 // CancelAsync is not available on all supported target frameworks.
                 graceCancellation.Cancel();
 #pragma warning restore VSTHRD103
+
+                // Stryker disable once Boolean: The action has already completed, so the await never resumes on a captured context.
                 await actionTask.ConfigureAwait(false);
                 return failureFactory(true);
             }
 
             // Observe any later fault so it is not reported as an unobserved task exception.
+            // Stryker disable once Bitwise: Running the continuation for every completion still only reads the exception, if any.
             _ = actionTask.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             return unresponsiveFactory();
         }
@@ -93,6 +115,7 @@ internal static class CancellationTimeoutHelper
                 _ = actionTask.ContinueWith(
                     _ =>
                     {
+                        // Disposing the registration waits for a running user callback before the source is disposed.
                         DisposeRegistration(registration);
                         timeoutTokenSource.Dispose();
                     },
@@ -103,6 +126,7 @@ internal static class CancellationTimeoutHelper
             else
             {
                 timeoutTokenSource.Dispose();
+                // Stryker disable once Statement: The source is disposed above, so the registration cannot fire again.
                 DisposeRegistration(registration);
             }
         }

@@ -68,6 +68,7 @@ internal static class ReflectionHelper
         Attribute[] attributesFromMethod = reflectionOperations.GetCustomAttributesCached(testPropertyProvider);
         Attribute[] attributesFromClass = testPropertyProvider.ReflectedType is { } testClass ? reflectionOperations.GetCustomAttributesCached(testClass) : [];
         int traitCount = CountTestPropertyTraits(attributesFromMethod) + CountTestPropertyTraits(attributesFromClass);
+        // Stryker disable once Block: With no traits, the remainder only allocates an empty array and performs no-op scans.
         if (traitCount == 0)
         {
             // This is the common case that we optimize for. This method used to be an iterator (uses yield return) which is allocating unnecessarily in common cases.

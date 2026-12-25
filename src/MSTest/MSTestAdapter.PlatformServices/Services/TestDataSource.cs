@@ -36,6 +36,7 @@ internal sealed class TestDataSource : ITestDataSource
 #else
     IEnumerable<object>? ITestDataSource.GetData(ITestMethod testMethodInfo, ITestContext testContext)
 #endif
+    // Stryker disable once Block: The Windows/.NET Framework data-source implementation is not compiled by the Linux net10.0 mutation job.
     {
 #if NETFRAMEWORK
         // Figure out where (as well as the current directory) we could look for data files
