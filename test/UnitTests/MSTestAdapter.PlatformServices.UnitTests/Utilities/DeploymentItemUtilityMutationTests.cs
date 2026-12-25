@@ -10,8 +10,11 @@ using Microsoft.Testing.TestInfrastructure;
 
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Deployment;
+using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Interface;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Resources;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Utilities;
+
+using Moq;
 
 using TestFramework.ForTestingMSTest;
 
@@ -60,6 +63,28 @@ public sealed class DeploymentItemUtilityMutationTests : TestContainer
 
         isValid.Should().BeTrue();
         warning.Should().BeNull();
+    }
+
+    public void GetDeploymentItemsWithMethodAndClassItemsReturnsBothInOrder()
+    {
+        KeyValuePair<string, string>[] expected =
+        [
+            new("method.txt", "method-output"),
+            new("class.txt", "class-output"),
+        ];
+        MethodInfo method = typeof(DeploymentItemUtilityMutationTests).GetMethod(nameof(GetDeploymentItemsWithMethodAndClassItemsReturnsBothInOrder))!;
+        var reflectionOperations = new Mock<IReflectionOperations>();
+        reflectionOperations
+            .Setup(operations => operations.GetAttributes<DeploymentItemAttribute>(method))
+            .Returns(expected.Take(1).Select(static item => new DeploymentItemAttribute(item.Key, item.Value)));
+        var utility = new DeploymentItemUtility(reflectionOperations.Object);
+
+        KeyValuePair<string, string>[]? actual = utility.GetDeploymentItems(
+            method,
+            [new DeploymentItem("class.txt", "class-output")],
+            []);
+
+        actual.Should().Equal(expected);
     }
 
 #if DEBUG && !NETFRAMEWORK
