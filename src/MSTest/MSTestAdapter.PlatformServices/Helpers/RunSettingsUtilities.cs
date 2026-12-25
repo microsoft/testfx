@@ -11,7 +11,10 @@ internal static class RunSettingsUtilities
     /// <summary>
     /// Gets the settings to be used while creating XmlReader for runsettings.
     /// </summary>
-    internal static XmlReaderSettings ReaderSettings { get; } = new XmlReaderSettings
+    /// <remarks>
+    /// A new instance is returned on every access so that callers cannot observe changes made by others.
+    /// </remarks>
+    internal static XmlReaderSettings ReaderSettings => new()
     {
         IgnoreComments = true,
         IgnoreWhitespace = true,
