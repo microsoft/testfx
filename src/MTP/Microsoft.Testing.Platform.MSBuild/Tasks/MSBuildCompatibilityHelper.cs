@@ -32,15 +32,20 @@ internal static class MSBuildCompatibilityHelper
     {
         if (s_msBuildVersion is null)
         {
+            // Stryker disable once Boolean,Linq: Assembly attributes are not inherited, and supported MSBuild binaries declare one file version.
             var fileVersionAttribute = (AssemblyFileVersionAttribute?)typeof(ILogger).Assembly.GetCustomAttributes(typeof(AssemblyFileVersionAttribute), false).FirstOrDefault();
-            s_msBuildVersion = fileVersionAttribute?.Version is not null ? new Version(fileVersionAttribute.Version) : new Version();
+            s_msBuildVersion = ParseFileVersion(fileVersionAttribute?.Version);
         }
 
         return s_msBuildVersion;
     }
 
+    internal static Version ParseFileVersion(string? fileVersion)
+        => fileVersion is not null ? new Version(fileVersion) : new Version();
+
     public static bool SupportsMultiLine()
     {
+        // Stryker disable once Assignment,NullCoalescing: Recomputing capability from the same MSBuild version and feature availability gives the cached value.
         s_supportsMultiline ??= GetMsBuildVersion() >= FeatureChecksAdded
                 && MSBuildNewApiWrapper.UnsafeCheckFeature(TerminalLoggerMultilineHandlerFeatureName);
 
@@ -49,6 +54,7 @@ internal static class MSBuildCompatibilityHelper
 
     public static bool SupportsTerminalLoggerWithExtendedMessages()
     {
+        // Stryker disable once Assignment,NullCoalescing: Recomputing capability from the same loaded MSBuild version gives the cached value.
         s_supportsTerminalLoggerWithExtendedMessages ??= GetMsBuildVersion() >= TerminalLoggerWithExtendedMessagesSupported;
 
         return s_supportsTerminalLoggerWithExtendedMessages.Value;

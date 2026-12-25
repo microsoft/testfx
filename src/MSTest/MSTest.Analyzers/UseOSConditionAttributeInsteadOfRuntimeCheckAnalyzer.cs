@@ -121,13 +121,9 @@ public sealed class UseOSConditionAttributeInsteadOfRuntimeCheckAnalyzer : Diagn
 
         // Only flag if statements that appear at the very beginning of the method body
         // This ensures we don't flag if statements that come after other code
-        if (methodBody is not null && methodBody.Operations.Length > 0)
+        if (methodBody is { Operations: [IOperation firstOperation, ..] } && firstOperation != conditionalOperation)
         {
-            IOperation firstOperation = methodBody.Operations[0];
-            if (firstOperation != conditionalOperation)
-            {
-                return;
-            }
+            return;
         }
 
         // Check if the condition is a RuntimeInformation.IsOSPlatform call or OperatingSystem.Is* call (or negation of it)

@@ -207,6 +207,82 @@ public sealed class TestSourceHostMutationTests : TestContainer
         Environment.CurrentDirectory.Should().Be(previous);
     }
 
+#if NET
+    public void DeniedWorkingDirectoryOnLinuxReportsUnauthorizedAccessWithoutChangingContext()
+    {
+        // Root bypasses Unix permission bits, so a privileged process cannot observe the denied directory.
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux) || Environment.IsPrivilegedProcess)
+        {
+            return;
+        }
+
+        using HostDirectory fixture = new();
+        string directory = Directory.CreateDirectory(Path.Combine(fixture.Root, "denied-linux")).FullName;
+        UnixFileMode originalMode = File.GetUnixFileMode(directory);
+        string previous = Environment.CurrentDirectory;
+        try
+        {
+            File.SetUnixFileMode(directory, UnixFileMode.None);
+            using TestSourceHost host = new(Path.Combine(directory, "tests.dll"), DisableAppDomain);
+
+            Environment.CurrentDirectory.Should().Be(previous);
+            _provider.MockTraceLogger.Verify(
+                logger => logger.Error(
+                    "MSTestExecutor.SetWorkingDirectory: Failed to set the working directory to '{0}'. {1}",
+                    directory,
+                    It.IsAny<UnauthorizedAccessException>()),
+                Times.Once);
+        }
+        finally
+        {
+            File.SetUnixFileMode(directory, originalMode);
+            Environment.CurrentDirectory = previous;
+        }
+    }
+
+    public void DeniedOriginalWorkingDirectoryOnLinuxIsReportedAndRestoredOnceAccessReturns()
+    {
+        // Root bypasses Unix permission bits, so a privileged process cannot observe the denied directory.
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux) || Environment.IsPrivilegedProcess)
+        {
+            return;
+        }
+
+        using HostDirectory fixture = new();
+        string original = Directory.CreateDirectory(Path.Combine(fixture.Root, "original-linux")).FullName;
+        string target = Directory.CreateDirectory(Path.Combine(fixture.Root, "target-linux")).FullName;
+        UnixFileMode originalMode = File.GetUnixFileMode(original);
+        string previous = Environment.CurrentDirectory;
+        TestSourceHost? host = null;
+        try
+        {
+            Environment.CurrentDirectory = original;
+            host = new TestSourceHost(Path.Combine(target, "tests.dll"), DisableAppDomain);
+            File.SetUnixFileMode(original, UnixFileMode.None);
+
+            host.Dispose();
+
+            Environment.CurrentDirectory.Should().Be(target);
+            _provider.MockTraceLogger.Verify(
+                logger => logger.Error(
+                    "MSTestExecutor.ResetWorkingDirectory: Failed to restore the working directory to '{0}'. {1}",
+                    original,
+                    It.IsAny<UnauthorizedAccessException>()),
+                Times.Once);
+
+            File.SetUnixFileMode(original, originalMode);
+            host.Dispose();
+            Environment.CurrentDirectory.Should().Be(original);
+        }
+        finally
+        {
+            File.SetUnixFileMode(original, originalMode);
+            host?.Dispose();
+            Environment.CurrentDirectory = previous;
+        }
+    }
+#endif
+
     public void DeniedOriginalDirectoryIsReportedAndRestoredOnceAccessReturns()
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))

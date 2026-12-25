@@ -93,47 +93,57 @@ internal sealed partial class TestContextImplementation
 
         private static (long? ReadBytes, long? WriteBytes) TryCaptureProcessIo(Process process)
         {
+            // Stryker disable once Block: The Windows-only process-I/O path is not reached on Linux net10.0.
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
+                // Stryker disable once Block: The Windows-only process-I/O path is not reached on Linux net10.0.
                 try
                 {
+                    // Stryker disable once all: This Windows-only process-I/O path is not reached on Linux net10.0.
                     return NativeMethods.GetProcessIoCounters(process.Handle, out IoCounters counters)
                         ? (checked((long)counters.ReadTransferCount), checked((long)counters.WriteTransferCount))
                         : default;
                 }
+
+                // Stryker disable once Equality,Block: The Windows-only process-I/O failure handler is not reached on Linux.
                 catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or OverflowException)
                 {
                     return default;
                 }
             }
 
-            if (File.Exists("/proc/self/io"))
-            {
-                try
-                {
-                    long? readBytes = null;
-                    long? writeBytes = null;
-                    foreach (string line in File.ReadLines("/proc/self/io"))
-                    {
-                        if (line.StartsWith("rchar:", StringComparison.Ordinal))
-                        {
-                            readBytes = ParseCounter(line);
-                        }
-                        else if (line.StartsWith("wchar:", StringComparison.Ordinal))
-                        {
-                            writeBytes = ParseCounter(line);
-                        }
-                    }
+            return TryCaptureProcIoIfPresent("/proc/self/io", static filePath => File.Exists(filePath), static filePath => File.ReadLines(filePath));
+        }
 
-                    return (readBytes, writeBytes);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        private static (long? ReadBytes, long? WriteBytes) TryCaptureProcIoIfPresent(string path, Func<string, bool> fileExists, Func<string, IEnumerable<string>> readLines)
+            => fileExists(path) ? TryCaptureProcIo(path, readLines) : default;
+
+        private static (long? ReadBytes, long? WriteBytes) TryCaptureProcIo(string path, Func<string, IEnumerable<string>> readLines)
+        {
+            try
+            {
+                long? readBytes = null;
+                long? writeBytes = null;
+                foreach (string line in readLines(path))
                 {
-                    return default;
+                    if (line.StartsWith("rchar:", StringComparison.Ordinal))
+                    {
+                        readBytes = ParseCounter(line);
+                    }
+                    else if (line.StartsWith("wchar:", StringComparison.Ordinal))
+                    {
+                        writeBytes = ParseCounter(line);
+                    }
                 }
+
+                return (readBytes, writeBytes);
             }
 
-            return default;
+            // Stryker disable once Block: Stryker replaces this non-void block with 'return default;', which is the original body.
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return default;
+            }
         }
 
         private static long? ParseCounter(string line)

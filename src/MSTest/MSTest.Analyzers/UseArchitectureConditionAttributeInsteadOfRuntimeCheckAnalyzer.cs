@@ -147,6 +147,7 @@ public sealed class UseArchitectureConditionAttributeInsteadOfRuntimeCheckAnalyz
         out bool isNegated,
         [NotNullWhen(true)] out string? architecture)
     {
+        // Stryker disable once Boolean: isNegated is only read when the method returns true, after it is reassigned.
         isNegated = false;
         architecture = null;
 

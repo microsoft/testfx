@@ -71,6 +71,7 @@ public sealed class AssertThrowsShouldContainSingleStatementAnalyzer : Diagnosti
             if (argument.Parameter?.Ordinal == 0)
             {
                 AnalyzeActionArgument(context, argument.Value.WalkDownConversion(), operation);
+                // Stryker disable once Statement: only one argument can map to the parameter with ordinal 0, so continuing the loop finds nothing else.
                 break;
             }
         }

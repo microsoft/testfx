@@ -218,7 +218,9 @@ public sealed partial class Assert
 
         string name = type.Name;
         int tick = name.IndexOf('`');
-        if (tick >= 0)
+
+        // A nested type of a generic type is generic but has no arity suffix of its own, so tick can be -1.
+        if (tick != -1)
         {
             name = name.Substring(0, tick);
         }
@@ -286,6 +288,6 @@ public sealed partial class Assert
             "ThrowsExactly" => "Assert.ThrowsExactly",
             "ThrowsAsync" => "Assert.ThrowsAsync",
             "ThrowsExactlyAsync" => "Assert.ThrowsExactlyAsync",
-            _ => string.Concat("Assert.", assertMethodName),
+            _ => throw ApplicationStateGuard.Unreachable(),
         };
 }

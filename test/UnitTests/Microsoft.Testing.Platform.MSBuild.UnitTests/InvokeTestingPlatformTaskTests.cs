@@ -10,6 +10,7 @@ using Microsoft.Testing.Platform.Helpers;
 using Moq;
 
 using FailedTestInfoRequest = PlatformMSBuild::Microsoft.Testing.Extensions.MSBuild.Serializers.FailedTestInfoRequest;
+using FailedTestInfoRequestSerializer = PlatformMSBuild::Microsoft.Testing.Extensions.MSBuild.Serializers.FailedTestInfoRequestSerializer;
 using ModuleInfoRequest = PlatformMSBuild::Microsoft.Testing.Extensions.MSBuild.Serializers.ModuleInfoRequest;
 using ModuleInfoRequestSerializer = PlatformMSBuild::Microsoft.Testing.Extensions.MSBuild.Serializers.ModuleInfoRequestSerializer;
 using RunSummaryInfoRequest = PlatformMSBuild::Microsoft.Testing.Extensions.MSBuild.Serializers.RunSummaryInfoRequest;
@@ -103,42 +104,37 @@ public sealed class InvokeTestingPlatformTaskTests
     }
 
     [TestMethod]
-    public async System.Threading.Tasks.Task ProcessStarted_ReceivesSerializedHandshakeAndSummary_ThenStopsCleanly()
+    public async System.Threading.Tasks.Task ProcessStarted_HandlesRequestsFromTwoConnectedClients()
     {
         using AppHostTaskFixture fixture = new();
         StubFileSystem fileSystem = new();
         using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, fileSystem);
         List<BuildErrorEventArgs> errors = [];
+        System.Collections.Concurrent.ConcurrentQueue<BuildMessageEventArgs> messages = new();
         var engine = new Mock<IBuildEngine>();
         engine.Setup(value => value.LogErrorEvent(It.IsAny<BuildErrorEventArgs>())).Callback<BuildErrorEventArgs>(errors.Add);
+        engine.Setup(value => value.LogMessageEvent(It.IsAny<BuildMessageEventArgs>())).Callback<BuildMessageEventArgs>(messages.Enqueue);
         task.BuildEngine = engine.Object;
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
         cancellation.CancelAfter(TimeSpan.FromSeconds(30));
         task.StartConnectionLoop();
         Type clientType = GetEmbeddedPipeType("Microsoft.Testing.Platform.IPC.NamedPipeClient");
         Type responseType = GetEmbeddedPipeType("Microsoft.Testing.Platform.IPC.Models.VoidResponse");
-        using (var client = (IDisposable)Activator.CreateInstance(clientType, task.GetPipeName(), new TaskSystemEnvironment(), false)!)
+        using (IDisposable firstClient = CreateClient())
+        using (IDisposable secondClient = CreateClient())
         {
-            MethodInfo register = clientType.GetMethod("RegisterSerializer")!;
-            register.Invoke(client, [new ModuleInfoRequestSerializer(), typeof(ModuleInfoRequest)]);
-            register.Invoke(client, [new RunSummaryInfoRequestSerializer(), typeof(RunSummaryInfoRequest)]);
-            register.Invoke(client, [Activator.CreateInstance(GetEmbeddedPipeType("Microsoft.Testing.Platform.IPC.Serializers.VoidResponseSerializer")), responseType]);
-            await (System.Threading.Tasks.Task)clientType.GetMethod("ConnectAsync")!.Invoke(client, [cancellation.Token])!;
-            object[] requests =
-            [
-                new ModuleInfoRequest("framework", "x64", "wire-results"),
-                new RunSummaryInfoRequest(1, 0, 1, 0, "1s", AllowSkipped: true),
-            ];
-            foreach (object request in requests)
-            {
-                MethodInfo send = clientType.GetMethod("RequestReplyAsync")!.MakeGenericMethod(request.GetType(), responseType);
-                await (System.Threading.Tasks.Task)send.Invoke(client, [request, cancellation.Token])!;
-            }
+            await (Task)clientType.GetMethod("ConnectAsync")!.Invoke(firstClient, [cancellation.Token])!;
+            await SendAsync(firstClient, new ModuleInfoRequest("framework", "x64", "wire-results"));
+            await (Task)clientType.GetMethod("ConnectAsync")!.Invoke(secondClient, [cancellation.Token])!;
+            await SendAsync(secondClient, new RunSummaryInfoRequest(1, 0, 1, 0, "1s", AllowSkipped: true));
+            await SendAsync(firstClient, new FailedTestInfoRequest("wire-failure", false, "1s", "wire failure message", "source stack", null, null, "wire.cs", 42));
         }
 
         Assert.IsTrue(task.Execute());
         Assert.AreEqual(1, task.SimulatedLaunches);
+        Assert.HasCount(2, task.GetConnections());
         Assert.IsEmpty(errors);
+        Assert.AreEqual(2, messages.Count(message => message.Importance == MessageImportance.Low && message.Message == $"Client connected to '{task.GetPipeName()}'"));
         string outputPath = Assert.ContainsSingle(fileSystem.CreatedFiles.Keys);
         Assert.AreEqual(Path.Combine("wire-results", "apphost_net9.0_x64.log"), outputPath);
         Assert.IsFalse(fileSystem.CreatedFiles[outputPath].CanWrite);
@@ -152,6 +148,50 @@ public sealed class InvokeTestingPlatformTaskTests
 
             """.ReplaceLineEndings(),
             Encoding.Unicode.GetString(fileSystem.CreatedFiles[outputPath].ToArray()).TrimStart('\uFEFF').ReplaceLineEndings());
+
+        IDisposable CreateClient()
+        {
+            var client = (IDisposable)Activator.CreateInstance(clientType, task.GetPipeName(), new TaskSystemEnvironment(), false)!;
+            MethodInfo register = clientType.GetMethod("RegisterSerializer")!;
+            register.Invoke(client, [new ModuleInfoRequestSerializer(), typeof(ModuleInfoRequest)]);
+            register.Invoke(client, [new FailedTestInfoRequestSerializer(), typeof(FailedTestInfoRequest)]);
+            register.Invoke(client, [new RunSummaryInfoRequestSerializer(), typeof(RunSummaryInfoRequest)]);
+            register.Invoke(client, [Activator.CreateInstance(GetEmbeddedPipeType("Microsoft.Testing.Platform.IPC.Serializers.VoidResponseSerializer")), responseType]);
+            return client;
+        }
+
+        Task SendAsync(IDisposable client, object request)
+        {
+            MethodInfo send = clientType.GetMethod("RequestReplyAsync")!.MakeGenericMethod(request.GetType(), responseType);
+            return (Task)send.Invoke(client, [request, cancellation.Token])!;
+        }
+    }
+
+    [TestMethod]
+    public async Task ProcessStarted_UnexpectedConnectionFailureIsReportedWithItsStackTrace()
+    {
+        using AppHostTaskFixture fixture = new();
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, new StubFileSystem());
+        task.TestingPlatformUseDirectExecutable = true;
+        List<BuildErrorEventArgs> errors = [];
+        var engine = new Mock<IBuildEngine>();
+        engine.Setup(value => value.LogMessageEvent(It.Is<BuildMessageEventArgs>(message => message.Message == $"Client connected to '{task.GetPipeName()}'")))
+            .Throws(new InvalidOperationException("The listener could not log the accepted connection."));
+        engine.Setup(value => value.LogErrorEvent(It.IsAny<BuildErrorEventArgs>())).Callback<BuildErrorEventArgs>(errors.Add);
+        task.BuildEngine = engine.Object;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+        cancellation.CancelAfter(TimeSpan.FromSeconds(30));
+
+        task.StartConnectionLoop();
+        Type clientType = GetEmbeddedPipeType("Microsoft.Testing.Platform.IPC.NamedPipeClient");
+        using var client = (IDisposable)Activator.CreateInstance(clientType, task.GetPipeName(), new TaskSystemEnvironment(), false)!;
+        await (Task)clientType.GetMethod("ConnectAsync")!.Invoke(client, [cancellation.Token])!;
+        await task.GetConnectionLoop().WaitAsync(cancellation.Token);
+
+        Assert.IsFalse(task.Execute());
+        string message = Assert.ContainsSingle(errors).Message!;
+        Assert.Contains("The listener could not log the accepted connection.", message);
+        Assert.Contains("ProcessStarted", message);
     }
 
     [TestMethod]
@@ -244,10 +284,20 @@ public sealed class InvokeTestingPlatformTaskTests
         Assert.AreEqual(exitCode, task.ExitCode);
         Assert.Contains("=== COMMAND LINE ===", task.GetCapturedOutput());
         Assert.Contains("simulated command", task.GetCapturedOutput());
+        Assert.Contains(
+            message => message.Importance == MessageImportance.Low && message.Message == "Tool command: 'simulated command'",
+            messages);
+        Assert.Contains(
+            message => message.Importance == MessageImportance.High
+                && message.Message == $"Run tests: '{target}' [{task.TargetFramework.ItemSpec}|{task.TestArchitecture.ItemSpec}]",
+            messages);
         if (expectedSuccess)
         {
             Assert.IsEmpty(errors);
-            Assert.Contains(message => message.Importance == MessageImportance.High && message.Message!.Contains("apphost", StringComparison.Ordinal), messages);
+            Assert.Contains(
+                message => message.Importance == MessageImportance.High
+                    && message.Message == $"Tests succeeded: '{target}' [{task.TargetFramework.ItemSpec}|{task.TestArchitecture.ItemSpec}]",
+                messages);
         }
         else
         {
@@ -300,11 +350,31 @@ public sealed class InvokeTestingPlatformTaskTests
     }
 
     [TestMethod]
+    public void Execute_PassesArchitectureSpecificDotnetRootToAppHost()
+    {
+        using AppHostTaskFixture fixture = new();
+        using TestableInvokeTestingPlatformTask task = fixture.CreateTask(new FileSystem());
+        task.TestingPlatformUseDirectExecutable = true;
+        task.SimulatedExitCode = 0;
+        task.EnvironmentVariables = ["CUSTOM_VARIABLE=value"];
+        task.OnSimulatedLaunch = current => Assert.AreSequenceEqual(
+            [$"{GetDotnetRootArchitectureVariableName()}={fixture.DotnetRoot}", "CUSTOM_VARIABLE=value"],
+            current.EnvironmentVariables!);
+
+        Assert.IsTrue(task.Execute());
+        Assert.AreEqual(1, task.SimulatedLaunches);
+    }
+
+    [TestMethod]
     public void Execute_FirstModuleOwnsOutputFileAndCompleteHandshakeAllowsSuccess()
     {
         using AppHostTaskFixture fixture = new();
         StubFileSystem fileSystem = new();
         using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, fileSystem);
+        List<BuildMessageEventArgs> messages = [];
+        var engine = new Mock<IBuildEngine>();
+        engine.Setup(value => value.LogMessageEvent(It.IsAny<BuildMessageEventArgs>())).Callback<BuildMessageEventArgs>(messages.Add);
+        task.BuildEngine = engine.Object;
         task.OnSimulatedLaunch = current =>
         {
             current.DeliverRequest(new ModuleInfoRequest("first-framework", "first-architecture", "original-results"));
@@ -319,6 +389,9 @@ public sealed class InvokeTestingPlatformTaskTests
         string output = Encoding.Unicode.GetString(fileSystem.CreatedFiles[path].ToArray()).TrimStart('\uFEFF');
         Assert.AreEqual($"simulated output{Environment.NewLine}{Environment.NewLine}=== COMMAND LINE ==={Environment.NewLine}simulated command{Environment.NewLine}{Environment.NewLine}", output);
         Assert.IsFalse(fileSystem.CreatedFiles[path].CanWrite, "Execute must dispose the output stream.");
+        Assert.ContainsSingle(messages.Where(message => message.Importance == MessageImportance.High
+            && message.Message == $"Tests succeeded: '{task.TargetPath.ItemSpec}' [{task.TargetFramework.ItemSpec}|{task.TestArchitecture.ItemSpec}]"));
+        Assert.DoesNotContain(message => message.Importance == MessageImportance.Low && message.Message!.Contains("=== COMMAND LINE ===", StringComparison.Ordinal), messages);
     }
 
     [TestMethod]
@@ -399,10 +472,10 @@ public sealed class InvokeTestingPlatformTaskTests
     }
 
     [TestMethod]
-    [DataRow("a")]
-    [DataRow("\u00E9")]
-    [DataRow("\U0001F600")]
-    public void Execute_RepeatedRunWithLongAssemblyNameKeepsUniqueLogNameWithinLimit(string unit)
+    [DataRow("a", 215)]
+    [DataRow("\u00E9", 107)]
+    [DataRow("\U0001F600", 53)]
+    public void Execute_RepeatedRunWithLongAssemblyNameKeepsUniqueLogNameWithinLimit(string unit, int unixRetainedUnits)
     {
         using AppHostTaskFixture fixture = new();
         StubFileSystem fileSystem = new();
@@ -433,15 +506,18 @@ public sealed class InvokeTestingPlatformTaskTests
         string newLog = Path.GetFileName(Assert.ContainsSingle(fileSystem.CreatedFiles.Keys));
         Assert.IsLessThanOrEqualTo(255, Encoding.UTF8.GetByteCount(newLog), newLog);
         Assert.MatchesRegex($"^abc(?:{unit})+_[0-9a-f]{{32}}\\.log$", newLog);
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.AreEqual(3 + (unit.Length * unixRetainedUnits), newLog.LastIndexOf('_'));
+        }
     }
 
     [TestMethod]
-    [OSCondition(OperatingSystems.Windows)]
     [DataRow(217, false, "apph")]
     [DataRow(221, false, "")]
     [DataRow(217, true, "apph")]
     [DataRow(221, true, "")]
-    public void Execute_RepeatedRunInDeepResultsDirectoryKeepsLogPathWithinWindowsMaxPath(int directoryLength, bool trailingSeparator, string expectedBaseName)
+    public void Execute_RepeatedRunInDeepResultsDirectoryTruncatesOnlyOnWindows(int directoryLength, bool trailingSeparator, string windowsBaseName)
     {
         using AppHostTaskFixture fixture = new();
         StubFileSystem fileSystem = new();
@@ -468,7 +544,12 @@ public sealed class InvokeTestingPlatformTaskTests
 
         string newLog = Assert.ContainsSingle(fileSystem.CreatedFiles.Keys);
         Assert.AreEqual(directory, Path.GetDirectoryName(newLog));
-        Assert.IsLessThanOrEqualTo(259, newLog.Length, newLog);
+        string expectedBaseName = OperatingSystem.IsWindows() ? windowsBaseName : Path.GetFileNameWithoutExtension(stableName);
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.IsLessThanOrEqualTo(259, newLog.Length, newLog);
+        }
+
         Assert.MatchesRegex($"^{expectedBaseName}_[0-9a-f]{{32}}\\.log$", Path.GetFileName(newLog));
     }
 
@@ -652,8 +733,10 @@ public sealed class InvokeTestingPlatformTaskTests
         task.SimulatedExitCode = exitCode;
         task.MirrorLoggedErrorExitCode = true;
         List<BuildErrorEventArgs> errors = [];
+        List<BuildMessageEventArgs> messages = [];
         var engine = new Mock<IBuildEngine>();
         engine.Setup(value => value.LogErrorEvent(It.IsAny<BuildErrorEventArgs>())).Callback<BuildErrorEventArgs>(errors.Add);
+        engine.Setup(value => value.LogMessageEvent(It.IsAny<BuildMessageEventArgs>())).Callback<BuildMessageEventArgs>(messages.Add);
         task.BuildEngine = engine.Object;
         task.OnSimulatedLaunch = hasModule ? current => current.DeliverRequest(new ModuleInfoRequest("framework", "x64", "results")) : null;
 
@@ -661,9 +744,29 @@ public sealed class InvokeTestingPlatformTaskTests
 
         // The log-creation error is reported once. A run that passed (exit code 0) gets no "run failed" error. A
         // failed run without a log (invalid command line, or a real -1 exit) reports its captured output instead.
-        Assert.ContainsSingle(error => error.Message!.Contains(message, StringComparison.Ordinal), errors);
+        BuildErrorEventArgs creationError = Assert.ContainsSingle(errors.Where(error => error.Message!.Contains(message, StringComparison.Ordinal)));
+        Assert.DoesNotContain($"{nameof(StubFileSystem)}.{nameof(StubFileSystem.CreateNew)}", creationError.Message!);
         Assert.HasCount(1 + expectedRunFailedErrors, errors);
+        Assert.AreSame(creationError, errors[0]);
         Assert.AreEqual(expectedRunFailedErrors, errors.Count(error => error.Code == "run failed" && error.Message!.Contains("simulated output", StringComparison.Ordinal)));
+        BuildMessageEventArgs[] backupLogs = messages.Where(value => value.Importance == MessageImportance.Low
+            && value.Message!.Contains("=== COMMAND LINE ===", StringComparison.Ordinal)).ToArray();
+        if (hasModule && exitCode == 0)
+        {
+            Assert.AreEqual(
+                """
+                simulated output
+
+                === COMMAND LINE ===
+                simulated command
+
+                """.ReplaceLineEndings(),
+                Assert.ContainsSingle(backupLogs).Message!.ReplaceLineEndings());
+        }
+        else
+        {
+            Assert.IsEmpty(backupLogs);
+        }
     }
 
     [TestMethod]
@@ -674,8 +777,10 @@ public sealed class InvokeTestingPlatformTaskTests
         using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, fileSystem);
         task.TestingPlatformUseDirectExecutable = true;
         List<BuildErrorEventArgs> errors = [];
+        List<BuildMessageEventArgs> messages = [];
         var engine = new Mock<IBuildEngine>();
         engine.Setup(value => value.LogErrorEvent(It.IsAny<BuildErrorEventArgs>())).Callback<BuildErrorEventArgs>(errors.Add);
+        engine.Setup(value => value.LogMessageEvent(It.IsAny<BuildMessageEventArgs>())).Callback<BuildMessageEventArgs>(messages.Add);
         task.BuildEngine = engine.Object;
         RecordingDisposable failingServer = new(new InvalidOperationException("Cannot stop the pipe server."));
         RecordingDisposable otherServer = new(failure: null);
@@ -693,7 +798,10 @@ public sealed class InvokeTestingPlatformTaskTests
         Assert.IsTrue(failingServer.Disposed);
         Assert.IsTrue(otherServer.Disposed);
         Assert.IsFalse(Assert.ContainsSingle(fileSystem.CreatedFiles.Values).CanWrite);
-        Assert.Contains("Cannot stop the pipe server.", Assert.ContainsSingle(errors).Message!);
+        BuildErrorEventArgs error = Assert.ContainsSingle(errors);
+        Assert.Contains("Cannot stop the pipe server.", error.Message!);
+        Assert.Contains($"{nameof(RecordingDisposable)}.{nameof(RecordingDisposable.Dispose)}", error.Message!);
+        Assert.DoesNotContain(message => message.Importance == MessageImportance.Low && message.Message!.Contains("=== COMMAND LINE ===", StringComparison.Ordinal), messages);
     }
 
     [TestMethod]
@@ -888,6 +996,82 @@ public sealed class InvokeTestingPlatformTaskTests
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.Linux | OperatingSystems.OSX)]
+    public async Task Dispose_RemovesTheUnixListenerEvenIfNoClientConnected()
+    {
+        using AppHostTaskFixture fixture = new();
+        using TestableInvokeTestingPlatformTask task = fixture.CreateTask();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
+        cancellation.CancelAfter(TimeSpan.FromSeconds(30));
+        string socketPath = task.GetPipeName();
+        var listenerCreated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var watcher = new FileSystemWatcher(Path.GetDirectoryName(socketPath)!, Path.GetFileName(socketPath))
+        {
+            NotifyFilter = NotifyFilters.FileName,
+        };
+        watcher.Created += (_, _) => listenerCreated.TrySetResult();
+        watcher.Error += (_, eventArgs) => listenerCreated.TrySetException(eventArgs.GetException());
+        watcher.EnableRaisingEvents = true;
+
+        task.StartConnectionLoop();
+        if (File.Exists(socketPath))
+        {
+            listenerCreated.TrySetResult();
+        }
+
+        await listenerCreated.Task.WaitAsync(cancellation.Token);
+        task.Dispose();
+
+        Assert.IsFalse(File.Exists(socketPath), $"The unaccepted listener still owns '{socketPath}'.");
+    }
+
+    [TestMethod]
+    public void Dispose_ReportsAConnectionLoopFailureAndReleasesConnectedServers()
+    {
+        using AppHostTaskFixture fixture = new();
+        using TestableInvokeTestingPlatformTask task = fixture.CreateTask();
+        var failure = new InvalidOperationException("The listener failed.");
+        var otherServer = new RecordingDisposable(failure: null);
+        task.SetConnectionLoop(Task.FromException(failure));
+        task.AddConnection(otherServer);
+
+        AggregateException error = Assert.ThrowsExactly<AggregateException>(task.Dispose);
+
+        Assert.AreSame(failure, Assert.ContainsSingle(error.InnerExceptions));
+        Assert.IsTrue(otherServer.Disposed);
+    }
+
+    [TestMethod]
+    public void Dispose_SuppressesFinalizationOfADerivedTask()
+    {
+        TaskCompletionSource finalized = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        WeakReference task = CreateAndDispose(finalized);
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+
+        Assert.IsFalse(task.IsAlive);
+        Assert.IsFalse(finalized.Task.IsCompleted);
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static WeakReference CreateAndDispose(TaskCompletionSource finalized)
+        {
+            FinalizableInvokeTestingPlatformTask task = new(finalized)
+            {
+                TargetPath = new TaskItem("test.dll"),
+                TargetFramework = new TaskItem("net10.0"),
+                TestArchitecture = new TaskItem("AnyCPU"),
+                TargetFrameworkIdentifier = new TaskItem(".NETCoreApp"),
+                TestingPlatformShowTestsFailure = new TaskItem("false"),
+                TestingPlatformCaptureOutput = new TaskItem("false"),
+                ProjectFullPath = new TaskItem("test.csproj"),
+            };
+            task.Dispose();
+            return new WeakReference(task);
+        }
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     [ResourceLock(StackTraceHelperTests.RegexCacheResource, Mode = ResourceAccessMode.Read)]
@@ -918,6 +1102,34 @@ public sealed class InvokeTestingPlatformTaskTests
         {
             Assert.IsEmpty(errors);
         }
+    }
+
+    internal static void AssertLegacyRunLogs()
+    {
+        using AppHostTaskFixture fixture = new();
+        using TestableInvokeTestingPlatformTask task = CreateSimulatedTask(fixture, new StubFileSystem());
+        task.TestingPlatformShowTestsFailure = new TaskItem("true");
+        List<BuildMessageEventArgs> messages = [];
+        List<BuildErrorEventArgs> errors = [];
+        var engine = new Mock<IBuildEngine>();
+        engine.Setup(value => value.LogMessageEvent(It.IsAny<BuildMessageEventArgs>())).Callback<BuildMessageEventArgs>(messages.Add);
+        engine.Setup(value => value.LogErrorEvent(It.IsAny<BuildErrorEventArgs>())).Callback<BuildErrorEventArgs>(errors.Add);
+        task.BuildEngine = engine.Object;
+        task.OnSimulatedLaunch = current =>
+        {
+            current.DeliverRequest(new ModuleInfoRequest("framework", "x64", "results"));
+            current.DeliverRequest(new FailedTestInfoRequest("legacy failure", false, "1s", "failure details", null, null, null, "legacy.cs", 27));
+            current.DeliverRequest(new RunSummaryInfoRequest(1, 1, 0, 0, "1s", AllowSkipped: true));
+        };
+
+        Assert.IsTrue(task.Execute());
+
+        Assert.AreEqual("legacy.cs", Assert.ContainsSingle(errors).File);
+        Assert.ContainsSingle(message => message.Importance == MessageImportance.Low && message.Message == $"legacy failure (1s): failure details{Environment.NewLine}", messages);
+        BuildMessageEventArgs summary = Assert.ContainsSingle(messages.Where(message => message.Importance == MessageImportance.High
+            && message.Message!.StartsWith("Failed!", StringComparison.Ordinal)));
+        Assert.AreEqual(typeof(BuildMessageEventArgs), summary.GetType());
+        Assert.Contains("Failed: 1", summary.Message!);
     }
 
     [TestMethod]
@@ -1026,6 +1238,18 @@ public sealed class InvokeTestingPlatformTaskTests
         => typeof(InvokeTestingPlatformTask).Assembly.GetType(fullName, throwOnError: true)!;
 
     [TestMethod]
+    [OSCondition(OperatingSystems.Linux | OperatingSystems.OSX)]
+    public void ToolResolution_TargetWithoutExeSuffixUsesItsOwnToolName()
+    {
+        using AppHostTaskFixture fixture = new();
+        using TestableInvokeTestingPlatformTask task = fixture.CreateTask();
+        task.TargetPath = new TaskItem(Path.Combine(fixture.DotnetRoot, "custom-test-runner"));
+        task.UseAppHost = new TaskItem("false");
+
+        Assert.AreEqual("custom-test-runner", task.GetToolName());
+    }
+
+    [TestMethod]
     public void ToolResolution_DirectExecutableUsesTargetPathEvenWithAppHostInputs()
     {
         using AppHostTaskFixture fixture = new();
@@ -1046,8 +1270,11 @@ public sealed class InvokeTestingPlatformTaskTests
         using TestableInvokeTestingPlatformTask task = fixture.CreateTask();
         string expected = Path.Combine(fixture.DotnetRoot, RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "apphost.exe" : "apphost");
         task.TargetPath = new TaskItem(Path.Combine(fixture.DotnetRoot, "assembly.dll"));
+        List<string> events = [];
+        task.BuildEngine = CreateToolResolutionEngine(events);
 
         Assert.AreEqual(Path.GetFileName(expected), task.GetToolName());
+        Assert.AreSequenceEqual([$"message:Low:Constructed target path via similar logic as to RunCommand: '{expected}'"], events);
         Assert.AreEqual(expected, task.GetFullToolPath());
         string command = task.GetGeneratedCommandLine();
         Assert.DoesNotContain("exec", command);
@@ -1067,9 +1294,20 @@ public sealed class InvokeTestingPlatformTaskTests
         task.TargetPath = new TaskItem(Path.Combine(fixture.DotnetRoot, "assembly.DLL"));
         task.IsExecutable = new TaskItem(executable);
         task.UseAppHost = new TaskItem(appHost);
+        List<string> events = [];
+        task.BuildEngine = CreateToolResolutionEngine(events);
 
-        Assert.AreEqual(RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "dotnet.exe" : "dotnet", task.GetToolName());
+        string muxerName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "dotnet.exe" : "dotnet";
+        Assert.AreEqual(muxerName, task.GetToolName());
+        events.Clear();
         Assert.AreEqual(task.DotnetHostPath!.ItemSpec, task.GetFullToolPath());
+        Assert.AreSequenceEqual(
+            [
+                $"message:Low:Target path is a dll '{task.TargetPath.ItemSpec}'",
+                $"message:Low:Tool name: '{muxerName}'",
+                $"message:Low:dotnet muxer tool path found using DOTNET_HOST_PATH environment variable: '{task.DotnetHostPath.ItemSpec}'",
+            ],
+            events);
         Assert.IsTrue(task.GetGeneratedCommandLine().StartsWith("exec ", StringComparison.Ordinal));
         Assert.Contains("assembly.DLL", task.GetGeneratedCommandLine());
     }
@@ -1227,6 +1465,31 @@ public sealed class InvokeTestingPlatformTaskTests
                 + "normal output line"
                 + Environment.NewLine,
             task.GetCapturedOutput());
+    }
+
+    [TestMethod]
+    public void AddAppHostDotnetRootEnvironmentVariable_SkipsAnExplicitHostWithoutDirectory()
+    {
+        using AppHostTaskFixture fixture = new();
+        using TestableInvokeTestingPlatformTask task = fixture.CreateTask();
+        string host = $"testfx-relative-host-{Guid.NewGuid():N}";
+        using (File.Open(host, FileMode.CreateNew))
+        {
+        }
+
+        try
+        {
+            task.DotnetHostPath = new TaskItem(host);
+            task.EnvironmentVariables = ["CUSTOM_VARIABLE=value"];
+
+            task.InvokeAddAppHostDotnetRootEnvironmentVariable();
+
+            Assert.AreSequenceEqual(["CUSTOM_VARIABLE=value"], task.EnvironmentVariables);
+        }
+        finally
+        {
+            File.Delete(host);
+        }
     }
 
     [TestMethod]
@@ -1465,6 +1728,12 @@ public sealed class InvokeTestingPlatformTaskTests
 
         public void StartConnectionLoop() => ProcessStarted();
 
+        public Task GetConnectionLoop()
+            => (Task)typeof(InvokeTestingPlatformTask).GetField("_connectionLoopTask", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(this)!;
+
+        public void SetConnectionLoop(Task connectionLoop)
+            => typeof(InvokeTestingPlatformTask).GetField("_connectionLoopTask", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(this, connectionLoop);
+
         public int? SimulatedExitCode { get; set; }
 
         public bool MirrorLoggedErrorExitCode { get; set; }
@@ -1501,10 +1770,12 @@ public sealed class InvokeTestingPlatformTaskTests
                 .Invoke(this, [request])!).GetAwaiter().GetResult();
 
         // Adds a connection that Dispose() must release, as the connection loop does for each connected client.
-        public void AddConnection(IDisposable connection)
-            => ((List<IDisposable>)typeof(InvokeTestingPlatformTask)
+        public List<IDisposable> GetConnections()
+            => (List<IDisposable>)typeof(InvokeTestingPlatformTask)
                 .GetField("_connections", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .GetValue(this)!).Add(connection);
+                .GetValue(this)!;
+
+        public void AddConnection(IDisposable connection) => GetConnections().Add(connection);
 
         public void InvokeAddAppHostDotnetRootEnvironmentVariable()
             => AddAppHostDotnetRootEnvironmentVariable();
@@ -1572,6 +1843,11 @@ public sealed class InvokeTestingPlatformTaskTests
         }
     }
 
+    private sealed class FinalizableInvokeTestingPlatformTask(TaskCompletionSource finalized) : InvokeTestingPlatformTask
+    {
+        ~FinalizableInvokeTestingPlatformTask() => finalized.TrySetResult();
+    }
+
     private sealed class StubFileSystem : IFileSystem
     {
         public HashSet<string> ExistingPaths { get; } = [];
@@ -1624,6 +1900,36 @@ public sealed class InvokeTestingPlatformTaskTests
     }
 
     [TestMethod]
+    public void ToolResolution_MissingExplicitHostReportsTheCurrentDotnetMuxer()
+    {
+        string? processPath = Environment.ProcessPath;
+        string muxerName = OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet";
+        if (Path.GetFileName(processPath) != muxerName)
+        {
+            Assert.Inconclusive("This case requires the test host to be launched by the dotnet muxer.");
+        }
+
+        using AppHostTaskFixture fixture = new();
+        using TestableInvokeTestingPlatformTask task = fixture.CreateTask();
+        task.UseAppHost = new TaskItem("false");
+        task.TargetPath = new TaskItem(Path.Combine(fixture.DotnetRoot, "assembly.dll"));
+        task.DotnetHostPath = new TaskItem(Path.Combine(fixture.DotnetRoot, "missing-host"));
+        List<string> events = [];
+        task.BuildEngine = CreateToolResolutionEngine(events);
+
+        Assert.AreEqual(processPath, task.GetFullToolPath());
+        Assert.AreSequenceEqual(
+            [
+                $"message:Low:Target path is a dll '{task.TargetPath.ItemSpec}'",
+                $"message:Low:Tool name: '{muxerName}'",
+                $"message:Low:Current process architecture '{RuntimeInformation.ProcessArchitecture}'. Requested test architecture '{task.TestArchitecture.ItemSpec}'",
+                $"message:Low:DotnetHostHelper.TryGetDotnetPathByArchitecture: Target architecture is the same as the current process architecture '{task.TestArchitecture.ItemSpec.ToUpperInvariant()}', and the current process is a muxer, using that: '{processPath}'{Environment.NewLine}",
+                $"message:Low:dotnet muxer tool path found using architecture: '{task.TestArchitecture.ItemSpec}' '{processPath}'",
+            ],
+            events);
+    }
+
+    [TestMethod]
     [OSCondition(OperatingSystems.Windows)]
     [ResourceLock(WellKnownResources.EnvironmentVariables)]
     [DataRow(false)]
@@ -1671,24 +1977,33 @@ public sealed class InvokeTestingPlatformTaskTests
     }
 
     [TestMethod]
-    [OSCondition(OperatingSystems.Windows)]
     [ResourceLock(WellKnownResources.EnvironmentVariables)]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void ToolResolution_InvalidConfiguredRoot_LogsResolutionBeforeArchitectureError(bool containsIncompatibleMuxer)
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    public void ToolResolution_InvalidConfiguredRoot_LogsResolutionBeforeArchitectureError(bool containsIncompatibleMuxer, bool hasIncompatibleExplicitHost)
     {
         using AppHostTaskFixture fixture = new();
         using ToolResolutionEnvironment environment = new(fixture.DotnetRoot);
         using TestableInvokeTestingPlatformTask task = fixture.CreateTask();
         string requestedArchitecture = RuntimeInformation.ProcessArchitecture == Architecture.X86 ? "x64" : "x86";
         string architecture = requestedArchitecture.ToUpperInvariant();
-        string actualArchitecture = requestedArchitecture == "x86" ? "X64" : "X86";
+        string actualArchitecture = OperatingSystem.IsWindows() ? requestedArchitecture == "x86" ? "X64" : "X86" : string.Empty;
+        string muxerName = OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet";
         string variable = $"DOTNET_ROOT_{architecture}";
         string configuredRoot = Path.Combine(fixture.DotnetRoot, "configured");
         Directory.CreateDirectory(configuredRoot);
         if (containsIncompatibleMuxer)
         {
-            CreateResolutionMuxer(fixture.DotnetRoot, "configured", requestedArchitecture == "x86" ? (ushort)0x8664 : (ushort)0x014c);
+            if (OperatingSystem.IsWindows())
+            {
+                CreateResolutionMuxer(fixture.DotnetRoot, "configured", requestedArchitecture == "x86" ? (ushort)0x8664 : (ushort)0x014c);
+            }
+            else
+            {
+                File.WriteAllText(Path.Combine(configuredRoot, muxerName), string.Empty);
+            }
         }
 
         string fallback = CreateResolutionMuxer(fixture.DotnetRoot, "fallback", requestedArchitecture == "x86" ? (ushort)0x014c : (ushort)0x8664);
@@ -1697,33 +2012,43 @@ public sealed class InvokeTestingPlatformTaskTests
         task.UseAppHost = new TaskItem("false");
         task.TargetPath = new TaskItem(Path.Combine(fixture.DotnetRoot, "assembly.dll"));
         task.TestArchitecture = new TaskItem(requestedArchitecture);
-        task.DotnetHostPath = null;
+        if (!hasIncompatibleExplicitHost)
+        {
+            task.DotnetHostPath = null;
+        }
+
         List<string> events = [];
         task.BuildEngine = CreateToolResolutionEngine(events);
 
         string? actual = task.GetFullToolPath();
 
         Assert.IsNull(actual);
-        string[] resolutionMessages = containsIncompatibleMuxer
-            ? [
-                "DotnetHostHelper.TryGetDotnetPathByArchitecture: Searching for muxer named 'dotnet.exe'",
-                $"DotnetHostHelper.IsValidArchitectureMuxer: Incompatible architecture muxer, target architecture '{architecture}', actual '{actualArchitecture}'",
-                $"DotnetHostHelper: Invalid muxer resolved using env var key '{variable}' in '{configuredRoot}'",
-            ]
-            : [
-                "DotnetHostHelper.TryGetDotnetPathByArchitecture: Searching for muxer named 'dotnet.exe'",
-                $"DotnetHostHelper.TryGetDotnetPathByArchitecture: Folder specified by env variable does not contain any muxer: '{configuredRoot}={variable}'",
-            ];
+        List<string> resolutionMessages = [$"DotnetHostHelper.TryGetDotnetPathByArchitecture: Searching for muxer named '{muxerName}'"];
+        if (containsIncompatibleMuxer)
+        {
+            if (OperatingSystem.IsMacOS())
+            {
+                resolutionMessages.Add("DotnetHostHelper.GetMuxerArchitectureByMachoOnMac: Invalid Mach-O magic bytes: 0x00000000");
+            }
+
+            resolutionMessages.Add($"DotnetHostHelper.IsValidArchitectureMuxer: Incompatible architecture muxer, target architecture '{architecture}', actual '{actualArchitecture}'");
+            resolutionMessages.Add($"DotnetHostHelper: Invalid muxer resolved using env var key '{variable}' in '{configuredRoot}'");
+        }
+        else
+        {
+            resolutionMessages.Add($"DotnetHostHelper.TryGetDotnetPathByArchitecture: Folder specified by env variable does not contain any muxer: '{configuredRoot}={variable}'");
+        }
+
         string resolutionLog = string.Join(Environment.NewLine, resolutionMessages) + Environment.NewLine;
         string expectedError = string.Format(
             CultureInfo.InvariantCulture,
             Microsoft.Testing.Platform.MSBuild.Resources.MSBuildResources.IncompatibleArchitecture,
-            "dotnet.exe",
+            muxerName,
             requestedArchitecture);
         Assert.AreSequenceEqual(
             [
                 $"message:Low:Target path is a dll '{task.TargetPath.ItemSpec}'",
-                "message:Low:Tool name: 'dotnet.exe'",
+                $"message:Low:Tool name: '{muxerName}'",
                 $"message:Low:Current process architecture '{RuntimeInformation.ProcessArchitecture}'. Requested test architecture '{requestedArchitecture}'",
                 $"message:Low:{resolutionLog}",
                 $"error:{expectedError}",

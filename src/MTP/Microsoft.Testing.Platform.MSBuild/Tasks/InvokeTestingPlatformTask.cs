@@ -62,10 +62,13 @@ public partial class InvokeTestingPlatformTask : Build.Utilities.ToolTask, IDisp
     /// </summary>
     public InvokeTestingPlatformTask()
        : this(new FileSystem())
+    // Stryker disable once Block: The constructor body only contains the opt-in debugger hook.
     {
-        // Stryker disable once String: The opt-in debugger hook cannot be exercised safely by an automated unit test.
+        // Stryker disable once String,Equality,Block,Statement: The opt-in debugger hook cannot be exercised safely by an automated unit test.
         if (Environment.GetEnvironmentVariable("TESTINGPLATFORM_MSBUILD_LAUNCH_ATTACH_DEBUGGER") == "1")
+        // Stryker disable once Block: Automated tests cannot activate the opt-in debugger.
         {
+            // Stryker disable once Statement: Automated tests cannot attach a debugger.
             Debugger.Launch();
         }
     }

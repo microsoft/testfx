@@ -15,6 +15,7 @@ internal abstract class ConsoleRouter : TextWriter
     private readonly Func<TestOutputCaptureMode> _modeProvider;
     private readonly bool _deferWritesWhenOriginalConsoleIsBusy;
     private readonly int _maxPendingWriteLength;
+    private readonly Action<ThreadStart> _startForwarder;
 
     // Writes that could not be forwarded to the original console without blocking, in order. The lock only guards
     // the queue state and is never held while calling into another writer.
@@ -39,33 +40,30 @@ internal abstract class ConsoleRouter : TextWriter
     }
 
     private protected ConsoleRouter(TextWriter originalConsole, Func<TestOutputCaptureMode> modeProvider, bool deferWritesWhenOriginalConsoleIsBusy, int maxPendingWriteLength)
+        : this(originalConsole, modeProvider, deferWritesWhenOriginalConsoleIsBusy, maxPendingWriteLength, StartForwarderThread)
+    {
+    }
+
+    private protected ConsoleRouter(TextWriter originalConsole, Func<TestOutputCaptureMode> modeProvider, bool deferWritesWhenOriginalConsoleIsBusy, int maxPendingWriteLength, Action<ThreadStart> startForwarder)
     {
         _originalConsole = originalConsole;
         _modeProvider = modeProvider;
         _deferWritesWhenOriginalConsoleIsBusy = deferWritesWhenOriginalConsoleIsBusy;
         _maxPendingWriteLength = maxPendingWriteLength;
+        _startForwarder = startForwarder;
     }
 
     public override Encoding Encoding => Encoding.UTF8;
 
-    // The routers are installed once per process, but the capture mode is read on every write so a
-    // reused host that changes OutputCaptureMode between runs is honored:
-    //   None   -> pass straight through to the console (do not capture)
-    //   Result -> capture into the current test result (do not echo)
-    //   Live   -> capture into the current test result and echo live to the console
-    // Writes made when no test is running always pass straight through.
     public override void Write(char value)
     {
-        TestOutputCaptureMode mode = _modeProvider();
-        if (mode != TestOutputCaptureMode.None && TestContext.Current is TestContextImplementation testContext)
+        bool forwardToConsole = ShouldForwardToOriginalConsole(out TestContextImplementation? testContext);
+        if (testContext is not null)
         {
-            WriteToTestContext(testContext, value);
-            if (mode == TestOutputCaptureMode.Live)
-            {
-                ForwardToOriginalConsole(value);
-            }
+            GetTargetBuilder(testContext).Append(value);
         }
-        else
+
+        if (forwardToConsole)
         {
             ForwardToOriginalConsole(value);
         }
@@ -73,16 +71,13 @@ internal abstract class ConsoleRouter : TextWriter
 
     public override void Write(string? value)
     {
-        TestOutputCaptureMode mode = _modeProvider();
-        if (mode != TestOutputCaptureMode.None && TestContext.Current is TestContextImplementation testContext)
+        bool forwardToConsole = ShouldForwardToOriginalConsole(out TestContextImplementation? testContext);
+        if (testContext is not null)
         {
-            WriteToTestContext(testContext, value);
-            if (mode == TestOutputCaptureMode.Live)
-            {
-                ForwardToOriginalConsole(value);
-            }
+            GetTargetBuilder(testContext).Append(value);
         }
-        else
+
+        if (forwardToConsole)
         {
             ForwardToOriginalConsole(value);
         }
@@ -90,16 +85,13 @@ internal abstract class ConsoleRouter : TextWriter
 
     public override void Write(char[] buffer, int index, int count)
     {
-        TestOutputCaptureMode mode = _modeProvider();
-        if (mode != TestOutputCaptureMode.None && TestContext.Current is TestContextImplementation testContext)
+        bool forwardToConsole = ShouldForwardToOriginalConsole(out TestContextImplementation? testContext);
+        if (testContext is not null)
         {
-            WriteToTestContext(testContext, buffer, index, count);
-            if (mode == TestOutputCaptureMode.Live)
-            {
-                ForwardToOriginalConsole(buffer, index, count);
-            }
+            GetTargetBuilder(testContext).Append(buffer, index, count);
         }
-        else
+
+        if (forwardToConsole)
         {
             ForwardToOriginalConsole(buffer, index, count);
         }
@@ -113,29 +105,26 @@ internal abstract class ConsoleRouter : TextWriter
     internal bool WaitForPendingWrites(TimeSpan timeout)
         => _pendingWritesForwarded.Wait(timeout);
 
-    // Console.SetOut/SetError always wrap the router in a synchronized writer, so every call reaches the router while
-    // the current Console.Out/Console.Error lock is held. The original console writer is usually the runtime's own
-    // synchronized writer, and on Unix its console stream locks the current Console.Out while that writer's lock is
-    // held. Blocking on the original writer here would take the two locks in the opposite order and can deadlock with
-    // any thread writing through a reference to the original console captured before the routers were installed.
-    // On Unix we therefore only forward synchronously when the original writer's lock is free; otherwise the write is
-    // queued and forwarded, in order and with the same TextWriter call, from a background thread that holds no other
-    // lock. The Windows console stream does not lock Console.Out, so writes there are always forwarded synchronously.
+    // The routers are installed once per process, but the capture mode is read on every write so a
+    // reused host that changes OutputCaptureMode between runs is honored:
+    //   None   -> pass straight through to the console (do not capture)
+    //   Result -> capture into the current test result (do not echo)
+    //   Live   -> capture into the current test result and echo live to the console
+    // Writes made when no test is running always pass straight through.
+    private bool ShouldForwardToOriginalConsole(out TestContextImplementation? testContext)
+    {
+        TestOutputCaptureMode mode = _modeProvider();
+        testContext = mode == TestOutputCaptureMode.None ? null : TestContext.Current as TestContextImplementation;
+        return testContext is null || mode == TestOutputCaptureMode.Live;
+    }
+
     private void ForwardToOriginalConsole(char value)
     {
-        if (!_deferWritesWhenOriginalConsoleIsBusy)
+        if (TryAcquireOriginalConsole(out OriginalConsoleLease lease))
         {
-            _originalConsole.Write(value);
-        }
-        else if (TryEnterOriginalConsole())
-        {
-            try
+            using (lease)
             {
                 _originalConsole.Write(value);
-            }
-            finally
-            {
-                Monitor.Exit(_originalConsole);
             }
         }
         else
@@ -146,19 +135,11 @@ internal abstract class ConsoleRouter : TextWriter
 
     private void ForwardToOriginalConsole(string? value)
     {
-        if (!_deferWritesWhenOriginalConsoleIsBusy)
+        if (TryAcquireOriginalConsole(out OriginalConsoleLease lease))
         {
-            _originalConsole.Write(value);
-        }
-        else if (TryEnterOriginalConsole())
-        {
-            try
+            using (lease)
             {
                 _originalConsole.Write(value);
-            }
-            finally
-            {
-                Monitor.Exit(_originalConsole);
             }
         }
         else
@@ -169,19 +150,11 @@ internal abstract class ConsoleRouter : TextWriter
 
     private void ForwardToOriginalConsole(char[] buffer, int index, int count)
     {
-        if (!_deferWritesWhenOriginalConsoleIsBusy)
+        if (TryAcquireOriginalConsole(out OriginalConsoleLease lease))
         {
-            _originalConsole.Write(buffer, index, count);
-        }
-        else if (TryEnterOriginalConsole())
-        {
-            try
+            using (lease)
             {
                 _originalConsole.Write(buffer, index, count);
-            }
-            finally
-            {
-                Monitor.Exit(_originalConsole);
             }
         }
         else
@@ -216,9 +189,22 @@ internal abstract class ConsoleRouter : TextWriter
         }
     }
 
-    // TextWriter.Synchronized writers lock on themselves, so this is the lock the original writer takes for each write.
-    private bool TryEnterOriginalConsole()
+    // Console.SetOut/SetError always wrap the router in a synchronized writer, so every call reaches the router while
+    // the current Console.Out/Console.Error lock is held. The original console writer is usually the runtime's own
+    // synchronized writer, and on Unix its console stream locks the current Console.Out while that writer's lock is
+    // held. Blocking on the original writer here would take the two locks in the opposite order and can deadlock with
+    // any thread writing through a reference to the original console captured before the routers were installed.
+    // On Unix we therefore only forward synchronously when the original writer's lock is free; otherwise the write is
+    // queued and forwarded, in order and with the same TextWriter call, from a background thread that holds no other
+    // lock. The Windows console stream does not lock Console.Out, so writes there are always forwarded synchronously.
+    private bool TryAcquireOriginalConsole(out OriginalConsoleLease lease)
     {
+        lease = default;
+        if (!_deferWritesWhenOriginalConsoleIsBusy)
+        {
+            return true;
+        }
+
         lock (_pendingWritesLock)
         {
             if (_pendingWrites.Count > 0)
@@ -228,7 +214,14 @@ internal abstract class ConsoleRouter : TextWriter
             }
         }
 
-        return Monitor.TryEnter(_originalConsole);
+        // TextWriter.Synchronized writers lock on themselves, so this is the lock the original writer takes.
+        if (!Monitor.TryEnter(_originalConsole))
+        {
+            return false;
+        }
+
+        lease = new OriginalConsoleLease(_originalConsole);
+        return true;
     }
 
     // Queues a write of the given length. When write is null, it is a copy of buffer[index..index + length], made only
@@ -247,7 +240,7 @@ internal abstract class ConsoleRouter : TextWriter
                     return;
                 }
 
-                // The original console is not keeping up. Blocking here could deadlock (see ForwardToOriginalConsole),
+                // The original console is not keeping up. Blocking here could deadlock (see TryAcquireOriginalConsole),
                 // so discard the write and report it, in order, once the original console accepts output again.
                 if (_discardNotice is null)
                 {
@@ -282,28 +275,7 @@ internal abstract class ConsoleRouter : TextWriter
 
         try
         {
-            var forwarder = new Thread(ForwardPendingWrites)
-            {
-                IsBackground = true,
-                Name = "MSTest console output forwarder",
-            };
-
-            // The forwarder does not need the writing test's async-local state (such as TestContext.Current).
-#if NET6_0_OR_GREATER
-            forwarder.UnsafeStart();
-#else
-            if (ExecutionContext.IsFlowSuppressed())
-            {
-                forwarder.Start();
-            }
-            else
-            {
-                using (ExecutionContext.SuppressFlow())
-                {
-                    forwarder.Start();
-                }
-            }
-#endif
+            _startForwarder(ForwardPendingWrites);
         }
         catch
         {
@@ -314,6 +286,32 @@ internal abstract class ConsoleRouter : TextWriter
 
             throw;
         }
+    }
+
+    private static void StartForwarderThread(ThreadStart start)
+    {
+        var forwarder = new Thread(start)
+        {
+            IsBackground = true,
+            Name = "MSTest console output forwarder",
+        };
+
+        // The forwarder does not need the writing test's async-local state (such as TestContext.Current).
+#if NET6_0_OR_GREATER
+        forwarder.UnsafeStart();
+#else
+        if (ExecutionContext.IsFlowSuppressed())
+        {
+            forwarder.Start();
+        }
+        else
+        {
+            using (ExecutionContext.SuppressFlow())
+            {
+                forwarder.Start();
+            }
+        }
+#endif
     }
 
     private void ForwardPendingWrites()
@@ -360,11 +358,18 @@ internal abstract class ConsoleRouter : TextWriter
         }
     }
 
-    protected abstract void WriteToTestContext(TestContextImplementation testContext, char value);
+    protected abstract TestContextImplementation.SynchronizedStringBuilder GetTargetBuilder(TestContextImplementation testContext);
 
-    protected abstract void WriteToTestContext(TestContextImplementation testContext, string? value);
-
-    protected abstract void WriteToTestContext(TestContextImplementation testContext, char[] buffer, int index, int count);
+    private readonly struct OriginalConsoleLease(TextWriter? writer) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (writer is not null)
+            {
+                Monitor.Exit(writer);
+            }
+        }
+    }
 
     // A deferred call to the original console, replayed with the same TextWriter overload.
     private sealed class PendingWrite

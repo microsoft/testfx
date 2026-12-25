@@ -175,7 +175,9 @@ public sealed partial class RedundantTestMethodAttributeAnalyzer : DiagnosticAna
     private static AttributeData? FindAttribute(
         ImmutableArray<AttributeData> attributes,
         INamedTypeSymbol? attributeSymbol)
-        => attributeSymbol is null
+        =>
+            // Stryker disable once Conditional: source attributes always bind an attribute class (an error type at worst), so none equals a null symbol and the search also yields null.
+            attributeSymbol is null
             ? null
             : attributes.FirstOrDefault(
                 attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, attributeSymbol));

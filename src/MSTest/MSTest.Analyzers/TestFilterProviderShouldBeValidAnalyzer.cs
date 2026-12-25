@@ -81,6 +81,7 @@ public sealed class TestFilterProviderShouldBeValidAnalyzer : DiagnosticAnalyzer
     public override void Initialize(AnalysisContext context)
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        // Stryker disable once Statement: concurrent execution is a scheduling hint and does not change the reported diagnostics.
         context.EnableConcurrentExecution();
 
         context.RegisterCompilationAction(AnalyzeCompilation);
@@ -231,8 +232,7 @@ public sealed class TestFilterProviderShouldBeValidAnalyzer : DiagnosticAnalyzer
     /// </remarks>
     private static bool IsExplicitNullFilterType(AttributeData provider, INamedTypeSymbol testFilterProviderAttributeSymbol)
         => SymbolEqualityComparer.Default.Equals(provider.AttributeClass, testFilterProviderAttributeSymbol)
-            && provider.AttributeConstructor is not null
-            && provider.ConstructorArguments is [{ Kind: TypedConstantKind.Type, Value: null }];
+            && provider is { AttributeConstructor: not null, ConstructorArguments: [{ Kind: TypedConstantKind.Type, Value: null }] };
 
     private static bool TryGetFilterType(
         AttributeData provider,

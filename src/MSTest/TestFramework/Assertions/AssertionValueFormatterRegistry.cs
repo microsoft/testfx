@@ -60,6 +60,7 @@ internal static class AssertionValueFormatterRegistry
     internal static string Render(object? value, Func<object?, string> builtIn)
     {
         Node? head = GetActiveHead();
+        // Stryker disable once Block : without an active node BuildChain returns builtIn itself, so this fast path only avoids work.
         if (head is null)
         {
             return builtIn(value);
@@ -89,6 +90,7 @@ internal static class AssertionValueFormatterRegistry
             active = active.Next;
         }
 
+        // Stryker disable once Block : pruning the head only restores the fast path; every reader walks past removed nodes, so results are unchanged.
         if (!ReferenceEquals(active, head))
         {
             CurrentStack.Value = active;

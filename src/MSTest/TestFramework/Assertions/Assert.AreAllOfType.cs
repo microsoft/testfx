@@ -150,13 +150,13 @@ public sealed partial class Assert
             ? FormatCallSiteExpression(assertionMethodName, expectedTypeExpression!, collectionExpression, "<expectedType>", "<collection>")
             : FormatCallSiteExpression(assertionMethodName, collectionExpression, "<collection>");
 
-        StructuredAssertionMessage structured = new(FrameworkMessages.AreAllOfTypeFailedSummary);
-        structured.WithUserMessage(message);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(expectedTypeText, collectionText);
-        structured.WithCallSiteExpression(callSite);
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.AreAllOfTypeFailedSummary,
+            message,
+            evidence,
+            expectedTypeText,
+            collectionText,
+            callSite));
     }
 
     [StackTraceHidden]

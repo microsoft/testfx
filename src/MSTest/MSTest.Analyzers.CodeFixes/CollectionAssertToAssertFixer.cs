@@ -77,6 +77,7 @@ public sealed class CollectionAssertToAssertFixer : CodeFixProvider
             return document;
         }
 
+        // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
         SemanticModel semanticModel = await document.GetRequiredSemanticModelAsync(cancellationToken).ConfigureAwait(false);
         if (semanticModel.GetOperation(invocationExpr, cancellationToken) is not IInvocationOperation invocationOperation)
         {
@@ -102,8 +103,8 @@ public sealed class CollectionAssertToAssertFixer : CodeFixProvider
             }
 
             // A null element must not bind to Assert's predicate overload after the argument swap.
-            if (fixKind == CollectionAssertToAssertAnalyzer.FixKindSwapTwoArgs
-                && properAssertMethodName is "Contains" or "DoesNotContain"
+            // The analyzer only maps Contains/DoesNotContain with FixKindSwapTwoArgs.
+            if (properAssertMethodName is "Contains" or "DoesNotContain"
                 && invocationOperation.Arguments.Any(argument => argument.Parameter?.Ordinal == 1
                     && argument.Value.ConstantValue.HasValue
                     && argument.Value.ConstantValue.Value is null))
@@ -158,6 +159,7 @@ public sealed class CollectionAssertToAssertFixer : CodeFixProvider
             .WithLeadingTrivia(invocationExpr.GetLeadingTrivia())
             .WithAdditionalAnnotations(Formatter.Annotation);
 
+        // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
         return await AssertToAssertFixerHelpers.ReplaceInvocationAsync(document, invocationExpr, newInvocationExpr, cancellationToken).ConfigureAwait(false);
     }
 
@@ -170,13 +172,18 @@ public sealed class CollectionAssertToAssertFixer : CodeFixProvider
     {
         var rewritten = new List<ArgumentSyntax>(invocation.Arguments.Length);
         ITypeSymbol enumerableType = semanticModel.Compilation.GetSpecialType(SpecialType.System_Collections_IEnumerable)
-            .WithNullableAnnotation((semanticModel.GetNullableContext(invocation.Syntax.SpanStart) & NullableContext.AnnotationsEnabled) != 0
-                ? NullableAnnotation.Annotated
-                : NullableAnnotation.NotAnnotated);
+            .WithNullableAnnotation(
+                // Stryker disable once Conditional,Bitwise : the generated cast omits '?' wherever nullable annotations are disabled, so forcing Annotated there produces the same fix.
+                (semanticModel.GetNullableContext(invocation.Syntax.SpanStart) & NullableContext.AnnotationsEnabled) != 0
+                    ? NullableAnnotation.Annotated
+                    : NullableAnnotation.NotAnnotated);
 
         // Keep source evaluation order and force the object-equality overload used by the legacy API.
         foreach (IArgumentOperation argument in invocation.Arguments.OrderBy(argument => argument.Syntax.SpanStart))
         {
+            // Implicit (defaulted or params) arguments have no ArgumentSyntax; the analyzer only reports
+            // IsSubsetOf/IsNotSubsetOf overloads whose parameters are (subset, superset[, message]).
+            // Stryker disable once Logical,Boolean : defensive guard for shapes the analyzer never reports.
             if (argument.Parameter is null || argument.IsImplicit || argument.Syntax is not ArgumentSyntax syntax)
             {
                 arguments = null;
@@ -190,6 +197,8 @@ public sealed class CollectionAssertToAssertFixer : CodeFixProvider
                 2 => "message",
                 _ => null,
             };
+
+            // Stryker disable once Boolean : defensive guard for overloads with more than three parameters, which the analyzer never reports.
             if (name is null)
             {
                 arguments = null;
@@ -214,12 +223,12 @@ public sealed class CollectionAssertToAssertFixer : CodeFixProvider
     {
         int parameterCount = invocationOperation.TargetMethod.Parameters.Length;
         var ordered = new ArgumentSyntax[parameterCount];
-        int filled = 0;
+
+        // IInvocationOperation.Arguments has exactly one argument per parameter of the target method,
+        // so every slot of 'ordered' is filled once the loop completes.
         foreach (IArgumentOperation argument in invocationOperation.Arguments)
         {
             if (argument.Parameter is null
-                || argument.Parameter.Ordinal < 0
-                || argument.Parameter.Ordinal >= parameterCount
                 || argument.Syntax is not ArgumentSyntax argumentSyntax)
             {
                 orderedArguments = null;
@@ -228,13 +237,6 @@ public sealed class CollectionAssertToAssertFixer : CodeFixProvider
 
             // Strip the name colon because the target Assert overload may have differently-named parameters.
             ordered[argument.Parameter.Ordinal] = argumentSyntax.WithNameColon(null);
-            filled++;
-        }
-
-        if (filled != parameterCount)
-        {
-            orderedArguments = null;
-            return false;
         }
 
         orderedArguments = ordered;
@@ -243,7 +245,7 @@ public sealed class CollectionAssertToAssertFixer : CodeFixProvider
 
     private static List<ArgumentSyntax> BuildNewArguments(ArgumentSyntax[] orderedArguments, string fixKind)
     {
-        var newArguments = new List<ArgumentSyntax>(orderedArguments.Length + 1);
+        var newArguments = new List<ArgumentSyntax>();
         switch (fixKind)
         {
             case CollectionAssertToAssertAnalyzer.FixKindSwapTwoArgs:

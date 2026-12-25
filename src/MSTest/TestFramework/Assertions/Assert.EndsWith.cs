@@ -94,13 +94,13 @@ public sealed partial class Assert
             .AddLine("actual:", actualText)
             .AddLine("comparison:", comparisonType.ToString());
 
-        StructuredAssertionMessage structured = new(FrameworkMessages.EndsWithFailedSummary);
-        structured.WithUserMessage(userMessage);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(expectedText, actualText);
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.EndsWith", expectedSuffixExpression, valueExpression, "<expectedSuffix>", "<value>"));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.EndsWithFailedSummary,
+            userMessage,
+            evidence,
+            expectedText,
+            actualText,
+            FormatCallSiteExpression("Assert.EndsWith", expectedSuffixExpression, valueExpression, "<expectedSuffix>", "<value>")));
     }
 
     /// <summary>
@@ -189,12 +189,12 @@ public sealed partial class Assert
             .AddLine("actual:", actualText)
             .AddLine("comparison:", comparisonType.ToString());
 
-        StructuredAssertionMessage structured = new(FrameworkMessages.DoesNotEndWithFailedSummary);
-        structured.WithUserMessage(userMessage);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(notExpectedText, actualText);
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.DoesNotEndWith", notExpectedSuffixExpression, valueExpression, "<notExpectedSuffix>", "<value>"));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.DoesNotEndWithFailedSummary,
+            userMessage,
+            evidence,
+            notExpectedText,
+            actualText,
+            FormatCallSiteExpression("Assert.DoesNotEndWith", notExpectedSuffixExpression, valueExpression, "<notExpectedSuffix>", "<value>")));
     }
 }

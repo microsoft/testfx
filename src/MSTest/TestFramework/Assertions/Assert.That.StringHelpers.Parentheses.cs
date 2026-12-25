@@ -44,7 +44,7 @@ public static partial class AssertExtensions
     /// </summary>
     private static string RemoveOuterParentheses(string input)
     {
-        if (input.Length < 2 || !input.StartsWith("(", StringComparison.Ordinal) || !input.EndsWith(")", StringComparison.Ordinal))
+        if (input.Length < 2 || input[0] != '(' || input[input.Length - 1] != ')')
         {
             return input;
         }

@@ -37,6 +37,7 @@ public sealed class AvoidUsingAssertsInAsyncVoidContextFixer : CodeFixProvider
     /// <inheritdoc />
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
+        // Stryker disable once Boolean: Roslyn code-fix callers have no synchronization context to resume on.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
 
         Diagnostic diagnostic = context.Diagnostics[0];
@@ -61,6 +62,7 @@ public sealed class AvoidUsingAssertsInAsyncVoidContextFixer : CodeFixProvider
                         diagnostic);
                 }
 
+                // Stryker disable once Statement: a method declaration has no method, local function, or lambda ancestors.
                 break;
             }
 
@@ -120,6 +122,7 @@ public sealed class AvoidUsingAssertsInAsyncVoidContextFixer : CodeFixProvider
         Func<SyntaxNode, TypeSyntax, SyntaxNode> withNewReturnType,
         CancellationToken cancellationToken)
     {
+        // Stryker disable once Boolean: Roslyn code-fix callers have no synchronization context to resume on.
         SyntaxNode root = await document.GetRequiredSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
 
         TypeSyntax originalReturnType = nodeToReplace switch
@@ -131,6 +134,7 @@ public sealed class AvoidUsingAssertsInAsyncVoidContextFixer : CodeFixProvider
 
         // Determine whether 'Task' (System.Threading.Tasks.Task) is already in scope at the method's
         // location. This correctly handles file-scoped, namespace-scoped, global, and SDK-implicit usings.
+        // Stryker disable once Boolean: Roslyn code-fix callers have no synchronization context to resume on.
         bool needsImport = !await IsTaskInScopeAsync(document, nodeToReplace, cancellationToken).ConfigureAwait(false);
 
         TypeSyntax newReturnType = SyntaxFactory.IdentifierName("Task").WithTriviaFrom(originalReturnType);
@@ -140,6 +144,7 @@ public sealed class AvoidUsingAssertsInAsyncVoidContextFixer : CodeFixProvider
 
         if (needsImport && newRoot is CompilationUnitSyntax compilationUnit)
         {
+            // Stryker disable once Linq: the replacement node was just annotated, so it always exists.
             SyntaxNode newMethodNode = newRoot.GetAnnotatedNodes(methodMarker).First();
             newRoot = AddSystemThreadingTasksUsing(compilationUnit, newMethodNode);
         }
@@ -149,9 +154,11 @@ public sealed class AvoidUsingAssertsInAsyncVoidContextFixer : CodeFixProvider
 
     private static async Task<bool> IsTaskInScopeAsync(Document document, SyntaxNode nodeAtPosition, CancellationToken cancellationToken)
     {
+        // Stryker disable once Boolean: Roslyn code-fix callers have no synchronization context to resume on.
         SemanticModel? semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
         if (semanticModel is null)
         {
+            // Stryker disable once Boolean: C# documents always provide a semantic model.
             return false;
         }
 

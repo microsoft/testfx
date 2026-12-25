@@ -241,7 +241,8 @@ the work items' TRX results to the build's Tests tab and fails the build when a 
 failing work item's console log from that job's log or the test result. It runs alongside the other jobs, waits for
 all of them, also fails when another job fails, and cancels in-flight Helix work when the run is canceled.
 Tests that can't run on Helix use `[TestCategory("NotSupportedOnHelix")]`: Helix excludes them and the Windows and Linux Release agents run them (see
-[Acceptance tests not supported on Helix](acceptance-tests-not-on-helix.md)). macOS runs its acceptance tests on its agent. Queue the pipeline with
+[Acceptance tests not supported on Helix](acceptance-tests-not-on-helix.md)). macOS runs its acceptance tests on its agent. Fork PRs
+also run them on the Release agents, because fork jobs don't get the token the monitor needs. Queue the pipeline with
 `RunAcceptanceTestsOnHelix=false` to run them on the Release agents instead. See the
 [decision record](decisions/helix-acceptance-tests.md).
 

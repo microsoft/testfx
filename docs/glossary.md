@@ -53,6 +53,10 @@ An opt-in MSTest setting (default `false`) that loads referenced libraries befor
 
 MSTest follows direct and transitive references by name, skipping framework and test-platform libraries. This can move loading cost out of a test, but can also increase startup time and lock otherwise-unused DLLs. It does not precompile test methods or change timeout accounting. See the [configuration examples and runtime limits](testconfig.schema.md#preloading-referenced-assemblies).
 
+### Assert.ContainsEntry
+
+An MSTest assertion (`Assert.ContainsEntry<TKey, TValue>(key, expectedValue, dictionary)`) that passes when a dictionary, or any key-value pair sequence, contains the given key with the expected value. It reports a missing key and a wrong value as distinct failures, which the generic `Assert.Contains(KeyValuePair)` form does not do. `IDictionary<TKey, TValue>` and `IReadOnlyDictionary<TKey, TValue>` are looked up once through the dictionary's own key comparer. Other sequences match when any pair with the key has the expected value, so repeated keys such as HTTP headers work. See [ContainsEntry research and decisions](decisions/assert-contains-entry.md).
+
 ### Assert.Scope (soft assertions)
 
 An experimental MSTest feature (`[MSTESTEXP]`) that defers assertion failures instead of throwing immediately. Calling `Assert.Scope()` returns an `IDisposable` scope; while the scope is active, assertion failures are collected rather than thrown. When the scope is disposed, all collected failures are reported together as a single `AssertFailedException`. Nesting scopes is not allowed. `Assert.Fail()` and `Assert.Inconclusive()` still throw immediately inside a scope; all other assertions participate in soft collection. Use this to check multiple conditions in one test pass without stopping on the first failure:
@@ -89,6 +93,10 @@ The `Aspire.Hosting.Testing` integration for testing .NET Aspire distributed app
 An MTP extension (`Microsoft.Testing.Extensions.AzureFoundry`) that integrates [Azure AI Foundry](https://azure.microsoft.com/products/ai-foundry) (Azure OpenAI) with Microsoft.Testing.Platform as an [IChatClientProvider](#ichatclientprovider) implementation. It reads Azure OpenAI connection settings from three environment variables — `AZURE_OPENAI_ENDPOINT` (required), `AZURE_OPENAI_DEPLOYMENT_NAME` (required), and `AZURE_OPENAI_API_KEY` (optional) — and supplies AI chat-client capabilities to any testing extension that consumes the [Microsoft.Testing.Platform.AI](#microsofttestingplatformai) abstractions. Authentication uses `DefaultAzureCredential` (Managed Identity, Workload Identity, Azure CLI, Visual Studio, and other credential-chain sources) by default, which is recommended for Azure-hosted scenarios so no secret needs to be provisioned; providing `AZURE_OPENAI_API_KEY` switches to key-based authentication instead. To target a specific user-assigned managed identity, set `AZURE_CLIENT_ID` to its client ID. This is the reference implementation of the `Microsoft.Testing.Platform.AI` abstractions.
 
 ## B
+
+### Bazel build
+
+An experimental, staged native build of this repository (`eng/bazel.ps1`, `docs/bazel.md`) that compiles the source projects without running MSBuild or consuming its outputs. It is not a drop-in replacement for the shipping MSBuild/Arcade pipeline, and the existing release and packing workflows do not use it. See the [Bazel build decision record](decisions/bazel-build.md).
 
 ### BuildXL
 
@@ -238,6 +246,7 @@ An MTP extension (`Microsoft.Testing.Extensions.GitHubActionsReport`) that emits
 - **Slow-test notices** (`--report-gh-slow-test-notices`): emits a `::notice` workflow command for any test running past a configured threshold (default 60 seconds; set with `--report-gh-slow-test-threshold`).
 - **Test history** (`--report-gh-history`): reads and updates a bounded, versioned JSON snapshot at a workflow-managed local path. Prior default-branch results can then decorate failures with historical pass/fail context without exposing GitHub credentials to the test process. `--report-gh-history-window` controls the retained 1–90 day window (30 days by default), and `--report-gh-history-window-runs` (1–1000) further limits flaky-test context to the most recent run attempts within that window.
 - **Failed-test attachments** (`--report-gh-attachments <absolute-directory>`): stages the attachments of failed tests, plus a manifest that maps each test to its staged files, in the given directory. The workflow, not the test process, uploads that directory and links the artifact; the extension does not authenticate to GitHub. Attachment paths are listed in each failure's collapsible details section.
+- **Failure details** (`--report-gh-failure-details`): expands each failed test into a collapsible section with its message, exception type, source location, stack trace, and the captured standard output and standard error of that failed test. Set it to `off` for the compact one-line-per-failure list.
 
 When using [MSTest.Sdk](#mstestsdk), opt in with `<EnableMicrosoftTestingExtensionsGitHubActionsReport>true</EnableMicrosoftTestingExtensionsGitHubActionsReport>`; the extension is enabled automatically when `TestingExtensionsProfile` is set to `AllMicrosoft`. It is not supported in NativeAOT mode (MSTest.Sdk emits a build warning) or VSTest mode. Introduced in [PR #9541](https://github.com/microsoft/testfx/pull/9541); skipped-test `::warning` annotations were added in [PR #9641](https://github.com/microsoft/testfx/pull/9641).
 
@@ -246,6 +255,10 @@ When using [MSTest.Sdk](#mstestsdk), opt in with `<EnableMicrosoftTestingExtensi
 ### HangDump
 
 An MTP extension (`Microsoft.Testing.Extensions.HangDump`) that captures a process memory dump when a test exceeds a configured timeout. Helps diagnose deadlocks, infinite loops, or unexpectedly slow tests.
+
+### Helix acceptance tests
+
+The public pipeline's default way of running the Windows and Linux acceptance integration tests (`MSTest.Acceptance.IntegrationTests` and `Microsoft.Testing.Platform.Acceptance.IntegrationTests`) on [Helix](https://github.com/dotnet/arcade/tree/main/src/Microsoft.DotNet.Helix). Each Release leg queues one work item per class-preserving `--partition` of each acceptance assembly (`eng/helix`), reusing the build's packed output, and runs the remaining test projects on its own agent. Controlled by the `RunAcceptanceTestsOnHelix` pipeline parameter, which defaults to `true`; fork PRs always run them on the agents because fork jobs lack the token the Helix Job Monitor needs. Tests that cannot run on Helix are listed in [acceptance tests not supported on Helix](acceptance-tests-not-on-helix.md). See the [Helix decision record](decisions/helix-acceptance-tests.md).
 
 ### HtmlReport
 
@@ -620,7 +633,7 @@ An experimental MSTest attribute (`Microsoft.VisualStudio.TestTools.UnitTesting.
 
 ### ReadyToRun builds
 
-An opt-in [MSTest.Sdk](#mstestsdk) feature that reduces test host startup time. Set `<EnableMSTestReadyToRun>true</EnableMSTestReadyToRun>` to precompile the NuGet package assemblies of a .NET 6+ test application (MSTest, Microsoft.Testing.Platform and other package dependencies) with ReadyToRun during a regular `dotnet build`. The test assembly and project references stay IL-only, so editing tests does not trigger recompilation; package images are reused until a package, the SDK, the ReadyToRun compiler, the runtime pack or the runtime identifier changes. The build output becomes runtime-specific for the current machine (for example `bin/Release/net10.0/win-x64/`), and `dotnet publish` of the project also produces ReadyToRun output. The first build pays the compilation cost, so consider disabling it on CI, for example with `Condition=" '$(ContinuousIntegrationBuild)' != 'true' "`. The feature is only available with the default MSTest runner; VSTest and `PublishAot=true` emit a build error.
+An opt-in [MSTest.Sdk](#mstestsdk) feature that reduces test host startup time. Set `<EnableMSTestReadyToRun>true</EnableMSTestReadyToRun>` to precompile the MSTest and Microsoft.Testing.Platform assemblies of a .NET 6+ test application with ReadyToRun during a regular `dotnet build`. By default only those assemblies are compiled (`<MSTestReadyToRunScope>Core</MSTestReadyToRunScope>`, four compiler runs in a default project); set the scope to `All` to compile every NuGet package assembly, including extensions and their dependencies. The test assembly and project references stay IL-only, so editing tests does not trigger recompilation; package images are reused until a package, the SDK, the ReadyToRun compiler, the runtime pack or the runtime identifier changes. The build output becomes runtime-specific for the current machine (for example `bin/Release/net10.0/win-x64/`), and `dotnet publish` of the project also produces ReadyToRun output; publish ignores the scope and follows the SDK's ReadyToRun settings, which by default compile every assembly, including the test assembly and project references. `dotnet msbuild -t:Publish` publishes the build's images instead unless `-p:_IsPublishing=true` is passed. The build always compiles one image per assembly, even when `PublishReadyToRunComposite` is set. The first build pays the compilation cost, so consider disabling it on CI, for example with `Condition=" '$(ContinuousIntegrationBuild)' != 'true' "`. The feature is only available with the default MSTest runner; VSTest and `PublishAot=true` emit a build error.
 
 ### ResourceLockAttribute
 
@@ -649,6 +662,10 @@ An experimental MSTest class (`Microsoft.VisualStudio.TestTools.UnitTesting.Retr
 ### RFC
 
 Request for Comments document in the `docs/RFCs/` folder. RFCs describe design decisions, proposed features, and implementation details for MSTest and MTP.
+
+### Runner policy
+
+The authoritative final exit verdict of a test invocation, shown separately from the raw test counts in the GitHub Actions step summary and the Azure DevOps summary. The shared renderer prints it as `**Runner policy:** ✅ accepted · exit code **0**` when the exit code is `Success` (for example, because `--ignore-exit-code` mapped a failing code to `0`), or `❌ failed` for any other code, followed by the exit-code name and its reason. The line is omitted unless the SDK supplies an authoritative run summary. An accepted policy describes only the exit: failed tests remain in the counts and failure details. See [CI diagnostic context](decisions/ci-diagnostic-context.md#authoritative-policy-follow-up).
 
 ## S
 

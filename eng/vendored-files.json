@@ -297,14 +297,14 @@
     {
       "id": "trx-xxhash128",
       "local_path": "src/MTP/Microsoft.Testing.Extensions.TrxReport/Hashing/XxHash128.cs",
-      "notes": "Adapted from runtime's System.IO.Hashing XxHash128 (BSD-2-Clause xxHash algorithm by Yann Collet). Internal type in TestFx.Hashing with byte-array APIs; shared by TRX reporting and MSTest adapter identity hashing. Hash algorithm and big-endian output are unchanged. Retain Multiply64To128 calls: the shared helper already uses Math.BigMul on NET and provides the fallback required by netstandard2.0, .NET Framework, and UWP consumers.",
+      "notes": "Adapted from runtime's System.IO.Hashing XxHash128 (BSD-2-Clause xxHash algorithm by Yann Collet). Internal type in TestFx.Hashing with byte-array APIs; shared by TRX reporting and MSTest adapter identity hashing. Hash algorithm and big-endian output are unchanged. Retain Multiply64To128 calls: the shared helper already uses Math.BigMul on NET and provides the fallback required by netstandard2.0, .NET Framework, and UWP consumers. Upstream's unsafe-scope narrowing and unaudited safety placeholders were not ported because they do not change behavior.",
       "sources": [
         {
           "repo": "dotnet/runtime",
           "ref": "main",
           "path": "src/libraries/System.IO.Hashing/src/System/IO/Hashing/XxHash128.cs",
-          "baseline_ref_sha": "6f4424ed5795a3c4fd705e1f6427c4fcf2ad3010",
-          "baseline_blob_sha": "f87a46488fa46c86e7527dbe9212cd287f7aeeb9",
+          "baseline_ref_sha": "ed5178e2e200b3a083d37757e93b8cbc28f458d9",
+          "baseline_blob_sha": "5121189658d8dd940a6d2ab9b348a8f933d0454f",
           "scope": "entire file; namespace adapted to TestFx.Hashing"
         }
       ]
@@ -312,14 +312,14 @@
     {
       "id": "trx-xxhash-shared",
       "local_path": "src/MTP/Microsoft.Testing.Extensions.TrxReport/Hashing/XxHashShared.cs",
-      "notes": "Adapted from runtime's System.IO.Hashing XxHashShared (shared XXH3 implementation used by XxHash128), split locally across XxHashShared*.cs. Uses inline-array state buffers on modern .NET and fixed buffers on legacy targets; byte-array APIs and compatibility fallbacks are retained. Do not port the upstream removal of Multiply64To128: XxHashShared.Core.cs already uses Math.BigMul on NET and retains the fallback for netstandard2.0, .NET Framework, and UWP consumers.",
+      "notes": "Adapted from runtime's System.IO.Hashing XxHashShared (shared XXH3 implementation used by XxHash128), split locally across XxHashShared*.cs. Uses inline-array state buffers on modern .NET and fixed buffers on legacy targets; byte-array APIs and compatibility fallbacks are retained. Upstream's unsafe-scope restructuring is not ported; the local partial classes retain their existing unsafe scopes. Do not port the upstream removal of Multiply64To128: XxHashShared.Core.cs already uses Math.BigMul on NET and retains the fallback for netstandard2.0, .NET Framework, and UWP consumers.",
       "sources": [
         {
           "repo": "dotnet/runtime",
           "ref": "main",
           "path": "src/libraries/System.IO.Hashing/src/System/IO/Hashing/XxHashShared.cs",
-          "baseline_ref_sha": "6f4424ed5795a3c4fd705e1f6427c4fcf2ad3010",
-          "baseline_blob_sha": "ee91a6753bd09c3a8d673f5f30adcc609b89d76d",
+          "baseline_ref_sha": "ed5178e2e200b3a083d37757e93b8cbc28f458d9",
+          "baseline_blob_sha": "b643d60adcf0093f4be6f08214ccd216dd99240d",
           "scope": "entire file"
         }
       ]

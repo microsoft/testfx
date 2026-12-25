@@ -53,7 +53,7 @@ that also rejected a TRX without the exact expected passing test. Commit
   run prebuilt test hosts, use correlation payloads for common inputs and
   produce TRX. This is the closest starting point for TestFx; our generated
   applications also need the pinned SDK and local package feeds.
-- [Roslyn](https://github.com/dotnet/roslyn/blob/main/src/Tools/RunTests/HelixTestRunner.cs)
+- [Roslyn](https://github.com/dotnet/roslyn/blob/main/src/Tools/RunHelix/HelixTestRunner.cs)
   schedules tests using duration history and deduplicates common files. That is
   a useful second step if per-assembly items leave a long tail, not a
   prerequisite for the transport pilot.
@@ -65,9 +65,8 @@ that also rejected a TRX without the exact expected passing test. Commit
   default design later reintroduced `--partition`, one assembly per work item;
   see [VS2026 queue results](#vs2026-queue-results-and-work-item-design).)
 - [First public run](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1733771):
-  [Helix](https://helix.dot.net/api/jobs/f2f538f0-65c5-4e91-b421-72b44cf680df/details)
-  admitted both work items. Both exited 1 in setup because `git` was not on
-  their PATH. Initialize an empty repository on the producer instead of copying
+  Helix admitted both work items. Both exited 1 in setup because `git` was not
+  on their PATH. Initialize an empty repository on the producer instead of copying
   the real checkout's metadata, bundling Git, or relying on a different worker
   image. Arcade archives files but not empty directories; the worker recreates
   the empty Git object/ref directories before invoking the host.
@@ -130,9 +129,8 @@ Release-only queue output dependency. Arcade evaluation with
 test-run name and no legacy worker-side publisher.
 
 [Second public run](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1733938):
-[both Helix work items](https://helix.dot.net/api/jobs/0d346474-c46a-4cfd-a53d-1d775cc7a460/details)
-exited 0 and uploaded exactly one expected passing TRX result each. The Azure
-Pipelines monitor failed before launch: its restore step runs
+both Helix work items exited 0 and uploaded exactly one expected passing TRX
+result each. The Azure Pipelines monitor failed before launch: its restore step runs
 `./eng/common/dotnet.sh tool restore`, but TestFx checked out the script as
 `100644`. The fix restores the pinned Arcade revision's `100755` mode without
 changing the mirrored script's contents or forking the template.
@@ -304,9 +302,16 @@ were built, a binlogs zip. Setting the parameter to false restores
 in-agent acceptance runs (no sharding) on both legs. macOS PR-excluded runs,
 the Windows App Model job and the official pipeline are unchanged.
 
-Fork PRs use the same anonymous public queues as same-repository PRs; the
-submit step strips the Azure Pipelines token and the monitor only needs the
-build's own `System.AccessToken`, as in dotnet/sdk. The step no longer checks
+Fork PRs run the acceptance tests on the Release agents instead of Helix. Fork
+jobs never receive `System.AccessToken`, so `$(System.AccessToken)` stays an
+unexpanded literal and the monitor's Azure DevOps calls are rejected: build
+1742039 (fork PR #13077) crashed with a `TerminalError` on its first request,
+and even a monitor that started could not read or create test runs
+(dotnet/arcade#17889). The pipeline therefore derives `_RunAcceptanceTestsOnHelix`
+from the parameter and `System.PullRequest.IsFork`, which also omits the Monitor
+Helix Jobs job for forks. Same-repository PRs, CI and scheduled builds still use
+Helix on the anonymous public queues; the submit step strips the Azure
+Pipelines token. The step no longer checks
 `System.TeamProject`: this file only runs in the public project, and a silent
 skip there would drop acceptance coverage unnoticed.
 

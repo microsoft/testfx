@@ -46,6 +46,8 @@ imports:
 # The combined review includes a bounded parallel-safety specialist task in
 # addition to per-test grading, so retain the same per-run headroom as the broad
 # expert review. Source-only changes do not launch the parallel-safety specialist.
+# Multi-batch changed-test scopes also dispatch one grading worker per batch
+# (#13122); exhausting this allowance is an observed limit, not a self-imposed one.
 max-ai-credits: 2000
 
 # This replaces two automatic workflows that each carried a 20K daily allowance.
