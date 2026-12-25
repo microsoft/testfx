@@ -228,9 +228,16 @@ public sealed class LinkedNamedPipeFailureTests(TestContext testContext)
             pair.Client.GetType().GetMethod("AllowCooperativeConnectionLoss", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(pair.Client, null);
             await pair.ConnectAsync();
             Task<object?> request = pair.RequestAsync(pair.CreateRequest("cooperative-loss"), pair.Token);
-            await dispatched.Task.WaitAsync(pair.Token);
-            pair.DisconnectServerStream();
-            release.TrySetResult();
+            try
+            {
+                await dispatched.Task.WaitAsync(pair.Token);
+                pair.DisconnectServerStream();
+            }
+            finally
+            {
+                // Always release so disposing the pair cannot wait for the blocked callback until the server's hang timeout.
+                release.TrySetResult();
+            }
 
             IOException error = await Assert.ThrowsExactlyAsync<IOException>(() => request);
             Assert.AreEqual($"Pipe '{pair.PipeName}' was closed by the server before a response was received.", error.Message);

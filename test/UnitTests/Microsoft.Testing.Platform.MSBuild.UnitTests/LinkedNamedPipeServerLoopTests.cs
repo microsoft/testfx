@@ -111,6 +111,7 @@ public sealed class LinkedNamedPipeServerLoopTests(TestContext testContext)
 
                 Assert.IsTrue(await pair.WaitForDisconnectAsync(TimeSpan.FromSeconds(10)));
                 await Assert.ThrowsAsync<Exception>(() => request);
+                logger.Verify(x => x.LogAsync(LogLevel.Debug, It.Is<string>(message => message.Contains("closed while writing reply")), It.IsAny<Exception?>(), It.IsAny<Func<string, Exception?, string>>()), Times.AtLeastOnce());
                 pair.AssertNoProcessTermination();
             }
         }

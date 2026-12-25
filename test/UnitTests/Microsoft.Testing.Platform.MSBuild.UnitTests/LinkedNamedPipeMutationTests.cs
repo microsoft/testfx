@@ -40,7 +40,16 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
 
             await pair.ConnectAsync();
             Task<object?> request = pair.RequestAsync(pair.CreateRequest("dispose"), pair.Token);
-            await callbackStarted.Task.WaitAsync(pair.Token);
+            try
+            {
+                await callbackStarted.Task.WaitAsync(pair.Token);
+            }
+            catch
+            {
+                // Without the release, disposing the pair waits for the blocked callback until the server's hang timeout.
+                releaseCallback.TrySetResult();
+                throw;
+            }
 
             Task dispose = ((IAsyncDisposable)pair.Server).DisposeAsync().AsTask();
             try

@@ -76,10 +76,22 @@ internal static class StackTraceRegexHelper
             // If reflection lookup/invocation fails, populate the defaults below.
         }
 
-        // Stryker disable once Conditional,Equality: The current runtime returns the invariant fallback value for this private resource lookup.
-        atString = atString is null || atString == atResourceName ? "at" : atString;
-        // Stryker disable once Conditional,Equality: The current runtime returns the invariant fallback value for this private resource lookup.
-        inString = inString is null || inString == inResourceName ? "in {0}:line {1}" : inString;
+        // The resource-key comparisons only matter when the private lookup exists and echoes its key back. The scheduled
+        // runtime has no lookup, so the null checks below already decide each fallback and these comparisons are equivalent there.
+        // Stryker disable once Equality: Only reachable when the private resource lookup exists; the null check decides otherwise.
+        bool atIsResourceKey = atString == atResourceName;
+        // Stryker disable once Equality: Only reachable when the private resource lookup exists; the null check decides otherwise.
+        bool inIsResourceKey = inString == inResourceName;
+
+        if (atString is null || atIsResourceKey)
+        {
+            atString = "at";
+        }
+
+        if (inString is null || inIsResourceKey)
+        {
+            inString = "in {0}:line {1}";
+        }
 
         string inPattern = string.Format(CultureInfo.InvariantCulture, inString, "(?<file>.+)", @"(?<line>\d+)");
         return (atString, inPattern);
