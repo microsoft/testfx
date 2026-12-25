@@ -76,7 +76,9 @@ public sealed class TestAssemblyInfoHookFailureMutationTests : TestContainer
 
         Func<Task> invoke = () => TestAssemblyInfo.InvokeFixtureScopeHooksAsync(info, starting: true, FixtureScopeKind.AssemblyInitialize, className: null, Guid.NewGuid(), exception: null, testContext);
 
-        await invoke.Should().ThrowAsync<Exception>("a single fatal inner exception makes the whole aggregate fatal");
+        System.Reflection.TargetInvocationException error = (await invoke.Should().ThrowExactlyAsync<System.Reflection.TargetInvocationException>("a single fatal inner exception makes the whole aggregate fatal")).Which;
+        error.InnerException.Should().BeOfType<AggregateException>()
+            .Which.InnerExceptions.Should().ContainSingle(inner => inner is OutOfMemoryException);
         _displayed.Should().BeEmpty();
     }
 
