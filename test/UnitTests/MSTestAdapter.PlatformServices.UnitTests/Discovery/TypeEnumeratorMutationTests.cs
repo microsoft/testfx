@@ -133,6 +133,15 @@ public sealed class TypeEnumeratorMutationTests : TestContainer
         test.TestMethod.ParameterTypes.Should().Be("System.Int32,System.String");
     }
 
+    public void GetTestFromMethodSetsEmptyParameterTypesForNoParameters()
+    {
+        MethodInfo method = typeof(SampleTestClass).GetMethod(nameof(SampleTestClass.NoParameters))!;
+
+        UnitTestElement test = CreateTypeEnumerator(typeof(SampleTestClass)).GetTestFromMethod(method, classDisablesParallelization: false, _warnings);
+
+        test.TestMethod.ParameterTypes.Should().BeEmpty();
+    }
+
     public void GetTestFromMethodKeepsTheWorkItemIdsInDeclarationOrder()
     {
         MethodInfo method = typeof(SampleTestClass).GetMethod(nameof(SampleTestClass.NoParameters))!;

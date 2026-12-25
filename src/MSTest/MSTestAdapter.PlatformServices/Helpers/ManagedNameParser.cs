@@ -52,6 +52,7 @@ internal static class ManagedNameParser
         // Make sure you ignore \', because that is how F# will escape ' if it appears in the method name.
         for (; i < managedMethodName.Length; i++)
         {
+            // Stryker disable once Equality: Valid managed-name encodings cannot start with an escaped apostrophe at index 1.
             if ((i - 1) > 0)
             {
                 previousChar = managedMethodName[i - 1];
