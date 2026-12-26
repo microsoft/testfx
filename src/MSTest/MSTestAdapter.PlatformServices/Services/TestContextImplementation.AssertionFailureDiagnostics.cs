@@ -29,18 +29,10 @@ internal sealed partial class TestContextImplementation
         GC.KeepAlive(this);
         return null;
 #else
-        if (!MSTestSettings.CurrentSettings.CaptureAssertionFailureDiagnostics || !RuntimeContext.IsMultiThreaded)
+        if (!ShouldCaptureAssertionFailureDiagnostics())
         {
             return null;
         }
-
-#if NET
-        // Stryker disable once Block: The Linux net10.0 mutation host supports dynamic code and cannot exercise the AOT-only fallback.
-        if (!RuntimeFeature.IsDynamicCodeSupported)
-        {
-            return null;
-        }
-#endif
 
         ActiveTest? previous = CurrentActiveTest.Value;
         try
@@ -65,19 +57,10 @@ internal sealed partial class TestContextImplementation
     internal static void CaptureAssertionFailureDiagnostics(string message, string? expected, string? actual)
     {
 #if !WINDOWS_UWP && !WIN_UI
-        if (!MSTestSettings.CurrentSettings.CaptureAssertionFailureDiagnostics || !RuntimeContext.IsMultiThreaded)
+        if (!ShouldCaptureAssertionFailureDiagnostics())
         {
             return;
         }
-
-#if NET
-        // Stryker disable once Block: The Linux net10.0 mutation host supports dynamic code and cannot enter the AOT-only fallback.
-        if (!RuntimeFeature.IsDynamicCodeSupported)
-        {
-            // Stryker disable once Statement: The Linux net10.0 mutation host supports dynamic code and cannot exercise the AOT-only fallback.
-            return;
-        }
-#endif
 
         ActiveTest? activeTest = CurrentActiveTest.Value;
         if (activeTest is null)
@@ -284,6 +267,25 @@ internal sealed partial class TestContextImplementation
 
     private void RecordCompletedAssertionFailureDiagnosticsPath(string path)
         => LazyInitializer.EnsureInitialized(ref _completedAssertionFailureDiagnosticsPaths, static () => new())!.Enqueue(path);
+
+    private static bool ShouldCaptureAssertionFailureDiagnostics()
+    {
+        if (!MSTestSettings.CurrentSettings.CaptureAssertionFailureDiagnostics || !RuntimeContext.IsMultiThreaded)
+        {
+            return false;
+        }
+
+#if NET
+        // Stryker disable once Block: The Linux net10.0 mutation host supports dynamic code and cannot exercise the AOT-only fallback.
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            // Stryker disable once Statement,Boolean: This return is only reached on the AOT-only fallback.
+            return false;
+        }
+#endif
+
+        return true;
+    }
 
     private static void TryDeleteArtifact(string path, string reason)
     {
