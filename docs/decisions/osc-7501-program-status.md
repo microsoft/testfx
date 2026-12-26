@@ -740,7 +740,10 @@ see the later [determinate progress decision](determinate-test-progress.md).
 
 Standalone SIGTERM follow-up: on modern .NET on Linux and macOS, the root
 owner should make one bounded, best-effort attempt to report `idle` when it
-receives SIGTERM. Reuse the forced-Ctrl+C status-write budget without setting
+receives SIGTERM. The handler records termination intent before queuing the
+write. If normal or exceptional host completion wins the race to write the
+final record, it uses `idle` instead of `done` or `error`. Reuse the
+forced-Ctrl+C status-write budget without setting
 `PosixSignalContext.Cancel`, changing the default process exit, or running
 the Ctrl+C-specific child-stop action. The callback can observe cancellation
 set by handlers that have already run, but .NET reports no final disposition
@@ -771,6 +774,13 @@ unit test run passed all 25 existing `CTRLPlusCCancellationTokenSourceTests`
 on each of net10.0 and net11.0 on Linux. The follow-up did not validate macOS,
 an OSC-aware terminal UI, or a native `dotnet test` invocation using the SDK
 emitter.
+
+The review follow-up exercised successful and throwing host completion before
+the queued SIGTERM status write. With the final-state override removed, the
+same two unit cases emitted `done` and `error` instead of `idle` and failed on
+both net10.0 and net11.0. With the override, all 46 focused host-status and
+Ctrl+C cases passed on each target. The repacked Linux net11.0 standalone
+regression still emitted `working` then `idle` with exit 143.
 
 ### Recorded extension demonstrations
 

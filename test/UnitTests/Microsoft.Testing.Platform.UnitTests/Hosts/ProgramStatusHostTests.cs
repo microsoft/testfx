@@ -74,6 +74,34 @@ public sealed class ProgramStatusHostTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task RunAsync_ReportsIdleWhenHostCompletesBeforeSigtermStatusWrite(bool hostThrows)
+    {
+        List<string> states = [];
+        InvalidOperationException expected = new("host failed");
+        using CTRLPlusCCancellationTokenSource cancellation = new();
+        using CallbackHost innerHost = new(() =>
+        {
+            // Model SIGTERM arriving while its queued status write is still pending.
+            cancellation.MarkSigtermReceived();
+            return hostThrows ? Task.FromException<int>(expected) : Task.FromResult(0);
+        });
+        using ProgramStatusHost host = new(innerHost, states.Add, cancellation, () => false, isHotReloadEnabled: false, serviceProvider: new ServiceProvider());
+
+        if (hostThrows)
+        {
+            Assert.AreSame(expected, await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => host.RunAsync()));
+        }
+        else
+        {
+            Assert.AreEqual(0, await host.RunAsync());
+        }
+
+        Assert.AreSequenceEqual(["working", "idle"], states);
+    }
+
+    [TestMethod]
     public async Task RunAsync_PreservesHostAndReportingFailures()
     {
         InvalidOperationException hostFailure = new("host failed");

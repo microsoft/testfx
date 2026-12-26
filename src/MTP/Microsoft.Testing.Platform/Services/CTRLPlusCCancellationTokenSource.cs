@@ -24,6 +24,7 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
     private Action? _forceExitStatusAction;
     private int _state = StateIdle;
     private int _firstCancellationRequest;
+    private int _sigtermReceived;
     private int _disposed;
 
     public CTRLPlusCCancellationTokenSource(IConsole? console = null, ILogger? logger = null, IEnvironment? environment = null)
@@ -88,6 +89,10 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
     public bool WasCancellationRequestedByConsole
         => Volatile.Read(ref _state) != StateIdle;
 
+    internal bool WasSigtermReceived => Volatile.Read(ref _sigtermReceived) != 0;
+
+    internal void MarkSigtermReceived() => Volatile.Write(ref _sigtermReceived, 1);
+
     internal bool WasCancellationRequestedByTimeout
         => Volatile.Read(ref _firstCancellationRequest) == CancellationRequestedByTimeout;
 
@@ -108,6 +113,7 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
                 // Leave termination to the runtime, without replacing the signal exit with MTP's Ctrl+C exit code.
                 if (!context.Cancel)
                 {
+                    MarkSigtermReceived();
                     TryReportStatusBeforeExit();
                 }
             });
