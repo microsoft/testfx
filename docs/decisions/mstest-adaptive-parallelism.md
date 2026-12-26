@@ -134,7 +134,7 @@ expected test count and exit code 0. Median wall seconds, default is `Workers=0`
 Findings:
 
 - On the real, Roslyn-based suites, the closest available proxy for the motivating Roslyn `Rebuild` scenario,
-  `auto` never beat `Workers=0` and was slower in every Analyzers run on 32 CPUs.
+  `auto` showed no reliable gain over `Workers=0`; in this round it was slower in every Analyzers run on 32 CPUs.
 - `auto` wins only for suites dominated by waiting (async, sync-over-async, sleeps). There a fixed `Workers` of two
   to four times the processor count is faster still, and `auto` varies much more between runs.
 - Everywhere else it is within a few percent of `Workers=0`.
@@ -240,11 +240,15 @@ Findings:
 - Settling (V2) never helped and slowed the climb (mixed: 5.66 against V1 4.22). Cross-run memory (V3) helps only
   when the cold run already found the right level, and it copies the cold run's mistakes (mixed at 32: warm 5.82
   against V1 4.22). It also adds persisted state.
-- A fixed oversubscription default is ruled out: 4×P+min is the fastest on every waiting workload, but costs 15 %
-  (alloc), 28 % (SourceGeneration) and 51 % (`Rebuild`) on CPU-heavy suites.
-- No variant beat `Workers=0` on any real suite measured (Analyzers, SourceGeneration, `Rebuild`, and earlier the
-  acceptance suites). V4 has the largest wins of any adaptive variant on waiting workloads, but it regresses the
-  compile-heavy Analyzers suite by about 10-30 %, so no variant clearly wins.
+- A fixed oversubscription default is ruled out. 4×P+min is the fastest on every waiting workload, but costs 15 %
+  (alloc), 28 % (SourceGeneration) and 51 % (`Rebuild`) on CPU-heavy suites. Plain 2×P and 4×P (no thread-pool
+  minimum) cost less there (`Rebuild` about 11 % and 9 %, SourceGeneration about 4 % and 0.3 %), but barely help
+  blocking tests.
+- No variant showed a reliable gain over `Workers=0` on any real suite measured (Analyzers, SourceGeneration,
+  `Rebuild`, and earlier the acceptance suites). Some adaptive medians were lower (Analyzers V0 46.4 against
+  50.6 s, `Rebuild` V0 34.9 against 35.1 s), but within run-to-run noise: a 5-run repeat on Analyzers gave V0
+  47.8 against 48.3 s.   V1 and V4 have the largest adaptive wins on waiting workloads, with neither consistently ahead of the other, but V4 regresses the compile-heavy Analyzers suite by about 10-30 %
+  and V1 costs about 5 % on `Rebuild`, so no variant clearly wins.
 - Failures seen: one analyzers V1 run (8 CPUs) and one shipped-V4 analyzers run (32 CPUs) failed one and two tests.
   The V4 failures were `GlobalConfigGeneratorContinuationTests` cleanup races (`UnauthorizedAccessException` deleting
   a directory that still holds `MSTest.Analyzers.dll`); the V1 failure output was not kept. Neither recurred in
@@ -253,14 +257,16 @@ Findings:
 
 ## Decision
 
-Drop `Workers=auto`, the within-run adaptive controller. After four rounds, no variant beat `Workers=0` on any real
-suite. The variant that fixes the thread-pool interference (V4) is faster than `Workers=0` on waiting workloads
+Drop `Workers=auto`, the within-run adaptive controller. After four rounds, no variant showed a reliable gain over
+`Workers=0` on any real suite (differences in medians stayed within run-to-run noise). The variant that fixes the thread-pool interference (V4) is faster than `Workers=0` on waiting workloads
 (1.2-1.3× for mixed and async on 32 CPUs, 1.8× for blocking on 32 CPUs, 2.3-2.7× on 8 CPUs), but
 regresses the compile-heavy Analyzers suite by about 10-30 %, so making the throttling go away also makes wrong
 climbs expensive. The controller also adds non-trivial concurrency code (three correctness issues were found in
 review). Settling and cross-run memory did not change this.
 
-A fixed oversubscription default (2×P or 4×P) is also rejected: it costs CPU-heavy suites 15-51 %.
+A fixed oversubscription default is also rejected. Plain 2×P or 4×P costs CPU-heavy suites up to about 11 %
+(`Rebuild`) and barely helps blocking tests. Adding the thread-pool minimum (4×P+min) fixes blocking tests but
+costs CPU-heavy suites 15-51 %.
 
 Simpler directions for waiting-dominated suites, in order of cost:
 
