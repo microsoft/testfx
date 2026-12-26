@@ -104,7 +104,9 @@ public sealed class LinkedPlatformHelpersTests(TestContext testContext)
         }
     }
 
+    // PlatformResources caches its ResourceManager with an unsynchronized ??=, so a concurrent first lookup can replace it between the two reads below.
     [TestMethod]
+    [DoNotParallelize]
     public void LinkedPipeShutdownMessage_UsesTheSameCoreResourceManagerForRepeatedLookups()
     {
         foreach (Type resources in GetLinkedTypes("Resources.PlatformResources"))
