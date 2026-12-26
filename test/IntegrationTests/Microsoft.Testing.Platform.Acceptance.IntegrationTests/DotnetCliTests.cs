@@ -16,8 +16,7 @@ public sealed class DotnetCliTests
         """;
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     public async Task RunAsync_CopyTaskInitializationFailure_Retries(bool failIfReturnValueIsNotZero)
     {
         using TempDirectory directory = new();
@@ -33,8 +32,7 @@ public sealed class DotnetCliTests
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     public async Task RunAsync_PersistentCopyTaskInitializationFailure_StopsAfterRetryLimit(bool failIfReturnValueIsNotZero)
     {
         using TempDirectory directory = new();

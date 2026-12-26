@@ -842,8 +842,7 @@ public sealed class DotnetMuxerLocatorTests
     [TestMethod]
     [OSCondition(OperatingSystems.Linux)]
     [ResourceLock(WellKnownResources.EnvironmentVariables)]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     public void TryGetDotnetPathByArchitecture_LinuxNoRegistration_ChecksDefaultInstallation(bool muxerExists)
     {
         using LocatorEnvironment environment = new();

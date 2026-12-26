@@ -49,6 +49,7 @@
     <Using Include="Microsoft.Testing.Platform.Helpers" />
     <Using Include="Microsoft.Testing.TestInfrastructure" />
     <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
+    <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial" />
   </ItemGroup>
 
 </Project>

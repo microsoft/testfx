@@ -20,8 +20,7 @@ public sealed class MSBuildTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     [ResourceLock(WellKnownResources.EnvironmentVariables)]
     public void Execute_UnsupportedLanguage_ReportsErrorWithoutGeneratingSource(bool entryPoint)
     {

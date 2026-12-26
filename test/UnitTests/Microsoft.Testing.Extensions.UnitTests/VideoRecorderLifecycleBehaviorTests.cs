@@ -65,10 +65,7 @@ public sealed class VideoRecorderLifecycleBehaviorTests
     }
 
     [TestMethod]
-    [DataRow(VideoCaptureGranularity.PerTest, VideoRecorderPersistenceMode.Always)]
-    [DataRow(VideoCaptureGranularity.PerTest, VideoRecorderPersistenceMode.OnFailure)]
-    [DataRow(VideoCaptureGranularity.PerSession, VideoRecorderPersistenceMode.Always)]
-    [DataRow(VideoCaptureGranularity.PerSession, VideoRecorderPersistenceMode.OnFailure)]
+    [CombinatorialData]
     public async Task Start_AvailableRecorder_DisplaysModeSpecificReadyMessage(VideoCaptureGranularity granularity, VideoRecorderPersistenceMode mode)
     {
         using var cancellation = new CancellationTokenSource();

@@ -92,6 +92,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial" />
     <Using Include="Polyfills" />
   </ItemGroup>
 

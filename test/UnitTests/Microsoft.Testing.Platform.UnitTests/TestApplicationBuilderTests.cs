@@ -404,8 +404,7 @@ public sealed class TestApplicationBuilderTests
         Assert.IsTrue(invalidOperationException.Message.Contains("duplicatedId") && invalidOperationException.Message.Contains(typeof(TestSessionLifetimeHandler).ToString()));
     }
 
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     [TestMethod]
     public async Task TestHost_ComposeFactory_ShouldSucceed(bool withParameter)
     {
@@ -1082,8 +1081,7 @@ public sealed class TestApplicationBuilderTests
         }
     }
 
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     [TestMethod]
     public async Task TestHostController_ComposeFactory_ShouldSucceed(bool withParameter)
     {
@@ -1410,8 +1408,7 @@ public sealed class TestApplicationBuilderTests
     }
 #pragma warning restore TPEXP
 
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     [TestMethod]
     public void ComposeFactory_InvalidComposition_ShouldFail(bool withParameter)
     {
