@@ -1,0 +1,72 @@
+// Save as a task-owned .js file and run node from the repository root.
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const { performance } = require('node:perf_hooks');
+
+const path = 'src/MTP/Microsoft.Testing.Extensions.HtmlReport/Templates/report-template.html';
+const template = fs.readFileSync(path, 'utf8');
+const start = template.indexOf('  function applyFilters() {');
+const end = template.indexOf('  function renderRows() {', start);
+assert.ok(start >= 0 && end > start);
+const source = template.slice(start, end);
+const outcomes = ['failed', 'errored', 'timedOut', 'skipped', 'passed'];
+const outcomeOrder = Object.fromEntries(outcomes.map((outcome, index) => [outcome, index]));
+const count = 10000;
+const tests = Array.from({ length: count }, (_, index) => ({
+  rowKey: index,
+  displayName: 'Suite.MixedCase.' + String((index * 7919) % count).padStart(5, '0') + '.<tag>&' + 'LongLabel'.repeat(12),
+  outcome: outcomes[index % outcomes.length],
+}));
+const results = [];
+for (const sort of ['name', 'outcome']) {
+  const state = { search: '', filter: 'all', sort, sortDir: 'asc', page: 0, pageSize: 50 };
+  const applyFilters = new Function('tests', 'state', 'OUTCOME_ORDER', source + '\nreturn applyFilters;')(tests, state, outcomeOrder);
+  const expected = [...tests].sort((left, right) => {
+    if (sort === 'outcome' && outcomeOrder[left.outcome] !== outcomeOrder[right.outcome]) {
+      return outcomeOrder[left.outcome] - outcomeOrder[right.outcome];
+    }
+    const leftName = left.displayName.toLowerCase();
+    const rightName = right.displayName.toLowerCase();
+    return leftName < rightName ? -1 : leftName > rightName ? 1 : 0;
+  }).map(test => test.rowKey);
+  const pages = 20;
+  for (let page = 0; page < pages; page++) {
+    state.page = page;
+    const filtered = applyFilters();
+    assert.deepEqual(filtered.map(test => test.rowKey), expected);
+    const offset = page * state.pageSize;
+    assert.deepEqual(filtered.slice(offset, offset + state.pageSize).map(test => test.rowKey), expected.slice(offset, offset + state.pageSize));
+  }
+  for (let warmup = 0; warmup < 10; warmup++) applyFilters();
+  const samples = [];
+  for (let batch = 0; batch < 7; batch++) {
+    const before = performance.now();
+    for (let page = 0; page < pages; page++) {
+      state.page = page;
+      applyFilters();
+    }
+    samples.push(performance.now() - before);
+  }
+  let lowercaseCalls = 0;
+  const originalLowerCase = String.prototype.toLowerCase;
+  try {
+    String.prototype.toLowerCase = function () {
+      lowercaseCalls++;
+      return originalLowerCase.call(this);
+    };
+    for (let page = 0; page < pages; page++) {
+      state.page = page;
+      applyFilters();
+    }
+  } finally {
+    String.prototype.toLowerCase = originalLowerCase;
+  }
+  samples.sort((left, right) => left - right);
+  results.push({ sort, count, pages, medianMs: samples[3], minMs: samples[0], maxMs: samples[6], lowercaseCalls });
+}
+console.log(JSON.stringify({
+  node: process.version,
+  source: path,
+  method: 'Actual applyFilters with lexical bindings; 10K synthetic ASCII labels, 20 page-only state changes, 10 warmups, seven timed batches. Full sorted identities and all 20 page slices checked outside timing. Lowercase calls instrumented separately. Baseline only: no DOM, browser, heap/allocation, CPU-cycle, energy, carbon or before/after measurement.',
+  results,
+}, null, 2));

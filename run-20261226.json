@@ -1,0 +1,34 @@
+{
+  "dateUtc": "2026-12-26",
+  "completedUtc": "2026-12-26T21:44:37Z",
+  "workflowRunId": "52012531689",
+  "tasksSelected": [2, 4, 5],
+  "roundRobinLastRunUtc": {"1":"2026-12-25","2":"2026-12-26","3":"2026-12-21","4":"2026-12-26","5":"2026-12-26","6":"2026-12-25","7":"2026-12-26"},
+  "source": {"branch":"main","sha":"27c0d8c2c73b045b57da981c02f1aff82dda915d","worktreeClean":true,"productChanges":0,"shallow":true},
+  "task2": {
+    "scope": "Twenty latest main commit metadata entries since Dec23, not an exhaustive delta. Direct bounded reads: Assert.SequenceEqual.Implementation.cs, TestExecutionManager.ParallelExecution.cs, JSON section/normalization helpers, adaptive-parallelism decision, Azure result publishing/flush and HTML filter/render paths.",
+    "codeData": "Sequence comparison already reuses lists and avoids the satisfied missing-element rescan. Adapter partition single-pass; method-scope singleton chunks remain one-time setup LOW lead. JSON section scan is startup work, normalization lazily allocates rewrite list; no new promotion.",
+    "network": "Azure publishing retains bounded batches, asynchronous client calls, semaphore serialization and retry-backoff timestamps. No service request or credentials used.",
+    "newLead": "LOW/unmeasured: TryCreateResultsAsync builds attemptResults array even when _resultIdStore is null; only consumer RecordCreated is in following guarded block. Candidate localized guard; actual-product ordinary/coordinated/retry/attachment allocation and correctness measurement required before implementing.",
+    "decision": "No optimization attempted or PR created: remaining leads lack representative measurement/validation. Adaptive Workers=auto decision explicitly not pursued after four historical evaluations; do not reopen based on wall-time-only synthetic wins. Its results were read, not reproduced or independently verified.",
+    "htmlMeasurement": {
+      "command": "node /tmp/gh-aw/agent/html-pagination-baseline.js",
+      "reproducer": "html-pagination-baseline.txt; save as task-owned .js and run node from repo root",
+      "node": "v24.24.0",
+      "method": "Actual applyFilters source with lexical tests/state/OUTCOME_ORDER bindings. 10K synthetic ASCII labels ~140 characters, interleaved five outcomes, all filter, empty query, ascending sort. Twenty page-only changes, pageSize50; ten warmups and seven batches. Fixture/expected-order/full identity and twenty page-slice assertions outside timing; lowercase instrumentation separate.",
+      "proxy": "Wall-time ms per twenty applyFilters calls and deterministic lowercase-call counts; baseline only.",
+      "samples": [
+        {"sort":"name","medianMs":274.918653,"minMs":266.008621,"maxMs":284.105681,"lowercaseCalls":4798660},
+        {"sort":"outcome","medianMs":302.182953,"minMs":284.947828,"maxMs":314.116484,"lowercaseCalls":3676300}
+      ],
+      "result": "Exit0; full ordered identities and every simulated page slice equal reference for both sorts. Existing source recomputes order for each page-state-only call. No candidate/A-B revision or savings claim.",
+      "limits": "Node V8 not rendered browser; no DOM/pager interaction, heap/allocation, CPU-cycle, energy, carbon or SCI measurement. Single process/shared-host timing; restricted synthetic workload. Historical Dec23 timings not rerun as independent A/B. Browser/heap/packaged-report coverage required before cache implementation."
+    }
+  },
+  "task4": {"status":"completed-state-check","openPrefixPRs":0,"lookup":"Complete is:open exact-prefix title search; no updates required"},
+  "task5": {"status":"completed-with-filtered-coverage","search":"Semantic performance/efficiency/energy/allocation/optimization query; seven matches, five visible closed historical monthly issues, two integrity-filtered","comments":0,"action":"No actionable visible current candidate. Filtered candidates not read via another path, reviewed, commented on, or used to infer absence. Issue cursor unchanged."},
+  "task7": "Monthly semantic title lookup74 matches; all ten returned items integrity-filtered. Cannot identify canonical December tracker or preserve comments/checkboxes. Left untouched, no alternate read/replacement. Ancillary reporting gap; primary bounded assessment completed. Maintainer checked-off state unchanged.",
+  "validation": "Existing Node measurement exit0. Final main SHA and source status verified; git diff --check exit0. No source edits, build/test/pack/format run needed for analysis-only work. Dec25 command evidence retained as historical, not rerun.",
+  "delivery": "Memory-only update; scratch reproducer moved to retained memory .txt, no task-owned scratch remaining. No commits, PRs, issues or comments. Terminal noop records complete assessment and filtering gaps.",
+  "nextRoundRobinFocus": [3, 6]
+}
