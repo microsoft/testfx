@@ -29,6 +29,7 @@ internal sealed partial class AzureDevOpsSummaryReporter
                 _finalRowCountsByUid.Clear();
                 _flakyRowIndicesByUid.Clear();
                 _inProcessFailedTests.Clear();
+                _firstSupersededFailures.Clear();
                 _notRecoveredTests.Clear();
             }
 
