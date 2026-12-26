@@ -3,8 +3,8 @@
   <file datatype="xml" source-language="en" target-language="ko" original="../ExtensionResources.resx">
     <body>
       <trans-unit id="CtrfArtifactPostProcessorDescription">
-        <source>Merges CTRF reports produced by Microsoft.Testing.Extensions.CtrfReport</source>
-        <target state="translated">Microsoft.Testing.Extensions.CtrfReport에서 생성한 CTRF 보고서 병합</target>
+        <source>Merges CTRF reports produced by Microsoft.Testing.Extensions.CtrfReport.</source>
+        <target state="needs-review-translation">Microsoft.Testing.Extensions.CtrfReport에서 생성한 CTRF 보고서 병합</target>
         <note>Do not localize format name {Locked="CTRF"} or assembly name {Locked="Microsoft.Testing.Extensions.CtrfReport"}.</note>
       </trans-unit>
       <trans-unit id="CtrfArtifactPostProcessorDisplayName">

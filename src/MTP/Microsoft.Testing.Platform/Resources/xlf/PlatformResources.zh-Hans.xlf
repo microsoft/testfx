@@ -358,8 +358,8 @@
         <note>{0} is the client host name. {1} is the client port.</note>
       </trans-unit>
       <trans-unit id="ConsoleTestExecutionFilterFactoryDescription">
-        <source>Creates the right test execution filter for console mode</source>
-        <target state="translated">为主机模式创建正确的测试执行筛选</target>
+        <source>Creates the right test execution filter for console mode.</source>
+        <target state="needs-review-translation">为主机模式创建正确的测试执行筛选</target>
         <note />
       </trans-unit>
       <trans-unit id="ConsoleTestExecutionFilterFactoryDisplayName">
@@ -713,6 +713,11 @@
         <source>The entry '{0}' under section '{1}' in the testconfig.json file ('{2}') must be a scalar string value. Nested objects and arrays are not supported.</source>
         <target state="translated">testconfig.json 文件(“{2}”)中节“{1}”下的条目“{0}”必须是标量字符串值。不支持嵌套对象和数组。</target>
         <note>{0} is the full dotted/colon-separated key. {1} is the section name. {2} is the path to the testconfig.json file. {Locked="testconfig.json"}</note>
+      </trans-unit>
+      <trans-unit id="JsonConfigurationSectionEntryMustNotBeNullOrEmptyErrorMessage">
+        <source>The entry '{0}' under section '{1}' in the testconfig.json file ('{2}') must provide a non-null, non-empty scalar value.</source>
+        <target state="new">The entry '{0}' under section '{1}' in the testconfig.json file ('{2}') must provide a non-null, non-empty scalar value.</target>
+        <note>{0} is the entry name relative to the section. {1} is the section name. {2} is the path to the testconfig.json file. {Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="JsonConfigurationSectionMustBeAnObjectErrorMessage">
         <source>The '{0}' section in the testconfig.json file ('{1}') must be a JSON object.</source>
@@ -1128,8 +1133,8 @@ Valid values are 'allow-skipped' (the default) which counts skipped tests as run
         <note />
       </trans-unit>
       <trans-unit id="ServerTestExecutionFilterFactoryDescription">
-        <source>Creates the right test execution filter for server mode</source>
-        <target state="translated">为服务器模式创建正确的测试执行筛选</target>
+        <source>Creates the right test execution filter for server mode.</source>
+        <target state="needs-review-translation">为服务器模式创建正确的测试执行筛选</target>
         <note />
       </trans-unit>
       <trans-unit id="ServerTestExecutionFilterFactoryDisplayName">
@@ -1258,14 +1263,39 @@ Microsoft 测试平台会收集使用数据，帮助我们改善体验。该数�
         <note>{Locked="ITestApplicationBuilder.RegisterTestFramework"}</note>
       </trans-unit>
       <trans-unit id="TestApplicationResultDescription">
-        <source>Determine the result of the test application execution</source>
-        <target state="translated">确定测试应用程序执行的结果</target>
+        <source>Determine the result of the test application execution.</source>
+        <target state="needs-review-translation">确定测试应用程序执行的结果</target>
         <note />
       </trans-unit>
       <trans-unit id="TestApplicationResultDisplayName">
         <source>Test application result</source>
         <target state="translated">测试应用程序结果</target>
         <note />
+      </trans-unit>
+      <trans-unit id="TestConfigurationEnvironmentVariableDefaultAlsoForcedErrorMessage">
+        <source>Environment variable '{0}' is declared in both the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file. Declare it in only one of the two sections.</source>
+        <target state="new">Environment variable '{0}' is declared in both the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file. Declare it in only one of the two sections.</target>
+        <note>{0} is the environment variable name. {Locked="environmentVariables"}{Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
+      </trans-unit>
+      <trans-unit id="TestConfigurationEnvironmentVariableDefaultInvalidNameErrorMessage">
+        <source>Environment variable name '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file is invalid. Names must not contain '=' or null characters.</source>
+        <target state="new">Environment variable name '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file is invalid. Names must not contain '=' or null characters.</target>
+        <note>{0} is the invalid environment variable name. {Locked="environmentVariableDefaults"}{Locked="testconfig.json"}{Locked="="}</note>
+      </trans-unit>
+      <trans-unit id="TestConfigurationEnvironmentVariableDefaultInvalidValueErrorMessage">
+        <source>The value of environment variable '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file must not contain null characters.</source>
+        <target state="new">The value of environment variable '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file must not contain null characters.</target>
+        <note>{0} is the environment variable name. {Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
+      </trans-unit>
+      <trans-unit id="TestConfigurationEnvironmentVariableDefaultNameCannotBeEmptyErrorMessage">
+        <source>Environment variable names declared in the 'environmentVariableDefaults' section of the testconfig.json file must not be empty.</source>
+        <target state="new">Environment variable names declared in the 'environmentVariableDefaults' section of the testconfig.json file must not be empty.</target>
+        <note>{Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
+      </trans-unit>
+      <trans-unit id="TestConfigurationEnvironmentVariableDefaultReservedErrorMessage">
+        <source>Environment variable '{0}' cannot be declared in the 'environmentVariableDefaults' section of the testconfig.json file because the platform reserves it for the test host controller.</source>
+        <target state="new">Environment variable '{0}' cannot be declared in the 'environmentVariableDefaults' section of the testconfig.json file because the platform reserves it for the test host controller.</target>
+        <note>{0} is the reserved environment variable name. {Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableInvalidNameErrorMessage">
         <source>Environment variable name '{0}' declared in the 'environmentVariables' section of the testconfig.json file is invalid. Names must not contain '=' or null characters.</source>
@@ -1278,9 +1308,9 @@ Microsoft 测试平台会收集使用数据，帮助我们改善体验。该数�
         <note>{Locked="environmentVariables"}{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableProviderDescription">
-        <source>Applies environment variables declared in the 'environmentVariables' section of the testconfig.json file to the test host child process.</source>
-        <target state="translated">将 testconfig.json 文件 'environmentVariables' 节中声明的环境变量应用于测试主机子进程。</target>
-        <note>{Locked="environmentVariables"}{Locked="testconfig.json"}</note>
+        <source>Applies environment variables and environment variable defaults declared in the testconfig.json file to the test host child process.</source>
+        <target state="needs-review-translation">将 testconfig.json 文件 'environmentVariables' 节中声明的环境变量应用于测试主机子进程。</target>
+        <note>{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableProviderDisplayName">
         <source>testconfig.json environment variables provider</source>
@@ -1398,8 +1428,8 @@ Microsoft 测试平台会收集使用数据，帮助我们改善体验。该数�
         <note>{0} is the filter expression string. {Locked="/"}</note>
       </trans-unit>
       <trans-unit id="TreeNodeFilterDescription">
-        <source>Use a tree filter to filter down the tests to execute</source>
-        <target state="translated">使用树筛选器筛选要执行的测试</target>
+        <source>Use a tree filter to filter down the tests to execute.</source>
+        <target state="needs-review-translation">使用树筛选器筛选要执行的测试</target>
         <note />
       </trans-unit>
       <trans-unit id="TreeNodeFilterEscapeCharacterShouldNotBeLastErrorMessage">

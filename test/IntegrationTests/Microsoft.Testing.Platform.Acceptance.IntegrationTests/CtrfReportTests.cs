@@ -6,10 +6,14 @@ using System.Text.Json.Nodes;
 
 namespace Microsoft.Testing.Platform.Acceptance.IntegrationTests;
 
+// Every run writes into the shared asset output (failure.log attachments, default TestResults), while
+// clone tests copy that whole folder. Writers share the lock; cloners take it exclusively.
 [TestClass]
-[DoNotParallelize]
+[ResourceLock(AssetOutputLock, Mode = ResourceAccessMode.Read)]
 public class CtrfReportTests : AcceptanceTestBase<CtrfReportTests.TestAssetFixture>
 {
+    private const string AssetOutputLock = "CtrfReportTestsAssetOutput";
+
     [TestMethod]
     [DataRow(false, false)]
     [DataRow(true, false)]
@@ -264,6 +268,7 @@ public class CtrfReportTests : AcceptanceTestBase<CtrfReportTests.TestAssetFixtu
 
     [DynamicData(nameof(TargetFrameworks.AllForDynamicData), typeof(TargetFrameworks))]
     [TestMethod]
+    [ResourceLock(AssetOutputLock)]
     public async Task Ctrf_CommandLineOptionDefault_IsPassiveAndExplicitValueWins(string tfm)
     {
         // CtrfReportEngine resolves its output file name through the shared
@@ -780,7 +785,8 @@ public class DummyTestFramework : ITestFramework, IDataProducer
     public async Task ExecuteRequestAsync(ExecuteRequestContext context)
     {
         string? configuredAttachmentPath = Environment.GetEnvironmentVariable("TESTFX_CTRF_ATTACHMENT_PATH");
-        string attachmentPath = configuredAttachmentPath ?? Path.Combine(AppContext.BaseDirectory, "failure.log");
+        // Concurrent runs share the output directory, so each process writes its own attachment.
+        string attachmentPath = configuredAttachmentPath ?? Path.Combine(AppContext.BaseDirectory, $"{Guid.NewGuid():N}-failure.log");
         if (configuredAttachmentPath is null)
         {
             File.WriteAllText(attachmentPath, "Failure diagnostics");

@@ -17,6 +17,11 @@ internal sealed class ConsoleOutRouter : ConsoleRouter
     {
     }
 
+    internal ConsoleOutRouter(TextWriter originalConsoleOut, Func<TestOutputCaptureMode> modeProvider, bool deferWritesWhenOriginalConsoleIsBusy, int maxPendingWriteLength, Action<ThreadStart> startForwarder)
+        : base(originalConsoleOut, modeProvider, deferWritesWhenOriginalConsoleIsBusy, maxPendingWriteLength, startForwarder)
+    {
+    }
+
     protected override TestContextImplementation.SynchronizedStringBuilder GetTargetBuilder(TestContextImplementation testContext)
         => testContext.StandardOutputBuilder;
 }
