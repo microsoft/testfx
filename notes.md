@@ -1,5 +1,10 @@
 # Test Improver Notes — microsoft/testfx
 
+## Run 2026-12-26 (52021178531)
+
+- Task 2: statically inspected MSTEST0081 provider validation and its C# tests at `bb2ae6b`. The suite covers valid, generic, non-instantiable, interface, constructor, null, compiler-error, and duplicate-provider paths; no high-value new case established. No mutation, test run, or coverage measurement.
+- Task 4: open `test-improver` PR search returned zero. Task 5: #11698 and #5346 were integrity-filtered; cursor remains pending. #8761 has no newer activity than previously assessed. No comment or PR published; monthly summary lookup skipped.
+
 ## Run 2026-12-25 (51860496555)
 
 - Task 1: at `770605f`, `TMPDIR=/tmp/gh-aw/agent ./build.sh --projects /home/runner/work/testfx/testfx/test/UnitTests/Microsoft.Testing.Platform.UnitTests/Microsoft.Testing.Platform.UnitTests.csproj -test -v minimal` passed net10.0 and net11.0, with zero warnings/errors; aggregate counts were not printed. SDK: `12.0.100-alpha.1.26609.104`. Windows Release CI merges and publishes Cobertura; no coverage comparison was made.
