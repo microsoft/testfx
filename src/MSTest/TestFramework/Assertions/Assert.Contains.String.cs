@@ -120,7 +120,7 @@ public sealed partial class Assert
         EvidenceBlock evidence = EvidenceBlock.Create()
             .AddLine("expected substring:", expectedText)
             .AddLine("actual:", actualText)
-            .AddLine("comparison:", comparisonType.ToString());
+            .AddLine("comparison:", comparisonType.ToString(CultureInfo.InvariantCulture));
         ReportAssertFailed(CreateStructuredFailure(
             FrameworkMessages.ContainsSubstringFailedSummary,
             userMessage,
