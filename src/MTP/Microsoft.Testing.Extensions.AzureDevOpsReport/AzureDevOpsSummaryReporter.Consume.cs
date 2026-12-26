@@ -58,10 +58,9 @@ internal sealed partial class AzureDevOpsSummaryReporter
                 {
                     if (kind == TerminalKind.Failed)
                     {
-                        _inProcessFailedTests.Add(uid);
-
-                        // Keep the first failure so a recovered test still shows why it initially failed.
-                        if (failure is not null && !_firstSupersededFailures.ContainsKey(uid))
+                        // Keep only the first failure so a recovered test still shows why it initially failed.
+                        // A first failure without diagnostics must not be replaced by a later attempt's details.
+                        if (_inProcessFailedTests.Add(uid) && failure is not null)
                         {
                             _firstSupersededFailures.Add(uid, failure);
                         }

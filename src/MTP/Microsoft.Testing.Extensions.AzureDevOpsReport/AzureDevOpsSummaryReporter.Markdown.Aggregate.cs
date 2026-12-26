@@ -95,6 +95,23 @@ internal sealed partial class AzureDevOpsSummaryReporter
             }
         }
 
+        // Failing modules list their flaky tests under Failures; passing modules would otherwise not list them at all.
+        CiRunSummaryModule[] passingModulesWithFlakyTests =
+        [
+            .. orderedModules.Where(static module => module.FailedTests == 0 && module.ExitCode == 0 && module.FlakyTests.Length > 0),
+        ];
+        if (passingModulesWithFlakyTests.Length > 0)
+        {
+            builder.Append("### ⚠️ Flaky tests in passing modules\n\n");
+            foreach (CiRunSummaryModule module in passingModulesWithFlakyTests)
+            {
+                builder.Append("#### ");
+                AppendModuleIdentity(builder, aggregate.Modules, module);
+                builder.Append("\n\n");
+                AppendFlakyTestItems(builder, module);
+            }
+        }
+
         (CiRunSummaryModule Module, CiRunSummaryTest Test)[] slowest =
         [
             .. aggregate.Modules
@@ -196,21 +213,7 @@ internal sealed partial class AzureDevOpsSummaryReporter
         if (module.FlakyTests.Length > 0)
         {
             builder.Append(heading).Append(" Flaky tests\n\n");
-            foreach (CiRunSummaryTest flaky in module.FlakyTests.Take(MaxHistoricalTests))
-            {
-                builder.Append("- ").Append(FormatTestName(flaky.FullyQualifiedName));
-                AppendRecoveredFailure(builder, flaky);
-                builder.Append('\n');
-            }
-
-            if (module.FlakyTests.Length > MaxHistoricalTests)
-            {
-                builder.Append("- … and ")
-                    .Append((module.FlakyTests.Length - MaxHistoricalTests).ToString(CultureInfo.InvariantCulture))
-                    .Append(" more\n");
-            }
-
-            builder.Append('\n');
+            AppendFlakyTestItems(builder, module);
         }
 
         if (includeInsights)
@@ -235,9 +238,38 @@ internal sealed partial class AzureDevOpsSummaryReporter
         return renderedFailureDetails;
     }
 
+    private static void AppendFlakyTestItems(StringBuilder builder, CiRunSummaryModule module)
+    {
+        foreach (CiRunSummaryTest flaky in module.FlakyTests.Take(MaxHistoricalTests))
+        {
+            builder.Append("- ").Append(FormatTestName(flaky.FullyQualifiedName));
+            AppendRecoveredFailure(builder, flaky);
+            builder.Append('\n');
+        }
+
+        if (module.FlakyTests.Length > MaxHistoricalTests)
+        {
+            builder.Append("- … and ")
+                .Append((module.FlakyTests.Length - MaxHistoricalTests).ToString(CultureInfo.InvariantCulture))
+                .Append(" more\n");
+        }
+
+        builder.Append('\n');
+    }
+
     private static bool HasFailureDetails(CiRunSummaryTest failure)
         => !RoslynString.IsNullOrWhiteSpace(failure.ErrorMessage)
             || !RoslynString.IsNullOrWhiteSpace(failure.ErrorType);
+
+    // Backslashes are escaped first so the escapes added for the other metacharacters are preserved.
+    private static string EscapeInlineMarkdown(string value)
+        => value
+            .Replace("\\", "\\\\")
+            .Replace("*", "\\*")
+            .Replace("_", "\\_")
+            .Replace("[", "\\[")
+            .Replace("]", "\\]")
+            .Replace("~", "\\~");
 
     private static void AppendRecoveredFailure(StringBuilder builder, CiRunSummaryTest flaky)
     {
@@ -266,7 +298,7 @@ internal sealed partial class AzureDevOpsSummaryReporter
                 message = message.Substring(0, length) + "…";
             }
 
-            builder.Append(RoslynString.IsNullOrWhiteSpace(flaky.ErrorType) ? string.Empty : ": ").Append(EscapeCell(message));
+            builder.Append(RoslynString.IsNullOrWhiteSpace(flaky.ErrorType) ? string.Empty : ": ").Append(EscapeCell(EscapeInlineMarkdown(message)));
         }
     }
 }

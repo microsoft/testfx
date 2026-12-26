@@ -1082,6 +1082,83 @@ public sealed class AzureDevOpsSummaryReporterTests
     }
 
     [TestMethod]
+    public async Task SessionFinishing_DoesNotReplaceDiagnosticlessFirstRecoveredFailureAsync()
+    {
+        AzureDevOpsSummaryReporter reporter = CreateReporter(EnabledOptions());
+        _ = _environmentMock.Setup(e => e.GetEnvironmentVariable("TF_BUILD")).Returns("true");
+
+        using var memoryStream = new MemoryStream();
+        IFileStream fakeStream = new FakeFileStream(memoryStream);
+        _ = _fileSystemMock.Setup(fs => fs.ExistDirectory(It.IsAny<string>())).Returns(true);
+        _ = _fileSystemMock.Setup(fs => fs.NewFileStream(It.IsAny<string>(), FileMode.Create, FileAccess.Write, FileShare.Read)).Returns(fakeStream);
+
+        await reporter.OnTestSessionStartingAsync(new TestSessionContext()).ConfigureAwait(false);
+        await reporter.ConsumeAsync(
+            CreateProducer(),
+            CreateRetryUpdate(new FailedTestNodeStateProperty(), attemptNumber: 1, isSuperseded: true),
+            CancellationToken.None).ConfigureAwait(false);
+        await reporter.ConsumeAsync(
+            CreateProducer(),
+            CreateRetryUpdate(new FailedTestNodeStateProperty("second attempt failure"), attemptNumber: 2, isSuperseded: true),
+            CancellationToken.None).ConfigureAwait(false);
+        await reporter.ConsumeAsync(
+            CreateProducer(),
+            CreateRetryUpdate(PassedTestNodeStateProperty.CachedInstance, attemptNumber: 3, isSuperseded: false),
+            CancellationToken.None).ConfigureAwait(false);
+        await reporter.OnTestSessionFinishingAsync(new TestSessionContext()).ConfigureAwait(false);
+
+        string written = System.Text.Encoding.UTF8.GetString(memoryStream.ToArray());
+        Assert.AreEqual(
+            """
+            ### Flaky tests
+
+            - `MyCo.Suite.Retry`
+
+            > Duration history unavailable for the observed tests; current timings are not a historical baseline.
+
+
+            """.Replace("\r\n", "\n"),
+            GetSection(written, "### Flaky tests"));
+        Assert.DoesNotContain("second attempt failure", written);
+    }
+
+    [TestMethod]
+    public async Task SessionFinishing_EscapesMarkdownInRecoveredFailureMessageAsync()
+    {
+        AzureDevOpsSummaryReporter reporter = CreateReporter(EnabledOptions());
+        _ = _environmentMock.Setup(e => e.GetEnvironmentVariable("TF_BUILD")).Returns("true");
+
+        using var memoryStream = new MemoryStream();
+        IFileStream fakeStream = new FakeFileStream(memoryStream);
+        _ = _fileSystemMock.Setup(fs => fs.ExistDirectory(It.IsAny<string>())).Returns(true);
+        _ = _fileSystemMock.Setup(fs => fs.NewFileStream(It.IsAny<string>(), FileMode.Create, FileAccess.Write, FileShare.Read)).Returns(fakeStream);
+
+        await reporter.OnTestSessionStartingAsync(new TestSessionContext()).ConfigureAwait(false);
+        await reporter.ConsumeAsync(
+            CreateProducer(),
+            CreateRetryUpdate(new FailedTestNodeStateProperty(@"Expected *literal* __bold__ [link](x) ~~gone~~ C:\temp\*.txt | `code`"), attemptNumber: 1, isSuperseded: true),
+            CancellationToken.None).ConfigureAwait(false);
+        await reporter.ConsumeAsync(
+            CreateProducer(),
+            CreateRetryUpdate(PassedTestNodeStateProperty.CachedInstance, attemptNumber: 2, isSuperseded: false),
+            CancellationToken.None).ConfigureAwait(false);
+        await reporter.OnTestSessionFinishingAsync(new TestSessionContext()).ConfigureAwait(false);
+
+        string written = System.Text.Encoding.UTF8.GetString(memoryStream.ToArray());
+        Assert.AreEqual(
+            """
+            ### Flaky tests
+
+            - `MyCo.Suite.Retry` — first failure: Expected \*literal\* \_\_bold\_\_ \[link\](x) \~\~gone\~\~ C:\\temp\\\*.txt \| \`code\`
+
+            > Duration history unavailable for the observed tests; current timings are not a historical baseline.
+
+
+            """.Replace("\r\n", "\n"),
+            GetSection(written, "### Flaky tests"));
+    }
+
+    [TestMethod]
     public async Task SessionFinishing_PreservesFoldedRowsAndDoesNotReportMixedOutcomesAsFlakyAsync()
     {
         AzureDevOpsSummaryReporter reporter = CreateReporter(EnabledOptions());
@@ -1351,6 +1428,55 @@ public sealed class AzureDevOpsSummaryReporterTests
 
             """.Replace("\r\n", "\n"),
             GetSection(markdown, "### Duration history"));
+    }
+
+    [TestMethod]
+    public void BuildAggregateMarkdown_ListsRecoveredFirstFailureForPassingModules()
+    {
+        var recovered = new CiRunSummaryModule
+        {
+            AssemblyName = "Alpha",
+            TargetFramework = "net8.0",
+            Architecture = "x64",
+            TotalTests = 2,
+            PassedTests = 2,
+            FlakyTests =
+            [
+                new CiRunSummaryTest
+                {
+                    DisplayName = "Retry",
+                    FullyQualifiedName = "Alpha.Retry",
+                    Outcome = "passed",
+                    ErrorType = "System.TimeoutException",
+                    ErrorMessage = "Timed out\nwaiting",
+                },
+            ],
+        };
+        var stable = new CiRunSummaryModule
+        {
+            AssemblyName = "Beta",
+            TargetFramework = "net8.0",
+            Architecture = "x64",
+            TotalTests = 1,
+            PassedTests = 1,
+        };
+
+        string markdown = AzureDevOpsSummaryReporter.BuildAggregateMarkdown(CreateObservedAggregate(recovered, stable));
+
+        Assert.DoesNotContain("### ❌ Failures", markdown);
+        int start = markdown.IndexOf("### ⚠️ Flaky tests in passing modules\n", StringComparison.Ordinal);
+        Assert.IsGreaterThanOrEqualTo(0, start, markdown);
+        Assert.AreEqual(
+            """
+            ### ⚠️ Flaky tests in passing modules
+
+            #### Alpha (net8.0, x64)
+
+            - `Alpha.Retry` — first failure: `System.TimeoutException`: Timed out waiting
+
+
+            """.Replace("\r\n", "\n"),
+            markdown.Substring(start));
     }
 
     [TestMethod]
