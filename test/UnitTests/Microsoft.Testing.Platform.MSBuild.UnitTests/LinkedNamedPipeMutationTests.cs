@@ -546,7 +546,23 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
             try
             {
                 ProcessStartInfo startInfo = CreateUnixRejectionChildStartInfo(pair.PipeName);
-                (int exitCode, string output) = await RunChildProcessAsync(startInfo);
+                int exitCode = 0;
+                string output = string.Empty;
+                System.ComponentModel.Win32Exception? startFailure = null;
+                try
+                {
+                    (exitCode, output) = await RunChildProcessAsync(startInfo);
+                }
+                catch (System.ComponentModel.Win32Exception ex)
+                {
+                    startFailure = ex;
+                }
+
+                if (startFailure is not null)
+                {
+                    Assert.Inconclusive($"Connecting as the unprivileged '{UnprivilegedPeerUser}' account requires '{startInfo.FileName}', which could not be started: {startFailure.Message}");
+                }
+
                 if (exitCode != 0 && output.Contains("sudo:", StringComparison.Ordinal))
                 {
                     Assert.Inconclusive($"Connecting as the unprivileged '{UnprivilegedPeerUser}' account requires passwordless sudo: {output}");
