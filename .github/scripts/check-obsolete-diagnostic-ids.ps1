@@ -3,8 +3,8 @@
 
 # Externally visible [Obsolete] APIs in src/ must specify DiagnosticId so consumers can suppress the
 # diagnostic individually and, with UrlFormat, follow a link to migration guidance (#10577).
-# Sources are evaluated with the preprocessor symbols of the .NET builds (Debug and Release), and once more
-# per project-specific symbol (such as WIN_UI) that a file tests in #if/#elif. Down-level branches
+# Sources are evaluated with the preprocessor symbols of the .NET builds (Debug and Release), combined with the
+# project-specific symbols (such as WIN_UI) that a file tests in #if/#elif. Down-level branches
 # (netstandard2.0/net462/classic UWP) are intentionally ignored: ObsoleteAttribute has no DiagnosticId there.
 
 #Requires -Version 7.4
@@ -55,12 +55,32 @@ function Get-ParseConfiguration {
         }
     }
 
-    foreach ($projectSymbol in @($null) + @($projectSymbols)) {
+    # Projects can define several symbols together (e.g. IS_CORE_MTP and IS_MTP_SERVER_MODE_CLIENT), so
+    # conjunctions must be covered too. Enumerate every combination for a few symbols; otherwise parse each
+    # symbol alone (keeping exclusive #if/#elif branches reachable) and all of them together.
+    $symbols = [string[]]@($projectSymbols)
+    $symbolSets = [Collections.Generic.List[string[]]]::new()
+    if ($symbols.Length -le 4) {
+        for ($mask = 0; $mask -lt (1 -shl $symbols.Length); $mask++) {
+            $symbolSets.Add([string[]]@(for ($i = 0; $i -lt $symbols.Length; $i++) {
+                if ($mask -band (1 -shl $i)) { $symbols[$i] }
+            }))
+        }
+    }
+    else {
+        $symbolSets.Add([string[]]@())
+        foreach ($symbol in $symbols) {
+            $symbolSets.Add([string[]]@($symbol))
+        }
+
+        $symbolSets.Add($symbols)
+    }
+
+    foreach ($symbolSet in $symbolSets) {
         foreach ($build in $buildConfigurations) {
             [pscustomobject]@{
-                Name = $null -eq $projectSymbol ? $build.Name : "$($build.Name) + $projectSymbol"
-                ParseOptions = $baseParseOptions.WithPreprocessorSymbols(
-                    [string[]]($null -eq $projectSymbol ? $build.Symbols : $build.Symbols + $projectSymbol))
+                Name = $symbolSet.Length -eq 0 ? $build.Name : "$($build.Name) + $($symbolSet -join ' + ')"
+                ParseOptions = $baseParseOptions.WithPreprocessorSymbols([string[]]($build.Symbols + $symbolSet))
             }
         }
     }
@@ -159,7 +179,17 @@ function Get-ObsoleteViolation {
             $hasDiagnosticId = $false
             foreach ($argument in @($attribute.ArgumentList?.Arguments)) {
                 if ($argument.NameEquals?.Name.Identifier.ValueText -ceq 'DiagnosticId') {
-                    $hasDiagnosticId = $true
+                    # null, default, and empty or blank literals provide no usable suppression identifier.
+                    $expression = $argument.Expression
+                    while ($expression -is [Microsoft.CodeAnalysis.CSharp.Syntax.ParenthesizedExpressionSyntax]) {
+                        $expression = $expression.Expression
+                    }
+
+                    $hasDiagnosticId = -not (
+                        $expression.RawKind -in [int]$syntaxKind::NullLiteralExpression,
+                            [int]$syntaxKind::DefaultLiteralExpression, [int]$syntaxKind::DefaultExpression -or
+                        ($expression.RawKind -eq [int]$syntaxKind::StringLiteralExpression -and
+                         [string]::IsNullOrWhiteSpace($expression.Token.ValueText)))
                 }
             }
 
@@ -261,9 +291,22 @@ public class WinUIOnly { [Obsolete("Missing.")] public void Missing() { } }
 #if CLASSIC_UWP || NETFRAMEWORK
 public class DownLevelOnly { [Obsolete("Down-level.")] public void Missing() { } }
 #endif
+#if FEATURE_A && FEATURE_B
+public class Conjunction { [Obsolete("Missing.")] public void Missing() { } }
+#endif
+
+public class DiagnosticIdValues
+{
+    [Obsolete("Null.", DiagnosticId = null)] public void NullId() { }
+    [Obsolete("Empty.", DiagnosticId = "")] public void EmptyId() { }
+    [Obsolete("Blank.", DiagnosticId = " ")] public void BlankId() { }
+    [Obsolete("Default.", DiagnosticId = default)] public void DefaultId() { }
+    [Obsolete("Constant.", DiagnosticId = Ids.X)] public void ConstantId() { }
+    [Obsolete("Interpolated.", DiagnosticId = $"{Ids.Prefix}0001")] public void InterpolatedId() { }
+}
 '@
 
-    $expected = '3,5,6,11,19,24,35,40,43,46,49,56,57,61,63'
+    $expected = '3,5,6,11,19,24,35,40,43,46,49,56,57,61,63,69,74,75,76,77'
     foreach ($newline in @("`n", "`r`n")) {
         $actual = (Get-ObsoleteViolation ($source -replace '\r?\n', $newline)).Line -join ','
         if ($actual -cne $expected) {
