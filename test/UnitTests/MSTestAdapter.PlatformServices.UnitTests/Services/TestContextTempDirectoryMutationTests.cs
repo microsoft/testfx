@@ -51,6 +51,32 @@ public sealed class TestContextTempDirectoryMutationTests : TestContainer
         Directory.Exists(created).Should().BeFalse();
     }
 
+    public void LastResortFailureOnUnixReportsTheUnhyphenatedGuidPathItTried()
+    {
+        // Windows is covered by LastResortDirectoryIsNamedWithAnUnhyphenatedGuid.
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            return;
+        }
+
+        using ContextDirectory directory = new();
+        string deep = CreateDirectoryNearPathMax(directory.Path);
+        using TestContextImplementation context = CreateContext(deep);
+
+        IOException failure;
+        using (new TemporaryDirectoryRedirection(deep))
+        {
+            // Both the results directory and the system temporary directory leave no room under PATH_MAX,
+            // so the last attempt, which has no readable name, fails and reports the path it tried.
+            Func<string?> readTempDirectory = () => context.TestTempDirectory;
+            failure = readTempDirectory.Should().ThrowExactly<IOException>().Which;
+        }
+
+        failure.Message.Should().MatchRegex($"^Could not create test temporary directory '{System.Text.RegularExpressions.Regex.Escape(deep)}/[0-9a-f]{{32}}'\\.$");
+        failure.InnerException.Should().BeOfType<System.ComponentModel.Win32Exception>();
+        Directory.GetDirectories(deep).Should().BeEmpty();
+    }
+
     public void ReadableNameIsSizedFromTheSystemTemporaryDirectoryWhenTheResultsDirectoryFails()
     {
         using ContextDirectory directory = new();
@@ -114,6 +140,30 @@ public sealed class TestContextTempDirectoryMutationTests : TestContainer
         {
             AssertLastResortDirectoryIsNamedWithAnUnhyphenatedGuid();
         }
+    }
+
+    public void FallsBackToTheSystemTemporaryDirectoryWhenNoTestDirectoryFitsUnderTheResultsDirectory()
+    {
+        // Windows is covered by FallsBackToTheSystemTemporaryDirectoryWhenTheResultsDirectoryRejectsNewSubdirectories.
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            return;
+        }
+
+        using ContextDirectory directory = new();
+        string results = CreateDirectoryNearPathMax(directory.Path);
+        using TestContextImplementation context = CreateContext(results);
+        Action createChild = () => Directory.CreateDirectory(Path.Combine(results, "Scratch_" + new string('0', 32)));
+        createChild.Should().Throw<IOException>("even root cannot create a child whose path exceeds PATH_MAX");
+
+        string created = context.TestTempDirectory!;
+
+        Path.GetDirectoryName(created).Should().Be(TemporaryRoot());
+        Path.GetFileName(created).Should().MatchRegex("^Scratch_[0-9a-f]{32}$");
+        Directory.Exists(created).Should().BeTrue();
+        Directory.GetDirectories(results).Should().BeEmpty();
+        context.Dispose();
+        Directory.Exists(created).Should().BeFalse();
     }
 
     public void MissingResultsDirectoryIsCreatedAndUsedAsTheBase()
@@ -219,6 +269,24 @@ public sealed class TestContextTempDirectoryMutationTests : TestContainer
 
     private static string TemporaryRoot()
         => Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+    // Creates a directory whose own path fits within PATH_MAX but leaves no room for "/Scratch_" plus a 32-character suffix.
+    // PATH_MAX counts UTF-8 bytes, so the budget starts from the root's encoded length; the appended segments are ASCII.
+    private static string CreateDirectoryNearPathMax(string root)
+    {
+        int pathMax = RuntimeInformation.IsOSPlatform(OSPlatform.OSX) ? 1024 : 4096;
+        int targetBytes = pathMax - 20;
+        string path = root;
+        int pathBytes = Encoding.UTF8.GetByteCount(root);
+        while (pathBytes < targetBytes - 1)
+        {
+            int segmentLength = Math.Min(200, targetBytes - pathBytes - 1);
+            path = Path.Combine(path, new string('p', segmentLength));
+            pathBytes += segmentLength + 1;
+        }
+
+        return Directory.CreateDirectory(path).FullName;
+    }
 
     private static void EnterLock(object gate)
 #if NET9_0_OR_GREATER

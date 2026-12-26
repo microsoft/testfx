@@ -111,6 +111,7 @@ internal sealed partial class TestContextImplementation
         {
             // Environment access is restricted (possible on .NET Framework). Treat the retention
             // override as unset so cleanup does not throw out of Dispose.
+            // Stryker disable once all: .NET (Core) never throws SecurityException from GetEnvironmentVariable; the Linux mutation job builds net10.0.
             return false;
         }
 
@@ -125,9 +126,15 @@ internal sealed partial class TestContextImplementation
         string normalizedDirectory = Path.GetFullPath(directory)
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
         string normalizedFile = Path.GetFullPath(filePath);
-        return normalizedFile.StartsWith(
-            normalizedDirectory,
-            RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        StringComparison comparison = StringComparison.Ordinal;
+
+        // Stryker disable once Block,Statement: Windows-only case-insensitive comparison; the Linux mutation job never runs this branch.
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            comparison = StringComparison.OrdinalIgnoreCase;
+        }
+
+        return normalizedFile.StartsWith(normalizedDirectory, comparison);
     }
 
     /// <summary>

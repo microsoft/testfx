@@ -31,6 +31,7 @@ internal abstract class NamedPipeConnectionBase : NamedPipeBase
     /// 4-byte size header and 4-byte serializer-ID prefix, writes the frame to <paramref name="stream"/>,
     /// flushes, and (on Windows) waits for the pipe to drain.
     /// </summary>
+    // Stryker disable once Boolean: The pipe-drain wait is Windows-only, so this default cannot affect the scheduled Linux run.
     protected Task WriteMessageAsync(Stream stream, INamedPipeSerializer serializer, object message, CancellationToken cancellationToken)
         => WriteMessageAsync(stream, serializer, message, cancellationToken, waitForPipeDrain: true);
 
@@ -54,9 +55,11 @@ internal abstract class NamedPipeConnectionBase : NamedPipeBase
             byte[] bytes = ArrayPool<byte>.Shared.Rent(sizeof(int));
             try
             {
+                // Stryker disable once Block: ArrayPool.Rent guarantees enough space, so this failure branch is unreachable.
                 if (!BitConverter.TryWriteBytes(bytes, sizeOfTheWholeMessage))
                 {
                     // TryWriteBytes only fails if destination is too small; we rented at least sizeof(int).
+                    // Stryker disable once Statement: ArrayPool.Rent guarantees at least the requested size.
                     throw ApplicationStateGuard.Unreachable();
                 }
 
@@ -78,8 +81,10 @@ internal abstract class NamedPipeConnectionBase : NamedPipeBase
             bytes = ArrayPool<byte>.Shared.Rent(sizeof(int));
             try
             {
+                // Stryker disable once Block: ArrayPool.Rent guarantees enough space, so this failure branch is unreachable.
                 if (!BitConverter.TryWriteBytes(bytes, serializer.Id))
                 {
+                    // Stryker disable once Statement: ArrayPool.Rent guarantees at least the requested size.
                     throw ApplicationStateGuard.Unreachable();
                 }
 
@@ -119,6 +124,8 @@ internal abstract class NamedPipeConnectionBase : NamedPipeBase
                 pipeStream.WaitForPipeDrain();
             }
         }
+
+        // Stryker disable once Block: Both buffers reset before the next write, so this post-write rewind is redundant.
         finally
         {
             _messageBuffer.Position = 0;
@@ -209,13 +216,16 @@ internal abstract class NamedPipeConnectionBase : NamedPipeBase
             {
                 SocketErrorCode: SocketError.ConnectionReset or SocketError.ConnectionAborted,
             })
+        // Stryker disable once Block: The filtered catch already yields the async method's default null result.
         {
             // A terminated peer can reset the underlying Unix socket instead of producing EOF.
             return null;
         }
         finally
+        // Stryker disable once Block: Every next read truncates this buffer before use; deserialization is already complete.
         {
             _messageBuffer.Position = 0;
+            // Stryker disable once Statement: Each read starts with an empty buffer, so this completion reset is redundant.
             _messageBuffer.SetLength(0);
         }
     }

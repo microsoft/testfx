@@ -26,6 +26,7 @@ internal static class RuntimeContext
     /// </remarks>
     public static bool IsMultiThreaded { get; } =
 #if NETCOREAPP
+        // Stryker disable once Logical,Boolean: both probes are false on every runtime the tests run on (no browser-wasm or wasi-wasm test host), so these mutants are unobservable there.
         !OperatingSystem.IsBrowser() && !OperatingSystem.IsWasi();
 #else
         // .NET Framework / UWP / WinUI builds never run on a single-threaded wasm runtime.

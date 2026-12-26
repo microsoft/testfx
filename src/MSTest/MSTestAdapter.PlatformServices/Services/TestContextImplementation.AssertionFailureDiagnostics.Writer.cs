@@ -96,8 +96,11 @@ internal sealed partial class TestContextImplementation
             var serializer = new DataContractJsonSerializer(typeof(AssertionFailureArtifact));
             using FileStream stream = new(outputPath, FileMode.Create, FileAccess.Write, FileShare.Read);
             serializer.WriteObject(stream, artifact);
+
+            // Stryker disable once Block,Equality: Unreachable defense-in-depth. Every serialized string is truncated and JSON escaping is at most 6 bytes per char: (65,536 assertion + 4,096 test + 128 * 4,096 active tests + 2,048 thread + 64 * 10,240 frames + 7 * 2,048 process) chars * 6 < 7.6 MB, below the 8 MiB cap, so '>=' can never differ from '>'; the Negate mutant still covers flipping the condition.
             if (stream.Length > MaximumArtifactBytes)
             {
+                // Stryker disable once all: Unreachable defense-in-depth. Every serialized string is truncated and JSON escaping is at most 6 bytes per char: (65,536 assertion + 4,096 test + 128 * 4,096 active tests + 2,048 thread + 64 * 10,240 frames + 7 * 2,048 process) chars * 6 < 7.6 MB, below the 8 MiB cap.
                 throw new InvalidOperationException(
                     string.Format(
                         CultureInfo.InvariantCulture,
@@ -176,6 +179,7 @@ internal sealed partial class TestContextImplementation
 
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
+                // Stryker disable once all: Windows-only volume query; this branch is never executed in the Linux mutation job.
                 if (!NativeMethods.GetDiskFreeSpaceEx(
                     outputDirectory,
                     out ulong availableFreeBytes,
@@ -186,10 +190,16 @@ internal sealed partial class TestContextImplementation
                 }
 
                 var volumePath = new StringBuilder(capacity: 32_768);
+
+                // Stryker disable once all: Windows-only volume query; this branch is never executed in the Linux mutation job.
                 outputVolumePath = NativeMethods.GetVolumePathName(outputDirectory, volumePath, volumePath.Capacity)
                     ? Truncate(volumePath.ToString(), MaximumIdentityLength)
                     : Truncate(outputDirectory, MaximumIdentityLength);
+
+                // Stryker disable once all: Windows-only volume query; this branch is never executed in the Linux mutation job.
                 outputVolumeAvailableFreeBytes = checked((long)availableFreeBytes);
+
+                // Stryker disable once all: Windows-only volume query; this branch is never executed in the Linux mutation job.
                 outputVolumeTotalBytes = checked((long)totalBytes);
             }
             else
@@ -221,6 +231,8 @@ internal sealed partial class TestContextImplementation
     private static StackFrameArtifact[] CaptureStackFrames()
     {
         StackFrame[]? frames = new StackTrace(skipFrames: 1, fNeedFileInfo: true).GetFrames();
+
+        // Stryker disable once Conditional: On .NET Core GetFrames() never returns null and every managed frame has a method, so forcing the null branches off is unobservable; the Equality mutants on both null checks still cover forcing them on.
         return frames is null
             ? []
             : frames
@@ -248,8 +260,8 @@ internal sealed partial class TestContextImplementation
         => TimeSpan.FromSeconds((endTimestamp - startTimestamp) / (double)Stopwatch.Frequency);
 
     private static long? SubtractCounters(long? current, long? start)
-        => current is not null && start is not null && current >= start
-            ? current.Value - start.Value
+        => current >= start
+            ? current - start
             : null;
 }
 #endif

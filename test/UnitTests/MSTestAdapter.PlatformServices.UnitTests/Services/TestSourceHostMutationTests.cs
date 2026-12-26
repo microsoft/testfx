@@ -148,23 +148,35 @@ public sealed class TestSourceHostMutationTests : TestContainer
 
     public void LoadedAssemblyLookupFallsBackToLoadingTheAssemblyByName()
     {
-        string[] candidates =
-        [
-            "System.Net.Mail",
-            "System.Formats.Tar",
-            "System.Net.WebSockets.Client",
-            "System.Net.HttpListener",
-            "System.Runtime.Serialization.Formatters",
-            "System.IO.Compression.Brotli",
-            "System.Net.Requests",
-        ];
-        string? notYetLoaded = candidates.FirstOrDefault(candidate => !IsLoaded(candidate));
-        notYetLoaded.Should().NotBeNull("one of the framework assemblies has to be unloaded for the fallback to be exercised");
+        // A fresh name is never loaded, even when the test runs repeatedly in one process, so only the
+        // by-name fallback can produce it; the resolve handler supplies the assembly for that load.
+        string name = "TestSourceHostFallbackLookup_" + Guid.NewGuid().ToString("N");
+        int resolutions = 0;
+        ResolveEventHandler resolve = (_, args) =>
+        {
+            if (new AssemblyName(args.Name).Name != name)
+            {
+                return null;
+            }
+
+            resolutions++;
+            return AssemblyBuilder.DefineDynamicAssembly(new AssemblyName(name), AssemblyBuilderAccess.Run);
+        };
+        IsLoaded(name).Should().BeFalse();
         MethodInfo getLoadedAssembly = typeof(TestSourceHost).GetMethod("GetLoadedAssembly", BindingFlags.Static | BindingFlags.NonPublic)!;
+        AppDomain.CurrentDomain.AssemblyResolve += resolve;
+        try
+        {
+            var loaded = (Assembly?)getLoadedAssembly.Invoke(null, [name]);
 
-        var loaded = (Assembly)getLoadedAssembly.Invoke(null, [notYetLoaded])!;
-
-        loaded.GetName().Name.Should().Be(notYetLoaded);
+            loaded.Should().NotBeNull();
+            loaded.GetName().Name.Should().Be(name);
+            resolutions.Should().Be(1);
+        }
+        finally
+        {
+            AppDomain.CurrentDomain.AssemblyResolve -= resolve;
+        }
     }
 
     // A dynamic assembly cannot be loaded by name, so only the scan of the assemblies already loaded in the app domain can return it.

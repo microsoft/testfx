@@ -35,6 +35,78 @@ namespace Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests;
 
 public sealed class MSTestTestFrameworkContinuationTests : TestContainer
 {
+    public async Task DiscoveryEmitsTrxCategoriesOnlyWhenTheHostSupportsTrx()
+    {
+        foreach (bool supportsTrx in new[] { false, true })
+        {
+            var trx = new Mock<ITrxReportCapability>();
+            trx.SetupGet(value => value.IsSupported).Returns(supportsTrx);
+            using var harness = new NativeHarness(trx: trx.Object);
+            await harness.OpenAsync();
+            await harness.DiscoverAsync(nameof(NativeCoverageFixture.Succeeds));
+
+            TestNode node = harness.Messages.OfType<TestNodeUpdateMessage>().Single().TestNode;
+            node.DisplayName.Should().Be(nameof(NativeCoverageFixture.Succeeds));
+            TrxCategoriesProperty? categories = node.Properties.SingleOrDefault<TrxCategoriesProperty>();
+            if (supportsTrx)
+            {
+                (categories?.Categories).Should().Equal("native");
+            }
+            else
+            {
+                categories.Should().BeNull();
+            }
+
+            await harness.CloseAsync();
+        }
+    }
+
+    public async Task DiscoveryWithoutCommandLineSettingsDoesNotWarnAboutRunSettingsMigration()
+    {
+        using var harness = new NativeHarness();
+        harness.ClearRunSettingsOption();
+        await harness.OpenAsync();
+        await harness.DiscoverAsync(nameof(NativeCoverageFixture.Succeeds));
+
+        harness.Messages.OfType<TestNodeUpdateMessage>().Should().ContainSingle()
+            .Which.TestNode.DisplayName.Should().Be(nameof(NativeCoverageFixture.Succeeds));
+        Mock.Get(harness.Services.GetOutputDevice()).Verify(
+            output => output.DisplayAsync(
+                It.IsAny<IOutputDeviceDataProducer>(),
+                It.Is<WarningMessageOutputDeviceData>(data => data.Message == PlatformAdapterResources.RunSettingsMigrationWarning),
+                It.IsAny<CancellationToken>()),
+            Times.Never);
+        await harness.CloseAsync();
+    }
+
+    public async Task DisposingAFrameworkReleasesItsPendingStop()
+    {
+        var stopCapability = MSTestGracefulStopTestExecutionCapability.Create();
+        stopCapability.NotifyTestExecutionCompleted();
+        using var harness = new NativeHarness(stopCapability: stopCapability);
+        var nextRun = MSTestGracefulStopTestExecutionCapability.Create();
+        try
+        {
+            (await harness.StopCapability.TryStopTestExecutionAsync(CancellationToken.None)).Should().BeTrue();
+            PlatformServiceProvider.Instance.IsGracefulStopRequested.Should().BeTrue();
+
+            harness.Framework.Dispose();
+
+            (await harness.StopCapability.TryStopTestExecutionAsync(CancellationToken.None)).Should().BeFalse();
+            Func<Task> execute = () => harness.DiscoverAsync(nameof(NativeCoverageFixture.Succeeds));
+            await execute.Should().ThrowExactlyAsync<ObjectDisposedException>();
+            harness.Messages.Should().BeEmpty();
+            nextRun.NotifyTestExecutionPending();
+            nextRun.NotifyTestExecutionStarting();
+            PlatformServiceProvider.Instance.IsGracefulStopRequested.Should().BeFalse();
+        }
+        finally
+        {
+            harness.StopCapability.NotifyTestExecutionCompleted();
+            nextRun.NotifyTestExecutionCompleted();
+        }
+    }
+
     public async Task SessionLifecycleRejectsDuplicatesAndAlwaysCompletesRequests()
     {
         using var harness = new NativeHarness();
@@ -71,8 +143,10 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         discovered.SessionUid.Should().Be(harness.Session);
         harness.Messages.Clear();
 
+        PlatformServiceProvider.Instance.IsGracefulStopRequested = true;
         await harness.RunAsync(new TestNodeUidListFilter([discovered.TestNode.Uid]));
 
+        PlatformServiceProvider.Instance.IsGracefulStopRequested.Should().BeFalse();
         TestNodeUpdateMessage[] nodes = harness.Messages.OfType<TestNodeUpdateMessage>().ToArray();
         nodes.Should().HaveCount(2);
         nodes[0].TestNode.Uid.Should().Be(discovered.TestNode.Uid);
@@ -81,6 +155,7 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         nodes[1].TestNode.Properties.Any<PassedTestNodeStateProperty>().Should().BeTrue();
         nodes[1].TestNode.DisplayName.Should().Be("Succeeds");
         harness.Notifier.Verify(value => value.Complete(), Times.Exactly(2));
+        (await harness.StopCapability.TryStopTestExecutionAsync(CancellationToken.None)).Should().BeFalse();
         harness.Framework.DataTypesProduced.Should().Equal(typeof(TestNodeUpdateMessage), typeof(TestProgressMessage), typeof(SessionFileArtifact));
         Mock.Get(harness.Services.GetOutputDevice()).Verify(
             output => output.DisplayAsync(
@@ -394,7 +469,10 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         private readonly Mock<IFileSystem> _files = new();
         private readonly Mock<ICommandLineOptions> _options = new();
 
-        internal NativeHarness(Func<IEnumerable<Assembly>>? assemblies = null)
+        internal NativeHarness(
+            Func<IEnumerable<Assembly>>? assemblies = null,
+            ITrxReportCapability? trx = null,
+            MSTestGracefulStopTestExecutionCapability? stopCapability = null)
         {
             Directory = Path.Combine(Path.GetTempPath(), "native-adapter-" + Guid.NewGuid().ToString("N"));
             System.IO.Directory.CreateDirectory(Directory);
@@ -403,8 +481,9 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
             string[]? noArguments = null;
             _options.Setup(value => value.TryGetOptionArgumentList(It.IsAny<string>(), out noArguments)).Returns(false);
             Services = CreateServices(Directory, _options.Object, _files.Object);
+            StopCapability = stopCapability ?? MSTestGracefulStopTestExecutionCapability.Create();
             Framework = new(new MSTestExtension(), assemblies ?? (() => [typeof(NativeCoverageFixture).Assembly]), Services,
-                new TestFrameworkCapabilities(MSTestGracefulStopTestExecutionCapability.Create()));
+                trx is null ? new TestFrameworkCapabilities(StopCapability) : new TestFrameworkCapabilities(StopCapability, trx));
             Bus.Setup(value => value.PublishAsync(It.IsAny<IDataProducer>(), It.IsAny<IData>()))
                 .Callback<IDataProducer, IData>((_, message) => Messages.Add(message)).Returns(Task.CompletedTask);
             SetRunSettings("<RunSettings><MSTest><DeploymentEnabled>false</DeploymentEnabled></MSTest><RunConfiguration><DisableAppDomain>true</DisableAppDomain></RunConfiguration></RunSettings>");
@@ -415,6 +494,8 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         internal NativeServiceProvider Services { get; }
 
         internal MSTestTestFramework Framework { get; }
+
+        internal MSTestGracefulStopTestExecutionCapability StopCapability { get; }
 
         internal SessionUid Session { get; } = new("native-coverage-session");
 
@@ -430,6 +511,12 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
             _options.Setup(value => value.TryGetOptionArgumentList("settings", out arguments)).Returns(true);
             _files.Setup(value => value.ExistFile("native.runsettings")).Returns(true);
             _files.Setup(value => value.ReadAllText("native.runsettings")).Returns(xml);
+        }
+
+        internal void ClearRunSettingsOption()
+        {
+            string[]? noArguments = null;
+            _options.Setup(value => value.TryGetOptionArgumentList("settings", out noArguments)).Returns(false);
         }
 
         internal async Task OpenAsync()
@@ -484,6 +571,7 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         public TestContext TestContext { get; set; } = null!;
 
         [TestMethod]
+        [TestCategory("native")]
         public void Succeeds() => TestContext.WriteLine("native fixture completed");
 
         [TestMethod]

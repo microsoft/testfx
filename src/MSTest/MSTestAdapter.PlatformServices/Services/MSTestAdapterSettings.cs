@@ -226,6 +226,7 @@ internal class MSTestAdapterSettings
         {
             StringReader stringReader = new(settingsXml);
             var reader = XmlReader.Create(stringReader, RunSettingsUtilities.ReaderSettings);
+            // Stryker disable once Initializer: the XmlReader already prohibits DTD processing, so the document resolver is never consulted; it is cleared as defense in depth.
             var xmlDoc = new XmlDocument() { XmlResolver = null };
             xmlDoc.Load(reader);
 

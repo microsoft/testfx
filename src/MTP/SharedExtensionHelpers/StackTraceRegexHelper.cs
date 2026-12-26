@@ -48,6 +48,7 @@ internal static class StackTraceRegexHelper
                 "GetResourceString",
                 BindingFlags.Static | BindingFlags.NonPublic, null, [typeof(string)], null);
 #pragma warning restore RS0030 // Do not use banned APIs
+            // Stryker disable once Block: The scheduled runtime lacks this private resource API and always uses the fallback pattern.
             if (getResourceStringMethod is not null)
             {
                 // <value>at</value>
@@ -57,7 +58,15 @@ internal static class StackTraceRegexHelper
                 inString = (string?)getResourceStringMethod.Invoke(null, [inResourceName]);
             }
         }
-        catch (Exception ex) when (ex is AmbiguousMatchException
+
+        // Stryker disable once Block: The scheduled runtime lacks the private resource API, so this reflection failure path is unreachable.
+        // Stryker disable once Equality: The scheduled runtime lacks the private resource API, so this reflection failure path is unreachable.
+        // Stryker disable once Logical: The scheduled runtime lacks the private resource API, so this reflection failure path is unreachable.
+        // Stryker disable once Logical: The scheduled runtime lacks the private resource API, so this reflection failure path is unreachable.
+        // Stryker disable once Logical: The scheduled runtime lacks the private resource API, so this reflection failure path is unreachable.
+        catch (Exception ex) when (
+            // Stryker disable once Equality,Logical: The scheduled runtime lacks the private resource API, so this filter is unreachable.
+            ex is AmbiguousMatchException
             or TargetInvocationException
             or TargetParameterCountException
             or MemberAccessException
@@ -67,9 +76,9 @@ internal static class StackTraceRegexHelper
             // If reflection lookup/invocation fails, populate the defaults below.
         }
 
-        // Stryker disable once Conditional: The current runtime returns the invariant fallback value for this private resource lookup.
+        // Stryker disable once Conditional,Equality: The current runtime returns the invariant fallback value for this private resource lookup.
         atString = atString is null || atString == atResourceName ? "at" : atString;
-        // Stryker disable once Conditional: The current runtime returns the invariant fallback value for this private resource lookup.
+        // Stryker disable once Conditional,Equality: The current runtime returns the invariant fallback value for this private resource lookup.
         inString = inString is null || inString == inResourceName ? "in {0}:line {1}" : inString;
 
         string inPattern = string.Format(CultureInfo.InvariantCulture, inString, "(?<file>.+)", @"(?<line>\d+)");

@@ -15,15 +15,19 @@ internal static unsafe partial class XxHashShared
     public static ulong XorShift(ulong value, int shift)
     {
         Debug.Assert(shift is >= 0 and < 64, "shift was expected to be between 0 and 63.");
-        return value ^ (value >> shift);
+        // Stryker disable once Bitwise: value is unsigned, so >> and >>> are the same logical shift.
+        ulong shifted = value >> shift;
+        return value ^ shifted;
     }
 
+    // Stryker disable once Conditional: the big-endian branch is unreachable on the little-endian platforms that run the tests.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static uint ReadUInt32LE(byte* data) =>
         BitConverter.IsLittleEndian ?
             ReadUnaligned<uint>(data) :
             BinaryPrimitives.ReverseEndianness(ReadUnaligned<uint>(data));
 
+    // Stryker disable once Conditional: the big-endian branch is unreachable on the little-endian platforms that run the tests.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ulong ReadUInt64LE(byte* data) =>
         BitConverter.IsLittleEndian ?
@@ -33,6 +37,7 @@ internal static unsafe partial class XxHashShared
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void WriteUInt64LE(byte* data, ulong value)
     {
+        // Stryker disable once Block: the byte swap only runs on big-endian platforms, which do not run the tests.
         if (!BitConverter.IsLittleEndian)
         {
             value = BinaryPrimitives.ReverseEndianness(value);

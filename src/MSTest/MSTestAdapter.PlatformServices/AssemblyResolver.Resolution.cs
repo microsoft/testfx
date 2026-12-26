@@ -81,6 +81,8 @@ internal partial class AssemblyResolver
             }
 
             assembly = SearchAssembly(_searchDirectories, assemblyNameToLoad, isReflectionOnly);
+
+            // Stryker disable once Block: an assembly found here skips the directory loop below and is returned by the same 'assembly is not null' check after it.
             if (assembly is not null)
             {
                 return assembly;

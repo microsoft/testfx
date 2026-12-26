@@ -28,7 +28,7 @@ internal sealed class MicrosoftExtensionsTestClassInstanceLease(object instance,
         }
         catch (Exception exception)
         {
-            (exceptions ??= []).Add(exception);
+            exceptions = [exception];
         }
 
         try

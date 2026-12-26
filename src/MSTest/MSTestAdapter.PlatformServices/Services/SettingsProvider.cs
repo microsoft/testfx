@@ -52,6 +52,7 @@ internal sealed class MSTestSettingsProvider : ISettingsProvider
     public void Load(XmlReader reader)
     {
 #if !WINDOWS_UWP
+        // Stryker disable once Block,Statement: MSTestAdapterSettings.ToSettings throws the same ArgumentNullException for this parameter.
         if (reader is null)
         {
             throw new ArgumentNullException(nameof(reader));
@@ -79,6 +80,7 @@ internal sealed class MSTestSettingsProvider : ISettingsProvider
 #if WINDOWS_UWP
         => new Dictionary<string, object>();
 #else
+        // Stryker disable once Conditional: SupportsDeployment is always true outside the UWP/WinUI app models, which this mutation run does not build.
         => AppModelCapabilities.SupportsDeployment
             ? TestDeployment.GetDeploymentInformation(source)
             : new Dictionary<string, object>();

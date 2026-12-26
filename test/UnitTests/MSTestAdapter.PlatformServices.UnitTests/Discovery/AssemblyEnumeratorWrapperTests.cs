@@ -96,6 +96,12 @@ public class AssemblyEnumeratorWrapperTests : TestContainer
             .Setup(handler => handler.IsAssemblyReferenced(It.IsAny<AssemblyName>(), assemblyPath))
             .Returns(true);
 
+        // Register appends to a process-wide composite; restore it so repeated runs in one process
+        // don't discover the same method from several registrations.
+        FieldInfo compositeField = typeof(ReflectionMetadataHook).GetField("Composite", BindingFlags.Static | BindingFlags.NonPublic)!;
+        object composite = compositeField.GetValue(null)!;
+        FieldInfo stateField = typeof(CompositeSourceGeneratedReflectionDataProvider).GetField("_state", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        object previousState = stateField.GetValue(composite)!;
         PlatformServiceProvider.Instance = null;
         try
         {
@@ -124,6 +130,7 @@ public class AssemblyEnumeratorWrapperTests : TestContainer
         }
         finally
         {
+            stateField.SetValue(composite, previousState);
             PlatformServiceProvider.Instance = _testablePlatformServiceProvider;
         }
     }

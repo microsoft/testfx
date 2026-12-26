@@ -32,6 +32,8 @@ internal sealed partial class MSTestTelemetryDataCollector
             }
 
             Dictionary<string, object> metrics = collector.BuildDiscoveryMetrics();
+
+            // Stryker disable once Equality: AddSettingsMetrics always adds the settings entries, so the discovery metrics are never empty and '>=' cannot differ.
             if (metrics.Count > 0)
             {
                 await telemetrySender("dotnet/testingplatform/mstest/discovery", metrics).ConfigureAwait(false);
