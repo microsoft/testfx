@@ -94,12 +94,7 @@ internal sealed partial class JsonConfigurationSource
                 // consumer can run its own name validation (and surface a dedicated error message).
                 if (remainder.IndexOf(PlatformConfigurationConstants.KeyDelimiter, StringComparison.Ordinal) >= 0)
                 {
-                    throw new FormatException(string.Format(
-                        CultureInfo.InvariantCulture,
-                        PlatformResources.JsonConfigurationSectionEntryMustBeScalarErrorMessage,
-                        kvp.Key,
-                        sectionName,
-                        ConfigurationFile ?? "<unknown>"));
+                    ThrowEntryMustBeScalar(kvp.Key, sectionName);
                 }
 
                 // A null value at this level (and not a scalar JSON null, which serializes to "") means
@@ -107,12 +102,7 @@ internal sealed partial class JsonConfigurationSource
                 // schema requires scalar entries only.
                 if (kvp.Value is null)
                 {
-                    throw new FormatException(string.Format(
-                        CultureInfo.InvariantCulture,
-                        PlatformResources.JsonConfigurationSectionEntryMustBeScalarErrorMessage,
-                        kvp.Key,
-                        sectionName,
-                        ConfigurationFile ?? "<unknown>"));
+                    ThrowEntryMustBeScalar(kvp.Key, sectionName);
                 }
 
                 // The parsers flatten a JSON null differently ("" or "null"), but both keep the raw "null"
@@ -143,6 +133,15 @@ internal sealed partial class JsonConfigurationSource
             => throw new FormatException(string.Format(
                 CultureInfo.InvariantCulture,
                 PlatformResources.JsonConfigurationSectionMustBeAnObjectErrorMessage,
+                sectionName,
+                ConfigurationFile ?? "<unknown>"));
+
+        [DoesNotReturn]
+        private void ThrowEntryMustBeScalar(string fullKey, string sectionName)
+            => throw new FormatException(string.Format(
+                CultureInfo.InvariantCulture,
+                PlatformResources.JsonConfigurationSectionEntryMustBeScalarErrorMessage,
+                fullKey,
                 sectionName,
                 ConfigurationFile ?? "<unknown>"));
     }
