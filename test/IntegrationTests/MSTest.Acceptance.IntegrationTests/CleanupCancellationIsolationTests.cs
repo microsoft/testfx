@@ -11,7 +11,6 @@ using Microsoft.Testing.Platform.Acceptance.IntegrationTests.Helpers;
 namespace MSTest.Acceptance.IntegrationTests;
 
 [TestClass]
-[DoNotParallelize]
 public sealed class CleanupCancellationIsolationTests : AcceptanceTestBase<CleanupCancellationIsolationTests.TestAssetFixture>
 {
     private static string ConsumerTargetFramework => TargetFrameworks.Net[^1];

@@ -19,6 +19,8 @@ namespace MSTest.Acceptance.IntegrationTests;
 /// <c>TestCase</c> to <c>UnitTestElement</c> round trip for the two identity properties most sensitive to it.
 /// </summary>
 [TestClass]
+// Runs the adapter in-process through CLITestBase, which mutates the process-wide
+// Environment.CurrentDirectory and the static MSTestSettings.CurrentSettings.
 [DoNotParallelize]
 public sealed class TestCaseFilteringTests : AcceptanceTestBase<TestCaseFilteringTests.TestAssetFixture>
 {

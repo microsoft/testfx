@@ -132,6 +132,18 @@ public sealed class AssemblyEnumeratorMutationTests : TestContainer
         test.TestCategory.Should().Equal("row", "method");
     }
 
+    public void EnumerateAssemblyAsksTheTypeEnumeratorForGeneratedDescriptorsOnlyWhenRequested()
+    {
+        var withDescriptors = new RecordingAssemblyEnumerator();
+        var withoutDescriptors = new RecordingAssemblyEnumerator();
+
+        withDescriptors.EnumerateAssembly(Source, false, true, [typeof(Sample)], null);
+        withoutDescriptors.EnumerateAssembly(Source, false, false, [typeof(Sample)], null);
+
+        withDescriptors.Calls.Should().Equal("descriptors:True");
+        withoutDescriptors.Calls.Should().Equal("reflection");
+    }
+
     public Task EmptyInconclusiveDataSource_IsCountedOnceAcrossDiscoveryAndExecution()
         => AssertDataShapeAcrossDiscoveryAndExecutionAsync(
             nameof(Sample.EmptyDataSource), discoveredRows: 0, [UnitTestOutcome.Inconclusive], """{"Custom":1}""");
@@ -209,6 +221,30 @@ public sealed class AssemblyEnumeratorMutationTests : TestContainer
 
     private static AssemblyEnumerationResult Discover(string method, bool clearCategories = false)
         => new SampleAssemblyEnumerator(method, clearCategories).EnumerateAssembly(Source, false, false, [typeof(Sample)], null);
+
+    private sealed class RecordingAssemblyEnumerator : AssemblyEnumerator
+    {
+        public List<string> Calls { get; } = [];
+
+        internal override TypeEnumerator GetTypeEnumerator(Type type, string assemblyFileName, bool discoverInternals)
+            => new RecordingTypeEnumerator(type, assemblyFileName, Calls);
+    }
+
+    private sealed class RecordingTypeEnumerator(Type type, string source, List<string> calls)
+        : TypeEnumerator(type, source, ReflectHelper.Instance, new TypeValidator(ReflectHelper.Instance), new TestMethodValidator(ReflectHelper.Instance, false))
+    {
+        internal override List<UnitTestElement>? Enumerate(List<string> warnings)
+        {
+            calls.Add("reflection");
+            return [];
+        }
+
+        internal override List<UnitTestElement>? Enumerate(List<string> warnings, bool useGeneratedDescriptors)
+        {
+            calls.Add("descriptors:" + useGeneratedDescriptors);
+            return [];
+        }
+    }
 
     private sealed class ThrowingAssemblyEnumerator : AssemblyEnumerator
     {
