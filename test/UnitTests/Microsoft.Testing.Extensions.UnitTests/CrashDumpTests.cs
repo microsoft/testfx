@@ -464,8 +464,7 @@ public sealed class CrashDumpTests
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     [OSCondition(ConditionMode.Include, OperatingSystems.Windows, IgnoreMessage = "Best-effort crash reports are unsupported on Windows.")]
     public async Task OnTestHostProcessExitedAsync_UnsupportedCrashReportIfSupported_PreservesSequenceFile(bool gracefulExit)
     {

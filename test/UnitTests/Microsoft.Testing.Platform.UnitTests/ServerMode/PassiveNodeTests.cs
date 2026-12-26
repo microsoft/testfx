@@ -162,8 +162,7 @@ public sealed class PassiveNodeTests
         Assert.AreEqual(ErrorCodes.ServerNotInitialized, error.ErrorCode);
     }
 
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     [TestMethod]
     public async Task ConnectAsync_RejectsNonRequestInitialMessage(bool isNotification)
     {
