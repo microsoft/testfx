@@ -92,7 +92,7 @@ public sealed partial class Assert
         EvidenceBlock evidence = EvidenceBlock.Create()
             .AddLine("expected prefix:", expectedText)
             .AddLine("actual:", actualText)
-            .AddLine("comparison:", comparisonType.ToString());
+            .AddLine("comparison:", comparisonType.ToString(CultureInfo.InvariantCulture));
 
         ReportAssertFailed(CreateStructuredFailure(
             FrameworkMessages.StartsWithFailedSummary,
@@ -185,7 +185,7 @@ public sealed partial class Assert
         EvidenceBlock evidence = EvidenceBlock.Create()
             .AddLine("unexpected prefix:", notExpectedText)
             .AddLine("actual:", actualText)
-            .AddLine("comparison:", comparisonType.ToString());
+            .AddLine("comparison:", comparisonType.ToString(CultureInfo.InvariantCulture));
 
         ReportAssertFailed(CreateStructuredFailure(
             FrameworkMessages.DoesNotStartWithFailedSummary,
