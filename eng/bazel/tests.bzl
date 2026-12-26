@@ -320,7 +320,12 @@ def unit_tests():
         version_property = "TestingPlatformVersionPrefix",
         build_info = _PLATFORM + "/BuildInfo.cs.template",
         defines = ["IS_MTP_UNIT_TESTS", "TESTFX_METHOD_PARALLEL", "TESTFX_MTP_CHILD_PROBES"],
-        usings = ["Polyfills", "Microsoft.Testing.Platform.Extensions", "Microsoft.Testing.TestInfrastructure"],
+        usings = [
+            "Polyfills",
+            "Microsoft.Testing.Platform.Extensions",
+            "Microsoft.Testing.TestInfrastructure",
+            "Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial",
+        ],
         internals_visible_to = ["DynamicProxyGenAssembly2"],
         generate_documentation_file = False,
         deps = [
