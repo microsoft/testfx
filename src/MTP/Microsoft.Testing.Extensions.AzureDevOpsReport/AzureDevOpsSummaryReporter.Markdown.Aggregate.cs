@@ -198,7 +198,9 @@ internal sealed partial class AzureDevOpsSummaryReporter
             builder.Append(heading).Append(" Flaky tests\n\n");
             foreach (CiRunSummaryTest flaky in module.FlakyTests.Take(MaxHistoricalTests))
             {
-                builder.Append("- ").Append(FormatTestName(flaky.FullyQualifiedName)).Append('\n');
+                builder.Append("- ").Append(FormatTestName(flaky.FullyQualifiedName));
+                AppendRecoveredFailure(builder, flaky);
+                builder.Append('\n');
             }
 
             if (module.FlakyTests.Length > MaxHistoricalTests)
@@ -236,4 +238,35 @@ internal sealed partial class AzureDevOpsSummaryReporter
     private static bool HasFailureDetails(CiRunSummaryTest failure)
         => !RoslynString.IsNullOrWhiteSpace(failure.ErrorMessage)
             || !RoslynString.IsNullOrWhiteSpace(failure.ErrorType);
+
+    private static void AppendRecoveredFailure(StringBuilder builder, CiRunSummaryTest flaky)
+    {
+        if (!HasFailureDetails(flaky))
+        {
+            return;
+        }
+
+        builder.Append(" — first failure: ");
+        if (!RoslynString.IsNullOrWhiteSpace(flaky.ErrorType))
+        {
+            builder.Append(FormatTestName(flaky.ErrorType!));
+        }
+
+        if (!RoslynString.IsNullOrWhiteSpace(flaky.ErrorMessage))
+        {
+            string message = flaky.ErrorMessage!.Replace("\r\n", " ").Replace("\r", " ").Replace("\n", " ").Trim();
+            if (message.Length > MaxRecoveredFailureMessageLength)
+            {
+                int length = MaxRecoveredFailureMessageLength - 1;
+                if (char.IsHighSurrogate(message[length - 1]))
+                {
+                    length--;
+                }
+
+                message = message.Substring(0, length) + "…";
+            }
+
+            builder.Append(RoslynString.IsNullOrWhiteSpace(flaky.ErrorType) ? string.Empty : ": ").Append(EscapeCell(message));
+        }
+    }
 }

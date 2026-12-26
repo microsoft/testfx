@@ -92,7 +92,7 @@ internal static partial class CiRunSummaryAggregation
                     .Where(static record => record.IsFlaky)
                     .OrderBy(static record => record.FullyQualifiedName, StringComparer.Ordinal)
                     .ThenBy(static record => record.DisplayName, StringComparer.Ordinal)
-                    .Select(record => ToSummaryTest(record, includeFailureDetails: false)),
+                    .Select(static record => ToFlakySummaryTest(record)),
             ],
             SlowestTests =
             [
@@ -153,6 +153,20 @@ internal static partial class CiRunSummaryAggregation
             test.FilePath = failure.FilePath;
             test.LineNumber = failure.LineNumber > 0 ? failure.LineNumber : null;
             test.Attachments = failure.Attachments;
+        }
+
+        return test;
+    }
+
+    // A recovered test keeps only the type and message of the failure it recovered from: enough to tell a known
+    // flake from a new failure mode without repeating stack traces and output in every fragment.
+    private static CiRunSummaryTest ToFlakySummaryTest(TestRecord record)
+    {
+        CiRunSummaryTest test = ToSummaryTest(record, includeFailureDetails: false);
+        if (record.Failure is { IsEmpty: false } failure)
+        {
+            test.ErrorMessage = failure.Message;
+            test.ErrorType = failure.ExceptionType;
         }
 
         return test;

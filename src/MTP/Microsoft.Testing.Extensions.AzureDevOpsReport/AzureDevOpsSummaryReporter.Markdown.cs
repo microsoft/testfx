@@ -11,6 +11,7 @@ internal sealed partial class AzureDevOpsSummaryReporter
     private const int MaxAggregateFailureDetails = 20;
     private const int MaxSlowestTests = 10;
     private const int MaxSkipReasonRows = 10;
+    private const int MaxRecoveredFailureMessageLength = 200;
     private const string TestTimeExplanation = "> Test time is the sum of reported test durations, not elapsed time; tests may run concurrently.\n\n";
 
     internal static /* for testing */ string BuildMarkdown(
