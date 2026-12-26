@@ -10,7 +10,6 @@ using Microsoft.Testing.Platform.Helpers;
 namespace MSTest.Acceptance.IntegrationTests;
 
 [TestClass]
-[DoNotParallelize]
 public sealed class CtrfReportTests : AcceptanceTestBase<CtrfReportTests.TestAssetFixture>
 {
     [TestMethod]
@@ -166,7 +165,6 @@ public class UnitTest1
 }
 
 [TestClass]
-[DoNotParallelize]
 public sealed class CtrfReportRetryAttributeTests : AcceptanceTestBase<CtrfReportRetryAttributeTests.TestAssetFixture>
 {
     [TestMethod]

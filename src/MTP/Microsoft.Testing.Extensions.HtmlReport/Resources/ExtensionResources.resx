@@ -67,7 +67,7 @@
     <comment>Do not localize {Locked="HTML"}.</comment>
   </data>
   <data name="HtmlArtifactPostProcessorDescription" xml:space="preserve">
-    <value>Merges HTML reports produced by Microsoft.Testing.Extensions.HtmlReport</value>
+    <value>Merges HTML reports produced by Microsoft.Testing.Extensions.HtmlReport.</value>
     <comment>Do not localize format name {Locked="HTML"} or assembly name {Locked="Microsoft.Testing.Extensions.HtmlReport"}.</comment>
   </data>
   <data name="HtmlArtifactPostProcessorDisplayName" xml:space="preserve">

@@ -358,8 +358,8 @@
         <note>{0} is the client host name. {1} is the client port.</note>
       </trans-unit>
       <trans-unit id="ConsoleTestExecutionFilterFactoryDescription">
-        <source>Creates the right test execution filter for console mode</source>
-        <target state="translated">Cria o filtro de execução de teste correto para o modo console</target>
+        <source>Creates the right test execution filter for console mode.</source>
+        <target state="needs-review-translation">Cria o filtro de execução de teste correto para o modo console</target>
         <note />
       </trans-unit>
       <trans-unit id="ConsoleTestExecutionFilterFactoryDisplayName">
@@ -1128,8 +1128,8 @@ Os valores válidos são ‘allow-skipped’ (o padrão), que conta os testes ig
         <note />
       </trans-unit>
       <trans-unit id="ServerTestExecutionFilterFactoryDescription">
-        <source>Creates the right test execution filter for server mode</source>
-        <target state="translated">Cria o filtro de execução de teste correto para o modo servidor</target>
+        <source>Creates the right test execution filter for server mode.</source>
+        <target state="needs-review-translation">Cria o filtro de execução de teste correto para o modo servidor</target>
         <note />
       </trans-unit>
       <trans-unit id="ServerTestExecutionFilterFactoryDisplayName">
@@ -1258,8 +1258,8 @@ Leia mais sobre a telemetria da Plataforma de Testes da Microsoft: https://aka.m
         <note>{Locked="ITestApplicationBuilder.RegisterTestFramework"}</note>
       </trans-unit>
       <trans-unit id="TestApplicationResultDescription">
-        <source>Determine the result of the test application execution</source>
-        <target state="translated">Determinar o resultado da execução do aplicativo de teste</target>
+        <source>Determine the result of the test application execution.</source>
+        <target state="needs-review-translation">Determinar o resultado da execução do aplicativo de teste</target>
         <note />
       </trans-unit>
       <trans-unit id="TestApplicationResultDisplayName">
@@ -1398,8 +1398,8 @@ Leia mais sobre a telemetria da Plataforma de Testes da Microsoft: https://aka.m
         <note>{0} is the filter expression string. {Locked="/"}</note>
       </trans-unit>
       <trans-unit id="TreeNodeFilterDescription">
-        <source>Use a tree filter to filter down the tests to execute</source>
-        <target state="translated">Usar um filtro de árvore para filtrar os testes a serem executados</target>
+        <source>Use a tree filter to filter down the tests to execute.</source>
+        <target state="needs-review-translation">Usar um filtro de árvore para filtrar os testes a serem executados</target>
         <note />
       </trans-unit>
       <trans-unit id="TreeNodeFilterEscapeCharacterShouldNotBeLastErrorMessage">

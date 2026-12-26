@@ -203,7 +203,7 @@ public sealed class TestConfigurationEnvironmentVariableProviderTests
         Assert.AreEqual("System", value.Owner.Uid);
         Assert.AreEqual("N/A", value.Owner.Version);
         Assert.AreEqual("System", value.Owner.DisplayName);
-        Assert.AreEqual("System", value.Owner.Description);
+        Assert.AreEqual("System.", value.Owner.Description);
         foreach (string key in new[] { "TESTINGPLATFORM_DEADLINE", "TESTINGPLATFORM_DEADLINE_STOP_MARGIN", "TESTINGPLATFORM_DEADLINE_DUMP_MARGIN" })
         {
             Assert.IsTrue(variables.TryGetVariable(key, out OwnedEnvironmentVariable? reserved));

@@ -358,8 +358,8 @@
         <note>{0} is the client host name. {1} is the client port.</note>
       </trans-unit>
       <trans-unit id="ConsoleTestExecutionFilterFactoryDescription">
-        <source>Creates the right test execution filter for console mode</source>
-        <target state="translated">Vytvoří správný filtr provádění testů pro režim konzoly.</target>
+        <source>Creates the right test execution filter for console mode.</source>
+        <target state="needs-review-translation">Vytvoří správný filtr provádění testů pro režim konzoly.</target>
         <note />
       </trans-unit>
       <trans-unit id="ConsoleTestExecutionFilterFactoryDisplayName">
@@ -1128,8 +1128,8 @@ Platné hodnoty jsou allow-skipped a strict. Výchozí hodnota allow-skipped zap
         <note />
       </trans-unit>
       <trans-unit id="ServerTestExecutionFilterFactoryDescription">
-        <source>Creates the right test execution filter for server mode</source>
-        <target state="translated">Vytvoří správný filtr provádění testů pro režim serveru.</target>
+        <source>Creates the right test execution filter for server mode.</source>
+        <target state="needs-review-translation">Vytvoří správný filtr provádění testů pro režim serveru.</target>
         <note />
       </trans-unit>
       <trans-unit id="ServerTestExecutionFilterFactoryDisplayName">
@@ -1258,8 +1258,8 @@ Přečtěte si další informace o telemetrii Microsoft Testing Platform: https:
         <note>{Locked="ITestApplicationBuilder.RegisterTestFramework"}</note>
       </trans-unit>
       <trans-unit id="TestApplicationResultDescription">
-        <source>Determine the result of the test application execution</source>
-        <target state="translated">Určení výsledku spuštění testovací aplikace</target>
+        <source>Determine the result of the test application execution.</source>
+        <target state="needs-review-translation">Určení výsledku spuštění testovací aplikace</target>
         <note />
       </trans-unit>
       <trans-unit id="TestApplicationResultDisplayName">
@@ -1398,8 +1398,8 @@ Přečtěte si další informace o telemetrii Microsoft Testing Platform: https:
         <note>{0} is the filter expression string. {Locked="/"}</note>
       </trans-unit>
       <trans-unit id="TreeNodeFilterDescription">
-        <source>Use a tree filter to filter down the tests to execute</source>
-        <target state="translated">K vyfiltrování testů, které se mají provést, použijte stromový filtr.</target>
+        <source>Use a tree filter to filter down the tests to execute.</source>
+        <target state="needs-review-translation">K vyfiltrování testů, které se mají provést, použijte stromový filtr.</target>
         <note />
       </trans-unit>
       <trans-unit id="TreeNodeFilterEscapeCharacterShouldNotBeLastErrorMessage">

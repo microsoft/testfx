@@ -42,7 +42,7 @@ public sealed class WasiOutputDeviceTests
         Assert.IsTrue(await device.IsEnabledAsync());
         Assert.AreEqual("WasiOutputDevice", device.Uid);
         Assert.AreEqual("Test Platform WASI Console Service", device.DisplayName);
-        Assert.AreEqual("Test Platform WASI console service", device.Description);
+        Assert.AreEqual("Test Platform WASI console service.", device.Description);
         Assert.AreEqual(PlatformTestMetadata.Version, device.Version);
         await device.DisplayBannerAsync("banner", CancellationToken.None);
         await device.DisplayBannerAsync("must not repeat", CancellationToken.None);
