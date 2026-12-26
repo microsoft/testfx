@@ -35,7 +35,11 @@ def extension_unit_tests():
         ],
         defines = ["TESTFX_TELEMETRY", "TESTFX_CRASHDUMP_IGNORE_UNSUPPORTED", "TESTFX_REPOSITORY_OPENTELEMETRY"],
         sdk_version_metadata = True,
-        usings = ["Microsoft.Testing.TestInfrastructure", "Polyfills"],
+        usings = [
+            "Microsoft.Testing.TestInfrastructure",
+            "Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial",
+            "Polyfills",
+        ],
         generate_documentation_file = False,
         reference_aliases = {
             "Microsoft.Testing.Extensions.CtrfReport": ["global", "ctrf"],
