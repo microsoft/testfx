@@ -144,14 +144,5 @@ internal sealed partial class JsonConfigurationSource
                 PlatformResources.JsonConfigurationSectionMustBeAnObjectErrorMessage,
                 sectionName,
                 ConfigurationFile ?? "<unknown>"));
-
-        [DoesNotReturn]
-        private void ThrowEntryMustBeScalar(string fullKey, string sectionName)
-            => throw new FormatException(string.Format(
-                CultureInfo.InvariantCulture,
-                PlatformResources.JsonConfigurationSectionEntryMustBeScalarErrorMessage,
-                fullKey,
-                sectionName,
-                ConfigurationFile ?? "<unknown>"));
     }
 }
