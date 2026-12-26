@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <AdditionalFiles Include="BannedSymbols.txt" />
+    <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial" />
     <Compile Include="$(RepoRoot)test\Utilities\EmbeddedSerializerTestsBase.cs" Link="TestInfrastructure\EmbeddedSerializerTestsBase.cs" />
     <Compile Include="$(RepoRoot)test\Utilities\EmbeddedTargetFrameworkParserTestsBase.cs" Link="TestInfrastructure\EmbeddedTargetFrameworkParserTestsBase.cs" />
   </ItemGroup>

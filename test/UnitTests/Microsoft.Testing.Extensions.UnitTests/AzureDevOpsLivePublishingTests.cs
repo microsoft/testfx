@@ -1261,8 +1261,7 @@ public sealed class AzureDevOpsLivePublishingTests
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     public async Task Attachments_OversizedFileWarnsAndCountsFailureWithoutPreventingNextUpload(bool runAttachment)
     {
         const long attachmentSizeLimit = 75L * 1024 * 1024;
@@ -1313,8 +1312,7 @@ public sealed class AzureDevOpsLivePublishingTests
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     public async Task AzureDevOpsTestResultsClient_MissingAttachmentThrowsBeforeSending(bool runAttachment)
     {
         using TestDirectory directory = CreateTestDirectory();

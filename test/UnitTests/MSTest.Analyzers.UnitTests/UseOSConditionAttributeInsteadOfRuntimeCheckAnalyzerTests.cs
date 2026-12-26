@@ -753,9 +753,12 @@ public sealed class UseOSConditionAttributeInsteadOfRuntimeCheckAnalyzerTests
     }
 
     [TestMethod]
-    public async Task WhenMethodAlreadyHasOSConditionAttribute_Diagnostic()
+    [DataRow("OSCondition(OperatingSystems.Linux)", "!")]
+    [DataRow("OSConditionAttribute(ConditionMode.Exclude, OperatingSystems.Linux)", "")]
+    [DataRow("CICondition(ConditionMode.Include)", "!")]
+    public async Task WhenMethodAlreadyHasCondition_NoDiagnostic(string condition, string negation)
     {
-        string code = """
+        string code = $$"""
             using System.Runtime.InteropServices;
             using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -763,39 +766,24 @@ public sealed class UseOSConditionAttributeInsteadOfRuntimeCheckAnalyzerTests
             public class MyTestClass
             {
                 [TestMethod]
-                [OSCondition(OperatingSystems.Linux)]
+                [{{condition}}]
                 public void TestMethod()
                 {
-                    [|if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+                    if ({{negation}}RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
                     {
                         return;
-                    }|]
+                    }
                 }
             }
             """;
 
-        string fixedCode = """
-            using System.Runtime.InteropServices;
-            using Microsoft.VisualStudio.TestTools.UnitTesting;
-
-            [TestClass]
-            public class MyTestClass
-            {
-                [TestMethod]
-                [OSCondition(OperatingSystems.Linux | OperatingSystems.Windows)]
-                public void TestMethod()
-                {
-                }
-            }
-            """;
-
-        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+        await VerifyCS.VerifyAnalyzerAsync(code);
     }
 
     [TestMethod]
-    public async Task WhenMethodHasOSConditionAttributeLongName_Combines()
+    public async Task WhenGuardIsWrappedInPreprocessorDirectives_NoDiagnostic()
     {
-        string code = """
+        const string code = """
             using System.Runtime.InteropServices;
             using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -803,33 +791,48 @@ public sealed class UseOSConditionAttributeInsteadOfRuntimeCheckAnalyzerTests
             public class MyTestClass
             {
                 [TestMethod]
-                [OSConditionAttribute(ConditionMode.Exclude, OperatingSystems.Linux)]
                 public void TestMethod()
                 {
-                    [|if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            #if true
+                    if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
                     {
                         return;
-                    }|]
+                    }
+            #endif
                 }
             }
             """;
 
-        string fixedCode = """
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
+    [TestMethod]
+    public async Task WhenGuardReturnsAValue_NoDiagnostic()
+    {
+        const string code = """
             using System.Runtime.InteropServices;
+            using System.Threading.Tasks;
             using Microsoft.VisualStudio.TestTools.UnitTesting;
 
             [TestClass]
             public class MyTestClass
             {
                 [TestMethod]
-                [OSCondition(ConditionMode.Exclude, OperatingSystems.Linux | OperatingSystems.Windows)]
-                public void TestMethod()
+                public Task TestMethod()
                 {
+                    if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+                    {
+                        return CleanupAsync();
+                    }
+
+                    return Task.CompletedTask;
                 }
+
+                private static Task CleanupAsync() => Task.CompletedTask;
             }
             """;
 
-        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+        await VerifyCS.VerifyAnalyzerAsync(code);
     }
 
     [TestMethod]

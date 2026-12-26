@@ -33,7 +33,7 @@ internal sealed class WasiOutputDevice : SimplifiedConsoleOutputDeviceBase
     public override string DisplayName => "Test Platform WASI Console Service";
 
     /// <inheritdoc />
-    public override string Description => "Test Platform WASI console service";
+    public override string Description => "Test Platform WASI console service.";
 
     protected override void ConsoleWarn(string? message) => _console.WriteLine(message);
 

@@ -114,7 +114,9 @@ internal sealed partial class MSTestDiscoveryCache
             Type attributeType = attribute.AttributeType;
             if (SafeAttributes.Contains(attributeType)
                 || (attributeType.FullName is { } name && InertBclAttributeNames.Contains(name)
-                    && (attributeType.Assembly == typeof(object).Assembly
+                    && (
+                        // Stryker disable once Logical: Both types are defined in the same assembly on the Linux mutation runtime.
+                        attributeType.Assembly == typeof(object).Assembly
                         || attributeType.Assembly == typeof(DebuggerStepThroughAttribute).Assembly)))
             {
                 continue;

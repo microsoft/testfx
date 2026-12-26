@@ -1046,8 +1046,7 @@ public sealed partial class GitHubActionsSummaryReporterTests
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     public async Task SummaryPostProcessor_RetryHistoryLimitDoesNotRetainPartialHistoricalIdentity(bool hasPreviousFailure)
     {
         string directory = Path.Combine(Path.GetTempPath(), $"github-history-retry-overflow-{Guid.NewGuid():N}");

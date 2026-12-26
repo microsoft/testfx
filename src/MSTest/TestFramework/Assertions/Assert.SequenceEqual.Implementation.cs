@@ -252,14 +252,7 @@ public sealed partial class Assert
     {
         string expectedText = AssertionValueRenderer.RenderValue(expected);
         string actualText = AssertionValueRenderer.RenderValue(actual);
-        EvidenceBlock evidence = EvidenceBlock.Create()
-            .AddLine("expected:", expectedText)
-            .AddLine("actual:", actualText);
-
-        if (comparerName is not null)
-        {
-            evidence.AddLine("comparer:", comparerName);
-        }
+        EvidenceBlock evidence = CreateSequenceEvidence("expected:", expectedText, actualText, comparerName);
 
         ReportAssertFailed(CreateStructuredFailure(
             order == SequenceOrder.InAnyOrder ? FrameworkMessages.AreSequenceEqualInAnyOrderFailedSummary : FrameworkMessages.AreSequenceEqualInOrderFailedSummary,
@@ -276,14 +269,7 @@ public sealed partial class Assert
     {
         string expectedText = AssertionValueRenderer.RenderValue(expected);
         string actualText = AssertionValueRenderer.RenderValue(actual);
-        EvidenceBlock evidence = EvidenceBlock.Create()
-            .AddLine("expected:", expectedText)
-            .AddLine("actual:", actualText);
-
-        if (comparerName is not null)
-        {
-            evidence.AddLine("comparer:", comparerName);
-        }
+        EvidenceBlock evidence = CreateSequenceEvidence("expected:", expectedText, actualText, comparerName);
 
         ReportAssertFailed(CreateStructuredFailure(
             FrameworkMessages.AreSequenceEqualInOrderFailedSummary,
@@ -300,14 +286,7 @@ public sealed partial class Assert
     {
         string expectedText = AssertionValueRenderer.RenderValue(expected);
         string actualText = AssertionValueRenderer.RenderValue(actual);
-        EvidenceBlock evidence = EvidenceBlock.Create()
-            .AddLine("expected:", expectedText)
-            .AddLine("actual:", actualText);
-
-        if (comparerName is not null)
-        {
-            evidence.AddLine("comparer:", comparerName);
-        }
+        EvidenceBlock evidence = CreateSequenceEvidence("expected:", expectedText, actualText, comparerName);
 
         ReportAssertFailed(CreateStructuredFailure(
             FrameworkMessages.AreSequenceEqualInOrderFailedSummary,
@@ -351,14 +330,7 @@ public sealed partial class Assert
     {
         string notExpectedText = AssertionValueRenderer.RenderValue(notExpected);
         string actualText = AssertionValueRenderer.RenderValue(actual);
-        EvidenceBlock evidence = EvidenceBlock.Create()
-            .AddLine("notExpected:", notExpectedText)
-            .AddLine("actual:", actualText);
-
-        if (comparerName is not null)
-        {
-            evidence.AddLine("comparer:", comparerName);
-        }
+        EvidenceBlock evidence = CreateSequenceEvidence("notExpected:", notExpectedText, actualText, comparerName);
 
         ReportAssertFailed(CreateStructuredFailure(
             order == SequenceOrder.InAnyOrder ? FrameworkMessages.AreNotSequenceEqualInAnyOrderFailedSummary : FrameworkMessages.AreNotSequenceEqualInOrderFailedSummary,
@@ -367,6 +339,20 @@ public sealed partial class Assert
             notExpectedText,
             actualText,
             BuildSequenceEqualCallSite("Assert.AreNotSequenceEqual", notExpectedExpression, actualExpression, "<notExpected>", hasComparerArgument, hasOrderArgument)));
+    }
+
+    private static EvidenceBlock CreateSequenceEvidence(string expectedLabel, string expectedText, string actualText, string? comparerName)
+    {
+        EvidenceBlock evidence = EvidenceBlock.Create()
+            .AddLine(expectedLabel, expectedText)
+            .AddLine("actual:", actualText);
+
+        if (comparerName is not null)
+        {
+            evidence.AddLine("comparer:", comparerName);
+        }
+
+        return evidence;
     }
 
     private static string? BuildSequenceEqualCallSite(string assertionMethodName, string leftExpression, string rightExpression, string leftPlaceholder, bool hasComparerArgument, bool hasOrderArgument)

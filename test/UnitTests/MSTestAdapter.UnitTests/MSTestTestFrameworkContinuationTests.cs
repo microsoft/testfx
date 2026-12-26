@@ -20,6 +20,9 @@ using Microsoft.Testing.Platform.Telemetry;
 using Microsoft.Testing.Platform.TestHost;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Resources;
+#if NETCOREAPP && !WIN_UI
+using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.TestingPlatformAdapter;
+#endif
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Interface;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -47,14 +50,14 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
 
             TestNode node = harness.Messages.OfType<TestNodeUpdateMessage>().Single().TestNode;
             node.DisplayName.Should().Be(nameof(NativeCoverageFixture.Succeeds));
-            TrxCategoriesProperty? categories = node.Properties.SingleOrDefault<TrxCategoriesProperty>();
             if (supportsTrx)
             {
-                (categories?.Categories).Should().Equal("native");
+                TrxCategoriesProperty categories = node.Properties.Single<TrxCategoriesProperty>();
+                categories.Categories.Should().Equal("native");
             }
             else
             {
-                categories.Should().BeNull();
+                node.Properties.SingleOrDefault<TrxCategoriesProperty>().Should().BeNull();
             }
 
             await harness.CloseAsync();
@@ -77,6 +80,26 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
                 It.IsAny<CancellationToken>()),
             Times.Never);
         await harness.CloseAsync();
+    }
+
+    public async Task DiscoveryAndRunWarnAboutRunSettingsMigrationOnlyOnFirstRequest()
+    {
+        using var harness = new NativeHarness();
+        await harness.OpenAsync();
+        await harness.DiscoverAsync(nameof(NativeCoverageFixture.Succeeds));
+        VerifyMigrationWarningWasReportedOnce();
+
+        await harness.RunAsync(harness.Filter(nameof(NativeCoverageFixture.Succeeds)));
+        VerifyMigrationWarningWasReportedOnce();
+        await harness.CloseAsync();
+
+        void VerifyMigrationWarningWasReportedOnce()
+            => Mock.Get(harness.Services.GetOutputDevice()).Verify(
+                output => output.DisplayAsync(
+                    It.IsAny<IOutputDeviceDataProducer>(),
+                    It.Is<WarningMessageOutputDeviceData>(data => data.Message == PlatformAdapterResources.RunSettingsMigrationWarning),
+                    It.IsAny<CancellationToken>()),
+                Times.Once);
     }
 
     public async Task DisposingAFrameworkReleasesItsPendingStop()
@@ -165,6 +188,58 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
             Times.Once);
         await harness.CloseAsync();
     }
+
+#if NETCOREAPP && !WIN_UI
+    public async Task NativeRunsInspectCacheMetadataOnlyForSupportedRequests()
+    {
+        string? previousEnable = Environment.GetEnvironmentVariable(MSTestDiscoveryCache.EnableEnvironmentVariable);
+        string? previousDisable = Environment.GetEnvironmentVariable(MSTestDiscoveryCache.DisableEnvironmentVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(MSTestDiscoveryCache.DisableEnvironmentVariable, null);
+            (string? EnableCacheValue, string[]? ServerArguments, bool IncludeLegacyUid, bool ExpectCache)[] cases =
+            [
+                (null, ["jsonrpc"], false, false),
+                ("1", ["jsonrpc"], false, true),
+                ("true", ["jsonrpc"], false, true),
+                ("1", ["dotnettestcli"], false, false),
+                ("1", null, false, true),
+                ("1", [], false, true),
+                ("1", ["jsonrpc"], true, false),
+            ];
+            foreach ((string? enableCacheValue, string[]? serverArguments, bool includeLegacyUid, bool expectCache) in cases)
+            {
+                Environment.SetEnvironmentVariable(MSTestDiscoveryCache.EnableEnvironmentVariable, enableCacheValue);
+                var assembly = new Mock<Assembly>();
+                assembly.SetupGet(value => value.Location).Returns(typeof(NativeCoverageFixture).Assembly.Location);
+                assembly.Setup(value => value.GetCustomAttributesData()).Returns(Array.Empty<CustomAttributeData>());
+                using var cache = new MSTestDiscoveryCache();
+                using var harness = new NativeHarness(assemblies: () => [assembly.Object]);
+                harness.SetServerArguments(serverArguments);
+                harness.Framework.DiscoveryCache = cache;
+                await harness.OpenAsync();
+                await harness.DiscoverAsync(nameof(NativeCoverageFixture.Succeeds));
+                TestNodeUid discoveredUid = harness.Messages.OfType<TestNodeUpdateMessage>().Single().TestNode.Uid;
+                Guid.TryParse(discoveredUid.Value, out _).Should().BeTrue();
+                harness.Messages.Clear();
+
+                TestNodeUid[] selected = includeLegacyUid ? [discoveredUid, new("legacy.uid")] : [discoveredUid];
+                await harness.RunAsync(new TestNodeUidListFilter(selected));
+
+                TestNode passed = harness.Messages.OfType<TestNodeUpdateMessage>()
+                    .Single(message => message.TestNode.Properties.Any<PassedTestNodeStateProperty>()).TestNode;
+                passed.Uid.Should().Be(discoveredUid);
+                assembly.Verify(value => value.GetCustomAttributesData(), expectCache ? Times.Once() : Times.Never());
+                await harness.CloseAsync();
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(MSTestDiscoveryCache.EnableEnvironmentVariable, previousEnable);
+            Environment.SetEnvironmentVariable(MSTestDiscoveryCache.DisableEnvironmentVariable, previousDisable);
+        }
+    }
+#endif
 
     public async Task RunPublishesSealedProgressForSelectedTests()
     {
@@ -292,6 +367,55 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         }
     }
 
+    public async Task NativeRunDoesNotCaptureTheCallerSynchronizationContext()
+    {
+        var publicationTimeout = TimeSpan.FromSeconds(15);
+        var requestCleanupTimeout = TimeSpan.FromSeconds(30);
+        using var harness = new NativeHarness();
+        await harness.OpenAsync();
+        var published = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Bus.Setup(value => value.PublishAsync(It.IsAny<IDataProducer>(), It.IsAny<IData>()))
+            .Returns<IDataProducer, IData>((_, message) =>
+            {
+                if (message is TestNodeUpdateMessage)
+                {
+                    published.TrySetResult(true);
+                    return release.Task;
+                }
+
+                return Task.CompletedTask;
+            });
+
+        var context = new RecordingSynchronizationContext();
+        SynchronizationContext? previousContext = SynchronizationContext.Current;
+        Task request;
+        SynchronizationContext.SetSynchronizationContext(context);
+        try
+        {
+            request = harness.RunAsync(harness.Filter(nameof(NativeCoverageFixture.Succeeds)));
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+        }
+
+        try
+        {
+            Task completed = await Task.WhenAny(published.Task, request).WaitAsync(publicationTimeout);
+            completed.Should().BeSameAs(published.Task);
+            request.IsCompleted.Should().BeFalse("result publication has not been released");
+        }
+        finally
+        {
+            release.TrySetResult(true);
+            await request.WaitAsync(requestCleanupTimeout);
+        }
+
+        harness.Notifier.Verify(value => value.Complete(), Times.Once);
+        context.PostCount.Should().Be(0);
+    }
+
     public async Task ClosingSessionWaitsForTheOutstandingRequest()
     {
         using var harness = new NativeHarness();
@@ -303,19 +427,30 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
             .Returns(release.Task);
 
         var request = Task.Run(() => harness.DiscoverAsync(nameof(NativeCoverageFixture.Succeeds)));
-        await published.Task;
-        Task<CloseTestSessionResult> close = harness.Framework.CloseTestSessionAsync(new(harness.Session, CancellationToken.None));
+        Task<CloseTestSessionResult>? close = null;
+        bool closeWaited = false;
         try
         {
-            close.IsCompleted.Should().BeFalse();
+            if (await Task.WhenAny(published.Task, request) == published.Task)
+            {
+                close = harness.Framework.CloseTestSessionAsync(new(harness.Session, CancellationToken.None));
+                closeWaited = !close.IsCompleted;
+            }
         }
         finally
         {
             release.TrySetResult(null);
+            await request;
         }
 
-        await request;
+        close.Should().NotBeNull("discovery must reach the publication gate before it completes");
+        if (close is null)
+        {
+            throw new InvalidOperationException("Discovery did not reach the publication gate before it completed.");
+        }
+
         (await close).IsSuccess.Should().BeTrue();
+        closeWaited.Should().BeTrue("closing the session must wait for outstanding publication");
         harness.Notifier.Verify(value => value.Complete(), Times.Once);
     }
 
@@ -446,17 +581,65 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         File.Exists(missing).Should().BeFalse();
     }
 
-    internal static NativeServiceProvider CreateServices(string resultsDirectory, ICommandLineOptions options, IFileSystem fileSystem)
+    public async Task NativeRunUsesTheRegisteredClassInstanceFactory()
+    {
+        using var harness = new NativeHarness();
+        var factory = new Mock<ITestClassInstanceFactory>(MockBehavior.Strict);
+        var lease = new Mock<ITestClassInstanceLease>();
+        lease.SetupGet(value => value.Instance).Returns(new ServiceActivatedCoverageFixture("from factory"));
+        lease.SetupGet(value => value.RequiresCleanup).Returns(true);
+        lease.Setup(value => value.DisposeAsync()).Returns(Task.CompletedTask);
+        factory.Setup(value => value.CreateInstance(typeof(ServiceActivatedCoverageFixture), It.IsAny<TestContext>())).Returns(lease.Object);
+        harness.Framework.TestClassInstanceFactory = factory.Object;
+        var discoveryFilter = new TestNodeUidListFilter(
+            [new TestNodeUid(typeof(ServiceActivatedCoverageFixture).FullName + "." + nameof(ServiceActivatedCoverageFixture.UsesInjectedService))]);
+
+        await harness.OpenAsync();
+        await harness.DiscoverAsync(discoveryFilter);
+        TestNodeUpdateMessage discovery = harness.Messages.OfType<TestNodeUpdateMessage>().Should().ContainSingle().Which;
+        discovery.TestNode.DisplayName.Should().Be(nameof(ServiceActivatedCoverageFixture.UsesInjectedService));
+        discovery.TestNode.Properties.Any<DiscoveredTestNodeStateProperty>().Should().BeTrue();
+        factory.VerifyNoOtherCalls();
+        harness.Messages.Clear();
+
+        await harness.RunAsync(new TestNodeUidListFilter([discovery.TestNode.Uid]));
+
+        TestNodeUpdateMessage[] nodes = harness.Messages.OfType<TestNodeUpdateMessage>().ToArray();
+        nodes.Select(message => message.TestNode.Uid).Should().Equal(discovery.TestNode.Uid, discovery.TestNode.Uid);
+        nodes[0].TestNode.Properties.Any<InProgressTestNodeStateProperty>().Should().BeTrue();
+        nodes[1].TestNode.Properties.Any<PassedTestNodeStateProperty>().Should().BeTrue();
+        factory.Verify(value => value.CreateInstance(typeof(ServiceActivatedCoverageFixture), It.IsAny<TestContext>()), Times.Once);
+        lease.Verify(value => value.DisposeAsync(), Times.Once);
+    }
+
+    public void AdapterTraceUsesTheMSTestLogCategory()
+    {
+        var logger = new Mock<ILogger>();
+        var loggerFactory = new Mock<ILoggerFactory>();
+        loggerFactory.Setup(value => value.CreateLogger(It.IsAny<string>())).Returns(logger.Object);
+
+        using var harness = new NativeHarness(loggerFactory: loggerFactory.Object);
+        PlatformServiceProvider.Instance.AdapterTraceLogger.Info("adapter trace");
+
+        loggerFactory.Verify(value => value.CreateLogger("mstest-trace"), Times.Once);
+        logger.Invocations.Should().ContainSingle(invocation => invocation.Method.Name == nameof(ILogger.Log));
+    }
+
+    internal static NativeServiceProvider CreateServices(string resultsDirectory, ICommandLineOptions options, IFileSystem fileSystem, ILoggerFactory? loggerFactory = null)
     {
         var configuration = new Mock<NativeConfiguration>();
         configuration.Setup(value => value[PlatformConfigurationConstants.PlatformResultDirectory]).Returns(resultsDirectory);
         configuration.Setup(value => value[PlatformConfigurationConstants.PlatformCurrentWorkingDirectory]).Returns(resultsDirectory);
-        var logger = new Mock<ILogger>();
-        var loggerFactory = new Mock<ILoggerFactory>();
-        loggerFactory.Setup(value => value.CreateLogger(It.IsAny<string>())).Returns(logger.Object);
+        if (loggerFactory is null)
+        {
+            var fallbackLoggerFactory = new Mock<ILoggerFactory>();
+            fallbackLoggerFactory.Setup(value => value.CreateLogger(It.IsAny<string>())).Returns(Mock.Of<ILogger>());
+            loggerFactory = fallbackLoggerFactory.Object;
+        }
+
         var services = new NativeServiceProvider();
         services.AddServices([
-            configuration.Object, options, fileSystem, loggerFactory.Object,
+            configuration.Object, options, fileSystem, loggerFactory,
             Mock.Of<IOutputDevice>(), new ClientInfoService("unit-client", "1.0", new ClientCapabilitiesService(false)),
             Mock.Of<ITelemetryInformation>(), Mock.Of<IPlatformInformation>(),
         ]);
@@ -472,7 +655,8 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         internal NativeHarness(
             Func<IEnumerable<Assembly>>? assemblies = null,
             ITrxReportCapability? trx = null,
-            MSTestGracefulStopTestExecutionCapability? stopCapability = null)
+            MSTestGracefulStopTestExecutionCapability? stopCapability = null,
+            ILoggerFactory? loggerFactory = null)
         {
             Directory = Path.Combine(Path.GetTempPath(), "native-adapter-" + Guid.NewGuid().ToString("N"));
             System.IO.Directory.CreateDirectory(Directory);
@@ -480,7 +664,7 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
             PlatformServiceProvider.Instance = null!;
             string[]? noArguments = null;
             _options.Setup(value => value.TryGetOptionArgumentList(It.IsAny<string>(), out noArguments)).Returns(false);
-            Services = CreateServices(Directory, _options.Object, _files.Object);
+            Services = CreateServices(Directory, _options.Object, _files.Object, loggerFactory);
             StopCapability = stopCapability ?? MSTestGracefulStopTestExecutionCapability.Create();
             Framework = new(new MSTestExtension(), assemblies ?? (() => [typeof(NativeCoverageFixture).Assembly]), Services,
                 trx is null ? new TestFrameworkCapabilities(StopCapability) : new TestFrameworkCapabilities(StopCapability, trx));
@@ -504,6 +688,11 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         internal Mock<IExecuteRequestCompletionNotifier> Notifier { get; } = new();
 
         internal List<IData> Messages { get; } = [];
+
+#if NETCOREAPP && !WIN_UI
+        internal void SetServerArguments(string[]? arguments)
+            => _options.Setup(value => value.TryGetOptionArgumentList("server", out arguments)).Returns(true);
+#endif
 
         internal void SetRunSettings(string xml)
         {
@@ -529,8 +718,11 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
             => new([.. methods.Select(method => new TestNodeUid(typeof(NativeCoverageFixture).FullName + "." + method))]);
 
         internal Task DiscoverAsync(string method)
+            => DiscoverAsync(Filter(method));
+
+        internal Task DiscoverAsync(ITestExecutionFilter filter)
             => Framework.ExecuteRequestAsync(new(
-                new DiscoverTestExecutionRequest(new TestSessionContext(Session), Filter(method)),
+                new DiscoverTestExecutionRequest(new TestSessionContext(Session), filter),
                 Bus.Object, Notifier.Object, CancellationToken.None));
 
         internal Task RunAsync(ITestExecutionFilter filter)
@@ -551,6 +743,19 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         }
     }
 
+    private sealed class RecordingSynchronizationContext : SynchronizationContext
+    {
+        private int _postCount;
+
+        internal int PostCount => Volatile.Read(ref _postCount);
+
+        public override void Post(SendOrPostCallback callback, object? state)
+        {
+            Interlocked.Increment(ref _postCount);
+            ThreadPool.QueueUserWorkItem(_ => callback(state));
+        }
+    }
+
     private sealed class UnsupportedRequest : IRequest
     {
         public TestSessionContext Session { get; } = new(new SessionUid("unsupported-session"));
@@ -563,6 +768,18 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         public override AssemblyName GetName() => name is null ? new AssemblyName() : new AssemblyName(name);
 
         public override string ToString() => "embedded";
+    }
+
+    [TestClass]
+    public sealed class ServiceActivatedCoverageFixture(string value)
+    {
+        public ServiceActivatedCoverageFixture()
+            : this("default constructor")
+        {
+        }
+
+        [TestMethod]
+        public void UsesInjectedService() => value.Should().Be("from factory");
     }
 
     [TestClass]

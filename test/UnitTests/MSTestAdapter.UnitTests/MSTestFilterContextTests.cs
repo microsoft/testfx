@@ -130,6 +130,13 @@ public sealed class MSTestFilterContextTests : TestContainer
             "(FullyQualifiedName=A.B.Test1|FullyQualifiedName=A.B.Test2) & (FullyQualifiedName=A.B.Test2|FullyQualifiedName=A.B.Test3)");
     }
 
+    public void CompositeOfNoOpFiltersDoesNotCreateAnEmptyExpression()
+    {
+        CompositeTestExecutionFilter filter = new(TestExecutionFilterOperator.And, new NopFilter(), new NopFilter());
+
+        CreateContext(EmptyRunSettings, filter).GetTestCaseFilter(null, _ => null).Should().BeNull();
+    }
+
     public void RunSettingsCommandLineAndCompositePreserveAndSemantics()
     {
         const string RunSettings =
@@ -231,6 +238,23 @@ public sealed class MSTestFilterContextTests : TestContainer
 
         MSTestRunContext alreadyEscaped = CreateContext(EmptyRunSettings, CreateUidFilter(@"A\&B"));
         GetFilterValue(alreadyEscaped).Should().Be(@"(FullyQualifiedName=A\\&B)");
+
+        MSTestRunContext leadingEscape = CreateContext(EmptyRunSettings, CreateUidFilter(@"\&Method"));
+        GetFilterValue(leadingEscape).Should().Be(@"(FullyQualifiedName=\\&Method)");
+    }
+
+    public void MissingCommandLineOptionDoesNotOverrideTheRunSettingsFilter()
+    {
+        var settings = new Mock<IRunSettings>();
+        settings.SetupGet(value => value.SettingsXml)
+            .Returns("<RunSettings><RunConfiguration><TestCaseFilter>FullyQualifiedName=Kept</TestCaseFilter></RunConfiguration></RunSettings>");
+        var options = new Mock<ICommandLineOptions>();
+        string[]? unusedArguments = ["FullyQualifiedName=Other"];
+        options.Setup(value => value.TryGetOptionArgumentList("filter", out unusedArguments)).Returns(false);
+        var context = new MSTestRunContext(options.Object, settings.Object, new NopFilter());
+
+        MatchesFullyQualifiedName(context, "Kept").Should().BeTrue();
+        MatchesFullyQualifiedName(context, "Other").Should().BeFalse();
     }
 
     public void NullRunsettingsAndMalformedArgumentListsDoNotInventFilters()

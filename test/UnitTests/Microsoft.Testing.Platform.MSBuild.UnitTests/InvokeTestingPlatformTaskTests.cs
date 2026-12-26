@@ -1001,25 +1001,19 @@ public sealed class InvokeTestingPlatformTaskTests
     {
         using AppHostTaskFixture fixture = new();
         using TestableInvokeTestingPlatformTask task = fixture.CreateTask();
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.CancellationToken);
-        cancellation.CancelAfter(TimeSpan.FromSeconds(30));
         string socketPath = task.GetPipeName();
-        var listenerCreated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var watcher = new FileSystemWatcher(Path.GetDirectoryName(socketPath)!, Path.GetFileName(socketPath))
-        {
-            NotifyFilter = NotifyFilters.FileName,
-        };
-        watcher.Created += (_, _) => listenerCreated.TrySetResult();
-        watcher.Error += (_, eventArgs) => listenerCreated.TrySetException(eventArgs.GetException());
-        watcher.EnableRaisingEvents = true;
-
+        var listenerStartupTimeout = TimeSpan.FromSeconds(30);
+        var startup = Stopwatch.StartNew();
         task.StartConnectionLoop();
-        if (File.Exists(socketPath))
+
+        // macOS may not report Unix socket creation as a FileSystemWatcher file-name event.
+        // Check the socket path without connecting so the listener remains unaccepted.
+        while (!File.Exists(socketPath))
         {
-            listenerCreated.TrySetResult();
+            Assert.IsLessThan(listenerStartupTimeout, startup.Elapsed, $"The listener socket '{socketPath}' was not created.");
+            await Task.Delay(10, TestContext.CancellationToken);
         }
 
-        await listenerCreated.Task.WaitAsync(cancellation.Token);
         task.Dispose();
 
         Assert.IsFalse(File.Exists(socketPath), $"The unaccepted listener still owns '{socketPath}'.");

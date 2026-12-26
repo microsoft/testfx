@@ -21,8 +21,7 @@ public sealed class MSBuildConsumerTests
     private const string MSBuildNodeOptionKey = "internal-msbuild-node";
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     public async Task IsEnabledAsync_UsesMSBuildNodeOption(bool optionSet)
     {
         Mock<ICommandLineOptions> options = new(MockBehavior.Strict);

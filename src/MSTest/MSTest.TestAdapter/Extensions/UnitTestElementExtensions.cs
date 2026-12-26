@@ -89,9 +89,9 @@ internal static class UnitTestElementExtensions
             testCase.SetPropertyValue(AdapterTestProperties.PriorityProperty, element.Priority.Value);
         }
 
-        if (element.Traits is { Length: > 0 })
+        if (element.Traits is { } traits)
         {
-            foreach (TestTrait trait in element.Traits)
+            foreach (TestTrait trait in traits)
             {
                 testCase.Traits.Add(new Trait(trait.Name, trait.Value));
             }
@@ -252,10 +252,13 @@ internal static class UnitTestElementExtensions
 
 #if DEBUG && NET9_0_OR_GREATER
         // Version property is only available on .NET 9 and later.
+        // Stryker disable once Statement,String: This Debug-only assertion does not affect the returned identifier.
         Debug.Assert(guid.Version == 8, $"Expected Guid version to be 8, but it was {guid.Version}");
         // The field represents the 4 bit value, but according to the specification only the first 2 bits are used for UUID v8.
         // So we shift 2 bits to the right to get the actual variant value.
+        // Stryker disable once Bitwise: This shift is used only by the Debug-only assertion, not to construct the identifier.
         int variant = guid.Variant >> 2;
+        // Stryker disable once Statement,String: This Debug-only assertion does not affect the returned identifier.
         Debug.Assert(variant == 2, $"Expected Guid variant to be 2, but it was {variant}");
 #endif
         return guid;

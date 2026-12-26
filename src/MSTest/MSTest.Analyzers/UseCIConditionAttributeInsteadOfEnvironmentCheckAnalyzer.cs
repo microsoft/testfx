@@ -55,68 +55,29 @@ public sealed class UseCIConditionAttributeInsteadOfEnvironmentCheckAnalyzer : D
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.EnableConcurrentExecution();
 
-        context.RegisterCompilationStartAction(context =>
+        ConditionGuardHelper.RegisterSkipGuardAnalyzer(context, static compilation =>
         {
-            if (!context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingTestMethodAttribute, out INamedTypeSymbol? testMethodAttributeSymbol) ||
-                !context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingConditionBaseAttribute, out INamedTypeSymbol? conditionBaseAttributeSymbol) ||
-                !context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingAssert, out INamedTypeSymbol? assertSymbol) ||
-                !context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingCIConditionAttribute, out INamedTypeSymbol? _) ||
-                !context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.SystemEnvironment, out INamedTypeSymbol? environmentSymbol))
+            if (!compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingCIConditionAttribute, out INamedTypeSymbol? _) ||
+                !compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.SystemEnvironment, out INamedTypeSymbol? environmentSymbol))
             {
-                return;
+                return null;
             }
 
             IMethodSymbol? getEnvironmentVariableMethod = environmentSymbol.GetMembers("GetEnvironmentVariable")
                 .OfType<IMethodSymbol>()
                 .FirstOrDefault(m => m.IsStatic && m.Parameters.Length == 1);
 
-            if (getEnvironmentVariableMethod is null)
-            {
-                return;
-            }
-
-            context.RegisterOperationBlockStartAction(blockContext =>
-            {
-                if (blockContext.OwningSymbol is not IMethodSymbol methodSymbol)
-                {
-                    return;
-                }
-
-                ImmutableArray<AttributeData> attributes = methodSymbol.GetAttributes();
-
-                // Bail out when the method already carries a condition attribute. Adding a second
-                // 'CIConditionAttribute' would not compile because it isn't 'AllowMultiple', and adding one next to any
-                // other condition attribute can change behavior: conditions are OR-combined when they share a
-                // 'GroupName' and AND-combined otherwise, and a custom attribute's 'GroupName' is an arbitrary property
-                // implementation that can't be resolved statically.
-                if (!attributes.Any(attr => attr.AttributeClass is not null && attr.AttributeClass.Inherits(testMethodAttributeSymbol)) ||
-                    attributes.Any(attr => attr.AttributeClass is not null && attr.AttributeClass.Inherits(conditionBaseAttributeSymbol)))
-                {
-                    return;
-                }
-
-                ConditionGuardHelper.MethodBodyHolder methodBody = ConditionGuardHelper.RegisterMethodBodyCapture(blockContext);
-
-                blockContext.RegisterOperationAction(
-                    operationContext => AnalyzeIfStatement(operationContext, getEnvironmentVariableMethod, assertSymbol, methodBody),
-                    OperationKind.Conditional);
-            });
+            return getEnvironmentVariableMethod is null
+                ? null
+                : (operationContext, conditionalOperation) => AnalyzeIfStatement(operationContext, conditionalOperation, getEnvironmentVariableMethod);
         });
     }
 
     private static void AnalyzeIfStatement(
         OperationAnalysisContext context,
-        IMethodSymbol getEnvironmentVariableMethod,
-        INamedTypeSymbol assertSymbol,
-        ConditionGuardHelper.MethodBodyHolder methodBody)
+        IConditionalOperation conditionalOperation,
+        IMethodSymbol getEnvironmentVariableMethod)
     {
-        var conditionalOperation = (IConditionalOperation)context.Operation;
-
-        if (!ConditionGuardHelper.IsSkipGuard(conditionalOperation, methodBody.Body, assertSymbol))
-        {
-            return;
-        }
-
         if (!TryGetCIConditionMode(conditionalOperation.Condition, getEnvironmentVariableMethod, out string? conditionMode))
         {
             return;

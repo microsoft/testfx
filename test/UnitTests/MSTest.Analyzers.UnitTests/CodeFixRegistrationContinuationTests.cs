@@ -558,7 +558,7 @@ public sealed class CodeFixRegistrationContinuationTests
             "Timeout" => (
                 "using Microsoft.VisualStudio.TestTools.UnitTesting; public class Tests { [Timeout(17)] public void Check() { } }",
                 new UseCooperativeCancellationForTimeoutAnalyzer(), new UseCooperativeCancellationForTimeoutFixer()),
-            "OS" => (CodeFixContinuationTests.OSSource("OSCondition(OperatingSystems.Linux)", "if (!OperatingSystem.IsWindows()) { return; }"),
+            "OS" => (CodeFixContinuationTests.OSSource("TestCategory(\"OS\")", "if (!OperatingSystem.IsWindows()) { return; }"),
                 new UseOSConditionAttributeInsteadOfRuntimeCheckAnalyzer(), new UseOSConditionAttributeInsteadOfRuntimeCheckFixer()),
             "Proper" => (CodeFixContinuationTests.ProperAssertSource("Assert.IsTrue(item == null, \"context\")"),
                 new UseProperAssertMethodsAnalyzer(), new UseProperAssertMethodsFixer()),

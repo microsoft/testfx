@@ -1446,8 +1446,7 @@ public sealed class MtpServerClientInProcessTests
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     public async Task LaunchInProcessAsync_HonorsTheStatefulOption(bool isStateful)
     {
         using var server = new InProcessServerFixture();

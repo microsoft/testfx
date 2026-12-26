@@ -75,8 +75,7 @@ public sealed class GitHubActionsReportTests : AcceptanceTestBase<GitHubActionsR
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     public async Task WhenTestFailsWithCapturedOutput_SummaryHonorsFailureDetailsSetting(bool includeDetails)
     {
         (TestHostResult result, string summary) = await RunAsync(

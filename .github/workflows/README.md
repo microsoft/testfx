@@ -257,6 +257,15 @@ for the 16 current rows of [#13112](https://github.com/microsoft/testfx/pull/131
 each row exactly once. At 22 workers the 2,000-credit run allowance may become
 the binding limit; tune the batch bounds or allowance from observed worker cost.
 
+[#13147](https://github.com/microsoft/testfx/issues/13147) exposed a separate
+dispatch failure after batching landed. [The failed run](https://github.com/microsoft/testfx/actions/runs/51434831812)
+prepared 16 batches, read truncated manifest excerpts, and launched only the
+parallel-safety task. [A later run on the same PR](https://github.com/microsoft/testfx/actions/runs/51542428176)
+launched all 16 grading workers and published a review covering 69 changed rows.
+The coordinator now reads the task count in a compact manifest summary and
+retrieves each task by index before dispatch. The batch sizes, permissions,
+credit limits, and incomplete-review signaling are unchanged.
+
 #### Safe-output review tables
 
 [The review on PR #12204](https://github.com/microsoft/testfx/pull/12204#pullrequestreview-5783835641)

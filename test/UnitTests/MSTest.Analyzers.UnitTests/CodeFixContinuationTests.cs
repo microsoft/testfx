@@ -331,29 +331,27 @@ public sealed class CodeFixContinuationTests
     }
 
     [TestMethod]
-    [DataRow("ConditionMode.Exclude, OperatingSystems.Linux", "OperatingSystem.IsWindows()", "ConditionMode.Exclude, OperatingSystems.Linux | OperatingSystems.Windows")]
-    [DataRow("ConditionMode.Include, OperatingSystems.OSX", "!OperatingSystem.IsLinux()", "OperatingSystems.OSX | OperatingSystems.Linux")]
-    [DataRow("OperatingSystems.Linux", "!OperatingSystem.IsFreeBSD()", "OperatingSystems.Linux | OperatingSystems.FreeBSD")]
-    public async Task OSCondition_ExistingModes_CombineExactFlags(string existingArguments, string check, string expectedArguments)
+    [DataRow("ConditionMode.Exclude, OperatingSystems.Linux", "OperatingSystem.IsWindows()")]
+    [DataRow("ConditionMode.Include, OperatingSystems.OSX", "!OperatingSystem.IsLinux()")]
+    [DataRow("OperatingSystems.Linux", "!OperatingSystem.IsFreeBSD()")]
+    public async Task OSCondition_ExistingModes_DoNotSuggestReplacingTheGuard(string existingArguments, string check)
     {
         string source = OSSource($"OSCondition({existingArguments})", $"if ({check}) {{ return; }}");
-        string expected = OSSource($"OSCondition({expectedArguments})", string.Empty);
-        await VerifyFixAsync(source, expected, new UseOSConditionAttributeInsteadOfRuntimeCheckAnalyzer(), new UseOSConditionAttributeInsteadOfRuntimeCheckFixer(),
-            "MSTEST0061", DiagnosticSeverity.Info, $"if ({check}) {{ return; }}",
-            "Use '[OSCondition]' attribute instead of 'RuntimeInformation.IsOSPlatform' calls with early return or 'Assert.Inconclusive'");
+        using var workspace = new AdhocWorkspace();
+        Document document = await AnalyzerContinuationTestHelpers.CreateDocumentAsync(workspace, source);
+        Assert.IsEmpty(await AnalyzerContinuationTestHelpers.AnalyzeAsync(document, new UseOSConditionAttributeInsteadOfRuntimeCheckAnalyzer()));
     }
 
     [TestMethod]
     [DataRow("OSCondition")]
     [DataRow("OSCondition()")]
-    public async Task OSCondition_IncompleteExistingAttribute_RepairsCondition(string existingAttribute)
+    public async Task OSCondition_IncompleteExistingAttribute_DoesNotSuggestReplacingTheGuard(string existingAttribute)
     {
         string source = OSSource(existingAttribute, "if (!OperatingSystem.IsLinux()) { return; }");
-        string expected = OSSource("OSCondition(OperatingSystems.Linux)", string.Empty);
-        await VerifyFixAsync(source, expected, new UseOSConditionAttributeInsteadOfRuntimeCheckAnalyzer(), new UseOSConditionAttributeInsteadOfRuntimeCheckFixer(),
-            "MSTEST0061", DiagnosticSeverity.Info, "if (!OperatingSystem.IsLinux()) { return; }",
-            "Use '[OSCondition]' attribute instead of 'RuntimeInformation.IsOSPlatform' calls with early return or 'Assert.Inconclusive'",
-            originalCompilerErrors: ["CS1729"]);
+        using var workspace = new AdhocWorkspace();
+        Document document = await AnalyzerContinuationTestHelpers.CreateDocumentAsync(workspace, source);
+        Assert.IsEmpty(await AnalyzerContinuationTestHelpers.AnalyzeAsync(
+            document, new UseOSConditionAttributeInsteadOfRuntimeCheckAnalyzer(), expectedCompilerErrors: ["CS1729"]));
     }
 
     [TestMethod]
