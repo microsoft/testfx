@@ -714,6 +714,11 @@
         <target state="translated">testconfig.json dosyasının ('{2}') '{1}' bölümündeki '{0}' girdisi bir skaler dize değeri olmalıdır. İç içe geçmiş nesneler ve diziler desteklenmez.</target>
         <note>{0} is the full dotted/colon-separated key. {1} is the section name. {2} is the path to the testconfig.json file. {Locked="testconfig.json"}</note>
       </trans-unit>
+      <trans-unit id="JsonConfigurationSectionEntryMustNotBeNullOrEmptyErrorMessage">
+        <source>The entry '{0}' under section '{1}' in the testconfig.json file ('{2}') must provide a non-null, non-empty scalar value.</source>
+        <target state="new">The entry '{0}' under section '{1}' in the testconfig.json file ('{2}') must provide a non-null, non-empty scalar value.</target>
+        <note>{0} is the entry name relative to the section. {1} is the section name. {2} is the path to the testconfig.json file. {Locked="testconfig.json"}</note>
+      </trans-unit>
       <trans-unit id="JsonConfigurationSectionMustBeAnObjectErrorMessage">
         <source>The '{0}' section in the testconfig.json file ('{1}') must be a JSON object.</source>
         <target state="translated">testconfig.json dosyasındaki ('{1}') '{0}' bölümü bir JSON nesnesi olmalıdır.</target>
@@ -1267,6 +1272,31 @@ Microsoft Test Platformu telemetrisi hakkında daha fazla bilgi edinin: https://
         <target state="translated">Test uygulaması sonucu</target>
         <note />
       </trans-unit>
+      <trans-unit id="TestConfigurationEnvironmentVariableDefaultAlsoForcedErrorMessage">
+        <source>Environment variable '{0}' is declared in both the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file. Declare it in only one of the two sections.</source>
+        <target state="new">Environment variable '{0}' is declared in both the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file. Declare it in only one of the two sections.</target>
+        <note>{0} is the environment variable name. {Locked="environmentVariables"}{Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
+      </trans-unit>
+      <trans-unit id="TestConfigurationEnvironmentVariableDefaultInvalidNameErrorMessage">
+        <source>Environment variable name '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file is invalid. Names must not contain '=' or null characters.</source>
+        <target state="new">Environment variable name '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file is invalid. Names must not contain '=' or null characters.</target>
+        <note>{0} is the invalid environment variable name. {Locked="environmentVariableDefaults"}{Locked="testconfig.json"}{Locked="="}</note>
+      </trans-unit>
+      <trans-unit id="TestConfigurationEnvironmentVariableDefaultInvalidValueErrorMessage">
+        <source>The value of environment variable '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file must not contain null characters.</source>
+        <target state="new">The value of environment variable '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file must not contain null characters.</target>
+        <note>{0} is the environment variable name. {Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
+      </trans-unit>
+      <trans-unit id="TestConfigurationEnvironmentVariableDefaultNameCannotBeEmptyErrorMessage">
+        <source>Environment variable names declared in the 'environmentVariableDefaults' section of the testconfig.json file must not be empty.</source>
+        <target state="new">Environment variable names declared in the 'environmentVariableDefaults' section of the testconfig.json file must not be empty.</target>
+        <note>{Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
+      </trans-unit>
+      <trans-unit id="TestConfigurationEnvironmentVariableDefaultReservedErrorMessage">
+        <source>Environment variable '{0}' cannot be declared in the 'environmentVariableDefaults' section of the testconfig.json file because the platform reserves it for the test host controller.</source>
+        <target state="new">Environment variable '{0}' cannot be declared in the 'environmentVariableDefaults' section of the testconfig.json file because the platform reserves it for the test host controller.</target>
+        <note>{0} is the reserved environment variable name. {Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
+      </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableInvalidNameErrorMessage">
         <source>Environment variable name '{0}' declared in the 'environmentVariables' section of the testconfig.json file is invalid. Names must not contain '=' or null characters.</source>
         <target state="translated">testconfig.json dosyasının 'environmentVariables' bölümünde bildirilen '{0}' ortam değişkeni adı geçersiz. Adlar '=' veya null karakterler içermemelidir.</target>
@@ -1278,9 +1308,9 @@ Microsoft Test Platformu telemetrisi hakkında daha fazla bilgi edinin: https://
         <note>{Locked="environmentVariables"}{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableProviderDescription">
-        <source>Applies environment variables declared in the 'environmentVariables' section of the testconfig.json file to the test host child process.</source>
-        <target state="translated">testconfig.json dosyasının 'environmentVariables' bölümünde bildirilen ortam değişkenlerini, test ana bilgisayarı alt işlemine uygular.</target>
-        <note>{Locked="environmentVariables"}{Locked="testconfig.json"}</note>
+        <source>Applies environment variables and environment variable defaults declared in the testconfig.json file to the test host child process.</source>
+        <target state="needs-review-translation">testconfig.json dosyasının 'environmentVariables' bölümünde bildirilen ortam değişkenlerini, test ana bilgisayarı alt işlemine uygular.</target>
+        <note>{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableProviderDisplayName">
         <source>testconfig.json environment variables provider</source>
