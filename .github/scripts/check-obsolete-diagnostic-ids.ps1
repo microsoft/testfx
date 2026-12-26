@@ -3,8 +3,9 @@
 
 # Externally visible [Obsolete] APIs in src/ must specify DiagnosticId so consumers can suppress the
 # diagnostic individually and, with UrlFormat, follow a link to migration guidance (#10577).
-# Sources are evaluated with the preprocessor symbols of the .NET builds (Debug and Release). Down-level
-# branches (netstandard2.0/net462) are intentionally ignored: ObsoleteAttribute has no DiagnosticId there.
+# Sources are evaluated with the preprocessor symbols of the .NET builds (Debug and Release), and once more
+# per project-specific symbol (such as WIN_UI) that a file tests in #if/#elif. Down-level branches
+# (netstandard2.0/net462/classic UWP) are intentionally ignored: ObsoleteAttribute has no DiagnosticId there.
 
 #Requires -Version 7.4
 [CmdletBinding()]
@@ -29,8 +30,38 @@ $buildConfigurations = foreach ($major in 10, 11) {
     foreach ($configuration in 'Debug', 'Release') {
         [pscustomobject]@{
             Name = "net$major.0 $configuration"
-            ParseOptions = $baseParseOptions.WithPreprocessorSymbols(
-                [string[]]($frameworkSymbols + 'TRACE' + $configuration.ToUpperInvariant()))
+            Symbols = [string[]]($frameworkSymbols + 'TRACE' + $configuration.ToUpperInvariant())
+        }
+    }
+}
+
+# Target framework, configuration, and classic UWP (uap10.0) symbols are never added as project symbols.
+$nonProjectSymbolPattern = '^(NET(STANDARD|FRAMEWORK|COREAPP)?[0-9_]*(OR_GREATER)?|NETFX_CORE|CLASSIC_UWP|DEBUG|RELEASE|TRACE)$'
+
+function Get-ParseConfiguration {
+    param([string]$Source)
+
+    $projectSymbols = [Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
+    $tree = [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($Source, $baseParseOptions)
+    foreach ($trivia in $tree.GetRoot().DescendantTrivia()) {
+        $directive = $trivia.GetStructure()
+        if ($directive -is [Microsoft.CodeAnalysis.CSharp.Syntax.ConditionalDirectiveTriviaSyntax]) {
+            foreach ($identifier in $directive.Condition.DescendantNodesAndSelf()) {
+                if ($identifier -is [Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax] -and
+                    $identifier.Identifier.ValueText -cnotmatch $nonProjectSymbolPattern) {
+                    $null = $projectSymbols.Add($identifier.Identifier.ValueText)
+                }
+            }
+        }
+    }
+
+    foreach ($projectSymbol in @($null) + @($projectSymbols)) {
+        foreach ($build in $buildConfigurations) {
+            [pscustomobject]@{
+                Name = $null -eq $projectSymbol ? $build.Name : "$($build.Name) + $projectSymbol"
+                ParseOptions = $baseParseOptions.WithPreprocessorSymbols(
+                    [string[]]($null -eq $projectSymbol ? $build.Symbols : $build.Symbols + $projectSymbol))
+            }
         }
     }
 }
@@ -105,7 +136,7 @@ function Get-ObsoleteViolation {
     param([string]$Source)
 
     $violations = [ordered]@{}
-    foreach ($build in $buildConfigurations) {
+    foreach ($build in (Get-ParseConfiguration $Source)) {
         $tree = [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($Source, $build.ParseOptions)
         $lines = $tree.GetText([Threading.CancellationToken]::None).Lines
         foreach ($attribute in $tree.GetRoot().DescendantNodes()) {
@@ -133,9 +164,19 @@ function Get-ObsoleteViolation {
             }
 
             $list = $attribute.Parent
+            $target = $list.Target?.Identifier.ValueText
+            $owner = $list.Parent
+            if ($target -ceq 'property' -and $owner -is [Microsoft.CodeAnalysis.CSharp.Syntax.ParameterSyntax] -and
+                $owner.Parent.Parent -is [Microsoft.CodeAnalysis.CSharp.Syntax.RecordDeclarationSyntax]) {
+                # A positional record parameter's property-targeted attribute applies to its public property.
+                $owner = $owner.Parent.Parent
+            }
+
             if ($hasDiagnosticId -or
-                $list.Target?.Identifier.ValueText -in 'assembly', 'module', 'return', 'param', 'typevar' -or
-                -not (Test-ExternallyVisible $list.Parent)) {
+                $target -in 'assembly', 'module', 'return', 'param', 'typevar' -or
+                # On a property or field-like event, field: targets the compiler-generated private backing field.
+                ($target -ceq 'field' -and $owner -isnot [Microsoft.CodeAnalysis.CSharp.Syntax.FieldDeclarationSyntax]) -or
+                -not (Test-ExternallyVisible $owner)) {
                 continue
             }
 
@@ -146,7 +187,7 @@ function Get-ObsoleteViolation {
         }
     }
 
-    foreach ($entry in $violations.GetEnumerator()) {
+    foreach ($entry in $violations.GetEnumerator() | Sort-Object { [int]$_.Key }) {
         [pscustomobject]@{ Line = [int]$entry.Key; Build = $entry.Value }
     }
 }
@@ -197,9 +238,32 @@ partial class PartialPart
 
 [Obsolete("Missing.")]
 public delegate void VisibleDelegate();
+
+public record VisibleRecord([property: Obsolete("Missing.")] int Value, [Obsolete("Hidden.")] int Plain);
+internal record HiddenRecord([property: Obsolete("Hidden.")] int Value);
+public class PrimaryConstructor([property: Obsolete("Hidden.")] int value);
+public record struct VisibleRecordStruct([property: Obsolete("Missing.")] int Value);
+public class Outer { private record NestedRecord([property: Obsolete("Hidden.")] int Value); }
+
+public class Fields
+{
+    [field: Obsolete("Hidden.")] public int AutoProperty { get; set; }
+    [field: Obsolete("Hidden.")] public event System.Action FieldLikeEvent;
+    [field: Obsolete("Missing.")] public int ExplicitField;
+    [Obsolete("Missing.")] public event System.Action VisibleEvent;
+}
+
+#if WINDOWS_UWP
+public class UwpOnly { [Obsolete("Missing.")] public void Missing() { } }
+#elif WIN_UI
+public class WinUIOnly { [Obsolete("Missing.")] public void Missing() { } }
+#endif
+#if CLASSIC_UWP || NETFRAMEWORK
+public class DownLevelOnly { [Obsolete("Down-level.")] public void Missing() { } }
+#endif
 '@
 
-    $expected = '3,5,6,11,19,24,35,40,43'
+    $expected = '3,5,6,11,19,24,35,40,43,46,49,56,57,61,63'
     foreach ($newline in @("`n", "`r`n")) {
         $actual = (Get-ObsoleteViolation ($source -replace '\r?\n', $newline)).Line -join ','
         if ($actual -cne $expected) {
