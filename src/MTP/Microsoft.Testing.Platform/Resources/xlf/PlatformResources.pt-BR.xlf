@@ -359,7 +359,7 @@
       </trans-unit>
       <trans-unit id="ConsoleTestExecutionFilterFactoryDescription">
         <source>Creates the right test execution filter for console mode.</source>
-        <target state="needs-review-translation">Cria o filtro de execução de teste correto para o modo console</target>
+        <target state="new">Creates the right test execution filter for console mode.</target>
         <note />
       </trans-unit>
       <trans-unit id="ConsoleTestExecutionFilterFactoryDisplayName">
@@ -1134,7 +1134,7 @@ Os valores válidos são ‘allow-skipped’ (o padrão), que conta os testes ig
       </trans-unit>
       <trans-unit id="ServerTestExecutionFilterFactoryDescription">
         <source>Creates the right test execution filter for server mode.</source>
-        <target state="needs-review-translation">Cria o filtro de execução de teste correto para o modo servidor</target>
+        <target state="new">Creates the right test execution filter for server mode.</target>
         <note />
       </trans-unit>
       <trans-unit id="ServerTestExecutionFilterFactoryDisplayName">
@@ -1264,7 +1264,7 @@ Leia mais sobre a telemetria da Plataforma de Testes da Microsoft: https://aka.m
       </trans-unit>
       <trans-unit id="TestApplicationResultDescription">
         <source>Determine the result of the test application execution.</source>
-        <target state="needs-review-translation">Determinar o resultado da execução do aplicativo de teste</target>
+        <target state="new">Determine the result of the test application execution.</target>
         <note />
       </trans-unit>
       <trans-unit id="TestApplicationResultDisplayName">
@@ -1309,7 +1309,7 @@ Leia mais sobre a telemetria da Plataforma de Testes da Microsoft: https://aka.m
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableProviderDescription">
         <source>Applies environment variables and environment variable defaults declared in the testconfig.json file to the test host child process.</source>
-        <target state="needs-review-translation">Aplica variáveis de ambiente declaradas na seção 'environmentVariables' do arquivo testconfig.json ao processo filho do host de teste.</target>
+        <target state="new">Applies environment variables and environment variable defaults declared in the testconfig.json file to the test host child process.</target>
         <note>{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableProviderDisplayName">
@@ -1429,7 +1429,7 @@ Leia mais sobre a telemetria da Plataforma de Testes da Microsoft: https://aka.m
       </trans-unit>
       <trans-unit id="TreeNodeFilterDescription">
         <source>Use a tree filter to filter down the tests to execute.</source>
-        <target state="needs-review-translation">Usar um filtro de árvore para filtrar os testes a serem executados</target>
+        <target state="new">Use a tree filter to filter down the tests to execute.</target>
         <note />
       </trans-unit>
       <trans-unit id="TreeNodeFilterEscapeCharacterShouldNotBeLastErrorMessage">
