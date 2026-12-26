@@ -583,7 +583,7 @@ public sealed class AzureDevOpsHistoryServiceTests
         task ??= new TestTask();
         Mock<ILoggerFactory> loggerFactoryMock = CreateLoggerFactory(logger);
 
-        return new AzureDevOpsHistoryService(commandLineOptions, environmentMock.Object, new TestClock(), historyClientMock.Object, task, loggerFactoryMock.Object);
+        return new AzureDevOpsHistoryService(commandLineOptions, environmentMock.Object, new TestClock(), historyClientMock.Object, task, new Mock<IOutputDevice>().Object, loggerFactoryMock.Object);
     }
 
     private static AzureDevOpsReporter CreateReporter(IAzureDevOpsHistoryService historyService, IOutputDevice outputDevice, ICommandLineOptions commandLineOptions)
@@ -625,7 +625,7 @@ public sealed class AzureDevOpsHistoryServiceTests
         environmentMock.Setup(x => x.GetEnvironmentVariable("SYSTEM_COLLECTIONURI")).Returns("https://dev.azure.com/example/");
         environmentMock.Setup(x => x.GetEnvironmentVariable("SYSTEM_TEAMPROJECT")).Returns("testfx");
         environmentMock.Setup(x => x.GetEnvironmentVariable("SYSTEM_ACCESSTOKEN")).Returns("token");
-        environmentMock.Setup(x => x.GetEnvironmentVariable("BUILD_DEFINITIONID")).Returns("123");
+        environmentMock.Setup(x => x.GetEnvironmentVariable("SYSTEM_DEFINITIONID")).Returns("123");
         return environmentMock;
     }
 

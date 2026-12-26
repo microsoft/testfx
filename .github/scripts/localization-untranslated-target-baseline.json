@@ -1,5 +1,5 @@
 {
-  "src/MTP/Microsoft.Testing.Extensions.AzureDevOpsReport": 15,
+  "src/MTP/Microsoft.Testing.Extensions.AzureDevOpsReport": 27,
   "src/MTP/Microsoft.Testing.Extensions.CrashDump": 3,
   "src/MTP/Microsoft.Testing.Extensions.GitHubActionsReport": 68,
   "src/MTP/Microsoft.Testing.Platform": 23,

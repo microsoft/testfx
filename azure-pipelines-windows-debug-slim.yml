@@ -18,8 +18,10 @@ variables:
 - template: /eng/pipelines/variables/test-env-vars.yml
 - name: _BuildConfig
   value: Debug
+- name: TESTINGPLATFORM_AZDO_HISTORY_SOURCE
+  value: analytics
 - name: _DebugUnitTestReportArgs
-  value: '--report-trx --report-trx-filename "{asm}_{tfm}.trx" --report-ctrf --report-ctrf-filename "{asm}_{tfm}.ctrf.json" --report-azdo --report-azdo-severity warning --report-azdo-summary --report-azdo-slow-test-history 30 --report-azdo-slow-test-history-min-sample 10 --report-azdo-slow-test-history-multiplier 3.0 --report-azdo-flaky-history 30 --report-junit --report-junit-filename "{asm}_{tfm}.xml" --hangdump --hangdump-timeout 15m'
+  value: '--report-trx --report-trx-filename "{asm}_{tfm}.trx" --report-ctrf --report-ctrf-filename "{asm}_{tfm}.ctrf.json" --report-azdo --report-azdo-severity warning --report-azdo-summary --report-junit --report-junit-filename "{asm}_{tfm}.xml" --hangdump --hangdump-timeout 15m'
 
 jobs:
 - job: WindowsDebugSlim
@@ -53,7 +55,8 @@ jobs:
     - pwsh: |
         New-Item "$(Build.SourcesDirectory)\artifacts\TestResults\$(_BuildConfig)" -ItemType Directory -Force | Out-Null
 
-        dotnet test --no-build --test-modules "artifacts/bin/*UnitTests*/$(_BuildConfig)/**/*UnitTests.exe" --results-directory $(BUILD.SOURCESDIRECTORY)\artifacts\TestResults\$(_BuildConfig) $(_DebugUnitTestReportArgs) --diagnostic --diagnostic-output-directory $(BUILD.SOURCESDIRECTORY)\artifacts\log\$(_BuildConfig) --diagnostic-verbosity trace --show-test-results failed
+        $historyArgs = @(./eng/get-azdo-test-history-arguments.ps1)
+        dotnet test --no-build --test-modules "artifacts/bin/*UnitTests*/$(_BuildConfig)/**/*UnitTests.exe" --results-directory "$(BUILD.SOURCESDIRECTORY)\artifacts\TestResults\$(_BuildConfig)" $(_DebugUnitTestReportArgs) @historyArgs --diagnostic --diagnostic-output-directory "$(BUILD.SOURCESDIRECTORY)\artifacts\log\$(_BuildConfig)" --diagnostic-verbosity trace --show-test-results failed
         exit $LASTEXITCODE
       displayName: Test unit-test graph
       env:

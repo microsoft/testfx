@@ -393,9 +393,9 @@
         <note>{0} is the timeout in seconds.</note>
       </trans-unit>
       <trans-unit id="FlakyHistoryMissingEnvironmentWarning">
-        <source>Azure DevOps flaky history was requested but the required Azure DevOps environment variables are missing. Continuing without history annotations.</source>
-        <target state="translated">Der unzuverlässige Azure DevOps-Verlauf wurde angefordert, aber die erforderlichen Azure DevOps-Umgebungsvariablen fehlen. Der Vorgang wird ohne Verlaufsanmerkungen fortgesetzt.</target>
-        <note />
+        <source>Azure DevOps test history was requested but the following required environment variables are missing: {0}. Continuing without history annotations.</source>
+        <target state="new">Azure DevOps test history was requested but the following required environment variables are missing: {0}. Continuing without history annotations.</target>
+        <note>{0} is a comma-separated list of environment variable names, such as SYSTEM_ACCESSTOKEN.</note>
       </trans-unit>
       <trans-unit id="FlakyHistoryOptionDescription">
         <source>Query Azure DevOps test result history for the past N days (1-90) and annotate reported failures with flakiness context.</source>

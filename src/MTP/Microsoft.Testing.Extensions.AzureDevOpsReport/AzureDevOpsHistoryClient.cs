@@ -17,14 +17,20 @@ internal interface IAzureDevOpsHistoryClient
     Task<AzureDevOpsTestResultsPage> GetResultsAsync(AzureDevOpsHistoryQuery query, string runUrl, int skip, int top, string? continuationToken, CancellationToken cancellationToken);
 }
 
-internal sealed class AzureDevOpsHistoryClient : IAzureDevOpsHistoryClient
+internal sealed partial class AzureDevOpsHistoryClient : IAzureDevOpsHistoryClient
 {
     private const int BaseDelayMs = 500;
     private const int ErrorContentMaxLength = 500;
     private const int MaxAttempts = 3;
-    private const int RunsPageSize = 200;
+
+    // NOTE: The Runs - Query API rejects any $top above 100 with HTTP 500 ("The value 101 is outside of the allowed range").
+    private const int RunsPageSize = 100;
     private const string ApiVersion = "7.1";
     private const string ContinuationTokenHeaderName = "x-ms-continuationtoken";
+
+    // NOTE: The Runs - Query API rejects a minLastUpdatedDate..maxLastUpdatedDate range longer than 7 days with
+    // HTTP 400 ("Date Range should be within 7 days"), so longer history windows are queried one slice at a time.
+    private static readonly TimeSpan MaxRunsQueryDateRange = TimeSpan.FromDays(7);
     private static readonly System.Net.Http.Headers.MediaTypeWithQualityHeaderValue JsonMediaType = new("application/json");
     private static readonly System.Net.Http.Headers.ProductInfoHeaderValue UserAgent = new("Microsoft.Testing.Extensions.AzureDevOpsReport", ExtensionVersion.DefaultSemVer);
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(20);
@@ -49,6 +55,30 @@ internal sealed class AzureDevOpsHistoryClient : IAzureDevOpsHistoryClient
         }
 
         List<AzureDevOpsTestRun> runs = [];
+        HashSet<string> seenRunUrls = [];
+
+        // NOTE: Walk the slices from the newest to the oldest so that, when the run cap is reached, older slices are the
+        // ones left out. Within a slice, Azure DevOps returns runs in ascending last-updated order, so a slice holding
+        // more runs than the cap contributes its oldest runs.
+        DateTimeOffset sliceEnd = query.MaxLastUpdatedDate;
+        while (runs.Count < maximumRunCount && sliceEnd > query.MinLastUpdatedDate)
+        {
+            DateTimeOffset sliceStart = sliceEnd - MaxRunsQueryDateRange;
+            if (sliceStart < query.MinLastUpdatedDate)
+            {
+                sliceStart = query.MinLastUpdatedDate;
+            }
+
+            AzureDevOpsHistoryQuery sliceQuery = new(query.CollectionUri, query.TeamProject, query.AccessToken, query.BuildDefinitionId, sliceStart, sliceEnd);
+            await AddRunsAsync(sliceQuery, maximumRunCount, runs, seenRunUrls, cancellationToken).ConfigureAwait(false);
+            sliceEnd = sliceStart;
+        }
+
+        return runs;
+    }
+
+    private async Task AddRunsAsync(AzureDevOpsHistoryQuery query, int maximumRunCount, List<AzureDevOpsTestRun> runs, HashSet<string> seenRunUrls, CancellationToken cancellationToken)
+    {
         string? continuationToken = null;
         string? previousContinuationToken = null;
         int skip = 0;
@@ -63,23 +93,31 @@ internal sealed class AzureDevOpsHistoryClient : IAzureDevOpsHistoryClient
 
             if (page.Runs.Count == 0)
             {
-                return runs;
+                return;
             }
 
+            int addedRunCount = 0;
             foreach (AzureDevOpsTestRun run in page.Runs)
             {
-                runs.Add(run);
-                if (runs.Count == maximumRunCount)
+                // NOTE: Slice boundaries are inclusive, so a run updated exactly on a boundary can be returned twice.
+                if (seenRunUrls.Add(run.Url))
                 {
-                    return runs;
+                    runs.Add(run);
+                    addedRunCount++;
+                    if (runs.Count == maximumRunCount)
+                    {
+                        return;
+                    }
                 }
             }
 
             if (page.ContinuationToken is null)
             {
-                if (continuationToken is not null || page.Runs.Count < top)
+                // NOTE: The Runs - Query API ignores $skip, so a server that sends no continuation token keeps returning
+                // the same page. Stop once a page brings no new run instead of requesting it forever.
+                if (continuationToken is not null || page.Runs.Count < top || addedRunCount == 0)
                 {
-                    return runs;
+                    return;
                 }
 
                 skip += page.Runs.Count;
@@ -88,14 +126,12 @@ internal sealed class AzureDevOpsHistoryClient : IAzureDevOpsHistoryClient
 
             if (page.ContinuationToken == previousContinuationToken)
             {
-                return runs;
+                return;
             }
 
             previousContinuationToken = page.ContinuationToken;
             continuationToken = page.ContinuationToken;
         }
-
-        return runs;
     }
 
     public Task<AzureDevOpsTestResultsPage> GetResultsAsync(AzureDevOpsHistoryQuery query, string runUrl, int skip, int top, string? continuationToken, CancellationToken cancellationToken)
