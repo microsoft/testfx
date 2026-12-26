@@ -165,8 +165,7 @@ public sealed class OpenTelemetryPlatformServiceTests : IDisposable
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     public void StartActivityWithLink_PreservesExplicitParentAndAddsLink(bool isRecorded)
     {
         var parentTraceId = ActivityTraceId.CreateRandom();
@@ -503,8 +502,7 @@ public sealed class OpenTelemetryPlatformServiceTests : IDisposable
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     public void StartTestExecutionActivity_WithLink_PreservesTimingContextAndAmbientActivity(bool isRecorded)
     {
         using Activity ambient = new Activity(Name("parent")).SetIdFormat(ActivityIdFormat.W3C).Start();

@@ -45,69 +45,34 @@ public sealed class UseExecutableConditionAttributeInsteadOfProcessCheckAnalyzer
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.EnableConcurrentExecution();
 
-        context.RegisterCompilationStartAction(context =>
+        ConditionGuardHelper.RegisterSkipGuardAnalyzer(context, static compilation =>
         {
-            if (!context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingTestMethodAttribute, out INamedTypeSymbol? testMethodAttributeSymbol) ||
-                !context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingConditionBaseAttribute, out INamedTypeSymbol? conditionBaseAttributeSymbol) ||
-                !context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingAssert, out INamedTypeSymbol? assertSymbol) ||
-                !context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingExecutableConditionAttribute, out INamedTypeSymbol? _) ||
-                !context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.SystemIOFile, out INamedTypeSymbol? fileSymbol) ||
-                !context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.SystemDiagnosticsProcess, out INamedTypeSymbol? processSymbol) ||
-                !context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.SystemDiagnosticsProcessStartInfo, out INamedTypeSymbol? processStartInfoSymbol))
+            if (!compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingExecutableConditionAttribute, out INamedTypeSymbol? _) ||
+                !compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.SystemIOFile, out INamedTypeSymbol? fileSymbol) ||
+                !compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.SystemDiagnosticsProcess, out INamedTypeSymbol? processSymbol) ||
+                !compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.SystemDiagnosticsProcessStartInfo, out INamedTypeSymbol? processStartInfoSymbol))
             {
-                return;
+                return null;
             }
 
             IMethodSymbol? fileExistsMethod = fileSymbol.GetMembers("Exists")
                 .OfType<IMethodSymbol>()
                 .FirstOrDefault(m => m.IsStatic && m.Parameters is [{ Type.SpecialType: SpecialType.System_String }]);
 
-            if (fileExistsMethod is null)
-            {
-                return;
-            }
-
-            context.RegisterOperationBlockStartAction(blockContext =>
-            {
-                if (blockContext.OwningSymbol is not IMethodSymbol methodSymbol)
-                {
-                    return;
-                }
-
-                ImmutableArray<AttributeData> attributes = methodSymbol.GetAttributes();
-                if (!attributes.Any(attr => attr.AttributeClass is not null && attr.AttributeClass.Inherits(testMethodAttributeSymbol)) ||
-                    attributes.Any(attr => attr.AttributeClass is not null && attr.AttributeClass.Inherits(conditionBaseAttributeSymbol)))
-                {
-                    return;
-                }
-
-                ConditionGuardHelper.MethodBodyHolder methodBody = ConditionGuardHelper.RegisterMethodBodyCapture(blockContext);
-
-                blockContext.RegisterOperationAction(
-                    operationContext => AnalyzeIfStatement(
-                        operationContext,
-                        fileExistsMethod,
-                        processSymbol,
-                        processStartInfoSymbol,
-                        assertSymbol,
-                        methodBody),
-                    OperationKind.Conditional);
-            });
+            return fileExistsMethod is null
+                ? null
+                : (operationContext, conditionalOperation) => AnalyzeIfStatement(operationContext, conditionalOperation, fileExistsMethod, processSymbol, processStartInfoSymbol);
         });
     }
 
     private static void AnalyzeIfStatement(
         OperationAnalysisContext context,
+        IConditionalOperation conditionalOperation,
         IMethodSymbol fileExistsMethod,
         INamedTypeSymbol processSymbol,
-        INamedTypeSymbol processStartInfoSymbol,
-        INamedTypeSymbol assertSymbol,
-        ConditionGuardHelper.MethodBodyHolder methodBody)
+        INamedTypeSymbol processStartInfoSymbol)
     {
-        var conditionalOperation = (IConditionalOperation)context.Operation;
-
-        if (!ConditionGuardHelper.IsSkipGuard(conditionalOperation, methodBody.Body, assertSymbol) ||
-            !TryGetMissingExecutableCheck(conditionalOperation.Condition, fileExistsMethod, out string? executable) ||
+        if (!TryGetMissingExecutableCheck(conditionalOperation.Condition, fileExistsMethod, out string? executable) ||
             conditionalOperation.Parent is not IBlockOperation block ||
             !HasMatchingProcessStartAfterGuard(block, conditionalOperation, processSymbol, processStartInfoSymbol, executable))
         {

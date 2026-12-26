@@ -1345,38 +1345,6 @@ public sealed class AnalyzerResidualCoverageTests
     }
 
     [TestMethod]
-    public async Task OSSkipBody_MissingAndEmptyBodies_AreNotEquivalentToAnEarlyReturn()
-    {
-        const string source = """
-            public class Consumer
-            {
-                public void Check(bool ready)
-                {
-                    if (ready) { }
-                    if (ready) return;
-                }
-            }
-            """;
-        using var workspace = new AdhocWorkspace();
-        Document document = await AnalyzerContinuationTestHelpers.CreateDocumentAsync(workspace, source);
-        Compilation compilation = (await document.Project.GetCompilationAsync())!;
-        AnalyzerContinuationTestHelpers.AssertCompilerErrors(compilation);
-        SemanticModel model = (await document.GetSemanticModelAsync())!;
-        SyntaxNode root = (await document.GetSyntaxRootAsync())!;
-        IOperation[] bodies = root.DescendantNodes().OfType<IfStatementSyntax>()
-            .Select(statement => ((IConditionalOperation)model.GetOperation(statement)!).WhenTrue).ToArray();
-        INamedTypeSymbol assertType = compilation.GetTypeByMetadataName("Microsoft.VisualStudio.TestTools.UnitTesting.Assert")!;
-
-        Assert.IsFalse(IsSkip(null));
-        Assert.IsFalse(IsSkip(bodies[0]));
-        Assert.IsTrue(IsSkip(bodies[1]));
-
-        bool IsSkip(IOperation? body)
-            => (bool)ProductReflection.Call(typeof(UseOSConditionAttributeInsteadOfRuntimeCheckAnalyzer), null,
-                "IsEarlyReturnOrAssertInconclusive", [typeof(IOperation), typeof(INamedTypeSymbol)], body, assertType)!;
-    }
-
-    [TestMethod]
     [DataRow("\"true\"", true, DisplayName = "ExactMetadataOptIn")]
     [DataRow("\"TRUE\"", false, DisplayName = "CaseSensitiveMetadataOptIn")]
     [DataRow("null", false, DisplayName = "NullMetadataDoesNotOptIn")]

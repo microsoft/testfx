@@ -462,8 +462,7 @@ public sealed class PlatformCommandLineProviderTests
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     public async Task IsInvalid_When_HttpTransport_IsIncomplete(bool includeServer)
     {
         var provider = new PlatformCommandLineProvider();

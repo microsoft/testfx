@@ -465,8 +465,7 @@ public class RetryTests
             Times.Once);
     }
 
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     [TestMethod]
     public async Task LogResponseFileFallbackWarningAsync_OnlyQuotedSuffixLogsWarning(bool quoteIsInDirectPrefix)
     {

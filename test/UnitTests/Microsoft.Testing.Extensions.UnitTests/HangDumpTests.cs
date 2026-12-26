@@ -855,8 +855,7 @@ public sealed class HangDumpTests
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     public async Task DumpTask_LogsFailureButNotCancellation(bool canceled)
     {
         using var fixture = new DumpBehaviorFixture();

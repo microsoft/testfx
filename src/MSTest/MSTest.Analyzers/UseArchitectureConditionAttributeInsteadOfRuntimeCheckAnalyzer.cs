@@ -46,78 +46,39 @@ public sealed class UseArchitectureConditionAttributeInsteadOfRuntimeCheckAnalyz
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.EnableConcurrentExecution();
 
-        context.RegisterCompilationStartAction(context =>
+        ConditionGuardHelper.RegisterSkipGuardAnalyzer(context, static compilation =>
         {
-            if (!context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingTestMethodAttribute, out INamedTypeSymbol? testMethodAttributeSymbol) ||
-                !context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingConditionBaseAttribute, out INamedTypeSymbol? conditionBaseAttributeSymbol) ||
-                !context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingAssert, out INamedTypeSymbol? assertSymbol) ||
-                !context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.SystemRuntimeInteropServicesRuntimeInformation, out INamedTypeSymbol? runtimeInformationSymbol) ||
-                !context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.SystemRuntimeInteropServicesArchitecture, out INamedTypeSymbol? architectureSymbol))
+            if (!compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.SystemRuntimeInteropServicesRuntimeInformation, out INamedTypeSymbol? runtimeInformationSymbol) ||
+                !compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.SystemRuntimeInteropServicesArchitecture, out INamedTypeSymbol? architectureSymbol))
             {
-                return;
+                return null;
             }
 
             // '[ArchitectureCondition]' and 'TestArchitectures' only exist on the .NET flavor of MSTest, so there is
             // nothing to suggest when compiling against the .NET Framework reference assemblies.
-            if (!context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingArchitectureConditionAttribute, out INamedTypeSymbol? _) ||
-                !context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingTestArchitectures, out INamedTypeSymbol? testArchitecturesSymbol))
+            if (!compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingArchitectureConditionAttribute, out INamedTypeSymbol? _) ||
+                !compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingTestArchitectures, out INamedTypeSymbol? testArchitecturesSymbol))
             {
-                return;
+                return null;
             }
 
             IPropertySymbol? processArchitectureProperty = runtimeInformationSymbol.GetMembers("ProcessArchitecture")
                 .OfType<IPropertySymbol>()
                 .FirstOrDefault();
 
-            if (processArchitectureProperty is null)
-            {
-                return;
-            }
-
-            context.RegisterOperationBlockStartAction(blockContext =>
-            {
-                if (blockContext.OwningSymbol is not IMethodSymbol methodSymbol)
-                {
-                    return;
-                }
-
-                ImmutableArray<AttributeData> attributes = methodSymbol.GetAttributes();
-
-                // Bail out when the method already carries a condition attribute. Adding a second
-                // 'ArchitectureConditionAttribute' would not compile because it isn't 'AllowMultiple', and adding one
-                // next to any other condition attribute can change behavior: conditions are OR-combined when they
-                // share a 'GroupName' and AND-combined otherwise, and a custom attribute's 'GroupName' is an arbitrary
-                // property implementation that can't be resolved statically.
-                if (!attributes.Any(attr => attr.AttributeClass is not null && attr.AttributeClass.Inherits(testMethodAttributeSymbol)) ||
-                    attributes.Any(attr => attr.AttributeClass is not null && attr.AttributeClass.Inherits(conditionBaseAttributeSymbol)))
-                {
-                    return;
-                }
-
-                ConditionGuardHelper.MethodBodyHolder methodBody = ConditionGuardHelper.RegisterMethodBodyCapture(blockContext);
-
-                blockContext.RegisterOperationAction(
-                    operationContext => AnalyzeIfStatement(operationContext, processArchitectureProperty, architectureSymbol, testArchitecturesSymbol, assertSymbol, methodBody),
-                    OperationKind.Conditional);
-            });
+            return processArchitectureProperty is null
+                ? null
+                : (operationContext, conditionalOperation) => AnalyzeIfStatement(operationContext, conditionalOperation, processArchitectureProperty, architectureSymbol, testArchitecturesSymbol);
         });
     }
 
     private static void AnalyzeIfStatement(
         OperationAnalysisContext context,
+        IConditionalOperation conditionalOperation,
         IPropertySymbol processArchitectureProperty,
         INamedTypeSymbol architectureSymbol,
-        INamedTypeSymbol testArchitecturesSymbol,
-        INamedTypeSymbol assertSymbol,
-        ConditionGuardHelper.MethodBodyHolder methodBody)
+        INamedTypeSymbol testArchitecturesSymbol)
     {
-        var conditionalOperation = (IConditionalOperation)context.Operation;
-
-        if (!ConditionGuardHelper.IsSkipGuard(conditionalOperation, methodBody.Body, assertSymbol))
-        {
-            return;
-        }
-
         if (!TryGetArchitectureFromCondition(conditionalOperation.Condition, processArchitectureProperty, architectureSymbol, out bool isNegated, out string? architecture))
         {
             return;

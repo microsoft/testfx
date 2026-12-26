@@ -47,7 +47,7 @@ def extra_unit_tests():
         project = directory,
         exclude = [directory + "/Program.cs"],
         linked_srcs = ["//eng/bazel:ServerClientTestMain.cs", "//eng/bazel:PortableTestFrameworkMetadata.cs"],
-        usings = ["Polyfills"],
+        usings = ["Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial", "Polyfills"],
         generate_documentation_file = False,
         reference_aliases = {"Microsoft.Testing.Platform.ServerMode.Client.Sources": ["global", "serverclient"]},
         deps = native_unit_test_deps() + [":server_client"],

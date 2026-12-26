@@ -136,10 +136,7 @@ public sealed class MSBuildLifecycleCallbacksTests
     }
 
     [TestMethod]
-    [DataRow(true, true)]
-    [DataRow(true, false)]
-    [DataRow(false, true)]
-    [DataRow(false, false)]
+    [CombinatorialData]
     public async Task Lifecycle_IsEnabledAndAfterRun_DependOnlyOnOptionAndDoNotOpenPipe(bool testApplication, bool optionSet)
     {
         Mock<ICommandLineOptions> options = new(MockBehavior.Strict);
@@ -192,8 +189,7 @@ public sealed class MSBuildLifecycleCallbacksTests
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     public void Lifecycle_CreatePipeClient_RegistersExactlyTheSerializersNeededByItsRole(bool testApplication)
     {
         string pipeName = $"testfx-msbuild-unit-{Guid.NewGuid():N}";
@@ -283,8 +279,7 @@ public sealed class MSBuildLifecycleCallbacksTests
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     public async Task BeforeRunAsync_WhenConnectionIsPending_DoesNotPostToCallingContext(bool testApplication)
     {
         string pipeName = Guid.NewGuid().ToString("N");

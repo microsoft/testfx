@@ -18,8 +18,7 @@ public sealed class ClientCapabilitiesExtensionsTests
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     public void GetIsStateful_ForwardsCustomImplementation(bool isStateful)
     {
         IClientCapabilities capabilities = new CustomClientCapabilities(isStateful);

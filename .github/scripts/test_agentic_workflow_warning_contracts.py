@@ -708,6 +708,23 @@ class CompiledWarningContractTests(unittest.TestCase):
                 self.assertIs(False, source["safe-outputs"]["noop"]["report-as-issue"],
                               "Skipping detection for noop-only output must not publish an issue")
 
+    def test_quality_improver_uses_incomplete_for_blocked_runs_without_missing_data_tool(self) -> None:
+        name = "repository-quality-improver.lock.yml"
+        tools = next(server["tools"] for server in manifest(name)["mcp_servers"]
+                     if server["name"] == "safeoutputs")
+        jobs = compiled(name)["jobs"]
+        self.assertNotIn("report_missing_data", tools,
+                         "A completed report must not be able to queue a false missing-data alert")
+        self.assertLessEqual({"create_issue", "add_comment", "noop", "report_incomplete"}, set(tools))
+        agent_config = next(step["env"]["GH_AW_SAFE_OUTPUTS_CONFIG"] for step in jobs["agent"]["steps"]
+                            if "GH_AW_SAFE_OUTPUTS_CONFIG" in step.get("env", {}))
+        self.assertNotIn("report_missing_data", json.loads(agent_config))
+        conclusion = jobs["conclusion"]
+        self.assertEqual("${{ steps.report_incomplete.outputs.incomplete_count }}",
+                         conclusion["outputs"]["incomplete_count"])
+        self.assertIn("report_incomplete_handler.cjs",
+                      step_with_id(conclusion["steps"], "report_incomplete")["with"]["script"])
+
     def test_build_publisher_checkouts_have_direct_identity_dependency(self) -> None:
         jobs = compiled("build-failure-analysis.lock.yml")["jobs"]
         output = jobs["safe_outputs"]

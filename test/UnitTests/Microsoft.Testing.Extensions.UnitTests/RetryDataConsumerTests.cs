@@ -194,8 +194,7 @@ public sealed class RetryDataConsumerTests
         Assert.IsEmpty(fixture.Server.FailedTests);
     }
 
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     [TestMethod]
     public async Task ConsumeAsync_FoldedTestWithPassingAndFailingRows_IsNotRecoveredRegardlessOfOrder(bool passFirst)
     {

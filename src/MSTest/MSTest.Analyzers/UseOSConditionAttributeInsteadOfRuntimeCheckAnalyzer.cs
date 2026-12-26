@@ -46,17 +46,11 @@ public sealed class UseOSConditionAttributeInsteadOfRuntimeCheckAnalyzer : Diagn
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.EnableConcurrentExecution();
 
-        context.RegisterCompilationStartAction(context =>
+        ConditionGuardHelper.RegisterSkipGuardAnalyzer(context, static compilation =>
         {
-            if (!context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingTestMethodAttribute, out INamedTypeSymbol? testMethodAttributeSymbol) ||
-                !context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingAssert, out INamedTypeSymbol? assertSymbol))
-            {
-                return;
-            }
-
             // Try to get RuntimeInformation.IsOSPlatform method
             IMethodSymbol? isOSPlatformMethod = null;
-            if (context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.SystemRuntimeInteropServicesRuntimeInformation, out INamedTypeSymbol? runtimeInformationSymbol))
+            if (compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.SystemRuntimeInteropServicesRuntimeInformation, out INamedTypeSymbol? runtimeInformationSymbol))
             {
                 isOSPlatformMethod = runtimeInformationSymbol.GetMembers("IsOSPlatform")
                     .OfType<IMethodSymbol>()
@@ -64,76 +58,23 @@ public sealed class UseOSConditionAttributeInsteadOfRuntimeCheckAnalyzer : Diagn
             }
 
             // Try to get OperatingSystem type for IsWindows, IsLinux, etc.
-            context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.SystemOperatingSystem, out INamedTypeSymbol? operatingSystemSymbol);
+            compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.SystemOperatingSystem, out INamedTypeSymbol? operatingSystemSymbol);
 
             // We need at least one of the two types
-            if (isOSPlatformMethod is null && operatingSystemSymbol is null)
-            {
-                return;
-            }
-
-            context.RegisterOperationBlockStartAction(blockContext =>
-            {
-                if (blockContext.OwningSymbol is not IMethodSymbol methodSymbol)
-                {
-                    return;
-                }
-
-                // Check if the method is a test method
-                bool isTestMethod = methodSymbol.GetAttributes().Any(attr =>
-                    attr.AttributeClass is not null &&
-                    attr.AttributeClass.Inherits(testMethodAttributeSymbol));
-
-                if (!isTestMethod)
-                {
-                    return;
-                }
-
-                IBlockOperation? methodBody = null;
-                blockContext.RegisterOperationAction(
-                    operationContext =>
-                    {
-                        // Capture the method body block operation
-                        if (methodBody is null && operationContext.Operation is IBlockOperation block && block.Parent is IMethodBodyOperation)
-                        {
-                            methodBody = block;
-                        }
-                    },
-                    OperationKind.Block);
-
-                blockContext.RegisterOperationAction(
-                    operationContext => AnalyzeIfStatement(operationContext, isOSPlatformMethod, operatingSystemSymbol, assertSymbol, methodBody),
-                    OperationKind.Conditional);
-            });
+            return isOSPlatformMethod is null && operatingSystemSymbol is null
+                ? null
+                : (operationContext, conditionalOperation) => AnalyzeIfStatement(operationContext, conditionalOperation, isOSPlatformMethod, operatingSystemSymbol);
         });
     }
 
-    private static void AnalyzeIfStatement(OperationAnalysisContext context, IMethodSymbol? isOSPlatformMethod, INamedTypeSymbol? operatingSystemSymbol, INamedTypeSymbol assertSymbol, IBlockOperation? methodBody)
+    private static void AnalyzeIfStatement(
+        OperationAnalysisContext context,
+        IConditionalOperation conditionalOperation,
+        IMethodSymbol? isOSPlatformMethod,
+        INamedTypeSymbol? operatingSystemSymbol)
     {
-        var conditionalOperation = (IConditionalOperation)context.Operation;
-
-        // Only analyze if statements (not ternary expressions)
-        if (conditionalOperation.WhenFalse is not null and not IBlockOperation { Operations.Length: 0 })
-        {
-            // Has an else branch with content - more complex scenario, skip for now
-            return;
-        }
-
-        // Only flag if statements that appear at the very beginning of the method body
-        // This ensures we don't flag if statements that come after other code
-        if (methodBody is { Operations: [IOperation firstOperation, ..] } && firstOperation != conditionalOperation)
-        {
-            return;
-        }
-
         // Check if the condition is a RuntimeInformation.IsOSPlatform call or OperatingSystem.Is* call (or negation of it)
         if (!TryGetOSPlatformFromCondition(conditionalOperation.Condition, isOSPlatformMethod, operatingSystemSymbol, out bool isNegated, out string? osPlatform))
-        {
-            return;
-        }
-
-        // Check if the body contains only early return or Assert.Inconclusive as the first statement
-        if (!IsEarlyReturnOrAssertInconclusive(conditionalOperation.WhenTrue, assertSymbol))
         {
             return;
         }
@@ -238,49 +179,5 @@ public sealed class UseOSConditionAttributeInsteadOfRuntimeCheckAnalyzer : Diagn
         };
 
         return osPlatform is not null;
-    }
-
-    private static bool IsEarlyReturnOrAssertInconclusive(IOperation? whenTrue, INamedTypeSymbol assertSymbol)
-    {
-        if (whenTrue is null)
-        {
-            return false;
-        }
-
-        // If it's a block, check only the first operation
-        if (whenTrue is IBlockOperation blockOperation)
-        {
-            if (blockOperation.Operations.Length == 0)
-            {
-                return false;
-            }
-
-            // Only check the first operation - must be return or Assert.Inconclusive
-            return IsReturnOrAssertInconclusive(blockOperation.Operations[0], assertSymbol);
-        }
-
-        // Single statement (not in a block)
-        return IsReturnOrAssertInconclusive(whenTrue, assertSymbol);
-    }
-
-    private static bool IsReturnOrAssertInconclusive(IOperation operation, INamedTypeSymbol assertSymbol)
-    {
-        // Check for return statement
-        if (operation is IReturnOperation)
-        {
-            return true;
-        }
-
-        // Check for Assert.Inconclusive call
-        if (operation is IExpressionStatementOperation { Operation: IInvocationOperation invocation })
-        {
-            if (SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingType, assertSymbol) &&
-                invocation.TargetMethod.Name == "Inconclusive")
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

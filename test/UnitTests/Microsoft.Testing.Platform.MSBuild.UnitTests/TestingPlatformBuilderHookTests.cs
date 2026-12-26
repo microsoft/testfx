@@ -48,8 +48,7 @@ public sealed class TestingPlatformBuilderHookTests
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     public async Task AddMSBuild_RegistersFactoriesWithSharedConsumerAndWorkingLifecycleDependencies(bool useHook)
     {
         RegistrationRecorder registrations = new();

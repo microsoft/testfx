@@ -5157,9 +5157,26 @@ public sealed class TerminalTestReporterTests
         reporter.AssemblyRunStarted("Clean.dll", "net8.0", "x64", "clean", "clean-first", 1);
         ReportOrchestratorTest(reporter, "Clean.dll", "clean", "clean-first", "ordinary", TestOutcome.Passed);
         reporter.AssemblyRunCompleted("clean", 0, null, null);
+        int summaryStart = console.Output.Length;
         reporter.TestExecutionCompleted(DateTimeOffset.MinValue, 0);
 
-        string output = console.Output.Replace("\r\n", "\n");
+        string output = NormalizeTerminalOutput(console.Output[summaryStart..]);
+        int verdict = output.IndexOf("Test run summary: Passed!\n", StringComparison.Ordinal);
+        Assert.IsGreaterThanOrEqualTo(0, verdict);
+        int countsStart = output.IndexOf('\n', verdict) + 1;
+        int countsEnd = output.IndexOf("\n  duration: ", countsStart, StringComparison.Ordinal);
+        Assert.IsGreaterThan(countsStart, countsEnd);
+        Assert.AreEqual(
+            NormalizeTerminalOutput("""
+              total: 3
+              failed: 0
+              succeeded: 3
+              skipped: 0
+              flaky: 2 (passed after retry)
+              retried: 2 test(s), 2 extra run(s)
+            """),
+            output[countsStart..countsEnd]);
+
         int section = output.IndexOf("Flaky tests:", StringComparison.Ordinal);
         Assert.IsGreaterThanOrEqualTo(0, section);
         Assert.AreEqual(
@@ -5173,7 +5190,6 @@ public sealed class TerminalTestReporterTests
             """.Replace("\r\n", "\n"),
             output[section..]);
         Assert.AreEqual(0, reporter.TotalTests, "Completion resets per-run state after rendering.");
-        Assert.Contains("  total: 3\n  failed: 0\n  succeeded: 3\n  skipped: 0", output);
     }
 
     [TestMethod]
