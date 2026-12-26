@@ -31,6 +31,22 @@ public sealed class AreEquivalentComparerDictionaryViewTests : TestContainer
             .Which.Message.Should().Contain("key \"expected\" present on expected is missing from actual");
     }
 
+    public void AreEquivalent_ReadOnlyDictionaryWithDifferentKeyTypeReportsMissingKey()
+    {
+        Hashtable expected = new() { [1] = 1 };
+        ReadOnlyDictionaryOnly actual = new(new Dictionary<string, int> { ["1"] = 1 });
+        Action compare = () => Assert.AreEquivalent<object>(expected, actual);
+
+        compare.Should().ThrowExactly<AssertFailedException>()
+            .Which.Message.Replace("\r\n", "\n").Should().Be(
+                """
+                Assertion failed. Expected values to be structurally equivalent.
+                Mismatch at '[1]': key 1 present on expected is missing from actual.
+
+                Assert.AreEquivalent(expected, actual)
+                """.Replace("\r\n", "\n"));
+    }
+
     public void AreEquivalent_NonGenericDictionaryDisposesEnumerators()
     {
         TrackingHashtable expected = new() { ["key"] = 1 };

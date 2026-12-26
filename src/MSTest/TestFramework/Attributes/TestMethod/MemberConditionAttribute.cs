@@ -222,6 +222,7 @@ public sealed class MemberConditionAttribute : ConditionBaseAttribute
     {
         get
         {
+            // Stryker disable once Assignment : Rebuilding the evaluators on every read yields equivalent delegates; caching only saves reflection.
             Func<bool>[] evaluators = _evaluators ??= BuildEvaluators();
             return evaluators.All(static evaluator => evaluator());
         }
@@ -274,6 +275,7 @@ public sealed class MemberConditionAttribute : ConditionBaseAttribute
     }
 
     private string FormatMemberList()
+        // Stryker disable once Conditional : Joining a single member name yields that name, so the fast path is equivalent.
         => _conditionMemberNames.Length == 1
             ? _conditionMemberNames[0]
             : string.Join(" AND ", _conditionMemberNames);

@@ -4,7 +4,6 @@
 namespace Microsoft.Testing.Platform.Acceptance.IntegrationTests;
 
 [TestClass]
-[DoNotParallelize]
 public sealed class TestHostControllerDataConsumerTests : AcceptanceTestBase<TestHostControllerDataConsumerTests.TestAssetFixture>
 {
     private const string AssetName = "TestHostControllerDataConsumer";

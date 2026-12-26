@@ -726,6 +726,34 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessAnalyzerTests
     }
 
     [TestMethod]
+    public async Task WhenUsingConditionalAccess_In_UnsupportedStringAssertMethod_NoDiagnostic()
+    {
+        string code = """
+            #nullable enable
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class A
+            {
+                public string? S { get; set; }
+            }
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void Compliant()
+                {
+                    A? a = new A();
+
+                    {|CS0619:StringAssert.ReferenceEquals(a?.S, a?.S)|};
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code, useMSTestV4: true);
+    }
+
+    [TestMethod]
     public async Task WhenExpressionBody()
     {
         string code = """
@@ -945,6 +973,98 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessAnalyzerTests
             NumberOfFixAllInDocumentIterations = 1,
             NumberOfFixAllInProjectIterations = 1,
             NumberOfIncrementalIterations = 2,
+        }.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task WhenConditionalAccessIsOnlyInArgumentsBeyondTheCheckedOnes_NoDiagnostic()
+    {
+        string code = """
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class A
+            {
+                public List<string>? S { get; set; }
+                public string? Message { get; set; }
+            }
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void Compliant()
+                {
+                    A? a = new A();
+                    var list = new List<string>();
+
+                    Assert.IsTrue(true, a?.Message);
+                    Assert.IsFalse(false, a?.Message);
+                    Assert.AreEqual(1, 1, a?.Message);
+                    Assert.AreNotEqual(1, 2, a?.Message);
+                    Assert.AreSame(list, list, a?.Message);
+                    Assert.AreNotSame(list, new List<string>(), a?.Message);
+                    CollectionAssert.AllItemsAreNotNull(list, a?.Message);
+                    CollectionAssert.AllItemsAreUnique(list, a?.Message);
+                    CollectionAssert.AreEqual(list, list, a?.Message);
+                    CollectionAssert.AreEquivalent(list, list, a?.Message);
+                    CollectionAssert.AreNotEquivalent(list, new List<string> { "x" }, a?.Message);
+                    StringAssert.Contains("abc", "b", a?.Message);
+                    StringAssert.StartsWith("abc", "a", a?.Message);
+                    StringAssert.EndsWith("abc", "c", a?.Message);
+                }
+            }
+            """;
+
+        await new VerifyCS.Test(useMSTestV4: true)
+        {
+            TestCode = code,
+            FixedCode = code,
+        }.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task WhenConditionalAccessIsInSecondArgumentOfEquivalenceAndStringAsserts_Diagnostic()
+    {
+        string code = """
+            #nullable enable
+            using System.Collections.Generic;
+            using System.Text.RegularExpressions;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class A
+            {
+                public List<string>? S { get; set; }
+                public string? Text { get; set; }
+                public Regex? Pattern { get; set; }
+            }
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void NonCompliant()
+                {
+                    A? a = new A();
+                    var list = new List<string>();
+                    var regex = new Regex("a");
+
+                    [|CollectionAssert.AreEquivalent(list, a?.S)|];
+                    [|CollectionAssert.AreNotEquivalent(list, a?.S)|];
+                    [|StringAssert.Contains("abc", a?.Text)|];
+                    [|StringAssert.StartsWith("abc", a?.Text)|];
+                    [|StringAssert.EndsWith("abc", a?.Text)|];
+                    [|StringAssert.Matches("abc", a?.Pattern)|];
+                    [|StringAssert.DoesNotMatch("abc", a?.Pattern)|];
+                }
+            }
+            """;
+
+        await new VerifyCS.Test(useMSTestV4: true)
+        {
+            TestCode = code,
         }.RunAsync();
     }
 }

@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Microsoft.CodeAnalysis;
+
 using VerifyCS = MSTest.Analyzers.Test.CSharpCodeFixVerifier<
     MSTest.Analyzers.UseCooperativeCancellationForTimeoutAnalyzer,
     MSTest.Analyzers.UseCooperativeCancellationForTimeoutFixer>;
@@ -577,5 +579,17 @@ public sealed class UseCooperativeCancellationForTimeoutAnalyzerTests
             """;
 
         await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public void RuleIsAnEnabledDesignSuggestion()
+    {
+        var analyzer = new UseCooperativeCancellationForTimeoutAnalyzer();
+        Assert.HasCount(1, analyzer.SupportedDiagnostics);
+        DiagnosticDescriptor rule = analyzer.SupportedDiagnostics[0];
+        Assert.AreEqual("MSTEST0045", rule.Id);
+        Assert.AreEqual("Design", rule.Category);
+        Assert.AreEqual(DiagnosticSeverity.Info, rule.DefaultSeverity);
+        Assert.IsTrue(rule.IsEnabledByDefault);
     }
 }

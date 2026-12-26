@@ -39,6 +39,7 @@ public sealed class AvoidOutRefTestMethodParametersAnalyzer : DiagnosticAnalyzer
     public override void Initialize(AnalysisContext context)
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        // Stryker disable once Statement : Concurrent execution only changes scheduling, not the reported diagnostics.
         context.EnableConcurrentExecution();
 
         context.RegisterCompilationStartAction(context =>
@@ -61,18 +62,9 @@ public sealed class AvoidOutRefTestMethodParametersAnalyzer : DiagnosticAnalyzer
         }
 
         // Check for out/ref parameters
-        if (methodSymbol.Parameters.Any(parameter => IsOutOrRefParameter(parameter, context.CancellationToken)))
+        if (methodSymbol.Parameters.Any(parameter => parameter.RefKind is RefKind.Out or RefKind.Ref or RefKind.RefReadOnlyParameter))
         {
             context.ReportDiagnostic(methodSymbol.CreateDiagnostic(AvoidOutRefParametersRule, methodSymbol.Name));
         }
     }
-
-    private static bool IsOutOrRefParameter(IParameterSymbol parameter, CancellationToken cancellationToken)
-        => parameter.RefKind is RefKind.Out or RefKind.Ref
-        || parameter.DeclaringSyntaxReferences.Any(reference =>
-        {
-            SyntaxNode parameterSyntax = reference.GetSyntax(cancellationToken);
-            return parameterSyntax.ChildTokens().Any(token => token.Text is "ref")
-                && parameterSyntax.ChildTokens().Any(token => token.Text is "readonly");
-        });
 }

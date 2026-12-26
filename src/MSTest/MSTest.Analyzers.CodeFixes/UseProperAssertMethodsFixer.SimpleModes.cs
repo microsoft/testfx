@@ -13,11 +13,13 @@ public sealed partial class UseProperAssertMethodsFixer
 {
     private static async Task<Document> FixAssertMethodForSimpleModeAsync(Document document, IReadOnlyList<Location> additionalLocations, SyntaxNode root, SimpleNameSyntax simpleNameSyntax, string properAssertMethodName, CancellationToken cancellationToken)
     {
+        // Stryker disable once Boolean : ConfigureAwait only affects the continuation context, not the produced fix.
         DocumentEditor editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
         FixInvocationMethodName(editor, simpleNameSyntax, properAssertMethodName);
 
         for (int i = 0; i < additionalLocations.Count; i += 2)
         {
+            // Stryker disable once Boolean : The containing argument is found with FirstAncestorOrSelf whether the tie resolves to the argument or its expression.
             SyntaxNode condition = root.FindNode(additionalLocations[i].SourceSpan, getInnermostNodeForTie: true);
             if (condition.FirstAncestorOrSelf<ArgumentSyntax>() is not { } conditionNodeToBeReplaced ||
                 (conditionNodeToBeReplaced.NameColon is not null && properAssertMethodName is not ("IsPositive" or "IsNegative")))
@@ -54,6 +56,7 @@ public sealed partial class UseProperAssertMethodsFixer
         // When the type check is nested in the condition (e.g. 'collection.All(x => x is T)'), it is reported as a separate location.
         SyntaxNode typeCheckExpression = typeCheckLocation is null
             ? conditionExpression
+            // Stryker disable once Boolean : The nested type check is a lambda body expression, whose span no other node shares.
             : root.FindNode(typeCheckLocation.SourceSpan, getInnermostNodeForTie: true);
         if (conditionExpression.FirstAncestorOrSelf<ArgumentSyntax>() is not { } conditionNode ||
             conditionNode.Parent is not ArgumentListSyntax argumentList ||
@@ -63,6 +66,7 @@ public sealed partial class UseProperAssertMethodsFixer
             return document;
         }
 
+        // Stryker disable once Boolean : ConfigureAwait only affects the continuation context, not the produced fix.
         DocumentEditor editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
         if (properAssertMethodName == "IsInstanceOfType")
         {
@@ -94,6 +98,7 @@ public sealed partial class UseProperAssertMethodsFixer
         {
             bool hasNamedArguments = argumentList.Arguments.Any(argument => argument.NameColon is not null);
             int conditionIndex = argumentList.Arguments.IndexOf(conditionNode);
+            // Stryker disable once Statement,Block : The condition argument's parent is this argument list, so its index is never negative.
             if (conditionIndex < 0)
             {
                 return;

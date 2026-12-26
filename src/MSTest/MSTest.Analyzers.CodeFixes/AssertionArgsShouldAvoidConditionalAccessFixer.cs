@@ -82,10 +82,12 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
     /// <inheritdoc />
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
+        // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
         Diagnostic diagnostic = context.Diagnostics[0];
 
         SyntaxNode conditionalAccess = root.FindNode(diagnostic.AdditionalLocations[0].SourceSpan, getInnermostNodeForTie: true);
+        // Stryker disable once Boolean : the diagnostic span is an invocation statement expression, and no ancestor or descendant node shares that exact span.
         SyntaxNode assertInvocation = root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true);
         if (conditionalAccess is not ConditionalAccessExpressionSyntax conditionalAccessExpressionSyntax ||
             assertInvocation is not InvocationExpressionSyntax invocationExpressionSyntax)
@@ -117,6 +119,7 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
 
         protected override async Task<Document> GetChangedDocumentAsync(CancellationToken cancellationToken)
         {
+            // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
             DocumentEditor editor = await DocumentEditor.CreateAsync(_document, cancellationToken).ConfigureAwait(false);
             return ApplyFix(editor);
         }

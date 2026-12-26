@@ -72,6 +72,7 @@ public sealed class CombinatorialRangeAttribute : Attribute, ICombinatorialValue
         _values = new object[count];
         for (int i = 0; i < count; i++)
         {
+            // Stryker disable once Checked : every value lies between the validated from and to bounds, so the conversion cannot overflow.
             _values[i] = checked((int)(from + ((long)i * step)));
         }
     }

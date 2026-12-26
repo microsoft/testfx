@@ -126,7 +126,7 @@
     <comment>Do not localize format name {Locked="JUnit"}.</comment>
   </data>
   <data name="JUnitArtifactPostProcessorDescription" xml:space="preserve">
-    <value>Merges JUnit XML reports produced by Microsoft.Testing.Extensions.JUnitReport</value>
+    <value>Merges JUnit XML reports produced by Microsoft.Testing.Extensions.JUnitReport.</value>
     <comment>Do not localize format names {Locked="JUnit"}{Locked="XML"} or assembly name {Locked="Microsoft.Testing.Extensions.JUnitReport"}.</comment>
   </data>
   <data name="JUnitArtifactPostProcessorDisplayName" xml:space="preserve">

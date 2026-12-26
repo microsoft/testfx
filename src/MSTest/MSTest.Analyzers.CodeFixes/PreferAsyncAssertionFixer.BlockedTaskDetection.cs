@@ -20,6 +20,8 @@ public sealed partial class PreferAsyncAssertionFixer
         }
 
         asyncExpression = null;
+
+        // Stryker disable once Boolean: a lambda body is always either an expression or a block.
         return false;
     }
 

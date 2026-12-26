@@ -105,6 +105,7 @@ public sealed class GlobalConfigGeneratorContinuationTests
     {
         using var directory = new OwnedDirectory();
         await EmitAnalyzerAsync(directory.Path, """
+            new DiagnosticDescriptor("COV0008", "Hidden opt-in rule", "Message", "Contract", DiagnosticSeverity.Hidden, false, customTags: new[] { "DisableInAllMode" }),
             new DiagnosticDescriptor("COV0007", "Escalated rule", "Message", "Contract", DiagnosticSeverity.Warning, true, customTags: new[] { "EscalateToErrorInRecommended" }),
             new DiagnosticDescriptor("COV0006", "Opt-in rule", "Message", "Contract", DiagnosticSeverity.Info, false, customTags: new[] { "DisableInAllMode" }),
             new DiagnosticDescriptor("COV0005", "Hidden rule", "Message", "Contract", DiagnosticSeverity.Hidden, true),
@@ -148,16 +149,16 @@ public sealed class GlobalConfigGeneratorContinuationTests
         AssertModeFiles(directory.Path);
         AssertMode(
             directory.Path, "None",
-            ["none", "none", "none", "error", "none", "none", "none"]);
+            ["none", "none", "none", "error", "none", "none", "none", "none"]);
         AssertMode(
             directory.Path, "Default",
-            ["warning", "suggestion", "none", "error", "silent", "none", "warning"]);
+            ["warning", "suggestion", "none", "error", "silent", "none", "warning", "none"]);
         AssertMode(
             directory.Path, "Recommended",
-            ["warning", "warning", "none", "error", "suggestion", "none", "error"]);
+            ["warning", "warning", "none", "error", "suggestion", "none", "error", "none"]);
         AssertMode(
             directory.Path, "All",
-            ["warning", "warning", "warning", "error", "warning", "none", "error"]);
+            ["warning", "warning", "warning", "error", "warning", "none", "error", "none"]);
     }
 
     [TestMethod]
@@ -272,7 +273,7 @@ public sealed class GlobalConfigGeneratorContinuationTests
 
     private static void AssertMode(string directory, string mode, string[] severities)
     {
-        string[] titles = ["Warning rule (en-US/en-US)", "Info rule", "Disabled rule", "Error rule", "Hidden rule", "Opt-in rule", "Escalated rule"];
+        string[] titles = ["Warning rule (en-US/en-US)", "Info rule", "Disabled rule", "Error rule", "Hidden rule", "Opt-in rule", "Escalated rule", "Hidden opt-in rule"];
         var expected = new StringBuilder();
         expected.AppendLine("# A GlobalConfig file for the '" + mode + "' MSTest analysis mode.");
         expected.AppendLine();

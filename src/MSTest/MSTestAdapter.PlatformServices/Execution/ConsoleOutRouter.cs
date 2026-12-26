@@ -17,12 +17,11 @@ internal sealed class ConsoleOutRouter : ConsoleRouter
     {
     }
 
-    protected override void WriteToTestContext(TestContextImplementation testContext, char value)
-        => testContext.StandardOutputBuilder.Append(value);
+    internal ConsoleOutRouter(TextWriter originalConsoleOut, Func<TestOutputCaptureMode> modeProvider, bool deferWritesWhenOriginalConsoleIsBusy, int maxPendingWriteLength, Action<ThreadStart> startForwarder)
+        : base(originalConsoleOut, modeProvider, deferWritesWhenOriginalConsoleIsBusy, maxPendingWriteLength, startForwarder)
+    {
+    }
 
-    protected override void WriteToTestContext(TestContextImplementation testContext, string? value)
-        => testContext.StandardOutputBuilder.Append(value);
-
-    protected override void WriteToTestContext(TestContextImplementation testContext, char[] buffer, int index, int count)
-        => testContext.StandardOutputBuilder.Append(buffer, index, count);
+    protected override TestContextImplementation.SynchronizedStringBuilder GetTargetBuilder(TestContextImplementation testContext)
+        => testContext.StandardOutputBuilder;
 }

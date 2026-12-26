@@ -82,6 +82,7 @@ public sealed class StringAssertToAssertFixer : CodeFixProvider
         // Preserve leading trivia (including empty lines) from the original invocation
         newInvocationExpr = newInvocationExpr.WithLeadingTrivia(invocationExpr.GetLeadingTrivia());
 
+        // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
         return await AssertToAssertFixerHelpers.ReplaceInvocationAsync(document, invocationExpr, newInvocationExpr, cancellationToken).ConfigureAwait(false);
     }
 }

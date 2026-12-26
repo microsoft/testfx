@@ -83,6 +83,7 @@ public partial class InvokeTestingPlatformTask
 
     private sealed class MSBuildLogger : Logging.ILogger
     {
+        // Stryker disable once Boolean: Both logging methods discard messages, regardless of the enabled flag.
         public bool IsEnabled(LogLevel logLevel) => false;
 
         public void Log<TState>(LogLevel logLevel, TState state, Exception? exception, Func<TState, Exception?, string> formatter)

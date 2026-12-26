@@ -18,6 +18,7 @@ It covers:
   `parallelism`, `output`, `deployment`, `assemblyResolution`);
 - the Microsoft.Testing.Platform host section (`platformOptions:*`);
 - the `environmentVariables` section;
+- passive environment variable defaults under `environmentVariableDefaults`;
 - passive command-line option argument defaults under `commandLineOptionDefaults`.
 
 The schema is the source for IDE auto-completion and validation when authoring `testconfig.json`.

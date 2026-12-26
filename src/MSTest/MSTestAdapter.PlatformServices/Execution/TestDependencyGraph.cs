@@ -139,6 +139,7 @@ internal sealed partial class TestDependencyGraph
             if (test.Dependencies is { Length: > 0 })
             {
                 anyDependency = true;
+                // Stryker disable once Statement: The break avoids scanning remaining tests but does not change the result.
                 break;
             }
         }
@@ -194,6 +195,7 @@ internal sealed partial class TestDependencyGraph
 
             // Anything that waited on a demoted test has to move too, for the same reason [DoNotParallelize]
             // dependents do: the sequential phase runs after the parallel one.
+            // Stryker disable once Statement: BuildChunks returns every cycle-blocked chunk, including downstream dependents, so this propagation is redundant.
             PropagateSequential(tests.Length, testPrerequisites, isBroken, isSequential);
 
             (parallelChunks, parallelChunkPrerequisites) = BuildChunks(

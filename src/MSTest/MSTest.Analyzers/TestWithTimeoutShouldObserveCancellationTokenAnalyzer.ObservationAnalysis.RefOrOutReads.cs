@@ -132,41 +132,33 @@ public sealed partial class TestWithTimeoutShouldObserveCancellationTokenAnalyze
             }
         }
 
-        private bool TrackRefOrOutLocalReads(IOperation operation, HashSet<ILocalSymbol> possibleTokens)
+        private void TrackRefOrOutLocalReads(IOperation operation, HashSet<ILocalSymbol> possibleTokens)
         {
             if (operation is ISimpleAssignmentOperation { Target: ILocalReferenceOperation target } assignment
                 && IsTokenType(target.Type))
             {
-                bool mayCarry = TrackRefOrOutLocalReads(assignment.Value, possibleTokens);
-                if (mayCarry)
-                {
-                    possibleTokens.Add(target.Local);
-                }
-                else
-                {
-                    possibleTokens.Remove(target.Local);
-                }
-
-                return mayCarry;
+                // A value can only carry the token through a possible read, which already observes cancellation,
+                // so the target never needs to be tracked after an assignment.
+                TrackRefOrOutLocalReads(assignment.Value, possibleTokens);
+                possibleTokens.Remove(target.Local);
+                return;
             }
 
             if (operation is ILocalReferenceOperation reference)
             {
-                bool mayCarry = possibleTokens.Contains(reference.Local)
+                if (possibleTokens.Contains(reference.Local)
                     && !IsInsideNameOf(reference)
-                    && !IsWriteOnlyReference(reference);
-                if (mayCarry)
+                    && !IsWriteOnlyReference(reference))
                 {
                     _possibleRefOrOutTokenReads.Add(reference.Syntax.Span);
                 }
 
-                return mayCarry;
+                return;
             }
 
-            bool carriesToken = false;
             foreach (IOperation child in operation.ChildOperations)
             {
-                carriesToken |= TrackRefOrOutLocalReads(child, possibleTokens);
+                TrackRefOrOutLocalReads(child, possibleTokens);
             }
 
             ImmutableArray<IArgumentOperation> arguments = operation switch
@@ -182,8 +174,6 @@ public sealed partial class TestWithTimeoutShouldObserveCancellationTokenAnalyze
                     possibleTokens.Add(local);
                 }
             }
-
-            return carriesToken;
         }
 
         private static ILocalSymbol? GetRefOrOutLocal(IArgumentOperation argument)
@@ -194,6 +184,8 @@ public sealed partial class TestWithTimeoutShouldObserveCancellationTokenAnalyze
             }
 
             IOperation value = argument.Value;
+
+            // Stryker disable once Logical : C# never wraps a ref or out argument in a conversion or parentheses; those cases are Visual Basic only.
             while (value is IConversionOperation or IParenthesizedOperation or IDeclarationExpressionOperation)
             {
                 value = value switch

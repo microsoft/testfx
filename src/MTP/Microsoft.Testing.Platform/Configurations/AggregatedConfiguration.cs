@@ -264,15 +264,16 @@ internal sealed class AggregatedConfiguration(
     /// <summary>
     /// Returns the immediate (one-level) string entries declared under <paramref name="sectionName"/>
     /// in the loaded testconfig.json file. Returns an empty list if no JSON configuration source is
-    /// active or the section is absent.
+    /// active or the section is absent. JSON <c>null</c> and empty string entries are rejected when
+    /// <paramref name="rejectNullOrEmptyValues"/> is <see langword="true"/>.
     /// </summary>
-    internal IReadOnlyList<KeyValuePair<string, string?>> GetTestConfigJsonSection(string sectionName)
+    internal IReadOnlyList<KeyValuePair<string, string?>> GetTestConfigJsonSection(string sectionName, bool rejectNullOrEmptyValues = false)
     {
         JsonConfigurationSource.JsonConfigurationProvider? jsonProvider = _configurationProviders
             .OfType<JsonConfigurationSource.JsonConfigurationProvider>()
             .FirstOrDefault();
 
-        return jsonProvider?.GetSection(sectionName) ?? [];
+        return jsonProvider?.GetSection(sectionName, rejectNullOrEmptyValues) ?? [];
     }
 
     /// <summary>

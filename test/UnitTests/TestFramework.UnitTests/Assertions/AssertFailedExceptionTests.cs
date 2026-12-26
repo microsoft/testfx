@@ -105,6 +105,137 @@ public class AssertFailedExceptionTests : TestContainer
         continued.Should().BeFalse();
     }
 
+    public void AssertionFailureHelpers_TrackFailureAndCaptureDiagnosticsBeforeThrowing()
+    {
+        StructuredAssertionMessage structured = new StructuredAssertionMessage("Structured summary.")
+            .WithExpectedAndActual("42", "37");
+        (Action Report, string Message, string? Expected, string? Actual)[] cases =
+        [
+            (() => Assert.ThrowAssertFailed("Assert.Custom", "hard failure"), "Assert.Custom failed. hard failure", null, null),
+            (() => Assert.ReportAssertFailed("Assert.Custom", "soft failure"), "Assert.Custom failed. soft failure", null, null),
+            (() => Assert.ThrowAssertFailed(structured), structured.Format(), "42", "37"),
+        ];
+        Action<string, string?, string?>? previousCallback = AssertionFailureSettings.CaptureDiagnosticsOnFailure;
+        try
+        {
+            foreach ((Action report, string expectedMessage, string? expectedText, string? actualText) in cases)
+            {
+                List<(string Message, string? Expected, string? Actual)> captured = [];
+                AssertionFailureSettings.CaptureDiagnosticsOnFailure = (message, expected, actual) => captured.Add((message, expected, actual));
+                _ = TelemetryCollector.DrainAssertionFailureCounts();
+                TelemetryCollector.SetCurrentAssertion("Assert.Custom", isEnabled: true);
+
+                report.Should().ThrowExactly<AssertFailedException>().WithMessage(expectedMessage);
+
+                captured.Should().Equal((expectedMessage, expectedText, actualText));
+                TelemetryCollector.DrainAssertionFailureCounts().Should().BeEquivalentTo(new Dictionary<string, long> { ["Assert.Custom"] = 1 });
+            }
+        }
+        finally
+        {
+            AssertionFailureSettings.CaptureDiagnosticsOnFailure = previousCallback;
+        }
+    }
+
+    public void CheckParameterNotNull_NullParameter_CapturesDiagnosticsBeforeThrowing()
+    {
+        List<(string Message, string? Expected, string? Actual)> captured = [];
+        Action<string, string?, string?>? previousCallback = AssertionFailureSettings.CaptureDiagnosticsOnFailure;
+        try
+        {
+            AssertionFailureSettings.CaptureDiagnosticsOnFailure = (message, expected, actual) => captured.Add((message, expected, actual));
+
+            Action action = () => Assert.CheckParameterNotNull(null, "Assert.Custom", "value");
+
+            string message = action.Should().ThrowExactly<AssertFailedException>().Which.Message;
+            message.Should().Be("Assert.Custom failed. The parameter 'value' is invalid. The value cannot be null.");
+            captured.Should().Equal((message, null, null));
+        }
+        finally
+        {
+            AssertionFailureSettings.CaptureDiagnosticsOnFailure = previousCallback;
+        }
+    }
+
+    public void ReportAssertFailed_StringMessage_WithinScope_CollectsFailureAndContinues()
+    {
+        bool continued = false;
+        Action action = () =>
+        {
+            using (Assert.Scope())
+            {
+                Assert.ReportAssertFailed("Assert.Custom", "soft failure");
+                continued = true;
+            }
+        };
+
+        AssertFailedException failure = action.Should().ThrowExactly<AssertFailedException>().Which;
+        continued.Should().BeTrue();
+        failure.Message.Should().Be("Assert.Custom failed. soft failure");
+    }
+
+    public void AssertScope_AddErrorAfterDispose_ThrowsObjectDisposedException()
+    {
+        var scope = (AssertScope)Assert.Scope();
+        scope.Dispose();
+
+        Action action = () => scope.AddError(new AssertFailedException("late failure"));
+
+        action.Should().ThrowExactly<ObjectDisposedException>().Which.ObjectName.Should().Be(nameof(AssertScope));
+    }
+
+    public void ShouldLaunchDebugger_HonorsLaunchMode()
+    {
+        Assert.ShouldLaunchDebugger(DebuggerLaunchMode.Disabled).Should().BeFalse();
+        Assert.ShouldLaunchDebugger(DebuggerLaunchMode.Enabled).Should().BeTrue();
+    }
+
+    // CIEnvironmentDetector.Instance reads the live process environment, so both CI and non-CI inputs are exercised
+    // explicitly instead of depending on the host the tests happen to run on.
+    [ResourceLock(WellKnownResources.EnvironmentVariables)]
+    public void ShouldLaunchDebugger_EnabledExcludingCI_LaunchesOnlyOutsideCI()
+    {
+        string[] ciVariables =
+        [
+            "TF_BUILD", "GITHUB_ACTIONS", "APPVEYOR", "CI", "TRAVIS", "CIRCLECI", "CODEBUILD_BUILD_ID", "AWS_REGION",
+            "BUILD_ID", "BUILD_URL", "PROJECT_ID", "TEAMCITY_VERSION", "JB_SPACE_API_URL",
+        ];
+        Dictionary<string, string?> original = ciVariables.ToDictionary(name => name, Environment.GetEnvironmentVariable);
+        try
+        {
+            foreach (string name in ciVariables)
+            {
+                Environment.SetEnvironmentVariable(name, null);
+            }
+
+            CIEnvironmentDetector.Instance.IsCIEnvironment().Should().BeFalse();
+            Assert.ShouldLaunchDebugger(DebuggerLaunchMode.EnabledExcludingCI).Should().BeTrue();
+
+            Environment.SetEnvironmentVariable("CI", "true");
+            CIEnvironmentDetector.Instance.IsCIEnvironment().Should().BeTrue();
+            Assert.ShouldLaunchDebugger(DebuggerLaunchMode.EnabledExcludingCI).Should().BeFalse();
+        }
+        finally
+        {
+            foreach (KeyValuePair<string, string?> variable in original)
+            {
+                Environment.SetEnvironmentVariable(variable.Key, variable.Value);
+            }
+        }
+    }
+
+    public void BuildUserMessage_NullFormat_ReturnsEmptyString()
+    {
+        Assert.BuildUserMessage(null).Should().BeEmpty();
+        Assert.BuildUserMessage("user message").Should().Be("user message");
+    }
+
+    public void ReplaceNulls_ReturnsStringRepresentationOrEmpty()
+    {
+        Assert.ReplaceNulls(null).Should().BeEmpty();
+        Assert.ReplaceNulls(42).Should().Be("42");
+    }
+
     public void FrameworkExceptions_ConstructorsPreserveMessageCauseAndCategory()
     {
         var cause = new InvalidOperationException("inner contract");
