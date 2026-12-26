@@ -1,11 +1,18 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Globalization;
+using System.Reflection;
+
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Testing;
+using Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial;
 
 using VerifyCS = MSTest.Analyzers.Test.CSharpCodeFixVerifier<
     MSTest.Analyzers.CombinatorialDataRecommendationsAnalyzer,
+    Microsoft.CodeAnalysis.Testing.EmptyCodeFixProvider>;
+using VerifyValidity = MSTest.Analyzers.Test.CSharpCodeFixVerifier<
+    MSTest.Analyzers.CombinatorialDataShouldBeValidAnalyzer,
     Microsoft.CodeAnalysis.Testing.EmptyCodeFixProvider>;
 
 namespace MSTest.Analyzers.Test;
@@ -54,6 +61,47 @@ public sealed class CombinatorialDataRecommendationsAnalyzerTests
             """;
 
         await VerifyCS.VerifyAnalyzerAsync(source, Diagnostic("MSTEST0095", "Use CombinatorialData instead of exhaustive DataRow attributes"));
+    }
+
+    [TestMethod]
+    [DataRow("bool", typeof(bool))]
+    [DataRow("bool?", typeof(bool?))]
+    [DataRow("int", typeof(int))]
+    [DataRow("int?", typeof(int?))]
+    [DataRow("Color", typeof(Color))]
+    [DataRow("Color?", typeof(Color?))]
+    public async Task RuntimeInferredRows_MatchAnalyzerDomains(string type, Type runtimeType)
+    {
+        MethodInfo method = typeof(CombinatorialDataRecommendationsAnalyzerTests)
+            .GetMethod(nameof(RuntimeDataMethod), BindingFlags.NonPublic | BindingFlags.Static)!
+            .MakeGenericMethod(runtimeType);
+        string rows = string.Join(Environment.NewLine, new CombinatorialDataAttribute().GetData(method)
+            .Select(static row => row switch
+            {
+                [null] => "[DataRow(null)]",
+                [bool value] => value ? "[DataRow(true)]" : "[DataRow(false)]",
+                [int value] => $"[DataRow({value.ToString(CultureInfo.InvariantCulture)})]",
+                [Color value] => $"[DataRow(Color.{value})]",
+                _ => throw new InvalidOperationException("Expected exactly one inferred value per row."),
+            }));
+
+        string source = $$"""
+            using System.Threading;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public enum Color : sbyte { Red = -1, Blue = 7 }
+
+            [TestClass]
+            public class Tests
+            {
+                [TestMethod]
+                {{rows}}
+                public void {|#0:Check|}({{type}} value, CancellationToken token) { }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(source, Diagnostic("MSTEST0095", "Use CombinatorialData instead of exhaustive DataRow attributes"));
+        await VerifyValidity.VerifyAnalyzerAsync(ValuesSource(type, string.Empty));
     }
 
     [TestMethod]
@@ -126,6 +174,10 @@ public sealed class CombinatorialDataRecommendationsAnalyzerTests
     private static DiagnosticResult Diagnostic(string id, string message)
         => new DiagnosticResult(id, DiagnosticSeverity.Info).WithLocation(0).WithMessage(message);
 
+    private static void RuntimeDataMethod<T>(T value, CancellationToken token)
+    {
+    }
+
     private static string ValuesSource(string type, string attributes) =>
         $$"""
         using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -141,4 +193,10 @@ public sealed class CombinatorialDataRecommendationsAnalyzerTests
             public void Check({{attributes}} {{type}} value) { }
         }
         """;
+
+    private enum Color : sbyte
+    {
+        Red = -1,
+        Blue = 7,
+    }
 }

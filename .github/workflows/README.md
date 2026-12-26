@@ -102,6 +102,14 @@ scripts to their compiled steps.
 These are local contract checks, not evidence of live GitHub alert access,
 model analysis, or review/PR publication. Live runs require separate authorization.
 
+### Repository Quality Improver run outcomes
+
+Scheduled and manual runs queue a report or an update only after analysis and
+duplicate checks. A completed run with nothing to publish uses `noop`; missing
+required inputs use `report_incomplete`. The workflow does not expose
+`report_missing_data`, which a completed run mistakenly used as a success
+acknowledgment in [#13167](https://github.com/microsoft/testfx/issues/13167).
+
 ### Malicious-code scan inputs
 
 The [daily and manually dispatched scan](./malicious-code-scan.md) prepares

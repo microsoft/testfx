@@ -89,13 +89,13 @@ public sealed class CombinatorialDataShouldBeValidAnalyzer : DiagnosticAnalyzer
         {
             IParameterSymbol parameter = method.Parameters[index];
             ImmutableArray<AttributeData> parameterAttributes = parameter.GetAttributes();
-            if (parameterAttributes.Any(attribute => attribute.AttributeClass is null || attribute.AttributeClass.TypeKind == TypeKind.Error))
+            if (parameterAttributes.Any(CombinatorialDataHelper.HasUnresolvedAttributeType))
             {
                 continue;
             }
 
             var providers = parameterAttributes
-                .Where(attribute => attribute.AttributeClass!.AllInterfaces.Any(type => SymbolEqualityComparer.Default.Equals(type, valuesProvider)))
+                .Where(attribute => CombinatorialDataHelper.ImplementsInterface(attribute, valuesProvider))
                 .ToList();
             if (providers.Count > 1)
             {
@@ -106,7 +106,7 @@ public sealed class CombinatorialDataShouldBeValidAnalyzer : DiagnosticAnalyzer
                     && parameter.RefKind == RefKind.None
                     && SymbolEqualityComparer.Default.Equals(parameter.Type, cancellationToken))
                 && !HasUnresolvedType(parameter.Type)
-                && !CanInferValues(parameter))
+                && CombinatorialDataHelper.ClassifyParameter(parameter, out _, out _) == CombinatorialDataHelper.InferredValueKind.None)
             {
                 string typeName = parameter.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
                 if (parameter.RefKind != RefKind.None)
@@ -143,22 +143,6 @@ public sealed class CombinatorialDataShouldBeValidAnalyzer : DiagnosticAnalyzer
             || (type is IArrayTypeSymbol array && HasUnresolvedType(array.ElementType))
             || (type is IPointerTypeSymbol pointer && HasUnresolvedType(pointer.PointedAtType))
             || (type is INamedTypeSymbol named && named.TypeArguments.Any(HasUnresolvedType));
-
-    private static bool CanInferValues(IParameterSymbol parameter)
-    {
-        if (parameter.RefKind != RefKind.None)
-        {
-            return false;
-        }
-
-        ITypeSymbol type = parameter.Type;
-        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
-        {
-            type = nullable.TypeArguments[0];
-        }
-
-        return type.SpecialType is SpecialType.System_Boolean or SpecialType.System_Int32 || type.TypeKind == TypeKind.Enum;
-    }
 
     private static bool IsInvalidRange(AttributeData attribute)
     {
