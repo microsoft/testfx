@@ -2,7 +2,7 @@
   "src/MTP/Microsoft.Testing.Extensions.AzureDevOpsReport": 15,
   "src/MTP/Microsoft.Testing.Extensions.CrashDump": 3,
   "src/MTP/Microsoft.Testing.Extensions.GitHubActionsReport": 68,
-  "src/MTP/Microsoft.Testing.Platform": 23,
+  "src/MTP/Microsoft.Testing.Platform": 95,
   "src/MSTest/MSTest.Analyzers": 65,
   "src/MSTest/MSTest.Analyzers.CodeFixes": 2,
   "src/MSTest/MSTestAdapter.PlatformServices": 28,

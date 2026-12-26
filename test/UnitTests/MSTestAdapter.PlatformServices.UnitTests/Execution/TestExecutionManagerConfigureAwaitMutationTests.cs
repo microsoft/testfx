@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Reflection;
+
 using AwesomeAssertions;
 
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
@@ -50,6 +52,71 @@ public sealed class TestExecutionManagerConfigureAwaitMutationTests : TestContai
         await WaitFor(run);
 
         probe.PostCount.Should().Be(0, "running the tests must not capture the caller's synchronization context");
+    }
+
+    public async Task RunTestsAsync_ForSources_ReportsTheSealedPlanWithoutCapturingTheCallingContext()
+    {
+        var probe = new ContinuationProbe();
+        var discoverer = new PendingDiscoverer();
+        discoverer.Gate.SetResult(true);
+        var manager = new PendingExecutionManager { UnitTestDiscovererFactory = _ => discoverer };
+        var progress = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reports = new List<(long Completed, long Total, bool IsSealed)>();
+        manager.ProgressReporter = (completed, total, isSealed) =>
+        {
+            reports.Add((completed, total, isSealed));
+            return progress.Task;
+        };
+        manager.Gate.SetResult(true);
+
+        Task run = probe.Run(() => RunSourcesAsync(manager));
+        run.IsCompleted.Should().BeFalse();
+        reports.Should().Equal((0, 0, true));
+
+        progress.SetResult(true);
+        await WaitFor(run);
+
+        manager.ExecuteCalls.Should().Be(1);
+        probe.PostCount.Should().Be(0, "publishing progress must not capture the caller's synchronization context");
+    }
+
+    public async Task RunTestsAsync_ForTests_ClearsThePreviousRecycleRequestBeforeExecution()
+    {
+        var manager = new PendingExecutionManager();
+        typeof(TestExecutionManager).GetField("_isRecycleRequested", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(manager, true);
+        bool? recycleRequestedDuringExecution = null;
+        manager.OnExecute = () => recycleRequestedDuringExecution =
+            (bool)typeof(TestExecutionManager).GetField("_isRecycleRequested", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager)!;
+        manager.Gate.SetResult(true);
+
+        await manager.RunTestsAsync(
+            Array.Empty<UnitTestElement>(),
+            new DeploymentContext(null, null),
+            new Mock<IAdapterMessageLogger>().Object,
+            new Mock<ITestResultRecorder>().Object,
+            filterProvider: null,
+            new TestRunCancellationToken());
+
+        recycleRequestedDuringExecution.Should().BeFalse();
+    }
+
+    public async Task RunTestsAsync_ForSources_ClearsThePreviousRecycleRequestBeforeExecution()
+    {
+        var manager = new PendingExecutionManager();
+        typeof(TestExecutionManager).GetField("_isRecycleRequested", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(manager, true);
+        bool? recycleRequestedDuringExecution = null;
+        manager.OnExecute = () => recycleRequestedDuringExecution =
+            (bool)typeof(TestExecutionManager).GetField("_isRecycleRequested", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager)!;
+        var discoverer = new PendingDiscoverer();
+        discoverer.Gate.SetResult(true);
+        manager.UnitTestDiscovererFactory = _ => discoverer;
+        manager.Gate.SetResult(true);
+
+        await RunSourcesAsync(manager);
+
+        recycleRequestedDuringExecution.Should().BeFalse();
     }
 
     public async Task RunTestsAsync_ForSources_DoesNotResumeDiscoveryOnTheCapturedSynchronizationContext()
@@ -105,9 +172,12 @@ public sealed class TestExecutionManagerConfigureAwaitMutationTests : TestContai
 
         public int ExecuteCalls { get; private set; }
 
+        public Action? OnExecute { get; set; }
+
         internal override Task ExecuteTestsAsync(IEnumerable<UnitTestElement> tests, DeploymentContext deploymentContext, IAdapterMessageLogger messageLogger, ITestResultRecorder testResultRecorder, ITestElementFilterProvider? filterProvider, bool isDeploymentDone)
         {
             ExecuteCalls++;
+            OnExecute?.Invoke();
             return Gate.Task;
         }
     }

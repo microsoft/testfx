@@ -897,12 +897,12 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="PreferCombinatorialDataDescription">
         <source>CombinatorialData can infer all the combinations declared by these DataRow attributes.</source>
-        <target state="new">CombinatorialData can infer all the combinations declared by these DataRow attributes.</target>
+        <target state="translated">CombinatorialData может выводить все комбинации, объявленные этими атрибутами DataRow.</target>
         <note>{Locked="CombinatorialData"}{Locked="DataRow"}</note>
       </trans-unit>
       <trans-unit id="PreferCombinatorialDataTitle">
         <source>Use CombinatorialData instead of exhaustive DataRow attributes</source>
-        <target state="new">Use CombinatorialData instead of exhaustive DataRow attributes</target>
+        <target state="translated">Используйте CombinatorialData вместо исчерпывающих атрибутов DataRow</target>
         <note>{Locked="CombinatorialData"}{Locked="DataRow"}</note>
       </trans-unit>
       <trans-unit id="PreferConstantForResourceLockDescription">
@@ -962,12 +962,12 @@ The type declaring these methods should also respect the following rules:
       </trans-unit>
       <trans-unit id="RedundantCombinatorialValuesDescription">
         <source>CombinatorialData already infers the same values for this parameter.</source>
-        <target state="new">CombinatorialData already infers the same values for this parameter.</target>
+        <target state="translated">CombinatorialData уже выводит те же значения для этого параметра.</target>
         <note>{Locked="CombinatorialData"}</note>
       </trans-unit>
       <trans-unit id="RedundantCombinatorialValuesTitle">
         <source>Remove redundant CombinatorialValues attribute</source>
-        <target state="new">Remove redundant CombinatorialValues attribute</target>
+        <target state="translated">Удалить избыточный атрибут CombinatorialValues</target>
         <note>{Locked="CombinatorialValues"}</note>
       </trans-unit>
       <trans-unit id="RedundantTestMethodAttributeDescription">

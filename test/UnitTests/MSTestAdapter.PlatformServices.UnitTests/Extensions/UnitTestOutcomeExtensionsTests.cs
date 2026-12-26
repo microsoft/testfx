@@ -35,6 +35,12 @@ public class UnitTestOutcomeExtensionsTests : TestContainer
         resultOutcome.Should().Be(UnitTestOutcome.Failed);
     }
 
+    public void UnrankedOutcomesKeepTheSecondOutcome()
+    {
+        UnitTestOutcome.Error.GetMoreImportantOutcome(UnitTestOutcome.Aborted).Should().Be(UnitTestOutcome.Aborted);
+        UnitTestOutcome.Aborted.GetMoreImportantOutcome(UnitTestOutcome.Unknown).Should().Be(UnitTestOutcome.Unknown);
+    }
+
     public void EveryOutcomeUsesTheDocumentedPrecedenceInBothOrders()
     {
         UnitTestOutcome[] precedence =
