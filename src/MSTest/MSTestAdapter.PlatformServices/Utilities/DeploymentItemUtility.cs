@@ -161,13 +161,16 @@ internal sealed class DeploymentItemUtility
         {
             string fileName = Path.GetFileName(path);
 
+            // Stryker disable once Block: Linux catches NUL above and GetFileName removes '/' before this check.
             if (fileName.IndexOfAny(InvalidFileNameChars) != -1)
             {
+                // Stryker disable once Boolean: Linux catches NUL in the path check above, while '/' is removed by GetFileName.
                 return true;
             }
         }
-        catch
+        catch // Stryker disable once Block: GetFileName does not throw for non-null Linux paths after invalid characters are rejected above.
         {
+            // Stryker disable once Boolean: A non-null path with invalid characters is rejected above; GetFileName does not throw for other Linux paths.
             return true;
         }
 
@@ -197,11 +200,13 @@ internal sealed class DeploymentItemUtility
     [return: NotNullIfNotNull(nameof(deploymentItemList2))]
     private static IEnumerable<DeploymentItem>? Concat(IEnumerable<DeploymentItem>? deploymentItemList1, IEnumerable<DeploymentItem>? deploymentItemList2)
     {
+        // Stryker disable once Block,Equality: The method-level list is non-null at the only call site.
         if (deploymentItemList1 is null && deploymentItemList2 is null)
         {
             return null;
         }
 
+        // Stryker disable once Block: The caller always supplies a non-null method-level list.
         if (deploymentItemList1 is null)
         {
             return deploymentItemList2;
@@ -244,6 +249,7 @@ internal sealed class DeploymentItemUtility
 
     private static IList<DeploymentItem>? FromKeyValuePairs(KeyValuePair<string, string>[] deploymentItemsData)
     {
+        // Stryker disable once Block: The only caller skips null and empty arrays before invoking this helper.
         if (deploymentItemsData.Length == 0)
         {
             return null;

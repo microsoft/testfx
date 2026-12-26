@@ -233,6 +233,33 @@ public sealed class SourceGeneratedReflectionMutationTests : TestContainer
         }
     }
 
+    public void RegisterPublishesTheAssemblyUnderItsSimpleName()
+    {
+        // Register appends to the process-wide composite; restore it so repeated runs in one host stay independent.
+        FieldInfo compositeField = typeof(ReflectionMetadataHook).GetField("Composite", BindingFlags.Static | BindingFlags.NonPublic)!;
+        object composite = compositeField.GetValue(null)!;
+        FieldInfo stateField = typeof(CompositeSourceGeneratedReflectionDataProvider).GetField("_state", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        object previousState = stateField.GetValue(composite)!;
+        IPlatformServiceProvider previous = PlatformServiceProvider.Instance;
+        try
+        {
+            PlatformServiceProvider.Instance = null!;
+            var assembly = new NamedAssembly("AssemblyPublishedUnderItsSimpleName");
+
+            ReflectionMetadataHook.Register(assembly, [], new Dictionary<Type, MethodInfo[]>());
+
+            var fileOperations = (SourceGeneratedFileOperations)PlatformServiceProvider.Instance.FileOperations;
+
+            fileOperations.DataProvider.TryGetAssembly("AssemblyPublishedUnderItsSimpleName.dll", out Assembly? resolved).Should().BeTrue();
+            resolved.Should().BeSameAs(assembly);
+        }
+        finally
+        {
+            stateField.SetValue(composite, previousState);
+            PlatformServiceProvider.Instance = previous;
+        }
+    }
+
     public void RegisterIndexesTheTypesOfTheAssemblyByTheirFullName()
     {
         IPlatformServiceProvider previous = PlatformServiceProvider.Instance;

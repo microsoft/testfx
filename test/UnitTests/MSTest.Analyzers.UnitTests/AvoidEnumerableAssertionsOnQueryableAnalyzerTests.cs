@@ -512,4 +512,112 @@ public sealed class AvoidEnumerableAssertionsOnQueryableAnalyzerTests
         Assert.AreEqual(DiagnosticSeverity.Info, rule.DefaultSeverity);
         Assert.IsTrue(rule.IsEnabledByDefault);
     }
+
+    [TestMethod]
+    public async Task AsEnumerableAssertions_ReportMatchingQueryOperation()
+    {
+        string code = """
+            using System.Linq;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Tests
+            {
+                public void Check(IQueryable<int> query)
+                {
+                    {|#0:Assert.HasCount(1, query.AsEnumerable())|};
+                    {|#1:Assert.IsEmpty(query.AsEnumerable())|};
+                    {|#2:Assert.IsNotEmpty(Enumerable.AsEnumerable(query))|};
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(
+            code,
+            VerifyCS.Diagnostic().WithLocation(0).WithSeverity(DiagnosticSeverity.Info)
+                .WithMessage("Use 'Queryable.Count' instead of 'Assert.HasCount' to avoid enumerating query results for a count or existence check"),
+            VerifyCS.Diagnostic().WithLocation(1).WithSeverity(DiagnosticSeverity.Info)
+                .WithMessage("Use 'Queryable.Any' instead of 'Assert.IsEmpty' to avoid enumerating query results for a count or existence check"),
+            VerifyCS.Diagnostic().WithLocation(2).WithSeverity(DiagnosticSeverity.Info)
+                .WithMessage("Use 'Queryable.Any' instead of 'Assert.IsNotEmpty' to avoid enumerating query results for a count or existence check"));
+    }
+
+    [TestMethod]
+    public async Task NonEnumerableAsEnumerable_IsNotUnwrapped_NoDiagnostic()
+    {
+        string code = """
+            using System.Collections.Generic;
+            using System.Linq;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public static class Materializer
+            {
+                public static IEnumerable<T> AsEnumerable<T>(IQueryable<T> query) => query.ToList();
+            }
+
+            public class Tests
+            {
+                public void Check(IQueryable<int> query)
+                {
+                    Assert.HasCount(1, Materializer.AsEnumerable(query));
+                    Assert.IsEmpty(Materializer.AsEnumerable(query));
+                    Assert.IsNotEmpty(Materializer.AsEnumerable(query));
+                    Assert.ContainsSingle(Materializer.AsEnumerable(query));
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
+    [TestMethod]
+    public async Task NonGenericCollectionFastPath_OnlyAppliesToHasCountAndIsEmpty()
+    {
+        string code = $$"""
+            {{CountBearingQueryTypes}}
+
+            public class Tests
+            {
+                public void Check(NonGenericCountQuery<string> nonGeneric)
+                {
+                    Assert.HasCount(1, nonGeneric.AsEnumerable());
+                    Assert.IsEmpty(nonGeneric.AsEnumerable());
+                    {|#0:Assert.IsNotEmpty(nonGeneric.AsEnumerable())|};
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(
+            code,
+            VerifyCS.Diagnostic().WithLocation(0).WithArguments("Assert.IsNotEmpty", "Any"));
+    }
+
+    [TestMethod]
+    public async Task NonMSTestAssertWithEnumerableParameters_NoDiagnostic()
+    {
+        string code = """
+            using System.Collections.Generic;
+            using System.Linq;
+
+            public static class OtherAssert
+            {
+                public static void HasCount<T>(int expected, IEnumerable<T> collection) { }
+                public static void IsEmpty<T>(IEnumerable<T> collection) { }
+                public static void IsNotEmpty<T>(IEnumerable<T> collection) { }
+                public static void ContainsSingle<T>(IEnumerable<T> collection) { }
+            }
+
+            public class Tests
+            {
+                public void Check(IQueryable<int> query)
+                {
+                    OtherAssert.HasCount(1, query);
+                    OtherAssert.IsEmpty(query);
+                    OtherAssert.IsNotEmpty(query);
+                    OtherAssert.ContainsSingle(query);
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
 }

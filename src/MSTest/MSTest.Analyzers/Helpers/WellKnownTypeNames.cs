@@ -22,9 +22,11 @@ internal static class WellKnownTypeNames
     public const string MicrosoftVisualStudioTestToolsUnitTestingCombinatorialCombinatorialDataAttribute = "Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial.CombinatorialDataAttribute";
     public const string MicrosoftVisualStudioTestToolsUnitTestingCombinatorialCombinatorialRandomDataAttribute = "Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial.CombinatorialRandomDataAttribute";
     public const string MicrosoftVisualStudioTestToolsUnitTestingCombinatorialCombinatorialRangeAttribute = "Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial.CombinatorialRangeAttribute";
+    public const string MicrosoftVisualStudioTestToolsUnitTestingCombinatorialCombinatorialValuesAttribute = "Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial.CombinatorialValuesAttribute";
     public const string MicrosoftVisualStudioTestToolsUnitTestingCombinatorialICombinatorialValuesProvider = "Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial.ICombinatorialValuesProvider";
     public const string MicrosoftVisualStudioTestToolsUnitTestingConditionBaseAttribute = "Microsoft.VisualStudio.TestTools.UnitTesting.ConditionBaseAttribute";
     public const string MicrosoftVisualStudioTestToolsUnitTestingDataRowAttribute = "Microsoft.VisualStudio.TestTools.UnitTesting.DataRowAttribute";
+    public const string MicrosoftVisualStudioTestToolsUnitTestingITestDataSource = "Microsoft.VisualStudio.TestTools.UnitTesting.ITestDataSource";
     public const string MicrosoftVisualStudioTestToolsUnitTestingDataTestMethodAttribute = "Microsoft.VisualStudio.TestTools.UnitTesting.DataTestMethodAttribute";
     public const string MicrosoftVisualStudioTestToolsUnitTestingDependsOnAttribute = "Microsoft.VisualStudio.TestTools.UnitTesting.DependsOnAttribute";
     public const string MicrosoftVisualStudioTestToolsUnitTestingDeploymentItemAttribute = "Microsoft.VisualStudio.TestTools.UnitTesting.DeploymentItemAttribute";

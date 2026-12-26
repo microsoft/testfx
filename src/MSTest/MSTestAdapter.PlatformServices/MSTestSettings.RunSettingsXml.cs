@@ -57,14 +57,16 @@ internal sealed partial class MSTestSettings
         XmlReaderUtilities.ReadToRootNode(reader);
         reader.ReadToNextElement();
 
-        while (!string.Equals(reader.Name, SettingsName, StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(reader.Name, SettingsNameAlias, StringComparison.OrdinalIgnoreCase)
-            && !reader.EOF)
+        for (; !reader.EOF; reader.SkipToNextElement())
         {
-            reader.SkipToNextElement();
+            if (string.Equals(reader.Name, SettingsName, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(reader.Name, SettingsNameAlias, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
         }
 
-        return !reader.EOF;
+        return false;
     }
 #endif
 

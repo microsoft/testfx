@@ -97,18 +97,20 @@ public sealed class CombinatorialRandomDataAttribute : Attribute, ICombinatorial
                 selectedOffset = maximumOffset;
             }
 
+            // Stryker disable once Checked : selectedOffset never exceeds Maximum - Minimum, so the sum always fits in an int.
             values[index++] = checked((int)(Minimum + selectedOffset));
         }
 
         return values;
     }
 
-    private static long NextInt64(Random random, long maximumExclusive, byte[] randomBytes)
+    internal static long NextInt64(Random random, long maximumExclusive, byte[] randomBytes)
     {
         const ulong uintRange = (ulong)uint.MaxValue + 1;
         ulong range = (ulong)maximumExclusive;
         ulong rejectionLimit = uintRange - (uintRange % range);
         uint sample;
+
         do
         {
             random.NextBytes(randomBytes);

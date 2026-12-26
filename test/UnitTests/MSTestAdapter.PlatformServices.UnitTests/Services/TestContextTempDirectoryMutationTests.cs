@@ -360,7 +360,16 @@ public sealed class TestContextTempDirectoryMutationTests : TestContainer
 
     private sealed class ContextDirectory : IDisposable
     {
-        public ContextDirectory() => Path = Directory.CreateDirectory(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "t" + Guid.NewGuid().ToString("N").Substring(0, 12))).FullName;
+        public ContextDirectory()
+        {
+            string root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrEmpty(root))
+            {
+                root = System.IO.Path.GetTempPath();
+            }
+
+            Path = Directory.CreateDirectory(System.IO.Path.Combine(root, "t" + Guid.NewGuid().ToString("N").Substring(0, 12))).FullName;
+        }
 
         public string Path { get; }
 

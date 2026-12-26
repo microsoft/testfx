@@ -12,7 +12,6 @@ using Microsoft.Testing.Platform.Acceptance.IntegrationTests.DotnetTestPipe;
 namespace Microsoft.Testing.Platform.Acceptance.IntegrationTests;
 
 [TestClass]
-[DoNotParallelize]
 public sealed class AzureDevOpsLivePublishingTests : AcceptanceTestBase<AzureDevOpsLivePublishingTests.TestAssetFixture>
 {
     private const string AssetName = "AzureDevOpsLivePublishing";
@@ -115,7 +114,7 @@ public sealed class AzureDevOpsLivePublishingTests : AcceptanceTestBase<AzureDev
             ["AZDO_RENDEZVOUS"] = directory.Path,
         };
         TestHostResult result = await host.ExecuteAsync(
-            "--publish-azdo-test-results --publish-azdo-test-plan 1 --publish-azdo-test-configuration 1",
+            $"--publish-azdo-test-results --publish-azdo-test-plan 1 --publish-azdo-test-configuration 1 --results-directory \"{directory.Path}\"",
             environment,
             cancellationToken: TestContext.CancellationToken);
 
@@ -164,7 +163,7 @@ public sealed class AzureDevOpsLivePublishingTests : AcceptanceTestBase<AzureDev
             ["AZDO_RENDEZVOUS"] = directory.Path,
         };
         TestHostResult result = await host.ExecuteAsync(
-            "--publish-azdo-test-results --publish-azdo-test-plan 1 --publish-azdo-test-configuration 999",
+            $"--publish-azdo-test-results --publish-azdo-test-plan 1 --publish-azdo-test-configuration 999 --results-directory \"{directory.Path}\"",
             environment,
             cancellationToken: TestContext.CancellationToken);
 
@@ -207,7 +206,7 @@ public sealed class AzureDevOpsLivePublishingTests : AcceptanceTestBase<AzureDev
             ["AZDO_RENDEZVOUS"] = directory.Path,
         };
         TestHostResult result = await host.ExecuteAsync(
-            "--publish-azdo-test-results --publish-azdo-test-plan 1 --publish-azdo-test-configuration 1",
+            $"--publish-azdo-test-results --publish-azdo-test-plan 1 --publish-azdo-test-configuration 1 --results-directory \"{directory.Path}\"",
             environment,
             cancellationToken: TestContext.CancellationToken);
 
@@ -252,7 +251,7 @@ public sealed class AzureDevOpsLivePublishingTests : AcceptanceTestBase<AzureDev
             ["AZDO_RENDEZVOUS"] = directory.Path,
         };
         TestHostResult result = await host.ExecuteAsync(
-            "--timeout 15s --publish-azdo-test-results --publish-azdo-test-plan 1 --publish-azdo-test-configuration 1",
+            $"--timeout 15s --publish-azdo-test-results --publish-azdo-test-plan 1 --publish-azdo-test-configuration 1 --results-directory \"{directory.Path}\"",
             environment,
             cancellationToken: TestContext.CancellationToken);
 
@@ -441,7 +440,10 @@ public sealed class AzureDevOpsLivePublishingTests : AcceptanceTestBase<AzureDev
         Assert.AreEqual(0, service.RejectedResultCount);
     }
 
+    // Replaces the process-wide TestHost.MaxOutstandingExecutions semaphore, which would make concurrent
+    // TestHost.ExecuteAsync calls release into the new instance (SemaphoreFullException), so it runs alone.
     [TestMethod]
+    [DoNotParallelize]
     [DataRow(null, false)]
     [DataRow("1.0.0", false)]
     [DataRow("1.3.0", true)]
@@ -508,7 +510,7 @@ public sealed class AzureDevOpsLivePublishingTests : AcceptanceTestBase<AzureDev
         }
 
         List<Task> modules = [];
-        // Rendezvous needs overlapping hosts even on single-core agents. Serialize this class while
+        // Rendezvous needs overlapping hosts even on single-core agents. This test runs serialized while
         // temporarily raising the shared infrastructure limit, and restore it after every child exits.
         int previousProcessLimit = TestInfrastructure.TestHost.MaxOutstandingExecutions;
         TestInfrastructure.TestHost.MaxOutstandingExecutions = Math.Max(3, previousProcessLimit);

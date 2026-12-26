@@ -58,16 +58,9 @@ public static partial class AssertExtensions
 
                     if (addMatches.Count > 0)
                     {
-                        // Extract type from the first Add method call
-                        Match typeMatch = ListInitAddTypeRegex().Match(initContent);
-                        string genericType = "object"; // default fallback
-
-                        if (typeMatch.Success)
-                        {
-                            string rawType = typeMatch.Groups[1].Value;
-                            // Clean up type names like "Int32" to "int", "String" to "string", etc.
-                            genericType = CleanTypeName(rawType);
-                        }
+                        // Every Add argument match also matches the type pattern, so the first Add call always supplies the element type.
+                        // Clean up type names like "Int32" to "int", "String" to "string", etc.
+                        string genericType = CleanTypeName(ListInitAddTypeRegex().Match(initContent).Groups[1].Value);
 
                         // Extract all arguments from Add method calls
                         var arguments = new List<string>(addMatches.Count);
@@ -167,6 +160,7 @@ public static partial class AssertExtensions
     /// </summary>
     private static bool IsAddOperandStart(string input, int index)
     {
+        // Stryker disable once Logical,Equality : callers pass an index past "new X`1() {", so the index guard only protects against out-of-range access and index 2 cannot be preceded by an Add call.
         if (index < 2 || input[index - 1] != '(' || input[index - 2] != ')')
         {
             return false;
@@ -188,7 +182,7 @@ public static partial class AssertExtensions
     private static bool TryFindStringOperandEnd(string input, int quoteIndex, out int operandEnd)
     {
         for (int closingQuote = input.IndexOf(StringOperandSuffix, quoteIndex + 1, StringComparison.Ordinal);
-            closingQuote >= 0;
+            closingQuote != -1;
             closingQuote = input.IndexOf(StringOperandSuffix, closingQuote + 1, StringComparison.Ordinal))
         {
             int next = closingQuote + StringOperandSuffix.Length;
@@ -211,7 +205,7 @@ public static partial class AssertExtensions
     private static int SkipRenderedStringConstant(string input, int quoteIndex)
     {
         int closingQuote = input.IndexOf('"', quoteIndex + 1);
-        return closingQuote < 0 ? quoteIndex + 1 : closingQuote + 1;
+        return closingQuote == -1 ? quoteIndex + 1 : closingQuote + 1;
     }
 
     private static bool TryMatchListInitPattern(string input, int startIndex, out string collectionType, out int patternEnd)

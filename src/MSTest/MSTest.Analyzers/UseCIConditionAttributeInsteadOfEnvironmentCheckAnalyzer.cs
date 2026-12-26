@@ -153,6 +153,7 @@ public sealed class UseCIConditionAttributeInsteadOfEnvironmentCheckAnalyzer : D
     private static bool TryGetNullCheck(IOperation condition, [NotNullWhen(true)] out IOperation? checkedValue, out bool isNullCheck)
     {
         checkedValue = null;
+        // Stryker disable once Boolean: isNullCheck is only read when the method returns true, after it is reassigned.
         isNullCheck = false;
 
         switch (condition)
@@ -172,6 +173,7 @@ public sealed class UseCIConditionAttributeInsteadOfEnvironmentCheckAnalyzer : D
                 }
                 else
                 {
+                    // Stryker disable once Boolean: checkedValue stays null on this path, and a null value is never a CI environment variable lookup.
                     return false;
                 }
 
@@ -184,12 +186,14 @@ public sealed class UseCIConditionAttributeInsteadOfEnvironmentCheckAnalyzer : D
                 return TryGetNullPattern(isPatternOperation.Pattern, out isNullCheck);
 
             default:
+                // Stryker disable once Boolean: checkedValue stays null on this path, and a null value is never a CI environment variable lookup.
                 return false;
         }
     }
 
     private static bool TryGetNullPattern(IPatternOperation pattern, out bool isNullCheck)
     {
+        // Stryker disable once Boolean: isNullCheck is only read when the method returns true, after it is reassigned.
         isNullCheck = false;
 
         switch (pattern)

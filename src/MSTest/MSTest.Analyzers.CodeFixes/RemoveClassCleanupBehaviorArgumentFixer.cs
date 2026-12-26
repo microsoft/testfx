@@ -33,6 +33,7 @@ public sealed class RemoveClassCleanupBehaviorArgumentFixer : CodeFixProvider
     /// <inheritdoc />
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
+        // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
 
         foreach (Diagnostic diagnostic in context.Diagnostics)
@@ -62,6 +63,7 @@ public sealed class RemoveClassCleanupBehaviorArgumentFixer : CodeFixProvider
 
     private static async Task<Document> RemoveAttributeArgumentAsync(Document document, AttributeArgumentSyntax attributeArgument, CancellationToken cancellationToken)
     {
+        // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
         SyntaxNode root = await document.GetRequiredSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
 
         // Find the parent AttributeArgumentListSyntax
