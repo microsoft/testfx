@@ -135,7 +135,9 @@ internal sealed partial class TypeCache
                 _ = referenceName;
 #endif
             }
-            catch (Exception ex) when (ex is IOException or BadImageFormatException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or SecurityException or XmlException)
+            catch (Exception ex) when (
+                // ArgumentException comes first: it is the only alternative reachable on .NET, so every 'or' keeps it in scope.
+                ex is ArgumentException or IOException or BadImageFormatException or UnauthorizedAccessException or InvalidOperationException or SecurityException or XmlException)
             {
                 if (PlatformServiceProvider.Instance.AdapterTraceLogger.IsWarningEnabled)
                 {

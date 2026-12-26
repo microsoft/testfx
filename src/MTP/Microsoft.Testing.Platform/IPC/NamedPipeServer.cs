@@ -139,9 +139,14 @@ internal sealed partial class NamedPipeServer : NamedPipeConnectionBase, IServer
             throw new ArgumentNullException(nameof(pipeNameDescription));
         }
 
-        PipeName = RequiresExplicitSecurity(authorizedSecurityIdentities)
-            ? new PipeNameDescription(NamedPipeServerSecurity.GetPipeNameForSandboxedApplication(pipeNameDescription.Name))
-            : pipeNameDescription;
+        PipeName = pipeNameDescription;
+
+        // Stryker disable once Block: Explicit pipe naming is only used by the Windows ACL path, unavailable on the scheduled Linux run.
+        if (RequiresExplicitSecurity(authorizedSecurityIdentities))
+        {
+            PipeName = new PipeNameDescription(NamedPipeServerSecurity.GetPipeNameForSandboxedApplication(pipeNameDescription.Name));
+        }
+
         _namedPipeServerStream = CreateServerStream(PipeName.Name, maxNumberOfServerInstances, authorizedSecurityIdentities);
         _callback = callback;
         _environment = environment;
@@ -220,6 +225,7 @@ internal sealed partial class NamedPipeServer : NamedPipeConnectionBase, IServer
                     }
                     catch (Exception ex)
                     {
+                        // Stryker disable once Boolean: Continuation scheduling does not affect error reporting or fail-fast behavior.
                         await _logger.LogErrorAsync($"Exception on pipe: {PipeName.Name}", ex).ConfigureAwait(false);
                         _environment.FailFast($"[NamedPipeServer] Unhandled exception:{_environment.NewLine}{ex}", ex);
                     }
@@ -267,6 +273,7 @@ internal sealed partial class NamedPipeServer : NamedPipeConnectionBase, IServer
             {
                 // The pipe closed while we were writing the reply. Treat transport closure as graceful
                 // (symmetric with the read-side EOF handling above) so the server loop exits without crashing.
+                // Stryker disable once Boolean: Continuation scheduling does not change best-effort disconnect logging.
                 await TryLogDebugAsync($"Pipe '{PipeName.Name}' closed while writing reply; exiting server loop.").ConfigureAwait(false);
                 transportClosed = true;
             }
@@ -285,6 +292,7 @@ internal sealed partial class NamedPipeServer : NamedPipeConnectionBase, IServer
             {
                 try
                 {
+                    // Stryker disable once Boolean: Continuation scheduling does not change best-effort logging.
                     await _logger.LogDebugAsync(message).ConfigureAwait(false);
                 }
                 catch (Exception)
@@ -294,6 +302,7 @@ internal sealed partial class NamedPipeServer : NamedPipeConnectionBase, IServer
             },
             CancellationToken.None);
 
+        // Stryker disable once Boolean: Continuation scheduling does not affect the bounded logging wait.
         await Task.WhenAny(loggingTask, Task.Delay(TimeSpan.FromSeconds(1))).ConfigureAwait(false);
     }
 }

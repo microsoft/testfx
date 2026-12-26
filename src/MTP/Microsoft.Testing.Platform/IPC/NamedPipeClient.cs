@@ -168,6 +168,7 @@ internal sealed class NamedPipeClient : NamedPipeConnectionBase, IClient
                 {
                     string message = $"[NamedPipeClient] Pipe '{PipeName}' was closed by the server before a response was received. The peer process likely exited or was killed. Terminating with exit code {(int)ExitCode.GenericFailure}.";
 #if NETCOREAPP
+                    // Stryker disable once Boolean: Continuation scheduling does not affect the diagnostic or exit behavior.
                     await Console.Error.WriteLineAsync(message.AsMemory(), CancellationToken.None).ConfigureAwait(false);
 #else
                     await Console.Error.WriteLineAsync(message).ConfigureAwait(false);
@@ -212,6 +213,7 @@ internal sealed class NamedPipeClient : NamedPipeConnectionBase, IClient
         _lock.Dispose();
         DisposeBuffers();
         _namedPipeClientStream.Dispose();
+        // Stryker disable once Boolean: Repeated disposal is safe because every owned resource has idempotent disposal.
         _disposed = true;
     }
 }

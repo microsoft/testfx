@@ -88,13 +88,16 @@ internal sealed partial class MSTestTelemetryDataCollector
         // Take a snapshot under the lock that protects the HashSet to avoid concurrent
         // modification while serializing.
         string[]? customMethodTypesSnapshot = SnapshotCustomTypes(_customTestMethodTypes);
-        if (customMethodTypesSnapshot is { Length: > 0 })
+
+        // SnapshotCustomTypes returns null instead of an empty array.
+        if (customMethodTypesSnapshot is not null)
         {
             metrics["mstest.custom_test_method_types"] = SerializeCollection(customMethodTypesSnapshot);
         }
 
         string[]? customClassTypesSnapshot = SnapshotCustomTypes(_customTestClassTypes);
-        if (customClassTypesSnapshot is { Length: > 0 })
+
+        if (customClassTypesSnapshot is not null)
         {
             metrics["mstest.custom_test_class_types"] = SerializeCollection(customClassTypesSnapshot);
         }

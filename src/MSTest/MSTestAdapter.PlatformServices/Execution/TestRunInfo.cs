@@ -22,6 +22,7 @@ internal sealed class TestRunInfo : ITestRunInfo
 
     public static TestRunInfo CreateFrom(IReadOnlyList<UnitTestElement> testsToRun)
     {
+        // Stryker disable once Block: allocation shortcut; the loop below produces an equally empty snapshot.
         if (testsToRun.Count == 0)
         {
             return new TestRunInfo([]);

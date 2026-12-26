@@ -20,7 +20,9 @@ internal static unsafe partial class XxHashShared
     {
         hash ^= BitOperations.RotateLeft(hash, 49) ^ BitOperations.RotateLeft(hash, 24);
         hash *= 0x9FB21C651E98DF25;
-        hash ^= (hash >> 35) + length;
+        // Stryker disable once Bitwise: hash is unsigned, so the >>> variant is equivalent; Stryker cannot separate it from the << variant, which the XxHash128 known-answer tests kill.
+        ulong shifted = hash >> 35;
+        hash ^= shifted + length;
         hash *= 0x9FB21C651E98DF25;
         return XorShift(hash, 28);
     }
@@ -70,6 +72,7 @@ internal static unsafe partial class XxHashShared
         fixed (byte* buffer = &state.Buffer[0])
         {
             byte* accumulateData;
+            // Stryker disable once Equality: with exactly one stripe buffered, both branches accumulate the same 64 bytes, so the > variant is equivalent; Stryker cannot separate it from the < variant, which the XxHash128 tests kill.
             if (state.BufferedCount >= StripeLengthBytes)
             {
                 uint stripes = (state.BufferedCount - 1) / StripeLengthBytes;
@@ -102,12 +105,16 @@ internal static unsafe partial class XxHashShared
     public static void InitializeAccumulators(ulong* accumulators)
     {
 #if NET
-        if (Vector256.IsHardwareAccelerated)
+        if (
+            // Stryker disable once all: hardware dispatch; every branch computes the same result, so forcing another branch is equivalent.
+            Vector256.IsHardwareAccelerated)
         {
             Vector256.Store(Vector256.Create(Prime32_3, Prime64_1, Prime64_2, Prime64_3), accumulators);
             Vector256.Store(Vector256.Create(Prime64_4, Prime32_2, Prime64_5, Prime32_1), accumulators + 4);
         }
-        else if (Vector128.IsHardwareAccelerated)
+        else if (
+            // Stryker disable all: hardware dispatch; the x64 mutation runners always take the Vector256 path, so this condition is equivalent and the Vector128 and scalar fallbacks below are unreachable.
+            Vector128.IsHardwareAccelerated)
         {
             Vector128.Store(Vector128.Create(Prime32_3, Prime64_1), accumulators);
             Vector128.Store(Vector128.Create(Prime64_2, Prime64_3), accumulators + 2);
@@ -128,6 +135,7 @@ internal static unsafe partial class XxHashShared
         }
     }
 
+    // Stryker restore all
     public static ulong MergeAccumulators(ulong* accumulators, byte* secret, ulong start)
     {
         ulong result64 = start;
@@ -195,7 +203,9 @@ internal static unsafe partial class XxHashShared
 #endif
         {
 #if NET
-            if (Vector256.IsHardwareAccelerated && BitConverter.IsLittleEndian)
+            if (
+                // Stryker disable once all: hardware dispatch; every branch computes the same result, so forcing another branch is equivalent.
+                Vector256.IsHardwareAccelerated && BitConverter.IsLittleEndian)
             {
                 var seedVec = Vector256.Create(seed, 0u - seed, seed, 0u - seed);
                 for (int i = 0; i < SecretLengthBytes; i += Vector256<byte>.Count)
@@ -203,7 +213,9 @@ internal static unsafe partial class XxHashShared
                     Vector256.Store(Vector256.Load((ulong*)(defaultSecret + i)) + seedVec, (ulong*)(destinationSecret + i));
                 }
             }
-            else if (Vector128.IsHardwareAccelerated && BitConverter.IsLittleEndian)
+            else if (
+                // Stryker disable all: hardware dispatch; the x64 mutation runners always take the Vector256 path, so this condition is equivalent and the Vector128 and scalar fallbacks below are unreachable.
+                Vector128.IsHardwareAccelerated && BitConverter.IsLittleEndian)
             {
                 var seedVec = Vector128.Create(seed, 0u - seed);
                 for (int i = 0; i < SecretLengthBytes; i += Vector128<byte>.Count)

@@ -99,7 +99,9 @@ internal static partial class ManagedNameHelper
             return escapedString;
         }
 
-        if (end != 0 && end < escapedString.Length)
+        // A quoted segment was parsed, so end is past its closing quote and never exceeds the length.
+        // The guard keeps the early return above observable: without it, an unquoted string would be appended whole.
+        if (end != 0)
         {
             stringBuilder.Append(escapedString, end, escapedString.Length - end);
         }
