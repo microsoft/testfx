@@ -4,7 +4,6 @@
 namespace Microsoft.Testing.Platform.Acceptance.IntegrationTests;
 
 [TestClass]
-[DoNotParallelize]
 public class ExecutionTests : AcceptanceTestBase<ExecutionTests.TestAssetFixture>
 {
     private const string AssetName = "ExecutionTests";
@@ -331,6 +330,52 @@ Test discovery summary: found 1 test\(s\)\ - .*\.(dll|exe) \(net.+\|.+\)
 
         testHostResult.AssertExitCodeIs(ExitCode.ZeroTests);
     }
+
+    [DynamicData(nameof(TargetFrameworks.AllForDynamicData), typeof(TargetFrameworks))]
+    [TestMethod]
+    public async Task Help_WhenTreeNodeFilterServiceIsRegistered_ShowsPunctuatedTreeNodeFilterDescription(string tfm)
+    {
+        var testHost = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, AssetName, tfm);
+        TestHostResult testHostResult = await testHost.ExecuteAsync("--help", CreateEnglishUILanguageEnvironment(), cancellationToken: TestContext.CancellationToken);
+
+        testHostResult.AssertExitCodeIs(ExitCode.Success);
+        // Captured output has no trailing newline, so append one to keep the line boundary after the description.
+        Assert.Contains(
+            """
+
+                --treenode-filter
+                    Use a tree filter to filter down the tests to execute.
+
+            """.ReplaceLineEndings(),
+            (testHostResult.StandardOutput + Environment.NewLine).ReplaceLineEndings());
+    }
+
+    [DynamicData(nameof(TargetFrameworks.AllForDynamicData), typeof(TargetFrameworks))]
+    [TestMethod]
+    public async Task Info_WhenTreeNodeFilterServiceIsRegistered_ShowsPunctuatedTreeNodeFilterDescription(string tfm)
+    {
+        var testHost = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, AssetName, tfm);
+        TestHostResult testHostResult = await testHost.ExecuteAsync("--info", CreateEnglishUILanguageEnvironment(), cancellationToken: TestContext.CancellationToken);
+
+        testHostResult.AssertExitCodeIs(ExitCode.Success);
+        Assert.Contains(
+            """
+
+                  --treenode-filter
+                    Arity: 1
+                    Hidden: False
+                    Description: Use a tree filter to filter down the tests to execute.
+
+            """.ReplaceLineEndings(),
+            testHostResult.StandardOutput.ReplaceLineEndings());
+    }
+
+    // Child process environment keys are case-insensitive on Windows, so the comparer must match for the override to win.
+    private static Dictionary<string, string?> CreateEnglishUILanguageEnvironment()
+        => new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
+        {
+            ["TESTINGPLATFORM_UI_LANGUAGE"] = "en-US",
+        };
 
     public sealed class TestAssetFixture() : TestAssetFixtureBase()
     {

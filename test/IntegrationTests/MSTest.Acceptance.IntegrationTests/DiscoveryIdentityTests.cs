@@ -16,6 +16,8 @@ using TestResult = Microsoft.VisualStudio.TestPlatform.ObjectModel.TestResult;
 namespace MSTest.Acceptance.IntegrationTests;
 
 [TestClass]
+// Runs the adapter in-process through CLITestBase, which mutates the process-wide
+// Environment.CurrentDirectory and the static MSTestSettings.CurrentSettings.
 [DoNotParallelize]
 public sealed class DiscoveryIdentityTests : AcceptanceTestBase<DiscoveryIdentityTests.TestAssetFixture>
 {

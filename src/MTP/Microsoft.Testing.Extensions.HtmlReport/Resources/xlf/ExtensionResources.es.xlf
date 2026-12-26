@@ -3,8 +3,8 @@
   <file datatype="xml" source-language="en" target-language="es" original="../ExtensionResources.resx">
     <body>
       <trans-unit id="HtmlArtifactPostProcessorDescription">
-        <source>Merges HTML reports produced by Microsoft.Testing.Extensions.HtmlReport</source>
-        <target state="translated">Combina informes HTML generados por Microsoft.Testing.Extensions.HtmlReport</target>
+        <source>Merges HTML reports produced by Microsoft.Testing.Extensions.HtmlReport.</source>
+        <target state="new">Merges HTML reports produced by Microsoft.Testing.Extensions.HtmlReport.</target>
         <note>Do not localize format name {Locked="HTML"} or assembly name {Locked="Microsoft.Testing.Extensions.HtmlReport"}.</note>
       </trans-unit>
       <trans-unit id="HtmlArtifactPostProcessorDisplayName">

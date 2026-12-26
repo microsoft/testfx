@@ -17,6 +17,7 @@ namespace Microsoft.Testing.Platform.Acceptance.IntegrationTests;
     nameof(AcceptanceTestBase.IsWindowsApplicationModelTestEnvironment),
     IgnoreMessage = "Requires the dedicated preflight-gated Windows application-model test environment.")]
 [OSCondition(OperatingSystems.Windows, IgnoreMessage = "Packaged WinUI activation is supported only on Windows.")]
+// Registers and activates packaged apps machine-wide; [ResourceLock] is process-local and cannot protect that.
 [DoNotParallelize]
 public sealed class PackagedWinUITests : AcceptanceTestBase<NopAssetFixture>
 {

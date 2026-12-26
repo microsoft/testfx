@@ -8,6 +8,8 @@ using Microsoft.Testing.Platform.Helpers;
 namespace MSTest.Acceptance.IntegrationTests;
 
 [TestClass]
+// Drives real desktop windows through UI Automation, which shares the interactive desktop and
+// input focus machine-wide; [ResourceLock] is process-local and cannot protect that.
 [DoNotParallelize]
 public sealed class WindowsUIAutomationSdkTests : AcceptanceTestBase<WindowsUIAutomationSdkTests.TestAssetFixture>
 {

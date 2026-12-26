@@ -152,6 +152,7 @@ internal class UnitTestDiscoverer
         HashSet<UnitTestElement>? partitionTests = null;
         if (partition is not null)
         {
+            // Stryker disable once NullCoalescing: Left removal is only a copy; right removal is unreachable because GetTestElements returns ICollection<UnitTestElement>.
             ICollection<UnitTestElement> allTests = testElements as ICollection<UnitTestElement> ?? [.. testElements];
             partitionTests = [.. partition.SelectTests(allTests, MSTestSettings.CurrentSettings.DeclaredDependencies)];
             testElements = allTests;
