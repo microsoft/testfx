@@ -33,7 +33,6 @@ internal sealed partial class MSTestSettings
         CurrentSettings.RandomTestOrderSeed = settings.RandomTestOrderSeed;
         CurrentSettings.ParallelizationScope = settings.ParallelizationScope;
         CurrentSettings.ParallelizationWorkers = settings.ParallelizationWorkers;
-        CurrentSettings.AdaptiveParallelizationWorkers = settings.AdaptiveParallelizationWorkers;
         CurrentSettings.TestCleanupTimeout = settings.TestCleanupTimeout;
         CurrentSettings.TestInitializeTimeout = settings.TestInitializeTimeout;
         CurrentSettings.GlobalTestCleanupTimeout = settings.GlobalTestCleanupTimeout;

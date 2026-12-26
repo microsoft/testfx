@@ -606,7 +606,7 @@ public class MSTestSettingsTests : TestContainer
         Action act = () => MSTestSettings.GetSettings(runSettingsXml, MSTestSettings.SettingsNameAlias, _mockMessageLogger.Object.ToAdapterMessageLogger());
         AdapterSettingsException exception = act.Should().Throw<AdapterSettingsException>().Which;
 
-        exception.Message.Should().Contain("Invalid value 'GoneFishing' specified for 'Workers'. The value should be a non-negative integer or 'auto'.");
+        exception.Message.Should().Contain("Invalid value 'GoneFishing' specified for 'Workers'. The value should be a non-negative integer.");
     }
 
     public void GetSettingsShouldThrowIfParallelizationWorkersIsNegative()
@@ -624,7 +624,7 @@ public class MSTestSettingsTests : TestContainer
 
         Action act = () => MSTestSettings.GetSettings(runSettingsXml, MSTestSettings.SettingsNameAlias, _mockMessageLogger.Object.ToAdapterMessageLogger());
         AdapterSettingsException exception = act.Should().Throw<AdapterSettingsException>().Which;
-        exception.Message.Should().Contain("Invalid value '-1' specified for 'Workers'. The value should be a non-negative integer or 'auto'.");
+        exception.Message.Should().Contain("Invalid value '-1' specified for 'Workers'. The value should be a non-negative integer.");
     }
 
     public void ParallelizationWorkersShouldBeConsumedFromRunSettingsWhenSpecified()
@@ -661,67 +661,6 @@ public class MSTestSettingsTests : TestContainer
         MSTestSettings adapterSettings = MSTestSettings.GetSettings(runSettingsXml, MSTestSettings.SettingsNameAlias, _mockMessageLogger.Object.ToAdapterMessageLogger())!;
 
         adapterSettings.ParallelizationWorkers.Should().Be(Environment.ProcessorCount);
-        adapterSettings.AdaptiveParallelizationWorkers.Should().BeFalse("0 keeps meaning a fixed processor-count pool");
-    }
-
-    public void ParallelizationWorkersShouldEnableAdaptiveModeWhenSetToAuto()
-    {
-        string runSettingsXml =
-            """
-            <RunSettings>
-              <MSTestV2>
-                <Parallelize>
-                  <Workers> Auto </Workers>
-                  <Scope>MethodLevel</Scope>
-                </Parallelize>
-              </MSTestV2>
-            </RunSettings>
-            """;
-
-        MSTestSettings adapterSettings = MSTestSettings.GetSettings(runSettingsXml, MSTestSettings.SettingsNameAlias, _mockMessageLogger.Object.ToAdapterMessageLogger())!;
-
-        adapterSettings.AdaptiveParallelizationWorkers.Should().BeTrue();
-        adapterSettings.ParallelizationWorkers.Should().Be(Environment.ProcessorCount);
-        adapterSettings.ParallelizationScope.Should().Be(ExecutionScope.MethodLevel);
-    }
-
-    public void ParallelizationWorkersShouldNotEnableAdaptiveModeForFixedCounts()
-    {
-        foreach (string workers in new[] { "1", "4", "127" })
-        {
-            string runSettingsXml =
-                $"""
-                <RunSettings>
-                  <MSTestV2>
-                    <Parallelize>
-                      <Workers>{workers}</Workers>
-                    </Parallelize>
-                  </MSTestV2>
-                </RunSettings>
-                """;
-
-            MSTestSettings adapterSettings = MSTestSettings.GetSettings(runSettingsXml, MSTestSettings.SettingsNameAlias, _mockMessageLogger.Object.ToAdapterMessageLogger())!;
-
-            adapterSettings.AdaptiveParallelizationWorkers.Should().BeFalse(workers);
-            adapterSettings.ParallelizationWorkers.Should().Be(int.Parse(workers, CultureInfo.InvariantCulture), workers);
-        }
-    }
-
-    public void GetSettingsShouldThrowIfParallelizationWorkersIsAnUnknownWord()
-    {
-        string runSettingsXml =
-            """
-            <RunSettings>
-              <MSTestV2>
-                <Parallelize>
-                  <Workers>automatic</Workers>
-                </Parallelize>
-              </MSTestV2>
-            </RunSettings>
-            """;
-
-        Action act = () => MSTestSettings.GetSettings(runSettingsXml, MSTestSettings.SettingsNameAlias, _mockMessageLogger.Object.ToAdapterMessageLogger());
-        act.Should().Throw<AdapterSettingsException>().Which.Message.Should().Contain("Invalid value 'automatic' specified for 'Workers'.");
     }
 
     public void ParallelizationSettingsShouldBeSetToDefaultsWhenNotSet()
@@ -740,7 +679,6 @@ public class MSTestSettingsTests : TestContainer
 
         adapterSettings.ParallelizationWorkers.Should().Be(Environment.ProcessorCount);
         adapterSettings.ParallelizationScope.Should().Be(ExecutionScope.ClassLevel);
-        adapterSettings.AdaptiveParallelizationWorkers.Should().BeFalse("adaptive parallelism is opt-in");
     }
 
     public void ParallelizationSettingsShouldBeSetToDefaultsOnAnEmptyParalleizeSetting()

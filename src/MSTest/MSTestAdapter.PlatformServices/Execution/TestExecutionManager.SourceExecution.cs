@@ -142,7 +142,6 @@ internal partial class TestExecutionManager
 #endif
 
         int parallelWorkers = sourceSettings.Workers;
-        bool adaptiveWorkers = false;
         ExecutionScope parallelScope = sourceSettings.Scope;
         UnitTestElement[] testsToRun = [.. tests.Where(t => MatchTestFilter(filter, t, source))];
         if (_testOrderRandom is { } sourceRandom)
@@ -170,7 +169,6 @@ internal partial class TestExecutionManager
         {
             // The runsettings value takes precedence over an assembly level setting. Reset the level.
             parallelWorkers = MSTestSettings.CurrentSettings.ParallelizationWorkers.Value;
-            adaptiveWorkers = MSTestSettings.CurrentSettings.AdaptiveParallelizationWorkers;
         }
 
         if (MSTestSettings.CurrentSettings.ParallelizationScope.HasValue)
@@ -210,15 +208,12 @@ internal partial class TestExecutionManager
         var dependencyGraph = TestDependencyGraph.Build(testsToRun, parallelScope, parallelizationEnabled);
         if (parallelizationEnabled)
         {
-            // The dependency-graph scheduler always uses the fixed worker count, so only report adaptive when it applies.
-            adaptiveWorkers &= dependencyGraph is null;
-
             // Parallelization is enabled. Let's do further classification for sets.
             if (ShowParallelizationBanner)
             {
                 adapterMessageLogger.SendMessage(
                     MessageLevel.Informational,
-                    string.Format(CultureInfo.CurrentCulture, Resource.TestParallelizationBanner, source, adaptiveWorkers ? MSTestSettings.AdaptiveWorkersValue : parallelWorkers, parallelScope));
+                    string.Format(CultureInfo.CurrentCulture, Resource.TestParallelizationBanner, source, parallelWorkers, parallelScope));
             }
 
             if (dependencyGraph is not null)
@@ -227,7 +222,7 @@ internal partial class TestExecutionManager
             }
             else
             {
-                await ExecuteParallelizedTestsAsync(testsToRun, adapterMessageLogger, source, sourceLevelParameters, testRunner, usesAppDomains, parallelWorkers, parallelScope, adaptiveWorkers).ConfigureAwait(false);
+                await ExecuteParallelizedTestsAsync(testsToRun, adapterMessageLogger, source, sourceLevelParameters, testRunner, usesAppDomains, parallelWorkers, parallelScope).ConfigureAwait(false);
             }
         }
         else if (dependencyGraph is not null)

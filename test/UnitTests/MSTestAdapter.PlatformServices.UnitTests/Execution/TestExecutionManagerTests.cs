@@ -512,10 +512,7 @@ public class TestExecutionManagerTests : TestContainer
     public Task RunTests_CancelledWhileStartingDependencyWorkers_WaitsForScheduledWorkers()
         => RunTestsCancelledWhileStartingWorkersAsync(withDependencies: true);
 
-    public Task RunTests_CancelledWhileStartingAdaptiveWorkers_WaitsForScheduledWorkers()
-        => RunTestsCancelledWhileStartingWorkersAsync(withDependencies: false, workers: MSTestSettings.AdaptiveWorkersValue);
-
-    private async Task RunTestsCancelledWhileStartingWorkersAsync(bool withDependencies, string workers = "2")
+    private async Task RunTestsCancelledWhileStartingWorkersAsync(bool withDependencies)
     {
         UnitTestElement[] tests = ToUnitTestElements(
             GetTestCase(typeof(DummyTestClassForParallelize), nameof(DummyTestClassForParallelize.TestMethod1)),
@@ -529,14 +526,14 @@ public class TestExecutionManagerTests : TestContainer
         }
 
         _runContext.MockRunSettings.Setup(rs => rs.SettingsXml).Returns(
-            $"""
+            """
             <RunSettings>
               <RunConfiguration>
                 <DisableAppDomain>True</DisableAppDomain>
               </RunConfiguration>
               <MSTest>
                 <Parallelize>
-                  <Workers>{workers}</Workers>
+                  <Workers>2</Workers>
                   <Scope>MethodLevel</Scope>
                 </Parallelize>
               </MSTest>
@@ -875,187 +872,6 @@ public class TestExecutionManagerTests : TestContainer
             DummyTestClassWithDoNotParallelizeMethods.ParallelizableTestsThreadIds.Count.Should().BeOneOf(1, 2);
             DummyTestClassWithDoNotParallelizeMethods.UnParallelizableTestsThreadIds.Count.Should().Be(1);
             (DummyTestClassWithDoNotParallelizeMethods.LastParallelizableTestRun.TimeOfDay.TotalMilliseconds <= DummyTestClassWithDoNotParallelizeMethods.FirstUnParallelizableTestRun.TimeOfDay.TotalMilliseconds).Should().BeTrue();
-        }
-        finally
-        {
-            DummyTestClassWithDoNotParallelizeMethods.Cleanup();
-        }
-    }
-
-    public async Task RunTestsWithAdaptiveWorkersShouldRunEveryTestExactlyOnceAndReportOutcomes()
-    {
-        TestCase[] tests =
-        [
-            GetTestCase(typeof(DummyTestClass), "PassingTest"),
-            GetTestCase(typeof(DummyTestClass), "FailingTest"),
-            GetTestCase(typeof(DummyTestClassForParallelize), "TestMethod1"),
-            GetTestCase(typeof(DummyTestClassForParallelize), "TestMethod2"),
-            GetTestCase(typeof(DummyTestClassForParallelize2), "TestMethod1"),
-            GetTestCase(typeof(DummyTestClassForParallelize2), "TestMethod2"),
-            GetTestCase(typeof(DummyTestClassForParallelize3), "TestMethod1"),
-        ];
-        _runContext.MockRunSettings.Setup(rs => rs.SettingsXml).Returns(
-            """
-            <RunSettings>
-              <RunConfiguration>
-                <DisableAppDomain>True</DisableAppDomain>
-              </RunConfiguration>
-              <MSTest>
-                <Parallelize>
-                  <Workers>auto</Workers>
-                  <Scope>MethodLevel</Scope>
-                </Parallelize>
-              </MSTest>
-            </RunSettings>
-            """);
-
-        try
-        {
-            MSTestSettings.PopulateSettings(_runContext.RunSettings?.SettingsXml, _mockMessageLogger.Object.ToAdapterMessageLogger(), null);
-            await _testExecutionManager.RunTestsAsync(ToUnitTestElements(tests), CurrentDeploymentContext, _frameworkHandle.ToAdapterMessageLogger(), TestResultRecorder, new TestElementFilterProvider(_runContext), new TestRunCancellationToken());
-
-            // Every test is started, ended and reported exactly once, with its own outcome.
-            _frameworkHandle.TestCaseStartList.OrderBy(name => name, StringComparer.Ordinal).Should().Equal(
-                "FailingTest", "PassingTest", "TestMethod1", "TestMethod1", "TestMethod1", "TestMethod2", "TestMethod2");
-            _frameworkHandle.TestCaseEndList.OrderBy(name => name, StringComparer.Ordinal).Should().Equal(
-                "FailingTest:Failed", "PassingTest:Passed", "TestMethod1:Passed", "TestMethod1:Passed", "TestMethod1:Passed", "TestMethod2:Passed", "TestMethod2:Passed");
-
-            // Display names repeat across classes, so also pin each test's full identity with its outcome.
-            _frameworkHandle.TestCaseEndFullyQualifiedList.OrderBy(name => name, StringComparer.Ordinal).Should().Equal(
-                tests.Select(t => $"{t.FullyQualifiedName}:{(t.DisplayName == "FailingTest" ? TestOutcome.Failed : TestOutcome.Passed)}").OrderBy(name => name, StringComparer.Ordinal));
-            _frameworkHandle.ResultsList.Should().HaveCount(7);
-            _frameworkHandle.ResultsList.Should().ContainSingle(result => result.StartsWith("FailingTest  Failed", StringComparison.Ordinal));
-
-            // One potential worker per method-level chunk (well below the per-processor ceiling), gated by the controller.
-            _enqueuedParallelTestsCount.Should().Be(Math.Min(tests.Length, Environment.ProcessorCount * AdaptiveParallelismSession.MaxConcurrencyPerProcessor));
-            _frameworkHandle.MessageList.Should().Contain(
-                $"{TestMessageLevel.Informational}:{string.Format(CultureInfo.CurrentCulture, Resource.TestParallelizationBanner, Assembly.GetExecutingAssembly().Location, MSTestSettings.AdaptiveWorkersValue, ExecutionScope.MethodLevel)}");
-        }
-        finally
-        {
-            DummyTestClassForParallelize.Cleanup();
-            DummyTestClassForParallelize2.Cleanup();
-            DummyTestClassForParallelize3.Cleanup();
-        }
-    }
-
-    public async Task RunTestsWithAdaptiveWorkersAndDependenciesShouldReportFixedWorkerCountInBanner()
-    {
-        UnitTestElement[] tests = ToUnitTestElements(
-            GetTestCase(typeof(DummyTestClassForParallelize), nameof(DummyTestClassForParallelize.TestMethod1)),
-            GetTestCase(typeof(DummyTestClassForParallelize2), nameof(DummyTestClassForParallelize2.TestMethod1)));
-        tests[1].Dependencies =
-        [
-            new TestDependencyInfo(typeof(DummyTestClassForParallelize).FullName, nameof(DummyTestClassForParallelize.TestMethod1), proceedOnFailure: false),
-        ];
-        _runContext.MockRunSettings.Setup(rs => rs.SettingsXml).Returns(
-            """
-            <RunSettings>
-              <RunConfiguration>
-                <DisableAppDomain>True</DisableAppDomain>
-              </RunConfiguration>
-              <MSTest>
-                <Parallelize>
-                  <Workers>auto</Workers>
-                  <Scope>MethodLevel</Scope>
-                </Parallelize>
-              </MSTest>
-            </RunSettings>
-            """);
-
-        try
-        {
-            MSTestSettings.PopulateSettings(_runContext.RunSettings?.SettingsXml, _mockMessageLogger.Object.ToAdapterMessageLogger(), null);
-            await _testExecutionManager.RunTestsAsync(tests, CurrentDeploymentContext, _frameworkHandle.ToAdapterMessageLogger(), TestResultRecorder, new TestElementFilterProvider(_runContext), new TestRunCancellationToken());
-
-            // The dependency-graph scheduler ignores adaptive mode, so the banner must report the fixed count it uses.
-            _frameworkHandle.TestCaseEndList.Should().Equal("TestMethod1:Passed", "TestMethod1:Passed");
-            _frameworkHandle.MessageList.Should().Contain(
-                $"{TestMessageLevel.Informational}:{string.Format(CultureInfo.CurrentCulture, Resource.TestParallelizationBanner, Assembly.GetExecutingAssembly().Location, Environment.ProcessorCount, ExecutionScope.MethodLevel)}");
-            _frameworkHandle.MessageList.Should().NotContain(
-                $"{TestMessageLevel.Informational}:{string.Format(CultureInfo.CurrentCulture, Resource.TestParallelizationBanner, Assembly.GetExecutingAssembly().Location, MSTestSettings.AdaptiveWorkersValue, ExecutionScope.MethodLevel)}");
-        }
-        finally
-        {
-            DummyTestClassForParallelize.Cleanup();
-            DummyTestClassForParallelize2.Cleanup();
-        }
-    }
-
-    public async Task RunTestsWithAdaptiveWorkersAndStaApartmentShouldStartEveryTestOnAnStaThread()
-    {
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-        {
-            return;
-        }
-
-        // The controller admits about one chunk per processor at first, so with twice as many chunks (and workers)
-        // as processors the extra workers queue on the gate and resume on a thread-pool thread once admitted.
-        int chunkCount = (Environment.ProcessorCount * 2) + 1;
-        TestCase[] tests = [.. Enumerable.Range(0, chunkCount).Select(_ => GetTestCase(typeof(DummyTestClassForAdaptiveSta), nameof(DummyTestClassForAdaptiveSta.TestMethod1)))];
-        _runContext.MockRunSettings.Setup(rs => rs.SettingsXml).Returns(
-            """
-            <RunSettings>
-              <RunConfiguration>
-                <DisableAppDomain>True</DisableAppDomain>
-                <ExecutionThreadApartmentState>STA</ExecutionThreadApartmentState>
-              </RunConfiguration>
-              <MSTest>
-                <Parallelize>
-                  <Workers>auto</Workers>
-                  <Scope>MethodLevel</Scope>
-                </Parallelize>
-              </MSTest>
-            </RunSettings>
-            """);
-
-        MSTestSettings.PopulateSettings(_runContext.RunSettings?.SettingsXml, _mockMessageLogger.Object.ToAdapterMessageLogger(), null);
-        var manager = new TestExecutionManager();
-        var recorder = new ApartmentRecordingTestResultRecorder();
-        await manager.RunTestsAsync(ToUnitTestElements(tests), CurrentDeploymentContext, _frameworkHandle.ToAdapterMessageLogger(), recorder, new TestElementFilterProvider(_runContext), new TestRunCancellationToken());
-
-        // The apartment is observed when the runner starts each test, which is where it decides to run the test
-        // synchronously to stay on the STA thread.
-        recorder.StartApartmentStates.Should().HaveCount(chunkCount).And.OnlyContain(state => state == ApartmentState.STA);
-    }
-
-    public async Task RunTestsWithAdaptiveWorkersShouldStillRunNonParallelizableTestsSeparatelyAfterwards()
-    {
-        TestCase testCase1 = GetTestCase(typeof(DummyTestClassWithDoNotParallelizeMethods), "TestMethod1");
-        TestCase testCase2 = GetTestCase(typeof(DummyTestClassWithDoNotParallelizeMethods), "TestMethod2");
-        TestCase testCase3 = GetTestCase(typeof(DummyTestClassWithDoNotParallelizeMethods), "TestMethod3");
-        TestCase testCase4 = GetTestCase(typeof(DummyTestClassWithDoNotParallelizeMethods), "TestMethod4");
-
-        // The converted elements keep the discovery-time element, so mark them directly rather than through the
-        // test case property.
-        UnitTestElement[] tests = ToUnitTestElements(testCase1, testCase2, testCase3, testCase4);
-        tests[2].DoNotParallelize = true;
-        tests[3].DoNotParallelize = true;
-        _runContext.MockRunSettings.Setup(rs => rs.SettingsXml).Returns(
-            """
-            <RunSettings>
-              <RunConfiguration>
-                <DisableAppDomain>True</DisableAppDomain>
-              </RunConfiguration>
-              <MSTest>
-                <Parallelize>
-                  <Workers>auto</Workers>
-                  <Scope>MethodLevel</Scope>
-                </Parallelize>
-              </MSTest>
-            </RunSettings>
-            """);
-
-        try
-        {
-            MSTestSettings.PopulateSettings(_runContext.RunSettings?.SettingsXml, _mockMessageLogger.Object.ToAdapterMessageLogger(), null);
-            await _testExecutionManager.RunTestsAsync(tests, CurrentDeploymentContext, _frameworkHandle.ToAdapterMessageLogger(), TestResultRecorder, new TestElementFilterProvider(_runContext), new TestRunCancellationToken());
-
-            // Only the two parallelizable tests become chunks for the adaptive workers.
-            _enqueuedParallelTestsCount.Should().Be(2);
-            DummyTestClassWithDoNotParallelizeMethods.UnParallelizableTestsThreadIds.Count.Should().Be(1);
-            (DummyTestClassWithDoNotParallelizeMethods.LastParallelizableTestRun.TimeOfDay.TotalMilliseconds <= DummyTestClassWithDoNotParallelizeMethods.FirstUnParallelizableTestRun.TimeOfDay.TotalMilliseconds).Should().BeTrue();
-            _frameworkHandle.TestCaseStartList.Should().HaveCount(4);
         }
         finally
         {
@@ -1750,14 +1566,6 @@ public class TestExecutionManagerTests : TestContainer
     }
 
     [DummyTestClass]
-    private sealed class DummyTestClassForAdaptiveSta
-    {
-        // Keep the admitted workers busy long enough for the others to queue on the gate.
-        [TestMethod]
-        public void TestMethod1() => Thread.Sleep(20);
-    }
-
-    [DummyTestClass]
     private sealed class DummyTestClassForOrder
     {
         [TestMethod]
@@ -1914,13 +1722,7 @@ internal sealed class TestableFrameworkHandle : IFrameworkHandle
         TestCaseStartList.Add(testCase.DisplayName);
     }
 
-    public void RecordEnd(TestCase testCase, TestOutcome outcome)
-    {
-        TestCaseEndList.Add($"{testCase.DisplayName}:{outcome}");
-        TestCaseEndFullyQualifiedList.Add($"{testCase.FullyQualifiedName}:{outcome}");
-    }
-
-    public List<string> TestCaseEndFullyQualifiedList { get; } = [];
+    public void RecordEnd(TestCase testCase, TestOutcome outcome) => TestCaseEndList.Add($"{testCase.DisplayName}:{outcome}");
 
     public void RecordAttachments(IList<AttachmentSet> attachmentSets) => throw new NotImplementedException();
 
@@ -1984,31 +1786,6 @@ internal class TestableTestExecutionManager : TestExecutionManager
     }
 
     internal override UnitTestDiscoverer GetUnitTestDiscoverer(ITestSourceHandler testSourceHandler) => new TestableUnitTestDiscoverer(testSourceHandler);
-}
-
-internal sealed class ApartmentRecordingTestResultRecorder : ITestResultRecorder
-{
-    public ConcurrentQueue<ApartmentState> StartApartmentStates { get; } = new();
-
-    public void PrepareResults(UnitTestElement testElement, Microsoft.VisualStudio.TestTools.UnitTesting.TestResult[] results)
-    {
-    }
-
-    public Task RecordStartAsync(UnitTestElement testElement)
-    {
-        StartApartmentStates.Enqueue(Thread.CurrentThread.GetApartmentState());
-        return Task.CompletedTask;
-    }
-
-    public Task RecordEmptyResultAsync(UnitTestElement testElement)
-        => Task.CompletedTask;
-
-    public Task<bool> RecordResultAsync(
-        UnitTestElement testElement,
-        Microsoft.VisualStudio.TestTools.UnitTesting.TestResult unitTestResult,
-        DateTimeOffset startTime,
-        DateTimeOffset endTime)
-        => Task.FromResult(false);
 }
 
 internal sealed class CancellingTestResultRecorder(TestRunCancellationToken cancellationToken) : ITestResultRecorder

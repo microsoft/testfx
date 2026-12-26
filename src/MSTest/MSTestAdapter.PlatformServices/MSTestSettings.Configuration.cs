@@ -363,20 +363,12 @@ internal sealed partial class MSTestSettings
 
         if (configuration["mstest:parallelism:workers"] is string workers)
         {
-            if (IsAdaptiveWorkersValue(workers))
+            if (!int.TryParse(workers, out int parallelWorkers) || parallelWorkers < 0)
             {
-                settings.ParallelizationWorkers = Environment.ProcessorCount;
-                settings.AdaptiveParallelizationWorkers = true;
+                throw new AdapterSettingsException(string.Format(CultureInfo.CurrentCulture, Resource.InvalidParallelWorkersValue, workers));
             }
-            else if (!int.TryParse(workers, out int parallelWorkers) || parallelWorkers < 0)
-            {
-                throw new AdapterSettingsException(string.Format(CultureInfo.CurrentCulture, Resource.InvalidParallelWorkersOrAutoValue, workers));
-            }
-            else
-            {
-                settings.AdaptiveParallelizationWorkers = false;
-                settings.ParallelizationWorkers = parallelWorkers == 0 ? Environment.ProcessorCount : parallelWorkers;
-            }
+
+            settings.ParallelizationWorkers = parallelWorkers == 0 ? Environment.ProcessorCount : parallelWorkers;
         }
 
         if (configuration["mstest:parallelism:scope"] is string value)

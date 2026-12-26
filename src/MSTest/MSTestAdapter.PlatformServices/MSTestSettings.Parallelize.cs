@@ -9,11 +9,6 @@ namespace Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
 
 internal sealed partial class MSTestSettings
 {
-    /// <summary>
-    /// The <c>Workers</c> value that selects adaptive parallelism.
-    /// </summary>
-    internal const string AdaptiveWorkersValue = "auto";
-
     private static void SetParallelSettings(XmlReader reader, MSTestSettings settings)
     {
         reader.Read();
@@ -28,19 +23,11 @@ internal sealed partial class MSTestSettings
                 {
                     case "WORKERS":
                         string workers = reader.ReadInnerXml();
-                        if (IsAdaptiveWorkersValue(workers))
-                        {
-                            settings.ParallelizationWorkers = Environment.ProcessorCount;
-                            settings.AdaptiveParallelizationWorkers = true;
-                            break;
-                        }
-
-                        settings.AdaptiveParallelizationWorkers = false;
                         settings.ParallelizationWorkers = int.TryParse(workers, out int parallelWorkers) && parallelWorkers >= 0
                             ? parallelWorkers == 0
                                 ? Environment.ProcessorCount
                                 : parallelWorkers
-                            : throw new AdapterSettingsException(string.Format(CultureInfo.CurrentCulture, Resource.InvalidParallelWorkersOrAutoValue, workers));
+                            : throw new AdapterSettingsException(string.Format(CultureInfo.CurrentCulture, Resource.InvalidParallelWorkersValue, workers));
                         break;
                     case "SCOPE":
                         string scopeValue = reader.ReadInnerXml();
@@ -57,7 +44,4 @@ internal sealed partial class MSTestSettings
         settings.ParallelizationWorkers ??= Environment.ProcessorCount;
         settings.ParallelizationScope ??= ExecutionScope.ClassLevel;
     }
-
-    private static bool IsAdaptiveWorkersValue(string value)
-        => string.Equals(value.Trim(), AdaptiveWorkersValue, StringComparison.OrdinalIgnoreCase);
 }

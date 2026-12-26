@@ -127,7 +127,7 @@ public sealed class MSTestSettingsConfigurationMutationTests : TestContainer
 
     public void ParallelismWorkersMustBeANonNegativeInteger()
     {
-        foreach (string workers in new[] { "abc", "-1", "automatic", "auto2" })
+        foreach (string workers in new[] { "abc", "-1" })
         {
             var settings = new MSTestSettings();
             Action act = () => MSTestSettings.SetSettingsFromConfig(
@@ -137,7 +137,7 @@ public sealed class MSTestSettingsConfigurationMutationTests : TestContainer
 
             AdapterSettingsException exception = act.Should().ThrowExactly<AdapterSettingsException>(because: workers).Which;
 
-            exception.Message.Should().Be(string.Format(CultureInfo.CurrentCulture, Resource.InvalidParallelWorkersOrAutoValue, workers));
+            exception.Message.Should().Be(string.Format(CultureInfo.CurrentCulture, Resource.InvalidParallelWorkersValue, workers));
         }
     }
 
@@ -157,23 +157,6 @@ public sealed class MSTestSettingsConfigurationMutationTests : TestContainer
                 settings);
 
             settings.ParallelizationWorkers.Should().Be(expected, because: text);
-            settings.AdaptiveParallelizationWorkers.Should().BeFalse(text);
-        }
-    }
-
-    public void ParallelismWorkersOfAutoEnablesAdaptiveParallelismCaseInsensitively()
-    {
-        foreach (string text in new[] { "auto", "AUTO", " Auto " })
-        {
-            var settings = new MSTestSettings();
-
-            MSTestSettings.SetSettingsFromConfig(
-                Configuration(new() { ["mstest:parallelism:workers"] = text }),
-                logger: null,
-                settings);
-
-            settings.AdaptiveParallelizationWorkers.Should().BeTrue(text);
-            settings.ParallelizationWorkers.Should().Be(Environment.ProcessorCount, because: text);
         }
     }
 

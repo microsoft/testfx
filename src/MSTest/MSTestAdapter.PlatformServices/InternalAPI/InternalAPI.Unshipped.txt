@@ -113,32 +113,3 @@ Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.ConsoleOutRoute
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.ConsoleRouter.ConsoleRouter(System.IO.TextWriter! originalConsole, System.Func<Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.TestOutputCaptureMode>! modeProvider, bool deferWritesWhenOriginalConsoleIsBusy, int maxPendingWriteLength) -> void
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.ConsoleRouter.ConsoleRouter(System.IO.TextWriter! originalConsole, System.Func<Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.TestOutputCaptureMode>! modeProvider, bool deferWritesWhenOriginalConsoleIsBusy, int maxPendingWriteLength, System.Action<System.Threading.ThreadStart!>! startForwarder) -> void
 Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.ConsoleRouter.WaitForPendingWrites(System.TimeSpan timeout) -> bool
-const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParallelismController.CpuSaturationThreshold = 0.75 -> double
-const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParallelismController.ImprovementThreshold = 1.1 -> double
-const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParallelismController.MinWindowCompletions = 8 -> int
-const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParallelismController.OversubscriptionImprovementThreshold = 1.25 -> double
-const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParallelismController.SettledWindowsBeforeReprobe = 4 -> int
-const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParallelismSession.MaxConcurrencyPerProcessor = 4 -> int
-const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestSettings.AdaptiveWorkersValue = "auto" -> string!
-Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveConcurrencyLimiter
-Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveConcurrencyLimiter.AdaptiveConcurrencyLimiter(int limit) -> void
-Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveConcurrencyLimiter.InUse.get -> int
-Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveConcurrencyLimiter.Limit.get -> int
-Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveConcurrencyLimiter.Release() -> void
-Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveConcurrencyLimiter.SetLimit(int limit) -> void
-Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveConcurrencyLimiter.WaitAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
-Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParallelismController
-Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParallelismController.AdaptiveParallelismController(int processorCount, int maxConcurrency) -> void
-Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParallelismController.Limit.get -> int
-Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParallelismController.Observe(System.TimeSpan elapsed, long completedTests, System.TimeSpan? cpuTime) -> bool
-Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParallelismSession
-Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParallelismSession.AdaptiveParallelismSession(int processorCount, int chunkCount, System.Func<long>! completedTests, string! source) -> void
-Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParallelismSession.Dispose() -> void
-Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParallelismSession.Limiter.get -> Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveConcurrencyLimiter!
-Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParallelismSession.MaxConcurrency.get -> int
-Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParallelismSession.StartSampling() -> void
-Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParallelismSession.StopAsync() -> System.Threading.Tasks.Task!
-Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.MSTestSettings.AdaptiveParallelizationWorkers.get -> bool
-static Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParallelismController.BuildLadder(int maxConcurrency, int processorCount) -> int[]!
-static readonly Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParallelismController.MinWindowDuration -> System.TimeSpan
-const Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.AdaptiveParallelismController.MaxSettledWindowsBeforeReprobe = 32 -> int

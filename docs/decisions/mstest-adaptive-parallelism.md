@@ -1,6 +1,10 @@
 # MSTest adaptive parallelism (`Workers=auto`)
 
-Status: not pursued. Evaluated in a draft PR over four evaluation rounds (below); none justified continuing.
+Status: not pursued. Evaluated in microsoft/testfx#13133 over four evaluation rounds (below); none justified
+continuing, so no product code was merged. The full implementation, including its unit and acceptance tests, is
+preserved at commit `062f51cba0c8c144cf67310733e86ac50c7945eb` (branch
+`dev/amauryleve/mstest-adaptive-parallelism-archive` on the Evangelink/testfx fork). Class and file names
+below refer to that commit.
 
 ## Problem
 
@@ -216,7 +220,7 @@ unit tests for the thread-pool scope) was then validated as `Workers=auto`. It r
 | MSTest.Analyzers.UnitTests, 32 CPUs, 5 interleaved runs | Median | Runs |
 |---|---|---|
 | `Workers=0` | 48.3 | 45.3, 46.0, 48.3, 51.2, 66.9 |
-| V0 (this PR) | 47.8 | 46.5, 47.0, 47.8, 50.6, 54.1 |
+| V0 (as implemented) | 47.8 | 46.5, 47.0, 47.8, 50.6, 54.1 |
 | V4 | 53.0 | 50.4, 51.9, 53.0, 53.5, 59.1 |
 
 In an earlier 3-run validation, V4 measured 64.6 s against 49.1 s for `Workers=0`. In this suite the controller

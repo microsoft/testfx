@@ -27,10 +27,6 @@ internal partial class TestExecutionManager
     private readonly SemaphoreSlim _progressReporterLock = new(1, 1);
     private long _progressTotalUnits;
     private long _progressCompletedUnits;
-
-    // Tests that finished executing (skipped dependents excluded); the adaptive parallelism controller derives the
-    // throughput it optimizes from it.
-    private long _completedTestCount;
     // Stryker disable once Unary: Sealing the progress plan resets this before the first progress report.
     private int _lastReportedProgressPercentage = -1;
 
