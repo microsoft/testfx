@@ -13,6 +13,7 @@ using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Extensions;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Helpers;
+using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Interface;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Moq;
@@ -97,6 +98,17 @@ public sealed class MSTestTestNodeConverterTests : TestContainer
         node.Properties.Any<TestMethodIdentifierProperty>().Should().BeFalse();
     }
 
+    public void ToDiscoveredTestNode_PreservesTypeNameInGlobalNamespace()
+    {
+        TestNode node = MSTestTestNodeConverter.ToDiscoveredTestNode(CreateElement(fullClassName: "GlobalTests"), isTrxEnabled: false);
+
+        TestMethodIdentifierProperty? identifier = node.Properties.SingleOrDefault<TestMethodIdentifierProperty>();
+        identifier.Should().NotBeNull();
+        identifier!.Namespace.Should().BeEmpty();
+        identifier.TypeName.Should().Be("GlobalTests");
+        identifier.MethodName.Should().Be("MyMethod");
+    }
+
     public void ToDiscoveredTestNode_DoesNotAddTestMethodIdentifier_WhenManagedTypeNameIsEmpty()
     {
         // ManagedTypeName is derived from FullClassName, so an empty class name leaves no usable type identity.
@@ -129,6 +141,22 @@ public sealed class MSTestTestNodeConverterTests : TestContainer
         location.Should().NotBeNull();
         location!.FilePath.Should().Be("C:\\src\\MyClass.cs");
         location.LineSpan.Start.Line.Should().Be(42);
+        location.LineSpan.Start.Column.Should().Be(-1);
+        location.LineSpan.End.Should().Be(location.LineSpan.Start);
+    }
+
+    public void ToDiscoveredTestNode_UsesUnknownCoordinatesWhenOnlyFilePathIsKnown()
+    {
+        UnitTestElement element = CreateElement();
+        element.DeclaringFilePath = "MyClass.cs";
+
+        TestNode node = MSTestTestNodeConverter.ToDiscoveredTestNode(element, isTrxEnabled: false);
+
+        TestFileLocationProperty location = node.Properties.Single<TestFileLocationProperty>();
+        location.FilePath.Should().Be("MyClass.cs");
+        location.LineSpan.Start.Line.Should().Be(-1);
+        location.LineSpan.Start.Column.Should().Be(-1);
+        location.LineSpan.End.Should().Be(location.LineSpan.Start);
     }
 
     public void ToDiscoveredTestNode_DoesNotAddFileLocation_WhenDeclaringFileUnknown()
@@ -488,7 +516,13 @@ public sealed class MSTestTestNodeConverterTests : TestContainer
 
     public void ToResultTestNode_NotFoundErrorUsesExceptionMessageOrNotFoundFallback()
     {
-        var notFoundWithMessage = new FrameworkTestResult { Outcome = UnitTestOutcome.NotFound, ExceptionMessage = "Method was removed", ExceptionStackTrace = "at Discovery()" };
+        var notFoundWithMessage = new FrameworkTestResult
+        {
+            Outcome = UnitTestOutcome.NotFound,
+            ExceptionMessage = "Method was removed",
+            ExceptionStackTrace = "at Discovery()",
+            IgnoreReason = "Fallback reason",
+        };
 
         TestNode withMessage = MSTestTestNodeConverter.ToResultTestNode(CreateElement(), notFoundWithMessage, DateTimeOffset.Now, DateTimeOffset.Now, isTrxEnabled: false, new MSTestSettings());
         TestNode withoutMessage = ResultNode(UnitTestOutcome.NotFound);
@@ -497,6 +531,29 @@ public sealed class MSTestTestNodeConverterTests : TestContainer
         withMessageException.Message.Should().Be("Method was removed");
         withMessageException.StackTrace.Should().Be("at Discovery()");
         withoutMessage.Properties.Single<ErrorTestNodeStateProperty>().Exception!.Message.Should().Be("Not found");
+    }
+
+    public void ToResultTestNode_ReportsGlobalNamespaceIdentityInTestNodeAndTrx()
+    {
+        UnitTestElement element = CreateElement("MyMethod(System.Int32)", fullClassName: "GlobalTestClass");
+
+        TestNode node = MSTestTestNodeConverter.ToResultTestNode(
+            element,
+            new FrameworkTestResult { Outcome = UnitTestOutcome.Passed },
+            default,
+            default,
+            isTrxEnabled: true,
+            new MSTestSettings());
+
+        TestMethodIdentifierProperty identifier = node.Properties.Single<TestMethodIdentifierProperty>();
+        identifier.Namespace.Should().BeEmpty();
+        identifier.TypeName.Should().Be("GlobalTestClass");
+        identifier.MethodName.Should().Be("MyMethod");
+        identifier.ParameterTypeFullNames.Should().Equal("System.Int32");
+        identifier.AssemblyFullName.Should().BeEmpty();
+        identifier.ReturnTypeFullName.Should().BeEmpty();
+        node.Properties.Single<Testing.Extensions.TrxReport.Abstractions.TrxFullyQualifiedTypeNameProperty>()
+            .FullyQualifiedTypeName.Should().Be("GlobalTestClass");
     }
 
     public void ToResultTestNode_ReportsRetryAttemptOnlyForRetriedOrSupersededResults()
@@ -610,6 +667,29 @@ public sealed class MSTestTestNodeConverterTests : TestContainer
         typeName!.FullyQualifiedTypeName.Should().Be("MyNamespace.MyClass");
     }
 
+    public void ToResultTestNode_UsesManagedGenericDefinitionNameInTrx()
+    {
+        UnitTestElement element = CreateElement(fullClassName: "MyNamespace.MyClass`1[System.Int32]");
+        var result = new FrameworkTestResult { Outcome = UnitTestOutcome.Passed };
+
+        TestNode node = MSTestTestNodeConverter.ToResultTestNode(element, result, default, default, isTrxEnabled: true, new MSTestSettings());
+
+        node.Properties.Single<TestMethodIdentifierProperty>().TypeName.Should().Be("MyClass`1");
+        node.Properties.Single<Testing.Extensions.TrxReport.Abstractions.TrxFullyQualifiedTypeNameProperty>()
+            .FullyQualifiedTypeName.Should().Be("MyNamespace.MyClass`1");
+    }
+
+    public void ToResultTestNode_RejectsMissingTrxClassNameAndIdentifiesTheTest()
+    {
+        UnitTestElement element = CreateElement(managedMethodName: null, fullClassName: string.Empty, name: "MissingClassTest");
+        var result = new FrameworkTestResult { Outcome = UnitTestOutcome.Passed };
+
+        Action convert = () => MSTestTestNodeConverter.ToResultTestNode(element, result, default, default, isTrxEnabled: true, new MSTestSettings());
+
+        convert.Should().ThrowExactly<InvalidOperationException>().Which.Message
+            .Should().Be("The test method 'MissingClassTest' does not have a fully qualified class name.");
+    }
+
     public void ToResultTestNode_DoesNotAddTrxProperties_WhenTrxDisabled()
     {
         TestNode node = ResultNode(UnitTestOutcome.Passed);
@@ -622,7 +702,13 @@ public sealed class MSTestTestNodeConverterTests : TestContainer
     {
         var messageOnly = new FrameworkTestResult { Outcome = UnitTestOutcome.Failed, ExceptionMessage = "Only message" };
         var stackTraceOnly = new FrameworkTestResult { Outcome = UnitTestOutcome.Failed, ExceptionStackTrace = "at Only.StackTrace()" };
-        var neither = new FrameworkTestResult { Outcome = UnitTestOutcome.Failed };
+        var neither = new FrameworkTestResult
+        {
+            Outcome = UnitTestOutcome.Failed,
+            LogOutput = string.Empty,
+            LogError = string.Empty,
+            ResultFiles = [],
+        };
 
         TestNode messageOnlyNode = MSTestTestNodeConverter.ToResultTestNode(CreateElement(), messageOnly, DateTimeOffset.Now, DateTimeOffset.Now, isTrxEnabled: true, new MSTestSettings());
         TestNode stackTraceOnlyNode = MSTestTestNodeConverter.ToResultTestNode(CreateElement(), stackTraceOnly, DateTimeOffset.Now, DateTimeOffset.Now, isTrxEnabled: true, new MSTestSettings());
@@ -640,6 +726,7 @@ public sealed class MSTestTestNodeConverterTests : TestContainer
         neitherNode.Properties.Single<Testing.Extensions.TrxReport.Abstractions.TrxMessagesProperty>().Messages.Should().BeEmpty();
         neitherNode.Properties.Any<StandardOutputProperty>().Should().BeFalse();
         neitherNode.Properties.Any<StandardErrorProperty>().Should().BeFalse();
+        neitherNode.Properties.Any<FileArtifactProperty>().Should().BeFalse();
     }
 
     public void ToResultTestNode_PreservesStandardStreamAndTrxMessageOrder()
@@ -937,6 +1024,57 @@ public sealed class MSTestTestNodeConverterTests : TestContainer
         isFailed.Should().BeFalse();
     }
 
+    public async Task MtpTestResultRecorder_PublishesNotFoundWithItsIdentityDuringANormalRun()
+    {
+        var messageBus = new CapturingMessageBus();
+        List<FrameworkTestResult> staged = [];
+        var recorder = new MtpTestResultRecorder(
+            messageBus, new StubDataProducer(), new SessionUid("s"), isTrxEnabled: false, new MSTestSettings(), staged.Add);
+        UnitTestElement element = CreateElement();
+        var result = new FrameworkTestResult { Outcome = UnitTestOutcome.NotFound, ExceptionMessage = "Test was removed" };
+
+        (await recorder.RecordResultAsync(element, result, default, default)).Should().BeFalse();
+
+        staged.Should().Equal(result);
+        var message = (TestNodeUpdateMessage)messageBus.Published.Single();
+        message.TestNode.Uid.Value.Should().Be(element.GetTestId().ToString());
+        message.TestNode.Properties.Any<ErrorTestNodeStateProperty>().Should().BeTrue();
+    }
+
+    public async Task MtpTestResultRecorder_RetriesARejectedStartAndCreatesANewLeaseAfterCompletion()
+    {
+        var rejection = new InvalidOperationException("The first start was rejected");
+        int published = 0;
+        var messageBus = new CapturingMessageBus(() => ++published == 1 ? Task.FromException(rejection) : Task.CompletedTask);
+        var recorder = new MtpTestResultRecorder(
+            new ExecuteRequestContext(Mock.Of<IRequest>(), messageBus, Mock.Of<IExecuteRequestCompletionNotifier>(), CancellationToken.None, testExecutionActivityBroker: null),
+            new StubDataProducer(), new SessionUid("s"), isTrxEnabled: false, new MSTestSettings());
+        UnitTestElement element = CreateElement();
+
+        Func<Task> rejectedStart = () => recorder.RecordStartAsync(element);
+        (await rejectedStart.Should().ThrowExactlyAsync<InvalidOperationException>()).Which.Should().BeSameAs(rejection);
+        element.ExecutionActivityLease.Should().BeNull();
+
+        await recorder.RecordStartAsync(element);
+        ITestExecutionActivityLease? lease = element.ExecutionActivityLease;
+        lease.Should().NotBeNull();
+        await recorder.RecordStartAsync(element);
+        element.ExecutionActivityLease.Should().BeSameAs(lease);
+        await recorder.RecordEmptyResultAsync(element);
+        element.ExecutionActivityLease.Should().BeNull();
+
+        await recorder.RecordStartAsync(element);
+        element.ExecutionActivityLease.Should().NotBeNull().And.NotBeSameAs(lease);
+        await recorder.RecordEmptyResultAsync(element);
+
+        TestNodeUpdateMessage[] messages = [.. messageBus.Published.Cast<TestNodeUpdateMessage>()];
+        messages.Should().HaveCount(5).And.OnlyContain(message => message.TestNode.Uid.Value == element.GetTestId().ToString());
+        messages.Select(message => message.TestNode.Properties.Any<InProgressTestNodeStateProperty>())
+            .Should().Equal(true, true, false, true, false);
+        messages.Select(message => message.TestNode.Properties.Any<TestNodeExecutionCompletedProperty>())
+            .Should().Equal(false, false, true, false, true);
+    }
+
     public async Task MtpTestResultRecorder_CleanupFailuresUseTheTestIdentity()
     {
         Mock<IPlatformOpenTelemetryServiceWithTestExecutionActivities> service = new();
@@ -1111,6 +1249,81 @@ public sealed class MSTestTestNodeConverterTests : TestContainer
             Times.Never);
     }
 
+    public async Task MtpTestResultRecorder_AwaitsDirectMessagePublicationWithoutCapturingContext()
+    {
+        TaskCompletionSource<bool> releasePublication = NewPublicationGate();
+        var messageBus = new CapturingMessageBus(() => releasePublication.Task);
+        var recorder = new MtpTestResultRecorder(messageBus, new StubDataProducer(), new SessionUid("s"), isTrxEnabled: false, new MSTestSettings());
+        UnitTestElement element = CreateElement();
+
+        await CompletePublicationWithoutPostingAsync(() => recorder.RecordStartAsync(element), releasePublication);
+        releasePublication = NewPublicationGate();
+        await CompletePublicationWithoutPostingAsync(() => recorder.RecordEmptyResultAsync(element), releasePublication);
+        releasePublication = NewPublicationGate();
+        var result = new FrameworkTestResult { Outcome = UnitTestOutcome.Passed };
+        await CompletePublicationWithoutPostingAsync(() => recorder.RecordResultAsync(element, result, default, default), releasePublication);
+
+        TestNodeUpdateMessage[] messages = [.. messageBus.Published.Cast<TestNodeUpdateMessage>()];
+        messages.Select(message => message.TestNode.Uid.Value).Should().Equal(Enumerable.Repeat(element.GetTestId().ToString(), 3));
+        messages[0].TestNode.Properties.Any<InProgressTestNodeStateProperty>().Should().BeTrue();
+        messages[1].TestNode.Properties.Any<TestNodeExecutionCompletedProperty>().Should().BeTrue();
+        messages[2].TestNode.Properties.Any<PassedTestNodeStateProperty>().Should().BeTrue();
+    }
+
+    public async Task MtpTestResultRecorder_AwaitsLeasedPublicationWithoutCapturingContext()
+    {
+        foreach (bool empty in new[] { false, true })
+        {
+            TaskCompletionSource<bool> releasePublication = NewPublicationGate();
+            var messageBus = new CapturingMessageBus(() => releasePublication.Task);
+            var recorder = new MtpTestResultRecorder(
+                new ExecuteRequestContext(Mock.Of<IRequest>(), messageBus, Mock.Of<IExecuteRequestCompletionNotifier>(), CancellationToken.None, testExecutionActivityBroker: null),
+                new StubDataProducer(), new SessionUid("s"), isTrxEnabled: false, new MSTestSettings());
+            UnitTestElement element = CreateElement();
+
+            await CompletePublicationWithoutPostingAsync(() => recorder.RecordStartAsync(element), releasePublication);
+            element.ExecutionActivityLease.Should().NotBeNull();
+
+            releasePublication = NewPublicationGate();
+            Func<Task> complete = empty
+                ? () => recorder.RecordEmptyResultAsync(element)
+                : () => recorder.RecordResultAsync(element, new FrameworkTestResult { Outcome = UnitTestOutcome.Passed }, default, default);
+            await CompletePublicationWithoutPostingAsync(complete, releasePublication);
+
+            messageBus.Published.Should().HaveCount(2);
+            var resultMessage = (TestNodeUpdateMessage)messageBus.Published[1];
+            resultMessage.TestNode.Uid.Value.Should().Be(element.GetTestId().ToString());
+            resultMessage.TestNode.Properties.Any<TestNodeExecutionCompletedProperty>().Should().Be(empty);
+            resultMessage.TestNode.Properties.Any<PassedTestNodeStateProperty>().Should().Be(!empty);
+            element.ExecutionActivityLease.Should().BeNull();
+        }
+    }
+
+    private static TaskCompletionSource<bool> NewPublicationGate() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private static async Task CompletePublicationWithoutPostingAsync(Func<Task> publish, TaskCompletionSource<bool> releasePublication)
+    {
+        var context = new Mock<SynchronizationContext> { CallBase = true };
+        SynchronizationContext? previousContext = SynchronizationContext.Current;
+        Task operation;
+        bool wasPending;
+        SynchronizationContext.SetSynchronizationContext(context.Object);
+        try
+        {
+            operation = publish();
+            wasPending = !operation.IsCompleted;
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+            releasePublication.SetResult(true);
+        }
+
+        await operation;
+        wasPending.Should().BeTrue("the recorder must await message publication");
+        context.Invocations.Select(invocation => invocation.Method.Name).Should().NotContain(nameof(SynchronizationContext.Post));
+    }
+
     private static TestNode ResultNode(UnitTestOutcome outcome)
         => MSTestTestNodeConverter.ToResultTestNode(CreateElement(), new FrameworkTestResult { Outcome = outcome }, DateTimeOffset.Now, DateTimeOffset.Now, isTrxEnabled: false, new MSTestSettings());
 
@@ -1133,7 +1346,7 @@ public sealed class MSTestTestNodeConverterTests : TestContainer
             Published.Add(data);
             if (onPublish is not null)
             {
-                await onPublish();
+                await onPublish().ConfigureAwait(false);
             }
         }
     }

@@ -95,6 +95,7 @@ public class TestMethodFilterTests : TestContainer
 
         filterExpression.Should().BeNull();
         filterHasError.Should().BeFalse();
+        recorder.Message.Should().BeNull("an absent discovery context does not require filtering");
     }
 
     public void GetFilterExpressionForValidRunContextReturnsValidTestCaseFilterExpression()
@@ -317,5 +318,26 @@ public class TestMethodFilterTests : TestContainer
 
         get.Should().ThrowExactly<InvalidOperationException>().Which.Should().BeSameAs(failure);
         recorder.Message.Should().BeNull();
+    }
+
+    public void IncompatibleDiscoveryFilterIsReportedAsAWarning()
+    {
+        var recorder = new TestableTestExecutionRecorder();
+
+        ITestCaseFilterExpression? filter = _testMethodFilter.GetFilterExpression(
+            new IncompatibleDiscoveryContext(), recorder.ToAdapterMessageLogger(), out bool filterHasError);
+
+        filter.Should().BeNull();
+        filterHasError.Should().BeFalse();
+        recorder.TestMessageLevel.Should().Be(TestMessageLevel.Warning);
+        recorder.Message.Should().Contain(nameof(ITestCaseFilterExpression));
+    }
+
+    private sealed class IncompatibleDiscoveryContext : IDiscoveryContext
+    {
+        public IRunSettings? RunSettings => null;
+
+        public object GetTestCaseFilter(IEnumerable<string> supportedProperties, Func<string, TestProperty> propertyProvider)
+            => "not a filter expression";
     }
 }

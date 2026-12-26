@@ -23,6 +23,77 @@ namespace Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests;
 
 public sealed class MSTestDiscoveryCacheTests : TestContainer
 {
+    public void CatalogAndHitTracingDistinguishReusableLiveAndEmptyTypes()
+    {
+        using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(LiveDeployment), typeof(LiveEmpty), typeof(LiveData), typeof(LiveCategoryAttribute));
+        using var cache = new MSTestDiscoveryCache();
+        Mock<ITraceLogger> trace = fixture.Provider.MockTraceLogger;
+        const string Catalog = "MSTest discovery cache catalog: {0}/{1} reusable types, {2} reusable tests, {3} live zero-test types.";
+        const string Hit = "MSTest discovery cache hit: {0} reusable tests, {1} live types, {2} candidates.";
+        trace.SetupGet(logger => logger.IsInfoEnabled).Returns(true);
+        TestNodeUid[] selection = [fixture.Uid<StaticA>(nameof(StaticA.A))];
+
+        fixture.Discover(cache, selection, out int coldTotal)
+            .Select(test => test.TestMethod.Name).Should().Equal("A", "Deployed", "Data");
+        fixture.Discover(cache, selection, out int hitTotal)
+            .Select(test => test.TestMethod.Name).Should().Equal("A", "Deployed", "Data");
+        coldTotal.Should().Be(3);
+        hitTotal.Should().Be(3);
+        fixture.FullScans.Should().Be(1);
+        trace.Verify(logger => logger.Info(Catalog, 2, 5, 1, 1), Times.Once);
+        trace.Verify(logger => logger.Info(Hit, 1, 3, 3), Times.Once);
+
+        trace.Invocations.Clear();
+        trace.SetupGet(logger => logger.IsInfoEnabled).Returns(false);
+        fixture.Discover(cache, [], out _).Should().HaveCount(2);
+        trace.Verify(logger => logger.Info(Hit, It.IsAny<object?[]>()), Times.Never);
+    }
+
+    public void DiscoveryCacheRejectsDynamicOrCollectibleAssemblies()
+    {
+        using var fixture = new DiscoveryFixture(typeof(StaticA));
+        foreach ((bool dynamic, bool collectible) in new[] { (true, false), (false, true) })
+        {
+            var assembly = new Mock<Assembly>();
+            assembly.SetupGet(value => value.IsDynamic).Returns(dynamic);
+            assembly.SetupGet(value => value.IsCollectible).Returns(collectible);
+
+            MSTestDiscoveryCache.IsSupported(assembly.Object).Should().BeFalse();
+        }
+    }
+
+    public void DiscoveryCacheDetectsFileLengthChangesWithoutATimestampChange()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"discovery-cache-{Guid.NewGuid():N}.dll");
+        try
+        {
+            using var fixture = new DiscoveryFixture(path, typeof(StaticA), typeof(StaticB));
+            using var cache = new MSTestDiscoveryCache();
+            TestNodeUid[] selection = [fixture.Uid<StaticB>(nameof(StaticB.B))];
+
+            fixture.Discover(cache, selection, out _).Should().HaveCount(2);
+            fixture.Discover(cache, selection, out _).Should().ContainSingle();
+
+            File.WriteAllBytes(path, [1]);
+            DateTime stamp = File.GetLastWriteTimeUtc(path);
+            fixture.Discover(cache, selection, out _).Should().HaveCount(2);
+            fixture.Discover(cache, selection, out _).Should().ContainSingle();
+            File.WriteAllBytes(path, [1, 2]);
+            File.SetLastWriteTimeUtc(path, stamp);
+
+            fixture.Discover(cache, selection, out int total)
+                .Select(test => test.TestMethod.Name).Should().Equal("A", "B");
+            fixture.Discover(cache, selection, out _).Should().ContainSingle()
+                .Which.TestMethod.Name.Should().Be("B");
+            total.Should().Be(2);
+            fixture.FullScans.Should().Be(3);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     public void InertTypeAndMethodMetadataAllowsCatalogHits()
     {
         using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(StaticWithInertMetadata));
@@ -65,6 +136,24 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
         secondTotal.Should().Be(2);
         emptyTotal.Should().Be(2);
         fixture.FullScans.Should().Be(3);
+    }
+
+    public void LiveAttributeDiagnosticIdentifiesTheAttributeAndItsAssembly()
+    {
+        using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(LiveCustomAttribute));
+        using var cache = new MSTestDiscoveryCache();
+        Mock<ITraceLogger> trace = fixture.Provider.MockTraceLogger;
+        trace.SetupGet(logger => logger.IsInfoEnabled).Returns(true);
+
+        fixture.Discover(cache, [], out _).Select(test => test.TestMethod.Name).Should().Equal("A", "Custom");
+        fixture.Discover(cache, [], out _).Select(test => test.TestMethod.Name).Should().Equal("Custom");
+
+        trace.Verify(
+            logger => logger.Info(
+                "MSTest discovery cache: attribute {0} from {1} requires live discovery.",
+                typeof(LiveCategoryAttribute).FullName,
+                typeof(LiveCategoryAttribute).Assembly.FullName),
+            Times.Once);
     }
 
     public void NonMtpDiscoveryDoesNotReadAnExistingCatalog()
@@ -160,12 +249,20 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
         ordinaryFixture.FullScans.Should().Be(0);
     }
 
-    public void NeutralResourceAssemblyMetadataAllowsCatalogHits()
+    public void InertAssemblyMetadataAllowsCatalogHits()
     {
         using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(StaticB));
-        fixture.AssemblyAttributes = typeof(MSTestDiscoveryCacheTests).Assembly.GetCustomAttributesData()
-            .Where(attribute => attribute.AttributeType == typeof(System.Resources.NeutralResourcesLanguageAttribute)).ToArray();
-        fixture.AssemblyAttributes.Should().ContainSingle();
+        CustomAttributeData resourceAttribute = typeof(MSTestDiscoveryCacheTests).Assembly.GetCustomAttributesData()
+            .Single(attribute => attribute.AttributeType == typeof(System.Resources.NeutralResourcesLanguageAttribute));
+        fixture.AssemblyAttributes =
+        [
+            resourceAttribute,
+            AttributeDataFor(typeof(ObsoleteAttribute)),
+            AttributeDataFor(typeof(CLSCompliantAttribute)),
+            AttributeDataFor(typeof(System.Runtime.Versioning.UnsupportedOSPlatformAttribute)),
+            AttributeDataFor(typeof(object).Assembly.GetType("System.Runtime.Versioning.NonVersionableAttribute", throwOnError: true)!),
+            AttributeDataFor(typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute)),
+        ];
         using var cache = new MSTestDiscoveryCache();
         TestNodeUid[] selection = [fixture.Uid<StaticB>(nameof(StaticB.B))];
 
@@ -174,12 +271,20 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
 
         total.Should().Be(2);
         fixture.FullScans.Should().Be(1);
+
+        static CustomAttributeData AttributeDataFor(Type type)
+        {
+            var attribute = new Mock<CustomAttributeData>();
+            attribute.SetupGet(data => data.AttributeType).Returns(type);
+            return attribute.Object;
+        }
     }
 
     public void MetadataInspectionFailureRetainsBaselineDiscoveryAndRecovery()
     {
         using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(StaticB));
-        fixture.MetadataFailure = new TypeLoadException("cache metadata inspection");
+        var metadataFailure = new TypeLoadException("cache metadata inspection");
+        fixture.MetadataFailure = metadataFailure;
         using var cache = new MSTestDiscoveryCache();
         TestNodeUid[] selection = [fixture.Uid<StaticB>(nameof(StaticB.B))];
 
@@ -187,6 +292,9 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
         fixture.Discover(cache, selection, out int total).Select(test => test.TestMethod.Name).Should().Equal("A", "B");
         total.Should().Be(2);
         fixture.FullScans.Should().Be(2);
+        fixture.Provider.MockTraceLogger.Verify(
+            logger => logger.Warning("MSTest discovery cache: metadata could not be inspected; retaining live discovery. {0}", metadataFailure),
+            Times.Exactly(2));
 
         fixture.MetadataFailure = null;
         fixture.Discover(cache, selection, out _);
@@ -196,16 +304,47 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
 
     public void DisposedCacheFallsBackToCompleteBaselineDiscovery()
     {
-        using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(StaticB));
+        using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(StaticB), typeof(LiveData));
         using var cache = new MSTestDiscoveryCache();
         TestNodeUid[] selection = [fixture.Uid<StaticA>(nameof(StaticA.A))];
         fixture.Discover(cache, selection, out _);
         cache.Dispose();
 
-        fixture.Discover(cache, selection, out int total).Select(test => test.TestMethod.Name).Should().Equal("A", "B");
+        UnitTestElement[] fallback = fixture.Discover(cache, selection, out int total);
+        fallback.Select(test => test.TestMethod.Name).Should().Equal("A", "B", "Data");
+        fallback[2].TestMethod.ActualData.Should().Equal(10);
+        fallback[2].TestMethod.SerializedData.Should().BeNull();
+        fixture.Discover(cache, selection, out int repeatedTotal).Select(test => test.TestMethod.Name).Should().Equal("A", "B", "Data");
+
+        total.Should().Be(3);
+        repeatedTotal.Should().Be(3);
+        fixture.FullScans.Should().Be(3);
+    }
+
+    public void DisposeReleasesTheRetainedDiscoveryCatalog()
+    {
+        using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(StaticB));
+        using var cache = new MSTestDiscoveryCache();
+        fixture.Discover(cache, [fixture.Uid<StaticA>(nameof(StaticA.A))], out _);
+
+        GetRetainedCatalogCount(cache).Should().Be(1);
+
+        cache.Dispose();
+
+        GetRetainedCatalogCount(cache).Should().Be(0);
+    }
+
+    public void DisposingDuringDiscoveryDoesNotPublishTheInFlightCatalog()
+    {
+        using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(StaticB));
+        using var cache = new MSTestDiscoveryCache();
+        fixture.OnFullScan = cache.Dispose;
+
+        fixture.Discover(cache, [], out int total).Select(test => test.TestMethod.Name).Should().Equal("A", "B");
 
         total.Should().Be(2);
-        fixture.FullScans.Should().Be(2);
+        fixture.FullScans.Should().Be(1);
+        GetRetainedCatalogCount(cache).Should().Be(0);
     }
 
     public void FirstSelectionDoesNotPoisonCatalogForLaterSelection()
@@ -320,7 +459,8 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
         TestNodeUid[] selection = [fixture.Uid<StaticA>(nameof(StaticA.A)), fixture.Uid<StaticB>(nameof(StaticB.B))];
         UnitTestElement[] cold = fixture.Discover(cache, selection, out int coldCount);
         cold.Select(test => test.TestMethod.Name).Should().Equal("B", "Data", "A");
-        cold.Single(test => test.TestMethod.Name == "Data").TestMethod.ActualData.Should().Equal(10);
+        cold[1].TestMethod.ActualData.Should().Equal(10);
+        cold[1].TestMethod.SerializedData.Should().BeNull();
         coldCount.Should().Be(3);
 
         LiveData.Value = 20;
@@ -332,6 +472,8 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
             .Select(test => test.TestMethod.ActualData![0]).Should().Equal(20, 21);
         hit.Where(test => test.TestMethod.Name == "Data")
             .Select(test => test.TestMethod.TestCaseIndex).Should().OnlyHaveUniqueItems();
+        hit[1].TestMethod.SerializedData.Should().BeNull();
+        hit[2].TestMethod.SerializedData.Should().BeNull();
         LiveData.Calls.Should().Be(2);
         hitCount.Should().Be(4);
         fixture.FullScans.Should().Be(1);
@@ -441,6 +583,46 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
             .Select(test => test.TestMethod.Name).Should().Equal("A");
         total.Should().Be(2);
         fixture.FullScans.Should().Be(2);
+    }
+
+    public void ChangingReflectionOperationsInvalidatesTheCatalogForTheSameAssembly()
+    {
+        using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(StaticB));
+        using var cache = new MSTestDiscoveryCache();
+        TestNodeUid[] selection = [fixture.Uid<StaticA>(nameof(StaticA.A))];
+        fixture.Discover(cache, selection, out _).Select(test => test.TestMethod.Name).Should().Equal("A", "B");
+        fixture.Discover(cache, selection, out _).Select(test => test.TestMethod.Name).Should().Equal("A");
+
+        fixture.Provider.SetReflectionOperations(new ReflectionOperations());
+
+        fixture.Discover(cache, selection, out int total).Select(test => test.TestMethod.Name).Should().Equal("A", "B");
+        fixture.Discover(cache, selection, out _).Select(test => test.TestMethod.Name).Should().Equal("A");
+        total.Should().Be(2);
+        fixture.FullScans.Should().Be(2);
+    }
+
+    public void CancelledReplacementCannotLeaveAnInvalidatedCatalogAvailable()
+    {
+        using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(StaticB));
+        using var cache = new MSTestDiscoveryCache();
+        using var cancellation = new CancellationTokenSource();
+        TestNodeUid[] selection = [fixture.Uid<StaticB>(nameof(StaticB.B))];
+        const string OriginalSettings = "<RunSettings />";
+        fixture.Discover(cache, selection, out _, settingsXml: OriginalSettings);
+        fixture.Discover(cache, selection, out _, settingsXml: OriginalSettings)
+            .Select(test => test.TestMethod.Name).Should().Equal("B");
+
+        fixture.OnFullScan = cancellation.Cancel;
+        fixture.Discover(cache, selection, out _, settingsXml: "<RunSettings></RunSettings>", cancellationToken: cancellation.Token)
+            .Select(test => test.TestMethod.Name).Should().Equal("A", "B");
+        fixture.OnFullScan = null;
+
+        fixture.Discover(cache, selection, out int total, settingsXml: OriginalSettings)
+            .Select(test => test.TestMethod.Name).Should().Equal("A", "B");
+        fixture.Discover(cache, selection, out _, settingsXml: OriginalSettings)
+            .Select(test => test.TestMethod.Name).Should().Equal("B");
+        total.Should().Be(2);
+        fixture.FullScans.Should().Be(3);
     }
 
     public void AlreadyCancelledRequestDoesNotPreventLaterDiscovery()
@@ -624,7 +806,36 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
         fixture.FullScans.Should().Be(1);
     }
 
+    public void CacheHitStillValidatesTheTestFrameworkReference()
+    {
+        using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(StaticB));
+        using var cache = new MSTestDiscoveryCache();
+        TestNodeUid[] selection = [fixture.Uid<StaticA>(nameof(StaticA.A))];
+        fixture.Discover(cache, selection, out _).Should().HaveCount(2);
+        fixture.Discover(cache, selection, out _).Should().ContainSingle();
+
+        fixture.IsFrameworkReferenced = false;
+        UnitTestDiscoverer discoverer = fixture.CreateDiscoverer(cache, selection, default, includeSourceAssembly: true);
+        ICollection<UnitTestElement>? result = discoverer.GetTestElements(
+            fixture.Source, null, isMTP: true, out List<string> warnings, out int total);
+
+        result.Should().BeNull();
+        warnings.Should().BeEmpty();
+        total.Should().Be(0);
+        fixture.IsFrameworkReferenced = true;
+        fixture.Discover(cache, selection, out total).Select(test => test.TestMethod.Name).Should().Equal("A");
+        total.Should().Be(2);
+        fixture.FullScans.Should().Be(1);
+    }
+
     private static TestNodeUid UnknownUid() => new("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+
+    private static int GetRetainedCatalogCount(MSTestDiscoveryCache cache)
+    {
+        // A disposed cache always falls back to live discovery, regardless of retained catalogs.
+        FieldInfo field = typeof(MSTestDiscoveryCache).GetField("_catalogs", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        return ((System.Collections.IDictionary)field.GetValue(cache)!).Count;
+    }
 
     private static void MutateMetadata(UnitTestElement element)
     {
@@ -729,6 +940,12 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
     }
 
     [TestClass]
+    [DeploymentItem("fixture.txt")]
+    public class LiveEmpty
+    {
+    }
+
+    [TestClass]
     public class LiveCustomAttribute
     {
         [TestMethod]
@@ -759,7 +976,13 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
         private bool _typeEnumerationStarted;
 
         internal DiscoveryFixture(params Type[] types)
+            : this(typeof(MSTestDiscoveryCacheTests).Assembly.Location, types)
         {
+        }
+
+        internal DiscoveryFixture(string source, params Type[] types)
+        {
+            Source = source;
             Provider.SetReflectionOperations(new ReflectionOperations());
             _assembly.SetupGet(assembly => assembly.Location).Returns(Source);
             _assembly.SetupGet(assembly => assembly.IsDynamic).Returns(false);
@@ -793,7 +1016,7 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
                     _typeEnumerationStarted = false;
                     return new ScopedEnumerator(() => _typeEnumerationStarted = true);
                 });
-            _sourceHandler.Setup(handler => handler.IsAssemblyReferenced(It.IsAny<AssemblyName>(), Source)).Returns(true);
+            _sourceHandler.Setup(handler => handler.IsAssemblyReferenced(It.IsAny<AssemblyName>(), Source)).Returns(() => IsFrameworkReferenced);
             LiveData.Value = 10;
             LiveData.RowCount = 1;
             LiveData.Calls = 0;
@@ -803,7 +1026,7 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
 
         internal TestablePlatformServiceProvider Provider { get; } = new();
 
-        internal string Source { get; } = typeof(MSTestDiscoveryCacheTests).Assembly.Location;
+        internal string Source { get; }
 
         internal int FullScans { get; private set; }
 
@@ -812,6 +1035,8 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
         internal IList<CustomAttributeData> AssemblyAttributes { get; set; } = Array.Empty<CustomAttributeData>();
 
         internal Exception? MetadataFailure { get; set; }
+
+        internal bool IsFrameworkReferenced { get; set; } = true;
 
         internal TestNodeUid Uid<T>(string method)
         {
@@ -843,13 +1068,20 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
             bool isMTP = true,
             bool includeSourceAssembly = true)
         {
+            UnitTestDiscoverer discoverer = CreateDiscoverer(cache, selection, cancellationToken, includeSourceAssembly);
+            ICollection<UnitTestElement>? tests = discoverer.GetTestElements(Source, settingsXml, isMTP, out warnings, out total);
+            tests.Should().NotBeNull();
+            return tests!.ToArray();
+        }
+
+        internal UnitTestDiscoverer CreateDiscoverer(
+            MSTestDiscoveryCache cache, TestNodeUid[] selection, CancellationToken cancellationToken, bool includeSourceAssembly)
+        {
             MSTestDiscoveryCache.IsSupported(_assembly.Object).Should().BeTrue("these tests must exercise the cache, not its fallback");
             _assembly.Object.Location.Should().Be(Source);
             UnitTestDiscoverer discoverer = cache.CreateDiscoverer(_sourceHandler.Object, includeSourceAssembly ? [_assembly.Object] : [], selection, cancellationToken);
             discoverer.GetType().Name.Should().Be("CachedDiscoverer");
-            ICollection<UnitTestElement>? tests = discoverer.GetTestElements(Source, settingsXml, isMTP, out warnings, out total);
-            tests.Should().NotBeNull();
-            return tests!.ToArray();
+            return discoverer;
         }
 
         public void Dispose()

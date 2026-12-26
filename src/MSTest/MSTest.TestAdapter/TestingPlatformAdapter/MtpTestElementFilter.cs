@@ -110,13 +110,8 @@ internal sealed class MtpTestElementFilterProvider : ITestElementFilterProvider
         /// reproducing — field-for-field — what <c>UnitTestElementExtensions.ToTestCase</c> stores on a vstest test
         /// case, so filtering behaves identically to the VSTest path without materializing one.
         /// </summary>
-        private static object? GetPropertyValue(UnitTestElement element, string? propertyName)
+        private static object? GetPropertyValue(UnitTestElement element, string propertyName)
         {
-            if (propertyName is null)
-            {
-                return null;
-            }
-
             TestMethod testMethod = element.TestMethod;
 
             if (propertyName.Equals(FullyQualifiedNameLabel, StringComparison.OrdinalIgnoreCase))

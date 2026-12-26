@@ -25,12 +25,23 @@ internal sealed class MSTestPartitionCommandLineOptionsProvider : CommandLineOpt
                 : ValidationResult.InvalidTask(PlatformAdapterResources.InvalidPartitionOptionArgument);
 
     public override Task<ValidationResult> ValidateCommandLineOptionsAsync(ICommandLineOptions commandLineOptions)
-        => !commandLineOptions.IsOptionSet(PartitionOptionName)
-            ? ValidationResult.ValidTask
-            : OperatingSystem.IsBrowser() || OperatingSystem.IsWasi()
-                ? ValidationResult.InvalidTask(PlatformAdapterResources.PartitionNotSupportedOnWebAssembly)
-                : commandLineOptions.TryGetOptionArgumentList("server", out string[]? serverArguments)
-                    && !(serverArguments is [string protocol] && protocol.Equals("dotnettestcli", StringComparison.OrdinalIgnoreCase))
-                        ? ValidationResult.InvalidTask(PlatformAdapterResources.PartitionNotSupportedInServerMode)
-                        : ValidationResult.ValidTask;
+    {
+        if (!commandLineOptions.IsOptionSet(PartitionOptionName))
+        {
+            return ValidationResult.ValidTask;
+        }
+
+        // Stryker disable once Logical: Both platform checks are false on the native Linux mutation host.
+        if (OperatingSystem.IsBrowser() || OperatingSystem.IsWasi())
+        // Stryker disable once Block: Only browser or WASI runs can reach this branch.
+        {
+            // Stryker disable once Statement: Only browser or WASI runs can reach this return.
+            return ValidationResult.InvalidTask(PlatformAdapterResources.PartitionNotSupportedOnWebAssembly);
+        }
+
+        return commandLineOptions.TryGetOptionArgumentList("server", out string[]? serverArguments)
+            && !(serverArguments is [string protocol] && protocol.Equals("dotnettestcli", StringComparison.OrdinalIgnoreCase))
+                ? ValidationResult.InvalidTask(PlatformAdapterResources.PartitionNotSupportedInServerMode)
+                : ValidationResult.ValidTask;
+    }
 }
