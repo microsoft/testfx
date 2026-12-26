@@ -358,8 +358,8 @@
         <note>{0} is the client host name. {1} is the client port.</note>
       </trans-unit>
       <trans-unit id="ConsoleTestExecutionFilterFactoryDescription">
-        <source>Creates the right test execution filter for console mode</source>
-        <target state="translated">コンソール モードに適したテスト実行フィルターを作成します</target>
+        <source>Creates the right test execution filter for console mode.</source>
+        <target state="needs-review-translation">コンソール モードに適したテスト実行フィルターを作成します</target>
         <note />
       </trans-unit>
       <trans-unit id="ConsoleTestExecutionFilterFactoryDisplayName">
@@ -1128,8 +1128,8 @@ Valid values are 'allow-skipped' (the default) which counts skipped tests as run
         <note />
       </trans-unit>
       <trans-unit id="ServerTestExecutionFilterFactoryDescription">
-        <source>Creates the right test execution filter for server mode</source>
-        <target state="translated">サーバー モードに適したテスト実行フィルターを作成します</target>
+        <source>Creates the right test execution filter for server mode.</source>
+        <target state="needs-review-translation">サーバー モードに適したテスト実行フィルターを作成します</target>
         <note />
       </trans-unit>
       <trans-unit id="ServerTestExecutionFilterFactoryDisplayName">
@@ -1258,8 +1258,8 @@ Microsoft Testing Platform テレメトリの詳細: https://aka.ms/testingplatf
         <note>{Locked="ITestApplicationBuilder.RegisterTestFramework"}</note>
       </trans-unit>
       <trans-unit id="TestApplicationResultDescription">
-        <source>Determine the result of the test application execution</source>
-        <target state="translated">テスト アプリケーションの実行結果を判断します</target>
+        <source>Determine the result of the test application execution.</source>
+        <target state="needs-review-translation">テスト アプリケーションの実行結果を判断します</target>
         <note />
       </trans-unit>
       <trans-unit id="TestApplicationResultDisplayName">
@@ -1398,8 +1398,8 @@ Microsoft Testing Platform テレメトリの詳細: https://aka.ms/testingplatf
         <note>{0} is the filter expression string. {Locked="/"}</note>
       </trans-unit>
       <trans-unit id="TreeNodeFilterDescription">
-        <source>Use a tree filter to filter down the tests to execute</source>
-        <target state="translated">ツリー フィルターを使用して実行するテストをフィルター処理する</target>
+        <source>Use a tree filter to filter down the tests to execute.</source>
+        <target state="needs-review-translation">ツリー フィルターを使用して実行するテストをフィルター処理する</target>
         <note />
       </trans-unit>
       <trans-unit id="TreeNodeFilterEscapeCharacterShouldNotBeLastErrorMessage">

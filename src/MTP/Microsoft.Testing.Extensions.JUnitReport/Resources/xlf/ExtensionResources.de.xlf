@@ -8,8 +8,8 @@
         <note>Do not localize {Locked="TestApplicationBuilder"}.</note>
       </trans-unit>
       <trans-unit id="JUnitArtifactPostProcessorDescription">
-        <source>Merges JUnit XML reports produced by Microsoft.Testing.Extensions.JUnitReport</source>
-        <target state="translated">Führt JUnit XML-Berichte zusammen, die von Microsoft.Testing.Extensions.JUnitReport erstellt wurden.</target>
+        <source>Merges JUnit XML reports produced by Microsoft.Testing.Extensions.JUnitReport.</source>
+        <target state="needs-review-translation">Führt JUnit XML-Berichte zusammen, die von Microsoft.Testing.Extensions.JUnitReport erstellt wurden.</target>
         <note>Do not localize format names {Locked="JUnit"}{Locked="XML"} or assembly name {Locked="Microsoft.Testing.Extensions.JUnitReport"}.</note>
       </trans-unit>
       <trans-unit id="JUnitArtifactPostProcessorDisplayName">
