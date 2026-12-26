@@ -46,6 +46,47 @@ public sealed class MSTestSettingsRunSettingsXmlMutationTests : TestContainer
         logger.VerifyNoOtherCalls();
     }
 
+    public void ReferencedAssemblyFixtureProviderDiscoveryCanBeEnabledInRunSettings()
+    {
+        MSTestSettings settings = Parse(
+            "<DiscoverReferencedAssemblyFixtureProviders>true</DiscoverReferencedAssemblyFixtureProviders>",
+            logger: null);
+
+        settings.DiscoverReferencedAssemblyFixtureProviders.Should().BeTrue();
+    }
+
+    public void ReferencedAssemblyFixtureProviderDiscoveryCanBeDisabledInRunSettings()
+    {
+        MSTestSettings settings = Parse(
+            "<DiscoverReferencedAssemblyFixtureProviders>false</DiscoverReferencedAssemblyFixtureProviders>",
+            logger: null);
+
+        settings.DiscoverReferencedAssemblyFixtureProviders.Should().BeFalse();
+    }
+
+    public void InvalidUnresponsiveTestSettingsWarnWithTheirSettingNames()
+    {
+        const string invalidValue = "invalid";
+        const string gracePeriodSetting = "TestTimeoutGracePeriod";
+        const string recycleSetting = "RecycleOnUnresponsiveTest";
+        string graceWarning = string.Format(CultureInfo.CurrentCulture, Resource.InvalidTimeoutValue, invalidValue, gracePeriodSetting);
+        string recycleWarning = string.Format(CultureInfo.CurrentCulture, Resource.InvalidValue, invalidValue, recycleSetting);
+        var logger = new Mock<IAdapterMessageLogger>(MockBehavior.Strict);
+        logger.Setup(value => value.SendMessage(MessageLevel.Warning, graceWarning));
+        logger.Setup(value => value.SendMessage(MessageLevel.Warning, recycleWarning));
+
+        _ = Parse(
+            """
+            <TestTimeoutGracePeriod>invalid</TestTimeoutGracePeriod>
+            <RecycleOnUnresponsiveTest>invalid</RecycleOnUnresponsiveTest>
+            """,
+            logger.Object);
+
+        logger.Verify(value => value.SendMessage(MessageLevel.Warning, graceWarning), Times.Once);
+        logger.Verify(value => value.SendMessage(MessageLevel.Warning, recycleWarning), Times.Once);
+        logger.VerifyNoOtherCalls();
+    }
+
     private static MSTestSettings Parse(string content, IAdapterMessageLogger? logger)
         => MSTestSettings.GetSettings($"<RunSettings><MSTest>{content}</MSTest></RunSettings>", MSTestSettings.SettingsName, logger)!;
 }

@@ -95,6 +95,20 @@ public partial class TypeEnumeratorTests : TestContainer
             Times.Never);
     }
 
+    public void EnumerateShouldRemoveDuplicateGeneratedDescriptors()
+    {
+        Type type = typeof(DescriptorTestClass);
+        MethodInfo method = type.GetMethod(nameof(DescriptorTestClass.PlainTest))!;
+        SetGeneratedDescriptorOperations(type, [method, method], areAllTestMethodsSupported: true);
+        SetupTestClassAndTestMethods(isValidTestClass: true, isValidTestMethod: false);
+        TypeEnumerator typeEnumerator = GetTypeEnumeratorInstance(type, Assembly.GetExecutingAssembly().Location);
+
+        List<MSTest.TestAdapter.ObjectModel.UnitTestElement>? tests = typeEnumerator.Enumerate(_warnings, useGeneratedDescriptors: true);
+
+        tests.Should().ContainSingle()
+            .Which.TestMethod.MethodInfo.Should().BeSameAs(method);
+    }
+
     public void EnumerateShouldFallBackPerMethodWhenGeneratedDescriptorsAreIncomplete()
     {
         _mockTypeValidator.Setup(validator => validator.IsValidTestClass(It.IsAny<Type>(), It.IsAny<List<string>>()))

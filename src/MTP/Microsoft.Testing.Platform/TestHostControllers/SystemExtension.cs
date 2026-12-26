@@ -11,7 +11,7 @@ internal sealed class SystemExtension : IExtension
 
     public string DisplayName => "System";
 
-    public string Description => "System";
+    public string Description => "System.";
 
     public Task<bool> IsEnabledAsync() => Task.FromResult(true);
 }

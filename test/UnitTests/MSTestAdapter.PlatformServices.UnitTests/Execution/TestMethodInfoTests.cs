@@ -248,6 +248,50 @@ public class TestMethodInfoTests : TestContainer
         }
     }
 
+    public async Task InvokeAsyncUsesTheCustomDisplayNameForTheAttemptActivity()
+    {
+        const string displayName = "custom attempt display";
+        TestContextImplementation context = new(
+            new TestMethod("dummyTestName", "dummyClassName", "dummyAssemblyName", displayName),
+            null,
+            new Dictionary<string, object?>(),
+            null,
+            null);
+        context.SetDisplayName(displayName);
+
+        List<KeyValuePair<string, object?>>? attemptTags = null;
+        Guid? attemptId = null;
+        MSTestInstrumentation.SetActivityFactory((name, tags) =>
+        {
+            if (name == MSTestInstrumentation.ActivityNames.TestAttempt)
+            {
+                attemptTags = tags is null ? [] : [.. tags];
+                attemptId = context.TestAttemptId;
+            }
+
+            return null;
+        });
+
+        _testMethodInfo.TestContext = context;
+        using IDisposable contextScope = TestContextImplementation.SetCurrentTestContext(context);
+
+        try
+        {
+            TestResult result = await _testMethodInfo.InvokeAsync(null);
+
+            result.Outcome.Should().Be(UnitTestOutcome.Passed);
+            attemptTags.Should().Contain(new KeyValuePair<string, object?>(MSTestInstrumentation.Attributes.TestMethod, displayName));
+            attemptId.Should().NotBeNull();
+            attemptTags.Should().Contain(new KeyValuePair<string, object?>(
+                MSTestInstrumentation.Attributes.AttemptId,
+                attemptId!.Value.ToString("D")));
+        }
+        finally
+        {
+            MSTestInstrumentation.SetActivityFactory(null);
+        }
+    }
+
     public async Task InvokeAsyncInjectsCurrentCancellationTokenForSupportedReturnTypes()
     {
         string[] methodNames =

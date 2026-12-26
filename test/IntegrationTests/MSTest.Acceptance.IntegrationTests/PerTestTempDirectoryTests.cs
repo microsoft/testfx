@@ -6,10 +6,14 @@ using Microsoft.Testing.Platform.Acceptance.IntegrationTests.Helpers;
 
 namespace MSTest.Acceptance.IntegrationTests;
 
+// Runs that keep the default temp root create per-test directories in the shared asset output.
+// Those runs share the lock; the laziness test snapshots that folder, so it takes it exclusively.
 [TestClass]
-[DoNotParallelize]
+[ResourceLock(AssetOutputLock, Mode = ResourceAccessMode.Read)]
 public sealed class PerTestTempDirectoryTests : AcceptanceTestBase<PerTestTempDirectoryTests.TestAssetFixture>
 {
+    private const string AssetOutputLock = "PerTestTempDirectoryAssetOutput";
+
     public TestContext TestContext { get; set; } = default!;
 
     [TestMethod]
@@ -110,6 +114,7 @@ public sealed class PerTestTempDirectoryTests : AcceptanceTestBase<PerTestTempDi
     }
 
     [TestMethod]
+    [ResourceLock(AssetOutputLock)]
     public async Task TestTempDirectory_IsCreatedLazily()
     {
         string recordDirectory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
