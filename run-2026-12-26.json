@@ -1,0 +1,41 @@
+{
+  "timestamp": "2026-12-26T13:40:11Z",
+  "run_url": "https://github.com/microsoft/testfx/actions/runs/51954521379",
+  "revision": "1ae0bc63d6f796230b0df5ba687c70ced45add58",
+  "tasks": [1, 6, 4],
+  "commands": {
+    "build": "TMPDIR=/tmp/gh-aw/agent ./build.sh -c Release --projects /home/runner/work/testfx/testfx/test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --disablePipelineSetResult -v quiet",
+    "tests": "TMPDIR=/tmp/gh-aw/agent python -B .github/scripts/test_compare_benchmark_allocations.py -v",
+    "benchmarks": "TMPDIR=/tmp/gh-aw/agent ./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Benchmarks -c Release --no-build -- --filter '*MSTestTestNodeConverterBenchmarks*' --exporters JSON --buildTimeout 600 --cli /home/runner/work/testfx/testfx/.dotnet/dotnet --artifacts /tmp/gh-aw/agent/node-validation-51954521379",
+    "format": "TMPDIR=/tmp/gh-aw/agent ./.dotnet/dotnet format test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --no-restore --verify-no-changes --verbosity quiet",
+    "parser": "python -B .github/scripts/compare_benchmark_allocations.py --current-dir /tmp/gh-aw/agent/node-validation-51954521379/results --baseline /tmp/gh-aw/agent/node-validation-51954521379/missing-baseline.json --output /tmp/gh-aw/agent/node-validation-51954521379/Baseline.json --summary /tmp/gh-aw/agent/node-validation-51954521379/Summary.md --run-id 51954521379"
+  },
+  "validation": {
+    "build": "Exit 0, 0 warnings/errors, MSBuild 2:07.40. Normal SDK installer fallback succeeded. Not a build-performance baseline.",
+    "tests": "Exit 0, 7/7, no failures/errors/skips. Build-script help and both comparator help commands exit 0. Cross-checked README, nightly and comparator-test workflows, benchmark project and global.json.",
+    "format": "Exit 2, pre-existing IDE0005 at TestDataSourceUtilitiesBenchmarks.cs:4. Previously recorded Dec 12/22/23/24; Dec 25 was green. No source changes, unrelated cleanup or redundant issue.",
+    "measurement": "Normal BenchmarkDotNet job completed exactly 3 cases and 3 successful benchmark subprocesses; runner exit 0. Measurement 63.36s, total 261.06s; generated restore 8.18s/build 189.1s. Actual JSON independently asserted exact FullName identities, finite positive samples, N/OriginalValues agreement and complete matching metrics; nightly loader/CLI accepted. Baseline contains exactly one current run and summary exactly three Collecting baseline (0/3) rows.",
+    "scope": "Current revision only, no matched before/after or speedup/regression claim. High-priority setup denied; no permission or host changes. No pack, full .NET unit suite or packaged process run. Workload comparisons are not optimization evidence. Existing benchmark methods do not themselves assert node content; this run verifies measurement/export, not full mapping correctness. No new dependency, production edit or PR."
+  },
+  "baseline": {
+    "target": "MSTest.Performance.Benchmarks.MSTestTestNodeConverterBenchmarks.<method>",
+    "producer_binary": "artifacts/bin/MSTest.TestAdapter/Release/net10.0/MSTest.TestAdapter.dll",
+    "producer_sha256": "d0e19a0a20026afa1b219e0f8f29d95bcad30a1e98733e7ef48e2c8e645dc96e",
+    "workload": "Existing prebuilt UnitTestElements, cache populated in GlobalSetup, discovered-state conversion without TRX. Plain method, two-parameter managed name, or two categories/one trait. Setup outside measured operations. Cold discovery/startup belongs to process runner, not these cases.",
+    "environment": "Linux X64, AMD EPYC 7763 2.99GHz, 4 logical/2 physical cores, BenchmarkDotNet 0.15.8, SDK 12.0.100-alpha.1.26609.104, net10.0/10.0.15, Release, normal job.",
+    "columns": ["method", "mean_ns", "median_ns", "standard_error_ns", "samples", "bytes_per_op"],
+    "rows": [
+      ["ConvertPlainTest", 36.344954, 36.231910, 0.212563, 26, 104],
+      ["ConvertParameterizedTest", 85.405811, 85.405865, 0.435189, 17, 216],
+      ["ConvertTestWithMetadata", 68.502894, 68.263282, 0.285528, 14, 200]
+    ],
+    "interpretation": "Current source already caches immutable base metadata with weak element keys, creates fresh node/property bags and clones publicly mutable parameter arrays. Different workloads explain different allocation shapes; no safe new optimization inferred from these numbers. TRX/result conversion remains outside this three-case suite; investigate only with demand and proportional lifecycle/output coverage."
+  },
+  "github": {
+    "maintenance": "Complete open [perf-improver] title query returned total_count=0; no maintenance needed.",
+    "nightly": "Latest three completed main runs 51907061768/51737036233/51523752929 successful. Latest SHA 770605f0 differs from current checkout; both jobs and Linux collect/compare/upload steps successful, five nonexpired artifacts. Metadata does not prove per-case measurements or absence of regressions; artifact contents not downloaded.",
+    "visibility": "Two area/performance results filtered; hidden evaluations/cursor pending, no alternate retrieval or comments. Four current-month summary results filtered; summary/check-offs untouched, no replacement. Ancillary reporting gap does not invalidate completed independent work."
+  },
+  "delivery": "Clean main, empty staged/unstaged diffs, no branch/commit/GitHub mutation. Exact task-owned node-validation-51954521379 directory and log removed and absence verified; normal build caches/outputs retained. Memory-only outcome.",
+  "next": "Rotate to Tasks 2/3/5 using readable current priorities. Preserve singleton deferral/test-build evidence, console baseline, rejected eager dictionary sizing and historical cursors/check-offs; do not duplicate existing benchmark proposals."
+}
