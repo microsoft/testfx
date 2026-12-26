@@ -1,6 +1,10 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Immutable;
+
+using Analyzer.Utilities.Extensions;
+
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
@@ -9,14 +13,59 @@ namespace MSTest.Analyzers.Helpers;
 
 /// <summary>
 /// Shared logic for the analyzers that suggest replacing an imperative "skip this test" guard at the top of a
-/// test method with a declarative <c>ConditionBaseAttribute</c>-derived attribute (MSTEST0079, MSTEST0080,
+/// test method with a declarative <c>ConditionBaseAttribute</c>-derived attribute (MSTEST0061, MSTEST0079, MSTEST0080,
 /// MSTEST0083).
 /// The shape they all recognize is an <c>if</c> statement that is the very first statement of the test method
 /// body, has no meaningful <c>else</c> branch, and whose body starts with either a <c>return</c> or an
-/// <c>Assert.Inconclusive</c> call.
+/// <c>Assert.Inconclusive</c> call. A <c>return</c> must not return a value.
 /// </summary>
 internal static class ConditionGuardHelper
 {
+    internal static void RegisterSkipGuardAnalyzer(
+        AnalysisContext context,
+        Func<Compilation, Action<OperationAnalysisContext, IConditionalOperation>?> createGuardAction)
+        => context.RegisterCompilationStartAction(context =>
+        {
+            if (!context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingTestMethodAttribute, out INamedTypeSymbol? testMethodAttributeSymbol) ||
+                !context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingConditionBaseAttribute, out INamedTypeSymbol? conditionBaseAttributeSymbol) ||
+                !context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingAssert, out INamedTypeSymbol? assertSymbol) ||
+                createGuardAction(context.Compilation) is not { } analyzeGuard)
+            {
+                return;
+            }
+
+            context.RegisterOperationBlockStartAction(blockContext =>
+            {
+                if (blockContext.OwningSymbol is not IMethodSymbol methodSymbol)
+                {
+                    return;
+                }
+
+                ImmutableArray<AttributeData> attributes = methodSymbol.GetAttributes();
+
+                // Repeating a condition attribute can fail to compile. Adding a different one can change
+                // behavior: conditions are OR-combined within a group and AND-combined across groups, and
+                // a custom condition's GroupName cannot be determined statically.
+                if (!attributes.Any(attr => attr.AttributeClass is not null && attr.AttributeClass.Inherits(testMethodAttributeSymbol)) ||
+                    attributes.Any(attr => attr.AttributeClass is not null && attr.AttributeClass.Inherits(conditionBaseAttributeSymbol)))
+                {
+                    return;
+                }
+
+                MethodBodyHolder methodBody = RegisterMethodBodyCapture(blockContext);
+                blockContext.RegisterOperationAction(
+                    operationContext =>
+                    {
+                        var conditionalOperation = (IConditionalOperation)operationContext.Operation;
+                        if (IsSkipGuard(conditionalOperation, methodBody.Body, assertSymbol))
+                        {
+                            analyzeGuard(operationContext, conditionalOperation);
+                        }
+                    },
+                    OperationKind.Conditional);
+            });
+        });
+
     /// <summary>
     /// Determines whether the conditional operation has the shape of a skip guard that can be replaced by a
     /// condition attribute.
@@ -25,7 +74,7 @@ internal static class ConditionGuardHelper
     /// <param name="methodBody">The body of the enclosing method, when it could be captured.</param>
     /// <param name="assertSymbol">The <c>Assert</c> type symbol.</param>
     /// <returns><see langword="true"/> when the guard can be replaced by a condition attribute.</returns>
-    public static bool IsSkipGuard(IConditionalOperation conditionalOperation, IBlockOperation? methodBody, INamedTypeSymbol assertSymbol)
+    private static bool IsSkipGuard(IConditionalOperation conditionalOperation, IBlockOperation? methodBody, INamedTypeSymbol assertSymbol)
         => HasNoDirectives(conditionalOperation)
         && HasNoElseBranch(conditionalOperation)
         && IsFirstStatementOfMethodBody(conditionalOperation, methodBody)
@@ -37,7 +86,7 @@ internal static class ConditionGuardHelper
     /// </summary>
     /// <param name="context">The operation block start context.</param>
     /// <returns>A holder whose <see cref="MethodBodyHolder.Body"/> is populated once the body block is seen.</returns>
-    public static MethodBodyHolder RegisterMethodBodyCapture(OperationBlockStartAnalysisContext context)
+    private static MethodBodyHolder RegisterMethodBodyCapture(OperationBlockStartAnalysisContext context)
     {
         MethodBodyHolder holder = new();
 
@@ -92,7 +141,7 @@ internal static class ConditionGuardHelper
     /// <summary>
     /// Holds the body block of the analyzed method once the operation walker has reached it.
     /// </summary>
-    internal sealed class MethodBodyHolder
+    private sealed class MethodBodyHolder
     {
         /// <summary>
         /// Gets or sets the body block of the analyzed method, or <see langword="null"/> when it wasn't captured.
