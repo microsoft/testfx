@@ -61,6 +61,7 @@ internal sealed class AsyncReaderWriterLock
         }
 
         if (!cancellationToken.CanBeCanceled)
+        // Stryker disable once Block: Registering with a non-cancelable token would return an inert registration.
         {
             return waiter.Task;
         }
@@ -70,6 +71,13 @@ internal sealed class AsyncReaderWriterLock
         // therefore re-enter it and could end up disposing other waiters' registrations while holding it.
         CancellationTokenRegistration registration = cancellationToken.Register(static state => ((Waiter)state!).Cancel(), waiter);
 
+        PublishOrDisposeCancellationRegistration(waiter, registration);
+
+        return waiter.Task;
+    }
+
+    private void PublishOrDisposeCancellationRegistration(Waiter waiter, CancellationTokenRegistration registration)
+    {
         bool stillQueued;
         lock (_gate)
         {
@@ -88,8 +96,6 @@ internal sealed class AsyncReaderWriterLock
             registration.Dispose();
 #pragma warning restore VSTHRD103
         }
-
-        return waiter.Task;
     }
 
     private bool CanGrantImmediately(bool isWriter)
@@ -148,7 +154,9 @@ internal sealed class AsyncReaderWriterLock
                 _queue.RemoveFirst();
                 head.Node = null;
                 Grant(isWriter: true);
+                // Stryker disable once Assignment: A writer can only be granted before any readers have been collected.
                 (granted ??= []).Add(head);
+                // Stryker disable once Statement: The next loop check would stop because the writer now owns the lock.
                 break;
             }
 
@@ -237,6 +245,7 @@ internal sealed class AsyncReaderWriterLock
         // Called WITHOUT the owner's gate held, for the same reason as CompleteGranted.
         public void CompleteCanceled()
         {
+            // Stryker disable once Statement: This is the cancellation callback itself; the source releases its registration after the callback returns.
             CancellationRegistration.Dispose();
             _tcs.TrySetCanceled();
         }

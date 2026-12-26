@@ -14,6 +14,7 @@ namespace MSTest.Acceptance.IntegrationTests;
     typeof(AcceptanceTestBase),
     nameof(AcceptanceTestBase.IsWindowsApplicationModelTestEnvironment),
     IgnoreMessage = "Requires the dedicated preflight-gated Windows application-model test environment.")]
+// Registers and activates UWP apps machine-wide; [ResourceLock] is process-local and cannot protect that.
 [DoNotParallelize]
 public sealed class ModernUwpTests : AcceptanceTestBase
 {

@@ -351,7 +351,6 @@ internal sealed partial class TypeCache
             || name.StartsWith("Microsoft.VisualStudio.TestTools", StringComparison.Ordinal)
             || name.StartsWith("Microsoft.TestPlatform", StringComparison.Ordinal)
             || name.StartsWith("Microsoft.Testing.", StringComparison.Ordinal)
-            || name.Equals("Microsoft.Testing.Platform", StringComparison.Ordinal)
             || name.StartsWith("Microsoft.CodeAnalysis", StringComparison.Ordinal)
             || name.StartsWith("Microsoft.Win32.", StringComparison.Ordinal)
             || name.StartsWith("Microsoft.NET.", StringComparison.Ordinal)
@@ -383,6 +382,7 @@ internal sealed partial class TypeCache
             return assembly.GetName().Name;
         }
         catch (Exception ex) when (ex is FileNotFoundException or FileLoadException or BadImageFormatException or SecurityException or NotSupportedException)
+        // Stryker disable once Block: The covered name-read failure still yields the same null fallback.
         {
             return null;
         }

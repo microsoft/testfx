@@ -10,7 +10,6 @@ using Microsoft.Testing.Platform.Helpers;
 namespace MSTest.Acceptance.IntegrationTests;
 
 [TestClass]
-[DoNotParallelize]
 public sealed class JUnitReportRetryAttributeTests : AcceptanceTestBase<JUnitReportRetryAttributeTests.TestAssetFixture>
 {
     [TestMethod]
@@ -170,7 +169,6 @@ public class UnitTest1
 }
 
 [TestClass]
-[DoNotParallelize]
 public sealed class JUnitReportMTPRetryExtensionTests : AcceptanceTestBase<JUnitReportMTPRetryExtensionTests.TestAssetFixture>
 {
     [TestMethod]

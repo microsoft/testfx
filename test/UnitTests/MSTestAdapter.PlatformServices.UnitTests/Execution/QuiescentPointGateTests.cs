@@ -9,6 +9,8 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Moq;
 
+using MSTestAdapter.PlatformServices.UnitTests.Helpers;
+
 using TestFramework.ForTestingMSTest;
 
 namespace Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.Execution;
@@ -30,6 +32,55 @@ public class QuiescentPointGateTests : TestContainer
 
         recorder.InvocationCount.Should().Be(2);
         gate.CompletedTests.Should().Be(5);
+    }
+
+    public async Task CompletionBeforeFirstIntervalDoesNotPauseAdmission()
+    {
+        var recorder = new CallbackRecorder();
+        QuiescentPointGate gate = CreateGate(recorder, interval: 3);
+        await gate.EnterAsync();
+        await gate.EnterAsync();
+        await gate.ExitAsync(_logger.Object);
+
+        Task admission = gate.EnterAsync();
+        bool enteredBeforeSecondTestFinished = admission.IsCompleted;
+
+        await gate.ExitAsync(_logger.Object);
+        await WaitWithTimeoutAsync(admission, TimeSpan.FromSeconds(30));
+        await gate.ExitAsync(_logger.Object);
+
+        enteredBeforeSecondTestFinished.Should().BeTrue();
+        recorder.InvocationCount.Should().Be(1);
+        gate.CompletedTests.Should().Be(3);
+    }
+
+    public async Task StopReportsTheFirstUnresponsiveTestToLaterEntrants()
+    {
+        var gate = new QuiescentPointGate([], () => new Mock<TestContext>().Object);
+
+        gate.RequestStop("first timed-out test");
+        gate.RequestStop("second timed-out test");
+
+        string? blockedBy = await gate.TryEnterTestAsync();
+
+        blockedBy.Should().Be("first timed-out test");
+    }
+
+    public async Task ExitAsyncDoesNotCaptureTheCallingContextWhileWaitingForACallback()
+    {
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var recorder = new CallbackRecorder { CallbackCompletion = completion.Task };
+        QuiescentPointGate gate = CreateGate(recorder, interval: 1, nameof(CallbackRecorder.PendingCallback));
+        var probe = new ContinuationProbe();
+        await gate.EnterAsync();
+
+        Task exit = probe.Run(() => gate.ExitAsync(_logger.Object));
+        bool wasWaiting = !exit.IsCompleted;
+        completion.SetResult(true);
+        await WaitWithTimeoutAsync(exit, TimeSpan.FromSeconds(30));
+
+        wasWaiting.Should().BeTrue();
+        probe.PostCount.Should().Be(0);
     }
 
     public async Task DueCallbackWaitsForInFlightTestsAndBlocksNewTestsUntilItCompletes()
@@ -175,6 +226,8 @@ public class QuiescentPointGateTests : TestContainer
 
         public Func<bool>? IsContextDisposed { get; set; }
 
+        public Task? CallbackCompletion { get; set; }
+
         public bool WasContextDisposedDuringCallback { get; private set; }
 
         public static void Callback(TestContext context)
@@ -199,5 +252,8 @@ public class QuiescentPointGateTests : TestContainer
                 throw recorder.Exception;
             }
         }
+
+        public static Task PendingCallback(TestContext context)
+            => Current.Value!.CallbackCompletion!;
     }
 }

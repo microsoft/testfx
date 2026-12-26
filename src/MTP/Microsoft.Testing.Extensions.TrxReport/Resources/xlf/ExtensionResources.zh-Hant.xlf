@@ -43,8 +43,8 @@
         <note>Do not localize format name {Locked="TRX"}.</note>
       </trans-unit>
       <trans-unit id="TrxArtifactPostProcessorDescription">
-        <source>Merges TRX reports produced by Microsoft.Testing.Extensions.TrxReport</source>
-        <target state="translated">合併由 Microsoft.Testing.Extensions.TrxReport 產生的 TRX 報表</target>
+        <source>Merges TRX reports produced by Microsoft.Testing.Extensions.TrxReport.</source>
+        <target state="new">Merges TRX reports produced by Microsoft.Testing.Extensions.TrxReport.</target>
         <note>Do not localize format name {Locked="TRX"} or assembly name {Locked="Microsoft.Testing.Extensions.TrxReport"}.</note>
       </trans-unit>
       <trans-unit id="TrxArtifactPostProcessorDisplayName">

@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Reflection;
+
 using System.Runtime.CompilerServices;
 
 using AwesomeAssertions;
@@ -201,6 +203,59 @@ public sealed class AsyncReaderWriterLockMutationTests : TestContainer
         GC.KeepAlive(cancellation);
     }
 
+    public void CanceledCancelableWaiter_DoesNotKeepTheLockAliveThroughItsCancellationToken()
+    {
+        using var cancellation = new CancellationTokenSource();
+
+        WeakReference lockReference = CancelCancelableWaiterAndDropTheLock(cancellation);
+
+        for (int i = 0; i < 5 && lockReference.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        lockReference.IsAlive.Should().BeFalse("the cancellation registration must be disposed once the waiter is canceled");
+        GC.KeepAlive(cancellation);
+    }
+
+    public void RegistrationPublishedAfterWaiterWasRemoved_IsDisposed()
+    {
+        using var cancellation = new CancellationTokenSource();
+
+        WeakReference lockReference = PublishRegistrationForRemovedWaiterAndDropTheLock(cancellation);
+
+        for (int i = 0; i < 5 && lockReference.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        lockReference.IsAlive.Should().BeFalse("the cancellation registration must be disposed when its waiter was removed before registration was published");
+        GC.KeepAlive(cancellation);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference PublishRegistrationForRemovedWaiterAndDropTheLock(CancellationTokenSource cancellation)
+    {
+        var rwLock = new AsyncReaderWriterLock();
+        Type waiterType = typeof(AsyncReaderWriterLock).GetNestedType("Waiter", BindingFlags.NonPublic)!;
+        object waiter = Activator.CreateInstance(
+            waiterType,
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+            binder: null,
+            args: [rwLock, true],
+            culture: null)!;
+        CancellationTokenRegistration registration = cancellation.Token.Register(static state => GC.KeepAlive(state), rwLock);
+        MethodInfo publishRegistration = typeof(AsyncReaderWriterLock).GetMethod(
+            "PublishOrDisposeCancellationRegistration",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        publishRegistration.Invoke(rwLock, [waiter, registration]);
+
+        return new WeakReference(rwLock);
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference GrantCancelableWaiterAndDropTheLock(CancellationToken cancellationToken)
     {
@@ -212,6 +267,21 @@ public sealed class AsyncReaderWriterLockMutationTests : TestContainer
         activeWriter.Dispose();
 
         Complete(queuedWriter).Dispose();
+        return new WeakReference(rwLock);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference CancelCancelableWaiterAndDropTheLock(CancellationTokenSource cancellation)
+    {
+        var rwLock = new AsyncReaderWriterLock();
+        IDisposable activeWriter = Complete(rwLock.AcquireWriterAsync(CancellationToken.None));
+        Task<IDisposable> queuedWriter = rwLock.AcquireWriterAsync(cancellation.Token);
+        queuedWriter.IsCompleted.Should().BeFalse();
+
+        cancellation.Cancel();
+
+        queuedWriter.IsCanceled.Should().BeTrue();
+        activeWriter.Dispose();
         return new WeakReference(rwLock);
     }
 

@@ -34,6 +34,7 @@ internal sealed class TestRunCancellationToken
             bool previousValue = field;
             field = value;
 
+            // Stryker disable once Logical: Cancel only sets true, and cancelling an already-cancelled source has no effect.
             if (!previousValue && value)
             {
                 _cancellationTokenSource.Cancel();
