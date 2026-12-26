@@ -99,8 +99,23 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
 
     public IDisposable RegisterForceExitStatusAction(Action forceExitStatusAction)
     {
+        IDisposable? sigtermRegistration = null;
+#if NETCOREAPP
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+        {
+            sigtermRegistration = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
+            {
+                // Leave termination to the runtime, without replacing the signal exit with MTP's Ctrl+C exit code.
+                if (!context.Cancel)
+                {
+                    TryReportStatusBeforeExit();
+                }
+            });
+        }
+#endif
+
         Volatile.Write(ref _forceExitStatusAction, forceExitStatusAction);
-        return new ForceExitStatusRegistration(this, forceExitStatusAction);
+        return new ForceExitStatusRegistration(this, forceExitStatusAction, sigtermRegistration);
     }
 
     private void OnConsoleCancelKeyPressed(object? sender, ConsoleCancelEventArgs e)
@@ -142,23 +157,28 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
                     // Do not log during force-exit: synchronous diagnostic writes can block this path.
                 }
 
-                try
-                {
-                    Action? statusAction = Volatile.Read(ref _forceExitStatusAction);
-                    if (statusAction is not null)
-                    {
-                        Task.Run(statusAction).Wait(ForceExitStatusTimeout);
-                    }
-                }
-                catch (Exception ex) when (IsExpectedStatusReportingException(ex))
-                {
-                    // Do not log during force-exit: synchronous diagnostic writes can block this path.
-                }
+                TryReportStatusBeforeExit();
             }
             finally
             {
                 _environment.Exit((int)ExitCode.TestSessionAborted);
             }
+        }
+    }
+
+    private void TryReportStatusBeforeExit()
+    {
+        try
+        {
+            Action? statusAction = Volatile.Read(ref _forceExitStatusAction);
+            if (statusAction is not null)
+            {
+                Task.Run(statusAction).Wait(ForceExitStatusTimeout);
+            }
+        }
+        catch (Exception ex) when (IsExpectedStatusReportingException(ex))
+        {
+            // Synchronous diagnostic writes could block termination.
         }
     }
 
@@ -210,9 +230,15 @@ internal sealed class CTRLPlusCCancellationTokenSource : ITestApplicationCancell
             => Interlocked.CompareExchange(ref owner._forceExitAction, null, forceExitAction);
     }
 
-    private sealed class ForceExitStatusRegistration(CTRLPlusCCancellationTokenSource owner, Action forceExitStatusAction) : IDisposable
+    private sealed class ForceExitStatusRegistration(
+        CTRLPlusCCancellationTokenSource owner,
+        Action forceExitStatusAction,
+        IDisposable? sigtermRegistration) : IDisposable
     {
         public void Dispose()
-            => Interlocked.CompareExchange(ref owner._forceExitStatusAction, null, forceExitStatusAction);
+        {
+            Interlocked.CompareExchange(ref owner._forceExitStatusAction, null, forceExitStatusAction);
+            sigtermRegistration?.Dispose();
+        }
     }
 }
