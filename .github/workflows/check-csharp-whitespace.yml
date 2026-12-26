@@ -36,3 +36,9 @@ jobs:
       - name: Check tracked C# TODO comments
         shell: pwsh
         run: ./.github/scripts/check-csharp-todos.ps1
+      - name: Test the Obsolete DiagnosticId checker
+        shell: pwsh
+        run: ./.github/scripts/check-obsolete-diagnostic-ids.ps1 -SelfTest
+      - name: Check public Obsolete DiagnosticIds
+        shell: pwsh
+        run: ./.github/scripts/check-obsolete-diagnostic-ids.ps1
