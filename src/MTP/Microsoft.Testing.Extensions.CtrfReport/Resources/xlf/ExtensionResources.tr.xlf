@@ -4,7 +4,7 @@
     <body>
       <trans-unit id="CtrfArtifactPostProcessorDescription">
         <source>Merges CTRF reports produced by Microsoft.Testing.Extensions.CtrfReport.</source>
-        <target state="needs-review-translation">Microsoft.Testing.Extensions.CtrfReport tarafından üretilen CTRF raporlarını birleştirir</target>
+        <target state="new">Merges CTRF reports produced by Microsoft.Testing.Extensions.CtrfReport.</target>
         <note>Do not localize format name {Locked="CTRF"} or assembly name {Locked="Microsoft.Testing.Extensions.CtrfReport"}.</note>
       </trans-unit>
       <trans-unit id="CtrfArtifactPostProcessorDisplayName">

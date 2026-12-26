@@ -9,7 +9,7 @@
       </trans-unit>
       <trans-unit id="JUnitArtifactPostProcessorDescription">
         <source>Merges JUnit XML reports produced by Microsoft.Testing.Extensions.JUnitReport.</source>
-        <target state="needs-review-translation">Microsoft.Testing.Extensions.JUnitReport에서 생성된 JUnit XML 보고서를 병합합니다.</target>
+        <target state="new">Merges JUnit XML reports produced by Microsoft.Testing.Extensions.JUnitReport.</target>
         <note>Do not localize format names {Locked="JUnit"}{Locked="XML"} or assembly name {Locked="Microsoft.Testing.Extensions.JUnitReport"}.</note>
       </trans-unit>
       <trans-unit id="JUnitArtifactPostProcessorDisplayName">
