@@ -55,8 +55,13 @@ internal static class DataSerializationHelper
         }
 
 #if NET
-        // Stryker disable once Statement,String: This guard is a no-op on the mutation host, which supports dynamic code.
-        ThrowIfDynamicCodeUnsupported("serialization");
+        // Keep this check inline so Native AOT can eliminate the serializer path.
+        // Stryker disable once Block: The scheduled Linux net10.0 mutation host supports dynamic code.
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            // Stryker disable once Statement,String: The scheduled Linux net10.0 mutation host cannot reach this throw.
+            throw CreateDynamicCodeUnsupportedException("serialization");
+        }
 #endif
 
         string?[] serializedData = new string?[data.Length * 2];
@@ -115,8 +120,13 @@ internal static class DataSerializationHelper
         }
 
 #if NET
-        // Stryker disable once Statement,String: This guard is a no-op on the mutation host, which supports dynamic code.
-        ThrowIfDynamicCodeUnsupported("deserialization");
+        // Keep this check inline so Native AOT can eliminate the deserializer path.
+        // Stryker disable once Block: The scheduled Linux net10.0 mutation host supports dynamic code.
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            // Stryker disable once Statement,String: The scheduled Linux net10.0 mutation host cannot reach this throw.
+            throw CreateDynamicCodeUnsupportedException("deserialization");
+        }
 #endif
 
         int length = serializedData.Length / 2;
@@ -151,22 +161,14 @@ internal static class DataSerializationHelper
     }
 
 #if NET
-    [StackTraceHidden]
-    private static void ThrowIfDynamicCodeUnsupported(string operation)
-    {
-        // Stryker disable once Block: The scheduled Linux net10.0 mutation host supports dynamic code.
-        if (!RuntimeFeature.IsDynamicCodeSupported)
-        {
-            // MTP passes arguments in-process via ActualData; VSTest's cross-process
-            // DataContractJsonSerializer path requires runtime code generation.
-            // Stryker disable once Statement,String: The scheduled Linux net10.0 mutation host cannot reach this throw.
-            throw new NotSupportedException(
-                $"MSTest data-source argument {operation} is not supported when the runtime " +
-                "does not support dynamic code generation (Native AOT, Mono iOS AOT, Blazor " +
-                "WebAssembly AOT, ...). Use Microsoft.Testing.Platform (MTP) mode, where " +
-                "parameterized test arguments are passed in-process.");
-        }
-    }
+    // MTP passes arguments in-process via ActualData; VSTest's cross-process
+    // DataContractJsonSerializer path requires runtime code generation.
+    private static NotSupportedException CreateDynamicCodeUnsupportedException(string operation)
+        // Stryker disable once String: The scheduled Linux net10.0 mutation host cannot reach this fallback.
+        => new($"MSTest data-source argument {operation} is not supported when the runtime " +
+            "does not support dynamic code generation (Native AOT, Mono iOS AOT, Blazor " +
+            "WebAssembly AOT, ...). Use Microsoft.Testing.Platform (MTP) mode, where " +
+            "parameterized test arguments are passed in-process.");
 #endif
 
     private static DataContractJsonSerializer GetSerializer(string assemblyQualifiedName)
