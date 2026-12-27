@@ -11,7 +11,7 @@ internal sealed partial class AzureDevOpsSummaryReporter
     internal static string BuildAggregateMarkdown(CiRunSummaryAggregate aggregate)
     {
         bool runFailed = aggregate.FailedTests > 0
-            || aggregate.Modules.Any(static module => module.FailedTests > 0 || module.ExitCode != 0)
+            || aggregate.Modules.Any(IsModuleFailed)
             || (aggregate.ExitCode is int exitCode && exitCode != 0);
         string statusIcon = runFailed
             ? "❌"
@@ -49,7 +49,7 @@ internal sealed partial class AzureDevOpsSummaryReporter
         CiRunSummaryModule[] orderedModules =
         [
             .. aggregate.Modules
-                .OrderByDescending(static module => module.FailedTests > 0 || module.ExitCode != 0)
+                .OrderByDescending(IsModuleFailed)
                 .ThenBy(static module => module.AssemblyName, StringComparer.Ordinal)
                 .ThenBy(static module => module.TargetFramework, StringComparer.Ordinal)
                 .ThenBy(static module => module.Architecture, StringComparer.OrdinalIgnoreCase)
@@ -57,7 +57,7 @@ internal sealed partial class AzureDevOpsSummaryReporter
         ];
         foreach (CiRunSummaryModule module in orderedModules)
         {
-            bool moduleFailed = module.FailedTests > 0 || module.ExitCode != 0;
+            bool moduleFailed = IsModuleFailed(module);
             builder.Append("| ").Append(moduleFailed ? "❌" : "✅").Append(" | ");
             AppendModuleIdentity(builder, aggregate.Modules, module);
             builder.Append(" | ").Append(module.TotalTests.ToString(CultureInfo.InvariantCulture))
@@ -75,7 +75,7 @@ internal sealed partial class AzureDevOpsSummaryReporter
         int remainingFailureDetails = MaxAggregateFailureDetails;
         CiRunSummaryModule[] modulesWithFailures =
         [
-            .. orderedModules.Where(static module => module.FailedTests > 0 || module.ExitCode != 0),
+            .. orderedModules.Where(IsModuleFailed),
         ];
         if (modulesWithFailures.Length > 0)
         {
