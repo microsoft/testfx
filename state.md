@@ -1,11 +1,11 @@
 # Perf Improver State
 
-Latest run: see `run-2026-12-26.json`; `latest-run.json` retains Dec 22. Entries below are not
+Latest run: see `run-2026-12-27.json`; `latest-run.json` retains Dec 22. Entries below are not
 current issue/PR state; integrity-filtered evaluations remain pending.
 
 ## Validated Commands
-Last targeted Release build/comparator validation: 2026-12-26, main `1ae0bc63`.
-Last normal BenchmarkDotNet run: 2026-12-26, node conversion 3/3; existing suite.
+Last targeted Release build/comparator validation: 2026-12-27, main `8f90b18c`.
+Last normal BenchmarkDotNet run: 2026-12-27, FixUpTestCase 1/1; timing-quality warnings.
 The build commands below are configured entry points, not successful builds in
 the 2026-12-09 run. Earlier execution claims are historical.
 ```sh
@@ -67,49 +67,25 @@ Revalidated on 2026-12-16 at main
 
 ## Task Schedule (last run dates)
 - Task 1 (Discover Commands): 2026-12-26 (Release build clean; comparator 7/7; existing IDE0005)
-- Task 2 (Identify Opportunities): 2026-12-25 (ContainsSingle retention inventory; shallow history, old complete-scan cursor unchanged)
+- Task 2 (Identify Opportunities): 2026-12-27 (conversion benchmark quality; no production optimization; old scan cursor unchanged)
 - Task 3 (Implement): 2026-12-25 (singleton baseline measured; deferred without green unit-test build baseline, production unchanged)
 - Task 4 (Maintain PRs): 2026-12-26 (complete open prefixed PR lookup: 0)
-- Task 5 (Comment Issues): 2026-12-25 screening (two filtered results; broad search empty; hidden evaluations/cursor pending)
-- Task 6 (Infrastructure): 2026-12-26 (node conversion 3/3; JSON/CLI verified; 3 successful nightlies)
-- Task 7 (Monthly Summary): 2026-12-26 four results filtered; summary/check-offs untouched; ancillary gap.
+- Task 5 (Comment Issues): 2026-12-27 screening (two filtered results; broad search empty; hidden evaluations/cursor pending)
+- Task 6 (Infrastructure): 2026-12-27 (FixUpTestCase 1/1; 100 samples; JSON/CLI verified; short/bimodal timing warnings)
+- Task 7 (Monthly Summary): 2026-12-27 four results filtered; summary/check-offs untouched; ancillary gap.
 
 Full history of individual PRs/fixes from July-August 2026 and early September 2026 is condensed in the "September 2026 Runs" and "August 2026 Runs Summary" sections below (all cross-referenced by PR number).
 
 ## Monthly Activity Issue
-- Dec 17-26: Four current-month title results integrity-filtered on every lookup.
+- Dec 17-27: Four current-month title results integrity-filtered on every lookup.
   Summary/check-offs untouched; no alternate read, blind update or duplicate.
   Reporting gap ancillary; completed independent work retained. Exact recent
   outcomes are in the dated JSON run records; earlier records remain below.
-- 2026-12-16: Current-month open title lookup returned four entirely
-  integrity-filtered items. Summary/check-offs left untouched; no alternate
-  access, blind update or duplicate. Baseline/eligibility and maintenance work
-  completed; report this ancillary gap in terminal noop.
-- 2026-12-15: Current-month open title lookup returned four entirely
-  integrity-filtered items. Summary/check-offs left untouched; no alternate
-  retrieval, blind update or duplicate. Selected opportunity/infrastructure
-  assessment completed; report this ancillary gap in terminal noop.
-- 2026-12-14: Current-month open title lookup returned six entirely
-  integrity-filtered items. Summary/check-offs left untouched; no alternate
-  retrieval or duplicate. Record the ancillary reporting gap in terminal noop;
-  selected command-validation and PR-maintenance tasks are complete.
-- 2026-12-13: Current-month open title lookup returned total_count=6 and all
-  six items were integrity-filtered. Summary left untouched; no alternate
-  retrieval, duplicate creation or blind update. This is an ancillary gap;
-  the terminal incomplete signal is instead for blocked primary issue triage.
-- 2026-12-12: Current-month open title lookup returned total_count=6 and all
-  six items were integrity-filtered. Summary left untouched; no alternate
-  read, duplicate creation or blind update. Record this ancillary reporting
-  gap in the terminal noop; command-validation/maintenance tasks are complete.
-- 2026-12-11: Current-month open title lookup returned total_count=6, all
-  integrity-filtered. Summary and maintainer check-offs cannot safely be read;
-  no alternate retrieval, replacement issue or blind update. Record the gap
-  in the draft proposal; it does not invalidate completed infrastructure work.
-- 2026-12-09: Open current-month title lookup returned total_count=5 with every
-  result removed by integrity policy. No further retrieval, duplicate creation,
-  blind overwrite or issue mutation. Summary left untouched. Current task says
-  this ancillary reporting gap does not invalidate completed checks; historical
-  entries below incorrectly treated the same gap as requiring report_incomplete.
+- Dec 9-16 condensed for capacity: current-month results were all filtered
+  (five Dec 9, six Dec 11-14, four Dec 15-16). Summary/check-offs untouched;
+  no alternate retrieval, blind update, duplicate or inferred absence. Dated
+  records retain individual outcomes. This ancillary gap alone is not grounds
+  for report_incomplete; some older notes incorrectly treated it that way.
 - Dec 3-8 reporting history condensed for capacity: current-month candidates
   were integrity-filtered every run; no summary edits, duplicate creation or
   alternate retrieval occurred. Individual run records below retain details.
@@ -120,11 +96,13 @@ Full history of individual PRs/fixes from July-August 2026 and early September 2
 - Issue #11691 (October 2026, open) — kept updated every run (updated 2026-10-01, 2026-10-02). No duplication-bug recurrence observed since the September append-vs-replace issue.
 
 ## Work In Progress
-2026-12-26: Clean main `1ae0bc63`; Tasks 1/6/4 complete, memory-only.
-Node conversion normal job: 3/3, exact JSON/CLI verified; no speedup claim.
+2026-12-27: Clean main `8f90b18c`; Tasks 2/5/6 complete, memory-only.
+FixUpTestCase normal job 1/1, 100 samples, 2829.29 ns mean, 112 B/op reported.
+Short/bimodal iterations limit timing use; no before/after or speedup claim.
 Release build/comparator tests passed; formatter reports existing IDE0005.
 Two issue/four summary results filtered; no alternate reads/writes.
-Next: Tasks 2/3/5; preserve singleton deferral in run-2026-12-25.json.
+Next: Tasks 1/4, or Task 3 only with a green focused baseline. Preserve
+singleton deferral in run-2026-12-25.json and historical/hidden cursors.
 
 2026-12-21: No local WIP; clean main `c634ef88`. Discovery and maintenance
 complete; hidden issue evaluations pending. No source changes or measurements.
@@ -738,6 +716,17 @@ Historical: PR #11561 was reported merged 2026-09-27; not rechecked this run.
 - No new dependencies, source edits, performance claims, or public noise.
 
 ## Optimization Backlog
+### FixUpTestCase measurement quality (2026-12-27; low priority)
+- Existing benchmark prepares one fresh mutable TestCase in IterationSetup,
+  InvocationCount=1. Normal job: 100 samples, 2829.29 ns mean, 2709 ns median,
+  reported 112 B/op. Bimodality and 1.843 us minimum iteration warnings make
+  timing provisional, not evidence of a production regression or small gains.
+  Consider bounded prebuilt fresh-case batches separately from reused/idempotent
+  conversion if demand emerges. Preserve property presence including null URI,
+  capture-once and replacement URI; reset baseline identity for changed workloads.
+  Current production already uses a static predicate. No prototype, dependency,
+  issue or PR; avoid duplicating existing benchmarks or speculative proposals.
+
 ### Singleton preview candidate (2026-12-25; baseline only, low priority)
 - Non-predicate ContainsSingle retains a List on lazy singleton success even
   though the first item is already captured. Actual Release/net10.0 baseline:
