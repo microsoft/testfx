@@ -444,6 +444,50 @@ public sealed class UseOSConditionAttributeInsteadOfRuntimeCheckAnalyzerTests
     }
 
     [TestMethod]
+    public async Task WhenNextStatementHasALeadingComment_TheCommentIsPreserved()
+    {
+        string code = """
+            using System.Runtime.InteropServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void TestMethod()
+                {
+                    [|if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+                    {
+                        return;
+                    }|]
+
+                    // This comment must not swallow the assertion below.
+                    Assert.IsTrue(true);
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using System.Runtime.InteropServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [OSCondition(OperatingSystems.Windows)]
+                public void TestMethod()
+                {
+                    // This comment must not swallow the assertion below.
+                    Assert.IsTrue(true);
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
     public async Task WhenRuntimeCheckWithTrailingComment_Diagnostic()
     {
         string code = """

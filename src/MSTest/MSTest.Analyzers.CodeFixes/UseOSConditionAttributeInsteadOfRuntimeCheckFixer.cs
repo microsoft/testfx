@@ -90,7 +90,7 @@ public sealed class UseOSConditionAttributeInsteadOfRuntimeCheckFixer : CodeFixP
         // Stryker disable once Boolean: ConfigureAwait only controls SynchronizationContext capture; the code fix result is identical.
         DocumentEditor editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
 
-        MethodDeclarationSyntax modifiedMethod = RemoveIfStatementFromMethod(methodDeclaration, ifStatement);
+        MethodDeclarationSyntax modifiedMethod = SkipGuardCodeFixHelper.RemoveIfStatementFromMethod(methodDeclaration, ifStatement);
 
         AttributeSyntax? existingAttribute = FindExistingOSConditionAttribute(methodDeclaration);
         MethodDeclarationSyntax newMethod = existingAttribute is not null
@@ -99,32 +99,6 @@ public sealed class UseOSConditionAttributeInsteadOfRuntimeCheckFixer : CodeFixP
 
         editor.ReplaceNode(methodDeclaration, newMethod);
         return editor.GetChangedDocument();
-    }
-
-    private static MethodDeclarationSyntax RemoveIfStatementFromMethod(
-        MethodDeclarationSyntax methodDeclaration,
-        IfStatementSyntax ifStatement)
-    {
-        // The guard is found by walking up from the diagnostic inside the method body, so it is always a descendant
-        // of the method and stays tracked across the replacements below.
-        MethodDeclarationSyntax trackedMethod = methodDeclaration.TrackNodes(ifStatement);
-        IfStatementSyntax trackedIfStatement = trackedMethod.GetCurrentNode(ifStatement)!;
-
-        // Remove blank line from leading trivia of the next statement (if any)
-        if (trackedIfStatement.Parent is BlockSyntax block)
-        {
-            int index = block.Statements.IndexOf(trackedIfStatement);
-            if (index >= 0 && index < block.Statements.Count - 1)
-            {
-                StatementSyntax nextStatement = block.Statements[index + 1];
-                SyntaxTriviaList cleanedTrivia = [.. nextStatement.GetLeadingTrivia().Where(t => !t.IsKind(SyntaxKind.EndOfLineTrivia))];
-                StatementSyntax newNextStatement = nextStatement.WithLeadingTrivia(cleanedTrivia);
-                trackedMethod = trackedMethod.ReplaceNode(nextStatement, newNextStatement);
-                trackedIfStatement = trackedMethod.GetCurrentNode(ifStatement)!;
-            }
-        }
-
-        return trackedMethod.RemoveNode(trackedIfStatement, SyntaxRemoveOptions.KeepNoTrivia)!;
     }
 
     private static AttributeSyntax? FindExistingOSConditionAttribute(MethodDeclarationSyntax methodDeclaration)
