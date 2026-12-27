@@ -247,12 +247,7 @@ internal sealed partial class AzureDevOpsSummaryReporter
             builder.Append('\n');
         }
 
-        if (module.FlakyTests.Length > MaxHistoricalTests)
-        {
-            builder.Append("- … and ")
-                .Append((module.FlakyTests.Length - MaxHistoricalTests).ToString(CultureInfo.InvariantCulture))
-                .Append(" more\n");
-        }
+        SummaryReporterHelpers.AppendOverflowFooter(builder, module.FlakyTests.Length, MaxHistoricalTests);
 
         builder.Append('\n');
     }
