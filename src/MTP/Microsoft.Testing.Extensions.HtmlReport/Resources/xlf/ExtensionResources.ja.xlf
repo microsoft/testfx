@@ -4,7 +4,7 @@
     <body>
       <trans-unit id="HtmlArtifactPostProcessorDescription">
         <source>Merges HTML reports produced by Microsoft.Testing.Extensions.HtmlReport.</source>
-        <target state="needs-review-translation">Microsoft.Testing.Extensions.HtmlReport によって生成された HTML レポートをマージします</target>
+        <target state="new">Merges HTML reports produced by Microsoft.Testing.Extensions.HtmlReport.</target>
         <note>Do not localize format name {Locked="HTML"} or assembly name {Locked="Microsoft.Testing.Extensions.HtmlReport"}.</note>
       </trans-unit>
       <trans-unit id="HtmlArtifactPostProcessorDisplayName">
