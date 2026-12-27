@@ -63,7 +63,14 @@ internal sealed class ProgramStatusHost(
             throw;
         }
 
-        _statusReporter.ReportFinalStatus(wasUserCancellationRequested() ? "idle" : exitCode == 0 ? "done" : "error");
+        string finalStatus = (wasUserCancellationRequested(), exitCode) switch
+        {
+            (true, _) => "idle",
+            (false, 0) => "done",
+            _ => "error",
+        };
+
+        _statusReporter.ReportFinalStatus(finalStatus);
         return exitCode;
     }
 
