@@ -1,0 +1,15 @@
+{
+  "dateUtc":"2026-12-27", "workflowRunId":"52175482443", "tasksSelected":[3,6],
+  "roundRobinLastRunUtc":{"1":"2026-12-25","2":"2026-12-26","3":"2026-12-27","4":"2026-12-26","5":"2026-12-26","6":"2026-12-27","7":"2026-12-27"},
+  "base":"8f90b18cdeeaec5eed341333fb0a077623d09644", "head":"4f5b60c76542c2c4c12070a1966a52fd77e72340",
+  "branch":"efficiency/azure-attempt-allocation-52175482443",
+  "change":"One statement moved into existing result-ID-store guard. No API/output/lifecycle/test/dependency/infrastructure changes.",
+  "measurement":"Actual private TryCreateResultsAsync, frozen A/B DLLs, Release net10/.NET10.0.15, pinned SDK12.0.100-alpha.1.26609.104. A1/B1/A2/B2 processes;10 warmups;7 batches;100/25/10 iterations for1/100/1000 rows. GC.GetAllocatedBytesForCurrentThread; reset/setup/snapshot excluded,reflection/Moq included. Harness-only tiering disabled after exploratory tiering noise.",
+  "bytesPer100Rows":{"ordinary":[16000,7200],"attachments":[16000,7200],"metadata":[41304,32504],"retry":[133304,123715.52],"tracked":[174467.52,174467.52]},
+  "limits":"Synthetic completed fake transport,not end-to-end. No CPU/time/joule/carbon/SCI claim. Tracked-retry tiny variation is noise.",
+  "validation":"24 exact payloads plus parsed identities/attempts/attachments/store records match across4 runs. Same232 tests pass on net10/net11 before/after,0 failures/skips; TRX identity/outcome hash1f6b0f7170eec4c3c20870a4d5dc8c29ba3c7b1cf674892ce0098edbbe774b1a. Baseline/changed test builds and changed library(all3 TFMs),scoped format,BOM,diff pass. Broad concurrent baseline HTTP attachment cases exited137; narrowed publisher selection excludes AzureDevOpsTestResultsClient_ and TFMs run sequentially. No full/pack/Windows/hosted-UI run.",
+  "task6":"Existing comparator7/7 passed; benchmark suite lacks publisher cases. No duplicate infrastructure proposal/direct edit; issue candidates10/10 filtered.",
+  "task7":"All10 monthly matches filtered; untouched,no alternate read/replacement/checkbox changes.",
+  "delivery":"Committed source-only,clean worktree. Final safe output submits real draft intent; number assigned downstream,verify live next run. Compact reproducer:azure-publisher-measurement.json. Owned scratch cleaned; normal build caches retained.",
+  "nextRoundRobinFocus":[1,5]
+}
