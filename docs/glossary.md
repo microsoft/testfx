@@ -78,7 +78,7 @@ An opt-in MSTest capture feature, enabled by setting `mstest:execution:captureAs
 
 ### AzureDevOpsReport
 
-An MTP extension (`Microsoft.Testing.Extensions.AzureDevOpsReport`) that formats and reports test results to Azure DevOps pipelines. It generates pipeline-compatible output including TFM and test name details for richer CI reporting. Its optional Extensions-tab Markdown summary is aggregated across modules through artifact post-processing when the SDK advertises the required capability; live publishing to the Azure DevOps Tests tab remains a separate path. When using [MSTest.Sdk](#mstestsdk), opt in with `<EnableMicrosoftTestingExtensionsAzureDevOpsReport>true</EnableMicrosoftTestingExtensionsAzureDevOpsReport>`; the extension is enabled automatically by the `AllMicrosoft` profile. It is not supported in NativeAOT mode (MSTest.Sdk emits a build warning) or VSTest mode.
+An MTP extension (`Microsoft.Testing.Extensions.AzureDevOpsReport`) that formats and reports test results to Azure DevOps pipelines. It generates pipeline-compatible output including TFM and test name details for richer CI reporting. Its optional Extensions-tab Markdown summary is aggregated across modules through artifact post-processing when the SDK advertises the required capability; live publishing to the Azure DevOps Tests tab remains a separate path. Tests that failed and then passed on a retry are listed under **Flaky tests**, showing the first failure each one recovered from. When using [MSTest.Sdk](#mstestsdk), opt in with `<EnableMicrosoftTestingExtensionsAzureDevOpsReport>true</EnableMicrosoftTestingExtensionsAzureDevOpsReport>`; the extension is enabled automatically by the `AllMicrosoft` profile. It is not supported in NativeAOT mode (MSTest.Sdk emits a build warning) or VSTest mode.
 
 ### Azure DevOps Test Plan publishing
 
@@ -203,6 +203,10 @@ An experimental, opt-in way for a test framework to report how much of its selec
 ### --enable-dynamic-extensions
 
 An MTP command-line option (`--enable-dynamic-extensions`, no arguments) that turns on dynamically resolved extensions for a single run. The feature is off by default. When enabled, the platform reads JSON extension manifests (files ending in `.testingplatformextensions.json`) from the test application's own directory, loads each declared assembly into an isolated load context, and invokes its static `AddExtensions(ITestApplicationBuilder, string[])` hook. Setting `enabled: false` in a manifest disables one extension without deleting the file. See [RFC 023 - Dynamically resolved extensions](RFCs/023-Dynamic-Extension-Loading.md).
+
+### environmentVariableDefaults
+
+A top-level section of [`testconfig.json`](#testconfigjson) that declares fallback values for environment variables on the test host process. A default is written to the child only when the variable is absent from the inherited environment or inherited as an empty value, so a non-empty value from CI, the shell, or `dotnet test -e` always wins. Unlike `environmentVariables`, it never overrides an inherited value, which makes it suitable for committed placeholders used in local runs. Defaults must be non-empty scalar values; a name also declared in `environmentVariables` is a configuration error. Defaults change only the test host child's environment, never the controller's. See the [testconfig environment variable defaults decision record](decisions/testconfig-environment-variable-defaults.md).
 
 ### ExecutableConditionAttribute
 
@@ -555,7 +559,7 @@ An MTP extension (`Microsoft.Testing.Extensions.OpenTelemetry`) that exposes tes
 
 ### OSC 7501 program status
 
-In the MTP 3.0 development version, Microsoft.Testing.Platform writes a terminal progress signal as an OSC 7501 escape sequence (`ESC ] 7501 ; state=<state>:app=mtp ESC \`) so that a terminal can show whether a test run is `working`, `idle`, `done`, or `error` without parsing screen text. The sequence is written only to an ANSI-capable interactive console (or when `--ansi on` is passed explicitly); it is never written in server mode, `--list-tests` JSON output, or when `--progress off` is set. Each record replaces the previous one. A `done` or `error` record is the final result of the run, and an explicit user cancellation reports `idle`. When a framework publishes a sealed [determinate progress](#determinate-progress) plan, the `working` record may also carry a `progress=<0-99>` value (for example `ESC ] 7501 ; state=working:progress=42:app=mtp ESC \`). Terminals that do not support the sequence are expected to ignore it.
+In the MTP 3.0 development version, Microsoft.Testing.Platform writes a terminal progress signal as an OSC 7501 escape sequence (`ESC ] 7501 ; state=<state>:app=mtp ESC \`) so that a terminal can show whether a test run is `working`, `idle`, `done`, or `error` without parsing screen text. The sequence is written only to an ANSI-capable interactive console (or when `--ansi on` is passed explicitly); it is never written in server mode, `--list-tests` JSON output, or when `--progress off` is set. Each record replaces the previous one. A `done` or `error` record is the final result of the run, and an explicit user cancellation or a received SIGTERM reports `idle` as the final record. When a framework publishes a sealed [determinate progress](#determinate-progress) plan, the `working` record may also carry a `progress=<0-99>` value (for example `ESC ] 7501 ; state=working:progress=42:app=mtp ESC \`). Terminals that do not support the sequence are expected to ignore it.
 
 ### OSConditionAttribute
 
@@ -705,7 +709,7 @@ An experimental MSTest property (`Microsoft.VisualStudio.TestTools.UnitTesting.T
 
 ### testconfig.json
 
-The per-project configuration file for Microsoft.Testing.Platform, placed at the project root and read at test startup. Supports multiple top-level sections; a key one is `environmentVariables`, which declares environment variables to set on the test host process — mirroring the `<EnvironmentVariables>` element of legacy `.runsettings` and removing the need to write a custom `ITestHostEnvironmentVariableProvider` (see `docs/microsoft.testing.platform/002-TestConfig-EnvironmentVariables.md`). When the `environmentVariables` section is present and non-empty, MTP activates the **controller process model**: the launching process becomes the controller, injects the declared variables into `ProcessStartInfo`, and spawns the actual test host as a child process.
+The per-project configuration file for Microsoft.Testing.Platform, placed at the project root and read at test startup. Supports multiple top-level sections; a key one is `environmentVariables`, which declares environment variables to set on the test host process — mirroring the `<EnvironmentVariables>` element of legacy `.runsettings` and removing the need to write a custom `ITestHostEnvironmentVariableProvider` (see `docs/microsoft.testing.platform/002-TestConfig-EnvironmentVariables.md`). When the `environmentVariables` section is present and non-empty, MTP activates the **controller process model**: the launching process becomes the controller, injects the declared variables into `ProcessStartInfo`, and spawns the actual test host as a child process. The optional `environmentVariableDefaults` section declares fallback values that apply only when an inherited variable is absent or empty; see [environmentVariableDefaults](#environmentvariabledefaults).
 
 ### TestContainer
 
