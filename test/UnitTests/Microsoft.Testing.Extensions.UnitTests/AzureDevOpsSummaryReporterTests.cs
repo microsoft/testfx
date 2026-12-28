@@ -1480,6 +1480,37 @@ public sealed class AzureDevOpsSummaryReporterTests
     }
 
     [TestMethod]
+    public void BuildAggregateMarkdown_TruncatesFlakyTestsInPassingModulesWithOverflowFooter()
+    {
+        var module = new CiRunSummaryModule
+        {
+            AssemblyName = "Alpha",
+            TargetFramework = "net8.0",
+            Architecture = "x64",
+            TotalTests = 21,
+            PassedTests = 21,
+            FlakyTests =
+            [
+                .. Enumerable.Range(0, 21).Select(static i => new CiRunSummaryTest
+                {
+                    DisplayName = $"T{i:D2}",
+                    FullyQualifiedName = $"Alpha.T{i:D2}",
+                    Outcome = "passed",
+                }),
+            ],
+        };
+
+        string markdown = AzureDevOpsSummaryReporter.BuildAggregateMarkdown(CreateObservedAggregate(module));
+
+        int start = markdown.IndexOf("### ⚠️ Flaky tests in passing modules\n", StringComparison.Ordinal);
+        Assert.IsGreaterThanOrEqualTo(0, start, markdown);
+        string listedTests = string.Concat(Enumerable.Range(0, 20).Select(static i => $"- `Alpha.T{i:D2}`\n"));
+        Assert.AreEqual(
+            "### ⚠️ Flaky tests in passing modules\n\n#### Alpha (net8.0, x64)\n\n" + listedTests + "- … and 1 more\n\n",
+            markdown.Substring(start));
+    }
+
+    [TestMethod]
     public void BuildMarkdown_RendersTimedSkippedOutcome()
     {
         TestRecord[] records =

@@ -221,3 +221,4 @@ static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelecti
 static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions.operator !=(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions? left, Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions? right) -> bool
 static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions.operator ==(Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions? left, Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions? right) -> bool
 static Microsoft.Testing.Extensions.AzureDevOpsReport.AzureDevOpsTestPlanSelectionOptions.TryParseIdentifier(string! value, out int identifier) -> bool
+static Microsoft.Testing.Extensions.SummaryReporterHelpers.AppendOverflowFooter(System.Text.StringBuilder! builder, int totalCount, int listedCount) -> void
