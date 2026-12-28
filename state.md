@@ -1,11 +1,11 @@
 # Perf Improver State
 
-Latest run: see `run-2026-12-27.json`; `latest-run.json` retains Dec 22. Entries below are not
+Latest run: see `run-2026-12-28.json`; `latest-run.json` retains Dec 22. Entries below are not
 current issue/PR state; integrity-filtered evaluations remain pending.
 
 ## Validated Commands
-Last targeted Release build/comparator validation: 2026-12-27, main `8f90b18c`.
-Last normal BenchmarkDotNet run: 2026-12-27, FixUpTestCase 1/1; timing-quality warnings.
+Last targeted Release build/comparator validation: 2026-12-28, main `f9253d54`.
+Last normal BenchmarkDotNet run: 2026-12-28, enabled telemetry 2/2; see dated record.
 The build commands below are configured entry points, not successful builds in
 the 2026-12-09 run. Earlier execution claims are historical.
 ```sh
@@ -66,18 +66,18 @@ Revalidated on 2026-12-16 at main
   Results below are a current-revision baseline, not before/after proof.
 
 ## Task Schedule (last run dates)
-- Task 1 (Discover Commands): 2026-12-26 (Release build clean; comparator 7/7; existing IDE0005)
+- Task 1 (Discover Commands): 2026-12-28 (Release build clean; comparator 7/7; existing IDE0005)
 - Task 2 (Identify Opportunities): 2026-12-27 (conversion benchmark quality; no production optimization; old scan cursor unchanged)
 - Task 3 (Implement): 2026-12-25 (singleton baseline measured; deferred without green unit-test build baseline, production unchanged)
-- Task 4 (Maintain PRs): 2026-12-26 (complete open prefixed PR lookup: 0)
+- Task 4 (Maintain PRs): 2026-12-28 (complete open prefixed PR lookup: 0)
 - Task 5 (Comment Issues): 2026-12-27 screening (two filtered results; broad search empty; hidden evaluations/cursor pending)
-- Task 6 (Infrastructure): 2026-12-27 (FixUpTestCase 1/1; 100 samples; JSON/CLI verified; short/bimodal timing warnings)
-- Task 7 (Monthly Summary): 2026-12-27 four results filtered; summary/check-offs untouched; ancillary gap.
+- Task 6 (Infrastructure): 2026-12-28 (enabled telemetry 2/2; normal job; exact JSON/CLI verified)
+- Task 7 (Monthly Summary): 2026-12-28 four results filtered; summary/check-offs untouched; ancillary gap.
 
 Full history of individual PRs/fixes from July-August 2026 and early September 2026 is condensed in the "September 2026 Runs" and "August 2026 Runs Summary" sections below (all cross-referenced by PR number).
 
 ## Monthly Activity Issue
-- Dec 17-27: Four current-month title results integrity-filtered on every lookup.
+- Dec 17-28: Four current-month title results integrity-filtered on every lookup.
   Summary/check-offs untouched; no alternate read, blind update or duplicate.
   Reporting gap ancillary; completed independent work retained. Exact recent
   outcomes are in the dated JSON run records; earlier records remain below.
@@ -96,12 +96,12 @@ Full history of individual PRs/fixes from July-August 2026 and early September 2
 - Issue #11691 (October 2026, open) — kept updated every run (updated 2026-10-01, 2026-10-02). No duplication-bug recurrence observed since the September append-vs-replace issue.
 
 ## Work In Progress
-2026-12-27: Clean main `8f90b18c`; Tasks 2/5/6 complete, memory-only.
-FixUpTestCase normal job 1/1, 100 samples, 2829.29 ns mean, 112 B/op reported.
-Short/bimodal iterations limit timing use; no before/after or speedup claim.
+2026-12-28: Clean main `f9253d54`; Tasks 1/4/6 complete, memory-only.
+Enabled telemetry normal job 2/2: single 8.879 ns, concurrent 16.958 ns;
+reported 0 B/op, 15/18 samples. Current baseline, not before/after proof.
 Release build/comparator tests passed; formatter reports existing IDE0005.
-Two issue/four summary results filtered; no alternate reads/writes.
-Next: Tasks 1/4, or Task 3 only with a green focused baseline. Preserve
+Three issue/four summary results filtered; no alternate reads/writes.
+Next: Tasks 2/3/5; Task 3 only with a green focused baseline. Preserve
 singleton deferral in run-2026-12-25.json and historical/hidden cursors.
 
 2026-12-21: No local WIP; clean main `c634ef88`. Discovery and maintenance
@@ -806,6 +806,9 @@ Historical: PR #11561 was reported merged 2026-09-27; not rechecked this run.
 
 
 ## Performance Notes
+- Dec 28 telemetry: concurrent case divides batch wall time by 4000 calls across
+  four workers, including two barriers; not individual-call latency. Reported
+  0 B/op is not proof of total worker allocation or peak memory. No gain claim.
 - TestMethod: FullyQualifiedName, ManagedTypeName use C# 13 `field ??=` caching
 - ReflectionOperations: has `_attributeCache` via ConcurrentDictionary
 - PropertyBag: well-optimized with struct enumerators; internal `GetStructEnumerator()` for zero-alloc iteration
