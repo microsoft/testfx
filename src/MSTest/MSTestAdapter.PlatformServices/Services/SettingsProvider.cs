@@ -80,9 +80,17 @@ internal sealed class MSTestSettingsProvider : ISettingsProvider
 #if WINDOWS_UWP
         => new Dictionary<string, object>();
 #else
-        // Stryker disable once Conditional: SupportsDeployment is always true outside the UWP/WinUI app models, which this mutation run does not build.
-        => AppModelCapabilities.SupportsDeployment
-            ? TestDeployment.GetDeploymentInformation(source)
-            : new Dictionary<string, object>();
+    {
+        // Kept as an if statement so only the UI-only branch is excluded from mutation testing.
+#pragma warning disable IDE0046 // Convert to conditional expression
+        // Stryker disable once Block,Statement: Only UI application model builds take this branch, and they are not mutation tested.
+        if (!AppModelCapabilities.SupportsDeployment)
+        {
+            return new Dictionary<string, object>();
+        }
+#pragma warning restore IDE0046 // Convert to conditional expression
+
+        return TestDeployment.GetDeploymentInformation(source);
+    }
 #endif
 }

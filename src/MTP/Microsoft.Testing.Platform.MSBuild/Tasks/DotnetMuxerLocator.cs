@@ -28,16 +28,22 @@ internal sealed partial class DotnetMuxerLocator
         Action<string> resolutionLog,
         string unixRegistrationDirectory,
         string unixDefaultInstallDirectory,
-        Func<string, PlatformArchitecture?>? readMuxerArchitecture = null)
+        Func<string, PlatformArchitecture?>? readMuxerArchitecture = null,
+        string? currentProcessFileName = null)
     {
         // Stryker disable once Conditional: Forcing the branch that matches the current operating system is equivalent.
         _muxerName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? WindowsMuxerName : "dotnet";
-        using var currentProcess = Process.GetCurrentProcess();
-        _currentProcessFileName = currentProcess.MainModule!.FileName!;
+        _currentProcessFileName = currentProcessFileName ?? GetCurrentProcessFileName();
         _resolutionLog = resolutionLog;
         _unixRegistrationDirectory = unixRegistrationDirectory;
         _unixDefaultInstallDirectory = unixDefaultInstallDirectory;
         _readMuxerArchitecture = readMuxerArchitecture ?? ReadMuxerArchitecture;
+    }
+
+    private static string GetCurrentProcessFileName()
+    {
+        using var currentProcess = Process.GetCurrentProcess();
+        return currentProcess.MainModule!.FileName!;
     }
 
     private static PlatformArchitecture GetCurrentProcessArchitecture()

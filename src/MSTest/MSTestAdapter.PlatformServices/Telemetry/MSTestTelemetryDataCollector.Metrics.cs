@@ -108,8 +108,16 @@ internal sealed partial class MSTestTelemetryDataCollector
     {
         lock (_customTypesGate)
         {
-            // Stryker disable once Conditional: both callers treat null and an empty snapshot alike and skip the metric.
-            return set.Count == 0 ? null : [.. set];
+            // Kept as an if statement so only the empty-set shortcut is excluded from mutation testing.
+#pragma warning disable IDE0046 // Convert to conditional expression
+            // Stryker disable once Block,Statement: both callers treat null and an empty snapshot alike and skip the metric.
+            if (set.Count == 0)
+            {
+                return null;
+            }
+#pragma warning restore IDE0046 // Convert to conditional expression
+
+            return [.. set];
         }
     }
 

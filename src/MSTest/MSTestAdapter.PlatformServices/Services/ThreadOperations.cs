@@ -18,15 +18,24 @@ internal sealed class ThreadOperations : IThreadOperations
     /// <param name="timeout">Timeout for the specified action in milliseconds.</param>
     /// <param name="cancelToken">Token to cancel the execution.</param>
     /// <returns>Returns true if the action executed before the timeout. returns false otherwise.</returns>
-    public bool Execute(Action action, int timeout, CancellationToken cancelToken) =>
+    public bool Execute(Action action, int timeout, CancellationToken cancelToken)
+    {
 #if NETFRAMEWORK
-        ExecuteWithCustomThread(action, timeout, cancelToken);
+        return ExecuteWithCustomThread(action, timeout, cancelToken);
 #else
-        // Stryker disable once Conditional,Logical,Equality: only Windows threads can be STA, so on the Linux mutation runners every variant selects the thread pool.
-        RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && Thread.CurrentThread.GetApartmentState() == ApartmentState.STA
-            ? ExecuteWithCustomThread(action, timeout, cancelToken)
-            : ExecuteWithThreadPool(action, timeout, cancelToken);
+        // Kept as an if statement so only the Windows STA branch is excluded from mutation testing; negating the
+        // whole condition stays scored.
+#pragma warning disable IDE0046 // Convert to conditional expression
+        // Stryker disable once Logical,Equality,Block,Statement: only Windows threads can be STA, so on the Linux mutation runners these variants still select the thread pool.
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
+        {
+            return ExecuteWithCustomThread(action, timeout, cancelToken);
+        }
+#pragma warning restore IDE0046 // Convert to conditional expression
+
+        return ExecuteWithThreadPool(action, timeout, cancelToken);
 #endif
+    }
 
 #if !NETFRAMEWORK
     private static bool ExecuteWithThreadPool(Action action, int timeout, CancellationToken cancellationToken)

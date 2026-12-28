@@ -90,8 +90,20 @@ public sealed class LinkedSharedHelperMutationTests(TestContext testContext)
 
             try
             {
-                InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
-                    async () => await ((IAsyncDisposable)pair.Server).DisposeAsync());
+                // DisposeAsync reads the message through PlatformResources, which uses CurrentUICulture.
+                CultureInfo savedUiCulture = CultureInfo.CurrentUICulture;
+                InvalidOperationException error;
+                try
+                {
+                    CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture;
+                    error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+                        async () => await ((IAsyncDisposable)pair.Server).DisposeAsync());
+                }
+                finally
+                {
+                    CultureInfo.CurrentUICulture = savedUiCulture;
+                }
+
                 Assert.AreEqual("Method 'InternalLoopAsync' did not exit successfully", error.Message);
 
                 IInvocation[] errors = logger.Invocations

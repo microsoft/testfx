@@ -399,6 +399,22 @@ public sealed class TestMethodInfoLifecycleMutationTests : TestContainer
         harness.Calls.Should().BeEmpty(because: "a zero timeout expires before the cleanup method can start");
     }
 
+    public async Task InvokeInitializeMethodAsyncDoesNotInspectTheDeclaringTypeWhenTracingIsDisabled()
+    {
+        int readsWithoutTracing = await CountDeclaringTypeReadsAsync(nameof(LifecycleFixture.Init), cleanup: false, tracing: false);
+        int readsWithTracing = await CountDeclaringTypeReadsAsync(nameof(LifecycleFixture.Init), cleanup: false, tracing: true);
+
+        readsWithoutTracing.Should().BeLessThan(readsWithTracing, "the activity tags are only built when tracing is enabled");
+    }
+
+    public async Task InvokeCleanupMethodAsyncDoesNotInspectTheDeclaringTypeWhenTracingIsDisabled()
+    {
+        int readsWithoutTracing = await CountDeclaringTypeReadsAsync(nameof(LifecycleFixture.Cleanup), cleanup: true, tracing: false);
+        int readsWithTracing = await CountDeclaringTypeReadsAsync(nameof(LifecycleFixture.Cleanup), cleanup: true, tracing: true);
+
+        readsWithoutTracing.Should().BeLessThan(readsWithTracing, "the activity tags are only built when tracing is enabled");
+    }
+
     public async Task InvokeInitializeMethodAsyncRecordsAnActivityWithoutFailureWhenTheMethodSucceeds()
     {
         using var harness = new LifecycleHarness();
@@ -621,6 +637,70 @@ public sealed class TestMethodInfoLifecycleMutationTests : TestContainer
         ];
         activity.Tags.Select(tag => $"{tag.Key}={tag.Value}").Should().Equal(expectedTags);
         activity.IsDisposed.Should().BeTrue(because: "the activity is scoped to the fixture invocation");
+    }
+
+    private static async Task<int> CountDeclaringTypeReadsAsync(string methodName, bool cleanup, bool tracing)
+    {
+        using var harness = new LifecycleHarness();
+        if (tracing)
+        {
+            harness.InstallActivityFactory();
+        }
+
+        var method = new DeclaringTypeCountingMethod(harness.FixtureMethod(methodName));
+        TestFailedException? failure = cleanup
+            ? await harness.InvokeCleanupAsync(method, harness.Fixture, timeoutTokenSource: null)
+            : await harness.InvokeInitializeAsync(method, harness.Fixture, timeoutTokenSource: null);
+
+        failure.Should().BeNull();
+        harness.Calls.Should().Equal(methodName);
+        harness.Activities.Should().HaveCount(tracing ? 1 : 0);
+        return method.DeclaringTypeReads;
+    }
+
+    private sealed class DeclaringTypeCountingMethod : MethodInfo
+    {
+        private readonly MethodInfo _inner;
+
+        internal DeclaringTypeCountingMethod(MethodInfo inner) => _inner = inner;
+
+        internal int DeclaringTypeReads { get; private set; }
+
+        public override Type? DeclaringType
+        {
+            get
+            {
+                DeclaringTypeReads++;
+                return _inner.DeclaringType;
+            }
+        }
+
+        public override ICustomAttributeProvider ReturnTypeCustomAttributes => _inner.ReturnTypeCustomAttributes;
+
+        public override MethodAttributes Attributes => _inner.Attributes;
+
+        public override RuntimeMethodHandle MethodHandle => _inner.MethodHandle;
+
+        public override string Name => _inner.Name;
+
+        public override Type? ReflectedType => _inner.ReflectedType;
+
+        public override Type ReturnType => _inner.ReturnType;
+
+        public override MethodInfo GetBaseDefinition() => _inner.GetBaseDefinition();
+
+        public override MethodImplAttributes GetMethodImplementationFlags() => _inner.GetMethodImplementationFlags();
+
+        public override ParameterInfo[] GetParameters() => _inner.GetParameters();
+
+        public override object? Invoke(object? obj, BindingFlags invokeAttr, Binder? binder, object?[]? parameters, CultureInfo? culture)
+            => _inner.Invoke(obj, invokeAttr, binder, parameters, culture);
+
+        public override object[] GetCustomAttributes(bool inherit) => _inner.GetCustomAttributes(inherit);
+
+        public override object[] GetCustomAttributes(Type attributeType, bool inherit) => _inner.GetCustomAttributes(attributeType, inherit);
+
+        public override bool IsDefined(Type attributeType, bool inherit) => _inner.IsDefined(attributeType, inherit);
     }
 
     private sealed class LifecycleHarness : IDisposable

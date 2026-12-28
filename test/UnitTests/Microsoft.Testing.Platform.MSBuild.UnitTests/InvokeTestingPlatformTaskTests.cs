@@ -1724,6 +1724,13 @@ public sealed class InvokeTestingPlatformTaskTests
         public void InvokeLogEventsFromTextOutput(string singleLine)
             => LogEventsFromTextOutput(singleLine, MessageImportance.High);
 
+        public string? SimulatedCurrentProcessFileName { get; set; }
+
+        private protected override Microsoft.Testing.Platform.MSBuild.Tasks.DotnetMuxerLocator CreateDotnetMuxerLocator(Action<string> resolutionLog)
+            => SimulatedCurrentProcessFileName is null
+                ? base.CreateDotnetMuxerLocator(resolutionLog)
+                : new Microsoft.Testing.Platform.MSBuild.Tasks.DotnetMuxerLocator(resolutionLog, "/etc/dotnet/", "/usr/share/dotnet", currentProcessFileName: SimulatedCurrentProcessFileName);
+
         public string GetToolName() => ToolName;
 
         public void StartConnectionLoop() => ProcessStarted();
@@ -1902,15 +1909,11 @@ public sealed class InvokeTestingPlatformTaskTests
     [TestMethod]
     public void ToolResolution_MissingExplicitHostReportsTheCurrentDotnetMuxer()
     {
-        string? processPath = Environment.ProcessPath;
         string muxerName = OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet";
-        if (Path.GetFileName(processPath) != muxerName)
-        {
-            Assert.Inconclusive("This case requires the test host to be launched by the dotnet muxer.");
-        }
-
         using AppHostTaskFixture fixture = new();
         using TestableInvokeTestingPlatformTask task = fixture.CreateTask();
+        string processPath = Path.Combine(fixture.DotnetRoot, "host", muxerName);
+        task.SimulatedCurrentProcessFileName = processPath;
         task.UseAppHost = new TaskItem("false");
         task.TargetPath = new TaskItem(Path.Combine(fixture.DotnetRoot, "assembly.dll"));
         task.DotnetHostPath = new TaskItem(Path.Combine(fixture.DotnetRoot, "missing-host"));

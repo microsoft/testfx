@@ -256,16 +256,13 @@ internal sealed unsafe class XxHash128
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static ulong XxHash64Avalanche(ulong hash)
     {
-        // Stryker disable once Bitwise: hash is unsigned, so >> and >>> are the same logical shift.
-        ulong shifted = hash >> 33;
+        ulong shifted = (ulong)((long)hash >>> 33);
         hash ^= shifted;
         hash *= Prime64_2;
-        // Stryker disable once Bitwise: hash is unsigned, so >> and >>> are the same logical shift.
-        shifted = hash >> 29;
+        shifted = (ulong)((long)hash >>> 29);
         hash ^= shifted;
         hash *= Prime64_3;
-        // Stryker disable once Bitwise: hash is unsigned, so >> and >>> are the same logical shift.
-        shifted = hash >> 32;
+        shifted = (ulong)((long)hash >>> 32);
         hash ^= shifted;
         return hash;
     }
@@ -279,8 +276,8 @@ internal sealed unsafe class XxHash128
         // When source.Length == 2, c1 == source[0], c2 == source[1], c3 == source[1]
         // When source.Length == 3, c1 == source[0], c2 == source[1], c3 == source[2]
         byte c1 = *source;
-        // Stryker disable once Bitwise: length is unsigned, so >> and >>> are the same logical shift.
-        byte c2 = source[length >> 1];
+        // length is 1 to 3, so a halving shift could not tell the shift mutants apart; the division (also a shift) can.
+        byte c2 = source[length / 2];
         byte c3 = source[length - 1];
 
         uint combinedl = ((uint)c1 << 16) | ((uint)c2 << 24) | c3 | (length << 8);
@@ -312,8 +309,7 @@ internal sealed unsafe class XxHash128
         ulong m128High = Multiply64To128(keyed, Prime64_1 + (length << 2), out ulong m128Low);
 
         m128High += m128Low << 1;
-        // Stryker disable once Bitwise: m128High is unsigned, so >> and >>> are the same logical shift.
-        ulong shiftedHigh = m128High >> 3;
+        ulong shiftedHigh = (ulong)((long)m128High >>> 3);
         m128Low ^= shiftedHigh;
 
         m128Low = XorShift(m128Low, 35);

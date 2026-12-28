@@ -20,8 +20,7 @@ internal static unsafe partial class XxHashShared
     {
         hash ^= BitOperations.RotateLeft(hash, 49) ^ BitOperations.RotateLeft(hash, 24);
         hash *= 0x9FB21C651E98DF25;
-        // Stryker disable once Bitwise: hash is unsigned, so >> and >>> are the same logical shift.
-        ulong shifted = hash >> 35;
+        ulong shifted = (ulong)((long)hash >>> 35);
         hash ^= shifted + length;
         hash *= 0x9FB21C651E98DF25;
         return XorShift(hash, 28);
