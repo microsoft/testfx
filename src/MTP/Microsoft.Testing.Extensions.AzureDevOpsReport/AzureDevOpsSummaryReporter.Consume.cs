@@ -139,7 +139,7 @@ internal sealed partial class AzureDevOpsSummaryReporter
             _ => null,
         };
         string? explanation = state?.Explanation;
-        string? message = Truncate(
+        string? message = TruncationHelper.Truncate(
             RoslynString.IsNullOrWhiteSpace(explanation) ? exception?.Message : explanation,
             MaxFailureMessageLength);
         string? exceptionType = exception?.GetType().FullName;
@@ -200,11 +200,6 @@ internal sealed partial class AzureDevOpsSummaryReporter
             : $"{className}.{(RoslynString.IsNullOrEmpty(methodName) ? "*" : methodName)}";
         return !RoslynString.IsNullOrWhiteSpace(prerequisite);
     }
-
-    private static string? Truncate(string? value, int maxLength)
-        => value is null || value.Length <= maxLength
-            ? value
-            : value.Substring(0, maxLength) + $"\n…[truncated, original length: {value.Length.ToString(CultureInfo.InvariantCulture)}]";
 
     private int GetAttemptNumber()
         => int.TryParse(

@@ -71,6 +71,7 @@ $(CommonProductDescription)]]></PackageDescription>
     <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\CapturedTestResultBase.cs" Link="Helpers\CapturedTestResultBase.cs" />
     <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\TargetFrameworkMonikerHelper.cs" Link="Helpers\TargetFrameworkMonikerHelper.cs" />
     <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\TestResultCaptureHelper.cs" Link="Helpers\TestResultCaptureHelper.cs" />
+    <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\TruncationHelper.cs" Link="Helpers\TruncationHelper.cs" />
   </ItemGroup>
 
   <ItemGroup>
