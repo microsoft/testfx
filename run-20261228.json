@@ -1,0 +1,36 @@
+{
+  "dateUtc": "2026-12-28",
+  "workflowRunId": "52391198801",
+  "tasksSelected": [1, 4, 5],
+  "roundRobinLastRunUtc": {"1":"2026-12-28","2":"2026-12-26","3":"2026-12-27","4":"2026-12-28","5":"2026-12-28","6":"2026-12-27","7":"2026-12-28"},
+  "source": {"branch":"main","sha":"2c92b4135072c55aa9d5f2146a7c7c0d1143f92a","worktreeClean":true,"productChanges":0},
+  "task1": {
+    "status": "completed-scoped-command-refresh",
+    "crossReference": "AGENTS.md, .github/copilot-instructions.md, global.json, test/Performance/README.md, perf-timing-nightly.yml and test-benchmark-allocation-comparison.yml",
+    "prefix": "TMPDIR=/tmp/gh-aw/agent XDG_RUNTIME_DIR=/tmp/gh-aw/agent",
+    "build": "./build.sh --projects \"$PWD/test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj\" -c Release --verbosity quiet",
+    "buildResult": "Exit0,0warnings/errors. Build elapsed116.96s excluding bootstrap,NOT a baseline. Normal script bootstrapped pinned SDK12.0.100-alpha.1.26609.104 and Arcade12.0.0-beta.26627.1. No manual feed/dependency override.",
+    "tests": "TMPDIR=/tmp/gh-aw/agent PYTHONDONTWRITEBYTECODE=1 python .github/scripts/test_compare_benchmark_allocations.py",
+    "testResult": "Exit0,7/7 comparator tests; not product unit tests.",
+    "format": "./.dotnet/dotnet format whitespace test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --no-restore --verify-no-changes --verbosity quiet",
+    "formatResult": "Exit0;git diff --check and final source status clean.",
+    "benchmark": "./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Benchmarks -c Release --no-build --no-launch-profile -- --filter '*UnorderedSequenceEqualBenchmarks*' --job Dry --buildTimeout 600 --artifacts /tmp/gh-aw/agent/efficiency-52391198801-unordered --exporters JSON",
+    "benchmarkResult": "Exit0;five exact unique identities,five successful worker exits,positive finite times,nonnegative allocations,N=1 each. Total153.36s,actual benchmarks0.88s. High-priority request denied;no privilege changes attempted.",
+    "samples": [
+      {"input":"AllNull","meanNs":4427561,"allocatedBytes":16440},
+      {"input":"AllEqual","meanNs":5720387,"allocatedBytes":16568},
+      {"input":"TenDistinct","meanNs":5651291,"allocatedBytes":17256},
+      {"input":"MixedNull","meanNs":6100388,"allocatedBytes":17256},
+      {"input":"AllDistinct","meanNs":5693526,"allocatedBytes":104088}
+    ],
+    "exportSha256": "a524a51127b618aee42ef8baa22286467516fe3cc5afa87c422f7d12019ee4e0",
+    "comparatorCli": "TMPDIR=/tmp/gh-aw/agent PYTHONDONTWRITEBYTECODE=1 python .github/scripts/compare_benchmark_allocations.py --current-dir /tmp/gh-aw/agent/efficiency-52391198801-unordered/results --baseline /tmp/gh-aw/agent/efficiency-52391198801-unordered/no-prior-baseline.zip --output /tmp/gh-aw/agent/efficiency-52391198801-unordered/Baseline.json --summary /tmp/gh-aw/agent/efficiency-52391198801-unordered/Summary.md --run-id 52391198801",
+    "comparatorResult": "Exit0;read final JSON/summary and verified all five projected metric pairs exactly equal raw export. One schema1 run;all cases collecting baseline0/3. Intentionally absent prior baseline;not trend/CI evidence. Scratch baseline never published or reused.",
+    "limits": "Dry ColdStart single-iteration smoke,not normal-job baseline,A/B optimization,speedup or energy/CPU-cycle/carbon/SCI evidence. Distinct inputs are different workloads,not before/after revisions. Export host10.0.15 differs from actual workers10.0.16;existing provenance gap,not a new proposal. Full/pack/product-unit/acceptance/Windows/profiler runs not performed. Prior optimization evidence not rerun."
+  },
+  "task4": "Open exact-prefix PR search0. Prior Azure branch search and exact head-filter list0;recent50 PR metadata also has no matching title. Prior draft intent remains unverified,not assumed merged/failed;no recreation or branch mutation. No open prefix PR needs maintenance.",
+  "task5": "Initial broad semantic query0,not exhaustive inventory. Narrower memory/performance query6matches:3integrity-filtered and3visible closed historical issues. No open actionable candidate available. Filtered candidates not read via alternatives,marked reviewed or commented;issue-review cursor unchanged.0comments.",
+  "task7": "Current-month open-title semantic lookup230matches,all10returned items filtered. Cannot establish canonical issue/body/comments/checkboxes;untouched,no replacement/alternate lookup. Ancillary reporting gap only;maintainer checked-off state unchanged.",
+  "delivery": "No source edits,commits,issues,comments or PRs. Memory refreshed. Seven named scratch report/log/baseline files cleaned after verification;normal build/tool caches retained. Terminal noop records completed assessment and filtering limits.",
+  "nextRoundRobinFocus": [2, 6]
+}
