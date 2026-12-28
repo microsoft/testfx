@@ -3,7 +3,7 @@
 version: 1
 managedBy: gh-copilot-curate
 toolVersion: 0.6.0 (commit 87f35bd, built 2026-06-04T11:24:56Z)
-generatedAt: 2026-12-21T06:25:03.224212369Z
+generatedAt: 2026-12-28T06:26:14.091423935Z
 manifestHash: sha256:23c2106a64bb5d28c7bb28ed98e20b0fb3f44f649ded58bd941a9f9e6da5e8b0
 plugins:
     - id: dotnet
