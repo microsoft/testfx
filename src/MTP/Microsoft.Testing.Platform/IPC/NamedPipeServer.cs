@@ -186,8 +186,9 @@ internal sealed partial class NamedPipeServer : NamedPipeConnectionBase, IServer
                 // connections never reach this point there.
                 // Each iteration waits for a new connection attempt. Only the first rejection is a warning, so
                 // repeated attempts cannot flood the log.
+                // Stryker disable once String: A rejected connection needs a peer running as another user, which only a root test run can start; Server_RejectsUnixConnectionsFromAnotherUserAsync verifies this message there.
                 string message = $"Rejected a connection to pipe '{PipeName.Name}': {ex.Message}";
-                // Stryker disable once Boolean: continuation scheduling does not change the rejection diagnostic.
+                // Stryker disable once all: A rejected connection needs a peer running as another user, which only a root test run can start; Server_RejectsUnixConnectionsFromAnotherUserAsync verifies the warning-then-debug levels there.
                 await (++rejectedConnections == 1 ? _logger.LogWarningAsync(message) : _logger.LogDebugAsync(message)).ConfigureAwait(false);
             }
         }

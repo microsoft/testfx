@@ -19,6 +19,19 @@ public sealed class DotnetMuxerLocatorTests
     private const uint MachOMagicFatBigEndian = 0xcafebabe;
 
     [TestMethod]
+    public void DefaultLocatorUsesTheMainModuleOfTheCurrentProcess()
+    {
+        using var currentProcess = System.Diagnostics.Process.GetCurrentProcess();
+        string expectedPath = currentProcess.MainModule!.FileName!;
+
+        DotnetMuxerLocator locator = new(_ => { });
+
+        Assert.AreEqual(
+            expectedPath,
+            typeof(DotnetMuxerLocator).GetField("_currentProcessFileName", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(locator));
+    }
+
+    [TestMethod]
     public void TryGetDotnetPathByArchitecture_CurrentMuxerWinsWithoutEnvironmentSearch()
     {
         List<string> logs = [];
