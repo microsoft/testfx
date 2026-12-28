@@ -160,9 +160,16 @@ internal static unsafe partial class XxHashShared
         Debug.Assert(ReadLE64(defaultSecret3UInt64[12]) == DefaultSecret3UInt64_12, "defaultSecret3UInt64[12] was expected to be equals to DefaultSecret3UInt64_12");
         Debug.Assert(ReadLE64(defaultSecret3UInt64[13]) == DefaultSecret3UInt64_13, "defaultSecret3UInt64[13] was expected to be equals to DefaultSecret3UInt64_13");
         // Stryker restore Statement,String
+        static ulong ReadLE64(ulong data)
+        {
+            // Stryker disable once Block,Statement: the byte swap only runs on big-endian platforms, which do not run the tests.
+            if (!BitConverter.IsLittleEndian)
+            {
+                data = BinaryPrimitives.ReverseEndianness(data);
+            }
 
-        // Stryker disable once Conditional: the big-endian branch is unreachable on the little-endian platforms that run the tests.
-        static ulong ReadLE64(ulong data) => BitConverter.IsLittleEndian ? data : BinaryPrimitives.ReverseEndianness(data);
+            return data;
+        }
     }
 #endif
 

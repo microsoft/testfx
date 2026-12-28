@@ -199,15 +199,16 @@ public sealed class TestMethodInfoExecutionTimeoutCleanupMutationTests : TestCon
         harness.Services.TestRunCancellationToken = runCancellation;
         Task<bool> workerCompleted = UseThreadPoolWorker(harness);
 
+        // The run is cancelled long before the deadline: the cleanup ignores the run but not the test's own deadline.
+        // The worker cancels the run itself, so a late continuation of this method cannot let the deadline win.
+        probe.OnTestStarted = runCancellation.Cancel;
+
         // The monitor blocks while it waits for the worker, so it must not run on the thread that cancels the run.
         Task<TestResult> invocation = Task.Run(() => harness.Subject.InvokeAsync(null));
 
         try
         {
             await WaitAsync(probe.TestStarted.Task);
-
-            // The run is cancelled long before the deadline: the cleanup ignores the run but not the test's own deadline.
-            runCancellation.Cancel();
             TestResult result = await WaitAsync(invocation);
 
             result.Outcome.Should().Be(UnitTestOutcome.Timeout);
@@ -508,6 +509,9 @@ public sealed class TestMethodInfoExecutionTimeoutCleanupMutationTests : TestCon
 
         public TaskCompletionSource<bool> TestStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        // Runs on the worker thread before TestStarted is signaled, so it happens before the test can reach its deadline.
+        public Action? OnTestStarted { get; set; }
+
         public ManualResetEventSlim ReleaseTest { get; } = new();
 
         public TaskCompletionSource<bool> CleanupInvoked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -623,7 +627,8 @@ public sealed class TestMethodInfoExecutionTimeoutCleanupMutationTests : TestCon
 
         public void TestMethod()
         {
-            Probe!.TestStarted.TrySetResult(true);
+            Probe!.OnTestStarted?.Invoke();
+            Probe.TestStarted.TrySetResult(true);
             Probe.ReleaseTest.Wait();
         }
 

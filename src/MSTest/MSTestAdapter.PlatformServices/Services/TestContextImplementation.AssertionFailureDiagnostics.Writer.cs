@@ -232,28 +232,38 @@ internal sealed partial class TestContextImplementation
     {
         StackFrame[]? frames = new StackTrace(skipFrames: 1, fNeedFileInfo: true).GetFrames();
 
-        // Stryker disable once Conditional: On .NET Core GetFrames() never returns null and every managed frame has a method, so forcing the null branches off is unobservable; the Equality mutants on both null checks still cover forcing them on.
-        return frames is null
-            ? []
-            : frames
-                .Take(MaximumStackFrames)
-                .Select(static frame =>
+        // Kept as an if statement so only the .NET Framework-only branch is excluded from mutation testing.
+#pragma warning disable IDE0046 // Convert to conditional expression
+        // Stryker disable once Block,Statement: GetFrames() only returns null on .NET Framework, which the Linux mutation run does not target.
+        if (frames is null)
+        {
+            return [];
+        }
+#pragma warning restore IDE0046 // Convert to conditional expression
+
+        return frames
+            .Take(MaximumStackFrames)
+            .Select(static frame =>
+            {
+                MethodBase? method = frame.GetMethod();
+                string? methodName = null;
+                if (method is not null)
                 {
-                    MethodBase? method = frame.GetMethod();
-                    return new StackFrameArtifact
-                    {
-                        Method = method is null
-                            ? null
-                            : Truncate($"{method.DeclaringType?.FullName ?? "<global>"}.{method.Name}", MaximumPathLength),
-                        Assembly = Truncate(method?.DeclaringType?.Assembly.GetName().Name, MaximumIdentityLength),
-                        File = Truncate(frame.GetFileName(), MaximumPathLength),
-                        Line = frame.GetFileLineNumber(),
-                        Column = frame.GetFileColumnNumber(),
-                        IsFrameworkFrame = method?.DeclaringType?.Assembly == typeof(Assert).Assembly
-                            || method?.DeclaringType?.Assembly == typeof(TestContextImplementation).Assembly,
-                    };
-                })
-                .ToArray();
+                    methodName = Truncate($"{method.DeclaringType?.FullName ?? "<global>"}.{method.Name}", MaximumPathLength);
+                }
+
+                return new StackFrameArtifact
+                {
+                    Method = methodName,
+                    Assembly = Truncate(method?.DeclaringType?.Assembly.GetName().Name, MaximumIdentityLength),
+                    File = Truncate(frame.GetFileName(), MaximumPathLength),
+                    Line = frame.GetFileLineNumber(),
+                    Column = frame.GetFileColumnNumber(),
+                    IsFrameworkFrame = method?.DeclaringType?.Assembly == typeof(Assert).Assembly
+                        || method?.DeclaringType?.Assembly == typeof(TestContextImplementation).Assembly,
+                };
+            })
+            .ToArray();
     }
 
     private static TimeSpan GetElapsed(long startTimestamp, long endTimestamp)
