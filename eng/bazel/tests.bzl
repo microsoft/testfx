@@ -182,7 +182,10 @@ def unit_tests():
             exclude = [directory + "/Program.cs"],
             linked_srcs = ["//eng/bazel:TestMain.cs"] + linked_sources,
             defines = ["TESTFX_FOUR_WORKERS" if four_workers else "TESTFX_METHOD_PARALLEL"],
-            usings = ["Microsoft.Testing.Platform.Extensions"] if name == "vstest_bridge_tests" else [],
+            usings = [
+                "Microsoft.Testing.Platform.Extensions",
+                "Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial",
+            ] if name == "vstest_bridge_tests" else [],
             generate_documentation_file = False,
             deps = [":platform", ":adapter", ":framework", ":trx", ":mstest_analyzer_plugin"] + dependencies,
         )

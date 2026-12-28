@@ -25,6 +25,7 @@ def extra_unit_tests():
             "test/Utilities/EmbeddedTargetFrameworkParserTestsBase.cs",
         ],
         defines = ["TESTFX_CRASHDUMP_IGNORE_UNSUPPORTED"],
+        usings = ["Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial"],
         generate_documentation_file = False,
         appsetting_files = native.glob([directory + "/Properties/*.json"]),
         reference_aliases = {
