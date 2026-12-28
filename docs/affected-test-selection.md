@@ -938,14 +938,14 @@ The new exclusion and fallback have not been validated together with the current
 ## CI fixes for build 1700413 (2026-11-25)
 
 In [build 1700413](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1700413), the
-[Windows affected-test job](https://dev.azure.com/dnceng-public/public/_apis/build/builds/1700413/logs/244)
+[Windows affected-test job](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1700413)
 failed with HTTP 413 while uploading the `MSTestAdapter.PlatformServices.UnitTests` `net11.0` map. Collection
 now excludes that exact module/TFM as well. The response identifies a size rejection but does not report the
 map's actual size. If no eligible shard exists, selection runs the entire module; the provider may still select
 an older eligible shard even when a newer collection omits it. The failed collection reported 33 of 44
 modules and one cancellation, so it did not establish that the remaining modules would collect successfully.
 
-The [Windows Debug job](https://dev.azure.com/dnceng-public/public/_apis/build/builds/1700413/logs/134) also
+The [Windows Debug job](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1700413) also
 timed out after 30 seconds waiting for the `net48` assertion child in
 `DefaultSchemaMalformedVersionsAndCommandFailuresReturnNull`; the `net462` module passed all 2,328 tests on
 the same runtime. The probe now allows two minutes for completion, then still kills and joins a stuck child
