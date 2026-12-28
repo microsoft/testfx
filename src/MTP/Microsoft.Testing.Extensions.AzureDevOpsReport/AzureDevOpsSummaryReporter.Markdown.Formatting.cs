@@ -128,15 +128,9 @@ internal sealed partial class AzureDevOpsSummaryReporter
         }
     }
 
+    // Azure DevOps cells additionally escape backticks so inline code does not break the table.
     private static string EscapeCell(string value)
         => RoslynString.IsNullOrEmpty(value)
             ? value
-            : HtmlEncode(value)
-                .Replace("|", "\\|")
-                .Replace("`", "\\`")
-                .Replace("\r", string.Empty)
-                .Replace("\n", "<br>");
-
-    private static string HtmlEncode(string value)
-        => System.Net.WebUtility.HtmlEncode(value);
+            : CiCoverageSummary.EscapeCell(value).Replace("`", "\\`");
 }

@@ -1511,6 +1511,33 @@ public sealed class AzureDevOpsSummaryReporterTests
     }
 
     [TestMethod]
+    public void BuildAggregateMarkdown_EscapesDependencyTableCells()
+    {
+        var module = new CiRunSummaryModule
+        {
+            AssemblyName = "Alpha",
+            TargetFramework = "net8.0",
+            Architecture = "x64",
+            TotalTests = 1,
+            PassedTests = 1,
+            Dependencies =
+            [
+                new CiRunSummaryDependency
+                {
+                    DependentFullyQualifiedName = "Tests.Dependent",
+                    Prerequisite = "Setup`<x>|a\r\nb",
+                    ProceedOnFailure = true,
+                },
+            ],
+        };
+
+        string markdown = AzureDevOpsSummaryReporter.BuildAggregateMarkdown(CreateObservedAggregate(module));
+
+        string row = markdown.Split('\n').Single(static line => line.StartsWith("| Tests.Dependent |", StringComparison.Ordinal));
+        Assert.AreEqual("| Tests.Dependent | Setup\\`&lt;x&gt;\\|a<br>b | Continue |", row);
+    }
+
+    [TestMethod]
     public void BuildMarkdown_RendersTimedSkippedOutcome()
     {
         TestRecord[] records =
