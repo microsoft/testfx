@@ -135,8 +135,8 @@ internal sealed class MtpTestResultRecorder : ITestResultRecorder
             {
                 lock (_syncRoot)
                 {
-                    if (_occurrences.TryGetValue(testElement, out Occurrence? current)
-                        && ReferenceEquals(current, occurrence))
+                    _occurrences.TryGetValue(testElement, out Occurrence? current);
+                    if (ReferenceEquals(current, occurrence))
                     {
                         _occurrences.Remove(testElement);
                     }
@@ -155,6 +155,7 @@ internal sealed class MtpTestResultRecorder : ITestResultRecorder
         Occurrence? occurrence = TakeOccurrence(testElement, isResult: true);
         if (occurrence is not null)
         {
+            // Stryker disable once Boolean: The execution pipeline awaits RecordStartAsync before recording a result, so the task is already complete.
             TestExecution execution = await occurrence.ExecutionTask.ConfigureAwait(false);
             await execution.CompleteAsync(
                 [new TestNodeUpdateMessage(_sessionUid, testNode)],
@@ -206,6 +207,7 @@ internal sealed class MtpTestResultRecorder : ITestResultRecorder
 
         if (messagesToComplete is not null)
         {
+            // Stryker disable once Boolean: The execution pipeline awaits RecordStartAsync before recording a result, so the task is already complete.
             TestExecution execution = await occurrence.ExecutionTask.ConfigureAwait(false);
             await execution.CompleteAsync(messagesToComplete, endTime).ConfigureAwait(false);
         }

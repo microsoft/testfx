@@ -69,17 +69,17 @@ internal static class AdapterTestProperties
 
     internal static readonly TestProperty TfsTeamProjectProperty = TestProperty.Register(TfsTeamProject, TfsTeamProject, typeof(string), TestPropertyAttributes.Hidden, typeof(TestCase));
 
-    internal static readonly TestProperty ParameterTypesProperty = TestProperty.Register("MSTest.ParameterTypes", "ParameterTypes", typeof(string), TestPropertyAttributes.Hidden, typeof(TestCase));
+    internal static readonly TestProperty ParameterTypesProperty = TestProperty.Register(ParameterTypesPropertyId, ParameterTypesLabel, typeof(string), TestPropertyAttributes.Hidden, typeof(TestCase));
 
-    internal static readonly TestProperty TestDynamicDataTypeProperty = TestProperty.Register("MSTest.DynamicDataType", "DynamicDataType", typeof(int), TestPropertyAttributes.Hidden, typeof(TestCase));
+    internal static readonly TestProperty TestDynamicDataTypeProperty = TestProperty.Register(DynamicDataTypePropertyId, DynamicDataTypeLabel, typeof(int), TestPropertyAttributes.Hidden, typeof(TestCase));
 
-    internal static readonly TestProperty TestCaseIndexProperty = TestProperty.Register("MSTest.TestCaseIndex", "TestCaseIndex", typeof(int), TestPropertyAttributes.Hidden, typeof(TestCase));
+    internal static readonly TestProperty TestCaseIndexProperty = TestProperty.Register(TestCaseIndexPropertyId, TestCaseIndexLabel, typeof(int), TestPropertyAttributes.Hidden, typeof(TestCase));
 
-    internal static readonly TestProperty TestDynamicDataProperty = TestProperty.Register("MSTest.DynamicData", "DynamicData", typeof(string[]), TestPropertyAttributes.Hidden, typeof(TestCase));
+    internal static readonly TestProperty TestDynamicDataProperty = TestProperty.Register(DynamicDataPropertyId, DynamicDataLabel, typeof(string[]), TestPropertyAttributes.Hidden, typeof(TestCase));
 
-    internal static readonly TestProperty TestDataSourceIgnoreMessageProperty = TestProperty.Register("MSTest.TestDataSourceIgnoreMessageProperty", "TestDataSourceIgnoreMessageProperty", typeof(string), TestPropertyAttributes.Hidden, typeof(TestCase));
+    internal static readonly TestProperty TestDataSourceIgnoreMessageProperty = TestProperty.Register(DataSourceIgnoreMessagePropertyId, DataSourceIgnoreMessageLabel, typeof(string), TestPropertyAttributes.Hidden, typeof(TestCase));
 
-    internal static readonly TestProperty UnfoldingStrategy = TestProperty.Register("MSTestDiscoverer.UnfoldingStrategy", "UnfoldingStrategy", typeof(int), TestPropertyAttributes.Hidden, typeof(TestCase));
+    internal static readonly TestProperty UnfoldingStrategy = TestProperty.Register(UnfoldingStrategyPropertyId, UnfoldingStrategyLabel, typeof(int), TestPropertyAttributes.Hidden, typeof(TestCase));
 
     #endregion
 
@@ -101,6 +101,18 @@ internal static class AdapterTestProperties
     private const string ExecutionIdLabel = "ExecutionId";
     private const string ParentExecIdLabel = "ParentExecId";
     private const string WorkItemIdsLabel = "WorkItemIds";
+    private const string ParameterTypesLabel = "ParameterTypes";
+    private const string ParameterTypesPropertyId = "MSTest." + ParameterTypesLabel;
+    private const string DynamicDataTypeLabel = "DynamicDataType";
+    private const string DynamicDataTypePropertyId = "MSTest." + DynamicDataTypeLabel;
+    private const string TestCaseIndexLabel = "TestCaseIndex";
+    private const string TestCaseIndexPropertyId = "MSTest." + TestCaseIndexLabel;
+    private const string DynamicDataLabel = "DynamicData";
+    private const string DynamicDataPropertyId = "MSTest." + DynamicDataLabel;
+    private const string DataSourceIgnoreMessageLabel = "TestDataSourceIgnoreMessageProperty";
+    private const string DataSourceIgnoreMessagePropertyId = "MSTest." + DataSourceIgnoreMessageLabel;
+    private const string UnfoldingStrategyLabel = "UnfoldingStrategy";
+    private const string UnfoldingStrategyPropertyId = "MSTestDiscoverer." + UnfoldingStrategyLabel;
 
     private const string TestRunId = "__Tfs_TestRunId__";
     private const string TestPlanId = "__Tfs_TestPlanId__";

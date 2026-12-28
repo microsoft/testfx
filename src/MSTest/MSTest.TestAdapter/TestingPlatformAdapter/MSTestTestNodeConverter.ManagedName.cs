@@ -60,7 +60,7 @@ internal static partial class MSTestTestNodeConverter
 
             int lastIndexOfDot = managedType.LastIndexOf('.');
             string @namespace = lastIndexOfDot == -1 ? string.Empty : managedType[..lastIndexOfDot];
-            string typeName = lastIndexOfDot == -1 ? managedType : managedType[(lastIndexOfDot + 1)..];
+            string typeName = managedType[(lastIndexOfDot + 1)..];
 
             return new ParsedManagedName(@namespace, typeName, methodName, arity, parameterTypes ?? []);
         }

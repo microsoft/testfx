@@ -18,6 +18,19 @@ namespace Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests;
 
 public sealed class VSTestTestCaseProjectionTests : TestContainer
 {
+    public void VSTestMetadataPreservesAdapterPropertyIdsAndCategoryTraits()
+    {
+        AdapterTestProperties.ParameterTypesProperty.Id.Should().Be("MSTest.ParameterTypes");
+        AdapterTestProperties.ParameterTypesProperty.Label.Should().Be("ParameterTypes");
+        AdapterTestProperties.TestCaseIndexProperty.Id.Should().Be("MSTest.TestCaseIndex");
+        AdapterTestProperties.TestCaseIndexProperty.Label.Should().Be("TestCaseIndex");
+        AdapterTestProperties.TestDynamicDataTypeProperty.Id.Should().Be("MSTest.DynamicDataType");
+        AdapterTestProperties.TestDynamicDataTypeProperty.Label.Should().Be("DynamicDataType");
+#pragma warning disable CS0618 // The VSTest trait flag is part of the legacy test-category registration.
+        AdapterTestProperties.TestCategoryProperty.Attributes.Should().Be(TestPropertyAttributes.Hidden | TestPropertyAttributes.Trait);
+#pragma warning restore CS0618
+    }
+
     public void DiscoveryProjectionPreservesNonParallelExecutionAndRowIgnoreReason()
     {
         var method = new TestMethod("TestRow", "Example.TestClass", "Tests.dll", "Test row")
@@ -89,6 +102,54 @@ public sealed class VSTestTestCaseProjectionTests : TestContainer
 
         received.TestMethod.FullClassName.Should().Be(managedTypeName);
         received.TestMethod.Name.Should().Be(fullyQualifiedName);
+    }
+
+    public void ExecutionProjectionPrefersMatchingClassNamesOverUnmatchedMetadata()
+    {
+        const string fullyQualifiedName = "Reported.Type.Test";
+        foreach ((string managedName, string legacyName) in new[]
+        {
+            ("Reported.Type", "Reported"),
+            ("Unmatched.Type", "Reported.Type"),
+            ("Reported.Type", "Unmatched.Type"),
+        })
+        {
+            var hostCase = new TestCase(fullyQualifiedName, EngineConstants.ExecutorUri, "Tests.dll");
+            hostCase.SetPropertyValue(TestCaseExtensions.ManagedTypeProperty, managedName);
+            hostCase.SetPropertyValue(AdapterTestProperties.TestClassNameProperty, legacyName);
+            UnitTestElement received = hostCase.ToUnitTestElementWithUpdatedSource(hostCase.Source);
+            received.TestMethod.FullClassName.Should().Be("Reported.Type");
+            received.TestMethod.Name.Should().Be("Test");
+        }
+    }
+
+    public void ExecutionProjectionOnlyClonesCachedElementsWhenTheSourceChanges()
+    {
+        var element = new UnitTestElement(new TestMethod("Test", "Example.TestClass", "Tests.dll", "Test"));
+        var hostCase = element.ToTestCase();
+
+        hostCase.ToUnitTestElementWithUpdatedSource(hostCase.Source).Should().BeSameAs(element);
+        UnitTestElement relocated = hostCase.ToUnitTestElementWithUpdatedSource("deployed.dll");
+        relocated.Should().NotBeSameAs(element);
+        relocated.TestMethod.AssemblyName.Should().Be("deployed.dll");
+        element.TestMethod.AssemblyName.Should().Be("Tests.dll");
+    }
+
+    public void ExecutionProjectionOmitsEmptyOptionalMetadata()
+    {
+        var hostCase = new TestCase("Example.TestClass.Test", EngineConstants.ExecutorUri, "Tests.dll");
+        hostCase.SetPropertyValue(AdapterTestProperties.TestClassNameProperty, "Example.TestClass");
+        hostCase.SetPropertyValue(AdapterTestProperties.WorkItemIdsProperty, Array.Empty<string>());
+        hostCase.SetPropertyValue(AdapterTestProperties.DeploymentItemsProperty, Array.Empty<KeyValuePair<string, string>>());
+        hostCase.SetPropertyValue(AdapterTestProperties.ResourceLocksProperty, Array.Empty<string>());
+        hostCase.SetPropertyValue(AdapterTestProperties.DependenciesProperty, Array.Empty<string>());
+
+        UnitTestElement received = hostCase.ToUnitTestElementWithUpdatedSource(hostCase.Source);
+        received.WorkItemIds.Should().BeNull();
+        received.DeploymentItems.Should().BeNull();
+        received.ResourceLocks.Should().BeNull();
+        received.Dependencies.Should().BeNull();
+        received.DoNotParallelize.Should().BeFalse();
     }
 
     public void OverloadedDataRowsKeepTheirStableIdsAcrossSourceRelocation()

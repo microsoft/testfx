@@ -17,12 +17,13 @@ internal static class TestCaseExtensions
     private const string ManagedMethodLabel = "ManagedMethod";
     private const string ManagedTypePropertyId = "TestCase." + ManagedTypeLabel;
     private const string ManagedMethodPropertyId = "TestCase." + ManagedMethodLabel;
+    private const string UnspecifiedMetadata = "";
 
     internal static readonly TestProperty ManagedTypeProperty = TestProperty.Register(
         id: ManagedTypePropertyId,
         label: ManagedTypeLabel,
-        category: string.Empty,
-        description: string.Empty,
+        category: UnspecifiedMetadata,
+        description: UnspecifiedMetadata,
         valueType: typeof(string),
         validateValueCallback: o => !StringEx.IsNullOrWhiteSpace(o as string),
         attributes: TestPropertyAttributes.Hidden,
@@ -31,8 +32,8 @@ internal static class TestCaseExtensions
     internal static readonly TestProperty ManagedMethodProperty = TestProperty.Register(
         id: ManagedMethodPropertyId,
         label: ManagedMethodLabel,
-        category: string.Empty,
-        description: string.Empty,
+        category: UnspecifiedMetadata,
+        description: UnspecifiedMetadata,
         valueType: typeof(string),
         validateValueCallback: o => !StringEx.IsNullOrWhiteSpace(o as string),
         attributes: TestPropertyAttributes.Hidden,
@@ -41,10 +42,7 @@ internal static class TestCaseExtensions
     internal static readonly TestProperty HierarchyProperty = TestProperty.Register(
         id: HierarchyConstants.HierarchyPropertyId,
         label: HierarchyConstants.HierarchyLabel,
-        category: string.Empty,
-        description: string.Empty,
         valueType: typeof(string[]),
-        validateValueCallback: null,
         attributes: TestPropertyAttributes.Immutable,
         owner: typeof(TestCase));
 

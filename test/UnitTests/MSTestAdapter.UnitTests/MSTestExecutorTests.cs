@@ -4,16 +4,20 @@
 using AwesomeAssertions;
 
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
+using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Helpers;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.VSTestAdapter;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Interface;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.TestableImplementations;
 using Microsoft.VisualStudio.TestPlatform.ObjectModel;
 using Microsoft.VisualStudio.TestPlatform.ObjectModel.Adapter;
+using Microsoft.VisualStudio.TestPlatform.ObjectModel.Logging;
 
 using Moq;
 
 using TestFramework.ForTestingMSTest;
+
+using VSTestTestResult = Microsoft.VisualStudio.TestPlatform.ObjectModel.TestResult;
 
 namespace Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests;
 
@@ -57,6 +61,18 @@ public class MSTestExecutorTests : TestContainer
         {
             PlatformServiceProvider.Instance = previous;
         }
+    }
+
+    public void AdapterVersionValidationRejectsOnlyUnequalKnownVersions()
+    {
+        MSTestExecutor.ValidateAdapterAndFrameworkVersions("4.1", "4.1");
+        MSTestExecutor.ValidateAdapterAndFrameworkVersions(null, "4.1");
+        MSTestExecutor.ValidateAdapterAndFrameworkVersions("4.1", null);
+
+        Action validate = () => MSTestExecutor.ValidateAdapterAndFrameworkVersions("4.1", "4.2");
+
+        validate.Should().ThrowExactly<InvalidOperationException>()
+            .Which.Message.Should().Contain("4.1").And.Contain("4.2");
     }
 
 #if !WIN_UI && !WINDOWS_UWP
@@ -200,6 +216,82 @@ public class MSTestExecutorTests : TestContainer
         _mockFrameworkHandle.Verify(fh => fh.RecordStart(It.IsAny<TestCase>()), Times.Never);
         _mockFrameworkHandle.Verify(fh => fh.SendMessage(TestPlatform.ObjectModel.Logging.TestMessageLevel.Error, "Invalid value 'Pond' specified for 'Scope'. Supported scopes are ClassLevel, MethodLevel."), Times.Once);
     }
+
+#if NETCOREAPP && !WIN_UI
+    public void LegacySourceDiscoverySerializesDataForEachUnfoldedRow()
+    {
+        IPlatformServiceProvider previous = PlatformServiceProvider.Instance;
+        var discoveryContext = new Mock<IDiscoveryContext>();
+        discoveryContext.SetupGet(context => context.RunSettings).Returns(_mockRunSettings.Object);
+        _mockRunSettings.SetupGet(settings => settings.SettingsXml).Returns(
+            "<RunSettings><MSTest><DeploymentEnabled>false</DeploymentEnabled></MSTest><RunConfiguration><DisableAppDomain>true</DisableAppDomain></RunConfiguration></RunSettings>");
+        string fixtureName = typeof(SerializationFixture).FullName + "." + nameof(SerializationFixture.Run);
+        var sink = new Mock<ITestCaseDiscoverySink>();
+        List<string> rows = [];
+        sink.Setup(value => value.SendTestCase(It.IsAny<TestCase>())).Callback<TestCase>(test =>
+        {
+            if (test.FullyQualifiedName == fixtureName)
+            {
+                string[] serializedData = test.GetPropertyValue(AdapterTestProperties.TestDynamicDataProperty, Array.Empty<string>());
+                rows.Add(DataSerializationHelper.Deserialize(serializedData).Should().ContainSingle().Which.Should().BeOfType<string>().Which);
+            }
+        });
+
+        try
+        {
+            PlatformServiceProvider.Instance = null!;
+            new MSTestDiscoverer().DiscoverTests([typeof(SerializationFixture).Assembly.Location], discoveryContext.Object, Mock.Of<IMessageLogger>(), sink.Object);
+            rows.Should().BeEquivalentTo(new[] { "first", "second" });
+        }
+        finally
+        {
+            MSTestSettings.Reset();
+            PlatformServiceProvider.Instance = previous;
+        }
+    }
+
+    public void LegacySourceExecutionRecordsSerializedDataForEachUnfoldedRow()
+    {
+        IPlatformServiceProvider previous = PlatformServiceProvider.Instance;
+        var filter = new Mock<ITestCaseFilterExpression>();
+        filter.Setup(expression => expression.MatchTestCase(It.IsAny<TestCase>(), It.IsAny<Func<string, object?>>()))
+            .Returns<TestCase, Func<string, object?>>((test, _) =>
+                test.FullyQualifiedName == typeof(SerializationFixture).FullName + "." + nameof(SerializationFixture.Run));
+        _mockRunContext.Setup(context => context.GetTestCaseFilter(It.IsAny<IEnumerable<string>>(), It.IsAny<Func<string, TestProperty>>()))
+            .Returns(filter.Object);
+        _mockRunContext.SetupGet(context => context.RunSettings).Returns(_mockRunSettings.Object);
+        _mockRunSettings.SetupGet(settings => settings.SettingsXml).Returns(
+            "<RunSettings><MSTest><DeploymentEnabled>false</DeploymentEnabled></MSTest><RunConfiguration><DisableAppDomain>true</DisableAppDomain></RunConfiguration></RunSettings>");
+        List<(string Row, TestOutcome Outcome)> results = [];
+        _mockFrameworkHandle.Setup(handle => handle.RecordResult(It.IsAny<VSTestTestResult>())).Callback<VSTestTestResult>(result =>
+        {
+            string[] serializedData = result.TestCase.GetPropertyValue(AdapterTestProperties.TestDynamicDataProperty, Array.Empty<string>());
+            string row = DataSerializationHelper.Deserialize(serializedData).Should().ContainSingle().Which.Should().BeOfType<string>().Which;
+            results.Add((row, result.Outcome));
+        });
+
+        try
+        {
+            PlatformServiceProvider.Instance = null!;
+            GetLegacyEntryPoint<string>()([typeof(SerializationFixture).Assembly.Location], _mockRunContext.Object, _mockFrameworkHandle.Object);
+            results.Should().BeEquivalentTo(new[] { ("first", TestOutcome.Passed), ("second", TestOutcome.Passed) });
+        }
+        finally
+        {
+            MSTestSettings.Reset();
+            PlatformServiceProvider.Instance = previous;
+        }
+    }
+
+    [TestTools.UnitTesting.TestClass]
+    public sealed class SerializationFixture
+    {
+        [TestTools.UnitTesting.TestMethod]
+        [TestTools.UnitTesting.DataRow("first")]
+        [TestTools.UnitTesting.DataRow("second")]
+        public void Run(string row) => row.Should().BeOneOf("first", "second");
+    }
+#endif
 
     public void LegacyEntryPointsRejectInvalidInputsWithExactParameterNames()
     {

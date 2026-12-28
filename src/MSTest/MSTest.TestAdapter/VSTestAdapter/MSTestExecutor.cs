@@ -49,7 +49,10 @@ internal sealed class MSTestExecutor : ITestExecutor
     internal static void MSTestModuleInitializer()
     {
         SetPlatformLogger();
-        EnsureAdapterAndFrameworkVersions();
+        string? adapterVersion = typeof(MSTestExecutor).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        string? frameworkVersion = typeof(TestMethodAttribute).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        // Stryker disable once Statement: The two informational versions match in the mutation host.
+        ValidateAdapterAndFrameworkVersions(adapterVersion, frameworkVersion);
     }
 
     private static void SetPlatformLogger()
@@ -57,10 +60,8 @@ internal sealed class MSTestExecutor : ITestExecutor
         // If MTP is used, this will get replaced later.
         => PlatformServiceProvider.Instance.AdapterTraceLogger = EqtTraceLogger.Instance;
 
-    private static void EnsureAdapterAndFrameworkVersions()
+    internal static void ValidateAdapterAndFrameworkVersions(string? adapterVersion, string? frameworkVersion)
     {
-        string? adapterVersion = typeof(MSTestExecutor).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        string? frameworkVersion = typeof(TestMethodAttribute).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         if (adapterVersion is not null && frameworkVersion is not null
             && adapterVersion != frameworkVersion)
         {

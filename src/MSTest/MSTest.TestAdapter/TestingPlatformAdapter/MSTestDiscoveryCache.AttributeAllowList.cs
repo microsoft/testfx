@@ -22,51 +22,68 @@ internal sealed partial class MSTestDiscoveryCache
         typeof(TestDataSourceOptionsAttribute), typeof(TestDataSourceDiscoveryAttribute),
     ];
 
-    private static readonly HashSet<string> InertBclAttributeNames =
-    [
-        "System.CLSCompliantAttribute", "System.ObsoleteAttribute", "System.SerializableAttribute",
-        "System.AttributeUsageAttribute",
-        "System.Diagnostics.DebuggableAttribute", "System.Diagnostics.DebuggerStepThroughAttribute",
-        "System.Diagnostics.DebuggerHiddenAttribute", "System.Diagnostics.DebuggerNonUserCodeAttribute",
-        "System.Diagnostics.CodeAnalysis.SuppressMessageAttribute",
-        "System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessageAttribute",
-        "System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute",
-        "System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute",
-        "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute",
-        "System.Reflection.AssemblyTitleAttribute", "System.Reflection.AssemblyDescriptionAttribute",
-        "System.Reflection.AssemblyConfigurationAttribute", "System.Reflection.AssemblyCompanyAttribute",
-        "System.Reflection.AssemblyProductAttribute", "System.Reflection.AssemblyCopyrightAttribute",
-        "System.Reflection.AssemblyTrademarkAttribute", "System.Reflection.AssemblyCultureAttribute",
-        "System.Reflection.AssemblyVersionAttribute", "System.Reflection.AssemblyFileVersionAttribute",
-        "System.Reflection.AssemblyInformationalVersionAttribute", "System.Reflection.AssemblyMetadataAttribute",
-        "System.Runtime.Versioning.TargetFrameworkAttribute",
-        "System.Resources.NeutralResourcesLanguageAttribute",
-        "System.Runtime.Versioning.SupportedOSPlatformAttribute",
-        "System.Runtime.Versioning.UnsupportedOSPlatformAttribute",
-        "System.Runtime.Versioning.NonVersionableAttribute",
-        "System.Runtime.CompilerServices.CompilationRelaxationsAttribute",
-        "System.Runtime.CompilerServices.RuntimeCompatibilityAttribute",
-        "System.Runtime.CompilerServices.CompilerGeneratedAttribute",
-        "System.Runtime.CompilerServices.AsyncStateMachineAttribute",
-        "System.Runtime.CompilerServices.IteratorStateMachineAttribute",
-        "System.Runtime.CompilerServices.AsyncIteratorStateMachineAttribute",
-        "System.Runtime.CompilerServices.ExtensionAttribute",
-        "System.Runtime.CompilerServices.InternalsVisibleToAttribute",
-        "System.Runtime.CompilerServices.RefSafetyRulesAttribute",
-        "System.Runtime.CompilerServices.RequiredMemberAttribute",
-        "System.Runtime.CompilerServices.CompilerFeatureRequiredAttribute",
-        "System.Runtime.CompilerServices.NullableAttribute",
-        "System.Runtime.CompilerServices.NullableContextAttribute",
-        "System.Runtime.CompilerServices.NullablePublicOnlyAttribute",
-        "System.Runtime.CompilerServices.IsReadOnlyAttribute",
-        "System.Runtime.CompilerServices.IsByRefLikeAttribute",
-        "System.Runtime.CompilerServices.NativeIntegerAttribute",
-        "System.Runtime.CompilerServices.IntrinsicAttribute",
-        "System.Runtime.CompilerServices.PreserveBaseOverridesAttribute",
-        "System.Runtime.InteropServices.ClassInterfaceAttribute",
-        "System.Runtime.InteropServices.ComVisibleAttribute",
-        "System.Runtime.CompilerServices.TypeForwardedFromAttribute",
-    ];
+    [SuppressMessage("Style", "IDE0066:Use switch expression", Justification = "Grouped labels keep each exact name separate with one shared result.")]
+    private static bool IsInertBclAttributeName(string name)
+    {
+        switch (name)
+        {
+            case "System.CLSCompliantAttribute":
+            case "System.ObsoleteAttribute":
+            case "System.SerializableAttribute":
+            case "System.AttributeUsageAttribute":
+            case "System.Diagnostics.DebuggableAttribute":
+            case "System.Diagnostics.DebuggerStepThroughAttribute":
+            case "System.Diagnostics.DebuggerHiddenAttribute":
+            case "System.Diagnostics.DebuggerNonUserCodeAttribute":
+            case "System.Diagnostics.CodeAnalysis.SuppressMessageAttribute":
+            case "System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessageAttribute":
+            case "System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute":
+            case "System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute":
+            case "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute":
+            case "System.Reflection.AssemblyTitleAttribute":
+            case "System.Reflection.AssemblyDescriptionAttribute":
+            case "System.Reflection.AssemblyConfigurationAttribute":
+            case "System.Reflection.AssemblyCompanyAttribute":
+            case "System.Reflection.AssemblyProductAttribute":
+            case "System.Reflection.AssemblyCopyrightAttribute":
+            case "System.Reflection.AssemblyTrademarkAttribute":
+            case "System.Reflection.AssemblyCultureAttribute":
+            case "System.Reflection.AssemblyVersionAttribute":
+            case "System.Reflection.AssemblyFileVersionAttribute":
+            case "System.Reflection.AssemblyInformationalVersionAttribute":
+            case "System.Reflection.AssemblyMetadataAttribute":
+            case "System.Runtime.Versioning.TargetFrameworkAttribute":
+            case "System.Resources.NeutralResourcesLanguageAttribute":
+            case "System.Runtime.Versioning.SupportedOSPlatformAttribute":
+            case "System.Runtime.Versioning.UnsupportedOSPlatformAttribute":
+            case "System.Runtime.Versioning.NonVersionableAttribute":
+            case "System.Runtime.CompilerServices.CompilationRelaxationsAttribute":
+            case "System.Runtime.CompilerServices.RuntimeCompatibilityAttribute":
+            case "System.Runtime.CompilerServices.CompilerGeneratedAttribute":
+            case "System.Runtime.CompilerServices.AsyncStateMachineAttribute":
+            case "System.Runtime.CompilerServices.IteratorStateMachineAttribute":
+            case "System.Runtime.CompilerServices.AsyncIteratorStateMachineAttribute":
+            case "System.Runtime.CompilerServices.ExtensionAttribute":
+            case "System.Runtime.CompilerServices.InternalsVisibleToAttribute":
+            case "System.Runtime.CompilerServices.RefSafetyRulesAttribute":
+            case "System.Runtime.CompilerServices.RequiredMemberAttribute":
+            case "System.Runtime.CompilerServices.CompilerFeatureRequiredAttribute":
+            case "System.Runtime.CompilerServices.NullableAttribute":
+            case "System.Runtime.CompilerServices.NullableContextAttribute":
+            case "System.Runtime.CompilerServices.NullablePublicOnlyAttribute":
+            case "System.Runtime.CompilerServices.IsReadOnlyAttribute":
+            case "System.Runtime.CompilerServices.IsByRefLikeAttribute":
+            case "System.Runtime.CompilerServices.NativeIntegerAttribute":
+            case "System.Runtime.CompilerServices.IntrinsicAttribute":
+            case "System.Runtime.CompilerServices.PreserveBaseOverridesAttribute":
+            case "System.Runtime.InteropServices.ClassInterfaceAttribute":
+            case "System.Runtime.InteropServices.ComVisibleAttribute":
+            case "System.Runtime.CompilerServices.TypeForwardedFromAttribute":
+                return true;
+            default:
+                return false;
+        }
+    }
 
     [UnconditionalSuppressMessage("ReflectionAnalysis", "IL2070", Justification = "This cache is disabled when dynamic code is unsupported or source-generated reflection is active.")]
     private static bool IsTypeSafe(Type type)
@@ -113,7 +130,7 @@ internal sealed partial class MSTestDiscoveryCache
         {
             Type attributeType = attribute.AttributeType;
             if (SafeAttributes.Contains(attributeType)
-                || (attributeType.FullName is { } name && InertBclAttributeNames.Contains(name)
+                || (attributeType.FullName is { } name && IsInertBclAttributeName(name)
                     && (
                         // Stryker disable once Logical: Both types are defined in the same assembly on the Linux mutation runtime.
                         attributeType.Assembly == typeof(object).Assembly

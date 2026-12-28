@@ -157,8 +157,11 @@ internal sealed class MSTestTestFramework : ITestFramework, IDataProducer, IDisp
 
     private async Task DiscoverTestsAsync(DiscoverTestExecutionRequest request, IMessageBus messageBus, CancellationToken cancellationToken)
     {
+        // Stryker disable once Logical,Equality,String,Boolean: Debugger.Launch cannot launch a debugger on the Linux mutation runtime.
         if (Environment.GetEnvironmentVariable("MSTEST_DEBUG_DISCOVERTESTS") == "1" && !Debugger.IsAttached)
+        // Stryker disable once Block: Debugger.Launch has no effect on the Linux mutation runtime.
         {
+            // Stryker disable once Statement: Debugger.Launch has no effect on the Linux mutation runtime.
             Debugger.Launch();
         }
 
@@ -191,8 +194,11 @@ internal sealed class MSTestTestFramework : ITestFramework, IDataProducer, IDisp
     private async Task RunTestsAsync(RunTestExecutionRequest request, ExecuteRequestContext context)
     {
         CancellationToken cancellationToken = context.CancellationToken;
+        // Stryker disable once Logical,Equality,String,Boolean,Negate: Debugger.Launch cannot launch a debugger on the Linux mutation runtime.
         if (Environment.GetEnvironmentVariable("MSTEST_DEBUG_RUNTESTS") == "1" && !Debugger.IsAttached)
+        // Stryker disable once Block: Debugger.Launch has no effect on the Linux mutation runtime.
         {
+            // Stryker disable once Statement: Debugger.Launch has no effect on the Linux mutation runtime.
             Debugger.Launch();
         }
 
@@ -418,7 +424,7 @@ internal sealed class MSTestTestFramework : ITestFramework, IDataProducer, IDisp
     private static string GetFileName(string path)
     {
         int separatorIndex = path.LastIndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]);
-        return separatorIndex < 0 ? path : path.Substring(separatorIndex + 1);
+        return path.Substring(separatorIndex + 1);
     }
 
 #if !NETCOREAPP

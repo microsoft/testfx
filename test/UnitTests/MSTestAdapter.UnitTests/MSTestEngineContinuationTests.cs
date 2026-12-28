@@ -8,6 +8,7 @@ using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices;
+using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Deployment;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Interface;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.TestableImplementations;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -117,31 +118,62 @@ public sealed class MSTestEngineContinuationTests : TestContainer
         var recorder = new Mock<ITestResultRecorder>(MockBehavior.Strict);
         var factory = new UnusedFactory();
         List<string> events = [];
-        services.MockTestDeployment.Setup(value => value.Cleanup()).Callback(() => events.Add("cleanup"));
-        var engine = new MSTestEngine(CancellationToken.None) { TestClassInstanceFactory = factory };
+        var execution = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var manager = new Mock<TestExecutionManager>();
+        manager.Setup(value => value.ExecuteTestsAsync(
+                It.IsAny<IEnumerable<UnitTestElement>>(), It.IsAny<DeploymentContext>(), It.IsAny<IAdapterMessageLogger>(),
+                recorder.Object, null, It.IsAny<bool>()))
+            .Returns(execution.Task);
+        var engine = new MSTestEngine(CancellationToken.None, testExecutionManager: manager.Object) { TestClassInstanceFactory = factory };
+        TestRunCancellationToken? completedRunToken = null;
+        services.MockTestDeployment.Setup(value => value.Cleanup()).Callback(() =>
+        {
+            completedRunToken = services.TestRunCancellationToken;
+            events.Add("cleanup");
+        });
 
         try
         {
             PlatformServiceProvider.Instance = services;
-            await engine.RunFromTestElementsAsync(
-                () =>
-                {
-                    TestClassInstanceFactoryProvider.Current.Should().BeSameAs(factory);
-                    MSTestSettings.CurrentSettings.MapInconclusiveToFailed.Should().BeTrue();
-                    events.Add("elements");
-                    return Array.Empty<UnitTestElement>();
-                },
-                ["source.dll"], "<RunSettings><MSTest><MapInconclusiveToFailed>true</MapInconclusiveToFailed></MSTest></RunSettings>", "results",
-                Mock.Of<IAdapterMessageLogger>(), settings =>
-                {
-                    settings.Should().BeSameAs(MSTestSettings.CurrentSettings);
-                    events.Add("recorder");
-                    return recorder.Object;
-                }, null, null, sourceHandler.Object);
+            var context = new Mock<SynchronizationContext> { CallBase = true };
+            SynchronizationContext? previousContext = SynchronizationContext.Current;
+            Task run;
+            bool wasPending;
+            SynchronizationContext.SetSynchronizationContext(context.Object);
+            try
+            {
+                run = engine.RunFromTestElementsAsync(
+                    () =>
+                    {
+                        TestClassInstanceFactoryProvider.Current.Should().BeSameAs(factory);
+                        MSTestSettings.CurrentSettings.MapInconclusiveToFailed.Should().BeTrue();
+                        events.Add("elements");
+                        return Array.Empty<UnitTestElement>();
+                    },
+                    ["source.dll"], "<RunSettings><MSTest><MapInconclusiveToFailed>true</MapInconclusiveToFailed></MSTest></RunSettings>", "results",
+                    Mock.Of<IAdapterMessageLogger>(), settings =>
+                    {
+                        settings.Should().BeSameAs(MSTestSettings.CurrentSettings);
+                        events.Add("recorder");
+                        return recorder.Object;
+                    }, null, null, sourceHandler.Object);
+                wasPending = !run.IsCompleted;
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previousContext);
+                execution.SetResult(true);
+            }
 
+            await run;
+            wasPending.Should().BeTrue("the engine must await the execution manager");
+            context.Invocations.Select(invocation => invocation.Method.Name).Should().NotContain(nameof(SynchronizationContext.Post));
             events.Should().Equal("elements", "recorder", "cleanup");
             TestClassInstanceFactoryProvider.Current.Should().BeNull();
             recorder.VerifyNoOtherCalls();
+            engine.Cancel();
+            completedRunToken.Should().NotBeNull();
+            completedRunToken!.Canceled.Should().BeFalse("canceling after completion must not affect the completed run");
         }
         finally
         {

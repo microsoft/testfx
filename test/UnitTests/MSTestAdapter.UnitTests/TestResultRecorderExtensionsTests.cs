@@ -3,9 +3,13 @@
 
 using AwesomeAssertions;
 
+using Microsoft.Testing.Platform.Extensions.Messages;
+using Microsoft.Testing.Platform.Messages;
+using Microsoft.Testing.Platform.TestHost;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Helpers;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel;
+using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.TestingPlatformAdapter;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Interface;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.TestableImplementations;
@@ -296,6 +300,26 @@ public sealed class TestResultRecorderExtensionsTests : TestContainer
         host.Verify(
             value => value.RecordResult(It.Is<VSTestTestResult>(result => result.Outcome == TestOutcome.Passed)),
             Times.Once());
+
+        var messageBus = new Mock<IMessageBus>();
+        List<TestNodeUpdateMessage> published = [];
+        messageBus.Setup(bus => bus.PublishAsync(It.IsAny<IDataProducer>(), It.IsAny<TestNodeUpdateMessage>()))
+            .Callback<IDataProducer, IData>((_, message) => published.Add((TestNodeUpdateMessage)message))
+            .Returns(Task.CompletedTask);
+        List<FrameworkTestResult> staged = [];
+        var nativeRecorder = new MtpTestResultRecorder(
+            messageBus.Object, Mock.Of<IDataProducer>(), new SessionUid("s"), isTrxEnabled: false, new MSTestSettings(), staged.Add);
+        var missing = new FrameworkTestResult { Outcome = UnitTestOutcome.NotFound };
+        var passed = new FrameworkTestResult { Outcome = UnitTestOutcome.Passed };
+
+        (await nativeRecorder.RecordResultAsync(element, missing, default, default)).Should().BeFalse();
+        (await nativeRecorder.RecordResultAsync(element, passed, default, default)).Should().BeFalse();
+
+        staged.Should().Equal(RuntimeContext.IsHotReloadEnabled ? [passed] : [missing, passed]);
+        published.Select(message => message.TestNode.Properties.Single<TestNodeStateProperty>().GetType())
+            .Should().Equal(RuntimeContext.IsHotReloadEnabled
+                ? [typeof(PassedTestNodeStateProperty)]
+                : [typeof(ErrorTestNodeStateProperty), typeof(PassedTestNodeStateProperty)]);
 
 #if NETCOREAPP
         if (Environment.GetEnvironmentVariable(HotReloadChildVariable) == "1")

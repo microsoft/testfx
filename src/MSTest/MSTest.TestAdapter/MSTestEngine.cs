@@ -226,6 +226,7 @@ internal sealed class MSTestEngine
 
 #if !WINDOWS_UWP
     private Task SendExecutionTelemetryAsync()
+        // Stryker disable once Conditional: The alternate result is only reachable in a UI app-model build, not in this desktop shard.
         => AppModelCapabilities.SupportsTelemetry
             ? MSTestTelemetryDataCollector.SendExecutionTelemetryAndResetAsync(_telemetrySender)
             : Task.CompletedTask;
@@ -240,6 +241,7 @@ internal sealed class MSTestEngine
 
         await StaThreadHelper.RunOnApartmentThreadIfNeededAsync(
             requestedApartmentState,
+            // Stryker disable once String: The entry-point thread is created and named only on Windows.
             "MSTest Entry Point",
             async () =>
             {

@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Runtime.Serialization;
+
 using AwesomeAssertions;
 
 using Microsoft.Testing.Extensions.TrxReport.Abstractions;
@@ -19,6 +21,7 @@ using Microsoft.Testing.Platform.Services;
 using Microsoft.Testing.Platform.Telemetry;
 using Microsoft.Testing.Platform.TestHost;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
+using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Resources;
 #if NETCOREAPP && !WIN_UI
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.TestingPlatformAdapter;
@@ -38,6 +41,18 @@ namespace Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests;
 
 public sealed class MSTestTestFrameworkContinuationTests : TestContainer
 {
+    public async Task NativeDiscoveryUnfoldsRowsThatCannotBeSerialized()
+    {
+        using var harness = new NativeHarness();
+        await harness.OpenAsync();
+        await harness.DiscoverAsync(nameof(NativeCoverageFixture.InProcessRow));
+        await harness.CloseAsync();
+
+        TestNodeUpdateMessage row = harness.Messages.OfType<TestNodeUpdateMessage>().Should().ContainSingle().Which;
+        row.TestNode.DisplayName.Should().Be("in-process row");
+        row.TestNode.Properties.Any<DiscoveredTestNodeStateProperty>().Should().BeTrue();
+    }
+
     public async Task DiscoveryEmitsTrxCategoriesOnlyWhenTheHostSupportsTrx()
     {
         foreach (bool supportsTrx in new[] { false, true })
@@ -196,20 +211,23 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         string? previousDisable = Environment.GetEnvironmentVariable(MSTestDiscoveryCache.DisableEnvironmentVariable);
         try
         {
-            Environment.SetEnvironmentVariable(MSTestDiscoveryCache.DisableEnvironmentVariable, null);
-            (string? EnableCacheValue, string[]? ServerArguments, bool IncludeLegacyUid, bool ExpectCache)[] cases =
+            (string? EnableCacheValue, string? DisableCacheValue, string[]? ServerArguments, bool IncludeLegacyUid, bool ExpectCache)[] cases =
             [
-                (null, ["jsonrpc"], false, false),
-                ("1", ["jsonrpc"], false, true),
-                ("true", ["jsonrpc"], false, true),
-                ("1", ["dotnettestcli"], false, false),
-                ("1", null, false, true),
-                ("1", [], false, true),
-                ("1", ["jsonrpc"], true, false),
+                (null, null, ["jsonrpc"], false, false),
+                ("1", null, ["jsonrpc"], false, true),
+                ("true", null, ["jsonrpc"], false, true),
+                ("1", "1", ["jsonrpc"], false, false),
+                ("1", "true", ["jsonrpc"], false, false),
+                ("1", "false", ["jsonrpc"], false, true),
+                ("1", null, ["dotnettestcli"], false, false),
+                ("1", null, null, false, true),
+                ("1", null, [], false, true),
+                ("1", null, ["jsonrpc"], true, false),
             ];
-            foreach ((string? enableCacheValue, string[]? serverArguments, bool includeLegacyUid, bool expectCache) in cases)
+            foreach ((string? enableCacheValue, string? disableCacheValue, string[]? serverArguments, bool includeLegacyUid, bool expectCache) in cases)
             {
                 Environment.SetEnvironmentVariable(MSTestDiscoveryCache.EnableEnvironmentVariable, enableCacheValue);
+                Environment.SetEnvironmentVariable(MSTestDiscoveryCache.DisableEnvironmentVariable, disableCacheValue);
                 var assembly = new Mock<Assembly>();
                 assembly.SetupGet(value => value.Location).Returns(typeof(NativeCoverageFixture).Assembly.Location);
                 assembly.Setup(value => value.GetCustomAttributesData()).Returns(Array.Empty<CustomAttributeData>());
@@ -418,6 +436,8 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
 
     public async Task ClosingSessionWaitsForTheOutstandingRequest()
     {
+        var publicationTimeout = TimeSpan.FromSeconds(15);
+        var requestCleanupTimeout = TimeSpan.FromSeconds(30);
         using var harness = new NativeHarness();
         await harness.OpenAsync();
         var published = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -426,21 +446,45 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
             .Callback(() => published.TrySetResult(null))
             .Returns(release.Task);
 
-        var request = Task.Run(() => harness.DiscoverAsync(nameof(NativeCoverageFixture.Succeeds)));
+        var context = new RecordingSynchronizationContext();
+        SynchronizationContext? previousContext = SynchronizationContext.Current;
+        Task request;
+        SynchronizationContext.SetSynchronizationContext(context);
+        try
+        {
+            request = harness.DiscoverAsync(nameof(NativeCoverageFixture.Succeeds));
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+        }
+
         Task<CloseTestSessionResult>? close = null;
+        using var closeCancellation = new CancellationTokenSource();
         bool closeWaited = false;
         try
         {
-            if (await Task.WhenAny(published.Task, request) == published.Task)
+            if (await Task.WhenAny(published.Task, request).WaitAsync(publicationTimeout) == published.Task)
             {
-                close = harness.Framework.CloseTestSessionAsync(new(harness.Session, CancellationToken.None));
+                closeCancellation.CancelAfter(requestCleanupTimeout);
+                previousContext = SynchronizationContext.Current;
+                SynchronizationContext.SetSynchronizationContext(context);
+                try
+                {
+                    close = harness.Framework.CloseTestSessionAsync(new(harness.Session, closeCancellation.Token));
+                }
+                finally
+                {
+                    SynchronizationContext.SetSynchronizationContext(previousContext);
+                }
+
                 closeWaited = !close.IsCompleted;
             }
         }
         finally
         {
             release.TrySetResult(null);
-            await request;
+            await request.WaitAsync(requestCleanupTimeout);
         }
 
         close.Should().NotBeNull("discovery must reach the publication gate before it completes");
@@ -452,6 +496,7 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         (await close).IsSuccess.Should().BeTrue();
         closeWaited.Should().BeTrue("closing the session must wait for outstanding publication");
         harness.Notifier.Verify(value => value.Complete(), Times.Once);
+        context.PostCount.Should().Be(0);
     }
 
     public async Task EmbeddedAssemblyIdentityUsesTheDocumentedFallback()
@@ -554,6 +599,45 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         string heldPath = Path.Combine(resultDirectory, "cleanup-lock.bin");
         File.WriteAllBytes(heldPath, [17, 23, 42]);
 
+#if NETCOREAPP
+        if (OperatingSystem.IsLinux())
+        {
+            UnixFileMode originalMode = File.GetUnixFileMode(resultDirectory);
+            File.SetUnixFileMode(resultDirectory, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            try
+            {
+                harness.Framework.Dispose();
+                harness.Framework.Dispose();
+
+                if (File.Exists(heldPath))
+                {
+                    warnings.Should().ContainSingle()
+                        .Which.Should().StartWith($"Failed to delete result-file staging directory '{resultDirectory}': ");
+                }
+                else
+                {
+                    // A privileged host can delete the contents despite the directory mode.
+                    warnings.Should().BeEmpty();
+                }
+            }
+            finally
+            {
+                if (Directory.Exists(resultDirectory))
+                {
+                    File.SetUnixFileMode(resultDirectory, originalMode);
+                }
+            }
+
+            foreach (IDisposable cleanup in harness.Services.Services.OfType<IDisposable>())
+            {
+                cleanup.Dispose();
+            }
+
+            Directory.GetDirectories(harness.Directory, "MSTest-*").Should().BeEmpty();
+            return;
+        }
+#endif
+
         using (var held = new FileStream(heldPath, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             foreach (IDisposable cleanup in harness.Services.Services.OfType<IDisposable>())
@@ -597,7 +681,7 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         await harness.OpenAsync();
         await harness.DiscoverAsync(discoveryFilter);
         TestNodeUpdateMessage discovery = harness.Messages.OfType<TestNodeUpdateMessage>().Should().ContainSingle().Which;
-        discovery.TestNode.DisplayName.Should().Be(nameof(ServiceActivatedCoverageFixture.UsesInjectedService));
+        discovery.TestNode.DisplayName.Should().Be("factory available during discovery");
         discovery.TestNode.Properties.Any<DiscoveredTestNodeStateProperty>().Should().BeTrue();
         factory.VerifyNoOtherCalls();
         harness.Messages.Clear();
@@ -623,6 +707,21 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
 
         loggerFactory.Verify(value => value.CreateLogger("mstest-trace"), Times.Once);
         logger.Invocations.Should().ContainSingle(invocation => invocation.Method.Name == nameof(ILogger.Log));
+    }
+
+    public void FrameworkRegistersMSTestActivityWithPlatformTelemetry()
+    {
+        var telemetry = new Mock<IPlatformOpenTelemetryService>();
+        var activity = new Mock<IPlatformActivity>();
+        telemetry.Setup(value => value.StartNonAmbientActivity("adapter-fixture", null, null)).Returns(activity.Object);
+
+        using (var harness = new NativeHarness(telemetry: telemetry.Object))
+        using (IMSTestActivity? scope = MSTestInstrumentation.StartActivity("adapter-fixture"))
+        {
+            scope.Should().NotBeNull();
+        }
+
+        activity.Verify(value => value.Dispose(), Times.Once);
     }
 
     internal static NativeServiceProvider CreateServices(string resultsDirectory, ICommandLineOptions options, IFileSystem fileSystem, ILoggerFactory? loggerFactory = null)
@@ -656,7 +755,8 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
             Func<IEnumerable<Assembly>>? assemblies = null,
             ITrxReportCapability? trx = null,
             MSTestGracefulStopTestExecutionCapability? stopCapability = null,
-            ILoggerFactory? loggerFactory = null)
+            ILoggerFactory? loggerFactory = null,
+            IPlatformOpenTelemetryService? telemetry = null)
         {
             Directory = Path.Combine(Path.GetTempPath(), "native-adapter-" + Guid.NewGuid().ToString("N"));
             System.IO.Directory.CreateDirectory(Directory);
@@ -665,6 +765,11 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
             string[]? noArguments = null;
             _options.Setup(value => value.TryGetOptionArgumentList(It.IsAny<string>(), out noArguments)).Returns(false);
             Services = CreateServices(Directory, _options.Object, _files.Object, loggerFactory);
+            if (telemetry is not null)
+            {
+                Services.AddServices([telemetry]);
+            }
+
             StopCapability = stopCapability ?? MSTestGracefulStopTestExecutionCapability.Create();
             Framework = new(new MSTestExtension(), assemblies ?? (() => [typeof(NativeCoverageFixture).Assembly]), Services,
                 trx is null ? new TestFrameworkCapabilities(StopCapability) : new TestFrameworkCapabilities(StopCapability, trx));
@@ -778,8 +883,17 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         {
         }
 
-        [TestMethod]
-        public void UsesInjectedService() => value.Should().Be("from factory");
+        public static IEnumerable<TestDataRow<string>> ActivationRows()
+        {
+            string displayName = TestClassInstanceFactoryProvider.Current is null
+                ? "factory unavailable during discovery"
+                : "factory available during discovery";
+            return [new("from factory") { DisplayName = displayName }];
+        }
+
+        [TestMethod(UnfoldingStrategy = TestDataSourceUnfoldingStrategy.Unfold)]
+        [DynamicData(nameof(ActivationRows))]
+        public void UsesInjectedService(string expected) => value.Should().Be(expected);
     }
 
     [TestClass]
@@ -799,11 +913,27 @@ public sealed class MSTestTestFrameworkContinuationTests : TestContainer
         [DataRow("second")]
         public void FoldedRows(string row) => TestContext.WriteLine(row);
 
+        public static IEnumerable<TestDataRow<InProcessOnlyData>> InProcessRows()
+            => [new(new InProcessOnlyData()) { DisplayName = "in-process row" }];
+
+        [TestMethod(UnfoldingStrategy = TestDataSourceUnfoldingStrategy.Unfold)]
+        [DynamicData(nameof(InProcessRows))]
+        public void InProcessRow(InProcessOnlyData row) => row.Reference.Should().BeSameAs(row);
+
         [TestMethod]
         public void AttachesFiles()
         {
             TestContext.AddResultFile((string)TestContext.Properties["attachment"]!);
             TestContext.AddResultFile((string)TestContext.Properties["missing"]!);
+        }
+
+        [DataContract]
+        public sealed class InProcessOnlyData
+        {
+            public InProcessOnlyData() => Reference = this;
+
+            [DataMember]
+            public InProcessOnlyData Reference { get; set; }
         }
     }
 }

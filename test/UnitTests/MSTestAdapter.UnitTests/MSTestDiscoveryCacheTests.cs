@@ -25,7 +25,7 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
 {
     public void CatalogAndHitTracingDistinguishReusableLiveAndEmptyTypes()
     {
-        using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(LiveDeployment), typeof(LiveEmpty), typeof(LiveData), typeof(LiveCategoryAttribute));
+        using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(LiveDeployment), typeof(LiveEmpty), typeof(StaticEmpty), typeof(LiveData), typeof(LiveCategoryAttribute));
         using var cache = new MSTestDiscoveryCache();
         Mock<ITraceLogger> trace = fixture.Provider.MockTraceLogger;
         const string Catalog = "MSTest discovery cache catalog: {0}/{1} reusable types, {2} reusable tests, {3} live zero-test types.";
@@ -40,7 +40,7 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
         coldTotal.Should().Be(3);
         hitTotal.Should().Be(3);
         fixture.FullScans.Should().Be(1);
-        trace.Verify(logger => logger.Info(Catalog, 2, 5, 1, 1), Times.Once);
+        trace.Verify(logger => logger.Info(Catalog, 3, 6, 1, 1), Times.Once);
         trace.Verify(logger => logger.Info(Hit, 1, 3, 3), Times.Once);
 
         trace.Invocations.Clear();
@@ -154,6 +154,19 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
                 typeof(LiveCategoryAttribute).FullName,
                 typeof(LiveCategoryAttribute).Assembly.FullName),
             Times.Once);
+    }
+
+    public void BclAttributeOutsideAllowListKeepsDiscoveryLive()
+    {
+        using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(StaticB));
+        fixture.AssemblyAttributes = typeof(AttributeTargets).GetCustomAttributesData()
+            .Where(attribute => attribute.AttributeType == typeof(FlagsAttribute)).ToArray();
+        fixture.AssemblyAttributes.Should().ContainSingle();
+        using var cache = new MSTestDiscoveryCache();
+        TestNodeUid[] selection = [fixture.Uid<StaticB>(nameof(StaticB.B))];
+
+        fixture.Discover(cache, selection, out _).Select(test => test.TestMethod.Name).Should().Equal("A", "B");
+        fixture.Discover(cache, selection, out _).Select(test => test.TestMethod.Name).Should().Equal("A", "B");
     }
 
     public void NonMtpDiscoveryDoesNotReadAnExistingCatalog()
@@ -755,6 +768,19 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
         }
     }
 
+    public void ColdDiscoveryCanStartWithoutTelemetryAndFinishWithACollector()
+    {
+        using var fixture = new DiscoveryFixture(typeof(StaticA));
+        using var cache = new MSTestDiscoveryCache();
+        var collector = new MSTestTelemetryDataCollector();
+        fixture.OnTypeEnumeration = () => MSTestTelemetryDataCollector.Current = collector;
+
+        fixture.Discover(cache, [], out int total).Select(test => test.TestMethod.Name).Should().Equal("A");
+
+        total.Should().Be(1);
+        collector.GetDiscoveryAttributeCounts()[nameof(TestMethodAttribute)].Should().Be(1);
+    }
+
     public async Task ConcurrentHitsReturnIndependentMetadataWithoutChangingTheCatalog()
     {
         using var fixture = new DiscoveryFixture(typeof(StaticA), typeof(StaticB));
@@ -945,6 +971,10 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
     {
     }
 
+    public class StaticEmpty
+    {
+    }
+
     [TestClass]
     public class LiveCustomAttribute
     {
@@ -1014,7 +1044,11 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
                 .Returns(() =>
                 {
                     _typeEnumerationStarted = false;
-                    return new ScopedEnumerator(() => _typeEnumerationStarted = true);
+                    return new ScopedEnumerator(() =>
+                    {
+                        _typeEnumerationStarted = true;
+                        OnTypeEnumeration?.Invoke();
+                    });
                 });
             _sourceHandler.Setup(handler => handler.IsAssemblyReferenced(It.IsAny<AssemblyName>(), Source)).Returns(() => IsFrameworkReferenced);
             LiveData.Value = 10;
@@ -1031,6 +1065,8 @@ public sealed class MSTestDiscoveryCacheTests : TestContainer
         internal int FullScans { get; private set; }
 
         internal Action? OnFullScan { get; set; }
+
+        internal Action? OnTypeEnumeration { get; set; }
 
         internal IList<CustomAttributeData> AssemblyAttributes { get; set; } = Array.Empty<CustomAttributeData>();
 

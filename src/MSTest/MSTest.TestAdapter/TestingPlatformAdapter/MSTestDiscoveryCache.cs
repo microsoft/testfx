@@ -89,7 +89,7 @@ internal sealed partial class MSTestDiscoveryCache : IDisposable
             settingsXml,
             CultureInfo.CurrentCulture.Name,
             CultureInfo.CurrentUICulture.Name,
-            file.Exists ? file.Length : -1,
+            file.Exists ? file.Length : null,
             file.LastWriteTimeUtc,
             MSTestSettings.CurrentSettings.TreatDiscoveryWarningsAsErrors,
             MSTestSettings.CurrentSettings.ConsiderEmptyDataSourceAsInconclusive,
@@ -164,13 +164,13 @@ internal sealed partial class MSTestDiscoveryCache : IDisposable
                 {
                     safeType = safeAssembly && IsMetadataSafe(() => IsTypeSafe(type));
 #if !WINDOWS_UWP
+                    // Stryker disable once Conditional: Capturing a baseline for a live type has no effect; its telemetry is never cached.
                     before = safeType ? MSTestTelemetryDataCollector.Current?.GetDiscoveryAttributeCounts() : null;
 #endif
                     return;
                 }
 
-                safeType &= tests.All(test => test.TestMethod.DataType == DynamicDataType.None
-                    && test.TestMethod.ActualData is null && test.TestMethod.SerializedData is null);
+                safeType &= tests.All(test => test.TestMethod is { DataType: DynamicDataType.None, ActualData: null, SerializedData: null });
                 if (!safeType && tests.Count == 0)
                 {
                     liveEmptyTypeCount++;
@@ -214,6 +214,7 @@ internal sealed partial class MSTestDiscoveryCache : IDisposable
 
         // The enumerator must report one complete slice per type, including empty slices.
         // This corruption-only fallback repeats live discovery rather than risking lost tests.
+        // Stryker disable once Logical: The enumerator emits exactly one observer slice per type and aggregates those same results.
         if (liveSlices.Count != catalog.UnsafeTypes.Length || liveSlices.Sum(slice => slice.Count) != fresh.Count)
         // Stryker disable once Block: The enumerator's observer and aggregate cannot disagree.
         {

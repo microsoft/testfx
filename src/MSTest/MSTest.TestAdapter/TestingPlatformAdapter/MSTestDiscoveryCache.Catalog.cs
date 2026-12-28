@@ -32,7 +32,7 @@ internal sealed partial class MSTestDiscoveryCache
         string? SettingsXml,
         string Culture,
         string UICulture,
-        long Length,
+        long? Length,
         DateTime LastWriteTime,
         bool TreatWarningsAsErrors,
         bool ConsiderEmptyDataSourceAsInconclusive,

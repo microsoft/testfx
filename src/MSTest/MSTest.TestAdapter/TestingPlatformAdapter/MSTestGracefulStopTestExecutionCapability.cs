@@ -54,7 +54,7 @@ internal sealed class MSTestGracefulStopTestExecutionCapability : IGracefulStopT
             // still owns that flag. Discovery never reaches this path.
             if (_isStopRequested)
             {
-                UnregisterPendingStopOwner(_executionState == ExecutionState.Pending && _isStopRequested);
+                UnregisterPendingStopOwner(_executionState == ExecutionState.Pending);
                 PlatformServiceProvider.Instance.IsGracefulStopRequested = true;
             }
             else if (s_activeExecutionCount == 0 && s_pendingStopOwnerCount == 0)
