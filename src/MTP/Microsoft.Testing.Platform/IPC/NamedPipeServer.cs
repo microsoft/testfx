@@ -171,6 +171,7 @@ internal sealed partial class NamedPipeServer : NamedPipeConnectionBase, IServer
         int rejectedConnections = 0;
         while (true)
         {
+            // Stryker disable once Block: Removing the rejection handler needs a peer running as another user, which only a root test run can start; Server_RejectsUnixConnectionsFromAnotherUserAsync verifies it there.
             try
             {
                 // Stryker disable once Boolean: continuation scheduling does not change connection acceptance.
