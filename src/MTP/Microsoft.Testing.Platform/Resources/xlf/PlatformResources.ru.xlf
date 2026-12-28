@@ -359,7 +359,7 @@
       </trans-unit>
       <trans-unit id="ConsoleTestExecutionFilterFactoryDescription">
         <source>Creates the right test execution filter for console mode.</source>
-        <target state="new">Creates the right test execution filter for console mode.</target>
+        <target state="translated">Создает правильный фильтр выполнения тестов для режима консоли.</target>
         <note />
       </trans-unit>
       <trans-unit id="ConsoleTestExecutionFilterFactoryDisplayName">
@@ -1134,7 +1134,7 @@ Valid values are 'allow-skipped' (the default) which counts skipped tests as run
       </trans-unit>
       <trans-unit id="ServerTestExecutionFilterFactoryDescription">
         <source>Creates the right test execution filter for server mode.</source>
-        <target state="new">Creates the right test execution filter for server mode.</target>
+        <target state="translated">Создает правильный фильтр выполнения тестов для режима сервера.</target>
         <note />
       </trans-unit>
       <trans-unit id="ServerTestExecutionFilterFactoryDisplayName">
@@ -1264,7 +1264,7 @@ Read more about Microsoft Testing Platform telemetry: https://aka.ms/testingplat
       </trans-unit>
       <trans-unit id="TestApplicationResultDescription">
         <source>Determine the result of the test application execution.</source>
-        <target state="new">Determine the result of the test application execution.</target>
+        <target state="translated">Определите результат выполнения тестового приложения.</target>
         <note />
       </trans-unit>
       <trans-unit id="TestApplicationResultDisplayName">
@@ -1284,17 +1284,17 @@ Read more about Microsoft Testing Platform telemetry: https://aka.ms/testingplat
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableDefaultInvalidValueErrorMessage">
         <source>The value of environment variable '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file must not contain null characters.</source>
-        <target state="new">The value of environment variable '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file must not contain null characters.</target>
+        <target state="translated">Значение переменной среды "{0}", объявленной в разделе "environmentVariableDefaults" файла testconfig.json, не должно содержать символы null.</target>
         <note>{0} is the environment variable name. {Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableDefaultNameCannotBeEmptyErrorMessage">
         <source>Environment variable names declared in the 'environmentVariableDefaults' section of the testconfig.json file must not be empty.</source>
-        <target state="new">Environment variable names declared in the 'environmentVariableDefaults' section of the testconfig.json file must not be empty.</target>
+        <target state="translated">Имена переменных среды, объявленные в разделе "environmentVariableDefaults" файла testconfig.json, не должны быть пустыми.</target>
         <note>{Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableDefaultReservedErrorMessage">
         <source>Environment variable '{0}' cannot be declared in the 'environmentVariableDefaults' section of the testconfig.json file because the platform reserves it for the test host controller.</source>
-        <target state="new">Environment variable '{0}' cannot be declared in the 'environmentVariableDefaults' section of the testconfig.json file because the platform reserves it for the test host controller.</target>
+        <target state="translated">Переменную среды "{0}" нельзя объявить в разделе "environmentVariableDefaults" файла testconfig.json, так как платформа зарезервировала ее для контроллера узла тестов.</target>
         <note>{0} is the reserved environment variable name. {Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableInvalidNameErrorMessage">
@@ -1309,7 +1309,7 @@ Read more about Microsoft Testing Platform telemetry: https://aka.ms/testingplat
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableProviderDescription">
         <source>Applies environment variables and environment variable defaults declared in the testconfig.json file to the test host child process.</source>
-        <target state="new">Applies environment variables and environment variable defaults declared in the testconfig.json file to the test host child process.</target>
+        <target state="translated">Применяет к дочернему процессу узла тестов переменные среды и значения переменных среды по умолчанию, объявленные в файле testconfig.json.</target>
         <note>{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableProviderDisplayName">
@@ -1429,7 +1429,7 @@ Read more about Microsoft Testing Platform telemetry: https://aka.ms/testingplat
       </trans-unit>
       <trans-unit id="TreeNodeFilterDescription">
         <source>Use a tree filter to filter down the tests to execute.</source>
-        <target state="new">Use a tree filter to filter down the tests to execute.</target>
+        <target state="translated">Используйте фильтр дерева, чтобы выбрать тесты для выполнения.</target>
         <note />
       </trans-unit>
       <trans-unit id="TreeNodeFilterEscapeCharacterShouldNotBeLastErrorMessage">

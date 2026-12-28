@@ -1279,12 +1279,12 @@ Altre informazioni sulla telemetria della piattaforma di test Microsoft: https:/
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableDefaultInvalidNameErrorMessage">
         <source>Environment variable name '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file is invalid. Names must not contain '=' or null characters.</source>
-        <target state="new">Environment variable name '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file is invalid. Names must not contain '=' or null characters.</target>
+        <target state="translated">Nome della variabile di ambiente '{0}' dichiarato nella sezione 'environmentVariableDefaults' del file testconfig.json non è valido. I nomi non devono contenere caratteri ''='' o null.</target>
         <note>{0} is the invalid environment variable name. {Locked="environmentVariableDefaults"}{Locked="testconfig.json"}{Locked="="}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableDefaultInvalidValueErrorMessage">
         <source>The value of environment variable '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file must not contain null characters.</source>
-        <target state="new">The value of environment variable '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file must not contain null characters.</target>
+        <target state="translated">Il valore della variabile di ambiente '{0}' dichiarato nella sezione 'environmentVariableDefaults' del file testconfig.json non deve contenere caratteri null.</target>
         <note>{0} is the environment variable name. {Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableDefaultNameCannotBeEmptyErrorMessage">
@@ -1294,7 +1294,7 @@ Altre informazioni sulla telemetria della piattaforma di test Microsoft: https:/
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableDefaultReservedErrorMessage">
         <source>Environment variable '{0}' cannot be declared in the 'environmentVariableDefaults' section of the testconfig.json file because the platform reserves it for the test host controller.</source>
-        <target state="new">Environment variable '{0}' cannot be declared in the 'environmentVariableDefaults' section of the testconfig.json file because the platform reserves it for the test host controller.</target>
+        <target state="translated">Non è possibile dichiarare la variabile di ambiente '{0}' nella sezione 'environmentVariableDefaults' del file testconfig.json perché la piattaforma la riserva al controller dell'host di test.</target>
         <note>{0} is the reserved environment variable name. {Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableInvalidNameErrorMessage">
@@ -1429,7 +1429,7 @@ Altre informazioni sulla telemetria della piattaforma di test Microsoft: https:/
       </trans-unit>
       <trans-unit id="TreeNodeFilterDescription">
         <source>Use a tree filter to filter down the tests to execute.</source>
-        <target state="new">Use a tree filter to filter down the tests to execute.</target>
+        <target state="translated">Usa un filtro ad albero per filtrare i test da eseguire.</target>
         <note />
       </trans-unit>
       <trans-unit id="TreeNodeFilterEscapeCharacterShouldNotBeLastErrorMessage">
