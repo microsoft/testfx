@@ -152,6 +152,33 @@
            Text="$(MSBuildProjectName) must remain dependency-free for $(TargetFramework), but dependency assets were resolved: @(_DependencyFreeProjectResolvedDependency->'%(DependencyKind) &quot;%(Identity)&quot;', ', ')." />
   </Target>
 
+  <!--
+    For target frameworks older than .NET 11 (.NET Framework, .NET Standard, UWP and .NET 10), packable projects must
+    keep their Microsoft.Extensions.*, System.* and Microsoft.Bcl.* dependency closure on v10.x: newer packages flow to
+    consumers and conflict with those that pin the supported v10.x packages (for example through central package
+    management). A transitive dependency (e.g. OpenTelemetry 1.21+) can pull such a version in silently, so validate
+    the resolved closure rather than the declared references.
+    See https://github.com/microsoft/testfx/issues/13218.
+  -->
+  <Target Name="_ValidateDotNetPackageMajorVersion"
+          AfterTargets="ResolvePackageAssets"
+          Condition=" '$(IsPackable)' == 'true'
+            and '$(TargetFramework)' != ''
+            and $([MSBuild]::VersionLessThan($([MSBuild]::GetTargetFrameworkVersion('$(TargetFramework)')), '11.0')) ">
+    <ItemGroup>
+      <_PackageAssetWithNuGetIdentity Include="@(ResolvedCompileFileDefinitions);@(RuntimeCopyLocalItems)"
+                                      Condition=" '%(NuGetPackageId)' != '' and '%(NuGetPackageVersion)' != '' " />
+      <_PackageAboveDotNetMajorVersion Include="@(_PackageAssetWithNuGetIdentity)"
+                                       Condition=" ($([System.String]::Copy('%(NuGetPackageId)').StartsWith('Microsoft.Extensions.'))
+                                           or $([System.String]::Copy('%(NuGetPackageId)').StartsWith('System.'))
+                                           or $([System.String]::Copy('%(NuGetPackageId)').StartsWith('Microsoft.Bcl.')))
+                                         and $([MSBuild]::VersionGreaterThanOrEquals('%(NuGetPackageVersion)', '11.0')) " />
+    </ItemGroup>
+
+    <Error Condition=" '@(_PackageAboveDotNetMajorVersion)' != '' "
+           Text="$(MSBuildProjectName) ($(TargetFramework)) resolves .NET 11+ packages that would flow to consumers, but only v10.x Microsoft.Extensions.*, System.* and Microsoft.Bcl.* packages are supported for this target framework: @(_PackageAboveDotNetMajorVersion->'%(NuGetPackageId) %(NuGetPackageVersion)'->Distinct(), ', '). Find the dependency that brings them in and use a version that depends on v10.x packages." />
+  </Target>
+
   <ItemGroup Condition=" '$(GenerateBuildInfo)' == 'true' ">
     <PackageReference Include="Microsoft.DotNet.Build.Tasks.Templating" Version="$(MicrosoftDotNetBuildTasksTemplatingPackageVersion)" AllowExplicitReference="true" PrivateAssets="All" IsImplicitlyDefined="true" />
   </ItemGroup>
