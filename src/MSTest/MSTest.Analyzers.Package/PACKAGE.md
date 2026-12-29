@@ -146,3 +146,15 @@ results count as ignored returns. Results inspected as conditions or coalesce
 inputs, or passed on to other code, remain valid.
 No automatic fix is provided: query translation, exception behavior, and
 assertion messages need deliberate consideration.
+
+## Combinatorial test data
+
+MSTEST0095 suggests replacing plain `DataRow` attributes with `CombinatorialData`
+when the rows match the inferred combinations in the same order. MSTEST0096
+suggests removing `CombinatorialValues` when it specifies exactly the values
+MSTest would already infer, in the same order. Preserving order keeps the
+same inputs associated with each discovered test case ID.
+
+MSTest infers `true` and `false` for `bool`, `0` and `1` for `int`, declared
+values for enum types in unsigned numeric order, and a leading `null` for
+nullable forms of those types. Neither recommendation rewrites the test.

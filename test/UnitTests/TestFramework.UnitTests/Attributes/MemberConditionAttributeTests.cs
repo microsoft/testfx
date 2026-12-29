@@ -31,6 +31,8 @@ public class MemberConditionAttributeTests : TestContainer
 
         public static int NotABool => 42;
 
+        public static readonly int NotABoolField = 42;
+
         public static int NotABoolMethod() => 42;
 
         public static bool WithParam(int _) => true;
@@ -92,11 +94,13 @@ public class MemberConditionAttributeTests : TestContainer
     public void Constructor_WhitespaceMemberName_Throws()
         => ((Action)(() => _ = new MemberConditionAttribute(typeof(Conditions), "   ")))
             .Should().Throw<ArgumentException>()
+            .WithMessage("Condition member name must not be empty or whitespace.*")
             .And.ParamName.Should().Be("conditionMemberName");
 
     public void Constructor_WhitespaceAdditionalMemberName_Throws()
         => ((Action)(() => _ = new MemberConditionAttribute(typeof(Conditions), nameof(Conditions.TruePropertyValue), "   ")))
             .Should().Throw<ArgumentException>()
+            .WithMessage("Condition member names must not be null, empty, or whitespace.*")
             .And.ParamName.Should().Be("additionalConditionMemberNames");
 
     public void IgnoreMessage_Include_HasExpectedText()
@@ -167,7 +171,12 @@ public class MemberConditionAttributeTests : TestContainer
     public void IsConditionMet_MissingMember_ThrowsInvalidOperation()
         => ((Func<bool>)(() => new MemberConditionAttribute(typeof(Conditions), "DoesNotExist").IsConditionMet))
             .Should().Throw<InvalidOperationException>()
-            .WithMessage("*DoesNotExist*");
+            .WithMessage($"Could not find a public static bool property, field, or parameterless method named 'DoesNotExist' on type '{typeof(Conditions).FullName}'.");
+
+    public void IsConditionMet_NonBoolField_ThrowsInvalidOperation()
+        => ((Func<bool>)(() => new MemberConditionAttribute(typeof(Conditions), nameof(Conditions.NotABoolField)).IsConditionMet))
+            .Should().Throw<InvalidOperationException>()
+            .WithMessage($"Member '{typeof(Conditions).FullName}.{nameof(Conditions.NotABoolField)}' must be a public static bool field to be used with [MemberCondition].");
 
     public void IsConditionMet_NonBoolProperty_ThrowsInvalidOperation()
         => ((Func<bool>)(() => new MemberConditionAttribute(typeof(Conditions), nameof(Conditions.NotABool)).IsConditionMet))
@@ -220,6 +229,23 @@ public class MemberConditionAttributeTests : TestContainer
         var exclude = new MemberConditionAttribute(ConditionMode.Exclude, typeof(Conditions), nameof(Conditions.TruePropertyValue));
 
         include.GroupName.Should().NotBe(exclude.GroupName);
+    }
+
+    public void GroupName_JoinsMembersAndIsCached()
+    {
+        var attribute = new MemberConditionAttribute(typeof(Conditions), nameof(Conditions.TruePropertyValue), nameof(Conditions.TrueField));
+
+        string groupName = attribute.GroupName;
+
+        groupName.Should().Be($"MemberConditionAttribute:{typeof(Conditions).FullName}:TruePropertyValue|TrueField:Include");
+        attribute.GroupName.Should().BeSameAs(groupName);
+    }
+
+    public void ConditionMemberNames_IsCached()
+    {
+        var attribute = new MemberConditionAttribute(typeof(Conditions), nameof(Conditions.TruePropertyValue));
+
+        attribute.ConditionMemberNames.Should().BeSameAs(attribute.ConditionMemberNames);
     }
 
     public void ConditionMemberNames_CannotBeDowncastToMutableArray()

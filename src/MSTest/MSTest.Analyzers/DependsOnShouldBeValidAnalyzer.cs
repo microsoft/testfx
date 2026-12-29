@@ -145,6 +145,7 @@ public sealed partial class DependsOnShouldBeValidAnalyzer : DiagnosticAnalyzer
         // Going quiet is the safe answer, and MSTEST0036 already reports the shadowing that triggers it.
         if (HasDuplicateSignature(typeSymbol, symbols))
         {
+            // Stryker disable once Statement : only skips work - GetPrerequisites yields nothing for a node of this class, so no walk started here can find a cycle.
             return;
         }
 

@@ -142,7 +142,7 @@ internal sealed partial class TerminalOutputDevice : IHotReloadPlatformOutputDev
     public string DisplayName => "Test Platform Console Service";
 
     /// <inheritdoc />
-    public string Description => "Test Platform default console service";
+    public string Description => "Test Platform default console service.";
 
     /// <inheritdoc />
     public Task<bool> IsEnabledAsync() => Task.FromResult(true);

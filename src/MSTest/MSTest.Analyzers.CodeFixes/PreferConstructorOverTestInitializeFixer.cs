@@ -61,6 +61,7 @@ public sealed class PreferConstructorOverTestInitializeFixer : CodeFixProvider
 
     private static async Task<Document> ReplaceTestInitializeWithConstructorAsync(Document document, MethodDeclarationSyntax testInitializeMethod, CancellationToken cancellationToken)
     {
+        // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
         DocumentEditor editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
 
         // Find the class containing the method

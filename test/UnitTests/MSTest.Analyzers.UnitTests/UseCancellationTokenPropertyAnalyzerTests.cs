@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Microsoft.CodeAnalysis;
+
 using VerifyCS = MSTest.Analyzers.Test.CSharpCodeFixVerifier<
     MSTest.Analyzers.UseCancellationTokenPropertyAnalyzer,
     MSTest.Analyzers.UseCancellationTokenPropertyFixer>;
@@ -361,5 +363,17 @@ public sealed class UseCancellationTokenPropertyAnalyzerTests
             """;
 
         await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
+
+    [TestMethod]
+    public void RuleIsAnEnabledUsageSuggestion()
+    {
+        var analyzer = new UseCancellationTokenPropertyAnalyzer();
+        Assert.HasCount(1, analyzer.SupportedDiagnostics);
+        DiagnosticDescriptor rule = analyzer.SupportedDiagnostics[0];
+        Assert.AreEqual("MSTEST0054", rule.Id);
+        Assert.AreEqual("Usage", rule.Category);
+        Assert.AreEqual(DiagnosticSeverity.Info, rule.DefaultSeverity);
+        Assert.IsTrue(rule.IsEnabledByDefault);
     }
 }

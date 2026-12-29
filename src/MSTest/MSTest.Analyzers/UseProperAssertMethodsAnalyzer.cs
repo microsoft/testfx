@@ -295,10 +295,12 @@ public sealed partial class UseProperAssertMethodsAnalyzer : DiagnosticAnalyzer
     public override void Initialize(AnalysisContext context)
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        // Stryker disable once Statement : Concurrent execution only affects scheduling, not the reported diagnostics.
         context.EnableConcurrentExecution();
 
         context.RegisterCompilationStartAction(context =>
         {
+            // Stryker disable once Statement : Without an Assert type, no invocation's containing type can match, so analysis returns early anyway.
             if (!context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingAssert, out INamedTypeSymbol? assertTypeSymbol))
             {
                 return;

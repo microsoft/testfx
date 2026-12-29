@@ -62,6 +62,7 @@ public class STATestMethodAttribute : TestMethodAttribute
             }
             finally
             {
+                // Stryker disable once Statement : The async method builder already restores the caller's context when ExecuteAsync yields; this only resets the continuation thread, which is not observable.
                 SynchronizationContext.SetSynchronizationContext(originalContext);
                 syncContext.Complete();
                 syncContext.Dispose();

@@ -30,6 +30,7 @@ public sealed partial class UseProperAssertMethodsAnalyzer
                 out SyntaxNode? predicateExpr2,
                 out _);
 
+            // Stryker disable once Logical : RecognizeLinqPredicateCheck always sets the collection and predicate when it returns Count or WhereCount.
             if (linqStatus2 is LinqPredicateCheckStatus.Count or LinqPredicateCheckStatus.WhereCount &&
                 linqCollectionExpr2 is not null &&
                 predicateExpr2 is not null &&
@@ -73,6 +74,7 @@ public sealed partial class UseProperAssertMethodsAnalyzer
 
             if (countStatus != CountCheckStatus.Unknown)
             {
+                // Stryker disable once Logical,Statement : RecognizeCountCheck always sets both nodes when it recognizes a count check, so this guard is unreachable.
                 if (nodeToBeReplaced1 is null || replacement1 is null)
                 {
                     throw ApplicationStateGuard.Unreachable();
@@ -100,6 +102,7 @@ public sealed partial class UseProperAssertMethodsAnalyzer
                     properties.Add(CodeFixModeKey, CodeFixModeSimple);
                     context.ReportDiagnostic(context.Operation.CreateDiagnostic(
                         Rule,
+                        // Stryker disable once Conditional,Logical,Equality : RecognizeCountCheck never produces a second replacement for HasCount, so only the two-location branch is reachable.
                         additionalLocations: nodeToBeReplaced2 is not null && replacement2 is not null
                             ? [nodeToBeReplaced1.GetLocation(), replacement1.GetLocation(), nodeToBeReplaced2.GetLocation(), replacement2.GetLocation()]
                             : [nodeToBeReplaced1.GetLocation(), replacement1.GetLocation()],
@@ -108,6 +111,7 @@ public sealed partial class UseProperAssertMethodsAnalyzer
                         "AreEqual"));
                 }
 
+                // Stryker disable once Statement : The expected argument of a recognized count check is an integer, so none of the remaining checks can report.
                 return;
             }
         }
@@ -132,6 +136,7 @@ public sealed partial class UseProperAssertMethodsAnalyzer
             // AreNotEqual(N, count) where N != 0.
             if (notEqualCountStatus == CountCheckStatus.IsEmpty)
             {
+                // Stryker disable once Logical,Statement : RecognizeCountCheck always sets these nodes for IsEmpty, so this guard is unreachable.
                 if (nodeToBeReplacedNE1 is null || replacementNE1 is null || nodeToBeReplacedNE2 is null)
                 {
                     throw ApplicationStateGuard.Unreachable();
@@ -147,6 +152,8 @@ public sealed partial class UseProperAssertMethodsAnalyzer
                     properties: properties.ToImmutable(),
                     "IsNotEmpty",
                     "AreNotEqual"));
+
+                // Stryker disable once Statement : The expected argument of a recognized count check is an integer, so none of the remaining checks can report.
                 return;
             }
         }

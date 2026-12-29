@@ -201,4 +201,58 @@ public partial class AssertTests : TestContainer
                 """);
         o.WasToStringCalled.Should().BeTrue();
     }
+
+    public void IsNull_HoleOnlyInterpolatedString_ReportsExpectedAndActualText()
+    {
+        string note = "note";
+        Action action = () => Assert.IsNull(new object(), $"{note}");
+
+        AssertFailedException ex = action.Should().ThrowExactly<AssertFailedException>().Which;
+        ex.Message.Replace("\r\n", "\n").Should().Be(
+            """
+            Assertion failed. Expected value to be null.
+            note
+
+            actual: System.Object
+
+            Assert.IsNull(new object())
+            """.Replace("\r\n", "\n"));
+        ex.ExpectedText.Should().Be("null");
+        ex.ActualText.Should().Be("System.Object");
+    }
+
+    public void IsNotNull_HoleOnlyInterpolatedString_ReportsExpectedAndActualText()
+    {
+        string note = "note";
+        Action action = () => Assert.IsNotNull(null, $"{note}");
+
+        AssertFailedException ex = action.Should().ThrowExactly<AssertFailedException>().Which;
+        ex.Message.Replace("\r\n", "\n").Should().Be(
+            """
+            Assertion failed. Expected value to not be null.
+            note
+
+            actual: null
+
+            Assert.IsNotNull(null)
+            """.Replace("\r\n", "\n"));
+        ex.ExpectedText.Should().Be("not null");
+        ex.ActualText.Should().Be("null");
+    }
+
+    public void IsNotNull_InterpolatedString_WithMultilineExpression_UsesValuePlaceholder()
+    {
+        string note = "note";
+        Action action = () => Assert.IsNotNull(null, $"{note}", "a\nb");
+
+        action.Should().ThrowExactly<AssertFailedException>().Which.Message.Replace("\r\n", "\n").Should().Be(
+            """
+            Assertion failed. Expected value to not be null.
+            note
+
+            actual: null
+
+            Assert.IsNotNull(<value>)
+            """.Replace("\r\n", "\n"));
+    }
 }

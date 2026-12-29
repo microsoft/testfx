@@ -120,7 +120,8 @@ public sealed class VSTestBridgedTestFrameworkBaseTests
             };
             var context = new ExecuteRequestContext(
                 request, fixture.MessageBus.Object, completion.Object, cancellation.Token);
-            Task execution = fixture.Framework.ExecuteRequestAsync(context);
+            var callerContext = new RecordingSynchronizationContext();
+            Task execution = callerContext.Invoke(() => fixture.Framework.ExecuteRequestAsync(context));
             Exception? testFailure = null;
             try
             {
@@ -132,6 +133,7 @@ public sealed class VSTestBridgedTestFrameworkBaseTests
                 await AwaitWithinAsync(execution, RendezvousTimeout);
 
                 completion.Verify(x => x.Complete(), Times.Once);
+                Assert.AreEqual(0, callerContext.PostCount);
             }
             catch (Exception exception)
             {

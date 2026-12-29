@@ -186,4 +186,14 @@ public class EvidenceBlockTests : TestContainer
                               line2
             """);
     }
+
+    public void Format_ValueEndingWithCarriageReturn_EndsWithNewLineWithoutIndent()
+    {
+        EvidenceBlock block = EvidenceBlock.Create()
+            .AddLine("actual:", "line1\r");
+
+        string result = block.Format();
+
+        result.Should().Be("actual: line1" + Environment.NewLine);
+    }
 }

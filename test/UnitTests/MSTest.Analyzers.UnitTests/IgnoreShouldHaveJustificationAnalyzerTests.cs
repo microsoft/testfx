@@ -599,4 +599,8 @@ public sealed class IgnoreShouldHaveJustificationAnalyzerTests
 
         await VerifyCS.VerifyCodeFixAsync(code, VerifyCS.Diagnostic().WithLocation(0).WithArguments("MyTestClass"), fixedCode);
     }
+
+    [TestMethod]
+    public void Rule_IsEnabledByDefault()
+        => Assert.IsTrue(new IgnoreShouldHaveJustificationAnalyzer().SupportedDiagnostics.Single().IsEnabledByDefault);
 }

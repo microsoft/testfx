@@ -197,15 +197,10 @@ internal sealed partial class TestContextImplementation
         // earlier retry attempt cannot force retention of an otherwise-passing final attempt.
         _hasResultFileUnderTestTempDirectory = HasResultFileUnderTestTempDirectory();
 #endif
-        if (_testResultFiles is null || _testResultFiles.Count == 0)
-        {
-            return null;
-        }
-
         // Hand over the existing list to the caller (callers only enumerate it) and reset the field
         // so data driven tests start with a fresh list on the next AddResultFile call.
-        // This avoids the copy that ToList() would do.
-        List<string> results = _testResultFiles;
+        // This avoids the copy that ToList() would do. The list is only created by AddResultFile, so it is never empty.
+        List<string>? results = _testResultFiles;
         _testResultFiles = null;
 
         return results;

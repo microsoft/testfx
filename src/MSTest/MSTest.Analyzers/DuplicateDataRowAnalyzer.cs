@@ -35,6 +35,7 @@ public sealed class DuplicateDataRowAnalyzer : DiagnosticAnalyzer
     public override void Initialize(AnalysisContext context)
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        // Stryker disable once Statement : Concurrent execution only changes scheduling, not the reported diagnostics.
         context.EnableConcurrentExecution();
 
         context.RegisterCompilationStartAction(context =>
@@ -151,43 +152,21 @@ public sealed class DuplicateDataRowAnalyzer : DiagnosticAnalyzer
             var hashCode = default(RoslynHashCode);
             foreach (TypedConstant typedConstant in obj)
             {
-                hashCode.Add(typedConstant.Kind);
                 hashCode.Add(SymbolEqualityComparer.Default.GetHashCode(typedConstant.Type));
 
-                if (!typedConstant.IsNull)
+                if (typedConstant.Kind == TypedConstantKind.Array)
                 {
-                    if (typedConstant.Kind == TypedConstantKind.Array)
-                    {
-                        hashCode.Add(GetHashCode(typedConstant.Values));
-                    }
-                    else
-                    {
-                        AddTypedConstantValueHash(ref hashCode, typedConstant);
-                    }
+                    // Values is a default ImmutableArray for null arrays, so null arrays hash as a constant.
+                    hashCode.Add(typedConstant.IsNull ? 0 : GetHashCode(typedConstant.Values));
+                }
+                else
+                {
+                    // Values that Equals considers equal always share a hash (bit-equal floating-point values are object.Equals).
+                    hashCode.Add(typedConstant.Value);
                 }
             }
 
             return hashCode.ToHashCode();
-        }
-
-        private static void AddTypedConstantValueHash(ref RoslynHashCode hashCode, TypedConstant typedConstant)
-        {
-            if (typedConstant.Kind == TypedConstantKind.Primitive)
-            {
-                switch (typedConstant.Type?.SpecialType)
-                {
-                    case SpecialType.System_Single:
-                        // BitConverter.SingleToInt32Bits isn't available on netstandard2.0, so we use BitConverter.GetBytes instead.
-                        hashCode.Add(BitConverter.ToInt32(BitConverter.GetBytes((float)typedConstant.Value!), 0));
-                        return;
-
-                    case SpecialType.System_Double:
-                        hashCode.Add(BitConverter.DoubleToInt64Bits((double)typedConstant.Value!));
-                        return;
-                }
-            }
-
-            hashCode.Add(typedConstant.Value);
         }
     }
 }

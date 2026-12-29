@@ -8,17 +8,36 @@ namespace Microsoft.Testing.Platform.MSBuild.Tasks;
 
 internal sealed partial class DotnetMuxerLocator
 {
+    // Stryker disable once String: Only Windows uses the executable extension for the muxer name.
+    private const string WindowsMuxerName = "dotnet.exe";
+
     private readonly string _muxerName;
     private readonly Action<string> _resolutionLog;
     private readonly string _currentProcessFileName;
+    private readonly string _unixRegistrationDirectory;
+    private readonly string _unixDefaultInstallDirectory;
+    private readonly Func<string, PlatformArchitecture?> _readMuxerArchitecture;
 
+    // Stryker disable once String: The real machine installation paths are replaced with temporary directories in tests.
     internal DotnetMuxerLocator(Action<string> resolutionLog)
+        : this(resolutionLog, "/etc/dotnet/", "/usr/share/dotnet")
+    {
+    }
+
+    internal DotnetMuxerLocator(
+        Action<string> resolutionLog,
+        string unixRegistrationDirectory,
+        string unixDefaultInstallDirectory,
+        Func<string, PlatformArchitecture?>? readMuxerArchitecture = null)
     {
         // Stryker disable once Conditional: Forcing the branch that matches the current operating system is equivalent.
-        _muxerName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "dotnet.exe" : "dotnet";
+        _muxerName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? WindowsMuxerName : "dotnet";
         using var currentProcess = Process.GetCurrentProcess();
         _currentProcessFileName = currentProcess.MainModule!.FileName!;
         _resolutionLog = resolutionLog;
+        _unixRegistrationDirectory = unixRegistrationDirectory;
+        _unixDefaultInstallDirectory = unixDefaultInstallDirectory;
+        _readMuxerArchitecture = readMuxerArchitecture ?? ReadMuxerArchitecture;
     }
 
     private static PlatformArchitecture GetCurrentProcessArchitecture()
@@ -80,12 +99,17 @@ internal sealed partial class DotnetMuxerLocator
         // Try on arch specific env var
         string? envVar = Environment.GetEnvironmentVariable(envKey);
 
-        // Try on non virtualized x86 var(should happen only on non-x86 architecture)
-        if ((envVar is null || !Directory.Exists(envVar)) &&
-            targetArchitecture == PlatformArchitecture.X86 && isWinOs)
+        // Try the non-virtualized x86 variable only on Windows.
+        // Stryker disable once Block,Equality,Logical,Unary: The x86 environment fallback is Windows-only.
+        if (isWinOs)
         {
-            envKey = "DOTNET_ROOT(x86)";
-            envVar = Environment.GetEnvironmentVariable(envKey);
+            // Stryker disable once Block,Boolean,Equality,Logical,Unary: Linux does not evaluate the x86 environment fallback.
+            if ((envVar is null || !Directory.Exists(envVar)) && targetArchitecture == PlatformArchitecture.X86)
+            {
+                // Stryker disable once String: The virtualized environment variable is only used on Windows.
+                envKey = "DOTNET_ROOT(x86)";
+                envVar = Environment.GetEnvironmentVariable(envKey);
+            }
         }
 
         // Try on default DOTNET_ROOT
@@ -142,6 +166,7 @@ internal sealed partial class DotnetMuxerLocator
         }
 
         // Try to search for global registration
+        // Stryker disable once Conditional: The CI host is Linux and naturally selects the Unix registration lookup.
         muxerPath = isWinOs ? GetMuxerFromGlobalRegistrationWin(targetArchitecture) : GetMuxerFromGlobalRegistrationOnUnix(targetArchitecture);
 
         if (muxerPath is not null)
@@ -170,8 +195,10 @@ internal sealed partial class DotnetMuxerLocator
 
         // Try searching in default installation location if it exists
         if (isWinOs)
+        // Stryker disable once Block: Only Windows resolves the default location through Program Files.
         {
             // If we're on x64/arm64 SDK and target is x86 we need to search on non virtualized windows folder
+            // Stryker disable once Block,Boolean,Conditional,Equality,Logical,String,Unary: Only Windows resolves the default location through Program Files.
             if ((GetOSArchitecture() == PlatformArchitecture.X64 || GetOSArchitecture() == PlatformArchitecture.ARM64) &&
                  targetArchitecture == PlatformArchitecture.X86)
             {
@@ -188,15 +215,17 @@ internal sealed partial class DotnetMuxerLocator
         else
         {
             if (GetOperatingSystem() == PlatformOperatingSystem.OSX)
+            // Stryker disable once Block: Only macOS resolves this default installation location.
             {
                 // If we're on ARM and target is x64 we expect correct installation inside x64 folder
+                // Stryker disable once Conditional,Equality,Logical,String: Only macOS resolves this installation path.
                 muxerPath = GetOSArchitecture() == PlatformArchitecture.ARM64 && targetArchitecture == PlatformArchitecture.X64
                     ? Path.Combine("/usr/local/share/dotnet/x64", _muxerName)
                     : Path.Combine("/usr/local/share/dotnet", _muxerName);
             }
             else
             {
-                muxerPath = Path.Combine("/usr/share/dotnet", _muxerName);
+                muxerPath = Path.Combine(_unixDefaultInstallDirectory, _muxerName);
             }
         }
 
@@ -236,6 +265,7 @@ internal sealed partial class DotnetMuxerLocator
         return null;
     }
 
+    // Stryker disable once Block,Boolean,Equality,Logical,Statement,String,Unary: Linux never consults Windows registry keys.
     private string? GetMuxerFromGlobalRegistrationWin(PlatformArchitecture targetArchitecture)
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -271,15 +301,13 @@ internal sealed partial class DotnetMuxerLocator
 
     private string? GetMuxerFromGlobalRegistrationOnUnix(PlatformArchitecture targetArchitecture)
     {
-        string baseInstallLocation = "/etc/dotnet/";
-
         // We search for architecture specific installation
-        string installLocation = $"{baseInstallLocation}install_location_{targetArchitecture.ToString().ToLowerInvariant()}";
+        string installLocation = Path.Combine(_unixRegistrationDirectory, $"install_location_{targetArchitecture.ToString().ToLowerInvariant()}");
 
         // We try to load archless install location file
         if (!File.Exists(installLocation))
         {
-            installLocation = $"{baseInstallLocation}install_location";
+            installLocation = Path.Combine(_unixRegistrationDirectory, "install_location");
         }
 
         if (!File.Exists(installLocation))
@@ -305,16 +333,7 @@ internal sealed partial class DotnetMuxerLocator
 
     private bool IsValidArchitectureMuxer(PlatformArchitecture targetArchitecture, string path)
     {
-        PlatformArchitecture? muxerPlatform = null;
-        if (GetOperatingSystem() == PlatformOperatingSystem.Windows)
-        {
-            muxerPlatform = GetMuxerArchitectureByPEHeaderOnWin(path, _resolutionLog);
-        }
-        else if (GetOperatingSystem() == PlatformOperatingSystem.OSX)
-        {
-            muxerPlatform = GetMuxerArchitectureByMachoOnMac(path);
-        }
-
+        PlatformArchitecture? muxerPlatform = _readMuxerArchitecture(path);
         if (targetArchitecture != muxerPlatform)
         {
             _resolutionLog($"DotnetHostHelper.IsValidArchitectureMuxer: Incompatible architecture muxer, target architecture '{targetArchitecture}', actual '{muxerPlatform}'");
@@ -324,6 +343,15 @@ internal sealed partial class DotnetMuxerLocator
         _resolutionLog($"DotnetHostHelper.IsValidArchitectureMuxer: Compatible architecture muxer, target architecture '{targetArchitecture}', actual '{muxerPlatform}'");
         return true;
     }
+
+    private PlatformArchitecture? ReadMuxerArchitecture(string path) =>
+        // Stryker disable once Conditional: The Windows PE-header branch is unavailable on the Linux CI host.
+        GetOperatingSystem() == PlatformOperatingSystem.Windows
+            ? GetMuxerArchitectureByPEHeaderOnWin(path, _resolutionLog)
+            // Stryker disable once Conditional: The macOS Mach-O branch is unavailable on the Linux CI host.
+            : GetOperatingSystem() == PlatformOperatingSystem.OSX
+                ? GetMuxerArchitectureByMachoOnMac(path)
+                : null;
 
     public enum PlatformArchitecture
     {

@@ -13,6 +13,16 @@ namespace MSTest.Analyzers.Test;
 public sealed class UseOSConditionAttributeInsteadOfRuntimeCheckAnalyzerTests
 {
     [TestMethod]
+    public void Rule_IsEnabledByDefaultAsUsageSuggestion()
+    {
+        DiagnosticDescriptor rule = Assert.ContainsSingle(new UseOSConditionAttributeInsteadOfRuntimeCheckAnalyzer().SupportedDiagnostics);
+        Assert.AreEqual("MSTEST0061", rule.Id);
+        Assert.AreEqual("Usage", rule.Category);
+        Assert.AreEqual(DiagnosticSeverity.Info, rule.DefaultSeverity);
+        Assert.IsTrue(rule.IsEnabledByDefault);
+    }
+
+    [TestMethod]
     [DataRow("IsAndroid", "Android")]
     [DataRow("IsIOS", "iOS")]
     [DataRow("IsTvOS", "tvOS")]
@@ -251,6 +261,34 @@ public sealed class UseOSConditionAttributeInsteadOfRuntimeCheckAnalyzerTests
     }
 
     [TestMethod]
+    public async Task WhenUserDefinedIsWindowsIsChecked_NoDiagnostic()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public static class MyOperatingSystem
+            {
+                public static bool IsWindows() => true;
+            }
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void TestMethod()
+                {
+                    if (!MyOperatingSystem.IsWindows())
+                    {
+                        return;
+                    }
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
+
+    [TestMethod]
     public async Task WhenNotInTestMethod_NoDiagnostic()
     {
         string code = """
@@ -398,6 +436,50 @@ public sealed class UseOSConditionAttributeInsteadOfRuntimeCheckAnalyzerTests
                 [OSCondition(ConditionMode.Exclude, OperatingSystems.Windows)]
                 public void TestMethod()
                 {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenNextStatementHasALeadingComment_TheCommentIsPreserved()
+    {
+        string code = """
+            using System.Runtime.InteropServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void TestMethod()
+                {
+                    [|if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+                    {
+                        return;
+                    }|]
+
+                    // This comment must not swallow the assertion below.
+                    Assert.IsTrue(true);
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using System.Runtime.InteropServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [OSCondition(OperatingSystems.Windows)]
+                public void TestMethod()
+                {
+                    // This comment must not swallow the assertion below.
+                    Assert.IsTrue(true);
                 }
             }
             """;
@@ -715,9 +797,12 @@ public sealed class UseOSConditionAttributeInsteadOfRuntimeCheckAnalyzerTests
     }
 
     [TestMethod]
-    public async Task WhenMethodAlreadyHasOSConditionAttribute_Diagnostic()
+    [DataRow("OSCondition(OperatingSystems.Linux)", "!")]
+    [DataRow("OSConditionAttribute(ConditionMode.Exclude, OperatingSystems.Linux)", "")]
+    [DataRow("CICondition(ConditionMode.Include)", "!")]
+    public async Task WhenMethodAlreadyHasCondition_NoDiagnostic(string condition, string negation)
     {
-        string code = """
+        string code = $$"""
             using System.Runtime.InteropServices;
             using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -725,18 +810,24 @@ public sealed class UseOSConditionAttributeInsteadOfRuntimeCheckAnalyzerTests
             public class MyTestClass
             {
                 [TestMethod]
-                [OSCondition(OperatingSystems.Linux)]
+                [{{condition}}]
                 public void TestMethod()
                 {
-                    [|if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+                    if ({{negation}}RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
                     {
                         return;
-                    }|]
+                    }
                 }
             }
             """;
 
-        string fixedCode = """
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
+    [TestMethod]
+    public async Task WhenGuardIsWrappedInPreprocessorDirectives_NoDiagnostic()
+    {
+        const string code = """
             using System.Runtime.InteropServices;
             using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -744,14 +835,48 @@ public sealed class UseOSConditionAttributeInsteadOfRuntimeCheckAnalyzerTests
             public class MyTestClass
             {
                 [TestMethod]
-                [OSCondition(OperatingSystems.Linux | OperatingSystems.Windows)]
                 public void TestMethod()
                 {
+            #if true
+                    if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+                    {
+                        return;
+                    }
+            #endif
                 }
             }
             """;
 
-        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
+    [TestMethod]
+    public async Task WhenGuardReturnsAValue_NoDiagnostic()
+    {
+        const string code = """
+            using System.Runtime.InteropServices;
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public Task TestMethod()
+                {
+                    if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+                    {
+                        return CleanupAsync();
+                    }
+
+                    return Task.CompletedTask;
+                }
+
+                private static Task CleanupAsync() => Task.CompletedTask;
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
     }
 
     [TestMethod]

@@ -454,12 +454,12 @@ public sealed partial class Assert
         EvidenceBlock evidence = EvidenceBlock.Create()
             .AddLine("actual count:", actualText);
 
-        StructuredAssertionMessage structured = new(FrameworkMessages.IsNotEmptyFailedSummary);
-        structured.WithUserMessage(userMessage);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual("> 0", actualText);
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.IsNotEmpty", collectionExpression, "<collection>"));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.IsNotEmptyFailedSummary,
+            userMessage,
+            evidence,
+            "> 0",
+            actualText,
+            FormatCallSiteExpression("Assert.IsNotEmpty", collectionExpression, "<collection>")));
     }
 }

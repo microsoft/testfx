@@ -202,6 +202,78 @@ public sealed class TelemetryCollectorTests : TestContainer
         failures.Should().NotContainKey("TelemetryCollectorTests.Inner");
     }
 
+    public void TrackAssertionFailure_WithoutTrackedAssertionOnThread_IsAttributedToUnknown()
+    {
+        TelemetryCollector.DrainAssertionFailureCounts();
+
+        // A fresh thread has no [ThreadStatic] current assertion yet.
+        var thread = new Thread(() => TelemetryCollector.TrackAssertionFailure(isEnabled: true));
+        thread.Start();
+        thread.Join();
+
+        TelemetryCollector.DrainAssertionFailureCounts().Should().Equal(new Dictionary<string, long> { ["Unknown"] = 1 });
+    }
+
+    public void IsTelemetryEnabledFromEnvironment_HonorsBothOptOutVariables()
+    {
+        const string PlatformOptOut = "TESTINGPLATFORM_TELEMETRY_OPTOUT";
+        const string CliOptOut = "DOTNET_CLI_TELEMETRY_OPTOUT";
+        string? originalPlatform = Environment.GetEnvironmentVariable(PlatformOptOut);
+        string? originalCli = Environment.GetEnvironmentVariable(CliOptOut);
+        try
+        {
+            var observed = new List<(string? Platform, string? Cli, bool Enabled)>();
+            (string? Platform, string? Cli)[] cases =
+            [
+                (null, null),
+                ("1", null),
+                ("true", null),
+                ("TRUE", null),
+                ("0", null),
+                ("false", null),
+                ("yes", null),
+                ("11", null),
+                (null, "1"),
+                (null, "true"),
+                (null, "True"),
+                (null, "0"),
+                (null, "false"),
+                (null, "11"),
+                ("0", "1"),
+                ("1", "0"),
+            ];
+            foreach ((string? platform, string? cli) in cases)
+            {
+                Environment.SetEnvironmentVariable(PlatformOptOut, platform);
+                Environment.SetEnvironmentVariable(CliOptOut, cli);
+                observed.Add((platform, cli, TelemetryCollector.IsTelemetryEnabledFromEnvironment()));
+            }
+
+            observed.Should().Equal(
+                (null, null, true),
+                ("1", null, false),
+                ("true", null, false),
+                ("TRUE", null, false),
+                ("0", null, true),
+                ("false", null, true),
+                ("yes", null, true),
+                ("11", null, true),
+                (null, "1", false),
+                (null, "true", false),
+                (null, "True", false),
+                (null, "0", true),
+                (null, "false", true),
+                (null, "11", true),
+                ("0", "1", false),
+                ("1", "0", false));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(PlatformOptOut, originalPlatform);
+            Environment.SetEnvironmentVariable(CliOptOut, originalCli);
+        }
+    }
+
     public void TrackAssertionFailure_WhenDisabled_DoesNotRecordFailure()
     {
         TelemetryCollector.DrainAssertionFailureCounts();

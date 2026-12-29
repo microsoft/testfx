@@ -685,6 +685,33 @@ public partial class AssertTests : TestContainer
             .WithMessage("*expected type: System.IDisposable (or derived)*mismatches:    [index 1: System.String]*");
     }
 
+    public void AreAllNotNull_MultilineExpression_UsesPlaceholderAndExposesCollectionAsActual()
+    {
+        Action action = () => Assert.AreAllNotNull(new string?[] { "a", null }, message: null, collectionExpression: "first\nsecond");
+
+        AssertFailedException failure = action.Should().ThrowExactly<AssertFailedException>().Which;
+        failure.Message.Should().EndWith("Assert.AreAllNotNull(<collection>)");
+        failure.ExpectedText.Should().BeNull();
+        failure.ActualText.Should().Be("[\"a\", null]");
+    }
+
+    public void AreAllOfType_NonGeneric_EmptyExpressions_UsePlaceholdersInCallSite()
+    {
+        ArrayList list = [1, "x"];
+        Action missingType = () => Assert.AreAllOfType(typeof(int), list, message: null, expectedTypeExpression: string.Empty, collectionExpression: "list");
+        Action missingCollection = () => Assert.AreAllOfType(typeof(int), list, message: null, expectedTypeExpression: "typeof(int)", collectionExpression: string.Empty);
+
+        missingType.Should().ThrowExactly<AssertFailedException>().Which.Message.Should().EndWith("Assert.AreAllOfType(<expectedType>, list)");
+        missingCollection.Should().ThrowExactly<AssertFailedException>().Which.Message.Should().EndWith("Assert.AreAllOfType(typeof(int), <collection>)");
+    }
+
+    public void AreAllOfType_Generic_MultilineExpression_UsesPlaceholderInCallSite()
+    {
+        Action action = () => Assert.AreAllOfType<string>(new object[] { 1 }, message: null, collectionExpression: "first\nsecond");
+
+        action.Should().ThrowExactly<AssertFailedException>().Which.Message.Should().EndWith("Assert.AreAllOfType<TExpected>(<collection>)");
+    }
+
     private class DerivedAllItemsBase;
 
     private sealed class DerivedAllItemsA : DerivedAllItemsBase;

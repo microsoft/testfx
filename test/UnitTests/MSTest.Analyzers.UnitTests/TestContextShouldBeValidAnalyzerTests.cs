@@ -410,6 +410,39 @@ public sealed class TestContextShouldBeValidAnalyzerTests
     }
 
     [TestMethod]
+    public async Task WhenTestContextPropertyWithAccessorBodiesIsInternal_FixPreservesExistingAccessors()
+    {
+        string code =
+            """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                private TestContext _testContext;
+
+                internal TestContext [|TestContext|] { get => _testContext; set => _testContext = value; }
+            }
+            """;
+        string fixedCode =
+            """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                private TestContext _testContext;
+
+                public TestContext TestContext { get => _testContext; set => _testContext = value; }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(
+            code,
+            fixedCode);
+    }
+
+    [TestMethod]
     public async Task WhenTestContextPropertyIsNotCasedCorrectly_Diagnostic()
     {
         string code =

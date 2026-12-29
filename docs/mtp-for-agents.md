@@ -95,15 +95,21 @@ disables status; `--ansi on --progress off` remains colors-only.
 
 The terminal must support OSC 7501 to display the status. A run reports `working`,
 then `done` for an effective successful exit or `error` for an unsuccessful exit;
-explicit user cancellation reports `idle`. There is no percentage progress.
+explicit user cancellation reports `idle`. Standalone MTP on modern .NET on
+Linux and macOS also makes a best-effort attempt to report `idle` before the
+default SIGTERM exit. MSTest reports a percentage when it knows the total
+number of selected execution units. Otherwise `working` is indeterminate.
 Help, info, JSON discovery, server mode and nested workers do not emit competing
 root records.
 
-This is not an enablement command for native MTP `dotnet test`: that command owns
-its aggregate terminal status and needs separate SDK support. Forwarding
-`--ansi on` to its server-mode test children does not enable their status output.
+Native MTP `dotnet test` owns its aggregate terminal status. SDK builds that
+include [dotnet/sdk#57504](https://github.com/dotnet/sdk/pull/57504) report it
+automatically in a compatible terminal and can show aggregate percentages when
+the test hosts supply compatible progress data. Use the SDK's `--no-ansi` or
+`--no-progress` before `--` to suppress these records. Forwarding `--ansi on`
+to server-mode test children cannot enable their status output.
 See the [implementation scope and validation record](decisions/osc-7501-program-status.md)
-for the development-only status and remaining terminal/SDK validation gaps.
+for the implementation limits and remaining terminal/SDK validation gaps.
 
 ## Capture once, retrieve what matters
 
@@ -228,6 +234,24 @@ filters. `--list-tests json` provides structured discovery, not execution
 results. A direct MTP executable reserves stdout for that document; an outer
 build command or multi-module runner can add other output. Framework-specific
 filters such as MSTest's `--filter` are not universal.
+
+## Reduce test host startup time
+
+Agents and mutation-testing tools start many short test processes, and JIT
+compilation is a large share of each one's startup time. An MSTest.Sdk project
+can set `EnableMSTestReadyToRun=true` to precompile MSTest and
+Microsoft.Testing.Platform in a normal build; see the
+[MSTest.Sdk documentation](../src/MSTest/MSTest.Sdk/README.md#readytorun-builds)
+for scope and download options. On a minimal `net10.0` project on Windows x64,
+the default scope removed about 0.3 s from each test process, and its extra
+clean-build cost of about 3 s repays itself after about 10 test runs. The first
+build also downloads about 100 MB of compiler and runtime packs. A fresh clone
+or worktree, a cleared `obj` folder, and a package, SDK, runtime-pack, runtime
+identifier or scope change recompile, so enable it in persistent checkouts that
+run many tests, not in short-lived CI jobs or cloud agent sessions. Linux, macOS,
+Arm64 and the real telemetry endpoint were not measured. The output is specific
+to the runtime identifier it was built for, so run it on the build machine or on
+another machine with the same runtime identifier and a compatible .NET runtime.
 
 ## Use OTel for live observability
 

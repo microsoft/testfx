@@ -4,6 +4,7 @@
 using AwesomeAssertions;
 
 using Microsoft.Testing.Platform.Services;
+using Microsoft.Testing.Shared;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using TestFramework.ForTestingMSTest;
@@ -33,6 +34,19 @@ public class MSTestBannerCapabilityTests : TestContainer
         bannerMessage.Should().NotBeNull();
         bannerMessage.Should().StartWith("MSTest v");
         bannerMessage.Should().NotContain("(UTC ");
+    }
+
+    public void BuildBannerMessageIncludesVersionAndRuntimeInformation()
+    {
+#if NET6_0_OR_GREATER
+        string runtime = RuntimeInformation.RuntimeIdentifier;
+#else
+        string runtime = RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
+#endif
+
+        string banner = BannerMessageHelper.BuildBannerMessage(new PlatformInformationStub(null), "Example runner", "4.5.6-preview.7");
+
+        banner.Should().Be($"Example runner v4.5.6-preview.7 [{runtime} - {RuntimeInformation.FrameworkDescription}]");
     }
 
     private sealed class PlatformInformationStub(DateTimeOffset? buildDate) : IPlatformInformation

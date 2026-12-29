@@ -32,8 +32,9 @@ public sealed partial class Assert
     /// </returns>
     private static bool TryFindMissingElements<T>(IEnumerable<T?> expected, IEnumerable<T?> collection, IEqualityComparer<T> comparer, [NotNullWhen(true)] out List<T?>? missing)
     {
-        bool hasMissing = FindMissingElements(expected, collection, comparer, stopOnFirst: false, out missing);
-        return hasMissing && missing is not null;
+        // Without stopOnFirst, the result is exactly whether any missing element was collected.
+        _ = FindMissingElements(expected, collection, comparer, stopOnFirst: false, out missing);
+        return missing is not null;
     }
 
     private static bool FindMissingElements<T>(IEnumerable<T?> expected, IEnumerable<T?> collection, IEqualityComparer<T> comparer, bool stopOnFirst, out List<T?>? missing)
@@ -128,13 +129,13 @@ public sealed partial class Assert
             evidence.AddLine("comparer:", comparerName);
         }
 
-        StructuredAssertionMessage structured = new(FrameworkMessages.ContainsAllFailedSummary);
-        structured.WithUserMessage(message);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(expectedText, collectionText);
-        structured.WithCallSiteExpression(BuildCallSiteWithComparer("Assert.ContainsAll", expectedExpression, collectionExpression, comparerName is not null));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.ContainsAllFailedSummary,
+            message,
+            evidence,
+            expectedText,
+            collectionText,
+            BuildCallSiteWithComparer("Assert.ContainsAll", expectedExpression, collectionExpression, comparerName is not null)));
     }
 
     private static string? BuildCallSiteWithComparer(string assertionMethodName, string firstArgExpression, string secondArgExpression, bool hasComparer, string firstArgPlaceholder = "<expected>")
@@ -145,6 +146,6 @@ public sealed partial class Assert
             // "Assert.ContainsAll(<expected>, <collection>, <comparer>)" or
             // "Assert.DoesNotContainAll(<notExpected>, <collection>, <comparer>)") even when callers
             // do not support [CallerArgumentExpression] and the other expressions are also empty.
-            ? FormatCallSiteExpression(assertionMethodName, firstArgExpression, secondArgExpression, expression3: "<comparer>", firstArgPlaceholder, "<collection>", "<comparer>")
+            ? FormatCallSiteExpression(assertionMethodName, firstArgExpression, secondArgExpression, expression3: "<comparer>", firstArgPlaceholder, "<collection>")
             : FormatCallSiteExpression(assertionMethodName, firstArgExpression, secondArgExpression, firstArgPlaceholder, "<collection>");
 }

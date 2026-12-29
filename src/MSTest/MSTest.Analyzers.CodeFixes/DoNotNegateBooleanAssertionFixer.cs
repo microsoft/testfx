@@ -36,7 +36,9 @@ public sealed class DoNotNegateBooleanAssertionFixer : CodeFixProvider
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
         Diagnostic diagnostic = context.Diagnostics[0];
+        // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
+        // Stryker disable once Boolean : the diagnostic span is an invocation statement expression, and no ancestor or descendant node shares that exact span.
         SyntaxNode node = root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true);
 
         if (node is not InvocationExpressionSyntax invocation)
@@ -79,6 +81,7 @@ public sealed class DoNotNegateBooleanAssertionFixer : CodeFixProvider
         ArgumentSyntax conditionArgument,
         CancellationToken cancellationToken)
     {
+        // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
         DocumentEditor editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
 
         // Get the member access expression (Assert.IsTrue or Assert.IsFalse)
@@ -109,8 +112,8 @@ public sealed class DoNotNegateBooleanAssertionFixer : CodeFixProvider
             currentExpression = unnegatedExpression;
         }
 
-        // If nothing changed, return the original document
-        if (currentExpression == argumentExpression && currentMethodName == memberAccess.Name.Identifier.ValueText)
+        // If no negation was removed, the method name was not flipped either, so there is nothing to change.
+        if (currentExpression == argumentExpression)
         {
             return document;
         }
@@ -126,15 +129,7 @@ public sealed class DoNotNegateBooleanAssertionFixer : CodeFixProvider
             currentExpression.WithLeadingTrivia(argumentExpression.GetLeadingTrivia()));
 
         // Find the index of the condition argument in the invocation's argument list
-        int conditionArgumentIndex = -1;
-        for (int i = 0; i < invocation.ArgumentList.Arguments.Count; i++)
-        {
-            if (invocation.ArgumentList.Arguments[i].Span == conditionArgument.Span)
-            {
-                conditionArgumentIndex = i;
-                break;
-            }
-        }
+        int conditionArgumentIndex = invocation.ArgumentList.Arguments.IndexOf(conditionArgument);
 
         if (conditionArgumentIndex == -1)
         {

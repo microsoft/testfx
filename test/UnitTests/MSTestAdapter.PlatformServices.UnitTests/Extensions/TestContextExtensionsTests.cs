@@ -31,7 +31,8 @@ public class TestContextExtensionsTests : TestContainer
         mockTestContext.Setup(tc => tc.ClearDiagnosticMessages()).Callback(() => message = string.Empty);
 
         // First call.
-        mockTestContext.Object.GetAndClearDiagnosticMessages();
+        mockTestContext.Object.GetAndClearDiagnosticMessages().Should().Be("foobar");
+        message.Should().BeEmpty("the messages are cleared once they were returned");
         message = "bar";
 
         mockTestContext.Object.GetAndClearDiagnosticMessages().Should().Be("bar");

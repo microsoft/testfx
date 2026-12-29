@@ -10,6 +10,9 @@ using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Interfa
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Resources;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.SourceGeneration;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.TestableImplementations;
+using Microsoft.VisualStudio.TestPlatform.ObjectModel;
+using Microsoft.VisualStudio.TestPlatform.ObjectModel.Adapter;
+using Microsoft.VisualStudio.TestPlatform.ObjectModel.Logging;
 
 using Moq;
 
@@ -112,18 +115,27 @@ public class AssemblyEnumeratorWrapperTests : TestContainer
                 new Dictionary<Type, MethodInfo[]> { [testType] = [method] },
                 [testType]);
 
-            UnitTestElement mtpTest = AssemblyEnumeratorWrapper
-                .GetTests(assemblyPath, null, _mockTestSourceHandler.Object, isMTP: true, out _)!
-                .Single(test => test.TestMethod.MethodInfo == method);
+            ICollection<UnitTestElement> mtpTests = AssemblyEnumeratorWrapper
+                .GetTests(assemblyPath, null, _mockTestSourceHandler.Object, isMTP: true, out _)!;
+            UnitTestElement mtpTest = mtpTests.Single(test => test.TestMethod.MethodInfo == method);
             UnitTestElement vstestTest = AssemblyEnumeratorWrapper
                 .GetTests(assemblyPath, null, _mockTestSourceHandler.Object, isMTP: false, out _)!
                 .Single(test => test.TestMethod.MethodInfo == method);
 
             mtpTest.IsFromGeneratedDescriptor.Should().BeTrue();
             vstestTest.IsFromGeneratedDescriptor.Should().BeFalse();
+            const string ReflectedMethod = nameof(GeneratedDescriptorTestClass.ReflectedOnlyMethod);
+            mtpTests.Should().NotContain(test => test.TestMethod.Name == ReflectedMethod);
+
+            var sink = new Mock<ITestCaseDiscoverySink>();
+            new MSTestDiscoverer().DiscoverTests([assemblyPath], Mock.Of<IDiscoveryContext>(), Mock.Of<IMessageLogger>(), sink.Object);
+
+            string expectedReflectedName = $"{testType.FullName}.{ReflectedMethod}";
+            sink.Verify(value => value.SendTestCase(It.Is<TestCase>(testCase => testCase.FullyQualifiedName == expectedReflectedName)), Times.Once);
         }
         finally
         {
+            MSTestSettings.Reset();
             PlatformServiceProvider.Instance = _testablePlatformServiceProvider;
         }
     }
@@ -198,6 +210,11 @@ public class AssemblyEnumeratorWrapperTests : TestContainer
     {
         [TestMethod]
         public void GeneratedDescriptorTestMethod()
+        {
+        }
+
+        [TestMethod]
+        public void ReflectedOnlyMethod()
         {
         }
     }

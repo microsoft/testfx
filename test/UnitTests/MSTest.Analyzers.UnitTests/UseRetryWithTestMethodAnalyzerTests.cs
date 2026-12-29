@@ -376,4 +376,8 @@ public sealed class UseRetryWithTestMethodAnalyzerTests
 
         await VerifyCS.VerifyCodeFixAsync(code, code);
     }
+
+    [TestMethod]
+    public void Rule_EscalatesToErrorInRecommendedMode()
+        => Assert.Contains("EscalateToErrorInRecommended", new UseRetryWithTestMethodAnalyzer().SupportedDiagnostics.Single().CustomTags);
 }

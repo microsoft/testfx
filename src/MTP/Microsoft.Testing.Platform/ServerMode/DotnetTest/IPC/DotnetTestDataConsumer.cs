@@ -54,7 +54,7 @@ internal sealed partial class DotnetTestDataConsumer : IPushOnlyProtocolConsumer
 
     public string DisplayName => nameof(DotnetTestDataConsumer);
 
-    public string Description => "Send information back to the dotnet test";
+    public string Description => "Send information back to the dotnet test.";
 
     public async Task ConsumeAsync(IDataProducer dataProducer, IData value, CancellationToken cancellationToken)
     {

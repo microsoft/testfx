@@ -261,6 +261,8 @@ public sealed partial class UseProperAssertMethodsAnalyzer
         }
 
         ITypeSymbol checkedType = isTypeOperation.TypeOperand;
+
+        // Stryker disable once Logical : An unresolved type in the lambda makes the enclosing LINQ call fail to bind, so an error type never reaches this check.
         if (checkedType is IPointerTypeSymbol or IFunctionPointerTypeSymbol or IErrorTypeSymbol ||
             checkedType.IsRefLikeType ||
             checkedType.IsStatic ||

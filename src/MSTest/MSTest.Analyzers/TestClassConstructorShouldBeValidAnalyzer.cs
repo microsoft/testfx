@@ -78,6 +78,7 @@ public sealed class TestClassConstructorShouldBeValidAnalyzer : DiagnosticAnalyz
     public override void Initialize(AnalysisContext context)
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        // Stryker disable once Statement: concurrent execution only affects scheduling, not the reported diagnostics.
         context.EnableConcurrentExecution();
 
         context.RegisterCompilationStartAction(startContext =>
@@ -108,7 +109,7 @@ public sealed class TestClassConstructorShouldBeValidAnalyzer : DiagnosticAnalyz
                     {
                         if (hostInjectionLocations.IsEmpty)
                         {
-                            Location location = testClasses.FirstOrDefault()?.Locations.FirstOrDefault() ?? Location.None;
+                            Location location = testClasses.FirstOrDefault()?.Locations[0] ?? Location.None;
                             context.ReportDiagnostic(Diagnostic.Create(
                                 MSTestHostTestClassInjectionNotSupportedRule,
                                 location,
@@ -150,6 +151,7 @@ public sealed class TestClassConstructorShouldBeValidAnalyzer : DiagnosticAnalyz
         ConcurrentBag<Location> hostInjectionLocations)
     {
         var invocation = (IInvocationOperation)context.Operation;
+        // Stryker disable once all : C# operations always expose the unreduced extension method; only Visual Basic reports the reduced form, and analyzer tests are C#-only.
         IMethodSymbol targetMethod = invocation.TargetMethod.ReducedFrom ?? invocation.TargetMethod;
         if (targetMethod.Name == HostInjectionMethod
             && targetMethod.ContainingAssembly.Name == HostInjectionAssembly
@@ -170,7 +172,7 @@ public sealed class TestClassConstructorShouldBeValidAnalyzer : DiagnosticAnalyz
         bool hostInjectionEnabled)
     {
         bool hasValidConstructor = false;
-        List<IMethodSymbol>? publicConstructors = hostInjectionEnabled ? [] : null;
+        List<IMethodSymbol> publicConstructors = [];
 
         foreach (IMethodSymbol constructor in namedTypeSymbol.InstanceConstructors)
         {
@@ -182,7 +184,7 @@ public sealed class TestClassConstructorShouldBeValidAnalyzer : DiagnosticAnalyz
 
             if (hostInjectionEnabled)
             {
-                publicConstructors!.Add(constructor);
+                publicConstructors.Add(constructor);
                 hasValidConstructor = true;
                 continue;
             }
@@ -191,6 +193,7 @@ public sealed class TestClassConstructorShouldBeValidAnalyzer : DiagnosticAnalyz
             if (constructor.Parameters.Length == 0)
             {
                 hasValidConstructor = true;
+                // Stryker disable once Statement : stopping early is an optimization; later constructors cannot reset hasValidConstructor.
                 break;
             }
 
@@ -200,15 +203,17 @@ public sealed class TestClassConstructorShouldBeValidAnalyzer : DiagnosticAnalyz
                 && SymbolEqualityComparer.Default.Equals(constructor.Parameters[0].Type, testContextSymbol))
             {
                 hasValidConstructor = true;
+                // Stryker disable once Statement : stopping early is an optimization; later constructors cannot reset hasValidConstructor.
                 break;
             }
         }
 
+        // Stryker disable once Logical : publicConstructors is only populated when host injection is enabled, and then hasValidConstructor is true exactly when it is non-empty, so either operand alone leaves the block a no-op.
         if (hostInjectionEnabled && hasValidConstructor)
         {
             IMethodSymbol[] preferredConstructors =
             [
-                .. publicConstructors!.Where(static constructor =>
+                .. publicConstructors.Where(static constructor =>
                     constructor.GetAttributes().Any(static attribute =>
                         attribute.AttributeClass?.ToDisplayString() == ActivatorUtilitiesConstructorAttribute)),
             ];

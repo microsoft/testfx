@@ -94,13 +94,13 @@ public sealed partial class Assert
             .AddLine("actual:", actualText)
             .AddLine("comparison:", comparisonType.ToString());
 
-        StructuredAssertionMessage structured = new(FrameworkMessages.StartsWithFailedSummary);
-        structured.WithUserMessage(userMessage);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(expectedText, actualText);
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.StartsWith", expectedPrefixExpression, valueExpression, "<expectedPrefix>", "<value>"));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.StartsWithFailedSummary,
+            userMessage,
+            evidence,
+            expectedText,
+            actualText,
+            FormatCallSiteExpression("Assert.StartsWith", expectedPrefixExpression, valueExpression, "<expectedPrefix>", "<value>")));
     }
 
     /// <summary>
@@ -187,12 +187,12 @@ public sealed partial class Assert
             .AddLine("actual:", actualText)
             .AddLine("comparison:", comparisonType.ToString());
 
-        StructuredAssertionMessage structured = new(FrameworkMessages.DoesNotStartWithFailedSummary);
-        structured.WithUserMessage(userMessage);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(notExpectedText, actualText);
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.DoesNotStartWith", notExpectedPrefixExpression, valueExpression, "<notExpectedPrefix>", "<value>"));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.DoesNotStartWithFailedSummary,
+            userMessage,
+            evidence,
+            notExpectedText,
+            actualText,
+            FormatCallSiteExpression("Assert.DoesNotStartWith", notExpectedPrefixExpression, valueExpression, "<notExpectedPrefix>", "<value>")));
     }
 }

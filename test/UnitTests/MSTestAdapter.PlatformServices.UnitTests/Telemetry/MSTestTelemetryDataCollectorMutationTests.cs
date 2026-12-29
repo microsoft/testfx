@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 #if !WINDOWS_UWP && !WIN_UI
+using System.Reflection;
 using System.Runtime.ExceptionServices;
 
 using AwesomeAssertions;
@@ -21,6 +22,15 @@ public sealed class MSTestTelemetryDataCollectorMutationTests : TestContainer
     private const string DiscoveryEvent = "dotnet/testingplatform/mstest/discovery";
     private const string ExecutionEvent = "dotnet/testingplatform/mstest/sessionexit";
 
+#if NET
+    private static readonly MethodInfo EnsureInitializedWithFactoryMethod = typeof(MSTestTelemetryDataCollector).GetMethod(
+        "EnsureInitialized",
+        BindingFlags.NonPublic | BindingFlags.Static,
+        binder: null,
+        types: [typeof(Func<MSTestTelemetryDataCollector>)],
+        modifiers: null)!;
+#endif
+
     private readonly string? _previousPlatformOptOut = Environment.GetEnvironmentVariable(PlatformOptOut);
     private readonly string? _previousCliOptOut = Environment.GetEnvironmentVariable(CliOptOut);
     private readonly MSTestTelemetryDataCollector? _previousCollector = MSTestTelemetryDataCollector.Current;
@@ -28,9 +38,10 @@ public sealed class MSTestTelemetryDataCollectorMutationTests : TestContainer
 
     public MSTestTelemetryDataCollectorMutationTests()
     {
-        MSTestTelemetryDataCollector.SendExecutionTelemetryAndResetAsync(null).GetAwaiter().GetResult();
         Environment.SetEnvironmentVariable(PlatformOptOut, null);
         Environment.SetEnvironmentVariable(CliOptOut, null);
+        MSTestTelemetryDataCollector.SendExecutionTelemetryAndResetAsync(null).GetAwaiter().GetResult();
+        MSTestTelemetryDataCollector.Current = null;
         MSTestSettings.Reset();
     }
 
@@ -166,6 +177,52 @@ public sealed class MSTestTelemetryDataCollectorMutationTests : TestContainer
         // A throwaway collector per call would allocate well over 100 KB here.
         allocated.Should().BeLessThan(16 * 1024);
         MSTestTelemetryDataCollector.EnsureInitialized().Should().BeSameAs(published);
+    }
+
+    public async Task EnsureInitializedReturnsThePublishedCollectorWhenCallersRace()
+    {
+        const int callers = 16;
+        var rendezvousLimit = TimeSpan.FromSeconds(10);
+        var completionLimit = TimeSpan.FromSeconds(30);
+        using var factoriesReady = new CountdownEvent(callers);
+        using var releaseFactories = new ManualResetEventSlim();
+
+        MSTestTelemetryDataCollector CreateCandidate()
+        {
+            factoriesReady.Signal();
+            releaseFactories.Wait(rendezvousLimit).Should().BeTrue("every candidate factory must wait for the common release");
+
+            return new MSTestTelemetryDataCollector();
+        }
+
+        MSTestTelemetryDataCollector.Current = null;
+        Task<MSTestTelemetryDataCollector>[] workers = Enumerable.Range(0, callers)
+            .Select(_ => Task.Factory.StartNew(
+                () => (MSTestTelemetryDataCollector)EnsureInitializedWithFactoryMethod.Invoke(
+                    null,
+                    [new Func<MSTestTelemetryDataCollector>(CreateCandidate)])!,
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default))
+            .ToArray();
+
+        try
+        {
+            bool everyFactoryIsReady = factoriesReady.Wait(rendezvousLimit);
+            releaseFactories.Set();
+            everyFactoryIsReady.Should().BeTrue("every caller must pass the empty-state check before any collector is published");
+
+            MSTestTelemetryDataCollector[] returned = await Task.WhenAll(workers).WaitAsync(completionLimit);
+            MSTestTelemetryDataCollector? published = MSTestTelemetryDataCollector.Current;
+
+            published.Should().NotBeNull();
+            returned.Should().OnlyContain(collector => ReferenceEquals(collector, published));
+        }
+        finally
+        {
+            releaseFactories.Set();
+            await Task.WhenAll(workers).WaitAsync(completionLimit);
+        }
     }
 #endif
 

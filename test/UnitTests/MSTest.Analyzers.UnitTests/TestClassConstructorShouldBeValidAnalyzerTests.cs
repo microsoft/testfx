@@ -691,6 +691,320 @@ public sealed class TestClassConstructorShouldBeValidAnalyzerTests
         await test.RunAsync();
     }
 
+    [TestMethod]
+    public void HostInjectionNotSupportedRule_HasDocumentationLink()
+        => Assert.AreEqual(
+            "https://learn.microsoft.com/dotnet/core/testing/mstest-analyzers/mstest0088",
+            TestClassConstructorShouldBeValidAnalyzer.MSTestHostTestClassInjectionNotSupportedRule.HelpLinkUri);
+
+    [TestMethod]
+    public async Task WhenHostInjectionHasMultiplePreferredConstructorsStartingWithParameterless_Diagnostic()
+    {
+        string code = """
+            #pragma warning disable MSTESTEXP
+
+            using Microsoft.Extensions.DependencyInjection;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public sealed class FirstService
+            {
+            }
+
+            public sealed class SecondService
+            {
+            }
+
+            public abstract class DerivedTestContext : TestContext
+            {
+            }
+
+            public static class HostSetup
+            {
+                public static void Configure(IServiceCollection services)
+                    => services.AddMSTestTestClassInjection();
+            }
+
+            [TestClass]
+            public sealed class {|#0:MyTestClass|}
+            {
+                [ActivatorUtilitiesConstructor]
+                public MyTestClass()
+                {
+                }
+
+                [ActivatorUtilitiesConstructor]
+                public MyTestClass(FirstService service)
+                {
+                }
+            }
+            """;
+
+        var test = new VerifyCS.Test { TestCode = code };
+        AddHostInjectionReferences(test);
+        test.ExpectedDiagnostics.Add(
+            VerifyCS.Diagnostic(TestClassConstructorShouldBeValidAnalyzer.MultiplePreferredConstructorsRule)
+                .WithLocation(0)
+                .WithArguments("MyTestClass"));
+
+        await test.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task WhenHostInjectionHasSinglePreferredConstructorAndAnotherConstructor_NoDiagnostic()
+    {
+        string code = """
+            #pragma warning disable MSTESTEXP
+
+            using Microsoft.Extensions.DependencyInjection;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public sealed class FirstService
+            {
+            }
+
+            public sealed class SecondService
+            {
+            }
+
+            public abstract class DerivedTestContext : TestContext
+            {
+            }
+
+            public static class HostSetup
+            {
+                public static void Configure(IServiceCollection services)
+                    => services.AddMSTestTestClassInjection();
+            }
+
+            [TestClass]
+            public sealed class MyTestClass
+            {
+                [ActivatorUtilitiesConstructor]
+                public MyTestClass(FirstService service)
+                {
+                }
+
+                public MyTestClass(SecondService service)
+                {
+                }
+            }
+            """;
+
+        var test = new VerifyCS.Test { TestCode = code };
+        AddHostInjectionReferences(test);
+
+        await test.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task WhenHostInjectionHasMultiplePreferredConstructorsAndDerivedTestContext_OnlyReportsMultiplePreferred()
+    {
+        string code = """
+            #pragma warning disable MSTESTEXP
+
+            using Microsoft.Extensions.DependencyInjection;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public sealed class FirstService
+            {
+            }
+
+            public sealed class SecondService
+            {
+            }
+
+            public abstract class DerivedTestContext : TestContext
+            {
+            }
+
+            public static class HostSetup
+            {
+                public static void Configure(IServiceCollection services)
+                    => services.AddMSTestTestClassInjection();
+            }
+
+            [TestClass]
+            public sealed class {|#0:MyTestClass|}
+            {
+                [ActivatorUtilitiesConstructor]
+                public MyTestClass(FirstService service)
+                {
+                }
+
+                [ActivatorUtilitiesConstructor]
+                public MyTestClass(DerivedTestContext testContext)
+                {
+                }
+            }
+            """;
+
+        var test = new VerifyCS.Test { TestCode = code };
+        AddHostInjectionReferences(test);
+        test.ExpectedDiagnostics.Add(
+            VerifyCS.Diagnostic(TestClassConstructorShouldBeValidAnalyzer.MultiplePreferredConstructorsRule)
+                .WithLocation(0)
+                .WithArguments("MyTestClass"));
+
+        await test.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task WhenHostInjectionUsesDerivedTestContextInSeveralParameters_ReportsOnce()
+    {
+        string code = """
+            #pragma warning disable MSTESTEXP
+
+            using Microsoft.Extensions.DependencyInjection;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public sealed class FirstService
+            {
+            }
+
+            public sealed class SecondService
+            {
+            }
+
+            public abstract class DerivedTestContext : TestContext
+            {
+            }
+
+            public static class HostSetup
+            {
+                public static void Configure(IServiceCollection services)
+                    => services.AddMSTestTestClassInjection();
+            }
+
+            [TestClass]
+            public sealed class {|#0:MyTestClass|}
+            {
+                public MyTestClass(DerivedTestContext first, DerivedTestContext second)
+                {
+                }
+            }
+            """;
+
+        var test = new VerifyCS.Test { TestCode = code };
+        AddHostInjectionReferences(test);
+        test.ExpectedDiagnostics.Add(
+            VerifyCS.Diagnostic(TestClassConstructorShouldBeValidAnalyzer.DerivedTestContextRule)
+                .WithLocation(0)
+                .WithArguments("MyTestClass", "DerivedTestContext"));
+
+        await test.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task WhenUnsupportedModeIsDeclaredByNonMetadataAttribute_NoDiagnostic()
+    {
+        string code = """
+            #pragma warning disable MSTESTEXP
+
+            using System;
+            using Microsoft.Extensions.DependencyInjection;
+
+            [assembly: CustomMetadata("MSTestHostTestClassInjectionUnsupportedMode", "PublishAot")]
+
+            [AttributeUsage(AttributeTargets.Assembly)]
+            public sealed class CustomMetadataAttribute : Attribute
+            {
+                public CustomMetadataAttribute(string key, string value)
+                {
+                }
+            }
+
+            public static class HostSetup
+            {
+                public static void Configure(IServiceCollection services)
+                    => services.AddMSTestTestClassInjection();
+            }
+            """;
+
+        var test = new VerifyCS.Test { TestCode = code };
+        AddHostInjectionReferences(test);
+
+        await test.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task WhenReferencedAssemblyEnablesHostInjectionWithNonMetadataAttribute_ServiceConstructorHasDiagnostic()
+    {
+        MetadataReference host = await AnalyzerContinuationTestHelpers.EmitReferenceAsync(
+            """
+            [assembly: CustomMetadata("MSTestHostTestClassInjectionEnabled", "true")]
+
+            [System.AttributeUsage(System.AttributeTargets.Assembly)]
+            public sealed class CustomMetadataAttribute : System.Attribute
+            {
+                public CustomMetadataAttribute(string key, string value)
+                {
+                }
+            }
+            """, "CustomHostMetadata");
+        var test = new VerifyCS.Test
+        {
+            TestCode = """
+                using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+                [TestClass]
+                public class {|#0:Tests|}
+                {
+                    public Tests(object service) { }
+                }
+                """,
+        };
+        test.TestState.AdditionalReferences.Add(host);
+        test.ExpectedDiagnostics.Add(
+            VerifyCS.Diagnostic(TestClassConstructorShouldBeValidAnalyzer.TestClassConstructorShouldBeValidRule)
+                .WithLocation(0)
+                .WithArguments("Tests"));
+
+        await test.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task WhenLookalikeHostInjectionMethodWithMatchingSignatureIsDeclaredInSource_ServiceConstructorHasDiagnostic()
+    {
+        string code = """
+            using Microsoft.Extensions.DependencyInjection;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public sealed class ApplicationService
+            {
+            }
+
+            [TestClass]
+            public sealed class {|#0:MyTestClass|}(ApplicationService service)
+            {
+            }
+
+            namespace Microsoft.Extensions.DependencyInjection
+            {
+                public interface IServiceCollection
+                {
+                }
+
+                public static class MSTestHostingServiceCollectionExtensions
+                {
+                    public static IServiceCollection AddMSTestTestClassInjection(this IServiceCollection services) => services;
+                }
+            }
+
+            public static class HostSetup
+            {
+                public static void Configure(IServiceCollection services)
+                    => services.AddMSTestTestClassInjection();
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(
+            code,
+            VerifyCS.Diagnostic(TestClassConstructorShouldBeValidAnalyzer.TestClassConstructorShouldBeValidRule)
+                .WithLocation(0)
+                .WithArguments("MyTestClass"),
+            code);
+    }
+
     private static void AddHostInjectionReferences(VerifyCS.Test test)
     {
         test.TestState.AdditionalReferences.Add(MetadataReference.CreateFromFile(

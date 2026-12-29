@@ -27,6 +27,7 @@ internal sealed partial class UnitTestRunner
         }
         finally
         {
+            // Stryker disable once Initializer: RunAssemblyInitializeAsync returns a non-null TestResult on every production path.
             result ??= new TestResult { Outcome = UnitTestOutcome.Error };
             var testContextImpl = testContext.Context as TestContextImplementation;
             result.SetOutputAndTraces(testContextImpl, testContext);

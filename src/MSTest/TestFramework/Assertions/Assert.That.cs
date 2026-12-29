@@ -65,14 +65,16 @@ public static partial class AssertExtensions
                 throw new ArgumentNullException(nameof(condition));
             }
 
-            Dictionary<Expression, object?>? evaluationCache = null;
-            bool result;
+            Dictionary<Expression, object?> evaluationCache;
 
             if (RequiresSinglePassEvaluation(condition.Body))
             {
                 // Potentially side-effecting expressions must be evaluated once while caching values.
                 evaluationCache = CreateEvaluationCache();
-                result = EvaluateExpression(condition.Body, evaluationCache);
+                if (EvaluateExpression(condition.Body, evaluationCache))
+                {
+                    return;
+                }
             }
             else
             {
@@ -83,9 +85,10 @@ public static partial class AssertExtensions
                 // The preferInterpretation overload isn't available on the .NET Framework reference assemblies
                 // this project builds against, so fall back to the default Compile() there.
 #if NETFRAMEWORK
-                result = condition.Compile().Invoke();
+                bool result = condition.Compile().Invoke();
 #else
-                result = condition.Compile(preferInterpretation: true).Invoke();
+                // Stryker disable once Boolean : preferInterpretation only chooses between interpreting and IL-compiling the same tree; both yield the same result.
+                bool result = condition.Compile(preferInterpretation: true).Invoke();
 #endif
                 if (result)
                 {
@@ -94,11 +97,6 @@ public static partial class AssertExtensions
 
                 evaluationCache = CreateEvaluationCache();
                 EvaluateAllSubExpressions(condition.Body, evaluationCache);
-            }
-
-            if (result)
-            {
-                return;
             }
 
             var sb = new StringBuilder();
@@ -110,7 +108,7 @@ public static partial class AssertExtensions
                 sb.AppendLine(string.Format(CultureInfo.InvariantCulture, FrameworkMessages.AssertThatMessageFormat, message));
             }
 
-            string details = ExtractDetails(condition.Body, evaluationCache!);
+            string details = ExtractDetails(condition.Body, evaluationCache);
             if (!string.IsNullOrWhiteSpace(details))
             {
                 if (sb.Length == 0)

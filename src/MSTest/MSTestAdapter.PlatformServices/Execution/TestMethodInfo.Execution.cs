@@ -78,6 +78,7 @@ internal partial class TestMethodInfo
         CancellationTokenSource? timeoutTokenSource,
         TestInvocationState? invocationState = null)
     {
+        // Stryker disable once Statement,String: MethodInfo is required at construction; this debug assertion does not affect valid execution.
         DebugEx.Assert(MethodInfo is not null, "UnitTestExecuter.DefaultTestMethodInvoke: testMethod = null.");
 
         var result = new TestResult();
@@ -110,6 +111,7 @@ internal partial class TestMethodInfo
                 }
 
                 // This duplicates logic in TestMethodRunner (DRY violation).
+                // Stryker disable once Boolean: Every path overwrites this value before it is read: SetTestContext catches all exceptions, and a constructor failure skips the read.
                 bool setTestContextSucessful = false;
                 if (Parent.IsFSharpModule)
                 {
@@ -241,6 +243,7 @@ internal partial class TestMethodInfo
                 {
                     // This block should not throw. If it needs to throw, then handling of
                     // ThreadAbortException will need to be revisited. See comment in RunTestMethod.
+                    // Stryker disable once Assignment: This non-cancellation catch creates the first failure; cancellation assigns its failure and bypasses this line.
                     result.TestFailureException ??= HandleMethodException(
                         ex,
                         realException,
@@ -253,8 +256,11 @@ internal partial class TestMethodInfo
                 {
                     result.Outcome = testFailedException.Outcome;
                 }
+
+                // Stryker disable once Equality,Block: HandleMethodException returns TestFailedException, so the preceding branch always handles this result.
                 else if (result.Outcome != UnitTestOutcome.Passed)
                 {
+                    // Stryker disable once Conditional,Logical: This fallback is unreachable because HandleMethodException always returns TestFailedException.
                     result.Outcome = ex is AssertInconclusiveException || ex.InnerException is AssertInconclusiveException
                         ? UnitTestOutcome.Inconclusive
                         : UnitTestOutcome.Failed;

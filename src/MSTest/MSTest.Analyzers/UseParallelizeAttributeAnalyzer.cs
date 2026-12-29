@@ -94,6 +94,7 @@ public sealed class UseParallelizeAttributeAnalyzer : DiagnosticAnalyzer
                 context.ReportDiagnostic(doNotParallelizeAttribute.ApplicationSyntaxReference.CreateDiagnostic(DoNotUseBothAttributesRule, context.CancellationToken));
             }
 
+            // Stryker disable once Statement: once both attributes are present nothing below can report a diagnostic.
             return;
         }
 

@@ -91,6 +91,12 @@ Preserve trailing whitespace that is part of a string literal, including raw-str
 
 You MUST minimize adding public API surface area but any newly added public API MUST be declared in the related `PublicAPI.Unshipped.txt` file.
 
+## NuGet restore sources
+
+Do not add or recommend nuget.org as a package restore source for repository builds, CI, or generated test assets. The internal build prohibits direct restores from nuget.org, even for a single package. This applies to `NuGet.config`, MSBuild restore properties, command-line source overrides, and scripts that download packages into a local feed.
+
+Use the approved feeds already configured for the repository, such as `dotnet-public`. If the required version is missing, report the blocker and coordinate with the feed owners to make it available. Do not bypass the feed policy or suppress NuGet audit warnings to unblock a restore. The existing nuget.org audit source provides vulnerability metadata only; leave it in place.
+
 ## NuGet package metadata guidelines
 
 Every packable project must carry the metadata that nuget.org renders on the package page. This is enforced at pack time by the `_ValidatePackageMetadata` target in the root [`Directory.Build.targets`](../Directory.Build.targets), which fails the build when a packable project is missing either piece — including packages that are `IsShipping=false`, because those still reach nuget.org.
@@ -127,6 +133,7 @@ When making change to resource files, you MUST:
 - Every API marked with `[Experimental]` MUST include this sentence in its XML documentation `<remarks>`: `This API is experimental. It may change, break, or be removed at any time without notice.` Documentation tooling does not reliably surface the attribute itself.
   - Add the sentence in a `<para>` when `<remarks>` already contains other text; otherwise, add a new `<remarks>` block.
   - Apply this rule to experimental members as well as types.
+- Every externally visible `[Obsolete]` API MUST set `DiagnosticId` (and `UrlFormat`, e.g. `https://aka.ms/mstest/diagnostics#{0}`) so consumers can suppress it precisely. Down-level targets whose `ObsoleteAttribute` lacks these properties (netstandard2.0, net462) are exempt; do not shadow `System.ObsoleteAttribute` to work around this. Run `pwsh -File .github/scripts/check-obsolete-diagnostic-ids.ps1` to check the .NET builds.
 - When designing a capability API or protocol field, consider clients that predate the capability. Model "unsupported or not declared" separately from an explicit value (for example, with a nullable value or presence-aware representation) unless absence is intentionally equivalent to the default, and document the compatibility behavior.
 
 ## Testing Guidelines

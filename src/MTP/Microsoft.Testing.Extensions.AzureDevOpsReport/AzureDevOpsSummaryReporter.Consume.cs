@@ -58,7 +58,12 @@ internal sealed partial class AzureDevOpsSummaryReporter
                 {
                     if (kind == TerminalKind.Failed)
                     {
-                        _inProcessFailedTests.Add(uid);
+                        // Keep only the first failure so a recovered test still shows why it initially failed.
+                        // A first failure without diagnostics must not be replaced by a later attempt's details.
+                        if (_inProcessFailedTests.Add(uid) && failure is not null)
+                        {
+                            _firstSupersededFailures.Add(uid, failure);
+                        }
                     }
 
                     return Task.CompletedTask;
@@ -73,6 +78,11 @@ internal sealed partial class AzureDevOpsSummaryReporter
                 bool isFlaky = kind == TerminalKind.Passed
                     && !_notRecoveredTests.Contains(uid)
                     && (_inProcessFailedTests.Contains(uid) || GetAttemptNumber() > 1);
+                if (isFlaky && _firstSupersededFailures.TryGetValue(uid, out TestFailureDetails? firstFailure))
+                {
+                    failure = firstFailure;
+                }
+
                 int finalRowCount = _finalRowCountsByUid.TryGetValue(uid, out int existingFinalRowCount)
                     ? existingFinalRowCount + 1
                     : 1;

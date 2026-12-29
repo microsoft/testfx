@@ -21,6 +21,71 @@ namespace Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests;
 
 public sealed class MSTestRunSettingsTests : TestContainer
 {
+    public void ReadRunSettingsUsesTheFirstExistingCommandLinePathBeforeEnvironmentSettings()
+        => WithRunSettingsEnvironment("<RunSettings><Inline /></RunSettings>", "environment.runsettings", () =>
+        {
+            const string CommandLinePath = "command-line.runsettings";
+            const string CommandLineSettings = "<RunSettings><CommandLine /></RunSettings>";
+            var fileSystem = new Mock<IFileSystem>(MockBehavior.Strict);
+            fileSystem.Setup(value => value.ExistFile(CommandLinePath)).Returns(true);
+            fileSystem.Setup(value => value.ReadAllText(CommandLinePath)).Returns(CommandLineSettings);
+
+            MSTestRunSettings.ReadRunSettings([CommandLinePath, "ignored.runsettings"], fileSystem.Object)
+                .Should().Be(CommandLineSettings);
+            fileSystem.Verify(value => value.ExistFile(CommandLinePath), Times.Once);
+            fileSystem.Verify(value => value.ReadAllText(CommandLinePath), Times.Once);
+            fileSystem.VerifyNoOtherCalls();
+        });
+
+    public void ReadRunSettingsFallsBackFromMissingCommandLinePathToInlineXml()
+    {
+        const string InlineSettings = "<RunSettings><Inline /></RunSettings>";
+        WithRunSettingsEnvironment(InlineSettings, "environment.runsettings", () =>
+        {
+            const string MissingPath = "missing.runsettings";
+            var fileSystem = new Mock<IFileSystem>(MockBehavior.Strict);
+            fileSystem.Setup(value => value.ExistFile(MissingPath)).Returns(false);
+
+            MSTestRunSettings.ReadRunSettings([MissingPath], fileSystem.Object).Should().Be(InlineSettings);
+            fileSystem.Verify(value => value.ExistFile(MissingPath), Times.Once);
+            fileSystem.VerifyNoOtherCalls();
+        });
+    }
+
+    public void ReadRunSettingsFallsBackFromEmptyArgumentsAndInlineXmlToEnvironmentFile()
+    {
+        const string EnvironmentPath = "environment.runsettings";
+        const string EnvironmentSettings = "<RunSettings><EnvironmentFile /></RunSettings>";
+        WithRunSettingsEnvironment(string.Empty, EnvironmentPath, () =>
+        {
+            var fileSystem = new Mock<IFileSystem>(MockBehavior.Strict);
+            fileSystem.Setup(value => value.ExistFile(EnvironmentPath)).Returns(true);
+            fileSystem.Setup(value => value.ReadAllText(EnvironmentPath)).Returns(EnvironmentSettings);
+
+            MSTestRunSettings.ReadRunSettings([], fileSystem.Object).Should().Be(EnvironmentSettings);
+            fileSystem.Verify(value => value.ExistFile(EnvironmentPath), Times.Once);
+            fileSystem.Verify(value => value.ReadAllText(EnvironmentPath), Times.Once);
+            fileSystem.VerifyNoOtherCalls();
+        });
+    }
+
+    public void ReadRunSettingsReturnsEmptyWithoutReadingMissingOrUnspecifiedFiles()
+    {
+        var fileSystem = new Mock<IFileSystem>(MockBehavior.Strict);
+        const string MissingPath = "missing-environment.runsettings";
+        fileSystem.Setup(value => value.ExistFile(MissingPath)).Returns(false);
+
+        WithRunSettingsEnvironment(null, MissingPath, () =>
+            MSTestRunSettings.ReadRunSettings(null, fileSystem.Object).Should().BeEmpty());
+        WithRunSettingsEnvironment(null, null, () =>
+            MSTestRunSettings.ReadRunSettings(null, fileSystem.Object).Should().BeEmpty());
+        WithRunSettingsEnvironment(null, string.Empty, () =>
+            MSTestRunSettings.ReadRunSettings(null, fileSystem.Object).Should().BeEmpty());
+
+        fileSystem.Verify(value => value.ExistFile(MissingPath), Times.Once);
+        fileSystem.VerifyNoOtherCalls();
+    }
+
     public void TestParametersOverrideExactNamesPreserveEqualsAndRetainUnchangedXml()
     {
         const string Settings = """
@@ -198,6 +263,25 @@ public sealed class MSTestRunSettingsTests : TestContainer
         MSTestRunSettings runSettings = CreateRunSettings("<RunSettings />", new Mock<IMessageLogger>().Object, clientId, isStateful);
         var document = XDocument.Parse(runSettings.SettingsXml!);
         return bool.Parse(document.XPathSelectElement("RunSettings/RunConfiguration/DesignMode")!.Value);
+    }
+
+    private static void WithRunSettingsEnvironment(string? inlineSettings, string? filePath, Action assertions)
+    {
+        const string InlineSettingsVariable = "TESTINGPLATFORM_EXPERIMENTAL_VSTEST_RUNSETTINGS";
+        const string SettingsFileVariable = "TESTINGPLATFORM_VSTESTBRIDGE_RUNSETTINGS_FILE";
+        string? previousInlineSettings = Environment.GetEnvironmentVariable(InlineSettingsVariable);
+        string? previousFilePath = Environment.GetEnvironmentVariable(SettingsFileVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(InlineSettingsVariable, inlineSettings);
+            Environment.SetEnvironmentVariable(SettingsFileVariable, filePath);
+            assertions();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(InlineSettingsVariable, previousInlineSettings);
+            Environment.SetEnvironmentVariable(SettingsFileVariable, previousFilePath);
+        }
     }
 
     private static MSTestRunSettings CreateRunSettings(string settingsXml, IMessageLogger messageLogger, string clientId = "custom-client", bool? isStateful = null, string[]? testRunParameters = null)

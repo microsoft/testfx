@@ -1145,6 +1145,22 @@ The type declaring these methods should also respect the following rules:
     <value>Test method '{0}' has a timeout but never observes the test cancellation token</value>
     <comment>{0} is the test method name.</comment>
   </data>
+  <data name="PreferCombinatorialDataTitle" xml:space="preserve">
+    <value>Use CombinatorialData instead of exhaustive DataRow attributes</value>
+    <comment>{Locked="CombinatorialData"}{Locked="DataRow"}</comment>
+  </data>
+  <data name="PreferCombinatorialDataDescription" xml:space="preserve">
+    <value>CombinatorialData can infer all the combinations declared by these DataRow attributes.</value>
+    <comment>{Locked="CombinatorialData"}{Locked="DataRow"}</comment>
+  </data>
+  <data name="RedundantCombinatorialValuesTitle" xml:space="preserve">
+    <value>Remove redundant CombinatorialValues attribute</value>
+    <comment>{Locked="CombinatorialValues"}</comment>
+  </data>
+  <data name="RedundantCombinatorialValuesDescription" xml:space="preserve">
+    <value>CombinatorialData already infers the same values for this parameter.</value>
+    <comment>{Locked="CombinatorialData"}</comment>
+  </data>
   <data name="IgnoreShouldHaveJustificationTitle" xml:space="preserve">
     <value>'[Ignore]' should specify a justification</value>
     <comment>{Locked="[Ignore]"}</comment>

@@ -146,13 +146,13 @@ public sealed partial class Assert
         EvidenceBlock evidence = EvidenceBlock.Create()
             .AddLine("actual:", actualValue);
 
-        StructuredAssertionMessage structured = new(FrameworkMessages.IsNullFailedSummary);
-        structured.WithUserMessage(message);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(AssertionValueRenderer.RenderValue(null), actualValue);
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.IsNull", valueExpression, nameof(value)));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.IsNullFailedSummary,
+            message,
+            evidence,
+            AssertionValueRenderer.RenderValue(null),
+            actualValue,
+            FormatCallSiteExpression("Assert.IsNull", valueExpression, nameof(value))));
     }
 
     /// <inheritdoc cref="IsNull(object?, string, string)" />
@@ -203,12 +203,12 @@ public sealed partial class Assert
         EvidenceBlock evidence = EvidenceBlock.Create()
             .AddLine("actual:", actualValue);
 
-        StructuredAssertionMessage structured = new(FrameworkMessages.IsNotNullFailedSummary);
-        structured.WithUserMessage(message);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual("not null", actualValue);
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.IsNotNull", valueExpression, paramName));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.IsNotNullFailedSummary,
+            message,
+            evidence,
+            "not null",
+            actualValue,
+            FormatCallSiteExpression("Assert.IsNotNull", valueExpression, paramName)));
     }
 }

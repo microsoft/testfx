@@ -205,6 +205,76 @@ public sealed class TestResultTests : TestContainer
             ActualText = actualText,
         };
 
+    public void GettingTestFailureExceptionAfterOnlyMessageOrStackTraceWasRestoredShouldThrow()
+    {
+        // Either captured string alone means the exception crossed an AppDomain boundary and was lost.
+        var messageOnly = new TestResult { ExceptionMessage = "message" };
+        var stackTraceOnly = new TestResult { ExceptionStackTrace = "stack" };
+
+        Action getMessageOnly = () => _ = messageOnly.TestFailureException;
+        Action getStackTraceOnly = () => _ = stackTraceOnly.TestFailureException;
+
+        getMessageOnly.Should().Throw<InvalidOperationException>();
+        getStackTraceOnly.Should().Throw<InvalidOperationException>();
+    }
+
+    public void SettingTestFailureExceptionToNullOnFreshResultShouldKeepItUnset()
+    {
+        var testResult = new TestResult { TestFailureException = null };
+
+        testResult.TestFailureException.Should().BeNull();
+        testResult.ExceptionMessage.Should().BeNull();
+        testResult.ExceptionStackTrace.Should().BeNull();
+    }
+
+    public void SettingTestFailureExceptionShouldCaptureAssertionWithOnlyOneSideOfTheComparison()
+    {
+        var expectedOnly = new TestResult { TestFailureException = CreateAssertFailedException("5", null) };
+        var actualOnly = new TestResult { TestFailureException = CreateAssertFailedException(null, "2") };
+
+        expectedOnly.ExceptionExpectedText.Should().Be("5");
+        expectedOnly.ExceptionActualText.Should().BeNull();
+        actualOnly.ExceptionExpectedText.Should().BeNull();
+        actualOnly.ExceptionActualText.Should().Be("2");
+    }
+
+    public void SettingTestFailureExceptionShouldWalkExactlyTheBoundedChainDepth()
+    {
+        // The assertion at depth 9 (9 wrappers) is the deepest one inspected; depth 10 is past the bound.
+        var withinBound = new TestResult { TestFailureException = Wrap(CreateAssertFailedException("5", "2"), 9) };
+        var pastBound = new TestResult { TestFailureException = Wrap(CreateAssertFailedException("5", "2"), 10) };
+
+        withinBound.ExceptionExpectedText.Should().Be("5");
+        withinBound.ExceptionActualText.Should().Be("2");
+        pastBound.ExceptionExpectedText.Should().BeNull();
+        pastBound.ExceptionActualText.Should().BeNull();
+
+        static Exception Wrap(Exception exception, int count)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                exception = new InvalidOperationException("wrapper", exception);
+            }
+
+            return exception;
+        }
+    }
+
+    public void SettingTestFailureExceptionShouldStopWalkingBeyondBoundedAggregateNestingDepth()
+    {
+        // Nesting through AggregateException must also count towards the bound.
+        Exception exception = CreateAssertFailedException("5", "2");
+        for (int i = 0; i < 15; i++)
+        {
+            exception = new AggregateException(exception);
+        }
+
+        var testResult = new TestResult { TestFailureException = exception };
+
+        testResult.ExceptionExpectedText.Should().BeNull();
+        testResult.ExceptionActualText.Should().BeNull();
+    }
+
     public void IgnoreAttribute_ProducesIgnoredResultsWithDefaultCustomAndNullReasons()
     {
         (IgnoreAttribute Policy, string? Reason)[] cases =

@@ -16,7 +16,8 @@ Use this skill when assigned an issue asking you to do the post-release activiti
 The branch name only contains the major and minor parts of the version, but not the patch part. To find the full version:
 
 1. Look for `eng/Versions.props` file in the given branch.
-2. Find the value of `VersionPrefix`.
+2. Find the value of `VersionPrefix` for the MSTest release version used in the tag and release steps below.
+3. Record `TestingPlatformVersionPrefix` separately for Microsoft.Testing.Platform. Use each product's own version for the bumps in Steps 5 and 6; do not derive one prefix from the other.
 
 ### Step 2: Tagging the branch
 
@@ -38,15 +39,11 @@ Create a tag for the branch using the version you found in Step 1. The tag name 
 
 ### Step 5: Create a PR to release branch to update patch version
 
-Open a PR to the release branch to update the patch version in `eng/Versions.props` file. The new patch version should be one more than the patch version you found in Step 1.
-
-Note that in this step, both `TestingPlatformVersionPrefix` and `VersionPrefix` must be updated.
+Open a PR to the release branch to update both `TestingPlatformVersionPrefix` and `VersionPrefix` in `eng/Versions.props`. Increment each property's own patch component from its value recorded in Step 1, preserving its major and minor components.
 
 ### Step 6: Create a PR to main to update minor version
 
-Open a PR to the main branch to update the minor version in `eng/Versions.props` file. The new minor version should be one more than the minor version you found in Step 1, and the patch version should be reset to 0.
-
-Note that in this step, both `TestingPlatformVersionPrefix` and `VersionPrefix` must be updated.
+Open a PR to the main branch to update both `TestingPlatformVersionPrefix` and `VersionPrefix` in `eng/Versions.props`. Increment each property's own minor component from its value recorded in Step 1, preserve its major component, and reset its patch component to 0.
 
 ### Step 7: Update public samples
 

@@ -134,36 +134,29 @@ public sealed partial class UseProperAssertMethodsAnalyzer
             }
         }
 
-        // Check for direct Method(predicate) patterns
+        // Check for direct Method(collection, predicate) patterns
+        if (methodName is not ("All" or "Any" or "Count") ||
+            invocation.Arguments.Length != 2 ||
+            !TryGetArgumentForParameterOrdinal(invocation, 0, out IArgumentOperation? collection) ||
+            !TryGetArgumentForParameterOrdinal(invocation, 1, out IArgumentOperation? predicate))
+        {
+            return LinqPredicateCheckStatus.Unknown;
+        }
+
+        collectionExpression = collection.Value.Syntax;
+        predicateExpression = predicate.Value.Syntax;
         switch (methodName)
         {
             case "All":
-                if (TryMatchLinqMethod(invocation, "All", enumerableTypeSymbol, out collectionExpression, out predicateExpression))
-                {
-                    return LinqPredicateCheckStatus.All;
-                }
-
-                break;
+                return LinqPredicateCheckStatus.All;
 
             case "Any":
-                if (TryMatchLinqMethod(invocation, "Any", enumerableTypeSymbol, out collectionExpression, out predicateExpression))
-                {
-                    return LinqPredicateCheckStatus.Any;
-                }
+                return LinqPredicateCheckStatus.Any;
 
-                break;
-
-            case "Count":
-                if (TryMatchLinqMethod(invocation, "Count", enumerableTypeSymbol, out collectionExpression, out predicateExpression))
-                {
-                    countOperation = operation;
-                    return LinqPredicateCheckStatus.Count;
-                }
-
-                break;
+            default:
+                countOperation = operation;
+                return LinqPredicateCheckStatus.Count;
         }
-
-        return LinqPredicateCheckStatus.Unknown;
     }
 
     private static bool TryMatchWherePattern(
@@ -184,40 +177,6 @@ public sealed partial class UseProperAssertMethodsAnalyzer
             collectionExpression = whereInvocation.Arguments[0].Value.Syntax;
             predicateExpression = whereInvocation.Arguments[1].Value.Syntax;
             return true;
-        }
-
-        collectionExpression = null;
-        predicateExpression = null;
-        return false;
-    }
-
-    private static bool TryMatchLinqMethod(
-        IInvocationOperation invocation,
-        string methodName,
-        INamedTypeSymbol enumerableTypeSymbol,
-        out SyntaxNode? collectionExpression,
-        out SyntaxNode? predicateExpression)
-    {
-        if (invocation.TargetMethod.Name == methodName &&
-            SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingType, enumerableTypeSymbol))
-        {
-            // Extension method with predicate: Method(collection, predicate)
-            if (invocation.Arguments.Length == 2 &&
-                TryGetArgumentForParameterOrdinal(invocation, 0, out IArgumentOperation? collection) &&
-                TryGetArgumentForParameterOrdinal(invocation, 1, out IArgumentOperation? predicate))
-            {
-                collectionExpression = collection.Value.Syntax;
-                predicateExpression = predicate.Value.Syntax;
-                return true;
-            }
-
-            // Instance method or extension without predicate: Method(collection)
-            else if (invocation.Arguments.Length == 1)
-            {
-                collectionExpression = invocation.Instance?.Syntax ?? invocation.Arguments[0].Value.Syntax;
-                predicateExpression = null;
-                return true;
-            }
         }
 
         collectionExpression = null;

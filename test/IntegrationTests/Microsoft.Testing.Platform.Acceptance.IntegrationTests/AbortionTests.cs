@@ -62,6 +62,29 @@ public class AbortionTests : AcceptanceTestBase<AbortionTests.TestAssetFixture>
         Assert.IsLessThan(result.StandardOutput.IndexOf(records[1], StringComparison.Ordinal), cleanupIndex);
     }
 
+    [TestMethod]
+    [OSCondition(OperatingSystems.Linux | OperatingSystems.OSX)]
+    public async Task TerminateWithSIGTERM_ReportsIdleWithoutChangingSignalExitCode()
+    {
+        var testHost = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, AssetName, TargetFrameworks.NetCurrent);
+        TestHostResult result = await testHost.ExecuteAsync(
+            "--ansi on --progress on",
+            environmentVariables: new Dictionary<string, string?> { ["ABORT_SIGTERM"] = "1" },
+            cancellationToken: TestContext.CancellationToken,
+            useDefaultAnsiOption: false,
+            useDefaultProgressOption: false);
+
+        Assert.AreEqual(128 + 15, result.ExitCode, result.ToString());
+        Assert.AreEqual(
+            """
+            working:app=mtp
+            idle:app=mtp
+            """.ReplaceLineEndings("\n"),
+            string.Join("\n", System.Text.RegularExpressions.Regex.Matches(result.StandardOutput, """\x1b\]7501;state=([^\x1b]*)\x1b\\""")
+                .Select(match => match.Groups[1].Value)));
+        Assert.HasCount(2, System.Text.RegularExpressions.Regex.Matches(result.StandardOutput, """\x1b\]7501;"""));
+    }
+
     [DynamicData(nameof(TargetFrameworks.AllForDynamicData), typeof(TargetFrameworks))]
     [TestMethod]
     [OSCondition(ConditionMode.Exclude, OperatingSystems.Windows, IgnoreMessage = "The targeted SIGINT test uses the Unix kill API.")]
@@ -194,6 +217,17 @@ internal sealed class Program
         _ = Task.Run(() =>
         {
             DummyTestFramework.FireCancel.Wait();
+
+            if (Environment.GetEnvironmentVariable("ABORT_SIGTERM") == "1")
+            {
+                using Process currentProcess = Process.GetCurrentProcess();
+                if (kill(currentProcess.Id, 15) != 0)
+                {
+                    throw new Exception($"kill(SIGTERM) failed with errno '{Marshal.GetLastWin32Error()}'.");
+                }
+
+                return;
+            }
 
             if (Environment.GetEnvironmentVariable("ABORT_CONTROLLER_ONLY") == "1")
             {

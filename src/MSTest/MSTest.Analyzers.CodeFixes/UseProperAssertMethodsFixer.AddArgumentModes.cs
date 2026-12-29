@@ -31,6 +31,7 @@ public sealed partial class UseProperAssertMethodsFixer
             return document;
         }
 
+        // Stryker disable once Boolean: ConfigureAwait only selects the continuation context; the produced document is identical.
         DocumentEditor editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
         GenericNameSyntax? explicitPredicateName = (conditionExpression as InvocationExpressionSyntax)?.Expression switch
         {
@@ -50,12 +51,8 @@ public sealed partial class UseProperAssertMethodsFixer
         }
 
         ArgumentListSyntax newArgumentList = argumentList;
-        ExpressionSyntax expectedExpression = expectedNode switch
-        {
-            ArgumentSyntax argument => argument.Expression,
-            ExpressionSyntax expression => expression,
-            _ => throw new InvalidOperationException($"Unexpected node type for expected argument: {expectedNode.GetType()}"),
-        };
+        // The guard above guarantees expectedNode is either an ArgumentSyntax or an ExpressionSyntax.
+        ExpressionSyntax expectedExpression = expectedNode is ArgumentSyntax argument ? argument.Expression : (ExpressionSyntax)expectedNode;
 
         // Preserve the leading trivia from the original condition argument, remove trailing trivia
         ArgumentSyntax newExpectedArgument = SyntaxFactory.Argument(
@@ -106,7 +103,7 @@ public sealed partial class UseProperAssertMethodsFixer
     private static async Task<Document> FixAssertMethodForAddTwoArgumentsModeAsync(Document document, Location conditionLocation, Location firstArgLocation, Location secondArgLocation, Location thirdArgLocation, SyntaxNode root, SimpleNameSyntax simpleNameSyntax, string properAssertMethodName, CancellationToken cancellationToken)
     {
         // Handle Contains with comparer: Assert.IsTrue(enumerable.Contains(item, comparer)) -> Assert.Contains(item, enumerable, comparer)
-        if (root.FindNode(conditionLocation.SourceSpan, getInnermostNodeForTie: true).FirstAncestorOrSelf<ArgumentSyntax>() is not { } conditionNode)
+        if (root.FindNode(conditionLocation.SourceSpan).FirstAncestorOrSelf<ArgumentSyntax>() is not { } conditionNode)
         {
             return document;
         }
@@ -133,6 +130,7 @@ public sealed partial class UseProperAssertMethodsFixer
             return document;
         }
 
+        // Stryker disable once Boolean: ConfigureAwait only selects the continuation context; the produced document is identical.
         DocumentEditor editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
         FixInvocationMethodName(editor, simpleNameSyntax, properAssertMethodName);
 
@@ -169,11 +167,7 @@ public sealed partial class UseProperAssertMethodsFixer
         var originalSeparators = argumentList.Arguments.GetSeparators().ToList();
         for (int i = conditionIndex + 1; i < argumentList.Arguments.Count; i++)
         {
-            if (i - 1 < originalSeparators.Count)
-            {
-                newSeparators.Add(originalSeparators[i - 1]);
-            }
-
+            newSeparators.Add(originalSeparators[i - 1]);
             newArguments.Add(argumentList.Arguments[i]);
         }
 

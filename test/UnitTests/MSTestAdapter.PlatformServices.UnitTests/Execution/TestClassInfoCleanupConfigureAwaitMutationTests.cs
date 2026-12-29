@@ -92,6 +92,38 @@ public sealed class TestClassInfoCleanupConfigureAwaitMutationTests : TestContai
         probe.PostCount.Should().Be(0, "the class cleanup must not capture the caller's synchronization context");
     }
 
+    public async Task ExecuteClassCleanupAsync_WithPendingStartingHook_DoesNotCaptureTheCallingContext()
+    {
+        var probe = new ContinuationProbe();
+        var startingHook = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Type fixtureType = typeof(StartingHookFixture);
+        TestClassInfo classInfo = CreateClassInfo(fixtureType);
+        classInfo.ClassCleanupMethod = fixtureType.GetMethod(nameof(StartingHookFixture.Cleanup))!;
+        classInfo.Parent.FixtureScopeStartingHooks.Add(fixtureType.GetMethod(nameof(StartingHookFixture.Starting))!);
+        classInfo.IsClassInitializeExecuted = true;
+        using var testContext = new TestContextImplementation(null, fixtureType.FullName, new Dictionary<string, object?>(), null, null);
+        StartingHookFixture.Gate.Value = startingHook.Task;
+        Task<TestFailedException?>? runner = null;
+        try
+        {
+            runner = probe.Run(() => classInfo.ExecuteClassCleanupAsync(testContext));
+            runner.IsCompleted.Should().BeFalse();
+        }
+        finally
+        {
+            startingHook.SetResult(true);
+            StartingHookFixture.Gate.Value = null;
+            if (runner is not null)
+            {
+                await WaitFor(runner);
+            }
+        }
+
+        (await runner).Should().BeNull();
+        classInfo.IsClassCleanupExecuted.Should().BeTrue();
+        probe.PostCount.Should().Be(0);
+    }
+
     private static TestClassInfo CreateClassInfo(Type classType)
         => new(classType, classType.GetConstructor(Type.EmptyTypes), true, new TestClassAttribute(), new TestAssemblyInfo(classType.Assembly));
 
@@ -124,5 +156,16 @@ public sealed class TestClassInfoCleanupConfigureAwaitMutationTests : TestContai
 
         public static Task Run()
             => Gate!.Task;
+    }
+
+    private static class StartingHookFixture
+    {
+        internal static readonly AsyncLocal<Task?> Gate = new();
+
+        public static Task Starting(FixtureScopeContext context) => Gate.Value!;
+
+        public static void Cleanup()
+        {
+        }
     }
 }

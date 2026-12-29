@@ -2089,6 +2089,46 @@ public partial class AssertTests : TestContainer
         }
     }
 
+    public void AreEqualStringDifferenceUsesPreviewWhenOnlyOneSideExceedsBudget()
+    {
+        string longValue = "abc" + new string('z', 120);
+        const string shortValue = "abd";
+
+        AssertFailedException longExpected = CaptureAreEqualFailure(() => Assert.AreEqual(longValue, shortValue));
+        AssertFailedException longActual = CaptureAreEqualFailure(() => Assert.AreEqual(shortValue, longValue));
+
+        // Only one side exceeds the inline budget, yet both sides switch to the preview layout.
+        string longPreview = $"\"abc{new string('z', 93)}...\"";
+        longExpected.Message.Should().Be(
+            $"""
+            Assertion failed. Expected strings to be equal.
+            Strings have different lengths (expected: 123, actual: 3) and differ at 1 location(s). First difference at index 2.
+
+            expected near: {longPreview}
+            actual near:   "abd"
+            difference:    ---^
+
+            expected: "{longValue}"
+            actual:   "abd"
+
+            Assert.AreEqual(longValue, shortValue)
+            """);
+        longActual.Message.Should().Be(
+            $"""
+            Assertion failed. Expected strings to be equal.
+            Strings have different lengths (expected: 3, actual: 123) and differ at 1 location(s). First difference at index 2.
+
+            expected near: "abd"
+            actual near:   {longPreview}
+            difference:    ---^
+
+            expected: "abd"
+            actual:   "{longValue}"
+
+            Assert.AreEqual(shortValue, longValue)
+            """);
+    }
+
     public void AreEqualStringDifferenceWhitespaceInLongValueUsesVisibleInlineMarkers()
     {
         string expected = """
@@ -2227,6 +2267,99 @@ public partial class AssertTests : TestContainer
         exception.Message.Should().Contain("First difference at index 5.");
         GetEvidenceValue(exception.Message, "code points:")
             .Should().Be("expected U+1F1E6; actual U+1F1E7");
+    }
+
+    public void AreEqualStringDifferenceExtendersAfterLineFeedJoinTheMismatchedTextElement()
+    {
+        // Grapheme segmentation breaks after a line feed, so these scalars only stay with it through the explicit extender rules.
+        (string Extender, string CodePoint)[] cases =
+        [
+            ("\U0001F3FB", "U+1F3FB"),
+            ("\U0001F3FF", "U+1F3FF"),
+            ("\U000E0020", "U+E0020"),
+            ("\U000E007F", "U+E007F"),
+            ("\u0301", "U+0301"),
+            ("\u0903", "U+0903"),
+            ("\u20DD", "U+20DD"),
+            ("\U0001D165", "U+1D165"),
+        ];
+
+        foreach ((string extender, string codePoint) in cases)
+        {
+            AssertFailedException exception = CaptureAreEqualFailure(
+                () => Assert.AreEqual("\n" + extender, "\nx"));
+
+            GetEvidenceValue(exception.Message, "code points:")
+                .Should().Be($"expected U+000A {codePoint}; actual U+0078", codePoint);
+        }
+    }
+
+    public void AreEqualStringDifferenceScalarsOutsideJoiningRangesStaySeparateTextElements()
+    {
+        (string Prefix, string ExpectedScalar, string ActualScalar, string ExpectedCodePoints, string ActualCodePoints)[] cases =
+        [
+            ("a", "\U000F0000", "\U000F0001", "U+F0000", "U+F0001"),
+            ("a", "\U0001F1E6", "\U0001F1E7", "U+1F1E6", "U+1F1E7"),
+            ("\U0001F600", "\U0001F600", "\U0001F601", "U+1F600", "U+1F601"),
+        ];
+
+        foreach ((string prefix, string expectedScalar, string actualScalar, string expectedCodePoints, string actualCodePoints) in cases)
+        {
+            AssertFailedException exception = CaptureAreEqualFailure(
+                () => Assert.AreEqual(prefix + expectedScalar, prefix + actualScalar));
+
+            GetEvidenceValue(exception.Message, "code points:")
+                .Should().Be($"expected {expectedCodePoints}; actual {actualCodePoints}", expectedCodePoints);
+        }
+    }
+
+    public void AreEqualStringDifferenceShortValueWithOversizedTextElementOnOneSideUsesFragments()
+    {
+        string expected = "a" + new string('\u0301', 50);
+
+        AssertFailedException exception = CaptureAreEqualFailure(() => Assert.AreEqual(expected, "b"));
+
+        GetEvidenceValue(exception.Message, "difference:")
+            .Should().Be("expected [[<text element>]]; actual [[b]]");
+        exception.Message.Should().NotContain("expected near:");
+    }
+
+    public void AreEqualStringDifferenceRenderedLengthAtPreviewBudgetUsesShortDiagnostic()
+    {
+        // 99 characters plus the surrounding quotes render to exactly the 101-character preview budget.
+        string prefix = new('a', 98);
+
+        AssertFailedException exception = CaptureAreEqualFailure(() => Assert.AreEqual(prefix + "X", prefix + "Y"));
+
+        GetEvidenceValue(exception.Message, "difference:").Should().Be(new string('-', 99) + "^");
+        exception.Message.Should().NotContain("expected near:");
+    }
+
+    public void AreEqualStringDifferenceFormatterChangingOnlyOneValueSuppressesLocatorDiagnostics()
+    {
+        using (Assert.AddValueFormatter<string>(value => value == "secret" ? "<redacted>" : null))
+        {
+            AssertFailedException exception = CaptureAreEqualFailure(() => Assert.AreEqual("secret", "public"));
+
+            exception.Message.Should().Be(
+                """
+                Assertion failed. Expected strings to be equal.
+                Strings have same length (6) and differ at 1 location(s). First difference at index 0.
+
+                expected: <redacted>
+                actual:   "public"
+
+                Assert.AreEqual("secret", "public")
+                """);
+        }
+
+        using (Assert.AddValueFormatter<string>(value => value == "public" ? "<redacted>" : null))
+        {
+            AssertFailedException exception = CaptureAreEqualFailure(() => Assert.AreEqual("secret", "public"));
+
+            GetEvidenceValue(exception.Message, "actual:").Should().Be("<redacted>");
+            exception.Message.Should().NotContain("difference:");
+        }
     }
 
     public void AreEqualStringDifferenceLeadingUnpairedLowSurrogateKeepsFollowingMismatchSafe()
@@ -2415,6 +2548,17 @@ public partial class AssertTests : TestContainer
         AssertFailedException exception = CaptureAreEqualFailure(() => Assert.AreEqual(expected, actual, false));
 
         exception.Message.Should().NotContain("Strings differ only in case.");
+    }
+
+    public void AreEqualStringSpecificNullOperand_DoesNotReadCultureCompareInfoAgainWhileFormatting()
+    {
+        AssertFailedException expectedNull = CaptureAreEqualFailure(
+            () => Assert.AreEqual(null, "x", false, new SingleCompareInfoReadCulture()));
+        AssertFailedException actualNull = CaptureAreEqualFailure(
+            () => Assert.AreEqual("x", null, false, new SingleCompareInfoReadCulture()));
+
+        expectedNull.Message.Should().NotContain("Strings differ only in case.");
+        actualNull.Message.Should().NotContain("Strings differ only in case.");
     }
 
     public void AreEqualStringSpecificInvariantCultureCaseSensitive_ReportsOrdinalDifferenceBeforeCanonicalForm()
@@ -2862,10 +3006,190 @@ public partial class AssertTests : TestContainer
         }
     }
 
+    public void AreEqual_DoubleDeltaWithMultilineExpressions_UsesParameterPlaceholders()
+    {
+        Action actualMultiline = () => Assert.AreEqual(1.0, 2.0, 0.1, string.Empty, string.Empty, "a");
+        actualMultiline.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected values to be equal within tolerance.
+
+            expected: 1
+            actual:   2
+            delta:    0.1
+
+            Assert.AreEqual(<expected>, a, <delta>)
+            """);
+
+        Action expectedOnly = () => Assert.AreEqual(1.0, 2.0, 0.1, string.Empty, "e", string.Empty);
+        expectedOnly.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected values to be equal within tolerance.
+
+            expected: 1
+            actual:   2
+            delta:    0.1
+
+            Assert.AreEqual(e, <actual>, <delta>)
+            """);
+
+        Action notEqualActual = () => Assert.AreNotEqual(1.0, 1.0, 0.1, string.Empty, string.Empty, "a");
+        notEqualActual.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected values to differ beyond tolerance.
+
+            not expected: 1
+            actual:       1
+            delta:        0.1
+
+            Assert.AreNotEqual(<notExpected>, a, <delta>)
+            """);
+
+        Action notEqualExpected = () => Assert.AreNotEqual(1.0, 1.0, 0.1, string.Empty, "e", string.Empty);
+        notEqualExpected.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected values to differ beyond tolerance.
+
+            not expected: 1
+            actual:       1
+            delta:        0.1
+
+            Assert.AreNotEqual(e, <actual>, <delta>)
+            """);
+    }
+
+    public void AreEqual_DeltaHandlersWithFailingValues_FormatMessage()
+    {
+        string note = "note";
+
+        Action floatValues = () => Assert.AreEqual(1f, 2f, 0.1f, $"{note}");
+        floatValues.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected values to be equal within tolerance.
+            note
+
+            expected: 1
+            actual:   2
+            delta:    0.1
+
+            Assert.AreEqual(1f, 2f, <delta>)
+            """);
+
+        Action decimalValues = () => Assert.AreEqual(1m, 2m, 0.1m, $"{note}");
+        decimalValues.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected values to be equal within tolerance.
+            note
+
+            expected: 1
+            actual:   2
+            delta:    0.1
+
+            Assert.AreEqual(1m, 2m, <delta>)
+            """);
+
+        Action doubleValues = () => Assert.AreEqual(1d, 2d, 0.1d, $"{note}");
+        doubleValues.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected values to be equal within tolerance.
+            note
+
+            expected: 1
+            actual:   2
+            delta:    0.1
+
+            Assert.AreEqual(1d, 2d, <delta>)
+            """);
+
+        Action longValues = () => Assert.AreEqual(1L, 5L, 1L, $"{note}");
+        longValues.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected values to be equal within tolerance.
+            note
+
+            expected: 1
+            actual:   5
+            delta:    1
+
+            Assert.AreEqual(1L, 5L, <delta>)
+            """);
+    }
+
+    public void AreNotEqual_DeltaHandlersWithFailingValues_FormatMessage()
+    {
+        string note = "note";
+
+        Action floatValues = () => Assert.AreNotEqual(1f, 1f, 0.1f, $"{note}");
+        floatValues.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected values to differ beyond tolerance.
+            note
+
+            not expected: 1
+            actual:       1
+            delta:        0.1
+
+            Assert.AreNotEqual(1f, 1f, <delta>)
+            """);
+
+        Action decimalValues = () => Assert.AreNotEqual(1m, 1m, 0.1m, $"{note}");
+        decimalValues.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected values to differ beyond tolerance.
+            note
+
+            not expected: 1
+            actual:       1
+            delta:        0.1
+
+            Assert.AreNotEqual(1m, 1m, <delta>)
+            """);
+
+        Action doubleValues = () => Assert.AreNotEqual(1d, 1d, 0.1d, $"{note}");
+        doubleValues.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected values to differ beyond tolerance.
+            note
+
+            not expected: 1
+            actual:       1
+            delta:        0.1
+
+            Assert.AreNotEqual(1d, 1d, <delta>)
+            """);
+
+        Action longValues = () => Assert.AreNotEqual(1L, 1L, 1L, $"{note}");
+        longValues.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected values to differ beyond tolerance.
+            note
+
+            not expected: 1
+            actual:       1
+            delta:        1
+
+            Assert.AreNotEqual(1L, 1L, <delta>)
+            """);
+    }
+
     private sealed class IdentityStringComparer : IEqualityComparer<string>
     {
         public bool Equals(string? x, string? y) => ReferenceEquals(x, y);
 
         public int GetHashCode(string obj) => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj);
+    }
+
+    private sealed class SingleCompareInfoReadCulture : CultureInfo
+    {
+        private int _compareInfoReads;
+
+        public SingleCompareInfoReadCulture()
+            : base("en-US")
+        {
+        }
+
+        public override CompareInfo CompareInfo
+            => ++_compareInfoReads == 1
+                ? base.CompareInfo
+                : throw new InvalidOperationException("CompareInfo was read more than once.");
     }
 }

@@ -245,6 +245,39 @@ public sealed class DuplicateTestMethodAttributeAnalyzerTests
     }
 
     [TestMethod]
+    public async Task WhenDuplicateAttributeHasNoMatchingConstructor_CodeFix_RemovesDuplicate()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [{|CS1729:TestMethod(1, 2, 3, 4)|}]
+                public void [|TestMethod1|]()
+                {
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void TestMethod1()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode, useMSTestV4: true);
+    }
+
+    [TestMethod]
     public async Task WhenTestMethodHasBothTestMethodAndDerivedAttribute_CodeFix_RemovesDuplicate()
     {
         string code = """

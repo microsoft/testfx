@@ -30,6 +30,7 @@ public static partial class AssertExtensions
 
         try
         {
+            // Stryker disable once Boolean : Rewriting a node whose children were not cached returns an equivalent node, so evaluation is unchanged.
             bool hasChildren = false;
 
             // First, recursively evaluate all sub-expressions (depth-first traversal).
@@ -224,18 +225,18 @@ public static partial class AssertExtensions
                 case IndexExpression indexExpr:
                     // Indexer access (e.g., list[i] expressed as IndexExpression) — evaluate
                     // the indexed object and all argument expressions.
+                    // An index expression always has at least one argument, so it always has children.
                     if (indexExpr.Object is not null)
                     {
                         EvaluateAllSubExpressions(indexExpr.Object, cache);
-                        hasChildren = true;
                     }
 
                     foreach (Expression argument in indexExpr.Arguments)
                     {
                         EvaluateAllSubExpressions(argument, cache);
-                        hasChildren = true;
                     }
 
+                    hasChildren = true;
                     break;
 
                 case TypeBinaryExpression typeBinaryExpr:

@@ -310,10 +310,12 @@ public abstract class TestContext
     private T? GetProperty<T>(string name)
         where T : class
     {
+        // Stryker disable once all : debug-only invariant; DebugEx.Assert is compiled out of release builds.
         DebugEx.Assert(Properties is not null, "Properties is null");
 
         // Use TryGetValue rather than the indexer so a missing key returns null instead of throwing,
         // regardless of the IDictionary implementation a custom subclass provides.
+        // Stryker disable once Block : TryGetValue leaves propertyValue null on a miss, and the code below also returns null for it.
         if (!Properties.TryGetValue(name, out object? propertyValue))
         {
             return null;

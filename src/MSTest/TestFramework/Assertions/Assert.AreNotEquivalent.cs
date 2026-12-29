@@ -350,17 +350,16 @@ public sealed partial class Assert
         string actualText = AssertionValueRenderer.RenderValue(actual);
         string notExpectedText = AssertionValueRenderer.RenderValue(notExpected);
 
-        StructuredAssertionMessage structured = new(summary);
-        structured.WithUserMessage(userMessage);
-
         EvidenceBlock evidence = EvidenceBlock.Create()
             .AddLine("not expected:", notExpectedText)
             .AddLine("actual:", actualText);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual($"not equivalent to {notExpectedText}", actualText);
 
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.AreNotEquivalent", notExpectedExpression, actualExpression, "<notExpected>", "<actual>"));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            summary,
+            userMessage,
+            evidence,
+            $"not equivalent to {notExpectedText}",
+            actualText,
+            FormatCallSiteExpression("Assert.AreNotEquivalent", notExpectedExpression, actualExpression, "<notExpected>", "<actual>")));
     }
 }

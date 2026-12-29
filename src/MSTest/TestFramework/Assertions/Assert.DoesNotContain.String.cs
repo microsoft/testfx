@@ -86,11 +86,12 @@ public sealed partial class Assert
             .AddLine("unexpected substring:", notExpectedText)
             .AddLine("actual:", actualText)
             .AddLine("comparison:", comparisonType.ToString());
-        StructuredAssertionMessage structured = new(FrameworkMessages.DoesNotContainSubstringFailedSummary);
-        structured.WithUserMessage(userMessage);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(notExpectedText, actualText);
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.DoesNotContain", substringExpression, valueExpression, "<substring>", "<value>"));
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.DoesNotContainSubstringFailedSummary,
+            userMessage,
+            evidence,
+            notExpectedText,
+            actualText,
+            FormatCallSiteExpression("Assert.DoesNotContain", substringExpression, valueExpression, "<substring>", "<value>")));
     }
 }

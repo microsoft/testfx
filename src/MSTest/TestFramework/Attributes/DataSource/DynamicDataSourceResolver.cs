@@ -158,49 +158,7 @@ public static class DynamicDataSourceResolver
         return true;
     }
 
-    private readonly struct DataSourceKey : IEquatable<DataSourceKey>
-    {
-        private readonly Type _declaringType;
-        private readonly string _sourceName;
-        private readonly DynamicDataSourceType _sourceType;
+    private readonly record struct DataSourceKey(Type DeclaringType, string SourceName, DynamicDataSourceType SourceType);
 
-        public DataSourceKey(Type declaringType, string sourceName, DynamicDataSourceType sourceType)
-        {
-            _declaringType = declaringType;
-            _sourceName = sourceName;
-            _sourceType = sourceType;
-        }
-
-        public bool Equals(DataSourceKey other)
-            => _declaringType == other._declaringType
-                && _sourceType == other._sourceType
-                && string.Equals(_sourceName, other._sourceName, StringComparison.Ordinal);
-
-        public override bool Equals(object? obj)
-            => obj is DataSourceKey other && Equals(other);
-
-        public override int GetHashCode()
-            => (((_declaringType.GetHashCode() * 397) ^ _sourceName.GetHashCode()) * 397) ^ (int)_sourceType;
-    }
-
-    private readonly struct DisplayNameKey : IEquatable<DisplayNameKey>
-    {
-        private readonly Type _declaringType;
-        private readonly string _methodName;
-
-        public DisplayNameKey(Type declaringType, string methodName)
-        {
-            _declaringType = declaringType;
-            _methodName = methodName;
-        }
-
-        public bool Equals(DisplayNameKey other)
-            => _declaringType == other._declaringType && string.Equals(_methodName, other._methodName, StringComparison.Ordinal);
-
-        public override bool Equals(object? obj)
-            => obj is DisplayNameKey other && Equals(other);
-
-        public override int GetHashCode()
-            => (_declaringType.GetHashCode() * 397) ^ _methodName.GetHashCode();
-    }
+    private readonly record struct DisplayNameKey(Type DeclaringType, string MethodName);
 }

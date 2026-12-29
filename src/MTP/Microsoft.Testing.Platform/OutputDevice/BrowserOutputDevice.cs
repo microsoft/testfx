@@ -39,7 +39,7 @@ internal sealed partial class BrowserOutputDevice : SimplifiedConsoleOutputDevic
     public override string DisplayName => "Test Platform Browser Console Service";
 
     /// <inheritdoc />
-    public override string Description => "Test Platform browser console service using JavaScript interop";
+    public override string Description => "Test Platform browser console service using JavaScript interop.";
 
     protected override bool DisplayActiveTestProgress => _displayActiveTestProgress;
 

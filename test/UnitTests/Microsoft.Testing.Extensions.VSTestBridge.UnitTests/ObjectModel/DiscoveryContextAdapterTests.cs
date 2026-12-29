@@ -16,6 +16,30 @@ namespace Microsoft.Testing.Extensions.VSTestBridge.UnitTests.ObjectModel;
 public sealed class DiscoveryContextAdapterTests
 {
     [TestMethod]
+    public void BaseConstructor_DefaultUidMode_MatchesGuidByTestCaseId()
+    {
+        var id = new Guid("ddb9f729-6838-47d2-8a77-85d14617aec7");
+        var settings = new Mock<IRunSettings>();
+        settings.SetupGet(value => value.SettingsXml).Returns("<RunSettings />");
+        var context = new DefaultContextAdapter(Mock.Of<ICommandLineOptions>(), settings.Object, new TestNodeUidListFilter([new TestNodeUid(id.ToString())]));
+        var selectedCase = new TestCase("Suite.Selected", new Uri("executor://bridge"), "tests.dll") { Id = id };
+        var unselectedCase = new TestCase(id.ToString(), new Uri("executor://bridge"), "tests.dll");
+
+        ITestCaseFilterExpression? expression = context.GetTestCaseFilter(null, _ => null);
+
+        Assert.IsNotNull(expression);
+        Assert.IsTrue(expression.MatchTestCase(selectedCase, property => GetProperty(selectedCase, property)));
+        Assert.IsFalse(expression.MatchTestCase(unselectedCase, property => GetProperty(unselectedCase, property)));
+
+        static string? GetProperty(TestCase test, string property) => property switch
+        {
+            "Id" => test.Id.ToString(),
+            "FullyQualifiedName" => test.FullyQualifiedName,
+            _ => null,
+        };
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void Constructor_ComposesSettingsCommandLineAndUidFilters(bool explicitUidMode)
@@ -97,4 +121,7 @@ public sealed class DiscoveryContextAdapterTests
 
         Assert.ThrowsExactly<TestPlatformFormatException>(() => context.GetTestCaseFilter(null, _ => null));
     }
+
+    private sealed class DefaultContextAdapter(ICommandLineOptions options, IRunSettings settings, ITestExecutionFilter filter)
+        : ContextAdapterBase(options, settings, filter);
 }

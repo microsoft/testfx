@@ -26,6 +26,7 @@ internal partial class TestExecutionManager
         var coordinator = new TestDependencyCoordinator(graph);
 
         // If testRunner is in a different AppDomain, we cannot pass the message logger directly.
+        // Stryker disable once Conditional: The net10.0 Linux mutation run cannot create child AppDomains.
         IAdapterMessageLogger remotingMessageLogger = usesAppDomains
             ? new RemotingMessageLogger(adapterMessageLogger)
             : adapterMessageLogger;
@@ -49,6 +50,7 @@ internal partial class TestExecutionManager
         foreach (TestDependencyGraph.BrokenTest brokenTest in graph.BrokenTests)
         {
             _testRunCancellationToken?.ThrowIfCancellationRequested();
+            // Stryker disable once Statement: A cycle member remains incomplete by default, which ShouldSkip treats as not passed.
             coordinator.RecordNotRun(brokenTest.Element);
 
             DateTimeOffset now = DateTimeOffset.Now;
@@ -65,6 +67,7 @@ internal partial class TestExecutionManager
             // See UnitTestRunner.NotifyTestNotRunAsync.
             UnitTestElement brokenElement = brokenTest.Element.WithUpdatedSource(source);
             Dictionary<string, object?> testContextProperties = GetTestContextProperties(brokenTest.Element.ExecutionContextProperties, sourceLevelParameters, brokenElement);
+            // Stryker disable once Conditional,Logical: Neither AppDomains nor STA threads are used by the net10.0 Linux host.
             TestTools.UnitTesting.TestResult[] cleanupResults = usesAppDomains || Thread.CurrentThread.GetApartmentState() == ApartmentState.STA
 #pragma warning disable VSTHRD103 // Call async methods when in an async method - mirrors RunSingleTest: Task cannot cross app domains, and an await would leave the STA thread.
                 ? testRunner.NotifyTestNotRun(brokenElement, testContextProperties, lifecycleContextProperties, remotingMessageLogger)
@@ -84,6 +87,7 @@ internal partial class TestExecutionManager
             await ExecuteChunksInTopologicalOrderAsync(graph, coordinator, adapterMessageLogger, source, sourceLevelParameters, testRunner, usesAppDomains, parallelWorkers).ConfigureAwait(false);
         }
 
+        // Stryker disable once Equality: Executing an empty sequential test set only iterates an empty sequence and has no observable effect.
         if (graph.SequentialTests.Length > 0)
         {
             await ExecuteTestsWithTestRunnerAsync(graph.SequentialTests, adapterMessageLogger, source, sourceLevelParameters, testRunner, usesAppDomains, coordinator).ConfigureAwait(false);
@@ -139,6 +143,7 @@ internal partial class TestExecutionManager
         // a cycle in the chunk graph. Build guarantees that cannot happen (chunks caught in a projection
         // cycle are demoted to the sequential phase), but the guard keeps a future regression in that
         // invariant from surfacing here as an argument exception instead of where it belongs.
+        // Stryker disable once Equality: A non-empty parallel chunk graph is acyclic; graph construction demotes projected cycles to the sequential phase.
         if (queued > 0)
         {
             available.Release(queued);
@@ -158,6 +163,7 @@ internal partial class TestExecutionManager
                 {
                     while (true)
                     {
+                        // Stryker disable once Statement: The immediately following WaitAsync observes the same cancellation token.
                         _testRunCancellationToken?.ThrowIfCancellationRequested();
                         await available.WaitAsync(_testRunCancellationToken?.CancellationToken ?? CancellationToken.None).ConfigureAwait(false);
 
@@ -238,8 +244,11 @@ internal partial class TestExecutionManager
             adapterMessageLogger.SendMessage(MessageLevel.Error, exceptionToString);
             throw;
         }
+
+        // Stryker disable once Block: The local semaphore has no external observers and all workers have completed before cleanup.
         finally
         {
+            // Stryker disable once Statement: The semaphore is local and unexposed, and every worker is joined before this cleanup.
             available.Dispose();
         }
     }

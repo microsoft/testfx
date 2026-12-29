@@ -151,6 +151,5 @@ public static partial class AssertExtensions
     private static bool IsArrayGetCall(MethodCallExpression callExpr)
         => callExpr.Method.Name == GetMethodName
             && callExpr.Object is not null
-            && callExpr.Object.Type.IsArray
-            && callExpr.Arguments.Count > 0;
+            && callExpr.Object.Type.IsArray;
 }

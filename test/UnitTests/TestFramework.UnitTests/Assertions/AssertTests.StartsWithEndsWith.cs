@@ -284,4 +284,112 @@ public partial class AssertTests
         action.Should().Throw<AssertFailedException>()
             .WithMessage("Assert.DoesNotEndWith failed. The parameter 'notExpectedSuffix' is invalid. The value cannot be null.");
     }
+
+    public void StartsWith_WithMultilineExpressions_UsesParameterPlaceholders()
+    {
+        Action prefixAction = () => Assert.StartsWith("z", "abc", string.Empty, "a\nb", "v");
+        Action valueAction = () => Assert.StartsWith("z", "abc", string.Empty, "s", "a\nb");
+
+        prefixAction.Should().Throw<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected string to start with the specified prefix.
+
+            expected prefix: "z"
+            actual:          "abc"
+            comparison:      Ordinal
+
+            Assert.StartsWith(<expectedPrefix>, v)
+            """);
+        valueAction.Should().Throw<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected string to start with the specified prefix.
+
+            expected prefix: "z"
+            actual:          "abc"
+            comparison:      Ordinal
+
+            Assert.StartsWith(s, <value>)
+            """);
+    }
+
+    public void DoesNotStartWith_WithMultilineExpressions_UsesParameterPlaceholders()
+    {
+        Action prefixAction = () => Assert.DoesNotStartWith("a", "abc", string.Empty, "a\nb", "v");
+        Action valueAction = () => Assert.DoesNotStartWith("a", "abc", string.Empty, "s", "a\nb");
+
+        prefixAction.Should().Throw<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected string to not start with the specified prefix.
+
+            unexpected prefix: "a"
+            actual:            "abc"
+            comparison:        Ordinal
+
+            Assert.DoesNotStartWith(<notExpectedPrefix>, v)
+            """);
+        valueAction.Should().Throw<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected string to not start with the specified prefix.
+
+            unexpected prefix: "a"
+            actual:            "abc"
+            comparison:        Ordinal
+
+            Assert.DoesNotStartWith(s, <value>)
+            """);
+    }
+
+    public void EndsWith_WithMultilineExpressions_UsesParameterPlaceholders()
+    {
+        Action suffixAction = () => Assert.EndsWith("z", "abc", string.Empty, "a\nb", "v");
+        Action valueAction = () => Assert.EndsWith("z", "abc", string.Empty, "s", "a\nb");
+
+        suffixAction.Should().Throw<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected string to end with the specified suffix.
+
+            expected suffix: "z"
+            actual:          "abc"
+            comparison:      Ordinal
+
+            Assert.EndsWith(<expectedSuffix>, v)
+            """);
+        valueAction.Should().Throw<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected string to end with the specified suffix.
+
+            expected suffix: "z"
+            actual:          "abc"
+            comparison:      Ordinal
+
+            Assert.EndsWith(s, <value>)
+            """);
+    }
+
+    public void DoesNotEndWith_WithMultilineExpressions_UsesParameterPlaceholders()
+    {
+        Action suffixAction = () => Assert.DoesNotEndWith("c", "abc", string.Empty, "a\nb", "v");
+        Action valueAction = () => Assert.DoesNotEndWith("c", "abc", string.Empty, "s", "a\nb");
+
+        suffixAction.Should().Throw<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected string to not end with the specified suffix.
+
+            unexpected suffix: "c"
+            actual:            "abc"
+            comparison:        Ordinal
+
+            Assert.DoesNotEndWith(<notExpectedSuffix>, v)
+            """);
+        valueAction.Should().Throw<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected string to not end with the specified suffix.
+
+            unexpected suffix: "c"
+            actual:            "abc"
+            comparison:        Ordinal
+
+            Assert.DoesNotEndWith(s, <value>)
+            """);
+    }
 }

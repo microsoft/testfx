@@ -65,6 +65,7 @@ public sealed class TestMethodAttributeShouldSetDisplayNameCorrectlyFixer : Code
 
     private static async Task<Document> ConvertToDisplayNamePropertyAsync(Document document, AttributeArgumentSyntax attributeArgumentSyntax, CancellationToken cancellationToken)
     {
+        // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; the produced fix is identical.
         SyntaxNode root = await document.GetRequiredSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
         return document.WithSyntaxRoot(
             root.ReplaceNode(

@@ -120,8 +120,7 @@ public sealed class OpenTelemetryTelemetryClientTests
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     [ResourceLock(WellKnownResources.EnvironmentVariables)]
     public void ProductExporter_DoesNotShareCustomerTransmitter(bool customerFirst)
     {

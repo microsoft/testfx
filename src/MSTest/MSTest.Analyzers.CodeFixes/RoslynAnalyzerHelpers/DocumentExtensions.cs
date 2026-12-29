@@ -12,7 +12,9 @@ internal static class DocumentExtensions
     {
         if (document.TryGetSemanticModel(out var semanticModel))
             return semanticModel;
+        // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; the awaited result is identical.
         semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
+        // Stryker disable once String : unreachable because C# and VB documents always support syntax trees.
         return semanticModel ?? throw new InvalidOperationException("SyntaxTree is required to accomplish the task but is not supported by document");
     }
 
@@ -21,7 +23,9 @@ internal static class DocumentExtensions
         if (document.TryGetSyntaxRoot(out SyntaxNode? root))
             return root;
 
+        // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; the awaited result is identical.
         root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
+        // Stryker disable once String : unreachable because C# and VB documents always support syntax trees.
         return root ?? throw new InvalidOperationException("SyntaxTree is required to accomplish the task but is not supported by document");
     }
 }

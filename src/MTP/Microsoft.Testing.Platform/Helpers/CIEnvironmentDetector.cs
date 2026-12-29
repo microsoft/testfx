@@ -111,6 +111,8 @@ internal sealed class CIEnvironmentDetector
                 if (IsNullOrEmpty(_environment.GetEnvironmentVariable(variable)))
                 {
                     allVariablesPresent = false;
+
+                    // Stryker disable once Statement : Early exit only; checking the remaining variables cannot set the flag back to true.
                     break;
                 }
             }

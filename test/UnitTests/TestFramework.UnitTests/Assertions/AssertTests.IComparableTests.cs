@@ -404,4 +404,62 @@ public partial class AssertTests : TestContainer
             failure.InnerException.Should().BeNull();
         }
     }
+
+    public void ComparisonAssertions_WithMultilineExpressions_UseParameterPlaceholders()
+    {
+        Action greaterThan = () => Assert.IsGreaterThan(5, 1, string.Empty, "a\nb", "v");
+        greaterThan.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected value to be greater than the lower bound.
+
+            lower bound: 5
+            actual:      1
+
+            Assert.IsGreaterThan(<lowerBound>, v)
+            """);
+
+        Action greaterThanOrEqualTo = () => Assert.IsGreaterThanOrEqualTo(5, 1, string.Empty, "a\nb", "v");
+        greaterThanOrEqualTo.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected value to be greater than or equal to the lower bound.
+
+            lower bound: 5
+            actual:      1
+
+            Assert.IsGreaterThanOrEqualTo(<lowerBound>, v)
+            """);
+
+        Action lessThan = () => Assert.IsLessThan(1, 5, string.Empty, "a\nb", "v");
+        lessThan.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected value to be less than the upper bound.
+
+            upper bound: 1
+            actual:      5
+
+            Assert.IsLessThan(<upperBound>, v)
+            """);
+
+        Action lessThanOrEqualTo = () => Assert.IsLessThanOrEqualTo(1, 5, string.Empty, "a\nb", "v");
+        lessThanOrEqualTo.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected value to be less than or equal to the upper bound.
+
+            upper bound: 1
+            actual:      5
+
+            Assert.IsLessThanOrEqualTo(<upperBound>, v)
+            """);
+
+        Action multilineValue = () => Assert.IsLessThan(1, 5, string.Empty, "u", "a\nb");
+        multilineValue.Should().ThrowExactly<AssertFailedException>().WithMessage(
+            """
+            Assertion failed. Expected value to be less than the upper bound.
+
+            upper bound: 1
+            actual:      5
+
+            Assert.IsLessThan(u, <value>)
+            """);
+    }
 }

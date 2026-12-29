@@ -34,10 +34,13 @@ public sealed class AvoidOutParameterOnAssertIsInstanceOfTypeFixer : CodeFixProv
     /// <inheritdoc />
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
+        // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
+        // Stryker disable once Boolean : CS1615 is reported on the argument expression, and no ancestor or descendant node shares that exact span.
         SyntaxNode diagnosticNode = root.FindNode(context.Span, getInnermostNodeForTie: false);
 
-        ArgumentSyntax? outArgument = (diagnosticNode as ArgumentSyntax) ?? diagnosticNode.Parent as ArgumentSyntax;
+        // CS1615 is reported on the argument expression, never on the argument itself.
+        var outArgument = diagnosticNode.Parent as ArgumentSyntax;
         if ((outArgument?.Parent as ArgumentListSyntax)?.Parent is not InvocationExpressionSyntax invocation)
         {
             return;
@@ -86,6 +89,7 @@ public sealed class AvoidOutParameterOnAssertIsInstanceOfTypeFixer : CodeFixProv
         TypeSyntax? type,
         CancellationToken cancellationToken)
     {
+        // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
         DocumentEditor editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
 
         InvocationExpressionSyntax newInvocation = invocation

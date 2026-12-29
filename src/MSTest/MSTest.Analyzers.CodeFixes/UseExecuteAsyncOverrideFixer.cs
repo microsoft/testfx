@@ -34,6 +34,7 @@ public sealed class UseExecuteAsyncOverrideFixer : CodeFixProvider
     /// <inheritdoc />
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
+        // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; the produced fix is identical.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
 
         SyntaxToken identifierToken = root.FindToken(context.Span.Start);

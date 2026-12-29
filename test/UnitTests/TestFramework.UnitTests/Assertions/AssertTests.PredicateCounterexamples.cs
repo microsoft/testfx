@@ -90,6 +90,16 @@ public partial class AssertTests : TestContainer
         => VerifyPredicateSlices(containsOnly: false);
 #endif
 
+    public void PredicateAssertions_EmptyExpressions_UsePlaceholdersInCallSite()
+    {
+        int[] values = [1];
+        Action missingPredicate = () => Assert.DoesNotContain(static value => value > 0, values, message: null, predicateExpression: string.Empty, collectionExpression: "values");
+        Action missingCollection = () => Assert.ContainsOnly(static value => value < 0, values, message: null, predicateExpression: "value => value < 0", collectionExpression: string.Empty);
+
+        missingPredicate.Should().ThrowExactly<AssertFailedException>().Which.Message.Should().EndWith("Assert.DoesNotContain(<predicate>, values)");
+        missingCollection.Should().ThrowExactly<AssertFailedException>().Which.Message.Should().EndWith("Assert.ContainsOnly(value => value < 0, <collection>)");
+    }
+
     public void PredicateAssertions_ScopedFailures_AggregateAndContinue()
     {
         foreach (PredicateCollectionShape shape in GetPredicateCollectionShapes())

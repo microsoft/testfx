@@ -5,10 +5,14 @@ using System.Xml.Linq;
 
 namespace Microsoft.Testing.Platform.Acceptance.IntegrationTests;
 
+// Most runs write reports into the shared asset output, while clone tests copy that whole folder.
+// Writers share the lock; cloners take it exclusively.
 [TestClass]
-[DoNotParallelize]
+[ResourceLock(AssetOutputLock, Mode = ResourceAccessMode.Read)]
 public class TrxTests : AcceptanceTestBase<TrxTests.TestAssetFixture>
 {
+    private const string AssetOutputLock = "TrxTestsAssetOutput";
+
     [DynamicData(nameof(TargetFrameworks.AllForDynamicData), typeof(TargetFrameworks))]
     [TestMethod]
     public async Task Trx_WhenReportTrxIsNotSpecified_TrxReportIsNotGenerated(string tfm)
@@ -48,6 +52,7 @@ public class TrxTests : AcceptanceTestBase<TrxTests.TestAssetFixture>
 
     [DynamicData(nameof(TrxModeDefaultsData))]
     [TestMethod]
+    [ResourceLock(AssetOutputLock)]
     public async Task Trx_CommandLineOptionDefault_IsPassiveAndExplicitValueWins(string tfm, string controllerOptions, int processCount)
     {
         var testHost = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, TestAssetFixture.AssetName, tfm);
@@ -114,6 +119,7 @@ public class TrxTests : AcceptanceTestBase<TrxTests.TestAssetFixture>
 
     [TestMethod]
     [DynamicData(nameof(TrxToolDefaultData))]
+    [ResourceLock(AssetOutputLock)]
     public async Task Trx_ToolsAcceptPassiveModeDefault(string tfm, string tool)
     {
         var originalHost = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, TestAssetFixture.AssetName, tfm);
@@ -201,6 +207,7 @@ public class TrxTests : AcceptanceTestBase<TrxTests.TestAssetFixture>
 
     [TestMethod]
     [DynamicData(nameof(RelativeResultsDirectoryData))]
+    [ResourceLock(AssetOutputLock)]
     public async Task Trx_WhenRelativeResultsDirectoryAndTestChangesCurrentDirectory_TemporaryDirectoryCanBeDeleted(string tfm, string controllerOptions)
     {
         var testHost = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, TestAssetFixture.AssetName, tfm);
@@ -232,6 +239,7 @@ public class TrxTests : AcceptanceTestBase<TrxTests.TestAssetFixture>
 
     [TestMethod]
     [DynamicData(nameof(TargetFrameworks.NetForDynamicData), typeof(TargetFrameworks))]
+    [ResourceLock(AssetOutputLock)]
     public async Task Trx_WhenRelativeResultsDirectoryAndTestCrashesAfterChangingCurrentDirectory_RecoversCompletedResult(string tfm)
     {
         var testHost = TestInfrastructure.TestHost.LocateFrom(AssetFixture.TargetAssetPath, TestAssetFixture.AssetName, tfm);

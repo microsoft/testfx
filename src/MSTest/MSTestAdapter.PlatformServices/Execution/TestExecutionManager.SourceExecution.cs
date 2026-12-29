@@ -77,8 +77,11 @@ internal partial class TestExecutionManager
 
         using ITestSourceHost isolationHost = PlatformServiceProvider.Instance.CreateTestSourceHost(source, deploymentContext.RunSettingsXml);
         bool usesAppDomains = isolationHost is TestSourceHost { UsesAppDomain: true };
+        // Stryker disable once Equality: Child AppDomains are available only on .NET Framework; the scheduled net10.0 Linux run always takes the false branch.
         if (usesAppDomains && TestClassInstanceFactoryProvider.Current is not null)
+        // Stryker disable once Block: Child AppDomains are unavailable in the scheduled net10.0 Linux mutation run.
         {
+            // Stryker disable once Statement: This guard is unreachable in the scheduled net10.0 Linux mutation run.
             throw new InvalidOperationException(Resource.HostedTestClassInjectionRequiresNoAppDomain);
         }
 
@@ -158,6 +161,7 @@ internal partial class TestExecutionManager
         // Do the work in the execution domain before any test-start notification.
         if (testsToRun.Length > 0 && MSTestSettings.CurrentSettings.PreloadReferencedAssemblies)
         {
+            // Stryker disable once Conditional: The net10.0 Linux host never creates a child AppDomain.
             testRunner.PreloadAssemblies(source, usesAppDomains ? new RemotingMessageLogger(adapterMessageLogger) : adapterMessageLogger);
         }
 
@@ -173,6 +177,7 @@ internal partial class TestExecutionManager
             parallelScope = MSTestSettings.CurrentSettings.ParallelizationScope.Value;
         }
 
+        // Stryker disable once Equality: Zero worker counts are normalized to the processor count before this predicate.
         bool parallelizationEnabled = !MSTestSettings.CurrentSettings.DisableParallelization && sourceSettings.CanParallelizeAssembly && parallelWorkers > 0;
 
         // Sorting the graph's input by name is what makes name order the *tie-breaker* within the dependency

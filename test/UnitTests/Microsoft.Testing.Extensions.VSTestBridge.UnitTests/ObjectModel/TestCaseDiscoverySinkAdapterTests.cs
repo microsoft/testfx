@@ -31,6 +31,7 @@ public sealed class TestCaseDiscoverySinkAdapterTests
 
         fixture.CreateDiscoverySink(sink.Object, TestContext.CancellationToken).SendTestCase(testCase);
 
+        Assert.AreEqual("BridgeTestCaseDiscoverySink.SendTestCase", Assert.ContainsSingle(fixture.TraceMessages));
         Assert.HasCount(1, fixture.PublishedMessages);
         var message = (TestNodeUpdateMessage)fixture.PublishedMessages.Single().Data;
         Assert.AreSame(fixture.Framework, fixture.PublishedMessages.Single().Producer);

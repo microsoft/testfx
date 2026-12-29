@@ -40,6 +40,7 @@ public sealed class PreferAssertFailOverAlwaysFalseConditionsFixer : CodeFixProv
         Diagnostic diagnostic = context.Diagnostics[0];
         TextSpan diagnosticSpan = diagnostic.Location.SourceSpan;
 
+        // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
         if (root.FindNode(diagnosticSpan) is not InvocationExpressionSyntax invocationExpr
             || invocationExpr.ArgumentList.Arguments.Any(argument => argument.RefKindKeyword.Kind() is SyntaxKind.RefKeyword or SyntaxKind.OutKeyword or SyntaxKind.InKeyword)
@@ -50,6 +51,7 @@ public sealed class PreferAssertFailOverAlwaysFalseConditionsFixer : CodeFixProv
             return;
         }
 
+        // Stryker disable once Linq : the analyzer reports one diagnostic per invocation, so Any and All agree on the single-element collection.
         if (context.Diagnostics.Any(d => !d.Properties.ContainsKey(DiagnosticDescriptorHelper.CannotFixPropertyKey)))
         {
             context.RegisterCodeFix(
@@ -63,8 +65,10 @@ public sealed class PreferAssertFailOverAlwaysFalseConditionsFixer : CodeFixProv
 
     private static async Task<Document> UseAssertFailAsync(Document document, InvocationExpressionSyntax invocationExpr, IReadOnlyList<Location> additionalLocations, CancellationToken cancellationToken)
     {
+        // Stryker disable once Statement : cancellation check only; removing it does not change the produced document.
         cancellationToken.ThrowIfCancellationRequested();
 
+        // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
         DocumentEditor editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
         SyntaxGenerator generator = editor.Generator;
 

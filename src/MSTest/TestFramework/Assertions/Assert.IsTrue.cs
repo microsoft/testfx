@@ -149,13 +149,13 @@ public sealed partial class Assert
         EvidenceBlock evidence = EvidenceBlock.Create()
             .AddLine("actual:", actualValue);
 
-        StructuredAssertionMessage structured = new(FrameworkMessages.IsTrueFailedSummary);
-        structured.WithUserMessage(message);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(AssertionValueRenderer.RenderValue(true), actualValue);
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.IsTrue", conditionExpression, nameof(condition)));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.IsTrueFailedSummary,
+            message,
+            evidence,
+            AssertionValueRenderer.RenderValue(true),
+            actualValue,
+            FormatCallSiteExpression("Assert.IsTrue", conditionExpression, nameof(condition))));
     }
 
     /// <inheritdoc cref="IsFalse(bool?, string, string)" />
@@ -205,12 +205,12 @@ public sealed partial class Assert
         EvidenceBlock evidence = EvidenceBlock.Create()
             .AddLine("actual:", actualValue);
 
-        StructuredAssertionMessage structured = new(FrameworkMessages.IsFalseFailedSummary);
-        structured.WithUserMessage(message);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(AssertionValueRenderer.RenderValue(false), actualValue);
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.IsFalse", conditionExpression, nameof(condition)));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.IsFalseFailedSummary,
+            message,
+            evidence,
+            AssertionValueRenderer.RenderValue(false),
+            actualValue,
+            FormatCallSiteExpression("Assert.IsFalse", conditionExpression, nameof(condition))));
     }
 }

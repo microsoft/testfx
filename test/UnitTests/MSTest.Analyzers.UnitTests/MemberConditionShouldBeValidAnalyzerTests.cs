@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Microsoft.CodeAnalysis;
+
 using VerifyCS = MSTest.Analyzers.Test.CSharpCodeFixVerifier<
     MSTest.Analyzers.MemberConditionShouldBeValidAnalyzer,
     Microsoft.CodeAnalysis.Testing.EmptyCodeFixProvider>;
@@ -52,6 +54,141 @@ public sealed class MemberConditionShouldBeValidAnalyzerTests
                 ? MemberConditionShouldBeValidAnalyzer.MemberWrongKindRule
                 : MemberConditionShouldBeValidAnalyzer.MemberNotPublicRule)
             .WithLocation(0).WithArguments("Conditions", member));
+    }
+
+    // Each member breaks several rules at once; only the first violated rule may be reported.
+    [TestMethod]
+    [DataRow("private int Value { get; set; }", "NotPublic", DisplayName = "PrivateInstanceIntProperty")]
+    [DataRow("public int Value { set { } }", "NotStatic", DisplayName = "PublicInstanceWriteOnlyIntProperty")]
+    [DataRow("private int Value;", "NotPublic", DisplayName = "PrivateInstanceIntField")]
+    [DataRow("public int Value;", "NotStatic", DisplayName = "PublicInstanceIntField")]
+    [DataRow("private int Value(int a) => a;", "NotPublic", DisplayName = "PrivateInstanceIntMethodWithParameter")]
+    [DataRow("public int Value(int a) => a;", "NotStatic", DisplayName = "PublicInstanceIntMethodWithParameter")]
+    [DataRow("public static int Value(int a) => a;", "HasParameters", DisplayName = "PublicStaticIntMethodWithParameter")]
+    public async Task MemberViolatingSeveralRules_ReportsOnlyTheFirstViolation(string declaration, string expectedRule)
+    {
+        string source = $$"""
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            public class Conditions
+            {
+                {{declaration}}
+            }
+            public class Tests
+            {
+                [TestMethod]
+                [{|#0:MemberCondition(typeof(Conditions), "Value")|}]
+                public void Check() { }
+            }
+            """;
+        DiagnosticDescriptor rule = expectedRule switch
+        {
+            "NotPublic" => MemberConditionShouldBeValidAnalyzer.MemberNotPublicRule,
+            "NotStatic" => MemberConditionShouldBeValidAnalyzer.MemberNotStaticRule,
+            _ => MemberConditionShouldBeValidAnalyzer.MethodHasParametersRule,
+        };
+        await VerifyCS.VerifyAnalyzerAsync(source, VerifyCS.Diagnostic(rule).WithLocation(0).WithArguments("Conditions", "Value"));
+    }
+
+    [TestMethod]
+    public async Task WhenAnotherAttributeTakesTypeAndName_NotValidated()
+    {
+        string source = """
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            public sealed class LookalikeAttribute : Attribute
+            {
+                public LookalikeAttribute(Type type, string name) { }
+            }
+            public class Conditions { }
+            public class Tests
+            {
+                [TestMethod]
+                [Lookalike(typeof(Conditions), "Missing")]
+                public void Check() { }
+            }
+            """;
+        await VerifyCS.VerifyAnalyzerAsync(source);
+    }
+
+    // The runtime looks up a public static field before a public static parameterless method.
+    [TestMethod]
+    public async Task WhenPublicStaticFieldHidesPublicStaticMethod_ValidatesTheField()
+    {
+        string source = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            public class BaseConditions { public static bool Value() => true; }
+            public class Conditions : BaseConditions { public static new int Value = 1; }
+            public class Tests
+            {
+                [TestMethod]
+                [{|#0:MemberCondition(typeof(Conditions), "Value")|}]
+                public void Check() { }
+            }
+            """;
+        await VerifyCS.VerifyAnalyzerAsync(
+            source,
+            VerifyCS.Diagnostic(MemberConditionShouldBeValidAnalyzer.MemberWrongReturnTypeRule).WithLocation(0).WithArguments("Conditions", "Value"));
+    }
+
+    [TestMethod]
+    [DataRow("private static new bool Value;", DisplayName = "PrivateStaticField")]
+    [DataRow("public new bool Value;", DisplayName = "PublicInstanceField")]
+    public async Task WhenNonBindableFieldHidesPublicStaticMethod_BindsTheMethod(string declaration)
+    {
+        string source = $$"""
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            public class BaseConditions { public static bool Value() => true; }
+            public class Conditions : BaseConditions { {{declaration}} }
+            public class Tests
+            {
+                [TestMethod]
+                [MemberCondition(typeof(Conditions), "Value")]
+                public void Check() { }
+            }
+            """;
+        await VerifyCS.VerifyAnalyzerAsync(source);
+    }
+
+    // Neither overload binds at run time, so the first declared method (the parameterized one) is validated.
+    [TestMethod]
+    public async Task WhenNoMethodBinds_ValidatesFirstMethodCandidate()
+    {
+        string source = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            public class BaseConditions { public bool Value() => true; }
+            public class Conditions : BaseConditions { public static bool Value(int a) => true; }
+            public class Tests
+            {
+                [TestMethod]
+                [{|#0:MemberCondition(typeof(Conditions), "Value")|}]
+                public void Check() { }
+            }
+            """;
+        await VerifyCS.VerifyAnalyzerAsync(
+            source,
+            VerifyCS.Diagnostic(MemberConditionShouldBeValidAnalyzer.MethodHasParametersRule).WithLocation(0).WithArguments("Conditions", "Value"));
+    }
+
+    // Without a bindable candidate, properties are preferred over fields, and fields over methods.
+    [TestMethod]
+    [DataRow("private static new bool Value { get; }", "public int Value;", DisplayName = "PropertyBeforeField")]
+    [DataRow("private static new bool Value;", "public bool Value() => true;", DisplayName = "FieldBeforeMethod")]
+    public async Task WhenNoCandidateBinds_FallsBackByMemberKind(string derivedDeclaration, string baseDeclaration)
+    {
+        string source = $$"""
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            public class BaseConditions { {{baseDeclaration}} }
+            public class Conditions : BaseConditions { {{derivedDeclaration}} }
+            public class Tests
+            {
+                [TestMethod]
+                [{|#0:MemberCondition(typeof(Conditions), "Value")|}]
+                public void Check() { }
+            }
+            """;
+        await VerifyCS.VerifyAnalyzerAsync(
+            source,
+            VerifyCS.Diagnostic(MemberConditionShouldBeValidAnalyzer.MemberNotPublicRule).WithLocation(0).WithArguments("Conditions", "Value"));
     }
 
     [TestMethod]

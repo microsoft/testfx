@@ -4,8 +4,9 @@
 
 MTP test runs and native MTP-mode `dotnet test` can tell a terminal whether
 they are working, finished, failed, or interrupted without requiring the
-terminal to infer that state from screen text. Percentage progress is explicitly
-out of scope, including discovery counts and runtime-expanded test cases.
+terminal to infer that state from screen text. The original implementation
+excluded percentages; the later [determinate progress decision](determinate-test-progress.md)
+defines when producers can report them.
 
 The [Program Status Protocol, revision 0.4](https://www.superlogical.com/rex/docs/build/program-status)
 defines a root record written as `OSC 7501 ; state=<state>:app=<app> ST`.
@@ -198,9 +199,10 @@ or external cancellation is `idle`, whereas a timeout's aborted exit is
 final record after the host returns, including host cleanup. Status-write
 failures are surfaced rather than silently ignored: an initial write failure
 prevents the host from starting, a final write failure escapes, and concurrent
-host and reporting failures are aggregated. Only the force-exit callback is
-best-effort. Hot reload starts `idle` and uses its existing cycle callbacks
-for `working` and `idle`. Informational commands, early builder failures and
+host and reporting failures are aggregated. Final writes on forced Ctrl+C
+and supported SIGTERM paths are bounded and best-effort. Hot reload starts
+`idle` and uses its existing cycle callbacks for `working` and `idle`.
+Informational commands, early builder failures and
 unsupported or nested/machine-readable consumers do not start this lifecycle.
 
 These are implementation decisions, not a claim that OSC 7501 is implemented
@@ -730,9 +732,55 @@ These checks captured raw ConPTY output, not terminal UI rendering.
 No OSC-7501-aware terminal UI, Linux or macOS terminal, SDK older than 10,
 NUnit/xUnit/TUnit consumer, or MTP builder failure before host creation was
 validated. The standalone acceptance fixtures use a custom test framework.
-The SDK change is local on a .NET 12 development branch; an 11.0.2xx backport
-would require a separate port and servicing decision. Neither downstream
-rollout nor release-branch validation is implied by these local results.
+The SDK change was local at the time of these runs. It subsequently merged
+into SDK `main` in [dotnet/sdk#57504](https://github.com/dotnet/sdk/pull/57504),
+including negotiated aggregate progress. This does not establish rollout in an
+installed SDK or validate an 11.0.2xx backport. For standalone numeric progress,
+see the later [determinate progress decision](determinate-test-progress.md).
+
+Standalone SIGTERM follow-up: on modern .NET on Linux and macOS, the root
+owner should make one bounded, best-effort attempt to report `idle` when it
+receives SIGTERM. The handler records termination intent before queuing the
+write. If normal or exceptional host completion wins the race to write the
+final record, it uses `idle` instead of `done` or `error`. Reuse the
+forced-Ctrl+C status-write budget without setting
+`PosixSignalContext.Cancel`, changing the default process exit, or running
+the Ctrl+C-specific child-stop action. The callback can observe cancellation
+set by handlers that have already run, but .NET reports no final disposition
+to the callback. If another handler suppresses termination afterward, the
+process can continue after MTP has already reported `idle` and ended status
+reporting. This path is designed for standalone runs with default SIGTERM
+termination, not hosts that repurpose the signal. A packaged standalone child
+that sends itself SIGTERM once a test is executing can distinguish a missing
+`idle` from startup failures and verify that the signal exit remains 143.
+
+On Linux x64, the same `TerminateWithSIGTERM_ReportsIdleWithoutChangingSignalExitCode`
+case ran against two Release packs based on `b0b240ba08cb6acddb65d7e19481df0a80e4bcda`.
+The child used the net11.0 asset of `Microsoft.Testing.Platform` `3.0.0-dev`
+in each pack; its resolved DLL matched that pack byte for byte. With the
+original implementation, the child exited 143 and emitted only
+`working:app=mtp` (one acceptance failure, runner exit 2). With the fix, it
+exited 143 and emitted exactly `working:app=mtp` then `idle:app=mtp`
+(one acceptance pass, runner exit 0).
+
+Both archive snapshots were packed with SDK `12.0.100-alpha.1.26609.104` using
+`./build.sh -c Release -pack -bl -projects "$PWD/OscRegressionClosure.slnf"`.
+The scratch filter selected the acceptance project and its required package
+producers. The pack supplied repository URL/commit metadata missing from the
+archives and disabled build-time code-style enforcement in both snapshots
+after identical baseline formatting errors. The acceptance project was run
+with `dotnet run --no-build -c Release` and the single-case filter. A separate
+unit test run passed all 25 existing `CTRLPlusCCancellationTokenSourceTests`
+on each of net10.0 and net11.0 on Linux. The follow-up did not validate macOS,
+an OSC-aware terminal UI, or a native `dotnet test` invocation using the SDK
+emitter.
+
+The review follow-up exercised successful and throwing host completion before
+the queued SIGTERM status write. With the final-state override removed, the
+same two unit cases emitted `done` and `error` instead of `idle` and failed on
+both net10.0 and net11.0. With the override, all 46 focused host-status and
+Ctrl+C cases passed on each target. The repacked Linux net11.0 standalone
+regression still emitted `working` then `idle` with exit 143.
 
 ### Recorded extension demonstrations
 

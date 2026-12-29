@@ -64,7 +64,7 @@ internal sealed partial class AzureDevOpsSummaryReporter
                 record.Kind,
                 record.Duration,
                 isFlaky: false,
-                record.Failure,
+                record.Kind == TerminalKind.Passed ? null : record.Failure,
                 record.SkipReason);
             row.HistoryTest?.IsFlaky = false;
         }

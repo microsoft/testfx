@@ -230,11 +230,13 @@ public sealed partial class Assert
             .AddLine("expected count:", "1")
             .AddLine("actual count:", actualCount.ToString(CultureInfo.CurrentCulture));
         AddCollectionPreview(evidence, collectionPreview);
-        StructuredAssertionMessage structured = new(FrameworkMessages.ContainsSingleFailedSummary);
-        structured.WithUserMessage(userMessage);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual("1", actualCount.ToString(CultureInfo.CurrentCulture));
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.ContainsSingle", collectionExpression, "<collection>"));
+        StructuredAssertionMessage structured = CreateStructuredFailure(
+            FrameworkMessages.ContainsSingleFailedSummary,
+            userMessage,
+            evidence,
+            "1",
+            actualCount.ToString(CultureInfo.CurrentCulture),
+            FormatCallSiteExpression("Assert.ContainsSingle", collectionExpression, "<collection>"));
         TelemetryCollector.SetCurrentAssertion("Assert.ContainsSingle");
         ReportAssertFailed(structured);
     }
@@ -246,11 +248,13 @@ public sealed partial class Assert
             .AddLine("expected matches:", "1")
             .AddLine("actual matches:", actualCount.ToString(CultureInfo.CurrentCulture));
         AddCollectionPreview(evidence, collectionPreview);
-        StructuredAssertionMessage structured = new(FrameworkMessages.ContainsSingleMatchFailedSummary);
-        structured.WithUserMessage(userMessage);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual("1", actualCount.ToString(CultureInfo.CurrentCulture));
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.ContainsSingle", predicateExpression, collectionExpression, "<predicate>", "<collection>"));
+        StructuredAssertionMessage structured = CreateStructuredFailure(
+            FrameworkMessages.ContainsSingleMatchFailedSummary,
+            userMessage,
+            evidence,
+            "1",
+            actualCount.ToString(CultureInfo.CurrentCulture),
+            FormatCallSiteExpression("Assert.ContainsSingle", predicateExpression, collectionExpression, "<predicate>", "<collection>"));
         TelemetryCollector.SetCurrentAssertion("Assert.ContainsSingle");
         ReportAssertFailed(structured);
     }

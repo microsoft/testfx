@@ -48,11 +48,16 @@ public sealed partial class UseProperAssertMethodsAnalyzer
     }
 
     private static bool CanUseTypesWithComparableAsserts(INamedTypeSymbol? iComparableOfTSymbol, ITypeSymbol? leftType, ITypeSymbol? rightType)
-        => iComparableOfTSymbol is not null
-            && leftType is not null
-            && rightType is not null
-            && SymbolEqualityComparer.Default.Equals(leftType, rightType)
-            && ImplementsIComparableOfSelf(iComparableOfTSymbol, leftType);
+    {
+        // Stryker disable once Logical: SymbolEqualityComparer returns false when exactly one type is null, IComparable<T> always resolves against the BCL, and relational operands are never both untyped, so the operator choice here is unobservable.
+        if (iComparableOfTSymbol is null || leftType is null || rightType is null)
+        {
+            return false;
+        }
+
+        bool haveSameType = SymbolEqualityComparer.Default.Equals(leftType, rightType);
+        return haveSameType && ImplementsIComparableOfSelf(iComparableOfTSymbol, leftType);
+    }
 
     private static bool ImplementsIComparableOfSelf(INamedTypeSymbol iComparableOfTSymbol, ITypeSymbol type)
     {

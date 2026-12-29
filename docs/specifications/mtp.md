@@ -94,11 +94,21 @@ Writing over a locked provider value fails, rather than silently applying “las
 Declarations override inherited values in the child, not in the controller's environment.
 Absent/empty declarations do not themselves force a child; `--list-tests` skips this controller path.
 
+A non-empty `environmentVariableDefaults` section enables the same provider, whether or not any default
+is applied. After the forced pass, each default is written, unlocked, only when the variable was not
+inherited or was inherited empty. Inherited names match with OS casing rules, while reserved names and
+names in both sections are detected case-insensitively on every OS, like JSON keys. JSON `null`, empty
+and NUL-containing values, the reserved `TESTINGPLATFORM_DEADLINE*` names, and names also declared in
+`environmentVariables` fail before the child is launched. Defaults change only the child's environment, never the controller's.
+
 - Implementation: [`TestConfigurationEnvironmentVariableProvider`](../../src/MTP/Microsoft.Testing.Platform/TestHostControllers/TestConfigurationEnvironmentVariableProvider.cs),
   [`EnvironmentVariables`](../../src/MTP/Microsoft.Testing.Platform/TestHostControllers/EnvironmentVariables.cs),
   [`host mode selection`](../../src/MTP/Microsoft.Testing.Platform/Hosts/TestHostBuilder.Modes.cs).
+- Decision record: [`testconfig-environment-variable-defaults`](../decisions/testconfig-environment-variable-defaults.md).
 - Existing tests: [`UpdateAsync_AppliesAllEntries`](../../test/UnitTests/Microsoft.Testing.Platform.UnitTests/TestHostControllers/TestConfigurationEnvironmentVariableProviderTests.cs#L53),
-  [`EnvironmentVariablesSection_Absent_TestHostRunsInProcess`](../../test/IntegrationTests/Microsoft.Testing.Platform.Acceptance.IntegrationTests/TestConfigEnvironmentVariablesTests.cs#L46).
+  [`UpdateAsync_DefaultsApplyOnlyToVariablesThatWereNotInherited`](../../test/UnitTests/Microsoft.Testing.Platform.UnitTests/TestHostControllers/TestConfigurationEnvironmentVariableProviderTests.cs),
+  [`EnvironmentVariablesSection_Absent_TestHostRunsInProcess`](../../test/IntegrationTests/Microsoft.Testing.Platform.Acceptance.IntegrationTests/TestConfigEnvironmentVariablesTests.cs#L46),
+  [`EnvironmentVariableDefaults_Inherited_InheritedValueWinsAndForcedValueStillOverrides`](../../test/IntegrationTests/Microsoft.Testing.Platform.Acceptance.IntegrationTests/TestConfigEnvironmentVariablesTests.cs).
 
 ## MTP-007 — Selection and filter composition
 

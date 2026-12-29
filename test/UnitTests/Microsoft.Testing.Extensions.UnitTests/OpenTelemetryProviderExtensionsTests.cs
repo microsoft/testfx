@@ -533,8 +533,7 @@ public sealed class OpenTelemetryProviderExtensionsTests
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     [ResourceLock(WellKnownResources.EnvironmentVariables)]
     [ResourceLock(OpenTelemetryPlatformService.ActivitySourceName, Mode = ResourceAccessMode.Read)]
     public async Task DiagnosticsAndEnvironmentProviderRegistration_IsIdempotentAndOrdered(bool diagnosticsFirst)
@@ -642,8 +641,7 @@ public sealed class OpenTelemetryProviderExtensionsTests
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     [ResourceLock(WellKnownResources.EnvironmentVariables)]
     [ResourceLock(OpenTelemetryPlatformService.ActivitySourceName)]
     public async Task BuilderActivity_PrefersAmbientActivityOverEnvironmentTraceContext(bool hasAmbientActivity)

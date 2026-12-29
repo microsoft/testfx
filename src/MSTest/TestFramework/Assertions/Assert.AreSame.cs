@@ -248,7 +248,7 @@ public sealed partial class Assert
         StructuredAssertionMessage msg = new("Expected values to refer to different objects.");
 
         msg.WithAdditionalSummaryLine(
-            notExpected is null && actual is null
+            notExpected is null
                 ? "Both values are null."
                 : "Both values refer to the same object.");
 

@@ -175,17 +175,45 @@ public partial class AssertTests : TestContainer
     public void AreAllOfType_Generic_Memory_MixedTypes_Throws()
     {
         Memory<object> memory = new object[] { "a", 1 }.AsMemory();
-        bool threw = false;
+        Action action = () => Assert.AreAllOfType<string, object>(memory);
+
+        action.Should().ThrowExactly<AssertFailedException>()
+            .Which.Message.Replace("\r\n", "\n").Should().Be(
+                """
+                Assertion failed. Expected all items in collection to be of the specified type.
+
+                expected type: System.String (or derived)
+                mismatches:    [index 1: System.Int32]
+                collection:    ["a", 1]
+
+                Assert.AreAllOfType<TExpected>(memory)
+                """.Replace("\r\n", "\n"));
+    }
+
+    public void AreAllOfType_Generic_ReadOnlySpan_MixedTypes_ReportsGenericCallSite()
+    {
+        ReadOnlySpan<object> span = [1, "b"];
+        AssertFailedException? exception = null;
         try
         {
-            Assert.AreAllOfType<string, object>(memory);
+            Assert.AreAllOfType<string, object>(span);
         }
-        catch (AssertFailedException)
+        catch (AssertFailedException ex)
         {
-            threw = true;
+            exception = ex;
         }
 
-        threw.Should().BeTrue();
+        exception.Should().NotBeNull();
+        exception!.Message.Replace("\r\n", "\n").Should().Be(
+            """
+            Assertion failed. Expected all items in collection to be of the specified type.
+
+            expected type: System.String (or derived)
+            mismatches:    [index 0: System.Int32]
+            collection:    [1, "b"]
+
+            Assert.AreAllOfType<TExpected>(span)
+            """.Replace("\r\n", "\n"));
     }
 
     public void AreAllOfType_Type_Array_BindsWithoutAmbiguity_DoesNotThrow()

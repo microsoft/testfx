@@ -29,12 +29,14 @@ internal sealed partial class TestContextImplementation
         GC.KeepAlive(this);
         return null;
 #else
-        if (!MSTestSettings.CurrentSettings.CaptureAssertionFailureDiagnostics || !RuntimeContext.IsMultiThreaded)
+        if (!IsAssertionFailureDiagnosticsEnabled())
         {
             return null;
         }
 
 #if NET
+        // Keep this check inline so Native AOT can eliminate the diagnostic serialization path.
+        // Stryker disable once Block: The Linux net10.0 mutation host supports dynamic code and cannot exercise the AOT-only fallback.
         if (!RuntimeFeature.IsDynamicCodeSupported)
         {
             return null;
@@ -64,14 +66,17 @@ internal sealed partial class TestContextImplementation
     internal static void CaptureAssertionFailureDiagnostics(string message, string? expected, string? actual)
     {
 #if !WINDOWS_UWP && !WIN_UI
-        if (!MSTestSettings.CurrentSettings.CaptureAssertionFailureDiagnostics || !RuntimeContext.IsMultiThreaded)
+        if (!IsAssertionFailureDiagnosticsEnabled())
         {
             return;
         }
 
 #if NET
+        // Keep this check inline so Native AOT can eliminate the diagnostic serialization path.
+        // Stryker disable once Block: The Linux net10.0 mutation host supports dynamic code and cannot exercise the AOT-only fallback.
         if (!RuntimeFeature.IsDynamicCodeSupported)
         {
+            // Stryker disable once Statement: The Linux net10.0 mutation host supports dynamic code and cannot exercise the AOT-only fallback.
             return;
         }
 #endif
@@ -162,6 +167,7 @@ internal sealed partial class TestContextImplementation
                 return;
             }
 
+            // Stryker disable once Conditional: The Windows predicate is false on the Linux mutation-test host, so replacing it with false preserves the selected comparer.
             StringComparer pathComparer = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
                 ? StringComparer.OrdinalIgnoreCase
                 : StringComparer.Ordinal;
@@ -268,8 +274,10 @@ internal sealed partial class TestContextImplementation
             if (activeTest is not null)
             {
                 ActiveTests.TryRemove(activeTest.Id, out _);
+                // Stryker disable once Block: This cleanup is only needed if recording a completed path fails after the artifact was written.
                 foreach (string path in activeTest.CloseAndDrain())
                 {
+                    // Stryker disable once Statement,String: This cleanup is only needed if recording a completed path fails after the artifact was written.
                     TryDeleteArtifact(path, "unfinalized diagnostics outside a test method invocation");
                 }
             }
@@ -278,6 +286,9 @@ internal sealed partial class TestContextImplementation
 
     private void RecordCompletedAssertionFailureDiagnosticsPath(string path)
         => LazyInitializer.EnsureInitialized(ref _completedAssertionFailureDiagnosticsPaths, static () => new())!.Enqueue(path);
+
+    private static bool IsAssertionFailureDiagnosticsEnabled()
+        => MSTestSettings.CurrentSettings.CaptureAssertionFailureDiagnostics && RuntimeContext.IsMultiThreaded;
 
     private static void TryDeleteArtifact(string path, string reason)
     {

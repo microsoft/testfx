@@ -21,9 +21,11 @@ internal sealed partial class JsonConfigurationSource
         ///   <item><description>Nested objects or arrays are rejected; an explicit empty object/array entry is also rejected.</description></item>
         /// </list>
         /// Throws <see cref="FormatException"/> with a descriptive message (including the configuration
-        /// file path) when the schema is violated.
+        /// file path) when the schema is violated. When <paramref name="rejectNullOrEmptyValues"/> is
+        /// <see langword="true"/>, JSON <c>null</c> entries and entries whose flattened value is empty are
+        /// rejected as well.
         /// </remarks>
-        internal IReadOnlyList<KeyValuePair<string, string?>> GetSection(string sectionName)
+        internal IReadOnlyList<KeyValuePair<string, string?>> GetSection(string sectionName, bool rejectNullOrEmptyValues = false)
         {
             // Treat unloaded dictionaries as empty independently so a partially-populated state cannot
             // silently mask a malformed section (e.g. a scalar value should still throw even if
@@ -92,12 +94,7 @@ internal sealed partial class JsonConfigurationSource
                 // consumer can run its own name validation (and surface a dedicated error message).
                 if (remainder.IndexOf(PlatformConfigurationConstants.KeyDelimiter, StringComparison.Ordinal) >= 0)
                 {
-                    throw new FormatException(string.Format(
-                        CultureInfo.InvariantCulture,
-                        PlatformResources.JsonConfigurationSectionEntryMustBeScalarErrorMessage,
-                        kvp.Key,
-                        sectionName,
-                        ConfigurationFile ?? "<unknown>"));
+                    ThrowEntryMustBeScalar(kvp.Key, sectionName);
                 }
 
                 // A null value at this level (and not a scalar JSON null, which serializes to "") means
@@ -105,10 +102,22 @@ internal sealed partial class JsonConfigurationSource
                 // schema requires scalar entries only.
                 if (kvp.Value is null)
                 {
+                    ThrowEntryMustBeScalar(kvp.Key, sectionName);
+                }
+
+                // The parsers flatten a JSON null differently ("" or "null"), but both keep the raw "null"
+                // token. Jsonite also trims quote characters from strings, so a quote-only string such as
+                // "\"" flattens to "" on .NET Framework; rejecting every empty flattened value guarantees
+                // no empty value is ever returned, at the cost of rejecting quote-only strings there.
+                if (rejectNullOrEmptyValues
+                    && (kvp.Value.Length == 0
+                        || (propertyToAllChildren.TryGetValue(kvp.Key, out string? rawEntry)
+                            && string.Equals(rawEntry?.Trim(), "null", StringComparison.OrdinalIgnoreCase))))
+                {
                     throw new FormatException(string.Format(
                         CultureInfo.InvariantCulture,
-                        PlatformResources.JsonConfigurationSectionEntryMustBeScalarErrorMessage,
-                        kvp.Key,
+                        PlatformResources.JsonConfigurationSectionEntryMustNotBeNullOrEmptyErrorMessage,
+                        remainder,
                         sectionName,
                         ConfigurationFile ?? "<unknown>"));
                 }
@@ -118,6 +127,15 @@ internal sealed partial class JsonConfigurationSource
 
             return entries;
         }
+
+        [DoesNotReturn]
+        private void ThrowEntryMustBeScalar(string entryKey, string sectionName)
+            => throw new FormatException(string.Format(
+                CultureInfo.InvariantCulture,
+                PlatformResources.JsonConfigurationSectionEntryMustBeScalarErrorMessage,
+                entryKey,
+                sectionName,
+                ConfigurationFile ?? "<unknown>"));
 
         [DoesNotReturn]
         private void ThrowSectionMustBeAnObject(string sectionName)

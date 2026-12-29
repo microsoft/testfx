@@ -833,8 +833,7 @@ public sealed class MtpServerClientTests
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     public void SerializeClientCapabilities_DeclaredStatefulness_IncludesProperty(bool isStateful)
     {
         IDictionary<string, object?> serialized = SerializerUtilities.Serialize(
@@ -2437,8 +2436,7 @@ public sealed class MtpServerClientTests
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     public async Task JsonRpcConnection_Dispose_WaitsForReadLoopUnlessExplicitlyDisabled(bool waitForReadLoop)
     {
         var readCompletion = new TaskCompletionSource<RpcMessage?>(TaskCreationOptions.RunContinuationsAsynchronously);

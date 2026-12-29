@@ -221,6 +221,7 @@ public sealed class PreferAsyncAssertionAnalyzer : DiagnosticAnalyzer
             if (operation is not null)
             {
                 operation = null;
+                // Stryker disable once Boolean: the out operation is null here and the caller treats a null blocked operation as not found.
                 return false;
             }
 
@@ -235,6 +236,7 @@ public sealed class PreferAsyncAssertionAnalyzer : DiagnosticAnalyzer
         // The synthetic implicit return that VB Function lambdas emit returns the (also implicit)
         // function-name local. Detect that case via the unwrapped operation.
         IOperation unwrapped = returnedValue.WalkDownConversion();
+        // Stryker disable once Conditional: implicit local returns are produced only by Visual Basic; C# lambdas never return an implicit local reference.
         return unwrapped is ILocalReferenceOperation { IsImplicit: true }
             ? null
             : returnedValue;

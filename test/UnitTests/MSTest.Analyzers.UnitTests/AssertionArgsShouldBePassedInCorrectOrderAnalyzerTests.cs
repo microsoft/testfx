@@ -236,7 +236,7 @@ public sealed class AssertionArgsShouldBePassedInCorrectOrderAnalyzerTests
                     [|Assert.AreEqual(actual: true, expected: b)|];
                     [|Assert.AreEqual(actual: 1, expected: i)|];
 
-                    [|Assert.AreNotEqual(actual: "", notExpected: s)|];
+                    [|Assert.AreNotEqual(message: "message", actual: "", notExpected: s)|];
                     [|Assert.AreNotEqual(actual: true, notExpected: b)|];
                     [|Assert.AreNotEqual(actual: 1, notExpected: i)|];
 
@@ -298,7 +298,7 @@ public sealed class AssertionArgsShouldBePassedInCorrectOrderAnalyzerTests
                     Assert.AreEqual(actual: b, expected: true);
                     Assert.AreEqual(actual: i, expected: 1);
 
-                    Assert.AreNotEqual(actual: s, notExpected: "");
+                    Assert.AreNotEqual(message: "message", actual: s, notExpected: "");
                     Assert.AreNotEqual(actual: b, notExpected: true);
                     Assert.AreNotEqual(actual: i, notExpected: 1);
 
@@ -1167,5 +1167,28 @@ public sealed class AssertionArgsShouldBePassedInCorrectOrderAnalyzerTests
         await VerifyCS.VerifyCodeFixAsync(
             code,
             fixedCode);
+    }
+
+    [TestMethod]
+    public async Task UnsupportedAssertMethodWithExpectedAndActualParameters_NoDiagnostic()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void Compliant()
+                {
+                    int[] actual = new[] { 1 };
+                    int[] other = new[] { 1 };
+                    Assert.AreSequenceEqual(actual, other);
+                    Assert.AreNotSequenceEqual(actual, other);
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
     }
 }

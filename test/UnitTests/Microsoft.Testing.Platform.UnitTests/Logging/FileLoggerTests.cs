@@ -216,10 +216,7 @@ public sealed class FileLoggerTests : IDisposable
         Assert.Contains(MaxLogFileCreationAttempts.ToString(CultureInfo.InvariantCulture), exception.Message);
     }
 
-    [DataRow(true, true)]
-    [DataRow(true, false)]
-    [DataRow(false, true)]
-    [DataRow(false, false)]
+    [CombinatorialData]
     [TestMethod]
     public void FileLogger_ValidFileName_FileStreamCreatedSuccessfully(bool syncFlush, bool fileExists)
     {
@@ -394,8 +391,7 @@ public sealed class FileLoggerTests : IDisposable
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     public async Task Log_MixedSyncAndAsyncCalls_PreserveTimestampAndExceptionDetails(bool syncFlush)
     {
         _mockClock.Setup(x => x.UtcNow).Returns(new DateTimeOffset(2026, 11, 30, 23, 59, 59, TimeSpan.FromHours(5.5)));

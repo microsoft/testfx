@@ -70,6 +70,7 @@ internal static class IOperationExtensions
     /// </remarks>
     public static bool IsEquivalentReferenceTo(this IOperation? left, IOperation? right)
     {
+        // Stryker disable once Logical : a single null operand falls through Unwrap unchanged and reaches the false default arm.
         if (left is null || right is null)
         {
             return false;
@@ -118,6 +119,7 @@ internal static class IOperationExtensions
             }
         }
 
+        // Stryker disable once Logical : instances are only compared for the same member symbol, so both are null (static) or both are non-null (instance).
         static bool AreInstancesEquivalent(IOperation? a, IOperation? b)
             => (a is null && b is null) || IsEquivalentReferenceTo(a, b);
     }

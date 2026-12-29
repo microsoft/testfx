@@ -127,11 +127,11 @@ internal static class TrxTestResultSerializer
     /// </summary>
     public static IEnumerable<TrxTestResult> ReadAll(Stream stream, ILogger? logger = null)
     {
+        byte[] lenBytes = new byte[4];
         while (true)
         {
             // We can't safely use BinaryReader.ReadInt32 at EOF because it throws EndOfStreamException.
             // Peek 4 bytes manually.
-            byte[] lenBytes = new byte[4];
             int read = ReadExactly(stream, lenBytes, 0, 4);
             if (read == 0)
             {

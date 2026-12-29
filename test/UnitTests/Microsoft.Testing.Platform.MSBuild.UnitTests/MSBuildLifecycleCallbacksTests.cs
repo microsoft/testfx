@@ -136,10 +136,7 @@ public sealed class MSBuildLifecycleCallbacksTests
     }
 
     [TestMethod]
-    [DataRow(true, true)]
-    [DataRow(true, false)]
-    [DataRow(false, true)]
-    [DataRow(false, false)]
+    [CombinatorialData]
     public async Task Lifecycle_IsEnabledAndAfterRun_DependOnlyOnOptionAndDoNotOpenPipe(bool testApplication, bool optionSet)
     {
         Mock<ICommandLineOptions> options = new(MockBehavior.Strict);
@@ -192,8 +189,7 @@ public sealed class MSBuildLifecycleCallbacksTests
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     public void Lifecycle_CreatePipeClient_RegistersExactlyTheSerializersNeededByItsRole(bool testApplication)
     {
         string pipeName = $"testfx-msbuild-unit-{Guid.NewGuid():N}";
@@ -280,6 +276,49 @@ public sealed class MSBuildLifecycleCallbacksTests
         lifecycle.Dispose();
         await peer.WaitForDisconnectAsync();
         configuration.VerifyAll();
+    }
+
+    [TestMethod]
+    [CombinatorialData]
+    public async Task BeforeRunAsync_WhenConnectionIsPending_DoesNotPostToCallingContext(bool testApplication)
+    {
+        string pipeName = Guid.NewGuid().ToString("N");
+        using CancellationTokenSource operation = new(MSBuildPipeFixture.OperationLimit);
+        IConfiguration configuration = Mock.Of<IConfiguration>(x => x["platformOptions:resultDirectory"] == "results");
+        using MSBuildTestApplicationLifecycleCallbacks host = new(configuration, CreateOptions([pipeName]));
+        RecordingSynchronizationContext context = new();
+
+        Task beforeRun = context.Start(() => testApplication
+            ? host.BeforeRunAsync(operation.Token)
+            : new MSBuildOrchestratorLifetime(configuration, CreateOptions([pipeName])).BeforeRunAsync(operation.Token));
+        bool wasPendingBeforeConnection = !beforeRun.IsCompleted;
+        MSBuildPipeFixture peer;
+        try
+        {
+            peer = new(pipeName);
+        }
+        catch
+        {
+            await operation.CancelAsync();
+            try
+            {
+                await beforeRun;
+            }
+            catch (OperationCanceledException) when (beforeRun.IsCanceled)
+            {
+                // The connection was canceled during setup cleanup; report the original setup failure.
+            }
+
+            throw;
+        }
+
+        await using (peer)
+        {
+            await beforeRun;
+            Assert.IsTrue(wasPendingBeforeConnection);
+            Assert.ContainsSingle(peer.Received<MSBuildModuleInfo>());
+            Assert.AreEqual(0, context.PostCount);
+        }
     }
 
     [TestMethod]

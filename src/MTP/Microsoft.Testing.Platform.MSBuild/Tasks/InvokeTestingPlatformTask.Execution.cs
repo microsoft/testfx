@@ -240,6 +240,7 @@ public partial class InvokeTestingPlatformTask
             return Task.FromResult<IResponse>(VoidResponse.CachedInstance);
         }
 
+        // Stryker disable once Statement,String: The pipe only deserializes the three request types handled above.
         throw new NotImplementedException($"Request '{request.GetType()}' not supported.");
     }
 
@@ -331,14 +332,20 @@ public partial class InvokeTestingPlatformTask
     {
         string suffix = $"_{Guid.NewGuid():N}.log";
         int maxFileNameLength = MaxFileNameLength;
+        // Stryker disable once Arithmetic,Conditional,Equality,Linq,Logical,Math: Only Windows applies the legacy path budget; the OS guard is still tested on Linux.
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        // Stryker disable once Block: Only Windows applies the legacy path budget.
         {
             // MAX_PATH (260) includes the terminating null character. A separator is added before the file name unless
             // the directory already ends with one.
             string fullDirectory = Path.GetFullPath(resultsDirectory);
+            // Stryker disable once Arithmetic: Only Windows applies the legacy path budget.
             char lastCharacter = fullDirectory[fullDirectory.Length - 1];
+            // Stryker disable once Conditional,Logical,Equality: Only Windows exercises separator handling for MAX_PATH.
             int separatorLength = lastCharacter == Path.DirectorySeparatorChar || lastCharacter == Path.AltDirectorySeparatorChar ? 0 : 1;
+            // Stryker disable once Arithmetic: Only Windows applies the legacy path budget.
             int pathBudget = MaxLegacyPathLength - fullDirectory.Length - separatorLength;
+            // Stryker disable once Block,Boolean,Equality,Linq,Math,Unary: Only Windows compares the legacy path budget with the suffix length.
             if (pathBudget >= suffix.Length)
             {
                 maxFileNameLength = Math.Min(maxFileNameLength, pathBudget);
@@ -348,12 +355,14 @@ public partial class InvokeTestingPlatformTask
         int length = baseName.Length;
 
         // UTF-8 bytes (the Linux and macOS limit) are never fewer than UTF-16 code units (the Windows limit).
-        while (length > 0 && Encoding.UTF8.GetByteCount(baseName.Substring(0, length)) + suffix.Length > maxFileNameLength)
+        // The budget always accommodates the suffix, so a zero-length prefix ends the loop.
+        while (Encoding.UTF8.GetByteCount(baseName.Substring(0, length)) + suffix.Length > maxFileNameLength)
         {
             length--;
         }
 
         // Do not leave the first half of a surrogate pair at the end.
+        // Stryker disable once Equality: Only the Windows path budget can truncate a nonempty log base name to zero.
         if (length > 0 && char.IsHighSurrogate(baseName[length - 1]))
         {
             length--;

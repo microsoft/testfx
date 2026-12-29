@@ -31,6 +31,46 @@ public sealed class DoNotUseShadowingAnalyzerTests
     }
 
     [TestMethod]
+    public async Task WhenTestClassHasAdditionalAttributes_Diagnostic()
+    {
+        string code = """
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            public class BaseClass
+            {
+                public void Method() { }
+            }
+
+            [Serializable]
+            [TestClass]
+            public class DerivedClass : BaseClass
+            {
+                public new void [|Method|]() { }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
+    [TestMethod]
+    public async Task WhenClassWithoutAttributesShadowsBaseMember_NoDiagnostic()
+    {
+        string code = """
+            public class BaseClass
+            {
+                public void Method() { }
+            }
+
+            public class DerivedClass : BaseClass
+            {
+                public new void Method() { }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
+    [TestMethod]
     public async Task WhenTestClassHaveSameMethodAsBaseClassMethod_ButDifferentParameters_NoDiagnostic()
     {
         string code = """

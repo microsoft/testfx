@@ -271,14 +271,8 @@ public sealed partial class Assert
 
         var zero = default(T);
 
-        // Handle special case for floating point NaN values
-        if (value is float.NaN or double.NaN)
-        {
-            ReportAssertIsNegativeFailed(value, message, valueExpression);
-            return;
-        }
-
-        if (value.CompareTo(zero) < 0)
+        // Floating point NaN compares as less than zero, so it must be rejected explicitly.
+        if (value is not (float.NaN or double.NaN) && value.CompareTo(zero) < 0)
         {
             return;
         }
@@ -313,13 +307,13 @@ public sealed partial class Assert
             .AddLine(boundLabel, boundText)
             .AddLine("actual:", actualText);
 
-        StructuredAssertionMessage structured = new(summary);
-        structured.WithUserMessage(userMessage);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(boundText, actualText);
-        structured.WithCallSiteExpression(FormatCallSiteExpression(assertionName, boundExpression, valueExpression, boundPlaceholder, "<value>"));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            summary,
+            userMessage,
+            evidence,
+            boundText,
+            actualText,
+            FormatCallSiteExpression(assertionName, boundExpression, valueExpression, boundPlaceholder, "<value>")));
     }
 
     [DoesNotReturn]
@@ -338,12 +332,12 @@ public sealed partial class Assert
             .AddLine("expected:", expectedText)
             .AddLine("actual:", actualText);
 
-        StructuredAssertionMessage structured = new(summary);
-        structured.WithUserMessage(userMessage);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(expectedText, actualText);
-        structured.WithCallSiteExpression(FormatCallSiteExpression(assertionName, valueExpression, nameof(value)));
-
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            summary,
+            userMessage,
+            evidence,
+            expectedText,
+            actualText,
+            FormatCallSiteExpression(assertionName, valueExpression, nameof(value))));
     }
 }

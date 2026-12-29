@@ -61,6 +61,7 @@ public sealed class DataRowShouldBeValidAnalyzer : DiagnosticAnalyzer
     public override void Initialize(AnalysisContext context)
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        // Stryker disable once Statement : Concurrent execution only changes scheduling, not the reported diagnostics.
         context.EnableConcurrentExecution();
 
         context.RegisterCompilationStartAction(context =>
@@ -72,6 +73,7 @@ public sealed class DataRowShouldBeValidAnalyzer : DiagnosticAnalyzer
                 WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingTestMethodAttribute,
                 out INamedTypeSymbol? testMethodAttributeSymbol))
             {
+                // Stryker disable once Statement : With a null TestMethodAttribute symbol no method is a test method and DataRow can only be an error type, so nothing is reported either way.
                 return;
             }
 
@@ -79,6 +81,7 @@ public sealed class DataRowShouldBeValidAnalyzer : DiagnosticAnalyzer
                 WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingDataRowAttribute,
                 out INamedTypeSymbol? dataRowAttributeSymbol))
             {
+                // Stryker disable once Statement : With a null DataRowAttribute symbol no attribute matches it, so nothing is reported either way.
                 return;
             }
 
@@ -279,6 +282,7 @@ public sealed class DataRowShouldBeValidAnalyzer : DiagnosticAnalyzer
                 type = underlyingType;
             }
             else
+            // Stryker disable once Block : An enum without an underlying type only exists in erroneous code the compiler already reports.
             {
                 // If this is reachable, it will be an error scenario.
                 return typeof(int);
@@ -318,6 +322,7 @@ public sealed class DataRowShouldBeValidAnalyzer : DiagnosticAnalyzer
     {
         if (!methodSymbol.IsGenericMethod)
         {
+            // Stryker disable once Statement : Fast path only; a non-generic method has no type-parameter parameters to substitute or report.
             return;
         }
 
@@ -344,6 +349,7 @@ public sealed class DataRowShouldBeValidAnalyzer : DiagnosticAnalyzer
             if (constructorArgument.Type is null)
             {
                 // That's an error scenario. The compiler will be complaining about something already.
+                // Stryker disable once Statement : A typed constant without a type is an error constant whose null value is skipped below.
                 continue;
             }
 
@@ -376,13 +382,13 @@ public sealed class DataRowShouldBeValidAnalyzer : DiagnosticAnalyzer
             ITypeSymbol argumentSymbol = inferArrayElement
                 ? ((IArrayTypeSymbol)constructorArgument.Type).ElementType
                 : constructorArgument.Type;
-            if (parameterTypesSubstitutions.TryGetValue(parameterType, out (ITypeSymbol Symbol, Type SystemType) existingType))
+            if (!parameterTypesSubstitutions.TryGetValue(parameterType, out (ITypeSymbol Symbol, Type SystemType) existingType))
             {
-                if (existingType.SystemType.IsAssignableFrom(argumentType))
-                {
-                    continue;
-                }
-                else if (argumentType.IsAssignableFrom(existingType.SystemType))
+                parameterTypesSubstitutions.Add(parameterType, (argumentSymbol, argumentType));
+            }
+            else if (!existingType.SystemType.IsAssignableFrom(argumentType))
+            {
+                if (argumentType.IsAssignableFrom(existingType.SystemType))
                 {
                     parameterTypesSubstitutions[parameterType] = (argumentSymbol, argumentType);
                 }
@@ -392,10 +398,6 @@ public sealed class DataRowShouldBeValidAnalyzer : DiagnosticAnalyzer
                     string argumentTypeName = argumentSymbol is IArrayTypeSymbol ? argumentSymbol.ToDisplayString() : argumentSymbol.Name;
                     context.ReportDiagnostic(dataRowSyntax.CreateDiagnostic(GenericTypeArgumentConflictingTypesRule, parameterType.Name, existingTypeName, argumentTypeName));
                 }
-            }
-            else
-            {
-                parameterTypesSubstitutions.Add(parameterType, (argumentSymbol, argumentType));
             }
         }
 
@@ -444,16 +446,9 @@ public sealed class DataRowShouldBeValidAnalyzer : DiagnosticAnalyzer
             return constructorArgumentsLength < methodParameters.Length - 1 /* params can be empty */ - optionalParametersCount;
         }
 
-        // When there are some optional parameters (and no params), we are invalid if:
-        // - there are too many arguments
-        // - less than non-optional parameters
-        if (optionalParametersCount > 0)
-        {
-            return constructorArgumentsLength > methodParameters.Length
-                || constructorArgumentsLength < methodParameters.Length - optionalParametersCount;
-        }
-
-        // Strict check
-        return constructorArgumentsLength != methodParameters.Length;
+        // Without params we are invalid if there are too many arguments or fewer than the non-optional
+        // parameters. Without optional parameters this is the strict equality check.
+        return constructorArgumentsLength > methodParameters.Length
+            || constructorArgumentsLength < methodParameters.Length - optionalParametersCount;
     }
 }

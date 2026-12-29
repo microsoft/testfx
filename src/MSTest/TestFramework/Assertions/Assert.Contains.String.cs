@@ -86,12 +86,13 @@ public sealed partial class Assert
             evidence.AddLine("comparer:", comparer.GetType().Name);
         }
 
-        StructuredAssertionMessage structured = new(FrameworkMessages.ContainsItemFailedSummary);
-        structured.WithUserMessage(userMessage);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(expectedText, null);
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.Contains", expectedExpression, collectionExpression, "<expected>", "<collection>"));
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.ContainsItemFailedSummary,
+            userMessage,
+            evidence,
+            expectedText,
+            null,
+            FormatCallSiteExpression("Assert.Contains", expectedExpression, collectionExpression, "<expected>", "<collection>")));
     }
 
     [DoesNotReturn]
@@ -120,11 +121,12 @@ public sealed partial class Assert
             .AddLine("expected substring:", expectedText)
             .AddLine("actual:", actualText)
             .AddLine("comparison:", comparisonType.ToString());
-        StructuredAssertionMessage structured = new(FrameworkMessages.ContainsSubstringFailedSummary);
-        structured.WithUserMessage(userMessage);
-        structured.WithEvidence(evidence);
-        structured.WithExpectedAndActual(expectedText, actualText);
-        structured.WithCallSiteExpression(FormatCallSiteExpression("Assert.Contains", substringExpression, valueExpression, "<substring>", "<value>"));
-        ReportAssertFailed(structured);
+        ReportAssertFailed(CreateStructuredFailure(
+            FrameworkMessages.ContainsSubstringFailedSummary,
+            userMessage,
+            evidence,
+            expectedText,
+            actualText,
+            FormatCallSiteExpression("Assert.Contains", substringExpression, valueExpression, "<substring>", "<value>")));
     }
 }

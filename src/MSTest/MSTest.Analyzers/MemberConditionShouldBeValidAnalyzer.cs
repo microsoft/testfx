@@ -69,12 +69,14 @@ public sealed class MemberConditionShouldBeValidAnalyzer : DiagnosticAnalyzer
     public override void Initialize(AnalysisContext context)
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        // Stryker disable once Statement: concurrent execution is a scheduling hint and does not change the reported diagnostics.
         context.EnableConcurrentExecution();
 
         context.RegisterCompilationStartAction(context =>
         {
             if (!context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingMemberConditionAttribute, out INamedTypeSymbol? conditionAttributeSymbol))
             {
+                // Stryker disable once Statement: without the attribute type no attribute can match it, so registering the action reports nothing.
                 return;
             }
 
@@ -227,12 +229,9 @@ public sealed class MemberConditionShouldBeValidAnalyzer : DiagnosticAnalyzer
                 ValidateField(context, attributeSyntax, typeName, memberName, field);
                 break;
 
-            case IMethodSymbol method:
-                ValidateMethod(context, attributeSyntax, typeName, memberName, method);
-                break;
-
             default:
-                context.ReportDiagnostic(attributeSyntax.CreateDiagnostic(MemberWrongKindRule, typeName, memberName));
+                // The selection above only yields properties, fields, or methods.
+                ValidateMethod(context, attributeSyntax, typeName, memberName, (IMethodSymbol)selected);
                 break;
         }
     }

@@ -12,6 +12,27 @@ namespace Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests;
 
 public sealed class MSTestGracefulStopTestExecutionCapabilityTests : TestContainer
 {
+    public async Task ReenteringPendingStateReleasesThePreviousStopBeforeStarting()
+    {
+        var capability = MSTestGracefulStopTestExecutionCapability.Create();
+        try
+        {
+            capability.NotifyTestExecutionPending();
+            (await capability.TryStopTestExecutionAsync(CancellationToken.None)).Should().BeTrue();
+            PlatformServiceProvider.Instance.IsGracefulStopRequested.Should().BeTrue();
+
+            capability.NotifyTestExecutionPending();
+            capability.NotifyTestExecutionStarting();
+
+            PlatformServiceProvider.Instance.IsGracefulStopRequested.Should().BeFalse();
+        }
+        finally
+        {
+            capability.NotifyTestExecutionCompleted();
+            PlatformServiceProvider.Instance.IsGracefulStopRequested = false;
+        }
+    }
+
     public async Task TryStopTestExecutionAsync_DistinguishesPendingActiveAndCompletedExecution()
     {
         var capability = MSTestGracefulStopTestExecutionCapability.Create();

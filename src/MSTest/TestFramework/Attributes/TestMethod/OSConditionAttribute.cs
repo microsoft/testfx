@@ -60,28 +60,30 @@ public sealed class OSConditionAttribute : ConditionBaseAttribute
 #if NET462
         => DetectedOS is not null && (_operatingSystems & DetectedOS) != 0;
 #else
-    {
-        get
-        {
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            {
-                return (_operatingSystems & OperatingSystems.Windows) != 0;
-            }
-            else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-            {
-                return (_operatingSystems & OperatingSystems.Linux) != 0;
-            }
-            else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-            {
-                return (_operatingSystems & OperatingSystems.OSX) != 0;
-            }
-            else if (RuntimeInformation.IsOSPlatform(FreeBSD))
-            {
-                return (_operatingSystems & OperatingSystems.FreeBSD) != 0;
-            }
+        => IsConditionMetOnPlatform(RuntimeInformation.IsOSPlatform);
 
-            return false;
+#pragma warning disable RS0051 // Internal for unit tests, so every platform branch can be exercised from any host OS.
+    internal /* for testing purposes */ bool IsConditionMetOnPlatform(Func<OSPlatform, bool> isOSPlatform)
+#pragma warning restore RS0051
+    {
+        if (isOSPlatform(OSPlatform.Windows))
+        {
+            return (_operatingSystems & OperatingSystems.Windows) != 0;
         }
+        else if (isOSPlatform(OSPlatform.Linux))
+        {
+            return (_operatingSystems & OperatingSystems.Linux) != 0;
+        }
+        else if (isOSPlatform(OSPlatform.OSX))
+        {
+            return (_operatingSystems & OperatingSystems.OSX) != 0;
+        }
+        else if (isOSPlatform(FreeBSD))
+        {
+            return (_operatingSystems & OperatingSystems.FreeBSD) != 0;
+        }
+
+        return false;
     }
 #endif
 

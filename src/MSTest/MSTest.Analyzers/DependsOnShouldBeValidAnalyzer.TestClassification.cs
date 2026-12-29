@@ -18,6 +18,7 @@ public sealed partial class DependsOnShouldBeValidAnalyzer
     /// </summary>
     private static bool DiscoversInternals(Compilation compilation)
     {
+        // Stryker disable once Boolean,Block : unreachable - analysis only starts when '[DependsOn]' resolves, and every framework that ships it also ships '[DiscoverInternals]'.
         if (!compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingDiscoverInternalsAttribute, out INamedTypeSymbol? discoverInternalsAttributeSymbol))
         {
             return false;
@@ -35,13 +36,11 @@ public sealed partial class DependsOnShouldBeValidAnalyzer
     }
 
     /// <summary>
-    /// Names a type for a diagnostic message. <see cref="ISymbol.Name"/> is empty for an array or pointer,
-    /// so those fall back to the display form (<c>int[]</c>).
+    /// Names an array or pointer type for a diagnostic message. <see cref="ISymbol.Name"/> is empty for
+    /// those, so the display form (<c>int[]</c>) is used instead.
     /// </summary>
     private static string DescribeType(ITypeSymbol type)
-        => string.IsNullOrEmpty(type.Name)
-            ? type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)
-            : type.Name;
+        => type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
 
     /// <summary>
     /// Whether discovery runs tests under <paramref name="type"/>'s own name. Mirrors

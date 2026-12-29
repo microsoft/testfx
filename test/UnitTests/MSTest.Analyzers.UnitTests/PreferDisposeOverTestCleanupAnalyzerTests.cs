@@ -120,6 +120,53 @@ public sealed class PreferDisposeOverTestCleanupAnalyzerTests
     }
 
     [TestMethod]
+    public async Task WhenTestClassHasTestCleanup_AndReimplementsIDisposableAfterAnotherBaseType_DoesNotAddIDisposableAgain()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            using System;
+
+            public class LocalBase
+            {
+                public void Dispose()
+                {
+                }
+            }
+
+            [TestClass]
+            public class MyTestClass : LocalBase, IDisposable
+            {
+                [TestCleanup]
+                public void [|MyTestCleanup|]()
+                {
+                    int x = 1;
+                }
+            }
+            """;
+        string fixedCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            using System;
+
+            public class LocalBase
+            {
+                public void Dispose()
+                {
+                }
+            }
+
+            [TestClass]
+            public class MyTestClass : LocalBase, IDisposable
+            {
+                public void Dispose()
+                {
+                    int x = 1;
+                }
+            }
+            """;
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
     public async Task WhenTestClassHasTestCleanup_AndHasDispose_Diagnostic()
     {
         string code = """

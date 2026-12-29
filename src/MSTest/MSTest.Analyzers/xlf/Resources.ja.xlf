@@ -895,6 +895,16 @@ The type declaring these methods should also respect the following rules:
         <target state="translated">async アサーション メソッドを優先する</target>
         <note>{Locked="async"}</note>
       </trans-unit>
+      <trans-unit id="PreferCombinatorialDataDescription">
+        <source>CombinatorialData can infer all the combinations declared by these DataRow attributes.</source>
+        <target state="translated">CombinatorialData は、これらの DataRow 属性で宣言されているすべての組み合わせを推論できます。</target>
+        <note>{Locked="CombinatorialData"}{Locked="DataRow"}</note>
+      </trans-unit>
+      <trans-unit id="PreferCombinatorialDataTitle">
+        <source>Use CombinatorialData instead of exhaustive DataRow attributes</source>
+        <target state="translated">網羅的な DataRow 属性の代わりに CombinatorialData を使用する</target>
+        <note>{Locked="CombinatorialData"}{Locked="DataRow"}</note>
+      </trans-unit>
       <trans-unit id="PreferConstantForResourceLockDescription">
         <source>'[ResourceLock]' matches tests by exact string equality of the resource key. A bare string literal fails open: a typo produces a different key, so conflicting tests are no longer serialized and race silently instead of failing with an error. Referencing a shared constant makes typos a compile error and lets the compiler enforce that every test contending on the same resource uses the same key.</source>
         <target state="translated">'[ResourceLock]' は、リソース キーの文字列が完全に一致するかどうかでテストを照合します。文字列リテラルを直接指定すると、フェール オープンになります。入力ミスによって別のキーが生成されるため、競合するテストはシリアル化されなくなり、エラーで失敗する代わりに、気付かないうちに競合状態になります。共有定数を参照すると、入力ミスはコンパイル エラーになり、同じリソースを競合して使用するすべてのテストで同じキーを使うようコンパイラが強制できます。</target>
@@ -949,6 +959,16 @@ The type declaring these methods should also respect the following rules:
         <source>MSTest test classes should remain public for test discovery.</source>
         <target state="translated">MSTest テスト クラスは、テスト検出のためにパブリックのままにしておく必要があります。</target>
         <note>{Locked="MSTest"}</note>
+      </trans-unit>
+      <trans-unit id="RedundantCombinatorialValuesDescription">
+        <source>CombinatorialData already infers the same values for this parameter.</source>
+        <target state="translated">CombinatorialData は、このパラメーターについて同じ値を既に推論しています。</target>
+        <note>{Locked="CombinatorialData"}</note>
+      </trans-unit>
+      <trans-unit id="RedundantCombinatorialValuesTitle">
+        <source>Remove redundant CombinatorialValues attribute</source>
+        <target state="translated">冗長な CombinatorialValues 属性の削除</target>
+        <note>{Locked="CombinatorialValues"}</note>
       </trans-unit>
       <trans-unit id="RedundantTestMethodAttributeDescription">
         <source>A method-level attribute should be removed when the containing test class already establishes equivalent or more restrictive behavior.</source>

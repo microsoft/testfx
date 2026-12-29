@@ -31,6 +31,7 @@ internal static class AssertToAssertFixerHelpers
         string? fixKindPropertyKey,
         Func<Document, InvocationExpressionSyntax, string, string?, CancellationToken, Task<Document>> fixAssertAsync)
     {
+        // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
 
         Diagnostic diagnostic = context.Diagnostics[0];
@@ -47,6 +48,7 @@ internal static class AssertToAssertFixerHelpers
             return;
         }
 
+        // Stryker disable once Boolean : the diagnostic span is an invocation statement expression, and no ancestor or descendant node shares that exact span.
         if (root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true) is not InvocationExpressionSyntax invocationExpr)
         {
             return;
@@ -77,6 +79,7 @@ internal static class AssertToAssertFixerHelpers
         InvocationExpressionSyntax newInvocationExpr,
         CancellationToken cancellationToken)
     {
+        // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
         SyntaxNode root = await document.GetRequiredSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
         return document.WithSyntaxRoot(root.ReplaceNode(invocationExpr, newInvocationExpr));
     }

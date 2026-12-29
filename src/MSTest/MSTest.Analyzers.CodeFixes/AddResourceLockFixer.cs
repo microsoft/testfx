@@ -53,9 +53,11 @@ public sealed class AddResourceLockFixer : CodeFixProvider
             return;
         }
 
+        // Stryker disable once Boolean: Roslyn code-fix callers have no synchronization context to resume on.
         SyntaxNode? root = await context.Document.GetSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
         if (root is null)
         {
+            // Stryker disable once Statement: C# documents always provide a syntax root.
             return;
         }
 
@@ -66,6 +68,7 @@ public sealed class AddResourceLockFixer : CodeFixProvider
         // The lock must be placed where discovery actually reads it. For a test method that is the method itself;
         // for a class-scoped fixture ([TestInitialize]/[TestCleanup]/[ClassInitialize]/[ClassCleanup]) the lock is
         // only honored at class scope, so the analyzer asks us (via the FixScope property) to annotate the class.
+        // Stryker disable once Logical: a missing key leaves scope null, so either operator falls back to the method scope.
         string fixScope = diagnostic.Properties.TryGetValue(ParallelSafetyHelper.FixScopePropertyKey, out string? scope) && scope is not null
             ? scope
             : ParallelSafetyHelper.FixScopeMethod;
@@ -90,7 +93,10 @@ public sealed class AddResourceLockFixer : CodeFixProvider
 
     private static async Task<Document> AddResourceLockAttributeAsync(Document document, SyntaxNode targetNode, string resourceMember, CancellationToken cancellationToken)
     {
+        // Stryker disable once Statement: this check only shortens cancellation latency; DocumentEditor observes the same token.
         cancellationToken.ThrowIfCancellationRequested();
+
+        // Stryker disable once Boolean: Roslyn code-fix callers have no synchronization context to resume on.
         DocumentEditor editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
         SyntaxGenerator generator = editor.Generator;
 

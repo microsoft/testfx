@@ -37,6 +37,7 @@ public sealed class UseAttributeOnTestMethodFixer : CodeFixProvider
     /// <inheritdoc />
     public sealed override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
+        // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; the produced fix is identical.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
         Diagnostic diagnostic = context.Diagnostics[0];
         if (diagnostic.Properties.ContainsKey(UseAttributeOnTestMethodAnalyzer.NoAddTestMethodFixKey))
@@ -46,14 +47,8 @@ public sealed class UseAttributeOnTestMethodFixer : CodeFixProvider
 
         TextSpan diagnosticSpan = diagnostic.Location.SourceSpan;
 
-        SyntaxToken syntaxToken = root.FindToken(diagnosticSpan.Start);
-        if (syntaxToken.Parent is null)
-        {
-            return;
-        }
-
-        // Find the method declaration identified by the diagnostic.
-        MethodDeclarationSyntax methodDeclaration = syntaxToken.Parent.AncestorsAndSelf().OfType<MethodDeclarationSyntax>().First();
+        // Find the method declaration identified by the diagnostic. A token found in a syntax tree always has a parent.
+        MethodDeclarationSyntax methodDeclaration = root.FindToken(diagnosticSpan.Start).Parent!.FirstAncestorOrSelf<MethodDeclarationSyntax>()!;
 
         // Register a code action that will invoke the fix.
         context.RegisterCodeFix(
@@ -66,6 +61,7 @@ public sealed class UseAttributeOnTestMethodFixer : CodeFixProvider
 
     private static async Task<Document> AddTestMethodAttributeAsync(Document document, MethodDeclarationSyntax methodDeclaration, CancellationToken cancellationToken)
     {
+        // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; the produced fix is identical.
         DocumentEditor editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
 
         // Create the [TestMethod] attribute

@@ -18,7 +18,9 @@ internal static class DataSerializationHelper
         "https://github.com/dotnet/runtime/issues/71350#issuecomment-1168140551";
 
     private static readonly ConcurrentDictionary<string, DataContractJsonSerializer> SerializerCache = new();
-    private static readonly DataContractJsonSerializerSettings SerializerSettings = new()
+
+    // Settings are created for each new serializer (serializers are cached per type), so no shared settings instance is needed.
+    private static DataContractJsonSerializerSettings CreateSerializerSettings() => new()
     {
         UseSimpleDictionaryFormat = true,
         EmitTypeInformation = System.Runtime.Serialization.EmitTypeInformation.Always,
@@ -53,18 +55,12 @@ internal static class DataSerializationHelper
         }
 
 #if NET
+        // Keep this check inline so Native AOT can eliminate the serializer path.
+        // Stryker disable once Block: The scheduled Linux net10.0 mutation host supports dynamic code.
         if (!RuntimeFeature.IsDynamicCodeSupported)
         {
-            // Cross-process data serialization is not used when dynamic code generation is
-            // unavailable (Native AOT, Mono iOS AOT, Blazor WASM AOT, ...). In MTP mode,
-            // discovery sets ActualData (in-process reference) instead. Reaching this code
-            // means a vstest-style code path is being exercised in an AOT build, which is
-            // unsupported because DataContractJsonSerializer requires runtime code generation.
-            throw new NotSupportedException(
-                "MSTest data-source argument serialization is not supported when the runtime " +
-                "does not support dynamic code generation (Native AOT, Mono iOS AOT, Blazor " +
-                "WebAssembly AOT, ...). Use Microsoft.Testing.Platform (MTP) mode, where " +
-                "parameterized test arguments are passed in-process.");
+            // Stryker disable once Statement,String: The scheduled Linux net10.0 mutation host cannot reach this throw.
+            throw CreateDynamicCodeUnsupportedException("serialization");
         }
 #endif
 
@@ -124,16 +120,12 @@ internal static class DataSerializationHelper
         }
 
 #if NET
+        // Keep this check inline so Native AOT can eliminate the deserializer path.
+        // Stryker disable once Block: The scheduled Linux net10.0 mutation host supports dynamic code.
         if (!RuntimeFeature.IsDynamicCodeSupported)
         {
-            // See note on Serialize: when dynamic code generation is unavailable
-            // (Native AOT, Mono iOS AOT, Blazor WASM AOT, ...), the execution path uses
-            // TestMethod.ActualData in MTP mode, so this branch should be unreachable.
-            throw new NotSupportedException(
-                "MSTest data-source argument deserialization is not supported when the runtime " +
-                "does not support dynamic code generation (Native AOT, Mono iOS AOT, Blazor " +
-                "WebAssembly AOT, ...). Use Microsoft.Testing.Platform (MTP) mode, where " +
-                "parameterized test arguments are passed in-process.");
+            // Stryker disable once Statement,String: The scheduled Linux net10.0 mutation host cannot reach this throw.
+            throw CreateDynamicCodeUnsupportedException("deserialization");
         }
 #endif
 
@@ -168,6 +160,17 @@ internal static class DataSerializationHelper
         return data;
     }
 
+#if NET
+    // MTP passes arguments in-process via ActualData; VSTest's cross-process
+    // DataContractJsonSerializer path requires runtime code generation.
+    private static NotSupportedException CreateDynamicCodeUnsupportedException(string operation)
+        // Stryker disable once String: The scheduled Linux net10.0 mutation host cannot reach this fallback.
+        => new($"MSTest data-source argument {operation} is not supported when the runtime " +
+            "does not support dynamic code generation (Native AOT, Mono iOS AOT, Blazor " +
+            "WebAssembly AOT, ...). Use Microsoft.Testing.Platform (MTP) mode, where " +
+            "parameterized test arguments are passed in-process.");
+#endif
+
     private static DataContractJsonSerializer GetSerializer(string assemblyQualifiedName)
         => SerializerCache.GetOrAdd(assemblyQualifiedName, CreateSerializerForAssemblyQualifiedName);
 
@@ -177,12 +180,12 @@ internal static class DataSerializationHelper
     [UnconditionalSuppressMessage("ReflectionAnalysis", "IL2026:Members attributed with RequiresUnreferencedCode may break when trimming", Justification = DataContractSerializationJustification)]
     [UnconditionalSuppressMessage("Aot", "IL3050:Avoid calling members annotated with 'RequiresDynamicCodeAttribute' when publishing as Native AOT", Justification = DataContractSerializationJustification)]
     private static DataContractJsonSerializer CreateSerializerForAssemblyQualifiedName(string assemblyQualifiedName)
-        => new(PlatformServiceProvider.Instance.ReflectionOperations.GetType(assemblyQualifiedName) ?? typeof(object), SerializerSettings);
+        => new(PlatformServiceProvider.Instance.ReflectionOperations.GetType(assemblyQualifiedName) ?? typeof(object), CreateSerializerSettings());
 
     [UnconditionalSuppressMessage("ReflectionAnalysis", "IL2026:Members attributed with RequiresUnreferencedCode may break when trimming", Justification = DataContractSerializationJustification)]
     [UnconditionalSuppressMessage("Aot", "IL3050:Avoid calling members annotated with 'RequiresDynamicCodeAttribute' when publishing as Native AOT", Justification = DataContractSerializationJustification)]
     private static DataContractJsonSerializer CreateSerializerForType(Type type)
-        => new(type, SerializerSettings);
+        => new(type, CreateSerializerSettings());
 
     [DataContract]
     private sealed class SurrogatedDateOnly

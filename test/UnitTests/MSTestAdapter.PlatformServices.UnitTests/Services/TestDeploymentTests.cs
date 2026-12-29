@@ -384,6 +384,43 @@ public class TestDeploymentTests : TestContainer
             MSTestSettingsProvider.Reset();
         }
     }
+
+    public void GetDeploymentInformationAfterDeploymentUsesTheOutputDirectoryInsteadOfTheSourceDirectory()
+    {
+        TestDeployment.Reset();
+        MSTestSettingsProvider.Reset();
+        string source = typeof(TestDeploymentTests).Assembly.Location;
+        string unrelatedSource = Path.Combine(Path.GetTempPath(), "distinct-source", "test.dll");
+        string deploymentItem = Path.Combine(Path.GetDirectoryName(typeof(TestDeploymentTests).Assembly.Location)!, "deployment.txt");
+        UnitTestElement testCase = CreateTestElement(source);
+        testCase.DeploymentItems = [new KeyValuePair<string, string>(deploymentItem, DefaultDeploymentItemOutputDirectory)];
+        TestDeployment testDeployment = CreateAndSetupDeploymentRelatedUtilities(out TestRunDirectories testRunDirectories);
+        string destination = Path.Combine(testRunDirectories.OutDirectory, DefaultDeploymentItemOutputDirectory, Path.GetFileName(deploymentItem));
+        _mockFileUtility.Setup(fu => fu.DoesDirectoryExist(deploymentItem)).Returns(false);
+        _mockFileUtility.Setup(fu => fu.CopyFileOverwrite(deploymentItem, destination, out It.Ref<string?>.IsAny)).Returns(destination);
+        using StringReader stringReader = new("<DeploymentEnabled>True</DeploymentEnabled>");
+        using var reader = XmlReader.Create(stringReader, XmlRunSettingsUtilities.ReaderSettings);
+        MSTestSettingsProvider mstestSettingsProvider = new();
+        mstestSettingsProvider.Load(reader);
+
+        try
+        {
+            testDeployment.Deploy(
+                [testCase],
+                new DeploymentContext(testRunDirectories.RootDeploymentDirectory, null),
+                new Mock<IAdapterMessageLogger>().Object).Should().BeTrue();
+
+            TestDeployment.DeploymentDirectoriesCreatedWithoutDeploymentItems.Should().BeFalse();
+            IDictionary<string, object> properties = TestDeployment.GetDeploymentInformation(unrelatedSource);
+            properties[TestContext.DeploymentDirectoryLabel].Should().Be(testRunDirectories.OutDirectory);
+            testRunDirectories.OutDirectory.Should().NotBe(Path.GetDirectoryName(unrelatedSource));
+        }
+        finally
+        {
+            TestDeployment.Reset();
+            MSTestSettingsProvider.Reset();
+        }
+    }
 #endif
 
     public void GetDeploymentInformationShouldReturnAppBaseDirectoryIfRunDirectoryIsNull()

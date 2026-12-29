@@ -107,8 +107,10 @@ public sealed class OSPlatformAttributesShouldBeConsistentFixer : CodeFixProvide
         string operatingSystems,
         CancellationToken cancellationToken)
     {
+        // Stryker disable once Boolean: ConfigureAwait only controls SynchronizationContext capture; the code fix result is identical.
         DocumentEditor editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
 
+        // Stryker disable once Boolean: the innermost and outermost nodes sharing an attribute span have the same enclosing attribute.
         AttributeSyntax? existingAttribute = existingAttributeSpan is { } span
             ? editor.OriginalRoot.FindNode(span, getInnermostNodeForTie: true).FirstAncestorOrSelf<AttributeSyntax>()
             : null;

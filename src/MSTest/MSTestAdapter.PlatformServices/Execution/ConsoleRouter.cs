@@ -15,6 +15,7 @@ internal abstract class ConsoleRouter : TextWriter
     private readonly Func<TestOutputCaptureMode> _modeProvider;
     private readonly bool _deferWritesWhenOriginalConsoleIsBusy;
     private readonly int _maxPendingWriteLength;
+    private readonly Action<ThreadStart> _startForwarder;
 
     // Writes that could not be forwarded to the original console without blocking, in order. The lock only guards
     // the queue state and is never held while calling into another writer.
@@ -39,11 +40,17 @@ internal abstract class ConsoleRouter : TextWriter
     }
 
     private protected ConsoleRouter(TextWriter originalConsole, Func<TestOutputCaptureMode> modeProvider, bool deferWritesWhenOriginalConsoleIsBusy, int maxPendingWriteLength)
+        : this(originalConsole, modeProvider, deferWritesWhenOriginalConsoleIsBusy, maxPendingWriteLength, StartForwarderThread)
+    {
+    }
+
+    private protected ConsoleRouter(TextWriter originalConsole, Func<TestOutputCaptureMode> modeProvider, bool deferWritesWhenOriginalConsoleIsBusy, int maxPendingWriteLength, Action<ThreadStart> startForwarder)
     {
         _originalConsole = originalConsole;
         _modeProvider = modeProvider;
         _deferWritesWhenOriginalConsoleIsBusy = deferWritesWhenOriginalConsoleIsBusy;
         _maxPendingWriteLength = maxPendingWriteLength;
+        _startForwarder = startForwarder;
     }
 
     public override Encoding Encoding => Encoding.UTF8;
@@ -53,7 +60,7 @@ internal abstract class ConsoleRouter : TextWriter
         bool forwardToConsole = ShouldForwardToOriginalConsole(out TestContextImplementation? testContext);
         if (testContext is not null)
         {
-            WriteToTestContext(testContext, value);
+            GetTargetBuilder(testContext).Append(value);
         }
 
         if (forwardToConsole)
@@ -67,7 +74,7 @@ internal abstract class ConsoleRouter : TextWriter
         bool forwardToConsole = ShouldForwardToOriginalConsole(out TestContextImplementation? testContext);
         if (testContext is not null)
         {
-            WriteToTestContext(testContext, value);
+            GetTargetBuilder(testContext).Append(value);
         }
 
         if (forwardToConsole)
@@ -81,7 +88,7 @@ internal abstract class ConsoleRouter : TextWriter
         bool forwardToConsole = ShouldForwardToOriginalConsole(out TestContextImplementation? testContext);
         if (testContext is not null)
         {
-            WriteToTestContext(testContext, buffer, index, count);
+            GetTargetBuilder(testContext).Append(buffer, index, count);
         }
 
         if (forwardToConsole)
@@ -268,28 +275,7 @@ internal abstract class ConsoleRouter : TextWriter
 
         try
         {
-            var forwarder = new Thread(ForwardPendingWrites)
-            {
-                IsBackground = true,
-                Name = "MSTest console output forwarder",
-            };
-
-            // The forwarder does not need the writing test's async-local state (such as TestContext.Current).
-#if NET6_0_OR_GREATER
-            forwarder.UnsafeStart();
-#else
-            if (ExecutionContext.IsFlowSuppressed())
-            {
-                forwarder.Start();
-            }
-            else
-            {
-                using (ExecutionContext.SuppressFlow())
-                {
-                    forwarder.Start();
-                }
-            }
-#endif
+            _startForwarder(ForwardPendingWrites);
         }
         catch
         {
@@ -300,6 +286,32 @@ internal abstract class ConsoleRouter : TextWriter
 
             throw;
         }
+    }
+
+    private static void StartForwarderThread(ThreadStart start)
+    {
+        var forwarder = new Thread(start)
+        {
+            IsBackground = true,
+            Name = "MSTest console output forwarder",
+        };
+
+        // The forwarder does not need the writing test's async-local state (such as TestContext.Current).
+#if NET6_0_OR_GREATER
+        forwarder.UnsafeStart();
+#else
+        if (ExecutionContext.IsFlowSuppressed())
+        {
+            forwarder.Start();
+        }
+        else
+        {
+            using (ExecutionContext.SuppressFlow())
+            {
+                forwarder.Start();
+            }
+        }
+#endif
     }
 
     private void ForwardPendingWrites()
@@ -346,11 +358,7 @@ internal abstract class ConsoleRouter : TextWriter
         }
     }
 
-    protected abstract void WriteToTestContext(TestContextImplementation testContext, char value);
-
-    protected abstract void WriteToTestContext(TestContextImplementation testContext, string? value);
-
-    protected abstract void WriteToTestContext(TestContextImplementation testContext, char[] buffer, int index, int count);
+    protected abstract TestContextImplementation.SynchronizedStringBuilder GetTargetBuilder(TestContextImplementation testContext);
 
     private readonly struct OriginalConsoleLease(TextWriter? writer) : IDisposable
     {

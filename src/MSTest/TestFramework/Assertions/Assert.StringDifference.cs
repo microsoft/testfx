@@ -108,11 +108,13 @@ public sealed partial class Assert
     {
         StringTokenWindow expectedWindow = CreateTokenWindow(expected, difference.ExpectedIndex);
         StringTokenWindow actualWindow = CreateTokenWindow(actual, difference.ActualIndex);
-        bool usesPreview =
-            GetRenderedStringLengthUpToBudget(expected) > StringDifferencePreviewBudget
-            || GetRenderedStringLengthUpToBudget(actual) > StringDifferencePreviewBudget
-            || expectedRendered.Length > StringDifferencePreviewBudget
+        // Stryker disable once Logical : Callers only reach this with built-in renderings, so the budgeted length exceeds the budget exactly when the rendered length does; either operand alone decides.
+        bool expectedExceedsBudget = GetRenderedStringLengthUpToBudget(expected) > StringDifferencePreviewBudget
+            || expectedRendered.Length > StringDifferencePreviewBudget;
+        // Stryker disable once Logical : Callers only reach this with built-in renderings, so the budgeted length exceeds the budget exactly when the rendered length does; either operand alone decides.
+        bool actualExceedsBudget = GetRenderedStringLengthUpToBudget(actual) > StringDifferencePreviewBudget
             || actualRendered.Length > StringDifferencePreviewBudget;
+        bool usesPreview = expectedExceedsBudget || actualExceedsBudget;
 
         string? codePoints = CreateCodePointDiagnostic(expectedWindow, actualWindow);
 

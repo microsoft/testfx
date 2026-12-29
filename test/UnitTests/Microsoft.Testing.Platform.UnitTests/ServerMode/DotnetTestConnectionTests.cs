@@ -975,8 +975,7 @@ public sealed class DotnetTestConnectionTests
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     [UnsupportedOSPlatform("browser")]
 #if !NETFRAMEWORK
     [UnsupportedOSPlatform("wasi")]

@@ -114,6 +114,7 @@ public sealed class PlannedTest
             declaringLineNumber,
             testCategories,
             testProperties,
+            // Stryker disable once Boolean : the marker value is ignored; only the overload selection matters.
             _: true);
 
     /// <summary>

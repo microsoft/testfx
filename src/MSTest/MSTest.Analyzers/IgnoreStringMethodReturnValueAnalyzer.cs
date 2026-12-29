@@ -19,8 +19,6 @@ namespace MSTest.Analyzers;
 [DiagnosticAnalyzer(LanguageNames.CSharp, LanguageNames.VisualBasic)]
 public sealed class IgnoreStringMethodReturnValueAnalyzer : DiagnosticAnalyzer
 {
-    private static readonly string[] StringMethodsToCheck = ["Contains", "StartsWith", "EndsWith"];
-
     private static readonly LocalizableResourceString Title = new(nameof(Resources.IgnoreStringMethodReturnValueTitle), Resources.ResourceManager, typeof(Resources));
     private static readonly LocalizableResourceString MessageFormat = new(nameof(Resources.IgnoreStringMethodReturnValueMessageFormat), Resources.ResourceManager, typeof(Resources));
     private static readonly LocalizableResourceString Description = new(nameof(Resources.IgnoreStringMethodReturnValueDescription), Resources.ResourceManager, typeof(Resources));
@@ -32,6 +30,7 @@ public sealed class IgnoreStringMethodReturnValueAnalyzer : DiagnosticAnalyzer
         Description,
         Category.Usage,
         DiagnosticSeverity.Warning,
+        // Stryker disable once Boolean : static descriptor initializers run once per process, so per-test mutant activation cannot reach them; release tracking (AnalyzerReleases.*.md) validates the default enablement at build time.
         isEnabledByDefault: true);
 
     /// <inheritdoc />
@@ -42,6 +41,7 @@ public sealed class IgnoreStringMethodReturnValueAnalyzer : DiagnosticAnalyzer
     public override void Initialize(AnalysisContext context)
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        // Stryker disable once Statement : concurrent execution only lets Roslyn schedule callbacks in parallel; serial analysis reports the same diagnostics.
         context.EnableConcurrentExecution();
         context.RegisterOperationAction(AnalyzeExpressionStatement, OperationKind.ExpressionStatement);
     }
@@ -66,13 +66,6 @@ public sealed class IgnoreStringMethodReturnValueAnalyzer : DiagnosticAnalyzer
     }
 
     private static bool IsStringMethodCall(IInvocationOperation invocationOperation)
-    {
-        if (invocationOperation.TargetMethod.ContainingType?.SpecialType != SpecialType.System_String)
-        {
-            return false;
-        }
-
-        string methodName = invocationOperation.TargetMethod.Name;
-        return StringMethodsToCheck.Contains(methodName);
-    }
+        => invocationOperation.TargetMethod.ContainingType?.SpecialType == SpecialType.System_String
+            && invocationOperation.TargetMethod.Name is "Contains" or "StartsWith" or "EndsWith";
 }

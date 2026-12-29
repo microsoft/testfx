@@ -10,12 +10,15 @@ using Microsoft.VisualStudio.TestPlatform.ObjectModel.Adapter;
 using Moq;
 
 using TestResult = Microsoft.VisualStudio.TestPlatform.ObjectModel.TestResult;
+using ThreadState = System.Threading.ThreadState;
 
 namespace Microsoft.Testing.Extensions.VSTestBridge.UnitTests.ObjectModel;
 
 [TestClass]
 public sealed class FrameworkHandlerAdapterTests
 {
+    private static readonly TimeSpan PublishTimeout = TimeSpan.FromSeconds(10);
+
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
@@ -47,6 +50,7 @@ public sealed class FrameworkHandlerAdapterTests
         adapter.RecordResult(result);
 
         Assert.AreSequenceEqual(new[] { "start", "publish", "result", "publish" }, order);
+        Assert.AreSequenceEqual(new[] { "FrameworkHandlerAdapter.RecordStart", "FrameworkHandlerAdapter.RecordResult" }, fixture.TraceMessages);
         Assert.HasCount(2, fixture.PublishedMessages);
         var start = (TestNodeUpdateMessage)fixture.PublishedMessages[0].Data;
         var end = (TestNodeUpdateMessage)fixture.PublishedMessages[1].Data;
@@ -132,6 +136,7 @@ public sealed class FrameworkHandlerAdapterTests
 
         handle.Verify(x => x.RecordEnd(testCase, TestOutcome.Failed), Times.Once);
         Assert.IsEmpty(fixture.PublishedMessages);
+        Assert.AreEqual("FrameworkHandlerAdapter.RecordEnd", Assert.ContainsSingle(fixture.TraceMessages));
     }
 
     [TestMethod]
@@ -166,6 +171,7 @@ public sealed class FrameworkHandlerAdapterTests
         fixture.CreateFrameworkHandler(handle.Object, TestContext.CancellationToken).RecordAttachments(sets);
 
         handle.Verify(x => x.RecordAttachments(sets), Times.Once);
+        Assert.AreEqual("FrameworkHandlerAdapter.RecordAttachments", Assert.ContainsSingle(fixture.TraceMessages));
         Assert.HasCount(2, fixture.PublishedMessages);
         for (int i = 0; i < sets.Count; i++)
         {
@@ -195,6 +201,74 @@ public sealed class FrameworkHandlerAdapterTests
     }
 
     [TestMethod]
+    public async Task RecordAttachments_PendingPublish_DoesNotRequireTheBlockedCallerContext()
+    {
+        var fixture = new BridgeTestFixture();
+        var set = new AttachmentSet(new Uri("collector://test"), "collection");
+        set.Attachments.Add(new UriDataAttachment(new Uri("file:///C:/bridge/first.txt"), "first"));
+        set.Attachments.Add(new UriDataAttachment(new Uri("file:///C:/bridge/second.txt"), "second"));
+        var callerContext = new RecordingSynchronizationContext();
+        var firstPublishStarted = new TaskCompletionSource<Thread>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirstPublish = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var published = new List<string?>();
+        fixture.MessageBus.Setup(x => x.PublishAsync(fixture.Framework, It.IsAny<SessionFileArtifact>()))
+            .Returns((IDataProducer _, IData data) =>
+            {
+                string? description = ((SessionFileArtifact)data).Description;
+                published.Add(description);
+                if (description == "first")
+                {
+                    firstPublishStarted.SetResult(Thread.CurrentThread);
+                    return releaseFirstPublish.Task;
+                }
+
+                return Task.CompletedTask;
+            });
+        FrameworkHandlerAdapter adapter = fixture.CreateFrameworkHandler(cancellationToken: TestContext.CancellationToken);
+
+        Task recording = Task.Factory.StartNew(
+            () => callerContext.Invoke(() =>
+            {
+                adapter.RecordAttachments([set]);
+                return true;
+            }),
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+        Exception? testFailure = null;
+        try
+        {
+            await VSTestBridgedTestFrameworkBaseTests.AwaitWithinAsync(firstPublishStarted.Task, PublishTimeout);
+            Thread caller = await firstPublishStarted.Task;
+            // Once the dedicated caller blocks, the pending PublishAsync task has been awaited.
+            Assert.IsTrue(SpinWait.SpinUntil(() => (caller.ThreadState & ThreadState.WaitSleepJoin) != 0, PublishTimeout));
+            Assert.IsFalse(recording.IsCompleted);
+            releaseFirstPublish.SetResult(true);
+            await VSTestBridgedTestFrameworkBaseTests.AwaitWithinAsync(recording, PublishTimeout);
+
+            Assert.AreSequenceEqual(new[] { "first", "second" }, published);
+            Assert.AreEqual(0, callerContext.PostCount);
+        }
+        catch (Exception exception)
+        {
+            testFailure = exception;
+            throw;
+        }
+        finally
+        {
+            releaseFirstPublish.TrySetResult(true);
+            try
+            {
+                await VSTestBridgedTestFrameworkBaseTests.AwaitWithinAsync(recording, PublishTimeout);
+            }
+            catch (Exception cleanupFailure) when (testFailure is not null)
+            {
+                VSTestBridgedTestFrameworkBaseTests.ReportCleanupFailure(testFailure, cleanupFailure);
+            }
+        }
+    }
+
+    [TestMethod]
     public void LaunchProcessWithDebuggerAttached_DelegatesToHandleWithoutStartingAProcess()
     {
         var fixture = new BridgeTestFixture();
@@ -206,8 +280,34 @@ public sealed class FrameworkHandlerAdapterTests
             .LaunchProcessWithDebuggerAttached("program", "directory", "arguments", environment);
 
         Assert.AreEqual(123, result);
+        Assert.AreEqual("FrameworkHandlerAdapter.LaunchProcessWithDebuggerAttached", Assert.ContainsSingle(fixture.TraceMessages));
         handle.VerifyAll();
         Assert.AreEqual(-1, fixture.CreateFrameworkHandler(cancellationToken: TestContext.CancellationToken).LaunchProcessWithDebuggerAttached("program", null, null, null));
+    }
+
+    [TestMethod]
+    public void EnableShutdownAfterTestRun_ForwardsToHandleOrDefaultsToFalse()
+    {
+        var fixture = new BridgeTestFixture();
+        var handle = new Mock<IFrameworkHandle>();
+#pragma warning disable CS0618 // The legacy adapter still forwards the obsolete VSTest property.
+        handle.SetupProperty(x => x.EnableShutdownAfterTestRun);
+        FrameworkHandlerAdapter withHandle = fixture.CreateFrameworkHandler(handle.Object, TestContext.CancellationToken);
+        FrameworkHandlerAdapter withoutHandle = fixture.CreateFrameworkHandler(cancellationToken: TestContext.CancellationToken);
+
+        withHandle.EnableShutdownAfterTestRun = true;
+        withoutHandle.EnableShutdownAfterTestRun = true;
+
+        Assert.IsTrue(handle.Object.EnableShutdownAfterTestRun);
+        Assert.IsTrue(withHandle.EnableShutdownAfterTestRun);
+        Assert.IsFalse(withoutHandle.EnableShutdownAfterTestRun);
+#pragma warning restore CS0618
+        string[] expectedTraces =
+        [
+            "FrameworkHandlerAdapter.EnableShutdownAfterTestRun: set to True",
+            "FrameworkHandlerAdapter.EnableShutdownAfterTestRun: set to True",
+        ];
+        Assert.AreSequenceEqual(expectedTraces, fixture.TraceMessages);
     }
 
     [TestMethod]

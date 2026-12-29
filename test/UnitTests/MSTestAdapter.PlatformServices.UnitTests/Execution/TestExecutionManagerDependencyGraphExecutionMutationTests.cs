@@ -98,6 +98,21 @@ public sealed class TestExecutionManagerDependencyGraphExecutionMutationTests : 
         }
     }
 
+    public async Task RunTests_TestDependingOnACycleMember_IsReportedAsIgnored()
+    {
+        UnitTestElement first = CreateElement(typeof(FixtureA), "A");
+        UnitTestElement second = CreateElement(typeof(FixtureB), "B");
+        UnitTestElement dependent = CreateElement(typeof(FixtureC), "C");
+        first.Dependencies = [new TestDependencyInfo(typeof(FixtureB).FullName, "B", proceedOnFailure: false)];
+        second.Dependencies = [new TestDependencyInfo(typeof(FixtureA).FullName, "A", proceedOnFailure: false)];
+        dependent.Dependencies = [new TestDependencyInfo(typeof(FixtureA).FullName, "A", proceedOnFailure: false)];
+
+        await RunAsync(new TestExecutionManager(workerBody => workerBody()), [first, second, dependent], CreateSequentialRunSettings(), new TestRunCancellationToken());
+
+        _recorder.Results.Single(result => result.Test == "C").IgnoreReason.Should().NotBeNullOrEmpty();
+        _recorder.Events.Should().Contain("result:C:Ignored").And.NotContain("result:C:Passed");
+    }
+
     public async Task RunTests_FailedPrerequisiteAndSkippedDependent_AreBothReportedButOnlyOneExecuted()
     {
         UnitTestElement prerequisite = CreateElement(typeof(FixtureA), "Fail");
@@ -257,17 +272,21 @@ public sealed class TestExecutionManagerDependencyGraphExecutionMutationTests : 
 
         Task run = RunAsync(manager, CreateTwoDependentsOfA(), CreateRunSettings(workers: 2, ExecutionScope.ClassLevel), new TestRunCancellationToken());
         bool idleWorkerIsWaiting;
+        Exception? testFailure = null;
         try
         {
             await ObserveWithinLimitAsync(tracker.AllScheduled);
             idleWorkerIsWaiting = !tracker[1].IsCompleted;
         }
+        catch (Exception exception)
+        {
+            testFailure = exception;
+            throw;
+        }
         finally
         {
-            gate.TrySetResult(true);
+            await ReleaseGateAndCompleteRunAsync(gate, run, testFailure);
         }
-
-        await CompleteWithinGuardAsync(run);
 
         idleWorkerIsWaiting.Should().BeTrue("the second worker has no ready chunk while the only runnable one is still executing, so it must wait instead of leaving");
         string[] events = [.. _recorder.Events];
@@ -284,6 +303,7 @@ public sealed class TestExecutionManagerDependencyGraphExecutionMutationTests : 
 
         Task run = RunAsync(manager, CreateTwoDependentsOfA(), CreateRunSettings(workers: 2, ExecutionScope.ClassLevel), token);
         bool idleWorkerStopped;
+        Exception? testFailure = null;
         try
         {
             await ObserveWithinLimitAsync(tracker.AllScheduled);
@@ -292,12 +312,15 @@ public sealed class TestExecutionManagerDependencyGraphExecutionMutationTests : 
             await ObserveWithinLimitAsync(idleWorker);
             idleWorkerStopped = idleWorker.IsCompleted;
         }
+        catch (Exception exception)
+        {
+            testFailure = exception;
+            throw;
+        }
         finally
         {
-            gate.TrySetResult(true);
+            await ReleaseGateAndCompleteRunAsync(gate, run, testFailure);
         }
-
-        await CompleteWithinGuardAsync(run);
 
         idleWorkerStopped.Should().BeTrue("cancelling the run must wake a worker that is waiting for a chunk to become ready");
     }
@@ -317,6 +340,7 @@ public sealed class TestExecutionManagerDependencyGraphExecutionMutationTests : 
 
         Task run = RunAsync(manager, [first, second], CreateRunSettings(workers: 2, ExecutionScope.ClassLevel), token);
         bool lockWaiterStopped;
+        Exception? testFailure = null;
         try
         {
             await ObserveWithinLimitAsync(tracker.AllScheduled);
@@ -325,12 +349,15 @@ public sealed class TestExecutionManagerDependencyGraphExecutionMutationTests : 
             await ObserveWithinLimitAsync(lockWaiter);
             lockWaiterStopped = lockWaiter.IsCompleted;
         }
+        catch (Exception exception)
+        {
+            testFailure = exception;
+            throw;
+        }
         finally
         {
-            gate.TrySetResult(true);
+            await ReleaseGateAndCompleteRunAsync(gate, run, testFailure);
         }
-
-        await CompleteWithinGuardAsync(run);
 
         lockWaiterStopped.Should().BeTrue("cancelling the run must abort a worker that is still waiting for a resource lock held by another worker");
     }
@@ -445,6 +472,20 @@ public sealed class TestExecutionManagerDependencyGraphExecutionMutationTests : 
         Task finished = await Task.WhenAny(run, Task.Delay(HangGuard));
         (finished == run).Should().BeTrue("the run must complete once the held test is released");
         await run;
+    }
+
+    private static async Task ReleaseGateAndCompleteRunAsync(TaskCompletionSource<bool> gate, Task run, Exception? testFailure)
+    {
+        gate.TrySetResult(true);
+
+        try
+        {
+            await CompleteWithinGuardAsync(run);
+        }
+        catch (Exception cleanupException) when (testFailure is not null)
+        {
+            throw new AggregateException("The test failed and its worker did not complete cleanly.", testFailure, cleanupException);
+        }
     }
 
     private Task RunAsync(TestExecutionManager manager, UnitTestElement[] tests, string runSettingsXml, TestRunCancellationToken token)

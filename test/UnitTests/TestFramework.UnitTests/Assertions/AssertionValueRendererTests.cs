@@ -314,6 +314,13 @@ public class AssertionValueRendererTests : TestContainer
         AssertionValueRenderer.RenderValue(new ObjectWithThrowingToString()).Should().Be(
             "Microsoft.VisualStudio.TestPlatform.TestFramework.UnitTests.AssertionValueRendererTests+ObjectWithThrowingToString (ToString threw InvalidOperationException)");
 
+    public void RenderValue_ObjectWhoseToStringReturnsNull_ReturnsTypeFullName() =>
+        AssertionValueRenderer.RenderValue(new ObjectWithCustomToString(null!)).Should().Be(
+            "Microsoft.VisualStudio.TestPlatform.TestFramework.UnitTests.AssertionValueRendererTests+ObjectWithCustomToString");
+
+    public void RenderBuiltInWithoutEnumeratingCollections_Null_ReturnsNullKeyword() =>
+        AssertionValueRenderer.RenderBuiltInWithoutEnumeratingCollections(null).Should().Be("null");
+
     private sealed class ObjectWithCustomToString
     {
         private readonly string _value;

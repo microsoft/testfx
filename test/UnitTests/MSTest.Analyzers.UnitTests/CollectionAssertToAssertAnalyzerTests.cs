@@ -420,9 +420,11 @@ public sealed class CollectionAssertToAssertAnalyzerTests
     }
 
     [TestMethod]
-    [DataRow(false, DisplayName = "TypeofMigrationIsNotOfferedFromStaleDiagnostic")]
-    [DataRow(true, DisplayName = "RuntimeTypeMigrationIsNotOfferedFromStaleDiagnostic")]
-    public async Task WhenCollectionAssertAllItemsAreInstancesOfType_StaleDiagnostic_NoCodeFix(bool runtimeType)
+    [DataRow(false, "AreAllOfType", "InstanceOfType", DisplayName = "TypeofMigrationIsNotOfferedFromStaleDiagnostic")]
+    [DataRow(true, "AreAllOfType", "InstanceOfType", DisplayName = "RuntimeTypeMigrationIsNotOfferedFromStaleDiagnostic")]
+    [DataRow(false, "AreAllOfType", "Simple", DisplayName = "AreAllOfTypeMethodNameAloneRejectsStaleDiagnostic")]
+    [DataRow(false, "AreSequenceEqual", "InstanceOfType", DisplayName = "InstanceOfTypeFixKindAloneRejectsStaleDiagnostic")]
+    public async Task WhenCollectionAssertAllItemsAreInstancesOfType_StaleDiagnostic_NoCodeFix(bool runtimeType, string properAssertMethodName, string fixKind)
     {
         string typeExpression = runtimeType ? "expectedType" : "typeof(int)";
         string code = $$"""
@@ -448,8 +450,8 @@ public sealed class CollectionAssertToAssertAnalyzerTests
         SyntaxNode root = (await document.GetSyntaxRootAsync())!;
         InvocationExpressionSyntax invocation = root.DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         ImmutableDictionary<string, string?> properties = ImmutableDictionary<string, string?>.Empty
-            .Add("ProperAssertMethodNameKey", "AreAllOfType")
-            .Add("FixKindKey", "InstanceOfType");
+            .Add("ProperAssertMethodNameKey", properAssertMethodName)
+            .Add("FixKindKey", fixKind);
         var stale = Diagnostic.Create(
             new CollectionAssertToAssertAnalyzer().SupportedDiagnostics[0],
             invocation.GetLocation(),
@@ -722,6 +724,35 @@ public sealed class CollectionAssertToAssertAnalyzerTests
         await VerifyCS.VerifyCodeFixWithLegacyMSTestAsync(
             code,
             VerifyCS.DiagnosticIgnoringAdditionalLocations().WithLocation(0).WithArguments(assertMethod, legacyMethod),
+            fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenCollectionAssertSubsetInNullableEnabledContext_CastsToNullableEnumerable()
+    {
+        string code = """
+            #nullable enable
+            using System.Collections;
+            using System.Collections.Generic;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Tests
+            {
+                public void Check()
+                {
+                    var subset = new List<int> { 1 };
+                    var superset = new List<int> { 1, 2 };
+                    {|#0:CollectionAssert.IsSubsetOf(subset, superset)|};
+                }
+            }
+            """;
+        string fixedCode = code.Replace(
+            "{|#0:CollectionAssert.IsSubsetOf(subset, superset)|}",
+            "Assert.ContainsAll(expected: (IEnumerable?)subset, collection: superset)");
+
+        await VerifyCS.VerifyCodeFixWithLegacyMSTestAsync(
+            code,
+            VerifyCS.DiagnosticIgnoringAdditionalLocations().WithLocation(0).WithArguments("ContainsAll", "IsSubsetOf"),
             fixedCode);
     }
 

@@ -115,7 +115,9 @@ internal static class TelemetryCollector
             StrongBox<long> counter = counts.GetOrAdd(key, static _ => new StrongBox<long>());
             Interlocked.Increment(ref counter.Value);
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException
+        catch (Exception ex) when (
+            // Stryker disable once Logical : GetOrAdd and Interlocked.Increment cannot throw any of these exception types here, so the filter is never evaluated.
+            ex is not OutOfMemoryException
             and not StackOverflowException
             and not AccessViolationException
             and not AppDomainUnloadedException
@@ -137,7 +139,10 @@ internal static class TelemetryCollector
         foreach ((string assertionName, StrongBox<long> counter) in old)
         {
             long count = Volatile.Read(ref counter.Value);
-            if (count > 0)
+
+            // Counters are only ever incremented, so a non-zero count is positive; zero only exists in the race
+            // window between GetOrAdd and Increment.
+            if (count != 0)
             {
                 snapshot[assertionName] = count;
             }
@@ -146,7 +151,9 @@ internal static class TelemetryCollector
         return snapshot;
     }
 
-    private static bool IsTelemetryEnabledFromEnvironment()
+#pragma warning disable RS0051 // Internal for unit tests; the production path evaluates it once through IsEnabled.
+    internal /* for testing purposes */ static bool IsTelemetryEnabledFromEnvironment()
+#pragma warning restore RS0051
     {
         try
         {
@@ -161,6 +168,9 @@ internal static class TelemetryCollector
             return !string.Equals(cliTelemetryOptOut, "1", StringComparison.Ordinal)
                 && !string.Equals(cliTelemetryOptOut, "true", StringComparison.OrdinalIgnoreCase);
         }
+
+        // Reading environment variables only throws under partial trust, which tests cannot simulate.
+        // Stryker disable once Block,Boolean : See above.
         catch
         {
             // If we cannot read environment variables (e.g. partial-trust scenarios), treat

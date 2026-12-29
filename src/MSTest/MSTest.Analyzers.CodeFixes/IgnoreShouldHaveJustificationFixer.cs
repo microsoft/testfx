@@ -40,13 +40,14 @@ public sealed class IgnoreShouldHaveJustificationFixer : CodeFixProvider
     /// <inheritdoc />
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
+        // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; the produced fix is identical.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
 
         Diagnostic diagnostic = context.Diagnostics[0];
         TextSpan diagnosticSpan = diagnostic.Location.SourceSpan;
 
         SyntaxNode? node = root.FindNode(diagnosticSpan);
-        AttributeSyntax? attributeSyntax = node as AttributeSyntax ?? node?.FirstAncestorOrSelf<AttributeSyntax>();
+        AttributeSyntax? attributeSyntax = node?.FirstAncestorOrSelf<AttributeSyntax>();
         if (attributeSyntax is null)
         {
             return;
@@ -62,6 +63,7 @@ public sealed class IgnoreShouldHaveJustificationFixer : CodeFixProvider
 
     private static async Task<Document> AddJustificationAsync(Document document, AttributeSyntax attributeSyntax, CancellationToken cancellationToken)
     {
+        // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; the produced fix is identical.
         SyntaxNode root = await document.GetRequiredSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
 
         LiteralExpressionSyntax justificationLiteral = SyntaxFactory.LiteralExpression(

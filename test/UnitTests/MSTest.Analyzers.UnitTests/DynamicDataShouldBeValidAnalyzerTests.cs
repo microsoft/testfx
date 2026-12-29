@@ -1911,4 +1911,47 @@ public sealed class DynamicDataShouldBeValidAnalyzerTests
             
             """,
             VerifyCS.Diagnostic(DynamicDataShouldBeValidAnalyzer.DataMemberSignatureRule).WithLocation(0).WithArguments("MyTestClass", "GetData"));
+
+    [TestMethod]
+    public async Task WhenNonStaticMemberHasInvalidType_OnlyReportsSignatureDiagnostic()
+        => await VerifyCS.VerifyAnalyzerAsync(
+            """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [{|#0:DynamicData(nameof(Data))|}]
+                public void TestMethod(int a)
+                {
+                }
+
+                public int Data => 1;
+            }
+            """,
+            VerifyCS.Diagnostic(DynamicDataShouldBeValidAnalyzer.DataMemberSignatureRule).WithLocation(0).WithArguments("MyTestClass", "Data"));
+
+    [TestMethod]
+    public async Task WhenDisplayNameMethodIsOverloadedWithInvalidSignatures_OnlyReportsTooManyMembers()
+        => await VerifyCS.VerifyAnalyzerAsync(
+            """
+            using System.Collections.Generic;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                [{|#0:DynamicData(nameof(Data), DynamicDataDisplayName = nameof(GetDisplayName))|}]
+                public void TestMethod(int a)
+                {
+                }
+
+                public static IEnumerable<object[]> Data => new[] { new object[] { 1 } };
+
+                public string GetDisplayName() => "";
+
+                public string GetDisplayName(int i) => "";
+            }
+            """,
+            VerifyCS.Diagnostic(DynamicDataShouldBeValidAnalyzer.FoundTooManyMembersRule).WithLocation(0).WithArguments("MyTestClass", "GetDisplayName"));
 }

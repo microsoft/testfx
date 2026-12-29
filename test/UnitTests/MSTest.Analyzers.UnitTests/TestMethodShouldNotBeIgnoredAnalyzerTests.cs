@@ -203,4 +203,8 @@ public sealed class TestMethodShouldNotBeIgnoredAnalyzerTests
                 .WithLocation(0)
                 .WithArguments("MyTestMethod"));
     }
+
+    [TestMethod]
+    public void Rule_IsDisabledInAllMode()
+        => Assert.Contains("DisableInAllMode", TestMethodShouldNotBeIgnoredAnalyzer.TestMethodShouldNotBeIgnoredRule.CustomTags);
 }

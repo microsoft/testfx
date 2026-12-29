@@ -27,7 +27,7 @@ public class DataRowAttribute : Attribute, ITestDataSource, ITestDataSourceIgnor
     /// </summary>
     /// <param name="data"> The data. </param>
     /// <remarks>This constructor is only kept for CLS compliant tests.</remarks>
-    public DataRowAttribute(object? data) => Data = data is not null ? [data] : [null];
+    public DataRowAttribute(object? data) => Data = [data];
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DataRowAttribute"/> class with an array of string arguments.

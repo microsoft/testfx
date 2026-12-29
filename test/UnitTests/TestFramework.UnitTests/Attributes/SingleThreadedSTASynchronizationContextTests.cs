@@ -79,4 +79,96 @@ public sealed class SingleThreadedSTASynchronizationContextTests : TestContainer
             => observations.Add((stage, state, Environment.CurrentManagedThreadId, Thread.CurrentThread.GetApartmentState(),
                 Thread.CurrentThread.IsBackground, SynchronizationContext.Current));
     }
+
+    public void Send_FromAnotherThread_BlocksUntilCallbackCompletes()
+    {
+#if !NETFRAMEWORK
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            return;
+        }
+#endif
+
+        using var entered = new ManualResetEventSlim();
+        using var gate = new ManualResetEventSlim();
+        bool callbackFinished = false;
+        using var context = new SingleThreadedSTASynchronizationContext();
+        Task? send = null;
+        try
+        {
+            send = Task.Run(() => context.Send(
+                _ =>
+                {
+                    entered.Set();
+                    gate.Wait();
+                    Volatile.Write(ref callbackFinished, true);
+                }, null));
+
+            // Once the callback is running and blocked on the gate, Send cannot have returned yet.
+            entered.Wait(TimeSpan.FromSeconds(30)).Should().BeTrue();
+            send.Wait(TimeSpan.FromMilliseconds(200)).Should().BeFalse();
+            Volatile.Read(ref callbackFinished).Should().BeFalse();
+        }
+        finally
+        {
+            gate.Set();
+            try
+            {
+                send?.Wait(TimeSpan.FromSeconds(30));
+            }
+            finally
+            {
+                context.Complete();
+            }
+        }
+
+        send.IsCompleted.Should().BeTrue();
+        Volatile.Read(ref callbackFinished).Should().BeTrue();
+    }
+
+    public void Dispose_WaitsForQueuedCallbacksToFinish()
+    {
+#if !NETFRAMEWORK
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            return;
+        }
+#endif
+
+        using var callbackEntered = new ManualResetEventSlim();
+        using var disposeStarted = new ManualResetEventSlim();
+        using var gate = new ManualResetEventSlim();
+        bool callbackFinished = false;
+        var context = new SingleThreadedSTASynchronizationContext();
+        context.Post(
+            _ =>
+            {
+                callbackEntered.Set();
+                gate.Wait();
+                Volatile.Write(ref callbackFinished, true);
+            }, null);
+        context.Complete();
+
+        var dispose = Task.Run(() =>
+        {
+            disposeStarted.Set();
+            context.Dispose();
+        });
+        try
+        {
+            // The callback is running and blocked on the gate while Dispose is in progress, so Dispose cannot have returned yet.
+            callbackEntered.Wait(TimeSpan.FromSeconds(30)).Should().BeTrue();
+            disposeStarted.Wait(TimeSpan.FromSeconds(30)).Should().BeTrue();
+            dispose.Wait(TimeSpan.FromMilliseconds(200)).Should().BeFalse();
+            Volatile.Read(ref callbackFinished).Should().BeFalse();
+        }
+        finally
+        {
+            gate.Set();
+            dispose.Wait(TimeSpan.FromSeconds(30));
+        }
+
+        dispose.IsCompleted.Should().BeTrue();
+        Volatile.Read(ref callbackFinished).Should().BeTrue();
+    }
 }

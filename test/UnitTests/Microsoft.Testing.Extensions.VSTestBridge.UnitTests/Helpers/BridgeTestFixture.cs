@@ -30,8 +30,12 @@ internal sealed class BridgeTestFixture
     public BridgeTestFixture(bool useFullyQualifiedNameAsUid = false, params ITestFrameworkCapability[] capabilities)
     {
         var frameworkCapabilities = new TestFrameworkCapabilities(capabilities);
+        var logger = new Mock<ILogger>();
         var loggerFactory = new Mock<ILoggerFactory>();
-        loggerFactory.Setup(x => x.CreateLogger(It.IsAny<string>())).Returns(Mock.Of<ILogger>());
+        loggerFactory.Setup(x => x.CreateLogger(It.IsAny<string>())).Returns(logger.Object);
+        logger.Setup(x => x.Log(LogLevel.Trace, It.IsAny<string>(), null, It.IsAny<Func<string, Exception?, string>>()))
+            .Callback<LogLevel, string, Exception?, Func<string, Exception?, string>>((_, state, exception, formatter) =>
+                TraceMessages.Add(formatter(state, exception)));
         LoggerFactory = loggerFactory.Object;
 
         MessageBus.Setup(x => x.PublishAsync(It.IsAny<IDataProducer>(), It.IsAny<IData>()))
@@ -90,6 +94,8 @@ internal sealed class BridgeTestFixture
     public Mock<ITestApplicationModuleInfo> ModuleInfo { get; } = new();
 
     public ILoggerFactory LoggerFactory { get; }
+
+    public List<string> TraceMessages { get; } = [];
 
     public IClientInfo ClientInfo { get; } = new ClientInfoService("bridge-unit-tests", "1.0", new ClientCapabilitiesService(DeclaredIsStateful: false));
 

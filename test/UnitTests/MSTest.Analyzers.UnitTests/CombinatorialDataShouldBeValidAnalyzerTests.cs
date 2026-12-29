@@ -212,8 +212,11 @@ public sealed class CombinatorialDataShouldBeValidAnalyzerTests
     [DataRow("5, 0, 1", "int", DisplayName = "SignedWrongAscendingDirection")]
     [DataRow("0, 5, -1", "int", DisplayName = "SignedWrongDescendingDirection")]
     [DataRow("int.MinValue, int.MaxValue, 1", "int", DisplayName = "SignedExcessiveCount")]
+    [DataRow("0, int.MaxValue, 1", "int", DisplayName = "SignedCountOneAboveMaximum")]
+    [DataRow("5, 0, 10", "int", DisplayName = "SignedWrongDirectionShorterThanStep")]
     [DataRow("0u, 5u, 0u", "uint", DisplayName = "UnsignedZeroStep")]
     [DataRow("0u, uint.MaxValue, 1u", "uint", DisplayName = "UnsignedExcessiveRange")]
+    [DataRow("0u, 2147483647u, 1u", "uint", DisplayName = "UnsignedCountOneAboveMaximum")]
     public async Task InvalidRangeConstants_ReportTheProvider(string arguments, string parameterType)
     {
         string source = $$"""
@@ -289,11 +292,120 @@ public sealed class CombinatorialDataShouldBeValidAnalyzerTests
                 [TestMethod, CombinatorialData]
                 public void Check([CombinatorialRandomData(Count = 2, Minimum = 2, Maximum = 3)] int bounded,
                     [CombinatorialRandomData(Count = int.MaxValue, Minimum = int.MinValue, Maximum = int.MaxValue)] int wide,
+                    [CombinatorialRandomData(Count = 1, Minimum = 3, Maximum = 3)] int equalBounds,
                     [CombinatorialRandomData(Count = 1, Maximum = -1)] int unknownDefault) { }
             }
             """;
 
         await VerifyCS.VerifyAnalyzerAsync(source);
+    }
+
+    [TestMethod]
+    [DataRow("0u, 2u", "uint", DisplayName = "UnsignedCountAboveOne")]
+    [DataRow("0u, 2147483647u", "uint", DisplayName = "UnsignedMaximumCount")]
+    [DataRow("5, 5, 1", "int", DisplayName = "SignedSingleValueAscending")]
+    [DataRow("5, 5, -1", "int", DisplayName = "SignedSingleValueDescending")]
+    [DataRow("1, int.MaxValue, 1", "int", DisplayName = "SignedMaximumCount")]
+    [DataRow("0, int.MaxValue, 2", "int", DisplayName = "SignedLargeStep")]
+    [DataRow("0u, 5u, 1u", "uint", DisplayName = "UnsignedAscending")]
+    [DataRow("2147483648u, 4294967295u, 2u", "uint", DisplayName = "UnsignedHighAscending")]
+    [DataRow("4294967295u, 2147483648u, 2u", "uint", DisplayName = "UnsignedHighDescending")]
+    [DataRow("0u, 2147483646u, 1u", "uint", DisplayName = "UnsignedStepMaximumCount")]
+    [DataRow("0u, 2000000000u, 2u", "uint", DisplayName = "UnsignedLargeStep")]
+    public async Task ValidRangeConstants_AreNotReported(string arguments, string parameterType)
+    {
+        string source = $$"""
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            using Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial;
+
+            [TestClass]
+            public class Tests
+            {
+                [TestMethod, CombinatorialData]
+                public void Check([CombinatorialRange({{arguments}})] {{parameterType}} value) { }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(source);
+    }
+
+    [TestMethod]
+    public async Task RangeWithUnresolvedConstructor_IsNotReported()
+    {
+        const string source = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            using Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial;
+
+            [TestClass]
+            public class Tests
+            {
+                [TestMethod, CombinatorialData]
+                public void Check([CombinatorialRange(0)] int value) { }
+            }
+            """;
+
+        await new VerifyCS.Test { TestCode = source, CompilerDiagnostics = CompilerDiagnostics.None }.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task UnresolvedParameterAttribute_SkipsTheParameter()
+    {
+        const string source = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            using Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial;
+
+            [TestClass]
+            public class Tests
+            {
+                [TestMethod, CombinatorialData]
+                public void Check([Missing] string value) { }
+            }
+            """;
+
+        await new VerifyCS.Test { TestCode = source, CompilerDiagnostics = CompilerDiagnostics.None }.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task AttributeWithoutProviderInterface_IsNotCountedAsProvider()
+    {
+        const string source = """
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            using Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial;
+
+            public sealed class MarkerAttribute : Attribute { }
+            [TestClass]
+            public class Tests
+            {
+                [TestMethod, CombinatorialData]
+                public void Check([Marker, CombinatorialValues(true)] bool value, [Marker] string {|#0:text|}) { }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(source, Diagnostic("Cannot infer combinatorial values for parameter 'text' of type 'string'"));
+    }
+
+    [TestMethod]
+    public async Task DataAttributeWithoutProviderInterface_DoesNotReport()
+    {
+        const string source = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            using Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial;
+
+            namespace Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial
+            {
+                public sealed class CombinatorialDataAttribute : System.Attribute { }
+            }
+
+            [TestClass]
+            public class Tests
+            {
+                [TestMethod, CombinatorialData]
+                public void Check(string value) { }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(source, useMSTestV4: true);
     }
 
     [TestMethod]

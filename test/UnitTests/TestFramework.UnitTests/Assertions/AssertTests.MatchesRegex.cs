@@ -368,4 +368,29 @@ public partial class AssertTests
         missingValue.Should().ThrowExactly<AssertFailedException>().Which.Message
             .Should().Contain("Assert.DoesNotMatchRegex(pattern, <value>)");
     }
+
+    public void RegexAssertions_MultilineArgumentExpressionsUseRemainingParameterPlaceholders()
+    {
+        Action missingValue = () => Assert.MatchesRegex("z", "abc", string.Empty, "p", "a\nb");
+        missingValue.Should().ThrowExactly<AssertFailedException>().Which.Message.Replace("\r\n", "\n").Should().Be(
+            """
+            Assertion failed. Expected string to match the specified pattern.
+
+            expected pattern: "z"
+            actual:           "abc"
+
+            Assert.MatchesRegex(p, <value>)
+            """.Replace("\r\n", "\n"));
+
+        Action missingPattern = () => Assert.DoesNotMatchRegex("a", "abc", string.Empty, "a\nb", "v");
+        missingPattern.Should().ThrowExactly<AssertFailedException>().Which.Message.Replace("\r\n", "\n").Should().Be(
+            """
+            Assertion failed. Expected string to not match the specified pattern.
+
+            unexpected pattern: "a"
+            actual:             "abc"
+
+            Assert.DoesNotMatchRegex(<pattern>, v)
+            """.Replace("\r\n", "\n"));
+    }
 }

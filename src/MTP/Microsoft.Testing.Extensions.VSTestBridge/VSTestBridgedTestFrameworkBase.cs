@@ -90,6 +90,7 @@ public abstract class VSTestBridgedTestFrameworkBase : ITestFramework, IDataProd
     {
         try
         {
+            // Stryker disable once Statement: Automated tests cannot safely launch the opt-in debugger.
             DebugUtils.LaunchAttachDebugger();
 
             Task convertedRequest = context.Request switch

@@ -29,6 +29,7 @@ internal sealed class TestFailedException : Exception
     public TestFailedException(UnitTestOutcome outcome, string errorMessage, StackTraceInformation? stackTraceInformation, Exception? realException)
         : base(errorMessage, realException)
     {
+        // Stryker disable once Statement,String: This debug-only assertion does not change the reported test failure.
         DebugEx.Assert(!StringEx.IsNullOrEmpty(errorMessage), "ErrorMessage should not be empty");
 
         Outcome = outcome;

@@ -30,43 +30,39 @@ public static partial class AssertExtensions
             if (HasSubstringAt(input, i, NewKeyword) &&
                 HasSubstringAt(input, i + NewKeyword.Length, AnonymousTypePrefix))
             {
-                // Find the start of the constructor parameters
+                // Find the start of the constructor parameters; without one, the text is copied unchanged below.
                 int constructorStart = input.IndexOf('(', i + NewKeyword.Length);
-                if (constructorStart == -1)
+                if (constructorStart != -1)
                 {
-                    result.Append(input[i]);
-                    i++;
-                    continue;
-                }
+                    // Find the matching closing parenthesis
+                    int parenCount = 1;
+                    int constructorEnd = constructorStart + 1;
+                    while (constructorEnd < input.Length && parenCount > 0)
+                    {
+                        if (input[constructorEnd] == '(')
+                        {
+                            parenCount++;
+                        }
+                        else if (input[constructorEnd] == ')')
+                        {
+                            parenCount--;
+                        }
 
-                // Find the matching closing parenthesis
-                int parenCount = 1;
-                int constructorEnd = constructorStart + 1;
-                while (constructorEnd < input.Length && parenCount > 0)
-                {
-                    if (input[constructorEnd] == '(')
-                    {
-                        parenCount++;
-                    }
-                    else if (input[constructorEnd] == ')')
-                    {
-                        parenCount--;
+                        constructorEnd++;
                     }
 
-                    constructorEnd++;
-                }
-
-                if (parenCount == 0)
-                {
-                    // Extract the content inside the parentheses and wrap with anonymous type notation
-                    string content = input.Substring(constructorStart + 1, constructorEnd - constructorStart - 2);
+                    if (parenCount == 0)
+                    {
+                        // Extract the content inside the parentheses and wrap with anonymous type notation
+                        string content = input.Substring(constructorStart + 1, constructorEnd - constructorStart - 2);
 #if NET
-                    result.Append(CultureInfo.InvariantCulture, $"new {{ {content} }}");
+                        result.Append(CultureInfo.InvariantCulture, $"new {{ {content} }}");
 #else
-                    result.Append($"new {{ {content} }}");
+                        result.Append($"new {{ {content} }}");
 #endif
-                    i = constructorEnd;
-                    continue;
+                        i = constructorEnd;
+                        continue;
+                    }
                 }
             }
 

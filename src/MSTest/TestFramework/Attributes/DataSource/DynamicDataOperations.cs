@@ -32,6 +32,7 @@ internal static class DynamicDataOperations
         // MethodInfo.DeclaringType stays trim-safe even though it is not statically annotated with
         // DynamicallyAccessedMembersAttribute (see GetTestMethodDeclaringType).
         dynamicDataDeclaringType ??= GetTestMethodDeclaringType(methodInfo);
+        // Stryker disable once all : debug-only invariant; the declaring type is always resolved here, so the assertion never fires.
         DebugEx.Assert(dynamicDataDeclaringType is not null, "Declaring type of test data cannot be null.");
 
         // Prefer the source-generated accessor when available: it returns the data object without reflecting
@@ -140,7 +141,7 @@ internal static class DynamicDataOperations
         }
 
         // Note: the method is static.
-        return method.Invoke(null, arguments.Length == 0 ? null : arguments);
+        return method.Invoke(null, arguments);
     }
 
     private static object? GetDataFromField(FieldInfo field)

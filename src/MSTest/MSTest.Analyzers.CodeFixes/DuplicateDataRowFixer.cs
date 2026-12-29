@@ -34,6 +34,7 @@ public sealed class DuplicateDataRowFixer : CodeFixProvider
     /// <inheritdoc />
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
+        // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; the produced fix is identical.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
         Diagnostic diagnostic = context.Diagnostics[0];
 
@@ -54,6 +55,7 @@ public sealed class DuplicateDataRowFixer : CodeFixProvider
 
     private static async Task<Document> RemoveDuplicateDataRowAsync(Document document, AttributeSyntax attributeSyntax, CancellationToken cancellationToken)
     {
+        // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; the produced fix is identical.
         SyntaxNode root = await document.GetRequiredSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
 
         if (attributeSyntax.Parent is not AttributeListSyntax attributeList)

@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Reflection;
+
 using AwesomeAssertions;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting.Logging;
@@ -11,6 +13,22 @@ namespace Microsoft.VisualStudio.TestPlatform.TestFramework.UnitTests;
 
 public sealed class LoggerTests : TestContainer
 {
+    public void LogMessageWithoutSubscribersIgnoresTheMessageWithoutValidatingIt()
+    {
+        FieldInfo eventField = typeof(Logger).GetField(nameof(Logger.OnLogMessage), BindingFlags.NonPublic | BindingFlags.Static)!;
+        object? subscribers = eventField.GetValue(null);
+        eventField.SetValue(null, null);
+        try
+        {
+            Action act = static () => Logger.LogMessage(null!, null!);
+            act.Should().NotThrow();
+        }
+        finally
+        {
+            eventField.SetValue(null, subscribers);
+        }
+    }
+
     public void LogMessageWhenFormatIsNullShouldThrow()
     {
         Logger.OnLogMessage += message => { };

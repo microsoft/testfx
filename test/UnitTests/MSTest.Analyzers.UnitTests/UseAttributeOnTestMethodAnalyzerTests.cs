@@ -437,4 +437,77 @@ public sealed class UseAttributeOnTestMethodAnalyzerTests
 
         await VerifyCS.VerifyCodeFixAsync(code, code);
     }
+
+    [TestMethod]
+    public async Task WhenSchedulingAttributesAreOnNonOverridableHelperMethod_NoDiagnosticAsync()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [ResourceLock("db")]
+                [DoNotParallelize]
+                public void Helper()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
+    [TestMethod]
+    public async Task WhenFixtureAttributeFollowsSchedulingAttributes_DiagnosticAsync()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [{|#0:ResourceLock("db")|}]
+                [TestInitialize]
+                [{|#1:DoNotParallelize|}]
+                public void Initialize()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(
+            code,
+            VerifyCS.Diagnostic(UseAttributeOnTestMethodAnalyzer.ResourceLockOnFixtureRule).WithLocation(0),
+            VerifyCS.Diagnostic(UseAttributeOnTestMethodAnalyzer.DoNotParallelizeOnFixtureRule).WithLocation(1));
+    }
+
+    [TestMethod]
+    public async Task WhenTestMethodAttributeTypeIsMissing_NoDiagnosticAsync()
+    {
+        string code = """
+            namespace Microsoft.VisualStudio.TestTools.UnitTesting
+            {
+                public sealed class OwnerAttribute : System.Attribute
+                {
+                }
+            }
+
+            public class MyClass
+            {
+                [Microsoft.VisualStudio.TestTools.UnitTesting.Owner]
+                public void Method()
+                {
+                }
+            }
+            """;
+
+        var test = new VerifyCS.Test
+        {
+            TestCode = code,
+        };
+        test.TestState.AdditionalReferences.Clear();
+
+        await test.RunAsync();
+    }
 }

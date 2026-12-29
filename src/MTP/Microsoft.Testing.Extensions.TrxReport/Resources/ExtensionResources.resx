@@ -118,7 +118,7 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="TrxArtifactPostProcessorDescription" xml:space="preserve">
-    <value>Merges TRX reports produced by Microsoft.Testing.Extensions.TrxReport</value>
+    <value>Merges TRX reports produced by Microsoft.Testing.Extensions.TrxReport.</value>
     <comment>Do not localize format name {Locked="TRX"} or assembly name {Locked="Microsoft.Testing.Extensions.TrxReport"}.</comment>
   </data>
   <data name="InvalidTestApplicationBuilderType" xml:space="preserve">

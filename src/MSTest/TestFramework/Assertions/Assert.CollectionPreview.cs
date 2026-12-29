@@ -15,6 +15,7 @@ public sealed partial class Assert
 
     private static string RenderCollectionSnapshot<T>(List<T> snapshot)
     {
+        // Stryker disable once Block : Without formatters, the registry renders through the same built-in callback; this is an allocation-free fast path.
         if (!AssertionValueFormatterRegistry.HasFormatters)
         {
             return RenderCollectionSnapshotItems(snapshot);
@@ -74,7 +75,8 @@ public sealed partial class Assert
 
         if (retainedItems is not null)
         {
-            return RenderCollectionPreviewItems(retainedItems, totalCount);
+            // Retention already applied the preview limit, so render every retained item.
+            return RenderCollectionPreviewItems(retainedItems, totalCount, retainedItems.Count);
         }
 
         if (!IsMaterializedCollection(items) && formatterTarget is not ICollection)
@@ -84,7 +86,7 @@ public sealed partial class Assert
 
         if (!AssertionValueFormatterRegistry.HasFormatters)
         {
-            return RenderCollectionPreviewItems(items, totalCount);
+            return RenderCollectionPreviewItems(items, totalCount, MaxCollectionPreviewItems);
         }
 
         object original = formatterTarget ?? items;
@@ -99,16 +101,17 @@ public sealed partial class Assert
 
             if (!rendered)
             {
-                preview = RenderCollectionPreviewItems(items, totalCount);
+                preview = RenderCollectionPreviewItems(items, totalCount, MaxCollectionPreviewItems);
                 rendered = true;
             }
 
+            // Stryker disable once String : A null preview means rendering failed, so the method returns null and discards the formatter result.
             return preview ?? string.Empty;
         });
         return rendered && preview is null ? null : result;
     }
 
-    private static string? RenderCollectionPreviewItems<T>(IEnumerable<T> items, int totalCount)
+    private static string? RenderCollectionPreviewItems<T>(IEnumerable<T> items, int totalCount, int previewLimit)
     {
         StringBuilder builder = new();
         int renderedCount = 0;
@@ -117,7 +120,7 @@ public sealed partial class Assert
             using IEnumerator<T> enumerator = items.GetEnumerator();
 
             // Check the limit before MoveNext so an item beyond the preview is never requested.
-            while (renderedCount < MaxCollectionPreviewItems && enumerator.MoveNext())
+            while (renderedCount < previewLimit && enumerator.MoveNext())
             {
                 AppendCollectionPreviewItem(builder, renderedCount++, enumerator.Current);
             }

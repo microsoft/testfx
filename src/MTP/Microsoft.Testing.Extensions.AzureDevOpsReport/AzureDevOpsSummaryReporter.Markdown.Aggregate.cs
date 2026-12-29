@@ -11,7 +11,7 @@ internal sealed partial class AzureDevOpsSummaryReporter
     internal static string BuildAggregateMarkdown(CiRunSummaryAggregate aggregate)
     {
         bool runFailed = aggregate.FailedTests > 0
-            || aggregate.Modules.Any(static module => module.FailedTests > 0 || module.ExitCode != 0)
+            || aggregate.Modules.Any(IsModuleFailed)
             || (aggregate.ExitCode is int exitCode && exitCode != 0);
         string statusIcon = runFailed
             ? "❌"
@@ -49,7 +49,7 @@ internal sealed partial class AzureDevOpsSummaryReporter
         CiRunSummaryModule[] orderedModules =
         [
             .. aggregate.Modules
-                .OrderByDescending(static module => module.FailedTests > 0 || module.ExitCode != 0)
+                .OrderByDescending(IsModuleFailed)
                 .ThenBy(static module => module.AssemblyName, StringComparer.Ordinal)
                 .ThenBy(static module => module.TargetFramework, StringComparer.Ordinal)
                 .ThenBy(static module => module.Architecture, StringComparer.OrdinalIgnoreCase)
@@ -57,7 +57,7 @@ internal sealed partial class AzureDevOpsSummaryReporter
         ];
         foreach (CiRunSummaryModule module in orderedModules)
         {
-            bool moduleFailed = module.FailedTests > 0 || module.ExitCode != 0;
+            bool moduleFailed = IsModuleFailed(module);
             builder.Append("| ").Append(moduleFailed ? "❌" : "✅").Append(" | ");
             AppendModuleIdentity(builder, aggregate.Modules, module);
             builder.Append(" | ").Append(module.TotalTests.ToString(CultureInfo.InvariantCulture))
@@ -75,7 +75,7 @@ internal sealed partial class AzureDevOpsSummaryReporter
         int remainingFailureDetails = MaxAggregateFailureDetails;
         CiRunSummaryModule[] modulesWithFailures =
         [
-            .. orderedModules.Where(static module => module.FailedTests > 0 || module.ExitCode != 0),
+            .. orderedModules.Where(IsModuleFailed),
         ];
         if (modulesWithFailures.Length > 0)
         {
@@ -92,6 +92,23 @@ internal sealed partial class AzureDevOpsSummaryReporter
                     includeInsights: false,
                     includeExitCode: true,
                     failureDetailLimit: remainingFailureDetails);
+            }
+        }
+
+        // Failing modules list their flaky tests under Failures; passing modules would otherwise not list them at all.
+        CiRunSummaryModule[] passingModulesWithFlakyTests =
+        [
+            .. orderedModules.Where(static module => module.FailedTests == 0 && module.ExitCode == 0 && module.FlakyTests.Length > 0),
+        ];
+        if (passingModulesWithFlakyTests.Length > 0)
+        {
+            builder.Append("### ⚠️ Flaky tests in passing modules\n\n");
+            foreach (CiRunSummaryModule module in passingModulesWithFlakyTests)
+            {
+                builder.Append("#### ");
+                AppendModuleIdentity(builder, aggregate.Modules, module);
+                builder.Append("\n\n");
+                AppendFlakyTestItems(builder, module);
             }
         }
 
@@ -196,19 +213,7 @@ internal sealed partial class AzureDevOpsSummaryReporter
         if (module.FlakyTests.Length > 0)
         {
             builder.Append(heading).Append(" Flaky tests\n\n");
-            foreach (CiRunSummaryTest flaky in module.FlakyTests.Take(MaxHistoricalTests))
-            {
-                builder.Append("- ").Append(FormatTestName(flaky.FullyQualifiedName)).Append('\n');
-            }
-
-            if (module.FlakyTests.Length > MaxHistoricalTests)
-            {
-                builder.Append("- … and ")
-                    .Append((module.FlakyTests.Length - MaxHistoricalTests).ToString(CultureInfo.InvariantCulture))
-                    .Append(" more\n");
-            }
-
-            builder.Append('\n');
+            AppendFlakyTestItems(builder, module);
         }
 
         if (includeInsights)
@@ -233,7 +238,62 @@ internal sealed partial class AzureDevOpsSummaryReporter
         return renderedFailureDetails;
     }
 
+    private static void AppendFlakyTestItems(StringBuilder builder, CiRunSummaryModule module)
+    {
+        foreach (CiRunSummaryTest flaky in module.FlakyTests.Take(MaxHistoricalTests))
+        {
+            builder.Append("- ").Append(FormatTestName(flaky.FullyQualifiedName));
+            AppendRecoveredFailure(builder, flaky);
+            builder.Append('\n');
+        }
+
+        SummaryReporterHelpers.AppendOverflowFooter(builder, module.FlakyTests.Length, MaxHistoricalTests);
+
+        builder.Append('\n');
+    }
+
     private static bool HasFailureDetails(CiRunSummaryTest failure)
         => !RoslynString.IsNullOrWhiteSpace(failure.ErrorMessage)
             || !RoslynString.IsNullOrWhiteSpace(failure.ErrorType);
+
+    // Backslashes are escaped first so the escapes added for the other metacharacters are preserved.
+    private static string EscapeInlineMarkdown(string value)
+        => value
+            .Replace("\\", "\\\\")
+            .Replace("*", "\\*")
+            .Replace("_", "\\_")
+            .Replace("[", "\\[")
+            .Replace("]", "\\]")
+            .Replace("~", "\\~");
+
+    private static void AppendRecoveredFailure(StringBuilder builder, CiRunSummaryTest flaky)
+    {
+        if (!HasFailureDetails(flaky))
+        {
+            return;
+        }
+
+        builder.Append(" — first failure: ");
+        if (!RoslynString.IsNullOrWhiteSpace(flaky.ErrorType))
+        {
+            builder.Append(FormatTestName(flaky.ErrorType!));
+        }
+
+        if (!RoslynString.IsNullOrWhiteSpace(flaky.ErrorMessage))
+        {
+            string message = flaky.ErrorMessage!.Replace("\r\n", " ").Replace("\r", " ").Replace("\n", " ").Trim();
+            if (message.Length > MaxRecoveredFailureMessageLength)
+            {
+                int length = MaxRecoveredFailureMessageLength - 1;
+                if (char.IsHighSurrogate(message[length - 1]))
+                {
+                    length--;
+                }
+
+                message = message.Substring(0, length) + "…";
+            }
+
+            builder.Append(RoslynString.IsNullOrWhiteSpace(flaky.ErrorType) ? string.Empty : ": ").Append(EscapeCell(EscapeInlineMarkdown(message)));
+        }
+    }
 }

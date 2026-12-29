@@ -79,9 +79,10 @@ public sealed partial class UseProperAssertMethodsAnalyzer
             method.Parameters[2].Type.SpecialType == SpecialType.System_String &&
             method.Parameters[2].IsOptional);
 
+    // Only called once both ReferenceEquals arguments are known to be explicit, so the first argument is the one written first.
     private static bool CanRewriteReferenceEqualsWithoutReorderingEffects(IOperation operation)
         => operation is IInvocationOperation invocation &&
-            (invocation.Arguments.FirstOrDefault(argument => !argument.IsImplicit)?.Parameter?.Ordinal == 0 ||
+            (invocation.Arguments[0].Parameter?.Ordinal == 0 ||
              (TryGetArgumentForParameterOrdinal(invocation, 0, out IArgumentOperation? first) &&
               TryGetArgumentForParameterOrdinal(invocation, 1, out IArgumentOperation? second) &&
               IsStableAssertionArgument(first.Value) &&

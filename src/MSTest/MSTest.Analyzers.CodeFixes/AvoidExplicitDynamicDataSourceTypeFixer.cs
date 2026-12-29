@@ -38,6 +38,7 @@ public sealed class AvoidExplicitDynamicDataSourceTypeFixer : CodeFixProvider
     /// <inheritdoc />
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
+        // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; the produced fix is identical.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
         Diagnostic diagnostic = context.Diagnostics[0];
         TextSpan diagnosticSpan = diagnostic.Location.SourceSpan;
@@ -58,11 +59,15 @@ public sealed class AvoidExplicitDynamicDataSourceTypeFixer : CodeFixProvider
 
     private static async Task<Document> RemoveDynamicDataSourceTypeAsync(Document document, AttributeArgumentListSyntax argumentList, CancellationToken cancellationToken)
     {
+        // Stryker disable once Statement : Only observable when the code fix is cancelled, which yields no fix either way.
         cancellationToken.ThrowIfCancellationRequested();
 
+        // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; the produced fix is identical.
         DocumentEditor editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
+        // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; the produced fix is identical.
         SemanticModel semanticModel = await document.GetRequiredSemanticModelAsync(cancellationToken).ConfigureAwait(false);
 
+        // Stryker disable once Block : The analyzer only reports when DynamicDataSourceType exists, and without it no argument matches below.
         if (!semanticModel.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingDynamicDataSourceType, out INamedTypeSymbol? dynamicDataSourceTypeSymbol))
         {
             return document;
@@ -74,6 +79,8 @@ public sealed class AvoidExplicitDynamicDataSourceTypeFixer : CodeFixProvider
             if (SymbolEqualityComparer.Default.Equals(typeInfo.Type, dynamicDataSourceTypeSymbol))
             {
                 editor.ReplaceNode(argumentList, argumentList.WithArguments(argumentList.Arguments.Remove(argument)));
+
+                // Stryker disable once Statement : No DynamicData constructor takes more than one DynamicDataSourceType argument.
                 break;
             }
         }

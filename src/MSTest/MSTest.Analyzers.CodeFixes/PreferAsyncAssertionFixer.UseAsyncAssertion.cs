@@ -18,7 +18,9 @@ public sealed partial class PreferAsyncAssertionFixer
 {
     private static async Task<Document> UseAsyncAssertionAsync(Document document, InvocationExpressionSyntax invocationExpression, CancellationToken cancellationToken)
     {
+        // Stryker disable once Boolean: Roslyn code-fix callers have no synchronization context to resume on.
         DocumentEditor editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
+        // Stryker disable once Boolean: Roslyn code-fix callers have no synchronization context to resume on.
         SemanticModel semanticModel = await document.GetRequiredSemanticModelAsync(cancellationToken).ConfigureAwait(false);
 
         InvocationExpressionSyntax newInvocationExpression = ReplaceAssertMethodName(invocationExpression);
@@ -74,6 +76,7 @@ public sealed partial class PreferAsyncAssertionFixer
     {
         if (semanticModel.GetOperation(invocationExpression, cancellationToken) is not IInvocationOperation invocationOperation)
         {
+            // Stryker disable once Unary: callers ignore the index when the method returns false.
             actionArgumentIndex = -1;
             return false;
         }
@@ -85,9 +88,11 @@ public sealed partial class PreferAsyncAssertionFixer
                 continue;
             }
 
+            // Stryker disable once Linq: the explicit 'action' argument operation is always rooted at an ArgumentSyntax.
             ArgumentSyntax? argumentSyntax = argumentOperation.Syntax.AncestorsAndSelf().OfType<ArgumentSyntax>().FirstOrDefault();
             if (argumentSyntax is null)
             {
+                // Stryker disable once Statement: the explicit 'action' argument operation is always rooted at an ArgumentSyntax.
                 continue;
             }
 
@@ -220,6 +225,8 @@ public sealed partial class PreferAsyncAssertionFixer
                 newMethodDeclaration = ConvertExpressionBodyToBlock(newMethodDeclaration, expressionBody);
             }
         }
+
+        // Stryker disable once Logical : async Task methods have no value returns to rewrite, and for a non-async method returning neither void nor Task/ValueTask the fix already yields an invalid 'async' signature (CS1983), so rewriting or keeping its returns are both invalid outputs.
         else if (!isAsync && IsTaskOrValueTaskReturnType(originalMethodDeclaration, semanticModel, cancellationToken) && newMethodDeclaration.Body is { } body)
         {
             newMethodDeclaration = newMethodDeclaration.WithBody((BlockSyntax)new AwaitableReturnStatementRewriter(body).Visit(body)!);

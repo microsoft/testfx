@@ -92,13 +92,10 @@ public static partial class AssertExtensions
         }
 
         Expression chosenBranch = testBool ? conditionalExpr.IfTrue : conditionalExpr.IfFalse;
-        EvaluateAllSubExpressions(chosenBranch, cache);
-        if (cache.TryGetValue(chosenBranch, out object? branchValue))
-        {
-            cache[conditionalExpr] = branchValue;
-            return true;
-        }
 
-        return false;
+        // EvaluateAllSubExpressions always caches a value (or the failure sentinel) for the node it walks.
+        EvaluateAllSubExpressions(chosenBranch, cache);
+        cache[conditionalExpr] = cache[chosenBranch];
+        return true;
     }
 }

@@ -43,6 +43,7 @@ public sealed class FlowTestContextCancellationTokenAnalyzer : DiagnosticAnalyze
     public override void Initialize(AnalysisContext context)
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        // Stryker disable once Statement: concurrent execution only affects scheduling, not the reported diagnostics.
         context.EnableConcurrentExecution();
 
         context.RegisterCompilationStartAction(context =>
@@ -133,9 +134,9 @@ public sealed class FlowTestContextCancellationTokenAnalyzer : DiagnosticAnalyze
         }
         else
         {
-            unflowedParameter = invocationOperation.Arguments.FirstOrDefault(arg => SymbolEqualityComparer.Default.Equals(arg.Parameter, cancellationTokenParameter))?.ArgumentKind != ArgumentKind.Explicit
-                ? cancellationTokenParameter
-                : null;
+            unflowedParameter = invocationOperation.Arguments.Any(arg => arg.ArgumentKind == ArgumentKind.Explicit && SymbolEqualityComparer.Default.Equals(arg.Parameter, cancellationTokenParameter))
+                ? null
+                : cancellationTokenParameter;
         }
 
         // Skip invocations inside expression trees, where the code fix cannot be applied.
@@ -221,6 +222,7 @@ public sealed class FlowTestContextCancellationTokenAnalyzer : DiagnosticAnalyze
             testContextMember = (testContextMember as IFieldSymbol)?.AssociatedSymbol ?? testContextMember;
             // Workaround https://github.com/dotnet/roslyn/issues/70208
             // https://github.com/dotnet/roslyn/blob/f25ae8e02a91169f45060951a168b233ad588ed3/src/Compilers/CSharp/Portable/Symbols/Synthesized/GeneratedNameKind.cs#L47
+            // Stryker disable once Logical,String : the only member name that starts with "<" or ends with ">P" here is the compiler-generated "<name>P" field of a captured primary constructor parameter (backing fields were mapped to their property above).
             testContextMemberNameInScope = testContextMember.Name.StartsWith("<", StringComparison.Ordinal) && testContextMember.Name.EndsWith(">P", StringComparison.Ordinal)
                 ? testContextMember.Name.Substring(1, testContextMember.Name.Length - 3)
                 : testContextMember.Name;

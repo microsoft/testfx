@@ -112,8 +112,52 @@ public class DynamicDataAttributeTests : TestContainer
             typeof(ReflectionPartitionSources).FullName));
     }
 
+    public void ReflectionFieldsAndPropertiesHonorStaticLayoutRegardlessOfAccessibility()
+    {
+        var instanceField = new DynamicDataAttribute(nameof(ReflectionPartitionSources.InstanceField), typeof(ReflectionPartitionSources), DynamicDataSourceType.Field);
+        Action action = () => instanceField.GetData(_testMethodInfo);
+        action.Should().ThrowExactly<NotSupportedException>().Which.Message
+            .Should().Contain(typeof(ReflectionPartitionSources).FullName + "." + nameof(ReflectionPartitionSources.InstanceField));
+
+        var privateProperty = new DynamicDataAttribute("PrivateProperty", typeof(ReflectionPartitionSources), DynamicDataSourceType.Property);
+        object[][] rows = privateProperty.GetData(_testMethodInfo).ToArray();
+        rows.Should().ContainSingle().Which.Should().Equal(42);
+    }
+
+    public void GetDisplayNameReportsMissingOrInvalidDisplayNameMethod()
+    {
+        _dynamicDataAttribute.DynamicDataDisplayName = "MissingCustomDynamicDataDisplayName";
+        Action missing = () => _dynamicDataAttribute.GetDisplayName(_testMethodInfo, [1]);
+        missing.Should().ThrowExactly<ArgumentNullException>().Which.ParamName.Should().Be("Method MissingCustomDynamicDataDisplayName");
+
+        _dynamicDataAttribute.DynamicDataDisplayName = "GetDynamicDataDisplayNameWithMissingParameters";
+        Action invalid = () => _dynamicDataAttribute.GetDisplayName(_testMethodInfo, [1]);
+        invalid.Should().ThrowExactly<ArgumentNullException>().Which.ParamName.Should().Be(string.Format(
+            CultureInfo.InvariantCulture,
+            FrameworkMessages.DynamicDataDisplayName,
+            "GetDynamicDataDisplayNameWithMissingParameters",
+            nameof(String),
+            "MethodInfo, Object[]"));
+    }
+
+    public void EmptyDataSourceContainerTypeDefaultsToTestMethodDeclaringType()
+    {
+        ITestDataSourceEmptyDataSourceExceptionInfo info = new DynamicDataAttribute("ReusableTestDataProperty");
+
+        info.GetPropertyOrMethodContainerTypeNameForEmptyDataSourceException(_testMethodInfo).Should().Be(typeof(DummyTestClass).FullName);
+        info.GetPropertyOrMethodNameForEmptyDataSourceException().Should().Be("ReusableTestDataProperty");
+    }
+
     private sealed class ReflectionPartitionSources
     {
+#pragma warning disable SA1401 // Fields should be private - an instance field layout is what is under test.
+        public readonly int InstanceField = 1;
+#pragma warning restore SA1401
+
+#pragma warning disable IDE0051 // Accessed through DynamicData reflection.
+        private static IEnumerable<object[]> PrivateProperty => [[42]];
+#pragma warning restore IDE0051
+
         public static IEnumerable<object[]> Arguments(int number, string label) => [[number, label], [label, number + 1]];
 
         public static IEnumerable Scalars => new object?[] { 17, null, "text" };

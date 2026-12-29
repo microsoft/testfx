@@ -1,8 +1,6 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
-using System.Collections.Immutable;
-
 using Analyzer.Utilities.Extensions;
 
 using Microsoft.CodeAnalysis;
@@ -23,7 +21,6 @@ public sealed partial class TestWithTimeoutShouldObserveCancellationTokenAnalyze
         private readonly INamedTypeSymbol _testContextSymbol;
         private readonly INamedTypeSymbol _cancellationTokenSymbol;
         private readonly INamedTypeSymbol? _cancellationTokenSourceSymbol;
-        private readonly HashSet<ILocalSymbol> _localsCarryingTestToken = [with(SymbolEqualityComparer.Default)];
         private readonly HashSet<TextSpan> _knownUnrelatedParameterReads = [];
         private readonly HashSet<TextSpan> _possibleRefOrOutTokenReads = [];
 
@@ -37,39 +34,6 @@ public sealed partial class TestWithTimeoutShouldObserveCancellationTokenAnalyze
             _testContextSymbol = testContextSymbol;
             _cancellationTokenSymbol = cancellationTokenSymbol;
             _cancellationTokenSourceSymbol = cancellationTokenSourceSymbol;
-        }
-
-        public void ComputeLocalsCarryingTestToken(ImmutableArray<IOperation> operations)
-        {
-            var localAssignments = new List<(ILocalSymbol Local, IOperation Value)>();
-            foreach (IOperation operation in operations)
-            {
-                switch (operation)
-                {
-                    case IVariableDeclaratorOperation { Initializer.Value: { } value } declarator:
-                        localAssignments.Add((declarator.Symbol, value));
-                        break;
-                    case IAssignmentOperation { Target: ILocalReferenceOperation target, Value: { } value }:
-                        localAssignments.Add((target.Local, value));
-                        break;
-                }
-            }
-
-            // Iterate to a fixed point so that chains such as 'var source = TestContext.CancellationTokenSource; var token = source.Token;' are tracked.
-            bool changed = true;
-            while (changed)
-            {
-                changed = false;
-                foreach ((ILocalSymbol local, IOperation value) in localAssignments)
-                {
-                    if (!_localsCarryingTestToken.Contains(local)
-                        && value.DescendantsAndSelf().Any(ObservesCancellation))
-                    {
-                        _localsCarryingTestToken.Add(local);
-                        changed = true;
-                    }
-                }
-            }
         }
 
         public bool ObservesCancellation(IOperation operation)
@@ -88,6 +52,7 @@ public sealed partial class TestWithTimeoutShouldObserveCancellationTokenAnalyze
 
         private static bool IsWriteOnlyReference(IOperation operation)
         {
+            // Stryker disable once Logical : C# never wraps an assignment target or out argument in a conversion or parentheses; those cases are Visual Basic only.
             while (operation.Parent is IConversionOperation or IParenthesizedOperation or IDeclarationExpressionOperation)
             {
                 operation = operation.Parent;
@@ -129,9 +94,9 @@ public sealed partial class TestWithTimeoutShouldObserveCancellationTokenAnalyze
                 IDefaultValueOperation => false,
 
                 // Only token values are tracked precisely; other locals (for example helper objects) may expose the test token.
+                // A token local initialized from the test token needs no tracking: its initializer already observes cancellation.
                 ILocalReferenceOperation localReference
                     => !IsTokenType(localReference.Type)
-                        || _localsCarryingTestToken.Contains(localReference.Local)
                         || _possibleRefOrOutTokenReads.Contains(localReference.Syntax.Span),
 
                 // MSTest can inject the test token into an omitted trailing by-value CancellationToken parameter.

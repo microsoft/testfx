@@ -269,7 +269,6 @@ internal sealed partial class TestMethodRunner
             {
                 case FailedOutcomeName:
                     anyFailed = true;
-                    allSkipped = false;
                     break;
                 case SkippedOutcomeName:
                     break;

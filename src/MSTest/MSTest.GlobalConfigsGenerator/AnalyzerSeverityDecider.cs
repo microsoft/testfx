@@ -30,6 +30,7 @@ internal static class AnalyzerSeverityDecider
             MSTestAnalysisMode.Recommended => DecideForModeRecommended(rule),
             MSTestAnalysisMode.Default => DecideForModeDefault(rule),
             MSTestAnalysisMode.None => DecideForModeNone(rule),
+            // Stryker disable once String : unreachable, Program only passes the four defined MSTestAnalysisMode values.
             _ => throw new ArgumentException($"Unexpected MSTestAnalysisMode '{mode}'.", nameof(mode)),
         };
 
@@ -41,6 +42,7 @@ internal static class AnalyzerSeverityDecider
             }
             else if (severity is not null)
             {
+                // Stryker disable once Statement,String : unreachable, every mode returns null for a disabled Info-or-lower rule and EscalateToError rejects non-Warning rules first.
                 throw new InvalidOperationException("Rules with DisableInAllMode custom tag are expected to be disabled.");
             }
         }
@@ -52,13 +54,7 @@ internal static class AnalyzerSeverityDecider
     {
         if (rule.CustomTags.Contains(WellKnownCustomTags.EscalateToErrorInRecommended))
         {
-            if (rule.DefaultSeverity != DiagnosticSeverity.Warning)
-            {
-                // It feels odd to escalate a rule to Error in Recommended mode if it's not a warning by default.
-                throw new InvalidOperationException("Is it intended that default severity is not warning when escalating to error in recommended mode?");
-            }
-
-            return DiagnosticSeverity.Error;
+            return EscalateToError(rule);
         }
         else if (rule.CustomTags.Contains(WellKnownCustomTags.DisableInAllMode))
         {
@@ -74,13 +70,7 @@ internal static class AnalyzerSeverityDecider
     {
         if (rule.CustomTags.Contains(WellKnownCustomTags.EscalateToErrorInRecommended))
         {
-            if (rule.DefaultSeverity != DiagnosticSeverity.Warning)
-            {
-                // It feels odd to escalate a rule to Error in Recommended mode if it's not a warning by default.
-                throw new InvalidOperationException("Is it intended that default severity is not warning when escalating to error in recommended mode?");
-            }
-
-            return DiagnosticSeverity.Error;
+            return EscalateToError(rule);
         }
 
         if (rule.IsEnabledByDefault && rule.DefaultSeverity >= DiagnosticSeverity.Info)
@@ -90,8 +80,9 @@ internal static class AnalyzerSeverityDecider
             return (DiagnosticSeverity)Math.Max((int)rule.DefaultSeverity, (int)DiagnosticSeverity.Warning);
         }
 
-        if (rule.DefaultSeverity >= DiagnosticSeverity.Warning)
+        if (rule.DefaultSeverity > DiagnosticSeverity.Info)
         {
+            // Stryker disable once Statement,String : see the guard above, this throw is unreachable through Program.
             throw new InvalidOperationException($"Rule '{rule.Id}' with severity >= Warning is expected to be enabled by default.");
         }
 
@@ -117,6 +108,12 @@ internal static class AnalyzerSeverityDecider
         // If a rule is disabled by default, Default keeps it disabled.
         return rule.IsEnabledByDefault ? rule.DefaultSeverity : null;
     }
+
+    private static DiagnosticSeverity EscalateToError(DiagnosticDescriptor rule)
+        // It feels odd to escalate a rule to Error in Recommended mode if it's not a warning by default.
+        => rule.DefaultSeverity == DiagnosticSeverity.Warning
+            ? DiagnosticSeverity.Error
+            : throw new InvalidOperationException("Is it intended that default severity is not warning when escalating to error in recommended mode?");
 
     private static DiagnosticSeverity? DecideForModeNone(DiagnosticDescriptor rule)
         // Even with 'None' mode, we still keep the rules that are errors by default.

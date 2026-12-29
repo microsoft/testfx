@@ -29,6 +29,9 @@ public class CombinatorialValueAttributeTests : TestContainer
         new CombinatorialRangeAttribute(7u, 0u, 2u).GetValues(null!).Should().Equal([7u, 5u, 3u, 1u]);
     }
 
+    public void UnsignedDescendingRangeStopsAtLowerBound()
+        => new CombinatorialRangeAttribute(10u, 4u, 3u).GetValues(null!).Should().Equal([10u, 7u, 4u]);
+
     public void RangeRejectsInvalidCountsAndSteps()
     {
         Action signedCount = () => _ = new CombinatorialRangeAttribute(0, 0);
@@ -123,6 +126,19 @@ public class CombinatorialValueAttributeTests : TestContainer
         exception.Message.Should().StartWith(FrameworkMessages.CombinatorialRangeTooManyValues);
     }
 
+    public void RangeAllowsExactlyIntMaxValueValuesPastTheCountGuard()
+    {
+        // The count guard rejects only counts above int.MaxValue, so exactly int.MaxValue values reaches the array allocation,
+        // which rejects it with OutOfMemoryException before allocating any memory.
+        Action signedStep = () => _ = new CombinatorialRangeAttribute(0, int.MaxValue - 1, 1);
+        Action unsignedCount = () => _ = new CombinatorialRangeAttribute(0u, int.MaxValue);
+        Action unsignedStep = () => _ = new CombinatorialRangeAttribute(0u, (uint)int.MaxValue - 1, 1u);
+
+        signedStep.Should().ThrowExactly<OutOfMemoryException>();
+        unsignedCount.Should().ThrowExactly<OutOfMemoryException>();
+        unsignedStep.Should().ThrowExactly<OutOfMemoryException>();
+    }
+
     public void RangeHandlesBoundaryArithmeticWithoutWrapping()
     {
         new CombinatorialRangeAttribute(int.MinValue, int.MaxValue, int.MaxValue)
@@ -171,9 +187,31 @@ public class CombinatorialValueAttributeTests : TestContainer
         Action excessiveCount = () => _ = new CombinatorialRandomDataAttribute { Count = 3, Minimum = 1, Maximum = 2 }.GetValues(null!);
 
         nonPositiveCount.Should().Throw<InvalidOperationException>();
-        reversedRange.Should().Throw<InvalidOperationException>();
+        reversedRange.Should().Throw<InvalidOperationException>()
+            .WithMessage(string.Format(CultureInfo.CurrentCulture, FrameworkMessages.CombinatorialRandomMinimumExceedsMaximum, "Minimum", "Maximum"));
         excessiveCount.Should().Throw<InvalidOperationException>();
     }
+
+    // Golden values pin the sampling algorithm: byte assembly, rejection sampling (the range holds 0xC0000000 values, so
+    // seed 7 rejects three samples), and offsetting from the minimum.
+    public void RandomDataWithSeedProducesStableValues()
+        => new CombinatorialRandomDataAttribute
+        {
+            Count = 8,
+            Minimum = int.MinValue,
+            Maximum = 1073741823,
+            Seed = 7,
+        }.GetValues(null!).Should().Equal([-387882347, 805417503, -1925664415, -134240196, -2077596030, -1808602839, -1319402977, -446718872]);
+
+#if NETCOREAPP
+    // .NET Framework seeds new Random() from Environment.TickCount, so two back-to-back unseeded instances can match.
+    public void RandomDataWithoutSeedIsNotRepeatable()
+    {
+        static object[] Generate() => new CombinatorialRandomDataAttribute { Count = 5, Minimum = int.MinValue, Maximum = int.MaxValue }.GetValues(null!);
+
+        Generate().Should().NotEqual(Generate());
+    }
+#endif
 
     public void RandomDataSupportsDenseAndFullIntegerRanges()
     {

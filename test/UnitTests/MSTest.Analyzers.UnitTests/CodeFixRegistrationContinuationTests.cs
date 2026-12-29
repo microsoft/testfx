@@ -558,7 +558,7 @@ public sealed class CodeFixRegistrationContinuationTests
             "Timeout" => (
                 "using Microsoft.VisualStudio.TestTools.UnitTesting; public class Tests { [Timeout(17)] public void Check() { } }",
                 new UseCooperativeCancellationForTimeoutAnalyzer(), new UseCooperativeCancellationForTimeoutFixer()),
-            "OS" => (CodeFixContinuationTests.OSSource("OSCondition(OperatingSystems.Linux)", "if (!OperatingSystem.IsWindows()) { return; }"),
+            "OS" => (CodeFixContinuationTests.OSSource("TestCategory(\"OS\")", "if (!OperatingSystem.IsWindows()) { return; }"),
                 new UseOSConditionAttributeInsteadOfRuntimeCheckAnalyzer(), new UseOSConditionAttributeInsteadOfRuntimeCheckFixer()),
             "Proper" => (CodeFixContinuationTests.ProperAssertSource("Assert.IsTrue(item == null, \"context\")"),
                 new UseProperAssertMethodsAnalyzer(), new UseProperAssertMethodsFixer()),
@@ -614,7 +614,7 @@ public sealed class CodeFixRegistrationContinuationTests
             new CodeFixContext(document, invalid, (action, _) => unsafeActions.Add(action), CancellationToken.None)));
         Assert.AreEqual("System.Diagnostics.UnreachableException", exception.GetType().FullName);
         Assert.StartsWith("This program location is thought to be unreachable. File='", exception.Message);
-        Assert.EndsWith("/src/MSTest/MSTest.Analyzers.CodeFixes/AvoidAssertAreSameWithValueTypesFixer.cs' Line=43", exception.Message.Replace('\\', '/'));
+        Assert.EndsWith("/src/MSTest/MSTest.Analyzers.CodeFixes/AvoidAssertAreSameWithValueTypesFixer.cs' Line=44", exception.Message.Replace('\\', '/'));
         Assert.IsEmpty(unsafeActions);
         await AnalyzerContinuationTestHelpers.AssertSourceAsync(document, source);
     }

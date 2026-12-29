@@ -13,7 +13,6 @@ using Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial;
 namespace MSTest.Acceptance.IntegrationTests;
 
 [TestClass]
-[DoNotParallelize]
 public sealed class PartitionTests : AcceptanceTestBase<PartitionTests.TestAssetFixture>
 {
     private const string Independent = "PartitionIndependent";
@@ -469,6 +468,8 @@ public sealed class PartitionTests : AcceptanceTestBase<PartitionTests.TestAsset
     [TestMethod]
     [DataRow(true, DisplayName = "Cancellation stops inherited pipe readers")]
     [DataRow(false, DisplayName = "Inherited pipe readers time out without cancellation")]
+    // Asserts wall-clock parent-exit limits, so keep it out of the parallel phase.
+    [DoNotParallelize]
     public async Task ShardCount_ChildExitWithInheritedPipes_StopsReaders(bool cancel)
     {
         using var run = new TempDirectory("shard-count-orphan");
@@ -620,6 +621,8 @@ public sealed class PartitionTests : AcceptanceTestBase<PartitionTests.TestAsset
     [TestMethod]
     [DataRow(false, DisplayName = "Cancellation joins uncooperative children")]
     [DataRow(true, DisplayName = "Cancellation removes temporary response files")]
+    // Bounds cancellation of a process tree with a one-minute deadline, so keep it out of the parallel phase.
+    [DoNotParallelize]
     public async Task ShardCount_Cancellation_JoinsUncooperativeChildren(bool useResponseFile)
     {
         using var run = new TempDirectory("shard-count-cancel");

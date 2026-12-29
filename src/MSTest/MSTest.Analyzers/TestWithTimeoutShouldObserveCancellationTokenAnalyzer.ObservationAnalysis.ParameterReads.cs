@@ -44,6 +44,7 @@ public sealed partial class TestWithTimeoutShouldObserveCancellationTokenAnalyze
             };
             if (graph is null)
             {
+                // Stryker disable once Statement : the operation block of an ordinary method always has a method body or block root.
                 return;
             }
 

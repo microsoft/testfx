@@ -24,6 +24,7 @@ internal sealed class FileSystem : IFileSystem
     // truncated. On Unix, it also fails for any symbolic link, even one whose target does not exist. On Windows, it
     // follows such a dangling link and creates the link's target, so it goes through CreateFileW with
     // FILE_FLAG_OPEN_REPARSE_POINT instead. In both cases, the existence check and the creation are one atomic step.
+    // Stryker disable once Conditional: The forced Unix branch is equivalent on the Linux mutation host.
     public Stream CreateNew(string path)
         => RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
             ? CreateNewWithoutFollowingLinks(path)
@@ -35,6 +36,7 @@ internal sealed class FileSystem : IFileSystem
 
     public void WriteAllText(string path, string? contents) => File.WriteAllText(path, contents);
 
+    // Stryker disable once Conditional,Logical,String,Bitwise,Boolean,Statement,Equality,Block,Unary: This native implementation is only reached on Windows.
     private static FileStream CreateNewWithoutFollowingLinks(string path)
     {
         const uint GenericWrite = 0x40000000;

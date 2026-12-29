@@ -97,6 +97,7 @@ public sealed partial class RedundantTestMethodAttributeAnalyzer
         {
             [] => string.Empty,
             [{ Value: string value }] => value,
+            // Stryker disable once Boolean: an explicit null and every other shape both fall through to a null message.
             [{ IsNull: true }] => null,
             _ => null,
         };

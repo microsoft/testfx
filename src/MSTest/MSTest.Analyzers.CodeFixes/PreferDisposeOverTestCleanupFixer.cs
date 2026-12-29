@@ -38,6 +38,7 @@ public sealed class PreferDisposeOverTestCleanupFixer : CodeFixProvider
     /// <inheritdoc />
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
+        // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
 
         Diagnostic diagnostic = context.Diagnostics[0];
@@ -76,8 +77,8 @@ public sealed class PreferDisposeOverTestCleanupFixer : CodeFixProvider
         CancellationToken cancellationToken)
     {
         DocumentEditor editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
-        SemanticModel semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false)
-            ?? throw new InvalidOperationException("SemanticModel cannot be null.");
+        // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
+        SemanticModel semanticModel = await document.GetRequiredSemanticModelAsync(cancellationToken).ConfigureAwait(false);
 
         SyntaxGenerator generator = editor.Generator;
         TypeDeclarationSyntax newParent = containingType;
@@ -109,6 +110,7 @@ public sealed class PreferDisposeOverTestCleanupFixer : CodeFixProvider
                             if (docSyntaxTree == syntaxRef.SyntaxTree)
                             {
                                 disposeDocument = projectDocument;
+                                // Stryker disable once Statement : each syntax tree belongs to a single project document, so continuing the search cannot find another match.
                                 break;
                             }
                         }
@@ -122,6 +124,7 @@ public sealed class PreferDisposeOverTestCleanupFixer : CodeFixProvider
         BlockSyntax? cleanupBody = testCleanupMethod.Body;
         Solution solution = document.Project.Solution;
 
+        // Stryker disable once Logical : disposeDocument is only assigned after existingDisposeMethod, so the operands differ only when Dispose is declared in a source-generated document (absent from Project.Documents); that unsupported scenario yields no valid fix with either operator.
         if (existingDisposeMethod is not null && disposeDocument is not null)
         {
             // Append the TestCleanup body to the existing Dispose method

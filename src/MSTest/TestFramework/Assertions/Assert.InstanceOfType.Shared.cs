@@ -58,7 +58,9 @@ public sealed partial class Assert
         if (wrongType is not null)
         {
             string wrongTypeText = exact ? wrongType.ToString() : $"{wrongType} (or derived)";
-            string actualTypeText = value?.GetType().ToString() ?? "null";
+
+            // A non-null wrong type only fails for a non-null value (see IsTypeMismatchFailing).
+            string actualTypeText = value!.GetType().ToString();
             EvidenceBlock evidence = EvidenceBlock.Create()
                 .AddLine("not expected type:", wrongTypeText)
                 .AddLine("actual type:", actualTypeText);

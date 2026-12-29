@@ -104,6 +104,7 @@ public sealed class UseAttributeOnTestMethodAnalyzer : DiagnosticAnalyzer
         description: Description,
         Category.Usage,
         DiagnosticSeverity.Warning,
+        // Stryker disable once Boolean : This descriptor is not in SupportedDiagnostics; enablement comes from the shared rule ID of the other enabled-by-default descriptors.
         isEnabledByDefault: true);
 
     /// <inheritdoc cref="Resources.UseAttributeOnTestMethodAnalyzerTitle" />
@@ -182,6 +183,7 @@ public sealed class UseAttributeOnTestMethodAnalyzer : DiagnosticAnalyzer
     public override void Initialize(AnalysisContext context)
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        // Stryker disable once Statement : Concurrent execution only changes scheduling, not the reported diagnostics.
         context.EnableConcurrentExecution();
 
         context.RegisterCompilationStartAction(context =>
@@ -208,7 +210,6 @@ public sealed class UseAttributeOnTestMethodAnalyzer : DiagnosticAnalyzer
             }
 
             List<(INamedTypeSymbol AttributeSymbol, DiagnosticDescriptor Rule)> fixtureAttributeRuleTuples = [];
-            List<INamedTypeSymbol> fixtureAttributeSymbols = [];
             foreach ((string attributeFullyQualifiedName, DiagnosticDescriptor rule) in FixtureRuleTuples)
             {
                 if (context.Compilation.TryGetOrCreateTypeByMetadataName(attributeFullyQualifiedName, out INamedTypeSymbol? attributeSymbol))
@@ -217,26 +218,18 @@ public sealed class UseAttributeOnTestMethodAnalyzer : DiagnosticAnalyzer
                 }
             }
 
-            if (fixtureAttributeRuleTuples.Count > 0)
+            List<INamedTypeSymbol> fixtureAttributeSymbols = [];
+            foreach (string fixtureAttributeFullyQualifiedName in FixtureAttributeFullyQualifiedNames)
             {
-                foreach (string fixtureAttributeFullyQualifiedName in FixtureAttributeFullyQualifiedNames)
+                if (context.Compilation.TryGetOrCreateTypeByMetadataName(fixtureAttributeFullyQualifiedName, out INamedTypeSymbol? fixtureAttributeSymbol))
                 {
-                    if (context.Compilation.TryGetOrCreateTypeByMetadataName(fixtureAttributeFullyQualifiedName, out INamedTypeSymbol? fixtureAttributeSymbol))
-                    {
-                        fixtureAttributeSymbols.Add(fixtureAttributeSymbol);
-                    }
+                    fixtureAttributeSymbols.Add(fixtureAttributeSymbol);
                 }
             }
 
-            // Should there be any test attributes present in the current assembly, we call upon
-            // further analysis to make sure they are used as intended, see registered action for
-            // more info.
-            if (attributeRuleTuples.Count > 0 || (fixtureAttributeRuleTuples.Count > 0 && fixtureAttributeSymbols.Count > 0))
-            {
-                context.RegisterSymbolAction(
-                    context => AnalyzeSymbol(context, testMethodAttributeSymbol, attributeRuleTuples, fixtureAttributeSymbols, fixtureAttributeRuleTuples),
-                    SymbolKind.Method);
-            }
+            context.RegisterSymbolAction(
+                context => AnalyzeSymbol(context, testMethodAttributeSymbol, attributeRuleTuples, fixtureAttributeSymbols, fixtureAttributeRuleTuples),
+                SymbolKind.Method);
         });
     }
 
@@ -263,22 +256,15 @@ public sealed class UseAttributeOnTestMethodAnalyzer : DiagnosticAnalyzer
 
             if (!isFixtureMethod)
             {
-                foreach (INamedTypeSymbol fixtureAttributeSymbol in fixtureAttributeSymbols)
-                {
-                    if (methodAttribute.AttributeClass.Inherits(fixtureAttributeSymbol))
-                    {
-                        isFixtureMethod = true;
-                        break;
-                    }
-                }
+                isFixtureMethod = fixtureAttributeSymbols.Any(methodAttribute.AttributeClass.Inherits);
             }
 
+            // ResourceLock and DoNotParallelize are unrelated attribute types, so at most one tuple matches.
             foreach ((INamedTypeSymbol attributeSymbol, DiagnosticDescriptor rule) in fixtureAttributeRuleTuples)
             {
                 if (methodAttribute.AttributeClass.Inherits(attributeSymbol))
                 {
                     (fixtureOnlyAttributes ??= []).Add((methodAttribute, rule));
-                    break;
                 }
             }
 

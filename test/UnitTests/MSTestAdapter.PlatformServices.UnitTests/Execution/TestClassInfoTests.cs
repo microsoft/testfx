@@ -3,6 +3,7 @@
 
 using AwesomeAssertions;
 
+using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices;
@@ -614,6 +615,33 @@ public class TestClassInfoTests : TestContainer
         FixtureScopeHooks.Recorded[0].Context.Kind.Should().Be(FixtureScopeKind.ClassCleanup);
         FixtureScopeHooks.Recorded[2].Context.ScopeId.Should().Be(FixtureScopeHooks.Recorded[0].Context.ScopeId);
     }
+
+#if !WINDOWS_UWP
+    public async Task ExecuteClassCleanupRecordsTheFixtureFailureInSessionTelemetry()
+    {
+        _testClassInfo.ClassCleanupMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.ClassCleanupMethod))!;
+        GetResultOrRunClassInitialize(null);
+        DummyTestClass.ClassCleanupMethodBody = () => throw new InvalidOperationException("Class cleanup failed.");
+        MSTestTelemetryDataCollector? previous = MSTestTelemetryDataCollector.Current;
+        var collector = new MSTestTelemetryDataCollector();
+        try
+        {
+            MSTestTelemetryDataCollector.Current = collector;
+            using TestContextImplementation context = CreateDummyTestContextImplementation();
+
+            TestFailedException? failure = await _testClassInfo.ExecuteClassCleanupAsync(context);
+
+            failure.Should().NotBeNull();
+            Dictionary<string, object> metrics = collector.BuildExecutionMetrics([], [], includeDiscoveryPayload: false);
+            metrics["mstest.execution.fixture_failures"].Should().Be("""{"class_cleanup_failed":1}""");
+        }
+        finally
+        {
+            MSTestTelemetryDataCollector.Current = previous;
+            DummyTestClass.ClassCleanupMethodBody = null!;
+        }
+    }
+#endif
 
     public static class FixtureScopeHooks
     {

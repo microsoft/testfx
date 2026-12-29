@@ -82,10 +82,10 @@ public sealed class ConsoleTestExecutionFilterFactoryTests
         ServerTestExecutionFilterFactory server = new();
         Assert.AreEqual("ConsoleTestExecutionFilterFactory", console.Uid);
         Assert.AreEqual("Console test execution filter factory", console.DisplayName);
-        Assert.AreEqual("Creates the right test execution filter for console mode", console.Description);
+        Assert.AreEqual("Creates the right test execution filter for console mode.", console.Description);
         Assert.AreEqual("ServerTestExecutionFilterFactory", server.Uid);
         Assert.AreEqual("Server test execution filter factory", server.DisplayName);
-        Assert.AreEqual("Creates the right test execution filter for server mode", server.Description);
+        Assert.AreEqual("Creates the right test execution filter for server mode.", server.Description);
         Assert.AreEqual(PlatformTestMetadata.Version, console.Version);
         Assert.AreEqual(PlatformTestMetadata.Version, server.Version);
         Assert.IsTrue(await console.IsEnabledAsync());

@@ -5,6 +5,7 @@ using AwesomeAssertions;
 
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Discovery;
+using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution;
 using Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.ObjectModel;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.Interface;
 using Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.TestableImplementations;
@@ -97,8 +98,76 @@ public class MSTestDiscovererTests : TestContainer
     public void DiscoverTestsShouldThrowIfDiscoverySinkIsNull()
     {
         Action action = () => _discoverer.DiscoverTests(new List<string>(), _mockDiscoveryContext.Object, _mockMessageLogger.Object, null!);
-        action.Should().Throw<ArgumentNullException>();
+        action.Should().ThrowExactly<ArgumentNullException>().WithParameterName("discoverySink");
+        Action bothMissing = () => _discoverer.DiscoverTests(null!, _mockDiscoveryContext.Object, _mockMessageLogger.Object, null!);
+        bothMissing.Should().ThrowExactly<ArgumentNullException>().WithParameterName("discoverySink");
+        _mockTestSourceHandler.VerifyNoOtherCalls();
     }
+
+#if !WIN_UI && !WINDOWS_UWP
+    public async Task DiscoveryOverloadsAwaitTelemetryWithoutPostingToTheCallerContext()
+    {
+        const string PlatformOptOut = "TESTINGPLATFORM_TELEMETRY_OPTOUT";
+        const string CliOptOut = "DOTNET_CLI_TELEMETRY_OPTOUT";
+        const string Source = "source.dll";
+        string? previousPlatformOptOut = Environment.GetEnvironmentVariable(PlatformOptOut);
+        string? previousCliOptOut = Environment.GetEnvironmentVariable(CliOptOut);
+        MSTestTelemetryDataCollector? previousCollector = MSTestTelemetryDataCollector.Current;
+        _mockTestSourceHandler.SetupGet(value => value.ValidSourceExtensions).Returns([".dll"]);
+        _mockTestSourceHandler.Setup(value => value.GetTestSources(It.IsAny<IEnumerable<string>>())).Returns(Array.Empty<string>());
+        _testablePlatformServiceProvider.MockFileOperations.Setup(value => value.GetFullFilePath(Source)).Returns(Source);
+        _testablePlatformServiceProvider.MockFileOperations.Setup(value => value.DoesFileExist(Source)).Returns(true);
+
+        try
+        {
+            Environment.SetEnvironmentVariable(PlatformOptOut, null);
+            Environment.SetEnvironmentVariable(CliOptOut, null);
+            MSTestTelemetryDataCollector.Current = null;
+            await VerifyOverloadAsync(discoverer => discoverer.DiscoverTestsAsync(
+                [Source], _mockDiscoveryContext.Object, _mockMessageLogger.Object, _mockTestCaseDiscoverySink.Object, configuration: null, isMTP: false));
+            await VerifyOverloadAsync(discoverer => discoverer.DiscoverTestsAsync(
+                [Source], _mockDiscoveryContext.Object, _mockMessageLogger.Object, Mock.Of<IUnitTestElementSink>(), configuration: null, isMTP: false));
+        }
+        finally
+        {
+            MSTestTelemetryDataCollector.Current = previousCollector;
+            MSTestSettings.Reset();
+            Environment.SetEnvironmentVariable(PlatformOptOut, previousPlatformOptOut);
+            Environment.SetEnvironmentVariable(CliOptOut, previousCliOptOut);
+        }
+
+        async Task VerifyOverloadAsync(Func<MSTestDiscoverer, Task> invoke)
+        {
+            var telemetry = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            string? eventName = null;
+            var discoverer = new MSTestDiscoverer(_mockTestSourceHandler.Object, (name, _) =>
+            {
+                eventName = name;
+                return telemetry.Task;
+            });
+            var context = new Mock<SynchronizationContext> { CallBase = true };
+            SynchronizationContext? previousContext = SynchronizationContext.Current;
+            Task operation;
+            bool wasPending;
+            SynchronizationContext.SetSynchronizationContext(context.Object);
+            try
+            {
+                operation = invoke(discoverer);
+                wasPending = !operation.IsCompleted;
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previousContext);
+                telemetry.SetResult(true);
+            }
+
+            await operation;
+            eventName.Should().Be("dotnet/testingplatform/mstest/discovery");
+            wasPending.Should().BeTrue("the discoverer must await discovery telemetry");
+            context.Invocations.Select(invocation => invocation.Method.Name).Should().NotContain(nameof(SynchronizationContext.Post));
+        }
+    }
+#endif
 
     public void DiscoverTestsShouldThrowIfLoggerIsNull()
     {

@@ -327,6 +327,67 @@ public sealed class TestFilterProviderShouldBeValidAnalyzerTests
         await VerifyCS.VerifyAnalyzerAsync(code);
     }
 
+    // An unrelated attribute next to a single valid provider must not count as a second registration.
+    [TestMethod]
+    public async Task WhenUnrelatedAssemblyAttributeIsAppliedNextToValidProvider_NoDiagnostic()
+    {
+        string code = Header + """
+            [assembly: Nightly]
+            [assembly: TestFilterProvider(typeof(MyFilter))]
+
+            public sealed class NightlyAttribute : System.Attribute
+            {
+            }
+
+            public sealed class MyFilter : ITestFilter
+            {
+                public TestFilterResult Filter(TestFilterContext context) => TestFilterResult.Run;
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
+    [TestMethod]
+    public async Task WhenFilterTypeHasParameterlessAndParameterizedConstructors_NoDiagnostic()
+    {
+        string code = Header + """
+            [assembly: TestFilterProvider(typeof(MyFilter))]
+
+            public sealed class MyFilter : ITestFilter
+            {
+                public MyFilter() { }
+
+                private MyFilter(int value) { }
+
+                public TestFilterResult Filter(TestFilterContext context) => TestFilterResult.Run;
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
+    // The adapter stops at the first failed check, so a type that is neither a filter nor constructible
+    // only reports the interface violation.
+    [TestMethod]
+    public async Task WhenFilterTypeDoesNotImplementITestFilterAndHasNoParameterlessConstructor_ReportsOnlyNotATestFilter()
+    {
+        string code = Header + """
+            [assembly: {|#0:TestFilterProvider(typeof(MyFilter))|}]
+
+            public sealed class MyFilter
+            {
+                private MyFilter() { }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(
+            code,
+            VerifyCS.Diagnostic(TestFilterProviderShouldBeValidAnalyzer.NotATestFilterRule)
+                .WithLocation(0)
+                .WithArguments("MyFilter"));
+    }
+
     // typeof(...) cannot produce null, but a plain null literal binds to the Type parameter and compiles.
     // At run time the attribute constructor throws and discovery reports UTA073.
     [TestMethod]
@@ -358,6 +419,16 @@ public sealed class TestFilterProviderShouldBeValidAnalyzerTests
     {
         string code = Header + """
             [assembly: TestFilterProvider({|CS1503:1|})]
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
+
+    [TestMethod]
+    public async Task WhenFilterTypeDoesNotBind_NoAnalyzerDiagnostic()
+    {
+        string code = Header + """
+            [assembly: TestFilterProvider(typeof({|CS0246:MissingFilter|}))]
             """;
 
         await VerifyCS.VerifyAnalyzerAsync(code);

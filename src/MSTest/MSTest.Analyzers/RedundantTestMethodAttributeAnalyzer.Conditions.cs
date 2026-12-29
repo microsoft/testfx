@@ -40,7 +40,9 @@ public sealed partial class RedundantTestMethodAttributeAnalyzer
         if (attribute is null)
         {
             allowedOperatingSystems = 0;
+            // Stryker disable once Boolean: callers ignore the out values when the method returns false.
             allowsUnknownOperatingSystems = false;
+            // Stryker disable once Boolean: only the class attribute can be null, and IsConditionIgnoreMessageRedundant rejects a null class attribute.
             return false;
         }
 
@@ -61,6 +63,7 @@ public sealed partial class RedundantTestMethodAttributeAnalyzer
 
             default:
                 allowedOperatingSystems = 0;
+                // Stryker disable once Boolean: callers ignore the out values when the method returns false.
                 allowsUnknownOperatingSystems = false;
                 return false;
         }
@@ -91,6 +94,7 @@ public sealed partial class RedundantTestMethodAttributeAnalyzer
             return true;
         }
 
+        // Stryker disable once Boolean: callers ignore the out value when the method returns false.
         includeMode = false;
         return false;
     }

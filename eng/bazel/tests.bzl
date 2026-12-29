@@ -182,7 +182,10 @@ def unit_tests():
             exclude = [directory + "/Program.cs"],
             linked_srcs = ["//eng/bazel:TestMain.cs"] + linked_sources,
             defines = ["TESTFX_FOUR_WORKERS" if four_workers else "TESTFX_METHOD_PARALLEL"],
-            usings = ["Microsoft.Testing.Platform.Extensions"] if name == "vstest_bridge_tests" else [],
+            usings = [
+                "Microsoft.Testing.Platform.Extensions",
+                "Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial",
+            ] if name == "vstest_bridge_tests" else [],
             generate_documentation_file = False,
             deps = [":platform", ":adapter", ":framework", ":trx", ":mstest_analyzer_plugin"] + dependencies,
         )
@@ -320,7 +323,12 @@ def unit_tests():
         version_property = "TestingPlatformVersionPrefix",
         build_info = _PLATFORM + "/BuildInfo.cs.template",
         defines = ["IS_MTP_UNIT_TESTS", "TESTFX_METHOD_PARALLEL", "TESTFX_MTP_CHILD_PROBES"],
-        usings = ["Polyfills", "Microsoft.Testing.Platform.Extensions", "Microsoft.Testing.TestInfrastructure"],
+        usings = [
+            "Polyfills",
+            "Microsoft.Testing.Platform.Extensions",
+            "Microsoft.Testing.TestInfrastructure",
+            "Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial",
+        ],
         internals_visible_to = ["DynamicProxyGenAssembly2"],
         generate_documentation_file = False,
         deps = [

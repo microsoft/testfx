@@ -382,7 +382,9 @@ internal class AssemblyEnumerator
             // Merge test categories from the test data row with the existing categories
             if (testCategoriesFromTestDataRow is { Count: > 0 })
             {
-                discoveredTest.TestCategory = discoveredTest.TestCategory is { Length: > 0 }
+                discoveredTest.TestCategory =
+                    // Stryker disable once Equality: An empty existing category array contributes no values to this merge.
+                    discoveredTest.TestCategory is { Length: > 0 }
                     ? [.. testCategoriesFromTestDataRow, .. discoveredTest.TestCategory]
                     : [.. testCategoriesFromTestDataRow];
             }

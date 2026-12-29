@@ -35,8 +35,7 @@ public sealed class ServerTestHostTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
+    [CombinatorialData]
     public async Task RunAsync_ForwardsCapturedBuildEventOnlyAfterSuccessfulInitialization(bool initialize)
     {
         await using ServerFixture fixture = new();

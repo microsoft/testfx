@@ -303,12 +303,7 @@ internal sealed partial class GitHubActionsSummaryReporter
             builder.Append("- `").Append(GitHubActionsFailureDetails.EscapeInlineCode(ShortenSummaryTestLabel(testName))).Append("`\n");
         }
 
-        if (count > MaxListedFlakyTests)
-        {
-            builder.Append("- … and ")
-                .Append((count - MaxListedFlakyTests).ToString(CultureInfo.InvariantCulture))
-                .Append(" more\n");
-        }
+        SummaryReporterHelpers.AppendOverflowFooter(builder, count, MaxListedFlakyTests);
 
         builder.Append('\n');
     }
@@ -345,12 +340,7 @@ internal sealed partial class GitHubActionsSummaryReporter
                 .Append(" failed\n");
         }
 
-        if (passingTests.Length > MaxListedFlakyTests)
-        {
-            builder.Append("- … and ")
-                .Append((passingTests.Length - MaxListedFlakyTests).ToString(CultureInfo.InvariantCulture))
-                .Append(" more\n");
-        }
+        SummaryReporterHelpers.AppendOverflowFooter(builder, passingTests.Length, MaxListedFlakyTests);
 
         builder.Append('\n');
     }

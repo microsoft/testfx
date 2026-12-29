@@ -32,8 +32,10 @@ Microsoft.Testing.Platform.OutputDevice.Terminal.TerminalTestReporter.WriteProgr
 Microsoft.Testing.Platform.OutputDevice.Terminal.TestProgressStateAwareTerminal.WriteProgramStatusSequence(string! sequence) -> void
 Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource.ForceExitStatusTimeout.get -> System.TimeSpan
 Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource.ForceExitStatusTimeout.set -> void
+Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource.MarkSigtermReceived() -> void
 Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource.RegisterForceExitStatusAction(System.Action! forceExitStatusAction) -> System.IDisposable!
 Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource.WasCancellationRequestedByTimeout.get -> bool
+Microsoft.Testing.Platform.Services.CTRLPlusCCancellationTokenSource.WasSigtermReceived.get -> bool
 Microsoft.Testing.Platform.DotnetTestConnection.SendDisplayMessageAsync(Microsoft.Testing.Platform.IPC.Models.DisplayMessage! message, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Microsoft.Testing.Platform.Helpers.IUnhandledExceptionsHandler.ClearLogger(Microsoft.Testing.Platform.Logging.FileLoggerProvider! provider) -> void
 Microsoft.Testing.Platform.Helpers.IUnhandledExceptionsHandler.SetLogger(Microsoft.Testing.Platform.Logging.ILogger? logger) -> void
@@ -434,3 +436,8 @@ override Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.ToString() -
 override Microsoft.Testing.Platform.IPC.Serializers.TestProgressSnapshotSerializer.Id.get -> int
 static Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.operator !=(Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot? left, Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot? right) -> bool
 static Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.operator ==(Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot? left, Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot? right) -> bool
+*REMOVED*Microsoft.Testing.Platform.Configurations.AggregatedConfiguration.GetTestConfigJsonSection(string! sectionName) -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.KeyValuePair<string!, string?>>!
+*REMOVED*Microsoft.Testing.Platform.Configurations.JsonConfigurationSource.JsonConfigurationProvider.GetSection(string! sectionName) -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.KeyValuePair<string!, string?>>!
+Microsoft.Testing.Platform.Configurations.AggregatedConfiguration.GetTestConfigJsonSection(string! sectionName, bool rejectNullOrEmptyValues = false) -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.KeyValuePair<string!, string?>>!
+Microsoft.Testing.Platform.Configurations.JsonConfigurationSource.JsonConfigurationProvider.GetSection(string! sectionName, bool rejectNullOrEmptyValues = false) -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.KeyValuePair<string!, string?>>!
+const Microsoft.Testing.Platform.TestHostControllers.TestConfigurationEnvironmentVariableProvider.EnvironmentVariableDefaultsSectionName = "environmentVariableDefaults" -> string!

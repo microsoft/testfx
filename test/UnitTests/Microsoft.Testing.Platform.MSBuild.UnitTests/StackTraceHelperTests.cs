@@ -14,6 +14,16 @@ public sealed class StackTraceHelperTests
 
     [TestMethod]
     [ResourceLock(RegexCacheResource, Mode = ResourceAccessMode.Read)]
+    public void TryFindLocationFromStackFrame_NullStackTrace_ReturnsNoLocation()
+    {
+        Assert.IsFalse(StackTraceHelper.TryFindLocationFromStackFrame(null, out string? file, out int line, out string? place));
+        Assert.IsNull(file);
+        Assert.AreEqual(0, line);
+        Assert.IsNull(place);
+    }
+
+    [TestMethod]
+    [ResourceLock(RegexCacheResource, Mode = ResourceAccessMode.Read)]
     public void TryFindLocationFromStackFrame_WhenLocationExists_ReturnsLocation()
     {
         const string stackTrace = "   at Program.Main() in /repo/Program.cs:line 42";

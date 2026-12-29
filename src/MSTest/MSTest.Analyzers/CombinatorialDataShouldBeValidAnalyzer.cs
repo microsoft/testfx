@@ -46,6 +46,7 @@ public sealed class CombinatorialDataShouldBeValidAnalyzer : DiagnosticAnalyzer
     public override void Initialize(AnalysisContext context)
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        // Stryker disable once Statement : Concurrent execution only changes scheduling, not the reported diagnostics.
         context.EnableConcurrentExecution();
         context.RegisterCompilationStartAction(context =>
         {
@@ -88,13 +89,13 @@ public sealed class CombinatorialDataShouldBeValidAnalyzer : DiagnosticAnalyzer
         {
             IParameterSymbol parameter = method.Parameters[index];
             ImmutableArray<AttributeData> parameterAttributes = parameter.GetAttributes();
-            if (parameterAttributes.Any(attribute => attribute.AttributeClass is null || attribute.AttributeClass.TypeKind == TypeKind.Error))
+            if (parameterAttributes.Any(CombinatorialDataHelper.HasUnresolvedAttributeType))
             {
                 continue;
             }
 
             var providers = parameterAttributes
-                .Where(attribute => attribute.AttributeClass!.AllInterfaces.Any(type => SymbolEqualityComparer.Default.Equals(type, valuesProvider)))
+                .Where(attribute => CombinatorialDataHelper.ImplementsInterface(attribute, valuesProvider))
                 .ToList();
             if (providers.Count > 1)
             {
@@ -105,7 +106,7 @@ public sealed class CombinatorialDataShouldBeValidAnalyzer : DiagnosticAnalyzer
                     && parameter.RefKind == RefKind.None
                     && SymbolEqualityComparer.Default.Equals(parameter.Type, cancellationToken))
                 && !HasUnresolvedType(parameter.Type)
-                && !CanInferValues(parameter))
+                && CombinatorialDataHelper.ClassifyParameter(parameter, out _, out _) == CombinatorialDataHelper.InferredValueKind.None)
             {
                 string typeName = parameter.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
                 if (parameter.RefKind != RefKind.None)
@@ -143,22 +144,6 @@ public sealed class CombinatorialDataShouldBeValidAnalyzer : DiagnosticAnalyzer
             || (type is IPointerTypeSymbol pointer && HasUnresolvedType(pointer.PointedAtType))
             || (type is INamedTypeSymbol named && named.TypeArguments.Any(HasUnresolvedType));
 
-    private static bool CanInferValues(IParameterSymbol parameter)
-    {
-        if (parameter.RefKind != RefKind.None)
-        {
-            return false;
-        }
-
-        ITypeSymbol type = parameter.Type;
-        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
-        {
-            type = nullable.TypeArguments[0];
-        }
-
-        return type.SpecialType is SpecialType.System_Boolean or SpecialType.System_Int32 || type.TypeKind == TypeKind.Enum;
-    }
-
     private static bool IsInvalidRange(AttributeData attribute)
     {
         ImmutableArray<TypedConstant> arguments = attribute.ConstructorArguments;
@@ -174,12 +159,16 @@ public sealed class CombinatorialDataShouldBeValidAnalyzer : DiagnosticAnalyzer
 
         if (arguments.Length == 3 && arguments[0].Value is int from && arguments[1].Value is int to && arguments[2].Value is int step)
         {
-            return step == 0 || (step > 0 && to < from) || (step < 0 && to > from) || ((((long)to - from) / step) + 1) > int.MaxValue;
+            long distance = (long)to - from;
+
+            // A step whose sign opposes the distance never reaches 'to'. The product cannot overflow because
+            // |distance| < 2^32 and |step| <= 2^31.
+            return step == 0 || distance * step < 0 || ((distance / step) + 1) > int.MaxValue;
         }
 
         if (arguments.Length == 3 && arguments[0].Value is uint start && arguments[1].Value is uint end && arguments[2].Value is uint increment)
         {
-            ulong difference = start < end ? (ulong)end - start : (ulong)start - end;
+            ulong difference = (ulong)Math.Abs((long)end - start);
             return increment == 0 || ((difference / increment) + 1) > int.MaxValue;
         }
 

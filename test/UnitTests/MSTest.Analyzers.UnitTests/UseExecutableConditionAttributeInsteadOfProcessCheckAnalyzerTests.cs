@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Microsoft.CodeAnalysis;
+
 using VerifyCS = MSTest.Analyzers.Test.CSharpCodeFixVerifier<
     MSTest.Analyzers.UseExecutableConditionAttributeInsteadOfProcessCheckAnalyzer,
     MSTest.Analyzers.UseExecutableConditionAttributeInsteadOfProcessCheckFixer>;
@@ -10,6 +12,16 @@ namespace MSTest.Analyzers.Test;
 [TestClass]
 public sealed class UseExecutableConditionAttributeInsteadOfProcessCheckAnalyzerTests
 {
+    [TestMethod]
+    public void Rule_IsEnabledByDefaultAsUsageSuggestion()
+    {
+        DiagnosticDescriptor rule = Assert.ContainsSingle(new UseExecutableConditionAttributeInsteadOfProcessCheckAnalyzer().SupportedDiagnostics);
+        Assert.AreEqual("MSTEST0083", rule.Id);
+        Assert.AreEqual("Usage", rule.Category);
+        Assert.AreEqual(DiagnosticSeverity.Info, rule.DefaultSeverity);
+        Assert.IsTrue(rule.IsEnabledByDefault);
+    }
+
     [TestMethod]
     [DataRow("false == File.Exists(\"tools/my-tool\")", DisplayName = "FalseOnLeft")]
     [DataRow("true != File.Exists(\"tools/my-tool\")", DisplayName = "TrueInequalityOnLeft")]
@@ -60,6 +72,9 @@ public sealed class UseExecutableConditionAttributeInsteadOfProcessCheckAnalyzer
     [DataRow("!File.Exists(\"tool\")", "Process.Start(info)", DisplayName = "RuntimeStartInfo")]
     [DataRow("!File.Exists(\"tool\")", "Process.Start(new ProcessStartInfo())", DisplayName = "StartInfoWithoutFileName")]
     [DataRow("!File.Exists(\"tool\")", "Process.Start(new ProcessStartInfo(path))", DisplayName = "RuntimeConstructorFileName")]
+    [DataRow("!File.Exists(\"tool\")", "Process.Start(new ProcessStartInfo { Arguments = \"tool\" })", DisplayName = "StartInfoInitializerWithoutFileName")]
+    [DataRow("!File.Exists(\"tool\")", "System.Func<Process> start = () => Process.Start(\"tool\")", DisplayName = "StartInsideUninvokedLambda")]
+    [DataRow("!File.Exists(\"tool\")", "Process Start() => Process.Start(\"tool\")", DisplayName = "StartInsideUninvokedLocalFunction")]
     public async Task UnprovenMissingExecutableChecks_DoNotOfferAnAttribute(string condition, string start)
     {
         string source = $$"""

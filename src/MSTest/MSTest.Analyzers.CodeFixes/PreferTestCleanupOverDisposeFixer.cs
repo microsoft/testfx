@@ -45,10 +45,12 @@ public sealed class PreferTestCleanupOverDisposeFixer : CodeFixProvider
         SyntaxToken syntaxToken = root.FindToken(diagnosticSpan.Start);
         if (syntaxToken.Parent is null)
         {
+            // Stryker disable once Statement : a token found inside a diagnostic span always has a parent node, so this early return is unreachable.
             return;
         }
 
         // Find the method declaration identified by the diagnostic.
+        // Stryker disable once Linq : the diagnostic is always reported on a method declaration, so First and FirstOrDefault return the same node.
         MethodDeclarationSyntax methodDeclaration = syntaxToken.Parent.AncestorsAndSelf().OfType<MethodDeclarationSyntax>().First();
 
         context.RegisterCodeFix(

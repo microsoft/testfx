@@ -106,7 +106,9 @@ internal static class AssertConditionAnalyzerHelper
     /// </remarks>
     private static bool IsProvablyReflexiveSelfEquality(ITypeSymbol? type)
     {
-        if (type is null || type.TypeKind is TypeKind.TypeParameter)
+        // Type parameters are rejected below: they are neither arrays nor sealed when reference-constrained, and have no special type otherwise.
+        // Stryker disable once Block,Boolean : defensive guard; the only caller first requires both expected and actual arguments, so the compared parameter (and its type) always exists.
+        if (type is null)
         {
             return false;
         }
@@ -135,9 +137,10 @@ internal static class AssertConditionAnalyzerHelper
             return false;
         }
 
+        // Only reference types reach this method, so the walk never encounters System.ValueType.
         // The == operator is never consulted by EqualityComparer<T>.Default, so it is intentionally not checked here.
         for (ITypeSymbol? current = type;
-            current is { SpecialType: not SpecialType.System_Object and not SpecialType.System_ValueType };
+            current is { SpecialType: not SpecialType.System_Object };
             current = current.BaseType)
         {
             foreach (ISymbol member in current.GetMembers(nameof(object.Equals)))

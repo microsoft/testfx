@@ -8,16 +8,17 @@ using Microsoft.Testing.Platform.Helpers;
 namespace MSTest.Acceptance.IntegrationTests;
 
 [TestClass]
-// The VSTest_* tests below invoke `dotnet test` against the same shared VSTest project
-// path for every target framework. Running them in parallel races on MSBuild outputs
-// such as `bin/Release/<tfm>/TelemetryVSTestProject.runtimeconfig.json` and shared
-// `obj/` files, which causes intermittent `GenerateRuntimeConfigurationFiles` failures.
-// Serialize all tests in this class to keep the suite deterministic.
-[DoNotParallelize]
+// The VSTest_* tests below invoke `dotnet build`/`dotnet test` against the same shared VSTest
+// project path for every target framework. Running them concurrently races on MSBuild outputs
+// such as `bin/Release/<tfm>/TelemetryVSTestProject.runtimeconfig.json` and shared `obj/` files,
+// which causes intermittent `GenerateRuntimeConfigurationFiles` failures. They hold the
+// VSTestProjectLock resource so they serialize with each other, while the MTP_* tests, which only
+// run the prebuilt MTP host, stay parallel.
 public sealed class TelemetryTests : AcceptanceTestBase<TelemetryTests.TestAssetFixture>
 {
     private const string MTPAssetName = "TelemetryMTPProject";
     private const string TestResultsFolderName = "TestResults";
+    private const string VSTestProjectLock = "TelemetryVSTestProject";
 
     #region MTP mode - Run
 
@@ -129,13 +130,14 @@ public sealed class TelemetryTests : AcceptanceTestBase<TelemetryTests.TestAsset
 
     [TestMethod]
     [DynamicData(nameof(TargetFrameworks.AllForDynamicData), typeof(TargetFrameworks))]
+    [ResourceLock(VSTestProjectLock)]
     public async Task VSTest_RunTests_Succeeds(string tfm)
     {
         // Pre-build the VSTest project for this TFM exactly once, then run `dotnet test`
         // with `--no-build --no-restore` so the build/restore targets that write to
         // `bin/<tfm>/TelemetryVSTestProject.runtimeconfig.json` do not run per-test.
         // This removes the GenerateRuntimeConfigurationFiles race that was still flaking
-        // intermittently even with [DoNotParallelize] on the class.
+        // intermittently even when the whole class was serialized.
         await AssetFixture.EnsureVSTestProjectBuiltAsync(tfm, TestContext.CancellationToken);
 
         DotnetMuxerResult testResult = await DotnetCli.RunAsync(
@@ -154,6 +156,7 @@ public sealed class TelemetryTests : AcceptanceTestBase<TelemetryTests.TestAsset
 
     [TestMethod]
     [DynamicData(nameof(TargetFrameworks.AllForDynamicData), typeof(TargetFrameworks))]
+    [ResourceLock(VSTestProjectLock)]
     public async Task VSTest_DiscoverTests_Succeeds(string tfm)
     {
         await AssetFixture.EnsureVSTestProjectBuiltAsync(tfm, TestContext.CancellationToken);

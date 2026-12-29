@@ -7,10 +7,10 @@
 parameters:
 - name: BuildXLVersion
   type: string
-  default: 0.1.0-20261211.9
+  default: 0.1.0-20261211.9.2
 - name: BuildXLLinuxPackageSha256
   type: string
-  default: c71c52e5926d9eb459914c13b84b3231286c9b24c163c81151a82dda293a5048
+  default: acf632e4595d02b02ce3e99993c2b80c7a3d85fdb8f69e339c4b8d1ccd8850cc
 
 steps:
 - bash: |

@@ -530,4 +530,39 @@ public sealed class TypeContainingTestMethodShouldBeATestClassAnalyzerTests
 
         await VerifyCS.VerifyCodeFixAsync(code, fixedCode, useMSTestV4: true);
     }
+
+    [TestMethod]
+    [DataRow("class", "class", "AddTestClassFixer_MSTEST0030")]
+    [DataRow("struct", "class", "AddTestClassFixer_ChangeStructToClass_MSTEST0030")]
+    [DataRow("record struct", "record", "AddTestClassFixer_ChangeRecordStructToClass_MSTEST0030")]
+    public async Task WhenTypeContainsTestMethod_CodeFixIsRegisteredWithKindSpecificEquivalenceKey(string declaredKind, string fixedKind, string equivalenceKey)
+    {
+        string code = $$"""
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public {{declaredKind}} [|MyTestType|]
+            {
+                [TestMethod]
+                public void TestMethod1() {}
+            }
+            """;
+
+        string fixedCode = $$"""
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public {{fixedKind}} MyTestType
+            {
+                [TestMethod]
+                public void TestMethod1() {}
+            }
+            """;
+
+        await new VerifyCS.Test
+        {
+            TestCode = code,
+            FixedCode = fixedCode,
+            CodeActionEquivalenceKey = equivalenceKey,
+        }.RunAsync();
+    }
 }

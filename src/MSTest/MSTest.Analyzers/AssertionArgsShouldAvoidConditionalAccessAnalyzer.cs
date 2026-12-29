@@ -20,40 +20,6 @@ namespace MSTest.Analyzers;
 [DiagnosticAnalyzer(LanguageNames.CSharp, LanguageNames.VisualBasic)]
 public sealed class AssertionArgsShouldAvoidConditionalAccessAnalyzer : DiagnosticAnalyzer
 {
-    private static readonly ImmutableArray<(string MethodName, int ArgumentCountToCheck)> AssertSupportedMethodNames = ImmutableArray.Create([
-        ("IsTrue", 1),
-        ("IsFalse", 1),
-        ("AreEqual", 2),
-        ("AreNotEqual", 2),
-        ("AreSame", 2),
-        ("AreNotSame", 2),
-    ]);
-
-    private static readonly ImmutableArray<(string MethodName, int ArgumentCountToCheck)> CollectionAssertSupportedMethodNames = ImmutableArray.Create([
-        ("AreEqual", 2),
-        ("AreNotEqual", 2),
-        ("AreEquivalent", 2),
-        ("AreNotEquivalent", 2),
-        // It is unclear whether CollectionAssert.Contains(myCollection, expression_with_conditional_access) is genuinely problematic; a codefix may not always yield the correct result for this case.
-        // We might only need to check one argument (the collection itself).
-        // Same applies to DoesNotContain
-        ("Contains", 2),
-        ("DoesNotContain", 2),
-        ("AllItemsAreNotNull", 1),
-        ("AllItemsAreUnique", 1),
-        ("IsSubsetOf", 2),
-        ("IsNotSubsetOf", 2),
-        ("AllItemsAreInstancesOfType", 2),
-    ]);
-
-    private static readonly ImmutableArray<(string MethodName, int ArgumentCountToCheck)> StringAssertSupportedMethodNames = ImmutableArray.Create([
-        ("Contains", 2),
-        ("StartsWith", 2),
-        ("EndsWith", 2),
-        ("Matches", 2),
-        ("DoesNotMatch", 2),
-    ]);
-
     private static readonly LocalizableResourceString Title = new(nameof(Resources.AssertionArgsShouldAvoidConditionalAccessTitle), Resources.ResourceManager, typeof(Resources));
     private static readonly LocalizableResourceString MessageFormat = new(nameof(Resources.AssertionArgsShouldAvoidConditionalAccessMessageFormat), Resources.ResourceManager, typeof(Resources));
     private static readonly LocalizableResourceString Description = new(nameof(Resources.AssertionArgsShouldAvoidConditionalAccessDescription), Resources.ResourceManager, typeof(Resources));
@@ -65,6 +31,7 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessAnalyzer : Diagnost
         Description,
         Category.Usage,
         DiagnosticSeverity.Info,
+        // Stryker disable once Boolean : static descriptor initializers run once per process, so per-test mutant activation cannot reach them; release tracking (AnalyzerReleases.*.md) validates the default enablement at build time.
         isEnabledByDefault: false);
 
     /// <inheritdoc />
@@ -75,33 +42,34 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessAnalyzer : Diagnost
     public override void Initialize(AnalysisContext context)
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        // Stryker disable once Statement : concurrent execution only lets Roslyn schedule callbacks in parallel; serial analysis reports the same diagnostics.
         context.EnableConcurrentExecution();
 
         context.RegisterCompilationStartAction(context =>
         {
             if (context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingAssert, out INamedTypeSymbol? assertSymbol))
             {
-                context.RegisterOperationAction(context => AnalyzeOperation(context, assertSymbol, AssertSupportedMethodNames), OperationKind.Invocation);
+                context.RegisterOperationAction(context => AnalyzeOperation(context, assertSymbol, GetAssertArgumentCountToCheck), OperationKind.Invocation);
             }
 
             if (context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingCollectionAssert, out INamedTypeSymbol? collectionAssertSymbol))
             {
-                context.RegisterOperationAction(context => AnalyzeOperation(context, collectionAssertSymbol, CollectionAssertSupportedMethodNames), OperationKind.Invocation);
+                context.RegisterOperationAction(context => AnalyzeOperation(context, collectionAssertSymbol, GetCollectionAssertArgumentCountToCheck), OperationKind.Invocation);
             }
 
             if (context.Compilation.TryGetOrCreateTypeByMetadataName(WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingStringAssert, out INamedTypeSymbol? stringAssertSymbol))
             {
-                context.RegisterOperationAction(context => AnalyzeOperation(context, stringAssertSymbol, StringAssertSupportedMethodNames), OperationKind.Invocation);
+                context.RegisterOperationAction(context => AnalyzeOperation(context, stringAssertSymbol, GetStringAssertArgumentCountToCheck), OperationKind.Invocation);
             }
         });
     }
 
-    private static void AnalyzeOperation(OperationAnalysisContext context, INamedTypeSymbol assertSymbol, ImmutableArray<(string MethodName, int ArgumentCountToCheck)> supportedMethodNames)
+    private static void AnalyzeOperation(OperationAnalysisContext context, INamedTypeSymbol assertSymbol, Func<string, int> getArgumentCountToCheck)
     {
         var invocationOperation = (IInvocationOperation)context.Operation;
 
         // This is not an invocation of the expected assertion methods.
-        (_, int argumentCountToCheck) = supportedMethodNames.FirstOrDefault(x => x.MethodName == invocationOperation.TargetMethod.Name);
+        int argumentCountToCheck = getArgumentCountToCheck(invocationOperation.TargetMethod.Name);
         if (argumentCountToCheck == 0
             || !SymbolEqualityComparer.Default.Equals(assertSymbol, invocationOperation.TargetMethod.ContainingType)
             || !HasAnyConditionalAccessOperationChild(invocationOperation, argumentCountToCheck, out Location? additionalLocation))
@@ -111,6 +79,29 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessAnalyzer : Diagnost
 
         context.ReportDiagnostic(invocationOperation.CreateDiagnostic(Rule, additionalLocations: [additionalLocation], properties: null));
     }
+
+    // Returns the number of leading arguments to check for conditional access, or 0 when the method is not supported.
+    private static int GetAssertArgumentCountToCheck(string methodName)
+        => methodName switch
+        {
+            "IsTrue" or "IsFalse" => 1,
+            "AreEqual" or "AreNotEqual" or "AreSame" or "AreNotSame" => 2,
+            _ => 0,
+        };
+
+    private static int GetCollectionAssertArgumentCountToCheck(string methodName)
+        => methodName switch
+        {
+            // It is unclear whether CollectionAssert.Contains(myCollection, expression_with_conditional_access) is genuinely problematic; a codefix may not always yield the correct result for this case.
+            // We might only need to check one argument (the collection itself).
+            // Same applies to DoesNotContain
+            "AreEqual" or "AreNotEqual" or "AreEquivalent" or "AreNotEquivalent" or "Contains" or "DoesNotContain" or "IsSubsetOf" or "IsNotSubsetOf" or "AllItemsAreInstancesOfType" => 2,
+            "AllItemsAreNotNull" or "AllItemsAreUnique" => 1,
+            _ => 0,
+        };
+
+    private static int GetStringAssertArgumentCountToCheck(string methodName)
+        => methodName is "Contains" or "StartsWith" or "EndsWith" or "Matches" or "DoesNotMatch" ? 2 : 0;
 
     private static bool HasAnyConditionalAccessOperationChild(IInvocationOperation invocationOperation, int argumentCountToCheck, [NotNullWhen(true)] out Location? additionalLocation)
     {

@@ -155,8 +155,7 @@ public sealed class PackagedAppActivationArgumentsTests
         }
     }
 
-    [DataRow(0)]
-    [DataRow(1)]
+    [CombinatorialData]
     [TestMethod]
     public void CreateThenRead_EmptyArguments_RoundTrips(int argumentCount)
     {

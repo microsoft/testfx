@@ -79,6 +79,7 @@ public sealed partial class PreferAsyncAssertionFixer : CodeFixProvider
             walker.Visit(body);
         }
         else if (methodDeclaration.ExpressionBody is { } expressionBody)
+        // Stryker disable once Block: an expression body has no return statements outside the nested functions the walker skips.
         {
             walker.Visit(expressionBody);
         }

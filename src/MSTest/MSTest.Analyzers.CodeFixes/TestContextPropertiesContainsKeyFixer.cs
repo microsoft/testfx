@@ -33,6 +33,7 @@ public sealed class TestContextPropertiesContainsKeyFixer : CodeFixProvider
     /// <inheritdoc />
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
+        // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
 
         // The node here refers to the ArgumentSyntax representing the argument passed
@@ -49,6 +50,7 @@ public sealed class TestContextPropertiesContainsKeyFixer : CodeFixProvider
             return;
         }
 
+        // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
         SemanticModel? semanticModel = await context.Document.GetRequiredSemanticModelAsync(context.CancellationToken).ConfigureAwait(false);
         // If the passed argument is not a string, we cannot fix it.
         if (semanticModel.GetTypeInfo(argumentSyntax.Expression).Type?.SpecialType != SpecialType.System_String)
@@ -58,6 +60,8 @@ public sealed class TestContextPropertiesContainsKeyFixer : CodeFixProvider
 
         // It's expected that we have an overload resolution failure, with a candidate symbol referring to Contains(KeyValuePair<string, object>).
         SymbolInfo methodSymbolInfo = semanticModel.GetSymbolInfo(memberAccessExpressionSyntax);
+
+        // Stryker disable once Logical : the only candidate equal to ICollection<KeyValuePair<string, object>>.Contains for a string argument is an overload resolution failure, so the reason check is redundant with the candidate check.
         if (methodSymbolInfo.CandidateReason != CandidateReason.OverloadResolutionFailure ||
             methodSymbolInfo.CandidateSymbols.Length != 1 ||
             !methodSymbolInfo.CandidateSymbols[0].Equals(GetExpectedContainsMethodCandidate(semanticModel.Compilation), SymbolEqualityComparer.Default))
@@ -86,8 +90,8 @@ public sealed class TestContextPropertiesContainsKeyFixer : CodeFixProvider
         }
 
         INamedTypeSymbol iCollectionType = compilation.GetSpecialType(SpecialType.System_Collections_Generic_ICollection_T).Construct(kvpType);
-        ImmutableArray<ISymbol> containsMembers = iCollectionType.GetMembers("Contains");
-        return containsMembers.Length == 1 ? containsMembers[0] as IMethodSymbol : null;
+        // ICollection<T> declares exactly one 'Contains' method.
+        return (IMethodSymbol)iCollectionType.GetMembers("Contains")[0];
     }
 
     private static Task<Document> ReplaceContainsWithContainsKeyAsync(

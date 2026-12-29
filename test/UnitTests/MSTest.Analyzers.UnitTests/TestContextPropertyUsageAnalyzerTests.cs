@@ -416,4 +416,76 @@ public sealed class TestContextPropertyUsageAnalyzerTests
 
         await VerifyCS.VerifyAnalyzerAsync(code);
     }
+
+    [TestMethod]
+    public async Task WhenRestrictedPropertyAccessedInEachFixtureKind_DiagnosticNamesPropertyAndMethodKind()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [AssemblyInitialize]
+                public static void AssemblyInit(TestContext testContext)
+                {
+                    _ = {|#0:testContext.TestName|};
+                    _ = {|#1:testContext.FullyQualifiedTestClassName|};
+                }
+
+                [AssemblyCleanup]
+                public static void AssemblyCleanup(TestContext testContext)
+                {
+                    _ = {|#2:testContext.TestData|};
+                    _ = {|#3:testContext.FullyQualifiedTestClassName|};
+                }
+
+                [ClassInitialize]
+                public static void ClassInit(TestContext testContext)
+                {
+                    _ = {|#4:testContext.TestDisplayName|};
+                }
+
+                [ClassCleanup]
+                public static void ClassCleanup(TestContext testContext)
+                {
+                    _ = {|#5:testContext.Properties["TestName"]|};
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(
+            code,
+            VerifyCS.Diagnostic().WithLocation(0).WithArguments("TestName", "AssemblyInitialize"),
+            VerifyCS.Diagnostic().WithLocation(1).WithArguments("FullyQualifiedTestClassName", "AssemblyInitialize"),
+            VerifyCS.Diagnostic().WithLocation(2).WithArguments("TestData", "AssemblyCleanup"),
+            VerifyCS.Diagnostic().WithLocation(3).WithArguments("FullyQualifiedTestClassName", "AssemblyCleanup"),
+            VerifyCS.Diagnostic().WithLocation(4).WithArguments("TestDisplayName", "ClassInitialize"),
+            VerifyCS.Diagnostic().WithLocation(5).WithArguments("TestName", "ClassCleanup"));
+    }
+
+    [TestMethod]
+    public async Task WhenRestrictedKeyAccessedThroughUnrelatedIndexerOrPropertiesMemberInFixtureMethods_NoDiagnostic()
+    {
+        string code = """
+            using System.Collections.Generic;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                private static Dictionary<string, object> Bag { get; } = new Dictionary<string, object>();
+
+                [AssemblyInitialize]
+                public static void AssemblyInit(TestContext testContext)
+                {
+                    _ = Bag["TestName"];
+                    _ = Bag["FullyQualifiedTestClassName"];
+                    _ = testContext.Properties.Count;
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyAnalyzerAsync(code);
+    }
 }

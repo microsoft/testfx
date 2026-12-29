@@ -1054,8 +1054,19 @@ public sealed class TerminalOutputDeviceTests
         await fixture.Device.DisplayAfterHotReloadSessionEndAsync(TestContext.CancellationToken);
 
         string output = fixture.Output.ToString().Replace("\r\n", "\n");
-        Assert.Contains("Test run summary: Passed!", output);
-        Assert.Contains("  total: 1\n  failed: 0\n  succeeded: 1\n  skipped: 0", output);
+        int verdict = output.IndexOf("Test run summary: Passed!", StringComparison.Ordinal);
+        Assert.IsGreaterThanOrEqualTo(0, verdict);
+        int countsStart = output.IndexOf('\n', verdict) + 1;
+        int countsEnd = output.IndexOf("\n  duration: ", countsStart, StringComparison.Ordinal);
+        Assert.IsGreaterThan(countsStart, countsEnd);
+        Assert.AreEqual(
+            """
+              total: 1
+              failed: 0
+              succeeded: 1
+              skipped: 0
+            """.Replace("\r\n", "\n"),
+            output.Substring(countsStart, countsEnd - countsStart));
         Assert.AreEqual(1, CountOccurrences(output, "Test run summary:"));
     }
 
