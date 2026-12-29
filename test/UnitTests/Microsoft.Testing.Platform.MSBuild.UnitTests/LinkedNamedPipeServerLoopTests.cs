@@ -56,6 +56,10 @@ public sealed class LinkedNamedPipeServerLoopTests(TestContext testContext)
         foreach (Type server in LinkedPlatformHelpersTests.GetLinkedTypes("IPC.NamedPipeServer"))
         {
             var logger = new Mock<ILogger>();
+            var loggingStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            logger.Setup(x => x.LogAsync(LogLevel.Debug, It.Is<string>(message => message.Contains("closed while writing reply")), It.IsAny<Exception?>(), It.IsAny<Func<string, Exception?, string>>()))
+                .Callback(() => loggingStarted.TrySetResult())
+                .Returns(Task.CompletedTask);
             LinkedNamedPipeLifecycleTests.PipePair? pair = null;
             await using (pair = new LinkedNamedPipeLifecycleTests.PipePair(
                 server,
@@ -70,6 +74,7 @@ public sealed class LinkedNamedPipeServerLoopTests(TestContext testContext)
                 await pair.ConnectAsync();
                 Task<object?> request = pair.RequestAsync(pair.CreateRequest("closed-before-reply"), pair.Token);
 
+                await loggingStarted.Task.WaitAsync(pair.Token);
                 Assert.IsTrue(await pair.WaitForDisconnectAsync(TimeSpan.FromSeconds(10)));
                 await Assert.ThrowsAsync<Exception>(() => request);
 
