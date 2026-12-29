@@ -20,9 +20,7 @@ internal sealed partial class GitHubActionsSummaryReporter
         bool failed = aggregate.ExitCode is int exitCode
             ? GitHubActionsExitCode.IndicatesFailure(exitCode)
             : aggregate.FailedTests > 0
-                || aggregate.Modules.Any(module =>
-                    GitHubActionsExitCode.IndicatesFailure(module.ExitCode)
-                    && !IsEmptyShard(module, nonEmptyShardGroups));
+                || aggregate.Modules.Any(module => IsModuleExitCodeFailure(module, nonEmptyShardGroups));
         string statusIcon = failed
             ? "❌"
             : aggregate.IsPartial || !aggregate.HasAuthoritativeRunSummary
@@ -201,6 +199,14 @@ internal sealed partial class GitHubActionsSummaryReporter
             && module.ExitCode == (int)ExitCode.ZeroTests;
 
     /// <summary>
+    /// Returns <see langword="true"/> when the module's exit code reports a failure that is not explained by it being
+    /// an empty shard of a group whose other shards ran tests. Callers decide separately whether failed tests count.
+    /// </summary>
+    internal static bool IsModuleExitCodeFailure(CiRunSummaryModule module, HashSet<string> nonEmptyShardGroups)
+        => GitHubActionsExitCode.IndicatesFailure(module.ExitCode)
+            && !IsEmptyShard(module, nonEmptyShardGroups);
+
+    /// <summary>
     /// Renders one module as a single-line verdict, for when the combined summary has grown too large to give it
     /// a section of its own.
     /// </summary>
@@ -212,7 +218,5 @@ internal sealed partial class GitHubActionsSummaryReporter
             module.PassedTests,
             module.FailedTests,
             module.SkippedTests,
-            module.FailedTests > 0
-                || (GitHubActionsExitCode.IndicatesFailure(module.ExitCode)
-                    && !IsEmptyShard(module, nonEmptyShardGroups))));
+            module.FailedTests > 0 || IsModuleExitCodeFailure(module, nonEmptyShardGroups)));
 }

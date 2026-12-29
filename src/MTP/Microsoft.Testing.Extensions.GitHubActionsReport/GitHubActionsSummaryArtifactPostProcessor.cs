@@ -125,8 +125,7 @@ internal sealed class GitHubActionsSummaryArtifactPostProcessor(
             || (aggregate.ExitCode is int exitCode
                 ? GitHubActionsExitCode.IndicatesFailure(exitCode)
                 : aggregate.Modules.Any(module =>
-                    GitHubActionsExitCode.IndicatesFailure(module.ExitCode)
-                    && !GitHubActionsSummaryReporter.IsEmptyShard(module, nonEmptyShardGroups)));
+                    GitHubActionsSummaryReporter.IsModuleExitCodeFailure(module, nonEmptyShardGroups)));
         StepSummaryWriter? writer = downstreamPostProcessingWillPublishSummary
             || RoslynString.IsNullOrWhiteSpace(stepSummaryPath)
             || (writeOnFailureOnly && !runFailed)
