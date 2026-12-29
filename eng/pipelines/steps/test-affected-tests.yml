@@ -133,3 +133,5 @@ steps:
     CTS_BUILDID: $(Build.BuildId)
     BUILD_CONTAINERID: $(Build.ContainerId)
     SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+    ${{ if eq(parameters.affectedTestsMode, 'collect') }}:
+      TESTINGPLATFORM_AZDO_HISTORY_SOURCE: ''

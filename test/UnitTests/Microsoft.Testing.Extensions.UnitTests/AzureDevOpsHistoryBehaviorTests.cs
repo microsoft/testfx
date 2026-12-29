@@ -6,6 +6,7 @@ using Microsoft.Testing.Extensions.AzureDevOpsReport.Resources;
 using Microsoft.Testing.Extensions.Reporting;
 using Microsoft.Testing.Extensions.UnitTests.Helpers;
 using Microsoft.Testing.Platform.Logging;
+using Microsoft.Testing.Platform.OutputDevice;
 
 using Moq;
 
@@ -38,7 +39,7 @@ public sealed class AzureDevOpsHistoryBehaviorTests
             case 4: fixture.Variables["SYSTEM_COLLECTIONURI"] = " "; break;
             case 5: fixture.Variables["SYSTEM_TEAMPROJECT"] = null; break;
             case 6: fixture.Variables["SYSTEM_ACCESSTOKEN"] = string.Empty; break;
-            case 7: fixture.Variables["BUILD_DEFINITIONID"] = null; break;
+            case 7: fixture.Variables["SYSTEM_DEFINITIONID"] = null; break;
             case 8: fixture.Options[AzureDevOpsCommandLineOptions.AzureDevOpsFlakyHistory] = ["7", "30"]; break;
         }
 
@@ -50,14 +51,70 @@ public sealed class AzureDevOpsHistoryBehaviorTests
         client.VerifyNoOtherCalls();
         Assert.AreEqual(0, service.HistoryWindowInDays);
         Assert.IsFalse(service.TryGetStats("Tests.Absent", out _));
-        if (partition is >= 4 and <= 7)
+        string? missingVariable = partition switch
         {
-            Assert.AreEqual((LogLevel.Warning, AzureDevOpsResources.FlakyHistoryMissingEnvironmentWarning), Assert.ContainsSingle(fixture.Logs));
+            4 => "SYSTEM_COLLECTIONURI",
+            5 => "SYSTEM_TEAMPROJECT",
+            6 => "SYSTEM_ACCESSTOKEN",
+            7 => "SYSTEM_DEFINITIONID",
+            _ => null,
+        };
+        if (missingVariable is not null)
+        {
+            string warning = string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.FlakyHistoryMissingEnvironmentWarning, missingVariable);
+            Assert.AreEqual((LogLevel.Warning, warning), Assert.ContainsSingle(fixture.Logs));
+            Assert.AreEqual(warning, Assert.IsInstanceOfType<WarningMessageOutputDeviceData>(Assert.ContainsSingle(fixture.Displays)).Message);
+            Assert.AreSame(service, Assert.ContainsSingle(fixture.DisplayAttempts).Owner);
         }
         else
         {
             Assert.IsEmpty(fixture.Logs);
+            Assert.IsEmpty(fixture.Displays);
         }
+    }
+
+    [TestMethod]
+    public async Task Start_MissingVariablesAreAllNamedInOneWarning()
+    {
+        using var fixture = new CiReporterFixture();
+        fixture.EnableAzureDevOps();
+        fixture.Options[AzureDevOpsCommandLineOptions.AzureDevOpsFlakyHistory] = ["14"];
+        fixture.Variables["SYSTEM_ACCESSTOKEN"] = null;
+        fixture.Variables["SYSTEM_DEFINITIONID"] = null;
+        AzureDevOpsHistoryService service = Create(fixture, new Mock<IAzureDevOpsHistoryClient>(MockBehavior.Strict));
+
+        await service.OnTestSessionStartingAsync(new CiReporterFixture.Session());
+
+        string warning = string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.FlakyHistoryMissingEnvironmentWarning, "SYSTEM_ACCESSTOKEN, SYSTEM_DEFINITIONID");
+        Assert.AreEqual(warning, Assert.IsInstanceOfType<WarningMessageOutputDeviceData>(Assert.ContainsSingle(fixture.Displays)).Message);
+    }
+
+    [TestMethod]
+    [DataRow("17", null, "17", DisplayName = "History_PredefinedSystemDefinitionId")]
+    [DataRow("17", "42", "17", DisplayName = "History_SystemDefinitionIdWins")]
+    [DataRow(null, "42", "42", DisplayName = "History_LegacyBuildDefinitionIdFallback")]
+    [DataRow(" ", "42", "42", DisplayName = "History_BlankSystemDefinitionIdFallsBack")]
+    public async Task Start_UsesPredefinedDefinitionIdWithLegacyFallback(string? systemDefinitionId, string? buildDefinitionId, string expected)
+    {
+        using var fixture = new CiReporterFixture();
+        fixture.EnableAzureDevOps();
+        fixture.Options[AzureDevOpsCommandLineOptions.AzureDevOpsFlakyHistory] = ["14"];
+        fixture.Variables["SYSTEM_DEFINITIONID"] = systemDefinitionId;
+        fixture.Variables["BUILD_DEFINITIONID"] = buildDefinitionId;
+        var client = new Mock<IAzureDevOpsHistoryClient>();
+        AzureDevOpsHistoryQuery? query = null;
+        client.Setup(value => value.GetRunsAsync(It.IsAny<AzureDevOpsHistoryQuery>(), 501, It.IsAny<CancellationToken>()))
+            .Callback<AzureDevOpsHistoryQuery, int, CancellationToken>((value, _, _) => query = value)
+            .ReturnsAsync([]);
+        AzureDevOpsHistoryService service = Create(fixture, client);
+
+        await service.OnTestSessionStartingAsync(new CiReporterFixture.Session());
+
+        Assert.IsNotNull(query);
+        Assert.AreEqual(expected, query.BuildDefinitionId);
+        Assert.AreEqual(14, service.HistoryWindowInDays);
+        Assert.IsEmpty(fixture.Logs);
+        Assert.IsEmpty(fixture.Displays);
     }
 
     [TestMethod]
@@ -165,9 +222,33 @@ public sealed class AzureDevOpsHistoryBehaviorTests
         Assert.AreEqual(0, service.HistoryWindowInDays);
         Assert.IsFalse(service.TryGetStats("Tests.BeforeFailure", out _));
         Assert.IsFalse(service.TryGetDurationStats("Tests.BeforeFailure", out _));
+        string warning = string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.FlakyHistoryLoadFailedWarning, "history unavailable");
+        Assert.AreEqual(warning, Assert.ContainsSingle(fixture.Logs).Message);
+        Assert.AreEqual(warning, Assert.IsInstanceOfType<WarningMessageOutputDeviceData>(Assert.ContainsSingle(fixture.Displays)).Message);
+    }
+
+    [TestMethod]
+    public async Task Load_FailureWarningDisplayErrorDoesNotFailTheSession()
+    {
+        using var fixture = new CiReporterFixture();
+        fixture.EnableAzureDevOps();
+        fixture.Options[AzureDevOpsCommandLineOptions.AzureDevOpsFlakyHistory] = ["14"];
+        fixture.DisplayError = _ => new InvalidOperationException("console unavailable");
+        var client = new Mock<IAzureDevOpsHistoryClient>();
+        client.Setup(value => value.GetRunsAsync(It.IsAny<AzureDevOpsHistoryQuery>(), 501, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new IOException("history unavailable"));
+        AzureDevOpsHistoryService service = Create(fixture, client);
+
+        await service.OnTestSessionStartingAsync(new CiReporterFixture.Session());
+
+        Assert.HasCount(2, fixture.Logs);
         Assert.AreEqual(
-            string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.FlakyHistoryLoadFailedWarning, "history unavailable"),
-            Assert.ContainsSingle(fixture.Logs).Message);
+            (LogLevel.Warning, string.Format(CultureInfo.InvariantCulture, AzureDevOpsResources.FlakyHistoryLoadFailedWarning, "history unavailable")),
+            fixture.Logs[0]);
+        Assert.AreEqual(LogLevel.Warning, fixture.Logs[1].Level);
+        Assert.Contains("console unavailable", fixture.Logs[1].Message);
+        Assert.HasCount(1, fixture.DisplayAttempts);
+        Assert.AreEqual(0, service.HistoryWindowInDays);
     }
 
     [TestMethod]
@@ -235,7 +316,7 @@ public sealed class AzureDevOpsHistoryBehaviorTests
     }
 
     private static AzureDevOpsHistoryService Create(CiReporterFixture fixture, Mock<IAzureDevOpsHistoryClient> client)
-        => new(new TestCommandLineOptions(fixture.Options), fixture.Environment.Object, fixture.Clock.Object, client.Object, fixture.TaskService.Object, fixture.LoggerFactory.Object);
+        => new(new TestCommandLineOptions(fixture.Options), fixture.Environment.Object, fixture.Clock.Object, client.Object, fixture.TaskService.Object, fixture.Output.Object, fixture.LoggerFactory.Object);
 
     public TestContext TestContext { get; set; }
 }
