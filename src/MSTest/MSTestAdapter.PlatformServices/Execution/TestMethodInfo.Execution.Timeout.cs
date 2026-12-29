@@ -92,6 +92,7 @@ internal partial class TestMethodInfo
                 Task completedTask = await Task.WhenAny(executionTask, timeoutTask).ConfigureAwait(false);
                 executionCompleted = completedTask == executionTask && !executionTask.IsCanceled;
 #pragma warning disable VSTHRD103 // CancelAsync is not available on all supported target frameworks.
+                // Stryker disable once Statement: only releases the losing Task.Delay timer early; the outcome is already decided.
                 timeoutCancellation.Cancel();
 #pragma warning restore VSTHRD103 // CancelAsync is not available on all supported target frameworks.
             }
@@ -155,6 +156,7 @@ internal partial class TestMethodInfo
                 if (!HasCleanupsToInvoke(snapshot.ClassInstanceLease))
                 {
                     // Cancellation bookkeeping does not need a dispatcher blocked by synchronous user code.
+                    // Stryker disable once Boolean: without cleanups to invoke the cleanup completes synchronously, so the await never captures a context.
                     cleanupCompleted = await RunTestCleanupMethodAsync(timeoutResult, cleanupTimeoutSource, invocationState).ConfigureAwait(false);
                 }
                 else
@@ -167,6 +169,7 @@ internal partial class TestMethodInfo
                             // Either the dispatcher starts cleanup, or the monitor leaves it to the original invocation.
                             if (Interlocked.CompareExchange(ref cleanupDispatchClaimed, 1, 0) == 0)
                             {
+                                // Stryker disable once Boolean: this runs on the test's context and the cleanup resumes its own awaits there, so the continuation is inline either way.
                                 cleanupCompleted = await RunTestCleanupMethodAsync(timeoutResult, cleanupTimeoutSource, invocationState).ConfigureAwait(false);
                             }
                         },
@@ -178,10 +181,12 @@ internal partial class TestMethodInfo
                         cleanupTask,
                         Task.Delay(CleanupDispatchTimeoutMilliseconds, dispatchTimeoutCancellation.Token)).ConfigureAwait(false);
 #pragma warning disable VSTHRD103 // CancelAsync is not available on all supported target frameworks.
+                    // Stryker disable once Statement: only releases the losing Task.Delay timer early; the outcome is already decided.
                     dispatchTimeoutCancellation.Cancel();
 #pragma warning restore VSTHRD103 // CancelAsync is not available on all supported target frameworks.
                     if (Interlocked.CompareExchange(ref cleanupDispatchClaimed, 1, 0) != 0)
                     {
+                        // Stryker disable once Boolean: the monitor resumed from Task.WhenAny without a context, or the cleanup already completed.
                         await cleanupTask.ConfigureAwait(false);
                     }
                     else if (PlatformServiceProvider.Instance.AdapterTraceLogger.IsVerboseEnabled)
@@ -203,6 +208,7 @@ internal partial class TestMethodInfo
                     executionCompletion.Task,
                     Task.Delay(Timeout.Infinite, cleanupWaitCancellation.Token)).ConfigureAwait(false);
 #pragma warning disable VSTHRD103 // CancelAsync is not available on all supported target frameworks.
+                // Stryker disable once Statement: only releases the losing Task.Delay timer early; the outcome is already decided.
                 cleanupWaitCancellation.Cancel();
 #pragma warning restore VSTHRD103 // CancelAsync is not available on all supported target frameworks.
             }
@@ -211,8 +217,10 @@ internal partial class TestMethodInfo
         }
         finally
         {
+            // Stryker disable once Block,Statement: skipping a release only leaves the internal timeout source undisposed.
             if (Interlocked.CompareExchange(ref executionState, 2, 0) == 0)
             {
+                // Stryker disable once Statement: skipping a release only leaves the internal timeout source undisposed.
                 ReleaseTimeoutSource();
             }
 
@@ -237,7 +245,10 @@ internal partial class TestMethodInfo
             }
             finally
             {
+                // Stryker disable once Statement: skipping a release only leaves the internal timeout source undisposed.
                 ReleaseTimeoutSource();
+
+                // Stryker disable once Boolean: the completion value is never read; only the completion itself is awaited.
                 executionCompletion.TrySetResult(true);
             }
         }
@@ -260,6 +271,8 @@ internal partial class TestMethodInfo
             finally
             {
                 ReleaseTimeoutSource();
+
+                // Stryker disable once Boolean: the completion value is never read; only the completion itself is awaited.
                 executionCompletion.TrySetResult(true);
             }
         }

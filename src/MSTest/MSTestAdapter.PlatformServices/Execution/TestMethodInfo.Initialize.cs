@@ -115,13 +115,7 @@ internal partial class TestMethodInfo
             timeout = localTimeout;
         }
 
-        using IMSTestActivity? activity = MSTestInstrumentation.IsEnabled
-            ? MSTestInstrumentation.StartFixtureActivity(
-                MSTestInstrumentation.ActivityNames.TestInitialize,
-                "test_initialize",
-                methodInfo.DeclaringType?.FullName,
-                methodInfo.DeclaringType?.Assembly.GetName().Name)
-            : null;
+        using IMSTestActivity? activity = StartFixtureMethodActivity(MSTestInstrumentation.ActivityNames.TestInitialize, "test_initialize", methodInfo);
 
         TestFailedException? result = await InvokeFixtureMethodAsync(
             methodInfo,
