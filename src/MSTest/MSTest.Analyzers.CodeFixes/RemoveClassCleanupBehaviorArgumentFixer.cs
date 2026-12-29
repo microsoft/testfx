@@ -11,6 +11,8 @@ using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
+using MSTest.Analyzers.Helpers;
+
 namespace MSTest.Analyzers;
 
 /// <summary>
@@ -66,27 +68,8 @@ public sealed class RemoveClassCleanupBehaviorArgumentFixer : CodeFixProvider
         // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
         SyntaxNode root = await document.GetRequiredSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
 
-        // Find the parent AttributeArgumentListSyntax
-        if (attributeArgument.Parent is not AttributeArgumentListSyntax argumentList)
-        {
-            return document;
-        }
-
-        // If this is the only argument, remove the entire argument list
-        if (argumentList.Arguments.Count == 1)
-        {
-            SyntaxNode newRoot = root.RemoveNode(argumentList, SyntaxRemoveOptions.KeepNoTrivia)!;
-            return document.WithSyntaxRoot(newRoot);
-        }
-
-        // Otherwise, just remove this specific argument
-        AttributeArgumentListSyntax? newArgumentList = argumentList.RemoveNode(attributeArgument, SyntaxRemoveOptions.KeepNoTrivia);
-        if (newArgumentList is not null)
-        {
-            SyntaxNode newRoot = root.ReplaceNode(argumentList, newArgumentList);
-            return document.WithSyntaxRoot(newRoot);
-        }
-
-        return document;
+        return attributeArgument.Parent is AttributeArgumentListSyntax argumentList
+            ? document.WithSyntaxRoot(SyntaxRemovalHelper.RemoveArgumentFromList(root, argumentList, attributeArgument))
+            : document;
     }
 }
