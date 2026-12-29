@@ -1,10 +1,10 @@
 # Perf Improver State
 
-Latest run: see `run-2026-12-28.json`; `latest-run.json` retains Dec 22. Entries below are not
+Latest run: see `run-2026-12-29.json`; `latest-run.json` retains Dec 22. Entries below are not
 current issue/PR state; integrity-filtered evaluations remain pending.
 
 ## Validated Commands
-Last targeted Release build/comparator validation: 2026-12-28, main `f9253d54`.
+Last targeted Release build/comparator validation: 2026-12-29, main `d0e8b77b`.
 Last normal BenchmarkDotNet run: 2026-12-28, enabled telemetry 2/2; see dated record.
 The build commands below are configured entry points, not successful builds in
 the 2026-12-09 run. Earlier execution claims are historical.
@@ -67,17 +67,17 @@ Revalidated on 2026-12-16 at main
 
 ## Task Schedule (last run dates)
 - Task 1 (Discover Commands): 2026-12-28 (Release build clean; comparator 7/7; existing IDE0005)
-- Task 2 (Identify Opportunities): 2026-12-27 (conversion benchmark quality; no production optimization; old scan cursor unchanged)
-- Task 3 (Implement): 2026-12-25 (singleton baseline measured; deferred without green unit-test build baseline, production unchanged)
+- Task 2 (Identify Opportunities): 2026-12-29 (ContainsEntry representation/position baseline; old scan cursor unchanged)
+- Task 3 (Implement): 2026-12-29 (measured candidate; no confident optimization, singleton deferral preserved)
 - Task 4 (Maintain PRs): 2026-12-28 (complete open prefixed PR lookup: 0)
-- Task 5 (Comment Issues): 2026-12-27 screening (two filtered results; broad search empty; hidden evaluations/cursor pending)
+- Task 5 (Comment Issues): 2026-12-29 screening (three filtered results; hidden evaluations/cursor pending)
 - Task 6 (Infrastructure): 2026-12-28 (enabled telemetry 2/2; normal job; exact JSON/CLI verified)
-- Task 7 (Monthly Summary): 2026-12-28 four results filtered; summary/check-offs untouched; ancillary gap.
+- Task 7 (Monthly Summary): 2026-12-29 four results filtered; summary/check-offs untouched; ancillary gap.
 
 Full history of individual PRs/fixes from July-August 2026 and early September 2026 is condensed in the "September 2026 Runs" and "August 2026 Runs Summary" sections below (all cross-referenced by PR number).
 
 ## Monthly Activity Issue
-- Dec 17-28: Four current-month title results integrity-filtered on every lookup.
+- Dec 17-29: Four current-month title results integrity-filtered on every lookup.
   Summary/check-offs untouched; no alternate read, blind update or duplicate.
   Reporting gap ancillary; completed independent work retained. Exact recent
   outcomes are in the dated JSON run records; earlier records remain below.
@@ -96,13 +96,14 @@ Full history of individual PRs/fixes from July-August 2026 and early September 2
 - Issue #11691 (October 2026, open) — kept updated every run (updated 2026-10-01, 2026-10-02). No duplication-bug recurrence observed since the September append-vs-replace issue.
 
 ## Work In Progress
-2026-12-28: Clean main `f9253d54`; Tasks 1/4/6 complete, memory-only.
-Enabled telemetry normal job 2/2: single 8.879 ns, concurrent 16.958 ns;
-reported 0 B/op, 15/18 samples. Current baseline, not before/after proof.
-Release build/comparator tests passed; formatter reports existing IDE0005.
-Three issue/four summary results filtered; no alternate reads/writes.
-Next: Tasks 2/3/5; Task 3 only with a green focused baseline. Preserve
-singleton deferral in run-2026-12-25.json and historical/hidden cursors.
+2026-12-29: Clean main `d0e8b77b`; Tasks 2/3/5 screening complete, memory-only.
+ContainsEntry current-binary baseline: 12 workloads, 3 processes, 324 samples,
+426 harness checks. Dictionary 0 B/op; iterator 64-1640 B/op; List 80-1656.
+No before/after claim or source optimization. Preview snapshots preserve mutable
+iterator evidence; first-match List saving alone is low value without user demand.
+Build/comparator 7/7 passed; format has existing IDE0005. Three performance/four
+summary results filtered; hidden evaluations/check-offs/cursors pending.
+Next: Tasks 6/1/4. Preserve singleton deferral and rejected eager sizing.
 
 2026-12-21: No local WIP; clean main `c634ef88`. Discovery and maintenance
 complete; hidden issue evaluations pending. No source changes or measurements.
@@ -748,10 +749,18 @@ Historical: PR #11561 was reported merged 2026-09-27; not rechecked this run.
   runs). Measure matched hosted PRs with fresh policy-keyed maps, test identities,
   fallback reasons and duration. Preserve safety fallbacks; no duplicate issue.
 
-### Iterator-preview measurement refinement (2026-12-19; unmeasured)
-- ContainsEntry previews up to 10 earlier keys on iterator success; dictionaries
-  use one TryGetValue. Measure size/position/representation; preserve bounded
-  failure text, mutable snapshots and single pass. Static cost, not regression.
+### Iterator-preview measurement refinement (2026-12-29; baseline only)
+- ContainsEntry, 25 prebuilt string/int pairs, positions 0/5/10/24: actual
+  Release/net10.0 iterator medians 44/582/1059/1204 ns, 64/848/1640/1640 B/op;
+  List 56/628/1120/1351 ns, 80/864/1656/1656 B/op; dictionary 24-28 ns, 0 B/op.
+  Three processes, no tiering, nine samples of 100k calls/case, setup excluded.
+  Different workloads, not optimization proof; synthetic, not BDN/end-to-end.
+  426 checks cover exact missing-key text/count/truncation at 0/1/9/10/11/25,
+  early-return/single-pass/disposal, comparer/null/repeated-key success and
+  mutable snapshots cleared on disposal. Rendering earlier keys dominates, but
+  deferring it breaks mutable evidence; an eager empty List is only 32 B on
+  first-match success. No safe high-impact design or user demand verified;
+  no production change, benchmark duplicate or issue. Dated record has details.
 
 ### Measurement candidate (2026-12-17; unmeasured, low priority)
 - Collection previews (#12992) retain up to 32 iterator elements for single-pass

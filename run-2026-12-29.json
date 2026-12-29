@@ -1,0 +1,41 @@
+{
+  "timestamp": "2026-12-29T13:38:43Z",
+  "run_url": "https://github.com/microsoft/testfx/actions/runs/52530914011",
+  "revision": "d0e8b77bf86f80d7c715df1903b6398bf0dc6d2e",
+  "tasks": [2, 3, 5],
+  "commands": {
+    "producer_build": "TMPDIR=/tmp/gh-aw/agent ./build.sh -c Release --projects /home/runner/work/testfx/testfx/test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --disablePipelineSetResult -v quiet",
+    "tests": "TMPDIR=/tmp/gh-aw/agent python -B .github/scripts/test_compare_benchmark_allocations.py -v",
+    "format": "TMPDIR=/tmp/gh-aw/agent ./.dotnet/dotnet format test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --no-restore --verify-no-changes --verbosity quiet",
+    "harness_build": "TMPDIR=/tmp/gh-aw/agent ./.dotnet/dotnet build /tmp/gh-aw/agent/contains-entry-screen-52530914011/EntryScreen.csproj -c Release -p:RestoreConfigFile=/home/runner/work/testfx/testfx/NuGet.config --verbosity quiet",
+    "measurement": "Three sequential runs: TMPDIR=/tmp/gh-aw/agent DOTNET_TieredCompilation=0 ./.dotnet/dotnet /tmp/gh-aw/agent/contains-entry-screen-52530914011/bin/Release/net10.0/EntryScreen.dll, outputs process1/2/3.json in the owned directory. Temporary dependency-free harness referenced the actual current Release framework DLL; no copied production algorithm. Harness sources/results removed after recording evidence. Not a permanent benchmark command."
+  },
+  "validation": "Producer build exit 0, 0 warnings/errors, MSBuild 2:26.56 (not a build-time baseline). Normal SDK fallback succeeded. Comparator tests 7/7, no failures/errors/skips. Format exit 2, pre-existing IDE0005 at TestDataSourceUtilitiesBenchmarks.cs:4; no unrelated cleanup or redundant issue. Harness build exit 0, 0 warnings/errors; server unavailable fell back in-process normally. All three harness processes exit 0. No pack, packaged process runner or full .NET unit-test suite. LSP unavailable, direct bounded source reads used.",
+  "baseline": {
+    "method": "Assert.ContainsEntry<string,int> success, explicit empty string message, 25 distinct prebuilt key0..key24 pairs. Positions 0/5/10/24, Dictionary with ordinal comparer, List, or custom nonmaterialized enumerable. Setup/delegates outside timing; 20000 warmups then 9 samples of 100000 calls/case/process, forced GC before each sample. Stopwatch and GC.GetAllocatedBytesForCurrentThread. Three sequential processes; tiering explicitly disabled consistently.",
+    "producer_binary": "artifacts/bin/TestFramework/Release/net10.0/MSTest.TestFramework.dll",
+    "producer_sha256": "3ca342936803c0efc8d3427c5819e400f0f62de8a021a522351baa0445ac0e30",
+    "environment": "Linux X64, 4 logical processors, SDK 12.0.100-alpha.1.26609.104, .NET 10.0.15, optimized Release synthetic harness; not BenchmarkDotNet normal job or end-to-end runner.",
+    "columns": ["kind", "position", "process_median_ns", "median_of_medians_ns", "bytes_per_op"],
+    "rows": [
+      ["dictionary", 0, [27.850, 27.480, 27.813], 27.813, 0],
+      ["dictionary", 5, [24.122, 24.106, 24.298], 24.122, 0],
+      ["dictionary", 10, [26.884, 26.850, 27.095], 26.884, 0],
+      ["dictionary", 24, [24.378, 24.386, 24.552], 24.386, 0],
+      ["list", 0, [55.792, 56.495, 56.707], 56.495, 80],
+      ["list", 5, [627.807, 628.142, 626.191], 627.807, 864],
+      ["list", 10, [1120.074, 1121.545, 1117.128], 1120.074, 1656],
+      ["list", 24, [1351.047, 1325.816, 1377.743], 1351.047, 1656],
+      ["iterator", 0, [45.026, 43.966, 44.205], 44.205, 64],
+      ["iterator", 5, [588.690, 581.679, 581.583], 581.679, 848],
+      ["iterator", 10, [1062.940, 1059.376, 1052.750], 1059.376, 1640],
+      ["iterator", 24, [1195.154, 1204.220, 1210.074], 1204.220, 1640]
+    ],
+    "checks": "142 harness checks/process, 426 total: 108 finite positive timing/allocation batches plus 34 contract checks. Exact missing-key message/ExpectedText/ActualText and ordered bounded keys at counts 0/1/9/10/11/25; GetEnumerator=1, MoveNext=count+1, Current=count, Dispose=1. Success at each position checks early-return enumeration/disposal. Case-insensitive dictionary/null success, repeated-key later value success, exact mutable-key snapshot message with iterator resetting backing value on disposal. Independent JSON analysis asserted 12 exact workload identities, 9 samples/case, count25, runtime, matching producer hash, checks142 and stable allocation per case across all processes.",
+    "limits": "Current-revision baseline only. Representations/positions are different workloads, not before/after improvement evidence. Synthetic timing is scheduler-sensitive; allocations stable. Iterator harness includes an inactive tracking flag branch; dictionary hash costs vary with key. No inference of historical regression or benefit to all real users."
+  },
+  "decision": "Preview rendering/snapshots account for substantial iterator success overhead before later matches, but snapshot timing is necessary for mutable iterator diagnostics. Eager empty preview List is static 32-byte first-match opportunity, low impact without verified user demand. No safe high-impact optimization selected, no prototype or speedup claim. Singleton remains deferred based on Dec25 test-build evidence; did not repeat targeting overrides or suppress diagnostics. Shallow one-commit checkout prevents complete historical diff scan; preserve old scan cursor.",
+  "github": "Complete open prefixed PR query returned 0; no duplicate implementation/maintenance. Three performance and four current-month summary results integrity-filtered. Hidden evaluations, issue cursor and maintainer check-offs pending; no alternate retrieval, blind update, replacement summary or comments. Ancillary reporting gap does not invalidate completed independent measurements.",
+  "delivery": "No source edits, branch, commit, issue, comment or PR; clean main. Dated record/schedule/backlog updated. Exact task-owned contains-entry-screen-52530914011 directory removed after metrics and source evidence capture; normal build outputs/caches retained.",
+  "next": "Rotate Tasks 6/1/4 or readable new user priorities. Preserve singleton deferral, console candidate, rejected eager sizing and historical/hidden cursors; no duplicate existing benchmark proposals."
+}
