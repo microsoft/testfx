@@ -938,7 +938,7 @@ The new exclusion and fallback have not been validated together with the current
 ## CI fixes for build 1700413 (2026-11-25)
 
 In [build 1700413](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1700413), the
-[Windows affected-test job](https://dev.azure.com/dnceng-public/public/_build/results?buildId=1700413)
+Windows affected-test job
 failed with HTTP 413 while uploading the `MSTestAdapter.PlatformServices.UnitTests` `net11.0` map. Collection
 now excludes that exact module/TFM as well. The response identifies a size rejection but does not report the
 map's actual size. If no eligible shard exists, selection runs the entire module; the provider may still select
