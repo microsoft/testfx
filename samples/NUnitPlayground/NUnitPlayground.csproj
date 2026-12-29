@@ -21,7 +21,6 @@
   <ItemGroup>
     <PackageReference Include="NUnit" />
     <PackageReference Include="NUnit3TestAdapter" />
-    <PackageReference Include="OpenTelemetry" VersionOverride="1.22.0" />
   </ItemGroup>
 
   <ItemGroup>
