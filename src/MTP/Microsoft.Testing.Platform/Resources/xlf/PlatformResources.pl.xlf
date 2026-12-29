@@ -1264,7 +1264,7 @@ Więcej informacji o telemetrii platformy testowej firmy Microsoft: https://aka.
       </trans-unit>
       <trans-unit id="TestApplicationResultDescription">
         <source>Determine the result of the test application execution.</source>
-        <target state="new">Determine the result of the test application execution.</target>
+        <target state="translated">Określ wynik wykonania aplikacji testowej.</target>
         <note />
       </trans-unit>
       <trans-unit id="TestApplicationResultDisplayName">
@@ -1294,7 +1294,7 @@ Więcej informacji o telemetrii platformy testowej firmy Microsoft: https://aka.
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableDefaultReservedErrorMessage">
         <source>Environment variable '{0}' cannot be declared in the 'environmentVariableDefaults' section of the testconfig.json file because the platform reserves it for the test host controller.</source>
-        <target state="new">Environment variable '{0}' cannot be declared in the 'environmentVariableDefaults' section of the testconfig.json file because the platform reserves it for the test host controller.</target>
+        <target state="translated">Nie można zadeklarować zmiennej środowiskowej „{0}” w sekcji „environmentVariableDefaults” pliku testconfig.json, ponieważ platforma rezerwuje ją dla kontrolera hosta testów.</target>
         <note>{0} is the reserved environment variable name. {Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableInvalidNameErrorMessage">
@@ -1429,7 +1429,7 @@ Więcej informacji o telemetrii platformy testowej firmy Microsoft: https://aka.
       </trans-unit>
       <trans-unit id="TreeNodeFilterDescription">
         <source>Use a tree filter to filter down the tests to execute.</source>
-        <target state="new">Use a tree filter to filter down the tests to execute.</target>
+        <target state="translated">Użyj filtru drzewa, aby zawęzić listę testów do wykonania.</target>
         <note />
       </trans-unit>
       <trans-unit id="TreeNodeFilterEscapeCharacterShouldNotBeLastErrorMessage">
