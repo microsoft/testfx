@@ -17,7 +17,7 @@ internal sealed partial class TrxReportEngine
 
         if (testResult.Categories is { Count: > 0 } categories)
         {
-            unitTest.Add(new XElement("TestCategory", categories.Select(c => new XElement("TestCategoryItem", new XAttribute("TestCategory", c)))));
+            unitTest.Add(new XElement("TestCategory", categories.Select(c => new XElement("TestCategoryItem", new XAttribute("TestCategory", RemoveInvalidXmlChar(c))))));
         }
 
         unitTest.Add(new XElement("Execution", new XAttribute("id", executionId)));
@@ -30,7 +30,7 @@ internal sealed partial class TrxReportEngine
             switch (property.Key)
             {
                 case "Owner":
-                    owners ??= new XElement("Owners", new XElement("Owner", new XAttribute("name", property.Value)));
+                    owners ??= new XElement("Owners", new XElement("Owner", new XAttribute("name", RemoveInvalidXmlChar(property.Value))));
                     break;
 
                 case "Priority":
@@ -43,7 +43,7 @@ internal sealed partial class TrxReportEngine
                     break;
 
                 case "Description":
-                    description ??= new XElement("Description", property.Value);
+                    description ??= new XElement("Description", RemoveInvalidXmlChar(property.Value));
                     break;
 
                 default:
@@ -73,7 +73,7 @@ internal sealed partial class TrxReportEngine
                     properties ??= new XElement("Properties");
                     properties.Add(new XElement(
                         "Property",
-                        new XElement("Key", property.Key), new XElement("Value", property.Value)));
+                        new XElement("Key", RemoveInvalidXmlChar(property.Key)), new XElement("Value", RemoveInvalidXmlChar(property.Value))));
                     break;
             }
         }
@@ -95,7 +95,7 @@ internal sealed partial class TrxReportEngine
 
         if (testResult.WorkItemIds is { Count: > 0 } workItemIds)
         {
-            unitTest.Add(new XElement("Workitems", workItemIds.Select(id => new XElement("WorkItem", new XAttribute("id", id)))));
+            unitTest.Add(new XElement("Workitems", workItemIds.Select(id => new XElement("WorkItem", new XAttribute("id", RemoveInvalidXmlChar(id))))));
         }
 
         return unitTest;
