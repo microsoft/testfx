@@ -120,6 +120,10 @@ An MTP extension (`Microsoft.Testing.Extensions.CodeCoverage`) that instruments 
 
 The aligned `collection:` line that MSTest adds to failure messages for collection assertions such as `HasCount`, `IsEmpty`, `ContainsSingle`, `Contains`, and `DoesNotContain`. It shows the collection's contents next to the counts or items being compared. The preview includes at most the first 32 top-level elements and reports any omitted ones as `... (+N)`. Nested collections show their type rather than their contents by default. Lazy inputs are not enumerated again just to build a preview, so `HasCount`, `IsEmpty`, and the count-based `ContainsSingle` overload report only the count for them. See [RFC 012](RFCs/012-Structured-Assertion-Messages.md#collection-evidence).
 
+### Combinatorial data
+
+The MSTest attribute family in `Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial` that runs a test method once for every combination of its parameter values. `[CombinatorialData]` on the method produces the Cartesian product of the values for each parameter, so a method with two parameters that each have three values runs nine test cases. Each parameter takes its values from one provider attribute: `[CombinatorialValues]` (explicit values), `[CombinatorialRange]` (a constant integer range), or `[CombinatorialRandomData]` (random integers, optionally seeded). A parameter without a provider falls back to built-in inference: `bool` yields `true` and `false`, `int` yields only `0` and `1`, enums yield their declared values in unsigned numeric order, and nullable forms add a leading `null`. Custom value sources implement `ICombinatorialValuesProvider`; a parameter with more than one provider is an error. The analyzers MSTEST0092 (warning, validates combinatorial configuration) and MSTEST0095/MSTEST0096 (informational, recommend replacing matching plain `[DataRow]` rows with `[CombinatorialData]` or removing a redundant `[CombinatorialValues]`) never rewrite the test, and only MSTEST0095 and MSTEST0096 are suggestions. See [combinatorial data recommendations](decisions/combinatorial-data-recommendations.md) for the recommendation contract.
+
 ### CommandLineOptionMapping
 
 A rejected MTP extensibility proposal (see `docs/RFCs/015-Command-Line-Option-Mappings.md`) that would have allowed extensions to rewrite VSTest-style options into canonical MTP options. MTP instead keeps those options invalid and provides value-aware migration diagnostics. The decision can be revisited if migration data demonstrates that actionable diagnostics are insufficient.
@@ -685,6 +689,10 @@ A Microsoft.Testing.Platform option that distributes one test module across N lo
 
 An optional [Server Mode](#server-mode) capability (`capabilities.testing.showMessage`) that lets a client request the `client/showMessage` JSON-RPC method instead of the legacy `client/log` for user-facing output. The server only switches methods after the client requests support and the server acknowledges it in the initialization response; missing or `false` support retains `client/log`. Both methods carry the same `{level, message}` payload, so acknowledgment selects the transport method only — it is not exclusive rendering, and a client displaying both console and RPC output may see duplicates. Introduced in [PR #11712](https://github.com/microsoft/testfx/pull/11712).
 
+### Skipped test
+
+A test result reported with `SkippedTestNodeStateProperty`: the test framework intentionally did not run the test in this invocation. Causes include `[Ignore]`, [ConditionBaseAttribute](#conditionbaseattribute)-derived conditions such as [CIConditionAttribute](#ciconditionattribute), explicit-only tests that were not requested (for example, xUnit.net `[Fact(Explicit = true)]`), a runtime `Assert.Skip`, and MSTest's `Assert.Inconclusive` (unless `MapInconclusiveToFailed` is enabled). A skip means "not applicable in this run", whatever the mechanism. A test that should have run but could not, such as one whose required environment is missing on a CI agent, should fail rather than skip: use a condition that only allows the skip outside CI, or, for tests that report MSTest's `Assert.Inconclusive`, set `MapInconclusiveToFailed` (RunSettings) or `mstest:execution:mapInconclusiveToFailed` ([`testconfig.json`](#testconfigjson)) to `true`. That setting only turns inconclusive results into failures; other skip mechanisms such as `[Ignore]`, condition attributes, and `Assert.Skip` still report skipped. Use `--zero-tests-policy strict` to fail a run in which every test was skipped. Reports keep skipped tests distinct from passed and failed tests: [TRX](#trx-test-results-xml) writes `NotExecuted`, JUnit writes `<skipped/>`, CTRF writes `skipped`, and the [AzureDevOpsReport](#azuredevopsreport) publisher writes `NotExecuted`. Azure DevOps counts `NotExecuted` results in its pass-rate denominator, so a run with skipped tests shows less than 100% even when every executed test passed. This is tracked in [microsoft/azure-pipelines-tasks#23009](https://github.com/microsoft/azure-pipelines-tasks/issues/23009). See [skipped tests and the pass rate](decisions/skipped-tests-pass-rate.md).
+
 ## T
 
 ### TestArchitectures
@@ -771,7 +779,7 @@ An MTP extension (`Microsoft.Testing.Extensions.TrxReport`) that generates a `.t
 
 ### TRX (Test Results XML)
 
-The XML-based test result file format used by Visual Studio, Azure DevOps, and `vstest.console`. Contains test run metadata, individual test outcomes, error messages, and stack traces. Generated by the **TrxReport** extension.
+The XML-based test result file format used by Visual Studio, Azure DevOps, and `vstest.console`. Contains test run metadata, individual test outcomes, error messages, and stack traces. Generated by the **TrxReport** extension. The TRX schema (`vstst.xsd`) has no dedicated skipped outcome, so [skipped tests](#skipped-test) are written as `NotExecuted`, matching VSTest's TRX logger.
 
 ### --trx-mode
 

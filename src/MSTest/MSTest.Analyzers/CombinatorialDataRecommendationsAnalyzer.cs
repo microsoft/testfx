@@ -102,7 +102,7 @@ public sealed class CombinatorialDataRecommendationsAnalyzer : DiagnosticAnalyze
             }
 
             AttributeData? explicitValues = attributes.FirstOrDefault(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, combinatorialValues));
-            if (explicitValues is null || attributes.Count(attribute => Implements(attribute, valuesProvider)) != 1
+            if (explicitValues is null || attributes.Count(attribute => CombinatorialDataHelper.ImplementsInterface(attribute, valuesProvider)) != 1
                 || GetInferredValues(parameter, out ITypeSymbol type) is not { Length: > 0 } inferredValues
                 || GetArguments(explicitValues) is not { } arguments || arguments.Length != inferredValues.Length)
             {
@@ -133,7 +133,7 @@ public sealed class CombinatorialDataRecommendationsAnalyzer : DiagnosticAnalyze
             {
                 rows.Add(attribute);
             }
-            else if (Implements(attribute, dataSource))
+            else if (CombinatorialDataHelper.ImplementsInterface(attribute, dataSource))
             {
                 return;
             }
@@ -156,7 +156,7 @@ public sealed class CombinatorialDataRecommendationsAnalyzer : DiagnosticAnalyze
         for (int i = 0; i < method.Parameters.Length; i++)
         {
             IParameterSymbol parameter = method.Parameters[i];
-            if (parameter.GetAttributes().Any(attribute => IsUnresolved(attribute) || Implements(attribute, valuesProvider)))
+            if (parameter.GetAttributes().Any(attribute => IsUnresolved(attribute) || CombinatorialDataHelper.ImplementsInterface(attribute, valuesProvider)))
             {
                 return;
             }
@@ -207,36 +207,30 @@ public sealed class CombinatorialDataRecommendationsAnalyzer : DiagnosticAnalyze
 
     private static ImmutableArray<object?> GetInferredValues(IParameterSymbol parameter, out ITypeSymbol type)
     {
-        type = parameter.Type;
-        if (parameter.RefKind != RefKind.None)
+        CombinatorialDataHelper.InferredValueKind kind = CombinatorialDataHelper.ClassifyParameter(parameter, out type, out bool isNullable);
+        if (kind == CombinatorialDataHelper.InferredValueKind.None)
         {
             return [];
         }
 
         ImmutableArray<object?>.Builder values = ImmutableArray.CreateBuilder<object?>();
-        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
+        if (isNullable)
         {
-            type = nullable.TypeArguments[0];
             values.Add(null);
         }
 
         // Keep the domains in sync with CombinatorialValuesUtilities.GetValuesFor(Type).
-        switch (type.SpecialType)
+        switch (kind)
         {
-            case SpecialType.System_Boolean:
+            case CombinatorialDataHelper.InferredValueKind.Boolean:
                 values.Add(true);
                 values.Add(false);
                 break;
-            case SpecialType.System_Int32:
+            case CombinatorialDataHelper.InferredValueKind.Int32:
                 values.Add(0);
                 values.Add(1);
                 break;
-            default:
-                if (type.TypeKind != TypeKind.Enum)
-                {
-                    return [];
-                }
-
+            case CombinatorialDataHelper.InferredValueKind.Enum:
                 var enumValues = new List<(ulong SortKey, object Value)>();
                 foreach (ISymbol member in type.GetMembers())
                 {
@@ -315,8 +309,5 @@ public sealed class CombinatorialDataRecommendationsAnalyzer : DiagnosticAnalyze
                 : argument.Kind != TypedConstantKind.Array && SymbolEqualityComparer.Default.Equals(argument.Type, type) && Equals(argument.Value, expected));
 
     private static bool IsUnresolved(AttributeData attribute)
-        => attribute.AttributeClass is null || attribute.AttributeClass.TypeKind == TypeKind.Error || attribute.AttributeConstructor is null;
-
-    private static bool Implements(AttributeData attribute, INamedTypeSymbol interfaceType)
-        => attribute.AttributeClass?.AllInterfaces.Contains(interfaceType, SymbolEqualityComparer.Default) == true;
+        => CombinatorialDataHelper.HasUnresolvedAttributeType(attribute) || attribute.AttributeConstructor is null;
 }

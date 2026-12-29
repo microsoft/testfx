@@ -177,4 +177,18 @@ internal static class SummaryReporterHelpers
         long totalHours = (long)Math.Floor(duration.TotalHours);
         return string.Format(CultureInfo.InvariantCulture, hourFormat, totalHours, duration.Minutes, duration.Seconds);
     }
+
+    /// <summary>
+    /// Appends the <c>- … and {n} more</c> list footer when <paramref name="totalCount"/> exceeds the number of
+    /// items the caller listed (<paramref name="listedCount"/>).
+    /// </summary>
+    public static void AppendOverflowFooter(StringBuilder builder, int totalCount, int listedCount)
+    {
+        if (totalCount > listedCount)
+        {
+            builder.Append("- … and ")
+                .Append((totalCount - listedCount).ToString(CultureInfo.InvariantCulture))
+                .Append(" more\n");
+        }
+    }
 }

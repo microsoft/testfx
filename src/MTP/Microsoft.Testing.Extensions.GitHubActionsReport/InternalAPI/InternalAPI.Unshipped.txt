@@ -39,3 +39,4 @@ static Microsoft.Testing.Extensions.GitHubActionsReport.GitHubActionsAnnotationR
 static Microsoft.Testing.Extensions.GitHubActionsReport.GitHubActionsHistoryStore.AggregateStats(Microsoft.Testing.Extensions.GitHubActionsReport.GitHubActionsHistorySnapshot! snapshot, Microsoft.Testing.Extensions.GitHubActionsReport.GitHubActionsHistoryScope scope, int? historyWindowInRuns = null) -> System.Collections.Generic.IReadOnlyDictionary<(string! TestId, string! FullyQualifiedName, string! DisplayName), Microsoft.Testing.Extensions.GitHubActionsReport.GitHubActionsHistoryStats>!
 Microsoft.Testing.Extensions.GitHubActionsReport.DisabledGitHubActionsHistoryService.HistoryWindowInRuns.get -> int?
 Microsoft.Testing.Extensions.GitHubActionsReport.IGitHubActionsHistoryService.HistoryWindowInRuns.get -> int?
+static Microsoft.Testing.Extensions.SummaryReporterHelpers.AppendOverflowFooter(System.Text.StringBuilder! builder, int totalCount, int listedCount) -> void

@@ -52,6 +52,7 @@ internal sealed partial class AzureDevOpsSummaryReporter : IDataConsumer, IDataP
     private readonly Dictionary<string, int> _finalRowCountsByUid = new Dictionary<string, int>(StringComparer.Ordinal);
     private readonly Dictionary<string, List<int>> _flakyRowIndicesByUid = new Dictionary<string, List<int>>(StringComparer.Ordinal);
     private readonly HashSet<string> _inProcessFailedTests = new HashSet<string>(StringComparer.Ordinal);
+    private readonly Dictionary<string, TestFailureDetails> _firstSupersededFailures = new Dictionary<string, TestFailureDetails>(StringComparer.Ordinal);
     private readonly HashSet<string> _notRecoveredTests = new HashSet<string>(StringComparer.Ordinal);
 #pragma warning restore IDE0028
     private readonly bool _isEnabled;

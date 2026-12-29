@@ -95,15 +95,21 @@ disables status; `--ansi on --progress off` remains colors-only.
 
 The terminal must support OSC 7501 to display the status. A run reports `working`,
 then `done` for an effective successful exit or `error` for an unsuccessful exit;
-explicit user cancellation reports `idle`. There is no percentage progress.
+explicit user cancellation reports `idle`. Standalone MTP on modern .NET on
+Linux and macOS also makes a best-effort attempt to report `idle` before the
+default SIGTERM exit. MSTest reports a percentage when it knows the total
+number of selected execution units. Otherwise `working` is indeterminate.
 Help, info, JSON discovery, server mode and nested workers do not emit competing
 root records.
 
-This is not an enablement command for native MTP `dotnet test`: that command owns
-its aggregate terminal status and needs separate SDK support. Forwarding
-`--ansi on` to its server-mode test children does not enable their status output.
+Native MTP `dotnet test` owns its aggregate terminal status. SDK builds that
+include [dotnet/sdk#57504](https://github.com/dotnet/sdk/pull/57504) report it
+automatically in a compatible terminal and can show aggregate percentages when
+the test hosts supply compatible progress data. Use the SDK's `--no-ansi` or
+`--no-progress` before `--` to suppress these records. Forwarding `--ansi on`
+to server-mode test children cannot enable their status output.
 See the [implementation scope and validation record](decisions/osc-7501-program-status.md)
-for the development-only status and remaining terminal/SDK validation gaps.
+for the implementation limits and remaining terminal/SDK validation gaps.
 
 ## Capture once, retrieve what matters
 

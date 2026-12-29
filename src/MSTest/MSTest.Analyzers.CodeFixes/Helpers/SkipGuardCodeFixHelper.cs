@@ -11,7 +11,7 @@ namespace MSTest.Analyzers.Helpers;
 
 /// <summary>
 /// Shared logic for the code fixes that replace an imperative "skip this test" guard at the top of a test method
-/// with a declarative condition attribute (MSTEST0079, MSTEST0080, MSTEST0083).
+/// with a declarative condition attribute (MSTEST0061, MSTEST0079, MSTEST0080, MSTEST0083).
 /// </summary>
 internal static class SkipGuardCodeFixHelper
 {
@@ -65,7 +65,13 @@ internal static class SkipGuardCodeFixHelper
         return SyntaxFactory.AttributeList(SyntaxFactory.SingletonSeparatedList(attribute));
     }
 
-    private static MethodDeclarationSyntax RemoveIfStatementFromMethod(
+    /// <summary>
+    /// Removes the guard, and any blank lines that follow it, from the method.
+    /// </summary>
+    /// <param name="methodDeclaration">The test method holding the guard.</param>
+    /// <param name="ifStatement">The guard to remove.</param>
+    /// <returns>The updated method.</returns>
+    public static MethodDeclarationSyntax RemoveIfStatementFromMethod(
         MethodDeclarationSyntax methodDeclaration,
         IfStatementSyntax ifStatement)
     {

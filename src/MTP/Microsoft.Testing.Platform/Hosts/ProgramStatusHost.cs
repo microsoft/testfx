@@ -18,7 +18,7 @@ internal sealed class ProgramStatusHost(
     IServiceProvider serviceProvider,
     Action? statusLockContentionObserver) : IHost, IDisposable
 {
-    private readonly StatusReporter _statusReporter = new(reportStatus, statusLockContentionObserver);
+    private readonly StatusReporter _statusReporter = new(reportStatus, cancellationSource, statusLockContentionObserver);
 
     internal ProgramStatusHost(
         IHost innerHost,
@@ -67,7 +67,10 @@ internal sealed class ProgramStatusHost(
         return exitCode;
     }
 
-    private sealed class StatusReporter(Action<string> reportStatus, Action? statusLockContentionObserver)
+    private sealed class StatusReporter(
+        Action<string> reportStatus,
+        CTRLPlusCCancellationTokenSource cancellationSource,
+        Action? statusLockContentionObserver)
     {
 #pragma warning disable IDE0330 // System.Threading.Lock is unavailable on all target frameworks.
         private readonly object _statusLock = new();
@@ -142,7 +145,7 @@ internal sealed class ProgramStatusHost(
                 }
 
                 _finalStatusReported = true;
-                reportStatus(state);
+                reportStatus(cancellationSource.WasSigtermReceived ? "idle" : state);
             });
 
         private void WithStatusLock(Action report)

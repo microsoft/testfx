@@ -30,6 +30,7 @@ See full log [of v4.5.3...main](https://github.com/microsoft/testfx/compare/v4.5
 
 ### Added
 
+* Show the first failure (exception type and message) of tests recovered by in-process retry in the Azure DevOps job summary's flaky tests list, in [#13178](https://github.com/microsoft/testfx/pull/13178).
 * Add [`--shard-count N`](mstest-partitioning.md#shard-one-invocation-across-local-processes) to distribute a supported framework's test module across local child processes. MSTest opts in using its existing partition selector; Retry runs inside each shard, and results-directory isolation applies to relative report filenames, while explicitly configured absolute filenames and external output paths are not rewritten and may collide. Local process distribution requires .NET 10 or later, in [#12625](https://github.com/microsoft/testfx/pull/12625).
 * Add experimental invocation lifetime handlers for setup and cleanup around a test application or server run request. Invocation-wide coordination across `dotnet test` modules requires a supporting SDK; older SDKs retain per-module behavior, in [#12602](https://github.com/microsoft/testfx/pull/12602) and [#12633](https://github.com/microsoft/testfx/pull/12633).
 * Add an experimental controller data-consumer capability for extensions to observe data published by an existing test-host controller without starting one solely for observation, in [#12586](https://github.com/microsoft/testfx/pull/12586).
