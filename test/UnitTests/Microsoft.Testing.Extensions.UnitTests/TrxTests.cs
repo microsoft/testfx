@@ -1242,6 +1242,7 @@ public class TrxTests
     [DataRow("2147483647", null)]
     [DataRow("not-a-number", null)]
     [DataRow("0", "0")]
+    [DataRow("5\0", "5")]
     public async Task TrxReportEngine_GenerateReportAsync_WithRepeatedMetadata_FirstEnumeratedOwnerAndDescriptionWinAndDefaultPriorityIsOmitted(string? priority, string? expectedPriority)
     {
         using MemoryFileStream memoryStream = new();
