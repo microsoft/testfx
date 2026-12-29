@@ -76,6 +76,21 @@ public class TypeCacheProviderDiscoveryMetadataMutationTests : TestContainer
         references.Should().BeEmpty();
     }
 
+    public void MetadataFromAnAssemblyWithTheWrongVersionIsNotUsed()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = directory.WriteAssembly(
+            "Coverage.Provider",
+            ["Coverage.Dependency"],
+            [(true, MarkerNamespace, MarkerName)]);
+
+        (string result, bool hasMarker, AssemblyName[] references) = TryReadProviderMetadata(path, expectedVersion: "2.0.0.0");
+
+        result.Should().Be("NoMatchingImage");
+        hasMarker.Should().BeFalse();
+        references.Should().BeEmpty();
+    }
+
     public void AttributesDeclaredInTheAssemblyThatOnlyPartiallyMatchTheProviderMarkerAreNotDetected()
     {
         using var directory = new TemporaryDirectory();
@@ -89,6 +104,33 @@ public class TypeCacheProviderDiscoveryMetadataMutationTests : TestContainer
         hasMarkerForName.Should().BeFalse("only the attribute name matches the provider marker");
         resultForNamespace.Should().Be("Read");
         hasMarkerForNamespace.Should().BeFalse("only the attribute namespace matches the provider marker");
+    }
+
+    public void AttributesReferencedFromAnotherAssemblyThatOnlyPartiallyMatchTheProviderMarkerAreNotDetected()
+    {
+        using var directory = new TemporaryDirectory();
+        string sameNameOtherNamespace = directory.WriteAssembly("Coverage.SameNameReference", [], [(false, OtherNamespace, MarkerName)]);
+        string sameNamespaceOtherName = directory.WriteAssembly("Coverage.SameNamespaceReference", [], [(false, MarkerNamespace, "OtherAttribute")]);
+
+        (string resultForName, bool hasMarkerForName, _) = TryReadProviderMetadata(sameNameOtherNamespace);
+        (string resultForNamespace, bool hasMarkerForNamespace, _) = TryReadProviderMetadata(sameNamespaceOtherName);
+
+        resultForName.Should().Be("Read");
+        hasMarkerForName.Should().BeFalse("only the attribute name matches the provider marker");
+        resultForNamespace.Should().Be("Read");
+        hasMarkerForNamespace.Should().BeFalse("only the attribute namespace matches the provider marker");
+    }
+
+    public void AnAssemblyThatIsOpenForWritingElsewhereIsStillRead()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = directory.WriteAssembly("Coverage.OpenForWriting", [], [(false, MarkerNamespace, MarkerName)]);
+        using var writer = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+
+        (string result, bool hasMarker, _) = TryReadProviderMetadata(path);
+
+        result.Should().Be("Read", "reading the metadata must share the file with writers");
+        hasMarker.Should().BeTrue();
     }
 
     public void ProviderMarkerIsStillDetectedWhenOtherAttributesFollowIt()
@@ -191,6 +233,31 @@ public class TypeCacheProviderDiscoveryMetadataMutationTests : TestContainer
         _testablePlatformServiceProvider.MockTraceLogger.Verify(value => value.Warning(It.IsAny<string>(), It.IsAny<object?[]>()), Times.Never);
     }
 
+    public void AReferenceWhoseMetadataPathCannotBeResolvedIsReportedAndLeftToTheRuntime()
+    {
+        List<(string Format, object?[] Arguments)> warnings = CaptureWarnings();
+        using var trustedAssemblies = new TrustedPlatformAssembliesOverride(Path.Combine(Path.GetTempPath(), "Coverage.Unnamed.dll"));
+        var unnamedReference = new AssemblyName();
+
+        Resolve(CreateResolver(), new RootAssembly(), unnamedReference).Should().BeNull();
+
+        (string format, object?[] arguments) = warnings.Should().ContainSingle().Subject;
+        format.Should().Be("TypeCache: Could not resolve a metadata path for {0}; using runtime resolution for AssemblyFixtureProvider discovery. {1}");
+        arguments.Should().HaveCount(2);
+        arguments[0].Should().Be(unnamedReference.FullName);
+        arguments[1].Should().BeOfType<ArgumentNullException>();
+    }
+
+    public void AReferenceWhoseMetadataPathCannotBeResolvedIsNotReportedWhenWarningsAreDisabled()
+    {
+        _testablePlatformServiceProvider.MockTraceLogger.SetupGet(value => value.IsWarningEnabled).Returns(false);
+        using var trustedAssemblies = new TrustedPlatformAssembliesOverride(Path.Combine(Path.GetTempPath(), "Coverage.Unnamed.dll"));
+
+        Resolve(CreateResolver(), new RootAssembly(), new AssemblyName()).Should().BeNull();
+
+        _testablePlatformServiceProvider.MockTraceLogger.Verify(value => value.Warning(It.IsAny<string>(), It.IsAny<object?[]>()), Times.Never);
+    }
+
     public void EmptyTrustedPlatformAssemblyEntriesAreIgnored()
     {
         string separator = Path.PathSeparator.ToString();
@@ -205,6 +272,41 @@ public class TypeCacheProviderDiscoveryMetadataMutationTests : TestContainer
         paths.Should().HaveCount(2);
         paths.Should().ContainKey("Coverage.First").WhoseValue.Should().Be(first);
         paths.Should().ContainKey("Coverage.Second").WhoseValue.Should().Be(second);
+    }
+
+    public void TrustedPlatformAssemblyNamesListedWithDifferentPathsAreAmbiguousButRepeatedIdenticalPathsAreNot()
+    {
+        string separator = Path.PathSeparator.ToString();
+        string ambiguousFirst = Path.Combine(Path.GetTempPath(), "first", "Coverage.Ambiguous.dll");
+        string ambiguousSecond = Path.Combine(Path.GetTempPath(), "second", "Coverage.Ambiguous.dll");
+        string repeated = Path.Combine(Path.GetTempPath(), "Coverage.Repeated.dll");
+        using var trustedAssemblies = new TrustedPlatformAssembliesOverride(ambiguousFirst + separator + ambiguousSecond + separator + repeated + separator + repeated);
+        MethodInfo readTrustedAssemblyPaths = CreateResolver().GetType().GetMethod("ReadTrustedAssemblyPaths", BindingFlags.NonPublic | BindingFlags.Static)!;
+        object?[] arguments = [];
+
+        var paths = (Dictionary<string, string?>)readTrustedAssemblyPaths.Invoke(null, arguments)!;
+
+        paths.Should().HaveCount(2);
+        paths.Should().ContainKey("Coverage.Ambiguous").WhoseValue.Should().BeNull();
+        paths.Should().ContainKey("Coverage.Repeated").WhoseValue.Should().Be(repeated);
+    }
+
+    public void TrustedPlatformAssembliesAreReadOnceByAResolver()
+    {
+        string name = "Coverage.Cached." + Guid.NewGuid().ToString("N");
+        string path = Path.Combine(Path.GetTempPath(), name + ".dll");
+        object resolver = CreateResolver();
+        var referenceName = new AssemblyName(name);
+        using (new TrustedPlatformAssembliesOverride(path))
+        {
+            Resolve(resolver, new RootAssembly(), referenceName).Should().Be(path);
+        }
+
+        using (new TrustedPlatformAssembliesOverride(Path.Combine(Path.GetTempPath(), "Coverage.Other.dll")))
+        {
+            Resolve(resolver, new RootAssembly(), referenceName).Should().Be(path, "the resolver keeps the trusted platform assemblies it read first");
+            Resolve(CreateResolver(), new RootAssembly(), referenceName).Should().BeNull("a new resolver reads the current trusted platform assemblies");
+        }
     }
 
     // An assembly loaded in a custom load context binds through that context, which the default context's trusted platform assemblies do not describe.
@@ -281,10 +383,10 @@ public class TypeCacheProviderDiscoveryMetadataMutationTests : TestContainer
     }
 #endif
 
-    private static (string Result, bool HasMarker, AssemblyName[] References) TryReadProviderMetadata(string path)
+    private static (string Result, bool HasMarker, AssemblyName[] References) TryReadProviderMetadata(string path, string expectedVersion = "1.0.0.0")
     {
         MethodInfo tryReadProviderMetadata = typeof(TypeCache).GetMethod("TryReadProviderMetadata", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var expectedIdentity = new AssemblyName($"{Path.GetFileNameWithoutExtension(path)}, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null");
+        var expectedIdentity = new AssemblyName($"{Path.GetFileNameWithoutExtension(path)}, Version={expectedVersion}, Culture=neutral, PublicKeyToken=null");
         object?[] arguments = [path, expectedIdentity, false, null];
 
         var result = (Enum)tryReadProviderMetadata.Invoke(null, arguments)!;

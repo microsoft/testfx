@@ -11,6 +11,9 @@ namespace Microsoft.Testing.Platform.MSBuild;
 
 public partial class InvokeTestingPlatformTask
 {
+    private protected virtual DotnetMuxerLocator CreateDotnetMuxerLocator(Action<string> resolutionLog)
+        => new(resolutionLog);
+
     /// <inheritdoc />
     protected override string ToolName
     {
@@ -89,7 +92,7 @@ public partial class InvokeTestingPlatformTask
             var targetArchitecture = (PlatformArchitecture)Enum.Parse(typeof(PlatformArchitecture), TestArchitecture.ItemSpec, ignoreCase: true);
 #endif
             StringBuilder resolutionLog = new();
-            DotnetMuxerLocator dotnetMuxerLocator = new(log => resolutionLog.AppendLine(log));
+            DotnetMuxerLocator dotnetMuxerLocator = CreateDotnetMuxerLocator(log => resolutionLog.AppendLine(log));
             if (dotnetMuxerLocator.TryGetDotnetPathByArchitecture(targetArchitecture, out string? dotnetPath))
             {
                 Log.LogMessage(MessageImportance.Low, resolutionLog.ToString());

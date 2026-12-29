@@ -2789,6 +2789,15 @@ public class TestMethodInfoTests : TestContainer
         }
     }
 
+    public Task TestCleanupAfterLocalCancellationObservesRunCancellationThroughTheRenewedSource()
+        => VerifyTestCleanupObservesRunCancellationAsync(contextObservesRunCancellation: true, cancelTestLocally: true);
+
+    public Task TestCleanupAfterLocalCancellationObservesRunCancellationWhenTheContextIsNotWiredToTheRun()
+        => VerifyTestCleanupObservesRunCancellationAsync(contextObservesRunCancellation: false, cancelTestLocally: true);
+
+    public Task TestCleanupObservesRunCancellationWhenTheContextIsNotWiredToTheRun()
+        => VerifyTestCleanupObservesRunCancellationAsync(contextObservesRunCancellation: false, cancelTestLocally: false);
+
     public async Task GlobalCleanupAfterLocalCancellationIgnoresPreviouslyRequestedRunCancellation()
     {
         var runCancellation = new TestRunCancellationToken();
@@ -3762,6 +3771,65 @@ public class TestMethodInfoTests : TestContainer
             CultureInfo.CurrentCulture,
             Resource.Execution_Test_Cancelled,
             _testMethodInfo.TestMethodName));
+    }
+
+    private async Task VerifyTestCleanupObservesRunCancellationAsync(bool contextObservesRunCancellation, bool cancelTestLocally)
+    {
+        var runCancellation = new TestRunCancellationToken();
+        IPlatformServiceProvider services = PlatformServiceProvider.Instance;
+        TestRunCancellationToken? previousRunCancellation = services.TestRunCancellationToken;
+        using var context = new TestContextImplementation(
+            null,
+            typeof(DummyTestClass).FullName,
+            new Dictionary<string, object?>(),
+            null,
+            contextObservesRunCancellation ? runCancellation : null);
+        _testMethodInfo.TestContext = context;
+        _testMethodInfo.TimeoutInfo = TimeoutInfo.FromTimeout(0);
+        CancellationTokenSource? testSource = null;
+        CancellationTokenSource? cleanupSource = null;
+        bool? cancelledBeforeRunCancellation = null;
+        bool? cancelledByRunCancellation = null;
+        DummyTestClass.TestMethodBody = _ =>
+        {
+            testSource = context.CancellationTokenSource;
+            if (cancelTestLocally)
+            {
+                testSource.Cancel();
+            }
+        };
+        DummyTestClass.TestCleanupMethodBody = _ =>
+        {
+            cleanupSource = context.CancellationTokenSource;
+            cancelledBeforeRunCancellation = cleanupSource.IsCancellationRequested;
+
+            // Cancellation callbacks run synchronously, so the cleanup source must already be cancelled here.
+            runCancellation.Cancel();
+            cancelledByRunCancellation = cleanupSource.IsCancellationRequested;
+        };
+        _testClassInfo.TestCleanupMethod = typeof(DummyTestClass).GetMethod(nameof(DummyTestClass.DummyTestCleanupMethod))!;
+        services.TestRunCancellationToken = runCancellation;
+        try
+        {
+            await _testMethodInfo.InvokeAsync(null);
+
+            testSource.Should().NotBeNull();
+            if (cancelTestLocally)
+            {
+                cleanupSource.Should().NotBeSameAs(testSource, "a locally cancelled source is renewed before cleanup");
+            }
+            else
+            {
+                cleanupSource.Should().BeSameAs(testSource, "a healthy source is kept for cleanup");
+            }
+
+            cancelledBeforeRunCancellation.Should().BeFalse();
+            cancelledByRunCancellation.Should().BeTrue();
+        }
+        finally
+        {
+            services.TestRunCancellationToken = previousRunCancellation;
+        }
     }
 
     private async Task VerifyNonCooperativeBodyCancellationAsync(

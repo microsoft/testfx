@@ -25,6 +25,7 @@ internal static partial class NamedPipeServerSecurity
 
         public IntPtr Value => handle;
 
+        // Stryker disable once Block: This handle only owns Windows security descriptors and is unreachable on the scheduled Linux run.
         protected override bool ReleaseHandle()
             => LocalFree(handle).Equals(IntPtr.Zero);
     }
@@ -37,14 +38,18 @@ internal static partial class NamedPipeServerSecurity
 
         public IntPtr Value => handle;
 
+        // Stryker disable once Block: This handle only owns Windows process tokens and is unreachable on the scheduled Linux run.
         protected override bool ReleaseHandle()
             => CloseHandle(handle);
     }
 
     private sealed class SafeHGlobalHandle : CriticalHandleZeroOrMinusOneIsInvalid
     {
+        // Only the Windows process-token query allocates this buffer; the scheduled run is Linux-only.
         private SafeHGlobalHandle(int byteCount)
+        // Stryker disable once Block: Only the Windows process-token query allocates this buffer; the scheduled run is Linux-only.
         {
+            // Stryker disable once Statement: Only the Windows process-token query allocates this buffer; the scheduled run is Linux-only.
             SetHandle(Marshal.AllocHGlobal(byteCount));
         }
 
@@ -53,9 +58,13 @@ internal static partial class NamedPipeServerSecurity
         public static SafeHGlobalHandle Allocate(int byteCount)
             => new(byteCount);
 
+        // Only the Windows process-token query owns this buffer; the scheduled run is Linux-only.
         protected override bool ReleaseHandle()
+        // Stryker disable once Block: Only the Windows process-token query owns this buffer; the scheduled run is Linux-only.
         {
+            // Stryker disable once Statement: Only the Windows process-token query owns this buffer; the scheduled run is Linux-only.
             Marshal.FreeHGlobal(handle);
+            // Stryker disable once Boolean: Only the Windows process-token query owns this buffer; the scheduled run is Linux-only.
             return true;
         }
     }

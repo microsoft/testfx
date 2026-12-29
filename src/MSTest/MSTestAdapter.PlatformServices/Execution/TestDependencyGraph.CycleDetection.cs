@@ -24,6 +24,7 @@ internal sealed partial class TestDependencyGraph
             // asserts a B -> C edge that does not exist, and tells the user to remove it). Walk real
             // edges inside the component instead, so every arrow in the message is one the user wrote.
             int[] cycleNodes = FindCyclePathWithin(prerequisites, component, root);
+            // Stryker disable once Arithmetic: the capacity is only a sizing hint; a non-empty cycle never yields a negative capacity.
             var cycle = new List<string>(cycleNodes.Length + 1);
             foreach (int node in cycleNodes)
             {
@@ -54,6 +55,7 @@ internal sealed partial class TestDependencyGraph
         var inComponent = new HashSet<int>(component);
 
         // Self-reference: the whole cycle is the one node.
+        // Stryker disable once all: shortcut only; the first breadth-first step from the root finds the same one-node cycle.
         if (Array.IndexOf(prerequisites[root], root) >= 0)
         {
             return [root];
@@ -63,13 +65,17 @@ internal sealed partial class TestDependencyGraph
         var queue = new Queue<int>();
         queue.Enqueue(root);
 
+        // Stryker disable Equality: the component is strongly connected, so the search always returns before the queue drains.
         while (queue.Count > 0)
         {
+            // Stryker restore Equality
             int current = queue.Dequeue();
             foreach (int prerequisite in prerequisites[current])
             {
+                // Stryker disable once Block,Statement: a node reachable from the component but outside it can never lead back to the root, so exploring it cannot change the walk.
                 if (!inComponent.Contains(prerequisite))
                 {
+                    // Stryker disable once Statement: a node reachable from the component but outside it can never lead back to the root, so exploring it cannot change the walk.
                     continue;
                 }
 

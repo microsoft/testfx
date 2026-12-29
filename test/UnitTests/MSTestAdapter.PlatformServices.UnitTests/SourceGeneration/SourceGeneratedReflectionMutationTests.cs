@@ -66,6 +66,50 @@ public sealed class SourceGeneratedReflectionMutationTests : TestContainer
         composite.GetAssemblyAttributes(typeof(string).Assembly).Should().BeEmpty();
     }
 
+    public void CompositeDescriptorTypesStayCompleteOnlyWhileEveryRegistrationIsComplete()
+    {
+        var completeFirst = new CompositeSourceGeneratedReflectionDataProvider();
+        completeFirst.Add(CreateDescriptorProvider(isComplete: true));
+        completeFirst.GetSnapshot().DescriptorCompleteTypes[typeof(Sample)].Should().BeTrue("a single complete registration is complete");
+        completeFirst.Add(CreateDescriptorProvider(isComplete: false));
+        completeFirst.GetSnapshot().DescriptorCompleteTypes[typeof(Sample)].Should().BeFalse();
+
+        var incompleteFirst = new CompositeSourceGeneratedReflectionDataProvider();
+        incompleteFirst.Add(CreateDescriptorProvider(isComplete: false));
+        incompleteFirst.GetSnapshot().DescriptorCompleteTypes[typeof(Sample)].Should().BeFalse();
+        incompleteFirst.Add(CreateDescriptorProvider(isComplete: true));
+        incompleteFirst.GetSnapshot().DescriptorCompleteTypes[typeof(Sample)].Should().BeFalse("a later complete registration cannot complete a type an earlier one left incomplete");
+
+        static SourceGeneratedReflectionDataProvider CreateDescriptorProvider(bool isComplete)
+            => new()
+            {
+                DescriptorTestMethods = new Dictionary<Type, MethodInfo[]> { [typeof(Sample)] = [] },
+                DescriptorCompleteTypes = new Dictionary<Type, bool> { [typeof(Sample)] = isComplete },
+            };
+    }
+
+    public void CompositeSnapshotExposesTheConstructorsOfEveryRegisteredProvider()
+    {
+        ConstructorInfo constructor = typeof(Sample).GetConstructor(Type.EmptyTypes)!;
+        var composite = new CompositeSourceGeneratedReflectionDataProvider();
+        composite.Add(new SourceGeneratedReflectionDataProvider
+        {
+            AssemblyName = "constructors",
+            TypeConstructors = new Dictionary<Type, ConstructorInfo[]> { [typeof(Sample)] = [constructor] },
+        });
+
+        composite.GetSnapshot().TypeConstructors.Should().ContainKey(typeof(Sample)).WhoseValue.Should().Equal(constructor);
+    }
+
+    public void GetDefinedTypesFallsBackToReflectionOnlyForAnAssemblyWithoutGeneratedTypes()
+    {
+        var otherAssemblyOnly = new SourceGeneratedReflectionOperations(new SourceGeneratedReflectionDataProvider { Types = [typeof(string)] });
+        var generated = new SourceGeneratedReflectionOperations(new SourceGeneratedReflectionDataProvider { Types = [typeof(Sample)] });
+
+        otherAssemblyOnly.GetDefinedTypes(typeof(Sample).Assembly).Should().Contain([typeof(Sample), typeof(SourceGeneratedReflectionMutationTests)]);
+        generated.GetDefinedTypes(typeof(Sample).Assembly).Should().Equal(typeof(Sample));
+    }
+
     public void GetRuntimePropertyKeepsPropertiesWithAnyPublicAccessorWhenNonPublicMembersAreExcluded()
     {
         PropertyInfo publicGetInternalSet = typeof(PropertySample).GetProperty(nameof(PropertySample.PublicGetInternalSet))!;

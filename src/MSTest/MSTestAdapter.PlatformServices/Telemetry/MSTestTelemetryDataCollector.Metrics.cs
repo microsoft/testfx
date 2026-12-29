@@ -88,12 +88,16 @@ internal sealed partial class MSTestTelemetryDataCollector
         // Take a snapshot under the lock that protects the HashSet to avoid concurrent
         // modification while serializing.
         string[]? customMethodTypesSnapshot = SnapshotCustomTypes(_customTestMethodTypes);
+
+        // Stryker disable once Equality: SnapshotCustomTypes returns null instead of an empty array, so the length is never 0.
         if (customMethodTypesSnapshot is { Length: > 0 })
         {
             metrics["mstest.custom_test_method_types"] = SerializeCollection(customMethodTypesSnapshot);
         }
 
         string[]? customClassTypesSnapshot = SnapshotCustomTypes(_customTestClassTypes);
+
+        // Stryker disable once Equality: SnapshotCustomTypes returns null instead of an empty array, so the length is never 0.
         if (customClassTypesSnapshot is { Length: > 0 })
         {
             metrics["mstest.custom_test_class_types"] = SerializeCollection(customClassTypesSnapshot);
@@ -104,7 +108,16 @@ internal sealed partial class MSTestTelemetryDataCollector
     {
         lock (_customTypesGate)
         {
-            return set.Count == 0 ? null : [.. set];
+            // Kept as an if statement so only the empty-set shortcut is excluded from mutation testing.
+#pragma warning disable IDE0046 // Convert to conditional expression
+            // Stryker disable once Block,Statement: both callers treat null and an empty snapshot alike and skip the metric.
+            if (set.Count == 0)
+            {
+                return null;
+            }
+#pragma warning restore IDE0046 // Convert to conditional expression
+
+            return [.. set];
         }
     }
 

@@ -135,7 +135,9 @@ internal sealed partial class TypeCache
                 _ = referenceName;
 #endif
             }
-            catch (Exception ex) when (ex is IOException or BadImageFormatException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or SecurityException or XmlException)
+            catch (Exception ex) when (
+                // Stryker disable once Logical: on .NET only the ArgumentException alternative is reachable; the others guard the .NET Framework probing path.
+                ex is IOException or BadImageFormatException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or SecurityException or XmlException)
             {
                 if (PlatformServiceProvider.Instance.AdapterTraceLogger.IsWarningEnabled)
                 {

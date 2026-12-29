@@ -96,8 +96,11 @@ internal sealed partial class TestContextImplementation
             var serializer = new DataContractJsonSerializer(typeof(AssertionFailureArtifact));
             using FileStream stream = new(outputPath, FileMode.Create, FileAccess.Write, FileShare.Read);
             serializer.WriteObject(stream, artifact);
+
+            // Stryker disable once Block,Equality: Unreachable defense-in-depth. Every serialized string is truncated and JSON escaping is at most 6 bytes per char: (65,536 assertion + 4,096 test + 128 * 4,096 active tests + 2,048 thread + 64 * 10,240 frames + 7 * 2,048 process) chars * 6 < 7.6 MB, below the 8 MiB cap, so '>=' can never differ from '>'; the Negate mutant still covers flipping the condition.
             if (stream.Length > MaximumArtifactBytes)
             {
+                // Stryker disable once all: Unreachable defense-in-depth. Every serialized string is truncated and JSON escaping is at most 6 bytes per char: (65,536 assertion + 4,096 test + 128 * 4,096 active tests + 2,048 thread + 64 * 10,240 frames + 7 * 2,048 process) chars * 6 < 7.6 MB, below the 8 MiB cap.
                 throw new InvalidOperationException(
                     string.Format(
                         CultureInfo.InvariantCulture,
@@ -176,6 +179,7 @@ internal sealed partial class TestContextImplementation
 
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
+                // Stryker disable once all: Windows-only volume query; this branch is never executed in the Linux mutation job.
                 if (!NativeMethods.GetDiskFreeSpaceEx(
                     outputDirectory,
                     out ulong availableFreeBytes,
@@ -186,10 +190,16 @@ internal sealed partial class TestContextImplementation
                 }
 
                 var volumePath = new StringBuilder(capacity: 32_768);
+
+                // Stryker disable once all: Windows-only volume query; this branch is never executed in the Linux mutation job.
                 outputVolumePath = NativeMethods.GetVolumePathName(outputDirectory, volumePath, volumePath.Capacity)
                     ? Truncate(volumePath.ToString(), MaximumIdentityLength)
                     : Truncate(outputDirectory, MaximumIdentityLength);
+
+                // Stryker disable once all: Windows-only volume query; this branch is never executed in the Linux mutation job.
                 outputVolumeAvailableFreeBytes = checked((long)availableFreeBytes);
+
+                // Stryker disable once all: Windows-only volume query; this branch is never executed in the Linux mutation job.
                 outputVolumeTotalBytes = checked((long)totalBytes);
             }
             else
@@ -221,35 +231,47 @@ internal sealed partial class TestContextImplementation
     private static StackFrameArtifact[] CaptureStackFrames()
     {
         StackFrame[]? frames = new StackTrace(skipFrames: 1, fNeedFileInfo: true).GetFrames();
-        return frames is null
-            ? []
-            : frames
-                .Take(MaximumStackFrames)
-                .Select(static frame =>
+
+        // Kept as an if statement so only the .NET Framework-only branch is excluded from mutation testing.
+#pragma warning disable IDE0046 // Convert to conditional expression
+        // Stryker disable once Block,Statement: GetFrames() only returns null on .NET Framework, which the Linux mutation run does not target.
+        if (frames is null)
+        {
+            return [];
+        }
+#pragma warning restore IDE0046 // Convert to conditional expression
+
+        return frames
+            .Take(MaximumStackFrames)
+            .Select(static frame =>
+            {
+                MethodBase? method = frame.GetMethod();
+                string? methodName = null;
+                if (method is not null)
                 {
-                    MethodBase? method = frame.GetMethod();
-                    return new StackFrameArtifact
-                    {
-                        Method = method is null
-                            ? null
-                            : Truncate($"{method.DeclaringType?.FullName ?? "<global>"}.{method.Name}", MaximumPathLength),
-                        Assembly = Truncate(method?.DeclaringType?.Assembly.GetName().Name, MaximumIdentityLength),
-                        File = Truncate(frame.GetFileName(), MaximumPathLength),
-                        Line = frame.GetFileLineNumber(),
-                        Column = frame.GetFileColumnNumber(),
-                        IsFrameworkFrame = method?.DeclaringType?.Assembly == typeof(Assert).Assembly
-                            || method?.DeclaringType?.Assembly == typeof(TestContextImplementation).Assembly,
-                    };
-                })
-                .ToArray();
+                    methodName = Truncate($"{method.DeclaringType?.FullName ?? "<global>"}.{method.Name}", MaximumPathLength);
+                }
+
+                return new StackFrameArtifact
+                {
+                    Method = methodName,
+                    Assembly = Truncate(method?.DeclaringType?.Assembly.GetName().Name, MaximumIdentityLength),
+                    File = Truncate(frame.GetFileName(), MaximumPathLength),
+                    Line = frame.GetFileLineNumber(),
+                    Column = frame.GetFileColumnNumber(),
+                    IsFrameworkFrame = method?.DeclaringType?.Assembly == typeof(Assert).Assembly
+                        || method?.DeclaringType?.Assembly == typeof(TestContextImplementation).Assembly,
+                };
+            })
+            .ToArray();
     }
 
     private static TimeSpan GetElapsed(long startTimestamp, long endTimestamp)
         => TimeSpan.FromSeconds((endTimestamp - startTimestamp) / (double)Stopwatch.Frequency);
 
     private static long? SubtractCounters(long? current, long? start)
-        => current is not null && start is not null && current >= start
-            ? current.Value - start.Value
+        => current >= start
+            ? current - start
             : null;
 }
 #endif

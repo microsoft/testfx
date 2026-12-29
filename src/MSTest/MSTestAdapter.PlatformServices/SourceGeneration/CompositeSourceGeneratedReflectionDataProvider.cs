@@ -145,19 +145,11 @@ internal sealed class CompositeSourceGeneratedReflectionDataProvider : SourceGen
             {
                 byAssembly[addedAssembly] = added;
 
-                if (attributesByAssembly.TryGetValue(addedAssembly, out object[]? existing) && existing.Length > 0)
+                if (added.AssemblyAttributes.Length > 0)
                 {
-                    if (added.AssemblyAttributes.Length > 0)
-                    {
-                        object[] merged = new object[existing.Length + added.AssemblyAttributes.Length];
-                        Array.Copy(existing, 0, merged, 0, existing.Length);
-                        Array.Copy(added.AssemblyAttributes, 0, merged, existing.Length, added.AssemblyAttributes.Length);
-                        attributesByAssembly[addedAssembly] = merged;
-                    }
-                }
-                else if (added.AssemblyAttributes.Length > 0)
-                {
-                    attributesByAssembly[addedAssembly] = added.AssemblyAttributes;
+                    attributesByAssembly[addedAssembly] = attributesByAssembly.TryGetValue(addedAssembly, out object[]? existing)
+                        ? [.. existing, .. added.AssemblyAttributes]
+                        : added.AssemblyAttributes;
                 }
             }
 
@@ -172,13 +164,13 @@ internal sealed class CompositeSourceGeneratedReflectionDataProvider : SourceGen
         private static SourceGeneratedReflectionDataProvider BuildMergedSnapshot(IReadOnlyList<SourceGeneratedReflectionDataProvider> providers)
         {
             // AssemblyName / Assembly do not make sense for a composite; leave at defaults.
+            // AssemblyAttributes are served per assembly by GetAssemblyAttributes, so they are not merged here.
             // TypesByName is intentionally NOT merged: it is consulted only by
             // SourceGeneratedReflectionOperations.GetType(Assembly, string), which now routes
             // through the per-provider TryGetTypeByName override to avoid same-FQN collisions
             // between assemblies shadowing each other.
             var types = new List<Type>();
             var typeAttributes = new Dictionary<Type, Attribute[]>();
-            var assemblyAttributes = new List<object>();
             var typeProperties = new Dictionary<Type, PropertyInfo[]>();
             var typeMethods = new Dictionary<Type, MethodInfo[]>();
             var typeMethodLocations = new Dictionary<string, TypeLocation>(StringComparer.Ordinal);
@@ -195,7 +187,6 @@ internal sealed class CompositeSourceGeneratedReflectionDataProvider : SourceGen
             {
                 types.AddRange(provider.Types);
                 MergeInto(typeAttributes, provider.TypeAttributes);
-                assemblyAttributes.AddRange(provider.AssemblyAttributes);
                 MergeInto(typeProperties, provider.TypeProperties);
                 MergeInto(typeMethods, provider.TypeMethods);
                 MergeInto(typeMethodLocations, provider.TypeMethodLocations);
@@ -213,7 +204,6 @@ internal sealed class CompositeSourceGeneratedReflectionDataProvider : SourceGen
             {
                 Types = [.. types],
                 TypeAttributes = typeAttributes,
-                AssemblyAttributes = [.. assemblyAttributes],
                 TypeProperties = typeProperties,
                 TypeMethods = typeMethods,
                 TypeMethodLocations = typeMethodLocations,

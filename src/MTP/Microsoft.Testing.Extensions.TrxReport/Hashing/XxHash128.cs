@@ -256,11 +256,14 @@ internal sealed unsafe class XxHash128
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static ulong XxHash64Avalanche(ulong hash)
     {
-        hash ^= hash >> 33;
+        ulong shifted = (ulong)((long)hash >>> 33);
+        hash ^= shifted;
         hash *= Prime64_2;
-        hash ^= hash >> 29;
+        shifted = (ulong)((long)hash >>> 29);
+        hash ^= shifted;
         hash *= Prime64_3;
-        hash ^= hash >> 32;
+        shifted = (ulong)((long)hash >>> 32);
+        hash ^= shifted;
         return hash;
     }
 
@@ -273,7 +276,8 @@ internal sealed unsafe class XxHash128
         // When source.Length == 2, c1 == source[0], c2 == source[1], c3 == source[1]
         // When source.Length == 3, c1 == source[0], c2 == source[1], c3 == source[2]
         byte c1 = *source;
-        byte c2 = source[length >> 1];
+        // length is 1 to 3, so a halving shift could not tell the shift mutants apart; the division (also a shift) can.
+        byte c2 = source[length / 2];
         byte c3 = source[length - 1];
 
         uint combinedl = ((uint)c1 << 16) | ((uint)c2 << 24) | c3 | (length << 8);
@@ -305,7 +309,8 @@ internal sealed unsafe class XxHash128
         ulong m128High = Multiply64To128(keyed, Prime64_1 + (length << 2), out ulong m128Low);
 
         m128High += m128Low << 1;
-        m128Low ^= m128High >> 3;
+        ulong shiftedHigh = (ulong)((long)m128High >>> 3);
+        m128Low ^= shiftedHigh;
 
         m128Low = XorShift(m128Low, 35);
         m128Low *= 0x9FB21C651E98DF25UL;
@@ -328,9 +333,17 @@ internal sealed unsafe class XxHash128
         m128Low += (ulong)(length - 1) << 54;
         inputHi ^= bitfliph;
 
-        m128High += sizeof(void*) < sizeof(ulong) ?
-            (inputHi & 0xFFFFFFFF00000000UL) + Multiply32To64((uint)inputHi, Prime32_2) :
-            inputHi + Multiply32To64((uint)inputHi, Prime32_2 - 1);
+        if (
+            // Stryker disable all: both arms are equal modulo 2^64 ((hi & mask) + lo * P == hi + lo * (P - 1)); only 32-bit processes run the first arm, which avoids a 64-bit multiply.
+            sizeof(void*) < sizeof(ulong))
+        {
+            m128High += (inputHi & 0xFFFFFFFF00000000UL) + Multiply32To64((uint)inputHi, Prime32_2);
+        }
+        else
+        {
+            // Stryker restore all
+            m128High += inputHi + Multiply32To64((uint)inputHi, Prime32_2 - 1);
+        }
 
         m128Low ^= BinaryPrimitives.ReverseEndianness(m128High);
 
@@ -375,10 +388,10 @@ internal sealed unsafe class XxHash128
         ulong accLow = length * Prime64_1;
         ulong accHigh = 0;
 
-        Mix32Bytes(ref accLow, ref accHigh, source + (32 * 0), source + (32 * 0) + 16, DefaultSecretUInt64_0, DefaultSecretUInt64_1, DefaultSecretUInt64_2, DefaultSecretUInt64_3, seed);
-        Mix32Bytes(ref accLow, ref accHigh, source + (32 * 1), source + (32 * 1) + 16, DefaultSecretUInt64_4, DefaultSecretUInt64_5, DefaultSecretUInt64_6, DefaultSecretUInt64_7, seed);
-        Mix32Bytes(ref accLow, ref accHigh, source + (32 * 2), source + (32 * 2) + 16, DefaultSecretUInt64_8, DefaultSecretUInt64_9, DefaultSecretUInt64_10, DefaultSecretUInt64_11, seed);
-        Mix32Bytes(ref accLow, ref accHigh, source + (32 * 3), source + (32 * 3) + 16, DefaultSecretUInt64_12, DefaultSecretUInt64_13, DefaultSecretUInt64_14, DefaultSecretUInt64_15, seed);
+        Mix32Bytes(ref accLow, ref accHigh, source, source + 16, DefaultSecretUInt64_0, DefaultSecretUInt64_1, DefaultSecretUInt64_2, DefaultSecretUInt64_3, seed);
+        Mix32Bytes(ref accLow, ref accHigh, source + 32, source + 48, DefaultSecretUInt64_4, DefaultSecretUInt64_5, DefaultSecretUInt64_6, DefaultSecretUInt64_7, seed);
+        Mix32Bytes(ref accLow, ref accHigh, source + 64, source + 80, DefaultSecretUInt64_8, DefaultSecretUInt64_9, DefaultSecretUInt64_10, DefaultSecretUInt64_11, seed);
+        Mix32Bytes(ref accLow, ref accHigh, source + 96, source + 112, DefaultSecretUInt64_12, DefaultSecretUInt64_13, DefaultSecretUInt64_14, DefaultSecretUInt64_15, seed);
 
         accLow = Avalanche(accLow);
         accHigh = Avalanche(accHigh);

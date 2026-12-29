@@ -139,6 +139,7 @@ internal sealed partial class NamedPipeServer : NamedPipeConnectionBase, IServer
             throw new ArgumentNullException(nameof(pipeNameDescription));
         }
 
+        // Stryker disable once Conditional: Explicit pipe naming is only used by the Windows ACL path, unavailable on the scheduled Linux run.
         PipeName = RequiresExplicitSecurity(authorizedSecurityIdentities)
             ? new PipeNameDescription(NamedPipeServerSecurity.GetPipeNameForSandboxedApplication(pipeNameDescription.Name))
             : pipeNameDescription;
@@ -170,6 +171,7 @@ internal sealed partial class NamedPipeServer : NamedPipeConnectionBase, IServer
         int rejectedConnections = 0;
         while (true)
         {
+            // Stryker disable once Block: Removing the rejection handler needs a peer running as another user, which only a root test run can start; Server_RejectsUnixConnectionsFromAnotherUserAsync verifies it there.
             try
             {
                 // Stryker disable once Boolean: continuation scheduling does not change connection acceptance.
@@ -185,8 +187,9 @@ internal sealed partial class NamedPipeServer : NamedPipeConnectionBase, IServer
                 // connections never reach this point there.
                 // Each iteration waits for a new connection attempt. Only the first rejection is a warning, so
                 // repeated attempts cannot flood the log.
+                // Stryker disable once String: A rejected connection needs a peer running as another user, which only a root test run can start; Server_RejectsUnixConnectionsFromAnotherUserAsync verifies this message there.
                 string message = $"Rejected a connection to pipe '{PipeName.Name}': {ex.Message}";
-                // Stryker disable once Boolean: continuation scheduling does not change the rejection diagnostic.
+                // Stryker disable once all: A rejected connection needs a peer running as another user, which only a root test run can start; Server_RejectsUnixConnectionsFromAnotherUserAsync verifies the warning-then-debug levels there.
                 await (++rejectedConnections == 1 ? _logger.LogWarningAsync(message) : _logger.LogDebugAsync(message)).ConfigureAwait(false);
             }
         }
@@ -220,6 +223,7 @@ internal sealed partial class NamedPipeServer : NamedPipeConnectionBase, IServer
                     }
                     catch (Exception ex)
                     {
+                        // Stryker disable once Boolean: Continuation scheduling does not affect error reporting or fail-fast behavior.
                         await _logger.LogErrorAsync($"Exception on pipe: {PipeName.Name}", ex).ConfigureAwait(false);
                         _environment.FailFast($"[NamedPipeServer] Unhandled exception:{_environment.NewLine}{ex}", ex);
                     }
@@ -267,6 +271,7 @@ internal sealed partial class NamedPipeServer : NamedPipeConnectionBase, IServer
             {
                 // The pipe closed while we were writing the reply. Treat transport closure as graceful
                 // (symmetric with the read-side EOF handling above) so the server loop exits without crashing.
+                // Stryker disable once Boolean: Continuation scheduling does not change best-effort disconnect logging.
                 await TryLogDebugAsync($"Pipe '{PipeName.Name}' closed while writing reply; exiting server loop.").ConfigureAwait(false);
                 transportClosed = true;
             }
@@ -285,6 +290,7 @@ internal sealed partial class NamedPipeServer : NamedPipeConnectionBase, IServer
             {
                 try
                 {
+                    // Stryker disable once Boolean: Continuation scheduling does not change best-effort logging.
                     await _logger.LogDebugAsync(message).ConfigureAwait(false);
                 }
                 catch (Exception)
@@ -294,6 +300,7 @@ internal sealed partial class NamedPipeServer : NamedPipeConnectionBase, IServer
             },
             CancellationToken.None);
 
+        // Stryker disable once Boolean: Continuation scheduling does not affect the bounded logging wait.
         await Task.WhenAny(loggingTask, Task.Delay(TimeSpan.FromSeconds(1))).ConfigureAwait(false);
     }
 }

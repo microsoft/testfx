@@ -69,8 +69,11 @@ internal sealed partial class UnitTestRunner
 
         // Bridge the adapter setting to the TestFramework for assertion failure behavior.
         AssertionFailureSettings.LaunchDebuggerOnAssertionFailure = MSTestSettings.CurrentSettings.LaunchDebuggerOnAssertionFailure;
+
+        // Stryker disable once Block: The UWP and WinUI branch is compile-time unreachable in the net10.0 build the Linux mutation job mutates.
         if (!AppModelCapabilities.SupportsAssertionFailureDiagnostics)
         {
+            // Stryker disable once all: Only UWP and WinUI builds reach this branch; AppModelCapabilities is a compile-time constant and the Linux mutation job builds net10.0.
             if (MSTestSettings.CurrentSettings.CaptureAssertionFailureDiagnostics)
             {
                 PlatformServiceProvider.Instance.AdapterTraceLogger.Warning(
@@ -143,20 +146,33 @@ internal sealed partial class UnitTestRunner
 
             // Console output written while the original console was busy is forwarded from a background thread. Give it
             // a bounded chance to reach the console on a normal exit; this handler holds no console lock.
-            AppDomain.CurrentDomain.ProcessExit += (_, _) =>
-            {
-                var stopwatch = Stopwatch.StartNew();
-                if (outRouter.WaitForPendingWrites(PendingConsoleOutputExitTimeout))
-                {
-                    TimeSpan remaining = PendingConsoleOutputExitTimeout - stopwatch.Elapsed;
-                    errorRouter.WaitForPendingWrites(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
-                }
-            };
+            // Stryker disable once Assignment: The handler only runs when the test host exits, after every test has completed.
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => WaitForPendingConsoleOutput(outRouter, errorRouter, PendingConsoleOutputExitTimeout);
 #endif
 
             s_outputRoutingInstalled = true;
         }
     }
+
+#if !WINDOWS_UWP
+    // Waits, within one overall timeout, for the output both routers deferred while the original console was busy.
+    internal static bool WaitForPendingConsoleOutput(ConsoleRouter outRouter, ConsoleRouter errorRouter, TimeSpan timeout)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        return WaitForPendingConsoleOutput(outRouter.WaitForPendingWrites, errorRouter.WaitForPendingWrites, timeout, () => stopwatch.Elapsed);
+    }
+
+    internal static bool WaitForPendingConsoleOutput(Func<TimeSpan, bool> waitForOut, Func<TimeSpan, bool> waitForError, TimeSpan timeout, Func<TimeSpan> elapsed)
+    {
+        if (!waitForOut(timeout))
+        {
+            return false;
+        }
+
+        var remaining = TimeSpan.FromTicks(Math.Max(0, (timeout - elapsed()).Ticks));
+        return waitForError(remaining);
+    }
+#endif
 
     internal static TextWriter CreateLiveOutputWriter(Stream standardOutput, Encoding encoding)
     {

@@ -84,9 +84,10 @@ internal partial class TestMethodInfo
         CancellationToken? cleanupTimeoutToken = timeoutTokenSource is { IsCancellationRequested: false }
             ? timeoutTokenSource.Token
             : null;
-        using CancellationTokenRegistration? cleanupRunRegistration = shouldResetCancellationTokenSource
-            ? cleanupRunCancellationToken?.Register(TestContext.Context.CancellationTokenSource.Cancel)
-            : null;
+        // The per-test context already forwards run cancellation to its current source, but cleanup registers too so a
+        // context not wired to the run token (or one whose source was just renewed) still observes run cancellation.
+        using CancellationTokenRegistration? cleanupRunRegistration =
+            cleanupRunCancellationToken?.Register(TestContext.Context.CancellationTokenSource.Cancel);
         using CancellationTokenRegistration? cleanupTimeoutRegistration =
             cleanupTimeoutToken?.Register(TestContext.Context.CancellationTokenSource.Cancel);
         try
@@ -181,11 +182,14 @@ internal partial class TestMethodInfo
         catch (Exception ex)
         {
             testCleanupException = ex;
+
+            // Stryker disable once all: defensive; failing global cleanups are caught inside the loop, so this outer catch only sees lease-disposal or enumeration errors raised while no global cleanup is current.
             if (globalTestCleanupFailingMethod is null && currentGlobalTestCleanupMethod is not null)
             {
                 globalTestCleanupFailingMethod = currentGlobalTestCleanupMethod;
             }
 
+            // Stryker disable once all: defensive; a failing global cleanup breaks out of the loop before anything else can throw, so no failing method is recorded here.
             if (globalTestCleanupFailingMethod is not null)
             {
                 testCleanupMethod = globalTestCleanupFailingMethod;

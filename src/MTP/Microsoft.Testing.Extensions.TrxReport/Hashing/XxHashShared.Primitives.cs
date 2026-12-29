@@ -15,24 +15,44 @@ internal static unsafe partial class XxHashShared
     public static ulong XorShift(ulong value, int shift)
     {
         Debug.Assert(shift is >= 0 and < 64, "shift was expected to be between 0 and 63.");
-        return value ^ (value >> shift);
+        // The logical shift is written on the reinterpreted signed value (the same instruction as value >> shift) so
+        // that both shift mutants, << and the arithmetic >>, change the result; the same form is used throughout xxHash.
+        ulong shifted = (ulong)((long)value >>> shift);
+        return value ^ shifted;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static uint ReadUInt32LE(byte* data) =>
-        BitConverter.IsLittleEndian ?
-            ReadUnaligned<uint>(data) :
-            BinaryPrimitives.ReverseEndianness(ReadUnaligned<uint>(data));
+    public static uint ReadUInt32LE(byte* data)
+    {
+        uint value = ReadUnaligned<uint>(data);
+
+        // Stryker disable once Block,Statement: the byte swap only runs on big-endian platforms, which do not run the tests.
+        if (!BitConverter.IsLittleEndian)
+        {
+            value = BinaryPrimitives.ReverseEndianness(value);
+        }
+
+        return value;
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static ulong ReadUInt64LE(byte* data) =>
-        BitConverter.IsLittleEndian ?
-            ReadUnaligned<ulong>(data) :
-            BinaryPrimitives.ReverseEndianness(ReadUnaligned<ulong>(data));
+    public static ulong ReadUInt64LE(byte* data)
+    {
+        ulong value = ReadUnaligned<ulong>(data);
+
+        // Stryker disable once Block,Statement: the byte swap only runs on big-endian platforms, which do not run the tests.
+        if (!BitConverter.IsLittleEndian)
+        {
+            value = BinaryPrimitives.ReverseEndianness(value);
+        }
+
+        return value;
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void WriteUInt64LE(byte* data, ulong value)
     {
+        // Stryker disable once Block: the byte swap only runs on big-endian platforms, which do not run the tests.
         if (!BitConverter.IsLittleEndian)
         {
             value = BinaryPrimitives.ReverseEndianness(value);

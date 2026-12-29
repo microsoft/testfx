@@ -84,9 +84,17 @@ internal static class FixtureMethodRunner
         }
 
         // We need to start a thread to handle "cancellation" and "timeout" scenarios.
-        return RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && Thread.CurrentThread.GetApartmentState() == ApartmentState.STA
-            ? RunWithTimeoutAndCancellationWithSTAThread(action, executionContext, cancellationTokenSource, timeout.Timeout, methodInfo, methodCanceledMessageFormat, methodTimedOutMessageFormat)
-            : RunWithTimeoutAndCancellationWithThreadPool(action, executionContext, cancellationTokenSource, timeout.Timeout, methodInfo, methodCanceledMessageFormat, methodTimedOutMessageFormat);
+        // Kept as an if statement so only the Windows STA branch is excluded from mutation testing; negating the
+        // whole condition stays scored.
+#pragma warning disable IDE0046 // Convert to conditional expression
+        // Stryker disable once Logical,Equality,Block,Statement: a thread can only be STA on Windows; the mutation run targets Linux, where these variants still pick the thread pool.
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
+        {
+            return RunWithTimeoutAndCancellationWithSTAThread(action, executionContext, cancellationTokenSource, timeout.Timeout, methodInfo, methodCanceledMessageFormat, methodTimedOutMessageFormat);
+        }
+#pragma warning restore IDE0046 // Convert to conditional expression
+
+        return RunWithTimeoutAndCancellationWithThreadPool(action, executionContext, cancellationTokenSource, timeout.Timeout, methodInfo, methodCanceledMessageFormat, methodTimedOutMessageFormat);
     }
 
     private static TestFailedException? RunWithTimeoutAndCancellationWithThreadPool(
@@ -149,6 +157,7 @@ internal static class FixtureMethodRunner
         }
     }
 
+    // Stryker disable once all: only Windows STA threads use this method; the mutation run targets Linux, where it is unreachable.
     [SupportedOSPlatform("windows")]
     private static TestFailedException? RunWithTimeoutAndCancellationWithSTAThread(
         Func<SynchronizationContextPreservingTask> action, ExecutionContext? executionContext, CancellationTokenSource cancellationTokenSource, int timeout, MethodInfo methodInfo,
