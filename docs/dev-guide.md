@@ -34,7 +34,6 @@ We recommend the following commands to update your fork:
 
 ```shell
 git checkout main
-git clean -dfx
 git fetch upstream
 git rebase upstream/main
 git push
@@ -43,10 +42,12 @@ git push
 Or more succinctly:
 
 ```shell
-git checkout main && git clean -xdf && git fetch upstream && git rebase upstream/main && git push
+git checkout main && git fetch upstream && git rebase upstream/main && git push
 ```
 
 This will update your fork with the latest from `microsoft/testfx` on your machine and push those updates to your remote fork.
+
+If you need to remove build artifacts, inspect them first and remove only the files you no longer need. `git clean -dfx` can delete untracked files and directories, including ignored files, not just build artifacts.
 
 ## Building
 
