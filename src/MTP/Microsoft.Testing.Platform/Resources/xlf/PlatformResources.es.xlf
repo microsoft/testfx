@@ -359,7 +359,7 @@
       </trans-unit>
       <trans-unit id="ConsoleTestExecutionFilterFactoryDescription">
         <source>Creates the right test execution filter for console mode.</source>
-        <target state="new">Creates the right test execution filter for console mode.</target>
+        <target state="translated">Crea el filtro de ejecución de pruebas correcto para el modo de consola.</target>
         <note />
       </trans-unit>
       <trans-unit id="ConsoleTestExecutionFilterFactoryDisplayName">
@@ -716,7 +716,7 @@
       </trans-unit>
       <trans-unit id="JsonConfigurationSectionEntryMustNotBeNullOrEmptyErrorMessage">
         <source>The entry '{0}' under section '{1}' in the testconfig.json file ('{2}') must provide a non-null, non-empty scalar value.</source>
-        <target state="new">The entry '{0}' under section '{1}' in the testconfig.json file ('{2}') must provide a non-null, non-empty scalar value.</target>
+        <target state="translated">La entrada "{0}" de la sección "{1}" del archivo testconfig.json ("{2}") debe proporcionar un valor escalar no nulo y no vacío.</target>
         <note>{0} is the entry name relative to the section. {1} is the section name. {2} is the path to the testconfig.json file. {Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="JsonConfigurationSectionMustBeAnObjectErrorMessage">
@@ -1134,7 +1134,7 @@ Los valores válidos son "allow-skipped" (valor predeterminado) que cuenta las p
       </trans-unit>
       <trans-unit id="ServerTestExecutionFilterFactoryDescription">
         <source>Creates the right test execution filter for server mode.</source>
-        <target state="new">Creates the right test execution filter for server mode.</target>
+        <target state="translated">Crea el filtro de ejecución de pruebas adecuado para el modo de servidor.</target>
         <note />
       </trans-unit>
       <trans-unit id="ServerTestExecutionFilterFactoryDisplayName">
@@ -1264,7 +1264,7 @@ Más información sobre la telemetría de la Plataforma de pruebas de Microsoft:
       </trans-unit>
       <trans-unit id="TestApplicationResultDescription">
         <source>Determine the result of the test application execution.</source>
-        <target state="new">Determine the result of the test application execution.</target>
+        <target state="translated">Determine el resultado de la ejecución de la aplicación de prueba.</target>
         <note />
       </trans-unit>
       <trans-unit id="TestApplicationResultDisplayName">
@@ -1274,27 +1274,27 @@ Más información sobre la telemetría de la Plataforma de pruebas de Microsoft:
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableDefaultAlsoForcedErrorMessage">
         <source>Environment variable '{0}' is declared in both the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file. Declare it in only one of the two sections.</source>
-        <target state="new">Environment variable '{0}' is declared in both the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file. Declare it in only one of the two sections.</target>
+        <target state="translated">La variable de entorno '{0}' se declara en las secciones 'environmentVariables' y 'environmentVariableDefaults' del archivo testconfig.json. Declárelo solo en una de las dos secciones.</target>
         <note>{0} is the environment variable name. {Locked="environmentVariables"}{Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableDefaultInvalidNameErrorMessage">
         <source>Environment variable name '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file is invalid. Names must not contain '=' or null characters.</source>
-        <target state="new">Environment variable name '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file is invalid. Names must not contain '=' or null characters.</target>
+        <target state="translated">El nombre de variable de entorno '{0}' declarado en la sección 'environmentVariableDefaults' del archivo testconfig.json no es válido. Los nombres no deben contener caracteres '=' o nulos.</target>
         <note>{0} is the invalid environment variable name. {Locked="environmentVariableDefaults"}{Locked="testconfig.json"}{Locked="="}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableDefaultInvalidValueErrorMessage">
         <source>The value of environment variable '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file must not contain null characters.</source>
-        <target state="new">The value of environment variable '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file must not contain null characters.</target>
+        <target state="translated">El valor de la variable de entorno '{0}' declarado en la sección 'environmentVariableDefaults' del archivo de testconfig.json no debe contener caracteres nulos.</target>
         <note>{0} is the environment variable name. {Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableDefaultNameCannotBeEmptyErrorMessage">
         <source>Environment variable names declared in the 'environmentVariableDefaults' section of the testconfig.json file must not be empty.</source>
-        <target state="new">Environment variable names declared in the 'environmentVariableDefaults' section of the testconfig.json file must not be empty.</target>
+        <target state="translated">Los nombres de variables de entorno declarados en la sección 'environmentVariableDefaults' del archivo testconfig.json no deben estar vacíos.</target>
         <note>{Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableDefaultReservedErrorMessage">
         <source>Environment variable '{0}' cannot be declared in the 'environmentVariableDefaults' section of the testconfig.json file because the platform reserves it for the test host controller.</source>
-        <target state="new">Environment variable '{0}' cannot be declared in the 'environmentVariableDefaults' section of the testconfig.json file because the platform reserves it for the test host controller.</target>
+        <target state="translated">La variable de entorno "{0}" no se puede declarar en la sección "environmentVariableDefaults" del archivo testconfig.json porque la plataforma la reserva para el controlador de host de prueba.</target>
         <note>{0} is the reserved environment variable name. {Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableInvalidNameErrorMessage">
@@ -1309,7 +1309,7 @@ Más información sobre la telemetría de la Plataforma de pruebas de Microsoft:
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableProviderDescription">
         <source>Applies environment variables and environment variable defaults declared in the testconfig.json file to the test host child process.</source>
-        <target state="new">Applies environment variables and environment variable defaults declared in the testconfig.json file to the test host child process.</target>
+        <target state="translated">Aplica las variables de entorno y los valores predeterminados de las variables de entorno declarados en el archivo testconfig.json al proceso secundario del host de prueba.</target>
         <note>{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableProviderDisplayName">
@@ -1429,7 +1429,7 @@ Más información sobre la telemetría de la Plataforma de pruebas de Microsoft:
       </trans-unit>
       <trans-unit id="TreeNodeFilterDescription">
         <source>Use a tree filter to filter down the tests to execute.</source>
-        <target state="new">Use a tree filter to filter down the tests to execute.</target>
+        <target state="translated">Use un filtro de árbol para filtrar las pruebas que se van a ejecutar.</target>
         <note />
       </trans-unit>
       <trans-unit id="TreeNodeFilterEscapeCharacterShouldNotBeLastErrorMessage">
