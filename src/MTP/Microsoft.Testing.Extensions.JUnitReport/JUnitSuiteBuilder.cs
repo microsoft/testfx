@@ -255,7 +255,7 @@ internal sealed class JUnitSuiteBuilder(
                 }
 
                 sb.Length = cut;
-                sb.Append("\n…[truncated, original length: ").Append(totalLength.ToString(CultureInfo.InvariantCulture)).Append(']');
+                TruncationHelper.AppendMarker(sb, totalLength);
                 break;
             }
         }
