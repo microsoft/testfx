@@ -152,7 +152,7 @@
       versions get restored. See PR #9120 / #9124 for context.
     -->
     <PackageVersion Include="Nerdbank.MessagePack" Version="1.4.108" />
-    <PackageVersion Include="MessagePack" Version="3.1.12" />
+    <PackageVersion Include="MessagePack" Version="3.1.13" />
     <!--
       Keep the analyzer-testing dependency aligned with the runtime packages.
       Transitive pinning is disabled, so consumers also need an explicit PackageReference.
