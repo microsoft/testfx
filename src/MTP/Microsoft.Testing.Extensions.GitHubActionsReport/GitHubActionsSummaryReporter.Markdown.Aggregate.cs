@@ -17,12 +17,7 @@ internal sealed partial class GitHubActionsSummaryReporter
     {
         GitHubActionsStepSummarySections sections = GitHubActionsStepSummarySectionsParser.GetAggregateSections(aggregate.Modules);
         HashSet<string> nonEmptyShardGroups = GetNonEmptyShardGroups(aggregate.Modules);
-        bool failed = aggregate.ExitCode is int exitCode
-            ? GitHubActionsExitCode.IndicatesFailure(exitCode)
-            : aggregate.FailedTests > 0
-                || aggregate.Modules.Any(module =>
-                    GitHubActionsExitCode.IndicatesFailure(module.ExitCode)
-                    && !IsEmptyShard(module, nonEmptyShardGroups));
+        bool failed = IsAggregateRunFailure(aggregate, nonEmptyShardGroups);
         string statusIcon = failed
             ? "❌"
             : aggregate.IsPartial || !aggregate.HasAuthoritativeRunSummary
@@ -200,6 +195,17 @@ internal sealed partial class GitHubActionsSummaryReporter
             && module.TotalTests == 0
             && module.ExitCode == (int)ExitCode.ZeroTests;
 
+    // The run's explicit exit code takes precedence over individual test results in the overall verdict.
+    internal static bool IsAggregateRunFailure(CiRunSummaryAggregate aggregate, HashSet<string> nonEmptyShardGroups)
+        => aggregate.ExitCode is int exitCode
+            ? GitHubActionsExitCode.IndicatesFailure(exitCode)
+            : aggregate.FailedTests > 0
+                || aggregate.Modules.Any(module => IsModuleExitCodeFailure(module, nonEmptyShardGroups));
+
+    internal static bool IsModuleExitCodeFailure(CiRunSummaryModule module, HashSet<string> nonEmptyShardGroups, bool? emptyShard = null)
+        => GitHubActionsExitCode.IndicatesFailure(module.ExitCode)
+            && !(emptyShard ?? IsEmptyShard(module, nonEmptyShardGroups));
+
     /// <summary>
     /// Renders one module as a single-line verdict, for when the combined summary has grown too large to give it
     /// a section of its own.
@@ -212,7 +218,5 @@ internal sealed partial class GitHubActionsSummaryReporter
             module.PassedTests,
             module.FailedTests,
             module.SkippedTests,
-            module.FailedTests > 0
-                || (GitHubActionsExitCode.IndicatesFailure(module.ExitCode)
-                    && !IsEmptyShard(module, nonEmptyShardGroups))));
+            module.FailedTests > 0 || IsModuleExitCodeFailure(module, nonEmptyShardGroups)));
 }

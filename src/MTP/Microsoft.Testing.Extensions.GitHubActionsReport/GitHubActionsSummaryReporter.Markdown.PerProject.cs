@@ -205,9 +205,8 @@ internal sealed partial class GitHubActionsSummaryReporter
         SummaryBudget budget)
     {
         string heading = new('#', headingLevel);
-        bool emptyShard = GitHubActionsSummaryReporter.IsEmptyShard(module, nonEmptyShardGroups);
-        bool runFailed = module.FailedTests > 0
-            || (GitHubActionsExitCode.IndicatesFailure(module.ExitCode) && !emptyShard);
+        bool emptyShard = IsEmptyShard(module, nonEmptyShardGroups);
+        bool runFailed = module.FailedTests > 0 || IsModuleExitCodeFailure(module, nonEmptyShardGroups, emptyShard);
         builder.Append(heading).Append(' ').Append(runFailed ? "❌" : "✅").Append(' ')
             .Append(GitHubActionsFailureDetails.EscapeInlineCode(module.AssemblyName)).Append("\n\n");
         if ((sections & GitHubActionsStepSummarySections.TestResults) != 0)
