@@ -1,5 +1,10 @@
 # Test Improver Notes — microsoft/testfx
 
+## Run 2026-12-30 (52857159113)
+
+- Task 2: inspected retry threshold policy at `26846f7`. Existing unit tests cover strict boundaries, folded-result versus distinct-test counts, empty runs, and diagnostic output; acceptance tests exercise both CLI thresholds. No actionable gap established and no tests or coverage run.
+- Task 4: open `test-improver` PR search returned zero. Task 5: #11698 and #5346 were integrity-filtered; cursor remains pending. #8761 has no newer activity than previously assessed. No comment or PR published; monthly summary lookup skipped.
+
 ## Run 2026-12-29 (52631774288)
 
 - Task 4: open `[test-improver]` PR search returned zero. Task 5: #11698 and #5346 remained integrity-filtered; cursor stays pending. Readable #8761 has no newer activity than previously assessed; no comment posted.
@@ -205,9 +210,8 @@
 
 ## Testing Opportunities Backlog
 
-1. **MSTest.Engine internal class coverage** — `TestArgumentsManager`, `TestFixtureManager`, `ThreadPoolTestNodeRunner` are internal (~135+ LOC each). Would need `InternalsVisibleTo` or integration tests.
-3. **DependsOnShouldBeValidAnalyzer / TestFilterProviderShouldBeValidAnalyzer (MSTEST0078/0081)** — internal-target-class gap closed (2026-08-07); accessibility (type vs constructor) gap closed (2026-08-08). Remaining: another pass for any leftover branch gaps.
-4. **Analyzer edge cases (ongoing)** — Continue systematic coverage of untested paths in MSTest.Analyzers. MSTEST0074/0075/0076 fixture-branch gaps all closed.
+1. **DependsOnShouldBeValidAnalyzer / TestFilterProviderShouldBeValidAnalyzer (MSTEST0078/0081)** — internal-target-class and accessibility gaps closed; revisit only if a concrete behavioral gap emerges.
+2. **Analyzer edge cases (ongoing)** — Continue systematic coverage of untested paths in MSTest.Analyzers. MSTEST0074/0075/0076 fixture-branch gaps all closed.
 
 ## Tasks Run History (summarized)
 
