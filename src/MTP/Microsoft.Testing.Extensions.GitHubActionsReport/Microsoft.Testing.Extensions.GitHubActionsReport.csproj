@@ -28,6 +28,7 @@
     <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\CiRunSummaryFragmentIo.cs" Link="Helpers\CiRunSummaryFragmentIo.cs" />
     <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\CiRunSummaryModels.cs" Link="Helpers\CiRunSummaryModels.cs" />
     <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\StackTraceSourceLocationResolver.cs" Link="Helpers\StackTraceSourceLocationResolver.cs" />
+    <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\Fnv1a.cs" Link="Helpers\Fnv1a.cs" />
     <Compile Include="$(RepoRoot)\test\Utilities\Microsoft.Testing.TestInfrastructure\RootFinder.cs" Link="RootFinder.cs" />
   </ItemGroup>
 

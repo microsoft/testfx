@@ -466,6 +466,10 @@ public sealed class TrxReportEngineMergeTests
         Assert.AreEqual("b.dll", StorageForExecution("Results", "e2"));
         Assert.AreEqual("a.dll", StorageForExecution("TestEntries", "e1"));
         Assert.AreEqual("b.dll", StorageForExecution("TestEntries", "e2"));
+
+        // Pin the remapped id (FNV-1a over "t1|1") so a change to the hash breaks loudly: the id is derived
+        // deterministically for RFC 018 idempotency.
+        Assert.AreEqual("1c9539dd-65ee-3a17-cddc-836dc838121e", ids.Single(static id => id != "t1"));
     }
 
     [TestMethod]

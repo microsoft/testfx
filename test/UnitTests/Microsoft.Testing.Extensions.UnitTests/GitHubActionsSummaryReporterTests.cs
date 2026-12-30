@@ -3125,6 +3125,11 @@ public sealed partial class GitHubActionsSummaryReporterTests
         ];
         Assert.HasCount(2, entries);
         Assert.AreNotEqual(entries[0], entries[1]);
+
+        // Pin the FNV-1a fingerprints so a change to the hash (seed, prime, or character step) fails loudly.
+        string[] fingerprints = [.. entries.Select(static entry => Regex.Match(entry, "…([0-9a-f]{16})…").Groups[1].Value)];
+        Assert.AreEqual("68b5186931937e89", fingerprints[0]);
+        Assert.AreEqual("454f4a7501c2b0f4", fingerprints[1]);
     }
 
     [TestMethod]
