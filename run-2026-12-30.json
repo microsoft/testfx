@@ -1,0 +1,34 @@
+{
+  "timestamp": "2026-12-30T13:40:40Z",
+  "run_url": "https://github.com/microsoft/testfx/actions/runs/52760020816",
+  "revision": "26846f76ca0a707986b0855c496c20a7cd9ac3e2",
+  "tasks": [1, 4, 6],
+  "commands": {
+    "build": "TMPDIR=/tmp/gh-aw/agent ./build.sh -c Release --projects /home/runner/work/testfx/testfx/test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --disablePipelineSetResult -v quiet",
+    "tests": "TMPDIR=/tmp/gh-aw/agent python -B .github/scripts/test_compare_benchmark_allocations.py -v",
+    "benchmarks": "TMPDIR=/tmp/gh-aw/agent ./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Benchmarks -c Release --no-build -- --filter '*TestDataSourceUtilitiesBenchmarks*' --exporters JSON --buildTimeout 600 --cli /home/runner/work/testfx/testfx/.dotnet/dotnet --artifacts /tmp/gh-aw/agent/display-name-validation-52760020816",
+    "format": "TMPDIR=/tmp/gh-aw/agent ./.dotnet/dotnet format test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --no-restore --verify-no-changes --verbosity quiet",
+    "parser": "TMPDIR=/tmp/gh-aw/agent python -B .github/scripts/compare_benchmark_allocations.py --current-dir /tmp/gh-aw/agent/display-name-validation-52760020816/results --baseline /tmp/gh-aw/agent/display-name-validation-52760020816/missing-baseline.json --output /tmp/gh-aw/agent/display-name-validation-52760020816/Baseline.json --summary /tmp/gh-aw/agent/display-name-validation-52760020816/Summary.md --run-id 52760020816",
+    "contract": "Temporary dependency-free reflection harness, Release/net10.0, pinned SDK and repository NuGet.config; removed after recording evidence. Not a permanent test command."
+  },
+  "validation": "Release build exit 0, 0 warnings/errors, MSBuild 2:13.68 (not a performance baseline); normal SDK fallback succeeded. Comparator 7/7. Format exit 2: existing IDE0005 at TestDataSourceUtilitiesBenchmarks.cs:4; no unrelated cleanup/issue. README/CI/project/global.json cross-checked. No pack, process runner or full .NET unit suite.",
+  "baseline": {
+    "identity_prefix": "MSTest.Performance.Benchmarks.TestDataSourceUtilitiesBenchmarks.",
+    "environment": "Linux X64, AMD EPYC 7763, 4 logical/2 physical cores, BDN 0.15.8, SDK 12.0.100-alpha.1.26609.104, .NET 10.0.15, optimized Release, normal job.",
+    "producer_binary": "artifacts/bin/TestFramework/Release/net10.0/MSTest.TestFramework.dll",
+    "consumer_binary": "artifacts/bin/MSTest.Performance.Benchmarks/Release/net10.0/MSTest.TestFramework.dll",
+    "sha256": "b594bf61234eb73aa5b7ede27cd9fdfd2868bc33112e2c75fcdbe23848c62643",
+    "columns": ["method", "mean_ns", "median_ns", "standard_error_ns", "samples", "reported_bytes_per_op"],
+    "rows": [
+      ["ComputeDisplayNameForMixedTypeArguments", 318.236501455307, 316.5267539024353, 1.398193859261822, 14, 328],
+      ["ComputeDisplayNameForObjectArrayArgument", 318.7202752943962, 316.88925552368164, 1.538496944617923, 31, 352]
+    ],
+    "method": "Prebuilt mixed string/int/char/null/int-array arguments versus a nested object-array parameter. GlobalSetup excluded from measurement; normal job reaches steady-state caches. Two different workloads, not matched revisions or optimization proof.",
+    "evidence": "Normal job 2/2, runner and both benchmark processes exit 0; benchmark time 49.09s, total 251.76s. High priority denied; no workaround. Exactly two identities and 45 finite positive original samples, N and recomputed mean/median validated. Nightly loader metrics match; CLI baseline has exactly one run and two Collecting baseline (0/3) rows. Actual benchmark methods passed 2000 exact output checks in an untimed harness: mixed output SampleMixedTypeMethod (\"some string\",42,'c',null,[1,2,3]); object-array output SampleObjectArrayMethod ([[\"some string\",42,'c',null,[1,2,3]]]). Producer/consumer hashes match. Harness normal in-process MSBuild fallback; exit 0.",
+    "limits": "Current-revision baseline only, hosted-agent noise/outlier removal apply. No speedup, regression, total-memory or cold-discovery claim. Output checks cover these fixtures only."
+  },
+  "decision": "Production already caches metadata, reentrancy-safe thread builder and culture format. No confident optimization; do not duplicate benchmarks or compare unlike workloads as improvement proof.",
+  "github": "Complete open prefixed PR query returned 0. Latest three main nightlies 52692157593/52461889015/52237440151 succeeded. Latest SHA bd635573 differs from checkout; both jobs, Linux collect/compare/upload steps successful, five nonexpired artifacts. Metadata only; contents not downloaded and no zero-regression claim. Performance lookup returned one closed readable issue and three integrity-filtered results. Monthly semantic lookup: 112 total, 100 first-page results, 90 filtered; readable summaries older/closed. Current summary unambiguous read unavailable; no alternate retrieval, blind update, rollover or replacement. Hidden evaluations/cursors/check-offs pending; ancillary reporting gap.",
+  "delivery": "No source change, branch, commit, issue, comment or PR; clean main. Dated memory record/schedule/notes updated. Exact task-owned display-name benchmark directory, log and contract harness removed after evidence capture; normal build caches/outputs retained.",
+  "next": "Rotate Tasks 2/3/5; preserve prior deferrals and hidden/historical cursors."
+}

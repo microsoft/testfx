@@ -1,11 +1,11 @@
 # Perf Improver State
 
-Latest run: see `run-2026-12-29.json`; `latest-run.json` retains Dec 22. Entries below are not
+Latest run: see `run-2026-12-30.json`; `latest-run.json` retains Dec 22. Entries below are not
 current issue/PR state; integrity-filtered evaluations remain pending.
 
 ## Validated Commands
-Last targeted Release build/comparator validation: 2026-12-29, main `d0e8b77b`.
-Last normal BenchmarkDotNet run: 2026-12-28, enabled telemetry 2/2; see dated record.
+Last targeted Release build/comparator validation: 2026-12-30, main `26846f76`.
+Last normal BenchmarkDotNet run: 2026-12-30, display names 2/2; see dated record.
 The build commands below are configured entry points, not successful builds in
 the 2026-12-09 run. Earlier execution claims are historical.
 ```sh
@@ -66,17 +66,19 @@ Revalidated on 2026-12-16 at main
   Results below are a current-revision baseline, not before/after proof.
 
 ## Task Schedule (last run dates)
-- Task 1 (Discover Commands): 2026-12-28 (Release build clean; comparator 7/7; existing IDE0005)
+- Task 1 (Discover Commands): 2026-12-30 (Release build clean; comparator 7/7; existing IDE0005)
 - Task 2 (Identify Opportunities): 2026-12-29 (ContainsEntry representation/position baseline; old scan cursor unchanged)
 - Task 3 (Implement): 2026-12-29 (measured candidate; no confident optimization, singleton deferral preserved)
-- Task 4 (Maintain PRs): 2026-12-28 (complete open prefixed PR lookup: 0)
+- Task 4 (Maintain PRs): 2026-12-30 (complete open prefixed PR lookup: 0)
 - Task 5 (Comment Issues): 2026-12-29 screening (three filtered results; hidden evaluations/cursor pending)
-- Task 6 (Infrastructure): 2026-12-28 (enabled telemetry 2/2; normal job; exact JSON/CLI verified)
-- Task 7 (Monthly Summary): 2026-12-29 four results filtered; summary/check-offs untouched; ancillary gap.
+- Task 6 (Infrastructure): 2026-12-30 (display-name normal job 2/2; exact JSON/CLI and 2000 output checks)
+- Task 7 (Monthly Summary): 2026-12-30 filtered/inconclusive; summary/check-offs untouched; ancillary gap.
 
 Full history of individual PRs/fixes from July-August 2026 and early September 2026 is condensed in the "September 2026 Runs" and "August 2026 Runs Summary" sections below (all cross-referenced by PR number).
 
 ## Monthly Activity Issue
+- Dec 30: Monthly lookup filtered/inconclusive; no update or replacement.
+  Ancillary reporting gap; hidden check-offs pending. See dated record.
 - Dec 17-29: Four current-month title results integrity-filtered on every lookup.
   Summary/check-offs untouched; no alternate read, blind update or duplicate.
   Reporting gap ancillary; completed independent work retained. Exact recent
@@ -96,14 +98,13 @@ Full history of individual PRs/fixes from July-August 2026 and early September 2
 - Issue #11691 (October 2026, open) — kept updated every run (updated 2026-10-01, 2026-10-02). No duplication-bug recurrence observed since the September append-vs-replace issue.
 
 ## Work In Progress
-2026-12-29: Clean main `d0e8b77b`; Tasks 2/3/5 screening complete, memory-only.
-ContainsEntry current-binary baseline: 12 workloads, 3 processes, 324 samples,
-426 harness checks. Dictionary 0 B/op; iterator 64-1640 B/op; List 80-1656.
-No before/after claim or source optimization. Preview snapshots preserve mutable
-iterator evidence; first-match List saving alone is low value without user demand.
-Build/comparator 7/7 passed; format has existing IDE0005. Three performance/four
-summary results filtered; hidden evaluations/check-offs/cursors pending.
-Next: Tasks 6/1/4. Preserve singleton deferral and rejected eager sizing.
+2026-12-30: Clean main `26846f76`; Tasks 1/4/6 complete, memory-only.
+Display-name normal job 2/2: 318.24/318.72 ns, 328/352 B/op; 45 samples,
+2000 exact output checks, nightly JSON/summary/provenance verified.
+Baseline only; production already caches metadata/builders/culture format.
+Build/comparator 7/7 passed; format has existing IDE0005. Open prefixed PRs: 0;
+performance/summary visibility gaps pending. Next: Tasks 2/3/5. Preserve hidden
+cursors/check-offs, singleton deferral and rejected eager sizing. Dated details.
 
 2026-12-21: No local WIP; clean main `c634ef88`. Discovery and maintenance
 complete; hidden issue evaluations pending. No source changes or measurements.
