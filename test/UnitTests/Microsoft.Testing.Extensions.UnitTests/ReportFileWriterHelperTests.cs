@@ -51,6 +51,30 @@ public sealed class ReportFileWriterHelperTests
     }
 
     [TestMethod]
+    public async Task RetryWhenIOExceptionAsync_TransientIOException_DoesNotRetryBeforeYielding()
+    {
+        var clock = new SequenceClock(
+            StartTime,
+            StartTime + TimeSpan.FromMilliseconds(1));
+        int invocationCount = 0;
+
+        Task<int> retryTask = ReportFileWriterHelper.RetryWhenIOExceptionAsync(clock, () =>
+        {
+            invocationCount++;
+            return invocationCount == 1
+                ? Task.FromException<int>(new IOException("The report file is temporarily locked."))
+                : Task.FromResult(42);
+        });
+
+        // A failed attempt must pause instead of immediately rebuilding and retrying on the same thread.
+        Assert.IsFalse(retryTask.IsCompleted);
+        Assert.AreEqual(1, invocationCount);
+
+        Assert.AreEqual(42, await retryTask);
+        Assert.AreEqual(2, invocationCount);
+    }
+
+    [TestMethod]
     public async Task RetryWhenIOExceptionAsync_IOExceptionAtTimeoutBoundary_Retries()
     {
         var clock = new SequenceClock(
