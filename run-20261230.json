@@ -1,0 +1,17 @@
+{
+  "dateUtc": "2026-12-30T21:42Z",
+  "workflowRunId": "52845399720",
+  "tasksSelected": [4, 3],
+  "roundRobinLastRunUtc": {"1":"2026-12-28","2":"2026-12-29","3":"2026-12-30","4":"2026-12-30","5":"2026-12-28","6":"2026-12-29","7":"2026-12-30"},
+  "source": {"base":"26846f7","branch":"efficiency/trx-retry-backoff","commit":"6601d5b"},
+  "task4": "PR 13222 open; only my Dec29 CI-follow-up comment, no human comments, no new diagnostics. No action (anti-spam).",
+  "task3": {
+    "change": "ReportFileWriterHelper.RetryWhenIOExceptionAsync: await Task.Delay(50ms) between attempts (was tight no-delay retry for 5s; TRX rebuilt whole XDocument every attempt). Timeout semantics/clock reads unchanged.",
+    "measurement": "Scratch harness compiled against actual helper source, net10.0 Release, real FileStream FileShare.None lock held 0/200/1000ms, results 0/100/1000. Proxy: process CPU ms + attempts. Baseline hold1000: attempts 52671(0 results)/4902(100)/665(1000), cpu ~1160-1205ms. Changed: attempts 20-21, cpu 56/101/149ms. hold200: cpu ~208-225 -> 18-30ms. hold0 unchanged (1 attempt, 8-12ms). Wall +~15-20ms at hold. Allocations per attempt unchanged (0.1MB/100, 0.7MB/1000) but attempts reduced ~30-230x.",
+    "tests": "New test DoesNotRetryBeforeYielding: RED without change (Assert.IsFalse(IsCompleted) fails, 1/60 fail), GREEN with change. Filter ReportFileWriterHelper|TrxTests 60/60 pass net10 and net11. format/whitespace/BOM ok.",
+    "limits": "Synthetic lock; no energy/carbon claim. Added <=50ms latency only when a lock is hit. Delay not cancellable (helper has no token; unchanged contract)."
+  },
+  "lessons": "build.sh --restore installs .dotnet in ~2min; build tests project ~2min. Filtered test output: redirect to file and grep 'Test run summary|total:'. Scratch csproj default globbing picks up all .cs in dir.",
+  "task7": "Not attempted: monthly lookup historically integrity-filtered; tracker untouched.",
+  "nextRoundRobinFocus": [1, 5]
+}
