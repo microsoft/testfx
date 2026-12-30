@@ -1956,6 +1956,37 @@ public partial class AssertTests : TestContainer
         }
     }
 
+    public void That_ExpressionText_RendersUsingInvariantCultureEvenInCommaLocale()
+    {
+        CultureInfo previousCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("fr-FR");
+
+            double factor = 2;
+            IEnumerable<double> values = [2.5];
+            var lookup = new Dictionary<double, int> { [3.5] = 1 };
+            (Expression<Func<bool>> Condition, string Detail)[] cases =
+            [
+                (() => new List<double> { 1.5 }.Count == 2, "new List<double> { 1.5 }.Count = 1"),
+                (() => Math.Max(factor, 1.5) == 0, "Math.Max(factor, 1.5) = 2"),
+                (() => values.Append(1.5) == null, "values.Append(1.5) = [2.5, 1.5]"),
+                (() => lookup[factor + 1.5] == 0, "lookup[factor + 1.5] = 1"),
+            ];
+            foreach ((Expression<Func<bool>> condition, string detail) in cases)
+            {
+                Action action = () => Assert.That(condition);
+
+                action.Should().ThrowExactly<AssertFailedException>().Which.Message.Should().Contain(detail);
+                CultureInfo.CurrentCulture.Name.Should().Be("fr-FR");
+            }
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previousCulture;
+        }
+    }
+
     public void That_ObjectListInitializerWithQuotedString_RendersCleanedInitializer()
     {
         Action accepted = () => Assert.That(() => new List<object> { "a\"b", "{" }.Count == 2);

@@ -157,7 +157,8 @@ public partial class AssertTests : TestContainer
         string exMsg = GetComputeAssertionExceptionMessage(handler);
 
         // Assert: alignment is applied via StringBuilder.AppendFormat so result should contain formatted spacing.
-        exMsg.Should().Contain("3.14");
+        // User messages follow the current culture, like any interpolated string.
+        exMsg.Should().Contain(value.ToString(CultureInfo.CurrentCulture));
     }
 
     /// <summary>
