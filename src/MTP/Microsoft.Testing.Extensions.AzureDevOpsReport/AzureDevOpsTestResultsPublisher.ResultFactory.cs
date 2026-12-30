@@ -157,12 +157,7 @@ internal sealed partial class AzureDevOpsTestResultsPublisher
             charCount += charsConsumed;
         }
 
-        if (charCount > 0 && char.IsHighSurrogate(content[charCount - 1]))
-        {
-            charCount--;
-        }
-
-        return content[..charCount] + Marker;
+        return content[..TruncationHelper.GetSafeCutLength(content, charCount)] + Marker;
     }
 
     private static int GetUtf8ByteCount(string content, int index, out int charsConsumed)
