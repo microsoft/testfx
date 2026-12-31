@@ -23,12 +23,15 @@ public sealed class JsonConfigurationFileParserTests
     }
 
     [TestMethod]
-    public void Parse_ContentAfterRootObject_ThrowsJsonReaderException()
+    [DataRow("{\"a\":1} trailing")]
+    [DataRow("{\"a\":1}\0 trailing")]
+    [DataRow("{\"a\":1}\0")]
+    public void Parse_ContentAfterRootObject_ThrowsJsonReaderException(string json)
     {
         // Each parser throws its own reader exception type (Jsonite.JsonException on the Jsonite based
         // path, System.Text.Json.JsonReaderException on the System.Text.Json based path), so the
         // assertion matches on the type name rather than on the type itself.
-        Exception exception = Assert.Throws<Exception>(() => Parse("{\"a\":1} trailing"));
+        Exception exception = Assert.Throws<Exception>(() => Parse(json));
 
         Assert.IsTrue(
             exception.GetType().Name is "JsonException" or "JsonReaderException",

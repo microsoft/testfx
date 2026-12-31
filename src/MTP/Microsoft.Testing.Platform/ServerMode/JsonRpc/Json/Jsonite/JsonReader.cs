@@ -128,7 +128,8 @@ namespace Jsonite
             public object ParseDocument(object existingObject, Type expectedType, bool expectValue)
             {
                 object result = Parse(existingObject, expectedType, expectValue);
-                if (c != Eof)
+                // isEof rather than c != Eof: a literal NUL character also reads as Eof.
+                if (!isEof)
                 {
                     RaiseUnexpected("after the end of the JSON document");
                 }
