@@ -20,6 +20,7 @@ internal sealed class JsonConfigurationFileParser
     {
         AllowComments = true,
         AllowTrailingCommas = true,
+        Reflector = RejectDuplicatePropertiesReflector.Instance,
     };
 
     private JsonConfigurationFileParser()
@@ -32,7 +33,7 @@ internal sealed class JsonConfigurationFileParser
     private (Dictionary<string, string?> SingleValueData, Dictionary<string, string?> PropertyToAllChildren) ParseStream(Stream input)
     {
         using StreamReader reader = new(input);
-        var doc = (JsonObject)Json.Deserialize(reader.ReadToEnd(), _settings);
+        var doc = (JsonObject)Json.DeserializeDocument(reader, _settings);
         if (doc is not null)
         {
             VisitObjectElement(doc);
@@ -140,6 +141,58 @@ internal sealed class JsonConfigurationFileParser
             context);
 
     private void ExitContext() => _paths.Pop();
+
+    /// <summary>
+    /// A Jsonite reflector that rejects duplicate property names instead of silently keeping the last value,
+    /// like the System.Text.Json based parser does.
+    /// </summary>
+    private sealed class RejectDuplicatePropertiesReflector : IJsonReflector
+    {
+        public static readonly RejectDuplicatePropertiesReflector Instance = new();
+
+        private static readonly JsonReflectorDefault Default = JsonReflectorDefault.Instance;
+
+        public void Initialize(JsonSettings settings) => Default.Initialize(settings);
+
+        public object OnDeserializeEnterObject(object obj, Type expectedType, out object objectContext) =>
+            Default.OnDeserializeEnterObject(obj, expectedType, out objectContext);
+
+        public void OnDeserializePrepareMemberForObject(object objectContext, object obj, string member, out Type memberType, out object memberContext, out object existingMemberValue) =>
+            Default.OnDeserializePrepareMemberForObject(objectContext, obj, member, out memberType, out memberContext, out existingMemberValue);
+
+        public void OnDeserializeSetObjectMember(object objectContext, object obj, object memberContext, object value)
+        {
+            string memberName = (string)memberContext;
+            if (((IDictionary<string, object>)obj).ContainsKey(memberName))
+            {
+                throw new FormatException(string.Format(CultureInfo.InvariantCulture, PlatformResources.JsonConfigurationFileParserDuplicateKeyErrorMessage, memberName));
+            }
+
+            Default.OnDeserializeSetObjectMember(objectContext, obj, memberContext, value);
+        }
+
+        public object OnDeserializeExitObject(object objectContext, object obj) => Default.OnDeserializeExitObject(objectContext, obj);
+
+        public object OnDeserializeEnterArray(object obj, Type expectedType, out Type expectedArrayTypeItem, out object arrayContext) =>
+            Default.OnDeserializeEnterArray(obj, expectedType, out expectedArrayTypeItem, out arrayContext);
+
+        public void OnDeserializeAddArrayItem(object arrayContext, object array, int index, object value) =>
+            Default.OnDeserializeAddArrayItem(arrayContext, array, index, value);
+
+        public object OnDeserializeExitArray(object arrayContext, object obj) => Default.OnDeserializeExitArray(arrayContext, obj);
+
+        public void OnDeserializeRaiseParsingError(int offset, int line, int column, string message, Exception inner) =>
+            Default.OnDeserializeRaiseParsingError(offset, line, column, message, inner);
+
+        public JsonObjectType OnSerializeGetObjectType(object obj, Type type, out object objectContext) =>
+            Default.OnSerializeGetObjectType(obj, type, out objectContext);
+
+        public IEnumerable<KeyValuePair<string, object>> OnSerializeGetObjectMembers(object objectContext, object obj) =>
+            Default.OnSerializeGetObjectMembers(objectContext, obj);
+
+        public IEnumerable OnSerializeGetArrayItems(object objectContext, object array) =>
+            Default.OnSerializeGetArrayItems(objectContext, array);
+    }
 }
 
 #endif

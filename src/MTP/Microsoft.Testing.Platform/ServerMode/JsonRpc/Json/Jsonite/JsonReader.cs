@@ -125,7 +125,6 @@ namespace Jsonite
                 return null;
             }
 
-#if MTP_MSBUILD_TASKS
             public object ParseDocument(object existingObject, Type expectedType, bool expectValue)
             {
                 object result = Parse(existingObject, expectedType, expectValue);
@@ -136,7 +135,6 @@ namespace Jsonite
 
                 return result;
             }
-#endif
 
         }
     }
