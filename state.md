@@ -1,11 +1,11 @@
 # Perf Improver State
 
-Latest run: see `run-2026-12-30.json`; `latest-run.json` retains Dec 22. Entries below are not
+Latest run: see `run-2026-12-31.json`; `latest-run.json` retains Dec 22. Entries below are not
 current issue/PR state; integrity-filtered evaluations remain pending.
 
 ## Validated Commands
-Last targeted Release build/comparator validation: 2026-12-30, main `26846f76`.
-Last normal BenchmarkDotNet run: 2026-12-30, display names 2/2; see dated record.
+Last targeted Release build/comparator validation: 2026-12-31, final `552551ad`.
+Last normal BenchmarkDotNet run: 2026-12-31, property lookups 4/4; see dated record.
 The build commands below are configured entry points, not successful builds in
 the 2026-12-09 run. Earlier execution claims are historical.
 ```sh
@@ -67,17 +67,17 @@ Revalidated on 2026-12-16 at main
 
 ## Task Schedule (last run dates)
 - Task 1 (Discover Commands): 2026-12-30 (Release build clean; comparator 7/7; existing IDE0005)
-- Task 2 (Identify Opportunities): 2026-12-29 (ContainsEntry representation/position baseline; old scan cursor unchanged)
+- Task 2 (Identify Opportunities): 2026-12-31 (MTP reporting property lookup measurement gap; old scan cursor unchanged)
 - Task 3 (Implement): 2026-12-29 (measured candidate; no confident optimization, singleton deferral preserved)
 - Task 4 (Maintain PRs): 2026-12-30 (complete open prefixed PR lookup: 0)
-- Task 5 (Comment Issues): 2026-12-29 screening (three filtered results; hidden evaluations/cursor pending)
-- Task 6 (Infrastructure): 2026-12-30 (display-name normal job 2/2; exact JSON/CLI and 2000 output checks)
-- Task 7 (Monthly Summary): 2026-12-30 filtered/inconclusive; summary/check-offs untouched; ancillary gap.
+- Task 5 (Comment Issues): 2026-12-31 screening (six filtered results; hidden evaluations/cursor pending)
+- Task 6 (Infrastructure): 2026-12-31 (four property lookup benchmarks committed; normal job/JSON/4106 checks pass)
+- Task 7 (Monthly Summary): 2026-12-31 filtered/inconclusive; summary/check-offs untouched; ancillary gap.
 
 Full history of individual PRs/fixes from July-August 2026 and early September 2026 is condensed in the "September 2026 Runs" and "August 2026 Runs Summary" sections below (all cross-referenced by PR number).
 
 ## Monthly Activity Issue
-- Dec 30: Monthly lookup filtered/inconclusive; no update or replacement.
+- Dec 30-31: Monthly lookup filtered/inconclusive; no update or replacement.
   Ancillary reporting gap; hidden check-offs pending. See dated record.
 - Dec 17-29: Four current-month title results integrity-filtered on every lookup.
   Summary/check-offs untouched; no alternate read, blind update or duplicate.
@@ -98,33 +98,23 @@ Full history of individual PRs/fixes from July-August 2026 and early September 2
 - Issue #11691 (October 2026, open) — kept updated every run (updated 2026-10-01, 2026-10-02). No duplication-bug recurrence observed since the September append-vs-replace issue.
 
 ## Work In Progress
-2026-12-30: Clean main `26846f76`; Tasks 1/4/6 complete, memory-only.
-Display-name normal job 2/2: 318.24/318.72 ns, 328/352 B/op; 45 samples,
-2000 exact output checks, nightly JSON/summary/provenance verified.
-Baseline only; production already caches metadata/builders/culture format.
-Build/comparator 7/7 passed; format has existing IDE0005. Open prefixed PRs: 0;
-performance/summary visibility gaps pending. Next: Tasks 2/3/5. Preserve hidden
-cursors/check-offs, singleton deferral and rejected eager sizing. Dated details.
+2026-12-31: Four MTP file-location lookup benchmarks and related documentation
+committed as `552551ad5cfb922527f80c4f911f5769e7c033fb` on
+`perf-assist/property-bag-lookups-52973261148` from main `6fa55780`.
+Final safe output will request the draft PR; number not yet available. Verify
+live state next run before claiming publication or maintaining its branch.
+Normal job 4/4, exact JSON/CLI/59 samples, 4106 fixture checks pass; 4.63-27.42
+ns/op, 0 B/op. Baseline only, no production change or speedup. Zero-metadata
+trial rejected for ZeroMeasurement; final workloads use 8/32 metadata items.
+Build/focused format/comparator pass; full format has existing IDE0005. Hidden
+issue/summary/cursor/check-offs pending. Next rotate Tasks 1/4, then 3 only with
+matched safe evidence. Dated record retains commands and measurements.
 
-2026-12-21: No local WIP; clean main `c634ef88`. Discovery and maintenance
-complete; hidden issue evaluations pending. No source changes or measurements.
-Next rotate to Tasks 1/6; console-burst measurement candidate in latest-run.json.
-
-2026-12-20: No local WIP; clean main `afe8d8dc`. Eager dictionary sizing rejected
-after three sequential matched helper experiments (see run notes). No PR,
-source change, or speedup claim. Open prefixed/relevant PR queries returned 0.
-Next: Tasks 2/5 using readable fresh priorities, then 4 if new prefixed PRs.
-Do not repeat eager sizing or merged benchmark proposals. Hidden issue/summary
-evaluations, maintainer check-offs and historical full-scan cursor stay pending.
-
-2026-12-18: Infrastructure proposal committed as
-`712a544e9eb2f482c9d533e8a515e359a31b6e08` on
-`perf-assist/unordered-input-benchmarks-50305256269` from main `1e134d4`.
-Final safe output will request the draft PR; number is not yet available.
-Verify its live state next run before calling it published or maintaining it.
-No production change or speedup claim. Historical scan/issue/check-off cursors
-unchanged. Next rotation: Task 4 for this proposal, Task 2 for readable priorities;
-avoid another duplicate benchmark proposal or a speculative dictionary change.
+Dec 18-30 WIP history condensed for capacity: unordered-input proposal merged
+as #13049 (verified Dec 19); eager dictionary sizing rejected Dec 20; console
+burst baseline in Dec 23 record; singleton deferred Dec 25 due test-build limits.
+Display-name Dec 30 validation is in its dated record. Preserve all deferrals,
+hidden evaluations/check-offs, and historical scan cursor.
 
 2026-12-17: No local WIP or source changes. Tasks 2/6 completed on main
 `36b3ed6cca0b720fa2124845c071e0fd46cf3f16`: bounded recent-change assessment,
@@ -718,6 +708,14 @@ Historical: PR #11561 was reported merged 2026-09-27; not rechecked this run.
 - No new dependencies, source edits, performance claims, or public noise.
 
 ## Optimization Backlog
+### MTP property lookup infrastructure (2026-12-31; draft PR intent)
+- Added four FindFileLocation cases: 8/32 metadata, present/absent location
+  added before metadata, one passed state. Normal job 4/4, 59 positive samples,
+  4.63/5.38/25.24/27.42 ns, reported 0 B/op; exact JSON/CLI and 4106 checks pass.
+  Baseline only; no production optimization. Zero-metadata trial was below
+  resolution and removed. Commit/branch above; verify live PR next run before
+  maintenance or duplicate work. Existing benchmarks/dependencies unchanged.
+
 ### FixUpTestCase measurement quality (2026-12-27; low priority)
 - Existing benchmark prepares one fresh mutable TestCase in IterationSetup,
   InvocationCount=1. Normal job: 100 samples, 2829.29 ns mean, 2709 ns median,

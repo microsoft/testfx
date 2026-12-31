@@ -1,0 +1,31 @@
+{
+  "timestamp": "2026-12-31T13:57:11Z",
+  "run_url": "https://github.com/microsoft/testfx/actions/runs/52973261148",
+  "base_revision": "6fa55780d8d73d3d37d5ff76bcab3713680d5a88",
+  "revision": "552551ad5cfb922527f80c4f911f5769e7c033fb",
+  "branch": "perf-assist/property-bag-lookups-52973261148",
+  "tasks": [2, 5, 6],
+  "commands": {
+    "build": "TMPDIR=/tmp/gh-aw/agent ./build.sh -c Release --projects /home/runner/work/testfx/testfx/test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --disablePipelineSetResult -v quiet",
+    "tests": "TMPDIR=/tmp/gh-aw/agent python -B .github/scripts/test_compare_benchmark_allocations.py -v",
+    "benchmark": "TMPDIR=/tmp/gh-aw/agent ./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Benchmarks -c Release --no-build -- --filter '*PropertyBagLookupBenchmarks*' --exporters JSON --buildTimeout 600 --cli /home/runner/work/testfx/testfx/.dotnet/dotnet --artifacts /tmp/gh-aw/agent/property-bag-final-52973261148",
+    "format": "TMPDIR=/tmp/gh-aw/agent ./.dotnet/dotnet format test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --no-restore --include test/Performance/MSTest.Performance.Benchmarks/PropertyBagLookupBenchmarks.cs --verify-no-changes --verbosity quiet",
+    "smoke": "Same executable/filter options, filter '*AssertThatBenchmarks*' with --job short; separate before/final-smoke task-owned directories. 1/1 and N=3 each.",
+    "parser": "Existing compare_benchmark_allocations.py CLI: final/results input, nonexistent missing-baseline.json, Baseline.json/Summary.md outputs, run-id 52973261148. Exact four identities, one run and four collecting-baseline rows verified."
+  },
+  "validation": "Pinned Release build before/final exit 0, no warnings/errors; original MSBuild 1:42.46, final 1.97s, not build-performance evidence. Normal SDK fallback succeeded. Focused formatting and git diff checks exit 0; full-project formatter exit 2 for pre-existing IDE0005 TestDataSourceUtilitiesBenchmarks.cs:4. Comparator 7/7. Final normal job and all four processes exit 0; 85.04s benchmark time/175.56s total. High priority denied, no workaround. Existing executable smoke green before/after. No pack, full .NET unit suites or packaged reporter tests.",
+  "baseline": {
+    "identity_prefix": "MSTest.Performance.Benchmarks.PropertyBagLookupBenchmarks.FindFileLocation",
+    "environment": "Linux X64 Intel Xeon Platinum 8573C, 4 logical/2 physical cores, BDN 0.15.8, SDK 12.0.100-alpha.1.26609.104, .NET 10.0.15, optimized Release, normal job.",
+    "method": "Prebuild 8/32 TestMetadataProperty items, one cached passed state and optional file location added before metadata. Measure actual public FirstOrDefault<TestFileLocationProperty>; setup/reporting I/O excluded. Present target is behind metadata in current representation.",
+    "columns": ["metadata_count", "include_location", "mean_ns", "median_ns", "samples", "reported_bytes_per_op"],
+    "rows": [[8, false, 4.628244288762411, 4.631869927048683, 15, 0], [8, true, 5.37917794684569, 5.392090633511543, 15, 0], [32, false, 25.2382748148271, 25.225500524044037, 14, 0], [32, true, 27.415219008922577, 27.168100237846375, 15, 0]],
+    "platform_sha256": "b359d489d9624b5ba33a76a416c60237dc38c0dee6e49acecf226c16e682e82e",
+    "benchmark_sha256": "3c84769920b89ae8fc18817c65e50d8d6f39552598ae837c8a8707323f3adb0c",
+    "evidence": "Exactly four FullName identities and 59 finite positive original samples match N/recomputed means/nightly metrics. Independent temporary harness references final benchmark/consumed MTP assemblies: 4 fixtures, 4000 actual lookup calls, 4106 checks pass for counts, keys/values, cached state, location path/span and exact return reference/null. Producer/consumer MTP hashes match; BOM verified. Normal harness in-process MSBuild fallback, no warnings/errors.",
+    "limits": "Different workloads, not matched revisions or improvement proof. Hosted noise/outlier removal apply. Current representation traversal, not all real-user workloads; no creation, early-hit, duplicate, peak-memory or whole-reporter claim. Initial six-case trial removed zero-metadata pair after state-only miss emitted ZeroMeasurement at 0.0085 ns with adjusted zeros. Initial validator also wrongly assumed >=15 retained samples; corrected to match actual N."
+  },
+  "github": "Complete open prefixed and PropertyBag PR queries returned 0. General open performance query readable 3 PRs; no duplicate lookup benchmark. Performance issue lookup: closed #8080 readable, 6 integrity-filtered; no actionable new readable issue/comment. TreeNode benchmark historical results included 2 filtered PRs, left unread. Monthly semantic lookup: 112 total, first 30 includes 25 filtered and five older closed summaries. Current summary/check-offs unambiguous read unavailable; no alternate retrieval, blind update, replacement or rollover. Ancillary reporting gap; hidden/historical cursors preserved.",
+  "delivery": "Three intended files committed; clean worktree. Final safe-output create_pull_request will request draft PR; number unavailable until downstream application, verify live state next run. No production/dependency/workflow change or speedup claim. Owned benchmark artifacts/logs and temporary contract harness cleaned after evidence capture; normal caches/outputs retained.",
+  "next": "Rotate Tasks 1/4 and verify this draft PR live before maintenance; Task 3 only with safe matched evidence. Preserve previous singleton/console deferrals and rejected eager sizing; avoid duplicate benchmark work and hidden cursor/check-off advances."
+}
