@@ -1,0 +1,31 @@
+{
+  "dateUtc": "2026-12-31T21:50:11Z",
+  "workflowRunId": "53042579127",
+  "tasksSelected": [1, 4, 5],
+  "roundRobinLastRunUtc": {"1":"2026-12-31","2":"2026-12-29","3":"2026-12-30","4":"2026-12-31","5":"2026-12-31","6":"2026-12-29","7":"2026-12-31"},
+  "source": {"branch":"main","sha":"6fa55780d8d73d3d37d5ff76bcab3713680d5a88","worktreeClean":true,"productChanges":0},
+  "task1": {
+    "status": "completed-scoped-command-refresh",
+    "crossReference": "AGENTS.md, .github/copilot-instructions.md, global.json, test/Performance/README.md, perf-timing-nightly.yml, test-benchmark-allocation-comparison.yml and check-csharp-whitespace.yml",
+    "prefix": "TMPDIR=/tmp/gh-aw/agent XDG_RUNTIME_DIR=/tmp/gh-aw/agent",
+    "build": "./build.sh --projects \"$PWD/test/UnitTests/Microsoft.Testing.Extensions.UnitTests/Microsoft.Testing.Extensions.UnitTests.csproj\" -c Release --verbosity quiet",
+    "buildResult": "Exit0,0warnings/errors; build elapsed4m43s excluding initial bootstrap,not a performance baseline. Normal script bootstrapped pinned SDK12.0.100-alpha.1.26609.104 and Arcade12.0.0-beta.26630.2 using configured feeds; no manual SDK/feed overrides. SDK primary URL unavailable but normal installer fallback succeeded,not a blocker.",
+    "tests": "./.dotnet/dotnet run --project test/UnitTests/Microsoft.Testing.Extensions.UnitTests -f <net10.0|net11.0> -c Release --no-build --no-launch-profile -- --filter 'FullyQualifiedName~ReportFileWriterHelperTests|FullyQualifiedName~TrxTests' --minimum-expected-tests 59 --results-directory /tmp/gh-aw/agent/efficiency-53042579127-<net10|net11> --report-trx",
+    "testResult": "Both exit0;59distinct identities passed on each runtime,0failed/skipped. Eight helper cases and51TRX cases; exact identity/outcome sets match SHA256 ddb7728abb77afa024cda90045e713cafe2d80fbac1020f893f50eda1cb3e2bb. This validates current main,not the Dec30 optimization branch. Default repository test configuration also emits coverage/CTRF files; these were not analyzed as coverage evidence.",
+    "comparator": "TMPDIR=/tmp/gh-aw/agent PYTHONDONTWRITEBYTECODE=1 python .github/scripts/test_compare_benchmark_allocations.py",
+    "comparatorResult": "Exit0,7/7 tests; configured CI command matches.",
+    "format": "./.dotnet/dotnet format whitespace test/UnitTests/Microsoft.Testing.Extensions.UnitTests/Microsoft.Testing.Extensions.UnitTests.csproj --no-restore --verify-no-changes --verbosity quiet",
+    "formatResult": "Exit0; pwsh -NoProfile -File .github/scripts/check-csharp-whitespace.ps1 -SelfTest and the checker without -SelfTest both exit0. git diff --check passes.",
+    "benchmarks": "Normal BenchmarkDotNet collection with --filter '*' --exporters JSON --buildTimeout 600 --generateBinLog remains configured in nightly CI. Eight MemoryDiagnoser classes and the process runner's dotnet-trace step remain present. Build/benchmark commands already smoke-validated Dec28; did not repeat Dry or claim trend evidence.",
+    "limits": "Scoped local command checks only; no full/pack/acceptance/Windows run or profiler execution. No optimization A/B,CPU-cycle,joule,carbon or SCI measurements. Current test durations are not savings evidence. No critical command failed,so no build issue needed. No infrastructure edits or new dependencies."
+  },
+  "task4": {
+    "openPrefixMatches": 1,
+    "pr13222": "Open,not merged,not draft,state/approved;head62af9473e1cdbd14708299bf1d41aba0a20c5e2d unchanged. Only prior Dec29 automated comment,no new human comments. Windows Debug and Helix failures unchanged;Linux Release/Windows Release/application-model acceptance successful. No speculative fix,branch mutation or redundant comment.",
+    "previousSubmission": "Dec30 retry/backoff title search0;recent30 PR metadata has no visible matching branch/title (5unrelated items filtered). Current main ReportFileWriterHelper still has no delay and tests contain8cases rather than the proposed9. Prior local commit6601d5b is historical evidence only; draft delivery remains unverified,not assumed failed/merged/recreated."
+  },
+  "task5": "Initial scoped broad query0,not exhaustive inventory. Performance-regression semantic search reports390matches but all10returned items integrity-filtered; no alternate read,review mark or comment. Memory/efficiency query0. No available actionable issue or new human discussion,0comments. Issue-review cursor unchanged;filtering is an expected skip,not an API/auth failure.",
+  "task7": "Current-month open-title lookup4matches,all4integrity-filtered. Cannot identify/reread canonical tracker body/comments/checkboxes;untouched,no duplicate or alternate lookup. Ancillary reporting gap only;maintainer checked-off state unchanged.",
+  "delivery": "No product changes,commits,new PRs,issues or comments. Updated persistent memory;two verified task-owned test output directories cleaned,normal toolchain/build caches retained. Final safe-output noop records completed assessment and filtering/reporting limits.",
+  "nextRoundRobinFocus": [2, 6]
+}
