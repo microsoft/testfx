@@ -126,6 +126,126 @@ public sealed class PreferTestMethodOverDataTestMethodAnalyzerTests
     }
 
     [TestMethod]
+    public async Task WhenDataTestMethodIsFullyQualified_FixerPreservesQualifier()
+    {
+        string code = """
+            [Microsoft.VisualStudio.TestTools.UnitTesting.TestClass]
+            public class MyTestClass
+            {
+                [[|Microsoft.VisualStudio.TestTools.UnitTesting.DataTestMethod|]]
+                public void MyTestMethod()
+                {
+                }
+            }
+            """;
+
+        string fixedCode = """
+            [Microsoft.VisualStudio.TestTools.UnitTesting.TestClass]
+            public class MyTestClass
+            {
+                [Microsoft.VisualStudio.TestTools.UnitTesting.TestMethod]
+                public void MyTestMethod()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode, useMSTestV4: true);
+    }
+
+    [TestMethod]
+    public async Task WhenDataTestMethodIsQualifiedWithGlobalAlias_FixerPreservesQualifier()
+    {
+        string code = """
+            [global::Microsoft.VisualStudio.TestTools.UnitTesting.TestClass]
+            public class MyTestClass
+            {
+                [[|global::Microsoft.VisualStudio.TestTools.UnitTesting.DataTestMethodAttribute("Display Name")|]]
+                public void MyTestMethod()
+                {
+                }
+            }
+            """;
+
+        string fixedCode = """
+            [global::Microsoft.VisualStudio.TestTools.UnitTesting.TestClass]
+            public class MyTestClass
+            {
+                [global::Microsoft.VisualStudio.TestTools.UnitTesting.TestMethod("Display Name")]
+                public void MyTestMethod()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode, useMSTestV4: true);
+    }
+
+    [TestMethod]
+    public async Task WhenDataTestMethodIsQualifiedWithNamespaceAlias_FixerPreservesQualifier()
+    {
+        string code = """
+            using UnitTesting = Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [UnitTesting::TestClass]
+            public class MyTestClass
+            {
+                [[|UnitTesting::DataTestMethod|]]
+                public void MyTestMethod()
+                {
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using UnitTesting = Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [UnitTesting::TestClass]
+            public class MyTestClass
+            {
+                [UnitTesting::TestMethod]
+                public void MyTestMethod()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode, useMSTestV4: true);
+    }
+
+    [TestMethod]
+    public async Task WhenDataTestMethodNameHasComments_FixerPreservesComments()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [/* before */ [|DataTestMethod /* after */ ("Display Name")|]]
+                public void MyTestMethod()
+                {
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [/* before */ TestMethod /* after */ ("Display Name")]
+                public void MyTestMethod()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode, useMSTestV4: true);
+    }
+
+    [TestMethod]
     public async Task WhenInheritingDataTestMethod_Diagnostic()
     {
         // The analyzer reports inheritance, but the code fix only handles attribute usages.
