@@ -19,6 +19,7 @@
     <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\ReporterLoggingExtensions.cs" Link="Helpers\ReporterLoggingExtensions.cs" />
     <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\TestNodeIdentity.cs" Link="Helpers\TestNodeIdentity.cs" />
     <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\SummaryReporterHelpers.cs" Link="Helpers\SummaryReporterHelpers.cs" />
+    <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\TruncationHelper.cs" Link="Helpers\TruncationHelper.cs" />
     <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\CiRunSummaryExitCode.cs" Link="Helpers\CiRunSummaryExitCode.cs" />
     <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\CiCoverageSummary.cs" Link="Helpers\CiCoverageSummary.cs" />
     <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\CiCoverageSummaryControllerHandler.cs" Link="Helpers\CiCoverageSummaryControllerHandler.cs" />
