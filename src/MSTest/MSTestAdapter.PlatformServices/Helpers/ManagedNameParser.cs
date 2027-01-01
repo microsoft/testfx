@@ -42,26 +42,37 @@ internal static class ManagedNameParser
     private static string Capture(string managedMethodName, int start, int end)
         => managedMethodName.Substring(start, end - start);
 
+    // A quote is escaped only when an odd number of backslashes precedes it: "\\'" is a literal backslash and a quote.
+    private static bool IsUnescapedQuote(string managedMethodName, int start, int index)
+    {
+        if (managedMethodName[index] != '\'')
+        {
+            return false;
+        }
+
+        int backslashes = 0;
+        for (int j = index - 1; j >= start && managedMethodName[j] == '\\'; j--)
+        {
+            backslashes++;
+        }
+
+        return backslashes % 2 == 0;
+    }
+
     private static int ParseMethodName(string managedMethodName, int start, out string methodName, out int arity)
     {
         int i = start;
         bool quoted = false;
-        char? previousChar = null;
         // Consume all characters that are in single quotes as is. Because F# methods wrapped in `` can have any text, like ``method name``.
         // and will be emitted into CIL  as 'method name'.
         // Make sure you ignore \', because that is how F# will escape ' if it appears in the method name.
         for (; i < managedMethodName.Length; i++)
         {
-            // Stryker disable once Equality: Valid managed-name encodings cannot start with an escaped apostrophe at index 1.
-            if ((i - 1) > 0)
-            {
-                previousChar = managedMethodName[i - 1];
-            }
-
             char c = managedMethodName[i];
-            if ((c == '\'' && previousChar != '\\') || quoted)
+            bool isQuote = IsUnescapedQuote(managedMethodName, start, i);
+            if (isQuote || quoted)
             {
-                quoted = (c == '\'' && previousChar != '\\') ? !quoted : quoted;
+                quoted = isQuote ? !quoted : quoted;
                 continue;
             }
 
@@ -149,9 +160,10 @@ internal static class ManagedNameParser
         int i;
         for (i = start; i < managedMethodName.Length; i++)
         {
-            if (managedMethodName[i] == '\'' || quoted)
+            bool isQuote = IsUnescapedQuote(managedMethodName, start, i);
+            if (isQuote || quoted)
             {
-                quoted = managedMethodName[i] == '\'' ? !quoted : quoted;
+                quoted = isQuote ? !quoted : quoted;
                 continue;
             }
 
@@ -184,9 +196,10 @@ internal static class ManagedNameParser
 
         for (int i = start; i < managedMethodName.Length; i++)
         {
-            if (managedMethodName[i] == '\'' || quoted)
+            bool isQuote = IsUnescapedQuote(managedMethodName, start, i);
+            if (isQuote || quoted)
             {
-                quoted = managedMethodName[i] == '\'' ? !quoted : quoted;
+                quoted = isQuote ? !quoted : quoted;
                 continue;
             }
 
@@ -208,9 +221,10 @@ internal static class ManagedNameParser
 
         for (int i = start; i < managedMethodName.Length; i++)
         {
-            if (managedMethodName[i] == '\'' || quoted)
+            bool isQuote = IsUnescapedQuote(managedMethodName, start, i);
+            if (isQuote || quoted)
             {
-                quoted = managedMethodName[i] == '\'' ? !quoted : quoted;
+                quoted = isQuote ? !quoted : quoted;
                 continue;
             }
 
