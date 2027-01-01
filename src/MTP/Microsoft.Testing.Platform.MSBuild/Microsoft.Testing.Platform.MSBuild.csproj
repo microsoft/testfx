@@ -92,8 +92,8 @@ $(CommonProductDescription)]]></PackageDescription>
   <!-- The shared package-layout fixture writes outside BuildXL pip outputs; eng/buildxl/config.dsc sets TESTFX_BUILDXL_BUILD. -->
   <Target Name="ReproNugetPackageLayout" AfterTargets="Build" Condition=" '$(TargetFramework)' != '' and '$(TESTFX_BUILDXL_BUILD)' != '1' ">
     <ItemGroup>
-      <MSBuildAssetsBuildTargeting Include="buildMultiTargeting/**" />
-      <MSBuildAssetsBuildTransitive Include="buildTransitive/**" />
+      <MSBuildAssetsBuildTargeting Include="buildMultiTargeting/**" Condition=" '$(TargetFramework)' == 'netstandard2.0' " />
+      <MSBuildAssetsBuildTransitive Include="buildTransitive/**" Condition=" '$(TargetFramework)' == 'netstandard2.0' " />
       <MSBuildAssetsBuild Include="build/**" />
       <MSBuildTaskLib Include="$(TargetDir)$(TargetName).dll" />
       <MSBuildTaskLib Include="$(MSBuildTaskLib);$(TargetDir)Microsoft.Testing.Platform.dll" />

@@ -37,6 +37,23 @@ internal static class TruncationHelper
             : maxLength;
 
     /// <summary>
+    /// Returns the number of leading characters of <paramref name="value"/> to keep when cutting it at
+    /// <paramref name="cut"/>: one less only when the cut would split an actual surrogate pair (a high surrogate
+    /// at <c>cut - 1</c> followed by a low surrogate at <c>cut</c>). Unlike
+    /// <see cref="GetSafeCutLength(string, int)"/>, a lone high surrogate before the cut is kept.
+    /// </summary>
+    internal static int GetPairSafeCutLength(string value, int cut)
+        => IsSurrogatePairAt(value, cut - 1) ? cut - 1 : cut;
+
+    /// <summary>
+    /// Returns the start index of a suffix of <paramref name="value"/> that would begin at
+    /// <paramref name="start"/>: one more only when starting there would split an actual surrogate pair, so the
+    /// suffix never begins with an orphaned low surrogate.
+    /// </summary>
+    internal static int GetPairSafeSuffixStart(string value, int start)
+        => IsSurrogatePairAt(value, start - 1) ? start + 1 : start;
+
+    /// <summary>
     /// Appends the truncation marker for a value whose untruncated length was <paramref name="originalLength"/>.
     /// </summary>
     internal static StringBuilder AppendMarker(StringBuilder builder, int originalLength)
@@ -44,6 +61,9 @@ internal static class TruncationHelper
 
     private static string FormatMarker(int originalLength)
         => $"\n…[truncated, original length: {originalLength.ToString(CultureInfo.InvariantCulture)}]";
+
+    private static bool IsSurrogatePairAt(string value, int index)
+        => index >= 0 && index + 1 < value.Length && char.IsHighSurrogate(value[index]) && char.IsLowSurrogate(value[index + 1]);
 }
 
 #pragma warning restore RS0051

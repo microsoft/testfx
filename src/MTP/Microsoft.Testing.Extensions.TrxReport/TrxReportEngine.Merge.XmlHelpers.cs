@@ -109,13 +109,12 @@ internal sealed partial class TrxReportEngine
     /// </summary>
     private static string RemapDefinitionId(string originalId, int inputIndex)
     {
-        const ulong fnvPrime = 1099511628211UL;
-        ulong low = 14695981039346656037UL;
+        ulong low = Fnv1a.OffsetBasis;
         ulong high = 0x9E3779B97F4A7C15UL;
         foreach (char c in originalId + "|" + inputIndex.ToString(CultureInfo.InvariantCulture))
         {
-            low = (low ^ c) * fnvPrime;
-            high = (high ^ c) * fnvPrime;
+            low = Fnv1a.Update(low, c);
+            high = Fnv1a.Update(high, c);
         }
 
         byte[] bytes = new byte[16];
