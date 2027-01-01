@@ -7,6 +7,13 @@ on:
     events: [pull_request_comment]
     strategy: centralized
 
+# The centralized /add-tests command dispatches this workflow as
+# `workflow_dispatch`, carrying the PR number in aw_context.item_number rather
+# than github.event.issue.number. Resolve it here and reference the env value in
+# the prompt: the compiler rejects `fromJSON(...)` in runtime-imported prompt text.
+env:
+  ADD_TESTS_PR_NUMBER: ${{ github.event.issue.number || fromJSON(github.event.inputs.aw_context || github.event.client_payload.aw_context || '{}').item_number }}
+
 permissions:
   contents: read
   pull-requests: read
@@ -26,7 +33,7 @@ tools:
     toolsets: [pull_requests, repos]
     min-integrity: none
   edit:
-  bash: ["dotnet", "git", "find", "ls", "cat", "grep", "head", "tail", "wc", "mkdir"]
+  bash: ["dotnet", "./build.sh", "git", "find", "ls", "cat", "grep", "head", "tail", "wc", "mkdir"]
 
 safe-outputs:
   # Use gh-aw's maintained `detection` alias; the concrete gpt-5-mini pin produced
@@ -66,7 +73,9 @@ timeout-minutes: 45
 
 # Add Tests for PR Changes
 
-Generate comprehensive unit tests for the code changes introduced in pull request #${{ github.event.issue.number }}.
+Before doing any work, check `ADD_TESTS_PR_NUMBER`; if it is empty, do not guess or select a pull request: call `noop` with the reason that the PR number is unavailable, then stop.
+
+Generate comprehensive unit tests for the code changes introduced in pull request #${{ env.ADD_TESTS_PR_NUMBER }}.
 
 ## Context
 
@@ -80,7 +89,7 @@ Analyze the pull request diff to identify source files that were added or modifi
 
 ### Step 1: Understand the PR Changes
 
-1. Use the GitHub pull requests tools to fetch the PR diff for PR #${{ github.event.issue.number }}
+1. Use the GitHub pull requests tools to fetch the PR diff for PR #${{ env.ADD_TESTS_PR_NUMBER }}
 2. Identify all **source files** (under `src/`) that were added or modified — ignore test files, build files, docs, and config
 3. For each changed source file, understand what classes, methods, or functionality was added or changed
 
@@ -90,7 +99,7 @@ Analyze the pull request diff to identify source files that were added or modifi
    - `src/MSTest/TestFramework/` → `test/UnitTests/TestFramework.UnitTests/`
    - `src/MSTest/MSTest.TestAdapter/` → `test/UnitTests/MSTestAdapter.UnitTests/`
    - `src/MSTest/MSTestAdapter.PlatformServices/` → `test/UnitTests/MSTestAdapter.PlatformServices.UnitTests/`
-   - `src/MSTest/MSTest.Analyzers/` → `test/UnitTests/MSTest.Analyzers.Tests/` (if exists)
+   - `src/MSTest/MSTest.Analyzers/` → `test/UnitTests/MSTest.Analyzers.UnitTests/`
    - `src/MSTest/MSTest.SourceGeneration/` → `test/UnitTests/MSTest.SourceGeneration.UnitTests/`
    - `src/MTP/` → `test/UnitTests/` (find matching test project by name)
 2. Check if the changed code already has test coverage
@@ -116,7 +125,8 @@ Generate the tests directly:
 8. **Style**: Follow existing test patterns in the repo — check adjacent test files for conventions. Use file-scoped namespaces, `is null`/`is not null` patterns, and respect StyleCop rules
 9. **Build**: Use `dotnet build <TestProject.csproj>` for scoped builds during development
 10. **Test**: Use `dotnet test <TestProject.csproj>` to verify tests pass
-11. **Public API**: Do NOT use `init` accessors in any new public API
+11. **Acceptance tests**: Projects under `test/IntegrationTests/*.Acceptance.IntegrationTests` consume the packed NuGet packages from `artifacts/packages/Debug/Shipping`, which the pre-agent build does not produce (it also ran before the PR branch was checked out). Before building or running any acceptance test, run `./build.sh -pack` from the repository root so the packages match the PR head. Do not pack for unit-test-only changes
+12. **Public API**: Do NOT use `init` accessors in any new public API
 
 ### Step 4: Validate
 
@@ -128,6 +138,6 @@ Generate the tests directly:
 
 Commit all test files and create a draft pull request. The PR description should:
 
-- Reference the original PR (#${{ github.event.issue.number }})
+- Reference the original PR (#${{ env.ADD_TESTS_PR_NUMBER }})
 - List the test files created
 - Summarize what is covered by the new tests
