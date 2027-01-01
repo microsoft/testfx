@@ -29,12 +29,14 @@ internal sealed partial class NamedPipeServer
             return false;
         }
 
+        // Stryker disable once Boolean: Continuation scheduling does not change the disconnect timeout result.
         Task completedTask = await Task.WhenAny(loopTask, Task.Delay(timeout)).ConfigureAwait(false);
         if (completedTask != loopTask)
         {
             return false;
         }
 
+        // Stryker disable once Boolean: Continuation scheduling does not change loop completion propagation.
         await loopTask.ConfigureAwait(false);
         return true;
     }
@@ -116,10 +118,12 @@ internal sealed partial class NamedPipeServer
                 try
                 {
                     // To close gracefully we need to ensure that the client closed the stream in the InternalLoopAsync method (there is comment `// The client has disconnected`).
+                    // Stryker disable once Boolean: Continuation scheduling does not change the disposal timeout.
                     await loopTask.WaitAsync(TimeoutHelper.DefaultHangTimeSpanTimeout).ConfigureAwait(false);
                 }
                 catch (TimeoutException)
                 {
+                    // Stryker disable once Boolean: Continuation scheduling does not affect timeout diagnostics.
                     await _logger.LogErrorAsync($"NamedPipeServer.DisposeAsync: '{nameof(InternalLoopAsync)}' for pipe '{PipeName.Name}' did not complete within {TimeoutHelper.DefaultHangTimeSpanTimeout}. WasConnected={WasConnected}, LoopTaskStatus={loopTask.Status}.").ConfigureAwait(false);
                     throw new InvalidOperationException(string.Format(
                         CultureInfo.InvariantCulture,

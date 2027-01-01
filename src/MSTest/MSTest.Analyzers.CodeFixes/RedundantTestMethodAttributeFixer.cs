@@ -57,16 +57,6 @@ public sealed class RedundantTestMethodAttributeFixer : CodeFixProvider
     {
         // Stryker disable once Boolean: ConfigureAwait only controls SynchronizationContext capture; the code fix result is identical.
         SyntaxNode root = await document.GetRequiredSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
-        if (attribute.Parent is not AttributeListSyntax attributeList)
-        {
-            return document;
-        }
-
-        SyntaxNode newRoot = attributeList.Attributes.Count == 1
-            ? root.RemoveNode(attributeList, SyntaxRemoveOptions.KeepExteriorTrivia | SyntaxRemoveOptions.AddElasticMarker)!
-            : root.ReplaceNode(
-                attributeList,
-                attributeList.RemoveNode(attribute, SyntaxRemoveOptions.KeepExteriorTrivia | SyntaxRemoveOptions.AddElasticMarker)!);
-        return document.WithSyntaxRoot(newRoot);
+        return SyntaxRemovalHelper.RemoveAttributeFromList(document, root, attribute);
     }
 }

@@ -39,6 +39,14 @@ updates:
       - dependency-name: "System.Management"
         update-types:
           - "version-update:semver-major"
+      # OpenTelemetry 1.21.0+ depends on Microsoft.Extensions.* 11.0 for .NET Framework and
+      # .NET Standard, which would flow .NET 11 packages to MSTest consumers (#13218).
+      - dependency-name: "OpenTelemetry"
+        versions:
+          - ">= 1.21"
+      - dependency-name: "OpenTelemetry.*"
+        versions:
+          - ">= 1.21"
       # Roslyn APIs are supplied by the compiler/IDE host, not bundled.
       # Keep the 4.14 host baseline; intentional upgrades also need minimum-host
       # compatibility coverage and regenerated native producer/test lockfiles.

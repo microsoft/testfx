@@ -181,18 +181,22 @@ internal sealed partial class TestClassInfo
                 : null;
             return await StaThreadHelper.RunOnApartmentThreadIfNeededAsync(
                 requestedApartmentState,
+                // Stryker disable once all: the STA entry-point thread is only created on Windows; the mutation run targets Linux, where this argument is never used.
                 "MSTest STATestClass ClassInitialize",
                 DoRunAsync,
+                // Stryker disable once all: the STA entry-point thread is only created on Windows; the mutation run targets Linux, where this argument is never used.
                 () => new TestResult
                 {
                     Outcome = UnitTestOutcome.Error,
                     IgnoreReason = "MSTest STATestClass ClassInitialize didn't complete",
                 },
+                // Stryker disable once all: the STA entry-point thread is only created on Windows; the mutation run targets Linux, where this argument is never used.
                 entryPointThread =>
                 {
                     entryPointThread.Join();
                     return Task.CompletedTask;
                 },
+                // Stryker disable once all: the STA entry-point thread is only created on Windows; the mutation run targets Linux, where this argument is never used.
                 (thread, ex) =>
                 {
                     if (PlatformServiceProvider.Instance.AdapterTraceLogger.IsErrorEnabled)

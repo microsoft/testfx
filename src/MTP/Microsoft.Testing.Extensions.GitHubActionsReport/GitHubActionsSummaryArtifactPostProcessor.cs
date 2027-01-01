@@ -122,11 +122,7 @@ internal sealed class GitHubActionsSummaryArtifactPostProcessor(
         HashSet<string> nonEmptyShardGroups = GitHubActionsSummaryReporter.GetNonEmptyShardGroups(aggregate.Modules);
         bool runFailed = aggregate.IsPartial
             || aggregate.FailedTests > 0
-            || (aggregate.ExitCode is int exitCode
-                ? GitHubActionsExitCode.IndicatesFailure(exitCode)
-                : aggregate.Modules.Any(module =>
-                    GitHubActionsExitCode.IndicatesFailure(module.ExitCode)
-                    && !GitHubActionsSummaryReporter.IsEmptyShard(module, nonEmptyShardGroups)));
+            || GitHubActionsSummaryReporter.IsAggregateRunFailure(aggregate, nonEmptyShardGroups);
         StepSummaryWriter? writer = downstreamPostProcessingWillPublishSummary
             || RoslynString.IsNullOrWhiteSpace(stepSummaryPath)
             || (writeOnFailureOnly && !runFailed)

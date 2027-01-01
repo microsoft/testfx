@@ -52,6 +52,7 @@ internal sealed class MSTestSettingsProvider : ISettingsProvider
     public void Load(XmlReader reader)
     {
 #if !WINDOWS_UWP
+        // Stryker disable once Block,Statement: MSTestAdapterSettings.ToSettings throws the same ArgumentNullException for this parameter.
         if (reader is null)
         {
             throw new ArgumentNullException(nameof(reader));
@@ -79,8 +80,18 @@ internal sealed class MSTestSettingsProvider : ISettingsProvider
 #if WINDOWS_UWP
         => new Dictionary<string, object>();
 #else
-        => AppModelCapabilities.SupportsDeployment
-            ? TestDeployment.GetDeploymentInformation(source)
-            : new Dictionary<string, object>();
+    {
+        // IDE0046 is suppressed on purpose: a conditional expression's forced-false mutant would be equivalent on the
+        // Linux mutation run, so the guard stays an 'if' whose negation is measured.
+#pragma warning disable IDE0046 // Convert to conditional expression
+        // Stryker disable once Block: SupportsDeployment is always true outside the UWP/WinUI app models, which this mutation run does not build, so this body never runs.
+        if (!AppModelCapabilities.SupportsDeployment)
+        {
+            return new Dictionary<string, object>();
+        }
+#pragma warning restore IDE0046 // Convert to conditional expression
+
+        return TestDeployment.GetDeploymentInformation(source);
+    }
 #endif
 }

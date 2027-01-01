@@ -1074,10 +1074,11 @@ public sealed class CiRunSummaryAggregationTests
     }
 
     [TestMethod]
-    [DataRow(0, 0, false)]
-    [DataRow(2, 1, true)]
-    [DataRow(8, 0, true)]
-    public async Task GitHubPostProcessor_OnFailureOnly_WritesStepSummaryOnlyForFailureAsync(int exitCode, int failedTests, bool shouldWriteSummary)
+    [DataRow(0, 0, null)]
+    [DataRow(2, 1, "❌")]
+    [DataRow(8, 0, "❌")]
+    [DataRow(0, 1, "✅", DisplayName = "Failed tests trigger publication, but the heading follows the run exit code")]
+    public async Task GitHubPostProcessor_OnFailureOnly_WritesStepSummaryOnlyForFailureAsync(int exitCode, int failedTests, string? expectedStatusIcon)
     {
         var runSummary = new ArtifactPostProcessingRunSummary(
             totalTests: 1,
@@ -1094,11 +1095,16 @@ public sealed class CiRunSummaryAggregationTests
             writeOnFailureOnly: true,
             context: new ArtifactPostProcessingContext(ArtifactPostProcessingTruncationReason.None, runSummary));
 
-        Assert.AreEqual(shouldWriteSummary, summary is not null);
-        if (shouldWriteSummary)
+        if (expectedStatusIcon is null)
+        {
+            Assert.IsNull(summary);
+        }
+        else
         {
             Assert.IsNotNull(summary);
-            Assert.Contains("❌ Overall Test Run Summary", summary);
+            Assert.AreSequenceEqual(
+                [$"## {expectedStatusIcon} Overall Test Run Summary"],
+                summary.Split('\n').Where(static line => line.EndsWith(" Overall Test Run Summary", StringComparison.Ordinal)));
         }
     }
 

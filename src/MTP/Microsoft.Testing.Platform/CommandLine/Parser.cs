@@ -135,7 +135,8 @@ internal static class CommandLineParser
 
             // Enclosing characters in single-quotes ( '' ) shall preserve the literal value of each character within the single-quotes.
             // A single-quote cannot occur within single-quotes.
-            if (input.StartsWith("\'", StringComparison.Ordinal) && input.EndsWith("\'", StringComparison.Ordinal))
+            // A lone quote character is not an enclosed value, so it is kept as is like any other unmatched quote.
+            if (input.Length >= 2 && input.StartsWith("\'", StringComparison.Ordinal) && input.EndsWith("\'", StringComparison.Ordinal))
             {
                 if (input.IndexOf('\'', 1, input.Length - 2) != -1)
                 {
@@ -161,7 +162,7 @@ internal static class CommandLineParser
             //  * The <dollar-sign> shall retain its special meaning introducing parameter expansion. [NOT SUPPORTED]
             //  * The backslash shall retain its special meaning as an escape character only when followed by one of the following characters when considered special:
             //    $   `   "   \   <newline>
-            if (input.StartsWith("\"", StringComparison.Ordinal) && input.EndsWith("\"", StringComparison.Ordinal))
+            if (input.Length >= 2 && input.StartsWith("\"", StringComparison.Ordinal) && input.EndsWith("\"", StringComparison.Ordinal))
             {
                 unescapedArg = input[1..^1].Replace(@"\\", "\\")
                     .Replace(@"\""", "\"")
