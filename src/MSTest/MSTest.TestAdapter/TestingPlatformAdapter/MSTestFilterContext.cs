@@ -192,34 +192,11 @@ internal abstract class MSTestFilterContextBase
 
             TestNodeUid currentTestNodeUid = testNodesUid[i];
             filter.Append("FullyQualifiedName=");
-            for (int k = 0; k < currentTestNodeUid.Value.Length; k++)
-            {
-                char currentChar = currentTestNodeUid.Value[k];
-                switch (currentChar)
-                {
-                    case '\\':
-                    case '(':
-                    case ')':
-                    case '&':
-                    case '|':
-                    case '=':
-                    case '!':
-                    case '~':
-                        // Escape the special char if it is not already escaped. Note: index into k-1 (the previous
-                        // character in this UID value), not i-1.
-                        if (k - 1 < 0 || currentTestNodeUid.Value[k - 1] != '\\')
-                        {
-                            filter.Append('\\');
-                        }
 
-                        filter.Append(currentChar);
-                        break;
-
-                    default:
-                        filter.Append(currentChar);
-                        break;
-                }
-            }
+            // The UID value is raw (never pre-escaped), so every filter special character ('\', '(', ')', '&', '|', '=',
+            // '!', '~') must be escaped unconditionally, exactly like the VSTest bridge does. Treating a character that
+            // follows a literal backslash as already escaped would build a clause for a different value.
+            filter.Append(FilterHelper.Escape(currentTestNodeUid.Value));
         }
     }
 }

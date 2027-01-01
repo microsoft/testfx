@@ -236,11 +236,29 @@ public sealed class MSTestFilterContextTests : TestContainer
         expression.MatchTestCase(testCase, property => property == "Id" ? Guid.Empty.ToString() : property == "FullyQualifiedName" ? "other" : null)
             .Should().BeFalse();
 
-        MSTestRunContext alreadyEscaped = CreateContext(EmptyRunSettings, CreateUidFilter(@"A\&B"));
-        GetFilterValue(alreadyEscaped).Should().Be(@"(FullyQualifiedName=A\\&B)");
+        MSTestRunContext uidWithBackslash = CreateContext(EmptyRunSettings, CreateUidFilter(@"A\&B"));
+        GetFilterValue(uidWithBackslash).Should().Be(@"(FullyQualifiedName=A\\\&B)");
 
-        MSTestRunContext leadingEscape = CreateContext(EmptyRunSettings, CreateUidFilter(@"\&Method"));
-        GetFilterValue(leadingEscape).Should().Be(@"(FullyQualifiedName=\\&Method)");
+        MSTestRunContext leadingBackslash = CreateContext(EmptyRunSettings, CreateUidFilter(@"\&Method"));
+        GetFilterValue(leadingBackslash).Should().Be(@"(FullyQualifiedName=\\\&Method)");
+    }
+
+    public void NonGuidUidFilterEscapesEveryRawBackslashAndMatchesOnlyTheExactUid()
+    {
+        foreach ((string uid, string expectedFilter, string wronglyMatched) in new[]
+        {
+            // Raw characters A, \, \, (, B: both backslashes and the parenthesis are literal.
+            (@"A\\(B", @"(FullyQualifiedName=A\\\\\(B)", @"A\(B"),
+            (@"A\&B", @"(FullyQualifiedName=A\\\&B)", "A"),
+            (@"Ends\\", @"(FullyQualifiedName=Ends\\\\)", @"Ends\"),
+        })
+        {
+            MSTestRunContext context = CreateContext(EmptyRunSettings, CreateUidFilter(uid));
+
+            MatchesFullyQualifiedName(context, uid).Should().BeTrue($"the filter has to select the test whose UID is '{uid}'");
+            MatchesFullyQualifiedName(context, wronglyMatched).Should().BeFalse($"the filter must not select '{wronglyMatched}' instead of '{uid}'");
+            GetFilterValue(context).Should().Be(expectedFilter, $"every special character of the raw UID '{uid}' has to be escaped");
+        }
     }
 
     public void MissingCommandLineOptionDoesNotOverrideTheRunSettingsFilter()
