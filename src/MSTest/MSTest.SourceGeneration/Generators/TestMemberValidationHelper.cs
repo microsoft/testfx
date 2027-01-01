@@ -77,6 +77,27 @@ internal static class TestMemberValidationHelper
         return unsupported;
     }
 
+    // The generated invokers and property accessors move every value through 'object'. Pointer and function-pointer
+    // types (including arrays of them) can only be used in an unsafe context and cannot be converted to or from
+    // 'object', and by-ref-like types (e.g. Span<T>) cannot be boxed, so members using them are left to the
+    // reflection fallback. A by-ref-like return value is fine because the invoker discards it.
+    internal static bool HasSignatureThatCannotFlowThroughObject(IMethodSymbol method)
+        => IsPointerLike(method.ReturnType)
+        || method.Parameters.Any(static parameter => CannotFlowThroughObject(parameter.Type));
+
+    internal static bool CannotFlowThroughObject(ITypeSymbol type)
+        => IsPointerLike(type) || type.IsRefLikeType;
+
+    private static bool IsPointerLike(ITypeSymbol type)
+    {
+        while (type is IArrayTypeSymbol arrayType)
+        {
+            type = arrayType.ElementType;
+        }
+
+        return type.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer;
+    }
+
     internal static bool IsSupportedTestClassConstructor(IMethodSymbol constructor)
     {
         ImmutableArray<IParameterSymbol> parameters = constructor.Parameters;
