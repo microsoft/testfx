@@ -156,6 +156,25 @@ public sealed class TreeNodeFilterSyntaxTests
     [DataRow("/A[Tag!=B]", "/A", "Tag=X", true)]
     [DataRow("/A[Tag!=B]", "/A", "", true)]
 
+    // '=' and '!=' bind tighter than '&' and '|' (and '&' binds tighter than '|'), so parentheses around a comparison
+    // are optional and every placement of them gives the same result.
+    [DataRow("/A[P=X&Q=Y]", "/A", "P=X;Q=Y", true)]
+    [DataRow("/A[P=X&Q=Y]", "/A", "P=X", false)]
+    [DataRow("/A[P=X&Q=Y]", "/A", "Q=Y", false)]
+    [DataRow("/A[P=X&(Q=Y)]", "/A", "P=X;Q=Y", true)]
+    [DataRow("/A[P=X&(Q=Y)]", "/A", "Q=Y", false)]
+    [DataRow("/A[(P=X)&Q=Y]", "/A", "P=X;Q=Y", true)]
+    [DataRow("/A[(P=X)&Q=Y]", "/A", "P=X", false)]
+    [DataRow("/A[P=X|Q=Y]", "/A", "Q=Y", true)]
+    [DataRow("/A[P=X|Q=Y]", "/A", "P=Y;Q=X", false)]
+    [DataRow("/A[P!=X&Q=Y]", "/A", "Q=Y", true)]
+    [DataRow("/A[P!=X&Q=Y]", "/A", "P=X;Q=Y", false)]
+    [DataRow("/A[P=X|Q=Y&R=Z]", "/A", "P=X", true)]
+    [DataRow("/A[P=X|Q=Y&R=Z]", "/A", "Q=Y", false)]
+    [DataRow("/A[P=X|Q=Y&R=Z]", "/A", "Q=Y;R=Z", true)]
+    [DataRow("/A[(!P=X)&Q=Y]", "/A", "Q=Y", true)]
+    [DataRow("/A[(!P=X)&Q=Y]", "/A", "P=X;Q=Y", false)]
+
     // '!' is a negation only right after '('; anywhere else it is an ordinary character.
     [DataRow("!", "/!", "", true)]
     [DataRow("!", "/a", "", false)]

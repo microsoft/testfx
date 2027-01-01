@@ -16,7 +16,7 @@ Available operators
 - `&`    -> and
 - `|`    -> or
 - `!`    -> unary NOT (must appear immediately after an opening parenthesis, e.g. `(!A*)`)
-- `()`   -> order, mandatory when defining multiple conditions
+- `()`   -> order. Without parentheses, `=` and `!=` bind tighter than `!`, `!` binds tighter than `&`, and `&` binds tighter than `|`, so `[P1=1&P2=2|P3=3]` means `[((P1=1)&(P2=2))|(P3=3)]`
 - `=`    -> equals
 - `!=`   -> not equal
 - `*`    -> wildcard (`\*` matches a literal asterisk)

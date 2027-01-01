@@ -26,6 +26,9 @@ public sealed partial class TreeNodeFilter
     /// NODE_VALUE = TOKEN | TOKEN '[' FILTER_EXPR ']'
     /// TOKEN = string
     ///
+    /// Operator precedence, from highest to lowest: '=' and '!=', '!', '&amp;', '|'.
+    /// For example, <c>A[P=X&amp;Q=Y]</c> is parsed as <c>A[(P=X)&amp;(Q=Y)]</c>.
+    ///
     /// OR expressions are supported for a single path segment, for example:
     /// <c>/A/B/C/(Test1|Test2)</c>.
     ///
