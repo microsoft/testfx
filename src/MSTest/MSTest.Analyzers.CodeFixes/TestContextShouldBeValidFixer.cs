@@ -47,7 +47,12 @@ public sealed class TestContextShouldBeValidFixer : CodeFixProvider
             return;
         }
 
-        MemberDeclarationSyntax declaration = syntaxToken.Parent.AncestorsAndSelf().OfType<MemberDeclarationSyntax>().First();
+        // The analyzer reports on properties. A positional record property is reported on its parameter, which
+        // cannot be rewritten as a property declaration, so no fix is offered for it.
+        if (syntaxToken.Parent.AncestorsAndSelf().OfType<MemberDeclarationSyntax>().FirstOrDefault() is not PropertyDeclarationSyntax declaration)
+        {
+            return;
+        }
 
         // Register a code action that will invoke the fix.
         context.RegisterCodeFix(

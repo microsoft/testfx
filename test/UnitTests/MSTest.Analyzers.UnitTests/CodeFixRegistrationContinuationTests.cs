@@ -29,7 +29,6 @@ public sealed class CodeFixRegistrationContinuationTests
             .Where(type => type != typeof(PublicMethodShouldBeTestMethodFixer)
                 && type != typeof(PreferTestCleanupOverDisposeFixer)
                 && type != typeof(TestClassShouldBeValidFixer)
-                && type != typeof(TestContextShouldBeValidFixer)
                 && type != typeof(TestMethodShouldBeValidFixer)
                 && type != typeof(UseAttributeOnTestMethodFixer))
             .OrderBy(type => type.Name, StringComparer.Ordinal)
