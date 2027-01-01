@@ -135,6 +135,80 @@ public sealed class TreeNodeFilterSyntaxTests
             exception.Message);
     }
 
+    // A parenthesis or a property bracket that is never closed, or closed without being opened, is reported as unbalanced.
+    // Before the fix a '(' or '[' left open at the end reported an unrelated '/' error.
+    [TestMethod]
+    [DataRow("/(A|B", "(", ")")]
+    [DataRow("/A/(", "(", ")")]
+    [DataRow("/A/B)", "(", ")")]
+    [DataRow("/A[(B=C]", "(", ")")]
+    [DataRow("/A[B=C", "[", "]")]
+    [DataRow("/A[", "[", "]")]
+    [DataRow("/A/B]", "[", "]")]
+    [DataRow("/(A[B=C)]", "[", "]")]
+    public void Constructor_WithUnbalancedFilter_ThrowsInvalidOperationException(string filter, string opening, string closing)
+    {
+        InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() => _ = new TreeNodeFilter(filter));
+
+        Assert.AreEqual(
+            string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterUnbalancedFilterErrorMessage, filter, opening, closing),
+            exception.Message);
+    }
+
+    // An operator that is missing one of its operands names that operator. Before the fix some of these reported
+    // "Stack empty." or the default "Operation is not valid due to the current state of the object." message.
+    [TestMethod]
+    [DataRow("/A[=B]", "=")]
+    [DataRow("/A[!=B]", "!=")]
+    [DataRow("/A[B=]", "=")]
+    [DataRow("/A[B!=]", "!=")]
+    [DataRow("/A[(B=C)&]", "&")]
+    [DataRow("/A[B=C|", "|")]
+    [DataRow("/X/(A|)", "|")]
+    [DataRow("A|", "|")]
+    [DataRow("A|B&/", "&")]
+    [DataRow("/(!)", "!")]
+    public void Constructor_WithMissingOperand_ThrowsInvalidOperationException(string filter, string op)
+    {
+        InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() => _ = new TreeNodeFilter(filter));
+
+        Assert.AreEqual(
+            string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterMissingOperandErrorMessage, filter, op),
+            exception.Message);
+    }
+
+    [TestMethod]
+    [DataRow("()", "(", ")")]
+    [DataRow("/A/()", "(", ")")]
+    [DataRow("/A[()]", "(", ")")]
+    [DataRow("/A[]", "[", "]")]
+    public void Constructor_WithEmptyExpression_ThrowsInvalidOperationException(string filter, string opening, string closing)
+    {
+        InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() => _ = new TreeNodeFilter(filter));
+
+        Assert.AreEqual(
+            string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterEmptyExpressionErrorMessage, filter, opening, closing),
+            exception.Message);
+    }
+
+    // A property expression applies to the node value right before it, so it cannot start a segment or follow a ')' or
+    // another property expression.
+    [TestMethod]
+    [DataRow("/[Tag=Fast]")]
+    [DataRow("[x(y)]")]
+    [DataRow("/A/[x=y]")]
+    [DataRow("/A|[x=y]")]
+    [DataRow("/(A)[x=y]")]
+    [DataRow("/A[x=y][z=w]")]
+    public void Constructor_WithPropertyExpressionNotAfterAValue_ThrowsInvalidOperationException(string filter)
+    {
+        InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() => _ = new TreeNodeFilter(filter));
+
+        Assert.AreEqual(
+            string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterUnexpectedPropertyExpressionErrorMessage, filter),
+            exception.Message);
+    }
+
     // Inside '[' a '/' belongs to the value, so a path separator can only reach a value of the filter when the '[' is
     // never closed. Such a filter is malformed and must not be accepted. Which exception reports it depends on how far
     // the parser gets before it notices the dangling '[' (the validation of the value or the operator stack), so only the

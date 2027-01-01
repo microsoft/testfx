@@ -132,6 +132,14 @@ internal static partial class PlatformResources
     internal static string @TreeNodeFilterInvalidPropertyExpressionErrorMessage => GetResourceString("TreeNodeFilterInvalidPropertyExpressionErrorMessage");
 
     internal static string @TreeNodeFilterMissingOperatorErrorMessage => GetResourceString("TreeNodeFilterMissingOperatorErrorMessage");
+
+    internal static string @TreeNodeFilterUnbalancedFilterErrorMessage => GetResourceString("TreeNodeFilterUnbalancedFilterErrorMessage");
+
+    internal static string @TreeNodeFilterMissingOperandErrorMessage => GetResourceString("TreeNodeFilterMissingOperandErrorMessage");
+
+    internal static string @TreeNodeFilterEmptyExpressionErrorMessage => GetResourceString("TreeNodeFilterEmptyExpressionErrorMessage");
+
+    internal static string @TreeNodeFilterUnexpectedPropertyExpressionErrorMessage => GetResourceString("TreeNodeFilterUnexpectedPropertyExpressionErrorMessage");
 #endif
 
 #endif

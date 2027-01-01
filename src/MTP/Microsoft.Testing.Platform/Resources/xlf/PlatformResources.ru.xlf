@@ -1432,6 +1432,11 @@ Read more about Microsoft Testing Platform telemetry: https://aka.ms/testingplat
         <target state="translated">Используйте фильтр дерева, чтобы выбрать тесты для выполнения.</target>
         <note />
       </trans-unit>
+      <trans-unit id="TreeNodeFilterEmptyExpressionErrorMessage">
+        <source>Filter expression '{0}' contains an empty '{1}{2}' expression</source>
+        <target state="new">Filter expression '{0}' contains an empty '{1}{2}' expression</target>
+        <note>{0} is the filter expression string. {1} and {2} are () or [] operator pairs.</note>
+      </trans-unit>
       <trans-unit id="TreeNodeFilterEscapeCharacterShouldNotBeLastErrorMessage">
         <source>An escape character should not terminate the filter string '{0}'</source>
         <target state="translated">Escape-символ не должен завершать строку фильтра "{0}"</target>
@@ -1441,6 +1446,11 @@ Read more about Microsoft Testing Platform telemetry: https://aka.ms/testingplat
         <source>Filter expression '{0}' contains an invalid property expression. A property expression can only combine comparisons such as 'Key=Value' or 'Key!=Value', for example 'A[(Key1=Value1)&amp;(Key2!=Value2)]'.</source>
         <target state="new">Filter expression '{0}' contains an invalid property expression. A property expression can only combine comparisons such as 'Key=Value' or 'Key!=Value', for example 'A[(Key1=Value1)&amp;(Key2!=Value2)]'.</target>
         <note>{0} is the filter expression string. {Locked="Key=Value"}{Locked="Key!=Value"}{Locked="A[(Key1=Value1)&amp;(Key2!=Value2)]"}</note>
+      </trans-unit>
+      <trans-unit id="TreeNodeFilterMissingOperandErrorMessage">
+        <source>Filter expression '{0}' is missing an operand for the '{1}' operator</source>
+        <target state="new">Filter expression '{0}' is missing an operand for the '{1}' operator</target>
+        <note>{0} is the filter expression string. {1} is the operator, one of &amp;, |, !, = or !=.</note>
       </trans-unit>
       <trans-unit id="TreeNodeFilterMissingOperatorErrorMessage">
         <source>Filter expression '{0}' contains two operands that are not combined with an operator. Combine them with '&amp;' or '|', separate path segments with '/', or escape a special character with a backslash.</source>
@@ -1471,6 +1481,11 @@ Read more about Microsoft Testing Platform telemetry: https://aka.ms/testingplat
         <source>Filter expression '{0}' contains an unbalanced number of '{1}' '{2}' operators</source>
         <target state="translated">Выражение фильтра "{0}" содержит несбалансированное число операторов "{1}" "{2}"</target>
         <note>{0} is the filter expression string. {1} and {2} are () or [] operator pairs.</note>
+      </trans-unit>
+      <trans-unit id="TreeNodeFilterUnexpectedPropertyExpressionErrorMessage">
+        <source>Filter expression '{0}' contains a property expression that does not directly follow a node value. Write a single property expression right after the value it applies to, for example 'A[Key=Value]'.</source>
+        <target state="new">Filter expression '{0}' contains a property expression that does not directly follow a node value. Write a single property expression right after the value it applies to, for example 'A[Key=Value]'.</target>
+        <note>{0} is the filter expression string. {Locked="A[Key=Value]"}</note>
       </trans-unit>
       <trans-unit id="TreeNodeFilterUnexpectedSlashOperatorInPathSegmentErrorMessage">
         <source>Filter contains an unexpected '/' operator inside a parenthesized expression. Filter: '{0}'. To combine alternatives for one path segment, use syntax like '/A/B/C/(X|Y)'.</source>
