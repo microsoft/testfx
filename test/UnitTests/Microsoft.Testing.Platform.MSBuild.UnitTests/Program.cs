@@ -2,8 +2,15 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Microsoft.Testing.Extensions;
+using Microsoft.Testing.Platform.MSBuild.UnitTests;
 
 [assembly: Parallelize(Scope = ExecutionScope.MethodLevel, Workers = 0)]
+
+if (args is [LinkedNamedPipeProtocolTests.RunLongRunningFaultChildArgument])
+{
+    await LinkedNamedPipeProtocolTests.RunLongRunningFaultChildAsync();
+    return 0;
+}
 
 // DebuggerUtility.AttachVSToCurrentProcess();
 ITestApplicationBuilder builder = await TestApplication.CreateBuilderAsync(args);
