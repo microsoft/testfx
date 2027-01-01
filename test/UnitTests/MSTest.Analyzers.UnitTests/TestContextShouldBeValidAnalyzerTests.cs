@@ -670,4 +670,91 @@ public sealed class TestContextShouldBeValidAnalyzerTests
 
         await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
     }
+
+    [DataRow("_testContext", "_testContext")]
+    [DataRow("_testContext!", "_testContext")]
+    [DataRow("(_testContext)", "_testContext")]
+    [DataRow("this._testContext", "this._testContext")]
+    [TestMethod]
+    public async Task WhenTestContextPropertyIsExpressionBodiedOverField_FixAddsSetterAssigningField(string expression, string assignedField)
+    {
+        string code = $$"""
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                private TestContext _testContext;
+                public TestContext [|testContext|] => {{expression}}; // Comment
+            }
+            """;
+
+        string fixedCode = $$"""
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                private TestContext _testContext;
+                public TestContext TestContext { get => {{expression}}; set => {{assignedField}} = value; } // Comment
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenTestContextPropertyIsExpressionBodiedOverNullableField_FixAddsSetterAssigningField()
+    {
+        string code = """
+            #nullable enable
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                private TestContext? _testContext;
+                public TestContext [|testContext|] => _testContext!;
+            }
+            """;
+
+        string fixedCode = """
+            #nullable enable
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                private TestContext? _testContext;
+                public TestContext TestContext { get => _testContext!; set => _testContext = value; }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [DataRow("private readonly TestContext _testContext;", "public TestContext [|testContext|] => _testContext;")]
+    [DataRow("private static TestContext s_testContext;", "public TestContext [|testContext|] => s_testContext;")]
+    [DataRow("private static TestContext s_testContext;", "public static TestContext [|TestContext|] => s_testContext;")]
+    [DataRow("private object _testContext;", "public TestContext [|testContext|] => (TestContext)_testContext;")]
+    [DataRow("private TestContext value;", "public TestContext [|testContext|] => value;")]
+    [DataRow("private TestContext TestContext;", "public TestContext [|testContext|] => TestContext;")]
+    [DataRow("private TestContext GetContext() => null;", "public TestContext [|testContext|] => GetContext();")]
+    [DataRow("", "public TestContext [|TestContext|] => throw new System.NotSupportedException();")]
+    [TestMethod]
+    public async Task WhenTestContextPropertyIsExpressionBodiedWithoutAssignableField_NoCodeFix(string member, string property)
+    {
+        string code = $$"""
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                {{member}}
+                {{property}}
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
 }

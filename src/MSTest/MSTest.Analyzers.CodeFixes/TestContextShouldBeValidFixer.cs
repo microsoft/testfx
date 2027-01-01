@@ -49,16 +49,51 @@ public sealed class TestContextShouldBeValidFixer : CodeFixProvider
 
         MemberDeclarationSyntax declaration = syntaxToken.Parent.AncestorsAndSelf().OfType<MemberDeclarationSyntax>().First();
 
+        ExpressionSyntax? backingField = null;
+        if (declaration is PropertyDeclarationSyntax { ExpressionBody: not null } property)
+        {
+            SemanticModel semanticModel = await context.Document.GetRequiredSemanticModelAsync(context.CancellationToken).ConfigureAwait(false);
+            backingField = TryGetAssignableBackingField(property, semanticModel, context.CancellationToken);
+            if (backingField is null)
+            {
+                // There is nothing a setter could assign, so we can't add one without discarding the user's expression.
+                return;
+            }
+        }
+
         // Register a code action that will invoke the fix.
         context.RegisterCodeFix(
             CodeAction.Create(
                 title: CodeFixResources.TestContextShouldBeValidFix,
-                createChangedDocument: c => FixMemberDeclarationAsync(context.Document, declaration, c),
+                createChangedDocument: c => FixMemberDeclarationAsync(context.Document, declaration, backingField, c),
                 equivalenceKey: nameof(TestContextShouldBeValidFixer)),
             diagnostic);
     }
 
-    private static async Task<Document> FixMemberDeclarationAsync(Document document, MemberDeclarationSyntax memberDeclaration, CancellationToken cancellationToken)
+    /// <summary>
+    /// Gets the expression to assign in a setter when the body of <paramref name="property"/> only reads an instance field
+    /// that can hold the test context (<c>_field</c> or <c>this._field</c>, optionally followed by <c>!</c>).
+    /// </summary>
+    private static ExpressionSyntax? TryGetAssignableBackingField(PropertyDeclarationSyntax property, SemanticModel semanticModel, CancellationToken cancellationToken)
+    {
+        ExpressionSyntax expression = property.ExpressionBody!.Expression;
+        while (expression is ParenthesizedExpressionSyntax or PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression })
+        {
+            expression = expression is ParenthesizedExpressionSyntax parenthesized
+                ? parenthesized.Expression
+                : ((PostfixUnaryExpressionSyntax)expression).Operand;
+        }
+
+        return expression is IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax }
+            && semanticModel.GetSymbolInfo(expression, cancellationToken).Symbol is IFieldSymbol { IsStatic: false, IsReadOnly: false } field
+            // 'value' would bind to the setter parameter, and 'TestContext' would clash with the fixed property name.
+            && field.Name is not ("value" or TestContextShouldBeValidAnalyzer.TestContextPropertyName)
+            && SymbolEqualityComparer.Default.Equals(field.Type, semanticModel.GetDeclaredSymbol(property, cancellationToken)?.Type)
+            ? expression.WithoutTrivia()
+            : null;
+    }
+
+    private static async Task<Document> FixMemberDeclarationAsync(Document document, MemberDeclarationSyntax memberDeclaration, ExpressionSyntax? backingField, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -84,6 +119,22 @@ public sealed class TestContextShouldBeValidFixer : CodeFixProvider
                 SyntaxFactory.Identifier(propertyDeclaration.Identifier.LeadingTrivia, TestContextShouldBeValidAnalyzer.TestContextPropertyName, propertyDeclaration.Identifier.TrailingTrivia));
         }
 
+        if (propertyDeclaration.ExpressionBody is { } expressionBody && backingField is not null)
+        {
+            // 'TestContext => _field;' becomes 'TestContext { get => _field; set => _field = value; }'.
+            ExpressionSyntax assignment = SyntaxFactory.AssignmentExpression(
+                SyntaxKind.SimpleAssignmentExpression, backingField, SyntaxFactory.IdentifierName("value"));
+
+            propertyDeclaration = propertyDeclaration
+                .WithExpressionBody(null)
+                .WithSemicolonToken(default)
+                .WithAccessorList(SyntaxFactory.AccessorList(SyntaxFactory.List(
+                [
+                    CreateExpressionBodiedAccessor(SyntaxKind.GetAccessorDeclaration, expressionBody.Expression.WithoutTrivia()),
+                    CreateExpressionBodiedAccessor(SyntaxKind.SetAccessorDeclaration, assignment),
+                ])));
+        }
+
         SyntaxList<AccessorDeclarationSyntax> accessors = propertyDeclaration.AccessorList?.Accessors ?? default;
 
         AccessorDeclarationSyntax getAccessor = accessors.FirstOrDefault(a => a.Kind() == SyntaxKind.GetAccessorDeclaration)
@@ -92,8 +143,9 @@ public sealed class TestContextShouldBeValidFixer : CodeFixProvider
         AccessorDeclarationSyntax setAccessor = accessors.FirstOrDefault(a => a.Kind() == SyntaxKind.SetAccessorDeclaration)
             ?? SyntaxFactory.AccessorDeclaration(SyntaxKind.SetAccessorDeclaration).WithSemicolonToken(SyntaxFactory.Token(SyntaxKind.SemicolonToken));
 
-        PropertyDeclarationSyntax newPropertyDeclaration = propertyDeclaration.WithAccessorList(
-            SyntaxFactory.AccessorList(SyntaxFactory.List([getAccessor, setAccessor])));
+        PropertyDeclarationSyntax newPropertyDeclaration = propertyDeclaration
+            .WithAccessorList(SyntaxFactory.AccessorList(SyntaxFactory.List([getAccessor, setAccessor])))
+            .WithTrailingTrivia(memberDeclaration.GetTrailingTrivia());
 
         // Create a new member declaration with the updated modifiers.
         editor.ReplaceNode(memberDeclaration, newPropertyDeclaration);
@@ -101,4 +153,9 @@ public sealed class TestContextShouldBeValidFixer : CodeFixProvider
 
         return document.WithSyntaxRoot(newRoot);
     }
+
+    private static AccessorDeclarationSyntax CreateExpressionBodiedAccessor(SyntaxKind kind, ExpressionSyntax expression)
+        => SyntaxFactory.AccessorDeclaration(kind)
+            .WithExpressionBody(SyntaxFactory.ArrowExpressionClause(expression))
+            .WithSemicolonToken(SyntaxFactory.Token(SyntaxKind.SemicolonToken));
 }
