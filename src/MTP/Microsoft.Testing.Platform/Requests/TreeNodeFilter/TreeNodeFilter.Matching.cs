@@ -36,7 +36,10 @@ public sealed partial class TreeNodeFilter
             if (currentFragmentIndex == lastFilterIndex && nextFragmentStartIndex >= 0)
             {
                 // The path continues below the last filter segment, which only a '**' wildcard can match.
-                return MatchesAllNodesBelow(_filters[lastFilterIndex], filterableProperties);
+                return MatchesAllNodesBelow(
+                    _filters[lastFilterIndex],
+                    testNodeFullPath[currentCharIndex..nextFragmentStartIndex],
+                    filterableProperties);
             }
 
             if (!MatchFilterPattern(
@@ -54,7 +57,7 @@ public sealed partial class TreeNodeFilter
                 // The path ends here. It matches only when every filter segment matched one of its segments,
                 // or when the only filter segment left is a final '**', which also matches the node above it.
                 return currentFragmentIndex == lastFilterIndex
-                    || (currentFragmentIndex == lastFilterIndex - 1 && MatchesAllNodesBelow(_filters[lastFilterIndex], filterableProperties));
+                    || (currentFragmentIndex == lastFilterIndex - 1 && MatchesAllNodesBelow(_filters[lastFilterIndex], testNodeFragment: null, filterableProperties));
             }
 
             currentCharIndex = nextFragmentStartIndex + 1;
@@ -62,20 +65,21 @@ public sealed partial class TreeNodeFilter
     }
 
     // Whether the last filter segment matches any number of path segments, which is only the case for the '**' wildcard,
-    // alone or as one of the alternatives of the segment.
+    // alone or as one of the alternatives of the segment. That wildcard must also match the path segment right below the
+    // node, like any other filter segment. The segment is null when the path ends at the node, which '**' also matches.
     // Note: The regex for ** is AllNodesBelowRegexString (.*.*), so we match against such a value expression.
-    private static bool MatchesAllNodesBelow(FilterExpression filterExpression, PropertyBag properties)
+    private static bool MatchesAllNodesBelow(FilterExpression filterExpression, string? testNodeFragment, PropertyBag properties)
     {
         switch (filterExpression)
         {
-            case ValueExpression { Value: AllNodesBelowRegexString }:
-                return true;
+            case ValueExpression { Value: AllNodesBelowRegexString } valueExpr:
+                return testNodeFragment is null || valueExpr.IsMatch(testNodeFragment);
             case ValueAndPropertyExpression { Value: var valueExpr, Properties: var propExpr }:
-                return MatchesAllNodesBelow(valueExpr, properties) && MatchProperties(propExpr, properties);
+                return MatchesAllNodesBelow(valueExpr, testNodeFragment, properties) && MatchProperties(propExpr, properties);
             case OperatorExpression { Op: FilterOperator.Or, SubExpressions: var subExprs }:
                 for (int i = 0; i < subExprs.Count; i++)
                 {
-                    if (MatchesAllNodesBelow(subExprs[i], properties))
+                    if (MatchesAllNodesBelow(subExprs[i], testNodeFragment, properties))
                     {
                         return true;
                     }
