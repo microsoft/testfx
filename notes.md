@@ -1,5 +1,10 @@
 # Test Improver Notes — microsoft/testfx
 
+## Run 2027-01-01 (53212484828)
+
+- Task 2: inspected TreeNodeFilter at `8b5f1ba` after #13314. Unit cases cover precedence, path length, properties, and malformed syntax; the platform acceptance fixture exercises mixed precedence through discovery and execution. Real-framework packaged coverage is a candidate for further investigation, not an established gap. No tests or coverage run.
+- Task 4: open `[test-improver]` PR search returned zero. Task 5: #11698 and #5346 remain integrity-filtered; cursor stays pending. Readable #8761 has no newer activity than previously assessed. No comment or PR published; monthly summary lookup skipped.
+
 ## Run 2026-12-31 (53051655807)
 
 - Task 4: open `test-improver` PR search returned zero. Task 5: #11698 and #5346 remained integrity-filtered; cursor stays pending. #8761 has no newer activity than previously assessed; no comment posted.
