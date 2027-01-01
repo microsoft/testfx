@@ -73,6 +73,8 @@ timeout-minutes: 45
 
 # Add Tests for PR Changes
 
+Before doing any work, check `ADD_TESTS_PR_NUMBER`; if it is empty, do not guess or select a pull request: call `noop` with the reason that the PR number is unavailable, then stop.
+
 Generate comprehensive unit tests for the code changes introduced in pull request #${{ env.ADD_TESTS_PR_NUMBER }}.
 
 ## Context
