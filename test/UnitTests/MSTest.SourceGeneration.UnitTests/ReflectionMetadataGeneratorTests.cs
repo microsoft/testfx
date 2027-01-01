@@ -454,6 +454,103 @@ public sealed class ReflectionMetadataGeneratorTests
     }
 
     [TestMethod]
+    public void Generator_SkipsTestMethodsWhoseParameterTypesGeneratedCodeCannotName()
+    {
+        const string userCode = """
+            using System.Collections.Generic;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            namespace Sample
+            {
+                [TestClass]
+                public class Tests
+                {
+                    private enum Hidden { A }
+
+                    protected class ProtectedNested { }
+
+                    internal enum Visible { A }
+
+                    [TestMethod]
+                    private void PrivateTest(Hidden h) { }
+
+                    [TestMethod]
+                    private void PrivateGenericArgument(List<Hidden> h) { }
+
+                    [TestMethod]
+                    private void PrivateArray(Hidden[] h) { }
+
+                    [TestMethod]
+                    protected void ProtectedTest(ProtectedNested p) { }
+
+                    [TestMethod]
+                    private void PrivateWithVisibleTypes(Visible v, int x) { }
+
+                    [TestMethod]
+                    public void Normal() { }
+                }
+            }
+            """;
+
+        Compilation outputCompilation = RunGeneratorAndGetCompilation(allowUnsafe: false, MinimalMSTestStub, RuntimeHookStub, userCode);
+        outputCompilation.GetDiagnostics()
+            .Where(d => d.Severity == DiagnosticSeverity.Error)
+            .Should().BeEmpty("the generated internal code cannot name private or protected nested types");
+
+        string generated = outputCompilation.SyntaxTrees.Last().ToString();
+
+        generated.Should().Contain("ResolveMethod(typeof(global::Sample.Tests), \"Normal\", Type.EmptyTypes)");
+        generated.Should().Contain("ResolveMethod(typeof(global::Sample.Tests), \"PrivateWithVisibleTypes\", new Type[] { typeof(global::Sample.Tests.Visible), typeof(global::System.Int32) })");
+        generated.Should().NotContain("\"PrivateTest\"");
+        generated.Should().NotContain("\"PrivateGenericArgument\"");
+        generated.Should().NotContain("\"PrivateArray\"");
+        generated.Should().NotContain("\"ProtectedTest\"");
+    }
+
+    [TestMethod]
+    public void Generator_SkipsTestMethodsWithFunctionPointerParameters()
+    {
+        const string userCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            namespace Sample
+            {
+                [TestClass]
+                public unsafe class Tests
+                {
+                    [TestMethod]
+                    public void PointerParam(int* p) { }
+
+                    [TestMethod]
+                    public void FunctionPointerParam(delegate*<void> p) { }
+
+                    [TestMethod]
+                    public void FunctionPointerArrayParam(delegate*<int, void>[] p) { }
+
+                    [TestMethod]
+                    public void PointerArrayParam(int*[] p) { }
+
+                    [TestMethod]
+                    public void Normal(int x) { }
+                }
+            }
+            """;
+
+        Compilation outputCompilation = RunGeneratorAndGetCompilation(allowUnsafe: true, MinimalMSTestStub, RuntimeHookStub, userCode);
+        outputCompilation.GetDiagnostics()
+            .Where(d => d.Severity == DiagnosticSeverity.Error)
+            .Should().BeEmpty("a function-pointer signature cannot be named with the generated typeof(...) format");
+
+        string generated = outputCompilation.SyntaxTrees.Last().ToString();
+
+        generated.Should().Contain("ResolveMethod(typeof(global::Sample.Tests), \"Normal\", new Type[] { typeof(global::System.Int32) })");
+        generated.Should().Contain("ResolveMethod(typeof(global::Sample.Tests), \"PointerParam\", new Type[] { typeof(global::System.Int32*) })");
+        generated.Should().Contain("ResolveMethod(typeof(global::Sample.Tests), \"PointerArrayParam\", new Type[] { typeof(global::System.Int32*[]) })");
+        generated.Should().NotContain("\"FunctionPointerParam\"");
+        generated.Should().NotContain("\"FunctionPointerArrayParam\"");
+    }
+
+    [TestMethod]
     public void Generator_SkipsOpenGenericTestClasses()
     {
         const string userCode = """
@@ -1161,6 +1258,9 @@ public sealed class ReflectionMetadataGeneratorTests
     }
 
     private static Compilation RunGeneratorAndGetCompilation(params string[] sources)
+        => RunGeneratorAndGetCompilation(allowUnsafe: false, sources);
+
+    private static Compilation RunGeneratorAndGetCompilation(bool allowUnsafe, params string[] sources)
     {
         IEnumerable<SyntaxTree> trees = sources.Select(s => CSharpSyntaxTree.ParseText(s));
         var references = new MetadataReference[]
@@ -1179,7 +1279,7 @@ public sealed class ReflectionMetadataGeneratorTests
             "TestSample",
             trees,
             references,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: allowUnsafe));
 
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new ReflectionMetadataGenerator());
         driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation outputCompilation, out _);
