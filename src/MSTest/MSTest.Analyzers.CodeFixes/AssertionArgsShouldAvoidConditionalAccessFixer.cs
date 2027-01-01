@@ -12,6 +12,7 @@ using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Editing;
+using Microsoft.CodeAnalysis.Formatting;
 
 using MSTest.Analyzers.Helpers;
 
@@ -203,6 +204,31 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
                                         SyntaxFactory.ExpressionStatement(parentLocalFunction.ExpressionBody!.Expression)));
                             });
                     }
+                }
+                else if (_invocationExpressionSyntax.Parent is LambdaExpressionSyntax parentLambda
+                    && parentLambda.ExpressionBody == _invocationExpressionSyntax)
+                {
+                    // The supported assertions return void, so the lambda body becomes a block that
+                    // checks for null before running the assertion. The explicit line breaks keep the
+                    // formatter from preserving the new block on a single line.
+                    editor.ReplaceNode(
+                        parentLambda,
+                        (node, _) =>
+                        {
+                            var parentLambda = (LambdaExpressionSyntax)node;
+                            BlockSyntax block = SyntaxFactory.Block(
+                                SyntaxFactory.Token(SyntaxKind.OpenBraceToken).WithTrailingTrivia(SyntaxFactory.ElasticCarriageReturnLineFeed),
+                                SyntaxFactory.List<StatementSyntax>(
+                                [
+                                    assertIsNotNull.WithTrailingTrivia(SyntaxFactory.ElasticCarriageReturnLineFeed),
+                                    SyntaxFactory.ExpressionStatement(parentLambda.ExpressionBody!.WithoutTrivia()).WithTrailingTrivia(SyntaxFactory.ElasticCarriageReturnLineFeed),
+                                ]),
+                                SyntaxFactory.Token(SyntaxKind.CloseBraceToken).WithTrailingTrivia(parentLambda.ExpressionBody!.GetTrailingTrivia()));
+                            return parentLambda
+                                .WithExpressionBody(null)
+                                .WithBlock(block)
+                                .WithAdditionalAnnotations(Formatter.Annotation);
+                        });
                 }
             }
 
