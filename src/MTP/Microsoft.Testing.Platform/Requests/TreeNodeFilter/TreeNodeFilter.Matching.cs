@@ -20,29 +20,26 @@ public sealed partial class TreeNodeFilter
         ArgumentGuard.Ensure(testNodeFullPath.Length > 0 && testNodeFullPath[0] == PathSeparator, nameof(testNodeFullPath),
             string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterPathShouldStartWithSlashErrorMessage, PathSeparator));
 
+        // An empty filter has no segments, so it cannot match any node. Guard here so that the
+        // last filter access below never throws (e.g. when an empty filter is provided via RPC).
+        if (_filters.Count == 0)
+        {
+            return false;
+        }
+
+        int lastFilterIndex = _filters.Count - 1;
         int currentCharIndex = 1;
-        int currentFragmentIndex = 0;
-        while (true)
+        for (int currentFragmentIndex = 0; ; currentFragmentIndex++)
         {
             int nextFragmentStartIndex = testNodeFullPath.IndexOf(PathSeparator, currentCharIndex);
 
-            if (currentFragmentIndex >= _filters.Count)
+            if (currentFragmentIndex == lastFilterIndex && nextFragmentStartIndex >= 0)
             {
-                // An empty filter has no segments, so it cannot match any node. Guard here so that the
-                // _filters[^1] access below never throws (e.g. when an empty filter is provided via RPC).
-                if (_filters.Count == 0)
-                {
-                    return false;
-                }
-
-                // Note: The regex for ** is AllNodesBelowRegexString (.*.*), so we match against such a value expression.
-                FilterExpression lastFilter = _filters[^1];
-                if (lastFilter is ValueAndPropertyExpression valueAndPropertyExpression)
-                {
-                    lastFilter = valueAndPropertyExpression.Value;
-                }
-
-                return currentFragmentIndex > 0 && lastFilter is ValueExpression { Value: AllNodesBelowRegexString };
+                // The path continues below the last filter segment, which only a '**' wildcard can match.
+                return MatchesAllNodesBelow(
+                    _filters[lastFilterIndex],
+                    testNodeFullPath[currentCharIndex..nextFragmentStartIndex],
+                    filterableProperties);
             }
 
             if (!MatchFilterPattern(
@@ -55,17 +52,43 @@ public sealed partial class TreeNodeFilter
                 return false;
             }
 
-            currentFragmentIndex++;
-
             if (nextFragmentStartIndex < 0)
             {
-                break;
+                // The path ends here. It matches only when every filter segment matched one of its segments,
+                // or when the only filter segment left is a final '**', which also matches the node above it.
+                return currentFragmentIndex == lastFilterIndex
+                    || (currentFragmentIndex == lastFilterIndex - 1 && MatchesAllNodesBelow(_filters[lastFilterIndex], testNodeFragment: null, filterableProperties));
             }
 
             currentCharIndex = nextFragmentStartIndex + 1;
         }
+    }
 
-        return true;
+    // Whether the last filter segment matches any number of path segments, which is only the case for the '**' wildcard,
+    // alone or as one of the alternatives of the segment. That wildcard must also match the path segment right below the
+    // node, like any other filter segment. The segment is null when the path ends at the node, which '**' also matches.
+    // Note: The regex for ** is AllNodesBelowRegexString (.*.*), so we match against such a value expression.
+    private static bool MatchesAllNodesBelow(FilterExpression filterExpression, string? testNodeFragment, PropertyBag properties)
+    {
+        switch (filterExpression)
+        {
+            case ValueExpression { Value: AllNodesBelowRegexString } valueExpr:
+                return testNodeFragment is null || valueExpr.IsMatch(testNodeFragment);
+            case ValueAndPropertyExpression { Value: var valueExpr, Properties: var propExpr }:
+                return MatchesAllNodesBelow(valueExpr, testNodeFragment, properties) && MatchProperties(propExpr, properties);
+            case OperatorExpression { Op: FilterOperator.Or, SubExpressions: var subExprs }:
+                for (int i = 0; i < subExprs.Count; i++)
+                {
+                    if (MatchesAllNodesBelow(subExprs[i], testNodeFragment, properties))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            default:
+                return false;
+        }
     }
 
     private static bool MatchFilterPattern(
