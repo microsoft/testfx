@@ -394,7 +394,7 @@
       </trans-unit>
       <trans-unit id="FlakyHistoryMissingEnvironmentWarning">
         <source>Azure DevOps test history was requested but the following required environment variables are missing: {0}. Continuing without history annotations.</source>
-        <target state="new">Azure DevOps test history was requested but the following required environment variables are missing: {0}. Continuing without history annotations.</target>
+        <target state="translated">Azure’historique des tests DevOps a été demandé, mais les variables d’environnement requises suivantes sont manquantes : {0}. Poursuite sans annotations d’historique.</target>
         <note>{0} is a comma-separated list of environment variable names, such as SYSTEM_ACCESSTOKEN.</note>
       </trans-unit>
       <trans-unit id="FlakyHistoryOptionDescription">
