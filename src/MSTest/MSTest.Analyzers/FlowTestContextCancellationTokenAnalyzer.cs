@@ -78,7 +78,7 @@ public sealed class FlowTestContextCancellationTokenAnalyzer : DiagnosticAnalyze
         var invocationOperation = (IInvocationOperation)context.Operation;
 
         // Check if we're in a context where a TestContext is already available or could be made available.
-        if (!HasOrCouldHaveTestContextInScope(context.ContainingSymbol, testContextSymbol, classCleanupAttributeSymbol, assemblyCleanupAttributeSymbol, testMethodAttributeSymbol, out string? testContextMemberNameInScope, out TestContextState? testContextState))
+        if (!HasOrCouldHaveTestContextInScope(context.ContainingSymbol, context.Compilation, testContextSymbol, classCleanupAttributeSymbol, assemblyCleanupAttributeSymbol, testMethodAttributeSymbol, out string? testContextMemberNameInScope, out TestContextState? testContextState))
         {
             return;
         }
@@ -191,6 +191,7 @@ public sealed class FlowTestContextCancellationTokenAnalyzer : DiagnosticAnalyze
 
     private static bool HasOrCouldHaveTestContextInScope(
         ISymbol containingSymbol,
+        Compilation compilation,
         INamedTypeSymbol testContextSymbol,
         INamedTypeSymbol classCleanupAttributeSymbol,
         INamedTypeSymbol assemblyCleanupAttributeSymbol,
@@ -214,10 +215,11 @@ public sealed class FlowTestContextCancellationTokenAnalyzer : DiagnosticAnalyze
             return true;
         }
 
-        // We have a TestContext in scope (as a field or property)
+        // We have a TestContext in scope (as a field or property, possibly inherited from a base class)
         if (!method.IsStatic &&
-            method.ContainingType.GetMembers().FirstOrDefault(
-                m => !m.IsStatic && m.Kind is SymbolKind.Field or SymbolKind.Property && testContextSymbol.Equals(m.GetMemberType(), SymbolEqualityComparer.Default)) is { } testContextMember)
+            GetTypeAndBaseTypes(method.ContainingType).SelectMany(type => type.GetMembers()).FirstOrDefault(
+                m => !m.IsStatic && m.Kind is SymbolKind.Field or SymbolKind.Property && testContextSymbol.Equals(m.GetMemberType(), SymbolEqualityComparer.Default)
+                    && (SymbolEqualityComparer.Default.Equals(m.ContainingType, method.ContainingType) || compilation.IsSymbolAccessibleWithin(m, method.ContainingType))) is { } testContextMember)
         {
             testContextMember = (testContextMember as IFieldSymbol)?.AssociatedSymbol ?? testContextMember;
             // Workaround https://github.com/dotnet/roslyn/issues/70208
@@ -252,6 +254,14 @@ public sealed class FlowTestContextCancellationTokenAnalyzer : DiagnosticAnalyze
         }
 
         return false;
+    }
+
+    private static IEnumerable<INamedTypeSymbol> GetTypeAndBaseTypes(INamedTypeSymbol type)
+    {
+        for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
+        {
+            yield return current;
+        }
     }
 
     private static IParameterSymbol? GetCancellationTokenParameterIfCandidateIsValid(IMethodSymbol originalMethod, IMethodSymbol candidateMethod, INamedTypeSymbol cancellationTokenSymbol)

@@ -1040,4 +1040,104 @@ public sealed class FlowTestContextCancellationTokenAnalyzerTests
         Assert.AreEqual(DiagnosticSeverity.Info, rule.DefaultSeverity);
         Assert.IsTrue(rule.IsEnabledByDefault);
     }
+
+    [DataRow("public TestContext TestContext { get; set; }", DisplayName = "PublicProperty")]
+    [DataRow("protected TestContext TestContext { get; set; }", DisplayName = "ProtectedProperty")]
+    [DataRow("protected TestContext TestContext;", DisplayName = "ProtectedField")]
+    [TestMethod]
+    public async Task WhenTestContextIsInheritedFromBaseClass_FixUsesInheritedMember(string baseMember)
+    {
+        // Regression test for https://github.com/microsoft/testfx/issues/13270: adding a TestContext property to the
+        // derived class would hide the inherited one (CS0108) and stop MSTest from setting the base class property.
+        string code = $$"""
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public abstract class BaseTests
+            {
+                {{baseMember}}
+            }
+
+            [TestClass]
+            public class DerivedTests : BaseTests
+            {
+                [TestMethod]
+                public async Task M()
+                {
+                    await [|Task.Delay(1)|];
+                }
+            }
+            """;
+
+        string fixedCode = $$"""
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public abstract class BaseTests
+            {
+                {{baseMember}}
+            }
+
+            [TestClass]
+            public class DerivedTests : BaseTests
+            {
+                [TestMethod]
+                public async Task M()
+                {
+                    await Task.Delay(1, TestContext.CancellationToken);
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenBaseClassTestContextIsPrivate_FixAddsTestContextPropertyToDerivedClass()
+    {
+        // A private base member is not accessible from the derived test class, so it cannot be used.
+        string code = """
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public abstract class BaseTests
+            {
+                private TestContext _testContext;
+            }
+
+            [TestClass]
+            public class DerivedTests : BaseTests
+            {
+                [TestMethod]
+                public async Task M()
+                {
+                    await [|Task.Delay(1)|];
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public abstract class BaseTests
+            {
+                private TestContext _testContext;
+            }
+
+            [TestClass]
+            public class DerivedTests : BaseTests
+            {
+                [TestMethod]
+                public async Task M()
+                {
+                    await Task.Delay(1, TestContext.CancellationToken);
+                }
+
+                public TestContext TestContext { get; set; }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
 }
