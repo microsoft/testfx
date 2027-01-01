@@ -196,6 +196,18 @@ public sealed class TreeNodeFilterSyntaxTests
     [DataRow("/A/**[Tag!=x]", "/A", "Tag=x", false)]
     [DataRow("/A/**[Tag=x]", "/A/B/C", "", false)]
     [DataRow("/A/**[Tag=x]", "/A/B/C", "Tag=x", true)]
+
+    // '**' keeps matching all the nodes below when it is an alternative of the last segment, with its property expression.
+    // The other alternatives, and negations, still match a single segment.
+    [DataRow("/A/(B|**)", "/A/X", "", true)]
+    [DataRow("/A/(B|**)", "/A/X/Y", "", true)]
+    [DataRow("/A/(B|**)", "/A/B/Y", "", true)]
+    [DataRow("/A/(B|**)", "/A", "", true)]
+    [DataRow("/A/(B|**)", "/C/X/Y", "", false)]
+    [DataRow("/A/(B|**[Tag=x])", "/A/B/Y", "", false)]
+    [DataRow("/A/(B|**[Tag=x])", "/A/B/Y", "Tag=x", true)]
+    [DataRow("/A/(B|C)", "/A/B/Y", "", false)]
+    [DataRow("/A/(!B)", "/A/X/Y", "", false)]
     public void MatchesFilter_ForValidSyntax_ReturnsExpectedResult(string filter, string path, string properties, bool expected)
     {
         TreeNodeFilter treeNodeFilter = new(filter);

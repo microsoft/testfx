@@ -61,6 +61,13 @@ In addition to all the previously mentioned operators, for path filtering we wan
 -> All nodes whatever the level under A
 
 We don't want to allow `/A/**/B` as it would require to know the full graph to be able to check if the pattern is correct.
+This also applies when `**` carries a property expression (`/A/**[P=1]/B` is rejected).
+
+`**` can carry a property expression (`/A/**[P=1]`) or be one of the alternatives of the last segment (`/A/(B|**)`).
+A final `**` also matches the node right above it, so `/A/**` and `/A/(B|**)` match `/A`, and `/A/**[P=1]` matches `/A`
+only when `/A` has the property `P=1`.
+
+Every other segment of the filter must match one segment of the node path: `/A/B` matches neither `/A` nor `/A/B/C`.
 
 ## Filtering node properties
 

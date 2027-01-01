@@ -61,16 +61,31 @@ public sealed partial class TreeNodeFilter
         }
     }
 
-    // Whether the last filter segment matches any number of path segments, which is only the case for the '**' wildcard.
+    // Whether the last filter segment matches any number of path segments, which is only the case for the '**' wildcard,
+    // alone or as one of the alternatives of the segment.
     // Note: The regex for ** is AllNodesBelowRegexString (.*.*), so we match against such a value expression.
     private static bool MatchesAllNodesBelow(FilterExpression filterExpression, PropertyBag properties)
-        => filterExpression switch
+    {
+        switch (filterExpression)
         {
-            ValueExpression { Value: AllNodesBelowRegexString } => true,
-            ValueAndPropertyExpression { Value: var valueExpr, Properties: var propExpr }
-                => MatchesAllNodesBelow(valueExpr, properties) && MatchProperties(propExpr, properties),
-            _ => false,
-        };
+            case ValueExpression { Value: AllNodesBelowRegexString }:
+                return true;
+            case ValueAndPropertyExpression { Value: var valueExpr, Properties: var propExpr }:
+                return MatchesAllNodesBelow(valueExpr, properties) && MatchProperties(propExpr, properties);
+            case OperatorExpression { Op: FilterOperator.Or, SubExpressions: var subExprs }:
+                for (int i = 0; i < subExprs.Count; i++)
+                {
+                    if (MatchesAllNodesBelow(subExprs[i], properties))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            default:
+                return false;
+        }
+    }
 
     private static bool MatchFilterPattern(
         FilterExpression filterExpression,
