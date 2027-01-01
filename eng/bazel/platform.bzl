@@ -137,6 +137,7 @@ def platform_libraries():
             _SHARED + "/RetryArtifactManifest.cs",
             _SHARED + "/ReportFileWriterHelper.cs",
             _SHARED + "/TargetFrameworkMonikerHelper.cs",
+            _SHARED + "/TruncationHelper.cs",
             _SHARED + "/NamedPipeServerFactory.cs",
             _SHARED + "/PipeNameEnvironmentVariableProviderBase.cs",
             "src/MTP/Microsoft.Testing.Extensions.CrashDump/CrashDumpCommandLineOptions.cs",

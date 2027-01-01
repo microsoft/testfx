@@ -19,6 +19,7 @@
     <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\ReporterLoggingExtensions.cs" Link="Helpers\ReporterLoggingExtensions.cs" />
     <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\TestNodeIdentity.cs" Link="Helpers\TestNodeIdentity.cs" />
     <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\SummaryReporterHelpers.cs" Link="Helpers\SummaryReporterHelpers.cs" />
+    <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\TruncationHelper.cs" Link="Helpers\TruncationHelper.cs" />
     <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\CiRunSummaryExitCode.cs" Link="Helpers\CiRunSummaryExitCode.cs" />
     <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\CiCoverageSummary.cs" Link="Helpers\CiCoverageSummary.cs" />
     <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\CiCoverageSummaryControllerHandler.cs" Link="Helpers\CiCoverageSummaryControllerHandler.cs" />
@@ -28,6 +29,7 @@
     <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\CiRunSummaryFragmentIo.cs" Link="Helpers\CiRunSummaryFragmentIo.cs" />
     <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\CiRunSummaryModels.cs" Link="Helpers\CiRunSummaryModels.cs" />
     <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\StackTraceSourceLocationResolver.cs" Link="Helpers\StackTraceSourceLocationResolver.cs" />
+    <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\Fnv1a.cs" Link="Helpers\Fnv1a.cs" />
     <Compile Include="$(RepoRoot)\test\Utilities\Microsoft.Testing.TestInfrastructure\RootFinder.cs" Link="RootFinder.cs" />
   </ItemGroup>
 
