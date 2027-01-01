@@ -129,9 +129,13 @@ public sealed class AddTestClassFixer : CodeFixProvider
 
         AttributeListSyntax attributeList = await CreateTestClassAttributeListAsync(document, structDeclaration.Identifier.SpanStart, cancellationToken).ConfigureAwait(false);
 
+        // 'readonly' and 'ref' are only valid on structs, so they must be dropped when converting to a class.
+        SyntaxTokenList classModifiers = SyntaxFactory.TokenList(
+            structDeclaration.Modifiers.Where(modifier => !modifier.IsKind(SyntaxKind.ReadOnlyKeyword) && !modifier.IsKind(SyntaxKind.RefKeyword)));
+
         // Convert struct to class
         ClassDeclarationSyntax classDeclaration = SyntaxFactory.ClassDeclaration(structDeclaration.Identifier)
-            .WithModifiers(structDeclaration.Modifiers)
+            .WithModifiers(classModifiers)
             .WithTypeParameterList(structDeclaration.TypeParameterList)
             .WithConstraintClauses(structDeclaration.ConstraintClauses)
             .WithBaseList(structDeclaration.BaseList)
