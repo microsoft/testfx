@@ -43,6 +43,7 @@
     <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\NamedPipeServerFactory.cs" Link="Helpers\NamedPipeServerFactory.cs" />
     <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\PipeNameEnvironmentVariableProviderBase.cs" Link="Helpers\PipeNameEnvironmentVariableProviderBase.cs" />
     <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\Fnv1a.cs" Link="Helpers\Fnv1a.cs" />
+    <Compile Include="$(RepoRoot)src\MTP\SharedExtensionHelpers\TruncationHelper.cs" Link="Helpers\TruncationHelper.cs" />
   </ItemGroup>
 
   <!-- NuGet properties -->

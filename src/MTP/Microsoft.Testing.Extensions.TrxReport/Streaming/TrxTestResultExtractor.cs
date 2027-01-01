@@ -173,14 +173,8 @@ internal static class TrxTestResultExtractor
 
         // Avoid splitting in the middle of a UTF-16 surrogate pair — otherwise the encoded UTF-8 ends
         // up with an unpaired surrogate which BinaryWriter.Write replaces with U+FFFD on read.
-        int sliceLen = MaxCapturedFieldChars;
-        if (char.IsHighSurrogate(value[sliceLen - 1]))
-        {
-            sliceLen--;
-        }
-
         wasTruncated = true;
-        return value.Substring(0, sliceLen) + TruncationSuffix;
+        return value.Substring(0, TruncationHelper.GetSafeCutLength(value, MaxCapturedFieldChars)) + TruncationSuffix;
     }
 
     private static TrxTestOutcome MapOutcome(TestNodeStateProperty state)

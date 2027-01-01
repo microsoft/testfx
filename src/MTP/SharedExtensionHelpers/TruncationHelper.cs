@@ -16,21 +16,25 @@ internal static class TruncationHelper
     /// surrogate pair) and appends the truncation marker.
     /// </summary>
     internal static string? Truncate(string? value, int maxLength)
-    {
-        if (value is null || value.Length <= maxLength)
-        {
-            return value;
-        }
+        => value is null || value.Length <= maxLength
+            ? value
+            : value.Substring(0, GetSafeCutLength(value, maxLength)) + FormatMarker(value.Length);
 
-        // Don't split a surrogate pair when truncating: drop the high surrogate too.
-        int cut = maxLength;
-        if (cut > 0 && cut < value.Length && char.IsHighSurrogate(value[cut - 1]))
-        {
-            cut--;
-        }
+    /// <summary>
+    /// Returns the number of leading characters of <paramref name="value"/> to keep when cutting it to
+    /// <paramref name="maxLength"/>: one less when the last kept character would be a high surrogate, so the cut
+    /// never leaves an unpaired surrogate behind.
+    /// </summary>
+    internal static int GetSafeCutLength(string value, int maxLength)
+        => maxLength > 0 && maxLength < value.Length && char.IsHighSurrogate(value[maxLength - 1])
+            ? maxLength - 1
+            : maxLength;
 
-        return value.Substring(0, cut) + FormatMarker(value.Length);
-    }
+    /// <inheritdoc cref="GetSafeCutLength(string, int)"/>
+    internal static int GetSafeCutLength(StringBuilder value, int maxLength)
+        => maxLength > 0 && maxLength < value.Length && char.IsHighSurrogate(value[maxLength - 1])
+            ? maxLength - 1
+            : maxLength;
 
     /// <summary>
     /// Appends the truncation marker for a value whose untruncated length was <paramref name="originalLength"/>.
