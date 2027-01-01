@@ -270,10 +270,12 @@ public sealed class CodeFixContinuationTests
     }
 
     [TestMethod]
-    public async Task CallerInfo_InitializerWithoutCanonicalIdentifier_PreservesArguments()
+    public async Task CallerInfo_InitializerWithoutCanonicalIdentifier_PassesMissingArgumentPositionally()
     {
+        // The existing named argument keeps its non-canonical expression, and the new file path parameter
+        // is passed at its own position before it.
         string source = CallerInfoSource("[CallerLineNumber] int line = -1", " : base(callerLineNumber: line)");
-        string expected = CallerInfoSource("[CallerFilePath] string callerFilePath = \"\", [CallerLineNumber] int line = -1", " : base(callerLineNumber: line)");
+        string expected = CallerInfoSource("[CallerFilePath] string callerFilePath = \"\", [CallerLineNumber] int line = -1", " : base(callerFilePath, callerLineNumber: line)");
         await VerifyFixAsync(source, expected, new TestMethodAttributeShouldPropagateSourceInformationAnalyzer(), new TestMethodAttributeShouldPropagateSourceInformationFixer(),
             "MSTEST0057", DiagnosticSeverity.Warning, "CustomTestMethodAttribute",
             "TestMethodAttribute derived class 'CustomTestMethodAttribute' should add CallerFilePath and CallerLineNumber parameters to its constructor");
