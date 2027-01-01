@@ -45,7 +45,7 @@ public sealed class UseExecuteAsyncOverrideFixer : CodeFixProvider
             context.RegisterCodeFix(
                 CodeAction.Create(
                     title: CodeFixResources.TransformExecuteToExecuteAsyncFix,
-                    createChangedDocument: ct => TransformExecuteToExecuteAsyncAsync(context.Document, root, methodDeclarationSyntax),
+                    createChangedDocument: ct => TransformExecuteToExecuteAsyncAsync(context.Document, root, methodDeclarationSyntax, ct),
                     equivalenceKey: nameof(UseExecuteAsyncOverrideFixer)),
                 context.Diagnostics);
         }
@@ -96,8 +96,12 @@ public sealed class UseExecuteAsyncOverrideFixer : CodeFixProvider
             _ => null,
         };
 
-    private static Task<Document> TransformExecuteToExecuteAsyncAsync(Document document, SyntaxNode root, MethodDeclarationSyntax methodDeclaration)
+    private static async Task<Document> TransformExecuteToExecuteAsyncAsync(Document document, SyntaxNode root, MethodDeclarationSyntax methodDeclaration, CancellationToken cancellationToken)
     {
+        // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; the produced fix is identical.
+        SemanticModel? semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
+        var taskFromResultFactory = new TaskFromResultFactory(semanticModel, methodDeclaration.ReturnType.WithoutTrivia());
+
         // Change method name from Execute to ExecuteAsync
         MethodDeclarationSyntax newMethod = methodDeclaration
             .WithIdentifier(SyntaxFactory.Identifier("ExecuteAsync").WithTriviaFrom(methodDeclaration.Identifier))
@@ -106,17 +110,17 @@ public sealed class UseExecuteAsyncOverrideFixer : CodeFixProvider
         // Transform the method body to wrap return statements with Task.FromResult
         if (methodDeclaration.Body is not null)
         {
-            BlockSyntax newBody = TransformMethodBody(methodDeclaration.Body);
+            BlockSyntax newBody = TransformMethodBody(methodDeclaration.Body, taskFromResultFactory);
             newMethod = newMethod.WithBody(newBody);
         }
         else if (methodDeclaration.ExpressionBody is not null)
         {
             // Handle expression body members
-            ArrowExpressionClauseSyntax newExpressionBody = TransformExpressionBody(methodDeclaration.ExpressionBody);
+            ArrowExpressionClauseSyntax newExpressionBody = TransformExpressionBody(methodDeclaration.ExpressionBody, taskFromResultFactory);
             newMethod = newMethod.WithExpressionBody(newExpressionBody);
         }
 
-        return Task.FromResult(document.WithSyntaxRoot(root.ReplaceNode(methodDeclaration, newMethod)));
+        return document.WithSyntaxRoot(root.ReplaceNode(methodDeclaration, newMethod));
     }
 
     private static GenericNameSyntax WrapTypeWithGenericTask(TypeSyntax type)
@@ -124,29 +128,76 @@ public sealed class UseExecuteAsyncOverrideFixer : CodeFixProvider
             SyntaxFactory.Identifier("Task"),
             SyntaxFactory.TypeArgumentList(SyntaxFactory.SingletonSeparatedList(type))).WithAdditionalAnnotations(Simplifier.Annotation, Simplifier.AddImportsAnnotation, new SyntaxAnnotation("SymbolId", "System.Threading.Tasks.Task"));
 
-    private static BlockSyntax TransformMethodBody(BlockSyntax body)
+    private static BlockSyntax TransformMethodBody(BlockSyntax body, TaskFromResultFactory taskFromResultFactory)
     {
         // Transform all return statements to return Task.FromResult<TestResult[]>(...)
-        var transformer = new ReturnStatementTransformer();
+        var transformer = new ReturnStatementTransformer(taskFromResultFactory);
         return (BlockSyntax)transformer.Visit(body);
     }
 
-    private static ArrowExpressionClauseSyntax TransformExpressionBody(ArrowExpressionClauseSyntax expressionBody)
+    private static ArrowExpressionClauseSyntax TransformExpressionBody(ArrowExpressionClauseSyntax expressionBody, TaskFromResultFactory taskFromResultFactory)
+        // A throw expression is already valid as the body of a Task-returning method, and cannot be an argument.
+        => expressionBody.Expression is ThrowExpressionSyntax
+            ? expressionBody
+            : expressionBody.WithExpression(taskFromResultFactory.Create(expressionBody.Expression));
+
+    private sealed class TaskFromResultFactory
     {
-        ExpressionSyntax taskFromResultExpression = SyntaxFactory.InvocationExpression(
+        private readonly SemanticModel? _semanticModel;
+        private readonly TypeSyntax _resultType;
+
+        public TaskFromResultFactory(SemanticModel? semanticModel, TypeSyntax resultType)
+        {
+            _semanticModel = semanticModel;
+            _resultType = resultType;
+        }
+
+        public InvocationExpressionSyntax Create(ExpressionSyntax expression)
+        {
+            SimpleNameSyntax fromResult = NeedsExplicitResultType(expression)
+                ? SyntaxFactory.GenericName(
+                    SyntaxFactory.Identifier("FromResult"),
+                    SyntaxFactory.TypeArgumentList(SyntaxFactory.SingletonSeparatedList(_resultType)))
+                : SyntaxFactory.IdentifierName("FromResult");
+
+            return SyntaxFactory.InvocationExpression(
                 SyntaxFactory.MemberAccessExpression(
                     SyntaxKind.SimpleMemberAccessExpression,
                     SyntaxFactory.IdentifierName("Task"),
-                    SyntaxFactory.IdentifierName("FromResult")),
+                    fromResult),
                 SyntaxFactory.ArgumentList(
                     SyntaxFactory.SingletonSeparatedList(
-                        SyntaxFactory.Argument(expressionBody.Expression))));
+                        SyntaxFactory.Argument(expression))));
+        }
 
-        return expressionBody.WithExpression(taskFromResultExpression);
+        // Task.FromResult infers its type argument from the natural type of the expression. When the expression has
+        // no natural type (null, default, collection expressions, ...) or its natural type differs from the declared
+        // result type (for example, an array of a derived type), the type argument must be explicit.
+        private bool NeedsExplicitResultType(ExpressionSyntax expression)
+        {
+            if (expression.IsKind(SyntaxKind.NullLiteralExpression) || expression.IsKind(SyntaxKind.DefaultLiteralExpression))
+            {
+                return true;
+            }
+
+            if (_semanticModel is null)
+            {
+                return false;
+            }
+
+            Microsoft.CodeAnalysis.TypeInfo typeInfo = _semanticModel.GetTypeInfo(expression);
+            return typeInfo.ConvertedType is { TypeKind: not TypeKind.Error }
+                && !SymbolEqualityComparer.Default.Equals(typeInfo.Type, typeInfo.ConvertedType);
+        }
     }
 
     private sealed class ReturnStatementTransformer : CSharpSyntaxRewriter
     {
+        private readonly TaskFromResultFactory _taskFromResultFactory;
+
+        public ReturnStatementTransformer(TaskFromResultFactory taskFromResultFactory)
+            => _taskFromResultFactory = taskFromResultFactory;
+
         public override SyntaxNode? VisitReturnStatement(ReturnStatementSyntax node)
         {
             if (node.Expression is null)
@@ -155,16 +206,7 @@ public sealed class UseExecuteAsyncOverrideFixer : CodeFixProvider
                 return node;
             }
 
-            ExpressionSyntax taskFromResultExpression = SyntaxFactory.InvocationExpression(
-                    SyntaxFactory.MemberAccessExpression(
-                        SyntaxKind.SimpleMemberAccessExpression,
-                        SyntaxFactory.IdentifierName("Task"),
-                        SyntaxFactory.IdentifierName("FromResult")),
-                    SyntaxFactory.ArgumentList(
-                        SyntaxFactory.SingletonSeparatedList(
-                            SyntaxFactory.Argument(node.Expression))));
-
-            return node.WithExpression(taskFromResultExpression);
+            return node.WithExpression(_taskFromResultFactory.Create(node.Expression));
         }
 
         public override SyntaxNode? VisitLocalFunctionStatement(LocalFunctionStatementSyntax node)

@@ -314,4 +314,36 @@ public sealed class UseExecuteAsyncOverrideFixerTests
 
         await VerifyCS.VerifyCodeFixAsync(code, code);
     }
+
+    [DataRow("=> null;", "=> Task.FromResult<TestResult[]>(null);", DisplayName = "ExpressionBodyNull")]
+    [DataRow("=> default;", "=> Task.FromResult<TestResult[]>(default);", DisplayName = "ExpressionBodyDefault")]
+    [DataRow("=> [];", "=> Task.FromResult<TestResult[]>([]);", DisplayName = "ExpressionBodyCollectionExpression")]
+    [DataRow("{ return null; }", "{ return Task.FromResult<TestResult[]>(null); }", DisplayName = "BlockBodyNull")]
+    [DataRow("{ return default; }", "{ return Task.FromResult<TestResult[]>(default); }", DisplayName = "BlockBodyDefault")]
+    [DataRow("=> throw new System.NotImplementedException();", "=> throw new System.NotImplementedException();", DisplayName = "ExpressionBodyThrow")]
+    [TestMethod]
+    public async Task ReturnedExpressionWithoutNaturalType_ProducesCompilableAsyncOverride(string body, string fixedBody)
+    {
+        // Regression test for https://github.com/microsoft/testfx/issues/13267.
+        string code = $$"""
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class MyAttribute : TestMethodAttribute
+            {
+                public override TestResult[] {|CS0115:Execute|}(ITestMethod testMethod) {{body}}
+            }
+            """;
+
+        string fixedCode = $$"""
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class MyAttribute : TestMethodAttribute
+            {
+                public override Task<TestResult[]> ExecuteAsync(ITestMethod testMethod) {{fixedBody}}
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
 }
