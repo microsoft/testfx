@@ -30,7 +30,9 @@ public sealed class PackagedWinUITests : AcceptanceTestBase<NopAssetFixture>
     private const string WinAppCliPathEnvironmentVariable = "TESTFX_WINAPP_CLI_PATH";
 
     [TestMethod]
-    public async Task PackagedFullTrustWinUI_RegistersActivatesConnectsBackRunsUiTestsAndCleansUp()
+    [DataRow(false, DisplayName = "CoreCLR")]
+    [DataRow(true, DisplayName = "NativeAOT")]
+    public async Task PackagedFullTrustWinUI_RegistersActivatesConnectsBackRunsUiTestsAndCleansUp(bool publishAot)
     {
         GeneratedPackagedWinUIAsset generatedAsset = await GeneratePackagedWinUIAssetAsync();
         await ExecuteWithPackageCleanupAsync(
@@ -40,7 +42,8 @@ public sealed class PackagedWinUITests : AcceptanceTestBase<NopAssetFixture>
                 PackagedWinUIBuild build = await BuildAssetAsync(
                     generatedAsset.TestAsset,
                     generatedAsset.AssetName,
-                    generatedAsset.PackageIdentityName);
+                    generatedAsset.PackageIdentityName,
+                    publishAot: publishAot);
                 AssertResolvedWinUIAssets(build.ResolvedAssetsReportPath);
 
                 var testHost = TestInfrastructure.TestHost.LocateFrom(build.PackageLayoutPath, generatedAsset.AssetName);
@@ -795,15 +798,33 @@ public sealed class PackagedWinUITests : AcceptanceTestBase<NopAssetFixture>
         string assetName,
         string packageIdentityName,
         bool enablePackagedAppExtension = true,
-        bool appContainer = false)
+        bool appContainer = false,
+        bool publishAot = false)
     {
         string projectPath = Path.Combine(testAsset.TargetAssetPath, $"{assetName}.csproj");
         string packagedAppProperty = enablePackagedAppExtension
             ? string.Empty
             : " -p:EnableMicrosoftTestingExtensionsPackagedApp=false";
+        string buildProperties = $"-c Release -p:Platform=x64 -p:RuntimeIdentifier={RuntimeIdentifier} " +
+            $"-p:AppxPackageSigningEnabled=false -p:GenerateAppxPackageOnBuild=false{packagedAppProperty}";
+        string? publishPath = null;
+        if (publishAot)
+        {
+            publishPath = Path.Combine(testAsset.TargetAssetPath, "native-publish");
+            // MSIX tooling creates the loose layout during build, not NativeAOT publish. Do not queue
+            // its project resources.pri for publish: this fixture does not generate that file.
+            DotnetMuxerResult publishResult = await DotnetCli.RunAsync(
+                $"publish \"{projectPath}\" {buildProperties} -p:PublishAot=true -p:EnableMicrosoftTestingExtensionsCodeCoverage=false " +
+                $"-p:CopyBuildOutputToPublishDirectory=false -o \"{publishPath}\"",
+                workingDirectory: testAsset.TargetAssetPath,
+                warnAsError: false,
+                cancellationToken: TestContext.CancellationToken);
+            publishResult.AssertOutputContains("Generating native code");
+            Assert.IsTrue(File.Exists(Path.Combine(publishPath, $"{assetName}.exe")), publishResult.ToString());
+        }
+
         DotnetMuxerResult buildResult = await DotnetCli.RunAsync(
-            $"build \"{projectPath}\" -c Release -p:Platform=x64 -p:RuntimeIdentifier={RuntimeIdentifier} " +
-            $"-p:AppxPackageSigningEnabled=false -p:GenerateAppxPackageOnBuild=false{packagedAppProperty}",
+            $"build \"{projectPath}\" {buildProperties}",
             workingDirectory: testAsset.TargetAssetPath,
             failIfReturnValueIsNotZero: false,
             // The PRI tooling can report warnings for third-party localized resource assemblies. Those
@@ -827,6 +848,12 @@ public sealed class PackagedWinUITests : AcceptanceTestBase<NopAssetFixture>
             Directory.Exists(packageLayoutPath),
             $"The WinUI/MSIX tooling did not create the expected loose package layout '{packageLayoutPath}'. " +
             $"Binlog: '{buildResult.BinlogPath}'.");
+
+        if (publishPath is not null)
+        {
+            // Retain the generated manifest and managed test assembly used for deployment bookkeeping.
+            TempDirectory.CopyDirectory(new DirectoryInfo(publishPath), new DirectoryInfo(packageLayoutPath));
+        }
 
         string sourceManifestPath = Path.Combine(testAsset.TargetAssetPath, "Package.appxmanifest");
         string generatedManifestPath = Path.Combine(packageLayoutPath, "AppxManifest.xml");
