@@ -487,6 +487,19 @@ public sealed class ResponseFileHelperTests
     }
 
     [TestMethod]
+    [DataRow("\"a\"b", "ab")]
+    [DataRow("\"C:\\Program Files\"\\foo.dll", @"C:\Program Files\foo.dll")]
+    [DataRow("\"a\"\"b\"", "ab")]
+    [DataRow("\"\"a", "a")]
+    [DataRow("\"\"", "")]
+    public void SplitCommandLine_QuotedPrefix_ContinuesUntilWhitespace(string token, string expected)
+    {
+        string[] result = [.. ResponseFileHelper.SplitCommandLine($"{token} next")];
+
+        Assert.AreSequenceEqual([expected, "next"], result);
+    }
+
+    [TestMethod]
     public void SplitCommandLine_QuoteInsideWord_KeepsWhitespaceInsideQuotedSection()
     {
         string[] result = [.. ResponseFileHelper.SplitCommandLine("ab\"c d\"e f")];
