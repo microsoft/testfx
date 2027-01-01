@@ -649,4 +649,86 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
 
         await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
     }
+
+    [DataRow("TestMethodAttribute", DisplayName = "BaseTypeWithoutArgumentList")]
+    [DataRow("TestMethodAttribute()", DisplayName = "BaseTypeWithEmptyArgumentList")]
+    [TestMethod]
+    public async Task WhenDerivedTestMethodAttributeHasPrimaryConstructor_FixUpdatesPrimaryConstructor(string baseType)
+    {
+        // Regression test for https://github.com/microsoft/testfx/issues/13268: adding a second constructor
+        // next to a primary constructor does not compile (CS8862).
+        string code = $$"""
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class [|MyTestMethodAttribute|]() : {{baseType}};
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [MyTestMethod]
+                public void MyTestMethod()
+                {
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class MyTestMethodAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : TestMethodAttribute(callerFilePath, callerLineNumber);
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [MyTestMethod]
+                public void MyTestMethod()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [DataRow(
+        "base(callerFilePath: \"x\", callerLineNumber: 1)",
+        "base(callerFilePath: callerFilePath, callerLineNumber: callerLineNumber)",
+        DisplayName = "NamedArgumentsInDeclarationOrder")]
+    [DataRow(
+        "base(callerLineNumber: 1, callerFilePath: \"x\")",
+        "base(callerLineNumber: callerLineNumber, callerFilePath: callerFilePath)",
+        DisplayName = "NamedArgumentsInReverseOrder")]
+    [TestMethod]
+    public async Task WhenBaseInitializerPassesNamedCallerInfoArguments_FixPropagatesNewParametersThroughThem(string initializer, string fixedInitializer)
+    {
+        // Regression test for https://github.com/microsoft/testfx/issues/13268: appending positional arguments
+        // after named arguments that already bind the caller info parameters does not compile (CS1729, CS1738).
+        string code = $$"""
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class MyTestMethodAttribute : TestMethodAttribute
+            {
+                public [|MyTestMethodAttribute|]()
+                    : {{initializer}}
+                {
+                }
+            }
+            """;
+
+        string fixedCode = $$"""
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class MyTestMethodAttribute : TestMethodAttribute
+            {
+                public MyTestMethodAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1)
+                    : {{fixedInitializer}}
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
 }
