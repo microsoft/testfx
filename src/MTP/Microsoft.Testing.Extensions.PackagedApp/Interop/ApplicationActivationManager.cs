@@ -15,7 +15,7 @@ namespace Microsoft.Testing.Extensions.PackagedApp.Interop;
 [SupportedOSPlatform("windows")]
 internal static partial class ApplicationActivationManager
 {
-    private const uint ClsctxLocalServer = 0x4;
+    private const uint ClsctxServer = 0x15; // CLSCTX_INPROC_SERVER | CLSCTX_LOCAL_SERVER | CLSCTX_REMOTE_SERVER
     private const uint CoinitMultithreaded = 0;
     private const int RpcEChangedMode = unchecked((int)0x80010106);
 
@@ -41,7 +41,9 @@ internal static partial class ApplicationActivationManager
         {
             Guid classId = new("45BA127D-10A8-46EA-8AB7-56EA9078943C");
             Guid interfaceId = new("2E941141-7F97-4756-BA1D-9DECDE894A3D");
-            Marshal.ThrowExceptionForHR(CoCreateInstance(in classId, 0, ClsctxLocalServer, in interfaceId, out nint manager));
+            // Match CoreCLR's COM activation context. Forcing the out-of-process surrogate
+            // changes the launch working directory, breaking relative response files.
+            Marshal.ThrowExceptionForHR(CoCreateInstance(in classId, 0, ClsctxServer, in interfaceId, out nint manager));
 
             // ActivateApplication is the first slot after IUnknown. Calling it directly avoids
             // built-in COM interop, which NativeAOT does not support.
