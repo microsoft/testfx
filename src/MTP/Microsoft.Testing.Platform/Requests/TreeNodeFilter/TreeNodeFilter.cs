@@ -85,6 +85,28 @@ public sealed partial class TreeNodeFilter : ITestExecutionFilter
         }
     }
 
+    // Whether the expression only combines property comparisons (Key=Value or Key!=Value) with '&', '|' and '!'.
+    private static bool IsPropertyExpression(FilterExpression expr)
+    {
+        switch (expr)
+        {
+            case PropertyExpression:
+                return true;
+            case OperatorExpression { SubExpressions: var subExprs }:
+                for (int i = 0; i < subExprs.Count; i++)
+                {
+                    if (!IsPropertyExpression(subExprs[i]))
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            default:
+                return false;
+        }
+    }
+
     private static void ProcessStackOperator(OperatorKind op, Stack<FilterExpression> expr, Stack<OperatorKind> ops, string filter)
     {
         switch (op)
@@ -122,10 +144,12 @@ public sealed partial class TreeNodeFilter : ITestExecutionFilter
                 FilterExpression valueExpr = expr.Pop();
                 FilterExpression propExpr = expr.Pop();
 
+                // Note: Both sides of a comparison are plain values, so for instance [P=(X|Y)] or [P=X=Y] are invalid.
                 if (propExpr is not ValueExpression propValueExpr ||
                     valueExpr is not ValueExpression valueValueExpr)
                 {
-                    throw new InvalidOperationException();
+                    throw new InvalidOperationException(
+                        string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterInvalidPropertyExpressionErrorMessage, filter));
                 }
 
                 FilterExpression filterExpression = new PropertyExpression(propValueExpr, valueValueExpr);

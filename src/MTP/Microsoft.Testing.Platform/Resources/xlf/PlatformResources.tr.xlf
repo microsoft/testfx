@@ -1437,6 +1437,16 @@ Microsoft Test Platformu telemetrisi hakkında daha fazla bilgi edinin: https://
         <target state="translated">Kaçış karakteri, '{0}' filtre dizesini sonlandırmamalıdır</target>
         <note>{0} is the filter expression string.</note>
       </trans-unit>
+      <trans-unit id="TreeNodeFilterInvalidPropertyExpressionErrorMessage">
+        <source>Filter expression '{0}' contains an invalid property expression. A property expression can only combine comparisons such as 'Key=Value' or 'Key!=Value', for example 'A[(Key1=Value1)&amp;(Key2!=Value2)]'.</source>
+        <target state="new">Filter expression '{0}' contains an invalid property expression. A property expression can only combine comparisons such as 'Key=Value' or 'Key!=Value', for example 'A[(Key1=Value1)&amp;(Key2!=Value2)]'.</target>
+        <note>{0} is the filter expression string. {Locked="Key=Value"}{Locked="Key!=Value"}{Locked="A[(Key1=Value1)&amp;(Key2!=Value2)]"}</note>
+      </trans-unit>
+      <trans-unit id="TreeNodeFilterMissingOperatorErrorMessage">
+        <source>Filter expression '{0}' contains two operands that are not combined with an operator. Combine them with '&amp;' or '|', separate path segments with '/', or escape a special character with a backslash.</source>
+        <target state="new">Filter expression '{0}' contains two operands that are not combined with an operator. Combine them with '&amp;' or '|', separate path segments with '/', or escape a special character with a backslash.</target>
+        <note>{0} is the filter expression string. {Locked="&amp;"}{Locked="|"}{Locked="/"}</note>
+      </trans-unit>
       <trans-unit id="TreeNodeFilterOnlyLastLevelCanContainMutiLevelWildcardErrorMessage">
         <source>Only the final filter path can contain '**' wildcard</source>
         <target state="translated">Yalnızca son filtre yolu, '**' joker karakterlerini içerebilir</target>
@@ -1451,6 +1461,11 @@ Microsoft Test Platformu telemetrisi hakkında daha fazla bilgi edinin: https://
         <source>Invalid node path, expected root as first character '{0}'</source>
         <target state="translated">Geçersiz düğüm yolu, ilk karakter '{0}' olarak kök bekleniyordu</target>
         <note>{0} is the first character found in the invalid node path.</note>
+      </trans-unit>
+      <trans-unit id="TreeNodeFilterPropertyOperatorOutsidePropertyExpressionErrorMessage">
+        <source>Filter expression '{0}' uses the '{1}' operator outside of a property expression. Compare properties inside square brackets after a node value, for example 'A[Key=Value]'.</source>
+        <target state="new">Filter expression '{0}' uses the '{1}' operator outside of a property expression. Compare properties inside square brackets after a node value, for example 'A[Key=Value]'.</target>
+        <note>{0} is the filter expression string. {1} is the property comparison operator, '=' or '!='. {Locked="A[Key=Value]"}</note>
       </trans-unit>
       <trans-unit id="TreeNodeFilterUnbalancedFilterErrorMessage">
         <source>Filter expression '{0}' contains an unbalanced number of '{1}' '{2}' operators</source>

@@ -126,6 +126,12 @@ internal static partial class PlatformResources
     internal static string @ChatClientProviderAlreadyRegistered => GetResourceString("ChatClientProviderAlreadyRegistered");
 
     internal static string @TreeNodeFilterOnlyLastLevelCanContainMutiLevelWildcardErrorMessage => GetResourceString("TreeNodeFilterOnlyLastLevelCanContainMutiLevelWildcardErrorMessage");
+
+    internal static string @TreeNodeFilterPropertyOperatorOutsidePropertyExpressionErrorMessage => GetResourceString("TreeNodeFilterPropertyOperatorOutsidePropertyExpressionErrorMessage");
+
+    internal static string @TreeNodeFilterInvalidPropertyExpressionErrorMessage => GetResourceString("TreeNodeFilterInvalidPropertyExpressionErrorMessage");
+
+    internal static string @TreeNodeFilterMissingOperatorErrorMessage => GetResourceString("TreeNodeFilterMissingOperatorErrorMessage");
 #endif
 
 #endif

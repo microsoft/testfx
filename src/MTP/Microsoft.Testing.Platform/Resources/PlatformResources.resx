@@ -437,6 +437,14 @@
     <value>An escape character should not terminate the filter string '{0}'</value>
     <comment>{0} is the filter expression string.</comment>
   </data>
+  <data name="TreeNodeFilterInvalidPropertyExpressionErrorMessage" xml:space="preserve">
+    <value>Filter expression '{0}' contains an invalid property expression. A property expression can only combine comparisons such as 'Key=Value' or 'Key!=Value', for example 'A[(Key1=Value1)&amp;(Key2!=Value2)]'.</value>
+    <comment>{0} is the filter expression string. {Locked="Key=Value"}{Locked="Key!=Value"}{Locked="A[(Key1=Value1)&amp;(Key2!=Value2)]"}</comment>
+  </data>
+  <data name="TreeNodeFilterMissingOperatorErrorMessage" xml:space="preserve">
+    <value>Filter expression '{0}' contains two operands that are not combined with an operator. Combine them with '&amp;' or '|', separate path segments with '/', or escape a special character with a backslash.</value>
+    <comment>{0} is the filter expression string. {Locked="&amp;"}{Locked="|"}{Locked="/"}</comment>
+  </data>
   <data name="TreeNodeFilterOnlyLastLevelCanContainMutiLevelWildcardErrorMessage" xml:space="preserve">
     <value>Only the final filter path can contain '**' wildcard</value>
     <comment>{Locked="**"}</comment>
@@ -448,6 +456,10 @@
   <data name="TreeNodeFilterPathShouldStartWithSlashErrorMessage" xml:space="preserve">
     <value>Invalid node path, expected root as first character '{0}'</value>
     <comment>{0} is the first character found in the invalid node path.</comment>
+  </data>
+  <data name="TreeNodeFilterPropertyOperatorOutsidePropertyExpressionErrorMessage" xml:space="preserve">
+    <value>Filter expression '{0}' uses the '{1}' operator outside of a property expression. Compare properties inside square brackets after a node value, for example 'A[Key=Value]'.</value>
+    <comment>{0} is the filter expression string. {1} is the property comparison operator, '=' or '!='. {Locked="A[Key=Value]"}</comment>
   </data>
   <data name="TreeNodeFilterUnbalancedFilterErrorMessage" xml:space="preserve">
     <value>Filter expression '{0}' contains an unbalanced number of '{1}' '{2}' operators</value>

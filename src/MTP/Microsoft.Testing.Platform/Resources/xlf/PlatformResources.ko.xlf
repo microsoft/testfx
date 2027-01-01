@@ -1437,6 +1437,16 @@ Microsoft 테스트 플랫폼 원격 분석에 대해 자세히 알아보기: ht
         <target state="translated">이스케이프 문자가 필터 문자열 '{0}'을(를) 종료하면 안 됨</target>
         <note>{0} is the filter expression string.</note>
       </trans-unit>
+      <trans-unit id="TreeNodeFilterInvalidPropertyExpressionErrorMessage">
+        <source>Filter expression '{0}' contains an invalid property expression. A property expression can only combine comparisons such as 'Key=Value' or 'Key!=Value', for example 'A[(Key1=Value1)&amp;(Key2!=Value2)]'.</source>
+        <target state="new">Filter expression '{0}' contains an invalid property expression. A property expression can only combine comparisons such as 'Key=Value' or 'Key!=Value', for example 'A[(Key1=Value1)&amp;(Key2!=Value2)]'.</target>
+        <note>{0} is the filter expression string. {Locked="Key=Value"}{Locked="Key!=Value"}{Locked="A[(Key1=Value1)&amp;(Key2!=Value2)]"}</note>
+      </trans-unit>
+      <trans-unit id="TreeNodeFilterMissingOperatorErrorMessage">
+        <source>Filter expression '{0}' contains two operands that are not combined with an operator. Combine them with '&amp;' or '|', separate path segments with '/', or escape a special character with a backslash.</source>
+        <target state="new">Filter expression '{0}' contains two operands that are not combined with an operator. Combine them with '&amp;' or '|', separate path segments with '/', or escape a special character with a backslash.</target>
+        <note>{0} is the filter expression string. {Locked="&amp;"}{Locked="|"}{Locked="/"}</note>
+      </trans-unit>
       <trans-unit id="TreeNodeFilterOnlyLastLevelCanContainMutiLevelWildcardErrorMessage">
         <source>Only the final filter path can contain '**' wildcard</source>
         <target state="translated">최종 필터 경로만 '**' 와일드카드를 포함할 수 있음</target>
@@ -1451,6 +1461,11 @@ Microsoft 테스트 플랫폼 원격 분석에 대해 자세히 알아보기: ht
         <source>Invalid node path, expected root as first character '{0}'</source>
         <target state="translated">노드 경로가 잘못되었습니다. 첫 번째 문자 '{0}'(으)로 루트 필요</target>
         <note>{0} is the first character found in the invalid node path.</note>
+      </trans-unit>
+      <trans-unit id="TreeNodeFilterPropertyOperatorOutsidePropertyExpressionErrorMessage">
+        <source>Filter expression '{0}' uses the '{1}' operator outside of a property expression. Compare properties inside square brackets after a node value, for example 'A[Key=Value]'.</source>
+        <target state="new">Filter expression '{0}' uses the '{1}' operator outside of a property expression. Compare properties inside square brackets after a node value, for example 'A[Key=Value]'.</target>
+        <note>{0} is the filter expression string. {1} is the property comparison operator, '=' or '!='. {Locked="A[Key=Value]"}</note>
       </trans-unit>
       <trans-unit id="TreeNodeFilterUnbalancedFilterErrorMessage">
         <source>Filter expression '{0}' contains an unbalanced number of '{1}' '{2}' operators</source>

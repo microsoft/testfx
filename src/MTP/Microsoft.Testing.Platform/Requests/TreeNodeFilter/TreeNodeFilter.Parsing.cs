@@ -61,6 +61,10 @@ public sealed partial class TreeNodeFilter
         bool isOperatorAllowed = false;
         bool isPropAllowed = false;
         bool lastWasOpenParen = false;
+
+        // Note: Whether we're between the '[' and the ']' of a property expression. '=' and '!=' are only
+        //       allowed there, and property expressions cannot be nested.
+        bool isInsidePropertyExpression = false;
         OperatorKind topStackOperator;
 
         foreach (string token in TokenizeFilter(filter))
@@ -95,6 +99,12 @@ public sealed partial class TreeNodeFilter
                     break;
 
                 case "(":
+                    // Note: A '(' starts an operand, so it cannot directly follow another operand, for example A(B).
+                    if (isOperatorAllowed)
+                    {
+                        throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterMissingOperatorErrorMessage, filter));
+                    }
+
                     // We should consider pushing a well known expression
                     // such as a NopExpression onto the filter operation stack.
                     // This way it's possible to see in the filter stack the boundaries between the different
@@ -175,14 +185,27 @@ public sealed partial class TreeNodeFilter
                         throw new InvalidOperationException();
                     }
 
+                    // Note: The matching only knows how to evaluate property comparisons combined with '&', '|' and '!'.
+                    //       Anything else, such as a bare value in [(A=B)&C], must be rejected here.
+                    if (!IsPropertyExpression(propExpr))
+                    {
+                        throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterInvalidPropertyExpressionErrorMessage, filter));
+                    }
+
                     expressionStack.Push(new ValueAndPropertyExpression(nodeValueExpr, propExpr));
 
                     isPropAllowed = false;
                     isOperatorAllowed = true;
+                    isInsidePropertyExpression = false;
 
                     break;
 
                 case "[":
+                    if (isInsidePropertyExpression)
+                    {
+                        throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterInvalidPropertyExpressionErrorMessage, filter));
+                    }
+
                     if (!isPropAllowed)
                     {
                         throw new InvalidOperationException();
@@ -192,17 +215,17 @@ public sealed partial class TreeNodeFilter
 
                     isOperatorAllowed = false;
                     isPropAllowed = false;
+                    isInsidePropertyExpression = true;
                     break;
 
                 case "=":
-                    operatorStack.Push(OperatorKind.FilterEquals);
-
-                    isOperatorAllowed = false;
-                    isPropAllowed = false;
-                    break;
-
                 case "!=":
-                    operatorStack.Push(OperatorKind.FilterNotEquals);
+                    if (!isInsidePropertyExpression)
+                    {
+                        throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterPropertyOperatorOutsidePropertyExpressionErrorMessage, filter, token));
+                    }
+
+                    operatorStack.Push(token == "=" ? OperatorKind.FilterEquals : OperatorKind.FilterNotEquals);
 
                     isOperatorAllowed = false;
                     isPropAllowed = false;
@@ -213,6 +236,12 @@ public sealed partial class TreeNodeFilter
                     break;
 
                 default:
+                    // Note: A value cannot directly follow another operand, for example (A)B or A[x=y]B.
+                    if (isOperatorAllowed)
+                    {
+                        throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterMissingOperatorErrorMessage, filter));
+                    }
+
                     expressionStack.Push(new ValueExpression(token));
 
                     isOperatorAllowed = true;

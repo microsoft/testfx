@@ -77,6 +77,64 @@ public sealed class TreeNodeFilterSyntaxTests
         Assert.AreEqual(PlatformResources.TreeNodeFilterOnlyLastLevelCanContainMutiLevelWildcardErrorMessage, exception.Message);
     }
 
+    // '=' and '!=' compare a property, so they are only allowed inside the '[' ']' that follows a node value. Before the
+    // fix such filters were accepted and matching a node threw UnreachableException.
+    [TestMethod]
+    [DataRow("A=B", "=")]
+    [DataRow("A!=B", "!=")]
+    [DataRow("/A=B", "=")]
+    [DataRow("(A=B)", "=")]
+    [DataRow("A/B=C", "=")]
+    [DataRow("A=B/C", "=")]
+    public void Constructor_WithPropertyComparisonOutsidePropertyExpression_ThrowsInvalidOperationException(string filter, string op)
+    {
+        InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() => _ = new TreeNodeFilter(filter));
+
+        Assert.AreEqual(
+            string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterPropertyOperatorOutsidePropertyExpressionErrorMessage, filter, op),
+            exception.Message);
+    }
+
+    // A property expression only combines 'Key=Value' and 'Key!=Value' comparisons. A bare value, a nested property
+    // expression or a comparison whose sides are not plain values is not a comparison. Before the fix some of these
+    // filters were accepted and matching a node threw UnreachableException.
+    [TestMethod]
+    [DataRow("/A[(B=C)&D]")]
+    [DataRow("/A[(B=C)|D]")]
+    [DataRow("/A[D&(B=C)]")]
+    [DataRow("/A[D]")]
+    [DataRow("/A[(!D)]")]
+    [DataRow("/A[X[Y=1]]")]
+    [DataRow("/A[[B=C]]")]
+    [DataRow("/A[B=(C|D)]")]
+    [DataRow("/A[B=C=D]")]
+    public void Constructor_WithInvalidPropertyExpression_ThrowsInvalidOperationException(string filter)
+    {
+        InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() => _ = new TreeNodeFilter(filter));
+
+        Assert.AreEqual(
+            string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterInvalidPropertyExpressionErrorMessage, filter),
+            exception.Message);
+    }
+
+    // Two operands must be combined with an operator or separated by '/'. Before the fix '/A(B)' was silently parsed as
+    // '/A/B' and matched that path.
+    [TestMethod]
+    [DataRow("/A(B)")]
+    [DataRow("/(A)B")]
+    [DataRow("/(A)(B)")]
+    [DataRow("/A[x=y]B")]
+    [DataRow("/A[x=y](B)")]
+    [DataRow("/A[P=X(Q=Y)]")]
+    public void Constructor_WithOperandsNotCombinedByAnOperator_ThrowsInvalidOperationException(string filter)
+    {
+        InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() => _ = new TreeNodeFilter(filter));
+
+        Assert.AreEqual(
+            string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterMissingOperatorErrorMessage, filter),
+            exception.Message);
+    }
+
     // Inside '[' a '/' belongs to the value, so a path separator can only reach a value of the filter when the '[' is
     // never closed. Such a filter is malformed and must not be accepted. Which exception reports it depends on how far
     // the parser gets before it notices the dangling '[' (the validation of the value or the operator stack), so only the
