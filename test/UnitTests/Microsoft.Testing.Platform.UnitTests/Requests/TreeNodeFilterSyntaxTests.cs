@@ -181,6 +181,21 @@ public sealed class TreeNodeFilterSyntaxTests
     [DataRow("/A/B[Tag=x]", "/A/B/C", "Tag=x", false)]
     [DataRow("/A/**", "/A/B/C", "", true)]
     [DataRow("/**", "/A/B", "", true)]
+
+    // A path with fewer segments than the filter does not match: every segment of the filter must match a segment of
+    // the path. Only a final '**' also matches the node above it, and then its property expression still applies.
+    [DataRow("/A/B", "/A", "", false)]
+    [DataRow("/A/B/C", "/A/B", "", false)]
+    [DataRow("/A/B", "/A/", "", false)]
+    [DataRow("/A/B[Tag=x]", "/A", "Tag=x", false)]
+    [DataRow("/A/B/**", "/A", "", false)]
+    [DataRow("/A/**", "/A", "", true)]
+    [DataRow("/A/**[Tag=x]", "/A", "", false)]
+    [DataRow("/A/**[Tag=x]", "/A", "Tag=y", false)]
+    [DataRow("/A/**[Tag=x]", "/A", "Tag=x", true)]
+    [DataRow("/A/**[Tag!=x]", "/A", "Tag=x", false)]
+    [DataRow("/A/**[Tag=x]", "/A/B/C", "", false)]
+    [DataRow("/A/**[Tag=x]", "/A/B/C", "Tag=x", true)]
     public void MatchesFilter_ForValidSyntax_ReturnsExpectedResult(string filter, string path, string properties, bool expected)
     {
         TreeNodeFilter treeNodeFilter = new(filter);
