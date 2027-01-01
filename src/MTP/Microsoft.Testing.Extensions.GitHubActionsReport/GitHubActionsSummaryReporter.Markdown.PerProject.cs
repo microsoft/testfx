@@ -344,7 +344,7 @@ internal sealed partial class GitHubActionsSummaryReporter
         builder.Append('\n');
     }
 
-    private static string ShortenSummaryTestLabel(string label)
+    internal static string ShortenSummaryTestLabel(string label)
     {
         if (label.Length <= MaxSummaryTestLabelLength)
         {
@@ -352,25 +352,17 @@ internal sealed partial class GitHubActionsSummaryReporter
         }
 
         // Distinguish labels that differ only in the omitted middle.
-        const ulong fnvPrime = 1099511628211UL;
-        ulong fingerprint = 14695981039346656037UL;
+        ulong fingerprint = Fnv1a.OffsetBasis;
         foreach (char character in label)
         {
-            fingerprint = unchecked((fingerprint ^ character) * fnvPrime);
+            fingerprint = Fnv1a.Update(fingerprint, character);
         }
 
         string omission = $"…{fingerprint.ToString("x16", CultureInfo.InvariantCulture)}…";
-        int prefixLength = (MaxSummaryTestLabelLength - omission.Length) / 2;
-        int suffixStart = label.Length - (MaxSummaryTestLabelLength - omission.Length - prefixLength);
-        if (char.IsHighSurrogate(label[prefixLength - 1]) && char.IsLowSurrogate(label[prefixLength]))
-        {
-            prefixLength--;
-        }
-
-        if (char.IsHighSurrogate(label[suffixStart - 1]) && char.IsLowSurrogate(label[suffixStart]))
-        {
-            suffixStart++;
-        }
+        int keptLength = MaxSummaryTestLabelLength - omission.Length;
+        int unadjustedPrefixLength = keptLength / 2;
+        int prefixLength = TruncationHelper.GetPairSafeCutLength(label, unadjustedPrefixLength);
+        int suffixStart = TruncationHelper.GetPairSafeSuffixStart(label, label.Length - (keptLength - unadjustedPrefixLength));
 
         return label.Substring(0, prefixLength) + omission + label.Substring(suffixStart);
     }

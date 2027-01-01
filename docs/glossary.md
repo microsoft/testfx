@@ -93,6 +93,8 @@ Historical test results that the [AzureDevOpsReport](#azuredevopsreport) extensi
 
 If history cannot load, or does not finish within its time budget, the run continues without history annotations.
 
+By default, history comes from the Azure DevOps REST API. Setting `TESTINGPLATFORM_AZDO_HISTORY_SOURCE=analytics` instead queries Azure DevOps Analytics, scoped to the test module, and reports duration percentiles as the upper bound of the 100 ms bucket containing the nearest-rank percentile, never as an average.
+
 ### Aspire testing
 
 The `Aspire.Hosting.Testing` integration for testing .NET Aspire distributed applications. When using [MSTest.Sdk](#mstestsdk), set `<EnableAspireTesting>true</EnableAspireTesting>` to add the package and its implicit using. This feature is supported in the default MSTest runner and VSTest modes, but not when `PublishAot=true`; MSTest.Sdk emits a build error for that combination.
