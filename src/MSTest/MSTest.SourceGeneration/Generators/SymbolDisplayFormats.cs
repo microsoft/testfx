@@ -14,8 +14,9 @@ internal static class SymbolDisplayFormats
     /// <summary>
     /// Fully-qualified (global::-prefixed) format that keeps C# special type keywords (e.g. <c>int</c>,
     /// <c>string</c>) so emitted names both compile and compare against the framework's canonical names.
+    /// Identifiers that are C# keywords (e.g. a namespace declared as <c>@class</c>) keep their <c>@</c> prefix.
     /// </summary>
     public static readonly SymbolDisplayFormat FullyQualified =
         SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(
-            SymbolDisplayMiscellaneousOptions.UseSpecialTypes);
+            SymbolDisplayMiscellaneousOptions.UseSpecialTypes | SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers);
 }
