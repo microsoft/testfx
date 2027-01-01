@@ -25,7 +25,13 @@ internal static class ReportFileWriterHelper
     /// <see cref="FileWriteRetryTimeout"/>, after which the exception is rethrown.
     /// </summary>
     /// <typeparam name="T">The type of the value returned by <paramref name="func"/>.</typeparam>
-    internal static async Task<T> RetryWhenIOExceptionAsync<T>(IClock clock, Func<Task<T>> func)
+    internal static Task<T> RetryWhenIOExceptionAsync<T>(IClock clock, Func<Task<T>> func)
+        => RetryWhenIOExceptionAsync(clock, func, Task.Delay);
+
+    internal static async Task<T> RetryWhenIOExceptionAsync<T>(
+        IClock clock,
+        Func<Task<T>> func,
+        Func<TimeSpan, Task> delayAsync)
     {
         DateTimeOffset firstTryTime = clock.UtcNow;
         bool hasExceededTimeout = false;
@@ -50,7 +56,7 @@ internal static class ReportFileWriterHelper
                 hasExceededTimeout = true;
             }
 
-            await Task.Delay(RetryDelay).ConfigureAwait(false);
+            await delayAsync(RetryDelay).ConfigureAwait(false);
         }
     }
 }

@@ -51,11 +51,13 @@ public sealed class ReportFileWriterHelperTests
     }
 
     [TestMethod]
-    public async Task RetryWhenIOExceptionAsync_TransientIOException_DoesNotRetryBeforeYielding()
+    public async Task RetryWhenIOExceptionAsync_TransientIOException_DoesNotRetryBeforeDelayCompletes()
     {
         var clock = new SequenceClock(
             StartTime,
             StartTime + TimeSpan.FromMilliseconds(1));
+        var delayRequested = new TaskCompletionSource<TimeSpan>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseDelay = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         int invocationCount = 0;
 
         Task<int> retryTask = ReportFileWriterHelper.RetryWhenIOExceptionAsync(clock, () =>
@@ -64,11 +66,25 @@ public sealed class ReportFileWriterHelperTests
             return invocationCount == 1
                 ? Task.FromException<int>(new IOException("The report file is temporarily locked."))
                 : Task.FromResult(42);
+        }, delayAsync: delay =>
+        {
+            delayRequested.TrySetResult(delay);
+            return releaseDelay.Task;
         });
 
-        // A failed attempt must pause instead of immediately rebuilding and retrying on the same thread.
-        Assert.IsFalse(retryTask.IsCompleted);
-        Assert.AreEqual(1, invocationCount);
+        try
+        {
+            Task observed = await Task.WhenAny(delayRequested.Task, retryTask);
+            Assert.AreSame(delayRequested.Task, observed);
+            Assert.AreEqual(TimeSpan.FromMilliseconds(50), await delayRequested.Task);
+            Assert.IsFalse(retryTask.IsCompleted);
+            Assert.AreEqual(1, invocationCount);
+        }
+        finally
+        {
+            releaseDelay.TrySetResult(true);
+            await retryTask;
+        }
 
         Assert.AreEqual(42, await retryTask);
         Assert.AreEqual(2, invocationCount);
