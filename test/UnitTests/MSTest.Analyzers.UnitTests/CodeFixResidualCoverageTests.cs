@@ -1282,7 +1282,7 @@ public sealed class CodeFixResidualCoverageTests
     }
 
     [TestMethod]
-    public async Task TestContext_ExpressionBodiedProperty_ExposesRetainedExpressionBodyCompilerError()
+    public async Task TestContext_ExpressionBodiedPropertyWithoutBackingField_OffersNoAction()
     {
         const string source = """
             using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -1291,16 +1291,8 @@ public sealed class CodeFixResidualCoverageTests
                 private TestContext Context => null;
             }
             """;
-        const string expected = """
-            using Microsoft.VisualStudio.TestTools.UnitTesting;
-            public class Tests
-            {
-                public TestContext TestContext { get; set; } => null;
-            }
-            """;
-        await VerifySyntheticFixAsync(source, expected, new TestContextShouldBeValidFixer(),
-            root => root.DescendantNodes().OfType<PropertyDeclarationSyntax>().Single(),
-            fixedCompilerErrors: ["CS8057"], validateSerializedSource: true);
+        await VerifyNoActionAsync(source, new TestContextShouldBeValidFixer(),
+            root => root.DescendantNodes().OfType<PropertyDeclarationSyntax>().Single());
     }
 
     [TestMethod]
