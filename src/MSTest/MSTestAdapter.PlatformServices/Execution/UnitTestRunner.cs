@@ -86,8 +86,6 @@ internal sealed partial class UnitTestRunner
                 : null;
         }
 
-        InstallLoggerHandler();
-
         ConfigureOutputRouting(MSTestSettings.CurrentSettings.OutputCaptureMode);
 
         PlatformServiceProvider.Instance.TestRunCancellationToken ??= new TestRunCancellationToken();
@@ -117,26 +115,19 @@ internal sealed partial class UnitTestRunner
     private static readonly TimeSpan PendingConsoleOutputExitTimeout = TimeSpan.FromSeconds(5);
 #endif
     private static bool s_outputRoutingInstalled;
-    private static int s_loggerHandlerInstalled;
-
-    // Logger.OnLogMessage is a process-wide static event and a process creates one runner per source and per run
-    // request (multi-source runs, reused hosts). The handler only targets the current test context, so a single
-    // subscription serves every runner; subscribing per runner would capture each message once per runner.
-    private static void InstallLoggerHandler()
-    {
-        if (Interlocked.Exchange(ref s_loggerHandlerInstalled, 1) == 0)
-        {
-            Logger.OnLogMessage += AppendLogMessageToCurrentTestOutput;
-        }
-    }
-
-    private static void AppendLogMessageToCurrentTestOutput(string message)
-        => (TestContext.Current as TestContextImplementation)?.StandardOutputBuilder.Append(message);
+    private static bool s_loggerHandlerInstalled;
 
     private static void ConfigureOutputRouting(TestOutputCaptureMode mode)
     {
         lock (OutputRoutingLock)
         {
+            // Logger is shared by all runners and writes to the current test even when console capture is disabled.
+            if (!s_loggerHandlerInstalled)
+            {
+                Logger.OnLogMessage += static message => (TestContext.Current as TestContextImplementation)?.StandardOutputBuilder.Append(message);
+                s_loggerHandlerInstalled = true;
+            }
+
             // Nothing to install while the very first run does not capture. Once any run needs capture we install
             // the routers, and from then on their per-write mode check handles None/Result/Live for every run.
             if (s_outputRoutingInstalled || mode == TestOutputCaptureMode.None)
