@@ -649,17 +649,13 @@ internal static class SystemWrapperChildProbe
                 break;
             case "long-running-failure-awaited":
                 {
-                    using ManualResetEventSlim release = new();
+                    TaskCompletionSource<int> action = new(TaskCreationOptions.RunContinuationsAsynchronously);
                     Task task = new SystemTask().RunLongRunning(
-                        () =>
-                        {
-                            release.Wait();
-                            throw new ProbeException();
-                        },
+                        () => action.Task,
                         "awaited-fatal-probe",
                         CancellationToken.None);
                     _ = AwaitFaultThenNeverReturnAsync(task);
-                    release.Set();
+                    action.SetException(new ProbeException());
 
                     // The worker's unhandled exception terminates the process well before this; an awaiter that runs
                     // inline on the worker thread would prevent the rethrow, so the process would otherwise hang.
