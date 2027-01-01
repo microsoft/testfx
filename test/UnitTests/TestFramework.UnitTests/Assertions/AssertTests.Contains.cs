@@ -162,8 +162,8 @@ public partial class AssertTests : TestContainer
             // Act
             string exMsg = GetComputeAssertionExceptionMessage(handler);
 
-            // Assert: the value is padded to the full width of 10.
-            exMsg.Should().Contain("      3,14");
+            // Assert: the line is exactly the value padded to a width of 10.
+            exMsg.Should().Contain($"{Environment.NewLine}      3,14{Environment.NewLine}");
         }
         finally
         {
