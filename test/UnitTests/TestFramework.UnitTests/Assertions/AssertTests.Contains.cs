@@ -145,20 +145,30 @@ public partial class AssertTests : TestContainer
     /// </summary>
     public void AppendFormatted_GenericValue_WithAlignment_AppendsAlignedValue()
     {
-        // Arrange
-        var collection = new List<double> { 0.1, 0.2 };
-        var handler = new Assert.AssertSingleInterpolatedStringHandler<double>(literalLength: 0, formattedCount: 0, collection, out bool shouldAppend);
-        shouldAppend.Should().BeTrue();
-        double value = 3.14;
-        int alignment = 10;
-        handler.AppendFormatted(value, alignment);
+        CultureInfo previousCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            // User messages follow the current culture, like any interpolated string.
+            CultureInfo.CurrentCulture = new CultureInfo("fr-FR");
 
-        // Act
-        string exMsg = GetComputeAssertionExceptionMessage(handler);
+            // Arrange
+            var collection = new List<double> { 0.1, 0.2 };
+            var handler = new Assert.AssertSingleInterpolatedStringHandler<double>(literalLength: 0, formattedCount: 0, collection, out bool shouldAppend);
+            shouldAppend.Should().BeTrue();
+            double value = 3.14;
+            int alignment = 10;
+            handler.AppendFormatted(value, alignment);
 
-        // Assert: alignment is applied via StringBuilder.AppendFormat so result should contain formatted spacing.
-        // User messages follow the current culture, like any interpolated string.
-        exMsg.Should().Contain(value.ToString(CultureInfo.CurrentCulture));
+            // Act
+            string exMsg = GetComputeAssertionExceptionMessage(handler);
+
+            // Assert: the value is padded to the full width of 10.
+            exMsg.Should().Contain("      3,14");
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previousCulture;
+        }
     }
 
     /// <summary>
