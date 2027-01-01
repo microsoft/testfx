@@ -37,6 +37,7 @@ def _report_sources():
             "ReportFileNameSanitizer",
             "CapturedTestResultBase",
             "TestResultCaptureHelper",
+            "TruncationHelper",
             "TargetFrameworkMonikerHelper",
             "ReportFileNameValidator",
             "MergeOutputFileHelper",
@@ -188,7 +189,10 @@ def extension_libraries():
     _extension(
         name = "azdo_report",
         product = "Microsoft.Testing.Extensions.AzureDevOpsReport",
-        linked_srcs = _ci_report_sources() + [_SHARED + "/ReportFileNameSanitizer.cs"],
+        linked_srcs = _ci_report_sources() + [
+            _SHARED + "/ReportFileNameSanitizer.cs",
+            _SHARED + "/TruncationHelper.cs",
+        ],
         internals_visible_to = ["Microsoft.Testing.Extensions.UnitTests", "DynamicProxyGenAssembly2"],
         deps = [":platform"] + testfx_nuget(["system.text.json", "microsoft.extensions.filesystemglobbing"], compatibility_group = "compatibility_extensions"),
     )
