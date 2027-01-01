@@ -3,6 +3,7 @@
 
 using Microsoft.Testing.Platform.Extensions.Messages;
 using Microsoft.Testing.Platform.Requests;
+using Microsoft.Testing.Platform.Resources;
 #pragma warning disable CS0618 // Type or member is obsolete
 
 namespace Microsoft.Testing.Platform.UnitTests;
@@ -62,6 +63,19 @@ public sealed class TreeNodeFilterSyntaxTests
     [TestMethod]
     public void Constructor_WithMatchAllInAlternativeBeforeTheLastSegment_ThrowsArgumentException()
         => Assert.ThrowsExactly<ArgumentException>(() => _ = new TreeNodeFilter("/(A|**)/B"));
+
+    // A property expression attached to '**' does not make it a single-level wildcard: it is still only allowed in the
+    // last segment, exactly like a bare '**'.
+    [TestMethod]
+    [DataRow("/A/**[Tag=x]/B")]
+    [DataRow("/**[A=B]/Path")]
+    [DataRow("/(A|**[Tag=x])/B")]
+    public void Constructor_WithMatchAllCarryingPropertiesBeforeTheLastSegment_ThrowsArgumentException(string filter)
+    {
+        ArgumentException exception = Assert.ThrowsExactly<ArgumentException>(() => _ = new TreeNodeFilter(filter));
+
+        Assert.AreEqual(PlatformResources.TreeNodeFilterOnlyLastLevelCanContainMutiLevelWildcardErrorMessage, exception.Message);
+    }
 
     // Inside '[' a '/' belongs to the value, so a path separator can only reach a value of the filter when the '[' is
     // never closed. Such a filter is malformed and must not be accepted. Which exception reports it depends on how far

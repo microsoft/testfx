@@ -124,6 +124,8 @@ internal static partial class PlatformResources
     internal static string @SkippedLowercase => GetResourceString("SkippedLowercase");
 
     internal static string @ChatClientProviderAlreadyRegistered => GetResourceString("ChatClientProviderAlreadyRegistered");
+
+    internal static string @TreeNodeFilterOnlyLastLevelCanContainMutiLevelWildcardErrorMessage => GetResourceString("TreeNodeFilterOnlyLastLevelCanContainMutiLevelWildcardErrorMessage");
 #endif
 
 #endif

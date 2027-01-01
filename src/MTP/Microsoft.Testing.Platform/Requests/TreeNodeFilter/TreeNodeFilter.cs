@@ -71,6 +71,12 @@ public sealed partial class TreeNodeFilter : ITestExecutionFilter
 
                 break;
 
+            // Note: A property expression does not change what its node value matches, so '**[Key=Value]'
+            //       is a multi-level wildcard and must follow the same rules as a bare '**'.
+            case ValueAndPropertyExpression { Value: var valueExpr }:
+                ValidateExpression(valueExpr, isMatchAllAllowed);
+                break;
+
             case ValueExpression vExpr when vExpr.Value.IndexOf(PathSeparator) >= 0:
                 throw new ArgumentException(string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterCannotContainSlashCharacterErrorMessage, vExpr.Value));
 
