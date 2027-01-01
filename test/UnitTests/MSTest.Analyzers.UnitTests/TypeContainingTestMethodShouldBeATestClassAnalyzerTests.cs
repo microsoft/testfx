@@ -565,4 +565,39 @@ public sealed class TypeContainingTestMethodShouldBeATestClassAnalyzerTests
             CodeActionEquivalenceKey = equivalenceKey,
         }.RunAsync();
     }
+
+    [DataRow("readonly struct")]
+    [DataRow("ref struct")]
+    [DataRow("readonly ref struct")]
+    [TestMethod]
+    public async Task WhenStructWithStructOnlyModifiersHasTestMethod_FixDropsModifiersInvalidOnClass(string structKeywords)
+    {
+        // Regression test for https://github.com/microsoft/testfx/issues/13266.
+        string code = $$"""
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public {{structKeywords}} [|TestStruct|]
+            {
+                [TestMethod]
+                public void TestMethod1()
+                {
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class TestStruct
+            {
+                [TestMethod]
+                public void TestMethod1()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
 }
