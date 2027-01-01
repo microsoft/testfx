@@ -150,9 +150,15 @@ public sealed partial class TreeNodeFilter : ITestExecutionFilter
         int i = 0;
         StringBuilder lastStringTokenBuilder = new();
         int openedSquareBrackets = 0;
+        bool isPreviousCharacterAnOpenParenthesis = false;
 
         while (i < filter.Length)
         {
+            // Note: Only an unescaped '(' starts an expression. An escaped '\(' is part of a value,
+            //       so it must not turn a following '!' into a NOT operator.
+            bool isAfterOpenParenthesis = isPreviousCharacterAnOpenParenthesis;
+            isPreviousCharacterAnOpenParenthesis = false;
+
             switch (filter[i])
             {
                 case '\\':
@@ -198,8 +204,11 @@ public sealed partial class TreeNodeFilter : ITestExecutionFilter
 
                     break;
 
-                case '=':
                 case '(':
+                    isPreviousCharacterAnOpenParenthesis = true;
+                    goto case '=';
+
+                case '=':
                 case ')':
                 case '|':
                 case '&':
@@ -225,10 +234,11 @@ public sealed partial class TreeNodeFilter : ITestExecutionFilter
                         yield return "!=";
                         i++;
                     }
-                    else if (i - 1 >= 0 && filter[i - 1] == '(')
+                    else if (isAfterOpenParenthesis)
                     {
                         // Note: If we have a ! at the start of an expression, we should
-                        //       treat it as a NOT operator.
+                        //       treat it as a NOT operator. The '(' token was just yielded,
+                        //       so there is no pending value text to flush.
                         yield return "!";
                     }
                     else

@@ -155,6 +155,13 @@ public sealed class TreeNodeFilterSyntaxTests
     [DataRow("(!A)", "/A", "", false)]
     [DataRow("/!A", "/!A", "", true)]
 
+    // An escaped '(' belongs to the value, so a '!' right after it is an ordinary character, not a negation.
+    [DataRow("/\\(!A\\)", "/(!A)", "", true)]
+    [DataRow("/\\(!A\\)", "/!/(A)", "", false)]
+    [DataRow("/\\(!A\\)", "/(A)", "", false)]
+    [DataRow("/B\\(!A", "/B(!A", "", true)]
+    [DataRow("/B\\(!A", "/!/B(A", "", false)]
+
     // A path with more segments than the filter only matches when the filter ends with the match-all value.
     [DataRow("/A/B", "/A/B/C", "", false)]
     [DataRow("/A/B[Tag=x]", "/A/B/C", "Tag=x", false)]
