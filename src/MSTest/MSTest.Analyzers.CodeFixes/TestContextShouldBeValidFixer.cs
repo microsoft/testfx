@@ -54,6 +54,16 @@ public sealed class TestContextShouldBeValidFixer : CodeFixProvider
             return;
         }
 
+        if (declaration.Identifier.ValueText != TestContextShouldBeValidAnalyzer.TestContextPropertyName)
+        {
+            SemanticModel semanticModel = await context.Document.GetRequiredSemanticModelAsync(context.CancellationToken).ConfigureAwait(false);
+            if (semanticModel.GetDeclaredSymbol(declaration, context.CancellationToken) is { } property
+                && !property.ContainingType.GetMembers(TestContextShouldBeValidAnalyzer.TestContextPropertyName).IsEmpty)
+            {
+                return;
+            }
+        }
+
         // Register a code action that will invoke the fix.
         context.RegisterCodeFix(
             CodeAction.Create(
