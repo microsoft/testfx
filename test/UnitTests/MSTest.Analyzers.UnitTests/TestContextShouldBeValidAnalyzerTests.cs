@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Microsoft.CodeAnalysis.CSharp;
+
 using VerifyCS = MSTest.Analyzers.Test.CSharpCodeFixVerifier<
     MSTest.Analyzers.TestContextShouldBeValidAnalyzer,
     MSTest.Analyzers.TestContextShouldBeValidFixer>;
@@ -696,7 +698,18 @@ public sealed class TestContextShouldBeValidAnalyzerTests
             public class MyTestClass
             {
                 private TestContext _testContext;
-                public TestContext TestContext { get => {{expression}}; set => {{assignedField}} = value; } // Comment
+                public TestContext TestContext
+                {
+                    get
+                    {
+                        return {{expression}};
+                    }
+
+                    set
+                    {
+                        {{assignedField}} = value;
+                    }
+                } // Comment
             }
             """;
 
@@ -726,7 +739,279 @@ public sealed class TestContextShouldBeValidAnalyzerTests
             public class MyTestClass
             {
                 private TestContext? _testContext;
-                public TestContext TestContext { get => _testContext!; set => _testContext = value; }
+                public TestContext TestContext
+                {
+                    get
+                    {
+                        return _testContext!;
+                    }
+
+                    set
+                    {
+                        _testContext = value;
+                    }
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenExpressionBodyHasComments_FixKeepsCommentsInGetter()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                private TestContext _testContext;
+                public TestContext [|testContext|] => /* before */ _testContext /* after */; // Comment
+            }
+            """;
+
+        string fixedCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                private TestContext _testContext;
+                public TestContext TestContext
+                {
+                    get
+                    {
+                        /* before */
+                        return _testContext; /* after */
+                    }
+
+                    set
+                    {
+                        _testContext = value;
+                    }
+                } // Comment
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenExpressionBodyHasSingleLineComments_FixKeepsCommentsInGetter()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                private TestContext _testContext;
+                public TestContext [|testContext|] => // supplied by the runner
+                    // before each test
+                    _testContext // keep this field
+                    ; // Comment
+            }
+            """;
+
+        string fixedCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                private TestContext _testContext;
+                public TestContext TestContext
+                {
+                    get
+                    {
+                        // supplied by the runner
+                        // before each test
+                        return _testContext; // keep this field
+                    }
+
+                    set
+                    {
+                        _testContext = value;
+                    }
+                } // Comment
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenExpressionBodyContainsConditionalDirectives_NoCodeFix()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                private TestContext _testContext;
+                private TestContext _otherTestContext;
+                public TestContext [|testContext|] =>
+            #if SOME_SYMBOL
+                    _otherTestContext;
+            #else
+                    _testContext;
+            #endif
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
+
+    [TestMethod]
+    public async Task WhenExpressionBodyContainsPragmaDirective_NoCodeFix()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                private TestContext _testContext;
+                public TestContext [|testContext|] =>
+            #pragma warning disable CS0649
+                    _testContext;
+            #pragma warning restore CS0649
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
+
+    [TestMethod]
+    public async Task WhenTestContextPropertyIsExpressionBodiedInCSharp6_FixCompiles()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                private TestContext _testContext;
+                public TestContext [|testContext|] => _testContext;
+            }
+            """;
+
+        string fixedCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                private TestContext _testContext;
+                public TestContext TestContext
+                {
+                    get
+                    {
+                        return _testContext;
+                    }
+
+                    set
+                    {
+                        _testContext = value;
+                    }
+                }
+            }
+            """;
+
+        var test = new VerifyCS.Test
+        {
+            TestCode = code,
+            FixedCode = fixedCode,
+        };
+        test.SolutionTransforms.Add((solution, projectId) =>
+        {
+            var options = (CSharpParseOptions)solution.GetProject(projectId)!.ParseOptions!;
+            return solution.WithProjectParseOptions(projectId, options.WithLanguageVersion(LanguageVersion.CSharp6));
+        });
+
+        await test.RunAsync();
+    }
+
+    [DataRow("public abstract TestContext TestContext { get; }", "public override TestContext [|TestContext|] => _testContext;")]
+    [DataRow("public abstract TestContext TestContext { get; }", "public override TestContext [|TestContext|] { get; }")]
+    [DataRow("public virtual TestContext TestContext { get; protected set; }", "public override TestContext [|TestContext|] => _testContext;")]
+    [TestMethod]
+    public async Task WhenOverriddenPropertyHasNoPublicSetter_NoCodeFix(string baseProperty, string property)
+    {
+        string code = $$"""
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public abstract class MyTestBase
+            {
+                {{baseProperty}}
+            }
+
+            [TestClass]
+            public class MyTestClass : MyTestBase
+            {
+                private TestContext _testContext;
+                {{property}}
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
+
+    [TestMethod]
+    public async Task WhenOverriddenPropertyHasPublicSetter_FixAddsSetterAssigningField()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class MyTestBase
+            {
+                public virtual TestContext TestContext { get; set; }
+            }
+
+            public class MyIntermediateTestBase : MyTestBase
+            {
+                public override TestContext TestContext => null;
+            }
+
+            [TestClass]
+            public class MyTestClass : MyIntermediateTestBase
+            {
+                private TestContext _testContext;
+                public override TestContext [|TestContext|] => _testContext;
+            }
+            """;
+
+        string fixedCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class MyTestBase
+            {
+                public virtual TestContext TestContext { get; set; }
+            }
+
+            public class MyIntermediateTestBase : MyTestBase
+            {
+                public override TestContext TestContext => null;
+            }
+
+            [TestClass]
+            public class MyTestClass : MyIntermediateTestBase
+            {
+                private TestContext _testContext;
+                public override TestContext TestContext
+                {
+                    get
+                    {
+                        return _testContext;
+                    }
+
+                    set
+                    {
+                        _testContext = value;
+                    }
+                }
             }
             """;
 

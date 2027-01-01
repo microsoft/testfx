@@ -50,14 +50,28 @@ public sealed class TestContextShouldBeValidFixer : CodeFixProvider
         MemberDeclarationSyntax declaration = syntaxToken.Parent.AncestorsAndSelf().OfType<MemberDeclarationSyntax>().First();
 
         ExpressionSyntax? backingField = null;
-        if (declaration is PropertyDeclarationSyntax { ExpressionBody: not null } property)
+        if (declaration is PropertyDeclarationSyntax property)
         {
             SemanticModel semanticModel = await context.Document.GetRequiredSemanticModelAsync(context.CancellationToken).ConfigureAwait(false);
-            backingField = TryGetAssignableBackingField(property, semanticModel, context.CancellationToken);
-            if (backingField is null)
+            if (semanticModel.GetDeclaredSymbol(property, context.CancellationToken) is { } propertySymbol && !CanHavePublicSetter(propertySymbol))
             {
-                // There is nothing a setter could assign, so we can't add one without discarding the user's expression.
                 return;
+            }
+
+            if (property.ExpressionBody is not null)
+            {
+                if (property.ExpressionBody.ContainsDirectives || property.SemicolonToken.ContainsDirectives)
+                {
+                    // Moving the expression could change what '#if' or '#pragma' directives apply to.
+                    return;
+                }
+
+                backingField = TryGetAssignableBackingField(property, semanticModel, context.CancellationToken);
+                if (backingField is null)
+                {
+                    // There is nothing a setter could assign, so we can't add one without discarding the user's expression.
+                    return;
+                }
             }
         }
 
@@ -68,6 +82,28 @@ public sealed class TestContextShouldBeValidFixer : CodeFixProvider
                 createChangedDocument: c => FixMemberDeclarationAsync(context.Document, declaration, backingField, c),
                 equivalenceKey: nameof(TestContextShouldBeValidFixer)),
             diagnostic);
+    }
+
+    /// <summary>
+    /// Determines whether <paramref name="property"/> has a setter, or can get a public one. An override can only declare
+    /// an accessor that one of the properties it overrides declares, with the same accessibility.
+    /// </summary>
+    private static bool CanHavePublicSetter(IPropertySymbol property)
+    {
+        if (!property.IsOverride || property.SetMethod is not null)
+        {
+            return true;
+        }
+
+        for (IPropertySymbol? overridden = property.OverriddenProperty; overridden is not null; overridden = overridden.OverriddenProperty)
+        {
+            if (overridden.SetMethod is { } setMethod)
+            {
+                return setMethod is { DeclaredAccessibility: Accessibility.Public, IsInitOnly: false };
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -121,7 +157,9 @@ public sealed class TestContextShouldBeValidFixer : CodeFixProvider
 
         if (propertyDeclaration.ExpressionBody is { } expressionBody && backingField is not null)
         {
-            // 'TestContext => _field;' becomes 'TestContext { get => _field; set => _field = value; }'.
+            // 'TestContext => _field;' becomes 'TestContext { get { return _field; } set { _field = value; } }'.
+            // Expression-bodied accessors need C# 7, while expression-bodied properties only need C# 6.
+            ReturnStatementSyntax returnStatement = CreateReturnStatement(expressionBody, propertyDeclaration.SemicolonToken);
             ExpressionSyntax assignment = SyntaxFactory.AssignmentExpression(
                 SyntaxKind.SimpleAssignmentExpression, backingField, SyntaxFactory.IdentifierName("value"));
 
@@ -130,8 +168,8 @@ public sealed class TestContextShouldBeValidFixer : CodeFixProvider
                 .WithSemicolonToken(default)
                 .WithAccessorList(SyntaxFactory.AccessorList(SyntaxFactory.List(
                 [
-                    CreateExpressionBodiedAccessor(SyntaxKind.GetAccessorDeclaration, expressionBody.Expression.WithoutTrivia()),
-                    CreateExpressionBodiedAccessor(SyntaxKind.SetAccessorDeclaration, assignment),
+                    SyntaxFactory.AccessorDeclaration(SyntaxKind.GetAccessorDeclaration, SyntaxFactory.Block(returnStatement)),
+                    SyntaxFactory.AccessorDeclaration(SyntaxKind.SetAccessorDeclaration, SyntaxFactory.Block(SyntaxFactory.ExpressionStatement(assignment))),
                 ])));
         }
 
@@ -154,8 +192,35 @@ public sealed class TestContextShouldBeValidFixer : CodeFixProvider
         return document.WithSyntaxRoot(newRoot);
     }
 
-    private static AccessorDeclarationSyntax CreateExpressionBodiedAccessor(SyntaxKind kind, ExpressionSyntax expression)
-        => SyntaxFactory.AccessorDeclaration(kind)
-            .WithExpressionBody(SyntaxFactory.ArrowExpressionClause(expression))
-            .WithSemicolonToken(SyntaxFactory.Token(SyntaxKind.SemicolonToken));
+    /// <summary>
+    /// Creates a statement returning the expression of <paramref name="expressionBody"/>. Comments before the expression
+    /// are kept above the statement, and comments after it are kept behind the statement.
+    /// </summary>
+    private static ReturnStatementSyntax CreateReturnStatement(ArrowExpressionClauseSyntax expressionBody, SyntaxToken semicolonToken)
+    {
+        ExpressionSyntax expression = expressionBody.Expression;
+        SyntaxTrivia[] before = GetComments(expressionBody.ArrowToken.LeadingTrivia
+            .AddRange(expressionBody.ArrowToken.TrailingTrivia)
+            .AddRange(expression.GetLeadingTrivia()));
+        SyntaxTrivia[] after = GetComments(expression.GetTrailingTrivia().AddRange(semicolonToken.LeadingTrivia));
+
+        ReturnStatementSyntax returnStatement = SyntaxFactory.ReturnStatement(expression.WithoutTrivia());
+        if (before.Length > 0)
+        {
+            returnStatement = returnStatement.WithLeadingTrivia(before.SelectMany(OnOwnLine));
+        }
+
+        if (after.Length > 0)
+        {
+            returnStatement = returnStatement.WithTrailingTrivia(after.SelectMany(OnOwnLine).Prepend(SyntaxFactory.Space));
+        }
+
+        return returnStatement;
+
+        static SyntaxTrivia[] GetComments(SyntaxTriviaList trivia)
+            => [.. trivia.Where(t => !t.IsKind(SyntaxKind.WhitespaceTrivia) && !t.IsKind(SyntaxKind.EndOfLineTrivia))];
+
+        static SyntaxTrivia[] OnOwnLine(SyntaxTrivia comment)
+            => [comment, SyntaxFactory.ElasticCarriageReturnLineFeed];
+    }
 }
