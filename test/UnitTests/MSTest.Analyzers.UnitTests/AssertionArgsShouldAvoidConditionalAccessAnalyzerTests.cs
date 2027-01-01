@@ -1067,4 +1067,85 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessAnalyzerTests
             TestCode = code,
         }.RunAsync();
     }
+
+    [TestMethod]
+    public async Task CodeFix_ParenthesizedLambdaExpressionBodyAddsGuardInsideLambda()
+    {
+        // Regression test for https://github.com/microsoft/testfx/issues/13271: removing '?.' from a lambda body
+        // without adding the null guard would silently turn an assertion failure into a NullReferenceException.
+        const string code = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                public Action Check => () => [|Assert.AreEqual(3, text?.Length)|];
+            }
+            """;
+        const string fixedCode = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                public Action Check => () =>
+                {
+                    Assert.IsNotNull(text);
+                    Assert.AreEqual(3, text.Length);
+                };
+            }
+            """;
+
+        await new VerifyCS.Test { TestCode = code, FixedCode = fixedCode }.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task CodeFix_SimpleLambdaExpressionBodyAddsGuardInsideLambda()
+    {
+        // Regression test for https://github.com/microsoft/testfx/issues/13271.
+        const string code = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                public void Check()
+                {
+                    Action<int> check = expected => [|Assert.AreEqual(expected, text?.Length)|];
+                    check(3);
+                }
+            }
+            """;
+        const string fixedCode = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                public void Check()
+                {
+                    Action<int> check = expected =>
+                    {
+                        Assert.IsNotNull(text);
+                        Assert.AreEqual(expected, text.Length);
+                    };
+                    check(3);
+                }
+            }
+            """;
+
+        await new VerifyCS.Test { TestCode = code, FixedCode = fixedCode }.RunAsync();
+    }
 }
