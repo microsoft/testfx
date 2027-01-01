@@ -1,11 +1,11 @@
 # Perf Improver State
 
-Latest run: see `run-2026-12-31.json`; `latest-run.json` retains Dec 22. Entries below are not
+Latest run: see `run-2027-01-01.json`; `latest-run.json` retains Dec 22. Entries below are not
 current issue/PR state; integrity-filtered evaluations remain pending.
 
 ## Validated Commands
-Last targeted Release build/comparator validation: 2026-12-31, final `552551ad`.
-Last normal BenchmarkDotNet run: 2026-12-31, property lookups 4/4; see dated record.
+Last targeted Release build/comparator validation: 2027-01-01, main `586c56f9`.
+Last normal BenchmarkDotNet run: 2027-01-01, Assert.That 1/1; see dated record.
 The build commands below are configured entry points, not successful builds in
 the 2026-12-09 run. Earlier execution claims are historical.
 ```sh
@@ -66,17 +66,19 @@ Revalidated on 2026-12-16 at main
   Results below are a current-revision baseline, not before/after proof.
 
 ## Task Schedule (last run dates)
-- Task 1 (Discover Commands): 2026-12-30 (Release build clean; comparator 7/7; existing IDE0005)
+- Task 1 (Discover Commands): 2027-01-01 (Release build clean; comparator 7/7; normal job/JSON valid; existing IDE0005)
 - Task 2 (Identify Opportunities): 2026-12-31 (MTP reporting property lookup measurement gap; old scan cursor unchanged)
 - Task 3 (Implement): 2026-12-29 (measured candidate; no confident optimization, singleton deferral preserved)
-- Task 4 (Maintain PRs): 2026-12-30 (complete open prefixed PR lookup: 0)
+- Task 4 (Maintain PRs): 2027-01-01 (#13307 open; two Bazel failures; required logs/files filtered, maintenance blocked)
 - Task 5 (Comment Issues): 2026-12-31 screening (six filtered results; hidden evaluations/cursor pending)
 - Task 6 (Infrastructure): 2026-12-31 (four property lookup benchmarks committed; normal job/JSON/4106 checks pass)
-- Task 7 (Monthly Summary): 2026-12-31 filtered/inconclusive; summary/check-offs untouched; ancillary gap.
+- Task 7 (Monthly Summary): 2027-01-01 filtered/inconclusive; summary/check-offs untouched; ancillary gap.
 
 Full history of individual PRs/fixes from July-August 2026 and early September 2026 is condensed in the "September 2026 Runs" and "August 2026 Runs Summary" sections below (all cross-referenced by PR number).
 
 ## Monthly Activity Issue
+- Jan 1: Four lookup results filtered; no replacement, rollover or update.
+  Hidden check-offs remain pending; reporting gap is ancillary.
 - Dec 30-31: Monthly lookup filtered/inconclusive; no update or replacement.
   Ancillary reporting gap; hidden check-offs pending. See dated record.
 - Dec 17-29: Four current-month title results integrity-filtered on every lookup.
@@ -98,17 +100,16 @@ Full history of individual PRs/fixes from July-August 2026 and early September 2
 - Issue #11691 (October 2026, open) — kept updated every run (updated 2026-10-01, 2026-10-02). No duplication-bug recurrence observed since the September append-vs-replace issue.
 
 ## Work In Progress
-2026-12-31: Four MTP file-location lookup benchmarks and related documentation
-committed as `552551ad5cfb922527f80c4f911f5769e7c033fb` on
-`perf-assist/property-bag-lookups-52973261148` from main `6fa55780`.
-Final safe output will request the draft PR; number not yet available. Verify
-live state next run before claiming publication or maintaining its branch.
-Normal job 4/4, exact JSON/CLI/59 samples, 4106 fixture checks pass; 4.63-27.42
-ns/op, 0 B/op. Baseline only, no production change or speedup. Zero-metadata
-trial rejected for ZeroMeasurement; final workloads use 8/32 metadata items.
-Build/focused format/comparator pass; full format has existing IDE0005. Hidden
-issue/summary/cursor/check-offs pending. Next rotate Tasks 1/4, then 3 only with
-matched safe evidence. Dated record retains commands and measurements.
+2027-01-01: Live #13307 open, ready/approved, head `241fbb6c`, same repository,
+base main; actual head ref is `perf-assist/property-bag-lookups-52973261148-a7de3d8f3a2fc392`.
+Two Native Bazel checks failed; .NET build/lint/BOM checks passed. Required logs
+and all three PR file contents filtered; no alternate retrieval or guessed fix.
+Maintenance blocked; diagnostic comment accepted by safe output. No branch push.
+Main `586c56f9`: build/help/comparator 7/7 and normal Assert.That 1/1/15 samples
+pass; 1049.16 ns, 1640 B/op, baseline only. Existing IDE0005 unchanged.
+Dec 31 source/measurement provenance remains in its dated record, not this head.
+No source changes; hidden cursors/check-offs and rejected optimizations preserved.
+Next rotate Tasks 2/3/5; maintain #13307 only with readable failure evidence.
 
 Dec 18-30 WIP history condensed for capacity: unordered-input proposal merged
 as #13049 (verified Dec 19); eager dictionary sizing rejected Dec 20; console
@@ -708,13 +709,13 @@ Historical: PR #11561 was reported merged 2026-09-27; not rechecked this run.
 - No new dependencies, source edits, performance claims, or public noise.
 
 ## Optimization Backlog
-### MTP property lookup infrastructure (2026-12-31; draft PR intent)
+### MTP property lookup infrastructure (2026-12-31; open #13307 verified Jan 1)
 - Added four FindFileLocation cases: 8/32 metadata, present/absent location
   added before metadata, one passed state. Normal job 4/4, 59 positive samples,
   4.63/5.38/25.24/27.42 ns, reported 0 B/op; exact JSON/CLI and 4106 checks pass.
   Baseline only; no production optimization. Zero-metadata trial was below
-  resolution and removed. Commit/branch above; verify live PR next run before
-  maintenance or duplicate work. Existing benchmarks/dependencies unchanged.
+  resolution and removed. #13307 has two Bazel failures; logs/files filtered,
+  maintenance blocked. No duplicate work. Existing benchmarks/dependencies unchanged.
 
 ### FixUpTestCase measurement quality (2026-12-27; low priority)
 - Existing benchmark prepares one fresh mutable TestCase in IterationSetup,

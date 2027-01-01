@@ -1,0 +1,42 @@
+{
+  "timestamp": "2027-01-01T13:38:00Z",
+  "run_url": "https://github.com/microsoft/testfx/actions/runs/53145195825",
+  "revision": "586c56f95cd5f0c80ff5845380db0d0fd715c3c4",
+  "branch": "main",
+  "tasks": [1, 4],
+  "commands": {
+    "build": "TMPDIR=/tmp/gh-aw/agent ./build.sh -c Release --projects /home/runner/work/testfx/testfx/test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --disablePipelineSetResult -v quiet",
+    "tests": "TMPDIR=/tmp/gh-aw/agent python -B .github/scripts/test_compare_benchmark_allocations.py -v",
+    "benchmark": "TMPDIR=/tmp/gh-aw/agent ./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Benchmarks -c Release --no-build -- --filter '*AssertThatBenchmarks*' --exporters JSON --buildTimeout 600 --cli /home/runner/work/testfx/testfx/.dotnet/dotnet --artifacts /tmp/gh-aw/agent/assert-that-validation-53145195825",
+    "format": "TMPDIR=/tmp/gh-aw/agent ./.dotnet/dotnet format test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --no-restore --verify-no-changes --verbosity quiet",
+    "parser": "Existing allocation comparator CLI, actual results directory, nonexistent missing-baseline.json, Baseline.json/Summary.md outputs and run-id 53145195825. Exact one identity/run and Collecting baseline (0/3) verified."
+  },
+  "validation": "Build and comparator help exit 0; Python 7/7, no failures/errors/skips. Pinned Release build exit 0, no warnings/errors, MSBuild 1:13.57, not build-performance evidence. SDK installer normal fallback succeeded. README/nightly/comparator CI/project/global.json cross-checked. Full format exit 2 for existing IDE0005 TestDataSourceUtilitiesBenchmarks.cs:4; no unrelated fix or issue. No pack, process runner, full .NET unit suites or untrusted PR execution.",
+  "baseline": {
+    "identity": "MSTest.Performance.Benchmarks.AssertThatBenchmarks.That_SideEffectFree",
+    "environment": "Linux X64 AMD EPYC 9V45, 4 logical/2 physical cores, BenchmarkDotNet 0.15.8, SDK 12.0.100-alpha.1.26609.104, net10.0/10.0.15, optimized Release, normal job.",
+    "method": "Existing benchmark prepares equal integer fields in GlobalSetup and measures the actual Assert.That expression-tree call, including per-call expression construction/interpretation. Setup excluded; steady-state benchmark, not cold host startup.",
+    "mean_ns": 1049.1616610209146,
+    "median_ns": 1051.207504272461,
+    "standard_error_ns": 4.423197721016341,
+    "samples": 15,
+    "reported_bytes_per_op": 1640,
+    "framework_sha256": "dff1388f12122d12a6db5782ad846acb341af21b87dd6981dc42c77b54e6e330",
+    "evidence": "Runner and benchmark process exit 0; 1/1 executed; 15.17s benchmark time/110.56s total. Exactly one expected FullName; all 15 original values finite/positive, N and recomputed mean/median match. Nightly loader metrics and CLI baseline match. Producer/consumer TestFramework DLL hashes match.",
+    "limits": "Current-revision baseline only; no before/after, speedup, regression, end-to-end or total-memory claim. High-priority setup denied, no permission or host changes. Hosted noise and allocation scope apply. No permanent source or measurement change."
+  },
+  "maintenance": {
+    "pr": 13307,
+    "state": "open, non-draft, state/approved; mergeable_state unstable",
+    "head": "241fbb6cd19aa52d8a946317fcc91766cc67ac79",
+    "head_ref": "perf-assist/property-bag-lookups-52973261148-a7de3d8f3a2fc392",
+    "base": "main, microsoft/testfx; head repository also microsoft/testfx",
+    "checks": "44 returned: .NET build matrix, lint, BOM and whitespace passed; Native Bazel Linux 164443632625 and Windows 164443632981 failed in run 53104209561; some unrelated automation checks skipped.",
+    "blocker": "Failed-job logs denied by integrity policy and all three PR file contents filtered. Cannot classify as source-change or infrastructure failures, fix safely, or verify branch content. No alternate reads, fetch, checkout, execution, conflict repair or speculative push.",
+    "comments": "No existing issue comments; one readable human approval, automated test review, one filtered review. Safe-output diagnostic comment accepted: so_6V9A983bS-qr. Requested inspection of first failing actions before merge; no duplicate PR. Downstream comment application not independently read back."
+  },
+  "monthly_summary": "Current January lookup total_count 4 with every item integrity-filtered. No reread, blind update, replacement, rollover or inferred absence. Ancillary reporting gap; hidden check-offs preserved.",
+  "delivery": "No repository edits, branch, commit or PR; clean main. Memory-only record and schedule/backlog updated. Task 1 completed; Task 4 maintenance blocked by required inaccessible evidence, with real diagnostic comment accepted. Terminal incomplete signal will distinguish this blocker from the independent completed validation.",
+  "cleanup": "Exact task-owned assert-that benchmark directory and log removed after capturing validated metrics; normal toolchain/build caches retained.",
+  "next": "Rotate Tasks 2/3/5 using readable priorities. No optimization without matched measurements and preserved behavior. Recheck #13307 live before maintenance, but do not retrieve previously filtered content through alternate paths or advance hidden cursors/check-offs."
+}
