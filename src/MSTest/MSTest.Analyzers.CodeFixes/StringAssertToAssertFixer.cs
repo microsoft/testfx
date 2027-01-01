@@ -74,8 +74,9 @@ public sealed class StringAssertToAssertFixer : CodeFixProvider
         InvocationExpressionSyntax newInvocationExpr = invocationExpr.WithArgumentList(newArgumentList);
 
         // Replace StringAssert with Assert in the member access expression
-        // Change StringAssert.MethodName to Assert.ProperMethodName
-        MemberAccessExpressionSyntax newMemberAccess = memberAccessExpr.WithExpression(SyntaxFactory.IdentifierName("Assert"))
+        // Change StringAssert.MethodName to Assert.ProperMethodName, keeping any namespace/alias qualifier
+        MemberAccessExpressionSyntax newMemberAccess = memberAccessExpr
+            .WithExpression(AssertToAssertFixerHelpers.ReplaceLegacyAssertType(memberAccessExpr.Expression))
             .WithName(SyntaxFactory.IdentifierName(properAssertMethodName));
         newInvocationExpr = newInvocationExpr.WithExpression(newMemberAccess);
 
