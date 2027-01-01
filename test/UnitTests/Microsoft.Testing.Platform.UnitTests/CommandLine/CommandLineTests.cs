@@ -119,6 +119,10 @@ public sealed class CommandLineTests
     [DataRow("abc\"", "abc\"")]
     [DataRow("\"abc\"", "abc")]
     [DataRow("\"a\\`b\"", "a`b")]
+    [DataRow("'", "'")]
+    [DataRow("\"", "\"")]
+    [DataRow("''", "")]
+    [DataRow("\"\"", "")]
     public void Parser_QuotesAreOnlyStrippedWhenBothEndsAreQuoted(string argument, string expected)
     {
         CommandLineParseResult result = CommandLineParser.Parse(["--option1", argument], new SystemEnvironment());
