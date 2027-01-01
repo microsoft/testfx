@@ -32,17 +32,21 @@ public sealed class UnitTestRunnerMutationTests : TestContainer
         base.Dispose(disposing);
     }
 
-    public void ConstructorRegistersALoggerHandlerThatWritesToTheStandardOutputOfTheCurrentTestContext()
+    public void ConstructorRegistersALoggerHandlerThatWritesEachMessageOnceToTheStandardOutputOfTheCurrentTestContext()
     {
         const string Probe = "logger-handler-probe";
         using TestContextImplementation testContext = CreateTestContext();
-        int deliveriesBefore = LogAndCountDeliveries(testContext, Probe);
 
+        // A process creates one runner per source and per run request (multi-source runs, reused server hosts).
+        _ = new UnitTestRunner(CreateSettings(TestOutputCaptureMode.None), []);
         _ = new UnitTestRunner(CreateSettings(TestOutputCaptureMode.None), []);
 
-        LogAndCountDeliveries(testContext, Probe).Should().Be(
-            deliveriesBefore + 1,
-            "every runner adds one handler to Logger.OnLogMessage");
+        using (TestContextImplementation.SetCurrentTestContext(testContext))
+        {
+            Logger.LogMessage(Probe);
+        }
+
+        testContext.GetAndClearOutput().Should().Be(Probe, "a message is captured once however many runners the process created");
     }
 
     public void ConstructorInstallsOutputRoutingThatCapturesConsoleAndTraceOutputIntoTheCurrentTestContext()
@@ -183,17 +187,6 @@ public sealed class UnitTestRunnerMutationTests : TestContainer
             .GetProperty(nameof(MSTestSettings.OutputCaptureMode), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
             .SetValue(settings, captureMode);
         return settings;
-    }
-
-    private static int LogAndCountDeliveries(TestContextImplementation testContext, string message)
-    {
-        using (TestContextImplementation.SetCurrentTestContext(testContext))
-        {
-            Logger.LogMessage(message);
-        }
-
-        string output = testContext.GetAndClearOutput() ?? string.Empty;
-        return (output.Length - output.Replace(message, string.Empty).Length) / message.Length;
     }
 
     private sealed class OutputRoutingSandbox : IDisposable

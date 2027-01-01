@@ -86,7 +86,7 @@ internal sealed partial class UnitTestRunner
                 : null;
         }
 
-        Logger.OnLogMessage += message => (TestContext.Current as TestContextImplementation)?.StandardOutputBuilder.Append(message);
+        InstallLoggerHandler();
 
         ConfigureOutputRouting(MSTestSettings.CurrentSettings.OutputCaptureMode);
 
@@ -117,6 +117,21 @@ internal sealed partial class UnitTestRunner
     private static readonly TimeSpan PendingConsoleOutputExitTimeout = TimeSpan.FromSeconds(5);
 #endif
     private static bool s_outputRoutingInstalled;
+    private static int s_loggerHandlerInstalled;
+
+    // Logger.OnLogMessage is a process-wide static event and a process creates one runner per source and per run
+    // request (multi-source runs, reused hosts). The handler only targets the current test context, so a single
+    // subscription serves every runner; subscribing per runner would capture each message once per runner.
+    private static void InstallLoggerHandler()
+    {
+        if (Interlocked.Exchange(ref s_loggerHandlerInstalled, 1) == 0)
+        {
+            Logger.OnLogMessage += AppendLogMessageToCurrentTestOutput;
+        }
+    }
+
+    private static void AppendLogMessageToCurrentTestOutput(string message)
+        => (TestContext.Current as TestContextImplementation)?.StandardOutputBuilder.Append(message);
 
     private static void ConfigureOutputRouting(TestOutputCaptureMode mode)
     {
