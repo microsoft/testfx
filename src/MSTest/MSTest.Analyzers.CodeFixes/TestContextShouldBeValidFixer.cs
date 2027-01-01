@@ -125,7 +125,8 @@ public sealed class TestContextShouldBeValidFixer : CodeFixProvider
             // 'value' would bind to the setter parameter, and 'TestContext' would clash with the fixed property name.
             && field.Name is not ("value" or TestContextShouldBeValidAnalyzer.TestContextPropertyName)
             && SymbolEqualityComparer.Default.Equals(field.Type, semanticModel.GetDeclaredSymbol(property, cancellationToken)?.Type)
-            ? expression.WithoutTrivia()
+            // The getter keeps the comments, including those inside 'this._field'.
+            ? expression.ReplaceTokens(expression.DescendantTokens(), static (_, token) => token.WithoutTrivia())
             : null;
     }
 

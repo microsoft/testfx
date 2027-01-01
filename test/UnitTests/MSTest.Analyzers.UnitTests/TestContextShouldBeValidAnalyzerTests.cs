@@ -842,6 +842,45 @@ public sealed class TestContextShouldBeValidAnalyzerTests
     }
 
     [TestMethod]
+    public async Task WhenExpressionBodyHasCommentInsideMemberAccess_FixKeepsCommentOnlyInGetter()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                private TestContext _testContext;
+                public TestContext [|testContext|] => this./* runner-backed */_testContext;
+            }
+            """;
+
+        string fixedCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                private TestContext _testContext;
+                public TestContext TestContext
+                {
+                    get
+                    {
+                        return this./* runner-backed */_testContext;
+                    }
+
+                    set
+                    {
+                        this._testContext = value;
+                    }
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
     public async Task WhenExpressionBodyContainsConditionalDirectives_NoCodeFix()
     {
         string code = """
