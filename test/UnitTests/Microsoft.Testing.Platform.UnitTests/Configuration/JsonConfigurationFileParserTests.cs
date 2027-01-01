@@ -13,12 +13,15 @@ namespace Microsoft.Testing.Platform.UnitTests;
 public sealed class JsonConfigurationFileParserTests
 {
     [TestMethod]
-    public void Parse_DuplicateProperty_ThrowsFormatException()
+    [DataRow("{\"a\":\"1\",\"a\":\"2\"}", "a")]
+    [DataRow("{\"outer\":{\"name\":\"1\",\"name\":\"2\"}}", "outer:name")]
+    [DataRow("{\"outer\":[{\"name\":\"1\",\"name\":\"2\"}]}", "outer:0:name")]
+    public void Parse_DuplicateProperty_ThrowsFormatExceptionWithFlattenedPath(string json, string expectedKey)
     {
-        FormatException exception = Assert.ThrowsExactly<FormatException>(() => Parse("{\"a\":\"1\",\"a\":\"2\"}"));
+        FormatException exception = Assert.ThrowsExactly<FormatException>(() => Parse(json));
 
         Assert.AreEqual(
-            string.Format(CultureInfo.InvariantCulture, PlatformResources.GetResourceString("JsonConfigurationFileParserDuplicateKeyErrorMessage"), "a"),
+            string.Format(CultureInfo.InvariantCulture, PlatformResources.GetResourceString("JsonConfigurationFileParserDuplicateKeyErrorMessage"), expectedKey),
             exception.Message);
     }
 
