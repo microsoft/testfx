@@ -4874,6 +4874,72 @@ public sealed class MSTestReflectionMetadataGeneratorTests
     }
 
     [TestMethod]
+    public void Generator_SkipsMembersWhosePointerOrRefLikeTypesCannotFlowThroughObject()
+    {
+        const string userCode = """
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            namespace Sample
+            {
+                [TestClass]
+                public unsafe class Tests
+                {
+                    [TestMethod]
+                    public void PointerParam(int* p) { }
+
+                    [TestMethod]
+                    public void FunctionPointerParam(delegate*<void> p) { }
+
+                    [TestMethod]
+                    public void PointerArrayParam(int*[] p) { }
+
+                    [TestMethod]
+                    public void SpanParam(Span<int> s) { }
+
+                    [TestMethod]
+                    public void ReadOnlySpanParam(ReadOnlySpan<int> s) { }
+
+                    public int* PointerReturn() => null;
+
+                    public Span<int> SpanReturn() => default;
+
+                    public Span<int> SpanProperty => default;
+
+                    public int* PointerProperty => null;
+
+                    public int Value { get; set; }
+
+                    [TestMethod]
+                    public void Normal(int value) { }
+                }
+            }
+            """;
+
+        CSharpCompilation compilation = CreateCompilation(MinimalMSTestStub, userCode);
+        compilation = compilation.WithOptions(compilation.Options.WithAllowUnsafe(true));
+        compilation.GetDiagnostics()
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .Should().BeEmpty();
+
+        GeneratorDriver driver = CreateDriver(compilation);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation outputCompilation, out _);
+        outputCompilation.GetDiagnostics()
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .Should().BeEmpty("pointer and ref-like values cannot be passed through the generated object-based delegates");
+
+        string registry = GetRegistry(driver.GetRunResult().Results[0]);
+
+        GetDescriptors(registry, "TestMethodReflectionInfo")
+            .Select(descriptor => descriptor.Substring(descriptor.IndexOf("Name = ", StringComparison.Ordinal)).Split(',')[0])
+            .Should().Equal(["Name = \"SpanReturn\"", "Name = \"Normal\""], "only members whose types can be passed through object are generated");
+        GetDescriptors(registry, "TestPropertyReflectionInfo")
+            .Select(descriptor => descriptor.Substring(descriptor.IndexOf("Name = ", StringComparison.Ordinal)).Split(',')[0])
+            .Should().Equal(["Name = \"Value\""]);
+        registry.Should().Contain("AreGeneratedDescriptorsComplete = false,", "skipped test methods have to be discovered through reflection");
+    }
+
+    [TestMethod]
     [DataRow("int* Data => null;")]
     [DataRow("delegate*<void> Data => null;")]
     [DataRow("int* Data;")]
