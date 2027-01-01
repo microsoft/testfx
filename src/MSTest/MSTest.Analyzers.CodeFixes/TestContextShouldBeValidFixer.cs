@@ -55,9 +55,18 @@ public sealed class TestContextShouldBeValidFixer : CodeFixProvider
         }
 
         SemanticModel semanticModel = await context.Document.GetRequiredSemanticModelAsync(context.CancellationToken).ConfigureAwait(false);
-        if (semanticModel.GetDeclaredSymbol(declaration, context.CancellationToken) is { } propertySymbol && !CanHavePublicSetter(propertySymbol))
+        if (semanticModel.GetDeclaredSymbol(declaration, context.CancellationToken) is { } propertySymbol)
         {
-            return;
+            if (!CanHavePublicSetter(propertySymbol))
+            {
+                return;
+            }
+
+            if (propertySymbol.Name != TestContextShouldBeValidAnalyzer.TestContextPropertyName
+                && !propertySymbol.ContainingType.GetMembers(TestContextShouldBeValidAnalyzer.TestContextPropertyName).IsEmpty)
+            {
+                return;
+            }
         }
 
         ExpressionSyntax? backingField = null;

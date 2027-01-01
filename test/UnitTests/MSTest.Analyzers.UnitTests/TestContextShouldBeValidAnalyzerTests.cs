@@ -1051,7 +1051,7 @@ public sealed class TestContextShouldBeValidAnalyzerTests
         // Regression test for https://github.com/microsoft/testfx/issues/13280: a valid TestContext property
         // must not stop the analysis of the other TestContext-named properties of the class.
         const string validProperty = "public TestContext TestContext { get; set; }";
-        const string invalidProperty = "public TestContext {|#0:testContext|} => _tc;";
+        const string invalidProperty = "public TestContext [|testContext|] => _tc;";
         string code = $$"""
             using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -1069,7 +1069,8 @@ public sealed class TestContextShouldBeValidAnalyzerTests
             }
             """;
 
-        await VerifyCS.VerifyAnalyzerAsync(code, VerifyCS.Diagnostic().WithLocation(0));
+        // Renaming the invalid property would duplicate the existing TestContext property.
+        await VerifyCS.VerifyCodeFixAsync(code, code);
     }
 
     [TestMethod]
