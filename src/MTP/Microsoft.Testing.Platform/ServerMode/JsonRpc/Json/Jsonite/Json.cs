@@ -89,6 +89,22 @@ namespace Jsonite
         }
 
         /// <summary>
+        /// Deserializes the specified json text into an object, failing if any content follows the document.
+        /// </summary>
+        /// <param name="reader">The reader providing a json text.</param>
+        /// <param name="settings">The settings used to deserialize.</param>
+        /// <returns>An object representing the deserialized json text</returns>
+        /// <exception cref="System.ArgumentNullException">if reader is null</exception>
+        /// <exception cref="JsonException">if any content follows the json document</exception>
+        public static object DeserializeDocument(TextReader reader, JsonSettings settings = null)
+        {
+            if (reader is null) throw new ArgumentNullException(nameof(reader));
+
+            var parser = new JsonReader(reader, settings ?? DefaultSettings);
+            return parser.ParseDocument(null, typeof(object), false);
+        }
+
+        /// <summary>
         /// Validates the specified json text.
         /// </summary>
         /// <param name="text">A json text.</param>

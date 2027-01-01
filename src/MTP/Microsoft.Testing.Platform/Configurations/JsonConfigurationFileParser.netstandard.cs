@@ -20,6 +20,7 @@ internal sealed class JsonConfigurationFileParser
     {
         AllowComments = true,
         AllowTrailingCommas = true,
+        Reflector = new RejectDuplicatePropertiesReflector(),
     };
 
     private JsonConfigurationFileParser()
@@ -32,7 +33,7 @@ internal sealed class JsonConfigurationFileParser
     private (Dictionary<string, string?> SingleValueData, Dictionary<string, string?> PropertyToAllChildren) ParseStream(Stream input)
     {
         using StreamReader reader = new(input);
-        var doc = (JsonObject)Json.Deserialize(reader.ReadToEnd(), _settings);
+        var doc = (JsonObject)Json.DeserializeDocument(reader, _settings);
         if (doc is not null)
         {
             VisitObjectElement(doc);
@@ -140,6 +141,103 @@ internal sealed class JsonConfigurationFileParser
             context);
 
     private void ExitContext() => _paths.Pop();
+
+    /// <summary>
+    /// A Jsonite reflector that rejects duplicate property names instead of silently keeping the last value,
+    /// like the System.Text.Json based parser does. The error reports the flattened key, e.g. "outer:name".
+    /// </summary>
+    private sealed class RejectDuplicatePropertiesReflector : IJsonReflector
+    {
+        private static readonly JsonReflectorDefault Default = JsonReflectorDefault.Instance;
+
+        // The objects and arrays being visited, with their flattened path. Each parser instance owns its
+        // own reflector, so this state never spans parses.
+        private readonly Stack<(object Container, string Path)> _containers = new();
+        private string _pendingMember = string.Empty;
+
+        public void Initialize(JsonSettings settings)
+        {
+            _containers.Clear();
+            Default.Initialize(settings);
+        }
+
+        public object OnDeserializeEnterObject(object obj, Type expectedType, out object objectContext)
+        {
+            object result = Default.OnDeserializeEnterObject(obj, expectedType, out objectContext);
+            EnterContainer(result);
+            return result;
+        }
+
+        public object OnDeserializeEnterArray(object obj, Type expectedType, out Type expectedArrayTypeItem, out object arrayContext)
+        {
+            object result = Default.OnDeserializeEnterArray(obj, expectedType, out expectedArrayTypeItem, out arrayContext);
+            EnterContainer(result);
+            return result;
+        }
+
+        public object OnDeserializeExitObject(object objectContext, object obj)
+        {
+            _containers.Pop();
+            return Default.OnDeserializeExitObject(objectContext, obj);
+        }
+
+        public object OnDeserializeExitArray(object arrayContext, object obj)
+        {
+            _containers.Pop();
+            return Default.OnDeserializeExitArray(arrayContext, obj);
+        }
+
+        public void OnDeserializeAddArrayItem(object arrayContext, object array, int index, object value) =>
+            Default.OnDeserializeAddArrayItem(arrayContext, array, index, value);
+
+        public void OnDeserializePrepareMemberForObject(object objectContext, object obj, string member, out Type memberType, out object memberContext, out object existingMemberValue)
+        {
+            _pendingMember = member;
+            Default.OnDeserializePrepareMemberForObject(objectContext, obj, member, out memberType, out memberContext, out existingMemberValue);
+        }
+
+        public void OnDeserializeSetObjectMember(object objectContext, object obj, object memberContext, object value)
+        {
+            string memberName = (string)memberContext;
+            if (((IDictionary<string, object>)obj).ContainsKey(memberName))
+            {
+                throw new FormatException(string.Format(CultureInfo.InvariantCulture, PlatformResources.JsonConfigurationFileParserDuplicateKeyErrorMessage, JoinPath(_containers.Peek().Path, memberName)));
+            }
+
+            Default.OnDeserializeSetObjectMember(objectContext, obj, memberContext, value);
+        }
+
+        public void OnDeserializeRaiseParsingError(int offset, int line, int column, string message, Exception inner) =>
+            Default.OnDeserializeRaiseParsingError(offset, line, column, message, inner);
+
+        public JsonObjectType OnSerializeGetObjectType(object obj, Type type, out object objectContext) =>
+            Default.OnSerializeGetObjectType(obj, type, out objectContext);
+
+        public IEnumerable<KeyValuePair<string, object>> OnSerializeGetObjectMembers(object objectContext, object obj) =>
+            Default.OnSerializeGetObjectMembers(objectContext, obj);
+
+        public IEnumerable OnSerializeGetArrayItems(object objectContext, object array) =>
+            Default.OnSerializeGetArrayItems(objectContext, array);
+
+        // Records the path of an object or array entered as the value of the pending member or, when the
+        // enclosing container is an array, as its next item (items are added once they are fully parsed).
+        private void EnterContainer(object container)
+        {
+            string path = string.Empty;
+            if (_containers.Count > 0)
+            {
+                (object parent, string parentPath) = _containers.Peek();
+                path = parent is IList array
+                    ? JoinPath(parentPath, array.Count.ToString(CultureInfo.InvariantCulture))
+                    : JoinPath(parentPath, _pendingMember);
+            }
+
+            _containers.Push((container, path));
+        }
+
+        private static string JoinPath(string parentPath, string name) =>
+            parentPath.Length == 0 ? name : parentPath + KeyDelimiter + name;
+    }
 }
 
 #endif
