@@ -328,6 +328,64 @@ public sealed class CodeFixContinuationTests
     }
 
     [TestMethod]
+    [DataRow(false, DisplayName = "SingleFixAvoidsDuplicateChainSignatures")]
+    [DataRow(true, DisplayName = "FixAllSkipsCollidingChainAndFixesIndependentConstructor")]
+    public async Task CallerInfo_CollidingChainUpdates_PreservesDistinctSignatures(bool fixAll)
+    {
+        const string source = """
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class CustomAttribute : TestMethodAttribute
+            {
+                public CustomAttribute([CallerFilePath] string file = "") : this(-1) { }
+                public CustomAttribute([CallerLineNumber] int line = -1) : base(callerLineNumber: line) { }
+                public CustomAttribute(bool flag) { }
+            }
+            """;
+        using var workspace = new AdhocWorkspace();
+        Document document = await AnalyzerContinuationTestHelpers.CreateDocumentAsync(workspace, source);
+        ImmutableArray<Diagnostic> diagnostics = await AnalyzerContinuationTestHelpers.AnalyzeAsync(document, new TestMethodAttributeShouldPropagateSourceInformationAnalyzer());
+        Assert.HasCount(3, diagnostics);
+        var fixer = new TestMethodAttributeShouldPropagateSourceInformationFixer();
+        CodeAction action;
+        if (fixAll)
+        {
+            var context = new FixAllContext(document, fixer, FixAllScope.Document, nameof(TestMethodAttributeShouldPropagateSourceInformationFixer),
+                fixer.FixableDiagnosticIds, new SnapshotDiagnosticProvider(diagnostics), CancellationToken.None);
+            action = (await fixer.GetFixAllProvider().GetFixAsync(context))!;
+        }
+        else
+        {
+            action = Assert.ContainsSingle(await AnalyzerContinuationTestHelpers.GetActionsAsync(document, diagnostics[0], fixer));
+        }
+
+        Document changed = await AnalyzerContinuationTestHelpers.ApplyAsync(document, action);
+        AnalyzerContinuationTestHelpers.AssertCompilerErrors((await changed.Project.GetCompilationAsync())!);
+        await AnalyzerContinuationTestHelpers.AssertSourceAsync(changed, fixAll ? """
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class CustomAttribute : TestMethodAttribute
+            {
+                public CustomAttribute([CallerFilePath] string file = "") : this(-1) { }
+                public CustomAttribute([CallerLineNumber] int line = -1) : base(callerLineNumber: line) { }
+                public CustomAttribute(bool flag, [CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base(callerFilePath, callerLineNumber) { }
+            }
+            """ : """
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class CustomAttribute : TestMethodAttribute
+            {
+                public CustomAttribute([CallerFilePath] string file = "", [CallerLineNumber] int callerLineNumber = -1) : this(callerLineNumber) { }
+                public CustomAttribute([CallerLineNumber] int line = -1) : base(callerLineNumber: line) { }
+                public CustomAttribute(bool flag) { }
+            }
+            """);
+    }
+
+    [TestMethod]
     [DataRow(FixAllScope.Document, "42")]
     [DataRow(FixAllScope.Project, "42, callerFilePath, callerLineNumber")]
     [DataRow(FixAllScope.Solution, "42, callerFilePath, callerLineNumber")]

@@ -1275,6 +1275,101 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
     }
 
     [TestMethod]
+    [DataRow("string callerFilePath = \"\"; _ = callerFilePath;", DisplayName = "FilePathLocal")]
+    [DataRow("int.TryParse(\"1\", out int @callerLineNumber);", DisplayName = "VerbatimLineNumberOutVariable")]
+    public async Task WhenBaseDeclaresLocalWithCallerParameterName_SingleFixLeavesBaseUnchanged(string body)
+    {
+        string baseType = $$"""
+            public class BaseAttribute : TestMethodAttribute
+            {
+                protected BaseAttribute() { {{body}} }
+            }
+            """;
+
+        await VerifyDerivedConstructorFixAsync(baseType, baseType, string.Empty, string.Empty, ["BaseAttribute"]);
+    }
+
+    [TestMethod]
+    public async Task WhenBaseIsGenerated_SingleFixChangesOnlyHandwrittenDerivedConstructor()
+    {
+        const string generated = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class BaseAttribute : TestMethodAttribute
+            {
+                protected BaseAttribute() { }
+            }
+            """;
+        using var workspace = new AdhocWorkspace();
+        Document derived = await AnalyzerContinuationTestHelpers.CreateDocumentAsync(workspace, """
+            using System.Runtime.CompilerServices;
+
+            public class DerivedAttribute : BaseAttribute
+            {
+                public DerivedAttribute() : base() { }
+            }
+            """);
+        Document baseDocument = derived.Project.AddDocument("BaseAttribute.g.cs", generated, filePath: "BaseAttribute.g.cs");
+        derived = baseDocument.Project.GetDocument(derived.Id)!;
+        Diagnostic diagnostic = Assert.ContainsSingle(await AnalyzerContinuationTestHelpers.AnalyzeAsync(
+            derived, new TestMethodAttributeShouldPropagateSourceInformationAnalyzer()));
+        Assert.AreSame(await derived.GetSyntaxTreeAsync(), diagnostic.Location.SourceTree);
+        CodeAction action = Assert.ContainsSingle(await AnalyzerContinuationTestHelpers.GetActionsAsync(
+            derived, diagnostic, new TestMethodAttributeShouldPropagateSourceInformationFixer()));
+        Document changed = await AnalyzerContinuationTestHelpers.ApplyAsync(derived, action);
+
+        Assert.AreEqual(generated, (await changed.Project.GetDocument(baseDocument.Id)!.GetTextAsync()).ToString());
+        await AnalyzerContinuationTestHelpers.AssertSourceAsync(changed, """
+            using System.Runtime.CompilerServices;
+
+            public class DerivedAttribute : BaseAttribute
+            {
+                public DerivedAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base() { }
+            }
+            """);
+    }
+
+    [TestMethod]
+    public async Task WhenBaseIsUsedWithNewConstraint_SingleFixPreservesParameterlessConstructor()
+    {
+        const string baseType = """
+            public class BaseAttribute : TestMethodAttribute
+            {
+                public BaseAttribute() { }
+            }
+
+            public static class Factory
+            {
+                private static T Create<T>() where T : new() => new T();
+                public static BaseAttribute Make() => Create<BaseAttribute>();
+            }
+            """;
+
+        await VerifyDerivedConstructorFixAsync(baseType, baseType, string.Empty, string.Empty, ["BaseAttribute"]);
+    }
+
+    [TestMethod]
+    public async Task WhenBaseIsUsedWithoutNewConstraint_SingleFixForwardsCallerInfo()
+    {
+        const string baseType = """
+            public class BaseAttribute : TestMethodAttribute
+            {
+                public BaseAttribute() { }
+                public static System.Collections.Generic.List<BaseAttribute> Instances { get; } = new();
+            }
+            """;
+        const string fixedBaseType = """
+            public class BaseAttribute : TestMethodAttribute
+            {
+                public BaseAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base(callerFilePath, callerLineNumber) { }
+                public static System.Collections.Generic.List<BaseAttribute> Instances { get; } = new();
+            }
+            """;
+
+        await VerifyDerivedConstructorFixAsync(baseType, fixedBaseType, string.Empty, "callerFilePath, callerLineNumber");
+    }
+
+    [TestMethod]
     [DataRow(" : base()", DisplayName = "ExplicitSiblingBaseCall")]
     [DataRow("", DisplayName = "ImplicitSiblingBaseCall")]
     public async Task WhenSiblingUsesParameterlessBaseOverload_SingleFixPreservesBinding(string initializer)

@@ -107,8 +107,13 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
                 break;
             }
 
-            var diagnostic = Diagnostic.Create(TestMethodAttributeShouldPropagateSourceInformationAnalyzer.Rule, location, target.ContainingType.Name);
-            if (!CompilationWithAnalyzers.GetEffectiveDiagnostics([diagnostic], model.Compilation).Any(d => !d.IsSuppressed))
+            // A synthetic diagnostic would respect suppressions but not the analyzer's generated-code exclusions.
+            SemanticModel targetModel = await targetDocument.GetRequiredSemanticModelAsync(cancellationToken).ConfigureAwait(false);
+            ImmutableArray<Diagnostic> diagnostics = await targetModel.Compilation
+                .WithAnalyzers([new TestMethodAttributeShouldPropagateSourceInformationAnalyzer()], targetDocument.Project.AnalyzerOptions)
+                .GetAnalyzerSemanticDiagnosticsAsync(targetModel, location.SourceSpan, cancellationToken).ConfigureAwait(false);
+            if (!diagnostics.Any(d => d.Id == DiagnosticIds.TestMethodAttributeShouldPropagateSourceInformationRuleId
+                && d.Location == location && !d.IsSuppressed))
             {
                 break;
             }
@@ -116,7 +121,8 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
             SyntaxNode root = await tree.GetRootAsync(cancellationToken).ConfigureAwait(false);
             SyntaxNode targetDeclaration = root.FindToken(location.SourceSpan.Start).Parent!;
             ConstructorUpdate update = GetConstructorUpdate(targetDeclaration, target);
-            if (HasSignatureCollision(target, update, model.Compilation)
+            if (HasNameCollision(targetDeclaration, update, targetModel, cancellationToken)
+                || HasSignatureCollision(target, update, model.Compilation, declarations, cancellationToken)
                 || await CouldAffectOtherCallsAsync(target, update, declaration, document.Project.Solution, cancellationToken).ConfigureAwait(false))
             {
                 break;
@@ -127,38 +133,63 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
         }
     }
 
-    private static bool HasSignatureCollision(IMethodSymbol target, ConstructorUpdate update, Compilation compilation)
-    {
-        if (target.Parameters.Any(p => (update.AddedCallerFilePath && p.Name == CallerFilePathParameterName)
-            || (update.AddedCallerLineNumber && p.Name == CallerLineNumberParameterName)))
-        {
-            return true;
-        }
+    private static bool HasNameCollision(SyntaxNode declaration, ConstructorUpdate update, SemanticModel model, CancellationToken cancellationToken)
+        => declaration.DescendantTokens(node => node == declaration || node is not MemberDeclarationSyntax).Any(token => token.IsKind(SyntaxKind.IdentifierToken)
+            && ((update.AddedCallerFilePath && token.ValueText == CallerFilePathParameterName)
+                || (update.AddedCallerLineNumber && token.ValueText == CallerLineNumberParameterName))
+            && model.GetDeclaredSymbol(token.Parent!, cancellationToken) is IParameterSymbol or ILocalSymbol or IRangeVariableSymbol or IMethodSymbol { MethodKind: MethodKind.LocalFunction });
 
+    private static bool HasSignatureCollision(IMethodSymbol target, ConstructorUpdate update, Compilation compilation, HashSet<SyntaxNode> declarations, CancellationToken cancellationToken)
+    {
         if (target.ContainingType.InstanceConstructors.Length == 1)
         {
             return false;
         }
 
         // Unlike forwarding compatibility, overload identity ignores parameter names, defaults and accessibility.
-        var signature = target.Parameters.Select(p => (p.Type, ByRef: p.RefKind != RefKind.None)).ToList();
-        if (update.AddedCallerFilePath)
+        List<(ITypeSymbol Type, bool ByRef)> signature = GetSignature(target, update);
+        foreach (IMethodSymbol candidate in target.ContainingType.InstanceConstructors)
         {
-            signature.Insert(update.FileIndex, (compilation.GetSpecialType(SpecialType.System_String), false));
+            if (SymbolEqualityComparer.Default.Equals(candidate, target))
+            {
+                continue;
+            }
+
+            List<(ITypeSymbol Type, bool ByRef)> other = GetSignature(candidate, GetUpdatedTarget(candidate, declarations, cancellationToken));
+            if (signature.Count == other.Count && signature.Zip(other, (left, right) =>
+                left.ByRef == right.ByRef && SymbolEqualityComparer.Default.Equals(left.Type, right.Type)).All(equal => equal))
+            {
+                return true;
+            }
         }
 
-        if (update.AddedCallerLineNumber)
-        {
-            signature.Insert(update.LineIndex, (compilation.GetSpecialType(SpecialType.System_Int32), false));
-        }
+        return false;
 
-        return target.ContainingType.InstanceConstructors.Any(candidate => candidate.Parameters.Length == signature.Count
-            && candidate.Parameters.All(p => signature[p.Ordinal].ByRef == (p.RefKind != RefKind.None)
-                && SymbolEqualityComparer.Default.Equals(signature[p.Ordinal].Type, p.Type)));
+        List<(ITypeSymbol Type, bool ByRef)> GetSignature(IMethodSymbol constructor, ConstructorUpdate? proposed)
+        {
+            var parameters = constructor.Parameters.Select(p => (p.Type, ByRef: p.RefKind != RefKind.None)).ToList();
+            if (proposed is { AddedCallerFilePath: true } file)
+            {
+                parameters.Insert(file.FileIndex, (compilation.GetSpecialType(SpecialType.System_String), false));
+            }
+
+            if (proposed is { AddedCallerLineNumber: true } line)
+            {
+                parameters.Insert(line.LineIndex, (compilation.GetSpecialType(SpecialType.System_Int32), false));
+            }
+
+            return parameters;
+        }
     }
 
     private static async Task<bool> CouldAffectOtherCallsAsync(IMethodSymbol target, ConstructorUpdate update, SyntaxNode caller, Solution solution, CancellationToken cancellationToken)
     {
+        if (target is { DeclaredAccessibility: Accessibility.Public, Parameters.IsEmpty: true }
+            && await RequiresParameterlessConstructorAsync(target.ContainingType, solution, cancellationToken).ConfigureAwait(false))
+        {
+            return true;
+        }
+
         // Inserting parameters can shift positional arguments. Even appending optional parameters
         // can make another call ambiguous if it previously preferred this exact overload.
         int insertionIndex = update.AddedCallerFilePath ? update.FileIndex : update.LineIndex;
@@ -189,6 +220,35 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
             .Any(declaration => declaration != caller && (declaration is null || GetInitializer(declaration) is null));
     }
 
+    private static async Task<bool> RequiresParameterlessConstructorAsync(INamedTypeSymbol type, Solution solution, CancellationToken cancellationToken)
+    {
+        // A new() constraint references the type, not its constructor. Optional parameters don't satisfy it.
+        IEnumerable<ReferencedSymbol> references = await SymbolFinder.FindReferencesAsync(type, solution, cancellationToken).ConfigureAwait(false);
+        foreach (ReferenceLocation reference in references.SelectMany(r => r.Locations))
+        {
+            SyntaxNode root = await reference.Document.GetRequiredSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
+            TypeSyntax? argument = root.FindToken(reference.Location.SourceSpan.Start).Parent?.FirstAncestorOrSelf<TypeSyntax>(t => t.Parent is TypeArgumentListSyntax);
+            if (argument?.Parent is not TypeArgumentListSyntax { Parent: GenericNameSyntax name } arguments)
+            {
+                continue;
+            }
+
+            SemanticModel model = await reference.Document.GetRequiredSemanticModelAsync(cancellationToken).ConfigureAwait(false);
+            ImmutableArray<ITypeParameterSymbol> parameters = model.GetSymbolInfo(name, cancellationToken).Symbol switch
+            {
+                IMethodSymbol method => method.TypeParameters,
+                INamedTypeSymbol namedType => namedType.TypeParameters,
+                _ => [],
+            };
+            if (parameters.Length == arguments.Arguments.Count && parameters[arguments.Arguments.IndexOf(argument)].HasConstructorConstraint)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static async Task<Solution> AddCallerInfoParametersAsync(Solution originalSolution, IEnumerable<Diagnostic> diagnostics, bool isSingleFix, CancellationToken cancellationToken)
     {
         // Resolve every call against the same snapshot, including declarations selected in other documents.
@@ -206,6 +266,11 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
                 SyntaxNode declaration = root.FindToken(diagnostic.Location.SourceSpan.Start).Parent!;
                 await AddConstructorChainAsync(document, declaration, declarations, isSingleFix, cancellationToken).ConfigureAwait(false);
             }
+        }
+
+        if (!isSingleFix)
+        {
+            await RemoveConflictingUpdatesAsync(originalSolution, declarations, cancellationToken).ConfigureAwait(false);
         }
 
         Solution solution = originalSolution;
@@ -226,6 +291,34 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
         }
 
         return solution;
+    }
+
+    private static async Task RemoveConflictingUpdatesAsync(Solution solution, HashSet<SyntaxNode> declarations, CancellationToken cancellationToken)
+    {
+        // Fix All can select both ends of a chain independently. Reject collisions together,
+        // then recheck because a retained original signature may block another update.
+        var conflicts = new List<SyntaxNode>();
+        do
+        {
+            conflicts.Clear();
+            foreach (SyntaxNode declaration in declarations)
+            {
+                SemanticModel model = await solution.GetDocument(declaration.SyntaxTree)!.GetRequiredSemanticModelAsync(cancellationToken).ConfigureAwait(false);
+                IMethodSymbol? constructor = model.GetDeclaredSymbol(declaration, cancellationToken) switch
+                {
+                    IMethodSymbol method => method,
+                    INamedTypeSymbol type => type.InstanceConstructors.FirstOrDefault(c => GetConstructorDeclaration(c, cancellationToken) == declaration),
+                    _ => null,
+                };
+                if (constructor is not null && HasSignatureCollision(constructor, GetConstructorUpdate(declaration, constructor), model.Compilation, declarations, cancellationToken))
+                {
+                    conflicts.Add(declaration);
+                }
+            }
+
+            declarations.ExceptWith(conflicts);
+        }
+        while (conflicts.Count > 0);
     }
 
     private static ParameterSyntax GetNewParameter(string attributeName)
