@@ -59,7 +59,7 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
                 SyntaxNode assertInvocation = root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true);
                 if (conditionalAccess is not ConditionalAccessExpressionSyntax conditionalAccessExpressionSyntax ||
                     assertInvocation is not InvocationExpressionSyntax invocationExpressionSyntax ||
-                    !IsFixSupported(invocationExpressionSyntax))
+                    !IsFixSupported(invocationExpressionSyntax, conditionalAccessExpressionSyntax))
                 {
                     continue;
                 }
@@ -93,7 +93,7 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
         SyntaxNode assertInvocation = root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true);
         if (conditionalAccess is not ConditionalAccessExpressionSyntax conditionalAccessExpressionSyntax ||
             assertInvocation is not InvocationExpressionSyntax invocationExpressionSyntax ||
-            !IsFixSupported(invocationExpressionSyntax))
+            !IsFixSupported(invocationExpressionSyntax, conditionalAccessExpressionSyntax))
         {
             return;
         }
@@ -286,10 +286,32 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
         return false;
     }
 
-    // The lambda rewrite puts the null check before the assertion in the same block. A variable declared by the
-    // assertion would then be declared twice when the receiver declares it (CS0128), or be used by the check
-    // before its declaration when the receiver reads a variable declared by another argument (CS0841).
-    private static bool IsFixSupported(InvocationExpressionSyntax assertInvocation)
-        => assertInvocation.Parent is not LambdaExpressionSyntax
-        || !assertInvocation.DescendantNodes().Any(static node => node is SingleVariableDesignationSyntax);
+    // The lambda rewrite evaluates the receiver in a null check placed before the assertion, and again in the assertion.
+    // The fix is not offered when that would not behave like the original code:
+    // - A variable declared by the assertion would be declared twice when the receiver declares it (CS0128), or be used
+    //   by the check before its declaration when the receiver reads a variable declared by another argument (CS0841).
+    // - An operation that can have side effects and is evaluated before the receiver (an earlier argument), or as part
+    //   of it, would run after the null check, or twice.
+    private static bool IsFixSupported(InvocationExpressionSyntax assertInvocation, ConditionalAccessExpressionSyntax conditionalAccess)
+    {
+        if (assertInvocation.Parent is not LambdaExpressionSyntax)
+        {
+            return true;
+        }
+
+        int receiverEnd = conditionalAccess.Expression.Span.End;
+        return !assertInvocation.ArgumentList.DescendantNodes().Any(node =>
+            node is SingleVariableDesignationSyntax || (node.Span.End <= receiverEnd && IsPotentialSideEffect(node)));
+    }
+
+    // This is syntactic and conservative. Operators, conversions, indexers and property accessors that run user code
+    // are not detected.
+    private static bool IsPotentialSideEffect(SyntaxNode node)
+        => node switch
+        {
+            // 'nameof' is parsed as an invocation, but it is a compile-time constant.
+            InvocationExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" } } => false,
+            InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or AssignmentExpressionSyntax or AwaitExpressionSyntax => true,
+            _ => node.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PostIncrementExpression or SyntaxKind.PreDecrementExpression or SyntaxKind.PostDecrementExpression,
+        };
 }

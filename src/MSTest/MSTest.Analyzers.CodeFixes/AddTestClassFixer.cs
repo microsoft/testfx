@@ -129,13 +129,35 @@ public sealed class AddTestClassFixer : CodeFixProvider
 
         AttributeListSyntax attributeList = await CreateTestClassAttributeListAsync(document, structDeclaration.Identifier.SpanStart, cancellationToken).ConfigureAwait(false);
 
+        // The declaration's own leading trivia is re-applied below, so the first token must not carry it a second time.
+        SyntaxToken firstToken = structDeclaration.GetFirstToken();
+
         // 'readonly' and 'ref' are only valid on structs, so they must be dropped when converting to a class.
-        SyntaxTokenList classModifiers = SyntaxFactory.TokenList(
-            structDeclaration.Modifiers.Where(modifier => !modifier.IsKind(SyntaxKind.ReadOnlyKeyword) && !modifier.IsKind(SyntaxKind.RefKeyword)));
+        // Their comments and directives are moved to the next token to keep conditional blocks balanced.
+        List<SyntaxToken> classModifiers = [];
+        SyntaxTriviaList carriedTrivia = SyntaxTriviaList.Empty;
+        foreach (SyntaxToken modifier in structDeclaration.Modifiers)
+        {
+            if (modifier.IsKind(SyntaxKind.ReadOnlyKeyword) || modifier.IsKind(SyntaxKind.RefKeyword))
+            {
+                carriedTrivia = carriedTrivia.AddRange(GetTriviaToCarry(modifier, firstToken));
+            }
+            else
+            {
+                classModifiers.Add(modifier.WithLeadingTrivia(GetLeadingTriviaWithCarried(modifier, firstToken, carriedTrivia)));
+                carriedTrivia = SyntaxTriviaList.Empty;
+            }
+        }
+
+        SyntaxToken classKeyword = SyntaxFactory.Token(
+            GetLeadingTriviaWithCarried(structDeclaration.Keyword, firstToken, carriedTrivia),
+            SyntaxKind.ClassKeyword,
+            structDeclaration.Keyword.TrailingTrivia);
 
         // Convert struct to class
         ClassDeclarationSyntax classDeclaration = SyntaxFactory.ClassDeclaration(structDeclaration.Identifier)
-            .WithModifiers(classModifiers)
+            .WithModifiers(SyntaxFactory.TokenList(classModifiers))
+            .WithKeyword(classKeyword)
             .WithTypeParameterList(structDeclaration.TypeParameterList)
             .WithConstraintClauses(structDeclaration.ConstraintClauses)
             .WithBaseList(structDeclaration.BaseList)
@@ -147,6 +169,36 @@ public sealed class AddTestClassFixer : CodeFixProvider
         editor.ReplaceNode(structDeclaration, classDeclaration);
 
         return editor.GetChangedDocument();
+    }
+
+    private static SyntaxTriviaList GetLeadingTriviaWithCarried(SyntaxToken token, SyntaxToken firstToken, SyntaxTriviaList carriedTrivia)
+    {
+        if (token == firstToken)
+        {
+            return SyntaxTriviaList.Empty;
+        }
+
+        if (carriedTrivia.Count == 0)
+        {
+            return token.LeadingTrivia;
+        }
+
+        // Carried indentation must not stack on the token's own indentation or precede a directive.
+        SyntaxTriviaList combined = carriedTrivia.AddRange(token.LeadingTrivia);
+        return SyntaxFactory.TriviaList(combined.Where((trivia, index) =>
+            !trivia.IsKind(SyntaxKind.WhitespaceTrivia)
+            || index + 1 == combined.Count
+            || !(combined[index + 1].IsKind(SyntaxKind.WhitespaceTrivia) || combined[index + 1].IsDirective)));
+    }
+
+    private static SyntaxTriviaList GetTriviaToCarry(SyntaxToken droppedToken, SyntaxToken firstToken)
+    {
+        SyntaxTriviaList trivia = droppedToken == firstToken ? SyntaxTriviaList.Empty : droppedToken.LeadingTrivia;
+
+        // Plain spacing after the dropped token is not worth keeping, but a trailing comment is.
+        return droppedToken.TrailingTrivia.Any(t => !t.IsKind(SyntaxKind.WhitespaceTrivia) && !t.IsKind(SyntaxKind.EndOfLineTrivia))
+            ? trivia.AddRange(droppedToken.TrailingTrivia.SkipWhile(t => t.IsKind(SyntaxKind.WhitespaceTrivia)))
+            : trivia;
     }
 
     private static async Task<Document> ChangeRecordStructToRecordClassAndAddTestClassAttributeAsync(Document document, RecordDeclarationSyntax recordStructDeclaration, CancellationToken cancellationToken)
