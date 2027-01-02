@@ -16,12 +16,22 @@ internal static class ReportFileWriterHelper
     /// </summary>
     internal static readonly TimeSpan FileWriteRetryTimeout = TimeSpan.FromSeconds(5);
 
+    // Pause between attempts so a locked file does not keep a core busy (and, for TRX, rebuild the whole
+    // document) in a tight loop until the lock is released.
+    private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(50);
+
     /// <summary>
     /// Executes <paramref name="func"/> and retries on any <see cref="IOException"/> for up to
     /// <see cref="FileWriteRetryTimeout"/>, after which the exception is rethrown.
     /// </summary>
     /// <typeparam name="T">The type of the value returned by <paramref name="func"/>.</typeparam>
-    internal static async Task<T> RetryWhenIOExceptionAsync<T>(IClock clock, Func<Task<T>> func)
+    internal static Task<T> RetryWhenIOExceptionAsync<T>(IClock clock, Func<Task<T>> func)
+        => RetryWhenIOExceptionAsync(clock, func, Task.Delay);
+
+    internal static async Task<T> RetryWhenIOExceptionAsync<T>(
+        IClock clock,
+        Func<Task<T>> func,
+        Func<TimeSpan, Task> delayAsync)
     {
         DateTimeOffset firstTryTime = clock.UtcNow;
         bool hasExceededTimeout = false;
@@ -45,6 +55,8 @@ internal static class ReportFileWriterHelper
             {
                 hasExceededTimeout = true;
             }
+
+            await delayAsync(RetryDelay).ConfigureAwait(false);
         }
     }
 }

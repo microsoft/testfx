@@ -3,6 +3,7 @@
 
 using Microsoft.Testing.Platform.Extensions.Messages;
 using Microsoft.Testing.Platform.Requests;
+using Microsoft.Testing.Platform.Resources;
 #pragma warning disable CS0618 // Type or member is obsolete
 
 namespace Microsoft.Testing.Platform.UnitTests;
@@ -62,6 +63,151 @@ public sealed class TreeNodeFilterSyntaxTests
     [TestMethod]
     public void Constructor_WithMatchAllInAlternativeBeforeTheLastSegment_ThrowsArgumentException()
         => Assert.ThrowsExactly<ArgumentException>(() => _ = new TreeNodeFilter("/(A|**)/B"));
+
+    // A property expression attached to '**' does not make it a single-level wildcard: it is still only allowed in the
+    // last segment, exactly like a bare '**'.
+    [TestMethod]
+    [DataRow("/A/**[Tag=x]/B")]
+    [DataRow("/**[A=B]/Path")]
+    [DataRow("/(A|**[Tag=x])/B")]
+    public void Constructor_WithMatchAllCarryingPropertiesBeforeTheLastSegment_ThrowsArgumentException(string filter)
+    {
+        ArgumentException exception = Assert.ThrowsExactly<ArgumentException>(() => _ = new TreeNodeFilter(filter));
+
+        Assert.AreEqual(PlatformResources.TreeNodeFilterOnlyLastLevelCanContainMutiLevelWildcardErrorMessage, exception.Message);
+    }
+
+    // '=' and '!=' compare a property, so they are only allowed inside the '[' ']' that follows a node value. Before the
+    // fix such filters were accepted and matching a node threw UnreachableException.
+    [TestMethod]
+    [DataRow("A=B", "=")]
+    [DataRow("A!=B", "!=")]
+    [DataRow("/A=B", "=")]
+    [DataRow("(A=B)", "=")]
+    [DataRow("A/B=C", "=")]
+    [DataRow("A=B/C", "=")]
+    public void Constructor_WithPropertyComparisonOutsidePropertyExpression_ThrowsInvalidOperationException(string filter, string op)
+    {
+        InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() => _ = new TreeNodeFilter(filter));
+
+        Assert.AreEqual(
+            string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterPropertyOperatorOutsidePropertyExpressionErrorMessage, filter, op),
+            exception.Message);
+    }
+
+    // A property expression only combines 'Key=Value' and 'Key!=Value' comparisons. A bare value, a nested property
+    // expression or a comparison whose sides are not plain values is not a comparison. Before the fix some of these
+    // filters were accepted and matching a node threw UnreachableException.
+    [TestMethod]
+    [DataRow("/A[(B=C)&D]")]
+    [DataRow("/A[(B=C)|D]")]
+    [DataRow("/A[D&(B=C)]")]
+    [DataRow("/A[D]")]
+    [DataRow("/A[(!D)]")]
+    [DataRow("/A[X[Y=1]]")]
+    [DataRow("/A[[B=C]]")]
+    [DataRow("/A[B=(C|D)]")]
+    [DataRow("/A[B=C=D]")]
+    public void Constructor_WithInvalidPropertyExpression_ThrowsInvalidOperationException(string filter)
+    {
+        InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() => _ = new TreeNodeFilter(filter));
+
+        Assert.AreEqual(
+            string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterInvalidPropertyExpressionErrorMessage, filter),
+            exception.Message);
+    }
+
+    // Two operands must be combined with an operator or separated by '/'. Before the fix '/A(B)' was silently parsed as
+    // '/A/B' and matched that path.
+    [TestMethod]
+    [DataRow("/A(B)")]
+    [DataRow("/(A)B")]
+    [DataRow("/(A)(B)")]
+    [DataRow("/A[x=y]B")]
+    [DataRow("/A[x=y](B)")]
+    [DataRow("/A[P=X(Q=Y)]")]
+    public void Constructor_WithOperandsNotCombinedByAnOperator_ThrowsInvalidOperationException(string filter)
+    {
+        InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() => _ = new TreeNodeFilter(filter));
+
+        Assert.AreEqual(
+            string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterMissingOperatorErrorMessage, filter),
+            exception.Message);
+    }
+
+    // A parenthesis or a property bracket that is never closed, or closed without being opened, is reported as unbalanced.
+    // Before the fix a '(' or '[' left open at the end reported an unrelated '/' error.
+    [TestMethod]
+    [DataRow("/(A|B", "(", ")")]
+    [DataRow("/A/(", "(", ")")]
+    [DataRow("/A/B)", "(", ")")]
+    [DataRow("/A[(B=C]", "(", ")")]
+    [DataRow("/A[B=C", "[", "]")]
+    [DataRow("/A[", "[", "]")]
+    [DataRow("/A/B]", "[", "]")]
+    [DataRow("/(A[B=C)]", "[", "]")]
+    public void Constructor_WithUnbalancedFilter_ThrowsInvalidOperationException(string filter, string opening, string closing)
+    {
+        InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() => _ = new TreeNodeFilter(filter));
+
+        Assert.AreEqual(
+            string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterUnbalancedFilterErrorMessage, filter, opening, closing),
+            exception.Message);
+    }
+
+    // An operator that is missing one of its operands names that operator. Before the fix some of these reported
+    // "Stack empty." or the default "Operation is not valid due to the current state of the object." message.
+    [TestMethod]
+    [DataRow("/A[=B]", "=")]
+    [DataRow("/A[!=B]", "!=")]
+    [DataRow("/A[B=]", "=")]
+    [DataRow("/A[B!=]", "!=")]
+    [DataRow("/A[(B=C)&]", "&")]
+    [DataRow("/A[B=C|", "|")]
+    [DataRow("/X/(A|)", "|")]
+    [DataRow("A|", "|")]
+    [DataRow("A|B&/", "&")]
+    [DataRow("/(!)", "!")]
+    public void Constructor_WithMissingOperand_ThrowsInvalidOperationException(string filter, string op)
+    {
+        InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() => _ = new TreeNodeFilter(filter));
+
+        Assert.AreEqual(
+            string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterMissingOperandErrorMessage, filter, op),
+            exception.Message);
+    }
+
+    [TestMethod]
+    [DataRow("()", "(", ")")]
+    [DataRow("/A/()", "(", ")")]
+    [DataRow("/A[()]", "(", ")")]
+    [DataRow("/A[]", "[", "]")]
+    public void Constructor_WithEmptyExpression_ThrowsInvalidOperationException(string filter, string opening, string closing)
+    {
+        InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() => _ = new TreeNodeFilter(filter));
+
+        Assert.AreEqual(
+            string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterEmptyExpressionErrorMessage, filter, opening, closing),
+            exception.Message);
+    }
+
+    // A property expression applies to the node value right before it, so it cannot start a segment or follow a ')' or
+    // another property expression.
+    [TestMethod]
+    [DataRow("/[Tag=Fast]")]
+    [DataRow("[x(y)]")]
+    [DataRow("/A/[x=y]")]
+    [DataRow("/A|[x=y]")]
+    [DataRow("/(A)[x=y]")]
+    [DataRow("/A[x=y][z=w]")]
+    public void Constructor_WithPropertyExpressionNotAfterAValue_ThrowsInvalidOperationException(string filter)
+    {
+        InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() => _ = new TreeNodeFilter(filter));
+
+        Assert.AreEqual(
+            string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterUnexpectedPropertyExpressionErrorMessage, filter),
+            exception.Message);
+    }
 
     // Inside '[' a '/' belongs to the value, so a path separator can only reach a value of the filter when the '[' is
     // never closed. Such a filter is malformed and must not be accepted. Which exception reports it depends on how far
@@ -142,6 +288,25 @@ public sealed class TreeNodeFilterSyntaxTests
     [DataRow("/A[Tag!=B]", "/A", "Tag=X", true)]
     [DataRow("/A[Tag!=B]", "/A", "", true)]
 
+    // '=' and '!=' bind tighter than '&' and '|' (and '&' binds tighter than '|'), so parentheses around a comparison
+    // are optional and every placement of them gives the same result.
+    [DataRow("/A[P=X&Q=Y]", "/A", "P=X;Q=Y", true)]
+    [DataRow("/A[P=X&Q=Y]", "/A", "P=X", false)]
+    [DataRow("/A[P=X&Q=Y]", "/A", "Q=Y", false)]
+    [DataRow("/A[P=X&(Q=Y)]", "/A", "P=X;Q=Y", true)]
+    [DataRow("/A[P=X&(Q=Y)]", "/A", "Q=Y", false)]
+    [DataRow("/A[(P=X)&Q=Y]", "/A", "P=X;Q=Y", true)]
+    [DataRow("/A[(P=X)&Q=Y]", "/A", "P=X", false)]
+    [DataRow("/A[P=X|Q=Y]", "/A", "Q=Y", true)]
+    [DataRow("/A[P=X|Q=Y]", "/A", "P=Y;Q=X", false)]
+    [DataRow("/A[P!=X&Q=Y]", "/A", "Q=Y", true)]
+    [DataRow("/A[P!=X&Q=Y]", "/A", "P=X;Q=Y", false)]
+    [DataRow("/A[P=X|Q=Y&R=Z]", "/A", "P=X", true)]
+    [DataRow("/A[P=X|Q=Y&R=Z]", "/A", "Q=Y", false)]
+    [DataRow("/A[P=X|Q=Y&R=Z]", "/A", "Q=Y;R=Z", true)]
+    [DataRow("/A[(!P=X)&Q=Y]", "/A", "Q=Y", true)]
+    [DataRow("/A[(!P=X)&Q=Y]", "/A", "P=X;Q=Y", false)]
+
     // '!' is a negation only right after '('; anywhere else it is an ordinary character.
     [DataRow("!", "/!", "", true)]
     [DataRow("!", "/a", "", false)]
@@ -155,11 +320,45 @@ public sealed class TreeNodeFilterSyntaxTests
     [DataRow("(!A)", "/A", "", false)]
     [DataRow("/!A", "/!A", "", true)]
 
+    // An escaped '(' belongs to the value, so a '!' right after it is an ordinary character, not a negation.
+    [DataRow("/\\(!A\\)", "/(!A)", "", true)]
+    [DataRow("/\\(!A\\)", "/!/(A)", "", false)]
+    [DataRow("/\\(!A\\)", "/(A)", "", false)]
+    [DataRow("/B\\(!A", "/B(!A", "", true)]
+    [DataRow("/B\\(!A", "/!/B(A", "", false)]
+
     // A path with more segments than the filter only matches when the filter ends with the match-all value.
     [DataRow("/A/B", "/A/B/C", "", false)]
     [DataRow("/A/B[Tag=x]", "/A/B/C", "Tag=x", false)]
     [DataRow("/A/**", "/A/B/C", "", true)]
     [DataRow("/**", "/A/B", "", true)]
+
+    // A path with fewer segments than the filter does not match: every segment of the filter must match a segment of
+    // the path. Only a final '**' also matches the node above it, and then its property expression still applies.
+    [DataRow("/A/B", "/A", "", false)]
+    [DataRow("/A/B/C", "/A/B", "", false)]
+    [DataRow("/A/B", "/A/", "", false)]
+    [DataRow("/A/B[Tag=x]", "/A", "Tag=x", false)]
+    [DataRow("/A/B/**", "/A", "", false)]
+    [DataRow("/A/**", "/A", "", true)]
+    [DataRow("/A/**[Tag=x]", "/A", "", false)]
+    [DataRow("/A/**[Tag=x]", "/A", "Tag=y", false)]
+    [DataRow("/A/**[Tag=x]", "/A", "Tag=x", true)]
+    [DataRow("/A/**[Tag!=x]", "/A", "Tag=x", false)]
+    [DataRow("/A/**[Tag=x]", "/A/B/C", "", false)]
+    [DataRow("/A/**[Tag=x]", "/A/B/C", "Tag=x", true)]
+
+    // '**' keeps matching all the nodes below when it is an alternative of the last segment, with its property expression.
+    // The other alternatives, and negations, still match a single segment.
+    [DataRow("/A/(B|**)", "/A/X", "", true)]
+    [DataRow("/A/(B|**)", "/A/X/Y", "", true)]
+    [DataRow("/A/(B|**)", "/A/B/Y", "", true)]
+    [DataRow("/A/(B|**)", "/A", "", true)]
+    [DataRow("/A/(B|**)", "/C/X/Y", "", false)]
+    [DataRow("/A/(B|**[Tag=x])", "/A/B/Y", "", false)]
+    [DataRow("/A/(B|**[Tag=x])", "/A/B/Y", "Tag=x", true)]
+    [DataRow("/A/(B|C)", "/A/B/Y", "", false)]
+    [DataRow("/A/(!B)", "/A/X/Y", "", false)]
     public void MatchesFilter_ForValidSyntax_ReturnsExpectedResult(string filter, string path, string properties, bool expected)
     {
         TreeNodeFilter treeNodeFilter = new(filter);

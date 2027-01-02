@@ -213,7 +213,8 @@ internal sealed partial class UnitTestRunner
             _classCleanupManager.MarkClassComplete(testMethod.FullClassName);
         }
 
-        if (_assemblyInitializeWasExecuted && _classCleanupManager.ShouldRunEndOfAssemblyCleanup)
+        // Claim last: a worker that does not run the end-of-assembly cleanup must not take it from the one that does.
+        if (_assemblyInitializeWasExecuted && _classCleanupManager.TryClaimEndOfAssemblyCleanup())
         {
             ITestContext? testContextForAssemblyCleanup = null;
             try

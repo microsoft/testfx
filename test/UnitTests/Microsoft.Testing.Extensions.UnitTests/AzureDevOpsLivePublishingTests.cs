@@ -1,9 +1,15 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+#if NET
+using System.Buffers.Text;
+#endif
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
+#if NET
+using System.Runtime.InteropServices;
+#endif
 using System.Security;
 using System.Text;
 using System.Text.Json;
@@ -29,6 +35,7 @@ namespace Microsoft.Testing.Extensions.UnitTests;
 [TestClass]
 public sealed class AzureDevOpsLivePublishingTests
 {
+    private const long SmallAttachmentSize = 4;
     private const string TruncationMarker = "\n...[truncated]";
 
     /// <summary>Fixed start time for the retry tests, whose assertions never depend on the clock.</summary>
@@ -1347,13 +1354,14 @@ public sealed class AzureDevOpsLivePublishingTests
         Assert.Contains("locked.coverage", exception.Message);
     }
 
-    // Each row near the 75 MiB limit transiently buffers the attachment several times (raw bytes, base64,
-    // JSON payload, request content, and the decoded copy below). Running the rows concurrently with
-    // method-level parallelization peaks at several GB and can get the test host OOM-killed on CI agents.
+    // The client still buffers several large representations of the attachment. Keep these rows
+    // serial so their allocations do not overlap in the method-parallel test host.
     [TestMethod]
     [DoNotParallelize]
     [DataRow(0L, true)]
     [DataRow(0L, false)]
+    [DataRow(SmallAttachmentSize, true)]
+    [DataRow(SmallAttachmentSize, false)]
     [DataRow(34_360_600L, true)]
     [DataRow(34_360_600L, false)]
     [DataRow((75L * 1024 * 1024) - 1, true)]
@@ -1364,9 +1372,17 @@ public sealed class AzureDevOpsLivePublishingTests
     {
         using TestDirectory directory = CreateTestDirectory();
         string path = Path.Combine(directory.Path, "accepted.coverage");
+        byte[] smallAttachment = [0xfb, 0xff, 0x7f, 0x80];
         using (FileStream file = File.OpenWrite(path))
         {
-            file.SetLength(size);
+            if (size == smallAttachment.Length)
+            {
+                file.Write(smallAttachment, 0, smallAttachment.Length);
+            }
+            else
+            {
+                file.SetLength(size);
+            }
         }
 
         long? uploadedSize = null;
@@ -1379,7 +1395,27 @@ public sealed class AzureDevOpsLivePublishingTests
             byte[] body = await request.Content!.ReadAsByteArrayAsync();
 #endif
             using var payload = JsonDocument.Parse(body);
-            uploadedSize = payload.RootElement.GetProperty("stream").GetBytesFromBase64().LongLength;
+            JsonElement stream = payload.RootElement.GetProperty("stream");
+            if (size == smallAttachment.Length)
+            {
+                byte[] bytes = stream.GetBytesFromBase64();
+                Assert.AreSequenceEqual(smallAttachment, bytes);
+                uploadedSize = bytes.LongLength;
+            }
+            else
+            {
+#if NET
+                Assert.AreEqual(JsonValueKind.String, stream.ValueKind);
+                // The zero-filled files encode without JSON escapes; validate Base64 directly in
+                // the JSON buffer instead of allocating another array the size of the attachment.
+                ReadOnlySpan<byte> base64 = JsonMarshal.GetRawUtf8Value(stream)[1..^1];
+                Assert.IsTrue(Base64.IsValid(base64, out int decodedLength), "Expected a valid Base64 attachment.");
+                uploadedSize = decodedLength;
+#else
+                uploadedSize = stream.GetBytesFromBase64().LongLength;
+#endif
+            }
+
             Assert.AreEqual("accepted.coverage", payload.RootElement.GetProperty("fileName").GetString());
             Assert.AreEqual(
                 runAttachment ? "/org/project/_apis/test/runs/42/attachments" : "/org/project/_apis/test/runs/42/results/7/attachments",

@@ -32,14 +32,22 @@ internal sealed class JsonConfigurationFileParser
     private (Dictionary<string, string?> SingleValueData, Dictionary<string, string?> PropertyToAllChildren) ParseStream(Stream input)
     {
         using StreamReader reader = new(input);
-        var doc = (JsonObject)Json.Deserialize(reader.ReadToEnd(), _settings);
-        if (doc is not null)
+        object? root = Json.Deserialize(reader.ReadToEnd(), _settings);
+        if (root is not JsonObject doc)
         {
-            VisitObjectElement(doc);
-            return (_singleValueData, _propertyToAllChildren);
+            string kind = root switch
+            {
+                JsonArray => "Array",
+                string => "String",
+                bool boolean => boolean.ToString(),
+                null => "Null",
+                _ => "Number",
+            };
+            throw new FormatException(string.Format(CultureInfo.CurrentCulture, PlatformResources.JsonConfigurationFileParserTopLevelElementIsNotAnObjectErrorMessage, kind));
         }
 
-        throw new FormatException(string.Format(CultureInfo.InvariantCulture, PlatformResources.JsonConfigurationFileParserTopLevelElementIsNotAnObjectErrorMessage, "null"));
+        VisitObjectElement(doc);
+        return (_singleValueData, _propertyToAllChildren);
     }
 
     private void VisitObjectElement(JsonObject obj)
@@ -128,7 +136,7 @@ internal sealed class JsonConfigurationFileParser
                 // Adapt to the System.Text.Json serialization outcome
                 _singleValueData[key] = value is bool boolean
                     ? CultureInfo.InvariantCulture.TextInfo.ToTitleCase(boolean.ToString())
-                    : value is string stringValue ? stringValue.Trim('\"') : Json.Serialize(value, _settings);
+                    : value is string stringValue ? stringValue : Json.Serialize(value, _settings);
 
                 break;
         }

@@ -27,7 +27,9 @@ internal sealed class SystemTask : ITask
             return Task.CompletedTask;
         }
 
-        TaskCompletionSource<int> taskCompletionSource = new();
+        // Continuations must not run inline on the worker: awaiters of a faulted task would otherwise run (and possibly
+        // never return) inside TrySetException, before the rethrow below raises the unhandled exception.
+        TaskCompletionSource<int> taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
         Thread thread = new(() =>
         {
             try

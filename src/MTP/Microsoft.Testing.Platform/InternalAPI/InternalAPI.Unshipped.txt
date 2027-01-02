@@ -441,3 +441,13 @@ static Microsoft.Testing.Platform.IPC.Models.TestProgressSnapshot.operator ==(Mi
 Microsoft.Testing.Platform.Configurations.AggregatedConfiguration.GetTestConfigJsonSection(string! sectionName, bool rejectNullOrEmptyValues = false) -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.KeyValuePair<string!, string?>>!
 Microsoft.Testing.Platform.Configurations.JsonConfigurationSource.JsonConfigurationProvider.GetSection(string! sectionName, bool rejectNullOrEmptyValues = false) -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.KeyValuePair<string!, string?>>!
 const Microsoft.Testing.Platform.TestHostControllers.TestConfigurationEnvironmentVariableProvider.EnvironmentVariableDefaultsSectionName = "environmentVariableDefaults" -> string!
+*REMOVED*Microsoft.Testing.Platform.Requests.OperatorKind.And = 9 -> Microsoft.Testing.Platform.Requests.OperatorKind
+*REMOVED*Microsoft.Testing.Platform.Requests.OperatorKind.FilterEquals = 6 -> Microsoft.Testing.Platform.Requests.OperatorKind
+*REMOVED*Microsoft.Testing.Platform.Requests.OperatorKind.FilterNotEquals = 7 -> Microsoft.Testing.Platform.Requests.OperatorKind
+*REMOVED*Microsoft.Testing.Platform.Requests.OperatorKind.Or = 8 -> Microsoft.Testing.Platform.Requests.OperatorKind
+*REMOVED*Microsoft.Testing.Platform.Requests.OperatorKind.UnaryNot = 10 -> Microsoft.Testing.Platform.Requests.OperatorKind
+Microsoft.Testing.Platform.Requests.OperatorKind.And = 7 -> Microsoft.Testing.Platform.Requests.OperatorKind
+Microsoft.Testing.Platform.Requests.OperatorKind.FilterEquals = 9 -> Microsoft.Testing.Platform.Requests.OperatorKind
+Microsoft.Testing.Platform.Requests.OperatorKind.FilterNotEquals = 10 -> Microsoft.Testing.Platform.Requests.OperatorKind
+Microsoft.Testing.Platform.Requests.OperatorKind.Or = 6 -> Microsoft.Testing.Platform.Requests.OperatorKind
+Microsoft.Testing.Platform.Requests.OperatorKind.UnaryNot = 8 -> Microsoft.Testing.Platform.Requests.OperatorKind

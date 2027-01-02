@@ -17,7 +17,7 @@ internal sealed partial class TrxReportEngine
 
         if (testResult.Categories is { Count: > 0 } categories)
         {
-            unitTest.Add(new XElement("TestCategory", categories.Select(c => new XElement("TestCategoryItem", new XAttribute("TestCategory", c)))));
+            unitTest.Add(new XElement("TestCategory", categories.Select(c => new XElement("TestCategoryItem", new XAttribute("TestCategory", EscapeInvalidXmlCharacters(c))))));
         }
 
         unitTest.Add(new XElement("Execution", new XAttribute("id", executionId)));
@@ -30,20 +30,20 @@ internal sealed partial class TrxReportEngine
             switch (property.Key)
             {
                 case "Owner":
-                    owners ??= new XElement("Owners", new XElement("Owner", new XAttribute("name", property.Value)));
+                    owners ??= new XElement("Owners", new XElement("Owner", new XAttribute("name", EscapeInvalidXmlCharacters(property.Value))));
                     break;
 
                 case "Priority":
                     // 2147483647 (int.MaxValue) is already the default priority.
                     if (int.TryParse(property.Value, out int priorityValue) && priorityValue != int.MaxValue)
                     {
-                        unitTest.SetAttributeValue("priority", property.Value);
+                        unitTest.SetAttributeValue("priority", priorityValue);
                     }
 
                     break;
 
                 case "Description":
-                    description ??= new XElement("Description", property.Value);
+                    description ??= new XElement("Description", EscapeInvalidXmlCharacters(property.Value));
                     break;
 
                 default:
@@ -73,7 +73,7 @@ internal sealed partial class TrxReportEngine
                     properties ??= new XElement("Properties");
                     properties.Add(new XElement(
                         "Property",
-                        new XElement("Key", property.Key), new XElement("Value", property.Value)));
+                        new XElement("Key", EscapeInvalidXmlCharacters(property.Key)), new XElement("Value", EscapeInvalidXmlCharacters(property.Value))));
                     break;
             }
         }
@@ -95,7 +95,7 @@ internal sealed partial class TrxReportEngine
 
         if (testResult.WorkItemIds is { Count: > 0 } workItemIds)
         {
-            unitTest.Add(new XElement("Workitems", workItemIds.Select(id => new XElement("WorkItem", new XAttribute("id", id)))));
+            unitTest.Add(new XElement("Workitems", workItemIds.Select(id => new XElement("WorkItem", new XAttribute("id", EscapeInvalidXmlCharacters(id))))));
         }
 
         return unitTest;

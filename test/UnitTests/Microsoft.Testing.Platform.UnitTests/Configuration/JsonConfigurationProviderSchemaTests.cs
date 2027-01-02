@@ -65,6 +65,20 @@ public sealed class JsonConfigurationProviderSchemaTests
     }
 
     [TestMethod]
+    public async Task LoadedProvider_StringValues_PreserveLiteralQuotes()
+    {
+        IHierarchicalConfigurationProvider provider = await LoadAsync(
+            """{"s":"\"quoted\"","a":["a\"","\"b"]}""");
+
+        Assert.IsTrue(provider.TryGetScalar("s", out string? quoted));
+        Assert.AreEqual("\"quoted\"", quoted);
+        Assert.IsTrue(provider.TryGetScalar("a:0", out string? trailing));
+        Assert.AreEqual("a\"", trailing);
+        Assert.IsTrue(provider.TryGetScalar("a:1", out string? leading));
+        Assert.AreEqual("\"b", leading);
+    }
+
+    [TestMethod]
     public async Task LoadedProvider_TryGetScalar_OnlyReturnsNonNullScalars()
     {
         IHierarchicalConfigurationProvider provider = await LoadAsync("{\"a\": \"v\", \"empty\": {}}");
@@ -173,6 +187,18 @@ public sealed class JsonConfigurationProviderSchemaTests
         provider.NormalizeCommandLineOptionScalars(Options(new CommandLineOption("foo", "d", ArgumentArity.ExactlyOne, isHidden: false)));
 
         _ = Assert.ThrowsExactly<FormatException>(() => provider.EnumerateCommandLineOptions());
+    }
+
+    [TestMethod]
+    [DataRow("00")]
+    [DataRow("01")]
+    public async Task Options_IndexedEntriesWithLeadingZeros_AreRejected(string index)
+    {
+        JsonConfigurationSource.JsonConfigurationProvider provider = await LoadAsync(
+            $$"""{"commandLineOptions":{"foo":{"0":"a","{{index}}":"b"} } }""");
+
+        FormatException exception = Assert.ThrowsExactly<FormatException>(() => provider.EnumerateCommandLineOptions());
+        Assert.StartsWith($"The entry 'foo:{index}' under section 'commandLineOptions'", exception.Message);
     }
 
     [TestMethod]

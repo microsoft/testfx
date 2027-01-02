@@ -29,6 +29,21 @@ public sealed class ManagedNameParserTests : TestContainer
         Verify("prefix'quoted segment'suffix()", "prefixquoted segmentsuffix", 0, null);
     }
 
+    public void ParseManagedMethodName_EscapedBackslashBeforeTheClosingQuoteDoesNotEscapeTheQuote()
+    {
+        // 'foo\\' is how ManagedNameHelper formats a method named foo\ (a single backslash).
+        Verify("'foo\\\\'(System.Int32)", "foo\\", 0, ["System.Int32"]);
+        Verify("'foo\\\\'()", "foo\\", 0, null);
+        Verify("'foo\\\\\\''`1(System.String,System.Int32)", "foo\\'", 1, ["System.String", "System.Int32"]);
+    }
+
+    public void ParseManagedMethodName_QuotedParameterTypesCanContainEscapedApostrophesAndBackslashes()
+    {
+        Verify("Method('Weird\\'Name')", "Method", 0, ["'Weird\\'Name'"]);
+        Verify("Method(Generic<'Weird\\'Name'>,System.Int32)", "Method", 0, ["Generic<'Weird\\'Name'>", "System.Int32"]);
+        Verify("Method(Type['Weird\\'Name'],'Ends\\\\',System.String)", "Method", 0, ["Type['Weird\\'Name']", "'Ends\\\\'", "System.String"]);
+    }
+
     public void ParseManagedMethodName_NestedGenericsAndArraysDoNotSplitTheirCommas()
     {
         Verify(
@@ -58,7 +73,8 @@ public sealed class ManagedNameParserTests : TestContainer
         {
             "'unfinished", "Method(", "Method(System.Int32", "Method(Type[)", "Method(Generic<System.String)",
             "Method(Generic<Nested<System.String>)", "Method('unfinished)", "Method(Generic<'unfinished>)",
-            "Method(Type['unfinished])", "'bad\\uZZZZ'()", "'short\\u12'()",
+            "Method(Type['unfinished])", "'bad\\uZZZZ'()", "'short\\u12'()", "'a\\", "Method('a\\", "Method(Generic<'a\\",
+            "Method(Type['a\\",
         })
         {
             Action action = () => ManagedNameParser.ParseManagedMethodName(text, out _, out _, out _);
@@ -72,6 +88,13 @@ public sealed class ManagedNameParserTests : TestContainer
         ManagedNameHelper.ParseEscapedString("prefix'first'between'second'tail").Should().Be("prefixfirstbetweensecondtail");
         ManagedNameHelper.ParseEscapedString("'back\\\\slash'").Should().Be("back\\slash");
         ManagedNameHelper.ParseEscapedString("'\\u03B1'").Should().Be("α");
+    }
+
+    public void ParseEscapedString_RejectsAnUnterminatedSegmentEndingWithABackslash()
+    {
+        Action action = () => ManagedNameHelper.ParseEscapedString("'a\\");
+
+        action.Should().Throw<InvalidManagedNameException>("the trailing backslash escapes nothing and the quote is never closed");
     }
 
     private static void Verify(string input, string expectedName, int expectedArity, string[]? expectedParameters)

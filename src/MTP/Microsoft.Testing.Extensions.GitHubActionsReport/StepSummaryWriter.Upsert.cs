@@ -41,18 +41,10 @@ internal sealed partial class StepSummaryWriter
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            IFileStream lockStream;
-            try
+            // The attempt counter is shared with the validation retries below, so the open uses it too.
+            (bool lockOpened, IFileStream lockStream) = await TryOpenAsync(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, attempt, cancellationToken).ConfigureAwait(false);
+            if (!lockOpened)
             {
-                lockStream = _fileSystem.NewFileStream(
-                    lockPath,
-                    FileMode.OpenOrCreate,
-                    FileAccess.ReadWrite,
-                    FileShare.None);
-            }
-            catch (IOException) when (attempt < _maxAttempts)
-            {
-                await Task.Delay(_retryDelay, cancellationToken).ConfigureAwait(false);
                 continue;
             }
 
@@ -159,18 +151,9 @@ internal sealed partial class StepSummaryWriter
                     FileShare validationShare = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
                         ? FileShare.Delete
                         : FileShare.None;
-                    IFileStream validationStream;
-                    try
+                    (bool validationOpened, IFileStream validationStream) = await TryOpenAsync(Path, FileMode.OpenOrCreate, FileAccess.Read, validationShare, attempt, cancellationToken).ConfigureAwait(false);
+                    if (!validationOpened)
                     {
-                        validationStream = _fileSystem.NewFileStream(
-                            Path,
-                            FileMode.OpenOrCreate,
-                            FileAccess.Read,
-                            validationShare);
-                    }
-                    catch (IOException) when (attempt < _maxAttempts)
-                    {
-                        await Task.Delay(_retryDelay, cancellationToken).ConfigureAwait(false);
                         continue;
                     }
 

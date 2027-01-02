@@ -117,6 +117,12 @@ internal static partial class ManagedNameHelper
             switch (escapedStringSegment[i])
             {
                 case '\\':
+                    // A trailing backslash has nothing to escape, and the segment is never closed.
+                    if (i + 1 == escapedStringSegment.Length)
+                    {
+                        throw new InvalidManagedNameException();
+                    }
+
                     if (escapedStringSegment[i + 1] == 'u')
                     {
                         char c;

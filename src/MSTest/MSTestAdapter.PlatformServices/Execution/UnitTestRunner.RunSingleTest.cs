@@ -373,13 +373,14 @@ internal sealed partial class UnitTestRunner
                 _classCleanupManager.MarkClassComplete(testMethod.FullClassName);
             }
 
+            // Only a worker that completed a class (and so allocated testContextForClassCleanup) can have
+            // completed the last class. Claim last: a worker that does not run the end-of-assembly cleanup must
+            // not take it from the one that does, and concurrent workers completing the last classes at the same
+            // time must not both run it.
             if (testMethodInfo?.Parent.Parent.IsAssemblyInitializeExecuted == true &&
-                _classCleanupManager.ShouldRunEndOfAssemblyCleanup &&
-                testContextForClassCleanup is not null)
+                testContextForClassCleanup is not null &&
+                _classCleanupManager.TryClaimEndOfAssemblyCleanup())
             {
-                // testContextForClassCleanup is guaranteed non-null here: ShouldRunEndOfAssemblyCleanup
-                // becomes true only after MarkClassComplete, which is called exclusively inside the
-                // isLastTestInClass block above — where testContextForClassCleanup is allocated.
                 testContextForAssemblyCleanup = PlatformServiceProvider.Instance.GetTestContext(testMethod: null, null, lifecycleContextProperties, messageLogger, testContextForClassCleanup.Context.CurrentTestOutcome);
 
                 TestResult? assemblyCleanupResult = await RunAssemblyCleanupAsync(testContextForAssemblyCleanup, _typeCache, result).ConfigureAwait(false);

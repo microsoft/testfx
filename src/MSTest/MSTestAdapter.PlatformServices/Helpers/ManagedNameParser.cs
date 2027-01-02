@@ -45,28 +45,16 @@ internal static class ManagedNameParser
     private static int ParseMethodName(string managedMethodName, int start, out string methodName, out int arity)
     {
         int i = start;
-        bool quoted = false;
-        char? previousChar = null;
         // Consume all characters that are in single quotes as is. Because F# methods wrapped in `` can have any text, like ``method name``.
         // and will be emitted into CIL  as 'method name'.
-        // Make sure you ignore \', because that is how F# will escape ' if it appears in the method name.
         for (; i < managedMethodName.Length; i++)
         {
-            // Stryker disable once Equality: Valid managed-name encodings cannot start with an escaped apostrophe at index 1.
-            if ((i - 1) > 0)
+            switch (managedMethodName[i])
             {
-                previousChar = managedMethodName[i - 1];
-            }
+                case '\'':
+                    i = SkipQuotedSegment(managedMethodName, i);
+                    break;
 
-            char c = managedMethodName[i];
-            if ((c == '\'' && previousChar != '\\') || quoted)
-            {
-                quoted = (c == '\'' && previousChar != '\\') ? !quoted : quoted;
-                continue;
-            }
-
-            switch (c)
-            {
                 case var w when char.IsWhiteSpace(w):
                     throw new InvalidManagedNameException();
 
@@ -84,6 +72,27 @@ internal static class ManagedNameParser
         methodName = Capture(managedMethodName, start, i);
         arity = 0;
         return i;
+    }
+
+    // Returns the index of the apostrophe that closes the quoted segment opened at openingQuote.
+    // Inside a quoted segment a backslash escapes the next character (\' or \\, as emitted by F# and by ManagedNameHelper),
+    // so only an apostrophe preceded by an even number of backslashes closes the segment.
+    private static int SkipQuotedSegment(string managedMethodName, int openingQuote)
+    {
+        for (int i = openingQuote + 1; i < managedMethodName.Length; i++)
+        {
+            switch (managedMethodName[i])
+            {
+                case '\\':
+                    i++;
+                    break;
+
+                case '\'':
+                    return i;
+            }
+        }
+
+        throw new InvalidManagedNameException();
     }
 
     // parse arity in the form `nn where nn is an integer value.
@@ -144,19 +153,16 @@ internal static class ManagedNameParser
     private static int ParseParameterType(string managedMethodName, int start, out string parameterType)
     {
         parameterType = string.Empty;
-        bool quoted = false;
 
         int i;
         for (i = start; i < managedMethodName.Length; i++)
         {
-            if (managedMethodName[i] == '\'' || quoted)
-            {
-                quoted = managedMethodName[i] == '\'' ? !quoted : quoted;
-                continue;
-            }
-
             switch (managedMethodName[i])
             {
+                case '\'':
+                    i = SkipQuotedSegment(managedMethodName, i);
+                    break;
+
                 case '<':
                     i = ParseGenericBrackets(managedMethodName, i + 1);
                     break;
@@ -180,18 +186,14 @@ internal static class ManagedNameParser
 
     private static int ParseArrayBrackets(string managedMethodName, int start)
     {
-        bool quoted = false;
-
         for (int i = start; i < managedMethodName.Length; i++)
         {
-            if (managedMethodName[i] == '\'' || quoted)
-            {
-                quoted = managedMethodName[i] == '\'' ? !quoted : quoted;
-                continue;
-            }
-
             switch (managedMethodName[i])
             {
+                case '\'':
+                    i = SkipQuotedSegment(managedMethodName, i);
+                    break;
+
                 case ']':
                     return i;
                 case var w when char.IsWhiteSpace(w):
@@ -204,18 +206,14 @@ internal static class ManagedNameParser
 
     private static int ParseGenericBrackets(string managedMethodName, int start)
     {
-        bool quoted = false;
-
         for (int i = start; i < managedMethodName.Length; i++)
         {
-            if (managedMethodName[i] == '\'' || quoted)
-            {
-                quoted = managedMethodName[i] == '\'' ? !quoted : quoted;
-                continue;
-            }
-
             switch (managedMethodName[i])
             {
+                case '\'':
+                    i = SkipQuotedSegment(managedMethodName, i);
+                    break;
+
                 case '<':
                     i = ParseGenericBrackets(managedMethodName, i + 1);
                     break;

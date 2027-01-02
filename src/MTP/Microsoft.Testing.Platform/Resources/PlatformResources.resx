@@ -433,9 +433,25 @@
     <value>A filter '{0}' should not contain a '/' character</value>
     <comment>{0} is the filter expression string. {Locked="/"}</comment>
   </data>
+  <data name="TreeNodeFilterEmptyExpressionErrorMessage" xml:space="preserve">
+    <value>Filter expression '{0}' contains an empty '{1}{2}' expression</value>
+    <comment>{0} is the filter expression string. {1} and {2} are () or [] operator pairs.</comment>
+  </data>
   <data name="TreeNodeFilterEscapeCharacterShouldNotBeLastErrorMessage" xml:space="preserve">
     <value>An escape character should not terminate the filter string '{0}'</value>
     <comment>{0} is the filter expression string.</comment>
+  </data>
+  <data name="TreeNodeFilterInvalidPropertyExpressionErrorMessage" xml:space="preserve">
+    <value>Filter expression '{0}' contains an invalid property expression. A property expression can only combine comparisons such as 'Key=Value' or 'Key!=Value', for example 'A[(Key1=Value1)&amp;(Key2!=Value2)]'.</value>
+    <comment>{0} is the filter expression string. {Locked="Key=Value"}{Locked="Key!=Value"}{Locked="A[(Key1=Value1)&amp;(Key2!=Value2)]"}</comment>
+  </data>
+  <data name="TreeNodeFilterMissingOperandErrorMessage" xml:space="preserve">
+    <value>Filter expression '{0}' is missing an operand for the '{1}' operator</value>
+    <comment>{0} is the filter expression string. {1} is the operator, one of &amp;, |, !, = or !=.</comment>
+  </data>
+  <data name="TreeNodeFilterMissingOperatorErrorMessage" xml:space="preserve">
+    <value>Filter expression '{0}' contains two operands that are not combined with an operator. Combine them with '&amp;' or '|', separate path segments with '/', or escape a special character with a backslash.</value>
+    <comment>{0} is the filter expression string. {Locked="&amp;"}{Locked="|"}{Locked="/"}</comment>
   </data>
   <data name="TreeNodeFilterOnlyLastLevelCanContainMutiLevelWildcardErrorMessage" xml:space="preserve">
     <value>Only the final filter path can contain '**' wildcard</value>
@@ -449,9 +465,17 @@
     <value>Invalid node path, expected root as first character '{0}'</value>
     <comment>{0} is the first character found in the invalid node path.</comment>
   </data>
+  <data name="TreeNodeFilterPropertyOperatorOutsidePropertyExpressionErrorMessage" xml:space="preserve">
+    <value>Filter expression '{0}' uses the '{1}' operator outside of a property expression. Compare properties inside square brackets after a node value, for example 'A[Key=Value]'.</value>
+    <comment>{0} is the filter expression string. {1} is the property comparison operator, '=' or '!='. {Locked="A[Key=Value]"}</comment>
+  </data>
   <data name="TreeNodeFilterUnbalancedFilterErrorMessage" xml:space="preserve">
     <value>Filter expression '{0}' contains an unbalanced number of '{1}' '{2}' operators</value>
     <comment>{0} is the filter expression string. {1} and {2} are () or [] operator pairs.</comment>
+  </data>
+  <data name="TreeNodeFilterUnexpectedPropertyExpressionErrorMessage" xml:space="preserve">
+    <value>Filter expression '{0}' contains a property expression that does not directly follow a node value. Write a single property expression right after the value it applies to, for example 'A[Key=Value]'.</value>
+    <comment>{0} is the filter expression string. {Locked="A[Key=Value]"}</comment>
   </data>
   <data name="TreeNodeFilterUnexpectedSlashOperatorInPathSegmentErrorMessage" xml:space="preserve">
     <value>Filter contains an unexpected '/' operator inside a parenthesized expression. Filter: '{0}'. To combine alternatives for one path segment, use syntax like '/A/B/C/(X|Y)'.</value>
