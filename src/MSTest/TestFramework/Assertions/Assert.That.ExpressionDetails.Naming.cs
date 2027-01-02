@@ -29,11 +29,11 @@ public static partial class AssertExtensions
             string receiver = IsCapturedThis(firstArg, receiverParamType)
                 ? "this"
                 : GetCleanMemberName(firstArg);
-            string extArgs = string.Join(", ", callExpr.Arguments.Skip(1).Select(static a => CleanExpressionText(a.ToString())));
+            string extArgs = string.Join(", ", callExpr.Arguments.Skip(1).Select(GetCleanExpressionText));
             return $"{receiver}.{methodName}({extArgs})";
         }
 
-        string argsStr = string.Join(", ", callExpr.Arguments.Select(static a => CleanExpressionText(a.ToString())));
+        string argsStr = string.Join(", ", callExpr.Arguments.Select(GetCleanExpressionText));
 
         if (callExpr.Object is null)
         {
@@ -119,7 +119,26 @@ public static partial class AssertExtensions
     private static string GetCleanMemberName(Expression? expr)
         => expr is null
             ? NullAngleBrackets
-            : CleanExpressionText(expr.ToString());
+            : GetCleanExpressionText(expr);
+
+    /// <summary>
+    /// Gets the cleaned text of <paramref name="expr"/>. Expression trees render constants with the
+    /// current culture, so the text is built under the invariant culture to match <see cref="FormatValue"/>.
+    /// Otherwise <c>{ 1.5 }</c> renders as <c>{ 1,5 }</c> in cultures with a decimal comma.
+    /// </summary>
+    private static string GetCleanExpressionText(Expression expr)
+    {
+        CultureInfo previousCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+            return CleanExpressionText(expr.ToString());
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previousCulture;
+        }
+    }
 
     /// <summary>
     /// Gets a display string for an index argument in an indexer expression.
@@ -135,12 +154,12 @@ public static partial class AssertExtensions
             // (e.g., the literal 0 in `array[0]`).
             return indexArg is ConstantExpression constExpr
                 ? FormatValue(constExpr.Value)
-                : CleanExpressionText(indexArg.ToString());
+                : GetCleanExpressionText(indexArg);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException and not UnitTestAssertException)
         {
             // FormatValue runs user-defined formatting code, so any exception type is possible.
-            return CleanExpressionText(indexArg.ToString());
+            return GetCleanExpressionText(indexArg);
         }
     }
 
