@@ -13,7 +13,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <AssemblyMetadata Include="Microsoft.Testing.Platform.Application.BuildTimeUTC" Value="$([System.DateTime]::UtcNow.ToString('yyyy/MM/dd'))" />
+    <!-- A custom 'yyyy/MM/dd' format would use the build machine's culture (its date separator and calendar),
+         and MSBuild cannot pass CultureInfo.InvariantCulture. The round-trip 'o' format is always invariant. -->
+    <AssemblyMetadata Include="Microsoft.Testing.Platform.Application.BuildTimeUTC" Value="$([System.DateTime]::UtcNow.ToString('o').Substring(0, 10).Replace('-', '/'))" />
   </ItemGroup>
 
   <!-- NuGet properties -->
