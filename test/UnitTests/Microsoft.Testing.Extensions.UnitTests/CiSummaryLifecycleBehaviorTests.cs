@@ -184,6 +184,27 @@ public sealed class CiSummaryLifecycleBehaviorTests
     }
 
     [TestMethod]
+    public async Task AzureDevOps_TruncatedFailureMessageDoesNotSplitSurrogatePair()
+    {
+        using var fixture = new CiReporterFixture();
+        fixture.EnableAzureDevOps();
+        fixture.CreateRealDirectory();
+        fixture.Options[AzureDevOpsCommandLineOptions.AzureDevOpsSummary] = [];
+        AzureDevOpsSummaryReporter reporter = Azure(fixture, defer: true);
+        await reporter.OnTestSessionStartingAsync(new CiReporterFixture.Session());
+
+        // The 4 KiB cut lands between the two UTF-16 code units of the emoji.
+        string explanation = new string('e', 4095) + "\U0001F600" + "x";
+        await reporter.ConsumeAsync(null!, CiReporterFixture.Update("Tests.Error", new ErrorTestNodeStateProperty(new InvalidOperationException("ignored"), explanation), Timing(1)), CancellationToken.None);
+        await reporter.OnTestSessionFinishingAsync(new CiReporterFixture.Session());
+
+        SessionFileArtifact artifact = Assert.IsInstanceOfType<SessionFileArtifact>(Assert.ContainsSingle(fixture.Publications));
+        using var document = JsonDocument.Parse(File.ReadAllText(artifact.FileInfo.FullName));
+        JsonElement failure = Assert.ContainsSingle(document.RootElement.GetProperty("module").GetProperty("failures").EnumerateArray());
+        Assert.AreEqual(new string('e', 4095) + "\n…[truncated, original length: 4098]", failure.GetProperty("errorMessage").GetString());
+    }
+
+    [TestMethod]
     [DataRow(false, DisplayName = "AzureSummary_ThirtyTwoDependencies")]
     [DataRow(true, DisplayName = "AzureSummary_SixtyFourCandidateLimit")]
     public async Task AzureDevOps_DependencyBoundsRejectExcessCandidates(bool candidates)

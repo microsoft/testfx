@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Dependencies>
   <ToolsetDependencies>
-    <Dependency Name="Microsoft.DotNet.Arcade.Sdk" Version="12.0.0-beta.26627.1">
+    <Dependency Name="Microsoft.DotNet.Arcade.Sdk" Version="12.0.0-beta.26630.2">
       <Uri>https://github.com/dotnet/arcade</Uri>
-      <Sha>2b0d61eb66f76dd74841d6e7a6449eed87cfdf30</Sha>
+      <Sha>12cc5c359b6fdff42d0df483027fd00ba55fe39c</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.Build.Tasks.Templating" Version="12.0.0-beta.26627.1">
+    <Dependency Name="Microsoft.DotNet.Build.Tasks.Templating" Version="12.0.0-beta.26630.2">
       <Uri>https://github.com/dotnet/arcade</Uri>
-      <Sha>2b0d61eb66f76dd74841d6e7a6449eed87cfdf30</Sha>
+      <Sha>12cc5c359b6fdff42d0df483027fd00ba55fe39c</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.XliffTasks" Version="12.0.0-beta.26627.1">
+    <Dependency Name="Microsoft.DotNet.XliffTasks" Version="12.0.0-beta.26630.2">
       <Uri>https://github.com/dotnet/arcade</Uri>
-      <Sha>2b0d61eb66f76dd74841d6e7a6449eed87cfdf30</Sha>
+      <Sha>12cc5c359b6fdff42d0df483027fd00ba55fe39c</Sha>
     </Dependency>
     <Dependency Name="Microsoft.Testing.Extensions.CodeCoverage" Version="18.14.0-preview.26616.4">
       <Uri>https://dev.azure.com/devdiv/DevDiv/_git/vs-code-coverage</Uri>
@@ -21,13 +21,13 @@
       <Uri>https://dev.azure.com/devdiv/DevDiv/_git/vs-code-coverage</Uri>
       <Sha>5d761cf6519a7bae0ee449090c924c4b94ce510c</Sha>
     </Dependency>
-    <Dependency Name="MSTest" Version="5.0.0-preview.26628.3">
+    <Dependency Name="MSTest" Version="5.0.0-preview.27051.6">
       <Uri>https://github.com/microsoft/testfx</Uri>
-      <Sha>2c92b4135072c55aa9d5f2146a7c7c0d1143f92a</Sha>
+      <Sha>8b5f1bab6065bd8756a9235e2203f57490fa53d8</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.Testing.Platform" Version="3.0.0-preview.26628.3">
+    <Dependency Name="Microsoft.Testing.Platform" Version="3.0.0-preview.27051.6">
       <Uri>https://github.com/microsoft/testfx</Uri>
-      <Sha>2c92b4135072c55aa9d5f2146a7c7c0d1143f92a</Sha>
+      <Sha>8b5f1bab6065bd8756a9235e2203f57490fa53d8</Sha>
     </Dependency>
   </ToolsetDependencies>
 </Dependencies>

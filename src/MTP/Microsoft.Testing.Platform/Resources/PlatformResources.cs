@@ -124,6 +124,22 @@ internal static partial class PlatformResources
     internal static string @SkippedLowercase => GetResourceString("SkippedLowercase");
 
     internal static string @ChatClientProviderAlreadyRegistered => GetResourceString("ChatClientProviderAlreadyRegistered");
+
+    internal static string @TreeNodeFilterOnlyLastLevelCanContainMutiLevelWildcardErrorMessage => GetResourceString("TreeNodeFilterOnlyLastLevelCanContainMutiLevelWildcardErrorMessage");
+
+    internal static string @TreeNodeFilterPropertyOperatorOutsidePropertyExpressionErrorMessage => GetResourceString("TreeNodeFilterPropertyOperatorOutsidePropertyExpressionErrorMessage");
+
+    internal static string @TreeNodeFilterInvalidPropertyExpressionErrorMessage => GetResourceString("TreeNodeFilterInvalidPropertyExpressionErrorMessage");
+
+    internal static string @TreeNodeFilterMissingOperatorErrorMessage => GetResourceString("TreeNodeFilterMissingOperatorErrorMessage");
+
+    internal static string @TreeNodeFilterUnbalancedFilterErrorMessage => GetResourceString("TreeNodeFilterUnbalancedFilterErrorMessage");
+
+    internal static string @TreeNodeFilterMissingOperandErrorMessage => GetResourceString("TreeNodeFilterMissingOperandErrorMessage");
+
+    internal static string @TreeNodeFilterEmptyExpressionErrorMessage => GetResourceString("TreeNodeFilterEmptyExpressionErrorMessage");
+
+    internal static string @TreeNodeFilterUnexpectedPropertyExpressionErrorMessage => GetResourceString("TreeNodeFilterUnexpectedPropertyExpressionErrorMessage");
 #endif
 
 #endif

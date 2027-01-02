@@ -68,8 +68,6 @@ public sealed class RemoveClassCleanupBehaviorArgumentFixer : CodeFixProvider
         // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
         SyntaxNode root = await document.GetRequiredSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
 
-        return attributeArgument.Parent is AttributeArgumentListSyntax argumentList
-            ? document.WithSyntaxRoot(SyntaxRemovalHelper.RemoveArgumentFromList(root, argumentList, attributeArgument))
-            : document;
+        return SyntaxRemovalHelper.RemoveArgumentFromList(document, root, attributeArgument);
     }
 }

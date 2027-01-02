@@ -58,8 +58,6 @@ public sealed class DuplicateDataRowFixer : CodeFixProvider
         // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; the produced fix is identical.
         SyntaxNode root = await document.GetRequiredSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
 
-        return attributeSyntax.Parent is AttributeListSyntax attributeList
-            ? document.WithSyntaxRoot(SyntaxRemovalHelper.RemoveAttributeFromList(root, attributeList, attributeSyntax))
-            : document;
+        return SyntaxRemovalHelper.RemoveAttributeFromList(document, root, attributeSyntax);
     }
 }

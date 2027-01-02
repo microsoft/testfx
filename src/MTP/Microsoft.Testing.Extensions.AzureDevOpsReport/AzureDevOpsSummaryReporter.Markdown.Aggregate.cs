@@ -284,13 +284,7 @@ internal sealed partial class AzureDevOpsSummaryReporter
             string message = flaky.ErrorMessage!.Replace("\r\n", " ").Replace("\r", " ").Replace("\n", " ").Trim();
             if (message.Length > MaxRecoveredFailureMessageLength)
             {
-                int length = MaxRecoveredFailureMessageLength - 1;
-                if (char.IsHighSurrogate(message[length - 1]))
-                {
-                    length--;
-                }
-
-                message = message.Substring(0, length) + "…";
+                message = message.Substring(0, TruncationHelper.GetSafeCutLength(message, MaxRecoveredFailureMessageLength - 1)) + "…";
             }
 
             builder.Append(RoslynString.IsNullOrWhiteSpace(flaky.ErrorType) ? string.Empty : ": ").Append(EscapeCell(EscapeInlineMarkdown(message)));

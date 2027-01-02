@@ -315,6 +315,7 @@ def windows_libraries():
         name = "packaged_app_windows",
         project = _PACKAGED_APP,
         target_frameworks = _PACKAGED_FRAMEWORKS,
+        allow_unsafe_blocks = True,
         defines = ["PACKAGEDAPP_WINRT"],
         linked_srcs = [
             _PLATFORM + "/Helpers/PasteArguments.cs",

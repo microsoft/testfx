@@ -60,10 +60,10 @@ internal sealed partial class AzureDevOpsHistoryClient
                     _ => throw new FormatException("Unexpected Azure DevOps Analytics test outcome."),
                 };
 
-                if (collectDurations && row.TryGetProperty("Bucket", out JsonElement value)
-                    && value.ValueKind != JsonValueKind.Null && value.GetDouble() is > 0 and <= int.MaxValue)
+                if (collectDurations && row.TryGetProperty("Bucket", out JsonElement bucketElement)
+                    && bucketElement.ValueKind != JsonValueKind.Null && bucketElement.GetDouble() is > 0 and <= int.MaxValue and double bucketValue)
                 {
-                    int bucket = (int)value.GetDouble();
+                    int bucket = (int)bucketValue;
                     if (!histograms.TryGetValue(testName!, out SortedDictionary<int, int>? histogram))
                     {
                         histogram = [];

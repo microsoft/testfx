@@ -246,16 +246,8 @@ internal sealed class JUnitSuiteBuilder(
             sb.Append(segments[i]);
             if (sb.Length > JUnitReportEngine.MaxTestPathLength)
             {
-                int cut = JUnitReportEngine.MaxTestPathLength;
-
-                // Don't split a surrogate pair when truncating: drop the high surrogate too.
-                if (cut > 0 && char.IsHighSurrogate(sb[cut - 1]))
-                {
-                    cut--;
-                }
-
-                sb.Length = cut;
-                sb.Append("\n…[truncated, original length: ").Append(totalLength.ToString(CultureInfo.InvariantCulture)).Append(']');
+                sb.Length = TruncationHelper.GetSafeCutLength(sb, JUnitReportEngine.MaxTestPathLength);
+                TruncationHelper.AppendMarker(sb, totalLength);
                 break;
             }
         }

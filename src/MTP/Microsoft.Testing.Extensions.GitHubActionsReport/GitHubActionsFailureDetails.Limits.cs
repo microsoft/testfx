@@ -159,15 +159,7 @@ internal static partial class GitHubActionsFailureDetails
 
         if (normalized.Length > maxLength)
         {
-            int clipLength = maxLength;
-            if (clipLength > 0
-                && char.IsHighSurrogate(normalized[clipLength - 1])
-                && char.IsLowSurrogate(normalized[clipLength]))
-            {
-                clipLength--;
-            }
-
-            normalized = normalized.Substring(0, clipLength).TrimEnd();
+            normalized = normalized.Substring(0, TruncationHelper.GetPairSafeCutLength(normalized, maxLength)).TrimEnd();
             truncated = true;
         }
 

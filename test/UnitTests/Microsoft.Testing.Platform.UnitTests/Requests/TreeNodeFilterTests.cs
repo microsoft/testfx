@@ -91,6 +91,16 @@ public sealed class TreeNodeFilterTests
         Assert.IsFalse(new TreeNodeFilter("/*").MatchesFilter("/A\nB", new PropertyBag()));
     }
 
+    // '**' must match the segment right below the node like the regex '.*.*' does, whether or not the path continues
+    // below that segment.
+    [TestMethod]
+    [DataRow("/A/**", "/A/B\nC", false)]
+    [DataRow("/A/**", "/A/B\nC/D", false)]
+    [DataRow("/A/**", "/A/B\n/D", true)]
+    [DataRow("/A/(B|**)", "/A/B\nC/D", false)]
+    public void MatchAllNodesBelow_WithNewLineInSegment_MatchesLikeRegex(string filter, string path, bool expected)
+        => Assert.AreEqual(expected, new TreeNodeFilter(filter).MatchesFilter(path, new PropertyBag()));
+
     [TestMethod]
     public void LiteralSegment_TurkishCulture_MatchesLikeRegex()
     {
