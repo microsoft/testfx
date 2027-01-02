@@ -179,7 +179,10 @@ def extension_libraries():
             name = name,
             product = "Microsoft.Testing.Extensions." + product,
             version_override = "1.0.0" if name == "junit" else "",
-            linked_srcs = _report_sources() + ([_PLATFORM + "/Helpers/EnvironmentVariableConstants.cs"] if name == "ctrf" else []),
+            linked_srcs = _report_sources() + ([
+                _PLATFORM + "/Helpers/EnvironmentVariableConstants.cs",
+                _SHARED + "/Fnv1a.cs",
+            ] if name == "ctrf" else []),
             embedded_resources = {
                 "src/MTP/Microsoft.Testing.Extensions.HtmlReport/Templates/report-template.html": "Microsoft.Testing.Extensions.HtmlReport.Templates.report-template.html",
             } if name == "html" else {},
@@ -199,7 +202,11 @@ def extension_libraries():
     _extension(
         name = "github_report",
         product = "Microsoft.Testing.Extensions.GitHubActionsReport",
-        linked_srcs = _ci_report_sources() + [_PLATFORM + "/Helpers/TimeSpanParser.cs"],
+        linked_srcs = _ci_report_sources() + [
+            _PLATFORM + "/Helpers/TimeSpanParser.cs",
+            _SHARED + "/Fnv1a.cs",
+            _SHARED + "/TruncationHelper.cs",
+        ],
         internals_visible_to = ["Microsoft.Testing.Extensions.UnitTests", "DynamicProxyGenAssembly2"],
         deps = [":platform"] + testfx_nuget(["system.text.json"], compatibility_group = "compatibility_extensions"),
     )
