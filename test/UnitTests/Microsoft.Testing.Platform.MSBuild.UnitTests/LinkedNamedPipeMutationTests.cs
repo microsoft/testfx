@@ -237,7 +237,8 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
                 server,
                 _ =>
                 {
-                    DisposeClientStream(pair!.Client);
+                    // Closing only the client can still let a Unix reply succeed and the loop exit on read EOF.
+                    pair!.DisconnectServerStream();
                     return Task.CompletedTask;
                 },
                 testContext.CancellationToken,
@@ -264,7 +265,7 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
 
                     releaseLogging.SetResult();
                     Assert.IsTrue(await pair.WaitForDisconnectAsync(TimeSpan.FromSeconds(10)));
-                    await Assert.ThrowsAsync<Exception>(() => request);
+                    await Assert.ThrowsAsync<IOException>(() => request);
                     pair.AssertNoProcessTermination();
                 }
                 finally
@@ -903,9 +904,6 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
         }
 #endif
     }
-
-    private static void DisposeClientStream(IDisposable client)
-        => ((IDisposable)client.GetType().GetField("_namedPipeClientStream", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(client)!).Dispose();
 
     public class ThrowingSerializerProxy : DispatchProxy
     {
