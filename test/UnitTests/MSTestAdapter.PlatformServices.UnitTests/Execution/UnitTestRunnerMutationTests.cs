@@ -16,6 +16,8 @@ namespace Microsoft.VisualStudio.TestPlatform.MSTestAdapter.UnitTests.Execution;
 
 public sealed class UnitTestRunnerMutationTests : TestContainer
 {
+    internal const string LoggerHandlerProbe = "logger-handler-probe";
+
     private readonly IPlatformServiceProvider _previousProvider = PlatformServiceProvider.Instance;
     private readonly TestablePlatformServiceProvider _provider = new();
 
@@ -34,19 +36,27 @@ public sealed class UnitTestRunnerMutationTests : TestContainer
 
     public void ConstructorRegistersALoggerHandlerThatWritesEachMessageOnceToTheStandardOutputOfTheCurrentTestContext()
     {
-        const string Probe = "logger-handler-probe";
-        using TestContextImplementation testContext = CreateTestContext();
+        string? output = LogProbeAfterCreatingRunnersWithoutOutputCapture();
 
-        // A process creates one runner per source and per run request (multi-source runs, reused server hosts).
-        _ = new UnitTestRunner(CreateSettings(TestOutputCaptureMode.None), []);
-        _ = new UnitTestRunner(CreateSettings(TestOutputCaptureMode.None), []);
+        output.Should().Be(LoggerHandlerProbe, "a message is captured once however many runners the process created");
+    }
 
-        using (TestContextImplementation.SetCurrentTestContext(testContext))
-        {
-            Logger.LogMessage(Probe);
-        }
+    public async Task FreshProcessThatOnlyCreatesRunnersWithoutOutputCaptureStillLogsEachMessageOnceToTheStandardOutputOfTheCurrentTestContext()
+    {
+        // The logger handler is process-wide: a runner that captures output, created by any earlier test, leaves it
+        // installed, so only a fresh process proves that runners without output capture register it on their own.
+        (int exitCode, string standardOutput, string standardError) = await LoggerHandlerChildProbe.RunInFreshProcessAsync();
 
-        testContext.GetAndClearOutput().Should().Be(Probe, "a message is captured once however many runners the process created");
+        exitCode.Should().Be(0, "the fresh process must complete, standard output: {0}, standard error: {1}", standardOutput, standardError);
+        string[] outputs = standardOutput.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.TrimStart('\uFEFF'))
+            .Where(line => line.StartsWith(LoggerHandlerChildProbe.OutputPrefix, StringComparison.Ordinal))
+            .ToArray();
+        outputs.Should().Equal(
+            [LoggerHandlerChildProbe.OutputPrefix + LoggerHandlerProbe],
+            "a message is captured once however many runners without output capture the fresh process created, standard output: {0}, standard error: {1}",
+            standardOutput,
+            standardError);
     }
 
     public void ConstructorInstallsOutputRoutingThatCapturesConsoleAndTraceOutputIntoTheCurrentTestContext()
@@ -172,6 +182,23 @@ public sealed class UnitTestRunnerMutationTests : TestContainer
 
         standardOutput.CanWrite.Should().BeTrue("the writer does not own the standard output stream");
         new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetString(standardOutput.ToArray()).Should().Be("live");
+    }
+
+    // Shared with the fresh process, which runs it without the test engine. Keep it non-public: every public parameterless method of a TestContainer is discovered as a test.
+    internal static string? LogProbeAfterCreatingRunnersWithoutOutputCapture()
+    {
+        using TestContextImplementation testContext = CreateTestContext();
+
+        // A process creates one runner per source and per run request (multi-source runs, reused server hosts).
+        _ = new UnitTestRunner(CreateSettings(TestOutputCaptureMode.None), []);
+        _ = new UnitTestRunner(CreateSettings(TestOutputCaptureMode.None), []);
+
+        using (TestContextImplementation.SetCurrentTestContext(testContext))
+        {
+            Logger.LogMessage(LoggerHandlerProbe);
+        }
+
+        return testContext.GetAndClearOutput();
     }
 
     private static TestContextImplementation CreateTestContext()

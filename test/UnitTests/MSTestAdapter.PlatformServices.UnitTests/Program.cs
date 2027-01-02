@@ -45,6 +45,11 @@ if (Environment.GetEnvironmentVariable(DebugAssertionChildProbe.ModeVariable) is
     return 0;
 }
 
+if (Environment.GetEnvironmentVariable(LoggerHandlerChildProbe.ModeVariable) is "1")
+{
+    return LoggerHandlerChildProbe.Run();
+}
+
 ITestApplicationBuilder builder = await TestApplication.CreateBuilderAsync(args);
 builder.AddAffectedTestsProvider();
 
