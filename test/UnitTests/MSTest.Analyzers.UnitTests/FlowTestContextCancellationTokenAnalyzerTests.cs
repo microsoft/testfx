@@ -1094,6 +1094,52 @@ public sealed class FlowTestContextCancellationTokenAnalyzerTests
         await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
     }
 
+    [TestMethod]
+    public async Task WhenOnlyEnclosingClassHasTestContext_FixAddsPropertyToNestedTestClass()
+    {
+        string code = """
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public abstract class BaseTests { }
+
+            public class Outer
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestClass]
+                public class NestedTests : BaseTests
+                {
+                    [TestMethod]
+                    public async Task M() => await [|Task.Delay(1)|];
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public abstract class BaseTests { }
+
+            public class Outer
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestClass]
+                public class NestedTests : BaseTests
+                {
+                    [TestMethod]
+                    public async Task M() => await Task.Delay(1, TestContext.CancellationToken);
+
+                    public TestContext TestContext { get; set; }
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
     [DataRow("protected TestContext TestContext { get; }", "TestContext", DisplayName = "ProtectedProperty")]
     [DataRow("protected readonly TestContext TestContext;", "TestContext", DisplayName = "ProtectedField")]
     [DataRow("protected readonly TestContext @event;", "@event", DisplayName = "KeywordField")]

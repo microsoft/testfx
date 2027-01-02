@@ -255,16 +255,18 @@ public sealed class FlowTestContextCancellationTokenAnalyzer : DiagnosticAnalyze
 
         IPropertySymbol? GetInheritedTestContext()
         {
-            if (method.ContainingType.BaseType is not { SpecialType: not SpecialType.System_Object }
+            if (method.ContainingType.BaseType is not { SpecialType: not SpecialType.System_Object } baseType
                 || context.Operation.SemanticModel is not { } model)
             {
                 return null;
             }
 
-            // Lookup respects hiding at the call site. Reflection on the derived type cannot see a private base setter.
+            // Lookup respects hiding at the call site but can also find properties on enclosing types.
             return model.LookupSymbols(context.Operation.Syntax.SpanStart, name: TestContextShouldBeValidAnalyzer.TestContextPropertyName)
                 .OfType<IPropertySymbol>()
                 .FirstOrDefault(p => !p.IsStatic && !p.IsIndexer && p.GetMethod is { } getter
+                    && baseType.DerivesFrom(p.ContainingType, baseTypesOnly: true)
+                    // Reflection on the derived type cannot see a private base setter.
                     && p.SetMethod is { DeclaredAccessibility: not Accessibility.Private }
                     && TestContextShouldBeValidAnalyzer.IsTestContextPropertyAutomaticallyAssigned(p, testContextSymbol)
                     && context.Compilation.IsSymbolAccessibleWithin(getter, method.ContainingType));
