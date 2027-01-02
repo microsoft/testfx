@@ -129,13 +129,28 @@ public sealed class AddTestClassFixer : CodeFixProvider
 
         AttributeListSyntax attributeList = await CreateTestClassAttributeListAsync(document, structDeclaration.Identifier.SpanStart, cancellationToken).ConfigureAwait(false);
 
-        // 'readonly' and 'ref' are only valid on structs, so they must be dropped when converting to a class.
-        SyntaxTokenList classModifiers = SyntaxFactory.TokenList(
-            structDeclaration.Modifiers.Where(modifier => !modifier.IsKind(SyntaxKind.ReadOnlyKeyword) && !modifier.IsKind(SyntaxKind.RefKeyword)));
+        // Declaration trivia moves to [TestClass]. Keep comments and directives on removed
+        // modifiers in order before the next surviving modifier or the class keyword.
+        TypeDeclarationSyntax declaration = structDeclaration.WithoutLeadingTrivia();
+        SyntaxTokenList classModifiers = default;
+        SyntaxTriviaList pendingTrivia = default;
+        foreach (SyntaxToken modifier in declaration.Modifiers)
+        {
+            if (modifier.IsKind(SyntaxKind.ReadOnlyKeyword) || modifier.IsKind(SyntaxKind.RefKeyword))
+            {
+                pendingTrivia = pendingTrivia.AddRange(modifier.LeadingTrivia)
+                    .AddRange(modifier.TrailingTrivia.SkipWhile(trivia => trivia.IsKind(SyntaxKind.WhitespaceTrivia)));
+                continue;
+            }
+
+            classModifiers = classModifiers.Add(modifier.WithLeadingTrivia(pendingTrivia.AddRange(modifier.LeadingTrivia)));
+            pendingTrivia = default;
+        }
 
         // Convert struct to class
         ClassDeclarationSyntax classDeclaration = SyntaxFactory.ClassDeclaration(structDeclaration.Identifier)
             .WithModifiers(classModifiers)
+            .WithKeyword(SyntaxFactory.Token(pendingTrivia.AddRange(declaration.Keyword.LeadingTrivia), SyntaxKind.ClassKeyword, declaration.Keyword.TrailingTrivia))
             .WithTypeParameterList(structDeclaration.TypeParameterList)
             .WithConstraintClauses(structDeclaration.ConstraintClauses)
             .WithBaseList(structDeclaration.BaseList)

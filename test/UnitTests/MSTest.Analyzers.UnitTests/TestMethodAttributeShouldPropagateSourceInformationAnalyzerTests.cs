@@ -1,6 +1,8 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using System.Collections.Immutable;
+
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
 
@@ -1240,6 +1242,85 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
             """;
 
         await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenForwardingOverloadsAreAmbiguous_SingleFixLeavesBaseConstructorsUnchanged()
+    {
+        const string baseType = """
+            public class BaseAttribute : TestMethodAttribute
+            {
+                protected BaseAttribute() { }
+                protected BaseAttribute([CallerFilePath] string file = "", [CallerLineNumber] int line = -1) : base(file, line) { }
+                protected BaseAttribute(int id = 0, [CallerFilePath] string file = "", [CallerLineNumber] int line = -1) : base(file, line) { }
+            }
+            """;
+
+        await VerifyDerivedConstructorFixAsync(baseType, baseType, string.Empty, "BaseAttribute");
+    }
+
+    [TestMethod]
+    [DataRow("[System.Runtime.CompilerServices.CallerFilePath] string callerFilePath = \"\"", "callerFilePath",
+        "[System.Runtime.CompilerServices.CallerFilePath] string callerFilePath = \"\", [CallerLineNumber] int callerLineNumber = -1", "callerFilePath, callerLineNumber",
+        DisplayName = "QualifiedCallerFilePath")]
+    [DataRow("[global::System.Runtime.CompilerServices.CallerLineNumberAttribute] int line = -1", "callerLineNumber: line",
+        "[CallerFilePath] string callerFilePath = \"\", [global::System.Runtime.CompilerServices.CallerLineNumberAttribute] int line = -1", "callerFilePath, callerLineNumber: line",
+        DisplayName = "GloballyQualifiedCallerLineNumber")]
+    public async Task WhenBaseCallerAttributeIsQualified_SingleFixAddsOnlyMissingParameter(string parameter, string argument, string fixedParameters, string fixedArguments)
+    {
+        string baseType = $$"""
+            public class BaseAttribute : TestMethodAttribute
+            {
+                protected BaseAttribute({{parameter}}) : base({{argument}}) { }
+            }
+            """;
+        string fixedBaseType = $$"""
+            public class BaseAttribute : TestMethodAttribute
+            {
+                protected BaseAttribute({{fixedParameters}}) : base({{fixedArguments}}) { }
+            }
+            """;
+
+        await VerifyDerivedConstructorFixAsync(baseType, fixedBaseType, "callerFilePath, callerLineNumber");
+    }
+
+    private static async Task VerifyDerivedConstructorFixAsync(string baseType, string fixedBaseType, string fixedArguments, params string[] remainingConstructors)
+    {
+        string code = $$"""
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            {{baseType}}
+
+            public class DerivedAttribute : BaseAttribute
+            {
+                public DerivedAttribute() : base() { }
+            }
+            """;
+        using var workspace = new AdhocWorkspace();
+        Document document = await AnalyzerContinuationTestHelpers.CreateDocumentAsync(workspace, code);
+        var analyzer = new TestMethodAttributeShouldPropagateSourceInformationAnalyzer();
+        ImmutableArray<Diagnostic> diagnostics = await AnalyzerContinuationTestHelpers.AnalyzeAsync(document, analyzer);
+        Assert.HasCount(2, diagnostics);
+        Diagnostic derived = Assert.ContainsSingle(d => code.Substring(d.Location.SourceSpan.Start, d.Location.SourceSpan.Length) == "DerivedAttribute", diagnostics);
+        CodeAction action = Assert.ContainsSingle(await AnalyzerContinuationTestHelpers.GetActionsAsync(
+            document, derived, new TestMethodAttributeShouldPropagateSourceInformationFixer()));
+        Document changed = await AnalyzerContinuationTestHelpers.ApplyAsync(document, action);
+
+        ImmutableArray<Diagnostic> remaining = await AnalyzerContinuationTestHelpers.AnalyzeAsync(changed, analyzer);
+        string fixedCode = (await changed.GetTextAsync()).ToString();
+        Assert.AreSequenceEqual(remainingConstructors, remaining.Select(d => fixedCode.Substring(d.Location.SourceSpan.Start, d.Location.SourceSpan.Length)));
+        await AnalyzerContinuationTestHelpers.AssertSourceAsync(changed, $$"""
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            {{fixedBaseType}}
+
+            public class DerivedAttribute : BaseAttribute
+            {
+                public DerivedAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base({{fixedArguments}}) { }
+            }
+            """);
     }
 
     [TestMethod]
