@@ -519,6 +519,53 @@ public sealed class CodeFixContinuationTests
     }
 
     [TestMethod]
+    [DataRow(false, DisplayName = "ParenthesizedOutVariableSingleFix")]
+    [DataRow(true, DisplayName = "ParenthesizedOutVariableFixAll")]
+    public async Task ConditionalAccess_LambdaWithParenthesizedOutVariable_LeavesDeclarationBeforeRead(bool fixAll)
+    {
+        const string source = """
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            public class Tests
+            {
+                private string GetText(out string text) => text = "abc";
+                public Action Check() => () => Assert.IsTrue(GetText(out var text).Length == ((text?.Length)));
+                public Action Other(string value) => () => Assert.AreEqual(3, value?.Length);
+            }
+            """;
+        using var workspace = new AdhocWorkspace();
+        Document document = await AnalyzerContinuationTestHelpers.CreateDocumentAsync(workspace, source);
+        ImmutableArray<Diagnostic> diagnostics = await AnalyzerContinuationTestHelpers.AnalyzeAsync(
+            document, new AssertionArgsShouldAvoidConditionalAccessAnalyzer(), enableDisabledRules: true);
+        Assert.HasCount(2, diagnostics);
+        var fixer = new AssertionArgsShouldAvoidConditionalAccessFixer();
+        if (!fixAll)
+        {
+            Assert.IsEmpty(await AnalyzerContinuationTestHelpers.GetActionsAsync(document, diagnostics[0], fixer));
+            return;
+        }
+
+        const string expected = """
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+            public class Tests
+            {
+                private string GetText(out string text) => text = "abc";
+                public Action Check() => () => Assert.IsTrue(GetText(out var text).Length == ((text?.Length)));
+                public Action Other(string value) => () =>
+                {
+                    Assert.IsNotNull(value);
+                    Assert.AreEqual(3, value.Length);
+                };
+            }
+            """;
+        var context = new FixAllContext(document, fixer, FixAllScope.Document, nameof(AssertionArgsShouldAvoidConditionalAccessFixer), fixer.FixableDiagnosticIds,
+            new SnapshotDiagnosticProvider(diagnostics), CancellationToken.None);
+        CodeAction action = (await fixer.GetFixAllProvider().GetFixAsync(context))!;
+        await AnalyzerContinuationTestHelpers.AssertSourceAsync(await AnalyzerContinuationTestHelpers.ApplyAsync(document, action), expected);
+    }
+
+    [TestMethod]
     public async Task CollectionMigration_ImplicitOptionalArgument_DoesNotPartiallyRewriteTheCall()
     {
         const string source = """

@@ -1041,11 +1041,12 @@ public sealed class FlowTestContextCancellationTokenAnalyzerTests
         Assert.IsTrue(rule.IsEnabledByDefault);
     }
 
-    [DataRow("public TestContext TestContext { get; set; }", DisplayName = "PublicProperty")]
-    [DataRow("protected TestContext TestContext { get; set; }", DisplayName = "ProtectedProperty")]
-    [DataRow("protected TestContext TestContext;", DisplayName = "ProtectedField")]
+    [DataRow("public TestContext TestContext { get; set; }", "TestContext", DisplayName = "PublicProperty")]
+    [DataRow("protected TestContext TestContext { get; set; }", "TestContext", DisplayName = "ProtectedProperty")]
+    [DataRow("protected TestContext TestContext;", "TestContext", DisplayName = "ProtectedField")]
+    [DataRow("protected TestContext @class;", "@class", DisplayName = "VerbatimInheritedField")]
     [TestMethod]
-    public async Task WhenTestContextIsInheritedFromBaseClass_FixUsesInheritedMember(string baseMember)
+    public async Task WhenTestContextIsInheritedFromBaseClass_FixUsesInheritedMember(string baseMember, string receiver)
     {
         // Regression test for https://github.com/microsoft/testfx/issues/13270: adding a TestContext property to the
         // derived class would hide the inherited one (CS0108) and stop MSTest from setting the base class property.
@@ -1084,7 +1085,7 @@ public sealed class FlowTestContextCancellationTokenAnalyzerTests
                 [TestMethod]
                 public async Task M()
                 {
-                    await Task.Delay(1, TestContext.CancellationToken);
+                    await Task.Delay(1, {{receiver}}.CancellationToken);
                 }
             }
             """;

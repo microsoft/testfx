@@ -14,6 +14,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Editing;
 using Microsoft.CodeAnalysis.Formatting;
 using Microsoft.CodeAnalysis.Operations;
+using Microsoft.CodeAnalysis.Simplification;
 
 using MSTest.Analyzers.Helpers;
 
@@ -119,9 +120,16 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
 
         // The guard reads the receiver before the other arguments, then the assertion reads it again.
         // Do not duplicate a call or getter, move directives, or move the read across side effects.
+        for (ExpressionSyntax current = access; current.Parent is ExpressionSyntax parent; current = parent)
+        {
+            if (parent is BinaryExpressionSyntax binary && binary.Right == current && !IsSimpleRead(binary.Left))
+            {
+                return false;
+            }
+        }
+
         return !invocation.ContainsDirectives
             && IsSimpleRead(access.Expression)
-            && (access.Parent is not BinaryExpressionSyntax binary || binary.Left == access || IsSimpleRead(binary.Left))
             && invocation.ArgumentList.Arguments.TakeWhile(argument => argument.Span.End <= access.SpanStart)
                 .All(argument => IsSimpleRead(argument.Expression));
 
@@ -171,7 +179,8 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
                     SyntaxFactory.InvocationExpression(
                         SyntaxFactory.MemberAccessExpression(
                             SyntaxKind.SimpleMemberAccessExpression,
-                            SyntaxFactory.IdentifierName("Assert"),
+                            SyntaxFactory.ParseExpression($"global::{WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingAssert}")
+                                .WithAdditionalAnnotations(Simplifier.Annotation),
                             SyntaxFactory.IdentifierName("IsNotNull")))
                     .WithArgumentList(
                         SyntaxFactory.ArgumentList(

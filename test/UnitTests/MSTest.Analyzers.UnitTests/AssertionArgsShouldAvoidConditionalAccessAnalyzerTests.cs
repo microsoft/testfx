@@ -1177,6 +1177,29 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessAnalyzerTests
     }
 
     [TestMethod]
+    public async Task CodeFix_QualifiedLambdaAssertionWithoutImport_QualifiesGuard()
+    {
+        const string code = """
+            public class Fixture
+            {
+                public System.Action Check(string text) => () => [|Microsoft.VisualStudio.TestTools.UnitTesting.Assert.AreEqual(3, text?.Length)|];
+            }
+            """;
+        const string fixedCode = """
+            public class Fixture
+            {
+                public System.Action Check(string text) => () =>
+                {
+                    Microsoft.VisualStudio.TestTools.UnitTesting.Assert.IsNotNull(text);
+                    Microsoft.VisualStudio.TestTools.UnitTesting.Assert.AreEqual(3, text.Length);
+                };
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
     public async Task CodeFix_LambdaWithRegionAroundAssertion_OffersNoAction()
     {
         const string code = """

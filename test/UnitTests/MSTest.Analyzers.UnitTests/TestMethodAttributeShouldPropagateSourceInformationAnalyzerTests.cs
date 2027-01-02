@@ -815,6 +815,101 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
     }
 
     [TestMethod]
+    [DataRow("n", "n, callerFilePath, callerLineNumber", DisplayName = "PositionalBaseOverload")]
+    [DataRow("n: n", "n: n, file: callerFilePath, line: callerLineNumber", DisplayName = "NamedBaseOverload")]
+    [DataRow("n", "n, callerFilePath, callerLineNumber", true, DisplayName = "PrimaryConstructorBaseOverload")]
+    public async Task WhenBaseHasMatchingCallerInfoOverload_FixPreservesArguments(string arguments, string fixedArguments, bool primaryConstructor = false)
+    {
+        const string parameters = """int n, [CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1""";
+        const string baseType = """
+            public class BaseAttribute : TestMethodAttribute
+            {
+            #pragma warning disable MSTEST0057
+                protected BaseAttribute(int n) { }
+            #pragma warning restore MSTEST0057
+                protected BaseAttribute(int n, [CallerFilePath] string file = "", [CallerLineNumber] int line = -1)
+                    : base(file, line) { }
+                protected BaseAttribute(bool other, [CallerFilePath] string file = "", [CallerLineNumber] int line = -1)
+                    : base(file, line) { }
+            }
+            """;
+        string derivedType = primaryConstructor
+            ? $"public class [|CustomAttribute|](int n) : BaseAttribute({arguments});"
+            : $"public class CustomAttribute : BaseAttribute {{ public [|CustomAttribute|](int n) : base({arguments}) {{ }} }}";
+        string fixedDerivedType = primaryConstructor
+            ? $"public class CustomAttribute({parameters}) : BaseAttribute({fixedArguments});"
+            : $"public class CustomAttribute : BaseAttribute {{ public CustomAttribute({parameters}) : base({fixedArguments}) {{ }} }}";
+        string code = $$"""
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            {{derivedType}}
+
+            {{baseType}}
+            """;
+        string fixedCode = $$"""
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            {{fixedDerivedType}}
+
+            {{baseType}}
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenConstructorsChainAcrossDocuments_FixForwardsCallerInfoInBothParts()
+        => await new VerifyCS.Test
+        {
+            NumberOfIncrementalIterations = 1,
+            TestState =
+            {
+                Sources =
+                {
+                    """
+                    using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+                    public partial class CustomAttribute : TestMethodAttribute
+                    {
+                        public [|CustomAttribute|]() : this(0) { }
+                    }
+                    """,
+                    """
+                    public partial class CustomAttribute
+                    {
+                        public [|CustomAttribute|](int n) : base() { }
+                    }
+                    """,
+                },
+            },
+            FixedState =
+            {
+                Sources =
+                {
+                    """
+                    using System.Runtime.CompilerServices;
+                    using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+                    public partial class CustomAttribute : TestMethodAttribute
+                    {
+                        public CustomAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : this(0, callerFilePath, callerLineNumber) { }
+                    }
+                    """,
+                    """
+                    using System.Runtime.CompilerServices;
+
+                    public partial class CustomAttribute
+                    {
+                        public CustomAttribute(int n, [CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base(callerFilePath, callerLineNumber) { }
+                    }
+                    """,
+                },
+            },
+        }.RunAsync();
+
+    [TestMethod]
     [DataRow("0", "0, callerFilePath, callerLineNumber", DisplayName = "PositionalChain")]
     [DataRow("n: 0", "n: 0, callerFilePath: callerFilePath, callerLineNumber: callerLineNumber", DisplayName = "NamedChain")]
     public async Task WhenConstructorsChain_FixForwardsCallerInfoThroughThisInitializer(string arguments, string fixedArguments)

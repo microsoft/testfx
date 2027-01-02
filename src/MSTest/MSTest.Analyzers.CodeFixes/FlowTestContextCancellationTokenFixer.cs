@@ -136,13 +136,10 @@ public sealed class FlowTestContextCancellationTokenFixer : CodeFixProvider
         string testContextMemberName,
         string? cancellationTokenParameterName)
     {
-        // Find the containing method to determine the context
-        MethodDeclarationSyntax? containingMethod = invocationExpression.FirstAncestorOrSelf<MethodDeclarationSyntax>();
-
         // Create the TestContext.CancellationToken expression
         MemberAccessExpressionSyntax testContextExpression = SyntaxFactory.MemberAccessExpression(
             SyntaxKind.SimpleMemberAccessExpression,
-            SyntaxFactory.IdentifierName(testContextMemberName),
+            (IdentifierNameSyntax)editor.Generator.IdentifierName(testContextMemberName),
             SyntaxFactory.IdentifierName("CancellationToken"));
 
         editor.ReplaceNode(invocationExpression, (node, _) =>
