@@ -26,7 +26,7 @@ internal sealed partial class TrxReportEngine
         foreach (TrxTestResult testResult in testResults)
         {
             (string id, string testDefinitionName, bool isExplicitlyProvided) = GetTestDefinitionIdentity(testResult.Uid, testResult.DisplayName, testResult.TrxTestDefinitionName);
-            string testResultDisplayName = RemoveInvalidXmlChar(testResult.DisplayName)!;
+            string testResultDisplayName = EscapeInvalidXmlCharacters(testResult.DisplayName)!;
 
             string executionId = Guid.NewGuid().ToString();
 
@@ -125,17 +125,17 @@ internal sealed partial class TrxReportEngine
 
                 if (stdOut is not null)
                 {
-                    output.Add(new XElement("StdOut", RemoveInvalidXmlChar(stdOut.ToString())));
+                    output.Add(new XElement("StdOut", EscapeInvalidXmlCharacters(stdOut.ToString())));
                 }
 
                 if (stdErr is not null)
                 {
-                    output.Add(new XElement("StdErr", RemoveInvalidXmlChar(stdErr.ToString())));
+                    output.Add(new XElement("StdErr", EscapeInvalidXmlCharacters(stdErr.ToString())));
                 }
 
                 if (debugTrace is not null)
                 {
-                    output.Add(new XElement("DebugTrace", RemoveInvalidXmlChar(debugTrace.ToString())));
+                    output.Add(new XElement("DebugTrace", EscapeInvalidXmlCharacters(debugTrace.ToString())));
                 }
             }
 
@@ -145,12 +145,12 @@ internal sealed partial class TrxReportEngine
 
                 if (testResult.ExceptionMessage is not null)
                 {
-                    errorInfoElement.Add(new XElement("Message", RemoveInvalidXmlChar(testResult.ExceptionMessage)));
+                    errorInfoElement.Add(new XElement("Message", EscapeInvalidXmlCharacters(testResult.ExceptionMessage)));
                 }
 
                 if (testResult.ExceptionStackTrace is not null)
                 {
-                    errorInfoElement.Add(new XElement("StackTrace", RemoveInvalidXmlChar(testResult.ExceptionStackTrace)));
+                    errorInfoElement.Add(new XElement("StackTrace", EscapeInvalidXmlCharacters(testResult.ExceptionStackTrace)));
                 }
 
                 output.Add(errorInfoElement);

@@ -94,7 +94,7 @@ internal sealed partial class TrxReportEngine
             new XAttribute("computerName", environment.MachineName),
             new XAttribute("outcome", outcome),
             new XAttribute("timestamp", clock.UtcNow.DateTime));
-        runInfo.Add(new XElement(NamespaceUri + "Text", RemoveInvalidXmlChar(text)));
+        runInfo.Add(new XElement(NamespaceUri + "Text", EscapeInvalidXmlCharacters(text)));
         runInfos.Add(runInfo);
     }
 

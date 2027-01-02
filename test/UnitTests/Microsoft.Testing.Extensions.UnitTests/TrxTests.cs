@@ -1059,6 +1059,35 @@ public class TrxTests
     }
 
     [TestMethod]
+    public async Task TrxReportEngine_GenerateReportAsync_WithInvalidXmlCharactersInMetadata_TrxEscapesInvalidCharacters()
+    {
+        using MemoryFileStream memoryStream = new();
+        var propertyBag = new PropertyBag(
+            new PassedTestNodeStateProperty(),
+            new TrxCategoriesProperty(["category\u0001"]),
+            new TrxWorkItemsProperty(["1\u0001"]),
+            new TestMetadataProperty("Owner", "owner\u0001"),
+            new TestMetadataProperty("Description", "description\u0001"),
+            new TestMetadataProperty("key\u0001", "value\u0001"));
+        TrxReportEngine trxReportEngine = GenerateTrxReportEngine(memoryStream);
+
+        (string fileName, string? warning) = await trxReportEngine.GenerateReportAsync([CreateTestNodeUpdate("test()", "TestMethod", propertyBag)]);
+
+        Assert.IsNull(warning);
+        AssertExpectedTrxFileName(fileName);
+        Assert.IsNotNull(memoryStream.TrxContent);
+        XNamespace ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
+        XElement unitTest = memoryStream.TrxContent.Descendants(ns + "UnitTest").Single();
+        Assert.AreEqual(@"category\u0001", unitTest.Descendants(ns + "TestCategoryItem").Single().Attribute("TestCategory")!.Value);
+        Assert.AreEqual(@"1\u0001", unitTest.Descendants(ns + "WorkItem").Single().Attribute("id")!.Value);
+        Assert.AreEqual(@"owner\u0001", unitTest.Descendants(ns + "Owner").Single().Attribute("name")!.Value);
+        Assert.AreEqual(@"description\u0001", unitTest.Element(ns + "Description")!.Value);
+        XElement metadataProperty = unitTest.Element(ns + "Properties")!.Element(ns + "Property")!;
+        Assert.AreEqual(@"key\u0001", metadataProperty.Element(ns + "Key")!.Value);
+        Assert.AreEqual(@"value\u0001", metadataProperty.Element(ns + "Value")!.Value);
+    }
+
+    [TestMethod]
     public async Task TrxReportEngine_GenerateReportAsync_WithTrxTestDefinitionName_UnitTestNameIsFromTrxTestDefinitionName()
     {
         // Arrange
@@ -1213,6 +1242,7 @@ public class TrxTests
     [DataRow("2147483647", null)]
     [DataRow("not-a-number", null)]
     [DataRow("0", "0")]
+    [DataRow("5\0", "5")]
     public async Task TrxReportEngine_GenerateReportAsync_WithRepeatedMetadata_FirstEnumeratedOwnerAndDescriptionWinAndDefaultPriorityIsOmitted(string? priority, string? expectedPriority)
     {
         using MemoryFileStream memoryStream = new();
