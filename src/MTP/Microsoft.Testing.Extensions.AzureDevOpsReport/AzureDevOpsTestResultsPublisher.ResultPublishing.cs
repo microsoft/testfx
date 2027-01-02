@@ -74,12 +74,12 @@ internal sealed partial class AzureDevOpsTestResultsPublisher
         for (int i = 0; i < batch.Count; i++)
         {
             IReadOnlyList<AzureDevOpsTestCaseResultWithAttachments> attempts = GetAttempts(batch[i]);
-            AzureDevOpsTestCaseResult[] attemptResults = [.. attempts.Select(static attempt => attempt.Result)];
 
             // Folded data-driven rows share one uid. A failure in any row retries the whole uid, including
             // rows that passed or were skipped, so every row must retain its own result id and history.
             if (_resultIdStore is not null)
             {
+                AzureDevOpsTestCaseResult[] attemptResults = [.. attempts.Select(static attempt => attempt.Result)];
                 _resultIdStore.RecordCreated(batch[i].Result, publishedResults[i].Id, attemptResults);
                 _claimedResultIds.Add(publishedResults[i].Id);
             }
