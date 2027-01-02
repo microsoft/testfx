@@ -331,6 +331,25 @@ public sealed class SystemWrappersTests
 #endif
     }
 
+    [TestMethod]
+    public async Task SystemTask_LongRunningFailureTerminatesProcessEvenWhenAnAwaiterNeverReturns()
+    {
+        ChildResult child = await RunChildAsync("long-running-failure-awaited");
+
+        // Continuations of the faulted task must not run inline on the worker thread before it rethrows.
+        Assert.DoesNotContain(EncodeProbeRecord("awaiter-thread:awaited-fatal-probe"), child.Output);
+        Assert.DoesNotContain(EncodeProbeRecord("not-terminated"), child.Output);
+        Assert.AreNotEqual(0, child.ExitCode);
+#if NETFRAMEWORK
+        Assert.Contains("probe-sentinel", child.Error);
+#else
+        Assert.Contains("PROBE_EXCEPTION", child.Error);
+#endif
+    }
+
+    private static string EncodeProbeRecord(string value)
+        => "PROBE|" + Convert.ToBase64String(Encoding.UTF8.GetBytes(value));
+
 #if NETFRAMEWORK
     [TestMethod]
     public async Task SystemTask_LongRunningAbortAfterCompletionDoesNotThrowUnhandledException()
@@ -628,6 +647,22 @@ internal static class SystemWrapperChildProbe
                 _ = new SystemTask().RunLongRunning(() => throw new ProbeException(), "fatal-probe", CancellationToken.None);
                 BlockUntilParentTerminates();
                 break;
+            case "long-running-failure-awaited":
+                {
+                    TaskCompletionSource<int> action = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                    Task task = new SystemTask().RunLongRunning(
+                        () => action.Task,
+                        "awaited-fatal-probe",
+                        CancellationToken.None);
+                    _ = AwaitFaultThenNeverReturnAsync(task);
+                    action.SetException(new ProbeException());
+
+                    // The worker's unhandled exception terminates the process well before this; an awaiter that runs
+                    // inline on the worker thread would prevent the rethrow, so the process would otherwise hang.
+                    Thread.Sleep(TimeSpan.FromSeconds(30));
+                    Record("not-terminated");
+                    break;
+                }
 #if NETFRAMEWORK
             case "long-running-completion-abort":
                 {
@@ -760,6 +795,20 @@ internal static class SystemWrapperChildProbe
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void ForgetFaultedTask()
         => _ = Task.FromException(new ProbeException());
+
+    private static async Task AwaitFaultThenNeverReturnAsync(Task task)
+    {
+        try
+        {
+            await task.ConfigureAwait(false);
+        }
+        catch (ProbeException)
+        {
+        }
+
+        Record("awaiter-thread:" + Thread.CurrentThread.Name);
+        BlockUntilParentTerminates();
+    }
 
     private static void BlockUntilParentTerminates()
     {
