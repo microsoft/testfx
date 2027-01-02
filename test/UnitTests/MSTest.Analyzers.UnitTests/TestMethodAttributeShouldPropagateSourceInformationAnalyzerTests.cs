@@ -1355,6 +1355,32 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
     }
 
     [TestMethod]
+    [DataRow("public int Observed { get; } = callerLineNumber;", false, DisplayName = "PrimaryPropertyInitializer")]
+    [DataRow("public int Observed = callerLineNumber;", true, DisplayName = "PartialPrimaryFieldInitializer")]
+    public async Task WhenPrimaryBaseInitializerUsesConstant_SingleFixPreservesBinding(string member, bool separatePart)
+    {
+        string baseType = $$"""
+            public partial class BaseAttribute() : TestMethodAttribute
+            {
+                private const int callerLineNumber = 42;
+                {{(separatePart ? string.Empty : member)}}
+            }
+            """;
+        string? otherPart = separatePart ? $"public partial class BaseAttribute {{ {member} }}" : null;
+        using var workspace = new AdhocWorkspace();
+        Document changed = await ApplyDerivedConstructorFixAsync(workspace, baseType, string.Empty, additionalSource: otherPart);
+        Compilation compilation = (await changed.Project.GetCompilationAsync())!;
+        AnalyzerContinuationTestHelpers.AssertCompilerErrors(compilation);
+        Document initializerDocument = separatePart ? changed.Project.Documents.Single(d => d.Id != changed.Id) : changed;
+        SyntaxTree tree = (await initializerDocument.GetSyntaxTreeAsync())!;
+        IdentifierNameSyntax reference = Assert.ContainsSingle(
+            name => name.Parent is EqualsValueClauseSyntax && name.Identifier.ValueText == "callerLineNumber",
+            (await tree.GetRootAsync()).DescendantNodes().OfType<IdentifierNameSyntax>());
+        Assert.AreEqual(42, compilation.GetSemanticModel(tree).GetConstantValue(reference).Value);
+        await AssertDerivedConstructorFixAsync(changed, baseType, string.Empty, ["BaseAttribute"]);
+    }
+
+    [TestMethod]
     public async Task WhenBaseIsGenerated_SingleFixChangesOnlyHandwrittenDerivedConstructor()
     {
         const string generated = """
@@ -1432,6 +1458,62 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
             """;
 
         await VerifyDerivedConstructorFixAsync(baseType, baseType, string.Empty, string.Empty, ["BaseAttribute"]);
+    }
+
+    [TestMethod]
+    public async Task WhenNewConstraintIsInferredInAnotherDocument_SingleFixPreservesParameterlessConstructor()
+    {
+        const string baseType = """
+            public class BaseAttribute : TestMethodAttribute
+            {
+                public BaseAttribute() { }
+            }
+
+            public static class Factory
+            {
+                public static BaseAttribute Get() => new BaseAttribute();
+            }
+            """;
+        const string consumer = """
+            public static class Consumer
+            {
+                private static T Create<T>(T value) where T : new() => new T();
+                public static object Make() => Create(Factory.Get());
+            }
+            """;
+        using var workspace = new AdhocWorkspace();
+        Document changed = await ApplyDerivedConstructorFixAsync(workspace, baseType, string.Empty, additionalSource: consumer);
+        await AssertDerivedConstructorFixAsync(changed, baseType, string.Empty, ["BaseAttribute"]);
+    }
+
+    [TestMethod]
+    [DataRow("System.Activator.CreateInstance(typeof(BaseAttribute))", DisplayName = "ActivateByType")]
+    [DataRow("System.Activator.CreateInstance<BaseAttribute>()", DisplayName = "ActivateByTypeArgument")]
+    public async Task WhenActivatorCreatesBase_SingleFixPreservesParameterlessConstructor(string activation)
+    {
+        string baseType = $$"""
+            public class BaseAttribute : TestMethodAttribute
+            {
+                public BaseAttribute() { }
+                public static object Make() => {{activation}};
+            }
+            """;
+        using var workspace = new AdhocWorkspace();
+        Document changed = await ApplyDerivedConstructorFixAsync(workspace, baseType, string.Empty);
+        Compilation compilation = (await changed.Project.GetCompilationAsync())!;
+#if NETFRAMEWORK
+        // Use this CLR's references for the emitted fixture, not the analyzer harness's .NET reference assemblies.
+        compilation = compilation.WithReferences(
+            MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(TestMethodAttribute).Assembly.Location));
+#endif
+        using var stream = new MemoryStream();
+        Microsoft.CodeAnalysis.Emit.EmitResult result = compilation.Emit(stream);
+        Assert.IsTrue(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+        Type type = Assembly.Load(stream.ToArray()).GetType("BaseAttribute", throwOnError: true)!;
+        var make = (Func<object>)type.GetMethod("Make")!.CreateDelegate(typeof(Func<object>));
+        Assert.AreEqual(type, make().GetType());
+        await AssertDerivedConstructorFixAsync(changed, baseType, string.Empty, ["BaseAttribute"]);
     }
 
     [TestMethod]
@@ -1633,6 +1715,14 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
         string[]? remainingConstructors = null,
         int initialDiagnosticCount = 2)
     {
+        using var workspace = new AdhocWorkspace();
+        Document changed = await ApplyDerivedConstructorFixAsync(workspace, baseType, arguments, initialDiagnosticCount);
+        await AssertDerivedConstructorFixAsync(changed, fixedBaseType, fixedArguments, remainingConstructors);
+    }
+
+    private static async Task<Document> ApplyDerivedConstructorFixAsync(
+        AdhocWorkspace workspace, string baseType, string arguments, int initialDiagnosticCount = 2, string? additionalSource = null)
+    {
         string code = $$"""
             using System.Runtime.CompilerServices;
             using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -1644,17 +1734,30 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
                 public DerivedAttribute() : base({{arguments}}) { }
             }
             """;
-        using var workspace = new AdhocWorkspace();
         Document document = await AnalyzerContinuationTestHelpers.CreateDocumentAsync(workspace, code);
-        var analyzer = new TestMethodAttributeShouldPropagateSourceInformationAnalyzer();
-        ImmutableArray<Diagnostic> diagnostics = await AnalyzerContinuationTestHelpers.AnalyzeAsync(document, analyzer);
+        if (additionalSource is not null)
+        {
+            document = document.Project.AddDocument("Other.cs", additionalSource).Project.GetDocument(document.Id)!;
+        }
+
+        ImmutableArray<Diagnostic> diagnostics = await AnalyzerContinuationTestHelpers.AnalyzeAsync(document, new TestMethodAttributeShouldPropagateSourceInformationAnalyzer());
         Assert.HasCount(initialDiagnosticCount, diagnostics);
         Diagnostic derived = Assert.ContainsSingle(d => code.Substring(d.Location.SourceSpan.Start, d.Location.SourceSpan.Length) == "DerivedAttribute", diagnostics);
         CodeAction action = Assert.ContainsSingle(await AnalyzerContinuationTestHelpers.GetActionsAsync(
             document, derived, new TestMethodAttributeShouldPropagateSourceInformationFixer()));
         Document changed = await AnalyzerContinuationTestHelpers.ApplyAsync(document, action);
+        if (additionalSource is not null)
+        {
+            Document other = changed.Project.Documents.Single(d => d.Id != changed.Id);
+            Assert.AreEqual(additionalSource, (await other.GetTextAsync()).ToString());
+        }
 
-        ImmutableArray<Diagnostic> remaining = await AnalyzerContinuationTestHelpers.AnalyzeAsync(changed, analyzer);
+        return changed;
+    }
+
+    private static async Task AssertDerivedConstructorFixAsync(Document changed, string fixedBaseType, string fixedArguments, string[]? remainingConstructors)
+    {
+        ImmutableArray<Diagnostic> remaining = await AnalyzerContinuationTestHelpers.AnalyzeAsync(changed, new TestMethodAttributeShouldPropagateSourceInformationAnalyzer());
         string fixedCode = (await changed.GetTextAsync()).ToString();
         Assert.AreSequenceEqual(remainingConstructors ?? [], remaining.Select(d => fixedCode.Substring(d.Location.SourceSpan.Start, d.Location.SourceSpan.Length)));
         await AnalyzerContinuationTestHelpers.AssertSourceAsync(changed, $$"""
