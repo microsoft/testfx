@@ -279,7 +279,11 @@ internal static class CiCoverageSummary
             ? "Overall"
             : RoslynString.IsNullOrEmpty(scopeName) ? level.ToString() : scopeName;
 
-    private static string EscapeCell(string value)
+    /// <summary>
+    /// Makes a value safe for a markdown table cell: HTML-encodes it, escapes pipes, drops carriage returns and
+    /// turns line feeds into <c>&lt;br&gt;</c>.
+    /// </summary>
+    internal static string EscapeCell(string value)
         => System.Net.WebUtility.HtmlEncode(value)
             .Replace("|", "\\|")
             .Replace("\r", string.Empty)
