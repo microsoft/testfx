@@ -1278,6 +1278,101 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessAnalyzerTests
     }
 
     [TestMethod]
+    public async Task CodeFix_LambdaExpressionBodyIsNotOfferedWhenADirectiveIsInsideTheAssertion()
+    {
+        // The new block puts braces around the assertion, and the null check copies the receiver with its leading trivia.
+        // A conditional directive that opens or closes inside the assertion would make one brace conditional and not the
+        // other, so one configuration would not compile. A pragma before the receiver would be applied twice.
+        const string code = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                public Action OpensBeforeAndClosesInside => () =>
+            #if FLAG
+                    Assert.AreEqual
+            #else
+                    [|Assert.AreNotEqual
+            #endif
+                    (3, text?.Length)|];
+
+                public Action OpensInsideAndClosesAfter => () => [|Assert.AreEqual(3, text?.Length
+            #if FLAG
+                    )
+            #else
+                    , "message")|]
+            #endif
+                    ;
+
+                public Action PragmaBeforeTheReceiver => () => [|Assert.AreEqual(3,
+            #pragma warning disable CS0618
+                    text?.Length
+            #pragma warning restore CS0618
+                    )|];
+            }
+            """;
+
+        await new VerifyCS.Test { TestCode = code, FixedCode = code }.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task CodeFix_FixAllSkipsLambdaExpressionBodyWhenAConditionalDirectiveIsInsideTheAssertion()
+    {
+        const string code = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                public Action Unsupported => () =>
+            #if FLAG
+                    Assert.AreEqual
+            #else
+                    [|Assert.AreNotEqual
+            #endif
+                    (3, text?.Length)|];
+
+                public Action Supported => () => [|Assert.AreEqual(3, text?.Length)|];
+            }
+            """;
+        const string fixedCode = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                public Action Unsupported => () =>
+            #if FLAG
+                    Assert.AreEqual
+            #else
+                    Assert.AreNotEqual
+            #endif
+                    (3, text?.Length);
+
+                public Action Supported => () =>
+                {
+                    Assert.IsNotNull(text);
+                    Assert.AreEqual(3, text.Length);
+                };
+            }
+            """;
+
+        var test = new VerifyCS.Test { TestCode = code, FixedCode = fixedCode };
+        test.FixedState.ExpectedDiagnostics.Add(VerifyCS.DiagnosticIgnoringAdditionalLocations().WithSpan(13, 9, 15, 26));
+        await test.RunAsync(CancellationToken.None);
+    }
+
+    [TestMethod]
     public async Task CodeFix_LambdaExpressionBodyIsNotOfferedWhenAssertionDeclaresVariable()
     {
         // The null check is added before the assertion in the same block, so a variable declared by the assertion

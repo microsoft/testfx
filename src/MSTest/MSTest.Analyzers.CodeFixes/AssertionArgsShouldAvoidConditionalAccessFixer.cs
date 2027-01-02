@@ -292,11 +292,21 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
     //   by the check before its declaration when the receiver reads a variable declared by another argument (CS0841).
     // - An operation that can have side effects and is evaluated before the receiver (an earlier argument), or as part
     //   of it, would run after the null check, or twice.
+    // - A directive inside the assertion: the rewrite puts braces around the assertion, so a conditional directive that
+    //   opens or closes inside it would make one brace conditional and not the other, and a directive before the
+    //   receiver would be copied into the null check. A directive before the assertion is closed by the token after
+    //   the lambda, which the rewrite keeps outside the block.
     private static bool IsFixSupported(InvocationExpressionSyntax assertInvocation, ConditionalAccessExpressionSyntax conditionalAccess)
     {
         if (assertInvocation.Parent is not LambdaExpressionSyntax)
         {
             return true;
+        }
+
+        // The leading trivia of the first token is the trivia before the assertion.
+        if (assertInvocation.DescendantTokens().Skip(1).Any(static token => token.LeadingTrivia.Any(static trivia => trivia.IsDirective)))
+        {
+            return false;
         }
 
         int receiverEnd = conditionalAccess.Expression.Span.End;
