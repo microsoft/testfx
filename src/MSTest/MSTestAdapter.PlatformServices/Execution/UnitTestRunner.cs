@@ -86,8 +86,6 @@ internal sealed partial class UnitTestRunner
                 : null;
         }
 
-        Logger.OnLogMessage += message => (TestContext.Current as TestContextImplementation)?.StandardOutputBuilder.Append(message);
-
         ConfigureOutputRouting(MSTestSettings.CurrentSettings.OutputCaptureMode);
 
         PlatformServiceProvider.Instance.TestRunCancellationToken ??= new TestRunCancellationToken();
@@ -117,11 +115,19 @@ internal sealed partial class UnitTestRunner
     private static readonly TimeSpan PendingConsoleOutputExitTimeout = TimeSpan.FromSeconds(5);
 #endif
     private static bool s_outputRoutingInstalled;
+    private static bool s_loggerHandlerInstalled;
 
     private static void ConfigureOutputRouting(TestOutputCaptureMode mode)
     {
         lock (OutputRoutingLock)
         {
+            // Logger is shared by all runners and writes to the current test even when console capture is disabled.
+            if (!s_loggerHandlerInstalled)
+            {
+                Logger.OnLogMessage += static message => (TestContext.Current as TestContextImplementation)?.StandardOutputBuilder.Append(message);
+                s_loggerHandlerInstalled = true;
+            }
+
             // Nothing to install while the very first run does not capture. Once any run needs capture we install
             // the routers, and from then on their per-write mode check handles None/Result/Live for every run.
             if (s_outputRoutingInstalled || mode == TestOutputCaptureMode.None)
