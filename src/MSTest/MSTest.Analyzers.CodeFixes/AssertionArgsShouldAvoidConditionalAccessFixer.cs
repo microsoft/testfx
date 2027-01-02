@@ -58,7 +58,8 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
                 SyntaxNode conditionalAccess = root.FindNode(diagnostic.AdditionalLocations[0].SourceSpan, getInnermostNodeForTie: true);
                 SyntaxNode assertInvocation = root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true);
                 if (conditionalAccess is not ConditionalAccessExpressionSyntax conditionalAccessExpressionSyntax ||
-                    assertInvocation is not InvocationExpressionSyntax invocationExpressionSyntax)
+                    assertInvocation is not InvocationExpressionSyntax invocationExpressionSyntax ||
+                    !IsFixSupported(invocationExpressionSyntax))
                 {
                     continue;
                 }
@@ -91,7 +92,8 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
         // Stryker disable once Boolean : the diagnostic span is an invocation statement expression, and no ancestor or descendant node shares that exact span.
         SyntaxNode assertInvocation = root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true);
         if (conditionalAccess is not ConditionalAccessExpressionSyntax conditionalAccessExpressionSyntax ||
-            assertInvocation is not InvocationExpressionSyntax invocationExpressionSyntax)
+            assertInvocation is not InvocationExpressionSyntax invocationExpressionSyntax ||
+            !IsFixSupported(invocationExpressionSyntax))
         {
             return;
         }
@@ -216,14 +218,26 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
                         (node, _) =>
                         {
                             var parentLambda = (LambdaExpressionSyntax)node;
+                            ExpressionSyntax assertion = parentLambda.ExpressionBody!;
+
+                            // A leading directive is closed by the token after the lambda, so it has to stay before the
+                            // whole block. Any other leading trivia stays with the assertion.
+                            SyntaxToken openBrace = SyntaxFactory.Token(SyntaxKind.OpenBraceToken).WithTrailingTrivia(SyntaxFactory.ElasticCarriageReturnLineFeed);
+                            ExpressionSyntax assertionExpression = assertion.WithoutTrailingTrivia();
+                            if (assertion.GetLeadingTrivia().Any(static trivia => trivia.IsDirective))
+                            {
+                                openBrace = openBrace.WithLeadingTrivia(assertion.GetLeadingTrivia());
+                                assertionExpression = assertionExpression.WithoutLeadingTrivia();
+                            }
+
                             BlockSyntax block = SyntaxFactory.Block(
-                                SyntaxFactory.Token(SyntaxKind.OpenBraceToken).WithTrailingTrivia(SyntaxFactory.ElasticCarriageReturnLineFeed),
+                                openBrace,
                                 SyntaxFactory.List<StatementSyntax>(
                                 [
                                     assertIsNotNull.WithTrailingTrivia(SyntaxFactory.ElasticCarriageReturnLineFeed),
-                                    SyntaxFactory.ExpressionStatement(parentLambda.ExpressionBody!.WithoutTrivia()).WithTrailingTrivia(SyntaxFactory.ElasticCarriageReturnLineFeed),
+                                    SyntaxFactory.ExpressionStatement(assertionExpression).WithTrailingTrivia(SyntaxFactory.ElasticCarriageReturnLineFeed),
                                 ]),
-                                SyntaxFactory.Token(SyntaxKind.CloseBraceToken).WithTrailingTrivia(parentLambda.ExpressionBody!.GetTrailingTrivia()));
+                                SyntaxFactory.Token(SyntaxKind.CloseBraceToken).WithTrailingTrivia(assertion.GetTrailingTrivia()));
                             return parentLambda
                                 .WithExpressionBody(null)
                                 .WithBlock(block)
@@ -271,4 +285,11 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
 
         return false;
     }
+
+    // The lambda rewrite puts the null check before the assertion in the same block. A variable declared by the
+    // assertion would then be declared twice when the receiver declares it (CS0128), or be used by the check
+    // before its declaration when the receiver reads a variable declared by another argument (CS0841).
+    private static bool IsFixSupported(InvocationExpressionSyntax assertInvocation)
+        => assertInvocation.Parent is not LambdaExpressionSyntax
+        || !assertInvocation.DescendantNodes().Any(static node => node is SingleVariableDesignationSyntax);
 }

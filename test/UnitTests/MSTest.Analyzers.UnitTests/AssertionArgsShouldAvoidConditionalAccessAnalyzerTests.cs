@@ -1148,4 +1148,227 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessAnalyzerTests
 
         await new VerifyCS.Test { TestCode = code, FixedCode = fixedCode }.RunAsync();
     }
+
+    [TestMethod]
+    public async Task CodeFix_LambdaExpressionBodyPreservesLeadingComment()
+    {
+        const string code = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                public Action Check => () =>
+                    // Keep this comment.
+                    [|Assert.AreEqual(3, text?.Length)|];
+            }
+            """;
+        const string fixedCode = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                public Action Check => () =>
+                {
+                    Assert.IsNotNull(text);
+                    // Keep this comment.
+                    Assert.AreEqual(3, text.Length);
+                };
+            }
+            """;
+
+        await new VerifyCS.Test { TestCode = code, FixedCode = fixedCode }.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task CodeFix_LambdaExpressionBodyKeepsRegionDirectivesBalanced()
+    {
+        const string code = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                public Action Check => () =>
+            #region Assertion
+                    [|Assert.AreEqual(3, text?.Length)|]
+            #endregion
+                    ;
+            }
+            """;
+        const string fixedCode = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                public Action Check => () =>
+                #region Assertion
+                    {
+                        Assert.IsNotNull(text);
+                        Assert.AreEqual(3, text.Length);
+                    }
+                    #endregion
+                    ;
+            }
+            """;
+
+        await new VerifyCS.Test { TestCode = code, FixedCode = fixedCode }.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task CodeFix_LambdaExpressionBodyKeepsConditionalDirectivesAroundTheBlock()
+    {
+        // The directives must wrap the whole block: when FLAG is defined, the block is in the disabled '#else' region
+        // and must disappear entirely with its braces.
+        const string code = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                public Action Check => () =>
+            #if FLAG
+                    Console.WriteLine(text)
+            #else
+                    [|Assert.AreEqual(3, text?.Length)|]
+            #endif
+                    ;
+            }
+            """;
+        const string fixedCode = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                public Action Check => () =>
+            #if FLAG
+                    Console.WriteLine(text)
+            #else
+                    {
+                        Assert.IsNotNull(text);
+                        Assert.AreEqual(3, text.Length);
+                    }
+            #endif
+                    ;
+            }
+            """;
+
+        await new VerifyCS.Test { TestCode = code, FixedCode = fixedCode }.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task CodeFix_LambdaExpressionBodyIsNotOfferedWhenAssertionDeclaresVariable()
+    {
+        // The null check is added before the assertion in the same block, so a variable declared by the assertion
+        // would be declared twice (CS0128) or used by the check before its declaration (CS0841).
+        const string code = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+                private object? value = "abc";
+
+                private static string? GetText(out int length)
+                {
+                    length = 3;
+                    return "abc";
+                }
+
+                private static int Parse(string input, out int number)
+                {
+                    number = input.Length;
+                    return number;
+                }
+
+                private static string? Get(int number) => number > 0 ? "abc" : null;
+
+                public Action OutVariable => () => [|Assert.AreEqual(3, GetText(out var length)?.Length)|];
+
+                public Action PatternVariable => () => [|Assert.AreEqual(3, (value is string s ? s : null)?.Length)|];
+
+                public Action VariableReadByReceiver => () => [|Assert.AreEqual(Parse("1", out var number), Get(number)?.Length)|];
+
+                public Action VariableDeclaredByOtherAccess => () => [|Assert.AreEqual(text?.Length, GetText(out var length)?.Length)|];
+            }
+            """;
+
+        await new VerifyCS.Test { TestCode = code, FixedCode = code }.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task CodeFix_FixAllSkipsLambdaExpressionBodyWhenAssertionDeclaresVariable()
+    {
+        const string code = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                private static string? GetText(out int length)
+                {
+                    length = 3;
+                    return "abc";
+                }
+
+                public Action Unsupported => () => [|Assert.AreEqual(3, GetText(out var length)?.Length)|];
+
+                public Action Supported => () => [|Assert.AreEqual(3, text?.Length)|];
+            }
+            """;
+        const string fixedCode = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                private static string? GetText(out int length)
+                {
+                    length = 3;
+                    return "abc";
+                }
+
+                public Action Unsupported => () => Assert.AreEqual(3, GetText(out var length)?.Length);
+
+                public Action Supported => () =>
+                {
+                    Assert.IsNotNull(text);
+                    Assert.AreEqual(3, text.Length);
+                };
+            }
+            """;
+
+        var test = new VerifyCS.Test { TestCode = code, FixedCode = fixedCode };
+        test.FixedState.ExpectedDiagnostics.Add(VerifyCS.DiagnosticIgnoringAdditionalLocations().WithSpan(15, 40, 15, 91));
+        await test.RunAsync(CancellationToken.None);
+    }
 }
