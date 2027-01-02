@@ -161,7 +161,7 @@ public sealed class FlowTestContextCancellationTokenFixer : CodeFixProvider
                     && assignment.Target is IMemberReferenceOperation { Instance: IInstanceReferenceOperation, Member: { } member }
                     && assignment.Value is IParameterReferenceOperation value
                     && SymbolEqualityComparer.Default.Equals(value.Parameter, parameter)
-                    && (member is IFieldSymbol || (member is IPropertySymbol { IsIndexer: false, GetMethod: { } getter } && model.IsAccessible(position, getter)))
+                    && (member is IFieldSymbol || IsReadableAutoProperty(member))
                     && model.LookupSymbols(position, name: member.Name).Contains(member, SymbolEqualityComparer.Default)
                         ? member.Name
                         : null;
@@ -177,6 +177,14 @@ public sealed class FlowTestContextCancellationTokenFixer : CodeFixProvider
         }
 
         return null;
+
+        // A custom setter can discard the context, or the getter can return a different value.
+        bool IsReadableAutoProperty(ISymbol member)
+            => member is IPropertySymbol { IsAbstract: false, IsExtern: false, GetMethod: { } getter, DeclaringSyntaxReferences: [{ } syntax] }
+                && model.IsAccessible(position, getter)
+                && syntax.GetSyntax(cancellationToken) is PropertyDeclarationSyntax { AccessorList.Accessors: var accessors } property
+                && !property.Modifiers.Any(SyntaxKind.PartialKeyword)
+                && accessors.All(a => a.Body is null && a.ExpressionBody is null);
     }
 
     internal static void AddCancellationTokenArgument(

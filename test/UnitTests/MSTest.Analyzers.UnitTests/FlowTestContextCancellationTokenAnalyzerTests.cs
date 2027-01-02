@@ -1141,6 +1141,7 @@ public sealed class FlowTestContextCancellationTokenAnalyzerTests
     }
 
     [DataRow("protected TestContext TestContext { get; }", "TestContext", DisplayName = "ProtectedProperty")]
+    [DataRow("protected TestContext Context { get; private set; }", "Context", DisplayName = "ConstructorAssignedAutoProperty")]
     [DataRow("protected readonly TestContext TestContext;", "TestContext", DisplayName = "ProtectedField")]
     [DataRow("protected readonly TestContext @event;", "@event", DisplayName = "KeywordField")]
     [TestMethod]
@@ -1172,6 +1173,7 @@ public sealed class FlowTestContextCancellationTokenAnalyzerTests
     [DataRow("private TestContext Context;", "", "", DisplayName = "PrivateField")]
     [DataRow("public TestContext Context { private get; set; }", "", "", DisplayName = "PrivateGetter")]
     [DataRow("public TestContext Context { set { } }", "", "", DisplayName = "WriteOnlyProperty")]
+    [DataRow("protected TestContext Context { get => null; set { } }", "", "", DisplayName = "NonStoringProperty")]
     [DataRow("protected TestContext Context;", "", "public new string Context;", DisplayName = "HiddenInTestClass")]
     [DataRow("protected TestContext Context { get; set; }", "public new string Context { get; set; }", "", DisplayName = "HiddenInIntermediateClass")]
     [DataRow("protected TestContext Context;", "", "", "{ Context = context; Context = null; }", DisplayName = "OverwrittenAssignment")]
@@ -1293,8 +1295,12 @@ public sealed class FlowTestContextCancellationTokenAnalyzerTests
 
     [DataRow("protected TestContext TestContext;", DisplayName = "ExecuteWithUninitializedField")]
     [DataRow("protected TestContext TestContext { get; set; }", DisplayName = "ExecuteWithUninitializedProperty")]
+    [DataRow(
+        "protected TestContext Context { get => null; set { } } protected BaseTests(TestContext context) => Context = context;",
+        "public DerivedTests(TestContext context) : base(context) { }",
+        DisplayName = "ExecuteWithNonStoringProperty")]
     [TestMethod]
-    public async Task WhenBaseMemberIsUninitialized_FixedMethodReceivesInjectedToken(string baseMember)
+    public async Task WhenBaseMemberIsUninitialized_FixedMethodReceivesInjectedToken(string baseMember, string derivedConstructor = "")
     {
         string source = $$"""
             using System.Threading;
@@ -1308,6 +1314,7 @@ public sealed class FlowTestContextCancellationTokenAnalyzerTests
             [TestClass]
             public class DerivedTests : BaseTests
             {
+                {{derivedConstructor}}
                 public CancellationToken? Received { get; private set; }
                 private void Capture(CancellationToken token = default) => Received = token;
 
@@ -1331,9 +1338,9 @@ public sealed class FlowTestContextCancellationTokenAnalyzerTests
         Microsoft.CodeAnalysis.Emit.EmitResult result = compilation.Emit(stream);
         Assert.IsTrue(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
 
-        // Mirror the adapter's public property injection using this test's live context.
+        // Mirror the adapter's constructor and public property injection using this test's live context.
         Type type = Assembly.Load(stream.ToArray()).GetType("DerivedTests", throwOnError: true)!;
-        object instance = Activator.CreateInstance(type)!;
+        object instance = Activator.CreateInstance(type, derivedConstructor.Length == 0 ? [] : [TestContext])!;
         type.GetProperty(nameof(TestContext))?.SetValue(instance, TestContext);
         type.GetMethod("Run")!.Invoke(instance, null);
         Assert.AreEqual(TestContext.CancellationToken, (CancellationToken?)type.GetProperty("Received")!.GetValue(instance));
