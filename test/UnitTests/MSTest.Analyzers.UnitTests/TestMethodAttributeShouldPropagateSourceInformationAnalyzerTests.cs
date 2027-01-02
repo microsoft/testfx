@@ -860,6 +860,50 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
     }
 
     [TestMethod]
+    [DataRow("[CallerFilePath] string callerFilePath = \"\"", "n, callerFilePath", "n, callerFilePath, callerLineNumber", DisplayName = "ForwardMissingLine")]
+    [DataRow("[CallerFilePath] string callerFilePath = \"\"", "file: callerFilePath, n: n", "file: callerFilePath, n: n, line: callerLineNumber", DisplayName = "ForwardMissingLineAfterNamedFile")]
+    [DataRow("[CallerLineNumber] int callerLineNumber = -1", "n, callerLineNumber", "n, callerFilePath, callerLineNumber", DisplayName = "ForwardMissingFileBeforeLine")]
+    [DataRow("[CallerLineNumber] int callerLineNumber = -1", "n: n, callerLineNumber", "n: n, callerFilePath, callerLineNumber", DisplayName = "ForwardMissingFileAfterInPositionNamedArgument")]
+    public async Task WhenBaseOverloadAddsOneCallerParameter_FixPreservesForwardedArgument(string parameter, string arguments, string fixedArguments)
+    {
+        const string baseType = """
+            public class BaseAttribute : TestMethodAttribute
+            {
+            #pragma warning disable MSTEST0057
+                protected BaseAttribute(int n, [CallerFilePath] string file = "") : base(file) { }
+                protected BaseAttribute(int n, [CallerLineNumber] int line = -1) : base(callerLineNumber: line) { }
+            #pragma warning restore MSTEST0057
+                protected BaseAttribute(int n, [CallerFilePath] string file = "", [CallerLineNumber] int line = -1)
+                    : base(file, line) { }
+            }
+            """;
+        string code = $$"""
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class CustomAttribute : BaseAttribute
+            {
+                public [|CustomAttribute|](int n, {{parameter}}) : base({{arguments}}) { }
+            }
+
+            {{baseType}}
+            """;
+        string fixedCode = $$"""
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class CustomAttribute : BaseAttribute
+            {
+                public CustomAttribute(int n, [CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base({{fixedArguments}}) { }
+            }
+
+            {{baseType}}
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
     public async Task WhenConstructorsChainAcrossDocuments_FixForwardsCallerInfoInBothParts()
         => await new VerifyCS.Test
         {
