@@ -102,7 +102,7 @@ internal static partial class MetadataRegistryEmitter
         }
 
         string initializers = string.Join(", ", attribute.NamedArguments.AsImmutableArray()
-            .Select(na => $"{na.Name} = {BuildConstantExpression(na.Value)}"));
+            .Select(na => $"{EscapeIdentifier(na.Name)} = {BuildConstantExpression(na.Value)}"));
         return $"{ctorCall} {{ {initializers} }}";
     }
 

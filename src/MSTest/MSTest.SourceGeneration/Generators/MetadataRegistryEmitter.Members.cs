@@ -97,18 +97,19 @@ internal static partial class MetadataRegistryEmitter
                     // Static members are accessed through the type name; instance members through
                     // the cast receiver. Indexers are filtered out earlier because the name-based
                     // Get/Set delegate shape cannot represent them.
+                    string member = EscapeIdentifier(prop.Name);
                     string getBody = (prop.HasGettableValue, prop.IsStatic) switch
                     {
                         (false, _) => $"throw new InvalidOperationException(\"Property '{prop.Name}' has no accessible getter.\")",
-                        (true, true) => $"(object?){fqn}.{prop.Name}",
-                        (true, false) => $"instance is null ? null : (object?)(({fqn})instance).{prop.Name}",
+                        (true, true) => $"(object?){fqn}.{member}",
+                        (true, false) => $"instance is null ? null : (object?)(({fqn})instance).{member}",
                     };
 
                     sb.AppendLine($"Get = static instance => {getBody},");
 
                     string setTarget = prop.IsStatic ? fqn : $"(({fqn})instance!)";
                     string setBody = prop.HasPublicSetter
-                        ? $"{setTarget}.{prop.Name} = ({prop.FullyQualifiedType})value!"
+                        ? $"{setTarget}.{member} = ({prop.FullyQualifiedType})value!"
                         : $"throw new InvalidOperationException(\"Property '{prop.Name}' has no public setter.\")";
                     sb.AppendLine($"Set = static (instance, value) => {setBody},");
                 }
@@ -125,7 +126,7 @@ internal static partial class MetadataRegistryEmitter
     {
         string target = method.IsStatic ? classFqn : $"(({classFqn})instance!)";
         string args = BuildArgumentsFromObjectArray(method.Parameters);
-        string call = $"{target}.{method.Name}({args})";
+        string call = $"{target}.{EscapeIdentifier(method.Name)}({args})";
 
         // The contract is: return a non-null Task representing the (async or sync) completion of the
         // test method, discarding any result value. This lets the caller use a single `await invoker(...)`
