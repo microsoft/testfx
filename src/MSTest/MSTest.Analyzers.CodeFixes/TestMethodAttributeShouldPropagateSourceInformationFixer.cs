@@ -38,17 +38,21 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
             => await AddCallerInfoParametersAsync(document, diagnostics, context.CancellationToken).ConfigureAwait(false));
 
     /// <inheritdoc />
-    public override Task RegisterCodeFixesAsync(CodeFixContext context)
+    public override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
         Diagnostic diagnostic = context.Diagnostics[0];
+        SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
+        if (root.FindToken(diagnostic.Location.SourceSpan.Start).Parent is not (ConstructorDeclarationSyntax or BaseTypeDeclarationSyntax))
+        {
+            return;
+        }
+
         context.RegisterCodeFix(
             CodeAction.Create(
                 title: CodeFixResources.AddCallerInfoParametersFix,
                 createChangedDocument: c => AddCallerInfoParametersAsync(context.Document, [diagnostic], c),
                 equivalenceKey: nameof(TestMethodAttributeShouldPropagateSourceInformationFixer)),
             diagnostic);
-
-        return Task.CompletedTask;
     }
 
     private static async Task<Document> AddCallerInfoParametersAsync(Document document, ImmutableArray<Diagnostic> diagnostics, CancellationToken cancellationToken)
