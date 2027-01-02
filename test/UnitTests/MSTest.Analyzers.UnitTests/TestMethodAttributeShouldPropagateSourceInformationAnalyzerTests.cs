@@ -1562,17 +1562,20 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
     [DataRow("public", "return typeof(BaseAttribute).GetConstructor(System.Type.EmptyTypes)!.Invoke(null);", DisplayName = "GetParameterlessConstructor")]
     [DataRow("protected", "return typeof(BaseAttribute).GetConstructor(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null, System.Type.EmptyTypes, null)!.Invoke(null);",
         DisplayName = "GetNonPublicParameterlessConstructor")]
-    public async Task WhenReflectionCreatesBase_SingleFixPreservesParameterlessConstructor(string accessibility, string body)
+    [DataRow("public", "return typeof(BaseAttribute).GetConstructor(new[] { typeof(int) })!.Invoke(new object[] { 1 });", "int n", "1", DisplayName = "GetConstructorWithArgument")]
+    [DataRow("public", "return System.Activator.CreateInstance(typeof(BaseAttribute), 1);", "int n", "1", DisplayName = "ActivateWithArgument")]
+    [DataRow("public", "return typeof(BaseAttribute).Assembly.CreateInstance(typeof(BaseAttribute).FullName);", DisplayName = "ActivateByAssembly")]
+    public async Task WhenReflectionCreatesBase_SingleFixPreservesConstructor(string accessibility, string body, string parameters = "", string arguments = "")
     {
         string baseType = $$"""
             public class BaseAttribute : TestMethodAttribute
             {
-                {{accessibility}} BaseAttribute() { }
+                {{accessibility}} BaseAttribute({{parameters}}) { }
                 public static object Make() { {{body}} }
             }
             """;
         using var workspace = new AdhocWorkspace();
-        Document changed = await ApplyDerivedConstructorFixAsync(workspace, baseType, string.Empty);
+        Document changed = await ApplyDerivedConstructorFixAsync(workspace, baseType, arguments);
         Compilation compilation = (await changed.Project.GetCompilationAsync())!;
 #if NETFRAMEWORK
         // Use this CLR's references for the emitted fixture, not the analyzer harness's .NET reference assemblies.
@@ -1586,7 +1589,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
         Type type = Assembly.Load(stream.ToArray()).GetType("BaseAttribute", throwOnError: true)!;
         var make = (Func<object>)type.GetMethod("Make")!.CreateDelegate(typeof(Func<object>));
         Assert.AreEqual(type, make().GetType());
-        await AssertDerivedConstructorFixAsync(changed, baseType, string.Empty, ["BaseAttribute"]);
+        await AssertDerivedConstructorFixAsync(changed, baseType, arguments, ["BaseAttribute"]);
     }
 
     [TestMethod]
@@ -1594,6 +1597,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
     [DataRow("_ = System.Activator.CreateInstance(typeof(callerLineNumber));", DisplayName = "UnrelatedDirectType")]
     [DataRow("_ = typeof(callerLineNumber).GetConstructor(System.Type.EmptyTypes);", DisplayName = "UnrelatedConstructorLookup")]
     [DataRow("_ = typeof(BaseAttribute).GetConstructor(new[] { typeof(int) });", DisplayName = "NonEmptyConstructorLookup")]
+    [DataRow("_ = typeof(BaseAttribute).Assembly.CreateInstance(typeof(callerLineNumber).FullName);", DisplayName = "UnrelatedAssemblyActivation")]
     public async Task WhenReflectionDoesNotRequireBaseConstructor_SingleFixForwardsCallerInfo(string body)
     {
         string baseType = $$"""
