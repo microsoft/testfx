@@ -29,6 +29,32 @@ public sealed class ManagedNameParserTests : TestContainer
         Verify("prefix'quoted segment'suffix()", "prefixquoted segmentsuffix", 0, null);
     }
 
+    // https://github.com/microsoft/testfx/issues/13255
+    public void ParseManagedMethodName_QuoteAfterEscapedBackslashClosesTheQuotedName()
+    {
+        Verify("'foo\\\\'(System.Int32)", "foo\\", 0, ["System.Int32"]);
+        Verify("'a\\\\\\'b'()", "a\\'b", 0, null);
+    }
+
+    // https://github.com/microsoft/testfx/issues/13256
+    public void ParseManagedMethodName_EscapedQuotesInsideQuotedParameterTypes()
+    {
+        Verify("Method('Weird\\'Name')", "Method", 0, ["'Weird\\'Name'"]);
+        Verify("Method(Generic<'Weird\\'Name'>)", "Method", 0, ["Generic<'Weird\\'Name'>"]);
+        Verify("Method(Type['Weird\\'Name'])", "Method", 0, ["Type['Weird\\'Name']"]);
+
+        // Two literal backslashes before each closing quote: the quote closes, so '>', ']' and ',' still delimit.
+        Verify("Method(Generic<'Tail\\\\'[]>,'Tail\\\\'[],System.Int32)", "Method", 0,
+            ["Generic<'Tail\\\\'[]>", "'Tail\\\\'[]", "System.Int32"]);
+    }
+
+    // https://github.com/microsoft/testfx/issues/13249
+    public void ParseManagedMethodName_UnterminatedQuotedNameEndingWithBackslashThrowsInvalidManagedName()
+    {
+        Action action = () => ManagedNameParser.ParseManagedMethodName("'a\\", out _, out _, out _);
+        action.Should().Throw<InvalidManagedNameException>();
+    }
+
     public void ParseManagedMethodName_NestedGenericsAndArraysDoNotSplitTheirCommas()
     {
         Verify(
