@@ -124,7 +124,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
             ConstructorUpdate update = GetConstructorUpdate(targetDeclaration, target);
             if (HasNameCollision(targetDeclaration, update, targetModel, cancellationToken)
                 || HasSignatureCollision(target, update, model.Compilation, declarations, cancellationToken)
-                || await CouldAffectOtherCallsAsync(target, update, declaration, document.Project, cancellationToken).ConfigureAwait(false))
+                || await CouldAffectOtherCallsAsync(target, update, targetDeclaration, declarations, document.Project, cancellationToken).ConfigureAwait(false))
             {
                 break;
             }
@@ -217,7 +217,8 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
         }
     }
 
-    private static async Task<bool> CouldAffectOtherCallsAsync(IMethodSymbol target, ConstructorUpdate update, SyntaxNode caller, Project project, CancellationToken cancellationToken)
+    private static async Task<bool> CouldAffectOtherCallsAsync(
+        IMethodSymbol target, ConstructorUpdate update, SyntaxNode targetDeclaration, HashSet<SyntaxNode> declarations, Project project, CancellationToken cancellationToken)
     {
         if (target.Parameters.IsEmpty && !target.ContainingType.IsAbstract
             && await RequiresParameterlessConstructorAsync(target, project, cancellationToken).ConfigureAwait(false))
@@ -226,19 +227,25 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
         }
 
         // Inserting parameters can shift positional arguments. Even appending optional parameters
-        // can make another call ambiguous if it previously preferred this exact overload.
+        // can make an existing call ambiguous or divert it from another overload.
         int insertionIndex = update.AddedCallerFilePath ? update.FileIndex : update.LineIndex;
         if (insertionIndex == target.Parameters.Length && target.ContainingType.InstanceConstructors.Length == 1)
         {
             return false;
         }
 
-        SyntaxNode? initializer = GetInitializer(caller);
-        IEnumerable<ReferencedSymbol> references = await SymbolFinder.FindReferencesAsync(target, project.Solution, cancellationToken).ConfigureAwait(false);
-        if (references.SelectMany(reference => reference.Locations).Any(reference =>
-            initializer is null || reference.Location.SourceTree != initializer.SyntaxTree || !initializer.Span.Contains(reference.Location.SourceSpan)))
+        foreach (IMethodSymbol overload in target.ContainingType.InstanceConstructors)
         {
-            return true;
+            if (overload.Parameters.Count(p => !p.IsOptional && !p.IsParams) > update.ParameterList.Parameters.Count)
+            {
+                continue;
+            }
+
+            IEnumerable<ReferencedSymbol> references = await SymbolFinder.FindReferencesAsync(overload, project.Solution, cancellationToken).ConfigureAwait(false);
+            if (references.SelectMany(reference => reference.Locations).Any(reference => !IsChainInitializer(reference.Location)))
+            {
+                return true;
+            }
         }
 
         // FindReferencesAsync doesn't report implicit base() calls. They can lose the
@@ -252,7 +259,16 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
             target.ContainingType, project.Solution, transitive: false, cancellationToken: cancellationToken).ConfigureAwait(false);
         return derivedTypes.SelectMany(type => type.InstanceConstructors)
             .Select(constructor => GetConstructorDeclaration(constructor, cancellationToken))
-            .Any(declaration => declaration != caller && (declaration is null || GetInitializer(declaration) is null));
+            .Any(declaration => declaration is null || (!declarations.Contains(declaration) && GetInitializer(declaration) is null));
+
+        // The fix rewrites the chain's own base/this calls, not other calls nested in their arguments.
+        bool IsChainInitializer(Location location) => declarations.Append(targetDeclaration).Any(declaration =>
+            declaration.SyntaxTree == location.SourceTree && GetInitializer(declaration) switch
+            {
+                ConstructorInitializerSyntax initializer => initializer.ThisOrBaseKeyword.Span.Contains(location.SourceSpan),
+                PrimaryConstructorBaseTypeSyntax primary => primary.Type.Span.Contains(location.SourceSpan),
+                _ => false,
+            });
     }
 
     private static async Task<bool> RequiresParameterlessConstructorAsync(IMethodSymbol constructor, Project project, CancellationToken cancellationToken)
@@ -267,7 +283,8 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
             if (project.Solution.GetProject(id) is not { Language: LanguageNames.CSharp } consumer
                 || await consumer.GetCompilationAsync(cancellationToken).ConfigureAwait(false) is not { } compilation)
             {
-                continue;
+                // We cannot rule out a constructor dependency in a project this C# scan cannot inspect.
+                return true;
             }
 
             foreach (INamedTypeSymbol candidate in SymbolFinder.FindSimilarSymbols(type, compilation, cancellationToken))
@@ -324,14 +341,16 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
                 // An initializer only rules out the target when the local isn't subsequently reassigned.
                 return local.DeclaringSyntaxReferences is not [var reference]
                     || reference.GetSyntax(cancellationToken) is not VariableDeclaratorSyntax { Initializer.Value: { } initializer, Parent.Parent: LocalDeclarationStatementSyntax statement }
-                    || model.GetOperation(initializer, cancellationToken) is not ITypeOfOperation other
-                    || IsTarget(other.TypeOperand)
+                    || !IsKnownUnrelatedType(model.GetOperation(initializer, cancellationToken))
                     || model.AnalyzeDataFlow(statement) is not { Succeeded: true } flow
                     || flow.WrittenOutside.Contains(local, SymbolEqualityComparer.Default);
             }
 
-            return value is ITypeOfOperation typeOf && IsTarget(typeOf.TypeOperand);
+            return !IsKnownUnrelatedType(value);
         }
+
+        bool IsKnownUnrelatedType(IOperation? value)
+            => value is ITypeOfOperation { TypeOperand: not ITypeParameterSymbol } typeOf && !IsTarget(typeOf.TypeOperand);
 
         bool RequiresConstructor(ImmutableArray<ITypeParameterSymbol> parameters, ImmutableArray<ITypeSymbol> arguments)
             => parameters.Any(parameter => parameter.HasConstructorConstraint && IsTarget(arguments[parameter.Ordinal]));

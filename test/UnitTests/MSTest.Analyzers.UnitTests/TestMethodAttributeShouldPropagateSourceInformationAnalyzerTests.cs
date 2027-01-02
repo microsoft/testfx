@@ -1510,6 +1510,8 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
     [DataRow("public", "return System.Activator.CreateInstance<BaseAttribute>();", DisplayName = "ActivateByTypeArgument")]
     [DataRow("protected", "return System.Activator.CreateInstance(typeof(BaseAttribute), nonPublic: true);", DisplayName = "ActivateNonPublicConstructor")]
     [DataRow("public", "var type = typeof(BaseAttribute); return System.Activator.CreateInstance(type);", DisplayName = "ActivateByLocalType")]
+    [DataRow("public", "static object Create(System.Type type) => System.Activator.CreateInstance(type); return Create(typeof(BaseAttribute));", DisplayName = "ActivateByForwardedType")]
+    [DataRow("public", "static object Create<T>() => System.Activator.CreateInstance(typeof(T)); return Create<BaseAttribute>();", DisplayName = "ActivateByTypeParameter")]
     public async Task WhenActivatorCreatesBase_SingleFixPreservesParameterlessConstructor(string accessibility, string body)
     {
         string baseType = $$"""
@@ -1538,9 +1540,10 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
     }
 
     [TestMethod]
-    public async Task WhenActivatorCreatesUnrelatedType_SingleFixForwardsCallerInfo()
+    [DataRow("var type = typeof(callerLineNumber); _ = System.Activator.CreateInstance(type);", DisplayName = "UnrelatedLocalType")]
+    [DataRow("_ = System.Activator.CreateInstance(typeof(callerLineNumber));", DisplayName = "UnrelatedDirectType")]
+    public async Task WhenActivatorCreatesUnrelatedType_SingleFixForwardsCallerInfo(string body)
     {
-        const string body = "var type = typeof(callerLineNumber); _ = System.Activator.CreateInstance(type);";
         string baseType = $$"""
             public class callerLineNumber { }
 
@@ -1611,6 +1614,47 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
             """;
 
         await VerifyDerivedConstructorFixAsync(baseType, fixedBaseType, string.Empty, "callerFilePath, callerLineNumber");
+    }
+
+    [TestMethod]
+    public async Task WhenFactoryUsesAnotherBaseOverload_SingleFixPreservesItsBinding()
+    {
+        const string baseType = """
+            public class BaseAttribute : TestMethodAttribute
+            {
+                public BaseAttribute() { }
+                public BaseAttribute(string file, int line, bool tag = false) : base(file, line) { }
+                public static BaseAttribute Make() => new BaseAttribute("x", 1);
+            }
+            """;
+        using var workspace = new AdhocWorkspace();
+        Document changed = await ApplyDerivedConstructorFixAsync(workspace, baseType, string.Empty, initialDiagnosticCount: 3);
+        SemanticModel model = (await changed.GetSemanticModelAsync())!;
+        ObjectCreationExpressionSyntax creation = Assert.ContainsSingle((await model.SyntaxTree.GetRootAsync()).DescendantNodes().OfType<ObjectCreationExpressionSyntax>());
+        IMethodSymbol constructor = Assert.IsInstanceOfType<IMethodSymbol>(model.GetSymbolInfo(creation).Symbol);
+        Assert.AreSequenceEqual(["file", "line", "tag"], constructor.Parameters.Select(p => p.Name));
+        await AssertDerivedConstructorFixAsync(changed, baseType, string.Empty, ["BaseAttribute", "BaseAttribute"]);
+    }
+
+    [TestMethod]
+    public async Task WhenBaseDelegatesToAnotherOverload_SingleFixForwardsThroughTheChain()
+    {
+        const string baseType = """
+            public class BaseAttribute : TestMethodAttribute
+            {
+                protected BaseAttribute() : this(42) { }
+                private BaseAttribute(int id) { }
+            }
+            """;
+        const string fixedBaseType = """
+            public class BaseAttribute : TestMethodAttribute
+            {
+                protected BaseAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : this(42, callerFilePath, callerLineNumber) { }
+                private BaseAttribute(int id, [CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base(callerFilePath, callerLineNumber) { }
+            }
+            """;
+
+        await VerifyDerivedConstructorFixAsync(baseType, fixedBaseType, string.Empty, "callerFilePath, callerLineNumber", initialDiagnosticCount: 3);
     }
 
     [TestMethod]
