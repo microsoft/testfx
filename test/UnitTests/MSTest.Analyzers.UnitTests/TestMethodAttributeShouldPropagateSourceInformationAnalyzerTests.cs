@@ -1261,6 +1261,73 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
     }
 
     [TestMethod]
+    [DataRow(false, "int", "n, file", DisplayName = "BetterConversionDivertsBaseCall")]
+    [DataRow(true, "int", "n, file", DisplayName = "BetterConversionDivertsPrimaryBaseCall")]
+    [DataRow(false, "bool", "n, file, callerLineNumber", DisplayName = "InapplicableOverloadAllowsForwarding")]
+    public async Task WhenForwardingCanSelectAnotherOverload_SingleFixPreservesBaseBinding(bool primary, string otherType, string expectedArguments)
+    {
+        const string parameters = "int n, [CallerFilePath] string file = \"\"";
+        string source = $$"""
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class BaseAttribute : TestMethodAttribute
+            {
+                protected BaseAttribute(object n, [CallerFilePath] string file = "") : base(file) { }
+                protected BaseAttribute(object n, [CallerFilePath] string file = "", [CallerLineNumber] int line = -1) : base(file, line) { }
+                protected BaseAttribute({{otherType}} n, string file, int line) { }
+            }
+            """;
+        using var workspace = new AdhocWorkspace();
+        Document changed = await ApplyDerivedDiagnosticAsync(workspace, Fixture(parameters, "n, file"), initialDiagnosticCount: 3);
+
+        SemanticModel model = (await changed.GetSemanticModelAsync())!;
+        ClassDeclarationSyntax derived = (await model.SyntaxTree.GetRootAsync()).DescendantNodes().OfType<ClassDeclarationSyntax>().Single(c => c.Identifier.ValueText == "DerivedAttribute");
+        SyntaxNode initializer = Assert.ContainsSingle(derived.DescendantNodes().Where(node => node is ConstructorInitializerSyntax or PrimaryConstructorBaseTypeSyntax));
+        IMethodSymbol selected = Assert.IsInstanceOfType<IMethodSymbol>(model.GetSymbolInfo(initializer).Symbol);
+        Assert.AreEqual(SpecialType.System_Object, selected.Parameters[0].Type.SpecialType);
+        await AnalyzerContinuationTestHelpers.AssertSourceAsync(changed, Fixture(parameters + ", [CallerLineNumber] int callerLineNumber = -1", expectedArguments));
+
+        string Fixture(string signature, string arguments)
+        {
+            string derivedType = primary
+                ? $"public class DerivedAttribute({signature}) : BaseAttribute({arguments});"
+                : $"public class DerivedAttribute : BaseAttribute {{ public DerivedAttribute({signature}) : base({arguments}) {{ }} }}";
+            return $"""
+                {source}
+
+                {derivedType}
+                """;
+        }
+    }
+
+    [TestMethod]
+    [DataRow("public DerivedAttribute() { }", DisplayName = "ImplicitBaseCallWithBetterOverload")]
+    [DataRow("", DisplayName = "SynthesizedBaseCallWithBetterOverload")]
+    public async Task WhenShorterOverloadWouldWin_FixKeepsParameterlessBaseCall(string constructor)
+    {
+        const string baseType = """
+            public class BaseAttribute : TestMethodAttribute
+            {
+                protected BaseAttribute() { }
+                protected BaseAttribute([CallerFilePath] string file = "", [CallerLineNumber] int line = -1, int tag = 0) : base(file, line) { }
+                protected BaseAttribute(string file, int line) { }
+            }
+            """;
+        using var workspace = new AdhocWorkspace();
+        Document changed = await ApplyDerivedDiagnosticAsync(workspace, $$"""
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            {{baseType}}
+
+            public class DerivedAttribute : BaseAttribute { {{constructor}} }
+            """, initialDiagnosticCount: 3);
+
+        await AssertDerivedConstructorFixAsync(changed, baseType, string.Empty, ["BaseAttribute", "BaseAttribute"]);
+    }
+
+    [TestMethod]
     [DataRow("string callerFilePath = \"\"", "callerFilePath", DisplayName = "UnannotatedFilePath")]
     [DataRow("int @callerLineNumber = -1", "callerLineNumber: @callerLineNumber", DisplayName = "UnannotatedVerbatimLineNumber")]
     public async Task WhenBaseAlreadyUsesCallerParameterName_SingleFixLeavesBaseUnchanged(string parameter, string argument)
@@ -1563,6 +1630,11 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
     [DataRow("protected", "return typeof(BaseAttribute).GetConstructor(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null, System.Type.EmptyTypes, null)!.Invoke(null);",
         DisplayName = "GetNonPublicParameterlessConstructor")]
     [DataRow("public", "return typeof(BaseAttribute).GetConstructor(new[] { typeof(int) })!.Invoke(new object[] { 1 });", "int n", "1", DisplayName = "GetConstructorWithArgument")]
+    [DataRow("public", "return typeof(BaseAttribute).GetConstructors()[0].Invoke(null);", DisplayName = "EnumerateConstructors")]
+    [DataRow("protected", "return typeof(BaseAttribute).GetConstructors(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)[0].Invoke(new object[] { 1 });",
+        "int n", "1", DisplayName = "EnumerateNonPublicConstructors")]
+    [DataRow("public", "System.Func<System.Reflection.ConstructorInfo[]> find = typeof(BaseAttribute).GetConstructors; return find()[0].Invoke(new object[] { 1 });",
+        "int n", "1", DisplayName = "EnumerateConstructorsByDelegate")]
     [DataRow("public", "return System.Activator.CreateInstance(typeof(BaseAttribute), 1);", "int n", "1", DisplayName = "ActivateWithArgument")]
     [DataRow("public", "return typeof(BaseAttribute).Assembly.CreateInstance(typeof(BaseAttribute).FullName);", DisplayName = "ActivateByAssembly")]
     [DataRow("public", "System.Func<System.Type, object> create = System.Activator.CreateInstance; return create(typeof(BaseAttribute));",
@@ -1604,6 +1676,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
     [DataRow("var type = typeof(callerLineNumber); _ = System.Activator.CreateInstance(type);", DisplayName = "UnrelatedLocalType")]
     [DataRow("_ = System.Activator.CreateInstance(typeof(callerLineNumber));", DisplayName = "UnrelatedDirectType")]
     [DataRow("_ = typeof(callerLineNumber).GetConstructor(System.Type.EmptyTypes);", DisplayName = "UnrelatedConstructorLookup")]
+    [DataRow("_ = typeof(callerLineNumber).GetConstructors();", DisplayName = "UnrelatedConstructorEnumeration")]
     [DataRow("_ = typeof(BaseAttribute).GetConstructor(new[] { typeof(int) });", DisplayName = "NonEmptyConstructorLookup")]
     [DataRow("_ = typeof(BaseAttribute).Assembly.CreateInstance(typeof(callerLineNumber).FullName);", DisplayName = "UnrelatedAssemblyActivation")]
     [DataRow(
@@ -1897,10 +1970,9 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
         await AssertDerivedConstructorFixAsync(changed, fixedBaseType, fixedArguments, remainingConstructors);
     }
 
-    private static async Task<Document> ApplyDerivedConstructorFixAsync(
+    private static Task<Document> ApplyDerivedConstructorFixAsync(
         AdhocWorkspace workspace, string baseType, string arguments, int initialDiagnosticCount = 2, string? additionalSource = null)
-    {
-        string code = $$"""
+        => ApplyDerivedDiagnosticAsync(workspace, $$"""
             using System.Runtime.CompilerServices;
             using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -1910,7 +1982,11 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
             {
                 public DerivedAttribute() : base({{arguments}}) { }
             }
-            """;
+            """, initialDiagnosticCount, additionalSource);
+
+    private static async Task<Document> ApplyDerivedDiagnosticAsync(
+        AdhocWorkspace workspace, string code, int initialDiagnosticCount, string? additionalSource = null)
+    {
         Document document = await AnalyzerContinuationTestHelpers.CreateDocumentAsync(workspace, code);
         if (additionalSource is not null)
         {

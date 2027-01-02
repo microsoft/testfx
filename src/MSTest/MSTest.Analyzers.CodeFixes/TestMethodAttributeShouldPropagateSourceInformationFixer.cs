@@ -315,7 +315,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
 
         bool IsCandidate(ExpressionSyntax expression) => expression switch
         {
-            InvocationExpressionSyntax call => checkConstraints || ((isPublic || call.ArgumentList.Arguments.Count >= 2) && IsReflectionName(call.Expression)),
+            InvocationExpressionSyntax call => checkConstraints || IsReflectionName(call.Expression, call.ArgumentList.Arguments.Count),
             GenericNameSyntax => checkConstraints,
             // A delegate can capture a reflection method or infer a constrained type argument without invoking the method here.
             IdentifierNameSyntax or MemberAccessExpressionSyntax => expression.Parent is not (InvocationExpressionSyntax or MemberAccessExpressionSyntax)
@@ -323,17 +323,23 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
             _ => false,
         };
 
-        static bool IsReflectionName(ExpressionSyntax expression) => expression.GetLastToken().ValueText is nameof(Activator.CreateInstance) or nameof(Type.GetConstructor);
+        bool IsReflectionName(ExpressionSyntax expression, int? argumentCount = null) => expression.GetLastToken().ValueText switch
+        {
+            nameof(Type.GetConstructors) => isPublic || argumentCount is null or >= 1,
+            nameof(Activator.CreateInstance) or nameof(Type.GetConstructor) => isPublic || argumentCount is null or >= 2,
+            _ => false,
+        };
     }
 
     private static bool RequiresOriginalConstructor(SyntaxNode node, SemanticModel model, INamedTypeSymbol type, int parameterCount, CancellationToken cancellationToken)
     {
         return model.GetSymbolInfo(node, cancellationToken).Symbol switch
         {
-            IMethodSymbol { Name: nameof(Type.GetConstructor) } method when IsSystemType(method.ContainingType)
+            IMethodSymbol { Name: nameof(Type.GetConstructor) or nameof(Type.GetConstructors) } method when IsSystemType(method.ContainingType)
                 => model.GetOperation(node, cancellationToken) switch
                 {
                     IMethodReferenceOperation { Instance: { } receiver } => ActivatesTarget(receiver),
+                    IInvocationOperation { Instance: { } receiver } when method.Name == nameof(Type.GetConstructors) => ActivatesTarget(receiver),
                     IInvocationOperation { Instance: { } receiver } lookup => ActivatesTarget(receiver)
                         && lookup.Arguments.Any(argument => argument.Parameter?.Type is IArrayTypeSymbol { ElementType.Name: nameof(Type) }
                             && CouldMatchParameterCount(argument.Value)),
@@ -429,20 +435,51 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
         }
 
         Solution solution = originalSolution;
+        var forwardingCalls = new List<(DocumentId Id, List<ForwardingCall> Calls)>();
         foreach (IGrouping<SyntaxTree, SyntaxNode> group in declarations.GroupBy(node => node.SyntaxTree))
         {
             Document document = originalSolution.GetDocument(group.Key)!;
             SyntaxNode root = await document.GetRequiredSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
             SemanticModel semanticModel = await document.GetRequiredSemanticModelAsync(cancellationToken).ConfigureAwait(false);
+            var calls = new List<ForwardingCall>();
             SyntaxNode updatedRoot = root.ReplaceNodes(group, (original, rewritten) => original switch
             {
-                ConstructorDeclarationSyntax constructor => UpdateConstructor(constructor, semanticModel, declarations, cancellationToken),
+                ConstructorDeclarationSyntax constructor => UpdateConstructor(constructor, semanticModel, declarations, calls, cancellationToken),
                 // Adding another constructor next to a primary constructor does not compile unless it chains to it (CS8862).
-                TypeDeclarationSyntax { ParameterList: not null } type => UpdatePrimaryConstructor(type, (TypeDeclarationSyntax)rewritten, semanticModel, declarations, cancellationToken),
-                BaseTypeDeclarationSyntax type => AddConstructor(document, type, (BaseTypeDeclarationSyntax)rewritten, semanticModel, declarations, cancellationToken),
+                TypeDeclarationSyntax { ParameterList: not null } type => UpdatePrimaryConstructor(type, (TypeDeclarationSyntax)rewritten, semanticModel, declarations, calls, cancellationToken),
+                BaseTypeDeclarationSyntax type => AddConstructor(document, type, (BaseTypeDeclarationSyntax)rewritten, semanticModel, declarations, calls, cancellationToken),
                 _ => rewritten,
             });
             solution = solution.WithDocumentSyntaxRoot(document.Id, updatedRoot);
+            if (calls.Count > 0)
+            {
+                forwardingCalls.Add((document.Id, calls));
+            }
+        }
+
+        // Bind with the new parameters in scope. Even a unique forwarding candidate can lose
+        // overload resolution to a constructor with better conversions or fewer optional parameters.
+        foreach ((DocumentId id, List<ForwardingCall> calls) in forwardingCalls)
+        {
+            Document document = solution.GetDocument(id)!;
+            SyntaxNode root = await document.GetRequiredSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
+            SemanticModel model = await document.GetRequiredSemanticModelAsync(cancellationToken).ConfigureAwait(false);
+            var restore = new Dictionary<ArgumentListSyntax, ArgumentListSyntax>();
+            foreach (ForwardingCall call in calls)
+            {
+                var arguments = (ArgumentListSyntax)root.GetAnnotatedNodes(call.Marker).Single();
+                if (model.GetSymbolInfo(arguments.Parent!, cancellationToken).Symbol is not IMethodSymbol selected
+                    || !SymbolFinder.FindSimilarSymbols(call.Expected.OriginalDefinition, model.Compilation, cancellationToken)
+                        .Contains(selected.OriginalDefinition, SymbolEqualityComparer.Default))
+                {
+                    restore.Add(arguments, call.OriginalArguments);
+                }
+            }
+
+            if (restore.Count > 0)
+            {
+                solution = solution.WithDocumentSyntaxRoot(document.Id, root.ReplaceNodes(restore.Keys, (original, _) => restore[original]));
+            }
         }
 
         return solution;
@@ -508,6 +545,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
         ConstructorDeclarationSyntax constructorDeclaration,
         SemanticModel semanticModel,
         HashSet<SyntaxNode> declarations,
+        List<ForwardingCall> calls,
         CancellationToken cancellationToken)
     {
         ConstructorUpdate caller = GetConstructorUpdate(constructorDeclaration, semanticModel.GetDeclaredSymbol(constructorDeclaration, cancellationToken));
@@ -518,7 +556,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
 
         ConstructorUpdate? updatedTarget = GetUpdatedTarget(targetConstructor, declarations, cancellationToken);
         initializer = initializer.WithArgumentList(PassCallerInfoArguments(initializer.ArgumentList, targetConstructor, caller, updatedTarget,
-            initializer.IsKind(SyntaxKind.BaseConstructorInitializer) ? semanticModel : null, constructorDeclaration.ParameterList.SpanStart));
+            initializer.IsKind(SyntaxKind.BaseConstructorInitializer) ? semanticModel : null, constructorDeclaration.ParameterList.SpanStart, calls));
 
         return constructorDeclaration
             .WithParameterList(caller.ParameterList)
@@ -530,6 +568,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
         TypeDeclarationSyntax rewritten,
         SemanticModel semanticModel,
         HashSet<SyntaxNode> declarations,
+        List<ForwardingCall> calls,
         CancellationToken cancellationToken)
     {
         INamedTypeSymbol? type = semanticModel.GetDeclaredSymbol(typeDeclaration, cancellationToken);
@@ -550,7 +589,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
         ConstructorUpdate? updatedTarget = GetUpdatedTarget(baseConstructor, declarations, cancellationToken);
         int position = typeDeclaration.ParameterList!.Span.End;
 
-        ArgumentListSyntax arguments = PassCallerInfoArguments(primaryBase?.ArgumentList ?? SyntaxFactory.ArgumentList(), baseConstructor, caller, updatedTarget, semanticModel, position);
+        ArgumentListSyntax arguments = PassCallerInfoArguments(primaryBase?.ArgumentList ?? SyntaxFactory.ArgumentList(), baseConstructor, caller, updatedTarget, semanticModel, position, calls);
         if (baseType is not null && SymbolEqualityComparer.Default.Equals(semanticModel.GetTypeInfo(baseType.Type, cancellationToken).Type, baseClass))
         {
             PrimaryConstructorBaseTypeSyntax newBaseType = primaryBase?.WithArgumentList(arguments)
@@ -590,21 +629,22 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
         BaseTypeDeclarationSyntax rewritten,
         SemanticModel semanticModel,
         HashSet<SyntaxNode> declarations,
+        List<ForwardingCall> calls,
         CancellationToken cancellationToken)
     {
         ConstructorUpdate caller = GetConstructorUpdate(type, null);
         IMethodSymbol? target = GetTargetConstructor(type, semanticModel, cancellationToken);
         ArgumentListSyntax arguments = PassCallerInfoArguments(SyntaxFactory.ArgumentList(), target, caller,
-            GetUpdatedTarget(target, declarations, cancellationToken), semanticModel, type.Identifier.SpanStart);
+            GetUpdatedTarget(target, declarations, cancellationToken), semanticModel, type.Identifier.SpanStart, calls);
         var generator = SyntaxGenerator.GetGenerator(document);
-        SyntaxNode constructor = generator.ConstructorDeclaration(
+        var constructor = (ConstructorDeclarationSyntax)generator.ConstructorDeclaration(
             type.Identifier.ValueText,
             caller.ParameterList.Parameters,
             Accessibility.Public,
-            DeclarationModifiers.None,
-            arguments.Arguments);
+            DeclarationModifiers.None);
 
-        return generator.InsertMembers(rewritten, 0, constructor);
+        ConstructorInitializerSyntax initializer = SyntaxFactory.ConstructorInitializer(SyntaxKind.BaseConstructorInitializer, arguments);
+        return generator.InsertMembers(rewritten, 0, constructor.WithInitializer(initializer));
     }
 
     private static ConstructorUpdate GetConstructorUpdate(SyntaxNode declaration, IMethodSymbol? constructor)
@@ -726,7 +766,8 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
         ConstructorUpdate caller,
         ConstructorUpdate? updatedTarget,
         SemanticModel? baseCallModel,
-        int position)
+        int position,
+        List<ForwardingCall> calls)
     {
         if (updatedTarget is { } target)
         {
@@ -749,7 +790,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
             }
         }
 
-        // Multiple candidates preclude editing the base signature, but only a unique one is safe to call.
+        ArgumentListSyntax originalArguments = argumentList;
         IMethodSymbol? overload = targetConstructor is not null && baseCallModel is not null
             && GetForwardingOverloads(targetConstructor, baseCallModel, position) is [var forwardingOverload]
             ? forwardingOverload
@@ -762,6 +803,13 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
         if (caller.AddedCallerLineNumber)
         {
             argumentList = PassCallerInfoArgument(argumentList, WellKnownTypeNames.SystemRuntimeCompilerServicesCallerLineNumberAttribute, CallerLineNumberParameterName, 1);
+        }
+
+        if (baseCallModel is not null && overload is not null && overload.ContainingType.InstanceConstructors.Length > 1 && argumentList != originalArguments)
+        {
+            SyntaxAnnotation marker = new();
+            calls.Add(new(marker, overload, originalArguments));
+            return argumentList.WithAdditionalAnnotations(marker);
         }
 
         return argumentList;
@@ -816,6 +864,8 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
                 ? SyntaxFactory.NameColon(name)
                 : SyntaxFactory.NameColon(SyntaxFactory.IdentifierName(SyntaxFactory.VerbatimIdentifier(default, name, name, default)));
     }
+
+    private readonly record struct ForwardingCall(SyntaxAnnotation Marker, IMethodSymbol Expected, ArgumentListSyntax OriginalArguments);
 
     private readonly record struct ConstructorUpdate(ParameterListSyntax ParameterList, int FileIndex, int LineIndex, bool AddedCallerFilePath, bool AddedCallerLineNumber);
 }
