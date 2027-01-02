@@ -1256,7 +1256,64 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
             }
             """;
 
-        await VerifyDerivedConstructorFixAsync(baseType, baseType, string.Empty, string.Empty, "BaseAttribute");
+        await VerifyDerivedConstructorFixAsync(baseType, baseType, string.Empty, string.Empty, ["BaseAttribute"]);
+    }
+
+    [TestMethod]
+    [DataRow("string callerFilePath = \"\"", "callerFilePath", DisplayName = "UnannotatedFilePath")]
+    [DataRow("int @callerLineNumber = -1", "callerLineNumber: @callerLineNumber", DisplayName = "UnannotatedVerbatimLineNumber")]
+    public async Task WhenBaseAlreadyUsesCallerParameterName_SingleFixLeavesBaseUnchanged(string parameter, string argument)
+    {
+        string baseType = $$"""
+            public class BaseAttribute : TestMethodAttribute
+            {
+                protected BaseAttribute({{parameter}}) : base({{argument}}) { }
+            }
+            """;
+
+        await VerifyDerivedConstructorFixAsync(baseType, baseType, string.Empty, string.Empty, ["BaseAttribute"]);
+    }
+
+    [TestMethod]
+    [DataRow(" : base()", DisplayName = "ExplicitSiblingBaseCall")]
+    [DataRow("", DisplayName = "ImplicitSiblingBaseCall")]
+    public async Task WhenSiblingUsesParameterlessBaseOverload_SingleFixPreservesBinding(string initializer)
+    {
+        string baseType = $$"""
+            public class BaseAttribute : TestMethodAttribute
+            {
+                protected BaseAttribute() { }
+                protected BaseAttribute(int n = 0) { }
+            }
+
+            public class SiblingAttribute : BaseAttribute
+            {
+                public SiblingAttribute([CallerFilePath] string file = "", [CallerLineNumber] int line = -1){{initializer}} { }
+            }
+            """;
+
+        await VerifyDerivedConstructorFixAsync(baseType, baseType, string.Empty, string.Empty, ["BaseAttribute", "BaseAttribute"], initialDiagnosticCount: 3);
+    }
+
+    [TestMethod]
+    public async Task WhenOnlyDerivedCallsParameterlessBaseOverload_SingleFixForwardsCallerInfo()
+    {
+        const string baseType = """
+            public class BaseAttribute : TestMethodAttribute
+            {
+                protected BaseAttribute() { }
+                protected BaseAttribute(int n = 0) { }
+            }
+            """;
+        const string fixedBaseType = """
+            public class BaseAttribute : TestMethodAttribute
+            {
+                protected BaseAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base(callerFilePath, callerLineNumber) { }
+                protected BaseAttribute(int n = 0) { }
+            }
+            """;
+
+        await VerifyDerivedConstructorFixAsync(baseType, fixedBaseType, string.Empty, "callerFilePath, callerLineNumber", ["BaseAttribute"], initialDiagnosticCount: 3);
     }
 
     [TestMethod]
@@ -1269,7 +1326,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
             }
             """;
 
-        await VerifyDerivedConstructorFixAsync(baseType, baseType, "1, 2", "1, 2", "BaseAttribute");
+        await VerifyDerivedConstructorFixAsync(baseType, baseType, "1, 2", "1, 2", ["BaseAttribute"]);
     }
 
     [TestMethod]
@@ -1285,7 +1342,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
             }
             """;
 
-        await VerifyDerivedConstructorFixAsync(baseType, baseType, arguments, arguments, "BaseAttribute");
+        await VerifyDerivedConstructorFixAsync(baseType, baseType, arguments, arguments, ["BaseAttribute"]);
     }
 
     [TestMethod]
@@ -1303,7 +1360,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
             }
             """;
 
-        await VerifyDerivedConstructorFixAsync(baseType, baseType, "1", "1, callerFilePath", "BaseAttribute");
+        await VerifyDerivedConstructorFixAsync(baseType, baseType, "1", "1, callerFilePath", ["BaseAttribute"]);
     }
 
     [TestMethod]
@@ -1357,7 +1414,13 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
         await VerifyDerivedConstructorFixAsync(baseType, fixedBaseType, string.Empty, "callerFilePath, callerLineNumber");
     }
 
-    private static async Task VerifyDerivedConstructorFixAsync(string baseType, string fixedBaseType, string arguments, string fixedArguments, params string[] remainingConstructors)
+    private static async Task VerifyDerivedConstructorFixAsync(
+        string baseType,
+        string fixedBaseType,
+        string arguments,
+        string fixedArguments,
+        string[]? remainingConstructors = null,
+        int initialDiagnosticCount = 2)
     {
         string code = $$"""
             using System.Runtime.CompilerServices;
@@ -1374,7 +1437,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
         Document document = await AnalyzerContinuationTestHelpers.CreateDocumentAsync(workspace, code);
         var analyzer = new TestMethodAttributeShouldPropagateSourceInformationAnalyzer();
         ImmutableArray<Diagnostic> diagnostics = await AnalyzerContinuationTestHelpers.AnalyzeAsync(document, analyzer);
-        Assert.HasCount(2, diagnostics);
+        Assert.HasCount(initialDiagnosticCount, diagnostics);
         Diagnostic derived = Assert.ContainsSingle(d => code.Substring(d.Location.SourceSpan.Start, d.Location.SourceSpan.Length) == "DerivedAttribute", diagnostics);
         CodeAction action = Assert.ContainsSingle(await AnalyzerContinuationTestHelpers.GetActionsAsync(
             document, derived, new TestMethodAttributeShouldPropagateSourceInformationFixer()));
@@ -1382,7 +1445,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
 
         ImmutableArray<Diagnostic> remaining = await AnalyzerContinuationTestHelpers.AnalyzeAsync(changed, analyzer);
         string fixedCode = (await changed.GetTextAsync()).ToString();
-        Assert.AreSequenceEqual(remainingConstructors, remaining.Select(d => fixedCode.Substring(d.Location.SourceSpan.Start, d.Location.SourceSpan.Length)));
+        Assert.AreSequenceEqual(remainingConstructors ?? [], remaining.Select(d => fixedCode.Substring(d.Location.SourceSpan.Start, d.Location.SourceSpan.Length)));
         await AnalyzerContinuationTestHelpers.AssertSourceAsync(changed, $$"""
             using System.Runtime.CompilerServices;
             using Microsoft.VisualStudio.TestTools.UnitTesting;

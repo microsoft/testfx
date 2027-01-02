@@ -117,7 +117,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
             SyntaxNode targetDeclaration = root.FindToken(location.SourceSpan.Start).Parent!;
             ConstructorUpdate update = GetConstructorUpdate(targetDeclaration, target);
             if (HasSignatureCollision(target, update, model.Compilation)
-                || await WouldShiftOtherCallsAsync(target, update, declaration, document.Project.Solution, cancellationToken).ConfigureAwait(false))
+                || await CouldAffectOtherCallsAsync(target, update, declaration, document.Project.Solution, cancellationToken).ConfigureAwait(false))
             {
                 break;
             }
@@ -129,6 +129,12 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
 
     private static bool HasSignatureCollision(IMethodSymbol target, ConstructorUpdate update, Compilation compilation)
     {
+        if (target.Parameters.Any(p => (update.AddedCallerFilePath && p.Name == CallerFilePathParameterName)
+            || (update.AddedCallerLineNumber && p.Name == CallerLineNumberParameterName)))
+        {
+            return true;
+        }
+
         if (target.ContainingType.InstanceConstructors.Length == 1)
         {
             return false;
@@ -151,20 +157,36 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
                 && SymbolEqualityComparer.Default.Equals(signature[p.Ordinal].Type, p.Type)));
     }
 
-    private static async Task<bool> WouldShiftOtherCallsAsync(IMethodSymbol target, ConstructorUpdate update, SyntaxNode caller, Solution solution, CancellationToken cancellationToken)
+    private static async Task<bool> CouldAffectOtherCallsAsync(IMethodSymbol target, ConstructorUpdate update, SyntaxNode caller, Solution solution, CancellationToken cancellationToken)
     {
-        // Only search for other callers if insertion could shift positional arguments.
-        // The fix can adjust the selected initializer but can't assume other callers use named arguments.
+        // Inserting parameters can shift positional arguments. Even appending optional parameters
+        // can make another call ambiguous if it previously preferred this exact overload.
         int insertionIndex = update.AddedCallerFilePath ? update.FileIndex : update.LineIndex;
-        if (insertionIndex == target.Parameters.Length)
+        if (insertionIndex == target.Parameters.Length && target.ContainingType.InstanceConstructors.Length == 1)
         {
             return false;
         }
 
         SyntaxNode? initializer = GetInitializer(caller);
         IEnumerable<ReferencedSymbol> references = await SymbolFinder.FindReferencesAsync(target, solution, cancellationToken).ConfigureAwait(false);
-        return references.SelectMany(reference => reference.Locations).Any(reference =>
-            initializer is null || reference.Location.SourceTree != initializer.SyntaxTree || !initializer.Span.Contains(reference.Location.SourceSpan));
+        if (references.SelectMany(reference => reference.Locations).Any(reference =>
+            initializer is null || reference.Location.SourceTree != initializer.SyntaxTree || !initializer.Span.Contains(reference.Location.SourceSpan)))
+        {
+            return true;
+        }
+
+        // FindReferencesAsync doesn't report implicit base() calls. They can lose the
+        // preference for a parameterless constructor over an all-optional overload.
+        if (!target.Parameters.IsEmpty || !target.ContainingType.InstanceConstructors.Any(c => !c.Parameters.IsEmpty && c.Parameters.All(p => p.IsOptional)))
+        {
+            return false;
+        }
+
+        IEnumerable<INamedTypeSymbol> derivedTypes = await SymbolFinder.FindDerivedClassesAsync(
+            target.ContainingType, solution, transitive: false, cancellationToken: cancellationToken).ConfigureAwait(false);
+        return derivedTypes.SelectMany(type => type.InstanceConstructors)
+            .Select(constructor => GetConstructorDeclaration(constructor, cancellationToken))
+            .Any(declaration => declaration != caller && (declaration is null || GetInitializer(declaration) is null));
     }
 
     private static async Task<Solution> AddCallerInfoParametersAsync(Solution originalSolution, IEnumerable<Diagnostic> diagnostics, bool isSingleFix, CancellationToken cancellationToken)
@@ -301,13 +323,16 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
         return newTypeDeclaration.WithBaseList(baseList.WithTypes(baseList.Types.Insert(0, addedBase)));
     }
 
+    private static SyntaxNode? GetConstructorDeclaration(IMethodSymbol? constructor, CancellationToken cancellationToken)
+        => constructor is { IsImplicitlyDeclared: true }
+            ? constructor.ContainingType.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(cancellationToken)
+            : constructor?.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(cancellationToken);
+
     private static ConstructorUpdate? GetUpdatedTarget(IMethodSymbol? constructor, HashSet<SyntaxNode> declarations, CancellationToken cancellationToken)
     {
         // The semantic model describes the original target. Only account for new parameters when
         // its declaration is also being fixed in this batch.
-        SyntaxNode? target = constructor is { IsImplicitlyDeclared: true }
-            ? constructor.ContainingType.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(cancellationToken)
-            : constructor?.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(cancellationToken);
+        SyntaxNode? target = GetConstructorDeclaration(constructor, cancellationToken);
         return target is not null && declarations.Contains(target) ? GetConstructorUpdate(target, constructor) : null;
     }
 
