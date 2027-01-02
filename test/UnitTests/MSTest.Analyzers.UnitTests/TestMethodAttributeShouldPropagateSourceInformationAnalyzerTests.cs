@@ -904,6 +904,165 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
     }
 
     [TestMethod]
+    public async Task WhenSecondaryConstructorCallsPrimaryConstructor_FixAllForwardsCallerInfo()
+    {
+        const string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class [|CustomAttribute|](int n) : TestMethodAttribute
+            {
+                public [|CustomAttribute|]() : this(0) { }
+            }
+            """;
+        const string fixedCode = """
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class CustomAttribute(int n, [CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : TestMethodAttribute(callerFilePath, callerLineNumber)
+            {
+                public CustomAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : this(0, callerFilePath, callerLineNumber) { }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    [DataRow(" : base()", DisplayName = "ExplicitEditableBaseCall")]
+    [DataRow("", DisplayName = "ImplicitEditableBaseCall")]
+    public async Task WhenBaseConstructorAlsoNeedsCallerInfo_FixAllForwardsThroughBothTypes(string initializer)
+    {
+        string code = $$"""
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class BaseAttribute : TestMethodAttribute
+            {
+                protected [|BaseAttribute|]() { }
+            }
+
+            public class DerivedAttribute : BaseAttribute
+            {
+                public [|DerivedAttribute|](){{initializer}} { }
+            }
+            """;
+        const string fixedCode = """
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class BaseAttribute : TestMethodAttribute
+            {
+                protected BaseAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base(callerFilePath, callerLineNumber) { }
+            }
+
+            public class DerivedAttribute : BaseAttribute
+            {
+                public DerivedAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base(callerFilePath, callerLineNumber) { }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenBaseConstructorIsImplicit_FixAllForwardsToGeneratedConstructor()
+    {
+        const string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public abstract class [|BaseAttribute|] : TestMethodAttribute
+            {
+            }
+
+            public class DerivedAttribute : BaseAttribute
+            {
+                public [|DerivedAttribute|]() : base() { }
+            }
+            """;
+        const string fixedCode = """
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public abstract class BaseAttribute : TestMethodAttribute
+            {
+                public BaseAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base(callerFilePath, callerLineNumber)
+                {
+                }
+            }
+
+            public class DerivedAttribute : BaseAttribute
+            {
+                public DerivedAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base(callerFilePath, callerLineNumber) { }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenPrimaryConstructorCallsEditableBase_FixAllPreservesNamedArgument()
+    {
+        const string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class BaseAttribute : TestMethodAttribute
+            {
+                protected [|BaseAttribute|](int n) { }
+            }
+
+            public class [|DerivedAttribute|](int n) : BaseAttribute(n: n);
+            """;
+        const string fixedCode = """
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class BaseAttribute : TestMethodAttribute
+            {
+                protected BaseAttribute(int n, [CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base(callerFilePath, callerLineNumber) { }
+            }
+
+            public class DerivedAttribute(int n, [CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : BaseAttribute(n: n, callerFilePath: callerFilePath, callerLineNumber: callerLineNumber);
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenBaseConstructorSuppressesCallerInfo_FixLeavesBaseUnchanged()
+    {
+        const string baseType = """
+            public class BaseAttribute : TestMethodAttribute
+            {
+            #pragma warning disable MSTEST0057
+                protected BaseAttribute() { }
+            #pragma warning restore MSTEST0057
+            }
+            """;
+        string code = $$"""
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class DerivedAttribute : BaseAttribute
+            {
+                public [|DerivedAttribute|]() : base() { }
+            }
+
+            {{baseType}}
+            """;
+        string fixedCode = $$"""
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class DerivedAttribute : BaseAttribute
+            {
+                public DerivedAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base() { }
+            }
+
+            {{baseType}}
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
     public async Task WhenConstructorsChainAcrossDocuments_FixForwardsCallerInfoInBothParts()
         => await new VerifyCS.Test
         {

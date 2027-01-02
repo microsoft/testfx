@@ -11,6 +11,7 @@ using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Editing;
 using Microsoft.CodeAnalysis.Simplification;
 using Microsoft.CodeAnalysis.Text;
@@ -45,33 +46,25 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
 
         Diagnostic diagnostic = context.Diagnostics[0];
-        TextSpan diagnosticSpan = diagnostic.Location.SourceSpan;
-
-        SyntaxToken identifierToken = root.FindToken(diagnosticSpan.Start);
-        if (identifierToken.Parent is ConstructorDeclarationSyntax constructorDeclaration)
+        if (GetConstructorDeclaration(root, diagnostic.Location.SourceSpan) is { } declaration)
         {
-            RegisterCodeFix(c => AddCallerInfoParametersAsync(context.Document, constructorDeclaration, c));
-        }
-        else if (identifierToken.Parent is TypeDeclarationSyntax { ParameterList: { } primaryConstructorParameterList } typeDeclarationWithPrimaryConstructor)
-        {
-            // The diagnostic is reported on the primary constructor. Adding another constructor next to it does not
-            // compile unless it chains to the primary constructor (CS8862), so the primary constructor is updated instead.
-            RegisterCodeFix(c => AddCallerInfoParametersToPrimaryConstructorAsync(context.Document, typeDeclarationWithPrimaryConstructor, primaryConstructorParameterList, root, c));
-        }
-        else if (identifierToken.Parent is BaseTypeDeclarationSyntax typeDeclarationSyntax)
-        {
-            // There is no explicit constructor. We only have the implicit parameterless constructor. We will add the constructor with the needed parameters.
-            RegisterCodeFix(_ => AddCallerInfoParametersAsync(context.Document, typeDeclarationSyntax, root));
-        }
-
-        void RegisterCodeFix(Func<CancellationToken, Task<Solution>> createChangedSolution)
-            => context.RegisterCodeFix(
+            context.RegisterCodeFix(
                 CodeAction.Create(
                     title: CodeFixResources.AddCallerInfoParametersFix,
-                    createChangedSolution: createChangedSolution,
+                    createChangedSolution: c => AddCallerInfoParametersAsync(context.Document, declaration, c),
                     equivalenceKey: nameof(TestMethodAttributeShouldPropagateSourceInformationFixer)),
                 diagnostic);
+        }
     }
+
+    // Primary and implicit constructors are both located on the type identifier.
+    private static MemberDeclarationSyntax? GetConstructorDeclaration(SyntaxNode root, TextSpan span)
+        => root.FindToken(span.Start).Parent switch
+        {
+            ConstructorDeclarationSyntax constructor => constructor,
+            TypeDeclarationSyntax type => type,
+            _ => null,
+        };
 
     private static ParameterSyntax GetNewParameter(string attributeName)
     {
@@ -101,40 +94,55 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
             => SyntaxFactory.PrefixUnaryExpression(SyntaxKind.UnaryMinusExpression, SyntaxFactory.LiteralExpression(SyntaxKind.NumericLiteralExpression, SyntaxFactory.Literal(1)));
     }
 
-    private static async Task<Solution> AddCallerInfoParametersAsync(Document document, ConstructorDeclarationSyntax constructorDeclaration, CancellationToken cancellationToken)
+    private static ParameterListSyntax GetConstructorParameters(MemberDeclarationSyntax declaration)
+        => declaration switch
+        {
+            ConstructorDeclarationSyntax constructor => constructor.ParameterList,
+            TypeDeclarationSyntax type => type.ParameterList ?? SyntaxFactory.ParameterList(),
+            _ => throw ApplicationStateGuard.Unreachable(),
+        };
+
+    private static async Task<Solution> AddCallerInfoParametersAsync(Document document, MemberDeclarationSyntax declaration, CancellationToken cancellationToken)
     {
         var solutionEditor = new SolutionEditor(document.Project.Solution);
-        HashSet<ConstructorDeclarationSyntax> visited = [];
-        (ParameterListSyntax ParameterList, bool AddedCallerFilePath, bool AddedCallerLineNumber) update = AddMissingCallerInfoParameters(constructorDeclaration.ParameterList);
-        while (visited.Add(constructorDeclaration))
+        HashSet<MemberDeclarationSyntax> visited = [];
+        (ParameterListSyntax ParameterList, bool AddedCallerFilePath, bool AddedCallerLineNumber) update = AddMissingCallerInfoParameters(GetConstructorParameters(declaration));
+        while (visited.Add(declaration))
         {
             DocumentEditor editor = await solutionEditor.GetDocumentEditorAsync(document.Id, cancellationToken).ConfigureAwait(false);
             SemanticModel semanticModel = editor.SemanticModel;
             (ParameterListSyntax updatedParameterList, bool addedFile, bool addedLine) = update;
-            ConstructorInitializerSyntax initializer = constructorDeclaration.Initializer
-                ?? SyntaxFactory.ConstructorInitializer(SyntaxKind.BaseConstructorInitializer, SyntaxFactory.ArgumentList());
-            bool delegatesToThis = initializer.IsKind(SyntaxKind.ThisConstructorInitializer);
-            IMethodSymbol? target = delegatesToThis
-                ? semanticModel.GetSymbolInfo(initializer, cancellationToken).Symbol as IMethodSymbol
-                : null;
-            ArgumentListSyntax arguments = delegatesToThis
-                ? PassCallerInfoArguments(initializer.ArgumentList, target, addedFile, addedLine)
-                : PassBaseCallerInfoArguments(
-                    semanticModel.GetDeclaredSymbol(constructorDeclaration, cancellationToken)?.ContainingType,
-                    initializer.ArgumentList,
+            var constructor = declaration as ConstructorDeclarationSyntax;
+            TypeDeclarationSyntax type = declaration.FirstAncestorOrSelf<TypeDeclarationSyntax>()!;
+            BaseTypeSyntax? baseType = constructor is null ? type.BaseList?.Types.FirstOrDefault() : null;
+            ArgumentListSyntax arguments;
+            IMethodSymbol? target;
+            if (constructor?.Initializer is { } initializer && initializer.IsKind(SyntaxKind.ThisConstructorInitializer))
+            {
+                target = semanticModel.GetSymbolInfo(initializer, cancellationToken).Symbol as IMethodSymbol;
+                arguments = PassCallerInfoArguments(initializer.ArgumentList, target, addedFile, addedLine);
+            }
+            else
+            {
+                (arguments, target) = PassBaseCallerInfoArguments(
+                    semanticModel.GetDeclaredSymbol(type, cancellationToken),
+                    constructor?.Initializer?.ArgumentList ?? (baseType as PrimaryConstructorBaseTypeSyntax)?.ArgumentList ?? SyntaxFactory.ArgumentList(),
                     addedFile,
                     addedLine,
                     semanticModel,
                     cancellationToken);
+            }
 
             // BatchFixer computes each action against the original solution. Update the chain in one action
             // so the new arguments bind even when only the calling constructor's fix is applied.
-            ConstructorDeclarationSyntax? next = null;
-            if (target?.DeclaringSyntaxReferences is [var reference]
+            MemberDeclarationSyntax? next = null;
+            if (target?.Locations.FirstOrDefault() is { SourceTree: { } tree } location
+                && semanticModel.Compilation.ContainsSyntaxTree(tree)
                 && !HasCallerInfoParameters(target)
-                && await reference.GetSyntaxAsync(cancellationToken).ConfigureAwait(false) is ConstructorDeclarationSyntax chained)
+                && CanUpdateConstructor(target, location, semanticModel.Compilation))
             {
-                if (solutionEditor.OriginalSolution.GetDocument(reference.SyntaxTree) is not { } targetDocument)
+                if (document.Project.GetDocument(tree) is not { } targetDocument
+                    || GetConstructorDeclaration(await tree.GetRootAsync(cancellationToken).ConfigureAwait(false), location.SourceSpan) is not { } chained)
                 {
                     // A generated constructor cannot be edited. Do not apply just part of the chain.
                     return solutionEditor.OriginalSolution;
@@ -142,7 +150,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
 
                 document = targetDocument;
                 next = chained;
-                update = AddMissingCallerInfoParameters(chained.ParameterList);
+                update = AddMissingCallerInfoParameters(GetConstructorParameters(chained));
                 if (update.AddedCallerFilePath)
                 {
                     SyntaxToken file = updatedParameterList.Parameters[GetCallerFilePathParameterIndex(updatedParameterList)].Identifier;
@@ -156,63 +164,50 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
                 }
             }
 
-            editor.ReplaceNode(constructorDeclaration, constructorDeclaration
-                .WithParameterList(updatedParameterList)
-                .WithInitializer(initializer.WithArgumentList(arguments)));
+            if (constructor is not null)
+            {
+                ConstructorInitializerSyntax newInitializer = constructor.Initializer?.WithArgumentList(arguments)
+                    ?? SyntaxFactory.ConstructorInitializer(SyntaxKind.BaseConstructorInitializer, arguments);
+                editor.ReplaceNode(constructor, constructor.WithParameterList(updatedParameterList).WithInitializer(newInitializer));
+            }
+            else if (type.ParameterList is { } parameters)
+            {
+                // Replacing the entire primary type would discard changes to its secondary constructors.
+                editor.ReplaceNode(parameters, updatedParameterList);
+                if (baseType is not null)
+                {
+                    editor.ReplaceNode(baseType, baseType is PrimaryConstructorBaseTypeSyntax primaryBase
+                        ? primaryBase.WithArgumentList(arguments)
+                        : SyntaxFactory.PrimaryConstructorBaseType(baseType.Type.WithoutTrivia(), arguments).WithTriviaFrom(baseType));
+                }
+            }
+            else
+            {
+                SyntaxNode newConstructor = editor.Generator.ConstructorDeclaration(
+                    type.Identifier.ValueText,
+                    updatedParameterList.Parameters,
+                    Accessibility.Public,
+                    DeclarationModifiers.None,
+                    arguments.Arguments);
+                editor.ReplaceNode(type, (node, generator) => generator.InsertMembers(node, 0, newConstructor));
+            }
+
             if (next is null)
             {
                 break;
             }
 
-            constructorDeclaration = next;
+            declaration = next;
         }
 
         return solutionEditor.GetChangedSolution();
     }
 
-    private static async Task<Solution> AddCallerInfoParametersToPrimaryConstructorAsync(
-        Document document,
-        TypeDeclarationSyntax typeDeclaration,
-        ParameterListSyntax primaryConstructorParameterList,
-        SyntaxNode root,
-        CancellationToken cancellationToken)
+    private static bool CanUpdateConstructor(IMethodSymbol constructor, Location location, Compilation compilation)
     {
-        (ParameterListSyntax updatedParameterList, bool addedCallerFilePath, bool addedCallerLineNumber) = AddMissingCallerInfoParameters(primaryConstructorParameterList);
-        TypeDeclarationSyntax newTypeDeclaration = typeDeclaration.WithParameterList(updatedParameterList);
-
-        // The base class is always the first entry of the base list.
-        if (typeDeclaration.BaseList is { Types: [BaseTypeSyntax baseType, ..] } baseList)
-        {
-            // Stryker disable once Boolean : ConfigureAwait only selects the continuation context; the produced fix is identical.
-            SemanticModel semanticModel = await document.GetRequiredSemanticModelAsync(cancellationToken).ConfigureAwait(false);
-            ArgumentListSyntax arguments = PassBaseCallerInfoArguments(
-                semanticModel.GetDeclaredSymbol(typeDeclaration, cancellationToken),
-                (baseType as PrimaryConstructorBaseTypeSyntax)?.ArgumentList ?? SyntaxFactory.ArgumentList(),
-                addedCallerFilePath,
-                addedCallerLineNumber,
-                semanticModel,
-                cancellationToken);
-            PrimaryConstructorBaseTypeSyntax newBaseType = baseType is PrimaryConstructorBaseTypeSyntax primaryConstructorBaseType
-                ? primaryConstructorBaseType.WithArgumentList(arguments)
-                : SyntaxFactory.PrimaryConstructorBaseType(baseType.Type.WithoutTrivia(), arguments).WithTriviaFrom(baseType);
-
-            newTypeDeclaration = newTypeDeclaration.WithBaseList(baseList.WithTypes(baseList.Types.Replace(baseType, newBaseType)));
-        }
-
-        return document.WithSyntaxRoot(root.ReplaceNode(typeDeclaration, newTypeDeclaration)).Project.Solution;
-    }
-
-    private static Task<Solution> AddCallerInfoParametersAsync(Document document, BaseTypeDeclarationSyntax typeDeclarationSyntax, SyntaxNode root)
-    {
-        var generator = SyntaxGenerator.GetGenerator(document);
-        SyntaxNode constructor = generator.ConstructorDeclaration(
-            typeDeclarationSyntax.Identifier.ValueText,
-            [GetNewParameter("CallerFilePath"), GetNewParameter("CallerLineNumber")],
-            Accessibility.Public,
-            DeclarationModifiers.None,
-            [SyntaxFactory.IdentifierName(CallerFilePathParameterName), SyntaxFactory.IdentifierName(CallerLineNumberParameterName)]);
-
-        return Task.FromResult(document.WithSyntaxRoot(root.ReplaceNode(typeDeclarationSyntax, generator.InsertMembers(typeDeclarationSyntax, 0, constructor))).Project.Solution);
+        // Do not expand an edit to a constructor where the user suppressed MSTEST0057.
+        var diagnostic = Diagnostic.Create(TestMethodAttributeShouldPropagateSourceInformationAnalyzer.Rule, location, constructor.ContainingType.Name);
+        return CompilationWithAnalyzers.GetEffectiveDiagnostics([diagnostic], compilation).Any(d => !d.IsSuppressed);
     }
 
     private static (ParameterListSyntax ParameterList, bool AddedCallerFilePath, bool AddedCallerLineNumber) AddMissingCallerInfoParameters(ParameterListSyntax parameterList)
@@ -278,7 +273,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
         return -1;
     }
 
-    private static ArgumentListSyntax PassBaseCallerInfoArguments(
+    private static (ArgumentListSyntax Arguments, IMethodSymbol? Target) PassBaseCallerInfoArguments(
         INamedTypeSymbol? type,
         ArgumentListSyntax arguments,
         bool addedFile,
@@ -288,42 +283,44 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
     {
         if (arguments.Arguments.Count == 0)
         {
-            return PassCallerInfoArguments(arguments, GetBaseConstructorForEmptyInitializer(type, semanticModel.Compilation), addedFile, addedLine);
+            IMethodSymbol? target = GetBaseConstructorForEmptyInitializer(type, semanticModel.Compilation);
+            return (PassCallerInfoArguments(arguments, target, addedFile, addedLine), target);
         }
 
         var bound = semanticModel.GetSymbolInfo(arguments.Parent!, cancellationToken).Symbol as IMethodSymbol;
         ArgumentListSyntax result = PassCallerInfoArguments(arguments, bound, addedFile, addedLine);
         if (bound is null || type?.BaseType is not { } baseType)
         {
-            return result;
+            return (result, bound);
         }
 
         IParameterSymbol? file = GetCallerInfoParameter(bound, WellKnownTypeNames.SystemRuntimeCompilerServicesCallerFilePathAttribute);
         IParameterSymbol? line = GetCallerInfoParameter(bound, WellKnownTypeNames.SystemRuntimeCompilerServicesCallerLineNumberAttribute);
         if (file is not null && line is not null)
         {
-            return result;
+            return (result, bound);
         }
 
         IParameterSymbol? existing = file ?? line;
         IMethodSymbol[] matches = [.. baseType.InstanceConstructors.Where(IsForwardingOverload)];
         if (matches is not [var overload])
         {
-            return result;
+            return (result, bound);
         }
 
         if (existing is null)
         {
-            return PassCallerInfoArguments(arguments, overload, addedFile, addedLine);
+            return (PassCallerInfoArguments(arguments, overload, addedFile, addedLine), overload);
         }
 
         // The new slot may precede an already forwarded argument. Insert rather than replace it.
         (bool added, string attributeName, string parameterName) = file is null
             ? (addedFile, WellKnownTypeNames.SystemRuntimeCompilerServicesCallerFilePathAttribute, CallerFilePathParameterName)
             : (addedLine, WellKnownTypeNames.SystemRuntimeCompilerServicesCallerLineNumberAttribute, CallerLineNumberParameterName);
-        return added && GetCallerInfoParameter(overload, attributeName) is { } parameter
+        ArgumentListSyntax updated = added && GetCallerInfoParameter(overload, attributeName) is { } parameter
             ? InsertCallerInfoArgument(result, parameter.Name, parameter.Ordinal, SyntaxFactory.IdentifierName(parameterName))
             : result;
+        return (updated, overload);
 
         bool IsForwardingOverload(IMethodSymbol candidate)
         {
