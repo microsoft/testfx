@@ -47,31 +47,42 @@ public sealed class TestContextShouldBeValidFixer : CodeFixProvider
             return;
         }
 
-        MemberDeclarationSyntax declaration = syntaxToken.Parent.AncestorsAndSelf().OfType<MemberDeclarationSyntax>().First();
-
-        ExpressionSyntax? backingField = null;
-        if (declaration is PropertyDeclarationSyntax property)
+        // The analyzer reports on properties. A positional record property is reported on its parameter, which
+        // cannot be rewritten as a property declaration, so no fix is offered for it.
+        if (syntaxToken.Parent.AncestorsAndSelf().OfType<MemberDeclarationSyntax>().FirstOrDefault() is not PropertyDeclarationSyntax declaration)
         {
-            SemanticModel semanticModel = await context.Document.GetRequiredSemanticModelAsync(context.CancellationToken).ConfigureAwait(false);
-            if (semanticModel.GetDeclaredSymbol(property, context.CancellationToken) is { } propertySymbol && !CanHavePublicSetter(propertySymbol))
+            return;
+        }
+
+        SemanticModel semanticModel = await context.Document.GetRequiredSemanticModelAsync(context.CancellationToken).ConfigureAwait(false);
+        if (semanticModel.GetDeclaredSymbol(declaration, context.CancellationToken) is { } property)
+        {
+            if (declaration.Identifier.ValueText != TestContextShouldBeValidAnalyzer.TestContextPropertyName
+                && !property.ContainingType.GetMembers(TestContextShouldBeValidAnalyzer.TestContextPropertyName).IsEmpty)
             {
                 return;
             }
 
-            if (property.ExpressionBody is not null)
+            if (!CanHavePublicSetter(property))
             {
-                if (property.ExpressionBody.ContainsDirectives || property.SemicolonToken.ContainsDirectives)
-                {
-                    // Moving the expression could change what '#if' or '#pragma' directives apply to.
-                    return;
-                }
+                return;
+            }
+        }
 
-                backingField = TryGetAssignableBackingField(property, semanticModel, context.CancellationToken);
-                if (backingField is null)
-                {
-                    // There is nothing a setter could assign, so we can't add one without discarding the user's expression.
-                    return;
-                }
+        ExpressionSyntax? backingField = null;
+        if (declaration.ExpressionBody is not null)
+        {
+            if (declaration.ExpressionBody.ContainsDirectives || declaration.SemicolonToken.ContainsDirectives)
+            {
+                // Moving the expression could change what '#if' or '#pragma' directives apply to.
+                return;
+            }
+
+            backingField = TryGetAssignableBackingField(declaration, semanticModel, context.CancellationToken);
+            if (backingField is null)
+            {
+                // There is nothing a setter could assign, so we can't add one without discarding the user's expression.
+                return;
             }
         }
 

@@ -450,4 +450,84 @@ public sealed class AvoidOutParameterOnAssertIsInstanceOfTypeFixerTests
 
         await VerifyCS.VerifyCodeFixAsync(code, code);
     }
+
+    [TestMethod]
+    public async Task FixIsInstanceOfTypeWithOutDeclaration_PreservesVerbatimIdentifier()
+    {
+        // Regression test for https://github.com/microsoft/testfx/issues/13261.
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void TestMethod1()
+                {
+                    object value = "test";
+                    Assert.IsInstanceOfType<string>(value, out {|CS1615:string @class|});
+                    Assert.AreEqual("test", @class);
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void TestMethod1()
+                {
+                    object value = "test";
+                    string @class = Assert.IsInstanceOfType<string>(value);
+                    Assert.AreEqual("test", @class);
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task FixIsInstanceOfTypeWithExistingVariable_PreservesVerbatimIdentifier()
+    {
+        // Regression test for https://github.com/microsoft/testfx/issues/13261.
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void TestMethod1()
+                {
+                    object value = "test";
+                    string @class;
+                    Assert.IsInstanceOfType<string>(value, out {|CS1615:@class|});
+                    Assert.AreEqual("test", @class);
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTestClass
+            {
+                [TestMethod]
+                public void TestMethod1()
+                {
+                    object value = "test";
+                    string @class;
+                    @class = Assert.IsInstanceOfType<string>(value);
+                    Assert.AreEqual("test", @class);
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
 }

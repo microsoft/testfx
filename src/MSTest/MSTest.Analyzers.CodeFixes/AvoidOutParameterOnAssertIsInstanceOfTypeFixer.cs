@@ -51,8 +51,8 @@ public sealed class AvoidOutParameterOnAssertIsInstanceOfTypeFixer : CodeFixProv
             return;
         }
 
-        (string? variableName, TypeSyntax? type) = ExtractVariableNameAndType(outArgument);
-        if (variableName is null)
+        (SyntaxToken? variableIdentifier, TypeSyntax? type) = ExtractVariableIdentifierAndType(outArgument);
+        if (variableIdentifier is not { } identifier)
         {
             return;
         }
@@ -60,7 +60,7 @@ public sealed class AvoidOutParameterOnAssertIsInstanceOfTypeFixer : CodeFixProv
         context.RegisterCodeFix(
             CodeAction.Create(
                 title: CodeFixResources.AvoidOutParameterOnAssertIsInstanceOfTypeFix,
-                createChangedDocument: ct => FixIsInstanceOfTypeCallAsync(context.Document, invocation, outArgument, variableName, type, ct),
+                createChangedDocument: ct => FixIsInstanceOfTypeCallAsync(context.Document, invocation, outArgument, identifier, type, ct),
                 equivalenceKey: nameof(AvoidOutParameterOnAssertIsInstanceOfTypeFixer)),
             context.Diagnostics);
     }
@@ -73,19 +73,24 @@ public sealed class AvoidOutParameterOnAssertIsInstanceOfTypeFixer : CodeFixProv
                         MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Assert" },
         };
 
-    private static (string? VariableName, TypeSyntax? TypeSyntax) ExtractVariableNameAndType(ArgumentSyntax outArgument)
+    // The identifier token text is reused as-is so that verbatim identifiers such as '@class' keep their '@'.
+    // Its trivia is replaced with elastic markers so that the formatter lays out the new statement as before.
+    private static (SyntaxToken? VariableIdentifier, TypeSyntax? TypeSyntax) ExtractVariableIdentifierAndType(ArgumentSyntax outArgument)
         => outArgument.Expression switch
         {
-            DeclarationExpressionSyntax { Type: { } type, Designation: SingleVariableDesignationSyntax singleVar } => (singleVar.Identifier.ValueText, type),
-            IdentifierNameSyntax identifierName => (identifierName.Identifier.ValueText, null),
+            DeclarationExpressionSyntax { Type: { } type, Designation: SingleVariableDesignationSyntax singleVar } => (WithElasticTrivia(singleVar.Identifier), type),
+            IdentifierNameSyntax identifierName => (WithElasticTrivia(identifierName.Identifier), null),
             _ => (null, null),
         };
+
+    private static SyntaxToken WithElasticTrivia(SyntaxToken token)
+        => token.WithLeadingTrivia(SyntaxFactory.ElasticMarker).WithTrailingTrivia(SyntaxFactory.ElasticMarker);
 
     private static async Task<Document> FixIsInstanceOfTypeCallAsync(
         Document document,
         InvocationExpressionSyntax invocation,
         ArgumentSyntax outArgument,
-        string variableName,
+        SyntaxToken variableIdentifier,
         TypeSyntax? type,
         CancellationToken cancellationToken)
     {
@@ -106,7 +111,7 @@ public sealed class AvoidOutParameterOnAssertIsInstanceOfTypeFixer : CodeFixProv
             VariableDeclarationSyntax variableDeclaration = SyntaxFactory.VariableDeclaration(
                 type)
                 .WithVariables(SyntaxFactory.SingletonSeparatedList(
-                    SyntaxFactory.VariableDeclarator(SyntaxFactory.Identifier(variableName))
+                    SyntaxFactory.VariableDeclarator(variableIdentifier)
                         .WithInitializer(SyntaxFactory.EqualsValueClause(newInvocation))));
 
             LocalDeclarationStatementSyntax declarationStatement = SyntaxFactory.LocalDeclarationStatement(variableDeclaration);
@@ -118,7 +123,7 @@ public sealed class AvoidOutParameterOnAssertIsInstanceOfTypeFixer : CodeFixProv
 
         editor.ReplaceNode(invocation, SyntaxFactory.AssignmentExpression(
             SyntaxKind.SimpleAssignmentExpression,
-            SyntaxFactory.IdentifierName(variableName),
+            SyntaxFactory.IdentifierName(variableIdentifier),
             newInvocation).WithLeadingTrivia(invocation.GetLeadingTrivia()));
 
         return editor.GetChangedDocument();

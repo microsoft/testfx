@@ -42,9 +42,8 @@ Contract of the new `environmentVariableDefaults` section:
   - JSON `null` and empty string values (a default without a value is meaningless; rejecting `null`
     also avoids the existing System.Text.Json/Jsonite divergence, where `null` becomes `""` or
     `"null"`). `null` is detected on the raw JSON token and emptiness on the flattened value, so no empty
-    default is ever applied. Because Jsonite trims quote characters, a quote-only string such as
-    `"\""` flattens to empty and is rejected on .NET Framework while .NET applies `"`
-    (the same Jsonite quirk affects `environmentVariables`);
+    default is ever applied. Both parsers preserve literal quotes: `"\""` supplies one quote
+    character, not an empty string;
   - values containing a NUL character (.NET throws at launch, and .NET Framework silently truncates
     the child environment after that variable);
   - the reserved `TESTINGPLATFORM_DEADLINE`, `TESTINGPLATFORM_DEADLINE_STOP_MARGIN` and

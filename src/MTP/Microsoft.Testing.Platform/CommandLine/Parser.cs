@@ -135,7 +135,8 @@ internal static class CommandLineParser
 
             // Enclosing characters in single-quotes ( '' ) shall preserve the literal value of each character within the single-quotes.
             // A single-quote cannot occur within single-quotes.
-            if (input.StartsWith("\'", StringComparison.Ordinal) && input.EndsWith("\'", StringComparison.Ordinal))
+            // A lone quote character is not an enclosed value, so it is kept as is like any other unmatched quote.
+            if (input.Length >= 2 && input.StartsWith("\'", StringComparison.Ordinal) && input.EndsWith("\'", StringComparison.Ordinal))
             {
                 if (input.IndexOf('\'', 1, input.Length - 2) != -1)
                 {
@@ -161,14 +162,31 @@ internal static class CommandLineParser
             //  * The <dollar-sign> shall retain its special meaning introducing parameter expansion. [NOT SUPPORTED]
             //  * The backslash shall retain its special meaning as an escape character only when followed by one of the following characters when considered special:
             //    $   `   "   \   <newline>
-            if (input.StartsWith("\"", StringComparison.Ordinal) && input.EndsWith("\"", StringComparison.Ordinal))
+            if (input.Length >= 2 && input.StartsWith("\"", StringComparison.Ordinal) && input.EndsWith("\"", StringComparison.Ordinal))
             {
-                unescapedArg = input[1..^1].Replace(@"\\", "\\")
-                    .Replace(@"\""", "\"")
-                    .Replace(@"\$", "$")
-                    .Replace(@"\`", "`")
-                    .Replace($@"\{environment.NewLine}", environment.NewLine);
-                return true;
+                string value = input[1..^1];
+                if (value.IndexOf('\\') < 0)
+                {
+                    unescapedArg = value;
+                    return true;
+                }
+
+                // Consume escape pairs once so a decoded backslash cannot escape the next character.
+                StringBuilder builder = new(value.Length);
+                string newLine = environment.NewLine;
+                for (int i = 0; i < value.Length; i++)
+                {
+                    if (value[i] == '\\' && i + 1 < value.Length
+                        && (value[i + 1] is '\\' or '"' or '$' or '`'
+                            || string.CompareOrdinal(value, i + 1, newLine, 0, newLine.Length) == 0))
+                    {
+                        i++;
+                    }
+
+                    builder.Append(value[i]);
+                }
+
+                unescapedArg = builder.ToString();
             }
 
             return true;

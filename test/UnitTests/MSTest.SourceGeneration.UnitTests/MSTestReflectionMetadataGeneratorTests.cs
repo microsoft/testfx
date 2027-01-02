@@ -4770,6 +4770,176 @@ public sealed class MSTestReflectionMetadataGeneratorTests
     }
 
     [TestMethod]
+    public void Generator_EscapesKeywordNamespaceAndTypeNames()
+    {
+        const string userCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            namespace @class
+            {
+                [TestClass]
+                public class @namespace
+                {
+                    [TestMethod]
+                    public void M() { }
+                }
+            }
+            """;
+
+        Compilation outputCompilation = RunGeneratorAndGetCompilation(MinimalMSTestStub, userCode);
+        outputCompilation.GetDiagnostics()
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .Should().BeEmpty("keyword namespace and type names have to be emitted with the '@' prefix");
+
+        string registry = GetGeneratedTree(outputCompilation, "MSTestReflectionMetadata.Registry.g.cs");
+        string registration = GetGeneratedTree(outputCompilation, "MSTestReflectionMetadata.Registration.g.cs");
+
+        registry.Should().Contain("Type = typeof(global::@class.@namespace),");
+        registry.Should().Contain("Invoke = static args => new global::@class.@namespace(),");
+        registration.Should().Contain("typeof(global::@class.@namespace)");
+    }
+
+    [TestMethod]
+    public void Generator_EscapesKeywordMethodAndPropertyNames()
+    {
+        const string userCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            namespace Sample
+            {
+                [TestClass]
+                public class Tests
+                {
+                    [TestMethod]
+                    public void @class() { }
+
+                    public static void @void() { }
+
+                    public object @event { get; set; }
+
+                    public static int @static { get; set; }
+                }
+            }
+            """;
+
+        Compilation outputCompilation = RunGeneratorAndGetCompilation(MinimalMSTestStub, userCode);
+        outputCompilation.GetDiagnostics()
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .Should().BeEmpty("keyword member names have to be emitted with the '@' prefix");
+
+        string registry = GetGeneratedTree(outputCompilation, "MSTestReflectionMetadata.Registry.g.cs");
+
+        registry.Should().Contain("Name = \"class\",", "the reflection name of the method does not include the '@' prefix");
+        registry.Should().Contain("((global::Sample.Tests)instance!).@class();");
+        registry.Should().Contain("global::Sample.Tests.@void();");
+        registry.Should().Contain("Get = static instance => instance is null ? null : (object?)((global::Sample.Tests)instance).@event,");
+        registry.Should().Contain("Set = static (instance, value) => ((global::Sample.Tests)instance!).@event = (object)value!,");
+        registry.Should().Contain("Get = static instance => (object?)global::Sample.Tests.@static,");
+        registry.Should().Contain("Set = static (instance, value) => global::Sample.Tests.@static = (int)value!,");
+    }
+
+    [TestMethod]
+    public void Generator_EscapesKeywordAttributeNamedArguments()
+    {
+        const string userCode = """
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            namespace Sample
+            {
+                public sealed class MyAttrAttribute : Attribute
+                {
+                    public int @class { get; set; }
+
+                    public string? @event;
+                }
+
+                [TestClass]
+                public class Tests
+                {
+                    [TestMethod, MyAttr(@class = 1, @event = "e")]
+                    public void M() { }
+                }
+            }
+            """;
+
+        Compilation outputCompilation = RunGeneratorAndGetCompilation(MinimalMSTestStub, userCode);
+        outputCompilation.GetDiagnostics()
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .Should().BeEmpty("keyword named-argument names have to be emitted with the '@' prefix");
+
+        string registry = GetGeneratedTree(outputCompilation, "MSTestReflectionMetadata.Registry.g.cs");
+
+        registry.Should().Contain("new global::Sample.MyAttrAttribute() { @class = 1, @event = \"e\" }");
+    }
+
+    [TestMethod]
+    public void Generator_SkipsMembersWhosePointerOrRefLikeTypesCannotFlowThroughObject()
+    {
+        const string userCode = """
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            namespace Sample
+            {
+                [TestClass]
+                public unsafe class Tests
+                {
+                    [TestMethod]
+                    public void PointerParam(int* p) { }
+
+                    [TestMethod]
+                    public void FunctionPointerParam(delegate*<void> p) { }
+
+                    [TestMethod]
+                    public void PointerArrayParam(int*[] p) { }
+
+                    [TestMethod]
+                    public void SpanParam(Span<int> s) { }
+
+                    [TestMethod]
+                    public void ReadOnlySpanParam(ReadOnlySpan<int> s) { }
+
+                    public int* PointerReturn() => null;
+
+                    public Span<int> SpanReturn() => default;
+
+                    public Span<int> SpanProperty => default;
+
+                    public int* PointerProperty => null;
+
+                    public int Value { get; set; }
+
+                    [TestMethod]
+                    public void Normal(int value) { }
+                }
+            }
+            """;
+
+        CSharpCompilation compilation = CreateCompilation(MinimalMSTestStub, userCode);
+        compilation = compilation.WithOptions(compilation.Options.WithAllowUnsafe(true));
+        compilation.GetDiagnostics()
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .Should().BeEmpty();
+
+        GeneratorDriver driver = CreateDriver(compilation);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation outputCompilation, out _);
+        outputCompilation.GetDiagnostics()
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .Should().BeEmpty("pointer and ref-like values cannot be passed through the generated object-based delegates");
+
+        string registry = GetRegistry(driver.GetRunResult().Results[0]);
+
+        GetDescriptors(registry, "TestMethodReflectionInfo")
+            .Select(descriptor => descriptor.Substring(descriptor.IndexOf("Name = ", StringComparison.Ordinal)).Split(',')[0])
+            .Should().Equal(["Name = \"SpanReturn\"", "Name = \"Normal\""], "only members whose types can be passed through object are generated");
+        GetDescriptors(registry, "TestPropertyReflectionInfo")
+            .Select(descriptor => descriptor.Substring(descriptor.IndexOf("Name = ", StringComparison.Ordinal)).Split(',')[0])
+            .Should().Equal(["Name = \"Value\""]);
+        registry.Should().Contain("AreGeneratedDescriptorsComplete = false,", "skipped test methods have to be discovered through reflection");
+    }
+
+    [TestMethod]
     [DataRow("int* Data => null;")]
     [DataRow("delegate*<void> Data => null;")]
     [DataRow("int* Data;")]
@@ -5840,6 +6010,12 @@ public sealed class MSTestReflectionMetadataGeneratorTests
         => result.GeneratedSources
             .Single(s => s.HintName == "MSTestReflectionMetadata.Registry.g.cs")
             .SourceText.ToString()
+            .Replace("\r\n", "\n");
+
+    private static string GetGeneratedTree(Compilation outputCompilation, string hintName)
+        => outputCompilation.SyntaxTrees
+            .Single(tree => tree.FilePath.EndsWith(hintName, StringComparison.Ordinal))
+            .ToString()
             .Replace("\r\n", "\n");
 
     private static string[] GetDescriptors(string source, string typeName)

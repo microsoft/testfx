@@ -22,6 +22,11 @@ public sealed class PlatformInformationTests
         Assert.AreEqual(expectedDate, actualDate.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture));
         Assert.AreEqual(TimeSpan.Zero, actualDate.Offset);
         Assert.AreEqual(TimeSpan.Zero, actualDate.TimeOfDay);
+
+        // The build machine's culture must not leak into the metadata: a culture with a non-Gregorian calendar
+        // writes a year such as 2570 (th-TH) or 1448 (ar-SA) that still matches the yyyy/MM/dd shape.
+        Assert.IsGreaterThanOrEqualTo(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), actualDate);
+        Assert.IsLessThanOrEqualTo(DateTimeOffset.UtcNow.AddDays(1), actualDate);
     }
 
     [TestMethod]

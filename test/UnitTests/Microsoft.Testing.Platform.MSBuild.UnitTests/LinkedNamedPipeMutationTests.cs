@@ -237,7 +237,8 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
                 server,
                 _ =>
                 {
-                    DisposeClientStream(pair!.Client);
+                    // Closing only the client can still let a Unix reply succeed and the loop exit on read EOF.
+                    pair!.DisconnectServerStream();
                     return Task.CompletedTask;
                 },
                 testContext.CancellationToken,
@@ -264,7 +265,7 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
 
                     releaseLogging.SetResult();
                     Assert.IsTrue(await pair.WaitForDisconnectAsync(TimeSpan.FromSeconds(10)));
-                    await Assert.ThrowsAsync<Exception>(() => request);
+                    await Assert.ThrowsAsync<IOException>(() => request);
                     pair.AssertNoProcessTermination();
                 }
                 finally
@@ -332,7 +333,7 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
     }
 
     [TestMethod]
-    public async Task Client_WriteFailureAfterServerDisconnectExitsAsync()
+    public async Task Client_RequestAfterServerDisconnectExitsAsync()
     {
         foreach (Type server in LinkedPlatformHelpersTests.GetLinkedTypes("IPC.NamedPipeServer"))
         {
@@ -346,8 +347,18 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
             pair.DisconnectServerStream();
             Assert.IsTrue(await pair.WaitForDisconnectAsync(TimeSpan.FromSeconds(10)));
 
-            IOException error = await Assert.ThrowsExactlyAsync<IOException>(
+            // Depending on the pipe implementation, the write fails or the response read reaches EOF.
+            Exception error = await Assert.ThrowsAsync<Exception>(
                 () => pair.RequestAsync(pair.CreateRequest("write-after-disconnect"), pair.Token));
+            if (error.GetType() == typeof(InvalidOperationException))
+            {
+                Assert.AreEqual($"Pipe '{pair.PipeName}' was closed by the server before a response was received.", error.Message);
+            }
+            else
+            {
+                Assert.AreEqual(typeof(IOException), error.GetType(), error.ToString());
+            }
+
             AssertClientExit(pair);
         }
     }
@@ -903,9 +914,6 @@ public sealed class LinkedNamedPipeMutationTests(TestContext testContext)
         }
 #endif
     }
-
-    private static void DisposeClientStream(IDisposable client)
-        => ((IDisposable)client.GetType().GetField("_namedPipeClientStream", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(client)!).Dispose();
 
     public class ThrowingSerializerProxy : DispatchProxy
     {

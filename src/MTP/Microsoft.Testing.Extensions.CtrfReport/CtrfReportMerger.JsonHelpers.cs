@@ -143,30 +143,29 @@ internal static partial class CtrfReportMerger
 
     private static Guid CreateDeterministicId(IReadOnlyList<string> values, ulong? discriminator)
     {
-        const ulong fnvPrime = 1099511628211UL;
-        ulong hashLow = 14695981039346656037UL;
+        ulong hashLow = Fnv1a.OffsetBasis;
         ulong hashHigh = 0x9E3779B97F4A7C15UL;
 
         if (discriminator is { } value)
         {
             // The report merge mode is a discriminator: the same inputs concatenated and collapsed are two
             // materially different documents, and CTRF 5.3 wants a distinct reportId for each.
-            hashLow = (hashLow ^ value) * fnvPrime;
-            hashHigh = (hashHigh ^ (value + 1UL)) * fnvPrime;
+            hashLow = Fnv1a.Update(hashLow, value);
+            hashHigh = Fnv1a.Update(hashHigh, value + 1UL);
         }
 
         foreach (string input in values)
         {
             foreach (char c in input)
             {
-                hashLow = (hashLow ^ c) * fnvPrime;
-                hashHigh = (hashHigh ^ c) * fnvPrime;
+                hashLow = Fnv1a.Update(hashLow, c);
+                hashHigh = Fnv1a.Update(hashHigh, c);
             }
 
             // Fold in each input's length so different chunk boundaries (e.g. ["ab","c"] vs ["a","bc"])
             // never collide.
-            hashLow = (hashLow ^ (ulong)input.Length) * fnvPrime;
-            hashHigh = (hashHigh ^ ((ulong)input.Length + 1UL)) * fnvPrime;
+            hashLow = Fnv1a.Update(hashLow, (ulong)input.Length);
+            hashHigh = Fnv1a.Update(hashHigh, (ulong)input.Length + 1UL);
         }
 
         byte[] bytes = new byte[16];

@@ -394,4 +394,118 @@ public sealed class StringAssertToAssertAnalyzerTests
             ],
             fixedCode);
     }
+
+    [TestMethod]
+    public async Task WhenStringAssertIsFullyQualified_FixPreservesQualifier()
+    {
+        // Regression: the fixer must preserve a fully-qualified StringAssert qualifier so the
+        // rewritten call binds to MSTest's Assert even when the file has no
+        // `using Microsoft.VisualStudio.TestTools.UnitTesting;` directive.
+        string code = """
+            [Microsoft.VisualStudio.TestTools.UnitTesting.TestClass]
+            public class MyTestClass
+            {
+                [Microsoft.VisualStudio.TestTools.UnitTesting.TestMethod]
+                public void MyTestMethod()
+                {
+                    string value = "Hello World";
+                    {|#0:Microsoft.VisualStudio.TestTools.UnitTesting.StringAssert.Contains(value, "World")|};
+                }
+            }
+            """;
+
+        string fixedCode = """
+            [Microsoft.VisualStudio.TestTools.UnitTesting.TestClass]
+            public class MyTestClass
+            {
+                [Microsoft.VisualStudio.TestTools.UnitTesting.TestMethod]
+                public void MyTestMethod()
+                {
+                    string value = "Hello World";
+                    Microsoft.VisualStudio.TestTools.UnitTesting.Assert.Contains("World", value);
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixWithLegacyMSTestAsync(
+            code,
+            VerifyCS.Diagnostic().WithLocation(0).WithArguments("Contains", "Contains"),
+            fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenStringAssertIsGlobalQualified_FixPreservesGlobalQualifier()
+    {
+        // Regression: `global::` qualifier must be preserved so the rewrite continues to bind unambiguously.
+        string code = """
+            [global::Microsoft.VisualStudio.TestTools.UnitTesting.TestClass]
+            public class MyTestClass
+            {
+                [global::Microsoft.VisualStudio.TestTools.UnitTesting.TestMethod]
+                public void MyTestMethod()
+                {
+                    string value = "Hello World";
+                    {|#0:global::Microsoft.VisualStudio.TestTools.UnitTesting.StringAssert.StartsWith(value, "Hello")|};
+                }
+            }
+            """;
+
+        string fixedCode = """
+            [global::Microsoft.VisualStudio.TestTools.UnitTesting.TestClass]
+            public class MyTestClass
+            {
+                [global::Microsoft.VisualStudio.TestTools.UnitTesting.TestMethod]
+                public void MyTestMethod()
+                {
+                    string value = "Hello World";
+                    global::Microsoft.VisualStudio.TestTools.UnitTesting.Assert.StartsWith("Hello", value);
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixWithLegacyMSTestAsync(
+            code,
+            VerifyCS.Diagnostic().WithLocation(0).WithArguments("StartsWith", "StartsWith"),
+            fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenStringAssertIsAliasQualified_FixPreservesAliasQualifier()
+    {
+        // Regression: a namespace alias qualifier (`alias::StringAssert`) must be preserved as well.
+        string code = """
+            using MSTestAlias = Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [MSTestAlias::TestClass]
+            public class MyTestClass
+            {
+                [MSTestAlias::TestMethod]
+                public void MyTestMethod()
+                {
+                    string value = "Hello World";
+                    {|#0:MSTestAlias::StringAssert.EndsWith(value, "World")|};
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using MSTestAlias = Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [MSTestAlias::TestClass]
+            public class MyTestClass
+            {
+                [MSTestAlias::TestMethod]
+                public void MyTestMethod()
+                {
+                    string value = "Hello World";
+                    MSTestAlias::Assert.EndsWith("World", value);
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixWithLegacyMSTestAsync(
+            code,
+            VerifyCS.Diagnostic().WithLocation(0).WithArguments("EndsWith", "EndsWith"),
+            fixedCode);
+    }
 }

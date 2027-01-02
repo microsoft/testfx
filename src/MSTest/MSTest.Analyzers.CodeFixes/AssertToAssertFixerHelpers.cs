@@ -6,6 +6,7 @@ using Analyzer.Utilities;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace MSTest.Analyzers.CodeFixes;
@@ -69,6 +70,26 @@ internal static class AssertToAssertFixerHelpers
 
         context.RegisterCodeFix(action, diagnostic);
     }
+
+    /// <summary>
+    /// Replaces the legacy assert type in <c>&lt;qualifier&gt;.LegacyAssert.&lt;Method&gt;</c> with <c>Assert</c>,
+    /// preserving any namespace/alias qualifier so we don't accidentally bind to a different <c>Assert</c> type
+    /// (or fail to bind at all) when the source file lacks <c>using Microsoft.VisualStudio.TestTools.UnitTesting;</c>.
+    /// </summary>
+    /// <param name="legacyAssertExpression">The expression that names the legacy assert type.</param>
+    internal static ExpressionSyntax ReplaceLegacyAssertType(ExpressionSyntax legacyAssertExpression)
+        => legacyAssertExpression switch
+        {
+            // `Foo.Bar.LegacyAssert.X(...)` or `global::Foo.Bar.LegacyAssert.X(...)` ->
+            // swap only the trailing `LegacyAssert` identifier for `Assert`.
+            MemberAccessExpressionSyntax qualified => qualified.WithName(SyntaxFactory.IdentifierName("Assert")),
+
+            // `SomeAlias::LegacyAssert.X(...)` -> `SomeAlias::Assert.X(...)`.
+            AliasQualifiedNameSyntax aliasQualified => aliasQualified.WithName(SyntaxFactory.IdentifierName("Assert")),
+
+            // `LegacyAssert.X(...)` (with using directive) -> `Assert.X(...)`.
+            _ => SyntaxFactory.IdentifierName("Assert"),
+        };
 
     /// <summary>
     /// Replaces an invocation node in the document root.

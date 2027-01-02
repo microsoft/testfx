@@ -160,6 +160,16 @@ public sealed class ReflectionMetadataGenerator : IIncrementalGenerator
                     continue;
                 }
 
+                // Skip methods whose parameter types the generated internal module initializer cannot
+                // name with typeof(...): a type nested as private/protected (or file-local, or internal to
+                // another assembly), directly or as an array element or generic argument, or a function
+                // pointer (its signature cannot be written with the ParameterTypeFormat). Emitting them
+                // would fail the build (e.g. CS0122), while runtime reflection still discovers these methods.
+                if (!method.Parameters.All(parameter => CanBeNamedFromGeneratedCode(parameter.Type, typeSymbol.ContainingAssembly)))
+                {
+                    continue;
+                }
+
                 ImmutableArray<string>.Builder parameterTypes = ImmutableArray.CreateBuilder<string>(method.Parameters.Length);
                 foreach (IParameterSymbol parameter in method.Parameters)
                 {
@@ -191,6 +201,16 @@ public sealed class ReflectionMetadataGenerator : IIncrementalGenerator
 
     private static bool HasByRefParameter(IMethodSymbol method)
         => method.Parameters.Any(parameter => parameter.RefKind != RefKind.None);
+
+    private static bool CanBeNamedFromGeneratedCode(ITypeSymbol type, IAssemblySymbol consumingAssembly)
+        => type switch
+        {
+            IArrayTypeSymbol arrayType => CanBeNamedFromGeneratedCode(arrayType.ElementType, consumingAssembly),
+            IPointerTypeSymbol pointerType => CanBeNamedFromGeneratedCode(pointerType.PointedAtType, consumingAssembly),
+            IFunctionPointerTypeSymbol => false,
+            INamedTypeSymbol namedType => SymbolReferenceabilityHelper.IsTypeReferenceableFrom(namedType, consumingAssembly, CanBeNamedFromGeneratedCode),
+            _ => true,
+        };
 
     private static bool HasTestMethodAttribute(IMethodSymbol method)
     {

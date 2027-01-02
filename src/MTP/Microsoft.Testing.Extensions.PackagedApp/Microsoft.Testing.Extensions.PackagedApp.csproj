@@ -22,6 +22,7 @@
        the Windows TFMs where the WinRT projection is available. -->
   <PropertyGroup Condition="$(TargetFramework.Contains('-windows'))">
     <DefineConstants>$(DefineConstants);PACKAGEDAPP_WINRT</DefineConstants>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <!-- NuGet properties -->

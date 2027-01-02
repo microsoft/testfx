@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using System.Composition;
 
 using Analyzer.Utilities;
+using Analyzer.Utilities.Extensions;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
@@ -12,6 +13,7 @@ using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Editing;
+using Microsoft.CodeAnalysis.Operations;
 using Microsoft.CodeAnalysis.Text;
 
 using MSTest.Analyzers.Helpers;
@@ -80,19 +82,20 @@ public sealed class FlowTestContextCancellationTokenFixer : CodeFixProvider
         {
             // Stryker disable once Statement,String : the state and member name properties are mutually exclusive by construction in the analyzer, so this debug-only assertion never fails.
             Debug.Assert(testContextMemberName is null, "TestContext member name should be null when state is CouldBeInScopeAsProperty");
-            AddCancellationTokenArgument(editor, invocationExpression, "TestContext", cancellationTokenParameterName);
             TypeDeclarationSyntax? containingTypeDeclaration = invocationExpression.FirstAncestorOrSelf<TypeDeclarationSyntax>();
-            if (containingTypeDeclaration is not null)
+            INamedTypeSymbol? type = containingTypeDeclaration is null ? null : editor.SemanticModel.GetDeclaredSymbol(containingTypeDeclaration, cancellationToken);
+            string? assignedMember = type?.BaseType is { SpecialType: not SpecialType.System_Object }
+                ? GetConstructorAssignedContext(editor.SemanticModel, type, invocationExpression.SpanStart, cancellationToken)
+                : null;
+            AddCancellationTokenArgument(editor, invocationExpression, assignedMember ?? TestContextShouldBeValidAnalyzer.TestContextPropertyName, cancellationTokenParameterName);
+            if (assignedMember is null && containingTypeDeclaration is not null)
             {
-                // adjustedSymbols is null meaning we are only applying a single fix (in that case we add the property).
-                // If we are in fix all, we then verify if a previous fix has already added the property.
-                // We only add the property if it wasn't added by a previous fix.
-                // NOTE: We don't expect GetDeclaredSymbol to return null, but if it did (e.g, error scenario), we add the property.
-                if (adjustedSymbols is null ||
-                    editor.SemanticModel.GetDeclaredSymbol(containingTypeDeclaration, cancellationToken) is not { } symbol ||
-                    adjustedSymbols.Add(symbol))
+                // Fix All adds at most one property per test class, including partial classes.
+                if (adjustedSymbols is null || type is null || adjustedSymbols.Add(type))
                 {
-                    editor.ReplaceNode(containingTypeDeclaration, (containingTypeDeclaration, _) => AddTestContextProperty((TypeDeclarationSyntax)containingTypeDeclaration));
+                    bool hidesMember = editor.SemanticModel.LookupSymbols(invocationExpression.SpanStart, type, TestContextShouldBeValidAnalyzer.TestContextPropertyName)
+                        .Any(m => m is IPropertySymbol or IFieldSymbol && !SymbolEqualityComparer.Default.Equals(m.ContainingType, type));
+                    editor.ReplaceNode(containingTypeDeclaration, (node, _) => AddTestContextProperty((TypeDeclarationSyntax)node, hidesMember));
                 }
             }
         }
@@ -130,6 +133,60 @@ public sealed class FlowTestContextCancellationTokenFixer : CodeFixProvider
         return editor.GetChangedDocument();
     }
 
+    private static string? GetConstructorAssignedContext(SemanticModel model, INamedTypeSymbol type, int position, CancellationToken cancellationToken)
+    {
+        // Check source constructors only when applying the fix, not for every invocation analyzed.
+        if (!model.Compilation.TryGetOrCreateTypeByMetadataName(
+            WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingTestContext, out INamedTypeSymbol? contextType))
+        {
+            return null;
+        }
+
+        IMethodSymbol? constructor = type.InstanceConstructors.FirstOrDefault(c => c.DeclaredAccessibility == Accessibility.Public
+            && c.Parameters is [{ RefKind: RefKind.None } parameter] && SymbolEqualityComparer.Default.Equals(parameter.Type, contextType));
+        while (constructor is { Parameters: [{ } parameter], DeclaringSyntaxReferences: [{ } declaration] }
+            && SymbolEqualityComparer.Default.Equals(parameter.Type, contextType))
+        {
+            SemanticModel constructorModel = declaration.SyntaxTree == model.SyntaxTree ? model : model.Compilation.GetSemanticModel(declaration.SyntaxTree);
+            if (constructorModel.GetOperation(declaration.GetSyntax(cancellationToken), cancellationToken) is not IConstructorBodyOperation body
+                || (body.BlockBody ?? body.ExpressionBody) is not { Operations: var statements })
+            {
+                break;
+            }
+
+            // A more complex body could skip or overwrite the assignment. Prefer property injection in that case.
+            if (!statements.IsEmpty)
+            {
+                return statements is [IExpressionStatementOperation { Operation: ISimpleAssignmentOperation assignment }]
+                    && assignment.Target is IMemberReferenceOperation { Instance: IInstanceReferenceOperation, Member: { } member }
+                    && assignment.Value is IParameterReferenceOperation value
+                    && SymbolEqualityComparer.Default.Equals(value.Parameter, parameter)
+                    && (member is IFieldSymbol || IsReadableAutoProperty(member))
+                    && model.LookupSymbols(position, name: member.Name).Contains(member, SymbolEqualityComparer.Default)
+                        ? member.Name
+                        : null;
+            }
+
+            // Follow only a direct handoff of the injected parameter to the base constructor.
+            constructor = body.Initializer is IExpressionStatementOperation { Operation: IInvocationOperation initializer }
+                && initializer.Arguments is [{ Value: IParameterReferenceOperation argument }]
+                && SymbolEqualityComparer.Default.Equals(argument.Parameter, parameter)
+                && SymbolEqualityComparer.Default.Equals(initializer.TargetMethod.ContainingType, constructor.ContainingType.BaseType)
+                    ? initializer.TargetMethod
+                    : null;
+        }
+
+        return null;
+
+        // A custom setter can discard the context, or the getter can return a different value.
+        bool IsReadableAutoProperty(ISymbol member)
+            => member is IPropertySymbol { IsAbstract: false, IsExtern: false, GetMethod: { } getter, DeclaringSyntaxReferences: [{ } syntax] }
+                && model.IsAccessible(position, getter)
+                && syntax.GetSyntax(cancellationToken) is PropertyDeclarationSyntax { AccessorList.Accessors: var accessors } property
+                && !property.Modifiers.Any(SyntaxKind.PartialKeyword)
+                && accessors.All(a => a.Body is null && a.ExpressionBody is null);
+    }
+
     internal static void AddCancellationTokenArgument(
         DocumentEditor editor,
         InvocationExpressionSyntax invocationExpression,
@@ -142,7 +199,7 @@ public sealed class FlowTestContextCancellationTokenFixer : CodeFixProvider
         // Create the TestContext.CancellationToken expression
         MemberAccessExpressionSyntax testContextExpression = SyntaxFactory.MemberAccessExpression(
             SyntaxKind.SimpleMemberAccessExpression,
-            SyntaxFactory.IdentifierName(testContextMemberName),
+            (ExpressionSyntax)editor.Generator.IdentifierName(testContextMemberName),
             SyntaxFactory.IdentifierName("CancellationToken"));
 
         editor.ReplaceNode(invocationExpression, (node, _) =>
@@ -167,12 +224,14 @@ public sealed class FlowTestContextCancellationTokenFixer : CodeFixProvider
         return method.WithParameterList(method.ParameterList.WithParameters(updatedParameterList));
     }
 
-    internal static TypeDeclarationSyntax AddTestContextProperty(TypeDeclarationSyntax typeDeclaration)
+    internal static TypeDeclarationSyntax AddTestContextProperty(TypeDeclarationSyntax typeDeclaration, bool hidesMember)
     {
         PropertyDeclarationSyntax testContextProperty = SyntaxFactory.PropertyDeclaration(
             SyntaxFactory.IdentifierName("TestContext"),
             "TestContext")
-            .WithModifiers(SyntaxFactory.TokenList(SyntaxFactory.Token(SyntaxKind.PublicKeyword)))
+            .WithModifiers(hidesMember
+                ? SyntaxFactory.TokenList(SyntaxFactory.Token(SyntaxKind.PublicKeyword), SyntaxFactory.Token(SyntaxKind.NewKeyword))
+                : SyntaxFactory.TokenList(SyntaxFactory.Token(SyntaxKind.PublicKeyword)))
             .WithAccessorList(SyntaxFactory.AccessorList(
                 SyntaxFactory.List(new[]
                 {

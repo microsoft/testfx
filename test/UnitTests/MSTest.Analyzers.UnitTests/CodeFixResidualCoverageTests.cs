@@ -726,7 +726,7 @@ public sealed class CodeFixResidualCoverageTests
 
     [TestMethod]
     [DataRow("callerFilePath", "callerFilePath, callerLineNumber", DisplayName = "CanonicalFileForwarding")]
-    [DataRow("file", "file", DisplayName = "RenamedFileForwardingIsNotGuessed")]
+    [DataRow("file", "file, callerLineNumber", DisplayName = "RenamedFileForwardingIsPreserved")]
     public async Task SourceInformation_ExistingFileParameter_AddsLineWithoutGuessingRenamedBaseArgument(string parameter, string expectedArguments)
     {
         string source = $$"""

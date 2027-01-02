@@ -55,6 +55,11 @@ if (Environment.GetEnvironmentVariable(DebugAssertionChildProbe.ModeVariable) is
 
     return 0;
 }
+
+if (Environment.GetEnvironmentVariable(LoggerHandlerChildProbe.ModeVariable) is "1")
+{
+    return LoggerHandlerChildProbe.Run();
+}
 #endif
 
 string? resultsDirectory = Environment.GetEnvironmentVariable("TEST_UNDECLARED_OUTPUTS_DIR");

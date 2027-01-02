@@ -83,6 +83,28 @@ public class ClassCleanupManagerTests : TestContainer
         manager.ShouldRunEndOfAssemblyCleanup.Should().BeTrue();
     }
 
+    public void EndOfAssemblyCleanupCanBeClaimedOnlyOnceAndOnlyAfterEveryClassIsComplete()
+    {
+        var first = new TestMethod("One", "First", "source.dll", null);
+        var second = new TestMethod("Two", "Second", "source.dll", null);
+        var manager = new ClassCleanupManager([new(first), new(second)]);
+
+        manager.TryClaimEndOfAssemblyCleanup().Should().BeFalse();
+        manager.MarkTestComplete(first, out _);
+        manager.MarkClassComplete("First");
+        manager.TryClaimEndOfAssemblyCleanup().Should().BeFalse();
+        manager.MarkTestComplete(second, out _);
+        manager.MarkClassComplete("Second");
+
+        // Every worker that completed one of the last classes observes that the assembly is complete...
+        manager.ShouldRunEndOfAssemblyCleanup.Should().BeTrue();
+
+        // ...but only one of them may run the end-of-assembly cleanup.
+        manager.TryClaimEndOfAssemblyCleanup().Should().BeTrue();
+        manager.TryClaimEndOfAssemblyCleanup().Should().BeFalse();
+        manager.ShouldRunEndOfAssemblyCleanup.Should().BeTrue();
+    }
+
     public void InvalidCompletionTransitionsFailWithTheExactInvariantKind()
     {
         var method = new TestMethod("One", "First", "source.dll", null);

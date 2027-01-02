@@ -204,9 +204,10 @@ public sealed class TestContextShouldBeValidAnalyzer : DiagnosticAnalyzer
                                 continue;
                             }
 
-                            if (IsTestContextPropertyAutomaticallyAssigned(propertySymbol, testContextSymbol))
+                            if (IsTestContextPropertyAutomaticallyAssigned(propertySymbol, testContextSymbol)
+                                || IsPositionalPropertyAssignedByTestContextConstructor(propertySymbol, testContextSymbol))
                             {
-                                return;
+                                continue;
                             }
 
                             IFieldSymbol? fieldReturnedByProperty = null;
@@ -263,7 +264,7 @@ public sealed class TestContextShouldBeValidAnalyzer : DiagnosticAnalyzer
         });
     }
 
-    private static bool IsTestContextPropertyAutomaticallyAssigned(IPropertySymbol property, INamedTypeSymbol testContextSymbol) =>
+    internal static bool IsTestContextPropertyAutomaticallyAssigned(IPropertySymbol property, INamedTypeSymbol testContextSymbol) =>
         // See TypeCache.ResolveTestContext
 
         // For the property to be auto assigned, the name must be exactly TestContext (case sensitive)
@@ -274,4 +275,12 @@ public sealed class TestContextShouldBeValidAnalyzer : DiagnosticAnalyzer
             property.SetMethod is not null &&
             // The TestContext property type must be TestContext
             SymbolEqualityComparer.Default.Equals(property.Type, testContextSymbol);
+
+    // A positional record property shares its location with the primary constructor parameter that initializes it.
+    // When that constructor has a single TestContext parameter, MSTest injects the TestContext through it.
+    private static bool IsPositionalPropertyAssignedByTestContextConstructor(IPropertySymbol property, INamedTypeSymbol testContextSymbol)
+        => property.Locations.FirstOrDefault() is { IsInSource: true } propertyLocation
+            && property.ContainingType.InstanceConstructors.Any(constructor =>
+                TryGetTestContextParameterIfValidConstructor(constructor, testContextSymbol) is { } parameter
+                && parameter.Locations.Contains(propertyLocation));
 }

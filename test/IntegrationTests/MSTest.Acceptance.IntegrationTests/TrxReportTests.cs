@@ -35,6 +35,27 @@ public sealed class TrxReportTests : AcceptanceTestBase<TrxReportTests.TestAsset
 
     [TestMethod]
     [DynamicData(nameof(TargetFrameworks.AllForDynamicData), typeof(TargetFrameworks))]
+    public async Task TrxReport_CategoryWithInvalidXmlCharacter_IsEscapedInTestDefinition(string tfm)
+    {
+        string fileName = Guid.NewGuid().ToString("N");
+        var testHost = TestHost.LocateFrom(AssetFixture.TargetAssetPath, TestAssetFixture.ProjectName, tfm);
+        TestHostResult testHostResult = await testHost.ExecuteAsync(
+            $"--filter \"FullyQualifiedName~InvalidXmlCharacterInCategory\" --report-trx --report-trx-filename {fileName}.trx",
+            cancellationToken: TestContext.CancellationToken);
+
+        testHostResult.AssertExitCodeIs(ExitCode.Success);
+
+        string trxFile = Directory.GetFiles(testHost.DirectoryName, $"{fileName}.trx", SearchOption.AllDirectories).Single();
+        XNamespace ns = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
+        XElement unitTest = XDocument.Load(trxFile).Descendants(ns + "UnitTest").Single();
+
+        // MSTest reports a category both as a TRX category and as a custom metadata key.
+        Assert.AreEqual(@"category\u0001", unitTest.Descendants(ns + "TestCategoryItem").Single().Attribute("TestCategory")!.Value);
+        Assert.AreEqual(@"category\u0001", unitTest.Descendants(ns + "Property").Single().Element(ns + "Key")!.Value);
+    }
+
+    [TestMethod]
+    [DynamicData(nameof(TargetFrameworks.AllForDynamicData), typeof(TargetFrameworks))]
     public async Task TrxReport_WhenTestFails_ContainsExceptionInfoInOutput(string tfm)
     {
         string fileName = Guid.NewGuid().ToString("N");
@@ -256,6 +277,12 @@ public class UnitTest1
     [WorkItem(1234)]
     [GitHubWorkItem("https://github.com/microsoft/testfx/issues/5678")]
     public void WorkItemTest()
+    {
+    }
+
+    [TestMethod]
+    [TestCategory("category\u0001")]
+    public void InvalidXmlCharacterInCategory()
     {
     }
 

@@ -673,6 +673,74 @@ public sealed class TestContextShouldBeValidAnalyzerTests
         await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
     }
 
+    [DataRow(true, DisplayName = "ValidPropertyDeclaredFirst")]
+    [DataRow(false, DisplayName = "InvalidPropertyDeclaredFirst")]
+    [TestMethod]
+    public async Task WhenValidAndInvalidTestContextPropertiesAreDeclared_InvalidOneIsReportedRegardlessOfOrder(bool validPropertyFirst)
+    {
+        // Regression test for https://github.com/microsoft/testfx/issues/13280: a valid TestContext property
+        // must not stop the analysis of the other TestContext-named properties of the class.
+        const string validProperty = "public TestContext TestContext { get; set; }";
+        const string invalidProperty = "public TestContext [|testContext|] => _tc;";
+        string code = $$"""
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class MyTests
+            {
+                private TestContext _tc;
+
+                {{(validPropertyFirst ? validProperty : invalidProperty)}}
+
+                {{(validPropertyFirst ? invalidProperty : validProperty)}}
+
+                [TestMethod]
+                public void M() { }
+            }
+            """;
+
+        // Renaming the invalid property would duplicate the existing TestContext property.
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
+
+    [TestMethod]
+    public async Task WhenTestContextIsPositionalRecordParameter_NoDiagnostic()
+    {
+        // Regression test for https://github.com/microsoft/testfx/issues/13251: MSTest injects the TestContext
+        // through the record's primary constructor, which assigns the positional property.
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public record MyTests(TestContext testContext)
+            {
+                [TestMethod]
+                public void M() { }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
+
+    [TestMethod]
+    public async Task WhenTestContextIsPositionalRecordParameterOfMultiParameterConstructor_DiagnosticWithoutCodeFix()
+    {
+        // Regression test for https://github.com/microsoft/testfx/issues/13251: the diagnostic is reported on a
+        // positional parameter, which is not a property declaration the code fix can rewrite.
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public record MyTests(TestContext [|testContext|], int value)
+            {
+                [TestMethod]
+                public void M() { }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
+
     [DataRow("_testContext", "_testContext")]
     [DataRow("_testContext!", "_testContext")]
     [DataRow("(_testContext)", "_testContext")]

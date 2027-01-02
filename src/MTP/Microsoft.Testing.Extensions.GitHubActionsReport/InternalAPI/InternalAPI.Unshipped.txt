@@ -42,3 +42,4 @@ static Microsoft.Testing.Extensions.GitHubActionsReport.GitHubActionsHistoryStor
 Microsoft.Testing.Extensions.GitHubActionsReport.DisabledGitHubActionsHistoryService.HistoryWindowInRuns.get -> int?
 Microsoft.Testing.Extensions.GitHubActionsReport.IGitHubActionsHistoryService.HistoryWindowInRuns.get -> int?
 static Microsoft.Testing.Extensions.SummaryReporterHelpers.AppendOverflowFooter(System.Text.StringBuilder! builder, int totalCount, int listedCount) -> void
+static Microsoft.Testing.Extensions.GitHubActionsReport.GitHubActionsSummaryReporter.ShortenSummaryTestLabel(string! label) -> string!

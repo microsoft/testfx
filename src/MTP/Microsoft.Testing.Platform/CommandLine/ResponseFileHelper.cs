@@ -78,6 +78,11 @@ internal static class ResponseFileHelper
             ResponseFileReadContext readContext)
         {
             readContext.SetCurrentFile(filePath, diagnosticPath);
+            if (filePath.Length == 0)
+            {
+                throw new FileNotFoundException();
+            }
+
             string fullPath = Path.GetFullPath(filePath);
             if (!activeResponseFiles.Add(fullPath))
             {
@@ -165,114 +170,50 @@ internal static class ResponseFileHelper
         }
     }
 
-    private enum Boundary
-    {
-        TokenStart,
-        WordEnd,
-        QuoteStart,
-        QuoteEnd,
-    }
-
     public static IEnumerable<string> SplitCommandLine(string commandLine)
         => SplitCommandLine(commandLine, lineNumber: null);
 
     private static IEnumerable<string> SplitCommandLine(string commandLine, int? lineNumber)
     {
-        int startTokenIndex = 0;
-
-        int pos = 0;
-
-        Boundary seeking = Boundary.TokenStart;
-        Boundary seekingQuote = Boundary.QuoteStart;
-
-        while (pos < commandLine.Length)
+        int startTokenIndex = -1;
+        bool inQuotes = false;
+        for (int pos = 0; pos < commandLine.Length; pos++)
         {
             char c = commandLine[pos];
-
-            if (char.IsWhiteSpace(c))
+            if (!inQuotes && char.IsWhiteSpace(c))
             {
-                if (seekingQuote == Boundary.QuoteStart)
+                if (startTokenIndex >= 0)
                 {
-                    switch (seeking)
-                    {
-                        case Boundary.WordEnd:
-                            yield return CurrentToken();
-                            startTokenIndex = pos;
-                            seeking = Boundary.TokenStart;
-                            break;
-
-                        case Boundary.TokenStart:
-                            startTokenIndex = pos;
-                            break;
-                    }
+                    yield return CurrentToken(pos);
+                    startTokenIndex = -1;
                 }
+
+                continue;
             }
-            else if (c == '\"')
-            {
-                if (seeking == Boundary.TokenStart)
-                {
-                    switch (seekingQuote)
-                    {
-                        case Boundary.QuoteEnd:
-                            yield return CurrentToken();
-                            startTokenIndex = pos;
-                            seekingQuote = Boundary.QuoteStart;
-                            break;
 
-                        case Boundary.QuoteStart:
-                            startTokenIndex = pos + 1;
-                            seekingQuote = Boundary.QuoteEnd;
-                            break;
-                    }
-                }
-                else
-                {
-                    switch (seekingQuote)
-                    {
-                        case Boundary.QuoteEnd:
-                            seekingQuote = Boundary.QuoteStart;
-                            break;
-
-                        case Boundary.QuoteStart:
-                            seekingQuote = Boundary.QuoteEnd;
-                            break;
-                    }
-                }
-            }
-            else if (seeking == Boundary.TokenStart && seekingQuote == Boundary.QuoteStart)
+            if (startTokenIndex < 0)
             {
-                seeking = Boundary.WordEnd;
                 startTokenIndex = pos;
             }
 
-            Advance();
-
-            if (IsAtEndOfInput())
+            if (c == '"')
             {
-                if (seekingQuote == Boundary.QuoteEnd)
-                {
-                    throw new FormatException(lineNumber is null
-                        ? PlatformResources.CommandLineParserUnclosedQuoteInCommandLine
-                        : string.Format(CultureInfo.InvariantCulture, PlatformResources.CommandLineParserUnclosedQuoteInResponseFile, lineNumber));
-                }
-
-                switch (seeking)
-                {
-                    case Boundary.TokenStart:
-                        break;
-                    default:
-                        yield return CurrentToken();
-                        break;
-                }
+                inQuotes = !inQuotes;
             }
         }
 
-        void Advance() => pos++;
+        if (inQuotes)
+        {
+            throw new FormatException(lineNumber is null
+                ? PlatformResources.CommandLineParserUnclosedQuoteInCommandLine
+                : string.Format(CultureInfo.InvariantCulture, PlatformResources.CommandLineParserUnclosedQuoteInResponseFile, lineNumber));
+        }
 
-        string CurrentToken() => commandLine.Substring(startTokenIndex, IndexOfEndOfToken()).Replace("\"", string.Empty);
+        if (startTokenIndex >= 0)
+        {
+            yield return CurrentToken(commandLine.Length);
+        }
 
-        int IndexOfEndOfToken() => pos - startTokenIndex;
-
-        bool IsAtEndOfInput() => pos == commandLine.Length;
+        string CurrentToken(int end) => commandLine[startTokenIndex..end].Replace("\"", string.Empty);
     }
 }
