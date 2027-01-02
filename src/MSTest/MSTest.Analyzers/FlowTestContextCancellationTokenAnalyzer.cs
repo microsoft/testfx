@@ -78,7 +78,7 @@ public sealed class FlowTestContextCancellationTokenAnalyzer : DiagnosticAnalyze
         var invocationOperation = (IInvocationOperation)context.Operation;
 
         // Check if we're in a context where a TestContext is already available or could be made available.
-        if (!HasOrCouldHaveTestContextInScope(context.ContainingSymbol, testContextSymbol, classCleanupAttributeSymbol, assemblyCleanupAttributeSymbol, testMethodAttributeSymbol, out string? testContextMemberNameInScope, out TestContextState? testContextState))
+        if (!HasOrCouldHaveTestContextInScope(context, testContextSymbol, classCleanupAttributeSymbol, assemblyCleanupAttributeSymbol, testMethodAttributeSymbol, out string? testContextMemberNameInScope, out TestContextState? testContextState))
         {
             return;
         }
@@ -190,7 +190,7 @@ public sealed class FlowTestContextCancellationTokenAnalyzer : DiagnosticAnalyze
     }
 
     private static bool HasOrCouldHaveTestContextInScope(
-        ISymbol containingSymbol,
+        OperationAnalysisContext context,
         INamedTypeSymbol testContextSymbol,
         INamedTypeSymbol classCleanupAttributeSymbol,
         INamedTypeSymbol assemblyCleanupAttributeSymbol,
@@ -201,7 +201,7 @@ public sealed class FlowTestContextCancellationTokenAnalyzer : DiagnosticAnalyze
         testContextMemberNameInScope = null;
         testContextState = null;
 
-        if (containingSymbol is not IMethodSymbol method)
+        if (context.ContainingSymbol is not IMethodSymbol method)
         {
             return false;
         }
@@ -214,10 +214,10 @@ public sealed class FlowTestContextCancellationTokenAnalyzer : DiagnosticAnalyze
             return true;
         }
 
-        // We have a TestContext in scope (as a field or property)
-        if (!method.IsStatic &&
-            method.ContainingType.GetMembers().FirstOrDefault(
-                m => !m.IsStatic && m.Kind is SymbolKind.Field or SymbolKind.Property && testContextSymbol.Equals(m.GetMemberType(), SymbolEqualityComparer.Default)) is { } testContextMember)
+        // Prefer a member declared on the test class, then an inherited property populated by MSTest.
+        if (!method.IsStatic
+            && (method.ContainingType.GetMembers().FirstOrDefault(m => !m.IsStatic && m.Kind is SymbolKind.Field or SymbolKind.Property
+                && testContextSymbol.Equals(m.GetMemberType(), SymbolEqualityComparer.Default)) ?? GetInheritedTestContext()) is { } testContextMember)
         {
             testContextMember = (testContextMember as IFieldSymbol)?.AssociatedSymbol ?? testContextMember;
             // Workaround https://github.com/dotnet/roslyn/issues/70208
@@ -252,6 +252,25 @@ public sealed class FlowTestContextCancellationTokenAnalyzer : DiagnosticAnalyze
         }
 
         return false;
+
+        IPropertySymbol? GetInheritedTestContext()
+        {
+            if (method.ContainingType.BaseType is not { SpecialType: not SpecialType.System_Object } baseType
+                || context.Operation.SemanticModel is not { } model)
+            {
+                return null;
+            }
+
+            // Lookup respects hiding at the call site but can also find properties on enclosing types.
+            return model.LookupSymbols(context.Operation.Syntax.SpanStart, name: TestContextShouldBeValidAnalyzer.TestContextPropertyName)
+                .OfType<IPropertySymbol>()
+                .FirstOrDefault(p => !p.IsStatic && !p.IsIndexer && p.GetMethod is { } getter
+                    && baseType.DerivesFrom(p.ContainingType, baseTypesOnly: true)
+                    // Reflection on the derived type cannot see a private base setter.
+                    && p.SetMethod is { DeclaredAccessibility: not Accessibility.Private }
+                    && TestContextShouldBeValidAnalyzer.IsTestContextPropertyAutomaticallyAssigned(p, testContextSymbol)
+                    && context.Compilation.IsSymbolAccessibleWithin(getter, method.ContainingType));
+        }
     }
 
     private static IParameterSymbol? GetCancellationTokenParameterIfCandidateIsValid(IMethodSymbol originalMethod, IMethodSymbol candidateMethod, INamedTypeSymbol cancellationTokenSymbol)
