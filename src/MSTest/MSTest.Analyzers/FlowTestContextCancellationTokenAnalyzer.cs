@@ -214,9 +214,10 @@ public sealed class FlowTestContextCancellationTokenAnalyzer : DiagnosticAnalyze
             return true;
         }
 
-        // We have a TestContext in scope (as a field or property, possibly inherited from a base class)
-        if (!method.IsStatic &&
-            GetTypeAndBaseTypes(method.ContainingType).SelectMany(type => type.GetMembers()).FirstOrDefault(IsReadableTestContextMember) is { } testContextMember)
+        // Prefer a member declared on the test class, then an inherited property populated by MSTest.
+        if (!method.IsStatic
+            && (method.ContainingType.GetMembers().FirstOrDefault(m => !m.IsStatic && m.Kind is SymbolKind.Field or SymbolKind.Property
+                && testContextSymbol.Equals(m.GetMemberType(), SymbolEqualityComparer.Default)) ?? GetInheritedTestContext()) is { } testContextMember)
         {
             testContextMember = (testContextMember as IFieldSymbol)?.AssociatedSymbol ?? testContextMember;
             // Workaround https://github.com/dotnet/roslyn/issues/70208
@@ -252,36 +253,21 @@ public sealed class FlowTestContextCancellationTokenAnalyzer : DiagnosticAnalyze
 
         return false;
 
-        bool IsReadableTestContextMember(ISymbol member)
+        IPropertySymbol? GetInheritedTestContext()
         {
-            if (member.IsStatic || member.Kind is not (SymbolKind.Field or SymbolKind.Property)
-                || !testContextSymbol.Equals(member.GetMemberType(), SymbolEqualityComparer.Default))
+            if (method.ContainingType.BaseType is not { SpecialType: not SpecialType.System_Object }
+                || context.Operation.SemanticModel is not { } model)
             {
-                return false;
+                return null;
             }
 
-            if (SymbolEqualityComparer.Default.Equals(member.ContainingType, method.ContainingType))
-            {
-                return true;
-            }
-
-            if (member is IPropertySymbol property
-                && (property.GetMethod is null || !context.Compilation.IsSymbolAccessibleWithin(property.GetMethod, method.ContainingType)))
-            {
-                return false;
-            }
-
-            // The fixer emits an unqualified name, so a nearer declaration can hide an accessible base member.
-            return context.Operation.SemanticModel is { } model
-                && model.LookupSymbols(context.Operation.Syntax.SpanStart, name: member.Name).Contains(member, SymbolEqualityComparer.Default);
-        }
-    }
-
-    private static IEnumerable<INamedTypeSymbol> GetTypeAndBaseTypes(INamedTypeSymbol type)
-    {
-        for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
-        {
-            yield return current;
+            // Lookup respects hiding at the call site. Reflection on the derived type cannot see a private base setter.
+            return model.LookupSymbols(context.Operation.Syntax.SpanStart, name: TestContextShouldBeValidAnalyzer.TestContextPropertyName)
+                .OfType<IPropertySymbol>()
+                .FirstOrDefault(p => !p.IsStatic && !p.IsIndexer && p.GetMethod is { } getter
+                    && p.SetMethod is { DeclaredAccessibility: not Accessibility.Private }
+                    && TestContextShouldBeValidAnalyzer.IsTestContextPropertyAutomaticallyAssigned(p, testContextSymbol)
+                    && context.Compilation.IsSymbolAccessibleWithin(getter, method.ContainingType));
         }
     }
 

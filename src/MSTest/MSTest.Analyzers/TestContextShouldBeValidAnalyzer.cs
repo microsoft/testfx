@@ -264,7 +264,7 @@ public sealed class TestContextShouldBeValidAnalyzer : DiagnosticAnalyzer
         });
     }
 
-    private static bool IsTestContextPropertyAutomaticallyAssigned(IPropertySymbol property, INamedTypeSymbol testContextSymbol) =>
+    internal static bool IsTestContextPropertyAutomaticallyAssigned(IPropertySymbol property, INamedTypeSymbol testContextSymbol) =>
         // See TypeCache.ResolveTestContext
 
         // For the property to be auto assigned, the name must be exactly TestContext (case sensitive)
