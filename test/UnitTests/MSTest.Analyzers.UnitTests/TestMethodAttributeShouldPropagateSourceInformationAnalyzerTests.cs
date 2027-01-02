@@ -1302,6 +1302,51 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
     }
 
     [TestMethod]
+    [DataRow("this", "int n, string file, int line", "n, callerFilePath: callerFilePath, callerLineNumber: callerLineNumber", DisplayName = "BetterConversionDivertsUpdatedThis")]
+    [DataRow("base", "int n, string file, int line", "n, callerFilePath: callerFilePath, callerLineNumber: callerLineNumber", DisplayName = "BetterConversionDivertsUpdatedBase")]
+    [DataRow("primary", "int n, string file, int line", "n, callerFilePath: callerFilePath, callerLineNumber: callerLineNumber", DisplayName = "BetterConversionDivertsUpdatedPrimaryBase")]
+    [DataRow("base", "int n, string callerFilePath, int callerLineNumber", "n", DisplayName = "MatchingNamesPreventDisambiguation")]
+    [DataRow("this", "bool n, string file, int line", "n, callerFilePath, callerLineNumber", DisplayName = "InapplicableOverloadKeepsPositionalThis")]
+    public async Task WhenUpdatingOverloadedTarget_SingleFixPreservesConstructorBinding(string initializer, string competitor, string expectedArguments)
+    {
+        string caller = initializer switch
+        {
+            "this" => "public partial class BaseAttribute { public BaseAttribute(bool flag, int n) : this(n) { } }",
+            "base" => "public class DerivedAttribute : BaseAttribute { public DerivedAttribute(bool flag, int n) : base(n) { } }",
+            _ => "public class DerivedAttribute(bool flag, int n) : BaseAttribute(n);",
+        };
+        string source = $$"""
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public partial class BaseAttribute : TestMethodAttribute
+            {
+                public BaseAttribute(object n) { }
+                public BaseAttribute({{competitor}}) { }
+            }
+            {{caller}}
+            """;
+        using var workspace = new AdhocWorkspace();
+        Document document = await AnalyzerContinuationTestHelpers.CreateDocumentAsync(workspace, source);
+        ImmutableArray<Diagnostic> diagnostics = await AnalyzerContinuationTestHelpers.AnalyzeAsync(document, new TestMethodAttributeShouldPropagateSourceInformationAnalyzer());
+        Assert.HasCount(3, diagnostics);
+        CodeAction action = Assert.ContainsSingle(await AnalyzerContinuationTestHelpers.GetActionsAsync(
+            document, diagnostics[2], new TestMethodAttributeShouldPropagateSourceInformationFixer()));
+        Document changed = await AnalyzerContinuationTestHelpers.ApplyAsync(document, action);
+
+        SemanticModel model = (await changed.GetSemanticModelAsync())!;
+        AnalyzerContinuationTestHelpers.AssertCompilerErrors(model.Compilation);
+        ClassDeclarationSyntax updated = (await model.SyntaxTree.GetRootAsync()).DescendantNodes().OfType<ClassDeclarationSyntax>().Last();
+        ParameterListSyntax parameters = Assert.ContainsSingle(updated.DescendantNodes().OfType<ParameterListSyntax>());
+        Assert.AreSequenceEqual(["flag", "n", "callerFilePath", "callerLineNumber"], parameters.Parameters.Select(p => p.Identifier.ValueText));
+        ArgumentListSyntax arguments = Assert.ContainsSingle(updated.DescendantNodes().OfType<ArgumentListSyntax>());
+        IMethodSymbol selected = Assert.IsInstanceOfType<IMethodSymbol>(model.GetSymbolInfo(arguments.Parent!).Symbol);
+        Assert.AreEqual(SpecialType.System_Object, selected.Parameters[0].Type.SpecialType);
+        Assert.HasCount(expectedArguments == "n" ? 1 : 3, selected.Parameters);
+        Assert.AreEqual($"({expectedArguments})", arguments.ToString());
+    }
+
+    [TestMethod]
     [DataRow("public DerivedAttribute() { }", DisplayName = "ImplicitBaseCallWithBetterOverload")]
     [DataRow("", DisplayName = "SynthesizedBaseCallWithBetterOverload")]
     public async Task WhenShorterOverloadWouldWin_FixKeepsParameterlessBaseCall(string constructor)

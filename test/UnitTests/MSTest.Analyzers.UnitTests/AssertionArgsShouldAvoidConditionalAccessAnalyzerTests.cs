@@ -1155,6 +1155,7 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessAnalyzerTests
     [DataRow("Assert.AreEqual(Text.Length, text?.Length)", DisplayName = "EarlierPropertyArgument")]
     [DataRow("Assert.AreEqual(GetText(out _).Length, text?.Length)", DisplayName = "EarlierArgument")]
     [DataRow("Assert.IsTrue(GetText(out _).Length == text?.Length)", DisplayName = "EarlierOperand")]
+    [DataRow("Assert.IsTrue(GetText(out _).Length == ((text?.Length)))", DisplayName = "EarlierParenthesizedOperand")]
     public async Task CodeFix_LambdaWithSideEffects_OffersNoAction(string assertion)
     {
         string code = $$"""

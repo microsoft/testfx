@@ -85,9 +85,10 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
             diagnostic);
     }
 
-    private static async Task AddConstructorChainAsync(Document document, SyntaxNode declaration, HashSet<SyntaxNode> declarations, bool isSingleFix, CancellationToken cancellationToken)
+    private static async Task AddConstructorChainAsync(
+        Document document, SyntaxNode declaration, HashSet<SyntaxNode> declarations, HashSet<SyntaxNode> excluded, bool isSingleFix, CancellationToken cancellationToken)
     {
-        while (declarations.Add(declaration))
+        while (!excluded.Contains(declaration) && declarations.Add(declaration))
         {
             // A this(...) chain must be fixed together even across parts of the same class.
             // For Fix All, only change a separate base class when its diagnostic is in scope.
@@ -122,7 +123,8 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
             SyntaxNode root = await tree.GetRootAsync(cancellationToken).ConfigureAwait(false);
             SyntaxNode targetDeclaration = root.FindToken(location.SourceSpan.Start).Parent!;
             ConstructorUpdate update = GetConstructorUpdate(targetDeclaration, target);
-            if (HasNameCollision(targetDeclaration, update, targetModel, cancellationToken)
+            if (excluded.Contains(targetDeclaration)
+                || HasNameCollision(targetDeclaration, update, targetModel, cancellationToken)
                 || HasSignatureCollision(target, update, model.Compilation, declarations, cancellationToken)
                 || await CouldAffectOtherCallsAsync(target, update, targetDeclaration, declarations, document.Project, cancellationToken).ConfigureAwait(false))
             {
@@ -413,7 +415,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
     private static async Task<Solution> AddCallerInfoParametersAsync(Solution originalSolution, IEnumerable<Diagnostic> diagnostics, bool isSingleFix, CancellationToken cancellationToken)
     {
         // Resolve every call against the same snapshot, including declarations selected in other documents.
-        var declarations = new HashSet<SyntaxNode>();
+        var requested = new List<(Document Document, SyntaxNode Declaration)>();
         foreach (IGrouping<SyntaxTree?, Diagnostic> group in diagnostics.GroupBy(diagnostic => diagnostic.Location.SourceTree))
         {
             if (group.Key is not { } tree || originalSolution.GetDocument(tree) is not { } document)
@@ -424,17 +426,39 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
             SyntaxNode root = await tree.GetRootAsync(cancellationToken).ConfigureAwait(false);
             foreach (Diagnostic diagnostic in group)
             {
-                SyntaxNode declaration = root.FindToken(diagnostic.Location.SourceSpan.Start).Parent!;
-                await AddConstructorChainAsync(document, declaration, declarations, isSingleFix, cancellationToken).ConfigureAwait(false);
+                requested.Add((document, root.FindToken(diagnostic.Location.SourceSpan.Start).Parent!));
             }
         }
 
-        if (!isSingleFix)
+        // If forwarding cannot preserve a binding, rebuild the chains without that target.
+        // Restoring just the arguments could shift them onto newly inserted parameters.
+        var excluded = new HashSet<SyntaxNode>();
+        while (true)
         {
-            await RemoveConflictingUpdatesAsync(originalSolution, declarations, cancellationToken).ConfigureAwait(false);
-        }
+            var declarations = new HashSet<SyntaxNode>();
+            foreach ((Document document, SyntaxNode declaration) in requested)
+            {
+                await AddConstructorChainAsync(document, declaration, declarations, excluded, isSingleFix, cancellationToken).ConfigureAwait(false);
+            }
 
+            if (!isSingleFix)
+            {
+                await RemoveConflictingUpdatesAsync(originalSolution, declarations, cancellationToken).ConfigureAwait(false);
+            }
+
+            int previousCount = excluded.Count;
+            Solution solution = await ApplyUpdatesAsync(originalSolution, declarations, excluded, cancellationToken).ConfigureAwait(false);
+            if (excluded.Count == previousCount)
+            {
+                return solution;
+            }
+        }
+    }
+
+    private static async Task<Solution> ApplyUpdatesAsync(Solution originalSolution, HashSet<SyntaxNode> declarations, HashSet<SyntaxNode> excluded, CancellationToken cancellationToken)
+    {
         Solution solution = originalSolution;
+        var declarationMarkers = declarations.ToDictionary(declaration => declaration, _ => new SyntaxAnnotation());
         var forwardingCalls = new List<(DocumentId Id, List<ForwardingCall> Calls)>();
         foreach (IGrouping<SyntaxTree, SyntaxNode> group in declarations.GroupBy(node => node.SyntaxTree))
         {
@@ -442,14 +466,14 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
             SyntaxNode root = await document.GetRequiredSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
             SemanticModel semanticModel = await document.GetRequiredSemanticModelAsync(cancellationToken).ConfigureAwait(false);
             var calls = new List<ForwardingCall>();
-            SyntaxNode updatedRoot = root.ReplaceNodes(group, (original, rewritten) => original switch
+            SyntaxNode updatedRoot = root.ReplaceNodes(group, (original, rewritten) => (original switch
             {
                 ConstructorDeclarationSyntax constructor => UpdateConstructor(constructor, semanticModel, declarations, calls, cancellationToken),
                 // Adding another constructor next to a primary constructor does not compile unless it chains to it (CS8862).
                 TypeDeclarationSyntax { ParameterList: not null } type => UpdatePrimaryConstructor(type, (TypeDeclarationSyntax)rewritten, semanticModel, declarations, calls, cancellationToken),
                 BaseTypeDeclarationSyntax type => AddConstructor(document, type, (BaseTypeDeclarationSyntax)rewritten, semanticModel, declarations, calls, cancellationToken),
                 _ => rewritten,
-            });
+            }).WithAdditionalAnnotations(declarationMarkers[original]));
             solution = solution.WithDocumentSyntaxRoot(document.Id, updatedRoot);
             if (calls.Count > 0)
             {
@@ -464,25 +488,84 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
             Document document = solution.GetDocument(id)!;
             SyntaxNode root = await document.GetRequiredSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
             SemanticModel model = await document.GetRequiredSemanticModelAsync(cancellationToken).ConfigureAwait(false);
-            var restore = new Dictionary<ArgumentListSyntax, ArgumentListSyntax>();
+            var replacements = new Dictionary<ArgumentListSyntax, ArgumentListSyntax>();
             foreach (ForwardingCall call in calls)
             {
                 var arguments = (ArgumentListSyntax)root.GetAnnotatedNodes(call.Marker).Single();
-                if (model.GetSymbolInfo(arguments.Parent!, cancellationToken).Symbol is not IMethodSymbol selected
+                var selected = model.GetSymbolInfo(arguments.Parent!, cancellationToken).Symbol as IMethodSymbol;
+                // An updated constructor no longer has its original signature. Follow its declaration instead.
+                if (call.UpdatedTarget is { } update)
+                {
+                    SyntaxNode target = GetConstructorDeclaration(call.Expected, cancellationToken)!;
+                    SyntaxAnnotation marker = declarationMarkers[target];
+                    if (GetConstructorDeclaration(selected, cancellationToken)?.HasAnnotation(marker) == true)
+                    {
+                        continue;
+                    }
+
+                    if (TryDisambiguate(arguments, update, marker, model, cancellationToken) is { } named)
+                    {
+                        replacements.Add(arguments, named);
+                    }
+                    else
+                    {
+                        excluded.Add(target);
+                    }
+                }
+                else if (selected is null
                     || !SymbolFinder.FindSimilarSymbols(call.Expected.OriginalDefinition, model.Compilation, cancellationToken)
                         .Contains(selected.OriginalDefinition, SymbolEqualityComparer.Default))
                 {
-                    restore.Add(arguments, call.OriginalArguments);
+                    replacements.Add(arguments, call.OriginalArguments);
                 }
             }
 
-            if (restore.Count > 0)
+            if (replacements.Count > 0)
             {
-                solution = solution.WithDocumentSyntaxRoot(document.Id, root.ReplaceNodes(restore.Keys, (original, _) => restore[original]));
+                solution = solution.WithDocumentSyntaxRoot(document.Id, root.ReplaceNodes(replacements.Keys, (original, _) => replacements[original]));
             }
         }
 
         return solution;
+    }
+
+    private static ArgumentListSyntax? TryDisambiguate(
+        ArgumentListSyntax arguments, ConstructorUpdate target, SyntaxAnnotation marker, SemanticModel model, CancellationToken cancellationToken)
+    {
+        // Only name the added suffix: don't introduce positional arguments after named ones.
+        SeparatedSyntaxList<ArgumentSyntax> items = arguments.Arguments;
+        for (int i = items.Count - 1; i >= 0; i--)
+        {
+            ArgumentSyntax argument = items[i];
+            if (argument.NameColon is not null)
+            {
+                continue;
+            }
+
+            string? name = target.AddedCallerFilePath && i == target.FileIndex ? CallerFilePathParameterName
+                : target.AddedCallerLineNumber && i == target.LineIndex ? CallerLineNumberParameterName
+                : null;
+            if (name is null)
+            {
+                break;
+            }
+
+            items = items.Replace(argument, argument.WithNameColon(SyntaxFactory.NameColon(name)));
+        }
+
+        if (items == arguments.Arguments)
+        {
+            return null;
+        }
+
+        ArgumentListSyntax named = arguments.WithArguments(items);
+        SymbolInfo binding = arguments.Parent switch
+        {
+            ConstructorInitializerSyntax initializer => model.GetSpeculativeSymbolInfo(initializer.SpanStart, initializer.WithArgumentList(named)),
+            PrimaryConstructorBaseTypeSyntax primary => model.GetSpeculativeSymbolInfo(primary.SpanStart, primary.WithArgumentList(named)),
+            _ => throw ApplicationStateGuard.Unreachable(),
+        };
+        return GetConstructorDeclaration(binding.Symbol as IMethodSymbol, cancellationToken)?.HasAnnotation(marker) == true ? named : null;
     }
 
     private static async Task RemoveConflictingUpdatesAsync(Solution solution, HashSet<SyntaxNode> declarations, CancellationToken cancellationToken)
@@ -769,6 +852,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
         int position,
         List<ForwardingCall> calls)
     {
+        ArgumentListSyntax originalArguments = argumentList;
         if (updatedTarget is { } target)
         {
             if (caller.AddedCallerFilePath || target.AddedCallerFilePath)
@@ -781,7 +865,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
                 argumentList = ForwardArgument(argumentList, caller.LineIndex, target.LineIndex, target.AddedCallerLineNumber);
             }
 
-            return argumentList;
+            return TrackForwarding(targetConstructor);
 
             ArgumentListSyntax ForwardArgument(ArgumentListSyntax arguments, int callerIndex, int targetIndex, bool inserted)
             {
@@ -790,7 +874,6 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
             }
         }
 
-        ArgumentListSyntax originalArguments = argumentList;
         IMethodSymbol? overload = targetConstructor is not null && baseCallModel is not null
             && GetForwardingOverloads(targetConstructor, baseCallModel, position) is [var forwardingOverload]
             ? forwardingOverload
@@ -805,14 +888,19 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
             argumentList = PassCallerInfoArgument(argumentList, WellKnownTypeNames.SystemRuntimeCompilerServicesCallerLineNumberAttribute, CallerLineNumberParameterName, 1);
         }
 
-        if (baseCallModel is not null && overload is not null && overload.ContainingType.InstanceConstructors.Length > 1 && argumentList != originalArguments)
+        return TrackForwarding(overload);
+
+        ArgumentListSyntax TrackForwarding(IMethodSymbol? expected)
         {
+            if (expected is null || expected.ContainingType.InstanceConstructors.Length == 1 || argumentList == originalArguments)
+            {
+                return argumentList;
+            }
+
             SyntaxAnnotation marker = new();
-            calls.Add(new(marker, overload, originalArguments));
+            calls.Add(new(marker, expected, originalArguments, updatedTarget));
             return argumentList.WithAdditionalAnnotations(marker);
         }
-
-        return argumentList;
 
         // When the base constructor cannot be resolved, assume the shape of the TestMethodAttribute constructor.
         ArgumentListSyntax PassCallerInfoArgument(ArgumentListSyntax arguments, string attributeName, string newParameterName, int ordinal)
@@ -865,7 +953,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
                 : SyntaxFactory.NameColon(SyntaxFactory.IdentifierName(SyntaxFactory.VerbatimIdentifier(default, name, name, default)));
     }
 
-    private readonly record struct ForwardingCall(SyntaxAnnotation Marker, IMethodSymbol Expected, ArgumentListSyntax OriginalArguments);
+    private readonly record struct ForwardingCall(SyntaxAnnotation Marker, IMethodSymbol Expected, ArgumentListSyntax OriginalArguments, ConstructorUpdate? UpdatedTarget);
 
     private readonly record struct ConstructorUpdate(ParameterListSyntax ParameterList, int FileIndex, int LineIndex, bool AddedCallerFilePath, bool AddedCallerLineNumber);
 }
