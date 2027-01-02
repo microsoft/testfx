@@ -1150,6 +1150,126 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessAnalyzerTests
     }
 
     [TestMethod]
+    [DataRow("Assert.AreEqual(3, GetText(out var length)?.Length)", DisplayName = "OutVariableReceiver")]
+    [DataRow("Assert.AreEqual(3, Text?.Length)", DisplayName = "PropertyReceiver")]
+    [DataRow("Assert.AreEqual(Text.Length, text?.Length)", DisplayName = "EarlierPropertyArgument")]
+    [DataRow("Assert.AreEqual(GetText(out _).Length, text?.Length)", DisplayName = "EarlierArgument")]
+    [DataRow("Assert.IsTrue(GetText(out _).Length == text?.Length)", DisplayName = "EarlierOperand")]
+    [DataRow("Assert.IsTrue(GetText(out _).Length == ((text?.Length)))", DisplayName = "EarlierParenthesizedOperand")]
+    public async Task CodeFix_LambdaWithSideEffects_OffersNoAction(string assertion)
+    {
+        string code = $$"""
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string Text => GetText(out _);
+                private string GetText(out int length)
+                {
+                    length = 3;
+                    return "abc";
+                }
+
+                public Action Check(string text) => () => [|{{assertion}}|];
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, code);
+    }
+
+    [TestMethod]
+    public async Task CodeFix_QualifiedLambdaAssertionWithoutImport_QualifiesGuard()
+    {
+        const string code = """
+            public class Fixture
+            {
+                public System.Action Check(string text) => () => [|Microsoft.VisualStudio.TestTools.UnitTesting.Assert.AreEqual(3, text?.Length)|];
+            }
+            """;
+        const string fixedCode = """
+            public class Fixture
+            {
+                public System.Action Check(string text) => () =>
+                {
+                    Microsoft.VisualStudio.TestTools.UnitTesting.Assert.IsNotNull(text);
+                    Microsoft.VisualStudio.TestTools.UnitTesting.Assert.AreEqual(3, text.Length);
+                };
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task CodeFix_LambdaWithRegionAroundAssertion_PreservesRegionAroundBlock()
+    {
+        const string code = """
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                public Action Check(string text) => () =>
+            #region Assertion
+                    [|Assert.AreEqual(3, text?.Length)|]
+            #endregion
+                    ;
+            }
+            """;
+        const string fixedCode = """
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                public Action Check(string text) => () =>
+                #region Assertion
+                    {
+                        Assert.IsNotNull(text);
+                        Assert.AreEqual(3, text.Length);
+                    }
+                    #endregion
+                    ;
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task CodeFix_LambdaWithLeadingComment_PreservesComment()
+    {
+        const string code = """
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                public Action Check(string text) => () =>
+                    // Check the length.
+                    [|Assert.AreEqual(3, text?.Length)|];
+            }
+            """;
+        const string fixedCode = """
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                public Action Check(string text) => () =>
+                {
+                    Assert.IsNotNull(text);
+                    // Check the length.
+                    Assert.AreEqual(3, text.Length);
+                };
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
     public async Task CodeFix_LambdaExpressionBodyPreservesLeadingComment()
     {
         const string code = """

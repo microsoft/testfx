@@ -13,6 +13,8 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Editing;
 using Microsoft.CodeAnalysis.Formatting;
+using Microsoft.CodeAnalysis.Operations;
+using Microsoft.CodeAnalysis.Simplification;
 
 using MSTest.Analyzers.Helpers;
 
@@ -146,7 +148,8 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
                     SyntaxFactory.InvocationExpression(
                         SyntaxFactory.MemberAccessExpression(
                             SyntaxKind.SimpleMemberAccessExpression,
-                            SyntaxFactory.IdentifierName("Assert"),
+                            SyntaxFactory.ParseExpression($"global::{WellKnownTypeNames.MicrosoftVisualStudioTestToolsUnitTestingAssert}")
+                                .WithAdditionalAnnotations(Simplifier.Annotation),
                             SyntaxFactory.IdentifierName("IsNotNull")))
                     .WithArgumentList(
                         SyntaxFactory.ArgumentList(
@@ -313,10 +316,33 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
             return false;
         }
 
-        int receiverEnd = conditionalAccess.Expression.Span.End;
-        return !assertInvocation.ArgumentList.DescendantNodes().Any(node =>
-            node is SingleVariableDesignationSyntax || (node.Span.End <= receiverEnd && IsPotentialSideEffect(node))) &&
-            !IsInsideExpressionTree(semanticModel, assertInvocation, cancellationToken);
+        // The receiver can be the right operand of a comparison, even through parentheses.
+        for (ExpressionSyntax current = conditionalAccess; current.Parent is ExpressionSyntax parent; current = parent)
+        {
+            if (parent is BinaryExpressionSyntax binary && binary.Right == current && !IsSimpleRead(binary.Left))
+            {
+                return false;
+            }
+        }
+
+        return IsSimpleRead(conditionalAccess.Expression)
+            && assertInvocation.ArgumentList.Arguments.TakeWhile(argument => argument.Span.End <= conditionalAccess.SpanStart)
+                .All(argument => IsSimpleRead(argument.Expression))
+            && !assertInvocation.ArgumentList.DescendantNodes().Any(node => node is SingleVariableDesignationSyntax)
+            && !IsInsideExpressionTree(semanticModel, assertInvocation, cancellationToken);
+
+        bool IsSimpleRead(ExpressionSyntax expression)
+        {
+            IOperation? operation = semanticModel.GetOperation(expression, cancellationToken);
+            // String.Length itself runs no user code, but its receiver may still invoke a getter.
+            if (operation is IPropertyReferenceOperation { Property.ContainingType.SpecialType: SpecialType.System_String, Property.Name: nameof(string.Length) } length)
+            {
+                operation = length.Instance;
+            }
+
+            return operation is { ConstantValue.HasValue: true }
+                or ILocalReferenceOperation or IParameterReferenceOperation or IFieldReferenceOperation { Instance: null or IInstanceReferenceOperation };
+        }
     }
 
     // A lambda is converted to an expression tree when its target type is Expression<TDelegate>, or its base type
@@ -338,15 +364,4 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
 
         return false;
     }
-
-    // This is syntactic and conservative. Operators, conversions, indexers and property accessors that run user code
-    // are not detected.
-    private static bool IsPotentialSideEffect(SyntaxNode node)
-        => node switch
-        {
-            // 'nameof' is parsed as an invocation, but it is a compile-time constant.
-            InvocationExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" } } => false,
-            InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or AssignmentExpressionSyntax or AwaitExpressionSyntax => true,
-            _ => node.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PostIncrementExpression or SyntaxKind.PreDecrementExpression or SyntaxKind.PostDecrementExpression,
-        };
 }

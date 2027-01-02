@@ -56,9 +56,21 @@ public sealed class PreferTestMethodOverDataTestMethodFixer : CodeFixProvider
 
     private static Document ReplaceDataTestMethod(Document document, SyntaxNode root, AttributeSyntax attributeSyntax)
     {
-        AttributeSyntax newAttribute = attributeSyntax.WithName(SyntaxFactory.IdentifierName("TestMethod"));
+        AttributeSyntax newAttribute = attributeSyntax.WithName(ReplaceRightmostName(attributeSyntax.Name));
         SyntaxNode newRoot = root.ReplaceNode(attributeSyntax, newAttribute);
 
         return document.WithSyntaxRoot(newRoot);
     }
+
+    // Only the rightmost name changes, so that any qualifier and the surrounding trivia are preserved.
+    private static NameSyntax ReplaceRightmostName(NameSyntax name)
+        => name switch
+        {
+            QualifiedNameSyntax qualified => qualified.WithRight(CreateTestMethodName(qualified.Right)),
+            AliasQualifiedNameSyntax aliasQualified => aliasQualified.WithName(CreateTestMethodName(aliasQualified.Name)),
+            _ => CreateTestMethodName(name),
+        };
+
+    private static IdentifierNameSyntax CreateTestMethodName(NameSyntax originalName)
+        => SyntaxFactory.IdentifierName("TestMethod").WithTriviaFrom(originalName);
 }

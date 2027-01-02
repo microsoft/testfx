@@ -1,6 +1,9 @@
 ﻿// Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CodeActions;
+
 using VerifyCS = MSTest.Analyzers.Test.CSharpCodeFixVerifier<
     MSTest.Analyzers.TypeContainingTestMethodShouldBeATestClassAnalyzer,
     MSTest.Analyzers.AddTestClassFixer>;
@@ -599,6 +602,52 @@ public sealed class TypeContainingTestMethodShouldBeATestClassAnalyzerTests
             """;
 
         await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    [DataRow("readonly", "partial ")]
+    [DataRow("readonly ref", "")]
+    public async Task WhenStructModifiersAreConditional_FixPreservesDirectivesAndComments(string modifiers, string retained)
+    {
+        string code = $$"""
+            #define FLAG
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public
+            #if FLAG
+            {{modifiers}} // Keep this comment.
+            #endif
+            {{retained}}struct MyTests
+            {
+                [TestMethod]
+                public void Test() { }
+            }
+            """;
+
+        using var workspace = new AdhocWorkspace();
+        Document document = await AnalyzerContinuationTestHelpers.CreateDocumentAsync(workspace, code);
+        Diagnostic diagnostic = Assert.ContainsSingle(await AnalyzerContinuationTestHelpers.AnalyzeAsync(
+            document, new TypeContainingTestMethodShouldBeATestClassAnalyzer()));
+        CodeAction action = Assert.ContainsSingle(await AnalyzerContinuationTestHelpers.GetActionsAsync(document, diagnostic, new AddTestClassFixer()));
+        Document changed = await AnalyzerContinuationTestHelpers.ApplyAsync(document, action);
+
+        // Reparse the text to catch unbalanced directives in the generated source.
+        await VerifyCS.VerifyAnalyzerAsync((await changed.GetTextAsync()).ToString());
+        await AnalyzerContinuationTestHelpers.AssertSourceAsync(changed, $$"""
+            #define FLAG
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public
+            #if FLAG
+            // Keep this comment.
+            #endif
+            {{retained}}class MyTests
+            {
+                [TestMethod]
+                public void Test() { }
+            }
+            """);
     }
 
     [TestMethod]
